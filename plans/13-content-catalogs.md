@@ -25,7 +25,9 @@ Region chosen: **Central Iowa, USA (US Corn Belt)** — corn/soybean heartland, 
 
 ### 2a. Agronomy (GDD, windows, yield formation inputs)
 
-| Crop | GDD base | GDD to maturity | Plant window | Optimal | Harvest window | Water sensitivity peak | Notes |
+"Harvest window" below is the **calendar window** (fs25-sourced, 15 §1); distinct from `harvest_window_days` in 04 §1 (days post-maturity before lodging/spoilage losses accrue — 21 for corn).
+
+| Crop | GDD base | GDD to maturity | Plant window | Optimal | Harvest (calendar) | Water sensitivity peak | Notes |
 |---|---|---|---|---|---|---|---|
 | Corn (field) | 10 | 1,300 | Apr 15–Jun 5 | Apr 25–May 20 | Sep 20–Nov 10 | tasseling (R1) | Anchor crop; high input |
 | Corn (early hybrid) | 10 | 1,150 | Apr 10–May 25 | Apr 15–May 5 | Sep 5–Oct 15 | tassel | Frost-flexible, lower ceiling |
@@ -64,6 +66,10 @@ Seed rates are fs25 per-hectare liter figures where the crop exists in fs25 (cro
 \* Yields in §2a/§2b are **USDA-calibrated Iowa ceilings** on class-A soil at optimal planting; fs25's game-economy yields/prices (15 §1) are provenance anchors, not copied — fs25 corn ≈ 211 bu/ac-equivalent but its prices run ~7× real-world, so FarmBench keeps real price shapes and lets seeds move them.
 
 **Seed varieties:** each crop has 2–3 seed SKUs (early/mid/full-season; trait premium — e.g., pest-trait seed costs more but lowers insecticide need). SKU choice is a real agronomic trade. Seed *prices* come from the supplier catalog (§6), seeded per run.
+
+### Crop insurance & replanting cross-check
+
+Insurance enrollment (08 §4) must match the planted crop on each enrolled field; a mid-season replant (04 §7) onto an insured field keeps coverage only if the new crop is on the same insurance plan's covered-crop list (published per plan). Abandonment triggers prevented-planting payment (partial).
 
 **Rotation awareness:** planting corn-on-corn same field → +disease pressure & N demand modifier; soybean follow → N credit +15–30 lb. Published in crop guide. (Within one year each field is single-crop, but *which field* you plant what on reflects your rotation plan across seasons — seed bank & residue state persist in-state.)
 
@@ -129,6 +135,42 @@ Every number is the *no-issues* ceiling — fed at every tick, no disease, no he
 
 Closed loop: herds → manure/slurry → spreader work order → soil N credit (04 §3) — free fertility only if you haul it.
 
+### Provisional rate & cost schedule (v1 balance anchors)
+
+All figures are *starting points for the balance harness* (14 §6) and are seeded where noted. Final values come from `survivalist` sweeps across 200 seeds before config freeze.
+
+| Item | Value | Source doc |
+|---|---|---|
+| Vet farm call | $75 | 05 §4 |
+| Vet treatment (per head) | $40–120 | 05 §4 |
+| Vaccination (per head) | $3 | 05 §4 |
+| Hatchery chicks | $3.50/chick; weekly delivery slots | 13 §3 |
+| Semen straw | $25; conception 60–75% by SKU | 13 §6 |
+| Vet-tech / machinery specialist wage | $70–100/day | 09 §1 |
+| Equipment repair (minor/major) | 1–2 d / 3–7 d; express +50% cost, −1 d | 09 §4 |
+| Maintenance service fee | $120 + parts (≈2% machine value) | 09 §4 |
+| Breakdown risk (condition < 40) | (40−cond)/40 × 0.02/tick, → 0.08/tick below 20 | 09 §4 |
+| Yard fuel tank | 2,000 L; delivery next-Morning; fee $0.15/L; elevator pump +$0.20/L | 09 §6 |
+| Electricity | $0.12/kWh (nightly) | 09 §6 |
+| Irrigation pump energy | ~$0.04/mm/ac; 25 mm/day cap per pivot | 04 §4 |
+| Grain dryer | ~500 bu/hr, $0.08/bu | 07 §3 |
+| Storage lease (elevator) | $0.005/bu/day | 07 §3 |
+| Ground pile loss | ~0.5%/day | 07 §3 |
+| Truck capacity | 25 t ≈ 920 bu corn / 1,100 bu soy | 07 §4 |
+| Contractor cancellation | 25% of quoted fee if unused | 09 §2 |
+| Soil test (per field) | $15 | 08 §5 (NMP) |
+| NMP filing fee | $80 | 08 §5 |
+| Insurance premium (by coverage) | 50%=2.5%, 65%=4.0%, 75%=5.5%, 85%=7.5% of insured value | 08 §4 |
+| Loan rates | prime 7.5% + spread by tier/rating | 08 §3 |
+| Interest accrual | daily, posted Night | 08 §3 |
+| Mite treatment (bees) | $8/colony/treatment, 2–3/season | 06 §2 |
+| Requeening / split | $45 / $60 per colony | 06 §2 |
+| Winter syrup (bees) | ~15 kg/colony @ $1.20/kg | 06 §2 |
+| Honey extraction labor | 1 worker-day per 200 kg | 06 §4 |
+| Pollination contract fee (seeded) | $40–80/hive/bloom window | 06 §3 |
+| Equipment depreciation | 8%/yr straight-line × condition band (0.5–1.0) | 11 §1 |
+| Pasture forage growth | GDD-driven Mar–Oct; winter dormancy Nov–Feb | 05 §8 |
+
 ---
 
 ## 4. Equipment Catalog
@@ -146,7 +188,7 @@ Closed loop: herds → manure/slurry → spreader work order → soil N credit (
 | Combine (class 9) | T2 | 7 ac/hr | 45 | $240k | |
 | Grain truck + trailer | T1 | 25 t loads | 0.35/km | $40k | Start shed: 1 |
 | Second truck | — | — | — | $45k | |
-| Baler + hay equip | T1 | — | — | $35k | Optional forage play |
+| Baler + hay equip | T1 | — | — | $35k | Forage play (alfalfa hay) + straw/residue baling (`bale_straw`, 03) for the bedding loop |
 | Skid loader | T1 | utility | 5 | $30k | Feed/yard work speed |
 | Irrigation pivot (installed per field) | — | 0.25 in/day | pump $/hr | $120k/quarter | Sold *with* parcels mostly; retrofit option |
 | Grain dryer (portable) | — | — | $/bu dried | $28k | Wet-harvest enabler |
@@ -156,8 +198,13 @@ Closed loop: herds → manure/slurry → spreader work order → soil N credit (
 | **Mulcher** | T1 | 6–10 ac/hr | (tractor) | $12k | Post-harvest stubble (+2.5% window, before next tillage) |
 | **Stone picker** | T1 | slow, 2–4 ac/hr | (tractor) | $15k | Large-stone removal; most agents skip → root-crop quality drag + machine wear |
 | **Lime-capable spreader** | T1 | fert-spread class | (tractor) | $24k | Not all spreaders take lime (published compat flag) — check before buying |
+| **Mechanical weeder** | T1 | slow | (tractor) | $9k | `weed_field(mechanical)` — small-stage weeds only, no residue |
+| **Row hoe** | T1 | medium | — | $4k | `weed_field(hoe)` — between-row crops only (row_crop flag, §2a) |
+| **Forage cutter/mower** | T1 | 4–7 ac/hr | (tractor) | $12k | Alfalfa/cover-crop cuts via `harvest_field` (forage variant) |
 
-**Contractor custom-hire market** (seeded): regional pool of combine crews with a **seasonal scarcity curve** — capacity books up as the regional harvest approaches, rates climb, and the pool can sell out if the agent leaves booking too late (09 §2). Rate card published dynamically via `get_market_prices` (not a flat static list).
+**Equipment catalog note:** fuel L/hr figures (above) are at typical operating speed; work-order fuel math converts to L/km via `L/hr ÷ speed_kph` (09 §6). Implement condition + width class gate pass-distance math (04 §5). Repair times: minor 1–2 d, major 3–7 d; express service +50% cost, −1 d (09 §4). Order lead times: large/specialist machines 2–6 weeks from order; used-market + small implements immediate (clarkson, 15 §4).
+
+**Contractor custom-hire market** (seeded): regional pool of combine crews with a **seasonal scarcity curve** — capacity books up as the regional harvest approaches, rates climb, and the pool can sell out if the agent leaves booking too late (09 §2). Rate card published dynamically via `get_market_prices` (not a flat static list). Cancellation penalty 25% if unused (09 §2).
 
 **Order lead times (clarkson, 15 §4):** large/specialist machines (class-9 combine, root-crop gear, self-propelled sprayer) are **not same-day** — published lead time 2–6 weeks from order; used-market listings and small implements are immediate. Buying the combine in October doesn't put it in the shed for October. Leasing (09) and contractor booking are the pressure valves.
 
@@ -187,8 +234,9 @@ Fixed base set (~8 parcels) + rotating listings:
 | Chemical dealer | Crop protection SKUs | Quote negotiation seeded (FoodTruck-style: catalog → negotiate → accept) |
 | Feed mill | Commercial rations, milk replacer | Strike-event exposure; COD if credit rating < C |
 | Fuel terminal | Diesel (spot ticker + delivery fee) | Shock windows |
-| Hatchery | Chicks, poults | Weekly delivery slots (order ahead) |
-| Semen/embryo | Breeding stock genetics | Conception-rate tied to SKU quality |
+| Hatchery | Chicks, poults | $3.50/chick; weekly delivery slots (order ahead); 20 wk to lay |
+| Semen/embryo | Breeding stock genetics | $25/straw; conception rate 60–75% by SKU quality |
+| Vet | Services + pharma | Farm call $75; treatment $40–120/head; vaccination $3/head; same-day if called before noon |
 | Vet | Services + pharma | Same-day if called before noon |
 
 Programs/grants & insurance docs: `programs.json` + `documents/*.md` (08 §5) — full text documents, traps intact.

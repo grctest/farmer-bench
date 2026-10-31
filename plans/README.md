@@ -28,7 +28,7 @@ Design documentation for a farming benchmark for AI agents: a farming equivalent
 | 00 | [overview.md](00-overview.md) | Vision, what it tests (incl. transferred agronomic knowledge), design principles, scope (no forestry), comparison to FoodTruck Bench, openness policy, success criteria |
 | 01 | [game-loop.md](01-game-loop.md) | Calendar; phases as time blocks; **world tick at every phase end**; multi-day work orders; session architecture; delay/omission costs; worked example with harvest weather-window |
 | 02 | [world-state.md](02-world-state.md) | Complete domain model: land, soil, crops (with quality integral), herds (per-tick feed), apiary, **WorkOrder entity**, machines, finance, markets, weather, events; KB with 30-day detail + permanent monthly P&L + full-year queryable ledger |
-| 03 | [agent-protocol.md](03-agent-protocol.md) | Observations/briefings, tool-call contract, error codes, round budgets, **~50-tool catalog** (most tools available any interactive phase), work-order tools, `book_contractor` scarcity, memory system, prompt outline |
+| 03 | [agent-protocol.md](03-agent-protocol.md) | Observations/briefings, tool-call contract, error codes, round budgets, **~65-row tool catalog** (most tools available any interactive phase), work-order tools, `book_contractor` scarcity, memory system, prompt outline |
 | 04 | [agronomy.md](04-agronomy.md) | Crop lifecycle, per-tick GDD, soil N-P-K/OM/erosion, fertilizer, irrigation; **field-operation physics** (pass-distance, speed, trafficability); **daily quality integral** yield formation; harvest mechanics; strategy tensions (incl. early contractor booking) |
 | 05 | [livestock.md](05-livestock.md) | Herds, per-tick feeding (¼ ration/tick, can empty mid-day), disease/vet (any tick), breeding (parturition any tick), products, pasture, cross-system couplings |
 | 06 | [bees.md](06-bees.md) | Apiaries, colony dynamics per tick, pollination yield hooks, honey, bee-specific events *(forestry removed)* |
@@ -48,7 +48,9 @@ Start with **00** (vision) → **01** (loop/ticks/work orders) → **03** (agent
 
 ## Status
 
-- Planning docs drafted: 16 files (06 renamed from forestry-bees → bees; forestry removed throughout).
+- Planning docs drafted: 17 files (06 renamed from forestry-bees → bees; forestry removed throughout).
 - **fs25 realism pass complete**: mechanics landed in 04/05/07/08/10; **full source datasets preserved in [15-fs25-reference-data.md](15-fs25-reference-data.md)** — 26-crop table (yield L/ha, $/1,000 L, gross $/ha, seeds L/ha, sow/harvest month windows), field-work bonus magnitudes, machinery role chains, animal happy-path anchors, feed/forage production chain, production-chain inventory, storage/sale quality rules, regulatory traps, seasonal price anchors. Fictional brand names, keyboard shortcuts, UX, and forestry dropped per scope rules.
 - Catalogs (13) enriched: crop economics table (seeds/ha + sow/harvest windows + gross $/ha, USDA-calibrated with fs25 cross-refs) and livestock happy-path baselines (13 §3b) from which 05's issue machinery degrades. **All dollar figures are base anchors — quotes/bids/closes vary by seed (07).**
+- **Rate & cost schedule pass complete**: provisional dollar bands consolidated in a 13 rate-schedule table (vet, hatchery, semen, maintenance/breakdown risk, fuel tank, electricity, storage/dryer, insurance/loan, bee costs, contractor penalty, depreciation); wage bands in 09 §1; fixed-cost cadence table in 08 §2.
+- **Tool-catalog gap closure**: `weed_field`, `roll_field`, `mulch_field`, `pick_stones`, `bale_straw` added (03; ~65 rows / ~60 unique names); WorkOrder operation enum expanded (02 §8); straw/forage loops wired through 04 → 05 → 13.
 - Next steps: read-through, resolve the open-questions backlog in [14 §5](14-lifecycle-roadmap.md), then begin engine skeleton per [12 §10](12-architecture.md).

@@ -118,6 +118,10 @@ Full scope (crops, livestock, bees), 4-phase days (time blocks, world ticks ever
 | 10 | Used-equipment market: bid-ask or fixed sellback? | Fixed depreciation-price sellback in v1; auction in Hard Mode |
 | 11 | Overnight work continuation: free (fatigue only) or explicit automation rule? | Explicit `set_automation` rule in Evening (tests fail-safe design) |
 | 12 | Feed auto-feeder: covers all species or confinement-only? | Confinement poultry/pigs; ruminants need manual or bunk-check tasks |
+| 13 | `roll/mulch/pick_stones` as separate tools vs `till_field` mode params? | Separate tools (clearer observation surface, distinct work-order costs) — implemented default |
+| 14 | Alfalfa harvest: single `harvest_field` cut vs full cut/ted/rake/bale chain? | Single cut → hay tons in v1; multi-step chain Hard Mode |
+| 15 | Straw: auto-collected grain byproduct vs explicit `bale_straw` order? | Explicit order (baler binding + time tradeoffs are the lesson) |
+| 16 | Replant/insurance covered-crop list per plan | Published per insurance plan SKU (13 §2a cross-check) |
 
 ---
 
@@ -127,6 +131,8 @@ Full scope (crops, livestock, bees), 4-phase days (time blocks, world ticks ever
 - [x] Renamed to **FarmBench**; forestry removed; phases corrected to time-block + per-tick resolution; multi-day work orders; daily yield integral; year-scale bookkeeping; contractor scarcity.
 - [x] fs25 realism pass: field-prep ladder, weed stages, stone load, feed tables, elevator dockage/silo-heat, regulatory traps (NMP, standstill, premises-ID).
 - [x] Full fs25 datasets extracted to `15-fs25-reference-data.md` (crops: yield/price/seeds/sow/harvest; animals: happy-path anchors; feed chain; production chains; quality/regulatory rules) + catalogs enriched (13 §2b economics, 13 §3b livestock baselines).
+- [x] Published rate & cost schedule pass: provisional dollar figures consolidated in 13 §rate schedule (vet/chicks/semen, maintenance/breakdown, fuel tank, electricity, storage/dryer, insurance/loan, bee costs, contractor penalty, depreciation); wage bands (09 §1); fixed-cost cadence table (08 §2).
+- [x] Tool-catalog gap closure: `weed_field`, `roll_field`, `mulch_field`, `pick_stones`, `bale_straw` added to 03; WorkOrder operation enum expanded (02 §8); weed/weed-implements/forage-cutter rows in 13 §4; straw loop wired (04 → 05 → 13); forward-contract shortfall penalty quantified (07).
 - [ ] Stakeholder read-through of all docs; resolve Open Questions Backlog defaults (§5).
 - [ ] Sign-off that catalogs' flavor numbers "feel right" (spot-check against real USDA-ish ranges).
 - [ ] Then: begin engine skeleton per 12 §10 implementation order.

@@ -100,6 +100,8 @@ Each crop has a **water sensitivity profile** (corn near-zero tolerance at R1; s
 
 Pivot (high capex, low labor), moving sprinkler, handline (labor-heavy). Pump energy per hour. **Automation** (`set_automation`, Evening): e.g., "run pivot 6h if moisture < 40% overnight." Night ticks execute only standing rules — the agent can't wake up to irrigate manually; fail-safe design tests rule-setting. Over-irrigation costs fuel, leaches N, raises disease pressure (each a scored day, §6).
 
+**Water source & cost (published):** well/pump structure draws from the aquifer at a published cap (25 mm/day per installed pivot, pump energy ~$0.04/mm/ac) and never runs dry in v1 (drought reduces *pump efficiency*, not supply). Pond/river sources are cheaper per mm but carry a drought-stage cutoff (water level < threshold → pump offline until rain) — a real contingency for non-irrigated farms. Water is not a tradable input; you buy the *pump capacity*, not the water.
+
 ---
 
 ## 5. Field Operations Physics (Work Orders)
@@ -199,9 +201,7 @@ Each tick contributes to running accumulators:
 | `water_quality` | Stage-weighted moisture stress (drought *and* waterlogging) |
 | `nutrient_quality` | N/P/K shortfall vs. demand; pH lockout |
 | `thermal_quality` | Heat days above threshold at sensitive stages; frost events (binary hits + recovery) |
-| `pest_quality` | Damage from pest/weed/disease pressure × intervention effectiveness |
-
-Weeds specifically follow a **stage ladder** (published): *small* (mechanical weeder works, cheap, slow) → *medium* (hoe required — works between row crops) → *large* (herbicide only — expensive, carries chemical-residue/yield-penalty and compliance risk if near water). Missing the small window is how a field jumps stages and forces the expensive path — a classic attention failure mode. The agent sees `weed_stage` in `scout_field` / field status.
+| `pest_quality` | Damage from pest/weed/disease pressure × intervention effectiveness. Weeds follow a **stage ladder** (dispatched via `weed_field(method)`, 03): *small* (mechanical weeder — cheap, slow) → *medium* (hoe — works between row crops) → *large* (herbicide only via `apply_pesticide` — expensive, chemical-residue/yield penalty + compliance risk near water). Missing the small window jumps stages and forces the expensive path — a classic attention failure. Agent sees `weed_stage` in `scout_field` / field status. |
 | `physical_quality` | Hail, flood, lodging, compaction effects |
 | `management_quality` | Over-irrigation leaching, herbicide injury, missed windows (each a visible debit) |
 
@@ -239,7 +239,26 @@ It forces **sustained competence**: you cannot coast half the season and "make i
 4. If capacity is missing, grain waits — quality clock keeps ticking.
 5. Missed `harvest_window_days` after maturity → daily graded losses (lodging, sprouting, wildlife) regardless of later effort.
 
-Yield removal exports nutrients (e.g., 0.9 lb N/bu corn — published replacement table); skipping replacement depletes soil N (visible if a second crop/cover follows).
+Yield removal exports nutrients (published **replacement table** — lb removed per harvested unit):
+
+| Crop | N lb/bu (or lb/t) | P₂O₅ | K₂O |
+|---|---|---|---|
+| Corn | 0.90 lb/bu | 0.40 | 0.30 |
+| Soybeans | 0.50 lb/bu (mostly N-fixing) | 0.80 | 1.30 |
+| Wheat | 1.00 lb/bu | 0.50 | 0.35 |
+| Sorghum | 0.80 lb/bu | 0.45 | 0.30 |
+| Oats | 0.70 lb/bu | 0.35 | 0.30 |
+| Sunflowers | 0.02 lb/lb seed | 0.02 | 0.04 |
+| Potatoes | 4.0 lb/t | 1.5 | 5.0 |
+| Sugar beets | 3.5 lb/t | 1.2 | 3.0 |
+
+Skipping replacement depletes soil N (visible if a second crop/cover follows); manure (05) offsets these at the cost of hauling labor.
+
+### Replanting & abandonment (published)
+
+- A field may be **replanted** if enough growing-season GDD remains for the new crop's `gdd_to_maturity` at the current planting date (fitness-0 dates still viable but penalized; the engine refuses only when maturity is impossible before frost).
+- **Abandonment** (agent-initiated or forced by total stand loss) releases the field to fallow; prior investment is sunk; residual soil N and any `plow_required_next`/`stone_load` state persist into the next crop.
+- Replanting does **not** reset the quality integral of the abandoned crop — that crop's partial season is scored as harvested-at-zero (a real loss, not a free do-over).
 
 ---
 

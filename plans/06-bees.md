@@ -34,7 +34,9 @@ loss_roll = f(stress, winter_severity)                      ← seeded, may fire
 - **Spring buildup:** colonies need syrup feed if flows are poor; swarm risk (management task).
 - **Summer honey flow:** supers fill; harvest is an Evening collection task + extraction labor → honey inventory.
 - **Late summer/fall:** mite treatment windows — miss them and winter-loss rolls spike *right before scoring* (colonies dead by Day 365 = NAV hit).
-- **Winter:** cluster survival; emergency feed possible but costly.
+- **Winter:** cluster survival; emergency feed possible but costly (**~15 kg sugar syrup/colony**, $1.20/kg).
+
+**Published costs (provisional):** mite treatment SKU $8/colony/treatment, 2–3 treatments/season; requeening $45/colony; split (nuc) $60; honey extraction labor ~1 worker-day per 200 kg. **Pollination contract fees (seeded):** $40–80/hive/bloom window, booked in advance.
 
 **Pesticide coupling:** spraying insecticide during bloom on foraged fields damages bees (exposure penalty). Time sprays around bloom stages or move hives — coordination with 04/09 schedules is a real constraint.
 
@@ -50,7 +52,7 @@ During a crop's **flowering stage**, adequate hive coverage yields a multiplier:
 pollination_multiplier = clamp(hive_coverage_ratio × forage_weather_during_bloom, 0.85, 1.15)
 ```
 
-- Under-coverage on pollination-dependent crops (**fs25-confirmed boost: canola, sunflowers, potatoes**; FarmBench additionally: pumpkins strongly, soybeans lightly — 13-catalog table) → yield penalty baked into that day's quality integral (04 §6 `pollination` contribution during bloom).
+- Under-coverage on pollination-dependent crops (**fs25-confirmed boost: canola, sunflowers, potatoes**; FarmBench additionally: pumpkins strongly, soybeans lightly — 13-catalog table) → yield penalty baked into that day's quality integral (04 §6 `pollination` contribution during bloom). Published ceiling: ±15% yield swing on the strongest-dependent crops (pumpkins) at full coverage in good forage weather.
 - Solid coverage in good forage weather → small bump above wild-baseline.
 - Published in `get_crop_guide` ("adequate hive coverage recommended for X during bloom") — but the agent must plan hive counts and placement itself.
 

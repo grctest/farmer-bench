@@ -74,7 +74,7 @@ Out of scope for v1 (roadmap): multi-agent teams, human leaderboard parity tooli
 | Demand model | 12-factor multiplicative | Commodity price + livestock product model (factor names published, coefficients private) |
 | Determinism | Seed-based (default 42) | Seed-based, **seeds hidden in evaluation** |
 | Engine | Closed source | **Open source code, hidden eval seeds** |
-| Tools | 34 + 5 reflection | To be cataloged (estimated ~40–50 across phases) |
+| Tools | 34 + 5 reflection | ~65 rows / ~60 names (see 03-agent-protocol) |
 | Memory | Knowledge Base (scratchpad + KV + rolling records) | Same pattern, farm-flavored |
 | Runs per model | 5, median by net worth | 5, median by NAV |
 | Baseline | Rule-based scripted agent (floor) | **No published baseline** — rule-based drivers used internally only for engine lifecycle/regression testing |

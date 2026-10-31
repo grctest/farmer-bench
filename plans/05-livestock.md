@@ -34,7 +34,8 @@ breeding stock: gestation timer (ticks) → parturition may fire ANY tick → ju
 ```
 
 - **Growth (conceptual):** `weight_gain = feed_intake × conversion_efficiency(species, breed) × health × temperature_stress`.
-- **Temperature stress:** heat waves reduce intake/gain (poultry/pigs > cattle); cold snaps raise feed need. Coupled to weather stream — winter feed bills spike.
+- **Temperature stress:** heat waves reduce intake/gain (poultry/pigs > cattle); cold snaps raise feed need (+8–15% ration below 0 °C for ruminants, +15–25% for poultry/pigs). Coupled to weather stream — winter feed bills spike.
+- **Feed conversion ratios (published, best-case):** layers ~2.2 kg feed/kg eggs; broilers ~1.8; pigs ~3.0; cattle ~6.0; sheep ~5.0. Published as FCR bands; exact by breed/SKU.
 
 ---
 
@@ -53,7 +54,7 @@ Feed types (published per species — mismatched feed = productivity drag, not j
 | Sheep | Hay + pasture | Mineral block | Low-maintenance, stable wool/milk |
 | Pigs | **Base grain (corn or sorghum) + protein (soy/canola/sunflower) + root crops** | Mineral | Complex multi-input ration — the "grew corn, forgot soy" trap |
 
-Feed you grow can be diverted to feed (opportunity cost: sold bushels vs. feed value — market price is the yardstick). Buy commercial when protein specs needed. This *prices the internal transfer* and makes feed strategy an economics puzzle, not a checkbox. Straw (from grain harvests, 13-catalog flag) is a separate bedding inventory — needed for cattle/sheep housing comfort (small productivity effect) and pig pen management; a grain farm with no straw harvesting has to buy bedding.
+Feed you grow can be diverted to feed (opportunity cost: sold bushels vs. feed value — market price is the yardstick). Buy commercial when protein specs needed. This *prices the internal transfer* and makes feed strategy an economics puzzle, not a checkbox. Straw (from grain harvests, 13-catalog flag) is collected via the `bale_straw` work order (03) and held as a separate bedding inventory — needed for cattle/sheep housing comfort (small productivity effect) and pig pen management; a grain farm with no straw baling has to buy bedding.
 
 ```
 daily_ration   = base_kg_per_head × phase_multiplier(gestation/lactation/grower)
@@ -89,6 +90,8 @@ Feed inventory drains **¼ of daily need at every world tick** (Morning, Afterno
 ### Discovery & triage (any tick)
 
 Infected animals surface as an **alert the moment the agent is in session** — Morning briefing for overnight developments, or a mid-day phase update when the agent is already acting ("3 pigs coughing, appears flu-like"). The agent chooses within the day:
+
+**Vet economics (published, 13 §rate schedule):** farm call $75; treatment $40–120/head; vaccination $3/head. Vet arrives same window if called during interactive hours; called after noon → next-Morning arrival (a real timing gate).
 
 | Option | Cost | Consequence |
 |---|---|---|
@@ -138,9 +141,11 @@ These surface via `events.json` with `compliance` visibility class and appear in
 | Product | Collection | Perishability | Notes |
 |---|---|---|---|
 | Eggs | `collect_products` (Evening) daily | Days (spoil) | Requires layers + collection labor; constant drip revenue |
-| Milk | Evening collection | ~1–2 days (raw) | Daily; needs cooling structure (barn cooler) or spoilage |
-| Wool | Seasonal shearing task (A/E) | None | Spring shearing window |
+| Milk | Evening collection | ~1–2 days (raw) | Daily; needs cooling structure (barn cooler) or spoilage; **mastitis withdrawal: milk from treated cows dumped 3–7 days** (antibiotic residue) |
+| Wool | Seasonal shearing task (A/E) | None | **Spring shearing window (May–Jun)**, before heat stress; ~2.5–4 kg/ewe; skipped shearing → heat-stress productivity drag |
 | Meat | `send_to_processing` | N/A (ships live) | Processor pickup takes truck availability; payment: at ship (contract) or after grade return (delay) |
+
+- **Broiler phase schedule (published):** starter ration days 0–14, grower 14–28, finisher 28–63 (harvest ~day 63); phase changes are *timed purchases* — miss the window and growth stalls. Multiple batches per year possible (13 §3b).
 
 - Missing collection → product spoils in-place (waste metric).
 - Cold chain: milk/eggs stored without cooler → faster spoilage — structure investment decision.
@@ -165,7 +170,7 @@ daily_cost = Σ herds (ration × feed_price) + housing_upkeep + bedding/litter
 
 ## 8. Pasture & Grazing (sheep/cattle)
 
-- Pasture capacity (acres × forage growth from weather); forage grows in-season, stalls in winter (hay feeding required).
+- Pasture capacity (acres × forage growth from weather); forage grows Mar–Oct on a GDD-driven curve (published shape), stalls in winter (hay feeding required).
 - `move_herd` rotation: resets parasite load on that paddock, allows regrowth — but needs fencing (structure) and labor.
 - Continuous grazing without rotation → overgrazing → pasture degradation (forage ceiling drops; hay need rises).
 

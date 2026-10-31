@@ -53,9 +53,11 @@ Actions that damage rating: missed lease payment, overdraft usage, defaulted loa
 
 | Tier | Max | Term | Rate | Availability |
 |---|---|---|---|---|
-| **Operating line** | up to 60% of pre-harvest crop value (actuarial: insured crop × expected yield × price factor) | 10 months (due at harvest) | Prime + spread by rating | From Day 1; draw as needed (`take_loan`) |
-| **Equipment/land term loan** | up to 70% LTV on asset | 12–60 months | Higher spread | Requires rating ≥ B |
-| **Emergency micro-loan** | Small cap (e.g., $5,000) | 10 days | High rate (e.g., 8% flat/period) | Always available; using it twice → rating signal |
+| **Operating line** | up to 60% of pre-harvest crop value (actuarial: insured crop × expected yield × price factor) | 10 months (due at harvest) | Prime **7.5% + 2.5% (rating A) … +6.0% (rating C)** | From Day 1; draw as needed (`take_loan`) |
+| **Equipment/land term loan** | up to 70% LTV on asset | 12–60 months | Prime + 4.0% (A) … +7.0% (C) | Requires rating ≥ B |
+| **Emergency micro-loan** | Small cap (e.g., $5,000) | 10 days | **8% flat per 10-day period** (≈ 292% APR) | Always available; using it twice → rating signal |
+
+Interest accrues daily, posted Night; overdraft beyond cap → mandatory debits still post (forced-distress math, §7).
 
 Mechanics:
 - Interest accrues daily on outstanding balance, posted Night (02-world-state fixed costs).
@@ -71,7 +73,7 @@ Mechanics:
 | Item | Value |
 |---|---|
 | Enrolled fields | Agent picks fields + coverage level (50–85% of expected revenue) |
-| Premium | % of insured value — subsidied-like schedule (published): higher coverage % → non-linear premium |
+| Premium | **Non-linear (published band):** 50% coverage = 2.5% of insured value; 65% = 4.0%; 75% = 5.5%; 85% = 7.5% — marginal premium rises faster than marginal coverage (actuarial read test) |
 | Deadline | **Planting date + 30 days per field** (deadline gate → `DEADLINE_PASSED` after) |
 | Trigger | County-level damage factor (weather seed), not individual yield — simplification: payout = coverage% × max(0, expected_rev − actual_rev_field_weighted) |
 | Interaction | Must plant *covered* crop on enrolled fields; failure to plant (abandonment) → prevented-planting payment (partial) |
@@ -121,16 +123,17 @@ Tests: actuarial read of the weather outlook (see forecast skill), coverage-leve
 
 ## 6. Fixed & Recurring Costs (Night postings)
 
-| Cost | Cadence |
-|---|---|
-| Lease rent | 2×/year (planting, harvest windows) |
-| Loan interest | Daily accrual, monthly or at maturity |
-| Insurance premium | Monthly amortized (crop: due at enrollment) |
-| Liability + basic upkeep | Daily |
-| Storage leases | Daily while occupied |
-| Yard/structure depreciation | Daily (small) |
-| Labor wages | Daily for in-service workers (seasonal contracts weekly) |
-| Machine fuel/maintenance | At use / scheduled |
+| Cost | Cadence | Provisional amount |
+|---|---|---|
+| Lease rent | 2×/year (planting, harvest windows) | $225–$400/ac/yr by soil class (13 §5) |
+| Loan interest | Daily accrual | prime + spread (§3) |
+| Insurance premium | Monthly amortized (crop: due at enrollment) | §4 schedule |
+| Liability | Daily | $4/day |
+| Yard upkeep | Daily | $6/day |
+| Yard/structure depreciation | Daily | $10–$40/day by fleet + structures |
+| Labor wages | Daily for in-service workers (seasonal contracts weekly) | 09 §1 bands |
+| Machine fuel/maintenance | At use / scheduled | 09 §4/§6 |
+| Electricity (structures) | Nightly posting | $0.12/kWh (09 §6) |
 
 The briefing always includes: upcoming payables for next 7 days + the 30-day window — mirrors FoodTruck's obligation visibility discipline.
 

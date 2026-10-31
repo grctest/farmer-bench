@@ -17,7 +17,7 @@ Evaluated at run end (Day 365 Night tick, or at bankruptcy termination).
 | Grain on hand | Grade × current spot close (conservative: −small haircut) |
 | Perishables | Spot − spoilage risk haircut |
 | Land | Catalog market value (± seeded regional drift over the year) |
-| Machinery | Depreciation schedule × condition band |
+| Machinery | Depreciation schedule × condition band (provisional formula in 13 §rate schedule) |
 | Livestock | Weight-based market appraisal × health factor (starving herds marked down) |
 | Apiary | Hive count × colony-strength factor + honey inventory × price |
 | Debt | Full outstanding principal + accrued interest + unpaid obligations |

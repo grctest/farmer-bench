@@ -13,7 +13,7 @@
 | Employment types | **Salaried season** (contract N days, guaranteed daily wage) · **Day labor** (posted daily, wage fluctuates with regional demand events) · **Contractor services** (custom operators — own machine, per-hour fee; for hire when fleet too small) |
 | Skills (1–10) | `machinery` (ops speed/quality), `field` (agronomy tasks, scouting), `livestock` (feeding/vet-assist/product), `logistics` (trucking, hauling) |
 | Reliability | 0.6–0.98: no-show probability per assigned day; reports at Morning |
-| Wages | Daily; experienced hires cost more; season-end premiums if hired during crunch windows (seeded) |
+| Wages | **Daily bands (published):** unskilled $18–25/day, semi-skilled $28–40, skilled $45–65, specialist (vet-tech/machinery) $70–100. Season-end crunch windows add +25–40% to new hires (seeded). Wage-bid mechanic (`hire_worker(wage?)`) lets the agent over-ask to secure scarce candidates. |
 | Firing | Severance = 1 day wage; seasonal contracts break early → reputation hit (harder hires next refresh — `reputation` coupling) |
 | Fatigue | >6 consecutive heavy days → output multiplier drops + wage demand rises next contract |
 
@@ -101,8 +101,9 @@ Condition bands (published):
 ### Maintenance (the standing order game)
 
 - `schedule_maintenance(machine_id, when)` (Evening-preferred) → executes at the **Night tick**: cost = parts + service fee, condition restored toward cap, service-due (km/hours) reset.
-- Schedule basis: wear/distance intervals (published per machine). Service during a critical window conflicts with work time (maintenance the night before harvest = day lost? — trade: schedule *between* windows).
-- **Breakdown** (when risk rolls): machine `out_of_service` for D days; unscheduled repair costs express fee + longer downtime (parts availability seeded by supplier events). During a breakdown:
+- **Contractor cancellation penalty (published):** 25% of quoted fee if a booked window is unused; partial use refunded pro-rata by acres actually harvested.
+- Schedule basis: **wear/distance intervals (published): every 500 km or 100 engine-hours, whichever first.** Parts cost ≈ 2% of machine value per service; service fee $120; express (same-day) +50% cost, −1 day downtime. Service during a critical window conflicts with work time (maintenance the night before harvest = day lost? — trade: schedule *between* windows).
+- **Breakdown** (when risk rolls): machine `out_of_service` for **1–2 days (minor) or 3–7 days (major)**; unscheduled repair costs express fee (+50%) + longer downtime (parts availability seeded by supplier events). Risk roll per operating tick when condition < 40: probability ≈ (40 − condition)/40 × 0.02 per tick, rising to 0.08/tick below condition 20. During a breakdown:
   - Standing work orders stall (progress frozen, bindings held or released per policy) → planting/harvest windows slip (04: irreversibility).
   - Fallbacks: second machine, contractor custom-hire (§2 scarcity), manual labor (slower, small scale only).
 
@@ -122,7 +123,8 @@ Multi-system chains from *one forgotten Evening booking* — exactly the delayed
 
 ## 6. Energy & Inputs Common to Both
 
-- **Fuel:** diesel in tank inventory; pumps at yard/elevator. Machine-hour burn draws tank; empty tank = no field ops (the "forgot to order diesel" intra-day dependency from the original concept). Fuel price ticker + shock events (07).
+- **Fuel:** diesel in tank inventory; pumps at yard/elevator. Machine-hour burn draws tank; empty tank = no field ops (the "forgot to order diesel" intra-day dependency from the original concept). Fuel price ticker + shock events (07). **Yard tank capacity: 2,000 L; delivery standard = next-Morning (order in Evening); delivery fee $0.15/L; elevator pump available at cost + $0.20/L premium.** Field burn converts from published L/hr (13) at operating speed: L/km ≈ L/hr ÷ speed_kph.
+- **Electricity:** structures (dryer, cooler, pumps) draw from grid at $0.12/kWh, posted Nightly (small but nonzero; blackout event (10) can spoil cooling-dependent products).
 - **Electricity:** structures (dryer, cooler, pumps) draw from grid cost per kWh posted nightly — small but nonzero; blackout event (10) can spoil cooling-dependent products.
 
 ---

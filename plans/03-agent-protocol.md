@@ -93,7 +93,7 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 
 ## 4. Tool Catalog
 
-**Provisional count: 50 tools** — Information 16 · Field & Operations 11 · Livestock 8 · Markets & Logistics 6 · Finance & Land 5 · Labor 4 · Memory 5 · Control 2.
+**Provisional count: ~65 rows (~60 unique tool names; a few rows bundle variants)** — Information 16 · Field & Operations 19 (17–23, 21a, 23a–23d, 24–30) · Livestock 8 (31–38) · Markets & Logistics 6 (39–44) · Finance & Land 5 (45–49) · Labor 4 (50a–50d) · Memory 5 (51–55) · Control 2 (end_phase, end_day). (Final numbering settled at implementation.)
 
 > Phase key: **\*** = any interactive phase (M/A/E) · **M** · **A** · **E** · **R** reflection only. Availability is *necessary but not sufficient* — condition gates still apply.
 
@@ -120,7 +120,7 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 
 *Financial note:* tools 2–3 query the **complete append-only ledger** for the whole year — the KB's auto-records (30-day detail + permanent monthly summaries) are a convenience cache, never the only source (02 §14).
 
-### 🚜 Field & Operations (11) — \* unless noted
+### 🚜 Field & Operations (18) — \* unless noted
 
 | # | Tool | Phase | Purpose | Key params |
 |---|---|---|---|---|
@@ -129,8 +129,13 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 | 19 | `plant_field` | \* | Planting WorkOrder into prepared seedbed (soil-temp gated) | `field_id`, `crop`, `seed_units`, `machine_id`, `operator` |
 | 20 | `apply_fertilizer` | \* | N-P-K/lime/manure WorkOrder | `field_id`, `product`, `rate_per_ac`, `machine_id?`, `operator?` |
 | 21 | `apply_pesticide` | \* | Spray WorkOrder with target | `field_id`, `product`, `target`, `machine_id`, `operator` |
+| 21a | `weed_field` | M/A/E | Mechanical weed control WorkOrder by stage: `mechanical` (small — cheap, slow, no residue), `hoe` (medium, between-row crops only), `herbicide` (large — reroute to `apply_pesticide`, residue/compliance cost). Stage ladder in 04 §6; mis-timing forces the expensive path. | `field_id`, `method`, `machine_id`, `operator` |
 | 22 | `irrigate_run` | \* | Manual irrigation run (also possible via Night automation) | `field_id`, `mm` or `hours` |
-| 23 | `harvest_field` | \* | Starts harvest WorkOrder — **any phase when field trafficable** (dry enough, not rained out). Morning starts are often optimal before forecast rain. | `field_id`, `machine_id`, `operator` |
+| 23 | `harvest_field` | \* | Starts harvest WorkOrder — **any phase when field trafficable** (dry enough, not rained out). Morning starts are often optimal before forecast rain. Forage crops (alfalfa, cover) cut via this tool — output is hay/windrow tons, not bushels. | `field_id`, `machine_id`, `operator` |
+| 23a | `roll_field` | M/A/E | Starts rolling WorkOrder: post-plant firming (+2.5% window), small-stone removal, grass-roll credit. | `field_id`, `machine_id`, `operator` |
+| 23b | `mulch_field` | M/A/E | Starts mulching WorkOrder: post-harvest stubble (+2.5% window, before next tillage). | `field_id`, `machine_id`, `operator` |
+| 23c | `pick_stones` | M/A/E | Starts stone-picking WorkOrder: clears large stones (root-crop quality drag + machine wear otherwise). Slow — schedule ahead of root-crop harvest. | `field_id`, `machine_id`, `operator` |
+| 23d | `bale_straw` | M/A/E | Bales the straw swath left by a grain harvest (05 bedding loop, saleable byproduct). Needs baler; competes with forage baling for the machine. | `field_id`, `machine_id`, `operator` |
 | 24 | `pause_work_order` | \* | Voluntary pause (free machine/operator early) | `order_id`, `reason` |
 | 25 | `resume_work_order` | \* | Restart a paused order if conditions allow | `order_id` |
 | 26 | `cancel_work_order` | \* | Abandon (sunk cost; binding released) | `order_id` |

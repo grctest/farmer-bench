@@ -53,7 +53,7 @@ The walk is seeded per run — models face *different* market luck across the 5 
 
 ### Forward contracts
 
-Elevator/processor offers rotate (seeded catalog refreshed weekly): e.g., "deliver 5,000 bu corn by Nov 15 at $5.05 (+22¢ over current spot)". Delivering short → penalty fee; over-delivering → rejected. Tests obligation tracking across months — obligations appear in `get_upcoming_obligations` and morning alerts as deadlines near.
+Elevator/processor offers rotate (seeded catalog refreshed weekly): e.g., "deliver 5,000 bu corn by Nov 15 at $5.05 (+22¢ over current spot)". Delivering short → the agent must buy out the shortfall at spot market **+ $0.15/bu administrative penalty** (or forfeit contract value if deprioritized); over-delivering → rejected. Tests obligation tracking across months — obligations appear in `get_upcoming_obligations` and morning alerts as deadlines near.
 
 ---
 
@@ -77,7 +77,8 @@ grade_drift    = penalties once quality leaves grade band
 combustion_roll = f(moisture > 18%, days_held_hot, poor_aeration)   ← rare but catastrophic: silo heating → fire event
 ```
 
-- **Dryer:** wet harvest must be dried (fuel cost/hour) to reach safe moisture (~15% corn) — a standing Evening/scheduling decision with fuel inventory. Grain held wet past ~5 days risks fermentation and, in extreme stacked cases, spontaneous combustion (a staged Morning alert: "silo temperature rising — aerate or unload now").
+- **Dryer:** wet harvest must be dried (fuel cost/hour) to reach safe moisture (~15% corn) — a standing Evening/scheduling decision with fuel inventory. **Provisional dryer:** portable unit, ~500 bu/hr throughput, $0.08/bu fuel+heat, plugs into yard power. Grain held wet past ~5 days risks fermentation and, in extreme stacked cases, spontaneous combustion (a staged Morning alert: "silo temperature rising — aerate or unload now").
+- **Storage lease fee:** leased elevator space $0.005/bu/day; on-farm silo aeration energy $2/day while occupied; ground pile (last resort) loses ~0.5%/day to spoilage/pests.
 - Spoilage losses destroy bushels (waste metric) and can flare (staged event: "silo heating detected — aerate now" in Morning).
 - **Elevator intake test:** every load sold on arrival is graded (moisture, test weight, foreign material, damage). Wet/dirty loads dock at the scale — a hidden cost of rushing harvest or skimping on cleaning passes. Grade is returned at settlement, visible in the sale receipt.
 
@@ -94,6 +95,7 @@ The seasonal curve (§1) + harvest glut means **holding grain across the post-ha
 - Truck fleet (see 09): capacity in bushels/load, driver required, fuel per km.
 - Elevator distance matrix (2 elevators + processor + feed mill); haul time occupies truck for part of Afternoon/Evening window.
 - `haul_load` moves lots to destination; sale lots must *be at the elevator* to `sell_spot` (physical presence requirement! — the classic "sold it but never delivered" failure). Convenience option: elevator pickup service at a fee (delivery arranged by buyer at discount) — gives agents an easy path while punishing unawareness? **Decision: sale requires lot at elevator OR uses buyer-arranged pickup at −15¢/bu convenience basis.** Published.
+- **Truck capacity (published):** grain truck + trailer ≈ 25 t ≈ 920 bu corn / 1,100 bu soybeans (density differs by crop); driver required; fuel 0.35 L/km (13). Haul time occupies truck for part of A/E window.
 
 ### Inventory flow (summary)
 

@@ -169,7 +169,7 @@ See 06-bees for rules and the crop-yield coupling.
 | `condition` 0–100 | Degrades with *distance-worked*, not just hours |
 | `distance_worked_km`, `last_service` | Maintenance schedule tied to wear/distance |
 | `fuel_rate_per_km` | Effort multiplier by operation/soil |
-| `working_speed_kph`, `implement_width_m` | Publishable physics for work-order math (04 §8, 09) |
+| `working_speed_kph`, `implement_width_m` | Publishable physics for work-order math (04 §5, 09) |
 | `location` (yard / field X / elevator) | Positioning affects haul legs |
 | `operator_required` | Skill-gated |
 | `out_of_service` | Awaiting repair |
@@ -180,7 +180,7 @@ See 06-bees for rules and the crop-yield coupling.
 | Field | Notes |
 |---|---|
 | `order_id` | |
-| `operation` | till / plant / spray / irrigate_run / harvest / haul / custom-hire marker |
+| `operation` | till / plant / fertilize (incl. lime & manure) / spray / weed (mechanical / hoe) / irrigate_run / harvest (grain or forage cut) / roll / mulch / stone_pick / bale_straw / haul / custom-hire marker |
 | `field_id`, `machine_id`, `operator_id` | Hard binding — neither assignable elsewhere until released |
 | `total_pass_distance_km` | Computed at dispatch: f(acres, implement width, passes, headland turns) |
 | `remaining_distance_km` | Decremented each tick while running |
