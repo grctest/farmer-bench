@@ -1,0 +1,51 @@
+# FarmBench — Planning Documents
+
+Design documentation for a farming benchmark for AI agents: a farming equivalent of [FoodTruck Bench](../foodtruckbench/), deterministic and seed-based so model comparisons are fair. **Planning stage only — no engine code yet.**
+
+*(Former working name "AgriBench" was dropped — the name is taken.)*
+
+## Locked Design Decisions
+
+| Decision | Choice |
+|---|---|
+| Daily structure | **4-phase days** as *time blocks* (Morning → Afternoon → Evening → Night) — **not** activity menus. World **ticks at every phase end**, Night included |
+| Agent I/O | **JSON tool calls** + free-text **scratchpad/KV memory** (FoodTruck Knowledge Base pattern) |
+| v1 scope | **Crops, livestock, and bees** (forestry removed — timber is a multi-decade asset, invalid in a 365-day run) |
+| Run length | **One full crop year** (365 days, Day 1 = March 1) |
+| Field operations | **Multi-day work orders** with real pass-distance/speed/fuel physics; machines & operators bound until done or weather-paused; harvest startable in any phase when the field is trafficable |
+| Yield formation | **Daily quality integral** from planting to harvest — every day's weather and management is scored, not a one-shot end formula |
+| Openness | **Open source code, hidden evaluation seeds** |
+| Sessions | Fresh context per day: system prompt + Knowledge Base + briefing |
+| Determinism | Seeded named RNG streams; same seed ⇒ same weather/events/markets |
+| Stack | Python 3.11+, FastAPI, Pydantic, SQLite, Docker |
+| Primary metric | Final Net Asset Value (NAV); 5 runs per model, median selected |
+| Baselines | **No published scripted floor** — the leaderboard ranks AI models against each other; rule-based drivers are internal lifecycle/regression tests only (14) |
+
+## Document Index
+
+| # | File | Contents |
+|---|---|---|
+| 00 | [overview.md](00-overview.md) | Vision, what it tests (incl. transferred agronomic knowledge), design principles, scope (no forestry), comparison to FoodTruck Bench, openness policy, success criteria |
+| 01 | [game-loop.md](01-game-loop.md) | Calendar; phases as time blocks; **world tick at every phase end**; multi-day work orders; session architecture; delay/omission costs; worked example with harvest weather-window |
+| 02 | [world-state.md](02-world-state.md) | Complete domain model: land, soil, crops (with quality integral), herds (per-tick feed), apiary, **WorkOrder entity**, machines, finance, markets, weather, events; KB with 30-day detail + permanent monthly P&L + full-year queryable ledger |
+| 03 | [agent-protocol.md](03-agent-protocol.md) | Observations/briefings, tool-call contract, error codes, round budgets, **~50-tool catalog** (most tools available any interactive phase), work-order tools, `book_contractor` scarcity, memory system, prompt outline |
+| 04 | [agronomy.md](04-agronomy.md) | Crop lifecycle, per-tick GDD, soil N-P-K/OM/erosion, fertilizer, irrigation; **field-operation physics** (pass-distance, speed, trafficability); **daily quality integral** yield formation; harvest mechanics; strategy tensions (incl. early contractor booking) |
+| 05 | [livestock.md](05-livestock.md) | Herds, per-tick feeding (¼ ration/tick, can empty mid-day), disease/vet (any tick), breeding (parturition any tick), products, pasture, cross-system couplings |
+| 06 | [bees.md](06-bees.md) | Apiaries, colony dynamics per tick, pollination yield hooks, honey, bee-specific events *(forestry removed)* |
+| 07 | [markets-logistics.md](07-markets-logistics.md) | Spot price factor model, spot/limit/futures/forward sale paths, storage & carry trade, hauling, livestock product markets, input supply |
+| 08 | [finance-land.md](08-finance-land.md) | Buy vs lease land, credit tiers & loans, insurance, USDA-style grant documents with traps, fixed costs, bankruptcy rules |
+| 09 | [labor-machinery.md](09-labor-machinery.md) | Labor market, **work-order dispatch & binding**, distance-based wear, maintenance/breakdown chains, **custom-hire contractor scarcity market** |
+| 10 | [weather-events.md](10-weather-events.md) | RNG stream architecture, weather generator, forecast information design, black-swan event catalog (30+), determinism & hidden seeds |
+| 11 | [scoring.md](11-scoring.md) | NAV definition (incl. apiary), secondary metrics (yield efficiency = season-long integral), bankruptcy, adaptability rating, 5-run median protocol, leaderboard columns, fairness guarantees, internal lifecycle drivers |
+| 12 | [architecture.md](12-architecture.md) | Package layout (`farmbench/`), tick execution flow, FastAPI surface, SQLite schema, determinism checklist, artifacts/replay, Docker blueprint, implementation order |
+| 13 | [content-catalogs.md](13-content-catalogs.md) | Provisional data: Central Iowa region, 12 crops, 6 livestock species, equipment fleet, parcels, suppliers, contractor market, events file |
+| 14 | [lifecycle-roadmap.md](14-lifecycle-roadmap.md) | **Lifecycle-test drivers (internal only — not leaderboard)**, validation/trust program, cost budget, roadmap (Hard Mode, multi-agent), open-questions backlog |
+
+## Reading Order
+
+Start with **00** (vision) → **01** (loop/ticks/work orders) → **03** (agent's view) → **04** (agronomy + yield integral); **05–10** are the system rules (any order); **11–12** are measurement and machinery; **13–14** are data and plans.
+
+## Status
+
+- Planning docs drafted: 15 files (06 renamed from forestry-bees → bees; forestry removed throughout).
+- Next steps: read-through, resolve the open-questions backlog in [14 §5](14-lifecycle-roadmap.md), then begin engine skeleton per [12 §10](12-architecture.md).

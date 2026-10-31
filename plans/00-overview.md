@@ -1,0 +1,109 @@
+# 00 — Overview & Design Principles
+
+**Name:** FarmBench ("AgriBench" was rejected — name taken)
+**Status:** Planning draft — v1 concepts
+**Related:** Inspired by and structurally modeled on FoodTruck Bench (reference pages in `foodtruckbench/`).
+
+---
+
+## What This Benchmark Is
+
+FarmBench is an AI benchmark in which an autonomous language-model agent runs a working farm for one simulated crop year. The agent starts with capital and an empty shed, and must make every decision itself: what to plant, which land to take, how to feed and breed livestock, when to harvest, when to sell, how to hedge, whom to hire, and how to survive the weather.
+
+It is the farming equivalent of FoodTruck Bench — same genre (long-horizon business/agentic simulation, deterministic seed-based world, leaderboard by net worth) — but scaled from a 30-day food truck to a 365-day, four-phase-per-day agricultural operation.
+
+## Why Farming
+
+Standard benchmarks measure whether a model *knows* things. FarmBench measures whether a model can **act consistently over long horizons under uncertainty**, where:
+
+- **Feedback is delayed.** A fertilizer decision on Day 12 shows up in yield around Day 150. Models must hold plans across months and notice when early assumptions were wrong.
+- **State is multi-variable and interdependent.** Soil nitrogen, moisture, equipment condition, animal feed, cash flow, weather forecasts, and futures prices all interact. Optimizing one in isolation loses money.
+- **Some mistakes are irreversible.** Missed planting windows, dead animals, spoiled grain, foreclosed land, and degraded soil do not undo themselves.
+- **The world does not wait.** Livestock eat every day whether or not the agent acts. Crops advance through growth stages on their own schedule.
+- **Black-swan events force replanning.** Frost, disease outbreaks, and price shocks invalidate standing strategies mid-run.
+
+Farming is also *cheap to simulate*: it is well documented in real agronomy — growing degree days, N-P-K soil budgets, feed conversion ratios, commodity futures — so the world can be built from honest formulas over tabular state rather than a heavy game engine.
+
+## What It Tests (Cognitive Skills)
+
+| Skill | Where it appears |
+|---|---|
+| Long-horizon planning | Crop selection, land commitments, debt schedules, multi-month cash-flow |
+| Delayed credit assignment | Tracing yield/quality (daily integral) outcomes back to planting-season decisions |
+| Intra-day dependency management | Ordering diesel so tractors run tomorrow; feed running out mid-day |
+| Emergency triage | Mid-day interruptions (sheep labor, machine failure); re-planning the whole day |
+| Weather-window timing | Harvesting in the only dry Morning before a rain week; multi-day work orders |
+| **Transferred agronomic knowledge** | Planting-date judgment, crop weather sensitivities, trafficability — the engine publishes mechanics, not answers |
+| Risk hedging | Spot sell vs. store vs. futures; insurance and grant eligibility |
+| Instruction precision | Binding machines/operators to specific fields; work orders that run for days |
+| Document reasoning | Parsing grant/subsidy/compliance text to qualify for payments |
+| Irreversible-risk management | Soil degradation, herd health, bankruptcy thresholds |
+
+## Core Design Principles
+
+1. **Deterministic world, hidden seeds.** Same seed ⇒ same weather, events, market path, and NPC rolls. The engine and its formulas are open source; evaluation seeds are not published, so models cannot be trained against specific run conditions. *(Decision: open code, hidden seeds.)*
+2. **Identical conditions for every model.** Same system prompt, same tools, same starting state, same seeds for every model under evaluation. No prompt tuning, no hints, no human intervention mid-run.
+3. **Structured actions, unstructured memory.** All world-changing operations are validated JSON tool calls (Pydantic-checked); the agent's own notes are free text — a Knowledge Base it builds itself, exactly as in FoodTruck Bench.
+4. **Fresh session per day.** Each day begins with a clean conversation: system prompt + Knowledge Base + briefing. Tests reasoning, not context-window endurance.
+5. **The agent doesn't know the finish line.** No countdown, no "days remaining." The farm behaves as if it goes on forever; the harness simply stops at Day 365.
+6. **Failure is data.** Bankruptcy, collapse, and ruin are valid, recorded outcomes — included on the leaderboard. They are often the most informative runs.
+7. **Scripted agents are for lifecycle testing, not leaderboard floors.** Simple rule-based drivers exist to exercise the full 365-day loop cheaply (no tokens) and regression-test the engine — not as a published "beat the script" bar. The leaderboard ranks AI models against each other.
+8. **Full audit trail.** Every run produces day logs, checkpoints, conversation history, and metadata so any result can be replayed decision-by-decision.
+
+## Scope of v1 (Standard Mode)
+
+**Everything — crops, livestock, and bees** (forestry removed: timber is a multi-decade asset, invalid in a 365-day run), over **one full crop year** with **four phases per day**.
+
+- **Crops:** seasonal planting → growth (GDD-driven, daily quality integral) → harvest via multi-day work orders → storage/sale, with soil stewardship effects visible within the same year.
+- **Livestock:** per-tick feeding, health, breeding, products (eggs/milk/wool/meat), processing logistics — events (lambing, disease) can fire any tick.
+- **Bees:** hive health and pollination contracts that feed back into crop yields, plus honey as a saleable good.
+- **Markets:** spot prices, futures/hedging, silo storage with holding costs and spoilage risk; seasonal custom-hire (combine) scarcity.
+- **Finance:** land purchase vs. lease, loans, crop insurance, USDA-style grant documents, compliance.
+- **Labor & machinery:** hiring, multi-day work-order dispatch (real pass-distance/speed/fuel physics), maintenance, breakdowns.
+
+Out of scope for v1 (roadmap): multi-agent teams, human leaderboard parity tooling, Hard Mode modifiers, multi-year runs.
+
+## Comparison to FoodTruck Bench
+
+| Dimension | FoodTruck Bench | FarmBench (planned) |
+|---|---|---|
+| Duration | 30 days | 365 days |
+| Daily structure | Morning decide → simulate → reflect (3 steps) | 4 phases/day (time blocks, not activity menus); world ticks at every phase end, Night included |
+| Starting capital | $2,000 | $100,000 (provisional) |
+| Primary metric | Net worth (cash + inventory) | Net asset value (NAV) |
+| Demand model | 12-factor multiplicative | Commodity price + livestock product model (factor names published, coefficients private) |
+| Determinism | Seed-based (default 42) | Seed-based, **seeds hidden in evaluation** |
+| Engine | Closed source | **Open source code, hidden eval seeds** |
+| Tools | 34 + 5 reflection | To be cataloged (estimated ~40–50 across phases) |
+| Memory | Knowledge Base (scratchpad + KV + rolling records) | Same pattern, farm-flavored |
+| Runs per model | 5, median by net worth | 5, median by NAV |
+| Baseline | Rule-based scripted agent (floor) | **No published baseline** — rule-based drivers used internally only for engine lifecycle/regression testing |
+
+## Openness Policy (Decision Record)
+
+**Chosen: open code, hidden seeds.**
+
+- **Published:** engine source, system prompt template, tool schemas, scoring formulas, factor *names*, content catalogs (crops/animals/equipment), methodology, full results.
+- **Withheld:** evaluation seed list, per-run seed schedule.
+- Rationale: reproducibility and research usefulness demand open code; fairness across time demands that trainers not know the exact weather/event sequences the model will face. Seed secrecy prevents memorizing "the flood happens on Day 88," while open code lets anyone verify the math.
+
+Trade-off acknowledged: a determined party could reverse-engineer likely seed ranges or overfit to the *distribution* of events. Mitigation: large seed space, hidden per-run seeds, and periodic seed-pool rotation without engine changes.
+
+## What We Are Explicitly Not
+
+- Not a 3D/visual farming game. No graphics — text + JSON only.
+- Not a pure strategy puzzle with an optimal solution. Weather and markets ensure distributional outcomes.
+- Not a closed-book trivia test of farming facts. The engine publishes *mechanics* (GDD, stages, trafficability, replacement rates) but **does not spoon-feed agronomic judgment** — deciding when to plant given a cold soil temp and a frosty forecast, or how a heat wave will hit a crop at flowering, is knowledge the model must **bring from its own training and apply**. The test is what it *does* with that knowledge under uncertainty.
+- Not micro-turn twitch gameplay. Decisions are deliberative; phases structure *time*, not reflexes, and world processes (feed draw, growth, work orders) advance at every tick — not on a fixed "Night only" schedule.
+
+## Success Criteria for v1
+
+1. Five independent seeds produce materially different but fair runs (no seed is a guaranteed win/loss).
+2. Frontier models separate meaningfully from weaker models across the season.
+3. Runs are replayable bit-for-bit from checkpoints (validated by internal lifecycle-test drivers, which also confirm every subsystem reaches end-of-year without deadlock on all golden seeds).
+4. Cost per full run is tractable (target: an order of magnitude above FoodTruck per run, offset by budgeting fewer repeats in early seasons).
+5. No model can trivially "game" the loop (e.g., by never engaging a subsystem) without a NAV penalty — verified by the lifecycle drivers.
+
+---
+
+*Next: [01-game-loop.md](01-game-loop.md) — calendar, phases, and the per-day session structure.*

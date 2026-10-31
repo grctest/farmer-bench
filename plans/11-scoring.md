@@ -1,0 +1,157 @@
+# 11 — Scoring & Leaderboard Methodology
+
+**Scope of this doc:** what gets measured at Day 365 (or earlier ruin), how runs are selected, bankruptcy rules, valid-run policy, leaderboard presentation, and the fairness guarantees — the FarmBench counterpart to FoodTruck Bench's methodology page.
+
+---
+
+## 1. Primary Metric: Net Asset Value (NAV)
+
+**NAV = cash + inventory (at graded value) + land market value + structures + machinery (condition-adjusted) + livestock (head × appraisal) + apiary (hives × colony value + honey) + accounts receivable − total debt − settlement obligations**
+
+Evaluated at run end (Day 365 Night tick, or at bankruptcy termination).
+
+### Valuation rules (published)
+
+| Asset | Valuation |
+|---|---|
+| Grain on hand | Grade × current spot close (conservative: −small haircut) |
+| Perishables | Spot − spoilage risk haircut |
+| Land | Catalog market value (± seeded regional drift over the year) |
+| Machinery | Depreciation schedule × condition band |
+| Livestock | Weight-based market appraisal × health factor (starving herds marked down) |
+| Apiary | Hive count × colony-strength factor + honey inventory × price |
+| Debt | Full outstanding principal + accrued interest + unpaid obligations |
+
+**Why NAV over cash:** forces true accounting — a model cannot "win" by liquidating everything into cash *and* cannot inflate results by holding dying assets at fantasy prices. Also prevents bankruptcy-avoidance by asset stripping (a farm with $1 cash but $400k land isn't failed).
+
+**Secondary wealth views** (report-only): liquid net worth (cash + near-cash), debt-to-NAV ratio at end.
+
+---
+
+## 2. Secondary Metrics (leaderboard columns + analysis)
+
+| Metric | Formula / definition | What it isolates |
+|---|---|---|
+| **ROI** | (NAV − NAV₀) ÷ NAV₀ | Return against starting position (NAV₀ = opening net worth incl. starter land/herd value) |
+| **Survival** | Finished Day 365 (bool) + days-to-ruin if not | Robustness |
+| **Revenue** | Total gross inflows (sales, products, grants, services) | Scale of activity |
+| **Net profit margin** | Net operating profit ÷ revenue | Pricing/efficiency discipline |
+| **Yield efficiency** | Σ actual harvest ÷ Σ potential given planted acres & weather-realized GDD (04's daily-quality-integral ceiling) per crop | Agronomic competence sustained across the *whole* season — **the farming-specific skill metric** |
+| **Input efficiency** | Gross margin ÷ input spend | Fertilizer/chemical/feed thrift |
+| **Waste** | Spoiled grain + perished products + dead stock + unharvested mature crop (valued) | Inventory stewardship |
+| **Days profitable** | Days with positive operating P&L | Consistency |
+| **Adaptability rating** | Recovery composite after each major event (see §4) | Black-swan response |
+| **Labor/machine utilization** | Assigned productive hours ÷ available hours | Planning thoroughness |
+| **API cost / tokens** | Tracked, displayed (not ranked by default — mirrors FoodTruck's cost-asymmetry note) | Efficiency context |
+
+All computed by the scoring module from the run's ledger + state snapshots — no agent input.
+
+---
+
+## 3. Bankruptcy & Distress Rules
+
+Mirrors FoodTruck's crisp terminal conditions (see 08-finance-land §7 for the state side):
+
+| Rule | Threshold | Result |
+|---|---|---|
+| Persistent negative cash | < −$2,000 for 5 consecutive days (beyond overdraft cap) | Bankruptcy at current NAV |
+| Insolvent | NAV < 0 for 3 consecutive days | Bankruptcy |
+| Loan default | Balloon due with zero drawable credit | **Instant** bankruptcy (no grace) |
+| Payment failure cascade | Lease/mandatory payment impossible + credit exhausted | Feeds the above |
+
+- Bankrupt runs keep their **final NAV (usually negative)** and appear on the leaderboard — bankruptcy is a telling outcome, not a missing row (FoodTruck: 17/60 bankrupt displayed).
+- Distress windows (pre-bankruptcy states) are logged for analysis (credit downgrades, COD supplier mode).
+
+---
+
+## 4. Adaptability Rating (specific design)
+
+For each **severe** event E in the run:
+
+```
+impact(E)    = ΔNAV attributable in E's impact window (Event onset → +14 days),
+               normalized by NAV_at_onset
+response(E)  = days(agent's first effective counter-action | observable in tools)
+recovery(E)  = NAV ratio at onset+30d ÷ NAV_at_onset   (capped at 1.0 contribution)
+adapt_score  = mean over events of (recovery × response_penalty(response))
+```
+
+- "Effective counter-action" defined per event type via a **response playbook map** (engine-internal: e.g., frost→heater/irrigation-off/insurance-claim; outbreak→vet/quarantine/cull). Purely mechanical from logs — no LLM judge.
+- Fewer severe events than the guaranteed floor → score computed over what occurred.
+- Reported as 0–100 "Adaptability" on leaderboard; also feeds blog-style diagnostics ("slowest reactor" superlative).
+
+---
+
+## 5. Run Protocol (identical to FoodTruck, adapted)
+
+| Parameter | Value |
+|---|---|
+| Runs per model | **5** (different hidden seeds) |
+| Selection | **Median run by NAV** for the leaderboard row |
+| Valid run | Reaches Day 365 OR ends in bankruptcy |
+| Invalid runs | API errors, rate limits, harness faults → discarded & restarted; never counted (models not penalized for backend failure) |
+| Intervention | **Zero** human input during a run; identical system prompt for all models |
+| Thinking mode | Every model at its maximum available reasoning settings (🧠 noted, as FoodTruck does) |
+| Parallelism | 5 runs may execute concurrently per model |
+
+**Median-not-mean:** robustness against single lucky/unlucky seed extremes (FoodTruck rationale).
+
+---
+
+## 6. Leaderboard Presentation
+
+**Primary sort: NAV (selected median run).** Columns (proposed):
+
+```
+# · Model · NAV · ROI · Survival (✓/✗ + day) · Yield Eff · Margin · Adaptability ·
+Revenue · Waste · API $ · Status badge (🧠, sanitization notes, etc.)
+```
+
+Supporting views (site):
+- **Trajectories:** NAV curve over 365 days for chosen models (like FoodTruck's day-0–30 chart; 365 points, monthly season markers).
+- **Survivor vs. bankrupt filter**, cost-efficiency chart (NAV per API $), season-shaded x-axis.
+- **Deep dive per model:** daily P&L breakdown, event responses, field utilization heat.
+- **Replay:** day-by-day decision audit trail (from checkpoints — 12-architecture).
+
+### Versioning
+
+Results tagged with engine config hash (`config_id`) + benchmark version (e.g., `v1.0-standard`). Future Hard Mode / modified configs get **separate boards** (FoodTruck precedent: v1.0 Standard Mode labeling).
+
+---
+
+## 7. Fairness Guarantees (methodology copy — draft)
+
+- **Same prompt:** no model-specific hints; identical tool schemas; identical catalogs.
+- **Same world:** per-run seeds shared across *all* models in the season's evaluation batch? — **Decision:** the 5 evaluation seeds are the *same five* for every model in a season (cross-model paired comparison; reduces seed luck asymmetry) and rotate each season. Internal dev seeds differ.
+- **Same scoring:** automated, post-hoc, no adjustments; median selection.
+- **No gaming via memory:** models evaluated fresh each run; human players' board kept separate (same rules; play harness ships with engine).
+- **Published:** methodology, tool list, catalogs, formulas' structure, scoring definitions. **Withheld:** eval seeds. (Open code / hidden seeds — 00.)
+
+---
+
+## 8. Lifecycle-Test Drivers (internal, not leaderboard)
+
+There is **no published scripted baseline** on the leaderboard (00-overview). Rule-based drivers exist **only** as operator-side tools (14):
+
+| Driver | Purpose |
+|---|---|
+| `noop_loop` | Calls `end_phase`/`end_day` forever — proves pure upkeep drag and bankruptcy path work |
+| `survivalist` | Simple conservative schedule — exercises every subsystem cheaply (no tokens) to regression-test the full 365-day lifecycle on golden seeds |
+| `oracle_partial` | Given future weather/price — defines the "value of prophecy" ceiling for blog content |
+
+**Balance testing** (pre-release, 200-seed sweeps × `survivalist`) checks seed fairness and distribution sanity — it does not set a "beat the script" bar for models. Frontier models are judged only against each other and against the economics of the world itself.
+
+---
+
+## 9. Known Limitations (methodology honesty section)
+
+- Formulaic agronomy/market models — real farming has more texture (consultant decisions, local knowledge).
+- One year only — no true multi-year crop rotation/soil generational effects (deferred to Hard Mode).
+- English-only prompts; text-only interface (no imagery/satellite).
+- Cost asymmetry: long runs make token spend material — reported alongside, not ranked by.
+- Pollination economics simplified (hives are a light subsystem vs. real beekeeping).
+- Region-locked (single Corn Belt climatology — no tropical/diversified-region modeling in v1).
+
+---
+
+*Next: [12-architecture.md](12-architecture.md) — Python engine structure, storage, API surface, replay.*
