@@ -99,6 +99,37 @@ combustion_roll = f(moisture > 18%, days_held_hot, poor_aeration)   ← rare but
 - **Mycotoxins:** drought stress and late/wet harvest can raise aflatoxin/vomitoxin risk. The elevator may dock, blend or reject the load; a rejected load must be re-routed (feed use, blending, or disposal). Add a `grain_quality_test` result alongside moisture, and let the agent decide whether to test before committing a contract delivery.
 - **Quality specs on contracts:** forward contracts can specify moisture/test weight/foreign material. A load that misses spec can be rejected or discounted even if the bushel count is right — obligations are not just quantity.
 
+### Elevator grading, discounts and scale tickets
+
+Every delivery generates a **scale ticket** (gross, tare, net weight, sample moisture, test weight, damage, foreign material, DON/aflatoxin when tested). The ticket, not the farmer's estimate, drives payment and is the document used for insurance and tax.
+
+| Item | Rule (published tables; values in `markets.json`) |
+|---|---|
+| Base grade | US No. 2 corn: 15% moisture, 54 lb/bu test weight (soybeans 13%, 56 lb/bu); other crops per catalog |
+| Moisture shrink | Above base, grain is shrunk (≈1.2–1.4% weight per point for corn) **plus** a drying charge (¢ per point per bushel); both are deducted on the ticket |
+| Test weight | Discount per lb below base; heavy discounts under 49–50 lb for corn |
+| Damage/foreign material | Discount schedules by percent; heat damage and sprout damage have stricter limits |
+| Toxins | DON above ~2 ppm and aflatoxin above 20 ppb (food/feed limits) trigger severe discounts or rejection; separate loads may be directed to a feed or ethanol buyer at a reduced price. Testing is by the elevator; farm tests (`soil_test` kind `grain`) predict but do not bind |
+| Weights | Truck scale certified; weight disputes handled by `file_report`; different elevators have different dockage and drying schedules |
+| Hours and queues | Elevators close on Sundays/holidays during off-peak, open extended hours in harvest; queues of 15–90 min at the peak; piling, a dryer breakdown or a plant outage closes intake for days; trucks idle during waits and the combine may stop |
+| Basis and bid | Quoted per elevator, per delivery month; the basis widens at harvest and narrows into spring; ethanol plants and river terminals offer different bids; the gap is the haul arbitrage |
+| Settlement | Cash on delivery (settle same or next business day), deferred payment (tax management), price-later (open price, fee), HTA, basis contract, minimum-price contract, forward contract; each has a counter-party credit risk and a roll or storage fee |
+
+### Drying and aeration
+
+- **On-farm dryer:** throughput (bu/h and points removed) is the limiting resource at harvest; **LP gas** is the fuel (~0.02 US gal per bushel per point of moisture for typical dryers; price spikes at harvest; delivery lead time; tank levels). Running out of LP stops drying; wet corn waits in a wet-holding bin with a short safe-storage life.
+- **Bin aeration:** fans move air to bring grain to the equilibrium moisture content for the season. Corn is safe at about 15% moisture into spring, 13–14% over summer, soybeans at 13% (11–12% summer); the engine tracks bin temperature and moisture cables so a hot spot is detectable.
+- **Spoilage chain:** a wet or warm layer forms a hot spot → crusting → mould/heat damage → insect infestation (e.g., grain beetles, weevils, moths) → lot-level grade collapse and mycotoxins. Preventive tools: clean the bin before filling (sanitation), spread grain with a core removed, cool in autumn then run fans on cold nights, remove the peaked core, regularly check cables/probe, fumigate or turn grain when needed, and sell before warm weather.
+- **Bin-entry hazard:** entering a bin to break a crust or clear a bridge risks engulfment; the safe action is a remote tool or a rope/spotter protocol. Mis-assigned bin entry is an injury event with severe consequences (09 §8).
+- **Grain-dust and dryer fire:** see the event catalog (10 §4).
+
+### Marketing realities the model must expose
+
+- A **marketing plan** (target price points, share of expected production sold before planting, at harvest, and in storage) is a decision the agent is expected to write; the KB shows its history. Selling in increments is scored against the realised price range (11).
+- Pre-harvest forward sales are bounded by expected yield; **selling more than is produced** (short crop) incurs a buy-back or default penalty. Production risk and price risk are not independent: in a drought price rises while yield falls, which is the reason crop insurance (RP) uses harvest price.
+- Futures hedges carry margin calls and basis risk; the roll to the next contract and carrying charges are modelled; unhedged storage earns the basis improvement and carry only if the grain survives.
+- Contract and counterparty types are in the crop-specific channel table above. Delivery failure, quality rejection and counter-party default are separate failure modes.
+
 ### Why storage matters economically
 
 The seasonal curve (§1) + harvest glut means **holding grain across the post-harvest dip to sell into winter/spring strength is the market-timing core game** — while every day of storage burns a little cost and risks a lot if conditions are wrong. Futures let the agent *pre-sell* (short hedge) while keeping physical — sophistication ceiling for top models.

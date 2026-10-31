@@ -149,6 +149,13 @@ Full candidate list, sizing, dependencies and promotion criteria live in [16-har
 | 38 | Engine RNG: counter-based blake2b streams vs stateful PRNG | Counter-based (17 §4.4, D1) |
 | 39 | Harness context policy: deterministic truncation vs model-managed summaries vs optional memory tool | Deterministic truncation for v1 (17 §8, D8); memory-tool variant is a separate ruleset |
 | 40 | Python version and dependency manager | Python 3.12, `uv` (17 §1) |
+| 41 | Insurance fidelity | RP/YP/SCO with APH, final planting dates, prevented planting and notice clocks (08 §4); subsidy and premium figures to be verified against RMA (18 M2-14) |
+| 42 | Tax fidelity | Cash-basis timing, estimated payments, prepay/deferral and Section 179 only; no full return (08 §6) |
+| 43 | Crop-share leases | Included in v1 alongside fixed cash and flex leases (08 §2) |
+| 44 | Realities register governance | 19 is the master list; CI matrix `scripts/realities_matrix.py` fails on empty cells (18 M8-11) |
+| 45 | Ancillary income scope | Off-farm work, custom work and rentals are in v1 with per-phase caps (08 §5) |
+| 46 | Upkeep ledger fidelity | Deferral and debt model in v1 (09 §10); chore-level hours are rolled into a reserve |
+| 47 | Programme catalog breadth | Extended catalog (08 §5 A–F) in v1; all figures `estimate` until sourced |
 
 ---
 
@@ -168,8 +175,16 @@ Acceptance list for the engine. Each row must have a tool, a phase path, a time/
 - [ ] Maintain/repair structures, tile, fence, waterers
 - [ ] Plan rotation, cover crops, forage inventory
 - [ ] Hedge/contract future production; review storage
-
-### Spring
+- [ ] **By Day 15 (Mar 15):** choose insurance plan, coverage, unit structure; verify approved yield; confirm lease installments and notices
+- [ ] Choose hybrid/variety RM, traits, seed treatment; order before sell-out; check germination
+- [ ] FSA enrolment (ARC/PLC election); update base-acre and farm-number records
+- [ ] Write the marketing plan and record it in the KB
+- [ ] Review road restrictions and delivery lead times for the thaw period
+- [ ] Safety plan: briefings, PPE, bin-entry protocol, emergency plan; applicator licence valid
+- [ ] Review programme windows (cost-share ranking dates, CRP, state cover-crop pool, FSA credit options); read documents; check stacking
+- [ ] Decide on ancillary income: off-farm hours, custom work, rentals; check peak-season conflicts
+- [ ] Review upkeep ledger and winter overhaul list; clear deferred debt before peak
+- [ ] Livestock: record livestock and bee counts for disaster-programme evidence; set vet relationship and feed directives
 - [ ] Tillage / no-till / strip-till; manage residue
 - [ ] Apply lime, P/K, manure; incorporate
 - [ ] Plant with correct population/depth/seed SKU; calibrate planter
@@ -211,12 +226,14 @@ Acceptance list for the engine. Each row must have a tool, a phase path, a time/
 - [ ] Hedge/contract; manage debt and credit
 - [ ] Repair fences/tile/structures
 - [ ] Order inputs early; review program applications
+- [ ] Livestock/bee disaster programme applications by Day 336 (Jan 30); PRF/forage insurance sales closing by Day 276 (Dec 1)
+- [ ] Year-end: tax records, depreciation, cost allocation; clean up the upkeep ledger; lease conversations
 
 ---
 
 ## 7. Deliberately Out of Scope for v1 (stated, not forgotten)
 
-- Options, basis contracts, hedge-to-arrive, crop-share leases.
+- Exchange-traded options and structured/collar products (futures hedging, basis, HTA, minimum-price and deferred-pay contracts and crop-share leases **are** in v1; see 07 §2–3, 08 §2).
 - Multi-year soil/rotation generational effects (Hard Mode).
 - Processing/value-added enterprises (mill, dairy plant, butcher), organic certification (multi-year transition), direct-to-consumer food-safety/HACCP.
 - Variable-rate precision ag, yield monitors, satellite imagery, drones.

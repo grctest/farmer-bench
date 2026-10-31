@@ -146,6 +146,51 @@ Events roll from `events` stream **each tick** (small hazard rate) plus fixed se
 | Theft / vandalism | Fuel, tools or copper wiring; security automation and fencing reduce odds |
 | Input stock-out | Specific SKU unavailable at peak demand (spring fertiliser, treated seed); alternates cost more or yield-differ |
 
+**Agronomic and operational realities**
+
+| Event | Effect sketch |
+|---|---|
+| Wet-spring planting delay | Consecutive wet days push planting past optimum, up to or beyond final planting date; prevented-planting, late-plant and switch-RM/crop decisions (04, 08 §4) |
+| Crusting rain after planting | Emergence failure on silt soils; rotary-hoe or replant decision |
+| Green snap / lodging storm | Wind at vulnerable stage; hybrid standability and stage drive loss; insurance notice clock starts |
+| Tar spot / white-mould / SDS epidemic | Cool, wet weather boosts disease; fungicide timing window and hybrid ratings matter |
+| Mycotoxin year | Hot-dry (aflatoxin) or wet-flowering (DON) year; grain tests; discount/rejection at elevator (07 §3) |
+| Waterhemp flush / resistance bulletin | Late flush overruns a single-pass programme; bulletin removes a mode of action |
+| Herbicide drift complaint | Neighbour's sensitive crop injured by drift; investigation, cost and reputation |
+| Tile blowout / blocked outlet | Field wet-spot expands; repair work order (04 infrastructure) |
+| Drought flash / dry-down surge | Early maturity, rapid dry-down, shatter/ear-drop risk if harvest is late |
+| Early snow before harvest | Unharvested crop loses weight/quality; harvest compresses |
+| Soil-temperature drop in fall | Opens/closes the anhydrous and fall-fertiliser windows |
+| Spring road restrictions | Heavy loads banned on gravel roads/bridges for a period; seed/fertiliser deliveries delayed |
+| LP gas shortage / price spike | Dryer fuel at harvest becomes scarce or expensive (07 §3) |
+| Elevator intake closure | Dryer failure/plant outage; queue and moisture risk for loaded trucks |
+| Hot-spot / crusting in bin | Detected by cable/probe; unload, turn or sell (07 §3) |
+| Combine-header or tyre failure at harvest | Parts-queue delay; contractor booking decision |
+| Landlord sale or notice | Parcel listed or lease terminated at the notice date (08 §2) |
+| Price rally/slump with local basis shift | Marketing-plan test; storage and carry (07) |
+| Regulatory inspection (pesticide records, WPS, manure plan) | Document-and-compliance check; fine and reputation (08 §6, 09 §8) |
+| Heat illness / safety incident | Hot harvest day or fatigue; lost worker days (09 §8) |
+| Livestock calving/foaling complications; winter feed shortage | Labour-intensive night events; hay inventory test (05) |
+| Neighbour complaint (dust, odour, night work) | Reputation and possible restriction notice |
+
+**Overhead, income and policy events:**
+
+| Event | Effect sketch |
+|---|---|
+| Storm debris and downed fence, lane washout, culvert plug | Adds upkeep items with deadlines (09 §10); fence break risks escaped livestock; delayed field access |
+| Utility pole or power-line failure during peak | Outage consequences (dryer, ventilation, waterers); repair lead time |
+| Family illness, school event, funeral | Owner hours reduced on announced days (09 §10 people and household) |
+| Custom-work offers (neighbour's hay, spraying, combine breakdown rescue) | Opportunity with a window, rate and conflict with own work (08 §5) |
+| Inbound easement, hunting-lease, turbine or tower offer | One-off decision with long-term and land-value effects (08 §5) |
+| Neighbour retirement: land for rent or sale, or equipment auction | Expansion opportunity with a short decision window; credit, labour and machine capacity tests (08 §2) |
+| Ad hoc aid or tariff announcement | Policy-driven payment programme with sign-up window and record-based formula (08 §5 B); tariff effect on basis |
+| Programme funds exhausted early | Cost-share pool closes before the application is processed; funds-remaining % was published with noise (08 §5) |
+| Cooperative or buyer failure/closure; delayed settlement | Counterparty-risk event: grain delivered but unpaid; payment protection and contract choice matter (07) |
+| Supply disruption (seed shortage, part backorder, herbicide allocation) | Substitution and lead-time test (13 §4) |
+| Cyber/phone/bank error: misposted payment or fraud attempt | Records and reconciliation test; recover by documentation (08 §6) |
+| Livestock theft, dumping, trespass, vandalism | Security/insurance/documentation test (05, 08 §4) |
+| Wildlife damage (deer, geese, raccoons, turkeys) | Yield loss on edges or stored feed; depredation permits and fencing (04, 05) |
+
 ### Event intensity philosophy
 
 Roughly: **one noticeable event every ~12–18 days** of mixed severity; at least **3–4 severe events** per 365-day run (guaranteed by a scheduled hazard floor, not pure Poisson — fairness across seeds: every model faces *some* adversity; the 5-run median smooths the rest). This directly implements the benchmark's "adaptability under black swans" goal.

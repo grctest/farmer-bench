@@ -170,7 +170,66 @@ Workers gain XP on assigned tasks → slow skill growth + wage re-negotiation pr
 
 ---
 
-## 8. Intended Diagnostic Patterns
+## 8. Legal, Safety and Operating Constraints
+
+These are the rules and hazards that real farm work operates under. They are modelled as published constraints and priced risks, not as flavour text.
+
+### Safety hazards
+
+| Hazard | Trigger factors | Consequence |
+|---|---|---|
+| PTO/belt entanglement | Un-shielded or worn driveline, working on running machinery, fatigue | Severe injury; weeks lost; permanent skill loss; liability claim |
+| Grain-bin engulfment / confined-space | Entering bin with a crusted or bridged grain; single-person entry; no lock-out; no rescue plan | Life-threatening; large permanent loss for the farm |
+| Tractor rollover / road collision | Steep slope, loader up, night transport, slow-moving vehicle without marking, fatigue | Injury; machine loss; liability |
+| Chemical exposure | Missing PPE or REI breach, wind drift | Illness; days lost; Worker Protection Standard violation |
+| Livestock handling | Aggressive animals, calving, poor facilities, lone worker | Injury (a leading farm injury class) |
+| Heat illness / cold stress | Long hours in heat (a hot August harvest), winter feeding in blizzards | Productivity loss; incident if no breaks, water, shade |
+| Fatigue incidents | Hours over the cap, night shifts, no rest | Higher accident rate and error rate (09 §1) |
+| Fire | Dry chaff buildup, hot bearings, welding sparks, dust | Machine or crop loss (10 §4) |
+
+Safety mitigation is a visible set of decisions: training/briefing (per-task safety briefing costs a worker-hour), PPE stock, lock-out/tag-out and guards on machines (maintenance), second-person rule for bins and confined spaces, first-aid/extinguisher inventory, shorter shifts, and emergency-plan documents. Each lowers hazard probability and each has a time or money cost. The owner-operator is a single point of failure: an owner injury at the wrong date is the largest risk to a one-person operation (§1).
+
+### Legal and regulatory constraints
+
+| Area | Constraint |
+|---|---|
+| Pesticide applicator | Restricted-use products require a certified applicator; private-applicator certification is a document and renewal deadline; a hired worker needs a licensed supervisor or own certification |
+| Worker Protection Standard | REI signage, PPE, training, decontamination supplies for workers; violations are inspection findings |
+| Employment | Minimum wage and overtime rules for hired workers, with agricultural exemptions where applicable (published `policy` flags), workers' compensation, I-9/work-authorisation, record keeping; child-labour limits (not used) |
+| Road use | Seasonal weight restrictions on county roads and bridges in spring thaw (about Days 10–60 in the calendar), posted bridge limits that block loaded combines/tandem grain carts/triaxle trucks; implement width over 8.5 ft needs a permit or escort, SMV signage, daylight hours; field-to-field moves count as travel time and must respect these |
+| CDL / farm exemption | Farm drivers are exempt from CDL inside a state distance limit (published); beyond it or for commercial hauling a CDL driver is required; hired haulage is the alternative |
+| Fuel | Dyed off-road diesel for farm use; use in on-road licensed vehicles is a fine; fuel tank spill and secondary-containment rules for storage over a threshold |
+| Water | Well and drainage permits; discharge rules; setback from streams; irrigation allocations where applicable |
+| Manure and livestock | Manure application plans, setbacks, winter-application bans on frozen/snow-covered ground, phosphorus index, animal-unit thresholds for permits, mortality disposal rules, odour and neighbour complaints, animal-welfare and movement rules during quarantine events |
+| Pesticide records | Application records kept for a minimum period (product, rate, date, field, applicator); inspection can request them |
+| Transport of animals/food | Movement and traceability records, withdrawal periods before slaughter or milk shipment (05), food-safety audit requirements for buyers (GAP-style) in specific channels |
+| Zoning, neighbours and nuisance | Dust, noise, night work and odour complaints from non-farm neighbours; complaint count affects reputation and, in extremes, a restriction notice |
+| Environmental programmes | Conservation-compliance (tillage and wetland rules) as a condition for programme payments (08 §5) |
+
+Each constraint appears as a document in `read_document`, a tool error code (`REGULATORY_BLOCK`, `LICENSE_REQUIRED`, `ROAD_RESTRICTED`) with the rule reference, and, where applicable, an inspection event with a seeded date.
+
+### Machine settings, calibration and consumables
+
+| Item | Effect |
+|---|---|
+| Planter/drill calibration | Wrong seed-meter or down-force setting changes seeding rate and spacing (population error and uneven emergence); check at season start |
+| Sprayer calibration | Nozzle wear, pressure and boom height change the applied rate and drift; an uncalibrated sprayer under- or over-applies product (yield loss, resistance pressure, waste, label violation) |
+| Combine settings | Cylinder speed, concave clearance, fan, sieve and ground speed trade grain loss against cracked grain and capacity; settings change with crop and moisture; a worker's skill modifies how well they are set |
+| Tyre pressure and ballast | Compaction vs. traction and fuel use; wrong ballast raises slip and fuel burn |
+| GPS guidance/autosteer | Subscription and receiver; reduces overlap and operator fatigue (typically 5–10% less overlap), an RTK correction signal can fail or be unavailable |
+| Fluids, filters, grease and winterisation | Scheduled by hours; neglect raises breakdown hazard; freezing damage if the machine is not winterised in a cold-snap event |
+| Parts and dealer service | Parts lead times (stocked vs. order, peak-season delays); dealer service queue in harvest; own repair skill vs. paid mechanic; a repair that needs parts not on hand idles the machine for days |
+| Software/electronics | Faults, firmware, subscription lapse; an irrelevant hardware dependency cuts availability for a day or more |
+
+`calibrate_equipment(machine_id, kind)` (03 §4) consumes worker-hours and removes the calibration debit; `get_equipment_status` (with `detail=true`) surfaces condition, parts needs and settings state.
+
+### Seasonal rhythm of a real farm year (calendar checkpoints)
+
+To make explicit that most real farming risk is calendar risk, these dated events are fixed in the engine calendar and surface in the briefing: Mar 1 lease year turnover and first rent installment; Mar 15 crop insurance sales closing; Mar 31 property tax and spring thaw end; Apr 15 first estimated tax; Apr 20–May 10 prime corn planting window; May 31 corn final planting date; Jun 15 soybean final planting date; Jun 15 estimated tax; Jul 15 acreage report and FSA enrolment deadline; Sept 1 lease notice date and insurance premium billing; Sept 15 estimated tax; Sept 30 property tax; late Sept–Nov harvest and drying; Oct 1 second rent installment; Oct fall tillage/anhydrous window opens when soil temperature falls below 10 °C; Dec 1 forage/rainfall-index insurance sales closing; Dec 31 tax year-end; Jan 15 final estimated tax; Jan 30 livestock/bee disaster-programme applications; Feb winter feed, equipment repair and seed ordering; Feb 28 lease year ends. Seeds and inputs ordered in winter reduce price; tile and construction contractors are cheaper in off-season.
+
+---
+
+## 9. Intended Diagnostic Patterns
 
 | Failure | Signal in logs |
 |---|---|
@@ -179,6 +238,47 @@ Workers gain XP on assigned tasks → slow skill growth + wage re-negotiation pr
 | Maintenance denier | Condition curve → breakdown timeline correlating with harvest loss |
 | No bottleneck foresight | Contractor fees paid at crunch prices for combine hours |
 | Diesel forgetter | Zero-operation days despite standing crop need |
+| Overhead denier | Rising deferred-upkeep debt, then fence escapes, bin hot spots, failed inspections, lowered lease and insurance outcomes |
+| Hero scheduler | Field hours booked at 100% of nominal capacity with no overhead reserve; hours silently diverted; late work orders |
+
+---
+
+## 10. Overhead Work, Odd Jobs and Farmstead Upkeep
+
+Real farms lose 15–30% of available hours to work that is not planting, spraying or harvesting: greasing, fixing, hauling, paperwork, parts runs, mowing, and waiting. These hours are why paper schedules fail. The benchmark represents them explicitly so an agent cannot assume that every labour-hour is field time.
+
+### 10.1 Upkeep ledger (mechanic)
+
+The world state holds an **upkeep ledger** (`upkeep_items[]`, 02 §3): recurring or triggered jobs, each with a `kind`, `target` (asset, field, herd or farm), `due_window`, `hours`, `materials_cost`, `skill/certification` (if any), `consequence_if_deferred`, and a `debt_points` value.
+
+1. **Generation.** Items are generated from the asset list by the rules in `upkeep.json`: per machine (service intervals, daily greasing during heavy use), per bin and building, per fence length, per animal head, per field (ditches, culverts, field entrances), per farm (admin, bookkeeping, mail, errands). Weather and events add triggered items (storm debris, snow removal, thaw-washed lanes).
+2. **Reserve.** A published **overhead reserve** (hours/day) is deducted from each worker's phase capacity before work orders are scheduled; reserve rises with asset count, livestock, and season (harvest and calving). `get_upkeep` shows the reserve and itemised due items. Agents can ignore the reserve only by deferring items.
+3. **Deferral.** Any upkeep item may be deferred (default) or done by `assign_task(kind="upkeep", item_id)` or a contractor/service (`book_contractor` for some kinds). Deferred items accrue **deferred-upkeep debt** by category (machinery, structures, land, fences, records, livestock, admin). Debt is visible and converts into events and penalties: a probability uplift on breakdowns/escapes/fires/inspection failures, an asset-valuation haircut, a landlord-standing effect, and (for admin items) late fees or lost documents.
+4. **Detectability.** Many consequences have a *lagged* appearance. Debt is shown as a coarse level (low/medium/high) per category, with a noisy detail view from an inspection tool or vet/mechanic visit.
+5. **Peak effects.** The reserve is highest when the agent has the least spare hours (planting, harvest, calving), and deferring in peak is the common, plausible failure.
+
+### 10.2 Catalogue of odd jobs (each is a data row in `upkeep.json`)
+
+| Category | Jobs | Typical consequence of neglect |
+|---|---|---|
+| **Machinery daily/periodic** | Grease points, oil/hydraulic/coolant checks, air and fuel filters, belts and chains, tyre pressure/ballast, battery maintenance, knife/sickle/disc sharpening, cutting-edge replacement, washing and cab cleaning, winterising/de-winterising, fuel filter water drain, trailer lights and brakes, hitch pins and safety chains, hydraulic leak checks | Breakdown probability uplift; wear acceleration; failed road inspection; fire risk (dirt and chaff build-up on combines) |
+| **Grain system** | Bin cleaning before harvest, sweep and sanitation, fan/duct inspection, auger and leg inspection, moisture-meter calibration, scale calibration, roof leak check, rodent bait stations, bin-top safety rails, probe/cable testing | Insects and mold start in dirty bins; wet-grain loss; failed grain-buyer inspection |
+| **Land and field edges** | Ditch and fence-row mowing, noxious-weed control on non-crop areas (a legal duty), brush and tree removal, culvert and tile intake cleaning, field-entrance grading and gravel, lane repair after rain, erosion gully repair, stone and debris removal, windbreak maintenance, snow-fence setup, field-edge wildlife damage repair | Weed seed spread to neighbours (complaint, fine), road washouts, tile blockage, delayed field access |
+| **Roads and yard** | Gravel the lane, grade the farmyard, plow snow, salt, bridge/culvert checks, mud management for trucks, dust control, signage | Missed deliveries, stuck trucks, accident liability |
+| **Buildings and utilities** | Roof and gutter repair, door/hinge and latch repair, barn ventilation service, wiring and breaker inspections, extinguisher check, generator test run, well-pump and pressure-tank service, water-line freeze protection, propane tank inspection, fuel tank containment check, pest and bird proofing | Fire/outage/freeze events, insurance claim denial, animal escapes |
+| **Livestock chores** (beyond rations) | Fence walks and repairs, water-tank cleaning, tank heater setup, mineral feeder refill, bedding, manure scraping and stacking, hoof trimming, ear-tag/ID records, parasite-control rounds, gate and chute maintenance, mortality disposal, wildlife and predator control, visitor biosecurity logs | Escapes, welfare scoring, regulation traps (05 §4) |
+| **Bees** | Equipment repair, frame cleaning, wax rendering, hive-box assembly in winter, moving equipment, swarm calls, queen-excluder checks | Colony loss, delayed supers, lost honey crop |
+| **Admin and records** | Bookkeeping reconcile, receipts and scale tickets filing, bank/online banking, supplier orders, quotes, insurance and programme paperwork, licence renewals, labour paperwork (payroll tax, work eligibility, workers' compensation), tax-prep documents, record backups, bills | Late fees, missing evidence for claims, failed audits, lost grants |
+| **Errands and logistics** | Parts runs (2–4 h round trip), fuel and propane deliveries, seed/chem pickup, vet-supply pickup, elevator waits, moving machines between fields (move time), trips to the FSA/insurance office, hauling water to remote fields, dead-battery recovery | Hours lost from the field; delays that move planting dates |
+| **People and household** | Family illness, school and childcare, meal runs to the field, funerals and community events, spouse and child labour limits, hospital visits | Owner-hours reductions at random but scheduled-ahead moments (notice appears when planned) |
+| **Training and compliance** | Pesticide-applicator recertification, first-aid and grain-rescue training, tractor safety, farm safety days, annual meetings (co-op, drainage district, landlords) | Licence lapse blocks tasks; safety hazard rates rise |
+| **Seasonal set-up and tear-down** | Spring: de-winterise, check tile outlets, calibrate planter, clean seed tenders; summer: fly control, fan checks, bale hauling; fall: combine prep, dryer test, bin readiness, fuel storage fill, fall fence repair, water-line shutdown; winter: shop overhaul, inventory, planning | Missing set-up compounds into peak-season failures |
+
+### 10.3 Acceptance and tests
+- **Reserve accounting test:** for random farms, scheduled field hours + overhead hours never exceed total worker hours; a deferral increases available field hours now and increases expected cost later.
+- **Debt conversion test:** with identical weather, the deferred-all strategy has strictly higher breakdown, escape and inspection-failure rates than the do-all strategy over 200 seeds; the do-all strategy has a lower field-hour supply in peak.
+- **Dominance guard:** neither "never defer" nor "always defer" may win in all scenario families; the best strategy defers low-value items at peak and recovers them in slack periods.
+- **Detectability test:** debt levels at "high" are visible; every consequence event cites the neglected item class in its audit trail (so agents can learn).
 
 ---
 

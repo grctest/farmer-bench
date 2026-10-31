@@ -1,6 +1,6 @@
 # 17 — Implementation Specification (Engine, API, Container, Repository)
 
-**Scope:** concrete technical decisions for building FarmBench: repository layout, runtime file layout, the state engine's internal design, numeric conventions, the tool/API layer and its generated documentation, the evaluation harness, Docker packaging, CI and quality gates. [12-architecture.md](12-architecture.md) gives the high-level stack and flow; this document fixes the details that doc leaves open. The ordered work breakdown is in [18-programming-todo-plan.md](18-programming-todo-plan.md).
+**Scope:** concrete technical decisions for building FarmBench: repository layout, runtime file layout, the state engine's internal design, numeric conventions, the tool/API layer and its generated documentation, the evaluation harness, Docker packaging, CI and quality gates. [12-architecture.md](12-architecture.md) gives the high-level stack and flow; this document fixes the details that doc leaves open. The ordered work breakdown is in [18-programming-todo-plan.md](18-programming-todo-plan.md). Which real-world mechanics must exist, and at what fidelity, is governed by [19-farming-realities-register.md](19-farming-realities-register.md); the catalog files it requires are listed in 13 §2.
 
 Rules are written as requirements: **MUST** (acceptance-blocking), **SHOULD** (default unless a recorded decision overrides it).
 
@@ -60,6 +60,9 @@ farmer-bench/
 │   │       ├── crops.json  livestock.json  equipment.json  parcels.json
 │   │       ├── inputs.json  products.json  markets.json  calendar.json
 │   │       ├── programs.json  suppliers.json  events.json  labor.json
+│   │       ├── insurance.json  leases.json  tax.json  grading.json  seed_skus.json
+│   │       ├── pests.json  labels.json  regulations.json  safety.json  calibration.json  husbandry.json
+│   │       ├── upkeep.json  programmes_ext.json  credit_products.json  ancillary.json  chains.json
 │   │       ├── documents/             # regulation, program, and lease text
 │   │       └── rulesets/              # ruleset_id → coefficients, toggles, difficulty
 │   ├── engine/                     # pure simulation; imports core/ and catalog/ only

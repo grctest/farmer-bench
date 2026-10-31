@@ -68,6 +68,69 @@ Fields carry `prior_crop_history`. Corn-on-corn raises rootworm/disease pressure
 - **Erosion:** bare soil × heavy rain × slope → topsoil loss → yield-ceiling hit for the run. Covers/residue prevent it; floods spike it.
 - **Compaction:** machines on soil above moisture threshold (work orders §5) → compaction+; slows future ops and harms roots. Relieved by tillage — which costs OM. Triangle: *stewardship vs. tillage vs. timeliness.*
 
+### Field infrastructure and drainage
+
+| Attribute (per field) | Effect |
+|---|---|
+| `tile_drained` (none / partial / full) and `tile_condition` | Full tile lowers the water table: trafficable 1–3 days sooner after rain, fewer waterlogging days, higher yield ceiling in poorly drained soils (Clarion-Webster-Nicollet type), and more nitrate loss through the tile outlet in wet springs. Condition degrades (root intrusion, collapse); a blowout or blocked outlet is an event with a repair work order |
+| Tile installation | Contractor job only: ~$800–1,200/ac, multi-day, soil-moisture window, requires landlord consent on rented land; pays back over many seasons (an investment-horizon test given the 1-year run) |
+| `wet_spot_pct` | Low spots drown out in wet springs (stand loss, replant); only partly recoverable |
+| `waterways` / terraces | Grassed waterways and terraces cut gully erosion; maintenance cost; compliance link to conservation programmes |
+| Field size/shape and access | Headland and turning losses (§5), road access limits (width/weight, 09 §8), distance-to-yard haul time |
+| Buffers and setbacks | Streams, wells, sinkholes, neighbours' homes and sensitive crops impose application setbacks (§3 constraints) |
+
+### Hybrid and variety selection
+
+Seed is a set of choices, not a single price. Each seed SKU in `13` carries published ratings (1–9 or text) that the agent reads in `get_crop_guide` and the seed catalog:
+
+| Attribute | Notes |
+|---|---|
+| Relative maturity (RM) | Corn 100–114 days (GDD to black layer ~2,350–2,800); soybean maturity groups 2.0–3.5. Longer maturity yields more when the season allows but needs more GDD, finishes later (higher drying cost, frost risk, harvest-window pressure), and dries down less in the field. Switching to a shorter RM after the planting date passes a published cutoff is the standard hedge |
+| Traits | Insect (Bt rootworm/corn-borer), herbicide tolerance, drought-tolerance packages; trait cost vs. pest pressure; refuge requirement (Bt-refuge compliance) |
+| Disease ratings | Gray leaf spot, tar spot, northern corn leaf blight, SDS, white mold, SCN resistance source (PI 88788 vs. Peking), frogeye, Phytophthora gene/tolerance |
+| Standability and drydown | Stalk strength/green-snap tolerance, root lodging, harvest moisture and drydown rate |
+| Seed treatment | Fungicide + insecticide + biological/nematode/inoculant packages; value is highest in cold, wet or no-till soils and in soybean-after-soybean; adds cost per unit |
+| Ordering | Early-order discount; hot SKUs sell out; replant seed availability limited and late-season SKUs shifted; seed delivery date (dealer lead time) and seed-corn-bag returns policy |
+| Soy specifics | Inoculation for new soybean ground; planting depth/date effects on yield; double-crop soybean after wheat has a published yield haircut and a planting deadline |
+
+The *relative maturity × planting date × growing season GDD* interaction is the central hybrid decision; the seed catalog and crop guide publish the GDD and expected black-layer date so the agent can reason from numbers.
+
+### Pest, disease and weed complex (Central Iowa)
+
+Pressures are daily scalars per field driven by weather, rotation, residue, hybrid/variety rating and prior-year inoculum. Scouting (`scout_field`) returns a noisy reading based on scout skill and time; published action thresholds are in `get_crop_guide`.
+
+| Crop | Items and their drivers |
+|---|---|
+| Corn | Gray leaf spot, northern leaf blight, tar spot (cool, humid, late-season), common rust, stalk rots (stress), Gibberella/Fusarium ear rot with DON, Aspergillus ear rot with aflatoxin (hot, dry stress), corn rootworm (corn-on-corn, Bt, soil insecticide), European corn borer, western bean cutworm, armyworm, Japanese beetle, nematodes |
+| Soybean | White mould (Sclerotinia, cool/wet at flowering), sudden death syndrome (cool/wet early, SCN synergy), soybean cyst nematode (egg-count soil test, resistance-source rotation), Phytophthora, brown stem rot, frogeye leaf spot, soybean aphid (250 aphids/plant, 80% of plants infested threshold), bean leaf beetle, spider mites (drought), green stem syndrome |
+| Winter wheat | Fusarium head blight/scab (rain at flowering, DON, fungicide timing window Feekes 10.5.1), leaf/stripe rust, Hessian fly, barley yellow dwarf (aphid-vectored, fall-planting date) |
+| Oats/barley | Crown rust, scab (DON in malting barley rejects the lot), lodging |
+| Sunflower/canola/beans/pumpkin/potato/beet | Sclerotinia head rot, blackleg, white mould, bacterial blight, powdery mildew/Phytophthora in cucurbits, late blight and PVY/blackleg in potatoes, Cercospora leaf spot in beets; rooted in the catalog rows |
+| Weeds | Waterhemp (late-emerging, multiple-resistant: glyphosate/ALS/PPO/HPPD/atrazine), giant ragweed, marestail (fall + spring flushes), foxtail, velvetleaf, common lambsquarters, volunteer corn; seedbank carried between years; escapes seed; control windows are by weed height (e.g., waterhemp ≤ 4 in post) |
+
+**Herbicide programmes:** preplant burndown (+ residual), pre-emergence residual, early post, late post/layered residual, and site-of-action rotation to slow resistance (resistance pressure per field and site of action is tracked and surfaced only through scouting and bulletins). A missed post window grows weed height past label limits: efficacy falls and yield loss is irreversible.
+
+**Label and application constraints (hard checks with published fields):**
+- Wind band and direction relative to sensitive crops/neighbours, **bee-hazard restrictions (no applications of toxic insecticides or some fungicide tank mixes during bloom/when colonies are foraging; apply in the evening; notify beekeepers, 06 §5)**, inversion/temperature limits, boom-height/nozzle class (drift reduction), buffer distance, max single and annual rate, **crop-stage cut-off date**, rainfast period, pre-harvest interval (PHI), re-entry interval (REI), plant-back restrictions, tank-mix incompatibility, and restricted-use pesticide applicator certification.
+- Drift or off-target damage to a neighbour's sensitive crop or an organic/specialty field triggers a complaint event, remediation cost, and reputation loss (08 §6).
+- Fungicide timing: corn at VT–R2, soybean at R3, wheat at Feekes 10.5.1; value depends on disease risk, price and hybrid rating; a wasted application is a real cost.
+
+### Planting, emergence and harvest timing penalties
+
+| Realistic effect | Model |
+|---|---|
+| Planting-date yield curve | Corn is near-flat for Apr 20–May 10, then loses roughly 0.3–1% per day later; soybeans lose ~0.3–0.5% per day after mid-May; planting very early risks frost, crusting and cold-injury stands |
+| Soil temperature and moisture at planting | Corn ≥ 10 °C (50 °F) and rising; soybeans ≥ 10 °C; planting into cold/wet soil reduces stand and raises seedling disease; seed treatment partially offsets |
+| Crusting and emergence | A heavy rain after planting crusts silt-loam soils; rotary-hoe pass or replant decision; emergence delay in cold |
+| Frost on emerged crops | Corn survives frost below the growing point until about V5–V6; soybeans are vulnerable once the growing point emerges; wheat and canola are more tolerant |
+| Wind and green snap | Corn at roughly V8–V12 is vulnerable to green snap in strong wind (hybrid rating matters); later lodging is a harvest-loss factor |
+| Hail and heat at flowering | Pollination failure when silking coincides with extreme heat/drought; poor kernel set; soybeans abort flowers/pods under heat-water stress |
+| Pre-harvest drydown | Corn field drydown ~0.5–0.75 moisture points/day in early October, ~0.25 in late October, ~0 in November; soybean moisture falls from 18% to 11–13% in days of dry weather and rewets after rain; shatter and header loss when over-dry; leaving corn in the field exposes it to ear drop, stalk lodging and snow |
+| Harvest-time quality | Moisture, test weight, damaged kernels, DON/aflatoxin, foreign material: all feed the elevator grade table in 07 §3 |
+| Late harvest wet fields | Ruts and compaction from harvesting too wet; combine bogging; haul equipment limited by soil (§5 trafficability) |
+
+**Nutrient timing rules to encode:** fall anhydrous only when soil temperature stays below about 10 °C (50 °F) and is falling; spring pre-plant, split or side-dress (V6) N reduces loss; nitrification inhibitors and ESN-type products; wet-spring N loss (leaching and denitrification) triggers the late-spring nitrate test and a rescue side-dress decision; soybeans normally need no N but need P/K/pH and inoculant on new ground; zinc/sulfur/boron needs in specific soils; maximum return to N (MRTN) published rate bands by rotation (corn-after-soy ~140–150 lb N/ac, corn-after-corn ~190–200 lb N/ac, at published price ratios); P and K by soil-test category (very low–optimum–very high) with build and maintenance rates; lime by buffer pH to target 6.5 (corn/soy) / 6.8+ (alfalfa).
+
 ---
 
 ## 3. Fertilizer & Amendments
@@ -333,6 +396,38 @@ Drought and late harvest can raise **mycotoxin** risk (aflatoxin/vomitoxin) as w
 | Build silo vs. sell at harvest glut | Storage economics (07) |
 | Own combine vs. **book contractor early** | Custom-hire capacity in the region **books up as harvest approaches** — rates climb and pools can sell out if left to the last minute (09 §2, `book_contractor`). The machine you didn't rent in July doesn't exist in October. |
 | Start harvest in a Morning dry window vs. wait for "better" conditions | Trafficability + multi-day work orders + rain forecast = the signature FarmBench decision |
+
+### 8a. Lifecycle responsibility chains (every duty from decision to cash, by crop group)
+
+The farm must perform every step in a chain; skipping a step either blocks the next step (hard dependency) or costs yield/money later (soft dependency). The engine's checklist test (14 §6) walks these chains. Crop ids come from 13 §2; groups share the chain with crop-specific parameters.
+
+| Step | Row crops: corn, sorghum | Soybeans, canola and other oilseeds | Small grains: winter wheat, oats, barley | Forages: alfalfa, grass hay, silage | Root and tuber crops: potatoes, sugar beets |
+|---|---|---|---|---|---|
+| 1. Plan | Rotation, hybrid RM, insurance, N plan, marketing plan, labour and machine plan | Rotation (corn-soy sequence), variety and maturity group, inoculant and seed treatment | Fit in rotation; winter-wheat seeding date vs. soybean harvest; variety winter-hardiness | Stand age, establishment year, seeding mix, number of cuttings | Contract acreage with a processor/packer; seed-tuber or seed supply; irrigation and storage capacity |
+| 2. Land prep | Residue management, tillage choice, pre-plant weed control, P/K/lime, fall or spring N | Residue, tillage/no-till, herbicide programme and trait, P/K/lime | Seedbed after the previous crop; stubble handling | Seedbed firm and level, lime, P/K; companion/nurse crop decision | Deep loose seedbed, stone removal, soil-borne disease history, lime/pH, drainage, wireworm risk |
+| 3. Procure | Seed SKU, N source, herbicide, fungicide, insecticide, planter parts, fuel | Seed, inoculant, herbicide, fungicide, scout supplies | Seed (tested), herbicide, nitrogen in spring | Seed, inoculant, herbicide, twine/wrap, preservatives, fuel | Certified seed tubers/seed, fumigant, fungicides, storage chemicals, labour |
+| 4. Establish | Soil-temperature-gated planting, population, depth, row spacing, starter, calibration, replant decision | Planting date, depth, population, seed-bed moisture, emergence scouting | Drilling date, seeding rate, depth, winter survival expectation | Seeding date and depth, rolling, weed control in establishment | Planting date, hill/row spacing, seed treatment, cultivation, hilling |
+| 5. Nutrition | Pre-plant, starter, side-dress, N loss monitoring, late-spring nitrate test, micronutrients | P/K, sulfur and micronutrient checks, no N except special cases | Spring N split, S, tissue/soil test | Annual P/K, boron on alfalfa, lime; no N for legume, N for grass | N program in splits, K and S, petiole testing, avoid over-N |
+| 6. Protect | Scouting, weed passes, disease and insect thresholds, fungicide timing, rootworm, drift rules | Scouting weeds, aphids, white mould, SDS, defoliators; pre- and post-emergence passes | Weed control, scab/rust, lodging, growth regulators, hail risk | Weevil/leafhopper, weed pressure in new stands, winter injury | Late blight, early blight, beetle, nematodes, scab, virus, rot, hail |
+| 7. Water | Rainfed; irrigation if equipped; drought-stress management | Rainfed/irrigation; flowering and pod-fill stress | Rainfed; spring moisture | Cut-regrowth soil moisture; irrigation if equipped | Irrigation scheduling is central (uniform moisture avoids defects); drainage vs. wet-soil rot |
+| 8. Manage the season | Frost, hail, wind, heat at silking, stalk quality, green snap, lodging, pollination weather | Drought during pod fill, hail, frost, SDS, white mould, disease weather | Winter-kill check, spring frost, heading date, harvest-window selection | Weather-driven cutting windows, rain on cut hay, quality targets | Heat and cold storage conditions, harvest timing for skin set, bruise control |
+| 9. Harvest | Combine capacity, moisture decision, drydown, header, grain cart, trucks, field-loss checks | Header setup, shatter, moisture 13%, green stems, harvest-loss checks | Swathing or direct combine, moisture, straw (bale/baling), dockage | Cut, ted, rake, bale/chop, wrap, silage packing, moisture test | Digger, harvester crew, bruise control, curing, grading | 
+| 10. Post-harvest | Dry, aerate, store, sell, tillage or cover crop, stalk residue, fall anhydrous | Store/sell, tillage, then winter wheat or cover seeding | Straw sale/bale, cover crop or double crop, fall soil sampling | Haylage storage, hay stacking and ventilation, hay testing, forage inventory | Curing, storage temperature/humidity control, sprout inhibitor, shrink, delivery contract schedule |
+| 11. Cash and records | Elevator ticket reconciliation, insurance production report, FSA reports, tax, input cost allocation | Same plus soybean marketing basis | Same plus straw income | Hay sale tickets, feed-value analysis, lease or custom-baling invoices | Contract settlement with quality adjustments, grade claims, packer relations |
+| 12. Next-year feedback | Update APH/records, soil test, field notes, yield-map interpretation, rotation | Same | Same | Stand-assessment, stand rotation decision | Rotation interval (avoid disease), storage learnings |
+
+**Crop-level responsibilities that are easy to forget (each must be a mechanic, not a note):**
+- Seed *germination test* and *seed-lot tag* retention (insurance and warranty evidence).
+- *Field history log* (what was planted, applied, when, by whom, at what rate) for insurance, NMP and label audits.
+- *Pre-harvest interval and plant-back checks* before every spray and before cover seeding.
+- *Equipment readiness* before each window (planter, sprayer, combine, grain cart, trucks, dryer).
+- *Grain-handling readiness* (bin cleaned, fans tested, legs/augers inspected, fuel for the dryer).
+- *Stalk and residue management* (neighbours, erosion rule, next crop).
+- *Scouting cadence* (frequency determines detection delay; costs hours).
+- *Tissue/soil/water/forage tests* (lab turnaround, fee, sample quality).
+- *Volunteer crop and weed escape control* in the following crop.
+- *Drift-and-neighbour communication* (sensitive crops, beehives, organic neighbours) before spraying.
+- *Marketing follow-through*: delivery appointments, quality documentation, settlement checks.
 
 ---
 

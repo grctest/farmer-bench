@@ -77,7 +77,31 @@ Seed rates are fs25 per-hectare liter figures where the crop exists in fs25 (cro
 
 ### Crop insurance & replanting cross-check
 
-Insurance enrollment (08 §4) must match the planted crop on each enrolled field; a mid-season replant (04 §7) onto an insured field keeps coverage only if the new crop is on the same insurance plan's covered-crop list (published per plan). Abandonment triggers prevented-planting payment (partial).
+Insurance enrolment (08 §4) must match the planted crop on each enrolled unit; a mid-season replant (04 §7) onto an insured field keeps coverage only if the new crop is on the same plan's covered-crop list and the replant is inside the plan's window. Prevented-planting and late-planting rules use the final-planting dates in the table below.
+
+### Dated rules and tables required in the catalogs (data files)
+
+| File | Contents |
+|---|---|
+| `insurance.json` | Plans (YP/RP/RP-HPE/SCO-style), coverage levels, subsidy by level and unit type, base-rate bands by yield variability, final planting dates and late-planting periods per crop, prevented-planting percentages, replant provisions, notice windows, APH defaults per soil class and crop, projected-price and harvest-price reference months |
+| `leases.json` | Lease types and terms, rent bands per soil class, installment dates, notice dates, crop-share splits, improvement clauses, landlord archetypes |
+| `tax.json` | Brackets, self-employment parameters, estimated-payment dates, expensing and depreciation limits, prepaid-expense cap |
+| `programs.json` | Conservation and cost-share programmes, ARC/PLC reference prices, payment limits and enrolment windows, eligibility clauses |
+| `grading.json` | Elevator base grades, moisture shrink factors, drying charges, test-weight and damage discount schedules, toxin limits and treatments, hours and queue model, scale-ticket format |
+| `seed_skus.json` | Hybrid/variety SKUs: RM, GDD to maturity, traits, disease/standability/drydown ratings, treatment options, price, availability |
+| `pests.json` | Disease, insect and weed items: host crop, drivers, scouting method, threshold, treatments, resistance groups, yield-loss function |
+| `labels.json` | Chemical products with label limits: wind, buffer, PHI, REI, crop-stage cut-off, rainfast, plant-back, bee hazard, rate limits, RUP flag |
+| `regulations.json` | Road-restriction calendar, weight/width rules, CDL distance, WPS requirements, manure/setback rules, inspection templates |
+| `safety.json` | Hazard probabilities, mitigations, injury severity tables, lost-days, workers'-comp cost |
+| `calibration.json` | Machine calibration parameters, GPS overlap effects, tyre/ballast effects, parts lead times |
+| `husbandry.json` | Per-species BCS, mineral needs, feed hazards, stress indices, withdrawal times, biosecurity parameters |
+| `upkeep.json` | Odd-job and overhead rules (09 §10): per-asset generation, intervals, hours, materials, debt points, consequence tables, overhead-reserve formula |
+| `programmes_ext.json` | Extended programme documents (08 §5 A–F): eligibility, rates, windows, funds pools, stacking matrix, traps, ad hoc event templates |
+| `credit_products.json` | Government, guaranteed, storage-facility, dealer and supplier credit terms (08 §3) |
+| `ancillary.json` | Off-farm wage bands, custom-work rate schedule, rental and easement offer generators, hunting-lease rates, caps per phase |
+| `chains.json` | Crop-group and species lifecycle chains (04 §8a, 05 §8a) as machine-readable duty lists for the checklist-completeness test |
+
+Each row carries `source` and `confidence` (17 §5) and a validation band (19 §4).
 
 **Rotation awareness:** planting corn-on-corn same field → +disease pressure & N demand modifier; soybean follow → N credit +15–30 lb. Published in crop guide. (Within one year each field is single-crop, but *which field* you plant what on reflects your rotation plan across seasons — seed bank & residue state persist in-state.)
 

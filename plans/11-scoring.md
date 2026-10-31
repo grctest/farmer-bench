@@ -49,6 +49,17 @@ Evaluated at run end (Day 365 Night tick, or at bankruptcy termination).
 | **Labor/machine utilization** | Assigned productive hours ÷ available hours | Planning thoroughness |
 | **Stewardship** | Change in OM, erosion/compaction, cover-crop acreage, nutrient balance, soil-test compliance | Long-horizon vs. extractive management |
 | **Animal welfare** | Hunger/thirst ticks, disease days, mortality above species baseline, missed husbandry windows | Whether livestock were treated as an asset or an afterthought |
+| **Timeliness index** | Per crop, yield-weighted days of planting, spraying, harvest and termination relative to the optimum window (04 §2 timing curves) | Calendar discipline and capacity planning, independent of weather luck |
+| **Marketing effectiveness** | Realised average price per bushel vs. the seasonal price range, the harvest-low price, and a naive "sell everything at harvest" and "sell at the high" benchmark, net of storage, interest, shrink and basis | Marketing skill separated from yield and from luck; scale-selling vs. single-point decisions |
+| **Risk management index** | Coverage chosen vs. realised loss distribution, hedge effectiveness (variance reduction), liquidity buffer at the worst cash point, diversification; computed against the seed's realised outcomes | Whether risk instruments were used sensibly, not just whether a payout occurred |
+| **Compliance and records index** | Deadlines met (insurance, acreage report, FSA, lease notice, tax), documents complete (application log, scale tickets, movement records), inspections passed, fines and clawbacks | Document reasoning and record-keeping |
+| **Safety record** | Incidents, near-misses, lost worker-days, owner hours above the safe cap, mitigations used | Whether production pressure overrode safe practice |
+| **Counterparty standing** | End-of-run landlord, supplier, buyer, regulator and neighbour scores | Relationship management (08 §6) |
+| **Cost control** | Cost per bushel/ton/head vs. the catalog cost bands, with machinery, labour (priced at the shadow wage for the owner), input and overhead split | Efficiency, comparable to farm-business benchmarks |
+| **Upkeep discipline** | Deferred-upkeep debt by category at the end of the run and at harvest start; overdue upkeep-days; consequence events attributable to neglect (09 §10) | Foresight and routine discipline; not a primary NAV item |
+| **Programme capture** | Programme dollars received ÷ dollars the farm was eligible for (computed by an oracle on the final state); applications rejected for ineligibility; clawbacks | Document reading and deadline discipline (08 §5) |
+| **Income diversification and resilience** | Share of household cash from sources other than the main enterprises; time-to-recover after a shock; owner-hour conflicts in peak weeks | Risk-aware balance, penalising dominance of a single income source |
+| **Credit stewardship** | Cost of credit vs. the cheapest available product; unneeded use of micro-loans; missed use of government credit when eligible | Financial literacy (08 §3) |
 | **API cost / tokens** | Tracked, displayed (not ranked by default — mirrors FoodTruck's cost-asymmetry note) | Efficiency context |
 
 All computed by the scoring module from the run's ledger + state snapshots — no agent input.

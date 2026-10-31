@@ -148,6 +148,28 @@ These surface via `events.json` with `compliance` visibility class and appear in
 - Starvation/disease death: head count drops; dead stock removed (disposal cost).
 - Premature culling (agent-initiated) for meat value vs. waiting for weight — classic timing decision.
 
+### Species husbandry realities (published risk factors; each maps to a state variable, a tool, and an event hook)
+
+| Domain | Real-world behaviour | Model hook |
+|---|---|---|
+| Body condition and nutrition | Body condition score (BCS 1–9) drives conception, milk, immunity and calving ease; late-gestation and early-lactation energy/protein demand peaks; mineral/vitamin programme (salt, Ca/P, Se, trace minerals, grass-tetany risk on lush spring pasture) | `bcs`, `mineral_status` per herd; ration check in `get_herd_status`; deficiency surfaces as a published symptom bundle |
+| Feed hazards | Nitrate accumulation in drought-stressed corn silage/sorghum-sudan, prussic acid after frost on sorghum types, mouldy hay/silage, mycotoxin-contaminated grain (DON in pigs → feed refusal), bloat on wet legume pasture, acidosis from rapid grain increases, ketosis near calving | Feed lot attributes (nitrate ppm, mould, toxin) read via `soil_test` kind `forage_test`/`grain_quality`; feeding a flagged lot is permitted but triggers the health model |
+| Calving/lambing/farrowing | Night births, dystocia (heifers, big calves), colostrum within hours, cold-weather survival, mismothering, scours; a labour peak that competes with field work | Parturition event with complication roll; `assist_birth`, `give_colostrum`, shelter/heat-lamp; calving-season choice; vet pregnancy check |
+| Heat and cold stress | Pigs and poultry in heat (ventilation, water, stocking density), cattle in heat with humidity (THI), calves/lambs in cold wet weather; winter water freezing; windbreak and bedding | Per-tick stress index from weather and housing (10); water-heater/bedding inventory; mortality hazard above thresholds |
+| Mastitis and milk quality (if a dairy herd is kept) | Somatic-cell count, bulk-tank temperature and antibiotic residue; a single hot load can be rejected | Quality grade on `sell_product` (milk); withdrawal tracking (below) |
+| Lameness and parasites | Foot rot/hoof care, internal parasites (deworming resistance), lice/mites, flystrike (sheep), coccidiosis (young stock) | Husbandry tasks (05 §5); resistance pressure per herd on dewormer class |
+| Biosecurity | Visitors, shared equipment, new stock quarantine period, feed-truck movement, wild-bird contact | Biosecurity score (visible); new-animal quarantine option; transmissions per tick (§4 health model) |
+| Reportable disease | HPAI in poultry, ASF/PRRS in pigs, brucellosis/TB testing for cattle, scrapie in sheep, vesicular disease; movement certificates | Regulatory layer table above; `file_report` movement records; compensation rules |
+| Identification and records | Premises ID, ear tags/RFID, health certificates for interstate movement, bill of sale, Beef Quality Assurance records | Movement record per transaction (02 `compliance_status`) |
+| Withdrawal periods | Antibiotic/dewormer withdrawal before slaughter, milk and egg sale; residue violation = rejection and fine | `PHI_ACTIVE`-style block on `send_to_processing`/`sell_product`; inventory of treatments |
+| Weaning, backgrounding, finishing | Weaning stress, receiving-health programme for purchased calves, feedlot gain and feed conversion, optimum slaughter weight and grade discounts for over/under finish | Growth curves per class (13); `grade` at sale; feeder-to-fat price spread |
+| Livestock price cycles | Cattle cycle, hog cycle, seasonal feeder price, grain-to-meat price ratios | Market model (07 §5); margin tests |
+| Manure and environmental load | Application plans, winter-application ban, setbacks, nutrient credit (N/P/K), odour complaints, lagoon/pit capacity | 05 §3 manure section; regulatory layer; neighbour events (10 §4) |
+| Housing and handling | Ventilation, stocking density, flooring, working chute/handling facility, fence integrity, electric fence charge, predators | Housing capacity in structures (09 §5); fence-failure and predator events |
+| Labour pattern | Twice-daily dairy chores, 24/7 calving watch, no days off; chores are non-deferrable and use the owner's hours first | Chore hours reserved each phase before field work (01 phase budget) |
+
+Livestock species not in the v1 catalog (horses, goats, dairy goats, rabbits, aquaculture) are out of scope; their absence is recorded in 14 §7.
+
 ---
 
 ## 5. Breeding & Herd Growth
@@ -221,6 +243,25 @@ daily_cost = Σ herds (ration × feed_price) + housing_upkeep + bedding/litter
 - Continuous grazing without rotation → overgrazing → pasture degradation (forage ceiling drops; hay need rises).
 - **Winter:** pasture growth stops; herds move to hay/silage rations and shelter. Water freezes, cold stress raises feed demand, and barn ventilation vs. closed-barn humidity becomes a health trade. Bedding (straw) demand peaks. A farm without enough stored forage faces a winter feed gap — the classic seasonal cash-and-planning trap.
 - **Stocking rate & rest:** paddocks need rest days and residual cover; exceeding carrying capacity degrades the pasture and raises parasite pressure. Rotational grazing is a real labour and fencing commitment, not a free yield bonus.
+
+### 8a. Lifecycle responsibility chains (every duty by species)
+
+Each row lists the duties that must be performed, and the state that is damaged when one is missed. Every duty has a tool path (03 §4), an hours cost (09 §10 reserve) and a record (05 §4 regulatory layer).
+
+| Stage | Layers / broilers | Cow-calf and finishers | Pigs | Sheep |
+|---|---|---|---|---|
+| Acquire | Source chicks/pullets from certified hatchery; arrival-day brooder ready (heat, litter, water, feeders); disease-status check | Buy/retain heifers, bulls with breeding-soundness exam; health papers, quarantine on arrival; ID tags | Feeder pigs or gilts; isolation period; ID and movement records | Ewes/rams; foot-rot and parasite status; pre-shearing timing; ID tags |
+| Housing and set-up | Brooder → house; ventilation, stocking density, nest boxes, perches, lighting programme, predator proofing | Fence, handling system, calving area, shelter/windbreak, mineral stations, water at every pasture | Farrowing/finishing space, ventilation, manure pit or bedding, heat lamps, biosecurity entry | Fencing (predator and electric), shed for lambing, handling, shearing area |
+| Daily care | Feed, water, egg collection, mortality removal, temperature checks, light schedule, litter condition | Water, hay/supplement, pasture rotation, fence walk, look for sick animals | Feed, water, temperature, hygiene, check for lameness and cough, manure removal | Feed, water, mineral, pasture rotation, predator checks |
+| Periodic care | Vaccination schedule, deworming, beak/feather management, cleaning-out between flocks | Vaccination, deworming, fly control, hoof checks, castration/dehorning at the right age, weaning, pregnancy checks | Vaccination, castration, tail/teeth, iron shots, weaning, parasite control | Vaccination, hoof trimming, deworming (FAMACHA), shearing, crutching, docking |
+| Reproduction | Replacement flock; moult management; end-of-lay cull | Breeding season, AI/natural service, calving season watch, calf-scours and colostrum, ID calves, replacement-heifer selection | Heat detection, breeding, gestation, farrowing watch, litter processing | Breeding, flushing, lambing watch, colostrum, bottle lambs |
+| Health events | Respiratory, coccidiosis, mites, avian influenza (movement ban, depopulation) | Pink eye, bloat, scours, foot rot, grass tetany, BVD, down cows | Scours, respiratory, ASF/PRRS biosecurity, ulcers, heat stress | Parasites, foot rot, pregnancy toxaemia, coyote/dog attacks |
+| Welfare and compliance | Welfare audit, cage/space rules, vet records, drug withdrawals | Residue-avoidance, beef quality assurance, transport rules, mortality disposal | Welfare audit, pork quality assurance, transport rules | Welfare rules, scrapie ID, transport rules |
+| Marketing | Eggs: grading, cooling, cartons, license, delivery; broilers: slaughter schedule and processor slot | Calves: weaning/background decision; finishers: timing by weight and market; culls | Market-hog timing by weight and price; sow culling | Lambs: timing and market; wool: shear, grade, sell |
+| Exit and clean-up | Clean-out, litter spreading (NMP), downtime, disinfection, rodent control | Dry-lot clean-up, pasture rest, manure test | Wash and disinfect, pit pump-out, rest period | Pasture rest, parasite hygiene, shearing-shed clean-up |
+| Records | Flock/lot records, daily egg counts, vaccination, medication, feed receipts | Herd records, calving, treatment, weights, pedigrees | Pig flow records, treatment, movement | Flock records, lambing, treatment, wool lots |
+
+**Easy-to-forget duties that must be mechanics:** colostrum within hours of birth; water-line freezing; waterer and feeder checks after storms; fence-voltage tests; carcass removal within a legal window; vet-client relationship for prescription feed (veterinary feed directive: antibiotics in feed require a vet authorisation on file); beef/pork/poultry quality-assurance certification for some buyers; livestock-trailer and hauler licence checks; heat-load planning for hauling; and animal-ID retention for traceability.
 
 ---
 

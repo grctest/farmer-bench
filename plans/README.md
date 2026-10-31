@@ -46,6 +46,7 @@ Design documentation for a farming benchmark for AI agents: a farming equivalent
 | 16 | [hard-mode-and-advanced-concepts.md](16-hard-mode-and-advanced-concepts.md) | Candidate backlog of ~70 Hard Mode / out-of-v1 mechanics (`HM-xx`): multi-year campaigns, process-level agronomy, precision ag, options and competitors, regulation, advanced livestock and bees, delegation and arenas, methodology extensions, engine fidelity; prioritisation tiers, promotion criteria, v1 data-model hooks |
 | 17 | [implementation-spec.md](17-implementation-spec.md) | Concrete implementation decisions: tech stack and tooling, repository and runtime file layout, effects-based state engine, numeric conventions, RNG streams, tick order, API routes and generated docs (OpenAPI, pdoc), persistence/recovery, harness, Docker/compose, quality gates, versioning, security, decision log |
 | 18 | [programming-todo-plan.md](18-programming-todo-plan.md) | Programming work breakdown: milestones M0–M12, task IDs with size, dependencies and acceptance tests, vertical-slice gates, cross-cutting items, team split, implementation risk register |
+| 19 | [farming-realities-register.md](19-farming-realities-register.md) | Register of farming realities by domain with fidelity levels F0–F3, challenge classes, status codes, calibration sources and bands, realism review protocol, exclusions, coverage-audit procedure |
 
 ## Reading Order
 
@@ -53,7 +54,7 @@ Start with **00** (vision) → **01** (loop/ticks/work orders) → **03** (agent
 
 ## Status
 
-- Planning docs drafted: 19 files (00–18) plus this index (06 renamed from forestry-bees → bees; forestry removed throughout).
+- Planning docs drafted: 20 files (00–19) plus this index (06 renamed from forestry-bees → bees; forestry removed throughout).
 - **fs25 realism pass complete**: mechanics landed in 04/05/07/08/10; **full source datasets preserved in [15-fs25-reference-data.md](15-fs25-reference-data.md)** — 26-crop table (yield L/ha, $/1,000 L, gross $/ha, seeds L/ha, sow/harvest month windows), field-work bonus magnitudes, machinery role chains, animal happy-path anchors, feed/forage production chain, production-chain inventory, storage/sale quality rules, regulatory traps, seasonal price anchors. Fictional brand names, keyboard shortcuts, UX, and forestry dropped per scope rules.
 - Catalogs (13) enriched: crop economics table (seeds/ha + sow/harvest windows + gross $/ha, USDA-calibrated with fs25 cross-refs) and livestock happy-path baselines (13 §3b) from which 05's issue machinery degrades. **All dollar figures are base anchors — quotes/bids/closes vary by seed (07).**
 - **Rate & cost schedule pass complete**: provisional dollar bands consolidated in a 13 rate-schedule table (vet, hatchery, semen, maintenance/breakdown risk, fuel tank, electricity, storage/dryer, insurance/loan, bee costs, contractor penalty, depreciation); wage bands in 09 §1; fixed-cost cadence table in 08 §2.

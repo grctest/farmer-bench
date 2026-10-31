@@ -101,6 +101,23 @@ State is conceptually one document (`FarmState`) persisted per checkpoint; child
 - **Owner-operator:** built-in worker `W-owner` (09 §1) with hour cap and fatigue; no wage.
 - **Household draw & macro indices:** monthly draw schedule; interest-rate path and input/commodity index state (08 §6).
 - **Filings:** deadline calendar and filed/missed status per report (08 §6).
+- **Realism-extension state (04, 07, 08, 09, 05):**
+  - *Field:* `tile_condition`, `waterway_condition`, `wet_spot_pct`, `soil_test_levels{P,K,pH,OM,Zn,S}` (last lab values + date), `scn_egg_count?`, `weed_seedbank{species}`, `herbicide_sites_used[]` (site-of-action history), `pest_pressure{item: 0–1}`, `disease_inoculum{item}`, `planting_record{date, rm, sku_id, population, depth, soil_temp}`, `application_log[]` (product, rate, date, applicator, wind, PHI/REI end dates), `insurance_unit_id`, `lease_id?`, `landlord_id?`, `prevented_plant_flag`, `stand_count?`.
+  - *Seed/hybrid SKU (catalog, referenced from state):* `rm`, `traits[]`, disease ratings, standability, drydown, treatment, `lot_germination`, `lot_age_days`.
+  - *Lease:* `type` (fixed/flex/share), `rent_terms`, `installment_dates`, `notice_deadline`, `landlord_share{crop,inputs}`, `renewal_state`, `landlord_score`, `improvement_clauses[]`.
+  - *Insurance policy:* plan, coverage level, unit structure, `approved_yield{crop}`, `projected_price`, `harvest_price?`, `acreage_report_status`, `notice_clock{event_id → deadline}`, `adjuster_hold{field}`, `claim_state`.
+  - *Tax:* cash-basis ledger view, estimated payments made, prepaid-input total, deferred receipts, depreciation schedule per asset, tax accrual.
+  - *FSA:* base acres per crop, ARC/PLC election, enrolment status, receivable for next-October payment.
+  - *Marketing:* `marketing_plan` (agent-written, in KB), sold-forward bushels per crop and delivery month, deferred-pay lots, scale-ticket history (`ticket_id`, lot, weights, moisture, test weight, damage, toxin, discounts).
+  - *Bin (`StorageUnit`):* `temp_cable[]`, `moisture_cable[]`, `fan_hours`, `aeration_state`, `hot_spot_risk`, `insect_level`, `sanitation_date`, `entry_protocol_state`, `fill_date`; dryer state (`capacity`, `fuel_tank`, `batch`).
+  - *Machine:* `calibration{planter,sprayer,combine,tyres}`, `parts_on_order`, `settings`, `gps_subscription`, `winterised`.
+  - *Worker/farm safety:* `certifications[]`, `safety_briefing_date`, `injury_state`, `ppe_stock`, `incident_log[]`, `owner_hours_week`.
+  - *Regulatory/standing:* `inspections[]`, `complaints[]`, `permits[]`, `road_restriction_calendar`, `applicator_licence_expiry`.
+  - *Herd:* `bcs`, `mineral_status`, `parity`, `calving_date_est`, `withdrawal_until{treatment}`, `biosecurity_score`, `quarantine_state`, `tag_ids[]`.
+  - *Upkeep (09 §10):* `upkeep_items[]` (`kind`, `target`, `due_window`, `hours`, `materials_cost`, `debt_points`, `consequence_if_deferred`), `overhead_reserve_hours`, `deferred_upkeep_debt{machinery, structures, land, fences, records, livestock, admin}`, `last_done{kind,target}`.
+  - *Programmes (08 §5):* `programme_contracts[]` (programme, acres/practice, start, term, obligations, payments due, clawback exposure), `application_queue[]` (status, lag clock), `funds_remaining_pct{programme}` (true value hidden), `stacking_conflicts[]`, `ad_hoc_programme_events[]`, `credit_products[]` (government/guaranteed/storage/dealer/supplier terms).
+  - *Ancillary income (08 §5):* `off_farm_jobs[]` (person, hours/week, wage, benefits), `custom_job_offers[]` and `custom_jobs[]` (rate, window, machine, certification, status), `rental_agreements[]` (grazing, storage, easements, hunting), `ancillary_income_ledger`.
+  - *Household:* `household_draw`, `health_cover_state`, `family_obligation_calendar[]`.
 - **Forward-compatibility fields (no v1 mechanics; see 16 §13):** `field_history[]` (last 4 seasons: crop, yield, herbicide, tillage, amendments), `field.zones[]` (one default zone), `year_index` on calendar and ledger, run config `ruleset_id` / `difficulty` / `observability_level`, machine `hours` alongside `condition`, `owner_id` on market and contractor state, per-source `noise_profile` in the observation layer, `compound_bundle_id` on events, herd `age_days` / `sire_id` / `dam_id`.
 
 ---

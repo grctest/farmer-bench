@@ -86,6 +86,9 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 | M2-12 | `loader.py`: load, cross-reference validation, catalog hash, ruleset overlay (`rulesets/v1_standard.json`) | M | M2-01…M2-11 | Corrupting any cross-reference fails load with a precise path |
 | M2-13 | `scripts/catalog_lint.py`: economic sanity table per crop (gross margin, break-even yield, seed cost share, machine hours/ha), flags estimates and low-confidence rows | M | M2-12 | Report generated in CI; margins inside plan bands (11, 13) |
 | M2-14 | Replace provisional estimates (potatoes, sugar beets, barley, others tagged `estimate`) with sourced values or record an ADR accepting the estimate | M | M2-13 | Zero untagged numbers; each `estimate` has an owner and issue |
+| M2-15 | Models and data for realism catalogs (13 §2 dated rules): `insurance`, `leases`, `tax`, `grading`, `seed_skus`, `pests`, `labels`, `regulations`, `safety`, `calibration`, `husbandry` | XL→split | M2-01…M2-09 | Each file loads, cross-references and validates against its band in 19 §4; dated rules fall inside the 365-day calendar |
+| M2-16 | Calendar-checkpoint table (09 §8): all fixed dates as data, with a test that each date resolves to the stated run day | S | M1-07 | Test passes: Mar 15 = Day 15, May 31 = Day 92, Jun 15 = Day 107, Jul 15 = Day 137, Sept 1 = Day 185, Dec 1 = Day 276, Dec 31 = Day 306, Jan 15 = Day 321, Jan 30 = Day 336 |
+| M2-17 | Catalogs for upkeep, extended programmes, credit products, ancillary income and lifecycle chains (13 §2) | L | M2-15 | Load and cross-reference tests; every programme document has a trap row |
 
 **Gate:** `farmbench catalog check` loads everything and prints the hash; lint report reviewed.
 
@@ -143,6 +146,12 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 | M5-11 | Root crops: potato (seed pieces, hilling, defoliation, bulking water sensitivity, cellar), sugar beet (sugar %, lifter/defoliator, pile) | L | M5-10 | Crop-specific tests; sugar % and tuber quality affect payout |
 | M5-12 | Cover crops and rotations: termination, N credit, rotation effects on disease/yield (04) | M | M5-07 | Rotation metamorphic tests (soy after corn vs soy after soy) |
 | M5-13 | Scripted crops-only driver (`drivers/crops_only.py`) following a human-written calendar | M | M5-09 | Driver completes a 365-day run with positive NAV in ≥ 18 of 20 seeds in a normal-weather band |
+| M5-14 | Field infrastructure: tile condition/drainage effect on trafficability and waterlogging, wet spots, waterways, tile blowout, tile installation job (04 §2) | M | M5-04 | Drained vs. undrained metamorphic test; installation cost/time per catalog |
+| M5-15 | Hybrid/variety model: RM × planting date × GDD, trait and rating effects, seed treatment, lot germination and ordering/availability (04 §2) | L | M5-06, M2-15 | RM tradeoff test: full-season hybrid wins in long seasons, loses with late planting or early frost |
+| M5-16 | Pest/disease/weed complex per crop from `pests.json`: pressure drivers, scouting noise, thresholds, resistance and seedbank dynamics, treatments, bee-hazard coupling | XL→split | M5-08, M2-15 | Untreated/threshold/blanket scenarios give expected economic ordering; resistance builds with repeated single site of action |
+| M5-17 | Label and application constraint engine: wind, buffer, PHI, REI, stage cut-off, rainfast, plant-back, RUP, drift off-target, complaint events | L | M5-09, M2-15 | Each constraint blocks with `LABEL_VIOLATION` and a rule reference; drift test produces neighbour complaint |
+| M5-18 | Timing curves: planting-date yield loss, soil-temperature gating, crusting, frost-on-emerged, green snap, flowering heat, drydown rates, shatter, ear drop | L | M5-07 | Per-crop curves reproduce the published slopes in 04 §2 within tolerance |
+| M5-19 | Nutrient timing rules: fall anhydrous gating, wet-spring N loss, late-spring nitrate test, side-dress rescue, MRTN bands, P/K/lime recommendation outputs | M | M5-05 | Fall N applied too early loses more in wet springs; MRTN output matches catalog tables |
 
 **Gate:** crops-only farm completes a year; yields, costs and revenue per crop land in plan bands.
 
@@ -153,7 +162,7 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 | ID | Task | Size | Deps | Acceptance |
 |---|---|---|---|---|
 | M6-01 | Tool registry, decorators, response envelope, error mapping, schema export (17 §6.5) | L | M4-07, M1-06 | Registry can emit JSON Schema for all registered tools |
-| M6-02 | Tool schemas and handlers for **Info** tools (03 §4, ≈20): fields, inventory, weather/forecast, markets, KB, crop guide, soil_test, scouting, etc. | L | M6-01, M5 | Each returns only agent-visible data (leak test) |
+| M6-02 | Tool schemas and handlers for **Info** tools (03 §4, ≈22): fields, inventory, weather/forecast, markets, KB, crop guide, soil_test, scouting, etc. | L | M6-01, M5 | Each returns only agent-visible data (leak test) |
 | M6-03 | Tool schemas and handlers for **Field work** tools: tillage, plant, spray, fertilise, harvest, haul, transport, cancel/reorder | L | M6-01, M5-09 | Happy path, queued path, each error code tested |
 | M6-04 | Phase control: `end_phase`, `end_day`, reflection rounds, round budget enforcement | M | M6-01 | Round counts match 03 §2 table |
 | M6-05 | Observation builders: morning briefing, phase delta, day results, financial statements, notices (03 §3); JSON templates | L | M4-02, M5 | Snapshot tests; token-size budget per briefing; no hidden state |
@@ -186,6 +195,19 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 | M7-11 | Bankruptcy and end conditions: insolvency tests, forced liquidation order, final NAV (08, 11) | M | M7-09 | Scenario fixtures for each trigger |
 | M7-12 | Tool handlers for Machinery, Labour, Market, Finance domains (≈40 tools) incl. `dry_run` and all error codes | XL→split | M6-01, M7-01…M7-11 | Each tool: happy, queued, rejected paths; doc drift test green |
 | M7-13 | Advisor and standing tools (`get_advice`, `get_standing`, `file_report`) (03 16c/16d/49a) | M | M7-09 | Advice uses observable data only; accuracy parameter from ruleset |
+| M7-14 | Crop insurance engine (08 §4): plans, APH, projected/harvest price, units, subsidy, final planting dates, late planting, prevented planting, replant, 72-hour notice, adjuster hold, premium billing | XL→split | M7-09, M5-09 | Scenario tests: each rule fires on its date; indemnity formula examples match hand calculations |
+| M7-15 | Lease engine: fixed/flex/crop-share, installments, notice date, auto-renewal, landlord score, sale/termination events, improvement clauses | L | M7-09 | Missed Sept 1 notice renews; crop-share settlement test splits grain and inputs exactly |
+| M7-16 | Tax engine: cash-basis view, estimated payments, prepay/deferral effects, depreciation/expensing, property tax, year-end settlement | L | M7-09 | Deferral shifts income across Dec 31; underpayment penalty test |
+| M7-17 | FSA enrolment and ARC/PLC receivable; programme eligibility and conservation-compliance rules | M | M7-09 | Missed enrolment loses payment; receivable valued in NAV |
+| M7-18 | Elevator grading, scale tickets, discounts, toxin handling, hours/queue model, settlement types (deferred, price-later, HTA, min-price) | L | M7-06 | Ticket arithmetic matches `grading.json` examples; queue test pauses combine |
+| M7-19 | Drying and bin management: dryer capacity and LP fuel, aeration/EMC model, cables, hot spots, insects, mycotoxin growth, `manage_storage` tool, bin-entry hazard | L | M5-10, M7-07 | Safe-storage moisture tests; neglected bin degrades to lot-level grade loss |
+| M7-20 | Safety, legal and road constraints (09 §8): hazards and mitigations, certifications, WPS, weight/width/CDL, fuel rules, inspections | L | M7-03, M2-15 | Hazard rates match `safety.json`; road restrictions block with `ROAD_RESTRICTED` |
+| M7-21 | Machine calibration, parts lead time, GPS/RTK, winterisation, `calibrate_equipment` tool | M | M7-01 | Uncalibrated sprayer changes applied rate; parts delay idles the machine |
+| M7-22 | Upkeep ledger and overhead reserve (09 §10): generation from assets, reserve deduction from capacity, deferral, debt accrual and conversion to events, `get_upkeep` | XL→split | M7-01, M2-15 | Reserve accounting invariant; debt-conversion and dominance-guard tests over 200 seeds |
+| M7-23 | Extended programme engine (08 §5 A–F): documents, windows, funds pools, ranking, practice-before-approval, stacking checker (`PROGRAM_CONFLICT`), receivables and lags, ad hoc aid events, `get_programs` | XL→split | M7-09, M7-17 | Each programme has a passing, a failing and a trap test; funds-exhaustion test; interaction rules 1–6 tested |
+| M7-24 | Credit products (08 §3): government direct/guaranteed/ownership, storage-facility, dealer financing, supplier credit; credit-denial prerequisite; processing lags | L | M7-09 | A rating-C farm obtains the cheaper product only after the documented denial and lag |
+| M7-25 | Ancillary income (08 §5): off-farm job hours, `custom_work` offers and completion, hauling, rentals, storage for others, easements, hunting lease; per-phase caps; tax and ledger categories | L | M7-01, M7-16 | Owner-hour conflict test; liability on late custom job; cap test prevents dominance |
+| M7-26 | Household and family model: draw, health cover, family obligation calendar, owner injury/illness effect on off-farm income | M | M7-20, M7-25 | Injury scenario halts both field work and off-farm wage |
 
 **Gate:** crops-only farm with purchased/hired machinery, forward contracts, loans and insurance, including a bankruptcy scenario.
 
@@ -204,6 +226,9 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 | M8-07 | Event engine: staging, reveal, onset, severity, ledger rows, compound events, per-field effects (fire, wildlife, theft, stock-out, pests, equipment, market shocks, weather extremes) | XL→split | M2-10, all systems | Each event type: effect applies, is observable per its reveal rule, is response-scored |
 | M8-08 | Tool handlers for Livestock, Bees, and event-response tools | L | M6-01, M8-01…M8-07 | Doc drift test; error-code coverage |
 | M8-09 | Action completeness test: every item in the 14 §6 farming-year checklist maps to ≥1 tool and ≥1 mechanic | M | M8-08 | Test parses the checklist; fails when an item lacks a mapping |
+| M8-10 | Livestock husbandry realities (05 §4 table): BCS, minerals, feed hazards, calving/lambing/farrowing complications, heat/cold stress, withdrawal periods, biosecurity, identification records | L | M8-02, M8-03 | Withdrawal test blocks sale; feed-hazard lot triggers health effects |
+| M8-11 | Realities register matrix generator (`scripts/realities_matrix.py`) joining 19 IDs to tools, state, events, metrics and tests; CI fails on empty cells | M | M8-09 | Matrix is generated and committed; empty cell fails |
+| M8-12 | Lifecycle chains data (`chains.json`, 04 §8a, 05 §8a) and a chain-walking test that proves every duty has a tool path, a time cost and a consequence | M | M8-09, M7-22 | Missing mapping fails CI |
 
 **Gate:** whole-farm scenario (crops + dairy or beef + bees) completes a year with events firing.
 
@@ -214,7 +239,7 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 | ID | Task | Size | Deps | Acceptance |
 |---|---|---|---|---|
 | M9-01 | NAV computation: cash, inventory at conservative marks, livestock, machinery book/market value, land equity, liabilities, tax accrual (11) | L | M7, M8 | NAV reconciliation test; component breakdown exported |
-| M9-02 | Secondary metrics: input efficiency, yield vs benchmark, risk/volatility, compliance, adaptability (event response latency), welfare (11) | L | M9-01, M8-07 | Metric formulas tested on fixtures |
+| M9-02 | Secondary metrics: input efficiency, yield vs benchmark, risk/volatility, compliance, adaptability (event response latency), welfare, timeliness index, marketing effectiveness, risk-management index, compliance/records index, safety record, counterparty standing, cost control (11 §2) | L | M9-01, M8-07 | Metric formulas tested on fixtures; benchmark strategies ("sell all at harvest", "sell at high") computed from the realised price path |
 | M9-03 | Score card schema (versioned JSON) and aggregation across seeds with bootstrap CI | M | M9-01 | Schema validation; CI coverage test on synthetic data |
 | M9-04 | Artifact bundle export/import and `farmbench replay` with hash-chain verification (12 §7, 17 §7) | L | M3-07, M6 | Round-trip: run → bundle → replay → identical chain; tampering detected |
 | M9-05 | Lifecycle drivers (14): conservative, aggressive, neglectful, opportunistic, bankrupt-by-design; validation only | L | M7, M8 | Drivers rank in the expected order on NAV (conservative > neglectful; aggressive has higher variance) |
