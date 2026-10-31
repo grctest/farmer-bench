@@ -49,7 +49,7 @@ P, K: slower cycles; uptake + fertilizer/manure + fixation losses
 
 ### pH & lime
 
-Crop optimum band (corn 6.0–6.8); outside band → nutrient lockout. Lime acts over weeks (delayed feedback).
+Crop optimum band (corn 6.0–6.8); outside band → nutrient lockout. Lime acts over weeks (delayed feedback). Fields carry a **`lime_status`** (adequate / depleted) that depletes with harvest removals; when depleted, `get_field_status` flags "lime recommended" — applying lime (spreader pass, then incorporate via tillage) restores status over the following weeks. Roughly every third harvest on a given field without lime → visible yield-ceiling drag until limed. Magnitude: well-timed lime on a depleted field is worth up to ~+10–15% on the next crop (published as a *range*; exact curve is seed-tuned).
 
 ### Organic matter (OM)
 
@@ -74,6 +74,10 @@ Crop optimum band (corn 6.0–6.8); outside band → nutrient lockout. Lime acts
 | Cover crop seed | OM + erosion protection + N credit | End-of-season termination |
 
 Over-application beyond safe rate → runoff penalty (+ compliance violation if enrolled — 08). Fertilizer is inventory; application is a work order (spreader + operator).
+
+### Two-stage fertilization (published protocol)
+
+Real corn-belt practice splits N: **pre-plant / at-planting** base rate, then **side-dress** (V4–V8) for the balance. The engine rewards following the split with a modest efficiency bonus vs. all-upfront (less early leaching loss; better late-season fill). All-upfront still works — it just leaks more before the crop can use it. Catch crops (oilseed radish, etc.) terminated by cultivation contribute a one-time N credit when incorporated (a real free-labor fertility lever). Manure/slurry spreader double-pass mode exists for operators who want one wide application instead of two careful ones (speed vs. precision trade).
 
 ---
 
@@ -140,6 +144,37 @@ Published speed bands: planting 5–8 km/h, tillage 6–10, combining 4–6, spr
 
 Phases never restrict *which* operation may be issued — only physics does (03 §Stance).
 
+### Tillage ladder & the plow-after-roots rule
+
+Not all tillage is equal — the catalog publishes a **tillage intensity ladder** the agent must navigate:
+
+| Operation | Depth | Speed | Stone risk | Notes |
+|---|---|---|---|---|
+| Cultivate (disk/harrow) | Shallow | Fast | Low | Default seedbed prep |
+| Chisel plow | Medium | Medium | Medium | Breaks compaction, keeps residue |
+| Moldboard plow | Deep | Slow | High | **Required after root crops** (potatoes, sugar beets) — skipping → disease/residue penalty next crop |
+| Subsoiler | Deep, narrow | Medium | Medium | Compaction relief without full inversion |
+
+Root-crop fields carry a **`plow_required_next` flag** after harvest; planting a following crop on an un-plowed root field applies a stand-health and yield-ceiling penalty (published in the crop guide as "plow recommended after root crops"). This is a multi-month commitment: the plow pass eats 2–3× the machine-time of a cultivate, forcing genuine season-planning cost.
+
+### Stones (the hidden tax on tillage)
+
+Tillage digs up stones. Small stones are removed by a roller pass (cheap, also firms seedbed); large stones need a **stone picker** (slow, low-value equipment most agents won't buy). Stones left in the field:
+
+- Damage machine condition faster when driven over (harvest especially).
+- Bruise root crops at harvest → quality-grade hit on potatoes/sugar beets (supermarket-reject analog).
+- Regrade upward each year until picked — a silent debt on neglected fields.
+
+Published in `get_field_status` as `stone_load` (0–3). The agent must decide: tolerate the drag, buy the picker, or rotate off that field next season.
+
+### Rolling (post-planting)
+
+A roller pass after planting firms the seedbed (+2.5% yield when done within ~5 days of planting — published). Also useful after mowing grass (prepares for next cut + free fertilization credit). Cheap, fast, easy to forget — a pure attention-tax mechanic that separates thorough planners from checkbox-planners.
+
+### Mulching residue
+
+Post-harvest mulching of stubble (grains, corn, sunflowers, soybeans) before tillage adds residue management value (+2.5% yield when done before the next planting window closes — published). Skip it and the residue still breaks down, just slower and with more weed pressure. A small, calendar-visible chore that rewards end-of-harvest discipline.
+
 ---
 
 ## 6. Yield Formation — A Daily Quality Integral
@@ -165,6 +200,8 @@ Each tick contributes to running accumulators:
 | `nutrient_quality` | N/P/K shortfall vs. demand; pH lockout |
 | `thermal_quality` | Heat days above threshold at sensitive stages; frost events (binary hits + recovery) |
 | `pest_quality` | Damage from pest/weed/disease pressure × intervention effectiveness |
+
+Weeds specifically follow a **stage ladder** (published): *small* (mechanical weeder works, cheap, slow) → *medium* (hoe required — works between row crops) → *large* (herbicide only — expensive, carries chemical-residue/yield-penalty and compliance risk if near water). Missing the small window is how a field jumps stages and forces the expensive path — a classic attention failure mode. The agent sees `weed_stage` in `scout_field` / field status.
 | `physical_quality` | Hail, flood, lodging, compaction effects |
 | `management_quality` | Over-irrigation leaching, herbicide injury, missed windows (each a visible debit) |
 

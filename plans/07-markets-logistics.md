@@ -74,10 +74,12 @@ Elevator/processor offers rotate (seeded catalog refreshed weekly): e.g., "deliv
 moisture_night = moisture − dry_down(condition, weather humidity)   or + if humid/rain
 spoilage_roll  = f(moisture > safe_level, days_held, structure_condition, pest_event)
 grade_drift    = penalties once quality leaves grade band
+combustion_roll = f(moisture > 18%, days_held_hot, poor_aeration)   ← rare but catastrophic: silo heating → fire event
 ```
 
-- **Dryer:** wet harvest must be dried (fuel cost/hour) to reach safe moisture (~15% corn) — a standing Evening/scheduling decision with fuel inventory.
+- **Dryer:** wet harvest must be dried (fuel cost/hour) to reach safe moisture (~15% corn) — a standing Evening/scheduling decision with fuel inventory. Grain held wet past ~5 days risks fermentation and, in extreme stacked cases, spontaneous combustion (a staged Morning alert: "silo temperature rising — aerate or unload now").
 - Spoilage losses destroy bushels (waste metric) and can flare (staged event: "silo heating detected — aerate now" in Morning).
+- **Elevator intake test:** every load sold on arrival is graded (moisture, test weight, foreign material, damage). Wet/dirty loads dock at the scale — a hidden cost of rushing harvest or skimping on cleaning passes. Grade is returned at settlement, visible in the sale receipt.
 
 ### Why storage matters economically
 
@@ -108,7 +110,7 @@ harvest → (truck) → silo/dryer → hold → (truck) → elevator → sale se
 
 ### Eggs / milk (perishable drip revenue)
 
-- Daily local spot price: `base × demand_factor(day-of-week, season) × noise(seeded)`; milk has cooperative-style price with monthly processor quote (simpler: weekly fixed quote + quality premium).
+- Daily local spot price: `base × demand_factor(day-of-week, season) × noise(seeded)`; milk has cooperative-style price with monthly processor quote (simpler: weekly fixed quote + quality premium). **Egg seasonal anchor: prices firm into Nov–Dec (holiday demand)** — flock sizing for winter lay is a real revenue decision (15 §9).
 - Unsold product expires (shelf life 1–3 days raw). Refrigerated storage extends modestly (structure).
 - Bulk options: weekly processor pickup contract for milk (steady, discount to spot).
 

@@ -62,6 +62,11 @@ State is conceptually one document (`FarmState`) persisted per checkpoint; child
 | `tillage_state` | untilled / worked / seedbed-ready |
 | `planted_day`, `emergence_uniformity` | "Drilling quality" set at planting (seed depth/soil condition at the moment of the work order) — permanent within-season yield input |
 | `pest_level`, `weed_level`, `disease_level` | 0–100 pressure each; `last_scouted_day` |
+| `weed_stage` | none / small / medium / large — drives which control tool works (04 §6) |
+| `stone_load` | 0–3; rises with tillage years, falls with roller/picker passes; damages machines + root-crop quality |
+| `lime_status` | adequate / depleted; depleted after ~3 unlimed harvests → yield-ceiling drag until limed |
+| `plow_required_next` | Set after root-crop harvest; planting without a subsequent plow pass → stand/ceiling penalty |
+| `mulched_recently` / `rolled_recently` | Small yield-bonus flags with time windows (04 §5) |
 | `irrigation_equipped` | Pivot/handline present |
 | `infrastructure` | Drainage tiles, terracing, fence |
 | `active_work_orders[]` | Backrefs to orders bound to this field |
@@ -137,8 +142,6 @@ Represented *in* the field entity, plus:
 ---
 
 ## 7. Pollination & Apiary
-
-*(Forestry removed from scope — timber is a multi-decade asset and invalid for a 365-day run.)*
 
 **Entity: `Apiary`**
 

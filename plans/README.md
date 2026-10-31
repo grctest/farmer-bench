@@ -38,8 +38,9 @@ Design documentation for a farming benchmark for AI agents: a farming equivalent
 | 10 | [weather-events.md](10-weather-events.md) | RNG stream architecture, weather generator, forecast information design, black-swan event catalog (30+), determinism & hidden seeds |
 | 11 | [scoring.md](11-scoring.md) | NAV definition (incl. apiary), secondary metrics (yield efficiency = season-long integral), bankruptcy, adaptability rating, 5-run median protocol, leaderboard columns, fairness guarantees, internal lifecycle drivers |
 | 12 | [architecture.md](12-architecture.md) | Package layout (`farmbench/`), tick execution flow, FastAPI surface, SQLite schema, determinism checklist, artifacts/replay, Docker blueprint, implementation order |
-| 13 | [content-catalogs.md](13-content-catalogs.md) | Provisional data: Central Iowa region, 12 crops, 6 livestock species, equipment fleet, parcels, suppliers, contractor market, events file |
+| 13 | [content-catalogs.md](13-content-catalogs.md) | Provisional data: Central Iowa region, 12 crops (**full economics: seeds/ha, sow/harvest windows, gross $/ha, seeded prices**), 6 livestock species (**happy-path best-case baselines + manure N-P-K**), equipment fleet (lead times), parcels, suppliers, contractor market, events file |
 | 14 | [lifecycle-roadmap.md](14-lifecycle-roadmap.md) | **Lifecycle-test drivers (internal only — not leaderboard)**, validation/trust program, cost budget, roadmap (Hard Mode, multi-agent), open-questions backlog |
+| 15 | [fs25-reference-data.md](15-fs25-reference-data.md) | **Complete fs25 source extraction:** 26-crop master table (yield/price/seeds/sow/harvest), month→run-day map, field-work bonus stack, machinery role chains, animal reference & happy-path anchors, feed/forage chain, production chains, storage/quality rules, clarkson regulatory traps, seasonal price anchors |
 
 ## Reading Order
 
@@ -47,5 +48,7 @@ Start with **00** (vision) → **01** (loop/ticks/work orders) → **03** (agent
 
 ## Status
 
-- Planning docs drafted: 15 files (06 renamed from forestry-bees → bees; forestry removed throughout).
+- Planning docs drafted: 16 files (06 renamed from forestry-bees → bees; forestry removed throughout).
+- **fs25 realism pass complete**: mechanics landed in 04/05/07/08/10; **full source datasets preserved in [15-fs25-reference-data.md](15-fs25-reference-data.md)** — 26-crop table (yield L/ha, $/1,000 L, gross $/ha, seeds L/ha, sow/harvest month windows), field-work bonus magnitudes, machinery role chains, animal happy-path anchors, feed/forage production chain, production-chain inventory, storage/sale quality rules, regulatory traps, seasonal price anchors. Fictional brand names, keyboard shortcuts, UX, and forestry dropped per scope rules.
+- Catalogs (13) enriched: crop economics table (seeds/ha + sow/harvest windows + gross $/ha, USDA-calibrated with fs25 cross-refs) and livestock happy-path baselines (13 §3b) from which 05's issue machinery degrades. **All dollar figures are base anchors — quotes/bids/closes vary by seed (07).**
 - Next steps: read-through, resolve the open-questions backlog in [14 §5](14-lifecycle-roadmap.md), then begin engine skeleton per [12 §10](12-architecture.md).

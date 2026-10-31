@@ -125,6 +125,8 @@ Full scope (crops, livestock, bees), 4-phase days (time blocks, world ticks ever
 
 - [x] Game loop, world model, protocol, system docs, scoring, architecture, catalogs, lifecycle/roadmap written.
 - [x] Renamed to **FarmBench**; forestry removed; phases corrected to time-block + per-tick resolution; multi-day work orders; daily yield integral; year-scale bookkeeping; contractor scarcity.
+- [x] fs25 realism pass: field-prep ladder, weed stages, stone load, feed tables, elevator dockage/silo-heat, regulatory traps (NMP, standstill, premises-ID).
+- [x] Full fs25 datasets extracted to `15-fs25-reference-data.md` (crops: yield/price/seeds/sow/harvest; animals: happy-path anchors; feed chain; production chains; quality/regulatory rules) + catalogs enriched (13 §2b economics, 13 §3b livestock baselines).
 - [ ] Stakeholder read-through of all docs; resolve Open Questions Backlog defaults (§5).
 - [ ] Sign-off that catalogs' flavor numbers "feel right" (spot-check against real USDA-ish ranges).
 - [ ] Then: begin engine skeleton per 12 §10 implementation order.

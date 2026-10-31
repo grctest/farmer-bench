@@ -93,6 +93,7 @@ Events roll from `events` stream **each tick** (small hazard rate) plus fixed se
 | Derecho / wind | Crop lodging, power outage (blackout flag for cold chain) |
 | Drought stage escalation | Multi-week moisture deficit band; irrigation preference & insurance drought trigger |
 | Tornado micro-event | Very localized field/yard damage (severity low-probability high-cost) |
+| Silo heating / grain spoilage alert | Wet grain held too long → temperature spike; aerate or unload now or lose the lot (07 storage physics) |
 
 **Biotic**
 

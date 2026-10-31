@@ -77,6 +77,7 @@ This is the machinery analog of the grain carry trade: actuarial timing under un
 | Trucks (2) | Haul grain/feed/animals | Pairs with logistics (07) |
 | Balers/hay equipment | Forage & cover-crop management | Needed if hay/straw strategy |
 | Implements | Attached to tractors, own condition + width class | Worn implement = slower + lower uniformity |
+| Specialty tillage (subsoiler, roller, mulcher, stone picker) | Compaction relief, seedbed firming, residue, stone removal | Low-capex, high-attention-cost tools — the "did you actually read the crop guide" fleet |
 
 ### Starting shed (provisional): older small tractor + used planter + used combine (condition ~60%) — enough for ~150 acres, forcing the first big capital decision: **repair vs. upgrade vs. contractor booking ahead of harvest.**
 

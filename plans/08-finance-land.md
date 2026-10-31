@@ -102,6 +102,7 @@ Tests: actuarial read of the weather outlook (see forecast skill), coverage-leve
 | **Pollinator Habitat Payment** | $/ac for native strip + maintaining hives nearby | Requires apiary ≥ N hives during bloom; mowing restrictions |
 | **Beginning Farmer Grant** | Flat equipment grant (e.g., $12k) | Only if land owned < 100 ac AND debt-to-NAV < 0.25 AND *not* applied if a similar program already active — trap: applying while over-levered gets rejected |
 | **Disaster Supplement** | Payment after qualifying event | Requires active insurance on affected acreage! (cross-program dependency) |
+| **Nutrient Management Plan (NMP)** | Cost-share for soil testing + written N plan | Must file plan *before* applying fertilizer above threshold rate; annual records of every N application (day, field, product, rate) must be queryable — missing records → violation + clawback risk. Tests whether the agent keeps a paper trail through 365 days. |
 
 ### Application flow
 

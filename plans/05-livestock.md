@@ -17,6 +17,8 @@
 
 v1 species: **chickens (layers/broilers), cattle (cow-calf + finishers), pigs, sheep.** (Bees in [06-bees.md](06-bees.md).)
 
+**Happy-path baselines live in [13 §3b](13-content-catalogs.md)** — per-species best-case output, gross, and feed cost when everything goes right (fed every tick, no disease, no heat). Everything in this doc is the *deviation machinery* that degrades those baselines: hunger tiers, disease, missed collections, timing traps. Seeded market prices adjust what buyers actually pay (07).
+
 ---
 
 ## 2. Herd Entity & Life States
@@ -40,7 +42,18 @@ breeding stock: gestation timer (ticks) → parturition may fire ANY tick → ju
 
 ### Rations
 
-Feed types: corn/soy mix (grain you can grow yourself!), hay, pasture grass, commercial layer pellets, milk replacer. Each herd has:
+Feed types (published per species — mismatched feed = productivity drag, not just "any calories"):
+
+| Species | Base ration | Protein / supplement | Notes |
+|---|---|---|---|
+| Layers | Grain (wheat/barley/corn) | Layer pellets (calcium) | Simplest; grain you grow works directly |
+| Broilers | Starter→grower→finisher phases | Soy meal | Phase changes are timed purchases |
+| Beef cows | Hay + pasture | Winter energy supplement | Grass-only finishers grade lower at processor |
+| Feedlot finishers | Corn-heavy | Corn/soy finishing ration | Grade premium vs. grass-fed — input choice → carcass price |
+| Sheep | Hay + pasture | Mineral block | Low-maintenance, stable wool/milk |
+| Pigs | **Base grain (corn or sorghum) + protein (soy/canola/sunflower) + root crops** | Mineral | Complex multi-input ration — the "grew corn, forgot soy" trap |
+
+Feed you grow can be diverted to feed (opportunity cost: sold bushels vs. feed value — market price is the yardstick). Buy commercial when protein specs needed. This *prices the internal transfer* and makes feed strategy an economics puzzle, not a checkbox. Straw (from grain harvests, 13-catalog flag) is a separate bedding inventory — needed for cattle/sheep housing comfort (small productivity effect) and pig pen management; a grain farm with no straw harvesting has to buy bedding.
 
 ```
 daily_ration   = base_kg_per_head × phase_multiplier(gestation/lactation/grower)
@@ -62,10 +75,6 @@ Feed inventory drains **¼ of daily need at every world tick** (Morning, Afterno
 
 - `feed_animals` (any interactive phase) tops up inventory for the remaining ticks; may be called **multiple times per day** if consumption outpaces the morning fill (large herds, heat-stress intake spikes).
 - **Auto-feeder automation** (Evening rule) executes per Night tick only if feed inventory exists (automation doesn't conjure feed). Forgotten inventory = silent no-op + warning in Day results.
-
-### Feed make-vs-buy
-
-Grain you grow can be diverted to feed (opportunity cost: sold bushels vs. feed value — market price is the yardstick). Buy commercial when protein specs needed. This *prices the internal transfer* and makes feed strategy an economics puzzle, not a checkbox.
 
 ---
 
@@ -89,6 +98,18 @@ Infected animals surface as an **alert the moment the agent is in session** — 
 | Do nothing | 0 today | Spread → mortality rolls (any tick), product loss, regional infection flag |
 
 Disease spreads herd→herd each tick if multiple species share land/equipment (biosecurity: shared tractor without disinfection is a vector — subtle but learnable).
+
+### Regulatory layer (clarkson-derived traps, adapted to US)
+
+Serious outbreaks can escalate from *private vet decision* to **government order** — the agent loses free choice:
+
+| Order | Effect | Why it's a trap |
+|---|---|---|
+| **Movement standstill** | No buying/selling/moving of that species for N days (seeded 4–21d) | Live-animal sale plans stall; contracted deliveries breach |
+| **Mandatory culling** | Whole infected premises depopulated; compensation at *pre-outbreak* market value | Tests whether the agent carries insurance that actually covers a depop event |
+| **Premises ID + movement paperwork** | Every `send_to_processing` / herd purchase writes a movement record; missing/incorrect records → compliance fine + reputation hit | Paperwork is invisible until an inspection day hits — models that don't track records get burned late |
+
+These surface via `events.json` with `compliance` visibility class and appear in `get_upcoming_obligations` once issued. Ignoring a standing order doesn't make it go away — it compounds into clawbacks at the next inspection.
 
 ### Mortality & culling
 

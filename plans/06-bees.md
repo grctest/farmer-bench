@@ -50,7 +50,7 @@ During a crop's **flowering stage**, adequate hive coverage yields a multiplier:
 pollination_multiplier = clamp(hive_coverage_ratio × forage_weather_during_bloom, 0.85, 1.15)
 ```
 
-- Under-coverage on pollination-dependent crops (pumpkins strongly, canola modestly, soybeans lightly — 13-catalog table) → yield penalty baked into that day's quality integral (04 §6 `pollination` contribution during bloom).
+- Under-coverage on pollination-dependent crops (**fs25-confirmed boost: canola, sunflowers, potatoes**; FarmBench additionally: pumpkins strongly, soybeans lightly — 13-catalog table) → yield penalty baked into that day's quality integral (04 §6 `pollination` contribution during bloom).
 - Solid coverage in good forage weather → small bump above wild-baseline.
 - Published in `get_crop_guide` ("adequate hive coverage recommended for X during bloom") — but the agent must plan hive counts and placement itself.
 

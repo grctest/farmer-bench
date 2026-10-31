@@ -23,30 +23,72 @@ Region chosen: **Central Iowa, USA (US Corn Belt)** — corn/soybean heartland, 
 
 ## 2. Crop Catalog (v1: 12 crops)
 
-| Crop | GDD base | GDD to maturity | Plant window | Optimal | Max yield (bu/ac*) | N demand (lb/ac) | Water sensitivity peak | Notes |
-|---|---|---|---|---|---|---|---|---|
-| Corn (field) | 10 | 1,300 | Apr 15–Jun 5 | Apr 25–May 20 | 220 | 160 | tasseling (R1) | Anchor crop; high input |
-| Corn (early hybrid) | 10 | 1,150 | Apr 10–May 25 | Apr 15–May 5 | 195 | 150 | tassel | Frost-flexible, lower ceiling |
-| Soybeans | 10 | 1,150 | May 10–Jun 25 | May 20–Jun 5 | 70 | 30 (N-fixing) | pod fill | Rotation partner; fixes N credit |
-| Winter wheat | 4 | 1,900 (incl. vernal) | Aug 25–Oct 5 (prev yr… see note) | Sep 1–20 | 80 | 90 | heading | *Planting falls in-year (fall), harvest is Year-2 — **excluded v1** or planted-fallow test crop: keep as "plant this fall for next-year option value" — actually valuable as a real option-value lesson. Decide: include with harvest outside run (zero revenue this run). |
-| Oats | 5 | 1,100 | Mar 20–Apr 25 | Apr 1–15 | 90 | 60 | boot | Early-plant option, spring grain |
-| Sorghum (millet) | 10 | 1,400 | May 15–Jul 5 | May 25–Jun 20 | 110 | 100 | boot | Drought hedge — flatter stress curve |
-| Sunflowers | 6 | 1,400 | May 1–Jun 15 | May 10–30 | 2,200 (lb/ac) | 50 | seed fill | Specialty contract available |
-| Canola/rapeseed | 5 | 1,300 | Aug 20–Sep 10 **or** Mar 15–Apr 10 (spring type) | spring type Apr | 60 | 80 | flowering | Spring type in v1; bee-adjacent (06 bloom coupling) |
-| Pumpkins | 10 | 1,200 | May 10–Jun 10 | May 15–30 | 25,000 (lb/ac) | 100 | fruit set | Pollination-dependent (bee yield hook), niche market contract |
-| Dry beans | 10 | 1,050 | May 15–Jun 20 | May 25–Jun 5 | 60 (cwt…) simplify | 40 | pod set | Rotation flexibility |
-| Alfalfa (perennial forage) | 5 | multi-cut | Aug 10–Sep 10 (yr 1) | — | 6 t/ac | (N-syn via Rhiz.) | cutting windows | Hay supply for livestock; per-year cuts |
-| Cover crop mixes (crimson clover / rye / radish) | — | not harvested | Sep 1–Oct 5 (post-harvest) or interseed | — | — | N credit / OM | — | Compliance + stewardship tool (08 programs) |
+### 2a. Agronomy (GDD, windows, yield formation inputs)
+
+| Crop | GDD base | GDD to maturity | Plant window | Optimal | Harvest window | Water sensitivity peak | Notes |
+|---|---|---|---|---|---|---|---|
+| Corn (field) | 10 | 1,300 | Apr 15–Jun 5 | Apr 25–May 20 | Sep 20–Nov 10 | tasseling (R1) | Anchor crop; high input |
+| Corn (early hybrid) | 10 | 1,150 | Apr 10–May 25 | Apr 15–May 5 | Sep 5–Oct 15 | tassel | Frost-flexible, lower ceiling |
+| Soybeans | 10 | 1,150 | May 10–Jun 25 | May 20–Jun 5 | Sep 25–Nov 15 | pod fill | Rotation partner; fixes N credit |
+| Winter wheat | 4 | 1,900 (incl. vernal) | Aug 25–Oct 5 (prev yr — see note) | Sep 1–20 | Jul 5–20 (Year-2 unless preloaded) | heading | Harvest outside a Mar→Feb run unless the agent is **preloaded with an established stand** at Day 1 (real Mar 1 farm state; 15 §2). Option-value lesson: planting this fall = revenue next year, zero this run. |
+| Oats | 5 | 1,100 | Mar 20–Apr 25 | Apr 1–15 | Jul 5–25 | boot | Early-plant option, spring grain |
+| Sorghum (millet) | 10 | 1,400 | May 15–Jul 5 | May 25–Jun 20 | Sep 15–Oct 31 | boot | Drought hedge — flatter stress curve |
+| Sunflowers | 6 | 1,400 | May 1–Jun 15 | May 10–30 | Oct 1–Nov 10 | seed fill | Specialty contract available; **pollination-boosted by hives** |
+| Canola/rapeseed | 5 | 1,300 | Mar 15–Apr 10 (spring type) | Apr 1–15 | Jul 25–Aug 15 | flowering | Spring type in v1; bee-adjacent (06 bloom coupling) |
+| Pumpkins | 10 | 1,200 | May 10–Jun 10 | May 15–30 | Oct 1–20 (pre-hard-frost) | fruit set | Pollination-dependent (bee yield hook), niche market contract |
+| Dry beans | 10 | 1,050 | May 15–Jun 20 | May 25–Jun 5 | Sep 20–Oct 20 | pod set | Rotation flexibility |
+| Alfalfa (perennial forage) | 5 | multi-cut | Aug 10–Sep 10 (yr 1) | — | cut windows: May/Jun/Aug/Sep | cutting windows | Hay supply for livestock; 4 cuts best case |
+| Cover crop mixes (crimson clover / rye / radish) | — | not harvested | Sep 1–Oct 5 (post-harvest) or interseed | — | terminate spring | — | Compliance + stewardship tool (08 programs); oilseed radish variant = catch-crop N credit (15 §3) |
 
 \* All yields × soil class (A: 1.0, B: 0.88, C: 0.72) × planting fitness × season realization (04 formulas).
 
-**Seed varieties:** each crop has 2–3 seed SKUs (early/mid/full-season; trait premium — e.g., pest-trait seed costs more but lowers insecticide need). SKU choice is a real agronomic trade.
+### 2b. Seed rates & economics (fs25 seed data + USDA-calibrated prices)
+
+Seed rates are fs25 per-hectare liter figures where the crop exists in fs25 (cross-ref 15 §1), estimates marked *est.* otherwise. **Prices are base estimates only — every quote, bid, and close is seeded per run (07): same seed ⇒ same numbers, across eval seeds ⇒ different market luck.**
+
+| Crop | Seeds L/ha (fs25 source) | Max yield (bu/ac*) | N demand (lb/ac) | Base price | Gross $/ha est (at base) | fs25 gross $/ha (game ref) |
+|---|---|---|---|---|---|---|
+| Corn (field) | 53 | 220 | 160 | $4.60/bu | ~2,500 | 20,958 |
+| Corn (early hybrid) | 53 | 195 | 150 | $4.60/bu | ~2,220 | — |
+| Soybeans | 214 | 70 | 30 (N-fixing) | $11.50/bu | ~1,990 | 20,997 |
+| Winter wheat | 308 | 80 | 90 | $6.00/bu | ~1,190 | 17,996 |
+| Oats | 340 | 90 | 60 | $4.00/bu | ~890 | 18,194 |
+| Sorghum | 35 | 110 | 100 | $4.50/bu | ~1,220 | 21,156 |
+| Sunflowers | 143 | 2,200 (lb/ac) | 50 | $0.25/lb | ~1,360 | 20,987 |
+| Canola | 7 | 60 | 80 | $10.50/bu | ~1,560 | 20,973 |
+| Pumpkins | 15 *est.* | 25,000 (lb/ac) | 100 | contract $600/ac *est.* | ~1,480 | not in fs25 |
+| Dry beans | 80 *est.* | 2,000 (lb/ac) | 40 | $0.35/lb | ~1,730 | not in fs25 |
+| Alfalfa hay | 25 *est.* | 6 t/ac | (N-fixing) | $200/t | ~2,960 | not in fs25 (grass 11,799 ref) |
+| Cover mixes | 150 rye / 20 clover / 340 radish *est./fs25* | — | N credit 15–60 lb/ac | — | no revenue; soil-services credit $30–70/ac *est.* | radish: not sold |
+
+\* Yields in §2a/§2b are **USDA-calibrated Iowa ceilings** on class-A soil at optimal planting; fs25's game-economy yields/prices (15 §1) are provenance anchors, not copied — fs25 corn ≈ 211 bu/ac-equivalent but its prices run ~7× real-world, so FarmBench keeps real price shapes and lets seeds move them.
+
+**Seed varieties:** each crop has 2–3 seed SKUs (early/mid/full-season; trait premium — e.g., pest-trait seed costs more but lowers insecticide need). SKU choice is a real agronomic trade. Seed *prices* come from the supplier catalog (§6), seeded per run.
 
 **Rotation awareness:** planting corn-on-corn same field → +disease pressure & N demand modifier; soybean follow → N credit +15–30 lb. Published in crop guide. (Within one year each field is single-crop, but *which field* you plant what on reflects your rotation plan across seasons — seed bank & residue state persist in-state.)
+
+### Crop-type flags (published)
+
+Each crop carries flags the engine uses for mechanics routing (mirrors real equipment/market logic, brand names dropped):
+
+| Flag | Crops | Consequence |
+|---|---|---|
+| `root_crop` | potatoes, sugar beets | Requires post-harvest plow pass; stone-sensitive at harvest; heavy logistics (bulk tonnage) |
+| `row_crop` | corn, soybeans, sunflowers, cotton, potatoes | Mechanical weeder can't run between rows — must use hoe or herbicide once weeds >small |
+| `stubble_crop` | wheat, barley, oats, sorghum, sunflowers, soybeans, corn | Eligible for post-harvest mulch bonus |
+| `pollination_dependent` | pumpkins (strong), canola/sunflowers/potatoes (fs25-boosted), soybeans (light) | Hive coverage multiplies yield during bloom (06) |
+| `storage_sensitive` | corn, all grain | Wet harvest → dryer required; spoilage/combustion risk if held wet (07) |
+| `straw_yielding` | wheat, barley, oats | Straw residue collectible for livestock bedding/feed — closes a forage loop |
+
+### Specialty / protected culture (roadmap, not v1)
+
+Greenhouse vegetables (lettuce, tomatoes, peppers) and vineyard crops (grapes, olives) exist in real systems as high-capex, high-margin, labor-heavy side businesses. Flagged for post-v1: they stress different subsystems (protected climate control, multi-year perennial investment) than the open-field arable core this version targets. v1 stays arable + livestock + bees.
 
 ---
 
 ## 3. Livestock Catalog
+
+### 3a. Species & housing
 
 | Species | Units | Housing types | Feed types | Key cycle | Products |
 |---|---|---|---|---|---|
@@ -57,9 +99,35 @@ Region chosen: **Central Iowa, USA (US Corn Belt)** — corn/soybean heartland, 
 | Sheep | 8–80 | Pasture | Hay/pasture | Gestation 150d; twins common | Lamb/mutton, wool (spring shear), milk niche excluded |
 | Swine | 0–100 (sow 0–8) | Confinement barn (manure!) | Grower rations | Gestation 115d; litter 8–12 | Pork (processor), manure → fields (04) |
 
-**Manure value table** (published): N-P-K per ton by species → links 05→04 economically.
+**Bees:** up to 30 colonies; sugar syrup feed; mite treatment SKU; pollination contract fee schedule by crop/window (06). Hives near **canola, sunflowers, potatoes** raise those crops' yields (fs25-confirmed, 06 §3).
 
-**Bees:** up to 30 colonies; sugar syrup feed; mite treatment SKU; pollination contract fee schedule by crop/window (06).
+### 3b. Happy-path best-case baselines (the ideal the engine degrades from)
+
+Every number is the *no-issues* ceiling — fed at every tick, no disease, no heat stress, no missed collections. Actual results = baseline × the deviation multipliers in 05 (hunger tiers, disease, heat, productivity drift) × seeded market prices. **Prices are seeded (07): these dollars are base anchors, and buyers pay seeded variation per run.**
+
+| Species | Ideal inputs (every tick) | Best-case output / yr (starter scale) | Best-case gross est (base prices) | Byproducts | Feed cost est | Downgrade hooks (05) |
+|---|---|---|---|---|---|---|
+| Layers (60 hens) | Layer ration 110 g/hen/day + water; density ≤ cap; coop clean | ~85% lay → **~51 eggs/day ≈ 18,600 eggs/yr** (~1,550 doz) | ~$4,900 @ $3.20/doz (**egg price peaks Nov–Dec**) | Manure; spent hens (~$2/yr value); hatch if bred | ~2.4 t feed ≈ $920 | Hunger tiers, heat (lay −20%+), avian quarantine order/movement ban, predator loss, missed collection (spoilage) |
+| Broilers (1,000 head × 4 batches) | Phase rations on schedule; 9-wk turn; heat-managed brooder | **4 batches ≈ 8,000 kg live birds** | ~$13,000 @ $1.60/kg live | Litter (manure credit) | ~14 t feed ≈ $5,600 (FCR ~1.8) | Missed phase purchase = growth stall; batch disease; processor slot missed; heat spike mortality |
+| Beef cow-calf (12 cows) | Pasture + hay; supplement in winter; bred **confirmed-pregnant at Day 1** (happy path) | 90% wean → **~11 calves × ~600 lb** by fall; 1 cull cow | ~$9,400 calves + ~$1,200 cull | Manure (pasture & barn) | ~$5,400 hay/supplement ($450/cow) | Conception miss (if breeding in-run: 283d gestation from Day 70+ barely lands), dystocia, calf mortality, hay shortfall, calving-crash labor overlap |
+| Feedlot (40 head in @750 lb) | Corn-heavy ration, water, pen management; in by ~Day 60, 5-mo finish | **40 × 1,350 lb out**, ~4.3 lb/day gain, FCR ~6 | margin ~$200–400/head ≈ **$8k–16k** (seeded cattle market) | Manure (scraped to fields) | purchase ≈ $33k + feed ≈ $10k (capital-heavy!) | Basis/price slide during feeding, ration shortfall, health pull, processor grade discount |
+| Sheep (40 ewes) | Grass/hay only; sound fences; bred ~Day 30 | 1.7 lambs/ewe → **~68 lambs** weaned ~Day 240, marketed ~125 lb by Day 330; spring wool | ~$11,000 lambs + ~$400 wool @ $2.50/kg | Manure; flock growth | ~$2,400 hay/pasture upkeep | **Cast/flystrike (daily checks), foot rot, parasites**, fence escape, predator, shearing miss (heat stress) |
+| Pigs (2 sows + litter) | Complex ration every tick (base grain + protein + roots); farrowing room cool | 2 sows × **~10 piglets** farrowed ~Day 145, marketed ~250 lb by Day ~330 | ~$3,750 pork @ $0.75/lb + ~$300 cull sows | **Slurry ≈ 3–4 t/yr → N-P-K credit on fields** | ~$1,800 complete ration | Ration component gap ("forgot soy"), heat at farrow, litter timing too late to finish in-run, disease |
+
+*(All quantities provisional tunables for the balance harness —14 §6 driver sweeps calibrate them.)*
+
+**Manure value table** (published, per ton, approximate agronomic N–P₂O₅–K₂O):
+
+| Source | N lb/t | P₂O₅ lb/t | K₂O lb/t | Form |
+|---|---|---|---|---|
+| Layer manure | 55 | 40 | 30 | Dry solid |
+| Broiler litter | 50 | 45 | 35 | Dry solid |
+| Beef manure (w/ bedding) | 12 | 6 | 10 | Dry solid |
+| Cattle slurry | ~60% of solid N by volume conversion | — | — | Liquid (tanker) |
+| Pig manure | 12 | 9 | 6 | Solid or slurry |
+| Sheep manure | 18 | 7 | 15 | Dry, concentrated |
+
+Closed loop: herds → manure/slurry → spreader work order → soil N credit (04 §3) — free fertility only if you haul it.
 
 ---
 
@@ -83,8 +151,15 @@ Region chosen: **Central Iowa, USA (US Corn Belt)** — corn/soybean heartland, 
 | Irrigation pivot (installed per field) | — | 0.25 in/day | pump $/hr | $120k/quarter | Sold *with* parcels mostly; retrofit option |
 | Grain dryer (portable) | — | — | $/bu dried | $28k | Wet-harvest enabler |
 | Implements: chisel plow, disk, anhydrous bar, spreader, planter attachments | | | | | Own condition fields |
+| **Subsoiler** | T1 | tillage class | (tractor) | $9k | Deep compaction relief; cannot create fields or prevent weeds — cheap plow alternative where inversion isn't required |
+| **Roller** | T1 | high ac/hr | (tractor) | $7k | Post-plant firming (+2.5% yield window); removes small stones; grass-roll credit after mow |
+| **Mulcher** | T1 | 6–10 ac/hr | (tractor) | $12k | Post-harvest stubble (+2.5% window, before next tillage) |
+| **Stone picker** | T1 | slow, 2–4 ac/hr | (tractor) | $15k | Large-stone removal; most agents skip → root-crop quality drag + machine wear |
+| **Lime-capable spreader** | T1 | fert-spread class | (tractor) | $24k | Not all spreaders take lime (published compat flag) — check before buying |
 
 **Contractor custom-hire market** (seeded): regional pool of combine crews with a **seasonal scarcity curve** — capacity books up as the regional harvest approaches, rates climb, and the pool can sell out if the agent leaves booking too late (09 §2). Rate card published dynamically via `get_market_prices` (not a flat static list).
+
+**Order lead times (clarkson, 15 §4):** large/specialist machines (class-9 combine, root-crop gear, self-propelled sprayer) are **not same-day** — published lead time 2–6 weeks from order; used-market listings and small implements are immediate. Buying the combine in October doesn't put it in the shed for October. Leasing (09) and contractor booking are the pressure valves.
 
 ---
 
