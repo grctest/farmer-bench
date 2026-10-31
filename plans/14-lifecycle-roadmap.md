@@ -76,6 +76,8 @@ Mitigations if costs balloon: reflection-round cap, phase-compression "Budget Mo
 
 ## 4. Roadmap
 
+Engineering sequencing for v1.0 (milestones M0–M12, tasks, dependencies, acceptance tests) is in [18-programming-todo-plan.md](18-programming-todo-plan.md); implementation decisions are in [17-implementation-spec.md](17-implementation-spec.md).
+
 ### v1.0 — Standard Mode (this planning set)
 Full scope (crops, livestock, bees), 4-phase days (time blocks, world ticks every phase), 365 days, multi-day work orders, daily yield-quality integral, 5×median protocol, open code/hidden seeds, play harness, AI-vs-AI leaderboard (no scripted floor).
 
@@ -85,6 +87,7 @@ Full scope (crops, livestock, bees), 4-phase days (time blocks, world ticks ever
 - Case-study blog series (per-model day-by-day breakdowns).
 
 ### v2 — Hard Mode (structural difficulty, not coefficient tweaks)
+Full candidate list, sizing, dependencies and promotion criteria live in [16-hard-mode-and-advanced-concepts.md](16-hard-mode-and-advanced-concepts.md). Headline items:
 - **Two crop years (730 days):** true rotation, year-2 soil degradation, equipment lifecycle, debt cycles.
 - **Multi-parcel logistics:** yards farther apart, route scheduling.
 - **Water rights / regulation expansion:** permits, nitrate caps (more document reasoning).
@@ -134,7 +137,7 @@ Full scope (crops, livestock, bees), 4-phase days (time blocks, world ticks ever
 | 26 | Soil test uncertainty vs. exact `get_soil_report`? | Free coarse estimate + paid lab test (04 §2) |
 | 27 | Weekend/holiday service calendar? | Track weekday; publish service hours; no Sunday elevator assumption (01, 10 §4) |
 | 28 | Field-shape/obstacle data per parcel? | Yes — cheap realism, big effect on work-order time (04 §5) |
-| 29 | Root crops (potatoes, sugar beets), barley, cotton in v1? | **Deferred to a v1.1 root-crop module**; flags/rules stay documented but dormant (13 §2) |
+| 29 | Root crops (potatoes, sugar beets), barley, cotton in v1? | Potatoes, sugar beets and barley **included** (13 §2) with full data and specialist equipment; cotton excluded on climate grounds at 42°N, with rice/sugarcane/vegetables/vineyard |
 | 30 | `dry_run` preview on mutating tools? | Yes — observable estimates only, costs a round (03 §1) |
 | 31 | Paid advisory source (`get_advice`) and its error rate? | Include; published accuracy per source so over-trust/under-trust is measurable (03 §4) |
 | 32 | Household draw amount and treatment in margin vs. cash-flow tests? | Fixed published monthly draw; excluded from operating margin, included in cash/bankruptcy tests (08 §6) |
@@ -142,6 +145,10 @@ Full scope (crops, livestock, bees), 4-phase days (time blocks, world ticks ever
 | 34 | Conditional/deferred-start work orders ("plant F2 when soil ≥10 °C")? | Not in v1 beyond `set_automation` Night rules; revisit after pilots (would reduce token cost but weaken foresight testing) |
 | 35 | Counterparty reputation scope | Light v1 scores for landlord/supplier/buyer/labour/regulator (08 §6); no negotiation mini-game |
 | 36 | Fixed 365-day calendar, no Feb 29 | Yes (01) |
+| 37 | Which Hard Mode items get v1 data-model hooks? | The ten hooks in 16 §13 (fields only, no mechanics) |
+| 38 | Engine RNG: counter-based blake2b streams vs stateful PRNG | Counter-based (17 §4.4, D1) |
+| 39 | Harness context policy: deterministic truncation vs model-managed summaries vs optional memory tool | Deterministic truncation for v1 (17 §8, D8); memory-tool variant is a separate ruleset |
+| 40 | Python version and dependency manager | Python 3.12, `uv` (17 §1) |
 
 ---
 
@@ -216,7 +223,7 @@ Acceptance list for the engine. Each row must have a tool, a phase path, a time/
 - Multi-agent human crews, unions, immigration/visa modelling.
 - Climate regime change, multi-region trade, international logistics.
 - Detailed machine kinematics, tire models, 3D geometry — text/data abstraction is enough.
-- Root crops, barley, cotton (v1.1 module) and a conditional/deferred-start order system (open question 34).
+- Climate-infeasible crops at 42°N (cotton, rice, sugarcane), table-vegetable and vineyard/perennial classes, and a conditional/deferred-start order system (open question 34).
 
 ---
 
@@ -229,7 +236,7 @@ Acceptance list for the engine. Each row must have a tool, a phase path, a time/
 - [x] Published rate & cost schedule pass: provisional dollar figures consolidated in 13 §rate schedule (vet/chicks/semen, maintenance/breakdown, fuel tank, electricity, storage/dryer, insurance/loan, bee costs, contractor penalty, depreciation); wage bands (09 §1); fixed-cost cadence table (08 §2).
 - [x] Tool-catalog gap closure: `weed_field`, `roll_field`, `mulch_field`, `pick_stones`, `bale_straw` added to 03; WorkOrder operation enum expanded (02 §8); weed/weed-implements/forage-cutter rows in 13 §4; straw loop wired (04 → 05 → 13); forward-contract shortfall penalty quantified (07).
 - [x] Gap-analysis pass: action-surface audit, phase operating budget, winter/daylight, grain logistics, livestock water/manure/marketing, labour hours, NAV completeness, anti-overfitting (folded into 01–13; the standalone audit doc was retired).
-- [x] Realism addenda: owner-operator worker, household draw, macro rates/index coupling, compliance filings, counterparty standing, seed quality/population/traits, spatially patchy weather, wildlife/fire/theft events, `dry_run`, `get_advice`, fixed 365-day calendar, root-crop deferral.
+- [x] Realism addenda: owner-operator worker, household draw, macro rates/index coupling, compliance filings, counterparty standing, seed quality/population/traits, spatially patchy weather, wildlife/fire/theft events, `dry_run`, `get_advice`, fixed 365-day calendar, root crops + barley in v1 (13 §2).
 - [ ] Stakeholder read-through of all docs; resolve Open Questions Backlog defaults (§5).
 - [ ] **Action-completeness sign-off:** every checklist row in §6 maps to a tool and a mechanic; no referenced-but-missing tools remain.
 - [ ] **Capacity/queue prototype:** prove phase budgets, task queues and work-order bindings can be simulated without double-booking.

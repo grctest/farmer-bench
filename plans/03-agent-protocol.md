@@ -319,7 +319,7 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 
 Cap enforced; exhaustion auto-closes the phase (`round_budget_exhausted` logged).
 
-**Two budgets, not one.** Rounds cap *decision bandwidth*; the phase operating budget (01 §Phase Action Budget) caps *physical capacity*. A model can have rounds left and still be unable to feed another herd because the crew is already bound to a work order. Conversely, it can have crew hours left and no rounds to issue orders. Both are visible in the session header (`rounds_left`, `crew_hours_left`, `machine_hours_left`, `field_hours_left`) and via `get_action_capacity`.
+Two separate budgets apply. Rounds cap *decision bandwidth*; the phase operating budget (01 §Phase Action Budget) caps *physical capacity*. A model can have rounds left and still be unable to feed another herd because the crew is already bound to a work order. Conversely, it can have crew hours left and no rounds to issue orders. Both are visible in the session header (`rounds_left`, `crew_hours_left`, `machine_hours_left`, `field_hours_left`) and via `get_action_capacity`.
 
 ---
 

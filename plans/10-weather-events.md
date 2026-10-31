@@ -70,7 +70,7 @@ wind/humidity/solar derived coarsely from regime
 | Days 8–14 | Low / broad outlook only | Weekly seasonal outlook tool or ag-services doc (read_document) |
 | Beyond | Climatology only (agent's priors + crop guide) | — |
 
-**Return distributions, not false certainty.** The forecast should publish a central estimate plus a confidence band (e.g., 10th/50th/90th percentile minimum temperature, precipitation probability and amount range). Models that treat the point estimate as fact get burned; models that reason about frost risk can justify a heater automation or a delayed planting. Forecast skill degrades smoothly with horizon; never leak the seed's actual future path.
+Forecasts publish distributions rather than single point estimates. The forecast publishes a central estimate plus a confidence band (e.g., 10th/50th/90th percentile minimum temperature, precipitation probability and amount range). Models that treat the point estimate as fact get burned; models that reason about frost risk can justify a heater automation or a delayed planting. Forecast skill degrades smoothly with horizon; never leak the seed's actual future path.
 
 - Forecast refreshes **each Morning** (stale Yesterday's forecast disappears — forces daily re-read if you care).
 - Forecast error draws from `weather` stream keyed by day (deterministic, never observable pre-Morning).
@@ -168,7 +168,7 @@ Event ledger (02-world-state §13) timestamps: event onset, agent's first respon
 
 ---
 
-## 5. Negative Space (what is deliberately *absent*)
+## 5. Deliberate Omissions
 
 - **No climate apocalypse:** single-year run, no regime shift — testing response, not despair.
 - **No hidden stat sabotage:** every damage path names itself in results (transparency supports learning credit assignment).

@@ -80,7 +80,7 @@ Mechanics:
 
 Tests: actuarial read of the weather outlook (see forecast skill), coverage-level optimization vs. premium drag, and *forgetting deadlines* (a classic).
 
-**Claims are a process, not a payout.** After a covered loss the agent must notify the insurer within a deadline, possibly wait for an adjuster, provide records (planted acres, practice, yields, receipts), and then wait for the indemnity. Missing the notice window or lacking records can reduce/deny the claim. This turns insurance into a document-and-deadline test rather than an automatic safety net.
+Claim handling is a multi-step process rather than an automatic payout. After a covered loss the agent must notify the insurer within a deadline, possibly wait for an adjuster, provide records (planted acres, practice, yields, receipts), and then wait for the indemnity. Missing the notice window or lacking records can reduce/deny the claim. This turns insurance into a document-and-deadline test rather than an automatic safety net.
 
 ### Livestock insurance / risk pools
 

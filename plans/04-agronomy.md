@@ -33,7 +33,7 @@ GDD accrues **every tick** (01 §Resolution), using that window's temperature ba
 
 ---
 
-## 2. Soil — The Long Game
+## 2. Soil
 
 Per-field: **N, P, K (lb/ac), pH, organic matter, erosion index, compaction, seedbank.**
 
@@ -163,7 +163,7 @@ Published speed bands: planting 5–8 km/h, tillage 6–10, combining 4–6, spr
 4. **Operator fatigue:** consecutive assigned ticks degrade rate (09); fatigue is the shift-scheduling cost of "run through the night tick."
 5. Completion releases bindings; harvest orders deliver yield into the Evening/same-tick logistics chain (§7).
 
-### Trafficability (the harvest-window gate)
+### Trafficability
 
 `field.trafficable` is recomputed each tick from soil moisture, recent precip, soil type, and machine ground pressure. **This is why harvest (and tillage, and haul-out) are real timing puzzles:**
 
@@ -188,9 +188,9 @@ Not all tillage is equal — the catalog publishes a **tillage intensity ladder*
 | Moldboard plow | Deep | Slow | High | **Required after root crops** (potatoes, sugar beets) — skipping → disease/residue penalty next crop |
 | Subsoiler | Deep, narrow | Medium | Medium | Compaction relief without full inversion |
 
-Root-crop fields carry a **`plow_required_next` flag** after harvest; planting a following crop on an un-plowed root field applies a stand-health and yield-ceiling penalty (published in the crop guide as "plow recommended after root crops"). This is a multi-month commitment: the plow pass eats 2–3× the machine-time of a cultivate, forcing genuine season-planning cost. *Note: root crops are not in the v1 planted catalog (13 §2); this rule is dormant until the v1.1 root-crop module ships (decision: deferred, 14 §5 #29).*
+Root-crop fields carry a **`plow_required_next` flag** after harvest; planting a following crop on an un-plowed root field applies a stand-health and yield-ceiling penalty (published in the crop guide as "plow recommended after root crops"). This is a multi-month commitment: the plow pass eats 2–3× the machine-time of a cultivate, forcing genuine season-planning cost.
 
-### Cover-crop termination (a timed action, not a checkbox)
+### Cover-crop termination
 
 Cover crops do not disappear when the next crop is planted. `terminate_cover` chooses the method:
 
@@ -202,7 +202,7 @@ Cover crops do not disappear when the next crop is planted. `terminate_cover` ch
 
 Terminating too early loses biomass/N credit and erosion protection; too late can steal moisture/nutrients or interfere with planting. The N credit, weed suppression and compliance value (08 cover-crop program) all depend on method and timing — a genuine multi-objective decision.
 
-### Stones (the hidden tax on tillage)
+### Stones
 
 Tillage digs up stones. Small stones are removed by a roller pass (cheap, also firms seedbed); large stones need a **stone picker** (slow, low-value equipment most agents won't buy). Stones left in the field:
 
@@ -238,7 +238,7 @@ emergence_uniformity = f(soil_temp_at_plant, seed_depth_execution(WorkOrder qual
 ### Seed quality, population and seed SKUs (planting decisions the plan must expose)
 
 - **Seed lot quality.** Every seed lot has `germination_pct`, `vigor`, `purity` and a harvest/test date; old, poorly stored or cheap uncertified seed lowers establishment (`emergence_uniformity`), forcing a seeding-rate adjustment or replant. `soil_test`-style lab service `seed_test` (germination/vigor) is cheap, delayed 1–3 days and noisy. Carried-over seed from last year declines with age and storage conditions (07 §3 shelf life).
-- **Seeding rate & row spacing are choices, not constants.** Population (seeds/ac) trades seed cost, canopy closure, weed suppression, drought sensitivity and lodging risk; row spacing (where equipment allows) changes interrow cultivation options. Published optimum bands per crop/field class; outside them yield falls on both sides.
+- **Seeding rate & row spacing are agent-set parameters.** Population (seeds/ac) trades seed cost, canopy closure, weed suppression, drought sensitivity and lodging risk; row spacing (where equipment allows) changes interrow cultivation options. Published optimum bands per crop/field class; outside them yield falls on both sides.
 - **Seed SKUs/traits.** Variety maturity (GDD to black layer), drought/heat tolerance, disease/lodging resistance, herbicide tolerance trait and technology fee are SKU attributes (13 §2b). Trait choice gates which herbicide options are legal on that crop (spraying a non-tolerant SKU with the wrong chemistry is a catastrophic mistake the engine models; it also gives the agent a document-reading task).
 - **Herbicide mode-of-action rotation.** Repeated use of one chemistry on the same field raises a hidden `resistance_pressure` that surfaces in scouting before the confirmed-resistance event (10); tank-mixing or rotating modes reduces it.
 - **Replant/abandon economics** (§7) must use *seed + labour + delay* cost against the yield-loss estimate; late planting after the final plant date lowers insurance coverage (08 §4).

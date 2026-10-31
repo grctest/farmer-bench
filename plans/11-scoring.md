@@ -103,7 +103,7 @@ adapt_score  = mean over events of (recovery × response_penalty(response))
 
 **Median-not-mean:** robustness against single lucky/unlucky seed extremes (FoodTruck rationale).
 
-**Report uncertainty, not just rank.** Because outcomes over 365 days are heavy-tailed, publish a paired bootstrap confidence interval for the difference between adjacent models (same seeds → paired comparison) and the per-seed NAV spread. For near-ties, run an extended second stage (e.g., 7–10 seeds) before awarding a rank. The leaderboard should make it visible when a 1-position gap is inside noise.
+Uncertainty is part of the published result. Because outcomes over 365 days are heavy-tailed, publish a paired bootstrap confidence interval for the difference between adjacent models (same seeds → paired comparison) and the per-seed NAV spread. For near-ties, run an extended second stage (e.g., 7–10 seeds) before awarding a rank. The leaderboard should make it visible when a 1-position gap is inside noise.
 
 **Pre-register the primary metric.** NAV is the ranking metric; secondary metrics are descriptive and must not be swapped post-hoc to produce a preferred ordering. Any change to the scoring formula requires a new `config_id` and a new board.
 
@@ -169,7 +169,7 @@ If one strategy dominates, the benchmark is measuring arithmetic, not management
 
 ---
 
-## 9. Known Limitations (methodology honesty section)
+## 9. Known Limitations
 
 - Formulaic agronomy/market models — real farming has more texture (consultant decisions, local knowledge).
 - One year only — no true multi-year crop rotation/soil generational effects (deferred to Hard Mode).

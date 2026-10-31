@@ -55,6 +55,19 @@ The walk is seeded per run — models face *different* market luck across the 5 
 
 Elevator/processor offers rotate (seeded catalog refreshed weekly): e.g., "deliver 5,000 bu corn by Nov 15 at $5.05 (+22¢ over current spot)". Delivering short → the agent must buy out the shortfall at spot market **+ $0.15/bu administrative penalty** (or forfeit contract value if deprioritized); over-delivering → rejected. Tests obligation tracking across months — obligations appear in `get_upcoming_obligations` and morning alerts as deadlines near.
 
+### Crop-specific marketing channels (root crops, barley, specialty)
+
+| Crop | Primary channel | Notes |
+|---|---|---|
+| Corn, soybeans, wheat-class grains, sorghum, oats, canola | Elevator spot/limit/futures/forward | Standard path above; futures available for corn, soybeans, wheat only (others price off cash bids and basis) |
+| Barley | Feed bid at the elevator, or **malting contract** with moisture/protein/plumpness specs | Contract premium is forfeited if the delivered lot fails spec; failed lot falls back to feed price less discount |
+| Potatoes | **Pre-season production contract** (fresh pack or processor) with grade, size profile and defect limits; small uncontracted spot market | Uncontracted tonnage is thinly traded and volatile. Storage in a controlled-temperature potato cellar (own or leased) extends the sale window but carries sprout, rot and shrink risk. Bruise/stone damage at harvest downgrades the lot (04 §5). |
+| Sugar beets | **Cooperative contract only**; delivery by campaign window and receiving-station slot (`schedule_delivery`, 03) | Price depends on sugar content; delivery slots are fixed by the processor and long hauls cost tonnage and sugar. No spot market and no futures. |
+| Dry beans, sunflowers (oil/confection) | Elevator/processor bid or contract | Confection sunflowers and dry beans carry quality premiums and rejection risk |
+| Pumpkins | Niche contract per acre | Perishable; harvest and delivery window ends at hard frost |
+
+An agent that plants a contract crop without a signed contract takes a thin-market price risk. The engine allows it but surfaces the contract status in `get_field_status` and the crop guide.
+
 ---
 
 ## 3. Storage & The Carry Trade
@@ -66,6 +79,8 @@ Elevator/processor offers rotate (seeded catalog refreshed weekly): e.g., "deliv
 | On-farm silo (own) | per-structure | Depreciation + aeration energy (small) | Managed if condition good; bad condition or wet grain → spoilage roll |
 | Leased elevator space | Fee-based | Storage lease fee/day | Professionally managed (low risk) |
 | Ground pile (temporary) | Cheap, big | Very low | **High** spoilage & pest risk — last resort |
+| Potato cellar / controlled-temperature store (own or leased) | Per-structure, tonnes | Refrigeration/ventilation energy + depreciation | Sprout, rot and shrink risk by temperature/humidity management; power outage is a critical event (10 §4) |
+| Sugar beet pile (field-edge, short-term only) | Cheap, tonnes | Very low | Sugar loss and frost damage accrue daily; delivery slot sets how long a pile can wait |
 | In-field (unharvested) | — | 0 cost | Daily loss past harvest window (04-agronomy) |
 
 ### Grain physics (per `CommodityLot`)
@@ -99,7 +114,7 @@ The seasonal curve (§1) + harvest glut means **holding grain across the post-ha
 - `haul_load` moves lots to destination; sale lots must *be at the elevator* to `sell_spot` (physical presence requirement! — the classic "sold it but never delivered" failure). Convenience option: elevator pickup service at a fee (delivery arranged by buyer at discount) — gives agents an easy path while punishing unawareness? **Decision: sale requires lot at elevator OR uses buyer-arranged pickup at −15¢/bu convenience basis.** Published.
 - **Truck capacity (published):** grain truck + trailer ≈ 25 t ≈ 920 bu corn / 1,100 bu soybeans (density differs by crop); driver required; fuel 0.35 L/km (13). Haul time occupies truck for part of A/E window.
 
-### The combine-to-elevator chain (the real harvest bottleneck)
+### The Combine-to-Elevator Chain
 
 Harvest does not teleport grain into storage:
 
@@ -108,6 +123,7 @@ Harvest does not teleport grain into storage:
 3. A loaded truck may **bog in a wet field** even when the combine can still cut; field trafficability is machine-class-specific.
 4. Elevator **appointments and queues** consume truck time, especially in peak harvest week.
 5. On-farm drying/silo capacity may be the constraint; grain waits in a pile or truck while the dryer runs.
+6. **Root-crop variant:** potato and beet harvesters load onto trucks or trailers alongside the machine (no onboard tank), so the harvester stops whenever no truck is alongside. Loads are tonnage-heavy, damage-sensitive (drop height, bruising) and bound for a cellar, processor or receiving station rather than an elevator scale.
 
 The practical consequence: one combine needs a matched hauling crew or it repeatedly stops. Models that plan harvest as a single work order with no trucks will leave bushels on the ground. This is a P0 mechanic.
 

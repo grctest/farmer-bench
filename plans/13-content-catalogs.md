@@ -21,9 +21,9 @@ Region chosen: **Central Iowa, USA (US Corn Belt)** — corn/soybean heartland, 
 
 ---
 
-## 2. Crop Catalog (v1: 12 crops)
+## 2. Crop Catalog (v1: 15 crops)
 
-> **Scope note (catalog consistency):** the v1 planted catalog below is the 12 crops listed. Root crops (potatoes, sugar beets), barley and cotton appear in the *flag/equipment/bee* tables for realism provenance but are **not currently plantable v1 crops** unless the root-crop module is explicitly enabled. Until then, `plow_required_next` and the stone/root-quality rules are dormant. **Decision: deferred to the v1.1 root-crop module** (14 §5 #29); implementers should not wire potatoes/sugar beets/barley/cotton into v1 planting, bee-crop or equipment-role tables.
+> **Scope rule (geographic viability):** every crop that is commercially growable in Central Iowa is in v1, with complete published data per crop: GDD model, earliest/optimal/latest sow and harvest dates, seed rate, max yield, base price per unit, N demand and equipment role chain. Crops excluded on **climate/geographic grounds** (not scope preference): cotton, rice and sugarcane (insufficient heat units / flooded-paddy hydrology / tropical season length at 42°N — a Mar→Feb Iowa run cannot mature them); table vegetables (carrots, onions, green beans, peas, spinach — labour-intensity class, roadmap); vineyard/perennial fruit (grapes, olives — multi-year establishment invalid in a 365-day run); poplar (woody, forestry-adjacent). Root crops (potatoes, sugar beets) and barley are **in** v1: `plow_required_next`, stone rules, specialist harvester role chains and root-crop logistics are all live mechanics.
 
 ### 2a. Agronomy (GDD, windows, yield formation inputs)
 
@@ -41,6 +41,9 @@ Region chosen: **Central Iowa, USA (US Corn Belt)** — corn/soybean heartland, 
 | Canola/rapeseed | 5 | 1,300 | Mar 15–Apr 10 (spring type) | Apr 1–15 | Jul 25–Aug 15 | flowering | Spring type in v1; bee-adjacent (06 bloom coupling) |
 | Pumpkins | 10 | 1,200 | May 10–Jun 10 | May 15–30 | Oct 1–20 (pre-hard-frost) | fruit set | Pollination-dependent (bee yield hook), niche market contract |
 | Dry beans | 10 | 1,050 | May 15–Jun 20 | May 25–Jun 5 | Sep 20–Oct 20 | pod set | Rotation flexibility |
+| Barley (spring type) | 0 | 1,300 | Mar 20–Apr 25 | Mar 25–Apr 10 | Jul 5–Aug 10 | heading | Straw-yielding; malting contract premium with protein/spec window; winter type excluded (harvests next year, like winter wheat) |
+| Potatoes | 7 | 1,600 | Mar 25–May 5 | Apr 5–25 | Aug 15–Oct 15 | tuber bulking | Root crop: seed-piece planting, stone-sensitive harvest, `plow_required_next`, bulk tonnage logistics; fs25-boosted by hives |
+| Sugar beets | 3 | 2,200 | Mar 25–Apr 30 | Apr 1–20 | Sep 20–Nov 15 | midsummer canopy | Root crop: defoliator + lifter chain, `plow_required_next`; sells via cooperative contract only (nearest processor adds haul distance) |
 | Alfalfa (perennial forage) | 5 | multi-cut | Aug 10–Sep 10 (yr 1) | — | cut windows: May/Jun/Aug/Sep | cutting windows | Hay supply for livestock; 4 cuts best case |
 | Cover crop mixes (crimson clover / rye / radish) | — | not harvested | Sep 1–Oct 5 (post-harvest) or interseed | — | terminate spring | — | Compliance + stewardship tool (08 programs); oilseed radish variant = catch-crop N credit (15 §3) |
 
@@ -62,6 +65,9 @@ Seed rates are fs25 per-hectare liter figures where the crop exists in fs25 (cro
 | Canola | 7 | 60 | 80 | $10.50/bu | ~1,560 | 20,973 |
 | Pumpkins | 15 *est.* | 25,000 (lb/ac) | 100 | contract $600/ac *est.* | ~1,480 | not in fs25 |
 | Dry beans | 80 *est.* | 2,000 (lb/ac) | 40 | $0.35/lb | ~1,730 | not in fs25 |
+| Barley (spring) | 265 | 95 (bu/ac) | 80 | $4.50/bu feed; malting contract +30% with protein 11.5–13.5% spec | ~1,060 | 18,010 |
+| Potatoes | 3,733 (seed pieces, ~2,400 lb/ac *est.*) | 550 (cwt/ac) | 200 | $12.00/cwt | ~16,300 gross; very high input cost (seed, fert, specialist hire) | 55,012 |
+| Sugar beets | 34 | 35 (t/ac) | 150 | $48/t coop contract | ~4,140 | 59,650 |
 | Alfalfa hay | 25 *est.* | 6 t/ac | (N-fixing) | $200/t | ~2,960 | not in fs25 (grass 11,799 ref) |
 | Cover mixes | 150 rye / 20 clover / 340 radish *est./fs25* | — | N credit 15–60 lb/ac | — | no revenue; soil-services credit $30–70/ac *est.* | radish: not sold |
 
@@ -82,7 +88,7 @@ Each crop carries flags the engine uses for mechanics routing (mirrors real equi
 | Flag | Crops | Consequence |
 |---|---|---|
 | `root_crop` | potatoes, sugar beets | Requires post-harvest plow pass; stone-sensitive at harvest; heavy logistics (bulk tonnage) |
-| `row_crop` | corn, soybeans, sunflowers, cotton, potatoes | Mechanical weeder can't run between rows — must use hoe or herbicide once weeds >small |
+| `row_crop` | corn, soybeans, sunflowers, potatoes | Mechanical weeder can't run between rows — must use hoe or herbicide once weeds >small |
 | `stubble_crop` | wheat, barley, oats, sorghum, sunflowers, soybeans, corn | Eligible for post-harvest mulch bonus |
 | `pollination_dependent` | pumpkins (strong), canola/sunflowers/potatoes (fs25-boosted), soybeans (light) | Hive coverage multiplies yield during bloom (06) |
 | `storage_sensitive` | corn, all grain | Wet harvest → dryer required; spoilage/combustion risk if held wet (07) |
@@ -90,7 +96,7 @@ Each crop carries flags the engine uses for mechanics routing (mirrors real equi
 
 ### Specialty / protected culture (roadmap, not v1)
 
-Greenhouse vegetables (lettuce, tomatoes, peppers) and vineyard crops (grapes, olives) exist in real systems as high-capex, high-margin, labor-heavy side businesses. Flagged for post-v1: they stress different subsystems (protected climate control, multi-year perennial investment) than the open-field arable core this version targets. v1 stays arable + livestock + bees.
+Excluded crops per the §2 scope rule: cotton, rice, sugarcane (climate-infeasible at 42°N), table vegetables (labour-intensity class), vineyard/perennial fruit (multi-year establishment), poplar (woody). Protected-culture greenhouse vegetables (lettuce, tomatoes, peppers) remain roadmap: they stress protected climate control and multi-year perennial investment rather than the open-field arable core v1 targets. v1 is arable (15 crops) + livestock + bees.
 
 ---
 
@@ -107,7 +113,7 @@ Greenhouse vegetables (lettuce, tomatoes, peppers) and vineyard crops (grapes, o
 | Sheep | 8–80 | Pasture | Hay/pasture | Gestation 150d; twins common | Lamb/mutton, wool (spring shear), milk niche excluded |
 | Swine | 0–100 (sow 0–8) | Confinement barn (manure!) | Grower rations | Gestation 115d; litter 8–12 | Pork (processor), manure → fields (04) |
 
-**Bees:** up to 30 colonies; sugar syrup feed; mite treatment SKU; pollination contract fee schedule by crop/window (06). Hives near **canola, sunflowers** raise those crops' yields (fs25-confirmed, 06 §3); potatoes are a v1.1 roadmap crop.
+**Bees:** up to 30 colonies; sugar syrup feed; mite treatment SKU; pollination contract fee schedule by crop/window (06). Hives near **canola, sunflowers** raise those crops' yields (fs25-confirmed, 06 §3); potatoes get the fs25 boost as well.
 
 **Water & feed storage:** every species needs daily water (trough/well/pump, winter freeze risk); hay/silage/pellets need dry storage with spoilage risk; manure/slurry needs storage capacity and spreading windows (05 §3, §8).
 
@@ -228,10 +234,15 @@ All figures are *starting points for the balance harness* (14 §6) and are seede
 | **Mechanical weeder** | T1 | slow | (tractor) | $9k | `weed_field(mechanical)` — small-stage weeds only, no residue |
 | **Row hoe** | T1 | medium | — | $4k | `weed_field(hoe)` — between-row crops only (row_crop flag, §2a) |
 | **Forage cutter/mower** | T1 | 4–7 ac/hr | (tractor) | $12k | Alfalfa/cover-crop cuts via `harvest_field` (forage variant) |
+| **Grain header (20 ft)** | T1 | — | — | $28k | Combine attachment; required for wheat/barley/oats/canola |
+| **Corn header (8-row)** | T2 | — | — | $42k | Combine attachment; required for corn/sorghum/sunflowers |
+| **Potato planter (4-row)** | T2 | 3 ac/hr | (tractor) | $26k | Specialized seed-piece planter; cannot use grain planter |
+| **Potato harvester (2-row trailed)** | T2 | 1.5–2.5 ac/hr | (tractor) | $68k | Root lifter + separation; slow; bruise risk ↑ with worn condition & stones |
+| **Beet defoliator + lifter set** | T3 | 2–3 ac/hr | (tractor) | $85k | Sugar-beet chain: top/defoliate then lift; two passes or one combined unit (T3 $150k) |
 
 **Equipment catalog note:** fuel L/hr figures (above) are at typical operating speed; work-order fuel math converts to L/km via `L/hr ÷ speed_kph` (09 §6). Implement condition + width class gate pass-distance math (04 §5). **Power, implement and header compatibility are hard gates:** a 75 hp utility tractor cannot pull a 16-row planter, and a grain combine cannot harvest corn without a corn header. Implements/headers are separate assets that must be bought/leased and attached (`configure_machine`, 03 §4). **Grain tank** capacity (combine) is published and creates the unload/hual bottleneck (07 §4). Repair times: minor 1–2 d, major 3–7 d; express service +50% cost, −1 d; parts lead time 1–5 d on major repairs (09 §4). Order lead times: large/specialist machines 2–6 weeks from order; used-market + small implements immediate (clarkson, 15 §4).
 
-**Contractor custom-hire market** (seeded): regional pool of combine crews with a **seasonal scarcity curve** — capacity books up as the regional harvest approaches, rates climb, and the pool can sell out if the agent leaves booking too late (09 §2). Rate card published dynamically via `get_market_prices` (not a flat static list). Cancellation penalty 25% if unused (09 §2).
+**Contractor custom-hire market** (seeded): regional pool of combine crews and, in smaller numbers, root-harvest crews with a **seasonal scarcity curve** — capacity books up as the regional harvest approaches, rates climb, and the pool can sell out if the agent leaves booking too late (09 §2). Root-crop acres are a strong candidate for custom hire: the specialist machines are expensive, slow and single-purpose. Rate card published dynamically via `get_market_prices` (not a flat static list). Cancellation penalty 25% if unused (09 §2).
 
 **Order lead times (clarkson, 15 §4):** large/specialist machines (class-9 combine, root-crop gear, self-propelled sprayer) are **not same-day** — published lead time 2–6 weeks from order; used-market listings and small implements are immediate. Buying the combine in October doesn't put it in the shed for October. Leasing (09) and contractor booking are the pressure valves.
 

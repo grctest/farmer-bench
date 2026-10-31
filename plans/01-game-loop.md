@@ -33,9 +33,9 @@ Mar  Apr  May  Jun  Jul  Aug  Sep  Oct  Nov  Dec  Jan  Feb
 
 ---
 
-## Phases Are Time Blocks — Not Activity Buckets
+## Phase Semantics — Time Blocks
 
-**Core correction to the first draft of this doc:** Morning/Afternoon/Evening/Night are *clock windows*, not lists of permitted activities. Any operation may be issued in any interactive phase when its real-world conditions allow it:
+**Phase model:** Morning/Afternoon/Evening/Night are *clock windows*, not lists of permitted activities. Any operation may be issued in any interactive phase when its real-world conditions allow it:
 
 - A combine may harvest in the **Morning** because the next three days are forecast wet — the only dry window is *right now*.
 - A field operation that didn't finish in the Afternoon **keeps progressing** through the Evening tick while daylight/conditions hold and the machine/operator remain assigned; continuing into the Night tick requires an overnight standing instruction, lights and an operator shift.
@@ -46,9 +46,9 @@ The phase examples below are therefore **typical rhythms**, never rules. The eng
 
 ---
 
-## Phase Action Budget — Every Real Step Costs Someone's Time
+## Phase Action Budget
 
-Phases are time blocks; **tool calls are work orders, not free actions.** The round cap limits how many decisions the agent can make; a second, separate budget limits what the farm can physically execute in the phase.
+Phases are time blocks; tool calls initiate or reserve real work and are not free. The round cap limits how many decisions the agent can make; a second, separate budget limits what the farm can physically execute in the phase.
 
 ```
 phase_budget = {
@@ -159,7 +159,7 @@ Executes the standard tick: automations fire (frost heaters, irrigation timers, 
 
 **Night field work is not free.** A combine may run after dark with lights and an overtime operator; planting or spraying after dark is restricted. Without a standing instruction, an order pauses at dusk (`paused_no_shift`) even though the Night tick exists. This prevents the 9-hour Night window from becoming a free second workday.
 
-### Winter is a season, not a gap
+### Winter season mechanics
 
 December–February is **planning/asset-maintenance-heavy, not idle**: frozen ground refuses tillage and planting; snow reduces trafficability and can block rural roads; livestock need water (frozen waterers), extra feed and shelter; hay/silage inventory is drawn down; daytime field hours are short. The agent's winter work is maintenance/overhaul, drainage and fence repair, soil sampling and lime planning, manure hauling under frozen-ground rules, hiring, machinery purchase/lease lead time, grants, hedging, and next-year rotation planning.
 
@@ -211,7 +211,7 @@ No countdown, no "days remaining." The farm's date is visible; the harness stops
 
 ---
 
-## Delay & Omission Costs (priced by the world, not penalties)
+## Delay & Omission Costs
 
 | Failure | Consequence mechanism |
 |---|---|

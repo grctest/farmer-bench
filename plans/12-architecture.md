@@ -2,17 +2,19 @@
 
 **Scope of this doc:** how the system is built and deployed — module structure, data flow, storage, API surface, determinism plumbing, checkpoint/replay, and the evaluation harness. Python-first (decision from prior discussion: FastAPI + Pydantic + SQLite + Docker). **Structure only — no code in the plans stage.**
 
+**Companion docs:** [17-implementation-spec.md](17-implementation-spec.md) fixes the detailed decisions (repository and runtime file layout, effects-based state engine, numeric conventions, counter-based RNG, API contract, generated documentation, Docker, CI gates, versioning). Where this doc and 17 differ, **17 governs** (it supersedes the package layout in §2 and the RNG/numerics notes in §1 and §6). [18-programming-todo-plan.md](18-programming-todo-plan.md) is the ordered work breakdown and replaces §10.
+
 ---
 
 ## 1. Stack (locked)
 
 | Layer | Choice | Why |
 |---|---|---|
-| Language | Python 3.11+ | AI-eval ecosystem (Inspect, promptfoo, agent harnesses are Python-first) |
+| Language | Python 3.12 (pinned; see 17 §1) | AI-eval ecosystem (Inspect, promptfoo, agent harnesses are Python-first) |
 | API | FastAPI + Uvicorn | Async endpoints, OpenAPI schema export for free (auto-generates client docs) |
 | Validation | Pydantic v2 | Tool request/response schemas; strict enums for IDs; error objects |
 | Storage | SQLite (stdlib `sqlite3`) | Per-run file DB; zero ops; easy export/analysis; WAL mode |
-| Numerics | stdlib `math`/`random` (seeded) + optional `numpy` | Keep dependency surface small; numpy only if needed for series ops |
+| Numerics | stdlib `math` + in-repo counter-based RNG (17 §4.4); no NumPy in `engine/` | Cross-platform float determinism; NumPy allowed in harness/analysis only |
 | Packaging | Docker (single image) | Identical env for every evaluation run anywhere |
 | Harness glue | `farmbench` Python package (SDK) | Researchers `pip install` or run REST against container |
 | Site (leaderboard) | Separate (Next.js/whatever — like FoodTruck's) | Consumes JSON result artifacts; not part of sim container |
@@ -150,7 +152,7 @@ State hash chain (`hash(prev_hash, state)`) gives bit-for-bit replay verificatio
 - [ ] **Action queue ordering is deterministic:** priority, then submission sequence, then stable ID; never dict/set iteration order.
 - [ ] **Canonical units:** one internal unit per dimension; conversion at the observation/schema boundary; money rounded to cents; quantities rounded consistently.
 - [ ] **Idempotency:** every mutating call carries a request key; retries are no-ops, not double orders.
-- [ ] **Schema/version:** catalog and state schemas carry versions; migrations are explicit and replay-tested.
+- [ ] **Schema/version:** catalog and state schemas carry versions and a `ruleset_id`; migrations are explicit and replay-tested. Forward-compatibility fields from 16 §13 are present in the schema from day one.
 - [ ] **Fixed calendar:** 365 days, no Feb 29; day-number ↔ date ↔ weekday ↔ daylight tables are static data, not `datetime` arithmetic.
 - [ ] **Money as integer cents** (or fixed-point decimal) everywhere in the ledger; no float accumulation across 1,460 ticks. Quantities use documented fixed precision.
 - [ ] **Dry-run parity:** `dry_run` shares the validator and estimator code path with real calls (no divergent cost logic) and never touches RNG streams.
@@ -223,7 +225,9 @@ Replay tool: feed transcript intents into a fresh engine with same seed → asse
 
 ---
 
-## 10. Implementation Order (when coding begins — later stage)
+## 10. Implementation Order
+
+Superseded by [18-programming-todo-plan.md](18-programming-todo-plan.md) (milestones M0–M12 with tasks, dependencies and acceptance tests). The sequencing principle is unchanged: scheduling substrate first, then weather → agronomy → markets (crops-only vertical slice), then tools/API, then machinery/labour/finance, then livestock/bees/events, then scoring/replay/balance, then harness and UI.
 
 1. `state` + `clock` + `rng` + persistence + golden seed harness (skeleton).
 2. **Action budget + task queue + capacity reservations** (the scheduling substrate everything else uses).

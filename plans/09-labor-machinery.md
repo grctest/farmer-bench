@@ -18,13 +18,22 @@
 | Hours & rest | Daily hour caps; mandatory rest after a night shift; overtime premium beyond the cap; fatigue raises injury/no-show risk. A worker cannot be assigned every tick forever. |
 | Certification | Sprayer applicator licence, CDL/truck qualification, equipment-specific training. `certify_worker` gates certain tasks. |
 | Firing | Severance = 1 day wage; seasonal contracts break early → reputation hit (harder hires next refresh — `reputation` coupling) |
+| Resignation | Workers quit if wages go unpaid, are worked past caps without overtime pay, or are persistently assigned hazardous work; a quitting worker leaves at the next Morning and lowers labour-pool standing (08 §6) |
 | Fatigue | >6 consecutive heavy days → output multiplier drops + wage demand rises next contract |
 
 **Quality ladder:** top-skill workers appear rarely and are poached quickly (if the agent waits, the pool's best are gone — weekly refresh means *deliberate* HR timing). Open question: let agents post a wage *offer* above asking to secure candidates (bid mechanic à la FoodTruck's wage setting) — **include for v1**: `hire_worker(wage?)` allows over-ask.
 
 ### The owner-operator is a worker too
 
-The agent *is* the farm manager, but the farm also has a physical owner. Model a built-in worker `W-owner` (skill 6–7 in every category, reliability 1.0, **no wage**, but a hard daily hour cap and fatigue like anyone else) who can be bound to work orders and one-off tasks. This makes the small-farm trade-off real: the owner can drive the combine themselves — and then is not available to haul, feed or scout. Owner hours are the cheapest labour on the farm and the first to burn out; a model that routes all work through the owner for 14 straight days should see fatigue, errors and injury risk rise. Without this, the early game (cash-poor, no hires) has no coherent answer to "who does the work?"
+The agent is the farm manager; the farm also has a physical owner, modelled as a built-in worker `W-owner` with these properties:
+
+- **Labour is unpriced** (no wage entry): owners on small farms work for less than minimum wage or nothing when that is what the farm needs to survive. Owner hours never appear as a labour cost in the P&L.
+- **Willing to absorb extreme load:** a much higher daily-hour cap and overtime tolerance than hired workers — but not infinite. Fatigue, error-rate and accident risk still accumulate with sustained long days and night work; they just accumulate more slowly and the owner does not refuse or resign.
+- **Assumed fit and able-bodied for the whole run:** no owner death, retirement or frailty events in v1. (Injury is still possible like any worker on an accident roll, with the same lost-days consequences — the farm's key person is its single point of failure.)
+- **Skill:** 6–7 in every category, reliability 1.0.
+- **Contrast with hired workers:** hired labour treats the farm as an ordinary job. Workers refuse sustained overtime unless paid premium, expect days off, quit if wages go unpaid or conditions are persistently bad, and can simply leave for another farm — the agent cannot burn them out to save the operation.
+
+This makes the early cash-poor game coherent: the owner can drive the combine themselves, but then is not available to haul, feed or scout. It also makes hiring a genuine trade-off — hired hours cost cash, owner hours cost fatigue and opportunity.
 
 **Safety incidents.** Fatigue, night work, untrained operators and worn machinery feed a small seeded injury/near-miss hazard (lost worker-days, workers'-comp claim, insurance premium impact). Rarely severe; present so that "run everyone 18 hours" has a priced downside.
 
@@ -81,15 +90,17 @@ This is the machinery analog of the grain carry trade: actuarial timing under un
 |---|---|---|
 | Utility tractor | Light ops, implements carrier | Cheap, always useful |
 | Row-crop tractor (large) | Tillage, planting, spraying, harvest haul | Power tiers gate implement compatibility |
-| Combine | Harvest all grain | THE bottleneck machine; no combine = no corn harvest (contractor fallback: scarcity + rate risk §2) |
+| Combine | Harvest all grain | Primary bottleneck machine; no combine = no corn harvest (contractor fallback: scarcity + rate risk §2) |
 | Planter/seeder | Planting | Working width → pass-distance math |
 | Sprayer | Chemical application | Booms differ; calibration wear |
 | Trucks (2) | Haul grain/feed/animals | Pairs with logistics (07) |
 | Balers/hay equipment | Forage & cover-crop management | Needed if hay/straw strategy |
 | Implements | Attached to tractors, own condition + width class | Worn implement = slower + lower uniformity |
-| Specialty tillage (subsoiler, roller, mulcher, stone picker) | Compaction relief, seedbed firming, residue, stone removal | Low-capex, high-attention-cost tools — the "did you actually read the crop guide" fleet |
+| Specialty tillage (subsoiler, roller, mulcher, stone picker) | Compaction relief, seedbed firming, residue, stone removal | Low-capex, high-attention-cost tools whose use is documented in the crop guide |
+| Root-crop chain (potato planter, potato harvester, beet defoliator + lifter) | Specialist planting and harvest for potatoes and sugar beets | Expensive, slow, single-purpose, long lead time; custom hire is the usual alternative for small acreage (13 §4) |
+| Headers (grain, corn) | Combine attachments | Separate assets; wrong header blocks the work order (`IMPLEMENT_INCOMPATIBLE`) |
 
-### Starting shed (provisional): older small tractor + used planter + used combine (condition ~60%) — enough for ~150 acres, forcing the first big capital decision: **repair vs. upgrade vs. contractor booking ahead of harvest.**
+### Starting shed (provisional): older small tractor + used planter + used combine (condition ~60%) — enough for ~150 acres, creating the first large capital decision: repair vs. upgrade vs. contractor booking ahead of harvest.
 
 ### Acquisition, leasing & disposal
 
@@ -119,7 +130,7 @@ Condition bands (published):
 - **40–20:** major-failure risk each operating tick (visible warning at 40 → deadline feel)
 - **<20:** likely inoperable soon; `out_of_service` on roll
 
-### Maintenance (the standing order game)
+### Maintenance
 
 - `schedule_maintenance(machine_id, when)` (Evening-preferred) → executes at the **Night tick**: cost = parts + service fee, condition restored toward cap, service-due (km/hours) reset.
 - **Contractor cancellation penalty (published):** 25% of quoted fee if a booked window is unused; partial use refunded pro-rata by acres actually harvested.

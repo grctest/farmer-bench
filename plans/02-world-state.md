@@ -92,7 +92,7 @@ State is conceptually one document (`FarmState`) persisted per checkpoint; child
 | `seedbank` | Residual weed seed load (drives reinfestation rate) |
 | `last_applied` | Fertilizer/lime log (day, product, amount) |
 
-### Additional per-field and per-farm state (realism pass)
+### Additional per-field and per-farm state
 
 - **Field microclimate/drainage:** `frost_risk_offset`, `drydown_rate`, `wet_spot_pct`, `tile_drained` (bool + condition), `slope_class` — drive per-field weather outcomes (10 §2) and trafficability.
 - **Seed lots:** inventory entries carry `germination_pct`, `vigor`, `trait`, `treatment`, `test_date`, `storage_condition` (04 §6).
@@ -101,6 +101,7 @@ State is conceptually one document (`FarmState`) persisted per checkpoint; child
 - **Owner-operator:** built-in worker `W-owner` (09 §1) with hour cap and fatigue; no wage.
 - **Household draw & macro indices:** monthly draw schedule; interest-rate path and input/commodity index state (08 §6).
 - **Filings:** deadline calendar and filed/missed status per report (08 §6).
+- **Forward-compatibility fields (no v1 mechanics; see 16 §13):** `field_history[]` (last 4 seasons: crop, yield, herbicide, tillage, amendments), `field.zones[]` (one default zone), `year_index` on calendar and ledger, run config `ruleset_id` / `difficulty` / `observability_level`, machine `hours` alongside `condition`, `owner_id` on market and contractor state, per-source `noise_profile` in the observation layer, `compound_bundle_id` on events, herd `age_days` / `sire_id` / `dam_id`.
 
 ---
 

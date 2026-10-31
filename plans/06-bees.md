@@ -21,7 +21,7 @@ Bees are the specialty system that **feeds back into the main crop loop**: polli
 
 Tools: `manage_hives` (inspect, feed, requeen, split, mite treatment), `get_herd_status(species=bees)`, `collect_products` for honey, contracts via market tools.
 
-**Placement and site:** `hive_location` and an effective **forage radius** (roughly 1–3 km) matter, not just hive count. Hives placed next to the agent's blooming canola/sunflowers (and potatoes, once the v1.1 root-crop module ships) forage better than hives at the yard; hives next to a neighbour's sprayed field carry drift risk. A **water source** and summer shade are real site requirements; winter windbreak improves survival. This turns "buy more hives" into a placement decision.
+**Placement and site:** `hive_location` and an effective **forage radius** (roughly 1–3 km) matter, not just hive count. Hives placed next to the agent's blooming canola/sunflowers (and potatoes) forage better than hives at the yard; hives next to a neighbour's sprayed field carry drift risk. A **water source** and summer shade are real site requirements; winter windbreak improves survival. This turns "buy more hives" into a placement decision.
 
 **Treatment vs. honey supers:** varroa treatments have withdrawal periods. Treating with honey supers on contaminates the crop; waiting too long lets mite load spike. The agent must sequence treatment, super removal and harvest — a timing trap that is invisible if "mite treatment" is a single button.
 
@@ -46,7 +46,7 @@ loss_roll = f(stress, winter_severity)                      ← seeded, may fire
 
 ---
 
-## 3. Pollination — The Crop Yield Hook
+## 3. Pollination and Crop Yield
 
 ### Own fields
 

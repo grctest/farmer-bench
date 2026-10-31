@@ -39,7 +39,7 @@ breeding stock: gestation timer (ticks) → parturition may fire ANY tick → ju
 
 ---
 
-## 3. Feeding (the core daily loop)
+## 3. Feeding
 
 ### Rations
 
@@ -54,7 +54,7 @@ Feed types (published per species — mismatched feed = productivity drag, not j
 | Sheep | Hay + pasture | Mineral block | Low-maintenance, stable wool/milk |
 | Pigs | **Base grain (corn or sorghum) + protein (soy/canola/sunflower) + root crops** | Mineral | Complex multi-input ration — the "grew corn, forgot soy" trap |
 
-Feed you grow can be diverted to feed (opportunity cost: sold bushels vs. feed value — market price is the yardstick). Buy commercial when protein specs needed. This *prices the internal transfer* and makes feed strategy an economics puzzle, not a checkbox. Straw (from grain harvests, 13-catalog flag) is collected via the `bale_straw` work order (03) and held as a separate bedding inventory — needed for cattle/sheep housing comfort (small productivity effect) and pig pen management; a grain farm with no straw baling has to buy bedding.
+Feed you grow can be diverted to feed (opportunity cost: sold bushels vs. feed value — market price is the yardstick). Buy commercial when protein specs needed. This *prices the internal transfer* and gives feed strategy an explicit economic cost. Straw (from grain harvests, 13-catalog flag) is collected via the `bale_straw` work order (03) and held as a separate bedding inventory — needed for cattle/sheep housing comfort (small productivity effect) and pig pen management; a grain farm with no straw baling has to buy bedding.
 
 ```
 daily_ration   = base_kg_per_head × phase_multiplier(gestation/lactation/grower)
@@ -77,7 +77,7 @@ Feed inventory drains **¼ of daily need at every world tick** (Morning, Afterno
 - `feed_animals` (any interactive phase) tops up inventory for the remaining ticks; may be called **multiple times per day** if consumption outpaces the morning fill (large herds, heat-stress intake spikes).
 - **Auto-feeder automation** (Evening rule) executes per Night tick only if feed inventory exists (automation doesn't conjure feed). Forgotten inventory = silent no-op + warning in Day results.
 
-### Water (the forgotten input)
+### Water
 
 Every herd needs daily water. Track `water_source`, capacity and reserve. Failure modes:
 
@@ -182,7 +182,7 @@ These surface via `events.json` with `compliance` visibility class and appear in
 - Cold chain: milk/eggs stored without cooler → faster spoilage — structure investment decision.
 - Sales of animal products can be spot (local buyer, daily price with noise from product-demand model) or contracted (processor forward for meat — see 07).
 
-### Marketing live animals (not just the processor)
+### Marketing live animals
 
 `send_to_processing` is one channel. Live-animal sales also happen at **auction** or by **direct/private treaty**, with different economics:
 
@@ -240,7 +240,7 @@ zoonotic/food-safety compliance ──► grant eligibility (08)
 
 ---
 
-## 10. Failure Modes This System Should Produce (for blog-worthy diagnostics)
+## 10. Failure Modes
 
 1. **The Forgotten Flock:** model plants big, never manages chickens; 60% mortality by mid-year — "kept animals as a savings account."
 2. **Feed Rocket:** buys feed at retail all year while own grain rots in the field unsold/unused.
