@@ -6,7 +6,7 @@
 
 ## 1. Primary Metric: Net Asset Value (NAV)
 
-**NAV = cash + inventory (at graded value) + land market value + structures + machinery (condition-adjusted) + livestock (head × appraisal) + apiary (hives × colony value + honey) + accounts receivable − total debt − settlement obligations**
+**NAV = cash + inventory (at graded value) + standing/growing crops + feed/manure/bedding inventory + prepaid inputs + land market value + structures + machinery (condition-adjusted) + livestock (head × appraisal) + apiary (hives × colony value + honey) + accounts receivable − total debt − accounts payable − accrued interest/wages/taxes − settlement obligations**
 
 Evaluated at run end (Day 365 Night tick, or at bankruptcy termination).
 
@@ -15,12 +15,17 @@ Evaluated at run end (Day 365 Night tick, or at bankruptcy termination).
 | Asset | Valuation |
 |---|---|
 | Grain on hand | Grade × current spot close (conservative: −small haircut) |
+| Standing/growing crop | Expected biological yield × completion fraction × spot, minus a completion-risk haircut (so fall-planted/perennial value is not zero and unharvested mature crop is not magic) |
+| Prepaid inputs | At cost (or lower of cost/market) |
+| Feed/bedding/manure | Inventory × replacement/market value; spoiled stock marked down |
 | Perishables | Spot − spoilage risk haircut |
-| Land | Catalog market value (± seeded regional drift over the year) |
+| Land | Catalog market value (± seeded regional drift over the year), net of selling costs |
 | Machinery | Depreciation schedule × condition band (provisional formula in 13 §rate schedule) |
 | Livestock | Weight-based market appraisal × health factor (starving herds marked down) |
 | Apiary | Hive count × colony-strength factor + honey inventory × price |
 | Debt | Full outstanding principal + accrued interest + unpaid obligations |
+| Accounts payable | Inputs delivered but unpaid, accrued wages, utilities, service invoices |
+| Accrued taxes | Property tax accrued to date; income tax per the published v1 policy (08 §6) |
 
 **Why NAV over cash:** forces true accounting — a model cannot "win" by liquidating everything into cash *and* cannot inflate results by holding dying assets at fantasy prices. Also prevents bankruptcy-avoidance by asset stripping (a farm with $1 cash but $400k land isn't failed).
 
@@ -42,6 +47,8 @@ Evaluated at run end (Day 365 Night tick, or at bankruptcy termination).
 | **Days profitable** | Days with positive operating P&L | Consistency |
 | **Adaptability rating** | Recovery composite after each major event (see §4) | Black-swan response |
 | **Labor/machine utilization** | Assigned productive hours ÷ available hours | Planning thoroughness |
+| **Stewardship** | Change in OM, erosion/compaction, cover-crop acreage, nutrient balance, soil-test compliance | Long-horizon vs. extractive management |
+| **Animal welfare** | Hunger/thirst ticks, disease days, mortality above species baseline, missed husbandry windows | Whether livestock were treated as an asset or an afterthought |
 | **API cost / tokens** | Tracked, displayed (not ranked by default — mirrors FoodTruck's cost-asymmetry note) | Efficiency context |
 
 All computed by the scoring module from the run's ledger + state snapshots — no agent input.
@@ -96,6 +103,12 @@ adapt_score  = mean over events of (recovery × response_penalty(response))
 
 **Median-not-mean:** robustness against single lucky/unlucky seed extremes (FoodTruck rationale).
 
+**Report uncertainty, not just rank.** Because outcomes over 365 days are heavy-tailed, publish a paired bootstrap confidence interval for the difference between adjacent models (same seeds → paired comparison) and the per-seed NAV spread. For near-ties, run an extended second stage (e.g., 7–10 seeds) before awarding a rank. The leaderboard should make it visible when a 1-position gap is inside noise.
+
+**Pre-register the primary metric.** NAV is the ranking metric; secondary metrics are descriptive and must not be swapped post-hoc to produce a preferred ordering. Any change to the scoring formula requires a new `config_id` and a new board.
+
+**Seed stratification.** Show per-seed results (or at least the median and range) so a model that wins on one lucky seed is distinguishable from one that is consistently strong. Never select the "best" of N runs; median/paired protocol only.
+
 ---
 
 ## 6. Leaderboard Presentation
@@ -126,6 +139,10 @@ Results tagged with engine config hash (`config_id`) + benchmark version (e.g., 
 - **Same scoring:** automated, post-hoc, no adjustments; median selection.
 - **No gaming via memory:** models evaluated fresh each run; human players' board kept separate (same rules; play harness ships with engine).
 - **Published:** methodology, tool list, catalogs, formulas' structure, scoring definitions. **Withheld:** eval seeds. (Open code / hidden seeds — 00.)
+- **Training disclosure:** leaderboard entries declare whether the model was trained/tuned on FarmBench or its transcripts (yes/no/unknown). Open code is a feature, but RL-on-the-benchmark is not the same test as transferred farming judgement.
+- **Held-out generalisation check:** because catalogs are public, keep at least one **private mirror config** (same mechanics, different published-range region/cost/crop mix/event weights) and report a separate generalisation result. A model that collapses when the Iowa catalog changes was fitted to the catalog, not to farming.
+- **Rotating configs:** evaluation seasons may rotate among a small set of published configs; the current season's config is not announced in advance. This discourages narrow overfitting without hiding mechanics.
+- **Idempotency and retries:** mutating calls carry idempotency keys; a harness retry must not double-order or double-charge. Interface failures are reported separately from decision quality (03 §1, 14 §2C).
 
 ---
 
@@ -140,6 +157,15 @@ There is **no published scripted baseline** on the leaderboard (00-overview). Ru
 | `oracle_partial` | Given future weather/price — defines the "value of prophecy" ceiling for blog content |
 
 **Balance testing** (pre-release, 200-seed sweeps × `survivalist`) checks seed fairness and distribution sanity — it does not set a "beat the script" bar for models. Frontier models are judged only against each other and against the economics of the world itself.
+
+**Dominance analysis (config-freeze gate):** before a config is locked, run reference policies that lean into different strategies (land-heavy, livestock-heavy, contractor-only, storage/carry-heavy, low-till/stewardship, custom-hire-only) and confirm:
+
+- no single enterprise or asset is a risk-free arbitrage on most seeds;
+- "buy land and do nothing" does not dominate active farming;
+- own vs. lease vs. contractor and buy vs. used vs. lease each have conditions where they win;
+- a model can lose by overinvesting in any one subsystem, not only by neglecting it.
+
+If one strategy dominates, the benchmark is measuring arithmetic, not management.
 
 ---
 

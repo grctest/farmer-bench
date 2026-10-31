@@ -37,6 +37,10 @@ GDD accrues **every tick** (01 §Resolution), using that window's temperature ba
 
 Per-field: **N, P, K (lb/ac), pH, organic matter, erosion index, compaction, seedbank.**
 
+### Soil information is sampled, not omniscient
+
+`get_soil_report` returns a **free coarse estimate** from prior records and a generic soil-class model. Accurate values require `soil_test` ($/field, 1–3 day lab turnaround) and carry measurement error. This matters because NMP compliance (08 §5) is built on documented tests, and because over- or under-fertilising a field you never sampled should be a real risk rather than an arithmetic mistake. Fields remember their last test date; the report states the age of the estimate.
+
 ### Nutrient budget (each tick)
 
 ```
@@ -54,6 +58,10 @@ Crop optimum band (corn 6.0–6.8); outside band → nutrient lockout. Lime acts
 ### Organic matter (OM)
 
 **Builds:** cover crops, manure, reduced tillage. **Declines:** bare fallow, intensive moldboard, residue removal. OM multiplies water-holding and nutrient retention — a within-year stewardship lever (±0.1–0.3%/yr is meaningful).
+
+### Rotation, residue and carryover
+
+Fields carry `prior_crop_history`. Corn-on-corn raises rootworm/disease pressure and N demand; a soybean or legume year credits N; some herbicides restrict the following crop for a stated interval. These are *published* modifiers in `get_crop_guide`, not hidden penalties. Residue cover reduces erosion but can keep soil cooler/wetter in spring and harbour pests — the rotation decision is a multi-factor trade, not a single "rotate for +N" bonus.
 
 ### Erosion & compaction
 
@@ -74,6 +82,24 @@ Crop optimum band (corn 6.0–6.8); outside band → nutrient lockout. Lime acts
 | Cover crop seed | OM + erosion protection + N credit | End-of-season termination |
 
 Over-application beyond safe rate → runoff penalty (+ compliance violation if enrolled — 08). Fertilizer is inventory; application is a work order (spreader + operator).
+
+### Application constraints (spraying, fertilizing, manure)
+
+Applications are not free once the product is in inventory. The engine enforces published operational windows:
+
+| Constraint | Effect |
+|---|---|
+| **Wind speed/direction** | Spraying above the label wind limit is refused or drifts (neighbour/bee complaint, wasted product); inversions trap droplets |
+| **Rainfast interval** | Rain within N hours of application washes off product → reduced efficacy and runoff/compliance risk |
+| **Temperature** | Some chemistries volatilise or injure the crop above/below bands; anhydrous ammonia needs suitable soil conditions |
+| **Pre-harvest interval (PHI)** | Harvest refused before `pesticide_phi_until_day`; planning must leave a gap between spray and combine |
+| **Re-entry interval** | Livestock/scouting tasks blocked for the interval after application |
+| **Buffer strips / water bodies** | Setbacks near streams/ponds; violation risks NMP/compliance clawback and reputation |
+| **Pollinator protection** | Insecticide during bloom on foraged fields damages hives (06 §2); timing or hive movement required |
+| **Resistance management** | Repeated use of one herbicide mode of action loses efficacy; rotate chemistries or use mechanical control |
+| **Calibration** | A poorly calibrated sprayer/planter applies the wrong rate (yield/compliance hit); calibration is a small labour task |
+
+These constraints are what make "spray now" a decision rather than a button. They also create the classic real-world tension: the dry, calm window that is right for spraying is often the same window that is right for harvest.
 
 ### Two-stage fertilization (published protocol)
 
@@ -113,9 +139,10 @@ Fieldwork is simulated as **real machine passes**, not abstract "hours banked in
 ```
 passes(field, operation, implement)  = f(area ÷ working_width, operation depth/coverage rules)
 total_pass_distance_km              = passes × 2 × field_length_km   (+ headland turns)
+field_efficiency                    = base(0.65–0.85) × shape_factor(field_shape, obstacle_pct)
 ```
 
-A 160-acre field with a 12 m planter is genuinely tens of kilometers of back-and-forth — **2–3 days** of planting at realistic speeds, not one Afternoon block.
+A 160-acre field with a 12 m planter is genuinely tens of kilometers of back-and-forth — **2–3 days** of planting at realistic speeds, not one Afternoon block. Small, irregular fields with waterways, trees or power lines have lower efficiency and higher travel overhead than a square quarter.
 
 ### Rate & effort
 
@@ -131,7 +158,7 @@ Published speed bands: planting 5–8 km/h, tillage 6–10, combining 4–6, spr
 ### Work-order lifecycle (ties to 02 §8a, 03 §4)
 
 1. Dispatch (tool) → engine computes total distance, binds machine + operator.
-2. **Every tick** while `running`: remaining distance shrinks by that window's available hours × rate; fuel and wear debit; progress logged.
+2. **Every tick with available field hours** while `running`: remaining distance shrinks by that window's effective hours (daylight/weather/shift) × rate; fuel and wear debit; progress logged. The Night tick requires an overnight instruction + lights.
 3. **Weather interruption:** rain/wind/too-wet at a tick → `paused_weather`, progress kept, bindings retained (or released via `pause_work_order`/`cancel`).
 4. **Operator fatigue:** consecutive assigned ticks degrade rate (09); fatigue is the shift-scheduling cost of "run through the night tick."
 5. Completion releases bindings; harvest orders deliver yield into the Evening/same-tick logistics chain (§7).
@@ -146,6 +173,10 @@ Published speed bands: planting 5–8 km/h, tillage 6–10, combining 4–6, spr
 
 Phases never restrict *which* operation may be issued — only physics does (03 §Stance).
 
+**Seasonal operating hours:** available fieldwork is the overlap of the phase with daylight (and service hours), not the raw clock window. Summer evenings are long; winter days are short. Night work needs lights and an authorised shift, and is more plausible for combining/tillage/hauling than for planting or spraying. Frozen ground refuses tillage/planting outright; snow and ice change trafficability and access (01 §Winter).
+
+**Field geometry:** `field_shape`, `obstacle_pct` and `headland_width_m` feed efficiency. A square quarter and an irregular river-bottom field of the same acreage are not the same job.
+
 ### Tillage ladder & the plow-after-roots rule
 
 Not all tillage is equal — the catalog publishes a **tillage intensity ladder** the agent must navigate:
@@ -157,7 +188,19 @@ Not all tillage is equal — the catalog publishes a **tillage intensity ladder*
 | Moldboard plow | Deep | Slow | High | **Required after root crops** (potatoes, sugar beets) — skipping → disease/residue penalty next crop |
 | Subsoiler | Deep, narrow | Medium | Medium | Compaction relief without full inversion |
 
-Root-crop fields carry a **`plow_required_next` flag** after harvest; planting a following crop on an un-plowed root field applies a stand-health and yield-ceiling penalty (published in the crop guide as "plow recommended after root crops"). This is a multi-month commitment: the plow pass eats 2–3× the machine-time of a cultivate, forcing genuine season-planning cost.
+Root-crop fields carry a **`plow_required_next` flag** after harvest; planting a following crop on an un-plowed root field applies a stand-health and yield-ceiling penalty (published in the crop guide as "plow recommended after root crops"). This is a multi-month commitment: the plow pass eats 2–3× the machine-time of a cultivate, forcing genuine season-planning cost. *Note: root crops are not in the v1 planted catalog (13 §2); this rule is dormant until the v1.1 root-crop module ships (decision: deferred, 14 §5 #29).*
+
+### Cover-crop termination (a timed action, not a checkbox)
+
+Cover crops do not disappear when the next crop is planted. `terminate_cover` chooses the method:
+
+| Method | Effect |
+|---|---|
+| Tillage | Fast, reliable kill; costs a pass, burns residue/OM and can leave the field wet |
+| Roller-crimper | Cheap, preserves residue and moisture; only works at the right growth stage |
+| Herbicide | Works on the right species/stage; costs chemical, adds residue/PHI constraints and resistance pressure |
+
+Terminating too early loses biomass/N credit and erosion protection; too late can steal moisture/nutrients or interfere with planting. The N credit, weed suppression and compliance value (08 cover-crop program) all depend on method and timing — a genuine multi-objective decision.
 
 ### Stones (the hidden tax on tillage)
 
@@ -191,6 +234,14 @@ emergence_uniformity = f(soil_temp_at_plant, seed_depth_execution(WorkOrder qual
 ```
 
 "Dilling quality" is a real, graded factor: a rushed plant into cloddy, wet ground pays for it all season.
+
+### Seed quality, population and seed SKUs (planting decisions the plan must expose)
+
+- **Seed lot quality.** Every seed lot has `germination_pct`, `vigor`, `purity` and a harvest/test date; old, poorly stored or cheap uncertified seed lowers establishment (`emergence_uniformity`), forcing a seeding-rate adjustment or replant. `soil_test`-style lab service `seed_test` (germination/vigor) is cheap, delayed 1–3 days and noisy. Carried-over seed from last year declines with age and storage conditions (07 §3 shelf life).
+- **Seeding rate & row spacing are choices, not constants.** Population (seeds/ac) trades seed cost, canopy closure, weed suppression, drought sensitivity and lodging risk; row spacing (where equipment allows) changes interrow cultivation options. Published optimum bands per crop/field class; outside them yield falls on both sides.
+- **Seed SKUs/traits.** Variety maturity (GDD to black layer), drought/heat tolerance, disease/lodging resistance, herbicide tolerance trait and technology fee are SKU attributes (13 §2b). Trait choice gates which herbicide options are legal on that crop (spraying a non-tolerant SKU with the wrong chemistry is a catastrophic mistake the engine models; it also gives the agent a document-reading task).
+- **Herbicide mode-of-action rotation.** Repeated use of one chemistry on the same field raises a hidden `resistance_pressure` that surfaces in scouting before the confirmed-resistance event (10); tank-mixing or rotating modes reduces it.
+- **Replant/abandon economics** (§7) must use *seed + labour + delay* cost against the yield-loss estimate; late planting after the final plant date lowers insurance coverage (08 §4).
 
 ### The integral (each tick while crop is alive)
 
@@ -253,6 +304,14 @@ Yield removal exports nutrients (published **replacement table** — lb removed 
 | Sugar beets | 3.5 lb/t | 1.2 | 3.0 |
 
 Skipping replacement depletes soil N (visible if a second crop/cover follows); manure (05) offsets these at the cost of hauling labor.
+
+### Forage harvest quality (hay/silage)
+
+Forage is not a generic "ton." Hay needs a multi-day dry window; rain on curing hay leaches sugars and cuts quality, and baling above safe moisture risks heating/mould. Silage needs the right moisture and packing. Model at minimum a **quality grade** driven by harvest window, rain damage and baling moisture, because the winter feed bill depends on it. (Full mow/ted/rake/bale chain remains Hard Mode; v1's single-cut `harvest_field` still returns graded hay tons.)
+
+### Grain quality at harvest
+
+Drought and late harvest can raise **mycotoxin** risk (aflatoxin/vomitoxin) as well as lowering test weight. The combine delivers a quality sample; the elevator may dock, blend, or reject. This makes "harvest now vs. wait for better moisture" a quality decision, not only a bushel-count decision (07 §3).
 
 ### Replanting & abandonment (published)
 

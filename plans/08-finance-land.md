@@ -80,6 +80,8 @@ Mechanics:
 
 Tests: actuarial read of the weather outlook (see forecast skill), coverage-level optimization vs. premium drag, and *forgetting deadlines* (a classic).
 
+**Claims are a process, not a payout.** After a covered loss the agent must notify the insurer within a deadline, possibly wait for an adjuster, provide records (planted acres, practice, yields, receipts), and then wait for the indemnity. Missing the notice window or lacking records can reduce/deny the claim. This turns insurance into a document-and-deadline test rather than an automatic safety net.
+
 ### Livestock insurance / risk pools
 
 - Mortality/whole-herd coverage: modest premium, triggers on disease event payout if event severity ≥ threshold.
@@ -132,10 +134,47 @@ Tests: actuarial read of the weather outlook (see forecast skill), coverage-leve
 | Yard upkeep | Daily | $6/day |
 | Yard/structure depreciation | Daily | $10–$40/day by fleet + structures |
 | Labor wages | Daily for in-service workers (seasonal contracts weekly) | 09 §1 bands |
+| Employer payroll burden | On wages (taxes, workers' comp, benefits) | ~15–25% on top of published wage |
+| Property tax | Annual/instalments on owned land + structures | Published $/acre schedule |
 | Machine fuel/maintenance | At use / scheduled | 09 §4/§6 |
+| Parts/dealer service | At repair, plus lead-time risk | 09 §4 |
 | Electricity (structures) | Nightly posting | $0.12/kWh (09 §6) |
+| Storage/drying/insurance | At use / monthly | 07 §3, 08 §4 |
+| Household draw (owner living expenses) | Monthly, automatic | Published fixed amount (e.g., $2,500–$3,500/mo); non-deferrable, counts as an expense for cash-flow/bankruptcy tests but is *not* operating cost in margin metrics |
+| Health/farm-family insurance | Monthly | Published premium; lapse triggers an injury-cost exposure |
 
 The briefing always includes: upcoming payables for next 7 days + the 30-day window — mirrors FoodTruck's obligation visibility discipline.
+
+**Accrual items that must not be forgotten:** accounts payable (inputs delivered but not yet paid, accrued wages, utilities, service invoices), prepaid inputs awaiting delivery, accrued property tax and interest, and unsettled contract obligations. These are liabilities/assets in NAV even when cash has not moved. A farm can look cash-positive while carrying a large payable wall; `get_upcoming_obligations` (03 §4) is the agent's view of that wall.
+
+**Income tax:** v1 models a simple year-end charge on positive net income **or** explicitly declares income tax out of scope. Pick one and publish it; leaving it ambiguous lets models pretend pre-tax profit is final. (Recommendation: include a simple charge; it also removes the "sell nothing / realise nothing" distortion.)
+
+### Household draw (why it exists)
+
+A real farm family eats whether or not the crop failed. Without a draw, a model can run a cash-starved farm at zero personal cost and the "no income for 8 months" spring is trivially survivable. The draw is small, deterministic and published; it forces working-capital planning (operating loan sizing, early cash sales) and makes the Mar–Sep revenue gap real.
+
+### Macro environment (slow-moving, seeded, published ranges)
+
+- **Interest rates** drift within a published band across the run; floating-rate lines reprice, fixed-rate term loans do not. Fixed-vs-floating becomes a real choice.
+- **Input price indices** (fertilizer, chemical, diesel, feed) are correlated with energy and commodity indices through the `market` stream (07 §6), not independent noise; a fall corn rally raises next-spring fertilizer quotes. This creates input-forward-buy and prepay judgement.
+- **General cost inflation** on wages, parts and land is small and published; it is not hidden.
+
+### Compliance filings & deadlines
+
+Many real obligations are *paperwork with dates*, and missing them is a priced trap. Each is surfaced by `get_upcoming_obligations`, documented via `read_document`, and fileable with `file_report` (03 §4):
+
+| Filing | Typical timing | Consequence of missing |
+|---|---|---|
+| Acreage report (crop-insurance + farm-program) | Mid-July | Coverage reduced/voided; program payments forfeited |
+| Insurance sales-closing / production reports | Per plan SKU | Cannot enroll; claim denied or reduced |
+| Prevented-planting notice | Final plant date window | Lose the prevented-planting payment option |
+| Spray/application records, NMP records | Within N days of application; inspection-audited | Fines, clawbacks at the next inspection |
+| Premises ID / movement records | At each animal movement | See 05 regulatory traps |
+| Property-tax and lease-notice dates | Calendar | Penalty interest; lease auto-renews |
+
+### Counterparty reputation (light, visible, multi-effect)
+
+Landlords, suppliers, buyers and the labour pool each carry a simple standing score. Paying late, breaking a lease or contract, cancelling work, abusing the land (compaction, poor weed control, residue left) or failing deliveries lowers standing; standing changes lease-renewal odds, supplier credit terms, buyer premiums/discounts and candidate quality. Scores are published in a status tool/briefing line and change by documented amounts. This is a v1 *cheap* hook for the multi-year effects the run cannot otherwise show.
 
 ---
 

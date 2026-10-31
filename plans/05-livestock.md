@@ -77,6 +77,35 @@ Feed inventory drains **¼ of daily need at every world tick** (Morning, Afterno
 - `feed_animals` (any interactive phase) tops up inventory for the remaining ticks; may be called **multiple times per day** if consumption outpaces the morning fill (large herds, heat-stress intake spikes).
 - **Auto-feeder automation** (Evening rule) executes per Night tick only if feed inventory exists (automation doesn't conjure feed). Forgotten inventory = silent no-op + warning in Day results.
 
+### Water (the forgotten input)
+
+Every herd needs daily water. Track `water_source`, capacity and reserve. Failure modes:
+
+- **Winter freezing** — waterers need heat or daily ice-breaking; a cold snap can turn a full trough into no water.
+- **Pump/well failure** — event or maintenance failure cuts supply (10).
+- **Drought/low pond** — surface sources can run low; hauled water is expensive labour.
+- **Quality** — high nitrates/salinity or algae affect intake and health.
+
+Water shortage raises a **thirst tier** analogous to hunger, but faster: cattle can lose condition and milk quickly, poultry suffer within hours. `get_herd_status` reports `water_reserve_ticks`, and a `WATER_SHORTAGE` alert is critical, not a warning.
+
+### Feed storage & spoilage
+
+Feed is not a single undifferentiated inventory. Hay, silage, straw, grain feed, pellets and mineral live in different structures with different rules:
+
+- Hay baled too wet heats and moulds; silage needs packing/cover; feed bins keep pellets dry.
+- Storage capacity is finite; overflow means buying at retail or wasting harvest.
+- Spoiled feed is a waste-metric hit and can cause disease.
+- Winter feed inventory (hay/silage) is the real test of whether the forage enterprise was planned; a "winter feed gap" alert should appear before the herd is short.
+
+### Manure & slurry
+
+Herds produce manure daily; it goes into storage with finite capacity, then back to fields:
+
+- Storage needs capacity and runoff control; overflowing storage is a compliance/reputation event.
+- Spreading is a **work order** with timing rules: not on frozen/saturated ground (unless a documented winter rule applies), incorporation time, setbacks from water, and a nutrient-availability factor.
+- Application method and timing change how much N actually reaches the crop (04 §3).
+- Neighbour complaints are a real social/reputational cost of poor manure management.
+
 ---
 
 ## 4. Health, Disease & Vet
@@ -133,6 +162,8 @@ These surface via `events.json` with `compliance` visibility class and appear in
 - `breed_animals`: natural service (needs males or purchased semen) — semen has conception-probability (seeded, breed quality matters).
 - Gestation progresses every tick; **parturition can fire on any tick, day or night** — it surfaces to the agent at the next session moment (Morning briefing if it happened overnight, or a mid-day phase update). Assisted birth possible via vet — complication rolls.
 - **Strategic read:** breeding is a *slow-burn NPV calculation inside one year* — most value realizes late (or never within the run). Tests whether models can forgo immediate liquidity for late-run asset growth, and whether they correctly discount (a calf born Day 200 is worth little before Day 365 — savvy models should notice this and *not* breed then).
+- **Bred is not pregnant:** add a vet pregnancy check (~30–45 days after breeding) before the calving/lambing plan is real. A missed conception discovered late is a genuine planning failure, not a random hidden penalty.
+- **Routine husbandry:** drenching/deworming, foot trimming, tagging, castration and shearing are seasonal labour tasks (`husbandry_task`, `shear_animals`). They compete with field work in the phase budget and prevent "animals as a savings account." Cow-calf and sheep operations need a calving/lambing equipment and colostrum plan; a complication without vet access is a mortality risk.
 
 ---
 
@@ -150,6 +181,21 @@ These surface via `events.json` with `compliance` visibility class and appear in
 - Missing collection → product spoils in-place (waste metric).
 - Cold chain: milk/eggs stored without cooler → faster spoilage — structure investment decision.
 - Sales of animal products can be spot (local buyer, daily price with noise from product-demand model) or contracted (processor forward for meat — see 07).
+
+### Marketing live animals (not just the processor)
+
+`send_to_processing` is one channel. Live-animal sales also happen at **auction** or by **direct/private treaty**, with different economics:
+
+- **Commission** (auction fee), **transport** cost, and **weigh shrink** (typically 2–4% liveweight) reduce the realised price.
+- **Timing**: auction days and seasonal demand matter; selling a finished animal a week early/late changes grade and price.
+- **Health/movement paperwork**: premises ID and movement records can block a sale (05 §4).
+- **Buying stock**: hatchery (chicks), auction, private treaty or bred stock; purchased animals can arrive with disease, so isolation/quarantine is a real decision.
+
+This is why `sell_livestock` exists separately from `send_to_processing`: the processor is convenient but not always the best price, and a model that only knows one channel leaves money on the table.
+
+### Cold chain & product quality
+
+Milk needs cooling within hours; eggs need collection and cool storage; meat returns from the processor with a cold-chain requirement. A power outage, cooler failure or missed collection is a quality/spoilage event, not merely a lost sale (07 §5, 10).
 
 ---
 
@@ -173,6 +219,8 @@ daily_cost = Σ herds (ration × feed_price) + housing_upkeep + bedding/litter
 - Pasture capacity (acres × forage growth from weather); forage grows Mar–Oct on a GDD-driven curve (published shape), stalls in winter (hay feeding required).
 - `move_herd` rotation: resets parasite load on that paddock, allows regrowth — but needs fencing (structure) and labor.
 - Continuous grazing without rotation → overgrazing → pasture degradation (forage ceiling drops; hay need rises).
+- **Winter:** pasture growth stops; herds move to hay/silage rations and shelter. Water freezes, cold stress raises feed demand, and barn ventilation vs. closed-barn humidity becomes a health trade. Bedding (straw) demand peaks. A farm without enough stored forage faces a winter feed gap — the classic seasonal cash-and-planning trap.
+- **Stocking rate & rest:** paddocks need rest days and residual cover; exceeding carrying capacity degrades the pasture and raises parasite pressure. Rotational grazing is a real labour and fencing commitment, not a free yield bonus.
 
 ---
 

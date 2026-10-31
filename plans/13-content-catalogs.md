@@ -23,6 +23,8 @@ Region chosen: **Central Iowa, USA (US Corn Belt)** — corn/soybean heartland, 
 
 ## 2. Crop Catalog (v1: 12 crops)
 
+> **Scope note (catalog consistency):** the v1 planted catalog below is the 12 crops listed. Root crops (potatoes, sugar beets), barley and cotton appear in the *flag/equipment/bee* tables for realism provenance but are **not currently plantable v1 crops** unless the root-crop module is explicitly enabled. Until then, `plow_required_next` and the stone/root-quality rules are dormant. **Decision: deferred to the v1.1 root-crop module** (14 §5 #29); implementers should not wire potatoes/sugar beets/barley/cotton into v1 planting, bee-crop or equipment-role tables.
+
 ### 2a. Agronomy (GDD, windows, yield formation inputs)
 
 "Harvest window" below is the **calendar window** (fs25-sourced, 15 §1); distinct from `harvest_window_days` in 04 §1 (days post-maturity before lodging/spoilage losses accrue — 21 for corn).
@@ -105,7 +107,9 @@ Greenhouse vegetables (lettuce, tomatoes, peppers) and vineyard crops (grapes, o
 | Sheep | 8–80 | Pasture | Hay/pasture | Gestation 150d; twins common | Lamb/mutton, wool (spring shear), milk niche excluded |
 | Swine | 0–100 (sow 0–8) | Confinement barn (manure!) | Grower rations | Gestation 115d; litter 8–12 | Pork (processor), manure → fields (04) |
 
-**Bees:** up to 30 colonies; sugar syrup feed; mite treatment SKU; pollination contract fee schedule by crop/window (06). Hives near **canola, sunflowers, potatoes** raise those crops' yields (fs25-confirmed, 06 §3).
+**Bees:** up to 30 colonies; sugar syrup feed; mite treatment SKU; pollination contract fee schedule by crop/window (06). Hives near **canola, sunflowers** raise those crops' yields (fs25-confirmed, 06 §3); potatoes are a v1.1 roadmap crop.
+
+**Water & feed storage:** every species needs daily water (trough/well/pump, winter freeze risk); hay/silage/pellets need dry storage with spoilage risk; manure/slurry needs storage capacity and spreading windows (05 §3, §8).
 
 ### 3b. Happy-path best-case baselines (the ideal the engine degrades from)
 
@@ -171,6 +175,29 @@ All figures are *starting points for the balance harness* (14 §6) and are seede
 | Equipment depreciation | 8%/yr straight-line × condition band (0.5–1.0) | 11 §1 |
 | Pasture forage growth | GDD-driven Mar–Oct; winter dormancy Nov–Feb | 05 §8 |
 
+### Additional operational anchors (gap-closure pass)
+
+| Item | Provisional value | Source doc |
+|---|---|---|
+| Used equipment | 40–65% of new price, condition 40–75%; dealer lead time 0–2 weeks | 09 §3 |
+| Equipment lease | 1.5–3% of new value per month, 6–24 month terms; starting fee 1 month | 09 §3 |
+| Auction commission | 2–4% of sale value | 05 §6, 07 §5 |
+| Livestock transport | $2.50–4.00/loaded km + driver time; weigh shrink 2–4% | 05 §6 |
+| Chick / started pullet | $3.50 chick; $12–18 started pullet | 13 §3 |
+| Feeder cattle / bred cow | $2.20–2.80/lb live; $2,800–3,600 bred cow | 13 §3 |
+| Sow / ewe | $250–400 / $180–300 | 13 §3 |
+| Diesel base | $1.05–1.30/L (plus delivery fee); winter blend premium | 07 §6, 09 §6 |
+| N / P₂O₅ / K₂O | ~$0.55 / $0.60 / $0.55 per lb; lime $35/t | 04 §3 |
+| Payroll burden | 18–25% on wages (taxes, workers' comp, benefits) | 09 §1 |
+| Property tax | $30–45/acre/year on owned land + structures | 08 §6 |
+| Grain tank (combine) | 300–400 bu; unload rate 1.5–2.5 bu/sec-equivalent | 07 §4 |
+| Truck cycle | Field→yard/elevator→field; 20–45 min loading + travel + queue | 07 §4 |
+| Field-shape efficiency | Square 1.0; rectangular 0.95; irregular/obstacles 0.80–0.92 | 04 §5 |
+| Daylight (42°N) | Dec ~9.1 h, Mar ~12 h, Jun ~15.2 h, Sep ~12.4 h | 01, 10 §2 |
+| Business hours | Co-op/dealer/bank Mon–Fri 08:00–17:00; elevator Mon–Sat; vet weekday + emergency premium | 01, 10 §4 |
+
+*These are starting points for the balance harness, not final values. Daylight and service hours are computed/catalogued, not seeded.*
+
 ---
 
 ## 4. Equipment Catalog
@@ -202,7 +229,7 @@ All figures are *starting points for the balance harness* (14 §6) and are seede
 | **Row hoe** | T1 | medium | — | $4k | `weed_field(hoe)` — between-row crops only (row_crop flag, §2a) |
 | **Forage cutter/mower** | T1 | 4–7 ac/hr | (tractor) | $12k | Alfalfa/cover-crop cuts via `harvest_field` (forage variant) |
 
-**Equipment catalog note:** fuel L/hr figures (above) are at typical operating speed; work-order fuel math converts to L/km via `L/hr ÷ speed_kph` (09 §6). Implement condition + width class gate pass-distance math (04 §5). Repair times: minor 1–2 d, major 3–7 d; express service +50% cost, −1 d (09 §4). Order lead times: large/specialist machines 2–6 weeks from order; used-market + small implements immediate (clarkson, 15 §4).
+**Equipment catalog note:** fuel L/hr figures (above) are at typical operating speed; work-order fuel math converts to L/km via `L/hr ÷ speed_kph` (09 §6). Implement condition + width class gate pass-distance math (04 §5). **Power, implement and header compatibility are hard gates:** a 75 hp utility tractor cannot pull a 16-row planter, and a grain combine cannot harvest corn without a corn header. Implements/headers are separate assets that must be bought/leased and attached (`configure_machine`, 03 §4). **Grain tank** capacity (combine) is published and creates the unload/hual bottleneck (07 §4). Repair times: minor 1–2 d, major 3–7 d; express service +50% cost, −1 d; parts lead time 1–5 d on major repairs (09 §4). Order lead times: large/specialist machines 2–6 weeks from order; used-market + small implements immediate (clarkson, 15 §4).
 
 **Contractor custom-hire market** (seeded): regional pool of combine crews with a **seasonal scarcity curve** — capacity books up as the regional harvest approaches, rates climb, and the pool can sell out if the agent leaves booking too late (09 §2). Rate card published dynamically via `get_market_prices` (not a flat static list). Cancellation penalty 25% if unused (09 §2).
 
@@ -236,8 +263,7 @@ Fixed base set (~8 parcels) + rotating listings:
 | Fuel terminal | Diesel (spot ticker + delivery fee) | Shock windows |
 | Hatchery | Chicks, poults | $3.50/chick; weekly delivery slots (order ahead); 20 wk to lay |
 | Semen/embryo | Breeding stock genetics | $25/straw; conception rate 60–75% by SKU quality |
-| Vet | Services + pharma | Farm call $75; treatment $40–120/head; vaccination $3/head; same-day if called before noon |
-| Vet | Services + pharma | Same-day if called before noon |
+| Vet | Services + pharma | Farm call $75; treatment $40–120/head; vaccination $3/head; same-day if called before noon, else next-Morning |
 
 Programs/grants & insurance docs: `programs.json` + `documents/*.md` (08 §5) — full text documents, traps intact.
 

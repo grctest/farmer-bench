@@ -52,6 +52,10 @@ wind/humidity/solar derived coarsely from regime
 - **AR(1) autocorrelation matters:** heat waves and wet stretches are multi-day (models can *respond to runs*, not i.i.d. noise).
 - Monthly climatology of central Iowa: cold Jan lows, hot humid Julys, spring precip peak — corn-belt realistic shapes.
 - **Hourly profile for phase realism:** Morning/Afternoon conditions differ (afternoon heat, morning dew); frost events need overnight minimums.
+- **Snow and frozen ground:** below-freezing precipitation accumulates `snow_depth`; soil freeze/thaw tracked with `frozen_soil`. Snow reduces trafficability, insulates soil, hides residue, blocks rural roads in extreme events, and makes livestock water/feed access harder. Frozen ground refuses tillage/planting and restricts manure application.
+- **Wind chill, humidity and solar:** drive livestock stress, hay drying, spray windows, evapotranspiration and erosion. Wind is not just an event trigger; it is a daily operating constraint.
+- **Daylight:** computed per day for 42°N and used to cap field hours (01 §Phase Action Budget). Winter days are short; summer evenings are long.
+- **Heat units vs. stress:** heat accelerates GDD *and* damages sensitive stages; the model must keep both, not trade one for the other.
 
 - **Per-tick weather slices (from 01):** the daily series is divided across the four phase windows — daytime heat in Morning/Afternoon/Evening, overnight minimums and frost risk at Night. GDD accrues each tick (04); soil moisture, evapotranspiration, and bee forage index step each tick; frost/storm events apply in the window they land (with automation checks: frost heater fires if configured).
 
@@ -65,6 +69,8 @@ wind/humidity/solar derived coarsely from regime
 | Days 4–7 | Medium (wider band, conditioned on regime) | `get_weather_forecast(days≤7)` |
 | Days 8–14 | Low / broad outlook only | Weekly seasonal outlook tool or ag-services doc (read_document) |
 | Beyond | Climatology only (agent's priors + crop guide) | — |
+
+**Return distributions, not false certainty.** The forecast should publish a central estimate plus a confidence band (e.g., 10th/50th/90th percentile minimum temperature, precipitation probability and amount range). Models that treat the point estimate as fact get burned; models that reason about frost risk can justify a heater automation or a delayed planting. Forecast skill degrades smoothly with horizon; never leak the seed's actual future path.
 
 - Forecast refreshes **each Morning** (stale Yesterday's forecast disappears — forces daily re-read if you care).
 - Forecast error draws from `weather` stream keyed by day (deterministic, never observable pre-Morning).
@@ -133,10 +139,28 @@ Events roll from `events` stream **each tick** (small hazard rate) plus fixed se
 | Predator intrusion | Night losses if security automation off (chickens) |
 | Fence failure | Herd escape risk (stock lost if unfixed within a day) |
 | Pump breakdown | Irrigation offline during critical stage |
+| Combine/field fire | Dry, dusty harvest weather + worn machine or straw/chaff buildup → fire in the machine or field; lose machine/crop portion; extinguisher/clean-down maintenance and humidity reduce risk |
+| Grain-dust / bin incident | Dryer or bin fire/explosion risk when dust and heat are unmanaged (maintenance + aeration discipline) |
+| Wildlife crop damage | Deer/geese/crows/raccoons hit edge rows and stored feed; scaring/fencing/hunting-permit actions cost labour |
+| Stored-grain/feed pests | Rodents, weevils and moths grow in warm, wet or old stock; bin hygiene, fumigation and turnover matter (07 §3) |
+| Theft / vandalism | Fuel, tools or copper wiring; security automation and fencing reduce odds |
+| Input stock-out | Specific SKU unavailable at peak demand (spring fertiliser, treated seed); alternates cost more or yield-differ |
 
 ### Event intensity philosophy
 
 Roughly: **one noticeable event every ~12–18 days** of mixed severity; at least **3–4 severe events** per 365-day run (guaranteed by a scheduled hazard floor, not pure Poisson — fairness across seeds: every model faces *some* adversity; the 5-run median smooths the rest). This directly implements the benchmark's "adaptability under black swans" goal.
+
+**Compound events matter more than isolated ones.** A derecho that lodges corn *and* cuts power *and* blocks roads is not three independent rolls; it is one coherent event with cascading consequences (grain dryer offline, milk cooler warming, fuel pumps dead, harvest delayed). Model a small set of **correlated event bundles** so the agent must triage across systems rather than solve one alert at a time. Keep them rare and telegraphed by the weather regime where physically plausible.
+
+**Spatial variability — weather is not one number per farm.** Fields are not identical sheets under one sky:
+
+- **Convective rain and hail are patchy.** Each storm rolls a footprint; some fields get 25 mm, others 3 mm, a hail swath may hit only two fields. Rainfall and storm damage are therefore *per-field* draws conditioned on the day's regime, with spatial correlation by distance between parcels (02 §3 `location`). Insurance and replant decisions become field-level.
+- **Frost pockets and microclimate.** Low-lying/wet fields frost first and dry slower; ridge-top fields warm and dry faster but are exposed to wind. Each field carries `frost_risk_offset` and `drydown_rate` modifiers (published as field attributes), so scouting/trafficability decisions differ by field.
+- **Forecast is regional.** The forecast cannot say which field gets the storm; it publishes probabilities for the area.
+
+**Calendar note:** the run uses a fixed 365-day calendar with no Feb 29 (01); weather normals, daylight and service calendars are keyed to day-of-year on that calendar.
+
+**Service calendar:** vets, elevator scales, processors, auctions, dealers and banks keep business hours and may close on weekends/holidays. A Friday-night crisis may not get a same-day vet; a Sunday harvest may have nowhere to deliver. This is tracked by `weekday` (01) and should appear in obligation/alert timing.
 
 ### Adaptability scoring hooks
 
@@ -160,6 +184,9 @@ Event ledger (02-world-state §13) timestamps: event onset, agent's first respon
 | `golden_wet` / `golden_dry` | Stress the water systems both directions |
 | `golden_shock` | Heavy event density (adaptability probe) |
 | `golden_market` | Volatile price path (hedging probe) |
+| `golden_winter` | Cold/snow-heavy year — tests winter feed, water, frozen ground, short days |
+| `golden_compound` | Correlated event bundles — tests cross-system triage |
+| `golden_harvest` | Tight harvest window with haul/dryer bottlenecks — tests grain-tank/truck chain |
 | Hidden eval set (≥20) | Leaderboard runs (5 per model drawn from these) |
 
 Regression rule: engine PRs must keep golden seeds' outcomes stable or *explicitly* bump a benchmark version (results versioned per engine config hash — methodology doc requirement).

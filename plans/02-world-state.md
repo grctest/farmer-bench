@@ -18,6 +18,10 @@ State is conceptually one document (`FarmState`) persisted per checkpoint; child
 | `phase` | morning/afternoon/evening/night |
 | `tick_count` | Monotonic tick index (day × 4 + phase offset) — used for all rate math |
 | `season` | Derived from date |
+| `weekday` | Day 1 = Monday; drives business hours, auctions and some demand factors |
+| `daylight_hours` | Computed for 42°N; gates field hours and Night work |
+| `phase_budget` | Remaining crew/machine/truck/field hours this phase (01 §Phase Action Budget) |
+| `task_queue[]` | Accepted-but-waiting physical tasks with priority, estimated start and reserved resources |
 | `rng_streams` | Named seeded streams (weather, events, market, livestock, labor, disease, npc) — see 10-weather-events |
 
 ---
@@ -69,6 +73,11 @@ State is conceptually one document (`FarmState`) persisted per checkpoint; child
 | `mulched_recently` / `rolled_recently` | Small yield-bonus flags with time windows (04 §5) |
 | `irrigation_equipped` | Pivot/handline present |
 | `infrastructure` | Drainage tiles, terracing, fence |
+| `prior_crop`, `prior_crop_history[]` | Last 1–3 crops — drives rotation disease/rootworm pressure and herbicide carryover |
+| `field_shape`, `obstacle_pct`, `headland_width_m` | Geometry inputs to field efficiency and pass-distance (small/irregular fields cost more) |
+| `water_bodies[]`, `buffer_strips[]` | Setbacks for spraying/manure/NMP compliance and drift complaints |
+| `pesticide_phi_until_day` | Pre-harvest interval gate; harvest refused before this date |
+| `pending_lab_results[]` | Soil/forage/grain samples awaiting results (1–3 days) |
 | `active_work_orders[]` | Backrefs to orders bound to this field |
 
 **Entity: `Soil` (per field)**
@@ -82,6 +91,16 @@ State is conceptually one document (`FarmState`) persisted per checkpoint; child
 | `compaction` | From heavy machines on wet soil; lowers speed + yield |
 | `seedbank` | Residual weed seed load (drives reinfestation rate) |
 | `last_applied` | Fertilizer/lime log (day, product, amount) |
+
+### Additional per-field and per-farm state (realism pass)
+
+- **Field microclimate/drainage:** `frost_risk_offset`, `drydown_rate`, `wet_spot_pct`, `tile_drained` (bool + condition), `slope_class` — drive per-field weather outcomes (10 §2) and trafficability.
+- **Seed lots:** inventory entries carry `germination_pct`, `vigor`, `trait`, `treatment`, `test_date`, `storage_condition` (04 §6).
+- **Herbicide history:** per-field `resistance_pressure` by mode of action, rolling spray-record log (also feeds compliance records).
+- **Counterparty standing:** landlord/supplier/buyer/labour/regulator scores (08 §6).
+- **Owner-operator:** built-in worker `W-owner` (09 §1) with hour cap and fatigue; no wage.
+- **Household draw & macro indices:** monthly draw schedule; interest-rate path and input/commodity index state (08 §6).
+- **Filings:** deadline calendar and filed/missed status per report (08 §6).
 
 ---
 
@@ -115,7 +134,13 @@ Represented *in* the field entity, plus:
 
 **Entity: `Supply`**: seed, fertilizer, pesticide, fuel, vet supplies, feed types — qty, unit cost, shelf life where relevant.
 
-**Entity: `FinishedGoods`**: eggs, milk, wool, honey, processed meat — perishability where relevant.
+**Entity: `FinishedGoods`**: eggs, milk, wool, honey, processed meat — perishability, grade and quality attributes where relevant.
+
+**Entity: `FeedStock`**: hay, silage, straw, grain feed, pellets, mineral — quantity, moisture/quality, storage location, spoilage clock.
+
+**Entity: `StandingCrop`** (for year-end valuation and replant): field, crop, expected biological yield, integral-to-date, harvest window — valued as a biological asset in NAV.
+
+**Entity: `PrepaidInput`**: paid-for-but-undelivered seed/fertilizer/fuel — value carried in NAV and delivered on schedule.
 
 ---
 
@@ -130,7 +155,10 @@ Represented *in* the field entity, plus:
 | `avg_weight`, `avg_age_days` | |
 | `feed_type_current`, `ration_per_tick` | Ration drains **¼ daily need per tick** — can hit zero mid-day |
 | `feed_reserve_ticks` | Computed: inventory ÷ per-tick draw |
-| `hunger_tier` | 0–4; raised at the tick inventory hits zero (any phase) |
+| `water_source`, `water_reserve_ticks` | Daily water need; frozen/broken supply raises a thirst tier |
+| `hunger_tier`, `thirst_tier` | 0–4; raised at the tick inventory hits zero (any phase) |
+| `feed_storage[]`, `manure_storage` | Hay barn/bunker/bin capacity and fill; manure/slurry storage capacity and runoff risk |
+| `pregnancy_checked_day`, `pregnancy_status` | Bred ≠ pregnant; vet check confirms before the calving/lambing plan is real |
 | `health` | 0–100; disease state machine (exposed/infectious/recovered) |
 | `productivity` | 0–1.3 multiplier (feed/health/stress/heat) |
 | `gestation_timer_ticks` | Advances every tick; **parturition may fire any tick** (day or night) |
@@ -169,18 +197,23 @@ See 06-bees for rules and the crop-yield coupling.
 | `condition` 0–100 | Degrades with *distance-worked*, not just hours |
 | `distance_worked_km`, `last_service` | Maintenance schedule tied to wear/distance |
 | `fuel_rate_per_km` | Effort multiplier by operation/soil |
+| `fuel_tank_L`, `fuel_level_L` | Machine tank; work stops when empty until refuelled |
 | `working_speed_kph`, `implement_width_m` | Publishable physics for work-order math (04 §5, 09) |
-| `location` (yard / field X / elevator) | Positioning affects haul legs |
-| `operator_required` | Skill-gated |
-| `out_of_service` | Awaiting repair |
-| `implements[]` | Own condition; width class |
+| `engine_hours` | Second wear/service basis alongside distance |
+| `location` (yard / field X / elevator) | Positioning affects haul legs; `move_machine` consumes time |
+| `operator_required`, `required_certification` | Skill/licence gated (sprayer, truck/CDL) |
+| `out_of_service`, `repair_parts_eta` | Awaiting repair; parts lead time can extend downtime |
+| `lights` | Enables night-safe operations after dark |
+| `grain_tank_bu`, `grain_tank_level_bu` | Harvest pauses `tank_full` if no truck/grain cart to unload |
+| `attached_implement`, `header` | Explicit implement/header compatibility; changing consumes edge time |
+| `implements[]` | Own condition; width class; separate assets |
 
 **Entity: `WorkOrder` — the unit of real fieldwork (NEW central concept)**
 
 | Field | Notes |
 |---|---|
 | `order_id` | |
-| `operation` | till / plant / fertilize (incl. lime & manure) / spray / weed (mechanical / hoe) / irrigate_run / harvest (grain or forage cut) / roll / mulch / stone_pick / bale_straw / haul / custom-hire marker |
+| `operation` | till / plant / fertilize (incl. lime & manure) / spray / weed (mechanical / hoe) / terminate_cover / irrigate_run / harvest (grain or forage cut) / unload_grain / roll / mulch / stone_pick / bale_straw / haul / transport_machine / construct / custom-hire marker |
 | `field_id`, `machine_id`, `operator_id` | Hard binding — neither assignable elsewhere until released |
 | `total_pass_distance_km` | Computed at dispatch: f(acres, implement width, passes, headland turns) |
 | `remaining_distance_km` | Decremented each tick while running |
@@ -192,9 +225,9 @@ See 06-bees for rules and the crop-yield coupling.
 | `continues_overnight` | Standing instruction for Night-tick progression |
 | `started_tick`, `last_progress_tick` | Audit |
 
-Work orders progress **every tick** (01 §Resolution §1). A 160-acre plant at 6 km/h is 2–3 days; agents must plan harvest weeks ahead.
+Work orders progress on **every tick with effective field hours** (01 §Resolution §1); the Night tick only advances them under an overnight standing instruction with lights. A 160-acre plant at 6 km/h is 2–3 days; agents must plan harvest weeks ahead.
 
-**Entity: `Structure`**: silo (capacity, condition, aeration), barn, well/pump, fence, workshop (repair speed), fuel tank, greenhouse, grain dryer, cold storage — capacity, condition, running cost.
+**Entity: `Structure`**: silo (capacity, condition, aeration), barn, hay barn, manure/slurry store, well/pump, water system, fence, workshop (repair speed), fuel tank, greenhouse, grain dryer, cold storage, grain bin, livestock handling facility — capacity, condition, running cost, and (where relevant) environmental compliance.
 
 ---
 
@@ -224,8 +257,12 @@ Work orders progress **every tick** (01 §Resolution §1). A 160-acre plant at 6
 |---|---|
 | `cash` | |
 | `accounts_receivable` | T+1 sale settlements |
+| `accounts_payable[]` | Inputs delivered but unpaid, accrued wages, utilities, service invoices |
+| `prepaid_inputs[]` | Paid-forward seed/fertilizer/fuel awaiting delivery |
 | `loans[]` | Tier, principal, rate, due_day, status |
 | `credit_line` | Available revolver |
+| `property_tax_accrual` | Daily accrual, posted at the tax date |
+| `payroll_burden` | Employer taxes/workers' comp/benefits on wages |
 | `insurance_policies[]` | Crop (per field), livestock, liability — premiums, triggers, payouts |
 | `grants[]` | Applied/approved/rejected; disbursement schedule; obligations |
 | `fixed_costs_daily` | Posted Night tick |
@@ -244,6 +281,8 @@ Work orders progress **every tick** (01 §Resolution §1). A 160-acre plant at 6
 | `buyer_contracts` | Forward delivery obligations |
 | `supply_contracts` | Standing input orders with delivery schedule |
 | `transport_queue` | Loads awaiting truck availability |
+| `delivery_appointments[]` | Elevator/processor slots; peak-week slots scarce; queue time is real |
+| `product_lots[]` | Eggs/milk/wool/honey/meat with grade, age and cold-chain status |
 
 ---
 
@@ -255,9 +294,12 @@ Work orders progress **every tick** (01 §Resolution §1). A 160-acre plant at 6
 | `today_observed` | Running sum: high/low, precip total so far |
 | `forecast[7]` | Refreshed each Morning |
 | `soil_temp_2in` | Planting viability gate |
+| `snow_depth_cm`, `frozen_soil` | Winter trafficability, water access, manure rules, insulation |
+| `wind_chill`, `humidity`, `solar` | Livestock stress, hay drying, spraying, evapotranspiration |
+| `daylight_hours` | Effective field hours for the day |
 | `growing_season_stats` | Cumulative GDD, precip |
 | `drought_index`, `flood_stage` | Rolling stress indices |
-| `trafficability_cache` | Per-field flag recompute each tick |
+| `trafficability_cache` | Per-field flag recompute each tick, by machine class |
 
 ---
 
@@ -289,6 +331,8 @@ Persisted alongside world state, carried between days:
 
 The agent sees *only what it writes* (plus auto-records) in tomorrow's briefing context — FoodTruck Knowledge Base rules.
 
+**Bounded memory:** the KB has a published token/byte budget (03 §6). Auto-records are stored in full but the session briefing uses a digest; scratchpad/KV truncation is deterministic and announced. This keeps context size and API cost fair across model classes.
+
 ---
 
 ## State Lifecycle Summary
@@ -319,6 +363,10 @@ All mutations flow through the tick resolver; tool calls only *enqueue intents* 
 6. Lease/loan payments post on schedule regardless of agent action; missed → escalation (08).
 7. Every tick mutation is logged for replay; state hash chain unbroken (12).
 8. Work-order remaining distance only decreases while `running`; pause states freeze progress but not the calendar.
+9. Phase capacity (crew/machine/truck/field hours) is never oversubscribed: reservations + queued tasks ≤ budget.
+10. A machine bound to a work order is not simultaneously queued for another task; a worker likewise.
+11. Feed, water, fuel, seed, chemical and manure storage never go negative; hitting zero raises the relevant tier/flag at that tick.
+12. A crop cannot be harvested before its `pesticide_phi_until_day`; a combine cannot harvest with a full grain tank and no unloading resource.
 
 ---
 

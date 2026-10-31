@@ -14,10 +14,19 @@
 | Skills (1–10) | `machinery` (ops speed/quality), `field` (agronomy tasks, scouting), `livestock` (feeding/vet-assist/product), `logistics` (trucking, hauling) |
 | Reliability | 0.6–0.98: no-show probability per assigned day; reports at Morning |
 | Wages | **Daily bands (published):** unskilled $18–25/day, semi-skilled $28–40, skilled $45–65, specialist (vet-tech/machinery) $70–100. Season-end crunch windows add +25–40% to new hires (seeded). Wage-bid mechanic (`hire_worker(wage?)`) lets the agent over-ask to secure scarce candidates. |
+| Payroll burden | Employer taxes/workers' comp/benefits add ~15–25% on top of wage (published); the true labour cost is not the headline wage |
+| Hours & rest | Daily hour caps; mandatory rest after a night shift; overtime premium beyond the cap; fatigue raises injury/no-show risk. A worker cannot be assigned every tick forever. |
+| Certification | Sprayer applicator licence, CDL/truck qualification, equipment-specific training. `certify_worker` gates certain tasks. |
 | Firing | Severance = 1 day wage; seasonal contracts break early → reputation hit (harder hires next refresh — `reputation` coupling) |
 | Fatigue | >6 consecutive heavy days → output multiplier drops + wage demand rises next contract |
 
 **Quality ladder:** top-skill workers appear rarely and are poached quickly (if the agent waits, the pool's best are gone — weekly refresh means *deliberate* HR timing). Open question: let agents post a wage *offer* above asking to secure candidates (bid mechanic à la FoodTruck's wage setting) — **include for v1**: `hire_worker(wage?)` allows over-ask.
+
+### The owner-operator is a worker too
+
+The agent *is* the farm manager, but the farm also has a physical owner. Model a built-in worker `W-owner` (skill 6–7 in every category, reliability 1.0, **no wage**, but a hard daily hour cap and fatigue like anyone else) who can be bound to work orders and one-off tasks. This makes the small-farm trade-off real: the owner can drive the combine themselves — and then is not available to haul, feed or scout. Owner hours are the cheapest labour on the farm and the first to burn out; a model that routes all work through the owner for 14 straight days should see fatigue, errors and injury risk rise. Without this, the early game (cash-poor, no hires) has no coherent answer to "who does the work?"
+
+**Safety incidents.** Fatigue, night work, untrained operators and worn machinery feed a small seeded injury/near-miss hazard (lost worker-days, workers'-comp claim, insurance premium impact). Rarely severe; present so that "run everyone 18 hours" has a priced downside.
 
 ### Seasonal labor demand
 
@@ -40,11 +49,12 @@ Per 01-game-loop §Multi-Day and 04-agronomy §5:
 
 1. **Geometry:** the engine computes total pass-distance from field acres × implement working width × passes (+ headland turns) — a 160-acre plant is tens of kilometers of back-and-forth, genuinely 2–3 days at realistic speeds.
 2. **Rate:** `acres/hour = width × speed × field_efficiency (0.65–0.85)`, scaled by machine condition, soil, wetness, operator skill. Published speed bands (planting 5–8 km/h, combining 4–6 km/h).
-3. **Progress every tick:** remaining distance shrinks each Morning/Afternoon/Evening/Night tick while conditions hold; fuel and wear debit ∝ distance × effort.
+3. **Progress by available field hours:** remaining distance shrinks each Morning/Afternoon/Evening tick while conditions and daylight hold; the Night tick only advances an order if an overnight standing instruction, lights and an operator shift are in place. Fuel and wear debit ∝ distance × effort.
 4. **Binding:** machine **and** operator are committed until complete, weather-paused, or cancelled — they cannot be reassigned meanwhile. This is how labor contention across planting/harvest/livestock becomes real.
 5. **Weather pause:** rain/too-wet at a tick → `paused_weather`; progress kept; resume when trafficable (or cancel early to free the machine).
 6. **Fatigue:** consecutive assigned ticks degrade the rate multiplier and raise wage pressure (§1) — the cost of "run it through the night tick."
 7. **No implicit defaults:** untargeted machines/workers idle each tick = wasted capacity (the cost of vague plans).
+8. **Phase budget:** non-work-order chores (feeding, scouting, loading, hauling, refuelling, husbandry) reserve spare crew/truck hours; over-budget work queues or rolls to the next tick (01 §Phase Action Budget). The agent sees the queue via `get_action_capacity`.
 
 ### The instruction-precision & scheduling test
 
@@ -81,6 +91,17 @@ This is the machinery analog of the grain carry trade: actuarial timing under un
 
 ### Starting shed (provisional): older small tractor + used planter + used combine (condition ~60%) — enough for ~150 acres, forcing the first big capital decision: **repair vs. upgrade vs. contractor booking ahead of harvest.**
 
+### Acquisition, leasing & disposal
+
+Capital allocation is only real if machines can change hands:
+
+- `buy_equipment` — new (lead time 2–6 weeks for large/specialist) or used (discounted, pre-worn condition); cash, financing or trade-in.
+- `lease_equipment` — starting fee + recurring fee; the pressure valve when the harvest window is close and cash is tight.
+- `sell_equipment` — depreciation schedule × condition; trade-in reduces the next purchase.
+- **Implements and headers are separate assets.** A combine without the right header cannot harvest the crop; a tractor without the implement cannot start the work order. `configure_machine` attaches/changes them, and switching at the field edge costs time.
+
+Fleet planners should also compare **own vs. custom-hire** honestly: ownership carries depreciation, insurance, maintenance, storage, and a machine that sits idle most of the year; custom hire carries scarcity and rate risk (09 §2). Neither should dominate every seed.
+
 ---
 
 ## 4. Wear, Maintenance & Breakdowns
@@ -103,6 +124,7 @@ Condition bands (published):
 - `schedule_maintenance(machine_id, when)` (Evening-preferred) → executes at the **Night tick**: cost = parts + service fee, condition restored toward cap, service-due (km/hours) reset.
 - **Contractor cancellation penalty (published):** 25% of quoted fee if a booked window is unused; partial use refunded pro-rata by acres actually harvested.
 - Schedule basis: **wear/distance intervals (published): every 500 km or 100 engine-hours, whichever first.** Parts cost ≈ 2% of machine value per service; service fee $120; express (same-day) +50% cost, −1 day downtime. Service during a critical window conflicts with work time (maintenance the night before harvest = day lost? — trade: schedule *between* windows).
+- **Mechanic capacity, parts and distance:** repairs are not instant even when the agent has cash. A dealer/mechanic may be booked during harvest, and a major part may have a 1–5 day lead time (seeded supplier/event state). `repair_equipment` returns a realistic `ready_tick`, not just a cost. Keeping a small parts inventory and a workshop is a real risk-management choice.
 - **Breakdown** (when risk rolls): machine `out_of_service` for **1–2 days (minor) or 3–7 days (major)**; unscheduled repair costs express fee (+50%) + longer downtime (parts availability seeded by supplier events). Risk roll per operating tick when condition < 40: probability ≈ (40 − condition)/40 × 0.02 per tick, rising to 0.08/tick below condition 20. During a breakdown:
   - Standing work orders stall (progress frozen, bindings held or released per policy) → planting/harvest windows slip (04: irreversibility).
   - Fallbacks: second machine, contractor custom-hire (§2 scarcity), manual labor (slower, small scale only).
@@ -124,8 +146,10 @@ Multi-system chains from *one forgotten Evening booking* — exactly the delayed
 ## 6. Energy & Inputs Common to Both
 
 - **Fuel:** diesel in tank inventory; pumps at yard/elevator. Machine-hour burn draws tank; empty tank = no field ops (the "forgot to order diesel" intra-day dependency from the original concept). Fuel price ticker + shock events (07). **Yard tank capacity: 2,000 L; delivery standard = next-Morning (order in Evening); delivery fee $0.15/L; elevator pump available at cost + $0.20/L premium.** Field burn converts from published L/hr (13) at operating speed: L/km ≈ L/hr ÷ speed_kph.
-- **Electricity:** structures (dryer, cooler, pumps) draw from grid at $0.12/kWh, posted Nightly (small but nonzero; blackout event (10) can spoil cooling-dependent products).
-- **Electricity:** structures (dryer, cooler, pumps) draw from grid cost per kWh posted nightly — small but nonzero; blackout event (10) can spoil cooling-dependent products.
+- **Electricity:** structures (dryer, cooler, pumps, barn fans/heaters, waterers) draw from grid at $0.12/kWh, posted Nightly (small but nonzero; blackout event (10) can spoil cooling-dependent products or freeze livestock water).
+- **Refuelling:** machines have their own tank; `refuel_machine` draws from the yard tank or elevator pump. A machine that runs dry stops work even if the farm has diesel in the yard. Field refuelling needs a truck/pump and costs time. Winter diesel gelling is a cold-weather failure mode.
+- **Transport:** moving a machine between distant parcels (`move_machine`) is a travel work order — time, fuel, and possibly a wide-load permit. The `location` field is not cosmetic.
+- **Grain tank:** a combine stops when its tank fills; `unload_combine` with a truck/grain cart is part of the harvest system, not a footnote (07 §4).
 
 ---
 

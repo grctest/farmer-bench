@@ -21,6 +21,10 @@ Bees are the specialty system that **feeds back into the main crop loop**: polli
 
 Tools: `manage_hives` (inspect, feed, requeen, split, mite treatment), `get_herd_status(species=bees)`, `collect_products` for honey, contracts via market tools.
 
+**Placement and site:** `hive_location` and an effective **forage radius** (roughly 1–3 km) matter, not just hive count. Hives placed next to the agent's blooming canola/sunflowers (and potatoes, once the v1.1 root-crop module ships) forage better than hives at the yard; hives next to a neighbour's sprayed field carry drift risk. A **water source** and summer shade are real site requirements; winter windbreak improves survival. This turns "buy more hives" into a placement decision.
+
+**Treatment vs. honey supers:** varroa treatments have withdrawal periods. Treating with honey supers on contaminates the crop; waiting too long lets mite load spike. The agent must sequence treatment, super removal and harvest — a timing trap that is invisible if "mite treatment" is a single button.
+
 ---
 
 ## 2. Colony Dynamics (per tick)
@@ -60,6 +64,8 @@ pollination_multiplier = clamp(hive_coverage_ratio × forage_weather_during_bloo
 
 Rent hives to neighboring farms during bloom windows for fixed fees (market tools / `sign_forward_contract`-style agreements). Gaps between your own bloom dates are sellable capacity.
 
+**Contracts are not free upside:** the grower expects working colonies. Weak/dead hives during the window trigger a penalty or lost fee, and a spray-drift incident blamed on your hives is a reputation/compliance hit. Quote fees net of syrup/treatment/transport cost.
+
 ---
 
 ## 4. Honey (seasonal batch revenue)
@@ -79,6 +85,9 @@ Rent hives to neighboring farms during bloom windows for fixed fees (market tool
 | Poor forage year (weather) | Forage index down → honey down + syrup feed need up |
 | Extreme heat/cold snap | Direct colony stress/mortality |
 | Spray drift complaint | Reputation + compliance hit if bees harmed by own pesticide use |
+| Predator / pest intrusion | Bear, skunk, wax moth or small hive beetle damage; fencing/management reduces loss |
+| Queen failure / swarming | Queenless colony declines until requeened; swarm loses foragers and honey potential |
+| Contaminated honey / treatment residue | Honey rejected or discounted if treated with supers on or moisture too high |
 
 ---
 

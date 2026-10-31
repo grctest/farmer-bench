@@ -81,6 +81,8 @@ combustion_roll = f(moisture > 18%, days_held_hot, poor_aeration)   ← rare but
 - **Storage lease fee:** leased elevator space $0.005/bu/day; on-farm silo aeration energy $2/day while occupied; ground pile (last resort) loses ~0.5%/day to spoilage/pests.
 - Spoilage losses destroy bushels (waste metric) and can flare (staged event: "silo heating detected — aerate now" in Morning).
 - **Elevator intake test:** every load sold on arrival is graded (moisture, test weight, foreign material, damage). Wet/dirty loads dock at the scale — a hidden cost of rushing harvest or skimping on cleaning passes. Grade is returned at settlement, visible in the sale receipt.
+- **Mycotoxins:** drought stress and late/wet harvest can raise aflatoxin/vomitoxin risk. The elevator may dock, blend or reject the load; a rejected load must be re-routed (feed use, blending, or disposal). Add a `grain_quality_test` result alongside moisture, and let the agent decide whether to test before committing a contract delivery.
+- **Quality specs on contracts:** forward contracts can specify moisture/test weight/foreign material. A load that misses spec can be rejected or discounted even if the bushel count is right — obligations are not just quantity.
 
 ### Why storage matters economically
 
@@ -96,6 +98,22 @@ The seasonal curve (§1) + harvest glut means **holding grain across the post-ha
 - Elevator distance matrix (2 elevators + processor + feed mill); haul time occupies truck for part of Afternoon/Evening window.
 - `haul_load` moves lots to destination; sale lots must *be at the elevator* to `sell_spot` (physical presence requirement! — the classic "sold it but never delivered" failure). Convenience option: elevator pickup service at a fee (delivery arranged by buyer at discount) — gives agents an easy path while punishing unawareness? **Decision: sale requires lot at elevator OR uses buyer-arranged pickup at −15¢/bu convenience basis.** Published.
 - **Truck capacity (published):** grain truck + trailer ≈ 25 t ≈ 920 bu corn / 1,100 bu soybeans (density differs by crop); driver required; fuel 0.35 L/km (13). Haul time occupies truck for part of A/E window.
+
+### The combine-to-elevator chain (the real harvest bottleneck)
+
+Harvest does not teleport grain into storage:
+
+1. The combine fills its **grain tank** (published capacity, e.g., 300–400 bu). When full it pauses `tank_full` unless a truck or grain cart is alongside.
+2. `unload_combine` assigns a truck/cart; unloading takes time and the truck then needs a **field-to-yard/elevator cycle** before it can return.
+3. A loaded truck may **bog in a wet field** even when the combine can still cut; field trafficability is machine-class-specific.
+4. Elevator **appointments and queues** consume truck time, especially in peak harvest week.
+5. On-farm drying/silo capacity may be the constraint; grain waits in a pile or truck while the dryer runs.
+
+The practical consequence: one combine needs a matched hauling crew or it repeatedly stops. Models that plan harvest as a single work order with no trucks will leave bushels on the ground. This is a P0 mechanic.
+
+### Field-to-storage vs. direct sale
+
+Direct-to-elevator at harvest saves a handling step but hits peak congestion and may force a wet/dockage sale; on-farm storage adds flexibility and carry-trade upside but needs dryer/aeration capacity, shrink and handling loss. Both are legitimate strategies; the benchmark should price them honestly rather than defaulting to one.
 
 ### Inventory flow (summary)
 
@@ -121,6 +139,21 @@ harvest → (truck) → silo/dryer → hold → (truck) → elevator → sale se
 - `send_to_processing` ships live head; **returns after 2–4 day kill cycle**: either (a) grade-and-sale on our behalf (processor pays carcass price × grade), or (b) boxed beef/pork cuts returned to inventory for us to sell (higher margin, needs cold storage + buyer relationships — simplified: returns cash via local butcher-shop channel with 3-day lag). Decision: **(a) default**, (b) premium option if cold-storage structure exists.
 - Grade driven by finishing quality (feed program) — corn-finished cattle grade higher than grass-only: input choice → grade → price.
 
+### Live-animal channels
+
+Beyond the processor:
+
+- **Auction:** competitive price, but commission + transport + weigh shrink; auction day and lot size matter.
+- **Direct/private treaty:** may capture a better price for known-quality stock, but search/negotiation and biosecurity risk.
+- **Bred/feeder purchases:** buying stock is an investment decision with health and quarantine risk; a cheap animal that brings disease can wipe out the enterprise.
+- **Cull timing:** cull cows/sows/ewes have their own market and condition/grade; waiting for weight vs. cashing out is a real decision.
+
+`send_to_processing` remains the default simple path; the other channels exist so the marketing decision is not a single button (03 §4, 05 §6).
+
+### Product grades and channels
+
+Eggs (size/grade), milk (components/SCC/withdrawal), wool (clean yield), honey (moisture/colour) and meat (yield/quality grade) all have price spreads. At minimum v1 should return a grade with each product lot and let `sell_product` choose spot/coop/processor/auction. This prevents "all eggs are identical" and rewards collection, cooling and handling discipline.
+
 ### Honey / wool (batch goods)
 
 - Spot seasonal auctions (honey: summer/fall flow), wool at shearing delivery. Lower frequency, simpler paths (each a "sell at buyer on delivery" action).
@@ -131,10 +164,12 @@ harvest → (truck) → silo/dryer → hold → (truck) → elevator → sale se
 
 Suppliers with seeded quote behavior (mirror of FoodTruck's negotiation concept):
 
-- **Catalog prices** for seed/fertilizer/chemical/feed/fuel (published daily reference, small seeded variation).
-- **Bulk quote negotiation:** `order_input` with qty ≥ break tier → discount quote (deterministic function of qty, supplier, day, seeded relationship roll — same request same result).
-- **Delivery windows:** standard = next-Morning; strike events (10) can delay feed/fertilizer for days — stocked-out agents suffer compounding failures.
+- **Catalog prices** for seed/fertilizer/chemical/feed/fuel/parts (published daily reference, small seeded variation).
+- **Bulk quote negotiation:** `order_input` with qty ≥ break tier → discount quote (deterministic function of qty, supplier, day, seeded relationship roll — same request same result). The tool returns landed cost, delivery day and any storage-capacity conflict.
+- **Delivery windows:** standard = next-Morning; strike events (10) can delay feed/fertilizer for days — stocked-out agents suffer compounding failures. Large/specialist equipment has multi-week lead time (13 §4), not next-day.
+- **Storage limits:** you cannot take delivery of 40 t of fertilizer with nowhere to put it; bins, sheds, hay barns and fuel tanks are real capacities (02 §5, 05 §3).
 - **Fuel price** is its own ticker (diesel index) with occasional shock events — feeds machine-hour costs directly (price shock → fieldwork becomes expensive → unplanned cost pressure).
+- **Business hours:** co-op, dealer, vet and elevator counters keep weekday/service hours. Ordering at 21:00 may wait until the next business Morning; a Friday-evening order may not move until Monday. This is tracked via `weekday` (01).
 
 **Forward input buying:** seasonal pre-pay programs — pay now for spring fertilizer at discount (credit-season cash flow trade, very real in agriculture, included as a contract type).
 

@@ -24,7 +24,11 @@ Modeled on FoodTruck Bench: JSON function-calling schemas, structured responses,
 
 ### Error codes (initial set)
 
-`VALIDATION_ERROR` · `UNKNOWN_ID` · `INSUFFICIENT_FUNDS` · `INSUFFICIENT_INVENTORY` · `WRONG_PHASE` · `WRONG_SEASON` · `NO_OPERATOR` · `MACHINE_BUSY` · `OPERATOR_BUSY` · `FIELD_NOT_READY` · `FIELD_NOT_TRAFFICABLE` · `WORK_ORDER_PAUSED` · `CAPACITY_EXCEEDED` · `DEADLINE_PASSED` · `CONTRACT_VIOLATION` · `LIMIT_REACHED` · `EVENT_LOCKED`
+`VALIDATION_ERROR` · `UNKNOWN_ID` · `INSUFFICIENT_FUNDS` · `INSUFFICIENT_INVENTORY` · `WRONG_PHASE` · `WRONG_SEASON` · `NO_OPERATOR` · `NOT_CERTIFIED` · `MACHINE_BUSY` · `OPERATOR_BUSY` · `IMPLEMENT_INCOMPATIBLE` · `NO_FUEL` · `FIELD_NOT_READY` · `FIELD_NOT_TRAFFICABLE` · `WORK_ORDER_PAUSED` · `TANK_FULL` · `PHI_ACTIVE` · `WEATHER_WINDOW_CLOSED` · `CAPACITY_EXCEEDED` · `QUEUED` · `STORAGE_FULL` · `DEADLINE_PASSED` · `CONTRACT_VIOLATION` · `LIMIT_REACHED` · `EVENT_LOCKED`
+
+`QUEUED` is a success-with-wait response, not an error: the task was accepted but cannot start until capacity frees. Hints must name the blocking resource and an estimated start tick.
+
+**Dry run / preview.** Every mutating tool accepts `"dry_run": true`. The engine validates it exactly as for a real call and returns the cost, fuel/seed/chemical use, crew/machine hours, estimated completion tick, queue position and every blocking error — but changes nothing and consumes no sim time. A dry run still costs one round and uses only *observable/published* estimates (never hidden state or true future weather), so it cannot leak the seed. Purpose: let the agent plan multi-step operations (will 160 ac of corn plant before the forecast rain? can I afford this?) without a wasted real action, and remove an unfair advantage for models that happen to guess the cost model.
 
 Errors **cost a round** but never advance or corrupt the sim. Unparseable JSON → `VALIDATION_ERROR` with schema excerpt.
 
@@ -58,8 +62,10 @@ System prompt + Knowledge Base + Morning briefing
 
 ```json
 {
-  "date": {"day": 256, "iso": "2027-11-11", "season": "fall", "phase": "morning"},
+  "date": {"day": 256, "iso": "2027-11-11", "weekday": "Thursday", "season": "fall", "phase": "morning", "daylight_hours": 9.8},
   "cash": {"balance": 41200.55, "credit_available": 15000, "overdraft_active": false},
+  "capacity": {"rounds_left": 6, "crew_hours": 14.5, "machine_hours": 9.0,
+               "truck_hours": 4.0, "field_hours": 4.5, "queued_tasks": 0},
   "alerts": [
     {"severity": "critical", "type": "weather",
      "msg": "Frost warning tonight: min -1°C. Greenhouse heater automation: OFF."},
@@ -93,11 +99,13 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 
 ## 4. Tool Catalog
 
-**Provisional count: ~65 rows (~60 unique tool names; a few rows bundle variants)** — Information 16 · Field & Operations 19 (17–23, 21a, 23a–23d, 24–30) · Livestock 8 (31–38) · Markets & Logistics 6 (39–44) · Finance & Land 5 (45–49) · Labor 4 (50a–50d) · Memory 5 (51–55) · Control 2 (end_phase, end_day). (Final numbering settled at implementation.)
+**Provisional count: ~87 rows (~83 unique tool names after collapsing bundled variants)** — Information 20 (incl. 16a–16d) · Field & Operations 26 (17–23, 21a, 23a–23d, 24–30, 30a–30g) · Livestock 12 (31–38, 38a–38d) · Markets & Logistics 8 (39–44, 44a–44b) · Finance & Land 6 (45–49, 49a) · Labor 5 (50a–50e) · Equipment & Asset Market 3 (56–58) · Memory 5 (51–55) · Control 2 (end_phase, end_day). (Final numbering settled at implementation.)
+
+> **Gap-closure pass:** the original catalog had no verbs for buying inputs, buying/selling machines or livestock, selling non-grain products, refuelling, moving machines, unloading a combine, soil testing, or checking obligations — all of which are referenced in the system docs. Rows 16a–16b, 30a–30g, 38a–38d, 44a–44b, 50e and 56–58 close those gaps. Treat this table as the authoritative action space; if a farming step in the 14 §6 acceptance checklist has no row here, it is a bug.
 
 > Phase key: **\*** = any interactive phase (M/A/E) · **M** · **A** · **E** · **R** reflection only. Availability is *necessary but not sufficient* — condition gates still apply.
 
-### 📊 Information (16) — all phases (\*)
+### 📊 Information (20) — all phases (\*)
 
 | # | Tool | Purpose | Key params |
 |---|---|---|---|
@@ -117,10 +125,16 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 | 14 | `get_market_prices` | Closes, history, futures curve, basis, **custom-hire contractor rates & remaining regional capacity** | `crop?` |
 | 15 | `get_positions` | Futures/forwards open, margin, P&L | — |
 | 16 | `read_document` | Grant texts, insurance terms, compliance rules, supplier catalogs | `doc_id` |
+| 16a | `get_upcoming_obligations` | Chronological deadline list: loans, leases, insurance/grant deadlines, forward deliveries, regulatory orders, service due | `days?` (default 30), `type?` |
+| 16b | `get_action_capacity` | Remaining **crew-hours, machine-hours, truck-hours and field-hours** this phase, plus queued tasks and why each is waiting | — |
+| 16c | `get_advice` | Paid advisory call (agronomist, vet-nutritionist, market analyst, extension bulletin). Returns a recommendation with a stated confidence; quality and price per source are published and advice can be wrong — the agent must weigh it, not obey it | `source`, `topic`, `target?` |
+| 16d | `get_standing` | Counterparty standing: landlord, suppliers, buyers, labour pool, regulators (08 §6 reputation); includes last change and why | `party?` |
 
 *Financial note:* tools 2–3 query the **complete append-only ledger** for the whole year — the KB's auto-records (30-day detail + permanent monthly summaries) are a convenience cache, never the only source (02 §14).
 
-### 🚜 Field & Operations (18) — \* unless noted
+*Action-capacity note:* task tools reserve capacity from the phase budget (01 §Phase Action Budget). A call that cannot be served returns `QUEUED` with an estimated start tick rather than executing for free. `get_action_capacity` is the planning counterpart to `get_work_orders`.
+
+### 🚜 Field & Operations (26) — \* unless noted
 
 | # | Tool | Phase | Purpose | Key params |
 |---|---|---|---|---|
@@ -143,10 +157,17 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 | 28 | `construct_structure` | \* | Silo/barn/well/fence/greenhouse; multi-day build work order | `type`, `location`, `capacity?` |
 | 29 | `set_automation` | E recommended | Night rules: irrigation timer, frost heater, auto-feeder, security, **overnight work continuation** | `rule_type`, `trigger`, `params` |
 | 30 | `schedule_maintenance` | E recommended | Book overnight service (executes Night tick) | `machine_id`, `when` |
+| 30a | `order_input` | \* | Buy seed/fertilizer/chemical/feed/bedding/fuel/parts; supplier + delivery + prepay options; returns landed cost and arrival day | `item`, `qty`, `supplier?`, `deliver_day?`, `prepay?` |
+| 30b | `soil_test` | \* | Sample field; lab result in 1–3 days with measurement error (free `get_soil_report` is a coarse estimate, not lab truth). `kind` also covers `seed_test` (germination/vigor), `forage_test`, `grain_quality` and `water_test` lab services | `field_id` / `lot_id`, `kind?`, `depth?`, `lab?` |
+| 30c | `refuel_machine` | \* | Refuel from yard tank/elevator pump or field service; fuel inventory debits | `machine_id`, `litres?`, `source?` |
+| 30d | `move_machine` | \* | Reposition machine + implement between yard/parcel/elevator as a travel work order (time + fuel) | `machine_id`, `to` |
+| 30e | `configure_machine` | \* | Attach/change implement or header; validates power + compatibility; consumes field-edge time | `machine_id`, `implement_id?`, `header?` |
+| 30f | `unload_combine` | \* | Assign truck/grain cart to unload a harvesting combine; combine pauses `tank_full` without one | `order_id?`, `field_id?`, `truck_id`, `dest?` |
+| 30g | `terminate_cover` | \* | Terminate cover crop by tillage, roller-crimper or herbicide; timing determines N credit/compliance | `field_id`, `method`, `machine_id`, `operator` |
 
-*(Count note: rows 17–30 include pause/resume/cancel as one logical group; final numbering at implementation.)*
+*(Count note: rows 17–30 include pause/resume/cancel as one logical group; final numbering at implementation. `apply_fertilizer` accepts manure/slurry as a product; `spread_manure` is not a separate tool, but manure availability and storage constraints are in 05 §8.)*
 
-### 🐄 Livestock (8) — \* unless noted
+### 🐄 Livestock (12) — \* unless noted
 
 | # | Tool | Phase | Purpose | Key params |
 |---|---|---|---|---|
@@ -158,10 +179,16 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 | 36 | `send_to_processing` | \* | Ship head; grade/cash after kill-cycle delay | `species`, `head_count`, `grade_target?` |
 | 37 | `move_herd` | \* | Pasture rotation / isolation / lambing pen | `species`, `dest` |
 | 38 | `manage_hives` | \* | Inspect, feed syrup, requeen, split, mite treatment | `task`, `qty?` |
+| 38a | `buy_livestock` | M/E | Buy chicks/feeder cattle/bred stock; source, health papers, transport and quarantine included | `species`, `class`, `head`, `source`, `channel?` |
+| 38b | `sell_livestock` | \* | Sell culls/excess at auction or direct; transport, weigh shrink and commission apply | `species`, `head`, `channel`, `dest?` |
+| 38c | `shear_animals` | A/E | Seasonal shearing (May–Jun window); labour + equipment; skipped → heat stress | `species` |
+| 38d | `husbandry_task` | M/A | Routine care: drench, foot trim, tag, castrate, pregnancy check assist | `species`, `task`, `head?` |
 
-*Note:* parturition and disease events can fire on **any tick**; `call_vet`/`move_herd` in the same phase the alert surfaces is often the correct triage.
+*Note:* parturition and disease events can fire on **any tick**; `call_vet`/`move_herd` in the same phase the alert surfaces is often the correct triage. Routine husbandry is a *labour* task (see cattle/sheep issue hooks) and competes with field work in the phase budget.
 
-### 📈 Markets & Logistics (6)
+*Livestock marketing note:* `send_to_processing` is the processor channel only. Auction/direct sales via `sell_livestock` have different timing, shrink, commission and price risk; `sell_product` covers milk/eggs/wool/honey/meat returns.
+
+### 📈 Markets & Logistics (8)
 
 | # | Tool | Phase | Purpose | Key params |
 |---|---|---|---|---|
@@ -171,8 +198,10 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 | 42 | `close_position` | E | Offset position | `position_id` |
 | 43 | `haul_load` | \* | Truck work order to elevator/processor (truck+driver bound) | `commodity`, `qty`, `dest` |
 | 44 | `sign_forward_contract` | E | Lock delivery obligation | `crop`, `qty`, `buyer` |
+| 44a | `sell_product` | E | Sell eggs/milk/honey/wool/meat by grade and channel (spot, coop, processor, auction) | `product`, `qty`, `grade?`, `channel?` |
+| 44b | `schedule_delivery` | E | Book elevator/processor loading appointment; peak-week slots are scarce and queue time is real | `contract_id?`, `lot_id?`, `day`, `window?` |
 
-### 💰 Finance & Land (5)
+### 💰 Finance & Land (6)
 
 | # | Tool | Phase | Purpose | Key params |
 |---|---|---|---|---|
@@ -181,6 +210,7 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 | 47 | `sell_or_return_land` | E | Exit lease / sell | `parcel_id` |
 | 48 | `take_loan` | M/E | Draw credit tier | `tier`, `amount` |
 | 49 | `enroll_insurance` / `apply_grant` | M/E | Insurance (deadline-gated); grant application parsed from `read_document` | `program_id`, `fields[]` / `answers{}` |
+| 49a | `file_report` | \* | File a compliance/insurance report before its deadline: acreage report, production report, prevented-planting notice, application/NMP records, movement records (08 §6) | `report_type`, `fields[]?`, `answers{}` |
 
 ### 👷 Labor (4) — \* unless noted
 
@@ -190,8 +220,19 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 | 50b | `fire_or_end_contract` | E | Terminate | `worker_id` |
 | 50c | `assign_task` | \* | One-off task not tied to a work order (feeding assist, scouting) | `worker_id`, `task`, `target`, `duration` |
 | 50d | `book_contractor` | \* | Reserve custom-hire crew (combine etc.) — **rates & availability move with regional harvest demand; booking late = higher price or sold out** | `service`, `window_start_day`, `acres?` |
+| 50e | `certify_worker` | E | Pay for sprayer licence / CDL / equipment training; gates certified operations | `worker_id`, `certification` |
 
 *(`dispatch_machine` folded into the WorkOrder-starting field tools 18–23 — starting an op *is* the dispatch.)*
+
+### 🏗️ Equipment & Asset Market (3) — E recommended
+
+| # | Tool | Purpose | Key params |
+|---|---|---|---|
+| 56 | `buy_equipment` | Order new/used machine, implement or header; lead time, financing, trade-in | `item`, `condition?` (used), `finance?`, `trade_in?` |
+| 57 | `lease_equipment` | Lease a machine for a term (starting fee + recurring fee) instead of buying | `item`, `term_days` |
+| 58 | `sell_equipment` | Sell/trade in a machine or implement; price = depreciation schedule × condition | `machine_id`, `trade_in?` |
+
+*Note:* large/specialist machines carry multi-week lead times (13 §4, 15 §4). Buying the combine in October does not put it in the shed for October; leasing and `book_contractor` are the pressure valves. Implements and headers are separate assets and must be attached (`configure_machine`) before the matching work order can start.
 
 ### 🧠 Memory (5) — reflection only
 
@@ -278,6 +319,8 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 
 Cap enforced; exhaustion auto-closes the phase (`round_budget_exhausted` logged).
 
+**Two budgets, not one.** Rounds cap *decision bandwidth*; the phase operating budget (01 §Phase Action Budget) caps *physical capacity*. A model can have rounds left and still be unable to feed another herd because the crew is already bound to a work order. Conversely, it can have crew hours left and no rounds to issue orders. Both are visible in the session header (`rounds_left`, `crew_hours_left`, `machine_hours_left`, `field_hours_left`) and via `get_action_capacity`.
+
 ---
 
 ## 6. Memory System (Knowledge Base)
@@ -293,9 +336,11 @@ Three layers:
 2. **Scratchpad (free text):** persistent diary, whole run.
 3. **KV store (structured):** e.g., `{"key":"harvest_plan_F1","value":"start asap pre-rain; contractor backup quoted day200"}`.
 
-Each morning's briefing includes auto-records + the agent's scratchpad/KV (or index + fetch-on-demand if size warrants — open question).
+Each morning's briefing includes auto-records + the agent's scratchpad/KV. Because a 365-day run can generate an unbounded diary, v1 needs a **published KB budget**: a hard cap (proposed ~8K tokens total for scratchpad + KV + auto-record digest) with deterministic truncation rules, an explicit "KB truncated" warning, and paginated `read_scratchpad`/`retrieve_kv`. Agents choose what to keep; long-context models do not get a silent advantage. (Exact cap tuned by pilot runs; see 14 open questions.)
 
 Nothing else crosses sessions: no chat history, no engine hints.
+
+**Unit policy:** all tool schemas use one canonical unit per dimension (acres, bushels or lb, kg, L, km, mm, °C, local currency), with conversions shown in responses where useful. The agent should never have to guess whether "ton" means short ton, metric tonne or long ton. `get_crop_guide` and `read_document` may quote trade units, but tool parameters are canonical.
 
 ---
 
@@ -309,6 +354,7 @@ Fixed and identical for all models (~4–6K tokens):
 4. **Agronomy stance:** the world publishes *mechanics* (GDD system, stage names, trafficability rules, replacement rates) but **does not** spoon-feed agronomic judgment — when it is safe to plant, how a crop will respond to a heat wave, and what moisture a combine tolerates are partly the model's own world knowledge. `get_crop_guide` is a reference bulletin, not an answer key.
 5. Memory doctrine: "You will not remember this conversation tomorrow. Record what matters."
 6. No mention of: evaluation, scoring, leaderboard, seeds, simulation length, or "the AI."
+7. **Operating doctrine:** every physical task needs people, machines, trucks and daylight; work orders bind resources; over-budget tasks queue. Check `get_action_capacity` before issuing a long list of chores. Units are canonical and conversions are published.
 
 **Not in the prompt:** formula coefficients (yield internals, price internals, event probabilities) — learnable only through observation across runs.
 

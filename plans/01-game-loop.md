@@ -9,12 +9,14 @@
 | Property | Value |
 |---|---|
 | Run length | 365 simulated days (one full crop year) |
-| Days per year | Day 1 = **March 1** (start of planting season) → Day 365 = **February 28/29** |
+| Days per year | Day 1 = **March 1** (start of planting season) → Day 365 = **February 28**. The sim uses a **fixed 365-day calendar with no Feb 29** (published) so every seed and region has the same run length, 1,095 interactive phases and day-number→date map; real-world leap years are ignored. |
 | Phases per day | 4: Morning (06:00–12:00), Afternoon (12:00–17:00), Evening (17:00–21:00), Night (21:00–06:00) |
 | Interactive phases | 3 (Morning, Afternoon, Evening); Night has no agent input |
 | World ticks | **4 per day — one at the end of every phase** (see §Resolution) |
 | Decision points per run | 1,095 interactive phases (+ 365 Night ticks) |
 | Seasons | Spring (Mar–May), Summer (Jun–Aug), Fall (Sep–Nov), Winter (Dec–Feb) |
+| Day of week | Tracked (Day 1 = Monday); elevators, vets, auctions, banks and dealers keep business hours |
+| Daylight | Computed per day for 42°N; shortens winter field hours, lengthens summer |
 | Year boundary | Run ends after Day 365's Night tick |
 
 **Why March 1:** aligns the start with the decision-heavy spring window — land, financing, planting, insurance — rather than idle winter.
@@ -36,11 +38,37 @@ Mar  Apr  May  Jun  Jul  Aug  Sep  Oct  Nov  Dec  Jan  Feb
 **Core correction to the first draft of this doc:** Morning/Afternoon/Evening/Night are *clock windows*, not lists of permitted activities. Any operation may be issued in any interactive phase when its real-world conditions allow it:
 
 - A combine may harvest in the **Morning** because the next three days are forecast wet — the only dry window is *right now*.
-- A field operation that didn't finish in the Afternoon **keeps progressing** through the Evening and Night ticks while conditions hold and the machine/operator remain assigned.
+- A field operation that didn't finish in the Afternoon **keeps progressing** through the Evening tick while daylight/conditions hold and the machine/operator remain assigned; continuing into the Night tick requires an overnight standing instruction, lights and an operator shift.
 - Sheep may enter labor at *any* tick, day or night — the event surfaces to the agent at its next interaction (Morning briefing, or mid-day phase update if the agent is in session).
 - Feed may be eaten down to zero in the Afternoon if the Morning ration was undersized — hunger applies at the *next tick*, not only next Morning.
 
 The phase examples below are therefore **typical rhythms**, never rules. The engine enforces only genuine physical constraints: field trafficability, machine capacity, weather windows, worker fatigue, and delivery schedules.
+
+---
+
+## Phase Action Budget — Every Real Step Costs Someone's Time
+
+Phases are time blocks; **tool calls are work orders, not free actions.** The round cap limits how many decisions the agent can make; a second, separate budget limits what the farm can physically execute in the phase.
+
+```
+phase_budget = {
+  manager_rounds : R,                        # decision bandwidth (03 §5)
+  crew_hours     : Σ hours of workers not bound to a work order,
+  machine_hours  : Σ hours of machines not bound / not broken,
+  truck_hours    : Σ hours of trucks + qualified drivers,
+  field_hours    : overlap(phase window, daylight, service hours, weather)
+}
+```
+
+- **Physical tasks declare a cost.** Feeding, scouting, collecting products, vet assistance, refuelling, loading, soil sampling, shearing, fencing, manure hauling, moving machines and hauling grain each reserve `crew_hours` and/or `machine_hours`/`truck_hours` at invocation.
+- **Work orders are already exclusive bindings.** A machine and its operator bound to a WorkOrder are not available for one-off tasks; their hours are therefore not in the spare pool.
+- **Over-budget calls queue.** If capacity is short, the engine returns `QUEUED` with an estimated start tick. The task executes later in the phase if capacity frees, otherwise it rolls to the next tick (and the agent is told). Nothing is silently free, and nothing is silently lost.
+- **Manager-only actions** (markets, finance, documents, land, memory) consume rounds but no crew hours. They are the "office work" the owner does after hours.
+- **Queued tasks are visible** in the phase update and `get_action_capacity`; the agent can cancel or reorder them.
+- **Shift rules:** workers have daily hour caps and mandatory rest; exceeding them triggers overtime cost and fatigue, then refusal. Night work requires a standing instruction and (for field work) working lights.
+- **Daylight:** field hours are the overlap of the phase with daylight unless lights are fitted and the operation is night-safe. Planting and spraying are more daylight-sensitive than combining or hauling. Winter phases are materially shorter in the field even though the clock window is the same.
+
+This budget is what makes the three interactive phases a **scheduling problem** rather than a menu. It also gives the benchmark a clean diagnostic: a model that issues plausible orders but never checks capacity will see `QUEUED`/`NO_OPERATOR` errors and slipping windows exactly as an overstretched farm would.
 
 ---
 
@@ -52,30 +80,37 @@ After each phase (including Night), the engine runs a **partial world tick** in 
 TICK (end of any phase):
   1. Work orders advance      — remaining pass-distance reduced by
                                 speed × available hours × field efficiency;
-                                fuel consumed ∝ distance × effort
-  2. Weather applies          — the portion of today's weather assigned to
+                                fuel consumed ∝ distance × effort;
+                                combine pauses if grain tank is full
+  2. Queued tasks execute     — non-work-order tasks run in priority order
+                                against remaining crew/truck hours; unfinished
+                                tasks roll to the next tick
+  3. Weather applies          — the portion of today's weather assigned to
                                 this window (daytime heat in M/A/E, overnight
                                 minima & frost risk at Night); precipitation
-                                lands in the window it fell
-  3. Biotic processes         — GDD accrues per window (phase-weighted temps);
+                                lands in the window it fell; snow accumulates,
+                                soil freeze/thaw updates, daylight expires
+  4. Biotic processes         — GDD accrues per window (phase-weighted temps);
                                 pest/weed spread step; soil moisture in/out
-  4. Livestock                — ration consumed this window (feed inventory
-                                decrements ¼ of daily need per tick);
-                                hunger tier rises if feed hits zero mid-day;
-                                gestation timers advance; parturition,
+  5. Livestock                — water and ration consumed this window (feed
+                                inventory decrements ¼ of daily need per tick);
+                                hunger/thirst tiers rise if stock hits zero
+                                mid-day; gestation timers advance; parturition,
                                 disease, mortality rolls may fire ANY tick
-  5. Products & storage       — egg/milk clocks, grain dry-down/spoilage step
-  6. Machines                 — condition wear for hours actually worked;
+  6. Products & storage       — egg/milk clocks, grain dry-down/spoilage,
+                                feed-hay heating, manure-storage fill
+  7. Machines                 — condition wear for hours actually worked;
                                 scheduled maintenance executes at Night tick
-  7. Finance                  — daily fixed costs, interest, wage accrual
-                                (posted once daily at the Night tick)
-  8. Event rolls              — seeded hazards; instant-reveal events surface
+  8. Finance                  — daily fixed costs, interest, wage accrual
+                                (posted once daily at the Night tick; business
+                                days only for bank/service transactions)
+  9. Event rolls              — seeded hazards; instant-reveal events surface
                                 immediately in the current phase update;
                                 staged events wait for Morning reveal
-  9. Checkpoint + phase log
+ 10. Checkpoint + phase log
 ```
 
-**Night is not special for the world** — it is simply a 9-hour tick with no agent attached. The agent's lever over Night is *automations and standing work orders* configured in earlier phases (frost heater rules, irrigation timers, overnight harvest continuation, auto-feeders).
+**Night is not special biologically** — it is a long tick with no agent attached. The agent's lever over Night is *automations and standing work orders* configured in earlier phases (frost heater rules, irrigation timers, overnight harvest continuation, auto-feeders). But it is *not* a free 9-hour fieldwork shift: field work after dark needs lights, an authorised operator shift, and a standing instruction (see below).
 
 ### What this changes vs. the happy-path draft
 
@@ -86,6 +121,9 @@ TICK (end of any phase):
 | Feed checked Morning-only | Feed drains per tick; can empty mid-day |
 | Harvest = Afternoon action | Harvest is a work order startable in any phase when the field is trafficable |
 | Events arrive at Morning only | Instant events interrupt immediately; staged ones still batch at Morning |
+| Tool calls are free chores | Physical tasks reserve crew/machine/truck hours; over-budget work queues |
+| Every day has 24 usable hours | Field hours = daylight × weather × shift rules; Night needs lights + overtime |
+| Winter is idle | Winter carries feeding, watering, maintenance, repairs, planning and lead-time decisions |
 
 ---
 
@@ -117,7 +155,13 @@ TICK (end of any phase):
 
 ### 🌙 Night (21:00–06:00) — Longest Tick, No Agent
 
-Executes the standard tick: automations fire (frost heaters, irrigation timers, auto-feeders, security), overnight weather applies (frost, dew, rain), work orders continue while conditions hold, wear/interest/fixed costs post, event rolls staged for Morning, checkpoint written.
+Executes the standard tick: automations fire (frost heaters, irrigation timers, auto-feeders, security), overnight weather applies (frost, dew, rain, snow), work orders continue **only if an overnight instruction and lights/operator shift allow it**, wear/interest/fixed costs post, event rolls staged for Morning, checkpoint written.
+
+**Night field work is not free.** A combine may run after dark with lights and an overtime operator; planting or spraying after dark is restricted. Without a standing instruction, an order pauses at dusk (`paused_no_shift`) even though the Night tick exists. This prevents the 9-hour Night window from becoming a free second workday.
+
+### Winter is a season, not a gap
+
+December–February is **planning/asset-maintenance-heavy, not idle**: frozen ground refuses tillage and planting; snow reduces trafficability and can block rural roads; livestock need water (frozen waterers), extra feed and shelter; hay/silage inventory is drawn down; daytime field hours are short. The agent's winter work is maintenance/overhaul, drainage and fence repair, soil sampling and lime planning, manure hauling under frozen-ground rules, hiring, machinery purchase/lease lead time, grants, hedging, and next-year rotation planning.
 
 ---
 

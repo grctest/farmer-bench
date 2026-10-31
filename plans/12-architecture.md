@@ -37,12 +37,13 @@ farmbench/
 │   │   │   ├── apiary.py       # bees, pollination contracts, honey (06)
 │   │   │   ├── markets.py      # prices, futures, storage, contractor scarcity (07, 09 §2)
 │   │   │   ├── finance.py      # cash, loans, insurance, grants, bankruptcy (08)
-│   │   │   ├── labor.py        # workers, dispatch, fatigue (09)
-│   │   │   ├── machinery.py    # wear (distance-based), breakdowns, fuel (09)
-│   │   │   └── events.py       # event rolls (any tick), staging, ledger (10)
+│   │   │   ├── labor.py        # workers, dispatch, fatigue, hours/overtime (09)
+│   │   │   ├── machinery.py    # wear (distance-based), breakdowns, fuel, tanks/implements (09)
+│   │   │   ├── actions.py      # phase action budget, task queue, capacity reservations (01)
+│   │   │   └── events.py       # event rolls (any tick), staging, ledger, compounds (10)
 │   │   └── resolver.py         # tick orchestrator: runs after EVERY phase end (01)
 │   ├── tools/                  # action layer
-│   │   ├── schemas.py          # Pydantic models for all ~50 tools (03)
+│   │   ├── schemas.py          # Pydantic models for all ~87 tools (03)
 │   │   ├── registry.py         # tool name → handler, phase availability, error codes
 │   │   └── handlers/           # one module per domain (thin: validate → intent → engine)
 │   ├── observe/                # briefing + delta + day-results builders (03 §3)
@@ -57,6 +58,7 @@ farmbench/
 │   └── briefing_templates/     # per-phase JSON templates
 ├── catalogs/                   # data-driven content (13) as versioned JSON/YAML
 │   ├── crops.json  livestock.json  equipment.json  parcels.json
+│   ├── inputs.json  products.json  markets.json  calendar.json (daylight/hours)
 │   ├── programs.json  documents/  suppliers.json  events.json
 ├── harness/                    # evaluation runner (5× runs, provider adapters)
 ├── tests/
@@ -74,11 +76,12 @@ farmbench/
 ```
 harness/agent ──(tool calls JSON)──► FastAPI /tools/invoke
     │                                   │ Pydantic validate (schema)
-    │                                   │ phase check, ID check, invariant check
+    │                                   │ phase/ID/invariant check
+    │                                   │ capacity + compatibility check
     │                                   ▼
-    │                             intent enqueued on state
+    │                    intent reserved (ok) or queued/rejected
     │                                   │
-    │◄──(response: ok/error)────────────┤  (mutations visible to later calls in same batch)
+    │◄──(response: ok/queued/error)──────┤  (mutations visible to later calls in same batch)
     │                                   │
     ... rounds ...                      │
 agent calls end_phase ─────────────────►│
@@ -126,6 +129,8 @@ The tick runs after **every** phase end (Morning, Afternoon, Evening) and at Nig
 | `day_log` | (day, phase, seq) → tool calls, responses, mutations summary (this is the replay transcript) |
 | `ledger` | (day, seq) → money movements (source of financial reports) |
 | `events` | Event ledger rows (onset, reveal, response timestamps — adaptability input) |
+| `tasks` | Phase task queue, capacity reservations, queue/start/complete/cancel timestamps |
+| `lab_results` | Soil/forage/grain samples awaiting or returning results |
 | `agent_memory` | Day-indexed KB snapshots (auto-records + optional full scratchpad/KV archive) |
 | `metrics_daily` | NAV, cash, herd/field aggregates per day (charts) |
 | `transcript` | Full LLM conversation archive (outside SQLite as JSONL — see §7) |
@@ -142,6 +147,30 @@ State hash chain (`hash(prev_hash, state)`) gives bit-for-bit replay verificatio
 - [ ] Serialization: canonical JSON (sorted keys) for hashing.
 - [ ] Golden tests: 5 golden seeds → expected hashes at Day 90/180/365 in CI; any drift fails PR unless `config_id` bumped.
 - [ ] Provider harness is *outside* the determinism boundary: LLM nondeterminism affects *intents only*; the world's response to identical `(state, intent)` sequences is fixed.
+- [ ] **Action queue ordering is deterministic:** priority, then submission sequence, then stable ID; never dict/set iteration order.
+- [ ] **Canonical units:** one internal unit per dimension; conversion at the observation/schema boundary; money rounded to cents; quantities rounded consistently.
+- [ ] **Idempotency:** every mutating call carries a request key; retries are no-ops, not double orders.
+- [ ] **Schema/version:** catalog and state schemas carry versions; migrations are explicit and replay-tested.
+- [ ] **Fixed calendar:** 365 days, no Feb 29; day-number ↔ date ↔ weekday ↔ daylight tables are static data, not `datetime` arithmetic.
+- [ ] **Money as integer cents** (or fixed-point decimal) everywhere in the ledger; no float accumulation across 1,460 ticks. Quantities use documented fixed precision.
+- [ ] **Dry-run parity:** `dry_run` shares the validator and estimator code path with real calls (no divergent cost logic) and never touches RNG streams.
+- [ ] **No hidden future leakage:** observation builders strip `seed`, future weather/price paths, event schedule and unrevealed state.
+
+---
+
+## 6a. Test Strategy (beyond golden hashes)
+
+| Test class | What it catches |
+|---|---|
+| **Metamorphic** | More rain must not increase drought stress; later harvest must not raise yield; less feed must not raise milk; extra N must not make N stress negative |
+| **Invariant fuzzing** | Random tool streams must never produce negative inventory, double-bound machines, NaN/negative yield, capacity oversubscription or time reversal |
+| **Action completeness** | Every checklist operation in 14 §6 resolves to at least one tool and one mechanic |
+| **Economic sanity** | Gross margins, return per machine-hour and input costs sit in plausible Iowa bands; no negative-cost inputs or unbounded arbitrage |
+| **Capacity/queue** | Over-budget tasks queue, never execute free; cancelled/reordered tasks release reservations exactly once |
+| **Observation leakage** | No seed, future weather/price path, hidden event schedule or unrevealed state appears in agent-visible payloads |
+| **Replay** | Same transcript + seed reproduces the same state hash at every phase |
+
+**Telemetry (operator-side, never agent-visible):** tool usage and error codes, queue depth, capacity utilisation, work-order pause reasons, event response latency, token/context use, and per-subsystem contribution to NAV. This is the raw material for balance passes and case-study write-ups.
 
 ---
 
@@ -197,12 +226,13 @@ Replay tool: feed transcript intents into a fresh engine with same seed → asse
 ## 10. Implementation Order (when coding begins — later stage)
 
 1. `state` + `clock` + `rng` + persistence + golden seed harness (skeleton).
-2. Weather → agronomy (daily quality integral) → markets (the core loop usable: plant, grow, harvest, sell).
-3. Work-order physics (pass-distance, trafficability) → tools + observe + API (agent can play a crops-only farm).
-4. Labor/machinery (distance-based wear) + finance (full constraint set).
-5. Livestock (per-tick feed) → bees → events catalog fill-out.
-6. Scoring + replay + lifecycle-test drivers (14) → harness → first private leaderboard.
-7. Play UI + public methodology page.
+2. **Action budget + task queue + capacity reservations** (the scheduling substrate everything else uses).
+3. Weather (incl. daylight/snow/frozen) → agronomy (daily quality integral) → markets (core loop usable: plant, grow, harvest, sell).
+4. Work-order physics (pass-distance, trafficability, grain tank/unload) → tools + observe + API (agent can play a crops-only farm).
+5. Labor/machinery (distance-based wear, hours/overtime, equipment acquisition, refuel, transport) + finance (full constraint set).
+6. Livestock (per-tick feed/water/manure/marketing) → bees → events catalog fill-out.
+7. Scoring + replay + lifecycle-test drivers (14) → harness → first private leaderboard.
+8. Play UI + public methodology page.
 
 ---
 

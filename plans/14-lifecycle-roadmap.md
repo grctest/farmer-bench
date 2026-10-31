@@ -122,10 +122,105 @@ Full scope (crops, livestock, bees), 4-phase days (time blocks, world ticks ever
 | 14 | Alfalfa harvest: single `harvest_field` cut vs full cut/ted/rake/bale chain? | Single cut → hay tons in v1; multi-step chain Hard Mode |
 | 15 | Straw: auto-collected grain byproduct vs explicit `bale_straw` order? | Explicit order (baler binding + time tradeoffs are the lesson) |
 | 16 | Replant/insurance covered-crop list per plan | Published per insurance plan SKU (13 §2a cross-check) |
+| 17 | KB token/byte cap for v1 | ~8K tokens total, announced truncation + paginated retrieval (03 §6) |
+| 18 | Income tax: simple year-end charge or out of scope? | Include a simple charge; document the formula (08 §6) |
+| 19 | Livestock water as a full tracked input? | Yes — water reserve/quality/freezing (05 §3) |
+| 20 | Grain tank + unloading in v1? | Yes — otherwise harvest logistics is not simulated (07 §4) |
+| 21 | Daylight and night-work restrictions in v1? | Yes — phased by operation and lights; no free 9-hour Night shift (01) |
+| 22 | Live-animal auction/direct channel in v1? | Yes, alongside processor; commission/shrink/transport (05 §6, 07 §5) |
+| 23 | Equipment buy/lease/sell in v1? | Yes — capital allocation is otherwise rhetorical (09 §3) |
+| 24 | Training-disclosure + held-out mirror config? | Include both in the methodology; report separately (11 §7) |
+| 25 | Statistical protocol: 5 runs or two-stage 5→7–10? | Two-stage for near-ties; publish paired CIs (11 §5) |
+| 26 | Soil test uncertainty vs. exact `get_soil_report`? | Free coarse estimate + paid lab test (04 §2) |
+| 27 | Weekend/holiday service calendar? | Track weekday; publish service hours; no Sunday elevator assumption (01, 10 §4) |
+| 28 | Field-shape/obstacle data per parcel? | Yes — cheap realism, big effect on work-order time (04 §5) |
+| 29 | Root crops (potatoes, sugar beets), barley, cotton in v1? | **Deferred to a v1.1 root-crop module**; flags/rules stay documented but dormant (13 §2) |
+| 30 | `dry_run` preview on mutating tools? | Yes — observable estimates only, costs a round (03 §1) |
+| 31 | Paid advisory source (`get_advice`) and its error rate? | Include; published accuracy per source so over-trust/under-trust is measurable (03 §4) |
+| 32 | Household draw amount and treatment in margin vs. cash-flow tests? | Fixed published monthly draw; excluded from operating margin, included in cash/bankruptcy tests (08 §6) |
+| 33 | Spatially patchy storms/hail per field? | Yes — per-field draws with distance correlation (10 §4) |
+| 34 | Conditional/deferred-start work orders ("plant F2 when soil ≥10 °C")? | Not in v1 beyond `set_automation` Night rules; revisit after pilots (would reduce token cost but weaken foresight testing) |
+| 35 | Counterparty reputation scope | Light v1 scores for landlord/supplier/buyer/labour/regulator (08 §6); no negotiation mini-game |
+| 36 | Fixed 365-day calendar, no Feb 29 | Yes (01) |
 
 ---
 
-## 6. Definition of Done for Planning Stage
+## 6. Farming-Year Acceptance Checklist (v1 scope)
+
+Acceptance list for the engine. Each row must have a tool, a phase path, a time/cost charge and a documented mechanic. **Rule:** if a row has no legal tool in at least one interactive phase (or a documented Night automation), it is a P0 gap, not a nice-to-have. CI's *action-completeness* test (12 §6a) walks this list.
+
+### Pre-season / winter
+- [ ] Review finances, ledger, obligations, credit rating, counterparty standing
+- [ ] Soil sample, read lab results, plan N program / NMP
+- [ ] Buy/lease land; review lease terms and notice dates
+- [ ] Buy/lease/repair equipment; order implements/headers; check power compatibility
+- [ ] Hire/retain labour; set wages; certify workers; schedule time off
+- [ ] Buy seed (test germination), fertilizer, chemical, feed, bedding, fuel, parts
+- [ ] Forward-buy inputs; review crop insurance and deadlines
+- [ ] Apply to grants/programs; read documents; consult an advisor
+- [ ] Maintain/repair structures, tile, fence, waterers
+- [ ] Plan rotation, cover crops, forage inventory
+- [ ] Hedge/contract future production; review storage
+
+### Spring
+- [ ] Tillage / no-till / strip-till; manage residue
+- [ ] Apply lime, P/K, manure; incorporate
+- [ ] Plant with correct population/depth/seed SKU; calibrate planter
+- [ ] Roll/cultivate/weed; scout emergence; replant decision
+- [ ] Pre- and post-emergent herbicide under wind/PHI/trait rules
+- [ ] Side-dress N; irrigate if equipped
+- [ ] Scout pests/weeds/disease; decide economic threshold
+- [ ] Feed/water livestock; move pasture; vaccinate; breed; shear
+- [ ] Manage hives: feed, inspect, treat mites, place for pollination
+- [ ] Monitor frost/heat and use automations
+- [ ] File acreage / insurance reports before deadlines
+
+### Summer
+- [ ] Irrigate, scout, spray, cultivate
+- [ ] Harvest hay/silage in dry windows; bale straw
+- [ ] Manage heat stress, flies, parasites, water, wildlife
+- [ ] Pregnancy checks; calving/lambing assistance
+- [ ] Collect/sell eggs, milk, wool, honey
+- [ ] Book contractor / schedule harvest logistics
+- [ ] Repair/service machines, trucks, dryers before harvest
+- [ ] Market: roll hedges, price offers, storage decisions
+
+### Fall
+- [ ] Harvest: combine, unload, haul, dry, store
+- [ ] Test grain moisture/quality; manage mycotoxin/dockage
+- [ ] Bale straw; mulch residue; tillage; cover crop
+- [ ] Sell/hold/contract grain; deliver obligations
+- [ ] Sell livestock / send to processor; buy replacements
+- [ ] Soil test; lime; manure; drainage repair
+- [ ] Winterize water, barns, equipment, fuel
+- [ ] Review insurance claims, grants, taxes, obligations
+- [ ] Update Knowledge Base with next-year plan
+
+### Winter
+- [ ] Feed hay/silage; water; monitor cold stress
+- [ ] Maintain/overhaul equipment; buy/lease next year's kit
+- [ ] Hire next season's labour; negotiate leases
+- [ ] Analyze year; plan rotation and crop mix
+- [ ] Hedge/contract; manage debt and credit
+- [ ] Repair fences/tile/structures
+- [ ] Order inputs early; review program applications
+
+---
+
+## 7. Deliberately Out of Scope for v1 (stated, not forgotten)
+
+- Options, basis contracts, hedge-to-arrive, crop-share leases.
+- Multi-year soil/rotation generational effects (Hard Mode).
+- Processing/value-added enterprises (mill, dairy plant, butcher), organic certification (multi-year transition), direct-to-consumer food-safety/HACCP.
+- Variable-rate precision ag, yield monitors, satellite imagery, drones.
+- Multi-agent human crews, unions, immigration/visa modelling.
+- Climate regime change, multi-region trade, international logistics.
+- Detailed machine kinematics, tire models, 3D geometry — text/data abstraction is enough.
+- Root crops, barley, cotton (v1.1 module) and a conditional/deferred-start order system (open question 34).
+
+---
+
+## 8. Definition of Done for Planning Stage
 
 - [x] Game loop, world model, protocol, system docs, scoring, architecture, catalogs, lifecycle/roadmap written.
 - [x] Renamed to **FarmBench**; forestry removed; phases corrected to time-block + per-tick resolution; multi-day work orders; daily yield integral; year-scale bookkeeping; contractor scarcity.
@@ -133,7 +228,13 @@ Full scope (crops, livestock, bees), 4-phase days (time blocks, world ticks ever
 - [x] Full fs25 datasets extracted to `15-fs25-reference-data.md` (crops: yield/price/seeds/sow/harvest; animals: happy-path anchors; feed chain; production chains; quality/regulatory rules) + catalogs enriched (13 §2b economics, 13 §3b livestock baselines).
 - [x] Published rate & cost schedule pass: provisional dollar figures consolidated in 13 §rate schedule (vet/chicks/semen, maintenance/breakdown, fuel tank, electricity, storage/dryer, insurance/loan, bee costs, contractor penalty, depreciation); wage bands (09 §1); fixed-cost cadence table (08 §2).
 - [x] Tool-catalog gap closure: `weed_field`, `roll_field`, `mulch_field`, `pick_stones`, `bale_straw` added to 03; WorkOrder operation enum expanded (02 §8); weed/weed-implements/forage-cutter rows in 13 §4; straw loop wired (04 → 05 → 13); forward-contract shortfall penalty quantified (07).
+- [x] Gap-analysis pass: action-surface audit, phase operating budget, winter/daylight, grain logistics, livestock water/manure/marketing, labour hours, NAV completeness, anti-overfitting (folded into 01–13; the standalone audit doc was retired).
+- [x] Realism addenda: owner-operator worker, household draw, macro rates/index coupling, compliance filings, counterparty standing, seed quality/population/traits, spatially patchy weather, wildlife/fire/theft events, `dry_run`, `get_advice`, fixed 365-day calendar, root-crop deferral.
 - [ ] Stakeholder read-through of all docs; resolve Open Questions Backlog defaults (§5).
+- [ ] **Action-completeness sign-off:** every checklist row in §6 maps to a tool and a mechanic; no referenced-but-missing tools remain.
+- [ ] **Capacity/queue prototype:** prove phase budgets, task queues and work-order bindings can be simulated without double-booking.
+- [ ] **Winter dry-run:** run a Noop/survivalist driver through Dec–Feb and confirm the farm has meaningful, non-dead winter decisions.
+- [ ] **Harvest-logistics dry-run:** prove a combine + truck cycle can complete without teleporting grain.
 - [ ] Sign-off that catalogs' flavor numbers "feel right" (spot-check against real USDA-ish ranges).
 - [ ] Then: begin engine skeleton per 12 §10 implementation order.
 

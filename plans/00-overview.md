@@ -49,6 +49,8 @@ Farming is also *cheap to simulate*: it is well documented in real agronomy — 
 6. **Failure is data.** Bankruptcy, collapse, and ruin are valid, recorded outcomes — included on the leaderboard. They are often the most informative runs.
 7. **Scripted agents are for lifecycle testing, not leaderboard floors.** Simple rule-based drivers exist to exercise the full 365-day loop cheaply (no tokens) and regression-test the engine — not as a published "beat the script" bar. The leaderboard ranks AI models against each other.
 8. **Full audit trail.** Every run produces day logs, checkpoints, conversation history, and metadata so any result can be replayed decision-by-decision.
+9. **Every action costs real capacity.** Rounds limit decisions; crew/machine/truck/field hours limit execution; daylight and shift rules limit the day. A plausible plan that ignores capacity produces queued work and missed windows, not free progress.
+10. **Complete action surface.** If a real farm operation is in scope, there is a legal tool for it in an interactive phase (or a documented Night automation). The farming-year checklist in [14 §6](14-lifecycle-roadmap.md) is the acceptance test.
 
 ## Scope of v1 (Standard Mode)
 
@@ -74,7 +76,7 @@ Out of scope for v1 (roadmap): multi-agent teams, human leaderboard parity tooli
 | Demand model | 12-factor multiplicative | Commodity price + livestock product model (factor names published, coefficients private) |
 | Determinism | Seed-based (default 42) | Seed-based, **seeds hidden in evaluation** |
 | Engine | Closed source | **Open source code, hidden eval seeds** |
-| Tools | 34 + 5 reflection | ~65 rows / ~60 names (see 03-agent-protocol) |
+| Tools | 34 + 5 reflection | ~87 rows / ~83 names (see 03-agent-protocol) |
 | Memory | Knowledge Base (scratchpad + KV + rolling records) | Same pattern, farm-flavored |
 | Runs per model | 5, median by net worth | 5, median by NAV |
 | Baseline | Rule-based scripted agent (floor) | **No published baseline** — rule-based drivers used internally only for engine lifecycle/regression testing |
@@ -94,7 +96,7 @@ Trade-off acknowledged: a determined party could reverse-engineer likely seed ra
 - Not a 3D/visual farming game. No graphics — text + JSON only.
 - Not a pure strategy puzzle with an optimal solution. Weather and markets ensure distributional outcomes.
 - Not a closed-book trivia test of farming facts. The engine publishes *mechanics* (GDD, stages, trafficability, replacement rates) but **does not spoon-feed agronomic judgment** — deciding when to plant given a cold soil temp and a frosty forecast, or how a heat wave will hit a crop at flowering, is knowledge the model must **bring from its own training and apply**. The test is what it *does* with that knowledge under uncertainty.
-- Not micro-turn twitch gameplay. Decisions are deliberative; phases structure *time*, not reflexes, and world processes (feed draw, growth, work orders) advance at every tick — not on a fixed "Night only" schedule.
+- Not micro-turn twitch gameplay. Decisions are deliberative; phases structure *time*, not reflexes, and world processes (feed draw, growth, work orders) advance at every tick where conditions, daylight and shift rules allow — not on a fixed "Night only" schedule.
 
 ## Success Criteria for v1
 
