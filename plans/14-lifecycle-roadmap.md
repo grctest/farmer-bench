@@ -156,6 +156,32 @@ Full candidate list, sizing, dependencies and promotion criteria live in [16-har
 | 45 | Ancillary income scope | Off-farm work, custom work and rentals are in v1 with per-phase caps (08 §5) |
 | 46 | Upkeep ledger fidelity | Deferral and debt model in v1 (09 §10); chore-level hours are rolled into a reserve |
 | 47 | Programme catalog breadth | Extended catalog (08 §5 A–F) in v1; all figures `estimate` until sourced |
+| 48 | Lender covenants and borrowing base | Included in v1 (08 §9); simplified ratio set and one lender profile per ruleset |
+| 49 | Non-crop insurance portfolio | Included in v1 (08 §4); cyber/fraud policy is event-only |
+| 50 | Owner frailty/death | Excluded from standard runs (09 §1); optional `owner_frailty` scenario family only (08 §9.4) |
+| 51 | Information network | Noisy sources and tagged rumours in v1 (09 §12); rumours never change state |
+| 52 | Wellbeing model | Fatigue, sleep debt, stress, health as coarse state with slip/injury effects (09 §11); no clinical modelling |
+| 53 | Weather-paused orders | Auto-resume in priority→age→id order when trafficable and machine free; bindings persist; agent may pause/cancel/reprioritise (09 §2) |
+| 54 | Contractor capacity | Hard 0% ceiling returns `CONTRACTOR_UNAVAILABLE`; rate capped at 2.5× base; cash cannot create capacity (09 §2) |
+| 55 | Wet grain overload | Finite wet-bin capacity and safe-hours clock; exponential loss and `silo_heating` past it (07 §3) |
+| 56 | Landlord notice | Tenant keeps possession to Day 365; lease value expires in NAV (08 §2) |
+| 57 | Programme force majeure | Zero-trafficability windows excuse missed deadlines only if reported within 15 days (08 §5) |
+| 58 | Insurance vs. hedging | Indemnity ignores marketing positions; a no-risk-free-profit sweep test guards calibration (08 §4) |
+| 59 | Bee treatment with supers | Blocked by `LABEL_VIOLATION`; `force=true` condemns lot and hits standing (06 §1) |
+| 60 | Paused-order carry-over | Orders persist across days; operator released nightly, machine held 5 days, re-validated before resume, auto-cancel at 21 days (09 §2) |
+| 61 | Exploit defence | Engine constraints first; exploit-bot CI suite and plausibility monitor in 20; `null`/`cash_out` release-validation baselines (not leaderboard) |
+| 62 | Scenario families | Defined in 21 as config bundles (probabilities and start position only; never rules or scoring); leaderboard uses `standard`; families are diagnostics and the private mirror config |
+| 63 | Diagnostics | Post-run only, template text, never affects NAV; attribution by substitution replay with a visible residual (22) |
+| 64 | Document size policy | A doc over ~45 KB is split at a section boundary into a new numbered doc, leaving a stub heading with a pointer so existing `NN §N` references stay valid. 08 §4–5 (insurance, programmes) is the first candidate |
+| 65 | Context policy | Standard run is a fresh context per day (system prompt + KB + briefing + current-day transcript); multi-day transcript or memory-tool variants are labelled and reported separately (17 §7) |
+| 66 | Units | GDD in °C-days; engine stores SI, displays US-customary for USDA/Iowa State continuity; seeds metered in real agronomic units (13 §2c), fs25 litres are provenance only |
+| 67 | Failed calls | Free of game cost, use rounds; third identical failing call in a phase is locked with `LIMIT_REACHED` (03 §5) |
+| 68 | Docs lint | Cross-references, calendar day pairs, counts and task IDs are checked by CI (18 M11-09) |
+| 69 | Evaluation protocol | Eval seeds: public dev pool, private eval and audit pools; one run per eval seed; first complete batch is published; seeds released after the season (23 §2a) |
+| 70 | Ranking | Median NAV with paired bootstrap intervals; statistically tied models share a bracket; minimum detectable difference published (23 §2b–2c) |
+| 71 | Run attestation | Hash-chained bundle with replay verification; only operator-run entries are ranked; third-party bundles shown unverified (23 §3) |
+| 72 | Season publication gate | Validity checks V1–V11 must pass or be disclosed before a season is published (23 §5) |
+| 73 | Errata | Score-affecting bugs and exploits produce a new `config_id` and re-runs; boards are never edited in place (23 §6) |
 
 ---
 
@@ -182,6 +208,11 @@ Acceptance list for the engine. Each row must have a tool, a phase path, a time/
 - [ ] Review road restrictions and delivery lead times for the thaw period
 - [ ] Safety plan: briefings, PPE, bin-entry protocol, emergency plan; applicator licence valid
 - [ ] Review programme windows (cost-share ranking dates, CRP, state cover-crop pool, FSA credit options); read documents; check stacking
+- [ ] Review all insurance policies against replacement values; renew or add endorsements (custom work, new bin, new machine)
+- [ ] Prepare the lender package (balance sheet, projection incl. rent and household draw, insurance proof); check covenants
+- [ ] Review the information sources: book the agronomist/vet/lawyer; attend winter workshops and certifications
+- [ ] Check seed licence terms, stewardship/refuge, IP/non-GMO cleanout plan, and seed-order cancellation date
+- [ ] Review the owner's and workers' schedule: rest days, training, leave, onboarding plan for seasonal hires
 - [ ] Decide on ancillary income: off-farm hours, custom work, rentals; check peak-season conflicts
 - [ ] Review upkeep ledger and winter overhaul list; clear deferred debt before peak
 - [ ] Livestock: record livestock and bee counts for disaster-programme evidence; set vet relationship and feed directives

@@ -222,7 +222,7 @@ Published speed bands: planting 5–8 km/h, tillage 6–10, combining 4–6, spr
 
 1. Dispatch (tool) → engine computes total distance, binds machine + operator.
 2. **Every tick with available field hours** while `running`: remaining distance shrinks by that window's effective hours (daylight/weather/shift) × rate; fuel and wear debit; progress logged. The Night tick requires an overnight instruction + lights.
-3. **Weather interruption:** rain/wind/too-wet at a tick → `paused_weather`, progress kept, bindings retained (or released via `pause_work_order`/`cancel`).
+3. **Weather interruption: rain/wind/too-wet at a tick → `paused_weather`, progress kept; persists across days (no daily clear), operator released nightly and machine kept up to 5 days, auto-resume after re-validation against current rules (09 §2 carry-over); the agent may release bindings via `pause_work_order`/`cancel`.
 4. **Operator fatigue:** consecutive assigned ticks degrade rate (09); fatigue is the shift-scheduling cost of "run through the night tick."
 5. Completion releases bindings; harvest orders deliver yield into the Evening/same-tick logistics chain (§7).
 
@@ -428,6 +428,28 @@ The farm must perform every step in a chain; skipping a step either blocks the n
 - *Volunteer crop and weed escape control* in the following crop.
 - *Drift-and-neighbour communication* (sensitive crops, beehives, organic neighbours) before spraying.
 - *Marketing follow-through*: delivery appointments, quality documentation, settlement checks.
+
+### 8b. Root-crop, barley and specialty-crop agronomy
+
+These crops are in v1 (13 §2) and are not variants of corn. Figures are `estimate` until sourced (18 M2-14). Each crop's parameters live in `crops.json`; the rules below are the extra mechanics.
+
+| Aspect | Potatoes | Sugar beets | Spring barley | Dry beans / sunflowers / pumpkins |
+|---|---|---|---|---|
+| **Establishment** | Seed pieces cut and suberised, treated, planted when soil ≥ 7–10 °C at 4–6 in depth; seed-piece size and spacing set plants/ac; cold wet soil rots seed pieces; seed tubers are certified and carry a generation limit | Planted early (soil ≥ 4 °C rising) to maximise canopy duration; very small seed needs a firm, fine seedbed and shallow depth; crusting is a major emergence risk; frost on emerged seedlings is survivable only until true leaves | Planted very early (Mar 20–Apr 25); frost-tolerant; late planting loses yield and protein quality | Warm-season: planted after soil ≥ 10–15 °C and frost risk is gone; shallow emergence is vulnerable to crusting |
+| **Growth drivers** | Tuber initiation (temperature-sensitive), bulking (needs even moisture and cool nights); heat >30 °C stops bulking; defects (hollow heart, growth cracks, knobby tubers) rise with uneven moisture | Canopy closure drives sugar: yield tied to days of full canopy; sugar content falls with late-season N and rises with cool autumn; heat in summer cuts sugar | Tillering and heading are heat-sensitive; high N lowers malt quality (protein) and raises lodging | Pod/seed set is the stress-sensitive stage; sunflowers are deep-rooted and drought-tolerant; pumpkins are fruit-set and pollination-dependent |
+| **Nutrition** | Split N in 2–4 passes, large K and P need, sulfur, petiole testing, avoid late N that delays maturity | N to a limited target; excess N reduces sugar and increases impurities; boron and manganese checks | Moderate N; protein target for malting 11.5–13.5% | Low N for beans (fixation); sunflowers moderate N; pumpkins moderate |
+| **Water** | Highest irrigation sensitivity; scheduling affects defects; irrigation equipment is a practical requirement for contract quality; wet soils → rot and blight | Rainfed with irrigation upside; wet harvest soils compact heavily | Rainfed; dry grain-fill reduces plumpness | Dry bean flowering stress; pumpkin needs moisture at fruit set |
+| **Pest, disease, weed** | Late blight (fungicide programme timing by weather), early blight, Colorado potato beetle (resistance), nematodes, scab, virus via aphids, wireworm; vine-kill timing for skin set | Cercospora leaf spot, root rot (rhizoctonia), nematodes, aphid-borne virus, weeds poor at competing (early critical period); herbicide choices narrow | Scab (head blight) and mycotoxin risk; net blotch; weeds; lodging | White mould in beans/sunflowers, rust, birds (sunflowers), deer (all), cucumber beetles/viral issues (pumpkins) |
+| **Harvest** | Vine kill → skin set period; digger depth and speed; bruise risk rises with speed, low pulp temperature, stones, and worn rollers; no harvest if soil is too cold (<10 °C pulp temperature) or too wet | Defoliate, lift, clean, pile; frost-damaged beets store poorly; piles need ventilation; harvest campaign dates and slots set by the co-op | Combine at ≤ 14–16% moisture; swathing optional; sprout damage if rain at maturity; malting contract tests germination energy | Dry beans: undercut/windrow and combine at 15–18% with low-bruise settings; sunflower head moisture and desiccant timing; pumpkins: hand-pick, bins, hard-frost deadline |
+| **Post-harvest** | Wound healing/curing 10–14 days at 13–16 °C and 90–95% humidity, then holding at 7–10 °C (processing varieties 8–10 °C); sprout inhibitor application; shrink, rot, pressure bruise, ventilation; storage monitored with cables | Piles/ventilated storage with frost protection; sugar loss per day of storage; campaign delivery order | Aeration and dry storage; malting lot segregated | Dry beans at 15% for storage; pumpkins cured, kept cool and dry; sunflowers dried to 10% |
+| **Money** | Contract price by size profile and defect limits (`grading.json`); seed, fertiliser, fungicide, irrigation and specialist labour make cost ~$3,000–4,500/ac (estimate); storage investment is a prerequisite for a late contract | Co-op payment on sugar content and tonnage; price is fixed by the co-op; cost ~$900–1,200/ac | Feed vs. malting premium; cost ~$350/ac | Contract price per cwt/lb; harvest and drying costs; bird/deer damage |
+| **Failure modes** | Planting into cold wet soil; missing the blight spray window; harvest bruising; bin hot spots; no contract | Late planting; planting without a co-op contract; wet harvest compaction; storing too long | Planting late; excess N; wet harvest sprouting; failing the malting spec | Late planting; hail or frost; no contract (pumpkins); bird damage |
+
+**Rotation and disease interval:** potatoes and beets carry disease risk if grown at short intervals (soil-borne disease inoculum, 02 §3). Beets and potatoes in the same field in consecutive years raise the inoculum state; a 3-year rest is the published guideline. Soybean white mould and sunflower sclerotinia share the same pathogen, so sunflowers and beans on the same field in successive years raise risk in both. These rules reuse `disease_inoculum{item}`.
+
+**Seed potato quality:** the certified seed lot has a generation, disease status and `lot_age_days`; cut-seed handling (cutting, suberisation, treatment) are `work order` steps with hours (09 §10). Planting uncertified or saved seed potatoes is allowed but raises disease risk and fails any contract that requires certified seed.
+
+**Labour:** potatoes and pumpkins demand more hours per acre than grain crops (sorting, grading, hand harvest for pumpkins, cellar work for potatoes). Hours per acre are in `crops.json` and are charged to the phase capacity and the labour budget (09).
 
 ---
 

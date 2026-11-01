@@ -25,6 +25,8 @@ Tools: `manage_hives` (inspect, feed, requeen, split, mite treatment), `get_herd
 
 **Treatment vs. honey supers:** varroa treatments have withdrawal periods. Treating with honey supers on contaminates the crop; waiting too long lets mite load spike. The agent must sequence treatment, super removal and harvest — a timing trap that is invisible if "mite treatment" is a single button.
 
+**Engine enforcement:** `manage_hives(action=treat)` on a colony with honey supers on returns `LABEL_VIOLATION` listing the withdrawal period, unless `force=true`. A forced treatment condemns every super lot from that colony. The consequences are the lost honey, a recorded residue violation, and a buyer/regulator reputation (standing) hit that raises inspection frequency and lowers future honey-buyer premiums. A lot sold without a residue statement and later found contaminated is rejected at the buyer with the same standing penalty.
+
 ---
 
 ## 2. Colony Dynamics (per tick)

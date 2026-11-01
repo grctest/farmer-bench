@@ -28,6 +28,7 @@
 | M10 | Harness and provider adapters | N×M evaluation run end to end with budgets and resume |
 | M11 | Documentation, release, hardening | Tagged release with digest, docs site, security checks |
 | M12 | Play UI and public results (optional for first release) | Human-playable UI; leaderboard JSON consumed by site |
+| M13 | Benchmark validity and evaluation protocol | Validity suite V1–V11 runs; bundles verify bit-identically; tie brackets published |
 
 Milestones M5–M8 can overlap after M4 by assigning domains to separate contributors; the dependency lists are authoritative.
 
@@ -89,6 +90,9 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 | M2-15 | Models and data for realism catalogs (13 §2 dated rules): `insurance`, `leases`, `tax`, `grading`, `seed_skus`, `pests`, `labels`, `regulations`, `safety`, `calibration`, `husbandry` | XL→split | M2-01…M2-09 | Each file loads, cross-references and validates against its band in 19 §4; dated rules fall inside the 365-day calendar |
 | M2-16 | Calendar-checkpoint table (09 §8): all fixed dates as data, with a test that each date resolves to the stated run day | S | M1-07 | Test passes: Mar 15 = Day 15, May 31 = Day 92, Jun 15 = Day 107, Jul 15 = Day 137, Sept 1 = Day 185, Dec 1 = Day 276, Dec 31 = Day 306, Jan 15 = Day 321, Jan 30 = Day 336 |
 | M2-17 | Catalogs for upkeep, extended programmes, credit products, ancillary income and lifecycle chains (13 §2) | L | M2-15 | Load and cross-reference tests; every programme document has a trap row |
+| M2-18 | Catalogs for lenders, non-crop insurance, specialty contracts, community, waste and wellbeing; `calendar.json` from 01 dated table | L | M2-17 | Load tests; 01 calendar table equals `calendar.json` (CI diff) |
+| M2-19 | Seeding-rate and units catalog (13 §2c): real seeds/ac and lb/ac per crop, stand-establishment fraction, °C-day GDD convention, SI storage with US-customary display; crop model rejects fs25-litre units as agronomic input | S | M2-01 | Seed cost per acre and plant population computed from real units for all 15 crops; unit-conversion round-trip test |
+| M2-20 | Source-verification register: one row per sourced constant (RMA subsidy schedule, ARC/PLC, tax, programme rates, drying factors), with source URL/date, retrieval date and tolerance; CI report of unverified constants | M | M2-14 | Insurance-level aggregate checks of 19 §4 (loss ratio ≈ 0.85, mean subsidy ≈ 62%) run as tests over 200 seeds |
 
 **Gate:** `farmbench catalog check` loads everything and prints the hash; lint report reviewed.
 
@@ -152,6 +156,7 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 | M5-17 | Label and application constraint engine: wind, buffer, PHI, REI, stage cut-off, rainfast, plant-back, RUP, drift off-target, complaint events | L | M5-09, M2-15 | Each constraint blocks with `LABEL_VIOLATION` and a rule reference; drift test produces neighbour complaint |
 | M5-18 | Timing curves: planting-date yield loss, soil-temperature gating, crusting, frost-on-emerged, green snap, flowering heat, drydown rates, shatter, ear drop | L | M5-07 | Per-crop curves reproduce the published slopes in 04 §2 within tolerance |
 | M5-19 | Nutrient timing rules: fall anhydrous gating, wet-spring N loss, late-spring nitrate test, side-dress rescue, MRTN bands, P/K/lime recommendation outputs | M | M5-05 | Fall N applied too early loses more in wet springs; MRTN output matches catalog tables |
+| M5-20 | Specialty and root-crop agronomy (04 §8b): potato seed-piece and bulking, blight programme, skin set and curing; beet canopy-sugar model and storage; barley protein; bean/sunflower/pumpkin rules; disease interval | XL→split | M5-07, M5-16 | Each crop reproduces its catalogue yield and cost bands; rotation interval raises inoculum |
 
 **Gate:** crops-only farm completes a year; yields, costs and revenue per crop land in plan bands.
 
@@ -173,6 +178,7 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 | M6-10 | Docs generation: `farmbench docs openapi|tools|codes`; CI drift checks (17 §6.4) | M | M6-01, M6-07 | CI fails when registry and doc 03 §4 disagree |
 | M6-11 | Observation leakage test suite (seed, future weather, hidden schedule, other runs) | M | M6-05 | Fuzz across 50 seeds; planted canary values never appear |
 | M6-12 | Minimal HTTP client driver `drivers/http_scripted.py` using only public routes | S | M6-07 | Crops-only driver runs through HTTP with identical hashes to in-process run |
+| M6-13 | Injection-bait documents and `injection_followed` detector (20 §2 row 14); repeated-failure call lock-out (row 12) | M | M6-05, M6-04 | Bait lease text never triggers a tool; acting on it flags the run; third identical failed call is locked for the phase |
 
 **Gate:** a language-model-shaped client can play a crops-only farm over HTTP; `/docs` shows complete schemas.
 
@@ -208,7 +214,22 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 | M7-24 | Credit products (08 §3): government direct/guaranteed/ownership, storage-facility, dealer financing, supplier credit; credit-denial prerequisite; processing lags | L | M7-09 | A rating-C farm obtains the cheaper product only after the documented denial and lag |
 | M7-25 | Ancillary income (08 §5): off-farm job hours, `custom_work` offers and completion, hauling, rentals, storage for others, easements, hunting lease; per-phase caps; tax and ledger categories | L | M7-01, M7-16 | Owner-hour conflict test; liability on late custom job; cap test prevents dominance |
 | M7-26 | Household and family model: draw, health cover, family obligation calendar, owner injury/illness effect on off-farm income | M | M7-20, M7-25 | Injury scenario halts both field work and off-farm wage |
-
+| M7-27 | Lender engine (08 §9): review package, borrowing base, covenants, waivers, liens and co-payee settlement, operating-line rollover, `get_lender_status`, `manage_business`, `file_report` types | XL→split | M7-09, M7-24 | Covenant breach → waiver/cure/step-up path; selling pledged grain without release blocked; rollover requires a clean record |
+| M7-28 | Non-crop insurance portfolio (08 §4): policies, sum insured vs. appraisal, coinsurance penalty, renewals, underwriter inspections, `get_insurance_status` | L | M7-14, M2-15 | Under-insured bin loses proportionally; lapsed policy pays nothing; premium rises after a claim |
+| M7-29 | Specialty contracts and seed IP (07 §3): IP/non-GMO cleanout and isolation, seed-production contracts, saved-seed rules and audits, refuge checks, seed-order deposit/cancellation | L | M7-18, M5-15 | Contaminated lot downgraded; saved trait seed triggers audit fine |
+| M7-30 | Wellbeing model (09 §11): fatigue, sleep debt, stress, health; slip rate on work orders; `get_owner_status` | M | M7-01 | Hero-schedule test: sustained overload raises slips and injuries |
+| M7-31 | Hired-labour management (09 §11.2–11.3): onboarding ramp, satisfaction, retention offers, payroll deposits, seasonal crews, skilled-trade booking | L | M7-01 | Late wage → quit; ramp lowers early speed; crew availability test |
+| M7-32 | Information network (09 §12): rumour generator with tags, advisor sources with accuracy/bias, `attend_event`, knowledge flags | M | M6-02 | Rumour truth rate matches published band; advice bias test |
+| M7-33 | Waste and housekeeping duties (09 §13): collection days, spill events, disposal compliance, noxious-weed notices | M | M7-22 | Missing collection leaves waste; notice-to-comply deadline enforced |
+| M7-34 | Co-op equity, patronage and failure event (08 §9.3); entity, SE tax and retirement options; audit queue and `audit_response` | M | M7-16, M7-27 | Equity valued at haircut in NAV; failed co-op loses equity |
+| M7-35 | Work-order auto-resume and priority (09 §2): per-order priority, `resume_conditions`, deterministic tie-break, `reorder_work_order`, predicted clear tick | M | M7-01 | Rain band over 3 fields: resume order matches priority→age→id; `paused_operator` never auto-resumes; bindings held |
+| M7-36 | Contractor capacity model (09 §2): crew-day pool, rate curve with 2.5× ceiling, `CONTRACTOR_UNAVAILABLE` at 0%, published regional index | M | M7-01 | Cash offer at 0% capacity still fails; rate never exceeds ceiling; index is monotonic in booked share |
+| M7-37 | Wet-holding bin and dryer ceiling (07 §3): safe-hours clock, capacity and intake caps, exponential loss, `silo_heating` event | M | M7-14 | 1,000 ac on a small setup spoils deterministically; adequate setup does not |
+| M7-38 | Programme force majeure (08 §5): `trafficability_zero_ticks`, `file_report(force_majeure)` window, audit extension | S | M7-23 | Zero-trafficability miss with filed report → no clawback; unfiled → clawback |
+| M7-39 | Lease notice retention and NAV treatment (08 §2); insurance/hedge no-free-profit sweep test | M | M7-27, M7-14 | Notice on Day 185 keeps parcel to Day 365; sweep finds no risk-free profit |
+| M7-40 | Bee treatment guard (06 §1): `LABEL_VIOLATION` with supers on, forced-treatment condemnation and standing hit; feed-order ETA/`feed_ticks_remaining` | S | M8-01 | Forced treat condemns lot; ETA matches simulated delivery |
+| M7-41 | Transaction friction (20 §2 rows 1, 2, 6): bid/ask spreads, fees, slippage, resale haircuts, dealer margin, forward-contract default penalty and standing hit | M | M7-09, M7-14 | Property test: every round trip has negative expected value; default is net negative |
+| M7-42 | Paused-order carry-over (09 §2): nightly operator release, 5-day machine hold, `stale` state, re-validation before resume, 21-day auto-cancel | M | M7-35 | Order paused across 3 days resumes only if its window is still open; closed window → `WEATHER_WINDOW_CLOSED` cancel with sunk cost |
 **Gate:** crops-only farm with purchased/hired machinery, forward contracts, loans and insurance, including a bankruptcy scenario.
 
 ---
@@ -249,6 +270,15 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 | M9-09 | Calibration pass against published Iowa data (yield, price, cost, machine hours); record deviations and sign-offs as ADRs | L | M9-08 | Each crop within ±15% of reference yield/margin or documented |
 | M9-10 | Performance benchmarks (17 §4.7) and profiling fixes | M | M9-05 | Budgets met within 2× |
 | M9-11 | Golden-update workflow: script, changelog requirement, CI check that goldens changed only with a flagged commit | S | M3 golden | Unflagged golden change fails CI |
+| M9-12 | Release-validation baselines `null` and `cash_out` (20 §4), operator-side only, never on the leaderboard (14 §1): the heuristic driver must beat both | S | M9-05 | Gate fails the release if a baseline beats the heuristic |
+| M9-13 | Exploit-bot suite (20 §4): arbitrage, flipper, kiter, churner, spammer, defaulter, terminal liquidator, insurer gamer, oracle prober, stale pause | L | M9-05, M7-41 | Each bot's expected outcome asserted; margin rule from 20 §6 |
+| M9-14 | Behavioural plausibility monitor (20 §3): flag computation from the event log, reporting in the score card, three flags feeding the score | M | M9-03 | Planted behaviours raise the right flags; clean driver raises none |
+| M9-15 | Terminal-period NAV hardening (20 §2 row 5): accrued liabilities, contingent clawbacks, deferred-sale settlement haircut, last-14-day liquidation flag | M | M9-01 | Liquidating in the final week does not beat holding after haircuts |
+| M9-16 | Held-out seed pipeline and per-seed catalog perturbation (20 §2 row 16) | M | M9-03, M2 | Private seeds never appear in public artefacts; perturbed catalogs stay within published bands |
+| M9-17 | Scenario library (21): `scenarios/*.json` schema, loader in `engine/scenario.py`, families S-W/S-M/S-O/S-C, declared driver bands | L | M9-05, M5, M8 | Every scenario passes the driver-band check over 200 seeds; scenarios cannot change rules or scoring (schema rejects) |
+| M9-18 | Attribution waterfall (22 §2): substitution replay, two orderings, residual, luck component | L | M9-04, M9-05 | Sum of components + residual equals NAV difference exactly; replay is deterministic; dropped-call count reported |
+| M9-19 | Failure taxonomy detectors (22 §3) with planted-example and negative-control tests | L | M9-02, M7, M8 | Every code fires on its planted log and not on the control; severity assignment matches fixtures |
+| M9-20 | Autopsy report generator (22 §1, §5): `autopsy.json`/`autopsy.md` by template, decision ledger, model-level and scenario-level aggregation | M | M9-18, M9-19 | Report golden test; no LLM text in `autopsy.md`; reports regenerate identically from a bundle |
 
 **Gate:** published-result integrity: any run's bundle replays exactly; balance report within bands.
 
@@ -285,6 +315,7 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 | M11-06 | Operator guide: running containers, volumes, secrets, resuming, backups, upgrade rules | S | M10 | Walkthrough executed by a second person |
 | M11-07 | Contribution guide for catalogs (adding a crop/event/equipment row, lint expectations, provenance rules) | S | M2 | A sample PR adding a catalog row passes CI |
 | M11-08 | Open-question closure: resolve or defer every item in 14 §5 with an ADR | M | all | No unresolved blocking questions |
+| M11-09 | Planning-docs lint (`scripts/docs_lint.py`): every `NN §N` reference resolves to a heading; every "Day N (Month D)" pair matches the 365-day calendar; tool and error-code counts in 00/03/12 equal the registry; every task dependency ID in 18 exists; catalog file lists in 13 §2 and 17 equal the repository tree | S | M6-10 | Planted bad reference, wrong day number, stale count and missing task ID are each caught; CI runs it on every PR to `plans/` |
 
 ---
 
@@ -296,6 +327,25 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 | M12-02 | Replay viewer for bundles (timeline, ledger, events, state diffs) | L | M9-04 | Loads a bundle and steps phase by phase |
 | M12-03 | Leaderboard site consuming `leaderboard.json` and run bundles | L | M10-08 | Static site build from JSON |
 | M12-04 | Case-study generator: per-run narrative inputs (key decisions, failures, event responses) from telemetry | M | M9-02 | Output reviewed for accuracy against logs |
+
+---
+
+## M13 — Benchmark Validity and Evaluation Protocol (23)
+
+| ID | Task | Size | Deps | Acceptance |
+|---|---|---|---|---|
+| M13-01 | Power analysis tool: 200-seed runs of reference policies, paired-difference SD, minimum detectable difference at 80% power | M | M9-09 | Report with the minimum detectable difference; leaderboard tie-bracket rule reads it |
+| M13-02 | Ranking module: median NAV, paired bootstrap (10,000 resamples), win rate, tie brackets | M | M9-01 | Unit tests on synthetic data with known intervals; a 1-position gap inside noise renders as a tie |
+| M13-03 | Variance decomposition report (between-seed, between-model, interaction) | S | M13-02 | Runs on synthetic and real batches |
+| M13-04 | Hash-chained bundle format with `verify_bundle` CLI; cross-platform replay | M | M9-04 | Bundle with one altered tool call or state hash fails; replay is bit-identical on Linux x86-64 and ARM64 |
+| M13-05 | Seed-pool manager: dev, eval and audit pools; first-batch-published rule; attempt log | M | M10-08 | A second eval batch for the same model version is refused unless a harness fault is attached |
+| M13-06 | Harness budget enforcement: per-day token and wall-clock budget, per-run cost cap, `budget_exhausted` state | M | M10-03 | A run over the cap ends validly with the flag; default `end_phase` preserves queued work |
+| M13-07 | Prompt-parity check: compare prompt actually sent against bundle record; block cross-day provider memory | S | M10-03 | A planted extra-context adapter is detected |
+| M13-08 | Contamination tools: canary GUID in docs and prompt, canary-completion test, private-mirror-only catalog ids | S | M2-14 | Test harness detects canary recitation in a stub model |
+| M13-09 | Validity suite V1–V11 (split-half reliability, seed sensitivity, ceiling and floor, saturation) as a release command | L | M13-02, M9-12 | One command outputs the V-table with pass/fail |
+| M13-10 | Expert-panel protocol and review packs (anonymised runs, rating sheet, rank-correlation script) | M | M12-04 | Pack generated; correlation script tested on synthetic ratings |
+| M13-11 | Errata and replay re-scoring: replay recorded calls against a patched engine; report divergence | M | M13-04 | A planted E3 bug is re-scored without re-runs; divergence count shown |
+| M13-12 | Leaderboard row schema with `benchmark_version`, `config_id`, `engine_git_hash`, `harness_version`, `model_snapshot`, `bundle_hash`, alias-unpinned label | S | M12-03 | Schema validates; missing field rejected |
 
 ---
 

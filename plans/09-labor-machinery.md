@@ -60,7 +60,7 @@ Per 01-game-loop §Multi-Day and 04-agronomy §5:
 2. **Rate:** `acres/hour = width × speed × field_efficiency (0.65–0.85)`, scaled by machine condition, soil, wetness, operator skill. Published speed bands (planting 5–8 km/h, combining 4–6 km/h).
 3. **Progress by available field hours:** remaining distance shrinks each Morning/Afternoon/Evening tick while conditions and daylight hold; the Night tick only advances an order if an overnight standing instruction, lights and an operator shift are in place. Fuel and wear debit ∝ distance × effort.
 4. **Binding:** machine **and** operator are committed until complete, weather-paused, or cancelled — they cannot be reassigned meanwhile. This is how labor contention across planting/harvest/livestock becomes real.
-5. **Weather pause:** rain/too-wet at a tick → `paused_weather`; progress kept; resume when trafficable (or cancel early to free the machine).
+5. **Weather pause:** rain/too-wet at a tick → `paused_weather`; progress kept; resume rules below.
 6. **Fatigue:** consecutive assigned ticks degrade the rate multiplier and raise wage pressure (§1) — the cost of "run it through the night tick."
 7. **No implicit defaults:** untargeted machines/workers idle each tick = wasted capacity (the cost of vague plans).
 8. **Phase budget:** non-work-order chores (feeding, scouting, loading, hauling, refuelling, husbandry) reserve spare crew/truck hours; over-budget work queues or rolls to the next tick (01 §Phase Action Budget). The agent sees the queue via `get_action_capacity`.
@@ -69,14 +69,36 @@ Per 01-game-loop §Multi-Day and 04-agronomy §5:
 
 A model that says "spray everything" must issue *per-field* calls with product + machine + operator — the schema forces enumeration. Round budget (6/phase) forces **prioritization under capacity limits**, and multi-day work orders force **forward scheduling**: the combine bound to Field 1's harvest isn't available for Field 2's haul-out next Tuesday unless the first order finished. Batching multiple calls per round helps only if sequencing is sensible (FoodTruck's "hyperactive" models wasted rounds on noise; here they also burn machine-days on thrash).
 
+### Weather-pause resume policy and queue priority
+
+Paused orders must not turn into a re-issue chore. The rule is deterministic and published:
+
+1. **Auto-resume is the default.** A `paused_weather` order resumes by itself at the first tick where its own trafficability and weather conditions pass **and** its bound machine and operator are free. No agent call is needed. The agent keeps `pause_work_order` / `cancel` for the cases where it wants a different outcome, and `paused_operator` (agent-paused) orders never auto-resume.
+2. **Conditions are per order.** A rain band does not resume everything at once: each field has its own soil-moisture and drainage state (04 §5), so well-drained fields clear before poorly drained ones. The briefing lists the predicted clear tick per paused order (a noisy estimate from the forecast).
+3. **Contention order.** When more orders are eligible than machines, operators or hours allow, the engine ranks them by (a) the agent's explicit `priority` field on the order (integer, default 0; set at creation or via `reorder_work_order`), then (b) the order's creation tick (oldest first), then (c) order id. This is the only tie-break; there is no hidden preference for crop type or value.
+4. **A weather pause does not free the machine.** The machine stays committed to the paused order (operators are released nightly; see carry-over below). To redeploy the machine to a field that is ready, the agent must pause or cancel the first order. This is the intended decision: a combine bound to a still-wet field sits idle while a dry field waits.
+5. **Standing resume gates.** An order may carry a `resume_conditions` object limited to the fixed set `{min_soil_temp, max_soil_moisture, wind_below, no_rain_next_ticks}` (published). This is not the conditional-start order system left out of v1 (14 decision 34): it only gates an order that already exists and holds its machine.
+6. **Telemetry.** Resumes, idle-while-paused hours and priority overrides are logged (11 diagnostics), so micromanagement and neglected pauses are both visible.
+
+**Carry-over across ticks and days (no daily cache clear, no zombies).**
+- A paused order is persistent state, not a per-day plan. Nothing is cleared at the start of planning; the Morning briefing lists every paused order with its progress, days paused, bound machine and predicted clear tick.
+- **Resume is processed by the engine at tick resolution**, before the agent's round for that phase and after weather is known. An order can therefore restart in the Night tick only if the overnight rules in §2 rule 3 allow it, otherwise at the next Morning tick.
+- **Operator binding is per shift.** At the end of each day the operator is released from a paused order (people go home). At resume the engine re-assigns the same operator if free and certified, else the next free certified crew member by seniority; if none is free the order stays `paused_weather` with a `NO_OPERATOR` notice. **Machine binding persists** (it stays in the field) for up to 5 paused days; after that the order becomes `stale`, the machine is released, and resume requires a compatible free machine.
+- **Re-validation before every resume.** The engine re-checks the order against current rules: agronomic window (04), label/PHI/REI (04 §6), programme deadlines, final planting date, soil temperature, remaining crop state. If the window has closed the order is auto-cancelled with `WEATHER_WINDOW_CLOSED`, the sunk cost is booked, and the briefing says why. If the work is no longer valid (e.g., the crop was already harvested by another order) it is cancelled with `UNKNOWN_ID`-style notice. A paused order therefore cannot execute stale instructions.
+- **Hard cap:** an order paused for more than 21 days is auto-cancelled. An agent-paused order (`paused_operator`) is never auto-resumed but is also subject to the 21-day cap and to re-validation if the agent resumes it.
+
 ### Custom-hire contractor market (combine scarcity)
 
 If the agent's own combine dies — or it never owned one — the fallback is `book_contractor` (custom-hire crew). This is a **seasonal scarcity market**, not a magic price list:
 
-- The region has a finite pool of contractor combine capacity (seeded).
+- The region has a finite pool of contractor combine capacity (seeded), counted in **crew-days per week**.
 - As the regional harvest window approaches, **NPC farms book it up** — `capacity_remaining_pct` falls and `quoted_rate_per_ac` rises (demand curve, seeded per run).
-- At peak harvest, the pool can be **sold out** — the machine you didn't rent in July doesn't exist in October.
-- Booking early locks a rate for a window (with a cancellation penalty if unused).
+- The rate follows a published function of remaining capacity, `rate = base × (1 + k × (1 − remaining)^p)`, with a **ceiling at a published multiple of base (provisional 2.5×)**. The ceiling does not expand when capacity is gone.
+- At **0% remaining capacity**, `book_contractor` returns `CONTRACTOR_UNAVAILABLE` with the next week that has capacity. No price, bribe or prepayment changes this. Cash cannot create crews that do not exist.
+- Booking early locks a rate for a window (with a cancellation penalty if unused); an already confirmed booking is honoured except in the contractor-breakdown event (10 §4), which delays the crew by days.
+- The regional demand curve is **published as an index** (`regional_harvest_progress`, `contractor_booked_pct` per service) every Morning, with noise on future weeks only. A model that watches it can forecast the crunch; one that ignores it meets the cliff.
+- Consequences are the ordinary physical ones: the crop stays standing (field loss, lodging, snow and price effects from 04 §7), the farm buys a used combine (13 §4 lead times) or leases one (03 tool 57), or it harvests with a smaller machine over more days. There is no forced "manual harvest" fallback.
+- Other contractor services (spraying, tile, hauling, baling, trucking) use the same capacity model with their own seasonal curves.
 
 This is the machinery analog of the grain carry trade: actuarial timing under uncertainty, with a cliff.
 
@@ -279,6 +301,79 @@ The world state holds an **upkeep ledger** (`upkeep_items[]`, 02 §3): recurring
 - **Debt conversion test:** with identical weather, the deferred-all strategy has strictly higher breakdown, escape and inspection-failure rates than the do-all strategy over 200 seeds; the do-all strategy has a lower field-hour supply in peak.
 - **Dominance guard:** neither "never defer" nor "always defer" may win in all scenario families; the best strategy defers low-value items at peak and recovers them in slack periods.
 - **Detectability test:** debt levels at "high" are visible; every consequence event cites the neglected item class in its audit trail (so agents can learn).
+
+---
+
+## 11. Owner Wellbeing, Hired-Labour Management and Seasonal Crews
+
+### 11.1 Owner fatigue and stress (the owner is not a machine)
+
+Owner labour is unpriced (§1) but is not free. Owner state includes `fatigue`, `sleep_debt`, `stress`, and `health`:
+- **Fatigue and sleep debt** rise with hours over a published sustainable load (≈ 10 h/day over a week), night work and consecutive days without rest; they reduce speed, raise error rate (wrong rate, wrong field, missed step: a "slip" check on each work order) and raise injury probability (§8). A rest day or reduced hours clears them slowly.
+- **Stress** rises with financial distress (credit demand, unpaid bills), crop disasters and livestock losses; it affects the same slip rate and the owner's willingness to accept long peaks. It is published in coarse bands to the agent (the agent sees a "status" line, not the true number).
+- **Health events:** illness and injury are seeded; a minor illness costs 1–3 phases, a major one weeks. Time off, sick cover (a hired worker, a neighbour's help via custom hire) and health insurance matter (08 §4).
+- **Consequence for the agent:** a plan that schedules the owner at 100% of the daily cap through a six-week peak is allowed but sees more slips and injuries. The reserve (§10) plus a rest-day rule protects against the "hero schedule" failure.
+- **Not modelled:** psychological detail beyond these state variables; the aim is a priced downside to overwork, not a clinical model.
+
+### 11.2 Hired-labour management beyond hiring
+
+| Topic | Rule |
+|---|---|
+| **Onboarding and training** | New hires start at lower speed and higher slip rate for a published ramp (days); training and certification (50e) shorten it. Safety briefing before first machine use is a requirement (§8) |
+| **Scheduling and time off** | Weekly rest day, holidays, and request-for-leave events; unfair or last-minute changes lower job satisfaction (a counterparty score) |
+| **Pay and benefits** | Wage, overtime, bonus (`pay_bonus` as a hire-option field), housing (a farm structure can be allocated), meals, fuel/phone allowances; unpaid or late wages lower the labour-pool standing and cause quitting |
+| **Performance and discipline** | Slip and damage rates are recorded per worker; the agent may coach (training), reassign or end the contract (50b). A fired worker does not leave a reference effect beyond the labour-pool standing |
+| **Retention in peak** | Workers receive offers from neighbours at peak; a retention bonus or a wage raise is a priced decision; poaching events appear in 10 §4 |
+| **Paperwork** | Work authorisation, payroll deductions, tax deposits (quarterly), year-end forms; late deposits are penalised (08 §6 filings) |
+| **Reliability** | No-shows, late arrivals, vehicle problems, family emergencies; reliability stat per worker; unreliable workers are cheaper |
+| **Training in the off-season** | Winter sessions (pesticide licence, CDL, grain-rescue, first-aid) are cheaper and conflict less (§8, §10) |
+
+### 11.3 Seasonal and specialised crews
+
+- **Detasseling/roguing crews** (seed-production contracts, 07 §3): a large seasonal labour demand in a narrow window, hired through a labour contractor with a per-acre price.
+- **Harvest crews** (potato, pumpkin, hand-harvest): hired by the day with a published crew size and quality; poor supervision lowers grade; a crew leader is a certified role.
+- **Livestock help** at calving and lambing: night-watch shifts as `assign_task` kinds.
+- **Contracted trucking and hauling crews:** CDL drivers by the day (§2 custom hire).
+- **Skilled trades:** electrician (bins and dryers), mechanic (machine overhaul), plumber (waterers), welder, and tile installer; booked through `book_contractor` with lead times and call-out fees. Using an unqualified worker for electrical or dryer work causes a safety event (§8).
+
+---
+
+## 12. Information Network and Learning (not everything is on the dashboard)
+
+Farmers obtain much of their operational knowledge from other people. This is a legitimate, noisy information layer, kept separate from the engine's published truth (03 §3).
+
+| Source | What it gives | Cost and noise |
+|---|---|---|
+| **Neighbour and co-op talk ("coffee-shop network")** | Local conditions: who has started planting, local yields from early fields, where the elevator is backed up, whether a custom crew has availability, local land and equipment for sale, price rumours | Free but noisy, may be stale or wrong (a published reliability band), consumes owner time; produces *rumour* items in the briefing with a source tag and confidence |
+| **Extension and university bulletins** | Planting-date guidance, pest alerts, variety trials, market outlook | Free; lagged; accuracy published; some bulletins are generic and not field-specific |
+| **Agronomist or crop consultant (CCA)** | Field-level recommendations, scouting service, nutrient plan, variable-rate maps | Paid (per acre or visit); accuracy parameter and conflict-of-interest model (a seller of inputs recommends more product) |
+| **Veterinarian, nutritionist, hoof trimmer, AI technician** | Herd-level advice, protocols, prescriptions | Paid; vet-client relationship gates prescription feed and some drugs (05 §4) |
+| **Lender, accountant, tax preparer, lawyer** | Financial and legal advice, lease review, entity choice | Paid; lawyer review of a lease catches hidden clauses (08 §2) |
+| **Equipment dealers and parts counters** | Quotes, lead times, availability | Sales incentive; seasonal promotions |
+| **Field days, workshops, trade shows, co-op annual meetings** | Training, certifications, networking, early information on programmes (08 §5), new products, equipment demos | A few seeded events per year with a time cost and a possible fee; certifications and a "knowledge" flag that reduces a published risk (e.g., a resistance management workshop lowers herbicide-resistance build-up) |
+| **Market analyst and brokerage** | Marketing advice and signals | Paid; track-record statistics published; hedging advice can be wrong |
+| **Weather services** | Forecast products of different horizons | Free vs. paid tiers with different published skill (10) |
+
+**Mechanics.** `attend_event(event_id)` (03) consumes owner hours and optionally money, produces a briefing item or flag, and records attendance in the KB for the agent. `get_advice` (03 tool 16c) takes a `source`; every source has published accuracy and bias. Rumour items are never state changes; they are observations with a tag, so an agent that treats them as facts is measurable (INF challenge class).
+
+---
+
+## 13. Farm Waste, Disposal and Environmental Housekeeping
+
+Compliance obligations that cost time and money and sit underneath safety and neighbour relations. Each is an `upkeep_items` kind (§10) and a regulation row (`regulations.json`).
+
+| Waste or duty | Rule and cost | Failure consequence |
+|---|---|---|
+| **Pesticide containers and leftovers** | Triple-rinse/pressure-rinse and return or dispose through a collection event (seasonal, scheduled); leftover chemical stored in a locked, labelled, ventilated space; expired chemical disposal fee | Fine; unsafe storage fire/spill event; label violation if an expired product is applied |
+| **Spills and rinsate** | Mixing/loading pad or a distance from wells and water bodies (`labels.json`, 09 §8); spill kit; reporting threshold | Contamination event; liability (08 §4 pollution rider); standing hit with the regulator |
+| **Used oil, filters, batteries, tyres, scrap metal** | Return to a dealer or recycler; each has a disposal fee or a small refund | Fine on inspection; yard clutter; fire risk |
+| **Plastic and twine (silage wrap, seed bags, baler twine)** | Collection or recycling programme; burning is illegal | Fine; neighbour complaint |
+| **Dead stock** | Rendering pickup, composting or burial rule with setbacks and depth; timeline of 24–72 hours; biosecurity logging | Disease spread, welfare and regulatory penalties (05 §4) |
+| **Manure storage and spills** | Setbacks, storage capacity, freeboard before spring, spill reporting | Fines, fish-kill event, neighbour complaint |
+| **Grain-dust and burn rules** | Dust control for bins and dryers; no residue burning where banned | Fire, regulatory notice |
+| **Wells and abandoned structures** | Decommission unused wells; cap old tile outlets; keep chemicals away from wellheads; water testing | Contamination, loss of a water source |
+| **Noxious weeds and invasive species** | Statutory control on non-crop land (§10), enforceable by notice; cost is mowing/spraying | Notice-to-comply with deadline; fine and contractor cost if ignored |
+| **Wildlife and endangered-species rules** | Buffers, nest rules for conservation lands (08 §5 CRP), and depredation permits | Programme clawback; fine |
 
 ---
 

@@ -63,6 +63,7 @@ farmer-bench/
 │   │       ├── insurance.json  leases.json  tax.json  grading.json  seed_skus.json
 │   │       ├── pests.json  labels.json  regulations.json  safety.json  calibration.json  husbandry.json
 │   │       ├── upkeep.json  programmes_ext.json  credit_products.json  ancillary.json  chains.json
+│   │       ├── lenders.json  insurance_misc.json  contracts_specialty.json  community.json  waste.json  wellbeing.json  calendar.json
 │   │       ├── documents/             # regulation, program, and lease text
 │   │       └── rulesets/              # ruleset_id → coefficients, toggles, difficulty
 │   ├── engine/                     # pure simulation; imports core/ and catalog/ only
@@ -78,7 +79,7 @@ farmer-bench/
 │   │   ├── systems/                # one module per system (see §4.3)
 │   │   ├── tick.py                 # tick orchestrator and ordering
 │   │   ├── clock.py                # calendar, daylight, phase/tick progression
-│   │   ├── scenario.py             # build initial state from (config, seed)
+│   │   ├── scenario.py             # build initial state from (config, seed) and scenario id (21)
 │   │   └── facade.py               # the ONLY entry point other packages call
 │   ├── tools/                      # agent-facing layer
 │   │   ├── registry.py             # decorator-based tool registration
@@ -87,6 +88,7 @@ farmer-bench/
 │   │   └── export.py               # JSON-schema export for LLM function calling, docs tables
 │   ├── observe/                    # briefing, delta, day-results, KB views (03 §3, §6)
 │   ├── scoring/                    # NAV, metrics, adaptability, bankruptcy (11)
+│   │   └── diagnostics/            # waterfall, failure taxonomy, autopsy reports (22)
 │   ├── persistence/
 │   │   ├── schema.sql  migrations/ # numbered SQL migrations
 │   │   ├── store.py                # RunStore: checkpoints, day_log, ledger, events
@@ -346,7 +348,7 @@ Requirements:
 |---|---|
 | Provider adapters | Anthropic, OpenAI-compatible (covers OpenRouter and local servers), and a `scripted` adapter for drivers. Each adapter normalises tool-calling to the internal `ToolCall`/`ToolResult` types and reports token usage and latency |
 | Session loop | Per [01](01-game-loop.md) and [03](03-agent-protocol.md): briefing → up to 6 rounds per phase → reflection rounds at day end; stops on bankruptcy, completion, budget breach or fatal error |
-| Context policy | Pre-registered and identical for all models: system prompt + KB + current briefing + recent N days of transcript; overflow handling is a fixed deterministic truncation (oldest tool results first), never model-chosen summarisation, unless a ruleset explicitly enables a "memory tool" variant |
+| Context policy | Pre-registered and identical for all models. **Standard run: fresh context each day** (00 principle 4): system prompt + KB + current briefing + the current day's transcript only; no earlier days' transcript is carried (the KB is the only cross-day memory). Within a day, overflow is handled by fixed deterministic truncation (oldest tool results first), never model-chosen summarisation. A ruleset may define a labelled long-context variant (recent N days of transcript) or a "memory tool" variant; such runs are reported separately and never mixed with standard results |
 | Retries | Network/5xx/timeouts retried with the same `request_id`; malformed model output counts as a failed round (no free retry); policy documented in the system prompt |
 | Budgets | Max output tokens per round, max wall time per run, max cost per run (hard stop with status `aborted_budget`); all recorded in `run_meta` |
 | Orchestrator | N seeds × M models × K configs; bounded concurrency; resumable (skips completed run IDs, resumes in-progress runs from last checkpoint); per-provider rate limits |

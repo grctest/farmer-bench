@@ -21,7 +21,7 @@
 
 ---
 
-## 2. Package Layout (proposed)
+## 2. Package Layout (proposed — superseded by 17 §2, retained as a conceptual sketch only)
 
 ```
 farmbench/
@@ -45,7 +45,7 @@ farmbench/
 │   │   │   └── events.py       # event rolls (any tick), staging, ledger, compounds (10)
 │   │   └── resolver.py         # tick orchestrator: runs after EVERY phase end (01)
 │   ├── tools/                  # action layer
-│   │   ├── schemas.py          # Pydantic models for all ~94 tools (03)
+│   │   ├── schemas.py          # Pydantic models for all ~100 tools (03)
 │   │   ├── registry.py         # tool name → handler, phase availability, error codes
 │   │   └── handlers/           # one module per domain (thin: validate → intent → engine)
 │   ├── observe/                # briefing + delta + day-results builders (03 §3)

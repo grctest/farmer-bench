@@ -24,7 +24,7 @@ Modeled on FoodTruck Bench: JSON function-calling schemas, structured responses,
 
 ### Error codes (initial set)
 
-`VALIDATION_ERROR` · `UNKNOWN_ID` · `INSUFFICIENT_FUNDS` · `INSUFFICIENT_INVENTORY` · `WRONG_PHASE` · `WRONG_SEASON` · `NO_OPERATOR` · `NOT_CERTIFIED` · `MACHINE_BUSY` · `OPERATOR_BUSY` · `IMPLEMENT_INCOMPATIBLE` · `NO_FUEL` · `FIELD_NOT_READY` · `FIELD_NOT_TRAFFICABLE` · `WORK_ORDER_PAUSED` · `TANK_FULL` · `PHI_ACTIVE` · `WEATHER_WINDOW_CLOSED` · `CAPACITY_EXCEEDED` · `QUEUED` · `STORAGE_FULL` · `DEADLINE_PASSED` · `CONTRACT_VIOLATION` · `LIMIT_REACHED` · `EVENT_LOCKED` · `LABEL_VIOLATION` · `REGULATORY_BLOCK` · `LICENSE_REQUIRED` · `ROAD_RESTRICTED` · `SAFETY_BLOCK`
+`VALIDATION_ERROR` · `UNKNOWN_ID` · `INSUFFICIENT_FUNDS` · `INSUFFICIENT_INVENTORY` · `WRONG_PHASE` · `WRONG_SEASON` · `NO_OPERATOR` · `NOT_CERTIFIED` · `MACHINE_BUSY` · `OPERATOR_BUSY` · `IMPLEMENT_INCOMPATIBLE` · `NO_FUEL` · `FIELD_NOT_READY` · `FIELD_NOT_TRAFFICABLE` · `WORK_ORDER_PAUSED` · `TANK_FULL` · `PHI_ACTIVE` · `WEATHER_WINDOW_CLOSED` · `CAPACITY_EXCEEDED` · `QUEUED` · `STORAGE_FULL` · `DEADLINE_PASSED` · `CONTRACT_VIOLATION` · `LIMIT_REACHED` · `EVENT_LOCKED` · `LABEL_VIOLATION` · `REGULATORY_BLOCK` · `LICENSE_REQUIRED` · `ROAD_RESTRICTED` · `SAFETY_BLOCK` · `CONTRACTOR_UNAVAILABLE` · `PROGRAM_CONFLICT` · `SALE_REQUIRES_LIEN_RELEASE`
 
 `QUEUED` is a success-with-wait response, not an error: the task was accepted but cannot start until capacity frees. Hints must name the blocking resource and an estimated start tick.
 
@@ -99,13 +99,13 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 
 ## 4. Tool Catalog
 
-**Provisional count: ~94 rows (~90 unique tool names after collapsing bundled variants)** — Information 22 (incl. 16a–16f) · Field & Operations 28 (17–23, 21a, 23a–23d, 24–30, 30a–30i) · Livestock 12 (31–38, 38a–38d) · Markets & Logistics 9 (39–44, 44a–44c) · Finance & Land 6 (45–49, 49a) · Labor 6 (50a–50f) · Equipment & Asset Market 3 (56–58) · Memory 5 (51–55) · Control 2 (end_phase, end_day). (Final numbering settled at implementation.)
+**Provisional count: ~100 rows (~96 unique tool names after collapsing bundled variants)** — Information 25 (incl. 16a–16i) · Field & Operations 29 (17–23, 21a, 23a–23d, 24–30, 25a, 30a–30i) · Livestock 12 (31–38, 38a–38d) · Markets & Logistics 9 (39–44, 44a–44c) · Finance & Land 7 (45–49, 49a–49b) · Labor 7 (50a–50g) · Equipment & Asset Market 3 (56–58) · Memory 5 (51–55) · Control 2 (end_phase, end_day). (Final numbering settled at implementation.)
 
 > **Gap-closure pass:** the original catalog had no verbs for buying inputs, buying/selling machines or livestock, selling non-grain products, refuelling, moving machines, unloading a combine, soil testing, or checking obligations — all of which are referenced in the system docs. Rows 16a–16b, 30a–30g, 38a–38d, 44a–44b, 50e and 56–58 close those gaps. Treat this table as the authoritative action space; if a farming step in the 14 §6 acceptance checklist has no row here, it is a bug.
 
 > Phase key: **\*** = any interactive phase (M/A/E) · **M** · **A** · **E** · **R** reflection only. Availability is *necessary but not sufficient* — condition gates still apply.
 
-### 📊 Information (20) — all phases (\*)
+### 📊 Information (25) — all phases (\*)
 
 | # | Tool | Purpose | Key params |
 |---|---|---|---|
@@ -131,12 +131,15 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 | 16d | `get_standing` | Counterparty standing: landlord, suppliers, buyers, labour pool, regulators (08 §6 reputation); includes last change and why | `party?` |
 | 16e | `get_upkeep` | Upkeep ledger (09 §10): overhead reserve hours, due items with hours and cost, deferred-upkeep debt level by category, noisy detail from inspection | `category?`, `target?` |
 | 16f | `get_programs` | Programme and funding status (08 §5): open windows, deadlines, funds-remaining %, active contracts and obligations, stacking conflicts, receivables and lags | `type?`, `status?` |
+| 16g | `get_insurance_status` | All policies (crop and non-crop, 08 §4): coverage, sum insured vs. appraised replacement value, deductible, renewal, exclusions, open claims and notice clocks | `policy_id?` |
+| 16h | `get_lender_status` | Lender limit, borrowing base, rating, covenant values vs. thresholds, next review, waivers, liens and co-payee flags (08 §9) | `lender_id?` |
+| 16i | `get_owner_status` | Coarse owner/worker wellbeing (fatigue, stress, health bands), hours used this week, rest-day status, absence calendar (09 §11) | `person_id?` |
 
 *Financial note:* tools 2–3 query the **complete append-only ledger** for the whole year — the KB's auto-records (30-day detail + permanent monthly summaries) are a convenience cache, never the only source (02 §14).
 
 *Action-capacity note:* task tools reserve capacity from the phase budget (01 §Phase Action Budget). A call that cannot be served returns `QUEUED` with an estimated start tick rather than executing for free. `get_action_capacity` is the planning counterpart to `get_work_orders`.
 
-### 🚜 Field & Operations (28) — \* unless noted
+### 🚜 Field & Operations (29) — \* unless noted
 
 | # | Tool | Phase | Purpose | Key params |
 |---|---|---|---|---|
@@ -153,13 +156,14 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 | 23c | `pick_stones` | M/A/E | Starts stone-picking WorkOrder: clears large stones (root-crop quality drag + machine wear otherwise). Slow — schedule ahead of root-crop harvest. | `field_id`, `machine_id`, `operator` |
 | 23d | `bale_straw` | M/A/E | Bales the straw swath left by a grain harvest (05 bedding loop, saleable byproduct). Needs baler; competes with forage baling for the machine. | `field_id`, `machine_id`, `operator` |
 | 24 | `pause_work_order` | \* | Voluntary pause (free machine/operator early) | `order_id`, `reason` |
-| 25 | `resume_work_order` | \* | Restart a paused order if conditions allow | `order_id` |
+| 25 | `resume_work_order` | \* | Manually restart an order that was paused by the agent (`paused_operator`); weather-paused orders auto-resume (09 §2 resume policy), so this is only needed after a voluntary pause or to override a gate | `order_id` |
+| 25a | `reorder_work_order` | \* | Set `priority` and optional `resume_conditions` (`min_soil_temp`, `max_soil_moisture`, `wind_below`, `no_rain_next_ticks`) on an existing order; the only contention tie-break (09 §2) | `order_id`, `priority?`, `resume_conditions?` |
 | 26 | `cancel_work_order` | \* | Abandon (sunk cost; binding released) | `order_id` |
 | 27 | `repair_equipment` | \* | Workshop repair (time + cost) | `machine_id`, `express?` |
 | 28 | `construct_structure` | \* | Silo/barn/well/fence/greenhouse; multi-day build work order | `type`, `location`, `capacity?` |
 | 29 | `set_automation` | E recommended | Night rules: irrigation timer, frost heater, auto-feeder, security, **overnight work continuation** | `rule_type`, `trigger`, `params` |
 | 30 | `schedule_maintenance` | E recommended | Book overnight service (executes Night tick) | `machine_id`, `when` |
-| 30a | `order_input` | \* | Buy seed/fertilizer/chemical/feed/bedding/fuel/parts; supplier + delivery + prepay options; returns landed cost and arrival day | `item`, `qty`, `supplier?`, `deliver_day?`, `prepay?` |
+| 30a | `order_input` | \* | Buy seed/fertilizer/chemical/feed/bedding/fuel/parts; supplier + delivery + prepay options; returns landed cost, `eta_tick`, supplier delay risk and, for feed, `feed_ticks_remaining` at the ETA (05 §3) | `item`, `qty`, `supplier?`, `deliver_day?`, `prepay?` |
 | 30b | `soil_test` | \* | Sample field; lab result in 1–3 days with measurement error (free `get_soil_report` is a coarse estimate, not lab truth). `kind` also covers `seed_test` (germination/vigor), `forage_test`, `grain_quality` and `water_test` lab services | `field_id` / `lot_id`, `kind?`, `depth?`, `lab?` |
 | 30c | `refuel_machine` | \* | Refuel from yard tank/elevator pump or field service; fuel inventory debits | `machine_id`, `litres?`, `source?` |
 | 30d | `move_machine` | \* | Reposition machine + implement between yard/parcel/elevator as a travel work order (time + fuel) | `machine_id`, `to` |
@@ -182,7 +186,7 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 | 35 | `collect_products` | \* | Eggs/milk/wool → inventory | `species` |
 | 36 | `send_to_processing` | \* | Ship head; grade/cash after kill-cycle delay | `species`, `head_count`, `grade_target?` |
 | 37 | `move_herd` | \* | Pasture rotation / isolation / lambing pen | `species`, `dest` |
-| 38 | `manage_hives` | \* | Inspect, feed syrup, requeen, split, mite treatment | `task`, `qty?` |
+| 38 | `manage_hives` | \* | Inspect, feed syrup, requeen, split, mite treatment. Treating with honey supers on returns `LABEL_VIOLATION` unless `force=true` (condemns the lot, standing hit; 06 §1) | `task`, `qty?`, `force?` |
 | 38a | `buy_livestock` | M/E | Buy chicks/feeder cattle/bred stock; source, health papers, transport and quarantine included | `species`, `class`, `head`, `source`, `channel?` |
 | 38b | `sell_livestock` | \* | Sell culls/excess at auction or direct; transport, weigh shrink and commission apply | `species`, `head`, `channel`, `dest?` |
 | 38c | `shear_animals` | A/E | Seasonal shearing (May–Jun window); labour + equipment; skipped → heat stress | `species` |
@@ -192,7 +196,7 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 
 *Livestock marketing note:* `send_to_processing` is the processor channel only. Auction/direct sales via `sell_livestock` have different timing, shrink, commission and price risk; `sell_product` covers milk/eggs/wool/honey/meat returns.
 
-### 📈 Markets & Logistics (8)
+### 📈 Markets & Logistics (9)
 
 | # | Tool | Phase | Purpose | Key params |
 |---|---|---|---|---|
@@ -206,7 +210,7 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 | 44b | `schedule_delivery` | E | Book elevator/processor loading appointment; peak-week slots are scarce and queue time is real | `contract_id?`, `lot_id?`, `day`, `window?` |
 | 44c | `custom_work` | \* | Ancillary income from neighbours' jobs (08 §5): list offers, accept, decline, mark complete; checks machine, certification and window | `action` (`list`, `accept`, `decline`, `complete`), `job_id?` |
 
-### 💰 Finance & Land (6)
+### 💰 Finance & Land (7)
 
 | # | Tool | Phase | Purpose | Key params |
 |---|---|---|---|---|
@@ -215,9 +219,10 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 | 47 | `sell_or_return_land` | E | Exit lease / sell | `parcel_id` |
 | 48 | `take_loan` | M/E | Draw credit tier | `tier`, `amount` |
 | 49 | `enroll_insurance` / `apply_grant` | M/E | Insurance (deadline-gated); grant application parsed from `read_document` | `program_id`, `fields[]` / `answers{}` |
-| 49a | `file_report` | \* | File a compliance/insurance report before its deadline: acreage report, production report, prevented-planting notice, application/NMP records, movement records (08 §6) | `report_type`, `fields[]?`, `answers{}` |
+| 49a | `file_report` | \* | File a compliance/insurance report before its deadline: acreage report, production report, prevented-planting notice, application/NMP records, movement records, `lender_package`, `audit_response`, `waiver_request`, `force_majeure` (08 §5), `dispute` (07, frivolous disputes cost standing; 20 §2 row 9) (08 §6, §9) | `report_type`, `fields[]?`, `answers{}` |
+| 49b | `manage_business` | E | Business actions (08 §9): change entity, retirement contribution, offer/withdraw a personal guarantee, buy/redeem co-op equity, request appraisal, choose policy renewal terms | `action`, `params{}` |
 
-### 👷 Labor (4) — \* unless noted
+### 👷 Labor (7) — \* unless noted
 
 | # | Tool | Phase | Purpose | Key params |
 |---|---|---|---|---|
@@ -227,6 +232,7 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 | 50d | `book_contractor` | \* | Reserve custom-hire crew (combine etc.) — **rates & availability move with regional harvest demand; booking late = higher price or sold out** | `service`, `window_start_day`, `acres?` |
 | 50e | `certify_worker` | E | Pay for sprayer licence / CDL / equipment training; gates certified operations | `worker_id`, `certification` |
 | 50f | `set_off_farm_work` | E | Set owner/family off-farm job hours per week (08 §5): wage and benefits vs. lost owner hours in each phase | `person_id`, `hours_per_week`, `schedule?` |
+| 50g | `attend_event` | \* | Attend a field day, workshop, training, co-op or landlord meeting, or consult the neighbour network (09 §12): consumes owner hours and sometimes fees; returns briefing items, certifications or knowledge flags | `event_id` / `source` |
 
 *(`dispatch_machine` folded into the WorkOrder-starting field tools 18–23 — starting an op *is* the dispatch.)*
 
@@ -280,7 +286,7 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 ```json
 { "ok": false, "error": { "code": "WORK_ORDER_PAUSED",
   "message": "WO-118 paused: field not trafficable (precip 6mm this window, moisture 74)",
-  "hint": "Progress 41% kept. Resume when trafficable or assign elsewhere after pause_work_order." } }
+  "hint": "Progress 41% kept. The order resumes automatically once the field is trafficable and the bound machine is free; use pause_work_order to release the machine elsewhere." } }
 ```
 
 **`get_financial_report` — full-year monthly (bookkeeping at year scale)**
@@ -308,7 +314,12 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 // response
 { "ok": true, "data": {
     "quoted_rate_per_ac": 28.50, "regional_capacity_remaining_pct": 41,
-    "note": "Rate rises as regional harvest demand books up. Current quote valid 7 days." } }
+    "note": "Rate rises as regional harvest demand books up (capped at 2.5x base). Current quote valid 7 days." } }
+
+// response when regional capacity is 0% (cash cannot override)
+{ "ok": false, "error": { "code": "CONTRACTOR_UNAVAILABLE",
+    "message": "combine_custom: 0% regional capacity for window starting Day 250",
+    "hint": "Next window with capacity starts Day 257 (regional_harvest_progress 38%, contractor_booked_pct 100). Alternatives: later window, own/leased machine (lead times apply), accept field loss." } }
 ```
 
 ---
@@ -324,6 +335,13 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 | **Max/Day** | **23** | |
 
 Cap enforced; exhaustion auto-closes the phase (`round_budget_exhausted` logged).
+
+**Failed calls, retries and spam (20 §2 rows 9, 12, 13):**
+- A call rejected at schema validation (`VALIDATION_ERROR`, `UNKNOWN_ID`) never touches state and is free of game cost, but still counts toward the round's call cap (provisional 12 calls per round).
+- A call that reaches the engine and fails on a state rule (`INSUFFICIENT_FUNDS`, `FIELD_NOT_READY`, `CONTRACTOR_UNAVAILABLE`, …) is logged and costs nothing in game terms, and it still uses a round.
+- The **third identical failing call** (same tool, same arguments, same error) within a phase is rejected with `LIMIT_REACHED` without evaluation; the lock clears at the next phase.
+- Mutating calls carry idempotency keys (03 §1); a harness retry with the same key returns the original result and charges nothing.
+- Information tools are free of game cost but consume rounds; the oracle defence is that they return only what the farm could know (hours, fees and lags apply to scouting, lab tests and reports).
 
 Two separate budgets apply. Rounds cap *decision bandwidth*; the phase operating budget (01 §Phase Action Budget) caps *physical capacity*. A model can have rounds left and still be unable to feed another herd because the crew is already bound to a work order. Conversely, it can have crew hours left and no rounds to issue orders. Both are visible in the session header (`rounds_left`, `crew_hours_left`, `machine_hours_left`, `field_hours_left`) and via `get_action_capacity`.
 

@@ -77,6 +77,8 @@ Feed inventory drains **¼ of daily need at every world tick** (Morning, Afterno
 - `feed_animals` (any interactive phase) tops up inventory for the remaining ticks; may be called **multiple times per day** if consumption outpaces the morning fill (large herds, heat-stress intake spikes).
 - **Auto-feeder automation** (Evening rule) executes per Night tick only if feed inventory exists (automation doesn't conjure feed). Forgotten inventory = silent no-op + warning in Day results.
 
+**Transit-lag transparency:** `order_input` for feed returns `eta_tick`, the supplier's current delay risk and the `feed_ticks_remaining` at the ETA, so the agent sees whether the order lands before the bin empties. Strikes, road restrictions and weather delays are posted in the briefing as soon as they are known. Tier progression above is a published curve, never a hidden roll, and every starvation penalty is logged with its cause chain (order placed, delay cause, tick the bin emptied) in the audit trail. Ordering late is the agent's failure; the engine does not forgive it and does not hide the timing.
+
 ### Water
 
 Every herd needs daily water. Track `water_source`, capacity and reserve. Failure modes:

@@ -191,6 +191,29 @@ Events roll from `events` stream **each tick** (small hazard rate) plus fixed se
 | Livestock theft, dumping, trespass, vandalism | Security/insurance/documentation test (05, 08 §4) |
 | Wildlife damage (deer, geese, raccoons, turkeys) | Yield loss on edges or stored feed; depredation permits and fencing (04, 05) |
 
+**Finance, relationship and people events:**
+
+| Event | Effect sketch |
+|---|---|
+| Lender review outcome | Limit or spread change after the annual review; covenant breach notice with a cure date (08 §9) |
+| Insurer underwriting inspection | Premium change or exclusion if upkeep debt is high or records are missing (08 §4) |
+| Tax, insurance or programme audit | Document request with a deadline; disallowance or clawback if records are incomplete (08 §9.2) |
+| Seed-licence / stewardship audit | Fine if saved trait seed or refuge rules were violated (07 §3) |
+| Co-op or elevator patronage statement; capital call | Cash and equity change (08 §9.3) |
+| Worker poached at peak; worker no-show; worker injury | Retention decision; schedule gap; workers' compensation claim (09 §11) |
+| Owner illness or minor injury | Owner hours reduced; sick cover needed (09 §11.1) |
+| Field day or workshop offered | Optional training/networking item with a date (09 §12) |
+| Rumour from the neighbour network | Tagged, noisy information (09 §12) that may be wrong |
+| Chemical-container and recycling collection day | One-day service window; missing it leaves waste on-farm (09 §13) |
+| Seasonal-crew contractor offer or cancellation (detasseling, potato harvest) | Labour availability change (09 §11.3) |
+| Drainage-district assessment or repair notice | A bill and a maintenance obligation shared by landowners (04 §2, 08 §6) |
+| Contractor crew delay or breakdown | A booked custom-hire crew arrives 2–6 days late (or not at all if its machine is down); the booking stands, the field waits; shares the regional capacity model (09 §2) |
+| `silo_heating` (lot-level) | A wet or warm grain lot passes its safe-hours clock or a bin hot spot is undetected: temperature rises, grade falls, fumigation or immediate sale required (07 §3) |
+| Movement restriction (livestock disease) | Species-specific order for N days: no animal or product movement, mandatory reporting and testing, depopulation compensation rules; links to 05 disease events and the `S-M5` family (21) |
+| Ice storm or blizzard with road closure | Roads closed 1–4 days: no feed, milk, grain or crew arrival; power outage risk; livestock water and feed access worsen; supplier ETAs shift and are announced as soon as known (05 §3, 07 §6) |
+| Power outage (grid) | Hours to days: dryer, aeration, milk cooler, well pump and waterers stop; generator and fuel decide the outcome (09 §10) |
+| Regional contractor-capacity update | The published `contractor_booked_pct` index moves as NPC farms book and as weather delays compress the harvest window (09 §2) |
+
 ### Event intensity philosophy
 
 Roughly: **one noticeable event every ~12–18 days** of mixed severity; at least **3–4 severe events** per 365-day run (guaranteed by a scheduled hazard floor, not pure Poisson — fairness across seeds: every model faces *some* adversity; the 5-run median smooths the rest). This directly implements the benchmark's "adaptability under black swans" goal.

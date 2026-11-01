@@ -43,7 +43,7 @@ A rented parcel follows one of three lease types, stated in the lease document (
 | **Crop share** | Landlord takes 40–50% of the crop (and the same share of specified inputs such as seed, fertiliser, drying cost) | Shared inputs invoiced to landlord; landlord share of grain delivered/sold per lease | Lower upfront cash; the landlord is entitled to a statement and may market their share separately; recordkeeping burden doubles |
 
 Additional rules:
-- **Termination notice:** a year-to-year farm tenancy ends on **Day 365 (end of February)** and the notice window to terminate or change terms closes on **Day 185 (Sept 1)**; a missed notice auto-renews on the old terms for another year. This applies to the agent as tenant (notice to the landlord) and to the landlord (notice to the agent). A landlord may give notice for a sale, a family member's return or a higher bidder.
+- **Termination notice:** a year-to-year farm tenancy ends on **Day 365 (end of February)** and the notice window to terminate or change terms closes on **Day 185 (Sept 1)**; a missed notice auto-renews on the old terms for another year. This applies to the agent as tenant (notice to the landlord) and to the landlord (notice to the agent). A landlord may give notice for a sale, a family member's return or a higher bidder. **Semantics after landlord notice:** the tenant keeps possession, operating rights and the crop through Day 365; the parcel is not stripped on Day 185. Rent stays payable for the full term. The tenant carries any crop still standing until harvest. Fall field work and next-year prepaid inputs on a parcel whose lease ends are the tenant's loss unless the lease has a compensation clause. NAV treats the lease as an expiring right: its value falls to zero at Day 365 and the parcel is removed from the field list then.
 - **Landlord relationship score** (visible, 0–100): improved by on-time rent, soil-test sharing, conservation practices honoured, fertility maintained (P/K/pH at or above lease levels), fence/tile upkeep, prompt communication; reduced by late rent, mining nutrients, leaving compaction or weeds, overdue repairs, or planting a prohibited crop (e.g., potatoes/sugar beets without consent). The score affects renewal probability, rent-increase pressure and offers of adjacent parcels.
 - **Improvements and residual value:** tile, lime and P/K build-up on a rented parcel are not refunded if the lease ends; applying them is a bet on renewal. Lease documents may state a lime/fertility compensation schedule (a document-reasoning trap).
 - **Landlord obligations:** property taxes on owned land are the landlord's; leased parcels may require the tenant to maintain fence, waterways and tile outlets; the lease says which.
@@ -100,7 +100,7 @@ The model follows the structure of US multi-peril revenue protection. All dates 
 |---|---|
 | Sales closing date | **Day 15 (March 15).** Coverage level, plan and unit structure are chosen by this date; after it `DEADLINE_PASSED`. Cancellation deadline is the same date. A farm that starts the run without a policy must decide on the first two weeks of the run |
 | Plans | Yield Protection (YP, yield × projected price), Revenue Protection (RP, with harvest-price replacement), RP with harvest-price exclusion (RP-HPE). Optional supplemental county-level endorsement (SCO-style, covers the deductible band at a subsidised rate) |
-| Coverage levels | 50–85% in 5-point steps. Premium subsidy falls as coverage rises (basic-unit subsidy roughly 67% at 50–55%, 64% at 60%, 59% at 65%, 55% at 70%, 48% at 75%, 38% at 80%, 38% at 85%; enterprise units are subsidised more) so farmer-paid premium rises faster than coverage |
+| Coverage levels | 50–85% in 5-point steps. Premium subsidy falls as coverage rises (basic-unit subsidy per the statutory schedule as recalled, to be verified against RMA in 18 M2-14: roughly 67% at 50%, 64% at 55–60%, 59% at 65–70%, 55% at 75%, 48% at 80%, 38% at 85%; enterprise units are subsidised more, roughly 80% up to 70% coverage, 77% at 75%, 68% at 80%, 53% at 85%). The programme-wide average subsidy is about 62% of premium (CRS/Wikipedia), which is the calibration check for the catalog. So farmer-paid premium rises faster than coverage |
 | Unit structure | Basic/optional units (per parcel and tenure share) vs. enterprise units (all fields of a crop in the county, cheaper, pays only on the aggregate). Choice is made at sign-up |
 | Approved yield (APH) | Rolling average of the farm's prior yields per crop (published at start, 4–10 years, with a "yield exclusion" for disaster years). Setting coverage on a stale or inflated APH is the main way to over-insure; the farm's own new-crop records start to count only after the run |
 | Projected price | Average of the February futures price for the harvest-month contract (corn December, soybeans November, wheat July/September). Published on or before Day 1. Fixed for the season |
@@ -114,6 +114,8 @@ The model follows the structure of US multi-peril revenue protection. All dates 
 | Premium billing | Premium billing date at **Day 185 (Sept 1 invoice)** with interest after the due date; unpaid premium cancels coverage at end of year |
 | Quality adjustment | Grain with DON/aflatoxin above limits, low test weight or high moisture is eligible for quality adjustment of the harvest-price calculation (documented via scale tickets and lab results) |
 | County/regional index components | Optional area-based products settle on county yield index published later; settlement lag documented |
+
+**Insurance and marketing interaction (stacking rule):** indemnity is computed on the unit's production-to-count and the harvest price exactly as in the table; forward sales, HTAs and futures positions do not reduce it, because they are marketing obligations, not production. This is not a free profit: a short crop with forward sales is *hurt* by a price rise (buy-back at the higher price), and the harvest-price replacement is what covers that. Two guards keep it honest: (a) bushels the farm cannot deliver against a forward contract incur the buy-back in 07, and (b) a validation test (18) sweeps hedge ratio × coverage × yield × price scenarios and fails the build if any strategy has positive expected profit with zero variance above the risk-free rate. Quality-adjusted and uninsured-cause production (e.g., unharvested through neglect) counts as production-to-count, so neglect cannot be insured.
 
 **Premium (retained simplification):** farmer-paid premium = (base rate × guarantee) × (1 − subsidy). Published approximate bands for farmer-paid premium by coverage (basic units, Central Iowa): 70% ≈ 1.5–2.5% of liability, 75% ≈ 2.5–3.5%, 80% ≈ 4–5%, 85% ≈ 6–8%. Premium rises with yield variability in the farm's APH and with price volatility.
 
@@ -129,6 +131,24 @@ Claim handling is a multi-step process rather than an automatic payout. After a 
 ### Liability
 
 - Mandatory basic liability premium (small daily cost) — included in fixed costs; upgrading affects compliance for some grants.
+
+### Non-crop insurance portfolio (each is a policy with premium, deductible, exclusions, notice clock and records requirement)
+
+The crop-insurance plan is only one of the farm's policies. A real farm also carries the policies below. Each is a `PolicyRecord` (02 §3) in `insurance.json` (13 §2). Premiums are fixed costs posted at the stated dates; claims follow the same notice → adjuster → records → payout flow as §4 crop insurance.
+
+| Policy | Covers | Deductible / limit | Exclusions and traps |
+|---|---|---|---|
+| **Farm property (buildings, bins, contents)** | Fire, wind, hail, collapse, theft, vandalism on listed structures and stored grain/feed | Per-occurrence deductible; coverage at replacement cost or actual cash value | *Under-insurance:* coinsurance penalty if the sum insured is below ~80% of replacement value; unlisted new bin not covered until reported; grain stored off-site; vacant building; neglected-maintenance exclusion tied to upkeep debt (09 §10); flood and earthquake excluded by default |
+| **Machinery and equipment (inland-marine style)** | Damage/theft of machines and implements, including in transit and in the field | Per-item scheduled value; deductible | Mechanical breakdown and wear excluded; custom work needs an endorsement; late-added machine uncovered until scheduled; sub-limit on attachments/headers |
+| **Farm liability and umbrella** | Bodily injury and property damage to third parties: drift complaints, visitor injury, livestock on road, hired-hand accident to non-employees, custom-work damage | Per-occurrence and aggregate limits; umbrella raises the limit | Intentional acts; unlicensed applicator; pollution (chemical spill) excluded without a pollution rider; upgrading is required by some landlords and buyers |
+| **Workers' compensation** | Employee injury/illness at work | Mandatory above a payroll or headcount threshold; premium = class rate × payroll | Owner/family may be excluded unless elected; misclassified workers → audit penalty; unsafe-practice surcharge; claim denied when training/PPE records are missing |
+| **Health, disability and life (owner/family)** | Owner injury and illness cost; income replacement; life for estate liquidity | Premium and waiting period; employer coverage from an off-farm job | Waiting period leaves a cash gap; pre-existing conditions; lapse after missed premium; no disability cover means an injury stops income and wage (09 §8) |
+| **Livestock mortality and transit** | See above; plus loss in hauling | Per-head value | Vet certificate required; cause-of-death evidence |
+| **Pollution/spill (rider)** | Fuel and chemical spills, fertiliser storage failure | Limit | Notice and containment steps required |
+| **Hired and non-owned vehicle; truck policy** | Trucks and trailers on public roads | DOT-related minimums | Overweight, expired inspection, unlicensed driver exclusion (09 §8) |
+| **Cyber and fraud (small)** | Payment fraud, ransomware, lost records | Small sub-limit | Requires recorded security practice; not modelled beyond the event in 10 §4 |
+
+**Mechanics:** `enroll_insurance` (03 tool 49) takes a `policy_id` and parameters; `get_insurance_status` returns sum insured vs. the engine-computed replacement value (noisy appraiser estimate if the agent has not asked for an appraisal), deductible, renewals and exclusions. Renewal dates are spread through the year (published); a lapsed policy causes loss on any event before re-enrolment. An annual **underwriter inspection** can raise premiums or exclude a risk when upkeep debt is high or records are missing. A claim raises the next premium and affects a counterparty (insurer) standing.
 
 ---
 
@@ -153,6 +173,7 @@ Claim handling is a multi-step process rather than an automatic payout. After a 
 2. Agent evaluates eligibility against its *own* state (must self-check — engine also gates).
 3. `apply_grant(program_id, answers{})` → immediate accept/reject with reason; approved programs post obligations into world state.
 4. **Compliance events:** program inspectors appear on seeded days; violations (e.g., cover crop worked under) → clawback + reputation hit (02-world-state `compliance_status`).
+   - **Force majeure:** the engine records `trafficability_zero_ticks` per field for every programme window. If a termination, seeding or practice deadline was missed and the field was untrafficable for the whole remaining window (or a documented catalogue event such as flood, equipment-fire or injury blocked it), the audit grants an extension with no clawback. The agent must file `file_report(report_type="force_majeure")` within 15 days of the missed date with supporting records; unfiled or partly-trafficable cases are treated as violations. This keeps stochastic weather from penalising a legal path that was physically closed, while still testing filing discipline.
 
 ### Design principles
 
@@ -302,7 +323,7 @@ Income tax is **in scope**. The tax year is the calendar year, so it ends on **D
 | Livestock | Breeding stock depreciates; raised animals sold are ordinary income |
 | Property tax | Owned land: two installments, **Day 31 (Mar 31)** and **Day 214 (Sept 30)**, both inside the run; assessment follows the land-value index |
 | Sales tax / fuel | Farm inputs generally exempt; dyed (off-road) diesel carries no road tax; on-road use of dyed diesel is a violation with a fine |
-| Filing | Return due by Mar 1 if estimated tax paid by Jan 15 (Day 366: after the run). The run settles any unpaid current-year liability as an accrual in NAV; if the tax year has not closed, the engine accrues tax at the estimated effective rate on year-to-date profit |
+| Filing | Return due by Mar 1 (Day 366, after the run) if estimated tax was paid by Jan 15 (Day 321, inside the run). The run settles any unpaid current-year liability as an accrual in NAV; if the tax year has not closed, the engine accrues tax at the estimated effective rate on year-to-date profit |
 
 The tax engine intentionally stays brackets-and-timing and does not replicate the full code. Its function is to reward planning income across the Dec 31 boundary and to remove the distortion that pre-tax profit is final.
 
@@ -361,6 +382,53 @@ Bankrupt runs **complete scoring** at final NAV on the termination day and appea
 - `get_financial_report(days)`: revenue by category (crop sales, livestock products, grants, services), expense by category (inputs, labor, fuel, interest, fees), net, burn rate, projected obligations.
 - `get_ledger`: full transaction list with filters — every Night posting visible.
 - Cash-flow **forecast** tool is intentionally *absent*: projections are the agent's job (scratchpad arithmetic or reasoning).
+
+---
+
+## 9. Lender Relations, Business Structure, Cooperative Equity and Succession
+
+### 9.1 Lender relationship (what a bank actually asks a farmer to do)
+
+Credit is a relationship with duties, and not only a rate table (§3). A lender (`lenders.json`) has a standing, a calendar and covenants.
+
+| Item | Rule |
+|---|---|
+| **Annual operating-loan review** | Window opens Day 1–Day 30 and again after harvest (Day 275). The lender asks for a balance sheet, a cash-flow projection for the year, prior-year tax return, insurance proof, lease copies and a crop plan. Filed through `file_report(report_type="lender_package")`. A missing or inconsistent package (for example a projection that ignores rent or household draw) reduces the line limit or raises the spread |
+| **Borrowing base** | The operating-line limit is the lesser of the tier cap (§3) and a borrowing base: a published advance rate on eligible inventory (stored grain with warehouse receipts, livestock with ID records, prepaid inputs) plus insured growing crops. Ineligible: unsold grain with failed quality, uninsured acres, grain in an unapproved bin, machinery near its end of life. The base changes as the farm sells, so the available credit may shrink exactly when cash is tight |
+| **Covenants** | Published ratios checked at the review dates and at Day 306: minimum working capital, maximum debt-to-NAV, minimum current ratio, capital-expenditure cap, no new debt without consent, insurance must be maintained, no sale of pledged collateral without consent. A breach produces a *waiver request* (a document and a fee), a rate step-up, or a demand to cure by a date. Repeated breach moves rating (§3) down one tier |
+| **Collateral and liens** | Land mortgage, equipment lien (UCC-style filing), crop lien and assignment of proceeds. Selling pledged equipment or grain without lender consent is a covenant breach; lender is a co-payee on grain checks, creating settlement delay (`SALE_REQUIRES_LIEN_RELEASE`). Landlord's statutory lien on the crop for unpaid rent |
+| **Renewal and rollover** | At Day 275 the operating line is due. If the lender approves, it rolls forward with new terms; if not, the farm must repay from grain sales or move to government credit (§3). Rolling over requires a clean covenant record and a filed package |
+| **Cash management** | Payment days (mortgage, equipment note, supplier accounts) are published. Overdraft fees, returned-payment fees and late-payment rating effects (§3) apply; supplier credit holds when overdue (13) |
+| **Payment-protection basics** | Co-signing, personal guarantee and family-asset pledge can be offered to lower spread; losing them is the downside tail in Distress (§7) |
+
+### 9.2 Business structure and records
+
+- **Entity:** sole proprietor by default. Options (v1 flag): LLC or partnership with a family member. Structure changes liability exposure (§4), self-employment tax treatment, lender willingness and the transfer path (9.4). Switching costs fees and paperwork and appears in tax rules (`tax.json`).
+- **Self-employment tax, retirement contributions, health-insurance deduction:** modelled at F1 in the tax engine (rates only), with a retirement-savings option that lowers current taxable income but is illiquid.
+- **Accounting hygiene:** the farm's own books are the scoreboard for tax, lenders, landlords (flex rent), programmes and insurers. A `records_quality` score (02 §3) rises with timely reconciliation (09 §10) and falls with gaps; low quality causes disallowed deductions on audit, flexed rent disputes, and claim reductions.
+- **Audits:** a seeded tax audit, an insurance records audit and a programme spot-check each ask for specific records; the audit requests a list of documents, and the agent must produce them with `file_report(report_type="audit_response")` by a deadline (REC test).
+
+### 9.3 Cooperative and processor equity
+
+Elevators, sugar-beet and other cooperatives pay patronage and hold equity:
+- **Patronage dividends:** a part cash (taxable when received), a part allocated as equity retired years later. The cash and equity are shown separately; equity is valued in NAV at a published haircut (illiquid).
+- **Membership and delivery rights:** sugar beets require co-op shares; shares are bought with the contract; leaving costs equity.
+- **Retained margins and capital calls:** small deductions per bushel or ton fund the co-op.
+- **Failure risk:** a co-op or elevator can fail (event in 10 §4); equity is lost and unpaid grain checks are exposed.
+
+### 9.4 Succession, estate and the owner's own risk
+
+The owner is a single point of failure (19 §3). The run is only one year, but real farms plan around this, and the model reflects it without playing generations:
+- **Key-person events:** serious injury and illness are seeded events in the standard run, with `owner_hours` reductions (09 §8, §10). Age-related capacity decline and owner death are **not** in the standard leaderboard run (09 §1 assumes a fit owner); they exist only as an optional scenario family (`owner_frailty`), off by default, whose base rates scale with the configured owner age.
+- **Continuity measures the agent may buy or set up:** disability cover, life insurance, a written operating plan in the KB that a hired manager could follow, a trusted second operator (`certify_worker` plus an `assign_task` authority), a buy-sell/transfer agreement with a family partner.
+- **Estate liquidity:** in the optional `owner_frailty` scenario family, if the owner dies, the estate settles debts from the NAV, with a step-up in land basis, estate-tax rule outputs, and a land-sale decision. This is a scenario tool, not a standard run.
+- **Retirement of a landlord** and **land sales** (§2) are the standard succession-like events in v1.
+
+---
+
+## 10. Reporting Additions
+
+`get_financial_report` (§8) also accepts `view="balance_sheet"` (assets at market and book, liabilities, accrued items, equity) and `view="covenants"` (current values vs. thresholds, next test date). `get_lender_status` returns the limit, borrowing base, rating, covenants, open waivers and renewal state.
 
 ---
 

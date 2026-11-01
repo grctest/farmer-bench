@@ -73,6 +73,29 @@ Seed rates are fs25 per-hectare liter figures where the crop exists in fs25 (cro
 
 \* Yields in §2a/§2b are **USDA-calibrated Iowa ceilings** on class-A soil at optimal planting; fs25's game-economy yields/prices (15 §1) are provenance anchors, not copied — fs25 corn ≈ 211 bu/ac-equivalent but its prices run ~7× real-world, so FarmBench keeps real price shapes and lets seeds move them.
 
+### 2c. Agronomic seeding rates (the rates the engine uses; fs25 litres above are provenance only)
+
+The engine meters seed in real units. All values are typical Midwest extension recommendations, tagged `estimate`, and verified in 18 M2-14 against Iowa State and seed-company guidance. Per-hectare values are per-acre × 2.471.
+
+| Crop | Target seeding rate (per acre) | Per hectare | Typical final stand | Notes |
+|---|---|---|---|---|
+| Corn (field / early) | 32,000–35,000 seeds | ~79,000–86,000 | 94–97% of planted | Population is a yield and cost lever; seed priced per 80,000-kernel bag |
+| Soybeans | 140,000 seeds | ~346,000 | 85–90% | Seed cost per 140,000-seed unit |
+| Winter wheat | 1.2–1.5 million seeds (~90–120 lb) | ~3.0–3.7 million | 80–90% | Fall seeding |
+| Oats | 2.0–3.0 bu (~64–96 lb) | ~150–235 kg | 80–90% | Spring seeding; nurse crop option |
+| Barley (spring) | 80–100 lb (≈1.4 million seeds) | ~90–112 kg | 80–90% | |
+| Sorghum (grain) | 50,000–90,000 seeds | ~125,000–220,000 | 80–90% | Seed treated for safener |
+| Sunflowers | 20,000–24,000 seeds | ~50,000–59,000 | 90% | Oil vs. confection types differ |
+| Canola (spring) | 5–6 lb (≈ 0.65–0.8 million seeds) | ~5.6–6.7 kg | 60–70% | Very small seed; shallow depth |
+| Pumpkins | 1–2 lb (≈ 2,000–4,000 seeds in hills) | ~1.1–2.2 kg | 85% | Plant spacing drives fruit size |
+| Dry beans | 90,000–120,000 seeds | ~220,000–300,000 | 85–90% | Row width varies by class |
+| Potatoes | 2,000–2,400 lb seed pieces (~2 oz each) at 10–12 in spacing | ~2,240–2,690 kg | — | Certified seed lots; disease-free seed required |
+| Sugar beets | 50,000–60,000 seeds (final stand ~35,000 plants) | ~124,000–148,000 | 60–70% | Pelleted seed; thinning not needed with precision singulation |
+| Alfalfa | 15–20 lb | ~17–22 kg | 40–60% | Seeded alone or with a companion crop |
+| Cover mixes | Rye 50–90 lb; crimson clover 12–20 lb; oilseed radish 6–8 lb | per catalog | 50–70% | Broadcast vs. drilled affects stand |
+
+**Units.** GDD in the tables above are **°C-days** with the stated base in °C (base 10 °C = 50 °F). So corn at 1,300 °C-days is about 2,340 °F-days. Per-acre yields are US-customary for continuity with USDA/Iowa State sources; the engine stores SI and converts at the API boundary (17).
+
 **Seed varieties:** each crop has 2–3 seed SKUs (early/mid/full-season; trait premium — e.g., pest-trait seed costs more but lowers insecticide need). SKU choice is a real agronomic trade. Seed *prices* come from the supplier catalog (§6), seeded per run.
 
 ### Crop insurance & replanting cross-check
@@ -100,6 +123,12 @@ Insurance enrolment (08 §4) must match the planted crop on each enrolled unit; 
 | `credit_products.json` | Government, guaranteed, storage-facility, dealer and supplier credit terms (08 §3) |
 | `ancillary.json` | Off-farm wage bands, custom-work rate schedule, rental and easement offer generators, hunting-lease rates, caps per phase |
 | `chains.json` | Crop-group and species lifecycle chains (04 §8a, 05 §8a) as machine-readable duty lists for the checklist-completeness test |
+| `lenders.json` | Lender profiles: spreads by rating, borrowing-base advance rates, covenant sets, review windows, waiver fees, lien rules (08 §9) |
+| `insurance_misc.json` | Non-crop policies (property, machinery, liability/umbrella, workers' comp, health/disability/life, pollution, vehicle): rates, deductibles, exclusions, renewal calendar (08 §4) |
+| `contracts_specialty.json` | Non-GMO/IP, high-oleic, seed-production, ethanol/processor, malting, practice-premium and grain-bank programmes with spec tables and rejection rules (07 §3) |
+| `community.json` | Information sources (accuracy/bias), field-day/workshop calendar, rumour generators, certification and knowledge-flag effects (09 §12) |
+| `waste.json` | Disposal duties, collection-day calendar, fees, setbacks, spill thresholds (09 §13) |
+| `wellbeing.json` | Fatigue/sleep/stress/health parameters, sustainable load, slip-rate curves, illness rates, onboarding ramps (09 §11) |
 
 Each row carries `source` and `confidence` (17 §5) and a validation band (19 §4).
 

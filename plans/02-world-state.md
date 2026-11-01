@@ -118,6 +118,12 @@ State is conceptually one document (`FarmState`) persisted per checkpoint; child
   - *Programmes (08 §5):* `programme_contracts[]` (programme, acres/practice, start, term, obligations, payments due, clawback exposure), `application_queue[]` (status, lag clock), `funds_remaining_pct{programme}` (true value hidden), `stacking_conflicts[]`, `ad_hoc_programme_events[]`, `credit_products[]` (government/guaranteed/storage/dealer/supplier terms).
   - *Ancillary income (08 §5):* `off_farm_jobs[]` (person, hours/week, wage, benefits), `custom_job_offers[]` and `custom_jobs[]` (rate, window, machine, certification, status), `rental_agreements[]` (grazing, storage, easements, hunting), `ancillary_income_ledger`.
   - *Household:* `household_draw`, `health_cover_state`, `family_obligation_calendar[]`.
+  - *Lender and business (08 §9):* `lenders[]` (limit, borrowing_base, rating, covenants{metric, threshold, last_value}, next_review, waivers[], liens[]), `entity_type`, `records_quality`, `coop_equity{coop, allocated, cash_patronage}`, `audit_queue[]`, `owner_age`, `retirement_balance`.
+  - *Insurance portfolio (08 §4):* `policies[]` (type, sum_insured, deductible, renewal_day, exclusions[], open_claims[]).
+  - *People and wellbeing (09 §11):* per person `fatigue`, `sleep_debt`, `stress`, `health`, `onboarding_ramp_day`, `job_satisfaction`, `reliability`, `retention_offer?`.
+  - *Information network (09 §12):* `rumours[]` (source, claim, stated_confidence, true_value hidden), `attended_events[]`, `knowledge_flags[]`, `advisor_relationships{source → quality, bias}`.
+  - *Waste and housekeeping (09 §13):* `waste_inventory{chemical_containers, expired_chemical, used_oil, dead_stock_hours, plastic}`, `spill_log[]`, `well_status`.
+  - *Contracts and seed (07 §3):* `contract_programs[]` (programme, isolation/cleanout state, lot tests), `seed_inventory[]` (licence terms, saved-seed flag, treated flag).
 - **Forward-compatibility fields (no v1 mechanics; see 16 §13):** `field_history[]` (last 4 seasons: crop, yield, herbicide, tillage, amendments), `field.zones[]` (one default zone), `year_index` on calendar and ledger, run config `ruleset_id` / `difficulty` / `observability_level`, machine `hours` alongside `condition`, `owner_id` on market and contractor state, per-source `noise_profile` in the observation layer, `compound_bundle_id` on events, herd `age_days` / `sire_id` / `dam_id`.
 
 ---
@@ -237,7 +243,7 @@ See 06-bees for rules and the crop-yield coupling.
 | `remaining_distance_km` | Decremented each tick while running |
 | `speed_modifier` | Soil, wetness, condition, operator skill |
 | `fuel_remaining_estimate` | Recomputed live |
-| `status` | pending / running / paused_weather / paused_operator / complete / cancelled |
+| `status` | pending / running / paused_weather (auto-resumes) / paused_operator (manual resume only) / complete / cancelled; plus `priority`, `resume_conditions` |
 | `paused_reason` | e.g., `field_not_trafficable`, `rain`, `fatigue` |
 | `progress_pct` | remaining ÷ total |
 | `continues_overnight` | Standing instruction for Night-tick progression |

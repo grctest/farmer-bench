@@ -21,6 +21,35 @@
 
 **Why March 1:** aligns the start with the decision-heavy spring window — land, financing, planting, insurance — rather than idle winter.
 
+### Dated calendar (fixed in the engine; shown in the briefing as countdowns)
+
+The calendar is part of the benchmark's difficulty: many obligations are dated, and the briefing lists any dated item falling within the next 14 days, with no hints about what to do. Dates are `calendar.json` data (13 §2); the owning doc gives each rule.
+
+| Day | Date | Item | Owner doc |
+|---|---|---|---|
+| 1 | Mar 1 (Mon) | Lease year turnover, first rent installment, opening balance sheet, operating line available | 08 §2, §3 |
+| 1–30 | Mar | FSA enrolment window (ARC/PLC election); lender annual review window opens | 08 §5, §9 |
+| ~10–60 | Mar–Apr | Spring road restrictions (thaw) | 09 §8 |
+| 15 | Mar 15 | Crop-insurance sales closing; seed order cut-off for best hybrids | 08 §4, 04 §2 |
+| 31 | Mar 31 | First property-tax installment; thaw ends | 08 §6 |
+| 46 | Apr 15 | First estimated tax payment; earliest corn insurance planting date | 08 §6, §4 |
+| 51–71 | Apr 20–May 10 | Prime corn planting window | 04 §2 |
+| 92 | May 31 | Corn final planting date; late-planting coverage reduction begins | 08 §4 |
+| 107 | Jun 15 | Soybean final planting date; second estimated tax | 08 §4, §6 |
+| 137 | Jul 15 | Acreage report; FSA reporting deadline | 08 §4, §5 |
+| 185 | Sep 1 | Lease notice date; insurance premium billing; supplier prepay offers | 08 §2, §4 |
+| 199 | Sep 15 | Third estimated tax payment | 08 §6 |
+| 214 | Sep 30 | Second property-tax installment; end of pasture-season grazing contracts | 08 §6 |
+| 215 | Oct 1 | Second rent installment; fall tillage/anhydrous window opens when soil is below 10 °C | 08 §2, 04 §2 |
+| 275 | Nov 30 | Operating line balloon due (rolls on lender approval) | 08 §3 |
+| 276 | Dec 1 | Forage/rainfall-index insurance sales closing | 08 §5 |
+| 306 | Dec 31 | Tax year-end; household and employee year-end paperwork | 08 §6 |
+| 321 | Jan 15 | Final estimated tax payment | 08 §6 |
+| 336 | Jan 30 | Livestock and honeybee disaster-programme applications due | 08 §5 |
+| 365 | Feb 28 | Lease year ends; run ends after the Night tick | 08 §2 |
+
+Dates specific to a ruleset (for example the operating-line due date) are published in the run manifest, not hard-coded.
+
 ### Seasonal shape of the run
 
 ```
@@ -245,7 +274,7 @@ Phases are skippable: `end_phase` immediately when idle (floor ≈ 3 `end_phase`
 
 ## Human Playability
 
-The same four-phase loop backs a "Beat the AI" web UI: humans issue the same JSON tools; runs go on a separate human board under identical seeds.
+The same loop (3 interactive phases plus the Night tick) backs a "Beat the AI" web UI: humans issue the same JSON tools; runs go on a separate human board under identical seeds.
 
 ---
 

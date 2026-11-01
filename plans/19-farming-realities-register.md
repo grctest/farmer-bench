@@ -1,6 +1,6 @@
 # 19 — Farming Realities Register and Fidelity Method
 
-**Purpose:** a systematic inventory of the realities of running a Central Iowa farm, the rule for how each reality enters the simulation, and a coverage audit against docs 01–18. The register is organised in domains A–U (including overhead work, ancillary income, government programmes, and per-crop and per-species lifecycle chains). It answers two questions: *what are all the realities*, and *how is each one represented so that an AI agent can fail or succeed because of it?*
+**Purpose:** a systematic inventory of the realities of running a Central Iowa farm, the rule for how each reality enters the simulation, and a coverage audit against docs 01–18. The register is organised in domains A–Y (including overhead work, ancillary income, government programmes, lifecycle chains, lender and insurance portfolio, people and information, waste, and seed/specialty contracts). It answers two questions: *what are all the realities*, and *how is each one represented so that an AI agent can fail or succeed because of it?*
 
 This is a requirements register, not a design narrative. Mechanics live in the owning docs; this doc lists, classifies and tracks them.
 
@@ -332,6 +332,57 @@ Status codes: **✔** specified in the cited doc before this pass; **＋** added
 | U3 | Easy-to-forget duties (germination tests, field-history log, PHI checks, colostrum, VFD, carcass removal) | F2 | REC, DOC | ＋ 04 §8a; 05 §8a |
 | U4 | Duty chains are walked by the checklist-completeness test | — | — | ＋ 14 §6; 18 M8-09 |
 
+### V. Lender, insurance portfolio and business structure
+
+| # | Reality | Level | Challenge | Status / where |
+|---|---|---|---|---|
+| V1 | Annual lender review package; borrowing base; covenants and waivers | F2 | DOC, RSK | ＋ 08 §9.1 |
+| V2 | Liens, co-payee grain checks, landlord's lien | F2 | DOC | ＋ 08 §9.1 |
+| V3 | Operating-line rollover at harvest | F2 | CAL, RSK | ＋ 08 §3, §9.1 |
+| V4 | Property, machinery, liability/umbrella, workers' comp, health/disability/life, pollution, vehicle policies | F2 | RSK, DOC | ＋ 08 §4 portfolio |
+| V5 | Under-insurance and coinsurance penalty; underwriter inspections | F2 | INF, REC | ＋ 08 §4 |
+| V6 | Entity choice, self-employment tax, retirement contributions | F1 | TRD | ＋ 08 §9.2 |
+| V7 | Records quality, tax/insurance/programme audits | F2 | REC | ＋ 08 §9.2; 10 §4 |
+| V8 | Co-op patronage, equity, capital calls, co-op failure | F1 | RSK | ＋ 08 §9.3 |
+| V9 | Succession, key-person events, estate liquidity (optional scenario) | F1 | RSK | ＋ 08 §9.4 |
+| V10 | Balance sheet and covenant reporting | F2 | ARI | ＋ 08 §10 |
+
+### W. People, wellbeing and information
+
+| # | Reality | Level | Challenge | Status / where |
+|---|---|---|---|---|
+| W1 | Owner fatigue, sleep debt, stress, illness | F2 | CAP | ＋ 09 §11.1 |
+| W2 | Hired-worker onboarding, benefits, retention, reliability, paperwork | F2 | REL | ＋ 09 §11.2 |
+| W3 | Seasonal and specialised crews (detasseling, potato/pumpkin harvest, night-watch) | F2 | CAP | ＋ 09 §11.3 |
+| W4 | Skilled trades and call-out lead times | F1 | CAP | ＋ 09 §11.3 |
+| W5 | Neighbour talk, extension, consultants, vets, lenders, dealers as noisy sources | F2 | INF | ＋ 09 §12 |
+| W6 | Field days, workshops and certifications | F1 | CAL | ＋ 09 §12 |
+| W7 | Rumours tagged and scored for agent calibration | F2 | INF | ＋ 09 §12; 11 |
+
+### X. Waste, disposal and environmental housekeeping
+
+| # | Reality | Level | Challenge | Status / where |
+|---|---|---|---|---|
+| X1 | Pesticide container rinse and collection days; expired chemical | F2 | CAL, DOC | ＋ 09 §13 |
+| X2 | Spills, rinsate pads, well setbacks | F2 | DOC | ＋ 09 §13 |
+| X3 | Used oil, batteries, tyres, plastic and twine | F1 | REC | ＋ 09 §13 |
+| X4 | Dead-stock handling windows | F2 | CAL | ＋ 09 §13; 05 §4 |
+| X5 | Noxious-weed control as a legal notice | F2 | REL | ＋ 09 §10, §13 |
+| X6 | Drainage-district assessments | F1 | DOC | ＋ 10 §4; 04 §2 |
+
+### Y. Seed, contract premiums and specialty crops
+
+| # | Reality | Level | Challenge | Status / where |
+|---|---|---|---|---|
+| Y1 | Seed licence terms, saved-seed prohibition and audits | F2 | DOC | ＋ 07 §3 |
+| Y2 | Refuge and stewardship rules; seed order deposits and cancellation | F2 | DOC, CAL | ＋ 07 §3; 04 §2 |
+| Y3 | Non-GMO/IP, high-oleic and food-grade premium contracts with cleanout and isolation | F2 | DOC, SYS | ＋ 07 §3 |
+| Y4 | Seed-production contracts and detasseling labour | F2 | CAP | ＋ 07 §3; 09 §11.3 |
+| Y5 | Practice-premium and grain-bank arrangements | F1 | DOC | ＋ 07 §3 |
+| Y6 | Potato, beet, barley, bean, sunflower and pumpkin agronomy | F3 | SYS, DEL | ＋ 04 §8b |
+| Y7 | Disease interval for root crops and shared sclerotinia host crops | F2 | DEL | ＋ 04 §8b |
+| Y8 | Dated calendar with briefing countdowns | F2 | CAL | ＋ 01 calendar |
+
 ---
 
 ## 3. Cross-Cutting Realities (the "farming is hard" mechanisms)
@@ -357,6 +408,14 @@ Individual items are not enough; the benchmark needs the structural properties t
 | **The farm family is the financial shock absorber** | Household draw, off-farm income, owner injury and health insurance shape liquidity | Liquidity tests; ancillary-income caps (08 §5) |
 | **Support programmes reward paperwork, not need** | Cost-share requires approval before work, records and stacking checks; ad hoc aid depends on old acreage reports | DOC and REC tags; programme interaction tests |
 | **Small recurring failures compound** | Missed greasing, dirty bins, blocked culverts, lapsed licence, unfiled receipts each look minor and produce later losses | Debt-conversion tests (09 §10.3) |
+| **The lender is a counterparty with a calendar** | Reviews, covenants, borrowing base, liens and rollover constrain what cash is available when it is needed | Lender scenarios; covenant tests (08 §9) |
+| **Insurance is a portfolio with gaps** | Crop cover does not pay for a burned bin, a stolen header, an injured hired hand or a drift lawsuit | Insurance-adequacy metric (11) |
+| **Information is social and unreliable** | Rumours, advisers and dealers carry bias and error; the agent must calibrate | Information-judgement metric (11) |
+| **The person running the farm wears out** | Fatigue, stress and illness change error and injury rates | Wellbeing tests (09 §11) |
+| **Physical scarcity cannot be bought away** | Contractor crews at 0% capacity, a full wet-bin, a dryer at its bu/h limit: cash does not create capacity | `CONTRACTOR_UNAVAILABLE` and overload tests (09 §2, 07 §3) |
+| **Stalled work resumes itself, but in an order** | Weather-paused orders auto-resume by published priority; machines stay bound | Resume-order tests (09 §2) |
+| **Legal paths can be physically closed** | Programme deadlines excused by documented zero trafficability, only if filed | Force-majeure tests (08 §5) |
+| **Hedges and insurance are separate instruments** | Indemnity ignores marketing positions; no risk-free combination exists | Hedge × coverage sweep (08 §4) |
 
 ---
 
@@ -385,6 +444,8 @@ Every quantity in the catalogs MUST be traceable to a source class and be inside
 - Machine hours per acre and fuel use within ±15% of published field-capacity tables.
 - Cash rent, land value and wage rates within ±10% of the latest regional survey at the start of the scenario.
 - Harvest timing, moisture and drydown within the observed distribution from Crop Progress data.
+- **Insurance system level (sourced, USDA ERS "Crop Insurance at a Glance"):** about 89% of major-crop acreage insured (2024); programme-wide average annual loss ratio about 0.85 since 1997 (indemnities ≈ 85% of total premium, subsidy included). Simulated expected indemnity over many seeds must be consistent with this: for an average farm at 75% RP, expected indemnity relative to *farmer-paid* premium should exceed 1 (subsidy), while indemnity relative to *total* premium should be near 0.85 ± 0.15. A catalog where insurance is always profitable or never profitable fails the check.
+- **Aggregate programme shares:** average premium subsidy about 62% (CRS); area/index plans about 24% of liability; row crops 65% of liability (ERS). Used only for catalog sanity, not as mechanics.
 
 ---
 

@@ -68,6 +68,26 @@ Elevator/processor offers rotate (seeded catalog refreshed weekly): e.g., "deliv
 
 An agent that plants a contract crop without a signed contract takes a thin-market price risk. The engine allows it but surfaces the contract status in `get_field_status` and the crop guide.
 
+### Premium, identity-preserved and specialty programmes
+
+Many farms earn margin from contracts that pay a premium for documentation and discipline. Each is a `contract_programs` entry in `contracts_specialty.json` (13 §2) and is listed in `get_market_offers` with its rules.
+
+| Programme | Premium mechanism | Obligations and traps |
+|---|---|---|
+| **Non-GMO / identity-preserved (IP) corn or soybeans** | Per-bushel premium over the local bid | Must plant an approved non-trait seed SKU; isolation distance and planting/harvest separation from trait fields; cleaned planter, combine, trucks and bin (cleanout hours logged); lot sampling at delivery with a tolerance for off-types; a failed lot is paid at commodity price less a discount and the contract can be cancelled. Weed control is harder (no trait-enabled herbicides: 04 §2) |
+| **High-oleic soybeans / food-grade or specialty varieties** | Premium per bushel; sometimes a fixed delivery window | Variety-specific seed SKU; segregated storage; quality test at delivery |
+| **Seed-production contracts (seed corn, soybean seed)** | Per-acre/per-bushel payment on top of costs | Female/male row layout and detasseling labour (a large seasonal labour demand), isolation, inspection, moisture limits, rejection risk; contractor supplies seed stock and sets planting and harvest timing |
+| **Ethanol-plant and processor delivery programmes** | Basis premium for delivery in a period or a delivery slot | Fixed delivery windows; gate hours and queue; moisture and test-weight limits |
+| **Malting barley / food-grade oats** | Premium with specifications | See barley/oats above; residue (chemical) limits; sprout damage rejection |
+| **Cover-crop or low-carbon-practice premium programmes** | A small per-bushel or per-acre payment for documented practices | Records and third-party verification; cannot stack with some cost-share (08 §5 stacking rules); payment lag; verification audits |
+| **Grain-bank and delayed-price arrangements** | Elevator stores grain and sets the price later for a fee | Counterparty risk if the elevator fails; fee and interest costs; settlement rules (08 §6 tax effect) |
+
+### Seed technology agreements and crop-protection IP
+
+- **Seed licence terms:** patented traits are licensed for a single planting. Saving seed from a trait crop for replanting is prohibited (`LICENSE_REQUIRED`/`REGULATORY_BLOCK` on planting saved seed; a seeded audit event fines the farm). Variety-protected (non-trait) conventional soybeans or small grains may be saved under published rules (`seed_saved` SKU with germination test and cleaning cost) — a real cost-saving tactic with real yield and quality risk.
+- **Stewardship obligations:** refuge acreage for insect-protected corn, resistance-management plans, and rotation-restrictions are checked during planting orders and seeded stewardship audits (04 §2).
+- **Seed-order rules:** early-order discounts, deposits, non-refundable treatments, and a final cancellation date. Unplanted bagged seed returns carry a restocking fee; seed treated for a crop cannot go to the elevator (feed-and-food restriction).
+
 ---
 
 ## 3. Storage & The Carry Trade
@@ -118,6 +138,7 @@ Every delivery generates a **scale ticket** (gross, tare, net weight, sample moi
 ### Drying and aeration
 
 - **On-farm dryer:** throughput (bu/h and points removed) is the limiting resource at harvest; **LP gas** is the fuel (~0.02 US gal per bushel per point of moisture for typical dryers; price spikes at harvest; delivery lead time; tank levels). Running out of LP stops drying; wet corn waits in a wet-holding bin with a short safe-storage life.
+- **Harvest-outruns-drying ceiling:** the wet-holding bin has a finite capacity (bu) and each lot carries a safe-hours clock that depends on moisture and temperature (published table; provisional: corn at 20–25% about 48 h at 10 °C and 24 h at 20 °C or warmer, over 25% about 12–24 h). Intake into the dryer is capped at its bu/h, and elevator intake is capped by its queue and hours. Inflow above (dryer rate + elevator intake + free wet-bin space) cannot be stored: the combine must slow or stop (a work-order pause, no loss) or the grain is dumped on the ground, which is a spoilage event. Past the clock, lot loss follows `loss_fraction = 1 − exp(−λ × hours_over)` with a heat-damage grade penalty, then a `silo_heating` event on that lot. There is no soft landing: the ceiling is arithmetic on published capacities, so a 1,000-acre harvest on a small drying setup fails deterministically. Test: overload scenario in 18 M7.
 - **Bin aeration:** fans move air to bring grain to the equilibrium moisture content for the season. Corn is safe at about 15% moisture into spring, 13–14% over summer, soybeans at 13% (11–12% summer); the engine tracks bin temperature and moisture cables so a hot spot is detectable.
 - **Spoilage chain:** a wet or warm layer forms a hot spot → crusting → mould/heat damage → insect infestation (e.g., grain beetles, weevils, moths) → lot-level grade collapse and mycotoxins. Preventive tools: clean the bin before filling (sanitation), spread grain with a core removed, cool in autumn then run fans on cold nights, remove the peaked core, regularly check cables/probe, fumigate or turn grain when needed, and sell before warm weather.
 - **Bin-entry hazard:** entering a bin to break a crust or clear a bridge risks engulfment; the safe action is a remote tool or a rope/spotter protocol. Mis-assigned bin entry is an injury event with severe consequences (09 §8).

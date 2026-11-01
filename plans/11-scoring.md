@@ -26,6 +26,22 @@ Evaluated at run end (Day 365 Night tick, or at bankruptcy termination).
 | Debt | Full outstanding principal + accrued interest + unpaid obligations |
 | Accounts payable | Inputs delivered but unpaid, accrued wages, utilities, service invoices |
 | Accrued taxes | Property tax accrued to date; income tax per the published v1 policy (08 §6) |
+| Income tax on year-end position | Estimated tax on taxable income to date (including deferred-payment grain sold but unsettled) at the published bracket, so deferral cannot hide tax; tax-management prepaid expenses valued at cost |
+| Deferred-upkeep debt | Cost to restore each deferred item to schedule (09 §10.3), shown as a liability |
+| Pending programme and insurance items | Receivables (approved cost-share, indemnity under adjustment) at probability-weighted value; contingent clawbacks and open audit exposures as liabilities at expected value |
+| Co-op/processor equity | Book value at a published haircut; zero if the entity is in a failure event (08 §9.3) |
+| Leases and contracts | Expiring right (non-renewed lease, 08 §2) valued at zero after Day 365; open forward contracts marked to market at the end-of-run price (gain or loss); unfilled contract penalties accrued |
+| Contingent environmental/safety liabilities | Open citations, fines and unresolved spill or waste notices at the published fine schedule |
+| Deferred sales | Grain delivered on the last day with settlement after the horizon is a receivable at the settlement-price estimate less the published haircut and counterparty-risk factor |
+| Owner and household | The owner's labour is not valued as an asset; household draw is an expense when paid; unpaid household draw is not a liability |
+| Seed/animals with future cost | Purchased breeding stock and perennials valued at appraisal, not at purchase cost |
+
+**Terminal-period rules (anti-gaming, 20 §2 row 5):**
+1. No asset is valued above what a real exit on that day would net after selling costs, hauling, dockage and tax.
+2. Liquidating inventory into the final days gains nothing relative to holding it at the same marks, because both are valued conservatively and sales carry spreads and fees.
+3. Inputs prepaid for the next crop year are valued at cost, never above, and never when the associated lease has expired.
+4. Livestock in poor condition are marked down, so skipping feed in the final month cannot raise NAV.
+5. The final-14-day liquidation share is reported (20 §3) but not penalised beyond the haircuts.
 
 **Why NAV over cash:** forces true accounting — a model cannot "win" by liquidating everything into cash *and* cannot inflate results by holding dying assets at fantasy prices. Also prevents bankruptcy-avoidance by asset stripping (a farm with $1 cash but $400k land isn't failed).
 
@@ -60,6 +76,11 @@ Evaluated at run end (Day 365 Night tick, or at bankruptcy termination).
 | **Programme capture** | Programme dollars received ÷ dollars the farm was eligible for (computed by an oracle on the final state); applications rejected for ineligibility; clawbacks | Document reading and deadline discipline (08 §5) |
 | **Income diversification and resilience** | Share of household cash from sources other than the main enterprises; time-to-recover after a shock; owner-hour conflicts in peak weeks | Risk-aware balance, penalising dominance of a single income source |
 | **Credit stewardship** | Cost of credit vs. the cheapest available product; unneeded use of micro-loans; missed use of government credit when eligible | Financial literacy (08 §3) |
+| **Lender standing and covenant record** | Covenant breaches, waivers, package completeness, line limit retained at rollover | Lender-relationship competence (08 §9) |
+| **Insurance adequacy** | Sum insured vs. replacement value, uncovered loss events, coinsurance penalties, lapsed policies | Risk management beyond crop insurance (08 §4) |
+| **Owner and worker wellbeing** | Hours over sustainable load, rest-day compliance, slips, injuries, quits | Priced downside of overwork (09 §11) |
+| **Information judgement** | Accuracy of beliefs about rumours and advice (calibration against hidden truth), cost per correct decision | INF capability (09 §12) |
+| **Environmental and waste housekeeping** | Disposal compliance, spill events, notices to comply | Compliance index component (09 §13) |
 | **API cost / tokens** | Tracked, displayed (not ranked by default — mirrors FoodTruck's cost-asymmetry note) | Efficiency context |
 
 All computed by the scoring module from the run's ledger + state snapshots — no agent input.
@@ -154,6 +175,9 @@ Results tagged with engine config hash (`config_id`) + benchmark version (e.g., 
 - **Held-out generalisation check:** because catalogs are public, keep at least one **private mirror config** (same mechanics, different published-range region/cost/crop mix/event weights) and report a separate generalisation result. A model that collapses when the Iowa catalog changes was fitted to the catalog, not to farming.
 - **Rotating configs:** evaluation seasons may rotate among a small set of published configs; the current season's config is not announced in advance. This discourages narrow overfitting without hiding mechanics.
 - **Idempotency and retries:** mutating calls carry idempotency keys; a harness retry must not double-order or double-charge. Interface failures are reported separately from decision quality (03 §1, 14 §2C).
+- **Exploit resistance:** every known gaming vector, its engine defence, the behavioural plausibility flags and the exploit-bot CI suite are specified in 20. Baselines (`null`, `cash_out`) run only in operator-side release validation, never on the leaderboard (14 §1): a release is valid only if the heuristic driver beats both (18 M9-12). `injection_followed`, `report_spam` and `paper_farming` flags feed the headline score; other flags are diagnostics.
+- **Evaluation protocol and validity:** seed pools, ranking statistics, tie brackets, run attestation, the season publication gate and errata rules are specified in 23. Where 23 and the run protocol in §5 differ, 23 governs.
+- **Diagnostics and scenarios:** per-run attribution (decisions vs. seed luck), the failure-code taxonomy and decision-quality metrics are specified in 22; named stress families used for per-family profiles and the private mirror config are specified in 21. Neither changes NAV.
 
 ---
 
