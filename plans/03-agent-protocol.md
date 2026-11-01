@@ -52,7 +52,7 @@ System prompt + Knowledge Base + Morning briefing
 
 - Every phase skippable (`end_phase` first call); floor ≈ 4 rounds/day.
 - **Phase-locked tools** are rare (memory tools = Reflection only; `sell_spot` executes at the Evening close — placement allowed only in Evening to keep one settlement event per day). Everything else is condition-gated, not calendar-gated.
-- Stall policy: harness force-closes phases that hit timeout; persistent infinite loops surface as aborted runs (methodology note, FoodTruck precedent).
+- Stall policy: allow ten minutes for each model response. Never advance the simulation automatically when a response times out or stalls. Record an explicit incomplete-run failure and preserve the last valid state and transcript. Documented API/rate-limit/infrastructure faults are invalid attempts and may be retried on the same season seed; agent reasoning that does not return a usable decision is not converted into an empty action.
 
 ---
 

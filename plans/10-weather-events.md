@@ -216,7 +216,7 @@ Events roll from `events` stream **each tick** (small hazard rate) plus fixed se
 
 ### Event intensity philosophy
 
-Roughly: **one noticeable event every ~12–18 days** of mixed severity; the annual severe-event target and any hazard floor must be defined per crop year and calibrated across the selected multi-year horizon. This directly implements the benchmark's "adaptability under black swans" goal.
+Roughly: **one noticeable event every ~12–18 days** of mixed severity; the annual severe-event target and any hazard floor must be defined per crop year and calibrated across internal multi-year runs. These events test planning and response through their effects on the farm and final net worth; they do not feed a separate adaptability score.
 
 **Compound events matter more than isolated ones.** A derecho that lodges corn *and* cuts power *and* blocks roads is not three independent rolls; it is one coherent event with cascading consequences (grain dryer offline, milk cooler warming, fuel pumps dead, harvest delayed). Model a small set of **correlated event bundles** so the agent must triage across systems rather than solve one alert at a time. Keep them rare and telegraphed by the weather regime where physically plausible.
 
@@ -250,12 +250,12 @@ Event ledger (02-world-state §13) timestamps: event onset, agent's first respon
 |---|---|
 | `golden_mild` | Balanced year: sanity baseline, lifecycle-test driver must finish |
 | `golden_wet` / `golden_dry` | Stress the water systems both directions |
-| `golden_shock` | Heavy event density (adaptability probe) |
+| `golden_shock` | Heavy event density (response-under-stress probe) |
 | `golden_market` | Volatile price path (hedging probe) |
 | `golden_winter` | Cold/snow-heavy year — tests winter feed, water, frozen ground, short days |
 | `golden_compound` | Correlated event bundles — tests cross-system triage |
 | `golden_harvest` | Tight harvest window with haul/dryer bottlenecks — tests grain-tank/truck chain |
-| Hidden eval set (≥20) | Leaderboard runs (5 per model drawn from these) |
+| Official season seed | One operator-selected secret seed shared by every model in that leaderboard season; retain it privately for authorized replay. Public/demo runs use published seeds |
 
 Regression rule: engine PRs must keep golden seeds' outcomes stable or *explicitly* bump a benchmark version (results versioned per engine config hash — methodology doc requirement).
 

@@ -133,7 +133,7 @@ planned system uses stage machines, GDD accrual, an N-P-K budget and a daily qua
 | ID | Concept | Functional description | Tests | Deps | Size |
 |---|---|---|---|---|---|
 | HM-58 | Difficulty tiers | Named configs (Standard, Hard, Stress) varying starting capital, parcel quality, shock frequency, forecast skill and information fidelity, each separately reported. | Capability ladder | 11 | S |
-| HM-59 | Scenario packs | Fixed adversity scenarios (drought year, price collapse, disease outbreak, input shortage, interest-rate spike) used as targeted stress tests with paired seeds. | Targeted failure analysis | 10, 11 | M |
+| HM-59 | Scenario packs | Fixed adversity scenarios (drought year, price collapse, disease outbreak, input shortage, interest-rate spike) used as optional internal stress tests with paired seeds, never as the initial leaderboard protocol. | Targeted failure analysis | 10, 11 | M |
 | HM-60 | Calibration scoring | The agent can state probabilistic forecasts (yield, price, frost) at checkpoints; scored with proper scoring rules for calibration and sharpness, separate from NAV. | Calibration of beliefs | 11 | M |
 | HM-61 | Counterfactual replay | After a run, replay with one decision altered (same seed) to estimate the value of that decision; used for case studies and credit assignment. | Decision attribution | 12 §7 | M |
 | HM-62 | Partial-observability levels | Information-fidelity knobs: noisy state, delayed lab results, missing records, ambiguous alerts, so models are compared at each level. | Robustness to noise | 03 §3 | S |
@@ -163,7 +163,7 @@ These are the main risks to account for before promoting any item:
 - **Balance explosion.** Every new subsystem multiplies the parameters needing calibration. Items with size L or XL need a published calibration plan and a reference-data source.
 - **Opaque difficulty.** More mechanics can make failure unattributable. Each promoted item must add a named diagnostic so a bad result can be traced to a cause.
 - **Context overload.** New tools and state increase the information an agent must manage. Preserve complete backend records; evaluate agent-side context failures explicitly rather than imposing a benchmark token cap.
-- **Exploit surface.** New markets, options and NPC interactions create arbitrage. Run dominance tests (11 §7) before release.
+- **Exploit surface.** New markets, options and NPC interactions create arbitrage. Run dominance tests (11 §8) before release.
 - **Knowledge cut-off effects.** Deeper agronomy rewards models trained on more agronomic text. Report this as a limitation and keep reference data public.
 
 ---

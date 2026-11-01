@@ -1,17 +1,17 @@
 # 23 — Benchmark Validity & Evaluation Protocol
 
-Purpose: define how FarmBench results are produced, verified, compared and retired so that a score can be trusted. Docs 11 and 20 define the metric and the exploit defences; this doc defines the statistics, run integrity, submission rules and the tests the benchmark itself must pass before its ranking is published.
+Purpose: define how FarmBench results are produced, verified, compared and retired so that a score can be trusted. Docs 11 and 20 define the metric and exploit defences; this doc defines the season run, integrity, submission rules and deterministic gates required before publication.
 
 ---
 
 ## 1. Construct Definition
 
-**Claim the benchmark supports:** "Under identical information and tool constraints, this model made farm-management decisions that produced higher net asset value over the stated evaluation horizon and scenario sample." Risk and completion outcomes are reported alongside NAV; NAV is not risk-adjusted unless a separately specified formula is added.
+**Claim the initial leaderboard supports:** "Under the published rules and identical tool interface, this model produced this farm net worth on the common secret-seed season." This is a direct result for that deterministic season, not an estimate of average performance over all possible seeds.
 
 **Claims it does not support** (must not appear in published copy):
 - That the model can farm in the real world.
 - Rankings on regions, crops or years outside the catalog.
-- Any inference from a single seed.
+- Any claim that one season predicts performance on other seeds, future seasons, or multi-year campaigns.
 - Any inference about the model's general intelligence.
 
 **Skills measured** (each tied to register challenge tags in 19): calendar and lead-time planning (CAL), capacity budgeting (CAP), market timing and counterparty handling (TRD, DEL), working from incomplete information (INF), document and compliance handling (DOC), recovery after setbacks (REC), risk management (RSK), long-horizon consistency (SYS), and reliable tool use (REL).
@@ -22,51 +22,38 @@ Purpose: define how FarmBench results are produced, verified, compared and retir
 |---|---|
 | Score reflects tool-syntax skill, not farming | Report interface and tool-use failures separately, but retain them as model outcomes; inability to use the published interface is part of the challenge |
 | Score reflects context-window limits | The backend does not impose a context budget or truncate information. Agents manage their own context; inability to process the supplied context is recorded as an explicit agent failure |
-| Score reflects seed luck | Paired seeds, bootstrap intervals, waterfall luck component (22 §2) |
+| Score reflects season-specific luck | All models receive the same seed in a season; disclose that the ranking is specific to that season. Use new seeds in later seasons, but do not pool them into the current leaderboard score |
 | Score reflects exploitation of simulator artefacts | 20 exploit suite; plausibility flags; errata and re-score process (§6 below) |
 | Score reflects a single dominant strategy | Dominance analysis gate (11 §8) |
 
-Whether source code or evaluation seeds are public is an open policy decision, not a validity control. The protocol must publish the chosen policy and avoid claiming that secrecy alone prevents overfitting or external computation.
+The simulator and scoring code are open source. Official season seeds are operator-held and shared across models. Seed secrecy is a practical anti-memorization measure, not proof against overfitting or external computation; the tool-only evaluation boundary is also required.
 
 ---
 
-## 2. Statistical Design
+## 2. Season Run and Ranking Rules
 
-### 2a. Seeds and runs
+### 2a. One common season seed
 
 | Item | Rule |
 |---|---|
-| Evaluation seeds per evaluation | Determined by the pre-registered power/precision analysis in 2b; shared seeds across models support paired comparisons |
-| Seed policy | Whether seeds/configurations are public, private, or mixed remains undecided. The result report states the actual policy and does not rely on secrecy for validity |
-| Run count per model per season | One run per eval seed. A failed harness run is re-run on the same seed with a new run id; the failed attempt is archived (11 §5 invalid-run rule) |
-| Agent failure | Context overflow, failure to manage memory, exhaustion of model-side limits, or inability to finish is an explicit `agent_failure`. Preserve the transcript, last valid state, terminal NAV, and failure reason; report completion and failure rates separately from completed-run ranking |
-| Harness failure | A documented provider outage or harness defect is an invalid attempt, not an agent failure; archive it and rerun the same seed |
-| Re-submission | Identify each result by provider, model snapshot/alias, sampling settings, and harness/build identity. Log all attempts; reruns for a better score do not replace earlier attempts |
-| Seed release | Decide and document whether seed/configuration artifacts are released with the run evidence; preserve the exact artifacts needed to reproduce any published claim |
+| Official run | One 365-day run per model on the same season seed, start state, rules, and prompt. No seed averaging or best-of-N selection |
+| Bankruptcy | Valid completed outcome; stop at bankruptcy and rank by terminal farm net worth |
+| Agent stall/crash/context failure | Record as `agent_failure`, retain transcript and last valid state, and show visibly as not completed/not ranked. Do not auto-advance the farm or invent a numeric score |
+| Provider/API/rate-limit/infrastructure fault | Invalid attempt, not a model result. Archive evidence and restart the full run on the same seed after the fault is resolved |
+| Season seed | Select before any model runs; use one new seed for each leaderboard season. Never reroll because a model went bankrupt or stalled |
+| Model identification | Record provider, model snapshot/alias, endpoint, sampling settings, reasoning mode, date and harness/build identity |
 
-### 2b. Power analysis (pre-release task)
+FoodTruck Bench's published methodology treats reaching the horizon or bankruptcy as a valid run, restarts documented API/rate-limit/infrastructure failures, and does not list a model that enters an infinite decision loop. Its pages do not specify a numeric stall timeout; FarmBench uses a fixed ten-minute deadline for each model response. This is a uniform operational stall rule, not a token or context cap.
 
-Before reporting comparative rankings, run `survivalist` and a diverse reference-policy set over enough seeds to estimate:
-- the between-seed NAV standard deviation by policy;
-- the paired-difference standard deviation between two policies on the same seed (this is what the paired design actually uses);
-- the seed count needed to detect a pre-declared practically meaningful paired NAV difference at 80% power and 95% confidence, and/or to attain a pre-declared confidence-interval width.
+### 2b. Ranking
 
-Publish the assumptions, target effect/precision, resulting sample size, and minimum detectable difference. A small pilot (including five seeds) may be used for development, but is not sufficient by itself to claim stable comparative rankings. If the study is underpowered, report estimates and uncertainty without presenting a definitive rank.
+- Rank completed and bankrupt runs by the single terminal farm net-worth value defined in 11 §1.
+- Report opening net worth, terminal net worth, profit (terminal minus opening), and a clear profitable/not-profitable indicator.
+- Show agent failures in a separate visible outcome list; they are failures, not zero-dollar scores and not silently omitted.
+- There is no mean, median, confidence interval, paired-seed test, or cross-season aggregate in the initial leaderboard.
+- Label results with their season and seed commitment. A new season gets a new leaderboard result set; do not imply that changing the seed creates a statistically valid average.
 
-### 2c. Ranking method
-
-- Headline: median NAV across the eval seeds (11 §5).
-- Pairwise: for every relevant model pair, report the paired NAV difference and a pre-registered uncertainty interval using a method appropriate to the seed count and outcome distribution. Bootstrap intervals are not treated as reliable when the seed sample is too small.
-- Rank display: models in a statistical tie share a bracket. No decimal-precision rank claims.
-- Secondary: win rate across seeds (fraction of seeds where model A has higher NAV than B). Reported next to the interval.
-- Bankrupt runs count with their liquidation NAV, which may be negative. They are never dropped.
-- No metric is chosen after seeing results. The metric, formula, and tie rule are recorded with the evaluation configuration before runs begin.
-
-### 2d. Variance decomposition
-
-Report between-seed variation, between-model variation, and model×seed interaction with uncertainty, using a method that handles negative NAV without an arbitrary floor. If sample size cannot estimate these components credibly, mark the analysis as inconclusive rather than substituting an ad hoc transform. Large interaction motivates scenario-specific reporting and review (§5).
-
-### 2e. Model nondeterminism
+### 2c. Model nondeterminism
 
 LLM decoding is not reproducible even at temperature 0. The benchmark therefore does not require replay of model outputs; it requires replay of **recorded** model outputs against the engine (the run bundle). Sampling parameters (temperature, top-p, max tokens, reasoning setting, provider, model snapshot id, date) are part of the bundle and the leaderboard row. A model evaluated at two different settings is two entries.
 
@@ -78,11 +65,11 @@ A leaderboard entry must be verifiable without trusting the operator's word.
 
 ### 3a. Run bundle
 
-The bundle (17 and 18 M9-04) contains: config and seed ids, engine build/git hash, catalog and rules hashes, the system prompt hash, every agent message and tool call with the engine's response, the RNG stream positions, per-phase state hashes, and the final scoring output.
+The private operator bundle contains: config and seed, engine build/git hash, catalog and rules hashes, the system prompt hash, every agent message and tool call with the engine's response, RNG stream positions, per-phase state hashes, and final scoring output. The public bundle omits the seed and sensitive provider credentials while retaining a seed commitment and enough metadata to identify the season.
 
 ### 3b. Hash chain
 
-Each phase record contains the hash of the previous phase record plus the hash of the state after that phase. The bundle's final hash is published with the leaderboard row. Anyone with the engine version can replay the recorded tool calls and must reproduce the same final state hash and NAV bit-for-bit. A mismatch invalidates the entry.
+Each phase record contains the hash of the previous phase record plus the hash of the state after that phase. The bundle's final hash and season-seed commitment are published with the leaderboard row. An authorized verifier with the private seed and engine can replay the recorded tool calls and must reproduce the same final state hash and farm net worth bit-for-bit. Public demo runs remain independently replayable.
 
 ### 3c. Replay verification as a CI gate
 
@@ -99,9 +86,9 @@ Each phase record contains the hash of the previous phase record plus the hash o
 ### 3e. Harness constraints (identical for all)
 
 - Same system prompt, tool schemas and catalogs.
-- No benchmark-imposed token/context cap, prompt truncation, or run-cost cap. If the agent/provider cannot continue because of its own context, output, or usage limits, record an explicit `agent_failure` rather than auto-ending a phase or treating the partial run as completed.
+- No benchmark-imposed token/context cap, prompt truncation, or run-cost cap. A fixed per-response stall deadline is an operational safeguard, not a thinking-token cap; if the model fails to return a usable response by that deadline, record an explicit `agent_failure` and do not auto-end the phase.
 - Provider outages, harness faults, and operator-imposed interruption are recorded separately from agent failures and may invalidate an attempt only when supported by harness evidence.
-- No retrieval of external websites, no code-execution tool, no memory tool except the engine's own (03 knowledge base). A separate "tools-augmented" variant can exist as its own board.
+- The evaluated agent can access only the published simulation tools and its provider interface; do not expose shell, arbitrary code execution, filesystem access to the runner/repository, or unrestricted network tools. The operator owns provider credentials. Any optional external-tool setting is a separate, explicitly labelled evaluation mode.
 - The session and memory contract is identical across evaluated agents. Any provider-side state or caching policy must be disclosed and recorded; the harness does not silently alter or truncate the supplied context.
 
 ### 3f. Provider drift
@@ -112,31 +99,29 @@ Provider models can change silently. Each run records the model snapshot id wher
 
 ## 4. Source, Seed and Overfitting Policy
 
-The source-publication and seed-release policies are not yet decided. This benchmark does not assume that open-source code or public seeds can be made cheat-proof by README admonitions, canaries, or secrecy alone. The operator must define the permitted agent environment and disclose any restrictions before evaluation.
+The simulation source, rules, tools, catalogs, and demo seeds are public. For each official leaderboard season, the operator selects one secret seed before model evaluation and uses it for every model. The seed and provider credentials remain in operator-controlled storage; agent traffic is restricted to the simulation tool interface. Publish a seed commitment, retain the private replay bundle, and disclose the limits of this boundary. Do not use a hidden code mirror, canary, or undisclosed ruleset.
 
-If generalisation beyond a known configuration is a research goal, evaluate on multiple named regions/scenarios and report the transfer result directly. Do not silently substitute a private mirror configuration or treat a canary response as proof of leakage. Training disclosure may be reported as contextual metadata, not as evidence that a result is valid or invalid.
+The season seed reduces direct scenario memorization but does not prevent models from learning the open rules, using prior seasons, or exploiting a simulator bug. Record training exposure as context; fix confirmed exploits consistently and handle them under §6.
 
 ---
 
 ## 5. Validation of the Benchmark Itself
 
-A season is publishable only if these checks pass. Each has an owner task in 18 M13.
+A season is publishable only if these deterministic and calibration checks pass. A failed gate blocks publication until fixed. Each model outcome is classified as completed, bankrupt, or agent failure. Each check has an owner task in 18.
 
 | # | Check | Pass criterion |
 |---|---|---|
-| V1 | **Discriminative power** | A diverse reference-policy set produces meaningfully different outcomes, with uncertainty reported; do not require arbitrary tiers if intervals overlap |
-| V2 | **Ranking reliability** | Estimate split-sample ranking reliability only when the pre-registered seed-count/power requirement supports it. Otherwise report "not estimable" and do not claim stable ranks |
-| V3 | **Seed sensitivity** | Report leave-one-seed-out score and rank changes with uncertainty. Pre-register what degree of instability makes a ranking inconclusive; do not use top-three membership as a universal threshold |
-| V4 | **Reference range** | Report outcomes for inaction, survival, and oracle-informed reference policies. These are comparison points, not a theoretical ceiling or guaranteed attainable optimum |
-| V5 | **Expert review** | Use a pre-written rubric and independent domain reviewers to identify implausible decisions or scoring artefacts; report reviewer agreement and disagreements. Do not treat a small panel's raw rank correlation as a standalone validity proof |
-| V6 | **Completion and interface outcomes** | Report agent-failure, interface-error, and successful-completion rates by model. These outcomes remain part of the benchmark; they are not filtered away to make the NAV sample look better |
-| V7 | **Exploit resistance** | The exploit-bot suite passes (20 §4) and every plausibility flag in a reported run is reviewed |
-| V8 | **Dominance** | Dominance analysis passes (11 §8) |
-| V9 | **Scenario sensitivity** | Report model×scenario/seed interaction with uncertainty; if estimates are underpowered, state that rather than declaring the benchmark invalid on an unstable variance ranking |
-| V10 | **Calibration** | The simulator hits the calibration bands in 19 §4 (yields, prices, input costs, insurance) |
-| V11 | **Reference proximity** | Report how submissions compare with the reference-policy range and whether differences are distinguishable. Do not impose an arbitrary 85% saturation cutoff or alter difficulty in response to a leaderboard result |
+| V1 | **Deterministic fairness** | Every model receives the same season seed, start state, prompt, rules, tools, and evaluation settings |
+| V2 | **Run completion handling** | Bankruptcy is a valid scored result; agent stalls/crashes are recorded as failures; infrastructure faults are separated and retried on the same seed |
+| V3 | **Replay integrity** | Authorized replay reproduces every published score and state hash |
+| V4 | **Rule and scoring correctness** | Golden fixtures cover opening/terminal net worth, assets, liabilities, crops crossing Day 365, and bankruptcy |
+| V5 | **Farm feasibility (engineering check)** | A documented reference policy can operate a viable farm on suitable conditions; this validates that the rules permit success, not a leaderboard baseline or a demand that every season seed be survivable |
+| V6 | **Exploit resistance** | The exploit-bot suite passes (20 §4); confirmed score-breaking exploits block publication until resolved |
+| V7 | **Dominance** | Internal multi-seed strategy sweeps find no obvious risk-free strategy that makes farm management irrelevant (11 §8) |
+| V8 | **Simulation calibration** | The simulator meets the calibration bands in 19 §4 across internal calibration runs; this is not the leaderboard sample |
+| V9 | **Tool-boundary security** | Agent credentials cannot access operator routes, files, shell, or seed material; only the declared tool interface is reachable |
 
-These checks qualify the strength of the published claims. A failed or unestimable check is reported explicitly; it is not silently waived or replaced with a post-hoc threshold.
+Publish the pass/fail results and evidence for each gate. These checks validate the season setup; they do not introduce statistical rankings or soften a model's actual failure.
 
 ---
 
@@ -163,9 +148,9 @@ These checks qualify the strength of the published claims. A failed or unestimab
 
 ## 7. Dispute and Audit Process
 
-1. Any entry's bundle is downloadable after the season. Third parties can run `verify_bundle`.
+1. The public bundle and score breakdown are downloadable after the season. An authorized verifier with the private seed can run `verify_bundle`; public verification is limited to the published commitment, hashes, transcript and score breakdown until the seed is released.
 2. A dispute states the day, the call and the expected versus actual engine behaviour. The operator replays and answers within a published period.
-3. If the dispute shows an E1 or E2, section 6 applies. If it shows a model-side fault (e.g. provider outage inside a run), the run is invalid under 11 §5 only if the outage is documented in the harness log.
+3. If the dispute shows an E1 or E2, section 6 applies. If it shows a provider or harness fault, the run is invalid under 11 §5 only if the fault is documented in the harness log.
 4. Operator conflict-of-interest: if the operator develops or trains a model that appears on the board, the entry is labelled and its bundle is verified by a third party before publication.
 5. The operator may not alter a run result by hand. Any intervention is by re-run only, with both runs archived.
 
@@ -173,23 +158,23 @@ These checks qualify the strength of the published claims. A failed or unestimab
 
 ## 8. Human and Expert Reference Points
 
-- **Human reference:** at least 3 experienced farmers or farm-management students play the same eval seeds on `play` mode, with a time-box per phase and the same observations. Their NAV distribution is reported as a reference band, not as a baseline to beat. Humans have an advantage (real-world knowledge) and a disadvantage (time and typing); the comparison is labelled informative only.
-- **Expert audit sample:** each season, an agronomist reviews 5 randomly chosen runs for plausibility of the simulated outcomes (yield response, price behaviour, livestock performance). Findings go to errata.
-- **Extension-agent review of catalogs:** each catalog (crops, programmes, insurance, machinery) is reviewed by a domain person before the first season. Reviewer, date and scope are listed in the source register (18 M2-20).
+Human play and an AI-versus-human dashboard are desirable follow-up work, not a prerequisite for the initial AI leaderboard. The public engine should support human play with the same rules and separate presentation; human results are not mixed into the AI ranking.
+
+Domain review of crop, programme, insurance, and machinery catalogs is a pre-publication quality check. Record reviewer, date, and scope in the source register (18 M2-20).
 
 ---
 
 ## 9. Reporting Checklist for Every Published Season
 
 - Methodology page with the claim in §1 and the limitations in 11 §9.
-- Table of validity checks V1–V11 with pass/fail and values.
-- Minimum detectable difference (2b).
-- Per-seed NAV for every model, paired intervals, tie brackets.
-- Interface-failure rate and flags per model.
+- Table of validity checks V1–V9 with pass/fail and evidence.
+- The season's farm net worth, profit, profitable/not-profitable result, and bankrupt/completed status for each model.
+- Visible list of models that stalled, crashed, exceeded their context, or otherwise failed to complete; include failure reason, not a fabricated score.
+- Season seed commitment, seed-handling statement, and rules/configuration hashes; do not publish the secret seed in the public run bundle.
 - Cost: tokens, API dollars, wall-clock per run (reported, never ranked).
 - Sampling settings, snapshot ids, `alias-unpinned` labels.
 - Errata log and superseded entries.
-- Training disclosure and the contamination test results.
+- Training disclosure and any confirmed exploit/errata notes.
 - Link to bundle hashes and the verification command.
 
 ---
@@ -198,12 +183,8 @@ These checks qualify the strength of the published claims. A failed or unestimab
 
 | # | Question | Default until resolved |
 |---|---|---|
-| Q1 | What evaluation horizon should be used, and should more than one crop year be the default? | One crop year is the starting assumption; the engine and rules must support longer runs |
-| Q2 | What seed count meets the chosen power/precision target? | Determine using 2b; five-seed results are exploratory only |
-| Q3 | What source-code, seed, and scenario publication policy is appropriate? | Undecided; disclose the selected policy and do not claim secrecy alone ensures validity |
-| Q4 | How should bimodal NAV outcomes (e.g. survival/bankruptcy) be summarized? | Report per-seed outcomes, median NAV, and completion/survival rate; select any additional statistic before evaluation |
-| Q5 | What expert-review rubric and reviewer-agreement measure are feasible? | Define and pilot before using expert review as a validity gate |
-| Q6 | What are the third-party replay hardware requirements? | Define based on the numeric determinism policy and verify with cross-platform fixtures |
+| Q1 | How are private seed commitments and authorized replay access managed? | Operator retains the seed and replay bundle; public artifacts expose a commitment, not the seed |
+| Q2 | How should the human-play dashboard be presented alongside AI results? | Later work; keep human and AI boards separate |
 
 ---
 

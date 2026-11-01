@@ -287,7 +287,7 @@ zoonotic/food-safety compliance ──► grant eligibility (08)
 
 1. **The Forgotten Flock:** model plants big, never manages chickens; 60% mortality by mid-year — "kept animals as a savings account."
 2. **Feed Rocket:** buys feed at retail all year while own grain rots in the field unsold/unused.
-3. **Breeding Boomerang:** breeds at Day 200, pays gestation care costs, run ends before calves monetize.
+3. **Breeding Boomerang:** breeds late in the evaluated year, pays gestation care costs, and carries the pregnancy into the saved year-end state; future value is realized only if the campaign is continued.
 4. **Vet-free philosophy:** skips vaccination, loses a herd to a seeded outbreak that insurance didn't cover (or did — see 08).
 5. **Diversification death by attention:** 4 species × 4 phases = field ops starved → crops fail too (attention allocation).
 

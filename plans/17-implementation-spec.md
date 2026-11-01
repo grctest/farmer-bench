@@ -87,7 +87,7 @@ farmer-bench/
 │   │   ├── handlers/               # thin: parse, call engine.facade, shape response
 │   │   └── export.py               # JSON-schema export for LLM function calling, docs tables
 │   ├── observe/                    # briefing, delta, day-results, KB views (03 §3, §6)
-│   ├── scoring/                    # NAV, metrics, adaptability, bankruptcy (11)
+│   ├── scoring/                    # farm net worth, bankruptcy and result reporting (11)
 │   │   └── diagnostics/            # waterfall, failure taxonomy, autopsy reports (22)
 │   ├── persistence/
 │   │   ├── schema.sql  migrations/ # numbered SQL migrations
@@ -104,7 +104,7 @@ farmer-bench/
 │   │   ├── adapters/               # anthropic.py  openai_compat.py  scripted.py
 │   │   ├── loop.py                 # session loop (rounds, phases, days)
 │   │   ├── context.py              # prompt/session assembly; no backend truncation or summarisation
-│   │   ├── orchestrator.py         # N seeds × M models, concurrency, resume
+│   │   ├── orchestrator.py         # one season seed × M models, concurrency, resume
 │   │   └── results.py              # result schema, aggregation, leaderboard JSON
 │   ├── drivers/                    # rule-based lifecycle drivers (14) — validation only
 │   └── cli.py                      # `farmbench` command (typer)
@@ -347,12 +347,12 @@ Requirements:
 | Component | Requirement |
 |---|---|
 | Provider adapters | Anthropic, OpenAI-compatible (covers OpenRouter and local servers), and a `scripted` adapter for drivers. Each adapter normalises tool-calling to the internal `ToolCall`/`ToolResult` types and reports token usage and latency |
-| Session loop | Per [01](01-game-loop.md) and [03](03-agent-protocol.md): briefing → up to 6 rounds per phase → reflection rounds at day end; stops on bankruptcy, selected horizon, explicit agent failure, or fatal engine/harness error |
+| Session loop | Per [01](01-game-loop.md) and [03](03-agent-protocol.md): briefing → up to 6 rounds per phase → reflection rounds at day end; the initial leaderboard stops on bankruptcy, Day 365, explicit agent failure, or fatal engine/harness error; checkpoint year-end state for continuation |
 | Context policy | Identical session structure for all models: fresh conversation each day, containing the system prompt, complete Knowledge Base, current briefing, and the current day's transcript. The backend imposes no token/context budget and performs no truncation or summarisation. The agent is responsible for managing context; provider context overflow or inability to complete is recorded as an agent failure |
-| Retries | Network/5xx/timeouts retried with the same `request_id`; malformed model output counts as a failed round (no free retry); policy documented in the system prompt |
-| Budgets | No benchmark-imposed token, context, wall-time, or cost cap. Record provider-reported usage and wall time in `run_meta`; an agent/provider inability to continue is recorded as an explicit failure |
-| Orchestrator | N seeds × M models × K configs; bounded concurrency; resumable (skips completed run IDs, resumes in-progress runs from last checkpoint); per-provider rate limits |
-| Results | Per-run score card JSON validated against the declared schema; aggregation uses the pre-registered statistic and uncertainty analysis per [11](11-scoring.md) and [23](23-benchmark-validity-and-evaluation-protocol.md) |
+| Retries | Documented API/rate-limit/infrastructure faults invalidate an attempt and restart the full run on the same seed; agent stalls are explicit failures, not empty phases. Idempotent request retries must not repeat mutations |
+| Budgets | No overall run-level token, context, wall-time, or cost cap. The fixed ten-minute per-response deadline is an operational stall rule, not a thinking budget. Record provider-reported usage and wall time in `run_meta`; an agent inability to continue is an explicit failure |
+| Orchestrator | Official season: one seed × M models on `standard`; internal experiments may run other configs. Bounded concurrency; resume only after documented infrastructure faults; per-provider rate limits |
+| Results | Per-run score card JSON validated against the declared schema; rank completed runs by terminal farm net worth, with profit, profitability and outcome status, per [11](11-scoring.md) and [23](23-benchmark-validity-and-evaluation-protocol.md) |
 | Reproducibility record | `run_meta` stores provider/model snapshot, sampling parameters, adapter/build identity, prompt hash, catalog/rules hashes, engine build hash, and image digest |
 | Leakage guard | Harness refuses to start if the agent token can reach operator routes (startup self-test) |
 | Safety | The agent has no tool for arbitrary code, network, or filesystem; the only channel is the tool API |
@@ -415,7 +415,7 @@ The `sim` container has no outbound network access in eval deployments (`interna
 | Replay | run → bundle → replay → identical hash chain | exact |
 | API contract | schemathesis against `/openapi.json` | no 5xx, schema conformance |
 | Doc drift | tool registry vs 03; openapi export vs committed | zero diffs |
-| Economic sanity | scripted drivers across a declared calibration sample: margin bands, no unbounded arbitrage, no dominant exploit | sample and bands documented separately from evaluation power analysis; see [11](11-scoring.md) and [13](13-content-catalogs.md) |
+| Economic sanity | scripted drivers across declared internal calibration runs: margin bands, no unbounded arbitrage, no dominant exploit | calibration samples are separate from the single-seed leaderboard; see [11](11-scoring.md) and [13](13-content-catalogs.md) |
 | Performance | budgets in §4.7 | within 2× |
 | Container | build, run read-only, run one scripted day via HTTP | passes |
 | Security | `pip-audit`, `bandit` on `api/` and `harness/`, secret scan | no high findings |

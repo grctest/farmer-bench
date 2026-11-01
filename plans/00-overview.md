@@ -8,7 +8,7 @@
 
 ## What This Benchmark Is
 
-FarmBench is an AI benchmark in which an autonomous language-model agent runs a working farm over one or more simulated crop years. The agent starts with capital and an empty shed, and must make every decision itself: what to plant, which land to take, how to feed and breed livestock, when to harvest, when to sell, how to hedge, whom to hire, and how to survive the weather.
+FarmBench is an AI benchmark in which an autonomous language-model agent runs a working farm. The initial official leaderboard evaluates one 365-day crop year; the engine saves a complete year-end state that can be continued into later years. Every model starts from the same farm position defined by the season configuration (the current starting-position figures remain provisional) and must make every decision itself: what to plant, which land to take, how to feed and breed livestock, when to harvest, when to sell, how to hedge, whom to hire, and how to survive the weather.
 
 It is the farming equivalent of FoodTruck Bench — same genre (long-horizon business/agentic simulation, deterministic seed-based world, leaderboard by net worth) — but scaled to a year-scale, four-phase-per-day agricultural operation with the ability to continue across year boundaries.
 
@@ -41,11 +41,11 @@ Farming is also *cheap to simulate*: it is well documented in real agronomy — 
 
 ## Core Design Principles
 
-1. **Deterministic world, explicit rules.** Same seed ⇒ same weather, events, market path, and NPC rolls. The rules and scoring-relevant formulas must be specified precisely enough to reproduce a run. Whether the source code and evaluation seeds are published is undecided and is not a substitute for benchmark validity.
-2. **Identical conditions for every model.** Same system prompt, same tools, same starting state, same seeds for every model under evaluation. No prompt tuning, no hints, no human intervention mid-run.
+1. **Deterministic world, explicit rules.** Same seed ⇒ same weather, events, market path, and NPC rolls. The simulation and scoring rules are open source. Official leaderboard runs use an operator-controlled secret seed, shared by every model in that leaderboard season; seed secrecy supplements a tool-only execution boundary and is not claimed to make the benchmark cheat-proof.
+2. **Identical conditions for every model.** Same system prompt, tools, starting state, and season seed for every model in that season. Each model gets one valid run; no prompt tuning, hints, or human intervention mid-run. A new season uses a new seed.
 3. **Structured actions, unstructured memory.** All world-changing operations are validated JSON tool calls (Pydantic-checked); the agent's own notes are free text — a Knowledge Base it builds itself, exactly as in FoodTruck Bench.
 4. **Agent-managed memory and context.** Each day begins with a fresh conversation containing the system prompt, persistent Knowledge Base, and briefing. The benchmark does not impose context limits or silently truncate information; agents are responsible for managing their own context and memory.
-5. **The agent doesn't know the finish line.** No countdown, no "days remaining." The farm behaves as if it goes on forever; the harness stops at the selected evaluation horizon, which may span multiple crop years.
+5. **The agent doesn't know the finish line.** No countdown, no "days remaining." The farm behaves as if it continues; the initial leaderboard records the state after Day 365, and the engine can continue from that saved state when instructed.
 6. **Failure is data.** Bankruptcy, collapse, and ruin are valid, recorded outcomes — included on the leaderboard. They are often the most informative runs.
 7. **Scripted agents are for lifecycle testing, not leaderboard floors.** Simple rule-based drivers exist to exercise the selected multi-year horizon cheaply (no tokens) and regression-test the engine — not as a published "beat the script" bar. The leaderboard ranks AI models against each other.
 8. **Full audit trail.** Every run produces day logs, checkpoints, conversation history, and metadata so any result can be replayed decision-by-decision.
@@ -54,7 +54,7 @@ Farming is also *cheap to simulate*: it is well documented in real agronomy — 
 
 ## Planned System Scope
 
-**Everything — crops, livestock, and bees** (forestry remains excluded because timber is a multi-decade asset), over **one or more crop years** with **four phases per day**. The first evaluation horizon may be one year; the engine and state model must support continuation across year boundaries.
+**Everything — crops, livestock, and bees** (forestry remains excluded because timber is a multi-decade asset), over a **365-day initial evaluation** with **four phases per day**. The engine saves and supports continuation across year boundaries. Do not exclude a crop solely because establishment, harvest, or returns span more than one year; score the farm at the stated horizon and let the agent bear the associated risk.
 
 - **Crops:** seasonal planting → growth (GDD-driven, daily quality integral) → harvest via multi-day work orders → storage/sale, with annual soil stewardship effects that persist across years.
 - **Livestock:** per-tick feeding, health, breeding, products (eggs/milk/wool/meat), processing logistics — events (lambing, disease) can fire any tick.
@@ -69,23 +69,20 @@ Other potential extensions include multi-agent teams, human leaderboard parity t
 
 | Dimension | FoodTruck Bench | FarmBench (planned) |
 |---|---|---|
-| Duration | 30 days | One or more crop years; evaluation horizon to be determined |
+| Duration | 30 days | 365 days for the initial official leaderboard; year-end state is resumable |
 | Daily structure | Morning decide → simulate → reflect (3 steps) | 4 phases/day = 3 interactive phases (Morning, Afternoon, Evening) plus a non-interactive Night tick (time blocks, not activity menus); world ticks at every phase end, Night included |
 | Starting capital | $2,000 | $100,000 (provisional) |
-| Primary metric | Net worth (cash + inventory) | Net asset value (NAV) |
+| Primary metric | Net worth (cash + inventory) | Terminal farm net worth (cash + conservatively valued assets − debts/obligations) |
 | Demand model | 12-factor multiplicative | Commodity price + livestock product model (full rule details to be specified) |
-| Determinism | Seed-based (default 42) | Seeded named RNG streams; publication policy undecided |
-| Engine / seeds | Closed source | Publication policy undecided |
+| Determinism | Same seed/weather/events per comparison | Open-source rules and engine; a new operator-held secret seed is shared by all models each leaderboard season |
 | Tools | 34 + 5 reflection | ~100 rows / ~96 names (see 03-agent-protocol) |
 | Memory | Knowledge Base (scratchpad + KV + rolling records) | Same pattern, farm-flavored |
-| Runs per model | 5 | Determined by power/precision analysis; report per-run outcomes |
+| Runs per model | One valid 365-day run on the common season seed; no cross-seed averaging |
 | Baseline | Rule-based scripted agent (floor) | **No published baseline** — rule-based drivers used internally only for engine lifecycle/regression testing |
 
-## Openness Policy (Open Decision)
+## Official Evaluation Boundary
 
-Whether to publish engine source, evaluation seeds, or both remains undecided. The benchmark must not depend on source or seed secrecy for its validity.
-
-The evaluation protocol must state the chosen policy and its limits. Rules, scoring formulas, and run evidence need sufficient publication or independent verification for the claims actually made.
+The simulation source, rules, tools, and demo scenarios are open source. Official evaluation is operator-run with provider credentials controlled by the operator; the agent receives only the published tool interface, not shell, filesystem, or arbitrary network access to the runner. One secret seed is selected per leaderboard season and shared across models for that season; new seasons use new seeds. Keep the seed private in public artifacts while preserving it for authorized replay/audit. This reduces scenario memorization but does not make an open simulator cheat-proof; document this limitation.
 
 ## What We Are Explicitly Not
 
@@ -96,10 +93,10 @@ The evaluation protocol must state the chosen policy and its limits. Rules, scor
 
 ## Success Criteria for the Planned Benchmark
 
-1. A sample size justified by the evaluation protocol produces materially different but fair runs (no seed is a guaranteed win/loss).
-2. Frontier models separate meaningfully from weaker models across the season.
+1. Every model in a leaderboard season receives the same deterministic world and starting position.
+2. The one-year season produces a useful, directly comparable result; publish it as performance on that season's configuration, not as a statistically general result across all possible years.
 3. Runs are replayable bit-for-bit from checkpoints (validated by internal lifecycle-test drivers, which also confirm every subsystem reaches end-of-year without deadlock on all golden seeds).
-4. Cost per full run is tractable (target: an order of magnitude above FoodTruck per run, offset by budgeting fewer repeats in early seasons).
+4. Cost per full run is tractable and reported; model reasoning is not artificially capped to force a result.
 5. No model can trivially "game" the loop (e.g., by never engaging a subsystem) without a NAV penalty — verified by the lifecycle drivers.
 
 ---

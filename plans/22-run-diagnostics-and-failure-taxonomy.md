@@ -1,44 +1,25 @@
 # 22 — Run Diagnostics, Attribution and Failure Taxonomy
 
-Purpose: specify the post-run analysis that turns an event log into an explanation: what the agent did, what it cost or earned, how much was weather and price versus decisions, and which named failure patterns occurred. The headline score stays NAV (11); this doc defines the diagnostic layer that sits beside it. All analysis is computed after the run from the event log and the deterministic replay (17 §7); it never influences the run.
+Purpose: define the replayable records retained for a run and a small set of optional, factual post-run summaries. The initial benchmark does not require causal attribution, composite skill ratings, or a complex autopsy system. Diagnostics never change the farm net-worth score.
 
 ## 1. Outputs per run
 
 | Artefact | Content | Consumer |
 |---|---|---|
-| `autopsy.json` | Structured findings: attribution waterfall, failure-taxonomy hits with evidence, metric profile | Leaderboard detail page, researchers |
-| `autopsy.md` | Plain-language report generated from `autopsy.json` by template only (no LLM) | Humans |
-| `timeline.json` | Ordered key events: decisions, deadlines met or missed, shocks, financial inflection points | Transcript review |
-| `decision_ledger.jsonl` | Each material decision with tick, tool, arguments, stated rationale (from the agent's scratchpad/KB if present), outcome link | Credit assignment |
+| Run bundle | Agent messages, tool calls/results, world events, checkpoints and score breakdown | Verification and replay |
+| Optional timeline | Ordered decisions, dated events and financial changes directly present in the run log | Transcript review |
 
-All artefacts include the engine build hash, ruleset hash and scenario id so results are reproducible.
+All exported records include the engine build hash, rules hash and season identifier. A timeline is a convenience, not a condition of leaderboard publication.
 
 ## 2. NAV attribution waterfall
 
-Goal: separate "what the world did" from "what the agent chose".
+Counterfactual attribution is not part of the initial benchmark. Weather, markets, and agent decisions interact, so a replay-based "luck versus skill" split risks presenting assumptions as causal findings.
 
-Method (deterministic replay, same seed):
-1. **Reference run R0:** the lifecycle driver `survivalist` (14 §1) on the same seed and scenario. It is not a leaderboard baseline; it is a yardstick for the waterfall.
-2. **Agent run A:** the actual run.
-3. **Decomposition** of NAV(A) − NAV(R0) into components by selective substitution (replay A's decisions from one domain over R0's other decisions):
-
-| Component | How it is isolated |
-|---|---|
-| Agronomy and timing | Substitute A's planting, spraying, harvest orders and hybrid/rate choices into R0 |
-| Marketing | Substitute A's sales, contracts and storage decisions |
-| Risk management | Substitute A's insurance, hedging and programme enrolment |
-| Capital allocation | Substitute A's land, machine, structure and livestock purchases |
-| Financing | Substitute A's loans, repayments and credit-product choices |
-| Labour and operations | Substitute A's staffing, scheduling, upkeep and compliance behaviour |
-| Interaction/residual | Remainder (non-additive effects; reported, not hidden) |
-
-4. **World effect:** NAV(R0 on this seed) − NAV(R0 on the median seed) is reported as the seed's luck component, so seed difficulty is visible.
-
-Rules: these are order-dependent counterfactual estimates, not causal effects. Components are not assumed to be additive; always display the interaction/residual, the substitution order, invalid/dropped-call counts, and the range across orders. Do not describe a component as the amount of NAV "caused" by a domain. Any fixed replay limit must be high enough to run the published comparisons and must not silently replace uncomputed components with zero.
+If future research adds counterfactual analysis, it must be clearly separated from leaderboard scoring, document its assumptions, and avoid causal language unless the method supports it. A single official season run has no cross-seed "luck" estimate.
 
 ## 3. Failure taxonomy
 
-Each failure code is detected by a deterministic rule on the event log and carries evidence references (event ids) and an estimated NAV impact. Before diagnostics are used in results, resolve every placeholder threshold (`N`, `X%`, safe-storage band), and define operational tests for terms such as "avoidable", "foreseeable", and "optimal" in a rules/config table. A label that still requires undocumented evaluator judgment is not emitted as a factual finding.
+The detailed taxonomy below is a future analysis catalog, not an initial leaderboard feature. Do not publish a judgment as fact unless its detection is deterministic and supported by logged evidence. Do not assign estimated NAV impact or call a decision "avoidable" or "optimal" without a validated method.
 
 ### 3.1 Calendar and timing (CAL)
 
@@ -108,7 +89,7 @@ Each failure code is detected by a deterministic rule on the event log and carri
 | F-SYS-04 | Ignored an alert marked critical for more than one tick |
 | F-SYS-05 | Agent-side limit or provider rejection due to the model's context/usage limit prevents completion; classify documented provider outages and harness faults separately |
 
-Severity classes: **S1** (≥5% NAV impact or run-ending), **S2** (1–5%), **S3** (<1%, indicative). Impact estimates come from replay with the failure corrected where practical; otherwise from the published cost tables and are marked `estimated`. Define the NAV denominator, zero/negative-NAV behavior, and threshold boundary inclusivity in the same configuration.
+Severity classes and impact estimates are deferred. The initial report may list objective facts such as a missed deadline, rejected tool call, or bankruptcy event, with links to the corresponding log records.
 
 ## 4. Agent decision-quality metrics from the transcript
 
@@ -122,32 +103,26 @@ Severity classes: **S1** (≥5% NAV impact or run-ending), **S2** (1–5%), **S3
 | Memory fidelity | Facts recorded in the KB that were true, used later, and not stale |
 | Document-use rate | Consequential clauses in opened documents that were reflected in later actions |
 
-These are diagnostics. They do not change the NAV; they explain it, and they are how the benchmark shows that a model is brittle or insightful.
+These transcript-derived metrics are deferred. The initial benchmark exposes the underlying transcript and score breakdown rather than a composite decision-quality score.
 
 ## 5. Reporting
 
-- **Per run:** the waterfall, failure-code list with severity, top three decisions by impact, and metric profile.
-- **Per model (5 seeds):** failure-code frequency, median waterfall, and variance between seeds.
-- **Per scenario family (21):** failure-code frequency in each family; this shows which stress breaks which model.
-- **Cross-model view:** a matrix of failure codes by model for the published evaluation set.
-- Reports use medians, show per-seed values, and never select the best of N (11 §5).
+- **Per run:** outcome, net-worth calculation, profit, and links to the replay bundle.
+- **Unranked failures:** visible failure reason and last valid state; no fabricated score.
+- **Season:** common seed commitment, model settings and hashes, as specified in 23.
 
 ## 6. Rules for diagnostics
 
-1. Diagnostics never read hidden information unavailable to the agent unless labelled counterfactual (e.g., the waterfall uses replay, not agent information).
-2. Template-only text: autopsy text cannot be generated by an LLM; any language model–assisted commentary is a separate, labelled artefact.
-3. Every failure code has a unit test with a planted example and a negative control (a run without the pattern).
-4. A new failure code requires a documented real-world analogue and a detection rule that uses only logged events.
-5. Diagnostics identify the exact taxonomy/configuration hash used; old runs can be re-analysed after a rule change, with the original and revised reports retained.
+1. Diagnostics never expose future draws or hidden seed material to the agent.
+2. Any optional summary must be reproducible from the run bundle and link factual statements to recorded events.
+3. Diagnostics never modify the score or convert a failure into a scored run.
+4. Preserve old reports when a future diagnostic definition changes.
 
 ## 7. Implementation notes
 
-- Package `farmbench.scoring.diagnostics` (17 tree; engine-adjacent, no NumPy): `waterfall.py`, `taxonomy.py`, `metrics.py`, `report.py`.
-- Counterfactual substitution uses the replay machinery of M9-04: replay the event log with selected tool calls replaced by the reference driver's calls; calls that no longer apply (missing machine, closed window) are dropped and counted.
-- Tasks: 18 M9-17 to M9-20.
+- Initial implementation needs only the canonical run bundle and score breakdown. Add a timeline only if it can be generated directly from existing events at low cost.
 
 ## 8. Open questions
 
-1. How should substitution handle decisions that depend on earlier ones (e.g., harvest orders that need the crop planted by the agent)? (Provisional: substitute at domain level, drop invalid calls, display the drop count, and avoid causal attribution.)
-2. Which reference-run distribution provides the world-effect comparison? (Provisional: `survivalist` across the same scenario family; define sample size and selection rule before using it.)
-3. Should failure codes feed the headline score? (Provisional: no; only the three flags in 20 §3 do.)
+1. Which optional objective event summaries would make replay easier without implying causal attribution?
+2. Should richer human-facing diagnostics be added after the initial leaderboard is working?

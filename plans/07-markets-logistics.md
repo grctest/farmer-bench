@@ -31,7 +31,7 @@ spot_price(crop, day) = base_price(crop)
 
 ### Price series & trend
 
-The walk is seeded per run — models face *different* market luck across the 5 seeds. Trend component has momentum windows (a week-long rally) so "held 5 days longer" can pay or punish; the black-swan catalog includes sudden crashes/spikes (e.g., "export corridor closed: −12% corn, 6-day window").
+The exogenous walk is seeded per season — every model on that season's leaderboard faces the same base market path and shocks, while a later season uses a new seed. Agent-specific volume and market impact still affect local quotes according to the published rules. Trend component has momentum windows (a week-long rally) so "held 5 days longer" can pay or punish; the black-swan catalog includes sudden crashes/spikes (e.g., "export corridor closed: −12% corn, 6-day window").
 
 ---
 

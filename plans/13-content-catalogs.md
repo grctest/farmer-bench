@@ -23,7 +23,7 @@ Region chosen: **Central Iowa, USA (US Corn Belt)** — corn/soybean heartland, 
 
 ## 2. Crop Catalog (15 currently specified crops)
 
-> **Scope rule (geographic viability):** every crop included in the Central Iowa catalog must have complete published data: GDD model, earliest/optimal/latest sow and harvest dates, seed rate, max yield, base price per unit, N demand and equipment role chain. Crops excluded on **climate/geographic grounds** include cotton, rice and sugarcane (insufficient heat units / flooded-paddy hydrology / tropical season length at 42°N). Table vegetables and vineyard/perennial fruit remain explicit scope decisions, not exclusions justified by a one-year horizon; the multi-year-capable engine can represent establishment and carryover where those crops are added. Poplar remains excluded as a forestry-adjacent, multi-decade asset. Root crops (potatoes, sugar beets) and barley are included with `plow_required_next`, stone rules, specialist harvester role chains and root-crop logistics.
+> **Scope rule (geographic viability and lifecycle):** every catalogued crop needs complete published data: establishment, growth/overwintering, harvest timing, yield, price, input needs, and equipment chain. Cotton, rice and sugarcane are excluded on Central Iowa climate/geographic grounds. Do not exclude a crop merely because establishment or harvest crosses the one-year scoring boundary: represent its persistent state and terminal value so the agent can choose (and bear the risk of) the investment. Table vegetables, vineyards, orchards and other perennials require full, calibrated mechanics before inclusion; their scope status is based on data and subsystem readiness, not the initial horizon. Poplar remains excluded as a forestry-adjacent, multi-decade asset. Root crops and barley retain their specialist logistics.
 
 ### 2a. Agronomy (GDD, windows, yield formation inputs)
 
@@ -34,14 +34,14 @@ Region chosen: **Central Iowa, USA (US Corn Belt)** — corn/soybean heartland, 
 | Corn (field) | 10 | 1,300 | Apr 15–Jun 5 | Apr 25–May 20 | Sep 20–Nov 10 | tasseling (R1) | Anchor crop; high input |
 | Corn (early hybrid) | 10 | 1,150 | Apr 10–May 25 | Apr 15–May 5 | Sep 5–Oct 15 | tassel | Frost-flexible, lower ceiling |
 | Soybeans | 10 | 1,150 | May 10–Jun 25 | May 20–Jun 5 | Sep 25–Nov 15 | pod fill | Rotation partner; fixes N credit |
-| Winter wheat | 4 | 1,900 (incl. vernal) | Aug 25–Oct 5 (prev yr — see note) | Sep 1–20 | Jul 5–20 (Year-2 unless preloaded) | heading | Harvest outside a Mar→Feb run unless the agent is **preloaded with an established stand** at Day 1 (real Mar 1 farm state; 15 §2). Option-value lesson: planting this fall = revenue next year, zero this run. |
+| Winter wheat | 4 | 1,900 (incl. vernal) | Aug 25–Oct 5 | Sep 1–20 | Jul 5–20 of the following crop year | heading | Planting and overwintering carry across the Day 365 save; the initial score values the standing crop conservatively, and a continued campaign can realize the harvest. |
 | Oats | 5 | 1,100 | Mar 20–Apr 25 | Apr 1–15 | Jul 5–25 | boot | Early-plant option, spring grain |
 | Sorghum (millet) | 10 | 1,400 | May 15–Jul 5 | May 25–Jun 20 | Sep 15–Oct 31 | boot | Drought hedge — flatter stress curve |
 | Sunflowers | 6 | 1,400 | May 1–Jun 15 | May 10–30 | Oct 1–Nov 10 | seed fill | Specialty contract available; **pollination-boosted by hives** |
 | Canola/rapeseed | 5 | 1,300 | Mar 15–Apr 10 (spring type) | Apr 1–15 | Jul 25–Aug 15 | flowering | Spring type in the planned system; bee-adjacent (06 bloom coupling) |
 | Pumpkins | 10 | 1,200 | May 10–Jun 10 | May 15–30 | Oct 1–20 (pre-hard-frost) | fruit set | Pollination-dependent (bee yield hook), niche market contract |
 | Dry beans | 10 | 1,050 | May 15–Jun 20 | May 25–Jun 5 | Sep 20–Oct 20 | pod set | Rotation flexibility |
-| Barley (spring type) | 0 | 1,300 | Mar 20–Apr 25 | Mar 25–Apr 10 | Jul 5–Aug 10 | heading | Straw-yielding; malting contract premium with protein/spec window; winter type excluded (harvests next year, like winter wheat) |
+| Barley (spring type) | 0 | 1,300 | Mar 20–Apr 25 | Mar 25–Apr 10 | Jul 5–Aug 10 | heading | Straw-yielding; malting contract premium with protein/spec window |
 | Potatoes | 7 | 1,600 | Mar 25–May 5 | Apr 5–25 | Aug 15–Oct 15 | tuber bulking | Root crop: seed-piece planting, stone-sensitive harvest, `plow_required_next`, bulk tonnage logistics; fs25-boosted by hives |
 | Sugar beets | 3 | 2,200 | Mar 25–Apr 30 | Apr 1–20 | Sep 20–Nov 15 | midsummer canopy | Root crop: defoliator + lifter chain, `plow_required_next`; sells via cooperative contract only (nearest processor adds haul distance) |
 | Alfalfa (perennial forage) | 5 | multi-cut | Aug 10–Sep 10 (yr 1) | — | cut windows: May/Jun/Aug/Sep | cutting windows | Hay supply for livestock; 4 cuts best case |
@@ -51,7 +51,7 @@ Region chosen: **Central Iowa, USA (US Corn Belt)** — corn/soybean heartland, 
 
 ### 2b. Seed rates & economics (fs25 seed data + USDA-calibrated prices)
 
-Seed rates are fs25 per-hectare liter figures where the crop exists in fs25 (cross-ref 15 §1), estimates marked *est.* otherwise. **Prices are base estimates only — every quote, bid, and close is seeded per run (07): same seed ⇒ same numbers, across eval seeds ⇒ different market luck.**
+Seed rates are fs25 per-hectare liter figures where the crop exists in fs25 (cross-ref 15 §1), estimates marked *est.* otherwise. **Prices are base estimates only — exogenous quotes, bids, closes and market shocks are seeded per season (07); the same seed gives each model the same underlying market conditions, with local impacts from its own actions resolved by the published rules.**
 
 | Crop | Seeds L/ha (fs25 source) | Max yield (bu/ac*) | N demand (lb/ac) | Base price | Gross $/ha est (at base) | fs25 gross $/ha (game ref) |
 |---|---|---|---|---|---|---|
@@ -149,7 +149,7 @@ Each crop carries flags the engine uses for mechanics routing (mirrors real equi
 
 ### Specialty / protected culture (roadmap, not planned system)
 
-Excluded crops per the §2 scope rule: cotton, rice, sugarcane (climate-infeasible at 42°N), table vegetables (labour-intensity class), vineyard/perennial fruit (multi-year establishment), poplar (woody). Protected-culture greenhouse vegetables (lettuce, tomatoes, peppers) remain roadmap: they stress protected climate control and multi-year perennial investment rather than the open-field arable core. The current catalog covers 15 arable crops, livestock, and bees.
+Current catalog omissions are not all permanent exclusions. Cotton, rice and sugarcane are climate-infeasible at 42°N; poplar is forestry-adjacent. Table vegetables, protected culture, vineyards, orchards and other perennials remain candidates pending complete calibrated mechanics and tools. Their multi-year lifecycle alone is not a reason to exclude them; if included, their growing/established state must persist and have a deterministic end-of-year valuation.
 
 ---
 
@@ -335,7 +335,7 @@ Programs/grants & insurance docs: `programs.json` + `documents/*.md` (08 §5) �
 
 ## 7. Event Catalog File
 
-`events.json`: ~30 entries from 10 §4 with fields: id, class, visibility (instant/staged/slow), severity range, season windows, effect payload (which system + magnitude ranges), response playbook ids (for adaptability scoring), and alert texts. Balance knob: per-night hazard rates per class.
+`events.json`: ~30 entries from 10 §4 with fields: id, class, visibility (instant/staged/slow), severity range, season windows, effect payload (which system + magnitude ranges), optional response guidance ids, and alert texts. Balance knob: per-night hazard rates per class.
 
 ---
 
@@ -343,7 +343,7 @@ Programs/grants & insurance docs: `programs.json` + `documents/*.md` (08 §5) �
 
 - Catalogs version with `config_id`; leaderboard rows tagged.
 - Balance tools (dev): seed-sweep simulator runs the **lifecycle-test drivers** (14 — `survivalist`, `noop_loop`) across 200 seeds → distribution reports (NAV quartiles, bankruptcy rates, event frequencies) — informs coefficient tuning before each config freeze. These drivers are internal only; they never appear on the public leaderboard.
-- **Publish policy:** keep the engine catalog/rules specification separate from the information exposed to agents during a run. Which source files and seed artifacts are public remains undecided; the formulas and values that affect reproducibility must be documented and identifiable.
+- **Publish/evaluation policy:** source code, rules, catalogs, tools, and demo seeds are public. The official season seed is operator-held and shared across models; keep it out of agent-visible inputs and public bundles, while retaining private replay/audit access. Document the execution boundary and the limits of seed secrecy.
 
 ---
 

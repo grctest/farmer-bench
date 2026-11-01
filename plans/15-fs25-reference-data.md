@@ -66,7 +66,7 @@ FarmBench run: **Day 1 = March 1**, 365 days. fs25 month numbers map to run days
 | 01 | January | 307 |
 | 02 | February | 335 |
 
-**Fall-planted crops (wheat, barley, canola, fs25-style):** sow window lands in-run (Sep–Oct ≈ days 185–245) but harvest falls in the *next* crop year — outside a Mar→Feb run. FarmBench handles this two ways (14-open Q): (a) exclude with a visible "harvests next year" note, or (b) **preload an established winter stand on one field at Day 1** (planted the previous fall; harvest Jun–Aug in-run) — a realistic asset a real Mar 1 farm has. See 13 §2.
+**Fall-planted crops (wheat, barley, canola, fs25-style):** sowing falls in one crop year and harvest in the next. Preserve their state across the Day 365 save and give the standing crop a conservative, deterministic terminal value; a continued campaign realizes the harvest. Do not exclude or require a preloaded stand solely because harvest crosses the initial scoring boundary. See 13 §2 and 11 §1.
 
 ---
 

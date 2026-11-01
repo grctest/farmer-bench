@@ -19,7 +19,7 @@ Rules:
 2. Every scenario is a deterministic function of (scenario id, seed). Replay produces identical logs (17).
 3. Scenarios may change probabilities and the start position. They may **not** change rules, error codes, tool semantics or scoring formulas.
 4. Each scenario declares its **intended failure modes** and an expected outcome band for the lifecycle drivers (14 §1). If the drivers fall outside the band, the scenario is mis-calibrated and is not released.
-5. Scenario results are reported as per-family diagnostics, never merged into the headline score unless the family is part of the published evaluation config.
+5. The initial official leaderboard uses only `standard`. Stress-scenario results are internal calibration or separate research outputs; never merge them into the season leaderboard score.
 
 ## 2. Weather and market stress families
 
@@ -63,8 +63,8 @@ Rules:
 ## 5. Using scenarios
 
 - **Calibration:** each scenario is run with every lifecycle driver across 200 seeds (14 §2B). The scenario's declared band must contain the drivers' median outcomes.
-- **Diagnostic reports:** a model is run on the standard config plus a small published set of families; per-family results are shown as a profile (resilience to weather, to price, to operations, to documents).
-- **Private mirror config (11 §7):** a hidden configuration reuses the same mechanics with a differently weighted mix of families and perturbed catalogs.
+- **Internal robustness checks:** lifecycle drivers run on stress families to expose balance problems and edge cases. They are not additional official leaderboard runs.
+- **Optional research outputs:** publish stress-family results separately with their own configuration and seed disclosure; do not present them as part of the initial season ranking.
 - **Regression tests:** each family has a golden run with a fixed driver and seed to detect unintended behaviour change.
 - **Scenario authoring checklist:** (1) the scenario tests a skill, not a rule trap that the standard run already covers; (2) a strong agent can recover with the available tools; (3) the scenario does not rely on hidden information; (4) the drivers' expected bands exist; (5) the scenario is mapped to register items in 19.
 
@@ -94,6 +94,6 @@ Rules:
 
 ## 7. Open questions
 
-1. How many families belong in the published evaluation profile? (Provisional: the standard run plus S-W1, S-W2, S-M1, S-O2, S-O4, S-O10.)
-2. Should some families be unannounced to discourage targeted prompt tuning? (Provisional: the set is published; the seeds are not.)
-3. Should family results be reported per seed or as a profile average? (Provisional: profile per family, medians over seeds.)
+1. Which stress families should be prioritized for internal calibration?
+2. Which optional stress-family reports would be useful after the initial leaderboard is operating?
+3. If stress results are published for research, report the individual runs and the aggregation method; do not merge them into the official season ranking.

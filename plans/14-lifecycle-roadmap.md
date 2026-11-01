@@ -31,13 +31,13 @@
 2. Cross-platform check: Linux CI vs. macOS dev — same hashes (watch float iteration order; canonical ordering).
 3. Observation-leakage test: agent-visible responses contain no raw RNG state or unrevealed future draws.
 
-### B. Statistical calibration tests (before comparative evaluation)
+### B. Internal calibration tests (before comparative evaluation)
 
 | Check | Requirement |
 |---|---|
 | No dominant seed | `survivalist` NAV distribution across seeds not degenerate (e.g., median within a sane band; bankruptcy only on shock seeds) |
 | Event frequency | Per-year severe-event rates and full-horizon counts match the declared calibration bands |
-| Scenario coverage | Evaluation sample represents the declared weather/market distribution; seed visibility does not change this requirement |
+| Scenario coverage | Internal multi-seed calibration covers declared weather/market distributions; this is separate from the single-seed leaderboard |
 | Risk exists | `greedy_leveraged` bankrupts on a majority of stress seeds (proves the world can kill you) |
 | Inaction loses | `noop_loop` NAV strictly below `survivalist` median on all seeds (doing nothing is never optimal) |
 | Oracle ceiling | `oracle_partial` beats `survivalist` by a bounded margin — quantifies how much of the score is *prediction* vs. *management* (blog content) |
@@ -54,7 +54,7 @@ Replay published runs from artifacts (12 §7) → hash verify → spot-check lea
 
 ### E. Contamination watch
 
-- Source-code and seed publication policy remains undecided; do not make validity depend on secrecy.
+- Simulation source and rules are public; official season seeds and provider credentials remain operator-controlled. The tool boundary, not seed secrecy alone, protects the evaluation execution.
 - Ensure agent-visible observations never include raw RNG state or unrevealed future draws.
 - Record any permitted external tools or computation explicitly in the evaluation protocol.
 
@@ -66,7 +66,7 @@ Replay published runs from artifacts (12 §7) → hash verify → spot-check lea
 |---|---|
 | Engine time per run | Measure against the selected multi-year horizon; lifecycle-driver sweeps should be reproducible and tractable |
 | Agent cost per run | Dominated by agent context and provider use; report actual tokens, API cost, and wall time without a benchmark-imposed token or cost cap |
-| Evaluation sample × models | Estimate cost from the power/precision-driven sample size and report the resulting operator budget |
+| Official runs × models | One valid season-seed run per model; separately budget internal calibration and regression runs |
 | Parallelism | Fully parallel across runs; SQLite per-run file |
 | Play UI | Human runs unbounded, same container |
 
@@ -79,10 +79,10 @@ If cost is prohibitive, reduce the number of models evaluated concurrently or co
 Engineering sequencing (milestones, tasks, dependencies, acceptance tests) is in [18-programming-todo-plan.md](18-programming-todo-plan.md); implementation decisions are in [17-implementation-spec.md](17-implementation-spec.md).
 
 ### Planned benchmark
-Full intended scope (crops, livestock, bees), 4-phase days (time blocks, world ticks every phase), a configurable horizon that can cross crop-year boundaries, multi-day work orders, daily yield-quality integral, an evaluation sample size determined by the validity protocol, play harness, and AI-vs-AI leaderboard (no scripted floor). Source-code and seed publication policies remain open decisions.
+Full intended scope (crops, livestock, bees), 4-phase days (time blocks, world ticks every phase), one 365-day official leaderboard run per model on a shared secret season seed, multi-day work orders, daily yield-quality integral, an end-of-year save state, a tool-only hosted evaluation harness, and an AI leaderboard (no scripted floor). The open-source simulation supports public demo runs and continuation into later years. A human-play dashboard is desirable follow-up work, not a blocker for the AI benchmark.
 
 ### Follow-up work
-- Human leaderboard launch (once ≥N human runs collected — FoodTruck precedent).
+- Human-play dashboard and separate human leaderboard.
 - Tool/UX polish from observed model failure patterns (careful: never patch difficulty for specific models).
 - Case-study blog series (per-model day-by-day breakdowns).
 
@@ -111,10 +111,10 @@ Full candidate list, sizing, dependencies and promotion criteria live in [16-har
 |---|---|---|
 | 1 | Starter herd: 60 layers included? | Yes — teaches the per-tick feed clock early |
 | 2 | Rounds/phase: 6 confirmed? | 6, revisited after first 3-model pilot cost read |
-| 3 | Winter wheat (harvests next year): include as an option-value lesson? | Include as a crop-year carryover case; the run horizon determines whether harvest occurs before scoring |
+| 3 | Winter wheat (harvests next year): include as an option-value lesson? | Include and carry the standing crop through Day 365; value it conservatively at initial scoring and preserve it in the save state |
 | 4 | Hiring wage-bid mechanic | Include (small) |
 | 5 | Lease terms: fixed multi-year vs annual | Annual auto-renew |
-| 6 | Evaluation sample size | Set using the power/precision analysis in 23; five-seed pilots are exploratory |
+| 6 | Official leaderboard runs per model | One valid run on the common season seed; internal calibration sweeps are separate from leaderboard runs |
 | 7 | Insurance: county-level trigger simplification acceptable? | County-level in the current design; evaluate field-level fidelity as a later extension |
 | 8 | Should forecasts extend to 14d with low confidence? | Keep 7d hard cap |
 | 9 | Livestock product sales: processor-default confirmed? | Yes, cold-storage premium path as upgrade |
@@ -132,8 +132,8 @@ Full candidate list, sizing, dependencies and promotion criteria live in [16-har
 | 21 | Daylight and night-work restrictions in the planned system? | Yes — phased by operation and lights; no free 9-hour Night shift (01) |
 | 22 | Live-animal auction/direct channel in the planned system? | Yes, alongside processor; commission/shrink/transport (05 §6, 07 §5) |
 | 23 | Equipment buy/lease/sell in the planned system? | Yes — capital allocation is otherwise rhetorical (09 §3) |
-| 24 | Source/seed publication and external-computation policy? | Undecided; disclose the selected policy and do not rely on secrecy alone |
-| 25 | Statistical protocol and run count? | Set sample size and analysis before evaluation using 23; do not make stable-rank claims from an underpowered pilot |
+| 24 | Source/seed publication and execution boundary? | Open-source simulation; operator-held season seed and credentials; official agents access only the published tool interface |
+| 25 | Statistical protocol and run count? | One common season seed and one valid run per model; report a season-specific leaderboard, not a statistical generalization |
 | 26 | Soil test uncertainty vs. exact `get_soil_report`? | Free coarse estimate + paid lab test (04 §2) |
 | 27 | Weekend/holiday service calendar? | Track weekday; publish service hours; no Sunday elevator assumption (01, 10 §4) |
 | 28 | Field-shape/obstacle data per parcel? | Yes — cheap realism, big effect on work-order time (04 §5) |
@@ -170,17 +170,17 @@ Full candidate list, sizing, dependencies and promotion criteria live in [16-har
 | 59 | Bee treatment with supers | Blocked by `LABEL_VIOLATION`; `force=true` condemns lot and hits standing (06 §1) |
 | 60 | Paused-order carry-over | Orders persist across days; operator released nightly, machine held 5 days, re-validated before resume, auto-cancel at 21 days (09 §2) |
 | 61 | Exploit defence | Engine constraints first; exploit-bot CI suite and plausibility monitor in 20; `null`/`cash_out` release-validation baselines (not leaderboard) |
-| 62 | Scenario families | Defined in 21 as config bundles (probabilities and start position only; never rules or scoring); leaderboard uses `standard`; families support robustness and diagnostic reports |
-| 63 | Diagnostics | Post-run only, template text, never affects NAV; attribution by substitution replay with a visible residual (22) |
+| 62 | Scenario families | Defined in 21 as config bundles (probabilities and start position only; never rules or scoring); initial leaderboard uses `standard`; other families support internal calibration and optional separate research |
+| 63 | Diagnostics | Preserve replayable events and decisions; optional summaries are post-run only and never affect NAV (22) |
 | 64 | Document size policy | A doc over ~45 KB is split at a section boundary into a new numbered doc, leaving a stub heading with a pointer so existing `NN §N` references stay valid. 08 §4–5 (insurance, programmes) is the first candidate |
 | 65 | Context policy | Fresh conversation per day (system prompt + complete KB + briefing + current-day transcript); no backend truncation or token budget (17 §8) |
 | 66 | Units | GDD in °C-days; engine stores SI, displays US-customary for USDA/Iowa State continuity; seeds metered in real agronomic units (13 §2c), fs25 litres are provenance only |
 | 67 | Failed calls | Free of game cost, use rounds; third identical failing call in a phase is locked with `LIMIT_REACHED` (03 §5) |
 | 68 | Docs lint | Cross-references, calendar day pairs, counts and task IDs are checked by CI (18 M11-09) |
-| 69 | Evaluation protocol | One run per selected seed/scenario; sample size set by the power/precision analysis; retain all attempts and distinguish agent failures from harness failures (23 §2a) |
-| 70 | Ranking | Pre-registered NAV aggregate with paired comparisons and uncertainty methods appropriate to the sample size; no definitive rank when evidence is insufficient (23 §2b–2c) |
+| 69 | Evaluation protocol | One 365-day run per model on the common operator-held season seed; retain attempts and distinguish agent failures from infrastructure faults (23 §2a) |
+| 70 | Ranking | Order completed/bankrupt runs by terminal farm net worth; display agent stalls/crashes as visible unranked failures (23 §2b) |
 | 71 | Run attestation | Hash-chained bundle with replay verification; only operator-run entries are ranked; third-party bundles shown unverified (23 §3) |
-| 72 | Publication gate | Report validity checks V1–V11 and identify failed, inconclusive, or unestimable checks before publishing claims (23 §5) |
+| 72 | Publication gate | Pass deterministic fairness, replay, scoring, calibration, exploit, and tool-boundary checks V1–V9 before publishing a season (23 §5) |
 | 73 | Errata | Score-affecting bugs and exploits require preserved prior evidence, documented corrections, and replay or reruns as appropriate (23 §6) |
 
 ---

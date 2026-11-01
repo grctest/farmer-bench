@@ -469,7 +469,7 @@ Additions that would add complexity without exercising a distinct challenge clas
 
 | Reality | Reason for exclusion in the planned system | Revisit |
 |---|---|---|
-| Table vegetables, fruit, orchards, vineyards | Different labour classes, perennial or hand-harvest systems; outside the commodity-farm scope | 16 §1–2 |
+| Table vegetables, fruit, orchards, vineyards | Require distinct labour, establishment, care, harvest and valuation mechanics; assess for inclusion when those rules and catalogs are ready, not because they cross the one-year boundary | 16 §1–2 |
 | Cotton, rice, sugarcane | Not growable in Central Iowa | not planned |
 | Biological reproduction at genetic detail (individual pedigrees) | Large state; not needed for the planned population-level livestock model | 16 §6 |
 | Detailed soil chemistry beyond N, P, K, pH, OM, S, Zn | Diminishing returns; lab noise already makes decisions uncertain | 16 §2 |

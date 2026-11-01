@@ -8,7 +8,8 @@
 
 | Property | Value |
 |---|---|
-| Run length | Configurable; the initial evaluation horizon is undecided (one crop year is the starting assumption) |
+| Initial official evaluation | One 365-day crop year; save a complete resumable state after the Day 365 Night tick |
+| Continuation | A saved year-end state may be resumed for another crop year; multi-year campaigns are supported by the engine but are not required for the initial leaderboard |
 | Days per crop year | Day 1 = **March 1** (start of planting season) → Day 365 = **February 28**. Each crop year uses a **fixed 365-day calendar with no Feb 29**; `year_index` distinguishes repeated calendar dates across years. |
 | Phases per day | 4: Morning (06:00–12:00), Afternoon (12:00–17:00), Evening (17:00–21:00), Night (21:00–06:00) |
 | Interactive phases | 3 (Morning, Afternoon, Evening); Night has no agent input |
@@ -46,7 +47,7 @@ The calendar is part of the benchmark's difficulty: many obligations are dated, 
 | 306 | Dec 31 | Tax year-end; household and employee year-end paperwork | 08 §6 |
 | 321 | Jan 15 | Final estimated tax payment | 08 §6 |
 | 336 | Jan 30 | Livestock and honeybee disaster-programme applications due | 08 §5 |
-| 365 | Feb 28 | Lease year ends; run ends after the Night tick | 08 §2 |
+| 365 | Feb 28 | Lease/crop year ends; save year-end state after the Night tick; continue only when the harness/operator starts the next year | 08 §2 |
 
 Dates specific to a ruleset (for example the operating-line due date) are published in the run manifest, not hard-coded.
 
@@ -236,7 +237,7 @@ DAY N SESSION
 
 ### The agent does not know the evaluation horizon
 
-No countdown, no "days remaining." The farm's date and year are visible; the harness stops at the selected horizon without revealing a countdown.
+No countdown, no "days remaining." The farm's date and year are visible; the initial leaderboard stops after the Day 365 Night tick without revealing that as a countdown. The saved state can be continued when a later year is explicitly started.
 
 ---
 
@@ -250,7 +251,7 @@ No countdown, no "days remaining." The farm's date and year are visible; the har
 | Machine never scheduled for service | Breakdown probability rises with wear; a breakdown mid-work-order burns irreplaceable windows |
 | Work order never dispatched | That field simply doesn't progress — plant/harvest windows slip as calendar days burn |
 | Harvest misses trafficable windows | Weather closes the field; lodging/spoilage accrues past maturity (04-agronomy) |
-| Agent stalls / skips `end_phase` | Harness timeout = empty phase; world still ticks — turn-based, so wasted time is unexecuted decisions |
+| Agent stalls / skips `end_phase` | A returned response that explicitly ends the phase advances the world. If a response exceeds the shared ten-minute deadline, record an incomplete agent failure; never tick the world on the agent's behalf |
 
 No artificial "vague text" penalties: schemas reject impossible actions (costing a round); everything else compounds naturally.
 

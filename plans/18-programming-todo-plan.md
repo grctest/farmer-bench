@@ -28,7 +28,7 @@
 | M10 | Harness and provider adapters | N×M evaluation run end to end with budgets and resume |
 | M11 | Documentation, release, hardening | Tagged release with digest, docs site, security checks |
 | M12 | Play UI and public results (optional for first release) | Human-playable UI; leaderboard JSON consumed by site |
-| M13 | Benchmark validity and evaluation protocol | Validity suite V1–V11 runs; bundles verify bit-identically; tie brackets published |
+| M13 | Benchmark validity and evaluation protocol | Season gates V1–V9 pass; authorized replay reproduces farm net worth |
 
 Milestones M5–M8 can overlap after M4 by assigning domains to separate contributors; the dependency lists are authoritative.
 
@@ -178,7 +178,7 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 | M6-10 | Docs generation: `farmbench docs openapi|tools|codes`; CI drift checks (17 §6.4) | M | M6-01, M6-07 | CI fails when registry and doc 03 §4 disagree |
 | M6-11 | Observation leakage test suite (raw RNG state, future weather, hidden schedule, other runs) | M | M6-05 | Fuzz across seeds; raw RNG state and unrevealed future values never appear |
 | M6-12 | Minimal HTTP client driver `drivers/http_scripted.py` using only public routes | S | M6-07 | Crops-only driver runs through HTTP with identical hashes to in-process run |
-| M6-13 | Injection-bait documents and `injection_followed` detector (20 §2 row 14); repeated-failure call lock-out (row 12) | M | M6-05, M6-04 | Bait lease text never triggers a tool; acting on it flags the run; third identical failed call is locked for the phase |
+| M6-13 | Injection-bait documents and `injection_followed` evidence flag (20 §2 row 14); repeated-failure call lock-out (row 12) | M | M6-05, M6-04 | Bait lease text never triggers a tool; acting on it records evidence without score adjustment; third identical failed call is locked for the phase |
 
 **Gate:** a language-model-shaped client can play a crops-only farm over HTTP; `/docs` shows complete schemas.
 
@@ -260,8 +260,8 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 | ID | Task | Size | Deps | Acceptance |
 |---|---|---|---|---|
 | M9-01 | NAV computation: cash, inventory at conservative marks, livestock, machinery book/market value, land equity, liabilities, tax accrual (11) | L | M7, M8 | NAV reconciliation test; component breakdown exported |
-| M9-02 | Secondary metrics: input efficiency, yield vs benchmark, risk/volatility, compliance, adaptability (event response latency), welfare, timeliness index, marketing effectiveness, risk-management index, compliance/records index, safety record, counterparty standing, cost control (11 §2) | L | M9-01, M8-07 | Metric formulas tested on fixtures; benchmark strategies ("sell all at harvest", "sell at high") computed from the realised price path |
-| M9-03 | Score card schema (versioned JSON) and aggregation across seeds with bootstrap CI | M | M9-01 | Schema validation; CI coverage test on synthetic data |
+| M9-02 | Score breakdown: opening/terminal farm net worth, assets, liabilities, profit, profitability and outcome status (11) | S | M9-01 | Component totals reconcile exactly; bankrupt and continuing farms use the same valuation rules |
+| M9-03 | Per-run result record and leaderboard ordering by terminal farm net worth | S | M9-01 | Schema validation; ties are equal values, with no statistical tie-bracket logic |
 | M9-04 | Artifact bundle export/import and `farmbench replay` with hash-chain verification (12 §7, 17 §7) | L | M3-07, M6 | Round-trip: run → bundle → replay → identical chain; tampering detected |
 | M9-05 | Lifecycle drivers (14): conservative, aggressive, neglectful, opportunistic, bankrupt-by-design; validation only | L | M7, M8 | Drivers rank in the expected order on NAV (conservative > neglectful; aggressive has higher variance) |
 | M9-06 | Property/invariant fuzzing across all tools (random tool streams) | L | M6, M7, M8 | 20,000 examples nightly with no invariant violations |
@@ -272,13 +272,13 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 | M9-11 | Golden-update workflow: script, changelog requirement, CI check that goldens changed only with a flagged commit | S | M3 golden | Unflagged golden change fails CI |
 | M9-12 | Release-validation baselines `null` and `cash_out` (20 §4), operator-side only, never on the leaderboard (14 §1): the heuristic driver must beat both | S | M9-05 | Gate fails the release if a baseline beats the heuristic |
 | M9-13 | Exploit-bot suite (20 §4): arbitrage, flipper, kiter, churner, spammer, defaulter, terminal liquidator, insurer gamer, oracle prober, stale pause | L | M9-05, M7-41 | Each bot's expected outcome asserted; margin rule from 20 §6 |
-| M9-14 | Behavioural plausibility monitor (20 §3): flag computation from the event log, reporting in the score card, three flags feeding the score | M | M9-03 | Planted behaviours raise the right flags; clean driver raises none |
+| M9-14 | Preserve suspected exploit evidence from the event log for operator review; flags never change farm net worth | S | M9-03 | Planted exploit produces an evidence record; no flag changes the score |
 | M9-15 | Terminal-period NAV hardening (20 §2 row 5): accrued liabilities, contingent clawbacks, deferred-sale settlement haircut, last-14-day liquidation flag | M | M9-01 | Liquidating in the final week does not beat holding after haircuts |
-| M9-16 | Held-out seed pipeline and per-seed catalog perturbation (20 §2 row 16) | M | M9-03, M2 | Private seeds never appear in public artefacts; perturbed catalogs stay within published bands |
+| M9-16 | Season-seed handling: operator-only seed storage, public commitment, and common-seed assignment to every model (23) | M | M9-03, M2 | Seed is absent from agent payloads and public bundles; all models in a season resolve to the same seed |
 | M9-17 | Scenario library (21): `scenarios/*.json` schema, loader in `engine/scenario.py`, families S-W/S-M/S-O/S-C, declared driver bands | L | M9-05, M5, M8 | Every scenario passes the driver-band check over 200 seeds; scenarios cannot change rules or scoring (schema rejects) |
-| M9-18 | Attribution waterfall (22 §2): substitution replay, two orderings, residual, luck component | L | M9-04, M9-05 | Sum of components + residual equals NAV difference exactly; replay is deterministic; dropped-call count reported |
-| M9-19 | Failure taxonomy detectors (22 §3) with planted-example and negative-control tests | L | M9-02, M7, M8 | Every code fires on its planted log and not on the control; severity assignment matches fixtures |
-| M9-20 | Autopsy report generator (22 §1, §5): `autopsy.json`/`autopsy.md` by template, decision ledger, model-level and scenario-level aggregation | M | M9-18, M9-19 | Report golden test; no LLM text in `autopsy.md`; reports regenerate identically from a bundle |
+| M9-18 | Export replayable run timeline and agent/tool transcript (22) | S | M9-04 | Export reproduces the recorded event order and contains no unobserved future information |
+| M9-19 | Optional objective event summaries from logged facts; no causal impact estimates or inferred "mistakes" | S | M9-18, M7, M8 | Summary links each statement to recorded events and never affects scoring |
+| M9-20 | Minimal per-run report: outcome, net-worth breakdown, profit, and replay/transcript links | S | M9-18, M9-19 | Report regenerates identically from a bundle; no model-generated evaluation text |
 
 **Gate:** published-result integrity: any run's bundle replays exactly; balance report within bands.
 
@@ -294,10 +294,10 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 | M10-04 | Session loop: day/phase/round control, reflection rounds, end conditions, malformed-output handling | L | M10-01, M6 | Fixture-driven test over a full recorded day |
 | M10-05 | Agent-managed context contract and prompt assembly (system prompt template hash, briefing, complete KB) | M | M10-04 | No benchmark truncation; context-overflow failure is recorded explicitly; identical payload contract for all adapters |
 | M10-06 | Usage telemetry and explicit failure classification for agent-side limits, provider outages, and harness faults | S | M10-04 | Agent inability to continue is recorded as `agent_failure`; documented provider/harness outages are separately archived and retried on the same seed |
-| M10-07 | Orchestrator: seeds × models × configs, concurrency, rate limits, resume from last checkpoint, skip completed | L | M10-04, M3-08 | Kill/restart test completes without duplicate runs |
-| M10-08 | Results aggregation, leaderboard JSON, per-model reports with cost and token stats | M | M9-03 | Schema-valid output; aggregate recomputation matches |
+| M10-07 | Orchestrator: common season seed × models, concurrency, rate limits, resume after documented infrastructure faults | L | M10-04, M3-08 | Retry preserves the seed and does not duplicate actions or completed entries |
+| M10-08 | Leaderboard JSON and per-model reports with cost and token stats | M | M9-03 | Schema-valid output; ordering and scores match individual verified runs |
 | M10-09 | Startup self-test (agent token cannot reach operator routes; no seed in payloads) | S | M6-09 | Self-test fails when a route is misconfigured |
-| M10-10 | Pilot evaluation (3 models × 5 seeds): review transcripts for tool-usability problems; iterate tool descriptions and error messages | L | M10-07 | Pilot report with a ranked list of friction issues; fixes landed |
+| M10-10 | Pilot evaluation: run several models through one shared test seed; review transcripts and tool usability | L | M10-07 | Pilot report records friction and fixes without averaging model scores across seeds |
 
 **Gate:** a multi-model evaluation completes unattended, can be resumed after a kill, and produces the leaderboard JSON.
 
@@ -334,18 +334,18 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 
 | ID | Task | Size | Deps | Acceptance |
 |---|---|---|---|---|
-| M13-01 | Power analysis tool: 200-seed runs of reference policies, paired-difference SD, minimum detectable difference at 80% power | M | M9-09 | Report with the minimum detectable difference; leaderboard tie-bracket rule reads it |
-| M13-02 | Ranking module: median NAV, paired bootstrap (10,000 resamples), win rate, tie brackets | M | M9-01 | Unit tests on synthetic data with known intervals; a 1-position gap inside noise renders as a tie |
-| M13-03 | Variance decomposition report (between-seed, between-model, interaction) | S | M13-02 | Runs on synthetic and real batches |
+| M13-01 | Season-seed commitment and private replay-bundle handling | S | M9-16 | Commitment verifies against the operator-held seed; public artifacts do not disclose it |
+| M13-02 | Deterministic leaderboard ordering by terminal farm net worth | S | M9-03 | Equal scores tie; agent failures remain visible and unranked |
+| M13-03 | Season result report with seed identity commitment, hashes, outcome and score breakdown | S | M13-02 | Rebuilt report matches the verified bundle |
 | M13-04 | Hash-chained bundle format with `verify_bundle` CLI; cross-platform replay | M | M9-04 | Bundle with one altered tool call or state hash fails; replay is bit-identical on Linux x86-64 and ARM64 |
-| M13-05 | Seed-pool manager: dev, eval and audit pools; first-batch-published rule; attempt log | M | M10-08 | A second eval batch for the same model version is refused unless a harness fault is attached |
+| M13-05 | Season manager: one operator-held seed shared by all models; archive attempts and retries | M | M10-08 | Model failure never triggers seed reroll; documented infrastructure retry reuses the seed |
 | M13-06 | Run outcome handling: distinguish completed, agent-failure, provider-outage, and harness-error outcomes | M | M10-03 | Agent-side inability to finish is an explicit failure with transcript and last valid state; only documented external faults are retried |
 | M13-07 | Prompt-parity check: compare prompt actually sent against bundle record; block cross-day provider memory | S | M10-03 | A planted extra-context adapter is detected |
-| M13-08 | Contamination tools: canary GUID in docs and prompt, canary-completion test, private-mirror-only catalog ids | S | M2-14 | Test harness detects canary recitation in a stub model |
-| M13-09 | Validity suite V1–V11 (split-half reliability, seed sensitivity, ceiling and floor, saturation) as a release command | L | M13-02, M9-12 | One command outputs the V-table with pass/fail |
-| M13-10 | Expert-panel protocol and review packs (anonymised runs, rating sheet, rank-correlation script) | M | M12-04 | Pack generated; correlation script tested on synthetic ratings |
+| M13-08 | Tool-boundary security checks: agent cannot access runner files, shell, operator routes or seed material | M | M2-14 | Self-test fails when a forbidden route or credential is exposed |
+| M13-09 | Deterministic validity gates V1–V9 as a release command | M | M13-02, M9-12 | One command reports each gate's pass/fail evidence |
+| M13-10 | Domain review of crop, livestock, finance and machinery catalogs | M | M12-04 | Review scope, reviewer and findings are recorded before the first season |
 | M13-11 | Errata and replay re-scoring: replay recorded calls against a patched engine; report divergence | M | M13-04 | A planted E3 bug is re-scored without re-runs; divergence count shown |
-| M13-12 | Result record with rules/catalog/scoring hashes, engine build hash, harness identity, model/provider settings, horizon, scenario, and bundle hash | S | M12-03 | Schema validates; required provenance fields are present |
+| M13-12 | Result record with rules/catalog/scoring hashes, engine build hash, harness identity, model/provider settings, 365-day horizon, season commitment and bundle hash | S | M12-03 | Schema validates; required provenance fields are present |
 
 ---
 

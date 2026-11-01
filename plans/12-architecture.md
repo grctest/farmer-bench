@@ -50,7 +50,7 @@ farmbench/
 │   │   └── handlers/           # one module per domain (thin: validate → intent → engine)
 │   ├── observe/                # briefing + delta + day-results builders (03 §3)
 │   ├── memory/                 # Knowledge Base: scratchpad, KV, 30d detail + monthly P&L (03 §6)
-│   ├── scoring/                # NAV, metrics, adaptability, bankruptcy (11)
+│   ├── scoring/                # farm net worth, bankruptcy and result reporting (11)
 │   ├── persistence/            # SQLite schemas, checkpoints, day logs, replay
 │   ├── api/                    # FastAPI routes (§4)
 │   ├── lifecycletests/         # rule-based drivers for engine validation only — NOT leaderboard (14)
@@ -126,11 +126,11 @@ The tick runs after **every** phase end (Morning, Afternoon, Evening) and at Nig
 
 | Table | Rows |
 |---|---|
-| `run_meta` | run_id, config_id, engine_version, seed(stripped in eval exports), harness/model id, started/ended, status (finished/bankrupt/aborted) |
+| `run_meta` | run_id, config_id, engine_version, private season-seed reference/commitment, harness/model id, started/ended, status (completed/bankrupt/agent_failure/provider_failure/harness_error) |
 | `checkpoint` | (year, day, phase) → full state JSON blob + **state_hash** — written every phase resolution (1,460 checkpoints per crop year; blobs are small — tens of KB) |
 | `day_log` | (day, phase, seq) → tool calls, responses, mutations summary (this is the replay transcript) |
 | `ledger` | (day, seq) → money movements (source of financial reports) |
-| `events` | Event ledger rows (onset, reveal, response timestamps — adaptability input) |
+| `events` | Event ledger rows (onset, reveal and response timestamps for replay/reporting) |
 | `tasks` | Phase task queue, capacity reservations, queue/start/complete/cancel timestamps |
 | `lab_results` | Soil/forage/grain samples awaiting or returning results |
 | `agent_memory` | Day-indexed KB snapshots (auto-records + optional full scratchpad/KV archive) |
