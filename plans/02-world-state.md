@@ -31,7 +31,7 @@ State is conceptually one document (`FarmState`) persisted per checkpoint; child
 | Field | Notes |
 |---|---|
 | `farm_name` | Cosmetic |
-| `region` | Single region v1: Central Iowa (13-content-catalogs) |
+| `region` | Single region in the current design: Central Iowa (13-content-catalogs) |
 | `acreage_owned`, `acreage_leased` | Totals; parcels below |
 | `reputation` | 0–100 — affects labor quality offered, lender terms, grant scores |
 | `compliance_status` | Environmental program flags (cover-crop obligations, etc.) |
@@ -73,7 +73,7 @@ State is conceptually one document (`FarmState`) persisted per checkpoint; child
 | `mulched_recently` / `rolled_recently` | Small yield-bonus flags with time windows (04 §5) |
 | `irrigation_equipped` | Pivot/handline present |
 | `infrastructure` | Drainage tiles, terracing, fence |
-| `prior_crop`, `prior_crop_history[]` | Last 1–3 crops — drives rotation disease/rootworm pressure and herbicide carryover |
+| `prior_crop`, `prior_crop_history[]` | Crop history across years — drives rotation disease/rootworm pressure, nutrient carryover and herbicide restrictions |
 | `field_shape`, `obstacle_pct`, `headland_width_m` | Geometry inputs to field efficiency and pass-distance (small/irregular fields cost more) |
 | `water_bodies[]`, `buffer_strips[]` | Setbacks for spraying/manure/NMP compliance and drift complaints |
 | `pesticide_phi_until_day` | Pre-harvest interval gate; harvest refused before this date |
@@ -124,11 +124,11 @@ State is conceptually one document (`FarmState`) persisted per checkpoint; child
   - *Information network (09 §12):* `rumours[]` (source, claim, stated_confidence, true_value hidden), `attended_events[]`, `knowledge_flags[]`, `advisor_relationships{source → quality, bias}`.
   - *Waste and housekeeping (09 §13):* `waste_inventory{chemical_containers, expired_chemical, used_oil, dead_stock_hours, plastic}`, `spill_log[]`, `well_status`.
   - *Contracts and seed (07 §3):* `contract_programs[]` (programme, isolation/cleanout state, lot tests), `seed_inventory[]` (licence terms, saved-seed flag, treated flag).
-- **Forward-compatibility fields (no v1 mechanics; see 16 §13):** `field_history[]` (last 4 seasons: crop, yield, herbicide, tillage, amendments), `field.zones[]` (one default zone), `year_index` on calendar and ledger, run config `ruleset_id` / `difficulty` / `observability_level`, machine `hours` alongside `condition`, `owner_id` on market and contractor state, per-source `noise_profile` in the observation layer, `compound_bundle_id` on events, herd `age_days` / `sire_id` / `dam_id`.
+- **Multi-year state:** `year_index` is recorded on the calendar and dated ledger entries; annual obligations recur by crop/calendar year. Each field retains enough crop, yield, input, tillage, and amendment history to apply the rotation and carryover rules in 04. Soil, infrastructure, equipment wear, herd age, debt, contracts, reputation, and Knowledge Base records persist across year boundaries unless an explicit annual rule says otherwise.
 
 ---
 
-## 4. Crops (per field — a field grows at most one crop in v1)
+## 4. Crops (per field — one active crop at a time; sequential crops follow the catalog calendar)
 
 Represented *in* the field entity, plus:
 
@@ -347,15 +347,15 @@ Persisted alongside world state, carried between days:
 | `scratchpad` | Free-form text, persists whole run |
 | `kv_store` | Key → value, agent-managed |
 | `records.financial.detail` | **Rolling 30 days** of daily P&L lines (auto, pruned) — recent operational texture |
-| `records.financial.monthly` | **Permanent monthly P&L summaries** (12 rows by year-end) — auto-appended at each month boundary; never pruned |
+| `records.financial.monthly` | **Permanent monthly P&L summaries** — 12 rows per calendar year, auto-appended at each month boundary; never pruned |
 | `records.operations` | Rolling 30-day window: field activity, herd snapshots, machine status, work-order history |
 | `records.market` | Rolling 30-day closing prices + season-to-date high/low |
 
-**Full financial history is never out of reach:** the tools `get_ledger(from_day, to_day, category)` and `get_financial_report(days | from_day, to_day)` query the complete transaction ledger for the whole year on demand (03-agent-protocol). The KB's auto-records are a *convenience cache*, not the archive — 14 days was too short for a 365-day run, so detail is 30 days plus permanent monthly summaries, with the full ledger one tool call away at any time.
+**Full financial history is never out of reach:** the tools `get_ledger(from_day, to_day, category)` and `get_financial_report(days | from_day, to_day)` query the complete transaction ledger across the run on demand (03-agent-protocol). The KB's auto-records are a *convenience cache*, not the archive — daily detail and monthly summaries are retained for every year, with the full ledger available at any time.
 
 The agent sees *only what it writes* (plus auto-records) in tomorrow's briefing context — FoodTruck Knowledge Base rules.
 
-**Bounded memory:** the KB has a published token/byte budget (03 §6). Auto-records are stored in full but the session briefing uses a digest; scratchpad/KV truncation is deterministic and announced. This keeps context size and API cost fair across model classes.
+**Agent-managed memory:** the benchmark persists the complete Knowledge Base and records. It does not impose a token/byte cap or silently truncate agent-visible content. Tools may support explicit filtering or pagination so the agent can choose what to retrieve and retain in its own context.
 
 ---
 

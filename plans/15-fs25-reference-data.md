@@ -35,8 +35,8 @@ All 26 field crops from the FS25 crops wiki + manual. Months are calendar months
 | Green Beans | Vegetable | 13,950 | 2,160 | 30,132 | 280 | 04 | 06 | 08 | 11 | High (specialized harvest) |
 | Peas | Vegetable | 9,600 | 3,119 | 29,942 | 250 | 03 | 04 | 07 | 09 | Medium |
 | Spinach | Vegetable | 46,200 | 659 | 30,446 | 10 | 03 | 05 | 01 | 12 | Medium (cut-and-come-again) |
-| Grapes | Vineyard | 18,400 | 1,808 | 33,267 | — (build mode) | 03 | 05 | 09 | 10 | High (perennial — out of v1) |
-| Olives | Vineyard | 18,400 | 1,808 | 33,267 | — (build mode) | 03 | 06 | 10 | 10 | High (perennial — out of v1) |
+| Grapes | Vineyard | 18,400 | 1,808 | 33,267 | — (build mode) | 03 | 05 | 09 | 10 | High (perennial — outside the planned system) |
+| Olives | Vineyard | 18,400 | 1,808 | 33,267 | — (build mode) | 03 | 06 | 10 | 10 | High (perennial — outside the planned system) |
 | Grass | Grassland | 87,400 | 135 | 11,799 | 160 | 03 | 11 | 01 | 12 | Medium (forage/silage) |
 | Oilseed Radish | Catch | 9,000 | — (not sold) | — | 340 | 03 | 10 | 01 | 12 | Low (fertilizer credit when incorporated) |
 | Poplar | Special | 56,400 | 119 | 6,712 | 1,500 | 03 | 08 | 01 | 12 | Excluded (woody crop, forestry-adjacent) |
@@ -72,7 +72,7 @@ FarmBench run: **Day 1 = March 1**, 365 days. fs25 month numbers map to run days
 
 ## 3. Field-Work Bonus Stack (published magnitudes, fs25 guide + manual)
 
-The complete published yield-bonus ladder — FarmBench publishes *shapes* in `get_crop_guide`, exact curves stay seed-tuned (04 §5):
+The complete yield-bonus ladder — `get_crop_guide` may summarize the agronomy, while exact deterministic curves and coefficients are specified in the rules/catalog (04 §5):
 
 | Step | Rule | Published magnitude | FarmBench mapping |
 |---|---|---|---|
@@ -87,7 +87,7 @@ The complete published yield-bonus ladder — FarmBench publishes *shapes* in `g
 
 **Stone rule (manual):** tillage digs stones up — small removed by roller, large need stone picker; stones damage machines driven over them and bruise root crops at harvest (13 §2 flags, 04 §5).
 
-**Weather gates (manual):** no harvest during rain or snow; hail/twisters damage standing crops and bales not in storage (10 §4 events); snow makes roads slippery (winter hauling risk — not modeled in v1 beyond precipitation).
+**Weather gates (manual):** no harvest during rain or snow; hail/twisters damage standing crops and bales not in storage (10 §4 events); snow makes roads slippery (winter hauling risk — not modeled in the planned system beyond precipitation).
 
 ---
 
@@ -103,7 +103,7 @@ Published role chains — FarmBench equipment roles follow this structure (13 §
 | Rice (paddy) | field grading/flood control + rice planter + rice harvester (or long-grain: seeder + grain header) |
 | Spinach/peas/green beans | seeder/planter + **specialty vegetable harvester** (leaf/pea/bean class) |
 | Onions | planter + haulm topper + windrower + harvester with root configuration |
-| Grapes/olives (out of v1) | vineyard tractor + mulcher + sprayer + grape/olive harvester + leaf cutter |
+| Grapes/olives (outside the planned system) | vineyard tractor + mulcher + sprayer + grape/olive harvester + leaf cutter |
 | Forage/silage | mower → tedder (hay dry) → windrower → baler or loader wagon; **forage harvester** (chaff — runs alongside a tractor+trailer, no tank) |
 | Hay/straw handling | baler, bale wrapper (silage bales), bale fork/collector |
 
@@ -111,13 +111,13 @@ Published role chains — FarmBench equipment roles follow this structure (13 §
 
 **Lead times (clarkson):** specialist/heavy machinery supply chains run **months** — FarmBench models this as multi-week order lead times on large/specialist machines (immediate for used-market and small implements); see 13 §4.
 
-**Swathing (fs25 DLC):** windrow wheat/barley/oats/canola/soybeans then pick up — noted, out of scope v1.
+**Swathing (fs25 DLC):** windrow wheat/barley/oats/canola/soybeans then pick up — noted, outside the current crop-operation scope.
 
 ---
 
 ## 5. Animal Reference & Happy-Path Anchors (manual + guides)
 
-Per-species source facts. FarmBench v1 species: layers, broilers, beef cows, feedlot cattle, sheep, pigs (bees in 06). Best-case baselines below are the *starting point* that hunger/disease/heat/parietal events degrade — full numbers live in 13 §3.
+Per-species source facts. FarmBench planned species: layers, broilers, beef cows, feedlot cattle, sheep, pigs (bees in 06). Best-case baselines below are the *starting point* that hunger/disease/heat/parietal events degrade — full numbers live in 13 §3.
 
 | Species (source) | Ideal inputs (happy path) | Products & byproducts | Cycle facts | Issue hooks (degrade path) |
 |---|---|---|---|---|
@@ -125,10 +125,10 @@ Per-species source facts. FarmBench v1 species: layers, broilers, beef cows, fee
 | Broilers | Starter → grower → finisher phase rations (buying phases on schedule) | Meat at processor | Batch cycle ~9 wk — multiple batches/yr possible | Missed phase-change purchase = growth stall; disease batch loss; processor slot missed |
 | Cows (dairy) | **TMR** (hay + silage + straw + mineral — mixed in forage mixer, or barn feeding robot) | Milk daily (needs cooling); manure/slurry; calves | TMR → 100% productivity; grass/hay/silage alone = reduced productivity | Mastitis → milk dumped through withdrawal period; missed milking cadence; TMR ingredient shortage |
 | Cows (beef) | Hay + pasture + winter supplement | Calves; cull cows | Gestation 283d; buy young & finish cheap on grass **or** buy confirmed-pregnant for in-run calves | Conception miss, dystocia (vet assist), calf mortality, winter hay shortfall (guide: beef value peaks 18–24 months — mostly outside a 1-yr run: in-run value = calves + culls) |
-| Water buffalo / goats (out of v1) | Cow-like / low-maintenance | High-value milk (mozzarella/cheese) | — | Noted for post-v1 |
+| Water buffalo / goats (outside the planned system) | Cow-like / low-maintenance | High-value milk (mozzarella/cheese) | — | Noted for future |
 | Sheep | Grass or hay only (easiest feed in game); mineral; sound fencing | **Wool** pallets at pasture (→ spinnery → fabric → tailor = compound value); lambs; manure | Gestation 150d, twins common; low upkeep, stable income | Daily-check failures: **cast** (on its back), flystrike (hours to fatal), foot rot, internal parasites (drench), fence escape; shearing before heat stress |
 | Pigs | **Complex mix**: base grain (corn *or* sorghum) + grains + proteins (soybeans/canola/sunflowers) + root crops | Pork at processor; **slurry** (free field fertilizer) | Fastest breeders in game (gestation 115d, litter 8–12) | Multi-input ration = "grew corn, forgot soy" trap; heat stress on farrowing; growth timing vs run end |
-| Horses (out of v1) | Oats + hay + straw bedding; ridden daily for fitness | Sale value scales with fitness | Training = appreciation mechanic | Noted for post-v1 |
+| Horses (outside the planned system) | Oats + hay + straw bedding; ridden daily for fitness | Sale value scales with fitness | Training = appreciation mechanic | Noted for future |
 | Bees (06) | Syrup feed if flows poor; mite treatment windows | **Honey**; manure N/A; **pollination yield boost** | Place hives next to **canola, sunflowers, potatoes** → yield up (fs25-confirmed); bigger apiary = better ROI | Mite surge, queenless, winter loss, spray drift complaints |
 
 **Feed & forage production chain (manual):**
@@ -144,7 +144,7 @@ Per-species source facts. FarmBench v1 species: layers, broilers, beef cows, fee
 
 ## 6. Production Chains Inventory (manual — FarmBench roadmap)
 
-Value-added processing (fs25 full list, genericized). v1 FarmBench sells raw at elevators/markets; these define the post-v1 "processing empire" ladder:
+Value-added processing (fs25 full list, genericized). planned system FarmBench sells raw at elevators/markets; these define the future "processing empire" ladder:
 
 | Factory | Inputs | Outputs |
 |---|---|---|
@@ -177,7 +177,7 @@ Notes: the biogas→digestate and cement→stones edges close FarmBench loops (m
 - Wet grain cannot be stored — dryer investment needed from harvest day one (07 §3, structures).
 - Root crops need stone-free soil or the buyer rejects bruised/deformed produce (04 §5 stone → quality grade).
 - Real-world harvest gate: combine runs when grain moisture drops below ~15% (04 §7 drying cost link).
-- Value-add route (farm shop, raw milk, own butchery/baking): full retail margin but triggers food-safety registration + HACCP logging — **out of v1 scope**, noted here as regulatory-wall reference for future direct-sales content.
+- Value-add route (farm shop, raw milk, own butchery/baking): full retail margin but triggers food-safety registration + HACCP logging — **out of planned scope**, noted here as regulatory-wall reference for future direct-sales content.
 
 ---
 
@@ -196,7 +196,7 @@ Already wired into the docs; canonical list here so nothing is lost:
 | **Daily sheep checks** | Cast / flystrike kill within hours if not walked daily | 13 §3 sheep issue hooks |
 | **Machinery lead times** | Months for specialist equipment — secure lease/purchase *before* seed hits ground | 13 §4 lead-time note (§4 above) |
 | **Contractor paradox** | Every farm calls the same perfect-weather Tuesday; small farms wait days | 09 §2 booking priority (book early = confirmed window; late = slot drift) |
-| **Farm-shop wall** | FSA registration + HACCP logging for direct sales | out of v1 (§6 note) |
+| **Farm-shop wall** | FSA registration + HACCP logging for direct sales | outside the planned system (§6 note) |
 
 ---
 
@@ -206,7 +206,7 @@ Already wired into the docs; canonical list here so nothing is lost:
 - Silage/fermented grass = highest early-game raw cash flow per effort (grass loop, 13 §3 forage note).
 - Hold grain in silo across post-harvest dip → sell into winter/spring strength (07 §3 carry trade).
 - Bees near canola/sunflowers/potatoes raise those crops' yields — hive placement is a yield decision (06 §3).
-- Wool compounding: spinnery → fabric → tailor = exponential margin vs raw wool (production chains, §6 — roadmap; v1 sells raw wool at spot).
+- Wool compounding: spinnery → fabric → tailor = exponential margin vs raw wool (production chains, §6 — roadmap; planned system sells raw wool at spot).
 - Fertilize at least once per cycle, twice for full marks (§3 stack); spray herbicide only when weeds outgrow mechanical control (cost + penalty).
 
 ---
@@ -216,7 +216,7 @@ Already wired into the docs; canonical list here so nothing is lost:
 - Keyboard/controller mappings, HUD/menu UX, multiplayer/modding, map collectibles.
 - Forestry entirely (poplar row in §1 retained only as provenance; scope decision in README).
 - Fictional/DLC brand names — replaced with generic role names in §4.
-- Horses & goats & water buffalo mechanics — kept as §5 provenance for post-v1 consideration; not v1 species.
+- Horses & goats & water buffalo mechanics — kept as §5 provenance for future consideration; not planned species.
 - "Can deactivate seasonal growth" game setting — FarmBench seasons are always on (01).
 - Swathing DLC mechanic (§4 note).
 

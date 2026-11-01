@@ -27,7 +27,7 @@ A reality is **included** only if it can be expressed in all seven layers below.
 | F3 — Process | The cause chain is simulated (e.g., GDD → stage → stress integral → yield; moisture → hot spot → grade) |
 | F2 — Rule | A published rule with a trigger and consequence (e.g., final planting date, 72-hour claim notice) |
 | F1 — Rate | A published rate or probability applied as a modifier (e.g., wage burden, per-day yield loss after a date) |
-| F0 — Narrative | Text only, no mechanic (not allowed in v1; use §6 instead) |
+| F0 — Narrative | Text only, no mechanic (not allowed in the planned system; use §6 instead) |
 
 **Challenge classes** (why a reality matters to the benchmark): each item is tagged with the capability it exercises, so coverage can be audited by capability and not only by topic.
 
@@ -201,7 +201,7 @@ Status codes: **✔** specified in the cited doc before this pass; **＋** added
 | K7 | Property tax, insurance premiums, fixed costs, household draw | F1 | REC | ✔ 08 §6; ＋ dates |
 | K8 | Cash-flow timing: input spring, revenue autumn, lagged reimbursements | F3 | DEL, RSK | ✔ 08, 01 |
 | K9 | Credit stress, distress rules, bankruptcy | F2 | RSK | ✔ 08 §7 |
-| K10 | Estate and succession, land ownership transfer | — | — | ◇ 16 §1; ✖ v1 |
+| K10 | Estate and succession, land ownership transfer | — | — | ◇ 16 §1; ✖ planned system |
 | K11 | Options, structured finance | — | — | ◇ 16 §4 |
 
 ### L. Regulation and programmes
@@ -467,11 +467,11 @@ Additions that would add complexity without exercising a distinct challenge clas
 
 ## 6. Exclusions (deliberate, with reasons)
 
-| Reality | Reason for exclusion in v1 | Revisit |
+| Reality | Reason for exclusion in the planned system | Revisit |
 |---|---|---|
 | Table vegetables, fruit, orchards, vineyards | Different labour classes, perennial or hand-harvest systems; outside the commodity-farm scope | 16 §1–2 |
 | Cotton, rice, sugarcane | Not growable in Central Iowa | not planned |
-| Biological reproduction at genetic detail (individual pedigrees) | Large state; not needed for a one-year run | 16 §6 |
+| Biological reproduction at genetic detail (individual pedigrees) | Large state; not needed for the planned population-level livestock model | 16 §6 |
 | Detailed soil chemistry beyond N, P, K, pH, OM, S, Zn | Diminishing returns; lab noise already makes decisions uncertain | 16 §2 |
 | Real-time communication outages | Not a meaningful decision surface | not planned |
 | Legal disputes and litigation | Narrative only; outcomes would be arbitrary | 16 §5 |

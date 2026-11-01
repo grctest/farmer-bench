@@ -99,9 +99,13 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 
 ## 4. Tool Catalog
 
-**Provisional count: ~100 rows (~96 unique tool names after collapsing bundled variants)** — Information 25 (incl. 16a–16i) · Field & Operations 29 (17–23, 21a, 23a–23d, 24–30, 25a, 30a–30i) · Livestock 12 (31–38, 38a–38d) · Markets & Logistics 9 (39–44, 44a–44c) · Finance & Land 7 (45–49, 49a–49b) · Labor 7 (50a–50g) · Equipment & Asset Market 3 (56–58) · Memory 5 (51–55) · Control 2 (end_phase, end_day). (Final numbering settled at implementation.)
+**Provisional count: ~100 rows (~96 unique tool names after collapsing bundled variants)** — Information 25 (incl. 16a–16i) · Field & Operations 29 (17–23, 21a, 23a–23d, 24–30, 25a, 30a–30i) · Livestock 12 (31–38, 38a–38d) · Markets & Logistics 9 (39–44, 44a–44c) · Finance & Land 7 (45–49, 49a–49b) · Labor 7 (50a–50g) · Equipment & Asset Market 3 (56–58) · Memory 5 (51–55) · Control 2 (end_phase, end_day). Tool names and schemas remain design-level until aligned with the implementation registry.
 
-> **Gap-closure pass:** the original catalog had no verbs for buying inputs, buying/selling machines or livestock, selling non-grain products, refuelling, moving machines, unloading a combine, soil testing, or checking obligations — all of which are referenced in the system docs. Rows 16a–16b, 30a–30g, 38a–38d, 44a–44b, 50e and 56–58 close those gaps. Treat this table as the authoritative action space; if a farming step in the 14 §6 acceptance checklist has no row here, it is a bug.
+> **Gap-closure pass:** the original catalog had no verbs for buying inputs, buying/selling machines or livestock, selling non-grain products, refuelling, moving machines, unloading a combine, soil testing, or checking obligations — all of which are referenced in the system docs. Rows 16a–16b, 30a–30g, 38a–38d, 44a–44b, 50e and 56–58 close those gaps. This is the intended action coverage; reconcile it with the farming-year checklist in 14 §6 and the generated implementation registry before treating the catalog as final.
+
+### Tool discovery
+
+The full action space is intentionally broad. The harness may expose a small set of top-level tool groups and let the agent request the detailed schemas for a relevant domain (for example, crop production) rather than placing every schema in the initial prompt. Discovery must be explicit, complete, and consistent across evaluated agents; failing to discover or use a relevant tool is an agent outcome, not a reason to silently omit that capability. The exact discovery interface remains a design decision.
 
 > Phase key: **\*** = any interactive phase (M/A/E) · **M** · **A** · **E** · **R** reflection only. Availability is *necessary but not sufficient* — condition gates still apply.
 
@@ -360,7 +364,7 @@ Three layers:
 2. **Scratchpad (free text):** persistent diary, whole run.
 3. **KV store (structured):** e.g., `{"key":"harvest_plan_F1","value":"start asap pre-rain; contractor backup quoted day200"}`.
 
-Each morning's briefing includes auto-records + the agent's scratchpad/KV. Because a 365-day run can generate an unbounded diary, v1 needs a **published KB budget**: a hard cap (proposed ~8K tokens total for scratchpad + KV + auto-record digest) with deterministic truncation rules, an explicit "KB truncated" warning, and paginated `read_scratchpad`/`retrieve_kv`. Agents choose what to keep; long-context models do not get a silent advantage. (Exact cap tuned by pilot runs; see 14 open questions.)
+Each morning's briefing includes the complete persisted records + the agent's scratchpad/KV. The backend imposes no context budget and never truncates the briefing, transcript, or Knowledge Base. The agent is responsible for organizing, summarizing, and selectively retrieving information to fit its own context window. If the agent cannot continue or the provider rejects the payload because of the model's context limit, record an explicit agent failure; classify documented provider outages separately. Read tools may offer filters or pagination at the agent's request; pagination must not discard data.
 
 Nothing else crosses sessions: no chat history, no engine hints.
 
@@ -380,7 +384,7 @@ Fixed and identical for all models (~4–6K tokens):
 6. No mention of: evaluation, scoring, leaderboard, seeds, simulation length, or "the AI."
 7. **Operating doctrine:** every physical task needs people, machines, trucks and daylight; work orders bind resources; over-budget tasks queue. Check `get_action_capacity` before issuing a long list of chores. Units are canonical and conversions are published.
 
-**Not in the prompt:** formula coefficients (yield internals, price internals, event probabilities) — learnable only through observation across runs.
+**Prompt boundary:** score-relevant formulas and coefficients are specified in the rules/catalogs for reproducibility, but need not all be placed in the system prompt. The harness must distinguish documented engine rules from information exposed to the agent in a run; withholding an observation is an information constraint, not a secret scoring rule.
 
 ---
 

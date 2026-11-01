@@ -4,52 +4,52 @@ Design documentation for a farming benchmark for AI agents: a farming equivalent
 
 *(Former working name "AgriBench" was dropped — the name is taken.)*
 
-## Locked Design Decisions
+## Current Design Snapshot
 
 | Decision | Choice |
 |---|---|
 | Daily structure | **4-phase days** as *time blocks* (Morning → Afternoon → Evening interactive, then a non-interactive Night tick) — **not** activity menus. World **ticks at every phase end**, Night included |
 | Action accounting | **Two budgets per phase:** manager rounds (decision bandwidth) + crew/machine/truck/field hours (physical capacity); over-budget tasks queue |
 | Day/night | Field hours = daylight × weather × shift rules; Night work needs lights + overtime, not a free 9-hour shift |
-| Agent I/O | **JSON tool calls** + free-text **scratchpad/KV memory** (FoodTruck Knowledge Base pattern) with a published size cap |
-| v1 scope | **Crops, livestock, and bees** (forestry removed — timber is a multi-decade asset, invalid in a 365-day run) |
-| Run length | **One full crop year** (365 days, Day 1 = March 1) |
+| Agent I/O | **JSON tool calls** + free-text **scratchpad/KV memory** (FoodTruck Knowledge Base pattern); no backend context cap or truncation |
+| Planned scope | **Crops, livestock, and bees** (forestry remains excluded because timber is a multi-decade asset) |
+| Run length | Configurable horizon over one or more 365-day crop years; first evaluation horizon remains undecided |
 | Field operations | **Multi-day work orders** with real pass-distance/speed/fuel physics; machines & operators bound until done or weather-paused; harvest startable in any phase when the field is trafficable |
 | Yield formation | **Daily quality integral** from planting to harvest — every day's weather and management is scored, not a one-shot end formula |
-| Openness | **Open source code, hidden evaluation seeds** |
-| Sessions | Fresh context per day: system prompt + Knowledge Base + briefing |
+| Openness | Source-code and seed publication policy undecided |
+| Sessions | Fresh conversation per day: system prompt + complete Knowledge Base + briefing; the agent manages its context |
 | Determinism | Seeded named RNG streams; same seed ⇒ same weather/events/markets |
-| Stack | Python 3.11+, FastAPI, Pydantic, SQLite, Docker |
-| Primary metric | Final Net Asset Value (NAV); 5 runs per model, median selected |
+| Stack | Latest stable language/runtime/dependency versions when implementation begins; FastAPI, Pydantic, SQLite, Docker are current design choices |
+| Primary metric | Final Net Asset Value (NAV); run count and aggregate selected through the evaluation protocol's power/precision analysis |
 | Baselines | **No published scripted floor** — the leaderboard ranks AI models against each other; rule-based drivers are internal lifecycle/regression tests only (14) |
 
 ## Document Index
 
 | # | File | Contents |
 |---|---|---|
-| 00 | [overview.md](00-overview.md) | Vision, what it tests (incl. transferred agronomic knowledge), design principles, scope (no forestry), comparison to FoodTruck Bench, openness policy, success criteria |
+| 00 | [overview.md](00-overview.md) | Vision, what it tests (incl. transferred agronomic knowledge), design principles, scope (no forestry), comparison to FoodTruck Bench, open source/seed policy question, success criteria |
 | 01 | [game-loop.md](01-game-loop.md) | Calendar; phases as time blocks; **world tick at every phase end**; multi-day work orders; session architecture; delay/omission costs; worked example with harvest weather-window |
-| 02 | [world-state.md](02-world-state.md) | Complete domain model: land, soil, crops (with quality integral), herds (per-tick feed), apiary, **WorkOrder entity**, machines, finance, markets, weather, events; KB with 30-day detail + permanent monthly P&L + full-year queryable ledger |
-| 03 | [agent-protocol.md](03-agent-protocol.md) | Observations/briefings, tool-call contract, error codes, round **and phase-capacity** budgets, **~80-row tool catalog** (most tools available any interactive phase), work-order tools, procurement/equipment/livestock/product-sales verbs, `book_contractor` scarcity, bounded memory system, prompt outline |
+| 02 | [world-state.md](02-world-state.md) | Complete domain model: land, soil, crops (with quality integral), herds (per-tick feed), apiary, **WorkOrder entity**, machines, finance, markets, weather, events; full financial ledger and agent-managed memory |
+| 03 | [agent-protocol.md](03-agent-protocol.md) | Observations/briefings, tool-call contract, error codes, round **and phase-capacity** budgets, broad discoverable tool catalog, work-order tools, procurement/equipment/livestock/product-sales verbs, `book_contractor` scarcity, agent-managed memory, prompt outline |
 | 04 | [agronomy.md](04-agronomy.md) | Crop lifecycle, per-tick GDD, soil N-P-K/OM/erosion, fertilizer, irrigation; **field-operation physics** (pass-distance, speed, trafficability); **daily quality integral** yield formation; harvest mechanics; strategy tensions (incl. early contractor booking) |
 | 05 | [livestock.md](05-livestock.md) | Herds, per-tick feeding (¼ ration/tick, can empty mid-day), disease/vet (any tick), breeding (parturition any tick), products, pasture, cross-system couplings |
 | 06 | [bees.md](06-bees.md) | Apiaries, colony dynamics per tick, pollination yield hooks, honey, bee-specific events *(forestry removed)* |
 | 07 | [markets-logistics.md](07-markets-logistics.md) | Spot price factor model, spot/limit/futures/forward sale paths, storage & carry trade, hauling, livestock product markets, input supply |
 | 08 | [finance-land.md](08-finance-land.md) | Buy vs lease land, credit tiers & loans, insurance, USDA-style grant documents with traps, fixed costs, bankruptcy rules |
 | 09 | [labor-machinery.md](09-labor-machinery.md) | Labor market, **work-order dispatch & binding**, distance-based wear, maintenance/breakdown chains, **custom-hire contractor scarcity market** |
-| 10 | [weather-events.md](10-weather-events.md) | RNG stream architecture, weather generator, forecast information design, black-swan event catalog (30+), determinism & hidden seeds |
-| 11 | [scoring.md](11-scoring.md) | NAV definition (incl. apiary), secondary metrics (yield efficiency = season-long integral), bankruptcy, adaptability rating, 5-run median protocol, leaderboard columns, fairness guarantees, internal lifecycle drivers |
+| 10 | [weather-events.md](10-weather-events.md) | RNG stream architecture, weather generator, forecast information design, black-swan event catalog (30+), determinism and seed-observation rules |
+| 11 | [scoring.md](11-scoring.md) | NAV definition (incl. apiary), secondary metrics (yield efficiency = season-long integral), bankruptcy and agent failures, adaptability rating, sample-size-driven evaluation, leaderboard columns, internal lifecycle drivers |
 | 12 | [architecture.md](12-architecture.md) | Package layout (`farmbench/`), tick execution flow, FastAPI surface, SQLite schema, determinism checklist, artifacts/replay, Docker blueprint, implementation order |
 | 13 | [content-catalogs.md](13-content-catalogs.md) | Provisional data: Central Iowa region, 15 crops (**full economics: seeds/ha, sow/harvest windows, gross $/ha, seeded prices**), 6 livestock species (**happy-path best-case baselines + manure N-P-K**), equipment fleet (lead times), parcels, suppliers, contractor market, events file |
-| 14 | [lifecycle-roadmap.md](14-lifecycle-roadmap.md) | **Lifecycle-test drivers (internal only — not leaderboard)**, validation/trust program, cost budget, roadmap (Hard Mode, multi-agent), open-questions backlog, **farming-year acceptance checklist**, out-of-scope list |
+| 14 | [lifecycle-roadmap.md](14-lifecycle-roadmap.md) | **Lifecycle-test drivers (internal only — not leaderboard)**, validation/trust program, engineering plan, open-questions backlog, **farming-year acceptance checklist**, deferred/excluded work |
 | 15 | [fs25-reference-data.md](15-fs25-reference-data.md) | **Complete fs25 source extraction:** 26-crop master table (yield/price/seeds/sow/harvest), month→run-day map, field-work bonus stack, machinery role chains, animal reference & happy-path anchors, feed/forage chain, production chains, storage/quality rules, clarkson regulatory traps, seasonal price anchors |
-| 16 | [hard-mode-and-advanced-concepts.md](16-hard-mode-and-advanced-concepts.md) | Candidate backlog of ~70 Hard Mode / out-of-v1 mechanics (`HM-xx`): multi-year campaigns, process-level agronomy, precision ag, options and competitors, regulation, advanced livestock and bees, delegation and arenas, methodology extensions, engine fidelity; prioritisation tiers, promotion criteria, v1 data-model hooks |
-| 17 | [implementation-spec.md](17-implementation-spec.md) | Concrete implementation decisions: tech stack and tooling, repository and runtime file layout, effects-based state engine, numeric conventions, RNG streams, tick order, API routes and generated docs (OpenAPI, pdoc), persistence/recovery, harness, Docker/compose, quality gates, versioning, security, decision log |
+| 16 | [hard-mode-and-advanced-concepts.md](16-hard-mode-and-advanced-concepts.md) | Candidate backlog of deferred mechanics (`HM-xx`): process-level agronomy, precision ag, options and competitors, regulation, advanced livestock and bees, delegation and arenas, methodology extensions, engine fidelity; prioritisation tiers and data-model considerations |
+| 17 | [implementation-spec.md](17-implementation-spec.md) | Implementation design: tech stack and tooling, repository and runtime file layout, effects-based state engine, numeric conventions, RNG streams, tick order, API routes and generated docs (OpenAPI, pdoc), persistence/recovery, harness, Docker/compose, quality gates, security, decision log |
 | 18 | [programming-todo-plan.md](18-programming-todo-plan.md) | Programming work breakdown: milestones M0–M12, task IDs with size, dependencies and acceptance tests, vertical-slice gates, cross-cutting items, team split, implementation risk register |
 | 20 | [adversarial-play-and-hardening.md](20-adversarial-play-and-hardening.md) | Exploit catalogue (24 vectors) with engine defences, behavioural plausibility monitor, exploit-bot CI suite, engine invariants |
 | 21 | [scenario-library.md](21-scenario-library.md) | Named stress scenarios (weather, market, operational, composite) as config bundles with intended tests, failure modes, driver bands and register mapping |
 | 22 | [run-diagnostics-and-failure-taxonomy.md](22-run-diagnostics-and-failure-taxonomy.md) | Post-run autopsy: NAV attribution waterfall (decisions vs. luck), failure-code taxonomy with detection rules, decision-quality metrics, reporting rules |
-| 23 | [benchmark-validity-and-evaluation-protocol.md](23-benchmark-validity-and-evaluation-protocol.md) | Construct definition, seed pools, power analysis, ranking statistics, run attestation by hash-chained bundles, contamination controls, validity checks V1–V11, errata and dispute process |
+| 23 | [benchmark-validity-and-evaluation-protocol.md](23-benchmark-validity-and-evaluation-protocol.md) | Construct definition, seed/source policy, power analysis, ranking statistics, run attestation by hash-chained bundles, validity checks V1–V11, errata and dispute process |
 | 19 | [farming-realities-register.md](19-farming-realities-register.md) | Register of farming realities by domain with fidelity levels F0–F3, challenge classes, status codes, calibration sources and bands, realism review protocol, exclusions, coverage-audit procedure |
 
 ## Reading Order
@@ -64,5 +64,5 @@ Start with **00** (vision) → **01** (loop/ticks/work orders) → **03** (agent
 - **Rate & cost schedule pass complete**: provisional dollar bands consolidated in a 13 rate-schedule table (vet, hatchery, semen, maintenance/breakdown risk, fuel tank, electricity, storage/dryer, insurance/loan, bee costs, contractor penalty, depreciation); wage bands in 09 §1; fixed-cost cadence table in 08 §2.
 - **Tool-catalog gap closure**: `weed_field`, `roll_field`, `mulch_field`, `pick_stones`, `bale_straw` added (03); WorkOrder operation enum expanded (02 §8); straw/forage loops wired through 04 → 05 → 13.
 - **Action-surface & realism audit (folded into the docs; standalone audit retired):** added procurement/sales/equipment/livestock/refuel/unload/soil-test/obligation tools (03, now ~100 rows/~96 names); phase operating budget + daylight/shift rules (01); winter/snow/frozen-ground mechanics (10); grain-tank/unload logistics (07); livestock water/feed storage/manure/marketing (05); labour hours/overtime/certification and equipment acquisition (09); NAV completeness + statistical/anti-overfitting protocol (11); catalog anchors (13).
-- **Realism addenda (latest):** `dry_run` previews, paid `get_advice`, `file_report` compliance filings, owner-operator worker, household draw, macro rate/input-index coupling, counterparty standing, seed quality/population/traits, per-field patchy weather, wildlife/fire/theft/stock-out events, fixed 365-day calendar, potatoes/sugar beets/barley included in the v1 catalog with specialist equipment (cotton/rice/sugarcane excluded on climate grounds).
+- **Realism addenda (latest):** `dry_run` previews, paid `get_advice`, `file_report` compliance filings, owner-operator worker, household draw, macro rate/input-index coupling, counterparty standing, seed quality/population/traits, per-field patchy weather, wildlife/fire/theft/stock-out events, fixed 365-day calendar, potatoes/sugar beets/barley included in the planned catalog with specialist equipment (cotton/rice/sugarcane excluded on climate grounds).
 - Next steps: read-through, resolve the open-questions backlog in [14 §5](14-lifecycle-roadmap.md), then begin engine skeleton per [12 §10](12-architecture.md). The first prototype should prove the **phase capacity queue + work-order bindings** and the **harvest grain-tank/truck cycle** before broad content work.

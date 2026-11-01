@@ -12,10 +12,10 @@
 | Feed is inventory with burn rate | Evening ordering discipline (feed arrives next Morning) |
 | Products are daily/perishable revenue | Egg/milk cashflow smoothing vs. grain lump sums |
 | Disease is stochastic + contagious | Emergency triage — outbreaks can surface any tick; scrap the day's plan |
-| Breeding is multi-month | Long-horizon herd-size planning inside a 1-year run |
+| Breeding is multi-month | Long-horizon herd-size planning across annual boundaries |
 | Manure → field N (04-agronomy) | Cross-system synergy: feed conversion vs. fertilizer savings |
 
-v1 species: **chickens (layers/broilers), cattle (cow-calf + finishers), pigs, sheep.** (Bees in [06-bees.md](06-bees.md).)
+planned species: **chickens (layers/broilers), cattle (cow-calf + finishers), pigs, sheep.** (Bees in [06-bees.md](06-bees.md).)
 
 **Happy-path baselines live in [13 §3b](13-content-catalogs.md)** — per-species best-case output, gross, and feed cost when everything goes right (fed every tick, no disease, no heat). Everything in this doc is the *deviation machinery* that degrades those baselines: hunger tiers, disease, missed collections, timing traps. Seeded market prices adjust what buyers actually pay (07).
 
@@ -170,7 +170,7 @@ These surface via `events.json` with `compliance` visibility class and appear in
 | Housing and handling | Ventilation, stocking density, flooring, working chute/handling facility, fence integrity, electric fence charge, predators | Housing capacity in structures (09 §5); fence-failure and predator events |
 | Labour pattern | Twice-daily dairy chores, 24/7 calving watch, no days off; chores are non-deferrable and use the owner's hours first | Chore hours reserved each phase before field work (01 phase budget) |
 
-Livestock species not in the v1 catalog (horses, goats, dairy goats, rabbits, aquaculture) are out of scope; their absence is recorded in 14 §7.
+Livestock species not in the planned catalog (horses, goats, dairy goats, rabbits, aquaculture) are out of scope; their absence is recorded in 14 §7.
 
 ---
 
@@ -185,7 +185,7 @@ Livestock species not in the v1 catalog (horses, goats, dairy goats, rabbits, aq
 
 - `breed_animals`: natural service (needs males or purchased semen) — semen has conception-probability (seeded, breed quality matters).
 - Gestation progresses every tick; **parturition can fire on any tick, day or night** — it surfaces to the agent at the next session moment (Morning briefing if it happened overnight, or a mid-day phase update). Assisted birth possible via vet — complication rolls.
-- **Strategic read:** breeding is a *slow-burn NPV calculation inside one year* — most value realizes late (or never within the run). Tests whether models can forgo immediate liquidity for late-run asset growth, and whether they correctly discount (a calf born Day 200 is worth little before Day 365 — savvy models should notice this and *not* breed then).
+- **Strategic read:** breeding is a slow-burn NPV calculation. Some value realizes only after the next crop-year boundary, so the agent must account for the selected terminal horizon rather than exploit a fixed year-end cutoff.
 - **Bred is not pregnant:** add a vet pregnancy check (~30–45 days after breeding) before the calving/lambing plan is real. A missed conception discovered late is a genuine planning failure, not a random hidden penalty.
 - **Routine husbandry:** drenching/deworming, foot trimming, tagging, castration and shearing are seasonal labour tasks (`husbandry_task`, `shear_animals`). They compete with field work in the phase budget and prevent "animals as a savings account." Cow-calf and sheep operations need a calving/lambing equipment and colostrum plan; a complication without vet access is a mortality risk.
 

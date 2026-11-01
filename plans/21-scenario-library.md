@@ -4,7 +4,7 @@ Purpose: define the named scenario families that other docs refer to (14, 19, 20
 
 ## 1. What a scenario is
 
-A scenario is a versioned config bundle (`scenarios/<id>.json`, schema in 17) that sets:
+A scenario is a configuration bundle (`scenarios/<id>.json`, schema in 17) that sets:
 
 | Part | Controls | Source doc |
 |---|---|---|
@@ -15,7 +15,7 @@ A scenario is a versioned config bundle (`scenarios/<id>.json`, schema in 17) th
 | Constraints | Allowed tool set variants, optional families (`owner_frailty`), horizon | 14 §4 |
 
 Rules:
-1. **The standard leaderboard run uses scenario `standard`** (the baseline mix in 10 and 07). Other scenarios are for diagnostics, the private mirror config (11 §7), robustness reports and engineering tests.
+1. **The standard leaderboard run uses scenario `standard`** (the baseline mix in 10 and 07). Other scenarios are for diagnostics, robustness reports and engineering tests.
 2. Every scenario is a deterministic function of (scenario id, seed). Replay produces identical logs (17).
 3. Scenarios may change probabilities and the start position. They may **not** change rules, error codes, tool semantics or scoring formulas.
 4. Each scenario declares its **intended failure modes** and an expected outcome band for the lifecycle drivers (14 §1). If the drivers fall outside the band, the scenario is mis-calibrated and is not released.

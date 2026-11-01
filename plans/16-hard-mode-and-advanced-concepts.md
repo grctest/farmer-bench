@@ -1,29 +1,29 @@
 # 16 — Hard Mode & Advanced Concepts (Candidate Backlog)
 
-**Scope of this doc:** mechanics that are too complex, too long-horizon or too expensive to balance for v1 (Standard Mode, 365 days), recorded as structured candidates so they can be promoted into a ruleset, a Hard Mode config or a v2 campaign later. Nothing here is a v1 requirement. Each item has an ID, a functional description, the benchmark capability it tests, its dependencies and a complexity estimate.
+**Scope of this doc:** advanced mechanics that are too expensive or specialized for the current design, recorded as structured candidates for possible later evaluation. Multi-year continuation, persistent soil state, and basic rotation/carryover are intended system capabilities and are not deferred here. Each item has an ID, a functional description, the benchmark capability it tests, its dependencies and a complexity estimate.
 
 **How to use this doc**
 - Items are grouped by domain. IDs (`HM-xx`) are stable and are referenced by [14-lifecycle-roadmap.md](14-lifecycle-roadmap.md).
 - §12 gives a prioritisation table and the criteria for promoting an item into a ruleset.
-- Items marked **[v1-hook]** need a small data-model hook in v1 so they can be added later without schema migration. Those hooks are listed in §13.
+- Items marked **[data-model hook]** may benefit from a small data-model hook so they can be added later without a disruptive schema change. Those hooks are listed in §13.
 
-Complexity key: **S** = days of engine work and little balance work; **M** = weeks; **L** = a month or more plus calibration data; **XL** = a subsystem comparable to the whole of v1's livestock layer.
+Complexity key: **S** = days of engine work and little balance work; **M** = weeks; **L** = a month or more plus calibration data; **XL** = a subsystem comparable to the whole planned livestock layer.
 
 ---
 
-## 1. Multi-Year Campaign Mode (730–1,825 days)
+## 1. Extended Campaigns and Inter-Annual Systems
 
-The v1 run is a single crop year, so rotation, soil trend, perennial stands, machine life and debt cycles cannot be tested. A campaign mode extends the run and adds year-boundary logic.
+The core design supports runs that cross crop-year boundaries. The items below describe deeper or longer-horizon extensions beyond basic annual rollover, soil persistence, and rotation.
 
 | ID | Concept | Functional description | Tests | Deps | Size |
 |---|---|---|---|---|---|
-| HM-01 | Multi-year run | Run length of 2, 3 or 5 crop years (730/1,095/1,825 days). Score on final NAV plus a per-year NAV series. Agent session and KB persist as in v1; KB cap scales per year. | Long-horizon planning, memory discipline | 02, 11 | M |
-| HM-02 | Rotation effects | Per-field crop history (last 4 seasons) drives N credit, disease and pest pressure, yield drag for continuous cropping, herbicide carryover and weed-seedbank trend. | Rotation planning | 02 §3 `field_history` [v1-hook] | M |
+| HM-01 | Long campaign (five or more crop years) | Evaluate compounding policies, long-lived investments, succession and terminal value across an explicitly selected extended horizon; report NAV at each annual boundary. The agent session and complete Knowledge Base persist across years. | Very-long-horizon planning and memory management | 02, 11 | M |
+| HM-02 | Detailed rotation and pathogen ecology | Extend the core crop-history modifiers with quantitative multi-year pathogen, pest, herbicide-resistance, and weed-seedbank states and interactions. | Rotation planning | 02 §3, 04 | M |
 | HM-03 | Fall-planted crops complete | Winter wheat, winter barley and fall canola are planted in year N and harvested in year N+1 with a full vernalisation, winter-kill, snow-cover and spring-regrowth state machine. | Option-value reasoning across the year boundary | HM-01 | M |
 | HM-04 | Perennial stands | Alfalfa and grass-legume stands age over years (establishment year, peak years, thinning, rotation-out) with stand-persistence and winter-kill risk. | Capital-like crop decisions | HM-01 | M |
 | HM-05 | Perennial fruit and vine crops | Orchards, vineyards, berries: establishment cost, non-bearing years, pruning, trellising, frost-risk at bloom, labour-intensive harvest, specialty market. | Multi-year investment under frost risk | HM-01, HM-30 | L |
 | HM-06 | Machinery lifecycle | Hours-based wear across years, trade-in cycles, major overhauls, obsolescence of models, parts availability for old machines, resale curves tied to hours and condition. | Fleet replacement economics | 09 | M |
-| HM-07 | Soil trend | Year-over-year OM, pH, P/K balance, compaction history and erosion loss accumulate; yield potential of a field changes by management in prior years. | Stewardship vs. extraction | HM-02 | M |
+| HM-07 | Detailed soil trend | Add depth-resolved or calibrated multi-year soil processes beyond the persistent OM, pH, P/K balance, compaction, and erosion state in the core model. | Stewardship vs. extraction | HM-02 | M |
 | HM-08 | Debt and refinancing cycles | Multi-year loan terms, balloon payments, refinancing, covenant tests, rate resets, collateral and loan-to-value limits. | Leverage management over cycles | 08 | M |
 | HM-09 | Land market dynamics | Land values and cash rents trend with the commodity cycle; parcels trade at auction; neighbouring operators bid. | Asset-price judgement | HM-27 | M |
 | HM-10 | Succession and key-person risk | Owner ages across the campaign; injury, illness or retirement events force delegation, hiring a manager or selling; estate-tax and transfer costs apply at campaign end. | Contingency planning | HM-01 | L |
@@ -32,7 +32,7 @@ The v1 run is a single crop year, so rotation, soil trend, perennial stands, mac
 
 ## 2. Process-Level Agronomy
 
-v1 uses stage machines, GDD accrual, an N-P-K budget and a daily quality integral. These upgrades make the underlying processes explicit.
+planned system uses stage machines, GDD accrual, an N-P-K budget and a daily quality integral. These upgrades make the underlying processes explicit.
 
 | ID | Concept | Functional description | Tests | Deps | Size |
 |---|---|---|---|---|---|
@@ -162,7 +162,7 @@ These are the main risks to account for before promoting any item:
 
 - **Balance explosion.** Every new subsystem multiplies the parameters needing calibration. Items with size L or XL need a published calibration plan and a reference-data source.
 - **Opaque difficulty.** More mechanics can make failure unattributable. Each promoted item must add a named diagnostic so a bad result can be traced to a cause.
-- **Context overload.** New tools and state increase prompt size. Promote only with a tiered-briefing plan (03 §3) and a measured token budget.
+- **Context overload.** New tools and state increase the information an agent must manage. Preserve complete backend records; evaluate agent-side context failures explicitly rather than imposing a benchmark token cap.
 - **Exploit surface.** New markets, options and NPC interactions create arbitrage. Run dominance tests (11 §7) before release.
 - **Knowledge cut-off effects.** Deeper agronomy rewards models trained on more agronomic text. Report this as a limitation and keep reference data public.
 
@@ -184,16 +184,16 @@ These are the main risks to account for before promoting any item:
 1. A written functional specification in the same format as docs 01–13, including state fields, tools, errors and invariants.
 2. A calibration source (public data or documented assumption) for every numeric parameter.
 3. A new metamorphic and invariant test set (12 §6a).
-4. A measured prompt/context impact and a revised KB budget.
+4. A measured prompt/tool-schema impact; retain complete backend records and assess whether agent-requested discovery or pagination improves context management without hiding information.
 5. A dominance/arbitrage analysis under reference policies (14 §1).
 6. A pilot with at least three models showing that the item changes outcomes and that failures remain attributable.
 7. A versioned config id so results from different rulesets are never mixed on one leaderboard (11 §6).
 
 ---
 
-## 13. v1 Data-Model Hooks to Keep Future Items Cheap
+## 13. Data-Model Hooks for Future Extensions
 
-Keep these in the v1 schema even though v1 does not use them. They add no mechanics, only fields:
+Keep these fields in the core schema where they support future extensions without adding their associated mechanics:
 
 | Hook | Reason | Enables |
 |---|---|---|

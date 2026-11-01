@@ -1,6 +1,6 @@
 # 17 — Implementation Specification (Engine, API, Container, Repository)
 
-**Scope:** concrete technical decisions for building FarmBench: repository layout, runtime file layout, the state engine's internal design, numeric conventions, the tool/API layer and its generated documentation, the evaluation harness, Docker packaging, CI and quality gates. [12-architecture.md](12-architecture.md) gives the high-level stack and flow; this document fixes the details that doc leaves open. The ordered work breakdown is in [18-programming-todo-plan.md](18-programming-todo-plan.md). Which real-world mechanics must exist, and at what fidelity, is governed by [19-farming-realities-register.md](19-farming-realities-register.md); the catalog files it requires are listed in 13 §2.
+**Scope:** concrete technical decisions for building FarmBench: repository layout, runtime file layout, the state engine's internal design, numeric conventions, the tool/API layer and its generated documentation, the evaluation harness, Docker packaging, CI and quality gates. [12-architecture.md](12-architecture.md) gives the high-level stack and flow; keep its architecture aligned with these implementation details. The ordered work breakdown is in [18-programming-todo-plan.md](18-programming-todo-plan.md). Required real-world mechanics and fidelity targets are described in [19-farming-realities-register.md](19-farming-realities-register.md) and the related domain plans; connect them to catalogs and acceptance tests.
 
 Rules are written as requirements: **MUST** (acceptance-blocking), **SHOULD** (default unless a recorded decision overrides it).
 
@@ -10,7 +10,7 @@ Rules are written as requirements: **MUST** (acceptance-blocking), **SHOULD** (d
 
 | Area | Decision | Notes |
 |---|---|---|
-| Python | 3.12, pinned patch version in the Docker image and `.python-version` | Golden hashes are valid only inside the pinned image |
+| Python | Latest stable version available when implementation begins; pin the selected runtime in the build environment | Reproducible hashes require the same recorded runtime/build |
 | Dependency/env manager | `uv` with a committed lockfile (`uv.lock`) | Reproducible installs; `uv sync --frozen` in CI and Docker |
 | Build backend | `hatchling`, `src/` layout | Prevents importing from the working directory by accident |
 | Web framework | FastAPI + Uvicorn (single worker per container) | One worker so the in-process run registry is the single writer |
@@ -103,7 +103,7 @@ farmer-bench/
 │   ├── harness/                    # evaluation runner (§8)
 │   │   ├── adapters/               # anthropic.py  openai_compat.py  scripted.py
 │   │   ├── loop.py                 # session loop (rounds, phases, days)
-│   │   ├── context.py              # context-window policy, summarisation fallbacks
+│   │   ├── context.py              # prompt/session assembly; no backend truncation or summarisation
 │   │   ├── orchestrator.py         # N seeds × M models, concurrency, resume
 │   │   └── results.py              # result schema, aggregation, leaderboard JSON
 │   ├── drivers/                    # rule-based lifecycle drivers (14) — validation only
@@ -250,7 +250,7 @@ A production invariant failure marks the run `invalid_engine_error`, stops it, a
 | One tick (full farm, 15 crops, ≤200 animal groups) | ≤ 50 ms |
 | `facade.invoke` for a typical mutating tool | ≤ 5 ms |
 | Checkpoint write (canonical JSON + SQLite insert) | ≤ 30 ms, ≤ 200 KB uncompressed |
-| Full 365-day run with a scripted driver (no LLM) | ≤ 3 minutes single core |
+| One crop-year run with a scripted driver (no LLM) | ≤ 3 minutes single core; multi-year cost scales with the selected horizon |
 | Memory per active run | ≤ 150 MB |
 
 Budgets are enforced by benchmark tests with generous CI thresholds (2×) and tracked over time.
@@ -260,9 +260,9 @@ Budgets are enforced by benchmark tests with generous CI thresholds (2×) and tr
 ## 5. Catalog and Ruleset Handling
 
 - Catalog files are validated at load against Pydantic models; cross-references (crop → seed product, machine → implement compatibility, event → affected systems) are checked and fail the load, not the run.
-- A `catalog_hash` (SHA-256 of the canonical JSON of all files) and a `ruleset_id` are recorded in `run_meta`. Changing either produces a new leaderboard version.
+- A `catalog_hash` (SHA-256 of the canonical JSON of all files) and a `ruleset_id` are recorded in `run_meta`. These identify the exact inputs used for a result.
 - Coefficients that affect balance live in `rulesets/*.json`, not in code. Code contains mechanics; data contains numbers. A lint (`scripts/lint_magic_numbers.py`) flags numeric literals in `engine/systems/` that are not named constants or catalog lookups.
-- `rulesets/` supports `v1_standard` now; Hard Mode rulesets ([16](16-hard-mode-and-advanced-concepts.md)) are additional files that toggle features implemented behind capability flags.
+- `rulesets/` supports the standard configuration; Hard Mode rulesets ([16](16-hard-mode-and-advanced-concepts.md)) are additional files that toggle features implemented behind capability flags.
 - Provenance: each catalog row carries `source` (e.g. `usda_nass`, `isu_extension`, `fs25_reference`, `estimate`) and a `confidence` tag so estimates can be found and replaced.
 
 ---
@@ -272,30 +272,30 @@ Budgets are enforced by benchmark tests with generous CI thresholds (2×) and tr
 ### 6.1 Principles
 
 - The API is the contract between the engine and any agent harness. It MUST be fully described by the generated OpenAPI document.
-- Agent-visible endpoints are a strict subset (`/v1/runs/{id}/session`, `/tools`, `/phase`). Operator endpoints (`/state`, `/artifacts`, `/admin/*`) require a different credential and are refused for agent tokens.
+- Agent-visible endpoints are a strict subset (`/runs/{id}/session`, `/tools`, `/phase`). Operator endpoints (`/state`, `/artifacts`, `/admin/*`) require a different credential and are refused for agent tokens.
 - All responses use a common envelope; all errors use the error-code vocabulary from [03-agent-protocol.md](03-agent-protocol.md) §5.
 
-### 6.2 Route table (v1)
+### 6.2 Route table
 
 | Method & path | Audience | Purpose |
 |---|---|---|
 | `GET /healthz`, `GET /readyz` | infra | Liveness; readiness (catalogs loaded, data dir writable) |
-| `GET /v1/meta` | any | Engine version, catalog hash, ruleset list, schema versions |
-| `POST /v1/runs` | operator | Create run `{config_id, ruleset_id, seed?, mode, harness_id, model_label}` → `{run_id, agent_token}` |
-| `GET /v1/runs/{id}` | operator | Status, day/phase, summary counters |
-| `GET /v1/runs/{id}/session` | agent | System prompt reference, KB, current briefing |
-| `GET /v1/runs/{id}/tools` | agent | Tool catalog for the current phase (names, descriptions, JSON Schemas, availability) |
-| `POST /v1/runs/{id}/tools/invoke` | agent | Batch of tool calls → ordered responses (sequence-numbered) |
-| `POST /v1/runs/{id}/phase/end` | agent | `end_phase` / `end_day`; returns next observation |
-| `GET /v1/runs/{id}/state` | operator | Full state (debug and audit) |
-| `GET /v1/runs/{id}/events` | operator | Event ledger |
-| `GET /v1/runs/{id}/score` | operator | Current/final score card |
-| `GET /v1/runs/{id}/bundle` | operator | Artifact zip (after finish) |
-| `POST /v1/runs/{id}/abort` | operator | Mark aborted; preserve artifacts |
-| `POST /v1/replay` | operator | Upload bundle, verify hash chain, return report |
-| `POST /v1/runs/{id}/resume` | operator | Reload run from last checkpoint after a crash |
+| `GET /meta` | any | Engine build, catalog hash, ruleset list, schema descriptions |
+| `POST /runs` | operator | Create run `{config_id, ruleset_id, seed?, mode, harness_id, model_label}` → `{run_id, agent_token}` |
+| `GET /runs/{id}` | operator | Status, crop year/day/phase, summary counters |
+| `GET /runs/{id}/session` | agent | System prompt reference, Knowledge Base, current briefing |
+| `GET /runs/{id}/tools` | agent | Tool catalog or explicitly requested domain schemas |
+| `POST /runs/{id}/tools/invoke` | agent | Batch of tool calls → ordered responses (sequence-numbered) |
+| `POST /runs/{id}/phase/end` | agent | `end_phase` / `end_day`; returns next observation |
+| `GET /runs/{id}/state` | operator | Full state (debug and audit) |
+| `GET /runs/{id}/events` | operator | Event ledger |
+| `GET /runs/{id}/score` | operator | Current/final score card |
+| `GET /runs/{id}/bundle` | operator | Artifact zip (after finish) |
+| `POST /runs/{id}/abort` | operator | Mark aborted; preserve artifacts |
+| `POST /replay` | operator | Upload bundle, verify hash chain, return report |
+| `POST /runs/{id}/resume` | operator | Reload run from last checkpoint after a crash |
 
-Mode values: `eval` (seed hidden, no `/state` for agent, strict budgets), `play` (human UI), `debug` (seed visible, `/state` open).
+Mode values: `eval` (no operator-only state for the agent), `play` (human UI), `debug` (operator diagnostics enabled). Seed visibility is an open evaluation-policy decision.
 
 ### 6.3 Behaviour requirements
 
@@ -303,7 +303,7 @@ Mode values: `eval` (seed hidden, no `/state` for agent, strict budgets), `play`
 - **Concurrency:** one active request per run (async lock per `run_id`); a second concurrent call returns `409 run_busy`. Different runs are independent.
 - **Batch semantics:** calls in a batch execute in order; later calls see earlier mutations; a failed call does not abort the batch unless `atomic=true` is set, in which case effects are rolled back and all calls report `ROLLED_BACK`.
 - **Round accounting:** each `tools/invoke` request counts as one round regardless of batch size, per [03](03-agent-protocol.md) §2; the response includes `rounds_used`, `rounds_remaining`, `phase`, `day`.
-- **Limits:** max batch size, max request body, and max tool-result size are settings; oversize results are truncated with an explicit `truncated: true` and a pagination token, never silently.
+- **Payload completeness:** the application does not truncate prompts, state, Knowledge Base contents, or tool results to fit a benchmark-defined context or token budget. The agent may request filtered or paginated data; omitted data is never silently discarded. Transport protections may reject a request explicitly, but must not return success-shaped partial content.
 - **Auth:** bearer tokens; the agent token is scoped to one run; the operator token is a deployment secret. Tokens never appear in bundles.
 - **Time:** the API never uses wall-clock time for game logic. Wall time appears only in `run_meta`, logs and rate limiting.
 
@@ -326,7 +326,7 @@ Requirements:
 ### 6.5 Tool framework
 
 - Registration by decorator: `@tool(name, domain, phases, cost, mutating, supports_dry_run)` on a handler taking a Pydantic request model and returning a Pydantic response model.
-- The registry exports: JSON Schema per tool (for native function calling in Anthropic/OpenAI-style APIs), a flat text description (for JSON-protocol agents), and an MCP-compatible tool list (optional adapter `farmbench-mcp`, post-v1).
+- The registry exports: JSON Schema per tool (for native function calling in Anthropic/OpenAI-style APIs), a flat text description (for JSON-protocol agents), and an MCP-compatible tool list (optional adapter `farmbench-mcp`, future).
 - Every response includes `ok`, `code`, `message`, `data`, `warnings[]`, `next_hints[]` (observable-only hints such as "queue depth 3, earliest start tomorrow 07:00"). Messages are written for an LLM reader: state what failed, the relevant observed values, and what would satisfy the rule.
 - Fuzzy-ID resolution is not allowed; unknown IDs return `UNKNOWN_ID` with up to three nearest valid IDs (edit distance) from the agent's visible entities only.
 
@@ -347,13 +347,13 @@ Requirements:
 | Component | Requirement |
 |---|---|
 | Provider adapters | Anthropic, OpenAI-compatible (covers OpenRouter and local servers), and a `scripted` adapter for drivers. Each adapter normalises tool-calling to the internal `ToolCall`/`ToolResult` types and reports token usage and latency |
-| Session loop | Per [01](01-game-loop.md) and [03](03-agent-protocol.md): briefing → up to 6 rounds per phase → reflection rounds at day end; stops on bankruptcy, completion, budget breach or fatal error |
-| Context policy | Pre-registered and identical for all models. **Standard run: fresh context each day** (00 principle 4): system prompt + KB + current briefing + the current day's transcript only; no earlier days' transcript is carried (the KB is the only cross-day memory). Within a day, overflow is handled by fixed deterministic truncation (oldest tool results first), never model-chosen summarisation. A ruleset may define a labelled long-context variant (recent N days of transcript) or a "memory tool" variant; such runs are reported separately and never mixed with standard results |
+| Session loop | Per [01](01-game-loop.md) and [03](03-agent-protocol.md): briefing → up to 6 rounds per phase → reflection rounds at day end; stops on bankruptcy, selected horizon, explicit agent failure, or fatal engine/harness error |
+| Context policy | Identical session structure for all models: fresh conversation each day, containing the system prompt, complete Knowledge Base, current briefing, and the current day's transcript. The backend imposes no token/context budget and performs no truncation or summarisation. The agent is responsible for managing context; provider context overflow or inability to complete is recorded as an agent failure |
 | Retries | Network/5xx/timeouts retried with the same `request_id`; malformed model output counts as a failed round (no free retry); policy documented in the system prompt |
-| Budgets | Max output tokens per round, max wall time per run, max cost per run (hard stop with status `aborted_budget`); all recorded in `run_meta` |
+| Budgets | No benchmark-imposed token, context, wall-time, or cost cap. Record provider-reported usage and wall time in `run_meta`; an agent/provider inability to continue is recorded as an explicit failure |
 | Orchestrator | N seeds × M models × K configs; bounded concurrency; resumable (skips completed run IDs, resumes in-progress runs from last checkpoint); per-provider rate limits |
-| Results | Per-run score card JSON validated against a versioned schema; aggregation computes mean, median, bootstrap CI over seeds per [11](11-scoring.md) |
-| Reproducibility record | `run_meta` stores model ID and version string, sampling parameters, adapter version, prompt hash, catalog hash, engine version, image digest |
+| Results | Per-run score card JSON validated against the declared schema; aggregation uses the pre-registered statistic and uncertainty analysis per [11](11-scoring.md) and [23](23-benchmark-validity-and-evaluation-protocol.md) |
+| Reproducibility record | `run_meta` stores provider/model snapshot, sampling parameters, adapter/build identity, prompt hash, catalog/rules hashes, engine build hash, and image digest |
 | Leakage guard | Harness refuses to start if the agent token can reach operator routes (startup self-test) |
 | Safety | The agent has no tool for arbitrary code, network, or filesystem; the only channel is the tool API |
 
@@ -363,7 +363,7 @@ Requirements:
 
 ### 9.1 Image
 
-- Multi-stage: `builder` (uv sync into a venv, build wheel) → `runtime` (slim Debian or Alpine-free `python:3.12-slim`, venv copied, no build tools).
+- Multi-stage: `builder` (uv sync into a venv, build wheel) → `runtime` (slim Debian or Alpine-free image for the selected Python runtime, venv copied, no build tools).
 - Runs as non-root UID; root filesystem read-only; writable only `/data` and `/tmp` (tmpfs).
 - `ENTRYPOINT ["farmbench"]`, default `CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]`; single Uvicorn worker.
 - `HEALTHCHECK` calls `/healthz`. Labels: engine version, git SHA, catalog hash, ruleset list (OCI annotations).
@@ -388,7 +388,7 @@ The `sim` container has no outbound network access in eval deployments (`interna
 | `FARMBENCH_DATA_DIR` | Data root (default `/data`) |
 | `FARMBENCH_MODE_DEFAULT` | `eval`, `play`, `debug` |
 | `FARMBENCH_OPERATOR_TOKEN_FILE` | Path to operator secret (Docker secret) |
-| `FARMBENCH_SEED_MODE` | `hidden` or `fixed` |
+| `FARMBENCH_SEED_MODE` | `random` or `fixed`; agent visibility is controlled separately by the session/observation contract |
 | `FARMBENCH_DOCS` | `1` to expose `/docs` in eval mode |
 | `FARMBENCH_LOG_LEVEL` | Operator log level |
 | `FARMBENCH_MAX_ACTIVE_RUNS` | Concurrency cap per container |
@@ -415,7 +415,7 @@ The `sim` container has no outbound network access in eval deployments (`interna
 | Replay | run → bundle → replay → identical hash chain | exact |
 | API contract | schemathesis against `/openapi.json` | no 5xx, schema conformance |
 | Doc drift | tool registry vs 03; openapi export vs committed | zero diffs |
-| Economic sanity | scripted drivers across 20 seeds: margin bands, no unbounded arbitrage, no dominant exploit | bands from [11](11-scoring.md) and [13](13-content-catalogs.md) |
+| Economic sanity | scripted drivers across a declared calibration sample: margin bands, no unbounded arbitrage, no dominant exploit | sample and bands documented separately from evaluation power analysis; see [11](11-scoring.md) and [13](13-content-catalogs.md) |
 | Performance | budgets in §4.7 | within 2× |
 | Container | build, run read-only, run one scripted day via HTTP | passes |
 | Security | `pip-audit`, `bandit` on `api/` and `harness/`, secret scan | no high findings |
@@ -438,8 +438,8 @@ The `sim` container has no outbound network access in eval deployments (`interna
 | `ENGINE_VERSION` | SemVer | any code change that can alter results = major/minor; bug fixes that do not alter results = patch |
 | `SCHEMA_VERSION` | integer | persistence or bundle format changes |
 | `catalog_hash` | SHA-256 | any catalog data change |
-| `ruleset_id` | string, e.g. `v1_standard@3` | coefficient or feature-toggle change |
-| `API_VERSION` | `v1` in path | breaking API change |
+| `ruleset_id` | string, e.g. `planned system_standard@3` | coefficient or feature-toggle change |
+| `API_VERSION` | `planned system` in path | breaking API change |
 | `benchmark_release` | `YYYY.N` | a published (engine, catalog, ruleset, prompt, image) bundle |
 
 A leaderboard row is comparable only within one `benchmark_release`. Release workflow: tag → CI builds image → runs golden, replay and container smoke tests → publishes image digest and `release.json` (all identifiers) → docs build.
@@ -467,7 +467,7 @@ A leaderboard row is comparable only within one `benchmark_release`. Release wor
 | D5 | One Uvicorn worker, in-process run registry | Multi-worker with shared store | Single-writer guarantee; scaling via more containers |
 | D6 | Integer cents and grams | Decimal | Speed and exact hashing |
 | D7 | HTTP between harness and sim in eval mode | In-process calls | Exercises the real contract; mirrors external users |
-| D8 | Deterministic truncation context policy | Model-managed summaries | Fairness across models; summaries add a confound (see [11](11-scoring.md) limitations) |
+| D8 | Agent-managed context and memory | No backend context caps or truncation | Context management is part of the challenge; failures are recorded explicitly |
 | D9 | Tool docs generated from the registry | Hand-maintained docs | Prevents drift between what agents see and what is documented |
 
 ---

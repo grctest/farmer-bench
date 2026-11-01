@@ -1,6 +1,6 @@
 # 14 — Lifecycle Tests, Validation & Roadmap
 
-**Scope of this doc:** internal rule-based **lifecycle drivers** (no tokens, no leaderboard rows), the validation/balance program that makes the benchmark trustworthy, and the post-v1 roadmap (Hard Mode, seasons, multiplayer).
+**Scope of this doc:** internal rule-based **lifecycle drivers** (no tokens, no leaderboard rows), the validation/balance program that makes the benchmark trustworthy, and possible future extensions (Hard Mode, seasons, multiplayer).
 
 ---
 
@@ -8,8 +8,8 @@
 
 **Decision:** FarmBench does **not** publish a scripted "floor" the AI must beat (00-overview). The leaderboard ranks AI models against each other. Rule-based drivers exist solely as **operator-side engineering tools**:
 
-- Exercise the full 365-day loop across every subsystem **without spending tokens**.
-- Regression-test that every subsystem reaches end-of-year without deadlock, NaNs, or broken state on all golden seeds.
+- Exercise the full selected horizon across every subsystem **without spending tokens**.
+- Regression-test that every subsystem reaches each annual boundary and the selected terminal condition without deadlock, NaNs, or broken state on all golden seeds.
 - Calibrate seed fairness and event distributions before freezing a config.
 
 | Driver | Behavior | Engineering purpose |
@@ -19,7 +19,7 @@
 | `greedy_leveraged` | Buys max land early, no insurance, minimal maintenance | Intended to bankrupt on most stress seeds — proves the risk/reward structure isn't flat |
 | `oracle_partial` | Same as `survivalist` but given future weather/price | Defines the "value of prophecy" ceiling for blog/methodology content ("how much is foreknowledge worth?") |
 
-**Never on the leaderboard, never cited as "the AI scored X% above the script."** They appear only in dev docs, CI logs, and the methodology's reproducibility appendix ("lifecycle drivers confirm the engine completes 365 days on seeds …").
+**Never on the leaderboard, never cited as "the AI scored X% above the script."** They appear only in dev docs, CI logs, and the methodology's reproducibility appendix ("lifecycle drivers confirm the engine completes the selected horizon on seeds …").
 
 ---
 
@@ -29,15 +29,15 @@
 
 1. Golden-seed hash chain test (12 §6): identical checkpoints for fixed seeds.
 2. Cross-platform check: Linux CI vs. macOS dev — same hashes (watch float iteration order; canonical ordering).
-3. Hidden-seed mode test: API responses/logs contain no seed material.
+3. Observation-leakage test: agent-visible responses contain no raw RNG state or unrevealed future draws.
 
-### B. Statistical fairness tests (pre-release, 200-seed sweeps × lifecycle drivers)
+### B. Statistical calibration tests (before comparative evaluation)
 
 | Check | Requirement |
 |---|---|
 | No dominant seed | `survivalist` NAV distribution across seeds not degenerate (e.g., median within a sane band; bankruptcy only on shock seeds) |
-| Event equity | Severe-event count per run: mean 3–4, no eval-pool seed with 0 *or* >8 |
-| Season bias | Hidden eval pool: weather/market distributions match climatological targets |
+| Event frequency | Per-year severe-event rates and full-horizon counts match the declared calibration bands |
+| Scenario coverage | Evaluation sample represents the declared weather/market distribution; seed visibility does not change this requirement |
 | Risk exists | `greedy_leveraged` bankrupts on a majority of stress seeds (proves the world can kill you) |
 | Inaction loses | `noop_loop` NAV strictly below `survivalist` median on all seeds (doing nothing is never optimal) |
 | Oracle ceiling | `oracle_partial` beats `survivalist` by a bounded margin — quantifies how much of the score is *prediction* vs. *management* (blog content) |
@@ -45,7 +45,7 @@
 ### C. Agent-side robustness tests (harness)
 
 - **Invalid-call flood:** schema changes never crash engine; errors always structured.
-- **Stall handling:** agent that never calls `end_phase` → timeout progression; pure infinite loops logged as aborted (model-behavior case, public note like FoodTruck's Gemini exclusion).
+- **Stall handling:** an agent that never calls `end_phase` or cannot continue is recorded as an explicit agent failure with its last valid state; provider/harness faults are classified separately.
 - **JSON sanitization policy:** format may be repaired; decisions never modified; **published note required** on leaderboard if sanitization was needed.
 
 ### D. Reproducibility audit (quarterly)
@@ -54,9 +54,9 @@ Replay published runs from artifacts (12 §7) → hash verify → spot-check lea
 
 ### E. Contamination watch
 
-- Eval seed list kept out of all repos/releases (operator secret).
-- Seasonal seed rotation; methodology documents the rotation schedule without values.
-- Watch transcripts for models oddly quoting internals.
+- Source-code and seed publication policy remains undecided; do not make validity depend on secrecy.
+- Ensure agent-visible observations never include raw RNG state or unrevealed future draws.
+- Record any permitted external tools or computation explicitly in the evaluation protocol.
 
 ---
 
@@ -64,37 +64,37 @@ Replay published runs from artifacts (12 §7) → hash verify → spot-check lea
 
 | Item | Estimate |
 |---|---|
-| Engine time per run | Minutes (365×4 ticks trivial for CPU) — negligible; lifecycle drivers run 200-seed sweeps in CI overnight |
-| Token cost per run | Dominated by agent: ~1,095 sessions × (5–50K tok/day) ≈ 6–50M tokens/run |
-| 5 runs × N models | Budget model-by-model (public API-$ receipts, FoodTruck policy) |
+| Engine time per run | Measure against the selected multi-year horizon; lifecycle-driver sweeps should be reproducible and tractable |
+| Agent cost per run | Dominated by agent context and provider use; report actual tokens, API cost, and wall time without a benchmark-imposed token or cost cap |
+| Evaluation sample × models | Estimate cost from the power/precision-driven sample size and report the resulting operator budget |
 | Parallelism | Fully parallel across runs; SQLite per-run file |
 | Play UI | Human runs unbounded, same container |
 
-Mitigations if costs balloon: reflection-round cap, phase-compression "Budget Mode" (labeled separately), 3-run provisional rows upgraded to 5 later.
+If cost is prohibitive, reduce the number of models evaluated concurrently or conduct a declared pilot; do not silently cap/truncate an agent run or treat an agent-side stop as successful completion.
 
 ---
 
 ## 4. Roadmap
 
-Engineering sequencing for v1.0 (milestones M0–M12, tasks, dependencies, acceptance tests) is in [18-programming-todo-plan.md](18-programming-todo-plan.md); implementation decisions are in [17-implementation-spec.md](17-implementation-spec.md).
+Engineering sequencing (milestones, tasks, dependencies, acceptance tests) is in [18-programming-todo-plan.md](18-programming-todo-plan.md); implementation decisions are in [17-implementation-spec.md](17-implementation-spec.md).
 
-### v1.0 — Standard Mode (this planning set)
-Full scope (crops, livestock, bees), 4-phase days (time blocks, world ticks every phase), 365 days, multi-day work orders, daily yield-quality integral, 5×median protocol, open code/hidden seeds, play harness, AI-vs-AI leaderboard (no scripted floor).
+### Planned benchmark
+Full intended scope (crops, livestock, bees), 4-phase days (time blocks, world ticks every phase), a configurable horizon that can cross crop-year boundaries, multi-day work orders, daily yield-quality integral, an evaluation sample size determined by the validity protocol, play harness, and AI-vs-AI leaderboard (no scripted floor). Source-code and seed publication policies remain open decisions.
 
-### v1.x — quick iterations
+### Follow-up work
 - Human leaderboard launch (once ≥N human runs collected — FoodTruck precedent).
 - Tool/UX polish from observed model failure patterns (careful: never patch difficulty for specific models).
 - Case-study blog series (per-model day-by-day breakdowns).
 
-### v2 — Hard Mode (structural difficulty, not coefficient tweaks)
+### Hard Mode (structural difficulty, not coefficient tweaks)
 Full candidate list, sizing, dependencies and promotion criteria live in [16-hard-mode-and-advanced-concepts.md](16-hard-mode-and-advanced-concepts.md). Headline items:
-- **Two crop years (730 days):** true rotation, year-2 soil degradation, equipment lifecycle, debt cycles.
+- **Extended campaigns beyond the selected evaluation horizon:** examine compounding policies, long-lived investments, succession and terminal value; multi-year rollover, persistent soil, basic rotation, equipment wear and debt obligations remain core capabilities.
 - **Multi-parcel logistics:** yards farther apart, route scheduling.
 - **Water rights / regulation expansion:** permits, nitrate caps (more document reasoning).
 - **Options & basis trading** in markets; margin portfolio view.
 - **Succession/land auction events**, competitor NPC farms bidding for leases and *also booking contractor combine capacity* (sharper scarcity).
 
-### v3 — Multi-agent & society
+### Multi-agent & society
 - **Multi-agent delegation:** a "manager" model supervising worker-role sub-agents (restricted tools) — orchestration tests.
 - **Competitive mode:** N farms share one market/elevators/labor pool/contractor pool — arena ladder.
 
@@ -111,81 +111,81 @@ Full candidate list, sizing, dependencies and promotion criteria live in [16-har
 |---|---|---|
 | 1 | Starter herd: 60 layers included? | Yes — teaches the per-tick feed clock early |
 | 2 | Rounds/phase: 6 confirmed? | 6, revisited after first 3-model pilot cost read |
-| 3 | Winter wheat (harvests next year): include as option-value lesson? | Include, clearly marked "harvests outside this run" |
+| 3 | Winter wheat (harvests next year): include as an option-value lesson? | Include as a crop-year carryover case; the run horizon determines whether harvest occurs before scoring |
 | 4 | Hiring wage-bid mechanic | Include (small) |
 | 5 | Lease terms: fixed multi-year vs annual | Annual auto-renew |
-| 6 | Eval seed pool size / rotation cadence | 20+ seeds, rotate per leaderboard season (quarterly) |
-| 7 | Insurance: county-level trigger simplification acceptable? | Yes for v1; field-level in Hard Mode |
+| 6 | Evaluation sample size | Set using the power/precision analysis in 23; five-seed pilots are exploratory |
+| 7 | Insurance: county-level trigger simplification acceptable? | County-level in the current design; evaluate field-level fidelity as a later extension |
 | 8 | Should forecasts extend to 14d with low confidence? | Keep 7d hard cap |
 | 9 | Livestock product sales: processor-default confirmed? | Yes, cold-storage premium path as upgrade |
-| 10 | Used-equipment market: bid-ask or fixed sellback? | Fixed depreciation-price sellback in v1; auction in Hard Mode |
+| 10 | Used-equipment market: bid-ask or fixed sellback? | Fixed depreciation-price sellback in the current design; auction may be considered later |
 | 11 | Overnight work continuation: free (fatigue only) or explicit automation rule? | Explicit `set_automation` rule in Evening (tests fail-safe design) |
 | 12 | Feed auto-feeder: covers all species or confinement-only? | Confinement poultry/pigs; ruminants need manual or bunk-check tasks |
 | 13 | `roll/mulch/pick_stones` as separate tools vs `till_field` mode params? | Separate tools (clearer observation surface, distinct work-order costs) — implemented default |
-| 14 | Alfalfa harvest: single `harvest_field` cut vs full cut/ted/rake/bale chain? | Single cut → hay tons in v1; multi-step chain Hard Mode |
+| 14 | Alfalfa harvest: single `harvest_field` cut vs full cut/ted/rake/bale chain? | Single cut → hay tons in the current design; multi-step chain may be considered later |
 | 15 | Straw: auto-collected grain byproduct vs explicit `bale_straw` order? | Explicit order (baler binding + time tradeoffs are the lesson) |
 | 16 | Replant/insurance covered-crop list per plan | Published per insurance plan SKU (13 §2a cross-check) |
-| 17 | KB token/byte cap for v1 | ~8K tokens total, announced truncation + paginated retrieval (03 §6) |
+| 17 | Backend Knowledge Base/context cap or truncation? | None. The agent manages its context; inability to continue is recorded as an explicit agent failure |
 | 18 | Income tax: simple year-end charge or out of scope? | Include a simple charge; document the formula (08 §6) |
 | 19 | Livestock water as a full tracked input? | Yes — water reserve/quality/freezing (05 §3) |
-| 20 | Grain tank + unloading in v1? | Yes — otherwise harvest logistics is not simulated (07 §4) |
-| 21 | Daylight and night-work restrictions in v1? | Yes — phased by operation and lights; no free 9-hour Night shift (01) |
-| 22 | Live-animal auction/direct channel in v1? | Yes, alongside processor; commission/shrink/transport (05 §6, 07 §5) |
-| 23 | Equipment buy/lease/sell in v1? | Yes — capital allocation is otherwise rhetorical (09 §3) |
-| 24 | Training-disclosure + held-out mirror config? | Include both in the methodology; report separately (11 §7) |
-| 25 | Statistical protocol: 5 runs or two-stage 5→7–10? | Two-stage for near-ties; publish paired CIs (11 §5) |
+| 20 | Grain tank + unloading in the planned system? | Yes — otherwise harvest logistics is not simulated (07 §4) |
+| 21 | Daylight and night-work restrictions in the planned system? | Yes — phased by operation and lights; no free 9-hour Night shift (01) |
+| 22 | Live-animal auction/direct channel in the planned system? | Yes, alongside processor; commission/shrink/transport (05 §6, 07 §5) |
+| 23 | Equipment buy/lease/sell in the planned system? | Yes — capital allocation is otherwise rhetorical (09 §3) |
+| 24 | Source/seed publication and external-computation policy? | Undecided; disclose the selected policy and do not rely on secrecy alone |
+| 25 | Statistical protocol and run count? | Set sample size and analysis before evaluation using 23; do not make stable-rank claims from an underpowered pilot |
 | 26 | Soil test uncertainty vs. exact `get_soil_report`? | Free coarse estimate + paid lab test (04 §2) |
 | 27 | Weekend/holiday service calendar? | Track weekday; publish service hours; no Sunday elevator assumption (01, 10 §4) |
 | 28 | Field-shape/obstacle data per parcel? | Yes — cheap realism, big effect on work-order time (04 §5) |
-| 29 | Root crops (potatoes, sugar beets), barley, cotton in v1? | Potatoes, sugar beets and barley **included** (13 §2) with full data and specialist equipment; cotton excluded on climate grounds at 42°N, with rice/sugarcane/vegetables/vineyard |
+| 29 | Root crops (potatoes, sugar beets), barley, cotton in the planned system? | Potatoes, sugar beets and barley **included** (13 §2) with full data and specialist equipment; cotton excluded on climate grounds at 42°N, with rice/sugarcane/vegetables/vineyard |
 | 30 | `dry_run` preview on mutating tools? | Yes — observable estimates only, costs a round (03 §1) |
 | 31 | Paid advisory source (`get_advice`) and its error rate? | Include; published accuracy per source so over-trust/under-trust is measurable (03 §4) |
 | 32 | Household draw amount and treatment in margin vs. cash-flow tests? | Fixed published monthly draw; excluded from operating margin, included in cash/bankruptcy tests (08 §6) |
 | 33 | Spatially patchy storms/hail per field? | Yes — per-field draws with distance correlation (10 §4) |
-| 34 | Conditional/deferred-start work orders ("plant F2 when soil ≥10 °C")? | Not in v1 beyond `set_automation` Night rules; revisit after pilots (would reduce token cost but weaken foresight testing) |
-| 35 | Counterparty reputation scope | Light v1 scores for landlord/supplier/buyer/labour/regulator (08 §6); no negotiation mini-game |
+| 34 | Conditional/deferred-start work orders ("plant F2 when soil ≥10 °C")? | Not in the current design beyond `set_automation` Night rules; revisit after pilots |
+| 35 | Counterparty reputation scope | Light planned system scores for landlord/supplier/buyer/labour/regulator (08 §6); no negotiation mini-game |
 | 36 | Fixed 365-day calendar, no Feb 29 | Yes (01) |
-| 37 | Which Hard Mode items get v1 data-model hooks? | The ten hooks in 16 §13 (fields only, no mechanics) |
+| 37 | Which future-extension data-model hooks are useful now? | The ten fields in 16 §13 (fields only, no mechanics), subject to avoiding speculative complexity |
 | 38 | Engine RNG: counter-based blake2b streams vs stateful PRNG | Counter-based (17 §4.4, D1) |
-| 39 | Harness context policy: deterministic truncation vs model-managed summaries vs optional memory tool | Deterministic truncation for v1 (17 §8, D8); memory-tool variant is a separate ruleset |
-| 40 | Python version and dependency manager | Python 3.12, `uv` (17 §1) |
+| 39 | Harness context policy | No backend context cap, truncation, or summarization; agent-managed context and explicit failure reporting (17 §8) |
+| 40 | Python version and dependency manager | Select the latest stable Python and dependency tooling when implementation begins (17 §1) |
 | 41 | Insurance fidelity | RP/YP/SCO with APH, final planting dates, prevented planting and notice clocks (08 §4); subsidy and premium figures to be verified against RMA (18 M2-14) |
 | 42 | Tax fidelity | Cash-basis timing, estimated payments, prepay/deferral and Section 179 only; no full return (08 §6) |
-| 43 | Crop-share leases | Included in v1 alongside fixed cash and flex leases (08 §2) |
+| 43 | Crop-share leases | Included in the planned system alongside fixed cash and flex leases (08 §2) |
 | 44 | Realities register governance | 19 is the master list; CI matrix `scripts/realities_matrix.py` fails on empty cells (18 M8-11) |
-| 45 | Ancillary income scope | Off-farm work, custom work and rentals are in v1 with per-phase caps (08 §5) |
-| 46 | Upkeep ledger fidelity | Deferral and debt model in v1 (09 §10); chore-level hours are rolled into a reserve |
-| 47 | Programme catalog breadth | Extended catalog (08 §5 A–F) in v1; all figures `estimate` until sourced |
-| 48 | Lender covenants and borrowing base | Included in v1 (08 §9); simplified ratio set and one lender profile per ruleset |
-| 49 | Non-crop insurance portfolio | Included in v1 (08 §4); cyber/fraud policy is event-only |
+| 45 | Ancillary income scope | Off-farm work, custom work and rentals are in the planned system with per-phase caps (08 §5) |
+| 46 | Upkeep ledger fidelity | Deferral and debt model in the planned system (09 §10); chore-level hours are rolled into a reserve |
+| 47 | Programme catalog breadth | Extended catalog (08 §5 A–F) in the planned system; all figures `estimate` until sourced |
+| 48 | Lender covenants and borrowing base | Included in the planned system (08 §9); simplified ratio set and one lender profile per ruleset |
+| 49 | Non-crop insurance portfolio | Included in the planned system (08 §4); cyber/fraud policy is event-only |
 | 50 | Owner frailty/death | Excluded from standard runs (09 §1); optional `owner_frailty` scenario family only (08 §9.4) |
-| 51 | Information network | Noisy sources and tagged rumours in v1 (09 §12); rumours never change state |
+| 51 | Information network | Noisy sources and tagged rumours in the planned system (09 §12); rumours never change state |
 | 52 | Wellbeing model | Fatigue, sleep debt, stress, health as coarse state with slip/injury effects (09 §11); no clinical modelling |
 | 53 | Weather-paused orders | Auto-resume in priority→age→id order when trafficable and machine free; bindings persist; agent may pause/cancel/reprioritise (09 §2) |
 | 54 | Contractor capacity | Hard 0% ceiling returns `CONTRACTOR_UNAVAILABLE`; rate capped at 2.5× base; cash cannot create capacity (09 §2) |
 | 55 | Wet grain overload | Finite wet-bin capacity and safe-hours clock; exponential loss and `silo_heating` past it (07 §3) |
-| 56 | Landlord notice | Tenant keeps possession to Day 365; lease value expires in NAV (08 §2) |
+| 56 | Landlord notice | Tenant retains possession through the lease-year boundary; rights expire only when the lease ends (08 §2) |
 | 57 | Programme force majeure | Zero-trafficability windows excuse missed deadlines only if reported within 15 days (08 §5) |
 | 58 | Insurance vs. hedging | Indemnity ignores marketing positions; a no-risk-free-profit sweep test guards calibration (08 §4) |
 | 59 | Bee treatment with supers | Blocked by `LABEL_VIOLATION`; `force=true` condemns lot and hits standing (06 §1) |
 | 60 | Paused-order carry-over | Orders persist across days; operator released nightly, machine held 5 days, re-validated before resume, auto-cancel at 21 days (09 §2) |
 | 61 | Exploit defence | Engine constraints first; exploit-bot CI suite and plausibility monitor in 20; `null`/`cash_out` release-validation baselines (not leaderboard) |
-| 62 | Scenario families | Defined in 21 as config bundles (probabilities and start position only; never rules or scoring); leaderboard uses `standard`; families are diagnostics and the private mirror config |
+| 62 | Scenario families | Defined in 21 as config bundles (probabilities and start position only; never rules or scoring); leaderboard uses `standard`; families support robustness and diagnostic reports |
 | 63 | Diagnostics | Post-run only, template text, never affects NAV; attribution by substitution replay with a visible residual (22) |
 | 64 | Document size policy | A doc over ~45 KB is split at a section boundary into a new numbered doc, leaving a stub heading with a pointer so existing `NN §N` references stay valid. 08 §4–5 (insurance, programmes) is the first candidate |
-| 65 | Context policy | Standard run is a fresh context per day (system prompt + KB + briefing + current-day transcript); multi-day transcript or memory-tool variants are labelled and reported separately (17 §7) |
+| 65 | Context policy | Fresh conversation per day (system prompt + complete KB + briefing + current-day transcript); no backend truncation or token budget (17 §8) |
 | 66 | Units | GDD in °C-days; engine stores SI, displays US-customary for USDA/Iowa State continuity; seeds metered in real agronomic units (13 §2c), fs25 litres are provenance only |
 | 67 | Failed calls | Free of game cost, use rounds; third identical failing call in a phase is locked with `LIMIT_REACHED` (03 §5) |
 | 68 | Docs lint | Cross-references, calendar day pairs, counts and task IDs are checked by CI (18 M11-09) |
-| 69 | Evaluation protocol | Eval seeds: public dev pool, private eval and audit pools; one run per eval seed; first complete batch is published; seeds released after the season (23 §2a) |
-| 70 | Ranking | Median NAV with paired bootstrap intervals; statistically tied models share a bracket; minimum detectable difference published (23 §2b–2c) |
+| 69 | Evaluation protocol | One run per selected seed/scenario; sample size set by the power/precision analysis; retain all attempts and distinguish agent failures from harness failures (23 §2a) |
+| 70 | Ranking | Pre-registered NAV aggregate with paired comparisons and uncertainty methods appropriate to the sample size; no definitive rank when evidence is insufficient (23 §2b–2c) |
 | 71 | Run attestation | Hash-chained bundle with replay verification; only operator-run entries are ranked; third-party bundles shown unverified (23 §3) |
-| 72 | Season publication gate | Validity checks V1–V11 must pass or be disclosed before a season is published (23 §5) |
-| 73 | Errata | Score-affecting bugs and exploits produce a new `config_id` and re-runs; boards are never edited in place (23 §6) |
+| 72 | Publication gate | Report validity checks V1–V11 and identify failed, inconclusive, or unestimable checks before publishing claims (23 §5) |
+| 73 | Errata | Score-affecting bugs and exploits require preserved prior evidence, documented corrections, and replay or reruns as appropriate (23 §6) |
 
 ---
 
-## 6. Farming-Year Acceptance Checklist (v1 scope)
+## 6. Farming-Year Acceptance Checklist (planned system scope)
 
 Acceptance list for the engine. Each row must have a tool, a phase path, a time/cost charge and a documented mechanic. **Rule:** if a row has no legal tool in at least one interactive phase (or a documented Night automation), it is a P0 gap, not a nice-to-have. CI's *action-completeness* test (12 §6a) walks this list.
 
@@ -259,13 +259,17 @@ Acceptance list for the engine. Each row must have a tool, a phase path, a time/
 - [ ] Order inputs early; review program applications
 - [ ] Livestock/bee disaster programme applications by Day 336 (Jan 30); PRF/forage insurance sales closing by Day 276 (Dec 1)
 - [ ] Year-end: tax records, depreciation, cost allocation; clean up the upkeep ledger; lease conversations
+- [ ] At each year boundary, roll forward recurring obligations while preserving persistent farm, soil, asset, herd, finance, contract, reputation, and Knowledge Base state
+- [ ] Run annual rollover fixtures across at least two consecutive crop years, including lease renewal/termination, calendar events, taxes, crop rotation, and long-lived assets
+- [ ] At each year boundary, roll forward recurring obligations while preserving persistent farm, soil, asset, herd, finance, contract, reputation, and Knowledge Base state
+- [ ] Run annual rollover fixtures across at least two consecutive crop years, including lease renewal/termination, calendar events, taxes, crop rotation, and long-lived assets
 
 ---
 
-## 7. Deliberately Out of Scope for v1 (stated, not forgotten)
+## 7. Deliberately Deferred or Excluded (stated, not forgotten)
 
-- Exchange-traded options and structured/collar products (futures hedging, basis, HTA, minimum-price and deferred-pay contracts and crop-share leases **are** in v1; see 07 §2–3, 08 §2).
-- Multi-year soil/rotation generational effects (Hard Mode).
+- Exchange-traded options and structured/collar products (futures hedging, basis, HTA, minimum-price and deferred-pay contracts and crop-share leases **are** in the planned system; see 07 §2–3, 08 §2).
+- Multi-year soil/rotation effects are part of the intended system when a multi-year horizon is selected; exact persistence and rollover rules need acceptance tests across consecutive years.
 - Processing/value-added enterprises (mill, dairy plant, butcher), organic certification (multi-year transition), direct-to-consumer food-safety/HACCP.
 - Variable-rate precision ag, yield monitors, satellite imagery, drones.
 - Multi-agent human crews, unions, immigration/visa modelling.
@@ -284,7 +288,7 @@ Acceptance list for the engine. Each row must have a tool, a phase path, a time/
 - [x] Published rate & cost schedule pass: provisional dollar figures consolidated in 13 §rate schedule (vet/chicks/semen, maintenance/breakdown, fuel tank, electricity, storage/dryer, insurance/loan, bee costs, contractor penalty, depreciation); wage bands (09 §1); fixed-cost cadence table (08 §2).
 - [x] Tool-catalog gap closure: `weed_field`, `roll_field`, `mulch_field`, `pick_stones`, `bale_straw` added to 03; WorkOrder operation enum expanded (02 §8); weed/weed-implements/forage-cutter rows in 13 §4; straw loop wired (04 → 05 → 13); forward-contract shortfall penalty quantified (07).
 - [x] Gap-analysis pass: action-surface audit, phase operating budget, winter/daylight, grain logistics, livestock water/manure/marketing, labour hours, NAV completeness, anti-overfitting (folded into 01–13; the standalone audit doc was retired).
-- [x] Realism addenda: owner-operator worker, household draw, macro rates/index coupling, compliance filings, counterparty standing, seed quality/population/traits, spatially patchy weather, wildlife/fire/theft events, `dry_run`, `get_advice`, fixed 365-day calendar, root crops + barley in v1 (13 §2).
+- [x] Realism addenda: owner-operator worker, household draw, macro rates/index coupling, compliance filings, counterparty standing, seed quality/population/traits, spatially patchy weather, wildlife/fire/theft events, `dry_run`, `get_advice`, fixed 365-day calendar, root crops + barley in the planned system (13 §2).
 - [ ] Stakeholder read-through of all docs; resolve Open Questions Backlog defaults (§5).
 - [ ] **Action-completeness sign-off:** every checklist row in §6 maps to a tool and a mechanic; no referenced-but-missing tools remain.
 - [ ] **Capacity/queue prototype:** prove phase budgets, task queues and work-order bindings can be simulated without double-booking.

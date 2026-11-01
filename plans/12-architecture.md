@@ -2,7 +2,7 @@
 
 **Scope of this doc:** how the system is built and deployed — module structure, data flow, storage, API surface, determinism plumbing, checkpoint/replay, and the evaluation harness. Python-first (decision from prior discussion: FastAPI + Pydantic + SQLite + Docker). **Structure only — no code in the plans stage.**
 
-**Companion docs:** [17-implementation-spec.md](17-implementation-spec.md) fixes the detailed decisions (repository and runtime file layout, effects-based state engine, numeric conventions, counter-based RNG, API contract, generated documentation, Docker, CI gates, versioning). Where this doc and 17 differ, **17 governs** (it supersedes the package layout in §2 and the RNG/numerics notes in §1 and §6). [18-programming-todo-plan.md](18-programming-todo-plan.md) is the ordered work breakdown and replaces §10.
+**Companion docs:** [17-implementation-spec.md](17-implementation-spec.md) develops implementation details (repository and runtime file layout, effects-based state engine, numeric conventions, counter-based RNG, API contract, generated documentation, Docker, and CI gates). Keep the architecture and implementation specs aligned when either changes. [18-programming-todo-plan.md](18-programming-todo-plan.md) is the ordered work breakdown; update it alongside requirements it implements.
 
 ---
 
@@ -10,7 +10,7 @@
 
 | Layer | Choice | Why |
 |---|---|---|
-| Language | Python 3.12 (pinned; see 17 §1) | AI-eval ecosystem (Inspect, promptfoo, agent harnesses are Python-first) |
+| Language | Latest stable Python when implementation begins (see 17 §1) | AI-eval ecosystem (Inspect, promptfoo, agent harnesses are Python-first) |
 | API | FastAPI + Uvicorn | Async endpoints, OpenAPI schema export for free (auto-generates client docs) |
 | Validation | Pydantic v2 | Tool request/response schemas; strict enums for IDs; error objects |
 | Storage | SQLite (stdlib `sqlite3`) | Per-run file DB; zero ops; easy export/analysis; WAL mode |
@@ -21,7 +21,7 @@
 
 ---
 
-## 2. Package Layout (proposed — superseded by 17 §2, retained as a conceptual sketch only)
+## 2. Package Layout (proposed conceptual sketch; coordinate details with 17 §2)
 
 ```
 farmbench/
@@ -105,7 +105,7 @@ The tick runs after **every** phase end (Morning, Afternoon, Evening) and at Nig
 
 | Route | Purpose |
 |---|---|
-| `POST /run` | Create run: `{config_id, seed?, harness_id, mode}` → run_id (seed omitted/hidden in eval mode) |
+| `POST /run` | Create run: `{config_id, seed?, harness_id, mode}` → run_id (agent-visible observation policy is separate from operator metadata) |
 | `GET /run/{id}/session` | Current day-session payload: system prompt ref, KB, briefing |
 | `POST /run/{id}/tools` | Invoke tool (batch of calls) → responses |
 | `POST /run/{id}/phase` | `end_phase` / `end_day` control |
@@ -127,7 +127,7 @@ The tick runs after **every** phase end (Morning, Afternoon, Evening) and at Nig
 | Table | Rows |
 |---|---|
 | `run_meta` | run_id, config_id, engine_version, seed(stripped in eval exports), harness/model id, started/ended, status (finished/bankrupt/aborted) |
-| `checkpoint` | (day, phase) → full state JSON blob + **state_hash** — written every phase resolution (365×4 = 1,460 checkpoints; blobs are small — tens of KB) |
+| `checkpoint` | (year, day, phase) → full state JSON blob + **state_hash** — written every phase resolution (1,460 checkpoints per crop year; blobs are small — tens of KB) |
 | `day_log` | (day, phase, seq) → tool calls, responses, mutations summary (this is the replay transcript) |
 | `ledger` | (day, seq) → money movements (source of financial reports) |
 | `events` | Event ledger rows (onset, reveal, response timestamps — adaptability input) |
@@ -147,13 +147,13 @@ State hash chain (`hash(prev_hash, state)`) gives bit-for-bit replay verificatio
 - [ ] `random.Random(stream)` instances only from `rng.py`; no module-level `random` use.
 - [ ] Float math: stable operation order in tick resolvers (documented step order: 01 §Resolution); avoid `set` iteration over unordered types for anything seeded (sort keys explicitly).
 - [ ] Serialization: canonical JSON (sorted keys) for hashing.
-- [ ] Golden tests: 5 golden seeds → expected hashes at Day 90/180/365 in CI; any drift fails PR unless `config_id` bumped.
+- [ ] Golden tests: fixed development seeds → expected hashes at selected checkpoints, including at least one multi-year boundary; any unexplained drift fails CI.
 - [ ] Provider harness is *outside* the determinism boundary: LLM nondeterminism affects *intents only*; the world's response to identical `(state, intent)` sequences is fixed.
 - [ ] **Action queue ordering is deterministic:** priority, then submission sequence, then stable ID; never dict/set iteration order.
 - [ ] **Canonical units:** one internal unit per dimension; conversion at the observation/schema boundary; money rounded to cents; quantities rounded consistently.
 - [ ] **Idempotency:** every mutating call carries a request key; retries are no-ops, not double orders.
 - [ ] **Schema/version:** catalog and state schemas carry versions and a `ruleset_id`; migrations are explicit and replay-tested. Forward-compatibility fields from 16 §13 are present in the schema from day one.
-- [ ] **Fixed calendar:** 365 days, no Feb 29; day-number ↔ date ↔ weekday ↔ daylight tables are static data, not `datetime` arithmetic.
+- [ ] **Recurring calendar:** each crop year has 365 days with no Feb 29; year-indexed date ↔ weekday ↔ daylight tables are static data, not `datetime` arithmetic.
 - [ ] **Money as integer cents** (or fixed-point decimal) everywhere in the ledger; no float accumulation across 1,460 ticks. Quantities use documented fixed precision.
 - [ ] **Dry-run parity:** `dry_run` shares the validator and estimator code path with real calls (no divergent cost logic) and never touches RNG streams.
 - [ ] **No hidden future leakage:** observation builders strip `seed`, future weather/price paths, event schedule and unrevealed state.
@@ -199,7 +199,7 @@ Replay tool: feed transcript intents into a fresh engine with same seed → asse
 ```
 +-----------------------------------------------------+
 | Docker image: farmbench:1.0                         |
-|  Python 3.11 · uvicorn · farmbench package          |
+|  Latest stable Python · uvicorn · farmbench package |
 |  + FastAPI (sim + play + harness endpoints)          |
 |  + engine (pure core)                               |
 |  + SQLite (per-run file under /data/runs/{id})      |
@@ -211,12 +211,12 @@ Replay tool: feed transcript intents into a fresh engine with same seed → asse
 ```
 
 - One container = one **run** (or run pool API managing several run dirs).
-- `docker run -e FARMBENCH_SEED_MODE=hidden|fixed ...` — hidden mode refuses to echo seeds in API responses.
-- Image digest recorded in `run_meta` → config identity for leaderboard versioning.
+- `docker run -e FARMBENCH_SEED_MODE=random|fixed ...` — controls seed selection; agent observations never expose raw RNG state or unrevealed future values.
+- Image digest recorded in `run_meta` → exact build identity for result reproduction.
 
 ---
 
-## 9. Non-Goals for Engine v1
+## 9. Engine Non-Goals
 
 - No websockets/streaming (request/response is enough; phases are discrete).
 - No multi-process state (single-writer per run file).
@@ -235,7 +235,7 @@ Superseded by [18-programming-todo-plan.md](18-programming-todo-plan.md) (milest
 4. Work-order physics (pass-distance, trafficability, grain tank/unload) → tools + observe + API (agent can play a crops-only farm).
 5. Labor/machinery (distance-based wear, hours/overtime, equipment acquisition, refuel, transport) + finance (full constraint set).
 6. Livestock (per-tick feed/water/manure/marketing) → bees → events catalog fill-out.
-7. Scoring + replay + lifecycle-test drivers (14) → harness → first private leaderboard.
+7. Scoring + replay + lifecycle-test drivers (14) → harness → comparative evaluation.
 8. Play UI + public methodology page.
 
 ---

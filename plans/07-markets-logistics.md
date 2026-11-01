@@ -8,7 +8,7 @@ Determinism stance: the price path is a pure function of `(seed, day, market-sta
 
 ## 1. Commodity Price Model (spot)
 
-Published as a **factor list** (coefficients private, open-code policy notwithstanding — code publishes the shape; seeds hide the path):
+Published as a **factor list with deterministic equations and coefficients** in the rules/catalog. Calibration values may be provisional during planning, but must be fixed and hash-identified for comparative evaluation; seed variation affects stochastic draws, not the underlying scoring/economic formula.
 
 ```
 spot_price(crop, day) = base_price(crop)
@@ -49,7 +49,7 @@ The walk is seeded per run — models face *different* market luck across the 5 
 - Contracts: per-crop, fixed contract months (e.g., corn Dec), sized in bushels (100-bu increments, say).
 - **Margin:** posting % of notional; daily settlement — adverse moves draw from cash (margin call event if cash < maintenance margin → forced liquidation event, staged as alert).
 - **Physical + hedge pairing:** the classic basis trade — agent sells physical at harvest local price while holding short futures, capturing basis convergence. Deep but teachable.
-- Options are **out of scope v1** (roadmap).
+- Options are **outside the current planned scope** (roadmap).
 
 ### Forward contracts
 
@@ -220,7 +220,7 @@ Beyond the processor:
 
 ### Product grades and channels
 
-Eggs (size/grade), milk (components/SCC/withdrawal), wool (clean yield), honey (moisture/colour) and meat (yield/quality grade) all have price spreads. At minimum v1 should return a grade with each product lot and let `sell_product` choose spot/coop/processor/auction. This prevents "all eggs are identical" and rewards collection, cooling and handling discipline.
+Eggs (size/grade), milk (components/SCC/withdrawal), wool (clean yield), honey (moisture/colour) and meat (yield/quality grade) all have price spreads. At minimum planned system should return a grade with each product lot and let `sell_product` choose spot/coop/processor/auction. This prevents "all eggs are identical" and rewards collection, cooling and handling discipline.
 
 ### Honey / wool (batch goods)
 

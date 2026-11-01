@@ -1,6 +1,6 @@
 # 13 — Content Catalogs (Provisional Data)
 
-**Scope of this doc:** the v1 data catalogs — region, crops, livestock, equipment, parcels, suppliers, programs. All catalogs live as versioned JSON (12-architecture) and are **published to the agent** (via prompt docs and info tools) except where noted. Numbers here are *starting points for balance passes*, not final.
+**Scope of this doc:** the planned system data catalogs — region, crops, livestock, equipment, parcels, suppliers, programs. All catalogs live as versioned JSON (12-architecture) and are **published to the agent** (via prompt docs and info tools) except where noted. Numbers here are *starting points for balance passes*, not final.
 
 Region chosen: **Central Iowa, USA (US Corn Belt)** — corn/soybean heartland, continental climate (cold winters, humid summers), realistic for all four subsystems.
 
@@ -21,9 +21,9 @@ Region chosen: **Central Iowa, USA (US Corn Belt)** — corn/soybean heartland, 
 
 ---
 
-## 2. Crop Catalog (v1: 15 crops)
+## 2. Crop Catalog (15 currently specified crops)
 
-> **Scope rule (geographic viability):** every crop that is commercially growable in Central Iowa is in v1, with complete published data per crop: GDD model, earliest/optimal/latest sow and harvest dates, seed rate, max yield, base price per unit, N demand and equipment role chain. Crops excluded on **climate/geographic grounds** (not scope preference): cotton, rice and sugarcane (insufficient heat units / flooded-paddy hydrology / tropical season length at 42°N — a Mar→Feb Iowa run cannot mature them); table vegetables (carrots, onions, green beans, peas, spinach — labour-intensity class, roadmap); vineyard/perennial fruit (grapes, olives — multi-year establishment invalid in a 365-day run); poplar (woody, forestry-adjacent). Root crops (potatoes, sugar beets) and barley are **in** v1: `plow_required_next`, stone rules, specialist harvester role chains and root-crop logistics are all live mechanics.
+> **Scope rule (geographic viability):** every crop included in the Central Iowa catalog must have complete published data: GDD model, earliest/optimal/latest sow and harvest dates, seed rate, max yield, base price per unit, N demand and equipment role chain. Crops excluded on **climate/geographic grounds** include cotton, rice and sugarcane (insufficient heat units / flooded-paddy hydrology / tropical season length at 42°N). Table vegetables and vineyard/perennial fruit remain explicit scope decisions, not exclusions justified by a one-year horizon; the multi-year-capable engine can represent establishment and carryover where those crops are added. Poplar remains excluded as a forestry-adjacent, multi-decade asset. Root crops (potatoes, sugar beets) and barley are included with `plow_required_next`, stone rules, specialist harvester role chains and root-crop logistics.
 
 ### 2a. Agronomy (GDD, windows, yield formation inputs)
 
@@ -38,7 +38,7 @@ Region chosen: **Central Iowa, USA (US Corn Belt)** — corn/soybean heartland, 
 | Oats | 5 | 1,100 | Mar 20–Apr 25 | Apr 1–15 | Jul 5–25 | boot | Early-plant option, spring grain |
 | Sorghum (millet) | 10 | 1,400 | May 15–Jul 5 | May 25–Jun 20 | Sep 15–Oct 31 | boot | Drought hedge — flatter stress curve |
 | Sunflowers | 6 | 1,400 | May 1–Jun 15 | May 10–30 | Oct 1–Nov 10 | seed fill | Specialty contract available; **pollination-boosted by hives** |
-| Canola/rapeseed | 5 | 1,300 | Mar 15–Apr 10 (spring type) | Apr 1–15 | Jul 25–Aug 15 | flowering | Spring type in v1; bee-adjacent (06 bloom coupling) |
+| Canola/rapeseed | 5 | 1,300 | Mar 15–Apr 10 (spring type) | Apr 1–15 | Jul 25–Aug 15 | flowering | Spring type in the planned system; bee-adjacent (06 bloom coupling) |
 | Pumpkins | 10 | 1,200 | May 10–Jun 10 | May 15–30 | Oct 1–20 (pre-hard-frost) | fruit set | Pollination-dependent (bee yield hook), niche market contract |
 | Dry beans | 10 | 1,050 | May 15–Jun 20 | May 25–Jun 5 | Sep 20–Oct 20 | pod set | Rotation flexibility |
 | Barley (spring type) | 0 | 1,300 | Mar 20–Apr 25 | Mar 25–Apr 10 | Jul 5–Aug 10 | heading | Straw-yielding; malting contract premium with protein/spec window; winter type excluded (harvests next year, like winter wheat) |
@@ -132,7 +132,7 @@ Insurance enrolment (08 §4) must match the planted crop on each enrolled unit; 
 
 Each row carries `source` and `confidence` (17 §5) and a validation band (19 §4).
 
-**Rotation awareness:** planting corn-on-corn same field → +disease pressure & N demand modifier; soybean follow → N credit +15–30 lb. Published in crop guide. (Within one year each field is single-crop, but *which field* you plant what on reflects your rotation plan across seasons — seed bank & residue state persist in-state.)
+**Rotation awareness:** planting corn-on-corn on the same field → +disease pressure and N demand modifier; soybean follow → N credit +15–30 lb. Published in crop guide. Each field has one active crop at a time; its crop history, seed bank, and residue state persist across crop years.
 
 ### Crop-type flags (published)
 
@@ -147,9 +147,9 @@ Each crop carries flags the engine uses for mechanics routing (mirrors real equi
 | `storage_sensitive` | corn, all grain | Wet harvest → dryer required; spoilage/combustion risk if held wet (07) |
 | `straw_yielding` | wheat, barley, oats | Straw residue collectible for livestock bedding/feed — closes a forage loop |
 
-### Specialty / protected culture (roadmap, not v1)
+### Specialty / protected culture (roadmap, not planned system)
 
-Excluded crops per the §2 scope rule: cotton, rice, sugarcane (climate-infeasible at 42°N), table vegetables (labour-intensity class), vineyard/perennial fruit (multi-year establishment), poplar (woody). Protected-culture greenhouse vegetables (lettuce, tomatoes, peppers) remain roadmap: they stress protected climate control and multi-year perennial investment rather than the open-field arable core v1 targets. v1 is arable (15 crops) + livestock + bees.
+Excluded crops per the §2 scope rule: cotton, rice, sugarcane (climate-infeasible at 42°N), table vegetables (labour-intensity class), vineyard/perennial fruit (multi-year establishment), poplar (woody). Protected-culture greenhouse vegetables (lettuce, tomatoes, peppers) remain roadmap: they stress protected climate control and multi-year perennial investment rather than the open-field arable core. The current catalog covers 15 arable crops, livestock, and bees.
 
 ---
 
@@ -198,7 +198,7 @@ Every number is the *no-issues* ceiling — fed at every tick, no disease, no he
 
 Closed loop: herds → manure/slurry → spreader work order → soil N credit (04 §3) — free fertility only if you haul it.
 
-### Provisional rate & cost schedule (v1 balance anchors)
+### Provisional rate & cost schedule (planned system balance anchors)
 
 All figures are *starting points for the balance harness* (14 §6) and are seeded where noted. Final values come from `survivalist` sweeps across 200 seeds before config freeze.
 
@@ -343,8 +343,8 @@ Programs/grants & insurance docs: `programs.json` + `documents/*.md` (08 §5) �
 
 - Catalogs version with `config_id`; leaderboard rows tagged.
 - Balance tools (dev): seed-sweep simulator runs the **lifecycle-test drivers** (14 — `survivalist`, `noop_loop`) across 200 seeds → distribution reports (NAV quartiles, bankruptcy rates, event frequencies) — informs coefficient tuning before each config freeze. These drivers are internal only; they never appear on the public leaderboard.
-- **Publish policy:** catalogs are *public* (agent sees them; GitHub includes them). Only *seed selections* stay hidden.
+- **Publish policy:** keep the engine catalog/rules specification separate from the information exposed to agents during a run. Which source files and seed artifacts are public remains undecided; the formulas and values that affect reproducibility must be documented and identifiable.
 
 ---
 
-*Next: [14-lifecycle-roadmap.md](14-lifecycle-roadmap.md) — lifecycle-test drivers, validation, and the post-v1 roadmap.*
+*Next: [14-lifecycle-roadmap.md](14-lifecycle-roadmap.md) — lifecycle-test drivers, validation, and the future roadmap.*

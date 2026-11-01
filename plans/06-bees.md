@@ -1,6 +1,6 @@
 # 06 — Bees & Pollination
 
-**Scope of this doc:** the apiary subsystem and its coupling to crop yields, product revenue, and events. *(Forestry was removed from scope: timber is a multi-decade asset and invalid inside a 365-day run.)*
+**Scope of this doc:** the apiary subsystem and its coupling to crop yields, product revenue, and events. *(Forestry remains excluded because timber is a multi-decade asset.)*
 
 Bees are the specialty system that **feeds back into the main crop loop**: pollination coverage and forage weather directly scale field yields (04-agronomy), while honey and contract fees provide seasonal cash flow and colony management provides another deferred-maintenance trap (mites, queens, winter feed).
 
@@ -10,7 +10,7 @@ Bees are the specialty system that **feeds back into the main crop loop**: polli
 
 | Field | Notes |
 |---|---|
-| `hive_count` | Colonies (cap ~30 in v1) |
+| `hive_count` | Colonies (cap ~30 in the planned system) |
 | `hive_health` | 0–100 avg colony strength |
 | `queen_status` | Queenless risk (productivity drops fast) |
 | `mite_load` | Parasite pressure (seasonal rise, treatment SKU) |
@@ -39,7 +39,7 @@ loss_roll = f(stress, winter_severity)                      ← seeded, may fire
 
 - **Spring buildup:** colonies need syrup feed if flows are poor; swarm risk (management task).
 - **Summer honey flow:** supers fill; harvest is an Evening collection task + extraction labor → honey inventory.
-- **Late summer/fall:** mite treatment windows — miss them and winter-loss rolls spike *right before scoring* (colonies dead by Day 365 = NAV hit).
+- **Late summer/fall:** mite treatment windows — miss them and winter-loss rolls spike; colony losses affect NAV whenever they occur within the selected horizon.
 - **Winter:** cluster survival; emergency feed possible but costly (**~15 kg sugar syrup/colony**, $1.20/kg).
 
 **Published costs (provisional):** mite treatment SKU $8/colony/treatment, 2–3 treatments/season; requeening $45/colony; split (nuc) $60; honey extraction labor ~1 worker-day per 200 kg. **Pollination contract fees (seeded):** $40–80/hive/bloom window, booked in advance.
@@ -105,7 +105,7 @@ Rent hives to neighboring farms during bloom windows for fixed fees (market tool
 
 ---
 
-## 7. Scope Boundary for v1
+## 7. Current Scope Boundary
 
 **In:** one apiary, ≤30 colonies, honey + contracts + mite/queen management, yield hooks for the pollination-dependent catalog crops.
 **Out:** bee breeding/queens for sale, almond-pollination mega-contracts, honey branding/processing beyond raw sale.

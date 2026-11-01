@@ -1,6 +1,6 @@
 # 01 — Game Loop & Calendar
 
-**Scope of this doc:** how time works, what one day looks like end-to-end, how world resolution ticks at *every* phase (not just Night), how multi-day work orders bind machines and labor, and how sessions/token cost are managed across a 365-day run.
+**Scope of this doc:** how time works, what one day looks like end-to-end, how world resolution ticks at *every* phase (not just Night), how multi-day work orders bind machines and labor, and how sessions are managed across one or more crop years.
 
 ---
 
@@ -8,22 +8,22 @@
 
 | Property | Value |
 |---|---|
-| Run length | 365 simulated days (one full crop year) |
-| Days per year | Day 1 = **March 1** (start of planting season) → Day 365 = **February 28**. The sim uses a **fixed 365-day calendar with no Feb 29** (published) so every seed and region has the same run length, 1,095 interactive phases and day-number→date map; real-world leap years are ignored. |
+| Run length | Configurable; the initial evaluation horizon is undecided (one crop year is the starting assumption) |
+| Days per crop year | Day 1 = **March 1** (start of planting season) → Day 365 = **February 28**. Each crop year uses a **fixed 365-day calendar with no Feb 29**; `year_index` distinguishes repeated calendar dates across years. |
 | Phases per day | 4: Morning (06:00–12:00), Afternoon (12:00–17:00), Evening (17:00–21:00), Night (21:00–06:00) |
 | Interactive phases | 3 (Morning, Afternoon, Evening); Night has no agent input |
 | World ticks | **4 per day — one at the end of every phase** (see §Resolution) |
-| Decision points per run | 1,095 interactive phases (+ 365 Night ticks) |
+| Decision points per crop year | 1,095 interactive phases (+ 365 Night ticks) |
 | Seasons | Spring (Mar–May), Summer (Jun–Aug), Fall (Sep–Nov), Winter (Dec–Feb) |
-| Day of week | Tracked (Day 1 = Monday); elevators, vets, auctions, banks and dealers keep business hours |
+| Day of week | Tracked continuously across crop years (crop-year Day 1 is Monday only for `year_index=0`; later years advance by 365 weekdays); elevators, vets, auctions, banks and dealers keep business hours |
 | Daylight | Computed per day for 42°N; shortens winter field hours, lengthens summer |
-| Year boundary | Run ends after Day 365's Night tick |
+| Year boundary | Annual obligations settle and recurring calendars advance; the farm continues unless the selected horizon or a terminal failure is reached |
 
 **Why March 1:** aligns the start with the decision-heavy spring window — land, financing, planting, insurance — rather than idle winter.
 
 ### Dated calendar (fixed in the engine; shown in the briefing as countdowns)
 
-The calendar is part of the benchmark's difficulty: many obligations are dated, and the briefing lists any dated item falling within the next 14 days, with no hints about what to do. Dates are `calendar.json` data (13 §2); the owning doc gives each rule.
+The calendar is part of the benchmark's difficulty: many obligations are dated, and the briefing lists any dated item falling within the next 14 days, with no hints about what to do. Dates are `calendar.json` data (13 §2), keyed to the crop-year index; recurring obligations are evaluated each year. The calendar uses a synthetic fixed 365-day crop year with no leap day, and weekday progression continues across year boundaries. The owning doc gives each rule.
 
 | Day | Date | Item | Owner doc |
 |---|---|---|---|
@@ -234,9 +234,9 @@ DAY N SESSION
 - **R rounds per interactive phase:** proposed **6** (open question).
 - Reflection is outside the business phases: memory-only window after the Night tick.
 
-### The agent does not know it ends
+### The agent does not know the evaluation horizon
 
-No countdown, no "days remaining." The farm's date is visible; the harness stops at Day 365.
+No countdown, no "days remaining." The farm's date and year are visible; the harness stops at the selected horizon without revealing a countdown.
 
 ---
 
@@ -266,7 +266,7 @@ No artificial "vague text" penalties: schemas reject impossible actions (costing
 | Expected tokens/day | ~5–50K depending on KB and activity |
 | Parallelism | Full runs independent → parallel per (model, seed) |
 
-**Cost levers (operator-side):** rounds-per-phase cap; batched calls per round; optional labeled "Budget Mode" (merged phases) for cheap-model boards — **v1 Standard = full 3-phase interactive**; reflection restricted to memory tools.
+**Cost levers (operator-side):** rounds-per-phase cap; batched calls per round; optional labeled "Budget Mode" (merged phases) for cheap-model boards — **Standard = full 3-phase interactive**; reflection restricted to memory tools.
 
 Phases are skippable: `end_phase` immediately when idle (floor ≈ 3 `end_phase` + 1 `end_day` per quiet day).
 

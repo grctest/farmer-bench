@@ -1,6 +1,6 @@
 # 11 — Scoring & Leaderboard Methodology
 
-**Scope of this doc:** what gets measured at Day 365 (or earlier ruin), how runs are selected, bankruptcy rules, valid-run policy, leaderboard presentation, and the fairness guarantees — the FarmBench counterpart to FoodTruck Bench's methodology page.
+**Scope of this doc:** what gets measured at the selected evaluation horizon (or earlier ruin), how runs are selected, bankruptcy rules, agent-failure reporting, leaderboard presentation, and the fairness guarantees — the FarmBench counterpart to FoodTruck Bench's methodology page.
 
 ---
 
@@ -8,40 +8,42 @@
 
 **NAV = cash + inventory (at graded value) + standing/growing crops + feed/manure/bedding inventory + prepaid inputs + land market value + structures + machinery (condition-adjusted) + livestock (head × appraisal) + apiary (hives × colony value + honey) + accounts receivable − total debt − accounts payable − accrued interest/wages/taxes − settlement obligations**
 
-Evaluated at run end (Day 365 Night tick, or at bankruptcy termination).
+Evaluated at the selected horizon's final Night tick, or at bankruptcy termination. The horizon may span multiple crop years; annual rollover does not itself end the run.
 
 ### Valuation rules (published)
 
 | Asset | Valuation |
 |---|---|
 | Grain on hand | Grade × current spot close (conservative: −small haircut) |
-| Standing/growing crop | Expected biological yield × completion fraction × spot, minus a completion-risk haircut (so fall-planted/perennial value is not zero and unharvested mature crop is not magic) |
+| Standing/growing crop | Marketable quantity derived from the crop's current state using the agronomy yield rules × net realizable price. Any uncertainty adjustment must be an explicit, deterministic formula, not an informal completion-risk estimate |
 | Prepaid inputs | At cost (or lower of cost/market) |
 | Feed/bedding/manure | Inventory × replacement/market value; spoiled stock marked down |
 | Perishables | Spot − spoilage risk haircut |
 | Land | Catalog market value (± seeded regional drift over the year), net of selling costs |
-| Machinery | Depreciation schedule × condition band (provisional formula in 13 §rate schedule) |
+| Machinery | Depreciation schedule × condition band (formula in 13 §rate schedule) |
 | Livestock | Weight-based market appraisal × health factor (starving herds marked down) |
 | Apiary | Hive count × colony-strength factor + honey inventory × price |
 | Debt | Full outstanding principal + accrued interest + unpaid obligations |
 | Accounts payable | Inputs delivered but unpaid, accrued wages, utilities, service invoices |
-| Accrued taxes | Property tax accrued to date; income tax per the published v1 policy (08 §6) |
+| Accrued taxes | Property tax accrued to date; income tax per the published tax rules (08 §6) |
 | Income tax on year-end position | Estimated tax on taxable income to date (including deferred-payment grain sold but unsettled) at the published bracket, so deferral cannot hide tax; tax-management prepaid expenses valued at cost |
 | Deferred-upkeep debt | Cost to restore each deferred item to schedule (09 §10.3), shown as a liability |
 | Pending programme and insurance items | Receivables (approved cost-share, indemnity under adjustment) at probability-weighted value; contingent clawbacks and open audit exposures as liabilities at expected value |
 | Co-op/processor equity | Book value at a published haircut; zero if the entity is in a failure event (08 §9.3) |
-| Leases and contracts | Expiring right (non-renewed lease, 08 §2) valued at zero after Day 365; open forward contracts marked to market at the end-of-run price (gain or loss); unfilled contract penalties accrued |
+| Leases and contracts | Rights valued according to remaining term and renewal/termination rules (08 §2); open forward contracts marked to market at the end-of-run price (gain or loss); unfilled contract penalties accrued |
 | Contingent environmental/safety liabilities | Open citations, fines and unresolved spill or waste notices at the published fine schedule |
 | Deferred sales | Grain delivered on the last day with settlement after the horizon is a receivable at the settlement-price estimate less the published haircut and counterparty-risk factor |
 | Owner and household | The owner's labour is not valued as an asset; household draw is an expense when paid; unpaid household draw is not a liability |
 | Seed/animals with future cost | Purchased breeding stock and perennials valued at appraisal, not at purchase cost |
 
-**Terminal-period rules (anti-gaming, 20 §2 row 5):**
+**Terminal valuation rules (anti-gaming, 20 §2 row 5):**
 1. No asset is valued above what a real exit on that day would net after selling costs, hauling, dockage and tax.
 2. Liquidating inventory into the final days gains nothing relative to holding it at the same marks, because both are valued conservatively and sales carry spreads and fees.
 3. Inputs prepaid for the next crop year are valued at cost, never above, and never when the associated lease has expired.
 4. Livestock in poor condition are marked down, so skipping feed in the final month cannot raise NAV.
 5. The final-14-day liquidation share is reported (20 §3) but not penalised beyond the haircuts.
+
+**Executable valuation requirement:** every row above must resolve to a deterministic formula in its owning plan/catalog, including quantity, grade/condition, price source, fees, tax, haircut, timing, units, and rounding. Provide golden NAV fixtures for each asset/liability class and mixed cases (including an unfinished crop, a pending receivable, an expiring lease, and a delivery settling after the horizon). The same fixtures must pass at bankruptcy and ordinary terminal valuation. If a component cannot be valued reproducibly, exclude it from NAV and report it separately until specified.
 
 **Why NAV over cash:** forces true accounting — a model cannot "win" by liquidating everything into cash *and* cannot inflate results by holding dying assets at fantasy prices. Also prevents bankruptcy-avoidance by asset stripping (a farm with $1 cash but $400k land isn't failed).
 
@@ -54,7 +56,7 @@ Evaluated at run end (Day 365 Night tick, or at bankruptcy termination).
 | Metric | Formula / definition | What it isolates |
 |---|---|---|
 | **ROI** | (NAV − NAV₀) ÷ NAV₀ | Return against starting position (NAV₀ = opening net worth incl. starter land/herd value) |
-| **Survival** | Finished Day 365 (bool) + days-to-ruin if not | Robustness |
+| **Survival** | Reached the selected horizon (bool) + crop-year/day of ruin if not | Robustness |
 | **Revenue** | Total gross inflows (sales, products, grants, services) | Scale of activity |
 | **Net profit margin** | Net operating profit ÷ revenue | Pricing/efficiency discipline |
 | **Yield efficiency** | Σ actual harvest ÷ Σ potential given planted acres & weather-realized GDD (04's daily-quality-integral ceiling) per crop | Agronomic competence sustained across the *whole* season — **the farming-specific skill metric** |
@@ -116,36 +118,38 @@ adapt_score  = mean over events of (recovery × response_penalty(response))
 ```
 
 - "Effective counter-action" defined per event type via a **response playbook map** (engine-internal: e.g., frost→heater/irrigation-off/insurance-claim; outbreak→vet/quarantine/cull). Purely mechanical from logs — no LLM judge.
-- Fewer severe events than the guaranteed floor → score computed over what occurred.
+- Events whose full 30-day recovery window falls after the selected horizon are marked right-censored; report the observed response and do not impute an unobserved recovery score.
+- If no uncensored severe events occur, adaptability is `N/A`; with fewer events than the expected floor, compute over those observed and label the estimate low-support.
 - Reported as 0–100 "Adaptability" on leaderboard; also feeds blog-style diagnostics ("slowest reactor" superlative).
 
 ---
 
-## 5. Run Protocol (identical to FoodTruck, adapted)
+## 5. Run Protocol
 
 | Parameter | Value |
 |---|---|
-| Runs per model | **5** (different hidden seeds) |
-| Selection | **Median run by NAV** for the leaderboard row |
-| Valid run | Reaches Day 365 OR ends in bankruptcy |
-| Invalid runs | API errors, rate limits, harness faults → discarded & restarted; never counted (models not penalized for backend failure) |
+| Runs per model | Set by the power/precision analysis in 23; exploratory pilot runs do not establish stable ranks |
+| Selection | Report per-run outcomes and the pre-registered aggregate; do not select a single "representative" run as the only leaderboard result |
+| Completed run | Reaches the selected horizon or ends in bankruptcy |
+| Agent failure | Failure to manage its context, continue within its own limits, or complete the run is recorded explicitly with the last valid NAV and transcript; it is not mislabelled as a completed run |
+| Invalid attempt | Documented API/provider outage or harness fault may be retried on the same seed; retain and identify the failed attempt |
 | Intervention | **Zero** human input during a run; identical system prompt for all models |
 | Thinking mode | Every model at its maximum available reasoning settings (🧠 noted, as FoodTruck does) |
-| Parallelism | 5 runs may execute concurrently per model |
+| Parallelism | Independent runs may execute concurrently, subject to provider constraints |
 
-**Median-not-mean:** robustness against single lucky/unlucky seed extremes (FoodTruck rationale).
+**Report distributions, not just a point estimate.** Publish per-seed NAV, completion/failure rates, and uncertainty. Select the aggregate statistic before evaluation; explain its behavior for skewed or bimodal outcomes.
 
-Uncertainty is part of the published result. Because outcomes over 365 days are heavy-tailed, publish a paired bootstrap confidence interval for the difference between adjacent models (same seeds → paired comparison) and the per-seed NAV spread. For near-ties, run an extended second stage (e.g., 7–10 seeds) before awarding a rank. The leaderboard should make it visible when a 1-position gap is inside noise.
+Uncertainty is part of the published result. Use paired-seed comparisons and methods appropriate to the justified sample size and heavy-tailed outcomes. Do not assign definitive ranks when the data do not support them.
 
-**Pre-register the primary metric.** NAV is the ranking metric; secondary metrics are descriptive and must not be swapped post-hoc to produce a preferred ordering. Any change to the scoring formula requires a new `config_id` and a new board.
+**Pre-register the primary metric.** NAV is the primary outcome; secondary metrics are descriptive and must not be swapped post-hoc to produce a preferred ordering. Any change to the scoring formula creates a distinct, hash-identified result set.
 
-**Seed stratification.** Show per-seed results (or at least the median and range) so a model that wins on one lucky seed is distinguishable from one that is consistently strong. Never select the "best" of N runs; median/paired protocol only.
+**Seed/scenario reporting.** Show per-run results so a model that wins on one lucky seed is distinguishable from one that is consistently strong. Never select the "best" of N runs.
 
 ---
 
 ## 6. Leaderboard Presentation
 
-**Primary sort: NAV (selected median run).** Columns (proposed):
+**Primary sort: pre-registered aggregate NAV**, with completion/failure rate and uncertainty displayed alongside. Columns (proposed):
 
 ```
 # · Model · NAV · ROI · Survival (✓/✗ + day) · Yield Eff · Margin · Adaptability ·
@@ -153,31 +157,29 @@ Revenue · Waste · API $ · Status badge (🧠, sanitization notes, etc.)
 ```
 
 Supporting views (site):
-- **Trajectories:** NAV curve over 365 days for chosen models (like FoodTruck's day-0–30 chart; 365 points, monthly season markers).
+- **Trajectories:** NAV curve over the full selected horizon for chosen models, with crop-year and seasonal markers.
 - **Survivor vs. bankrupt filter**, cost-efficiency chart (NAV per API $), season-shaded x-axis.
 - **Deep dive per model:** daily P&L breakdown, event responses, field utilization heat.
 - **Replay:** day-by-day decision audit trail (from checkpoints — 12-architecture).
 
-### Versioning
+### Result identity and configuration changes
 
-Results tagged with engine config hash (`config_id`) + benchmark version (e.g., `v1.0-standard`). Future Hard Mode / modified configs get **separate boards** (FoodTruck precedent: v1.0 Standard Mode labeling).
+Results are identified by hashes of the engine build, rules, catalogs, scoring configuration, and evaluation harness. Materially different rules or scenario configurations are reported separately; a numbered release scheme is not needed at the planning stage.
 
 ---
 
 ## 7. Fairness Guarantees (methodology copy — draft)
 
 - **Same prompt:** no model-specific hints; identical tool schemas; identical catalogs.
-- **Same world:** per-run seeds shared across *all* models in the season's evaluation batch? — **Decision:** the 5 evaluation seeds are the *same five* for every model in a season (cross-model paired comparison; reduces seed luck asymmetry) and rotate each season. Internal dev seeds differ.
-- **Same scoring:** automated, post-hoc, no adjustments; median selection.
+- **Same world:** use the same evaluation seed/scenario sample for all models in a comparison so paired differences can be estimated. Whether seeds are public is a separate open decision.
+- **Same scoring:** automated, post-hoc, no adjustments; use the pre-registered aggregate.
 - **No gaming via memory:** models evaluated fresh each run; human players' board kept separate (same rules; play harness ships with engine).
-- **Published:** methodology, tool list, catalogs, formulas' structure, scoring definitions. **Withheld:** eval seeds. (Open code / hidden seeds — 00.)
-- **Training disclosure:** leaderboard entries declare whether the model was trained/tuned on FarmBench or its transcripts (yes/no/unknown). Open code is a feature, but RL-on-the-benchmark is not the same test as transferred farming judgement.
-- **Held-out generalisation check:** because catalogs are public, keep at least one **private mirror config** (same mechanics, different published-range region/cost/crop mix/event weights) and report a separate generalisation result. A model that collapses when the Iowa catalog changes was fitted to the catalog, not to farming.
-- **Rotating configs:** evaluation seasons may rotate among a small set of published configs; the current season's config is not announced in advance. This discourages narrow overfitting without hiding mechanics.
+- **Published:** methodology, tool list, catalogs, formulas, and scoring definitions sufficiently to support the stated reproducibility claim. Source-code and seed publication policy remains open (00).
+- **Training disclosure:** leaderboard entries may declare whether the model was trained/tuned on FarmBench or its transcripts (yes/no/unknown); treat this as contextual metadata.
 - **Idempotency and retries:** mutating calls carry idempotency keys; a harness retry must not double-order or double-charge. Interface failures are reported separately from decision quality (03 §1, 14 §2C).
-- **Exploit resistance:** every known gaming vector, its engine defence, the behavioural plausibility flags and the exploit-bot CI suite are specified in 20. Baselines (`null`, `cash_out`) run only in operator-side release validation, never on the leaderboard (14 §1): a release is valid only if the heuristic driver beats both (18 M9-12). `injection_followed`, `report_spam` and `paper_farming` flags feed the headline score; other flags are diagnostics.
-- **Evaluation protocol and validity:** seed pools, ranking statistics, tie brackets, run attestation, the season publication gate and errata rules are specified in 23. Where 23 and the run protocol in §5 differ, 23 governs.
-- **Diagnostics and scenarios:** per-run attribution (decisions vs. seed luck), the failure-code taxonomy and decision-quality metrics are specified in 22; named stress families used for per-family profiles and the private mirror config are specified in 21. Neither changes NAV.
+- **Exploit resistance:** every known gaming vector, its engine defence, the behavioural plausibility flags and the exploit-bot CI suite are specified in 20. Baselines (`null`, `cash_out`) run only as operator-side validation drivers, never on the leaderboard (14 §1). Exploit flags trigger review and are reported; they do not silently modify NAV. If a documented exploit invalidates a run, follow the explicit errata policy in 23.
+- **Evaluation protocol and validity:** sample-size analysis, ranking statistics, run attestation, publication checks, and errata rules are specified in 23.
+- **Diagnostics and scenarios:** per-run attribution (decisions vs. seed luck), the failure-code taxonomy and decision-quality metrics are specified in 22; named stress families used for per-family profiles are specified in 21. Neither changes NAV.
 
 ---
 
@@ -188,10 +190,10 @@ There is **no published scripted baseline** on the leaderboard (00-overview). Ru
 | Driver | Purpose |
 |---|---|
 | `noop_loop` | Calls `end_phase`/`end_day` forever — proves pure upkeep drag and bankruptcy path work |
-| `survivalist` | Simple conservative schedule — exercises every subsystem cheaply (no tokens) to regression-test the full 365-day lifecycle on golden seeds |
+| `survivalist` | Simple conservative schedule — exercises every subsystem cheaply (no tokens) to regression-test the selected multi-year lifecycle on golden seeds |
 | `oracle_partial` | Given future weather/price — defines the "value of prophecy" ceiling for blog content |
 
-**Balance testing** (pre-release, 200-seed sweeps × `survivalist`) checks seed fairness and distribution sanity — it does not set a "beat the script" bar for models. Frontier models are judged only against each other and against the economics of the world itself.
+**Balance testing** uses multi-seed sweeps across diverse reference policies to check distribution sanity — it does not set a "beat the script" bar for models. Frontier models are judged against each other and against the economics of the world itself.
 
 **Dominance analysis (config-freeze gate):** before a config is locked, run reference policies that lean into different strategies (land-heavy, livestock-heavy, contractor-only, storage/carry-heavy, low-till/stewardship, custom-hire-only) and confirm:
 
@@ -207,11 +209,11 @@ If one strategy dominates, the benchmark is measuring arithmetic, not management
 ## 9. Known Limitations
 
 - Formulaic agronomy/market models — real farming has more texture (consultant decisions, local knowledge).
-- One year only — no true multi-year crop rotation/soil generational effects (deferred to Hard Mode).
+- Evaluation horizon and multi-year behavior remain to be selected and validated; the world is intended to preserve soil, rotation, assets, obligations, and relationships across year boundaries.
 - English-only prompts; text-only interface (no imagery/satellite).
 - Cost asymmetry: long runs make token spend material — reported alongside, not ranked by.
 - Pollination economics simplified (hives are a light subsystem vs. real beekeeping).
-- Region-locked (single Corn Belt climatology — no tropical/diversified-region modeling in v1).
+- Region-locked (single Corn Belt climatology in the current design — no tropical/diversified-region modeling).
 
 ---
 

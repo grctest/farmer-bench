@@ -6,7 +6,7 @@
 
 ## 1. Labor Market
 
-| Property | v1 design (provisional) |
+| Property | current design (provisional) |
 |---|---|
 | Candidate pool | 12–16 candidates, refreshed **weekly** (seeded roster with names, skills, wages, reliability) |
 | Hiring cap | Up to 6 concurrent (open Q — farms feel bigger than food trucks) |
@@ -21,7 +21,7 @@
 | Resignation | Workers quit if wages go unpaid, are worked past caps without overtime pay, or are persistently assigned hazardous work; a quitting worker leaves at the next Morning and lowers labour-pool standing (08 §6) |
 | Fatigue | >6 consecutive heavy days → output multiplier drops + wage demand rises next contract |
 
-**Quality ladder:** top-skill workers appear rarely and are poached quickly (if the agent waits, the pool's best are gone — weekly refresh means *deliberate* HR timing). Open question: let agents post a wage *offer* above asking to secure candidates (bid mechanic à la FoodTruck's wage setting) — **include for v1**: `hire_worker(wage?)` allows over-ask.
+**Quality ladder:** top-skill workers appear rarely and are poached quickly (if the agent waits, the pool's best are gone — weekly refresh means *deliberate* HR timing). Open question: let agents post a wage *offer* above asking to secure candidates (bid mechanic à la FoodTruck's wage setting) — **include for the planned system**: `hire_worker(wage?)` allows over-ask.
 
 ### The owner-operator is a worker too
 
@@ -29,7 +29,7 @@ The agent is the farm manager; the farm also has a physical owner, modelled as a
 
 - **Labour is unpriced** (no wage entry): owners on small farms work for less than minimum wage or nothing when that is what the farm needs to survive. Owner hours never appear as a labour cost in the P&L.
 - **Willing to absorb extreme load:** a much higher daily-hour cap and overtime tolerance than hired workers — but not infinite. Fatigue, error-rate and accident risk still accumulate with sustained long days and night work; they just accumulate more slowly and the owner does not refuse or resign.
-- **Assumed fit and able-bodied for the whole run:** no owner death, retirement or frailty events in v1. (Injury is still possible like any worker on an accident roll, with the same lost-days consequences — the farm's key person is its single point of failure.)
+- **Assumed fit and able-bodied for the whole run:** no owner death, retirement or frailty events in the planned system. (Injury is still possible like any worker on an accident roll, with the same lost-days consequences — the farm's key person is its single point of failure.)
 - **Skill:** 6–7 in every category, reliability 1.0.
 - **Contrast with hired workers:** hired labour treats the farm as an ordinary job. Workers refuse sustained overtime unless paid premium, expect days off, quit if wages go unpaid or conditions are persistently bad, and can simply leave for another farm — the agent cannot burn them out to save the operation.
 
@@ -77,7 +77,7 @@ Paused orders must not turn into a re-issue chore. The rule is deterministic and
 2. **Conditions are per order.** A rain band does not resume everything at once: each field has its own soil-moisture and drainage state (04 §5), so well-drained fields clear before poorly drained ones. The briefing lists the predicted clear tick per paused order (a noisy estimate from the forecast).
 3. **Contention order.** When more orders are eligible than machines, operators or hours allow, the engine ranks them by (a) the agent's explicit `priority` field on the order (integer, default 0; set at creation or via `reorder_work_order`), then (b) the order's creation tick (oldest first), then (c) order id. This is the only tie-break; there is no hidden preference for crop type or value.
 4. **A weather pause does not free the machine.** The machine stays committed to the paused order (operators are released nightly; see carry-over below). To redeploy the machine to a field that is ready, the agent must pause or cancel the first order. This is the intended decision: a combine bound to a still-wet field sits idle while a dry field waits.
-5. **Standing resume gates.** An order may carry a `resume_conditions` object limited to the fixed set `{min_soil_temp, max_soil_moisture, wind_below, no_rain_next_ticks}` (published). This is not the conditional-start order system left out of v1 (14 decision 34): it only gates an order that already exists and holds its machine.
+5. **Standing resume gates.** An order may carry a `resume_conditions` object limited to the fixed set `{min_soil_temp, max_soil_moisture, wind_below, no_rain_next_ticks}` (published). This is not the conditional-start order system left outside the planned system (14 decision 34): it only gates an order that already exists and holds its machine.
 6. **Telemetry.** Resumes, idle-while-paused hours and priority overrides are logged (11 diagnostics), so micromanagement and neglected pauses are both visible.
 
 **Carry-over across ticks and days (no daily cache clear, no zombies).**
@@ -106,7 +106,7 @@ This is the machinery analog of the grain carry trade: actuarial timing under un
 
 ## 3. Machinery Fleet
 
-### v1 fleet catalog (see 13 for details)
+### planned fleet catalog (see 13 for details)
 
 | Class | Roles | Notes |
 |---|---|---|

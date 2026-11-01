@@ -1,6 +1,6 @@
 # 10 — Weather, Events & Determinism
 
-**Scope of this doc:** the seeded environment layer — weather generation, forecast information design, the black-swan event catalog, and the RNG architecture that makes runs exactly reproducible while hiding seeds from evaluators.
+**Scope of this doc:** the seeded environment layer — weather generation, forecast information design, the black-swan event catalog, and the RNG architecture that makes runs exactly reproducible.
 
 ---
 
@@ -8,7 +8,7 @@
 
 ### Principle
 
-> `(engine_version, config, seed)` ⇒ identical 365-day world, bit-for-bit, regardless of agent behavior... *except* where the agent's own actions legitimately alter state (market impact, herd outcomes, compliance).
+> `(engine_build, config, seed)` ⇒ identical world over the selected horizon, bit-for-bit, regardless of agent behavior... *except* where the agent's own actions legitimately alter state (market impact, herd outcomes, compliance).
 
 The agent's *decisions* change the farm; the *world* (weather, base price path, event rolls, market refreshes, NPC quotes) changes only as a function of seed + day.
 
@@ -31,10 +31,10 @@ One global seed fans out into **independent named streams** (e.g., hashed: `stre
 ### Reproducibility levels
 
 1. **Internal/development:** seeds visible; golden-run regression tests (same seed twice → same checkpoints hash).
-2. **Evaluation:** seed exists in run metadata but is **stripped from agent-visible outputs** — briefings, logs surfaced to the model, and tool responses never contain it. (Open code, hidden seeds — 00-overview.)
+2. **Agent observation:** do not expose raw RNG state or unrevealed future draws through observations. Whether the run seed itself is public is an evaluation-policy decision (00); knowing a seed must not bypass normal observation/reveal rules.
 3. **Replay:** post-hoc, auditors with run files can re-execute day-by-day from checkpoints (published tooling).
 
-**Honesty note:** a determined trainer could probe seed space by running the open engine locally across many seeds and pattern-matching observed weather sequences to identify a hidden eval seed mid-run. Mitigations: (a) huge seed space; (b) hidden seed *rotation* without engine changes; (c) eval protocol runs fresh seeds never published. Documented as residual risk in the methodology.
+**Publication note:** open-source/public-seed risks and permitted external computation are not settled. Do not promise that seed secrecy or rotation prevents probing; the evaluation protocol must state the chosen policy and the scope of any claims.
 
 ---
 
@@ -78,7 +78,7 @@ Forecasts publish distributions rather than single point estimates. The forecast
 
 ---
 
-## 4. Black-Swan & Routine Event Catalog (v1)
+## 4. Black-Swan & Routine Event Catalog
 
 Events roll from `events` stream **each tick** (small hazard rate) plus fixed seasonal hazards and market/labor/health crossovers. Events declare **visibility class**:
 
@@ -216,7 +216,7 @@ Events roll from `events` stream **each tick** (small hazard rate) plus fixed se
 
 ### Event intensity philosophy
 
-Roughly: **one noticeable event every ~12–18 days** of mixed severity; at least **3–4 severe events** per 365-day run (guaranteed by a scheduled hazard floor, not pure Poisson — fairness across seeds: every model faces *some* adversity; the 5-run median smooths the rest). This directly implements the benchmark's "adaptability under black swans" goal.
+Roughly: **one noticeable event every ~12–18 days** of mixed severity; the annual severe-event target and any hazard floor must be defined per crop year and calibrated across the selected multi-year horizon. This directly implements the benchmark's "adaptability under black swans" goal.
 
 **Compound events matter more than isolated ones.** A derecho that lodges corn *and* cuts power *and* blocks roads is not three independent rolls; it is one coherent event with cascading consequences (grain dryer offline, milk cooler warming, fuel pumps dead, harvest delayed). Model a small set of **correlated event bundles** so the agent must triage across systems rather than solve one alert at a time. Keep them rare and telegraphed by the weather regime where physically plausible.
 
@@ -238,7 +238,7 @@ Event ledger (02-world-state §13) timestamps: event onset, agent's first respon
 
 ## 5. Deliberate Omissions
 
-- **No climate apocalypse:** single-year run, no regime shift — testing response, not despair.
+- **No climate apocalypse:** baseline climate and event distributions remain stationary across crop years; evaluate response to specified shocks rather than an unmodeled regime shift.
 - **No hidden stat sabotage:** every damage path names itself in results (transparency supports learning credit assignment).
 - **No prediction tools for markets/events:** forecasts cover weather only (07 §7) — event *warnings* are weather-shaped only.
 

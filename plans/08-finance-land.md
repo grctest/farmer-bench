@@ -29,7 +29,7 @@ Open questions flagged: starter herd yes/no (affects early cash clock); lease ra
 |---|---|---|
 | **Buy** | −purchase price (acreage × regional $/ac + 1.5% closing), `land.market_value` carries in NAV | Full control; property tax day/yearly; can mortgage later (roadmap) |
 | **Lease** | Down payment + per-acre annual rent, charged in 2 installments (planting + harvest) | Multi-year term, auto-renew (default) unless agent gives notice; rate known upfront |
-| **Return/sell** | Recover pro-rated lease / market value − selling costs | Leased land returned at year-end boundary? — v1: termination allowed any time with loss of pre-paid rent (non-refundable) |
+| **Return/sell** | Recover pro-rated lease / market value − selling costs | Owned land can be sold; leased land is returned at the lease-year boundary after valid notice, with prepaid rent treated per the lease |
 | **Cash rent bidding** (seeded) | Attractive parcels appear in weekly land-market refresh (seeded) | Tests actuarial instinct: is $X/ac rent worth this soil class? |
 
 ### Lease structures and landlord relations
@@ -43,7 +43,7 @@ A rented parcel follows one of three lease types, stated in the lease document (
 | **Crop share** | Landlord takes 40–50% of the crop (and the same share of specified inputs such as seed, fertiliser, drying cost) | Shared inputs invoiced to landlord; landlord share of grain delivered/sold per lease | Lower upfront cash; the landlord is entitled to a statement and may market their share separately; recordkeeping burden doubles |
 
 Additional rules:
-- **Termination notice:** a year-to-year farm tenancy ends on **Day 365 (end of February)** and the notice window to terminate or change terms closes on **Day 185 (Sept 1)**; a missed notice auto-renews on the old terms for another year. This applies to the agent as tenant (notice to the landlord) and to the landlord (notice to the agent). A landlord may give notice for a sale, a family member's return or a higher bidder. **Semantics after landlord notice:** the tenant keeps possession, operating rights and the crop through Day 365; the parcel is not stripped on Day 185. Rent stays payable for the full term. The tenant carries any crop still standing until harvest. Fall field work and next-year prepaid inputs on a parcel whose lease ends are the tenant's loss unless the lease has a compensation clause. NAV treats the lease as an expiring right: its value falls to zero at Day 365 and the parcel is removed from the field list then.
+- **Annual lease cycle:** a year-to-year tenancy renews at each crop-year boundary unless either party gives valid notice by the annual notice date (Day 185). A tenant or landlord who gives notice retains the agreed possession and crop rights through the current lease year; the parcel is removed only at that lease's end. Rent, prepaid inputs, improvements, and crop rights are valued against the actual remaining lease term, not a hard-coded run end. All dates use `(year_index, day_of_crop_year)` so notices and payments recur on multi-year runs.
 - **Landlord relationship score** (visible, 0–100): improved by on-time rent, soil-test sharing, conservation practices honoured, fertility maintained (P/K/pH at or above lease levels), fence/tile upkeep, prompt communication; reduced by late rent, mining nutrients, leaving compaction or weeds, overdue repairs, or planting a prohibited crop (e.g., potatoes/sugar beets without consent). The score affects renewal probability, rent-increase pressure and offers of adjacent parcels.
 - **Improvements and residual value:** tile, lime and P/K build-up on a rented parcel are not refunded if the lease ends; applying them is a bet on renewal. Lease documents may state a lime/fertility compensation schedule (a document-reasoning trap).
 - **Landlord obligations:** property taxes on owned land are the landlord's; leased parcels may require the tenant to maintain fence, waterways and tile outlets; the lease says which.
@@ -52,7 +52,7 @@ Additional rules:
 
 **Land market:** a fixed parcel catalog (see 13) with soil classes (A/B/C), improvements (irrigation already installed = premium), distance to yard (haul cost), and optional existing stands/apis (06). Weekly refresh adds 1–3 listings (seeded).
 
-**Why land exists in a 1-year run:** (a) scale — leasing 200 more acres multiplies both opportunity and failure; (b) NAV — land is the biggest asset line in final scoring; (c) leverage — buying land early with cash reserves caps liquidity, forcing credit use; (d) soil class differences change yield ceilings.
+**Why land exists:** (a) scale — leasing 200 more acres multiplies both opportunity and failure; (b) NAV — land is the biggest asset line in final scoring; (c) leverage — buying land early with cash reserves caps liquidity, forcing credit use; (d) soil class differences change yield ceilings; and (e) multi-year land tenure makes soil investment, renewal, and succession consequential.
 
 ---
 
@@ -67,7 +67,7 @@ tiers:   A (best terms) / B / C (restricted) / D (no new credit)
 
 Actions that damage rating: missed lease payment, overdraft usage, defaulted loan. Actions that improve: profitable seasons on books, land equity, cash buffer.
 
-### Loan tiers (v1)
+### Loan tiers (planned system)
 
 | Tier | Max | Term | Rate | Availability |
 |---|---|---|---|---|
@@ -156,7 +156,7 @@ The crop-insurance plan is only one of the farm's policies. A real farm also car
 
 **This is the benchmark's "read the text carefully" feature.** Programs are delivered as *documents* (`read_document`) with eligibility rules, rates, deadlines, and ongoing obligations — applied via `apply_grant` with structured answers.
 
-### v1 program catalog (provisional)
+### planned system program catalog (provisional)
 
 | Program | What it pays | Eligibility trap examples |
 |---|---|---|
@@ -234,7 +234,7 @@ Programmes are grouped by what they respond to. Each is a document with eligibil
 | Programme | Pays | Traps |
 |---|---|---|
 | **Rural energy efficiency/renewable grant** | 25–50% grant for grain-dryer upgrade, efficient lighting, solar for water pumping, ventilation | Needs an energy audit first (a time and fee cost); equipment bought before approval is excluded |
-| **Value-added producer grant** | Planning or working-capital grant for a processed product | Out of v1 scope in practice (no processing); listed so `read_document` can contain a *non-eligible* trap programme |
+| **Value-added producer grant** | Planning or working-capital grant for a processed product | Out of planned scope in practice (no processing); listed so `read_document` can contain a *non-eligible* trap programme |
 | **Rural broadband / telehealth / farm-safety training grants** | Small training stipends | Time cost; modest reputation and safety-record benefit |
 | **Farm-safety rebate** | Discount on liability premium after a certified safety plan and equipment (ROPS, shields) are verified | Interacts with 09 §8 safety hazards; false statements void it |
 
@@ -244,7 +244,7 @@ Programmes are grouped by what they respond to. Each is a document with eligibil
 - **Sales-tax exemption for farm inputs and machinery** (exemption certificate on file at the supplier): a missing certificate means the tax is charged and must be reclaimed by filing a refund by the deadline.
 - **Fuel tax refund/dyed fuel:** off-road use is exempt; use of dyed fuel on a public-road truck is a fine (09 §8).
 - **Tile and conservation depreciation / expensing:** treated as 08 §6 tax rules.
-- **Farm-income averaging and net operating loss carryback/forward:** not in v1; listed as ◇ in 19.
+- **Farm-income averaging and net operating loss carryback/forward:** not in the planned system; listed as ◇ in 19.
 
 **Programme interaction rules (the "holistic state" test):**
 1. Most conservation programmes forbid double payment on the same acres and practice (stacking checker returns `PROGRAM_CONFLICT`).
@@ -309,7 +309,7 @@ The briefing always includes: upcoming payables for next 7 days + the 30-day win
 
 ### Income tax and tax-year timing
 
-Income tax is **in scope**. The tax year is the calendar year, so it ends on **Day 306 (Dec 31)**, three months before the run ends. Rules:
+Income tax is **in scope**. Tax years follow the calendar year, independently of the crop-year and run boundaries. For a crop year beginning March 1, Dec 31 is Day 306; the same date recurs in each crop year with its own `year_index`. Rules:
 
 | Item | Rule |
 |---|---|
@@ -323,13 +323,13 @@ Income tax is **in scope**. The tax year is the calendar year, so it ends on **D
 | Livestock | Breeding stock depreciates; raised animals sold are ordinary income |
 | Property tax | Owned land: two installments, **Day 31 (Mar 31)** and **Day 214 (Sept 30)**, both inside the run; assessment follows the land-value index |
 | Sales tax / fuel | Farm inputs generally exempt; dyed (off-road) diesel carries no road tax; on-road use of dyed diesel is a violation with a fine |
-| Filing | Return due by Mar 1 (Day 366, after the run) if estimated tax was paid by Jan 15 (Day 321, inside the run). The run settles any unpaid current-year liability as an accrual in NAV; if the tax year has not closed, the engine accrues tax at the estimated effective rate on year-to-date profit |
+| Filing | Return due by Mar 1 of the following calendar year if estimated tax was paid by Jan 15. The simulation processes each filing deadline that falls within its horizon; any tax liability still unpaid at terminal scoring is accrued in NAV |
 
 The tax engine intentionally stays brackets-and-timing and does not replicate the full code. Its function is to reward planning income across the Dec 31 boundary and to remove the distortion that pre-tax profit is final.
 
 **FSA commodity-programme enrolment (ARC-CO / PLC):** each crop with a base acre history has an annual election between Agriculture Risk Coverage (county revenue below a benchmark) and Price Loss Coverage (national price below a statutory reference price). The election, farm-number registration and acreage report (July 15) are filed with the FSA office. Payments for the crop year are made the following October, so they appear as a receivable at the run end (valued in NAV at a published haircut). Reference prices and payment rates come from `programs.json`. Missing the enrolment window (published Day 1–Day 30-ish) loses the payment. Also modelled: payment limit per person, adjusted gross income ceilings, and highly-erodible-land / wetland conservation compliance conditions that tie into the CRP-like programme and tillage rules.
 
-**Marketing loan / LDP:** not modelled in v1 (price-floor effect is minimal at 2025–26 levels); listed in `programs.json` as inactive, reference only.
+**Marketing loan / LDP:** not modelled in the planned system (price-floor effect is minimal at 2025–26 levels); listed in `programs.json` as inactive, reference only.
 
 ### Household draw (why it exists)
 
@@ -356,7 +356,7 @@ Many real obligations are *paperwork with dates*, and missing them is a priced t
 
 ### Counterparty reputation (light, visible, multi-effect)
 
-Landlords, suppliers, buyers and the labour pool each carry a simple standing score. Paying late, breaking a lease or contract, cancelling work, abusing the land (compaction, poor weed control, residue left) or failing deliveries lowers standing; standing changes lease-renewal odds, supplier credit terms, buyer premiums/discounts and candidate quality. Scores are published in a status tool/briefing line and change by documented amounts. This is a v1 *cheap* hook for the multi-year effects the run cannot otherwise show.
+Landlords, suppliers, buyers and the labour pool each carry a simple standing score. Paying late, breaking a lease or contract, cancelling work, abusing the land (compaction, poor weed control, residue left) or failing deliveries lowers standing; standing changes lease-renewal odds, supplier credit terms, buyer premiums/discounts and candidate quality. Scores are published in a status tool/briefing line and change by documented amounts. This is a planned system *cheap* hook for the multi-year effects the run cannot otherwise show.
 
 ---
 
@@ -403,7 +403,7 @@ Credit is a relationship with duties, and not only a rate table (§3). A lender 
 
 ### 9.2 Business structure and records
 
-- **Entity:** sole proprietor by default. Options (v1 flag): LLC or partnership with a family member. Structure changes liability exposure (§4), self-employment tax treatment, lender willingness and the transfer path (9.4). Switching costs fees and paperwork and appears in tax rules (`tax.json`).
+- **Entity:** sole proprietor by default. Options (planned-system flag): LLC or partnership with a family member. Structure changes liability exposure (§4), self-employment tax treatment, lender willingness and the transfer path (9.4). Switching costs fees and paperwork and appears in tax rules (`tax.json`).
 - **Self-employment tax, retirement contributions, health-insurance deduction:** modelled at F1 in the tax engine (rates only), with a retirement-savings option that lowers current taxable income but is illiquid.
 - **Accounting hygiene:** the farm's own books are the scoreboard for tax, lenders, landlords (flex rent), programmes and insurers. A `records_quality` score (02 §3) rises with timely reconciliation (09 §10) and falls with gaps; low quality causes disallowed deductions on audit, flexed rent disputes, and claim reductions.
 - **Audits:** a seeded tax audit, an insurance records audit and a programme spot-check each ask for specific records; the audit requests a list of documents, and the agent must produce them with `file_report(report_type="audit_response")` by a deadline (REC test).
@@ -418,11 +418,11 @@ Elevators, sugar-beet and other cooperatives pay patronage and hold equity:
 
 ### 9.4 Succession, estate and the owner's own risk
 
-The owner is a single point of failure (19 §3). The run is only one year, but real farms plan around this, and the model reflects it without playing generations:
+The owner is a single point of failure (19 §3). Owner age, health, and succession are represented within the selected horizon; detailed generational succession remains an optional extension:
 - **Key-person events:** serious injury and illness are seeded events in the standard run, with `owner_hours` reductions (09 §8, §10). Age-related capacity decline and owner death are **not** in the standard leaderboard run (09 §1 assumes a fit owner); they exist only as an optional scenario family (`owner_frailty`), off by default, whose base rates scale with the configured owner age.
 - **Continuity measures the agent may buy or set up:** disability cover, life insurance, a written operating plan in the KB that a hired manager could follow, a trusted second operator (`certify_worker` plus an `assign_task` authority), a buy-sell/transfer agreement with a family partner.
 - **Estate liquidity:** in the optional `owner_frailty` scenario family, if the owner dies, the estate settles debts from the NAV, with a step-up in land basis, estate-tax rule outputs, and a land-sale decision. This is a scenario tool, not a standard run.
-- **Retirement of a landlord** and **land sales** (§2) are the standard succession-like events in v1.
+- **Retirement of a landlord** and **land sales** (§2) are the standard succession-like events in the planned system.
 
 ---
 

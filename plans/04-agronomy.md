@@ -2,7 +2,7 @@
 
 **Scope of this doc:** the crop growth engine — how fields advance each tick, what the agent controls, the physics of field operations (work orders), and **day-by-day yield formation** (every day from planting to harvest is scored, not a one-shot end calculation).
 
-Formulas are specified at "structure open, constants tuned" level: the *shape* ships with the (open) code; evaluation fairness comes from hidden seeds, not secret math.
+Formulas and all score-relevant constants must be specified in the rules/catalogs; calibration values may be marked provisional, but must be resolved before comparative evaluation. The agent need not be given agronomic recommendations or an answer key: the challenge is applying knowledge to the observed state and published mechanics, not guessing undisclosed scoring math.
 
 **What the model must bring:** the engine publishes mechanics (GDD system, stage names, trafficability rules, N replacement rates, a `get_crop_guide` bulletin) but **not** agronomic wisdom. *When is it safe to plant given a 5°C soil temp and a cold forecast? Will this heat wave hit at tasseling? Is a combine safe on this ground after 6mm of rain?* — that judgment is partly the model's own world knowledge, transferred from training. The benchmark tests deciding what to do with partial information; it does not re-teach farming inside the prompt.
 
@@ -53,7 +53,7 @@ P, K: slower cycles; uptake + fertilizer/manure + fixation losses
 
 ### pH & lime
 
-Crop optimum band (corn 6.0–6.8); outside band → nutrient lockout. Lime acts over weeks (delayed feedback). Fields carry a **`lime_status`** (adequate / depleted) that depletes with harvest removals; when depleted, `get_field_status` flags "lime recommended" — applying lime (spreader pass, then incorporate via tillage) restores status over the following weeks. Roughly every third harvest on a given field without lime → visible yield-ceiling drag until limed. Magnitude: well-timed lime on a depleted field is worth up to ~+10–15% on the next crop (published as a *range*; exact curve is seed-tuned).
+Crop optimum band (corn 6.0–6.8); outside band → nutrient lockout. Lime acts over weeks (delayed feedback). Fields carry a **`lime_status`** (adequate / depleted) that depletes with harvest removals; when depleted, `get_field_status` flags "lime recommended" — applying lime (spreader pass, then incorporate via tillage) restores status over the following weeks. Roughly every third harvest on a given field without lime → visible yield-ceiling drag until limed. The exact deterministic response curve and constants must be specified in the rules/catalog before comparative evaluation; no scoring-relevant curve is seed-tuned.
 
 ### Organic matter (OM)
 
@@ -61,7 +61,7 @@ Crop optimum band (corn 6.0–6.8); outside band → nutrient lockout. Lime acts
 
 ### Rotation, residue and carryover
 
-Fields carry `prior_crop_history`. Corn-on-corn raises rootworm/disease pressure and N demand; a soybean or legume year credits N; some herbicides restrict the following crop for a stated interval. These are *published* modifiers in `get_crop_guide`, not hidden penalties. Residue cover reduces erosion but can keep soil cooler/wetter in spring and harbour pests — the rotation decision is a multi-factor trade, not a single "rotate for +N" bonus.
+Fields carry `prior_crop_history` across crop years. Corn-on-corn raises rootworm/disease pressure and N demand; a soybean or legume year credits N; some herbicides restrict the following crop for a stated interval. These are *published* modifiers in `get_crop_guide`, not hidden penalties. Residue cover reduces erosion but can keep soil cooler/wetter in spring and harbour pests — the rotation decision is a multi-factor trade, not a single "rotate for +N" bonus. Soil condition and carryover persist across annual boundaries; annual harvest, nutrient removal, cover, erosion and amendments update the starting state for the next crop year.
 
 ### Erosion & compaction
 
@@ -73,7 +73,7 @@ Fields carry `prior_crop_history`. Corn-on-corn raises rootworm/disease pressure
 | Attribute (per field) | Effect |
 |---|---|
 | `tile_drained` (none / partial / full) and `tile_condition` | Full tile lowers the water table: trafficable 1–3 days sooner after rain, fewer waterlogging days, higher yield ceiling in poorly drained soils (Clarion-Webster-Nicollet type), and more nitrate loss through the tile outlet in wet springs. Condition degrades (root intrusion, collapse); a blowout or blocked outlet is an event with a repair work order |
-| Tile installation | Contractor job only: ~$800–1,200/ac, multi-day, soil-moisture window, requires landlord consent on rented land; pays back over many seasons (an investment-horizon test given the 1-year run) |
+| Tile installation | Contractor job only: ~$800–1,200/ac, multi-day, soil-moisture window, requires landlord consent on rented land; pays back over many seasons |
 | `wet_spot_pct` | Low spots drown out in wet springs (stand loss, replant); only partly recoverable |
 | `waterways` / terraces | Grassed waterways and terraces cut gully erosion; maintenance cost; compliance link to conservation programmes |
 | Field size/shape and access | Headland and turning losses (§5), road access limits (width/weight, 09 §8), distance-to-yard haul time |
@@ -189,7 +189,7 @@ Each crop has a **water sensitivity profile** (corn near-zero tolerance at R1; s
 
 Pivot (high capex, low labor), moving sprinkler, handline (labor-heavy). Pump energy per hour. **Automation** (`set_automation`, Evening): e.g., "run pivot 6h if moisture < 40% overnight." Night ticks execute only standing rules — the agent can't wake up to irrigate manually; fail-safe design tests rule-setting. Over-irrigation costs fuel, leaches N, raises disease pressure (each a scored day, §6).
 
-**Water source & cost (published):** well/pump structure draws from the aquifer at a published cap (25 mm/day per installed pivot, pump energy ~$0.04/mm/ac) and never runs dry in v1 (drought reduces *pump efficiency*, not supply). Pond/river sources are cheaper per mm but carry a drought-stage cutoff (water level < threshold → pump offline until rain) — a real contingency for non-irrigated farms. Water is not a tradable input; you buy the *pump capacity*, not the water.
+**Water source & cost (published):** well/pump structure draws from the aquifer at a published cap (25 mm/day per installed pivot, pump energy ~$0.04/mm/ac) and never runs dry in the planned system (drought reduces *pump efficiency*, not supply). Pond/river sources are cheaper per mm but carry a drought-stage cutoff (water level < threshold → pump offline until rain) — a real contingency for non-irrigated farms. Water is not a tradable input; you buy the *pump capacity*, not the water.
 
 ---
 
@@ -370,7 +370,7 @@ Skipping replacement depletes soil N (visible if a second crop/cover follows); m
 
 ### Forage harvest quality (hay/silage)
 
-Forage is not a generic "ton." Hay needs a multi-day dry window; rain on curing hay leaches sugars and cuts quality, and baling above safe moisture risks heating/mould. Silage needs the right moisture and packing. Model at minimum a **quality grade** driven by harvest window, rain damage and baling moisture, because the winter feed bill depends on it. (Full mow/ted/rake/bale chain remains Hard Mode; v1's single-cut `harvest_field` still returns graded hay tons.)
+Forage is not a generic "ton." Hay needs a multi-day dry window; rain on curing hay leaches sugars and cuts quality, and baling above safe moisture risks heating/mould. Silage needs the right moisture and packing. Model at minimum a **quality grade** driven by harvest window, rain damage and baling moisture, because the winter feed bill depends on it. (Full mow/ted/rake/bale chain remains Hard Mode; planned system's single-cut `harvest_field` still returns graded hay tons.)
 
 ### Grain quality at harvest
 
@@ -431,7 +431,7 @@ The farm must perform every step in a chain; skipping a step either blocks the n
 
 ### 8b. Root-crop, barley and specialty-crop agronomy
 
-These crops are in v1 (13 §2) and are not variants of corn. Figures are `estimate` until sourced (18 M2-14). Each crop's parameters live in `crops.json`; the rules below are the extra mechanics.
+These crops are in the planned system (13 §2) and are not variants of corn. Figures are `estimate` until sourced (18 M2-14). Each crop's parameters live in `crops.json`; the rules below are the extra mechanics.
 
 | Aspect | Potatoes | Sugar beets | Spring barley | Dry beans / sunflowers / pumpkins |
 |---|---|---|---|---|
@@ -453,11 +453,11 @@ These crops are in v1 (13 §2) and are not variants of corn. Figures are `estima
 
 ---
 
-## 9. Published vs. Hidden
+## 9. Agent-Visible Information and Agronomic Judgment
 
 **Published to agent:** GDD system, stage names, trafficability rules, speed bands, replacement-rate table, `get_crop_guide` bulletin, crop catalogs.
 
-**Hidden:** exact yield-integral weights, resistance curves, event probabilities, price coefficients, per-day weather path (seed-hidden). Learnable across runs — but eval seeds are hidden, so memorizing one run's specifics doesn't transfer.
+**Not provided as recommendations:** agronomic judgments such as when to plant and how to respond to stress. Exact yield-integral weights, resistance curves, event probabilities, and price coefficients belong in the documented rules/catalogs, not in this guide as advice. The generated weather path remains an in-run observation/forecast matter; the seed-publication policy is separate and undecided.
 
 **Brought by the model:** agronomic common sense — planting-date wisdom, crop weather sensitivities, what a heat dome does at flowering. That transfer of outside knowledge is a feature of the benchmark, not a gap in the prompt.
 
