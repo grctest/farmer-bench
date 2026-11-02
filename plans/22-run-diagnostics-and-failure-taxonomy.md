@@ -9,7 +9,7 @@ Purpose: define the replayable records retained for a run and a small set of opt
 | Run bundle | Agent messages, tool calls/results, world events, checkpoints and score breakdown | Verification and replay |
 | Optional timeline | Ordered decisions, dated events and financial changes directly present in the run log | Transcript review |
 
-All exported records include the engine build hash, rules hash and season identifier. A timeline is a convenience, not a condition of leaderboard publication.
+All exported records include the engine build hash, rules hash and season identifier. A timeline is a convenience, not a condition of leaderboard publication. Diagnostic warning thresholds for calibration runs are the bands in [24 §12.2](24-canonical-spec.md) and [14 §2B](14-lifecycle-roadmap.md); they do not affect the score.
 
 ## 2. NAV attribution waterfall
 

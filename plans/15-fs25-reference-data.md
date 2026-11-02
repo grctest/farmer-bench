@@ -117,7 +117,7 @@ Published role chains — FarmBench equipment roles follow this structure (13 §
 
 ## 5. Animal Reference & Happy-Path Anchors (manual + guides)
 
-Per-species source facts. FarmBench planned species: layers, broilers, beef cows, feedlot cattle, sheep, pigs (bees in 06). Best-case baselines below are the *starting point* that hunger/disease/heat/parietal events degrade — full numbers live in 13 §3.
+Per-species source facts. FarmBench planned species: layers, broilers, beef cows, feedlot cattle, dairy cows, sheep, pigs (bees in 06). Best-case baselines below are the *starting point* that hunger/disease/heat/parturition events degrade — full numbers live in 13 §3 and the dairy mechanics in 05 §3a / 24 §11. GDD values in this document are °C-days; convert any source °F-days by ×5/9 before use.
 
 | Species (source) | Ideal inputs (happy path) | Products & byproducts | Cycle facts | Issue hooks (degrade path) |
 |---|---|---|---|---|

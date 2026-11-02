@@ -15,7 +15,7 @@
 | Breeding is multi-month | Long-horizon herd-size planning across annual boundaries |
 | Manure → field N (04-agronomy) | Cross-system synergy: feed conversion vs. fertilizer savings |
 
-planned species: **chickens (layers/broilers), cattle (cow-calf + finishers), pigs, sheep.** (Bees in [06-bees.md](06-bees.md).)
+planned species: **chickens (layers/broilers), beef cattle (cow-calf + finishers), dairy cows, pigs, sheep.** (Bees in [06-bees.md](06-bees.md).) Dairy is a full production subsystem, not a reference note; its canonical mechanics are frozen in [24 §11](24-canonical-spec.md) and expanded in §3a below.
 
 **Happy-path baselines live in [13 §3b](13-content-catalogs.md)** — per-species best-case output, gross, and feed cost when everything goes right (fed every tick, no disease, no heat). Everything in this doc is the *deviation machinery* that degrades those baselines: hunger tiers, disease, missed collections, timing traps. Seeded market prices adjust what buyers actually pay (07).
 
@@ -53,6 +53,7 @@ Feed types (published per species — mismatched feed = productivity drag, not j
 | Feedlot finishers | Corn-heavy | Corn/soy finishing ration | Grade premium vs. grass-fed — input choice → carcass price |
 | Sheep | Hay + pasture | Mineral block | Low-maintenance, stable wool/milk |
 | Pigs | **Base grain (corn or sorghum) + protein (soy/canola/sunflower) + root crops** | Mineral | Complex multi-input ration — the "grew corn, forgot soy" trap |
+| Dairy cows | TMR: forage (hay/silage) + corn + protein + mineral, or pasture + supplement | Protein/mineral balanced to yield | Feed dry-matter intake 50–55 lb/cow/day; water 30–50 gal/cow/day; missing a component cuts yield and health |
 
 Feed you grow can be diverted to feed (opportunity cost: sold bushels vs. feed value — market price is the yardstick). Buy commercial when protein specs needed. This *prices the internal transfer* and gives feed strategy an explicit economic cost. Straw (from grain harvests, 13-catalog flag) is collected via the `bale_straw` work order (03) and held as a separate bedding inventory — needed for cattle/sheep housing comfort (small productivity effect) and pig pen management; a grain farm with no straw baling has to buy bedding.
 
@@ -107,6 +108,42 @@ Herds produce manure daily; it goes into storage with finite capacity, then back
 - Spreading is a **work order** with timing rules: not on frozen/saturated ground (unless a documented winter rule applies), incorporation time, setbacks from water, and a nutrient-availability factor.
 - Application method and timing change how much N actually reaches the crop (04 §3).
 - Neighbour complaints are a real social/reputational cost of poor manure management.
+
+---
+
+## 3a. Dairy Subsystem (full production species)
+
+Dairy is a complete enterprise: it has its own state, daily mechanics, quality grading, reproduction, facilities, labour and events. It is not available on the starting farm; the agent must buy cows and the parlor/bulk-tank/TMR equipment. Canonical mechanics and provisional economics are in [24 §11](24-canonical-spec.md); this section is the operational detail.
+
+### State
+
+Per dairy herd: `head`, `lactating_head`, `dry_head`, `days_in_milk`, `days_pregnant`, `bcs` (1–9), `milk_lb_day`, `milk_fat_pct`, `milk_protein_pct`, `scc` (cells/mL), `bulk_tank_temp_c`, `withdrawal_until_day`, `mastitis_cases`, `lameness_cases`, `manure_storage_t`, `feed_reserve_ticks`, `water_reserve_ticks`, `parlor_capacity`, `bulk_tank_capacity_l`, `cooling_ok`.
+
+### Daily mechanics
+
+- **Milking twice daily** (Morning and Evening): `collect_products(species="dairy_cow")` requires a functioning parlor and bulk tank. Missing a milking reduces yield and raises mastitis risk. Milk must be cooled to ≤4 °C within 2 hours; a power outage or cooler failure triggers a dump event (10 §4). Raw milk spoils in ~1–2 days even when cooled.
+- **Feeding:** `mix_tmr` builds a ration (forage + corn + protein + mineral); `feed_animals` feeds it. A missing component reduces yield and health. Pasture-plus-supplement is a cheaper but lower-yield option.
+- **Lactation curve:** `milk_lb_day = peak_yield × lactation_curve(days_in_milk) × nutrition_mult × health_mult × heat_mult × comfort_mult`. Peak 60 lb/cow/day for Holstein, 45 for crossbred; persistency ~0.92/month; peak at 6–8 weeks; dry off 60 days before calving.
+- **Milk quality:** SCC rises with mastitis, dirty parlor, bedding and heat stress. SCC > 200,000 cells/mL incurs a discount; > 400,000 a larger discount; antibiotic residue = rejection and dump. `milk_test` returns fat, protein, SCC and residue.
+- **Reproduction:** heat detection, AI or bull, 283-day gestation, 60-day dry period, calving complications, colostrum within 2 hours. Tools: `breed_animals`, `husbandry_task` (pregnancy check), `assist_birth`, `give_colostrum`.
+- **Mastitis:** incidence per cow-day; treatment via `call_vet`; withdrawal 3–7 days; milk dumped during withdrawal; `withdrawal_until_day` blocks sale.
+- **Manure:** slurry ~1.2 t/cow/month; storage capacity required; spreading windows and N-P-K credit per §3.
+- **Labour:** 2–3 hours/day per 40 cows for milking, feeding, cleaning and heat detection; non-deferrable; competes with field work.
+- **Culling:** `sell_livestock` for cull cows; `send_to_processing` for beef; value by grade.
+
+### Facilities
+
+| Facility | Purpose | Consequence if missing |
+|---|---|---|
+| Milking parlor (6–12 stall) | Twice-daily milking | Cannot milk; cows dry off or are culled |
+| Bulk tank (1,000–2,000 L) | Rapid cooling and storage | Milk spoils; pickup rejected |
+| TMR mixer | Balanced ration | Lower yield, health problems |
+| Freestall/loafing barn | Comfort and cleanliness | Higher SCC, lameness, heat stress |
+| Slurry storage | Manure capacity | Overflow compliance event |
+
+### Dairy events
+
+Heat stress (yield −10–25%), power outage/bulk-tank failure (dump), mastitis outbreak, lameness, calving complication, milk price shock, processor pickup miss, antibiotic residue rejection.
 
 ---
 
@@ -180,7 +217,8 @@ Livestock species not in the planned catalog (horses, goats, dairy goats, rabbit
 |---|---|---|---|
 | Chickens | — (incubation 21d) | Eggs → chicks if incubated | Fast cycle: visible within weeks |
 | Pigs | ~115d | 8–12/litter | 1 litter fits the year; timing at Day 30 matters |
-| Cattle | ~283d | 1 calf/cow | Long: insemination before ~Day 70 to calf this run |
+| Beef cattle | ~283d | 1 calf/cow | Long: insemination before ~Day 70 to calf this run |
+| Dairy cows | ~283d | 1 calf/cow; 305-day lactation, 60-day dry | Long: calve early to capture the lactation in-year |
 | Sheep | ~150d | 1–2 lambs | Mid-speed |
 
 - `breed_animals`: natural service (needs males or purchased semen) — semen has conception-probability (seeded, breed quality matters).
@@ -196,7 +234,7 @@ Livestock species not in the planned catalog (horses, goats, dairy goats, rabbit
 | Product | Collection | Perishability | Notes |
 |---|---|---|---|
 | Eggs | `collect_products` (Evening) daily | Days (spoil) | Requires layers + collection labor; constant drip revenue |
-| Milk | Evening collection | ~1–2 days (raw) | Daily; needs cooling structure (barn cooler) or spoilage; **mastitis withdrawal: milk from treated cows dumped 3–7 days** (antibiotic residue) |
+| Milk | Morning **and** Evening collection | ~1–2 days raw; ≤4 °C within 2 h or dump | Twice-daily; needs parlor + bulk tank/cooler; **mastitis withdrawal: milk from treated cows dumped 3–7 days** (antibiotic residue) |
 | Wool | Seasonal shearing task (A/E) | None | **Spring shearing window (May–Jun)**, before heat stress; ~2.5–4 kg/ewe; skipped shearing → heat-stress productivity drag |
 | Meat | `send_to_processing` | N/A (ships live) | Processor pickup takes truck availability; payment: at ship (contract) or after grade return (delay) |
 

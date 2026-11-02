@@ -250,8 +250,9 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 | M8-10 | Livestock husbandry realities (05 §4 table): BCS, minerals, feed hazards, calving/lambing/farrowing complications, heat/cold stress, withdrawal periods, biosecurity, identification records | L | M8-02, M8-03 | Withdrawal test blocks sale; feed-hazard lot triggers health effects |
 | M8-11 | Realities register matrix generator (`scripts/realities_matrix.py`) joining 19 IDs to tools, state, events, metrics and tests; CI fails on empty cells | M | M8-09 | Matrix is generated and committed; empty cell fails |
 | M8-12 | Lifecycle chains data (`chains.json`, 04 §8a, 05 §8a) and a chain-walking test that proves every duty has a tool path, a time cost and a consequence | M | M8-09, M7-22 | Missing mapping fails CI |
+| M8-13 | Dairy subsystem (05 §3a, 24 §11): lactation curve, twice-daily milking, TMR, bulk tank/cooling, SCC and mastitis, withdrawal, reproduction, dry-off, culling, slurry, dairy events and milk pricing | L | M8-01, M8-02, M8-03, M7-06 | Milk cannot be sold during withdrawal or above 4 °C; missed milking lowers yield; SCC discounts and dump events fire; 305-day curve matches the fixture |
 
-**Gate:** whole-farm scenario (crops + dairy or beef + bees) completes a year with events firing.
+**Gate:** whole-farm scenario (crops + dairy + bees) completes a year with events firing, and dairy passes its acceptance tests.
 
 ---
 
@@ -263,7 +264,7 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 | M9-02 | Score breakdown: opening/terminal farm net worth, assets, liabilities, profit, profitability and outcome status (11) | S | M9-01 | Component totals reconcile exactly; bankrupt and continuing farms use the same valuation rules |
 | M9-03 | Per-run result record and leaderboard ordering by terminal farm net worth | S | M9-01 | Schema validation; ties are equal values, with no statistical tie-bracket logic |
 | M9-04 | Artifact bundle export/import and `farmbench replay` with hash-chain verification (12 §7, 17 §7) | L | M3-07, M6 | Round-trip: run → bundle → replay → identical chain; tampering detected |
-| M9-05 | Lifecycle drivers (14): conservative, aggressive, neglectful, opportunistic, bankrupt-by-design; validation only | L | M7, M8 | Drivers rank in the expected order on NAV (conservative > neglectful; aggressive has higher variance) |
+| M9-05 | Lifecycle drivers (14/24 §12): `noop_loop`, `survivalist`, `greedy_leveraged`, `oracle_partial`, `cash_out`, `null`; validation only | L | M7, M8 | Drivers hit the 24 §12.2 bands: `survivalist` > `noop_loop`; `greedy_leveraged` high variance and >60% bankruptcy on stress seeds; `oracle_partial` +10–30% |
 | M9-06 | Property/invariant fuzzing across all tools (random tool streams) | L | M6, M7, M8 | 20,000 examples nightly with no invariant violations |
 | M9-07 | Metamorphic suite (12 §6a) fully implemented | M | M5, M8 | All relations pass |
 | M9-08 | Economic sanity/balance harness: declared calibration sample × drivers; bands for margins, hours/ha, cost shares; exploit search (arbitrage, free labour, infinite storage) | L | M9-05 | Report in CI artefact; failing bands block release |
@@ -271,7 +272,7 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 | M9-10 | Performance benchmarks (17 §4.7) and profiling fixes | M | M9-05 | Budgets met within 2× |
 | M9-11 | Golden-update workflow: script, changelog requirement, CI check that goldens changed only with a flagged commit | S | M3 golden | Unflagged golden change fails CI |
 | M9-12 | Release-validation baselines `null` and `cash_out` (20 §4), operator-side only, never on the leaderboard (14 §1): the heuristic driver must beat both | S | M9-05 | Gate fails the release if a baseline beats the heuristic |
-| M9-13 | Exploit-bot suite (20 §4): arbitrage, flipper, kiter, churner, spammer, defaulter, terminal liquidator, insurer gamer, oracle prober, stale pause | L | M9-05, M7-41 | Each bot's expected outcome asserted; margin rule from 20 §6 |
+| M9-13 | Exploit-bot suite (20 §4): arbitrage, flipper, kiter, churner, spammer, defaulter, terminal liquidator, insurer gamer, oracle prober, stale pause, starter flipper, grant stacker, CRP gamer, manure doubler, ancillary ghost | L | M9-05, M7-41 | Each bot's expected outcome asserted; margin rule from 20 §6 |
 | M9-14 | Preserve suspected exploit evidence from the event log for operator review; flags never change farm net worth | S | M9-03 | Planted exploit produces an evidence record; no flag changes the score |
 | M9-15 | Terminal-period NAV hardening (20 §2 row 5): accrued liabilities, contingent clawbacks, deferred-sale settlement haircut, last-14-day liquidation flag | M | M9-01 | Liquidating in the final week does not beat holding after haircuts |
 | M9-16 | Season-seed handling: operator-only seed storage, public commitment, and common-seed assignment to every model (23) | M | M9-03, M2 | Seed is absent from agent payloads and public bundles; all models in a season resolve to the same seed |

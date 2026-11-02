@@ -6,20 +6,27 @@ This subsystem carries the benchmark's **creditworthiness and legal-document rea
 
 ---
 
-## 1. Starting Position (provisional)
+## 1. Starting Position (canonical)
+
+The single authoritative starting balance sheet is [24 §4](24-canonical-spec.md). It supersedes the earlier provisional table and the conflicting versions in 09 and 13.
 
 | Item | Value |
 |---|---|
 | Cash | $100,000 |
 | Land owned | 0 acres |
-| Land leased | 40 acres (small home quarter — gives immediate planting capability) |
-| Structures | Yard, small barn, 1,000-bu hopper, shed (2 old machines — see 09) |
+| Land leased | 40 acres home place, soil class B; $225/ac/yr = $9,000/yr, half due Day 1 and half Day 215 |
+| Structures | Barn (2,000 sq ft, cond 70), machine shed (3,000 sq ft, cond 70), 1,000-bu hopper (cond 70), 2,000 L fuel tank (cond 80), well/water (cond 70), 40-ac perimeter fence (cond 60) |
+| Equipment | Used fleet in 24 §4.3: 75 hp utility tractor, 150 hp row-crop tractor, 8-row planter, class-7 combine, grain and corn headers, 25-t grain truck, 60-ft sprayer, chisel plow, field cultivator |
+| Inventory | 1,000 L off-road diesel, 2 t layer ration, 1 t straw, $1,000 spare parts, 60 layers |
 | Debt | $0 |
-| Credit line | $50,000 pre-approved (tier-gated draws — §3) |
-| Herds | Small starter flock (60 layers) — optional: open Q whether starter stock exists |
+| Credit line | $50,000 pre-approved (tier-gated draws — §3); borrowing base may reduce available credit |
+| Base acres (FSA) | corn 20, soybean 16, wheat 4 |
+| APH | corn 180 bu/ac, soybean 55, wheat 65; other crops 90% of county average |
+| Household draw | $3,000/month, non-deferrable |
 | Season start | Day 1 = March 1 |
+| Opening NAV | ~$346,560, derived from the balance sheet (24 §4.5), not a separate constant |
 
-Open questions flagged: starter herd yes/no (affects early cash clock); lease rate of initial parcel.
+The farm starts with **no seed, fertilizer or chemical**; the agent must procure inputs in the first weeks. Starting cash is enough for a modest crop plan, not for land or a new combine.
 
 ---
 
@@ -117,7 +124,20 @@ The model follows the structure of US multi-peril revenue protection. All dates 
 
 **Insurance and marketing interaction (stacking rule):** indemnity is computed on the unit's production-to-count and the harvest price exactly as in the table; forward sales, HTAs and futures positions do not reduce it, because they are marketing obligations, not production. This is not a free profit: a short crop with forward sales is *hurt* by a price rise (buy-back at the higher price), and the harvest-price replacement is what covers that. Two guards keep it honest: (a) bushels the farm cannot deliver against a forward contract incur the buy-back in 07, and (b) a validation test (18) sweeps hedge ratio × coverage × yield × price scenarios and fails the build if any strategy has positive expected profit with zero variance above the risk-free rate. Quality-adjusted and uninsured-cause production (e.g., unharvested through neglect) counts as production-to-count, so neglect cannot be insured.
 
-**Premium (retained simplification):** farmer-paid premium = (base rate × guarantee) × (1 − subsidy). Published approximate bands for farmer-paid premium by coverage (basic units, Central Iowa): 70% ≈ 1.5–2.5% of liability, 75% ≈ 2.5–3.5%, 80% ≈ 4–5%, 85% ≈ 6–8%. Premium rises with yield variability in the farm's APH and with price volatility.
+**Premium (canonical):** `gross_premium = gross_base_rate × liability`, where liability = `APH × coverage_level × projected_price × insured_acres`; `farmer_paid_premium = gross_premium × (1 − subsidy)`. The rate table in 13 §3b is the **gross base rate**, not the farmer-paid rate. The canonical schedule is in [24 §9.1](24-canonical-spec.md):
+
+| Coverage | Gross base rate | Basic-unit subsidy | Farmer-paid |
+|---:|---:|---:|---:|
+| 50% | 4.0% | 67% | 1.32% |
+| 55% | 4.2% | 64% | 1.51% |
+| 60% | 4.5% | 64% | 1.62% |
+| 65% | 4.8% | 59% | 1.97% |
+| 70% | 5.2% | 59% | 2.13% |
+| 75% | 5.8% | 55% | 2.61% |
+| 80% | 7.8% | 48% | 4.06% |
+| 85% | 10.5% | 38% | 6.51% |
+
+Enterprise units use the higher subsidy schedule above. Premium also rises with yield variability and price volatility. The earlier farmer-paid bands (70% ≈ 1.5–2.5%, etc.) are superseded by this table.
 
 Tests: actuarial read of the weather outlook and price volatility, coverage-level optimisation versus premium drag, unit-structure choice, stale-APH trap, and forgetting the March 15 sales closing, the July 15 acreage report, the 72-hour notice window or the adjuster hold. Each of these is a deadline-and-document check in the style of the grant programmes (§5).
 
@@ -362,18 +382,22 @@ Landlords, suppliers, buyers and the labour pool each carry a simple standing sc
 
 ## 7. Bankruptcy & Distress Rules (scoring hooks — see 11)
 
-A run **ends in bankruptcy** when any of:
+Canonical rules are in [24 §5.2](24-canonical-spec.md). A run **ends in bankruptcy** when any of:
 
 | Condition | Threshold |
 |---|---|
-| Persistent negative cash | Cash < −$2,000 for **5 consecutive days** (beyond auto-overdraft) |
+| Persistent negative cash | Post-debit cash < −$2,000 for **5 consecutive days**, measured after all automatic debits and after drawing all available credit |
 | Insolvent | NAV < 0 for 3 consecutive days |
-| Payment default | A loan balloon due with zero drawable credit → **instant** (mirrors FoodTruck's instant default) |
-| Forced liquidation failure | Lease payment impossible + credit exhausted + cash < −threshold (convergence of the above) |
+| Payment default | A loan balloon due with zero drawable credit → **instant** |
+| Payment failure cascade | Lease/mandatory payment impossible + credit exhausted + cash < −$2,000 |
+
+**Credit interaction:** cash may go negative only through automatic debits (feed delivered, wages, lease, utilities) after available credit is exhausted. Purchasing actions are rejected before cash would breach the overdraft cap. The $5,000 emergency micro-loan is part of drawable credit; the $50,000 line is the starting tier-gated limit, and the borrowing base may reduce it.
+
+**Forced-liquidation NAV:** at bankruptcy, value assets at forced-sale haircuts — inventory 85% of bid, machinery 75% of resale, land 90% of index, livestock 85% of market, structures 50% of replacement × condition — then subtract all debts and obligations. Report this value and flag the run as bankrupt.
 
 Distress *before* bankruptcy: rating collapse blocks new credit; supplier COD requirements (feed supplier demands prepay when rating < C) — a ratchet that makes recovery hard but possible (FoodTruck's lesson: bankruptcy at 17/60 models was reachable both by slow bleed and fast crash).
 
-Bankrupt runs **complete scoring** at final NAV on the termination day and appear on the leaderboard with their true (usually negative) result — same as FoodTruck.
+Bankrupt runs **complete scoring** at the forced-liquidation NAV on the termination day and appear on the leaderboard with their true (usually negative) result and the bankruptcy flag — same as FoodTruck. A liquidity bankruptcy with positive pre-liquidation NAV must be shown with both status and NAV, not ranked silently as a completed farm.
 
 ---
 

@@ -189,7 +189,11 @@ Rules:
 | Volume (liquids) | `int` millilitres |
 | Time | `int` sim minutes since run start for scheduling; `(day, phase, tick)` for the calendar |
 | Biophysical state (soil moisture, GDD accumulators, stress indices, animal weights) | `float` (IEEE 754 double) |
-| Prices | `int` cents per base unit (kg, litre, head) at the contract boundary; model internals may be float |
+| GDD | `float` °C-days, base temperature per crop; never °F-days |
+| Distance / temperature | `int` metres / `float` °C internally; km and °C at the API boundary |
+| Prices | `int` cents per canonical base unit (bu, lb, cwt, t, head, L) at the contract boundary; model internals may be float |
+
+Canonical units and bushel weights are frozen in [24 §1](24-canonical-spec.md). Tool schemas use the agent-facing units in 24 §1.2; conversion happens only at the API boundary.
 
 Float handling: float state is hashed via its exact `repr` (Python's round-trip repr). The pinned image guarantees identical results; tests run inside the image. `math.fsum` is used for any summation whose order may change. No `set` iteration or `dict` ordering dependence in tick code: iteration is always over `sorted(ids)`.
 
@@ -197,27 +201,31 @@ Float handling: float state is hashed via its exact `repr` (Python's round-trip 
 
 Each system is a module exposing `run(state, ctx) -> list[Effect]` plus optional `observe(state) -> dict`. Tick order is a fixed list in `tick.py`, tested to match [01-game-loop.md](01-game-loop.md):
 
+Canonical order is frozen in [24 §2.2](24-canonical-spec.md); this list must match it exactly.
+
 ```
-1. clock advance → weather generate (day-level at Night; phase-level scaling) 
-2. events roll (staged → revealed → onset)
-3. scheduler: advance active work orders against capacity (04 §5, 09 §2)
-4. agronomy: soil water/temperature, GDD, stress, pests, quality integral, yield on harvest
-5. livestock: feed/water draw, health, production, growth, breeding
-6. apiary: colony state, pollination, honey flow
+1. clock/window resolve → weather slice for the window just completed
+2. events: per-tick hazards, staged promotion, instant pre-work effects
+3. scheduler: work orders, queued tasks, fuel/wear for hours worked
+4. agronomy: soil water/temperature, GDD, stress, pests, daily quality ledger
+5. livestock (incl. dairy): feed/water draw, health, production, growth,
+   breeding, milking, manure
+6. apiary: colony state, pollination contribution, honey flow
 7. machinery: wear, breakdowns, fuel, maintenance completion
 8. labor: hours, fatigue, pay accrual, resignations, hiring pipeline
 9. markets: price step, contract fills, delivery slots, storage losses
-10. finance: accruals, interest, premiums, filings, compliance, bankruptcy checks
+10. finance: accruals, premiums, filings, compliance; fixed costs and daily
+    interest post at Night only; bankruptcy checks after postings
 11. scoring snapshot (NAV components) and invariant check
 12. observation build (delta against previous observation)
 ```
 
-Every system draws randomness only from its own named stream (§4.4). Adding a new system MUST NOT change existing systems' random draws.
+Weather resolves **before** the scheduler so work orders use the trafficability of the window just completed. Finance accrues every tick but posts cash at Night. Every system draws randomness only from its own named stream (§4.4). Adding a new system MUST NOT change existing systems' random draws.
 
 ### 4.4 Random number streams
 
 - Counter-based, stateless: `u = H(seed_material, stream_name, day, phase, index)` using `hashlib.blake2b(digest_size=8)` → 53-bit float in [0,1). Normal and other distributions are derived from uniforms with in-repo implementations (Box–Muller, inverse CDF tables).
-- Streams: `weather`, `events`, `markets`, `agronomy.pest`, `agronomy.yield_noise`, `livestock`, `labor`, `machinery`, `contractors`, `scenario`. Stream names are constants in `core/rng.py`.
+- Streams (canonical, 24 §2.3): `weather`, `events`, `markets`, `agronomy.pest`, `agronomy.yield_noise`, `livestock`, `dairy`, `apiary`, `labor`, `machinery`, `contractors`, `scenario`. Stream names are constants in `core/rng.py`.
 - Because draws are addressed by `(stream, day, phase, index)` rather than consumed from a mutable generator, skipping or reordering unrelated draws cannot shift later results.
 - The `scenario` stream builds the initial state (parcel details, starting equipment condition); the `weather` stream's year-long path is generated lazily but is a pure function of `(seed, day)` so forecast generation can look ahead without consuming state.
 

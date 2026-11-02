@@ -99,7 +99,7 @@ Full-day P&L postings, production/consumption totals, event outcomes, storage ch
 
 ## 4. Tool Catalog
 
-**Provisional count: ~100 rows (~96 unique tool names after collapsing bundled variants)** — Information 25 (incl. 16a–16i) · Field & Operations 29 (17–23, 21a, 23a–23d, 24–30, 25a, 30a–30i) · Livestock 12 (31–38, 38a–38d) · Markets & Logistics 9 (39–44, 44a–44c) · Finance & Land 7 (45–49, 49a–49b) · Labor 7 (50a–50g) · Equipment & Asset Market 3 (56–58) · Memory 5 (51–55) · Control 2 (end_phase, end_day). Tool names and schemas remain design-level until aligned with the implementation registry.
+**Provisional count: ~105 rows (~100 unique tool names after collapsing bundled variants)** — Information 25 (incl. 16a–16i) · Field & Operations 29 (17–23, 21a, 23a–23d, 24–30, 25a, 30a–30i) · Livestock 17 (31–38, 38a–38i) · Markets & Logistics 11 (39–44, 44a–44d) · Finance & Land 7 (45–49, 49a–49b) · Labor 7 (50a–50g) · Equipment & Asset Market 3 (56–58) · Memory 5 (51–55) · Control 2 (end_phase, end_day). The implementation registry (`tools/registry.py`) is the single authority; every tool referenced by 05/07/08/14 must resolve there (24 §3.5). Tool names and schemas remain design-level until aligned with that registry.
 
 > **Gap-closure pass:** the original catalog had no verbs for buying inputs, buying/selling machines or livestock, selling non-grain products, refuelling, moving machines, unloading a combine, soil testing, or checking obligations — all of which are referenced in the system docs. Rows 16a–16b, 30a–30g, 38a–38d, 44a–44b, 50e and 56–58 close those gaps. This is the intended action coverage; reconcile it with the farming-year checklist in 14 §6 and the generated implementation registry before treating the catalog as final.
 
@@ -187,7 +187,7 @@ The full action space is intentionally broad. The harness may expose a small set
 | 32 | `call_vet` | M/A | Vet arrives same window (fee); treatment applied | `species`, `issue?`, `treatment?` |
 | 33 | `vaccinate` | M/A | Preventive | `species`, `vaccine` |
 | 34 | `breed_animals` | \* | Start gestation | `species`, `method` |
-| 35 | `collect_products` | \* | Eggs/milk/wool → inventory | `species` |
+| 35 | `collect_products` | \* | Eggs/wool/honey → inventory; **dairy milk twice daily (M/E)** requires parlor + bulk tank | `species`, `lot_id?` |
 | 36 | `send_to_processing` | \* | Ship head; grade/cash after kill-cycle delay | `species`, `head_count`, `grade_target?` |
 | 37 | `move_herd` | \* | Pasture rotation / isolation / lambing pen | `species`, `dest` |
 | 38 | `manage_hives` | \* | Inspect, feed syrup, requeen, split, mite treatment. Treating with honey supers on returns `LABEL_VIOLATION` unless `force=true` (condemns the lot, standing hit; 06 §1) | `task`, `qty?`, `force?` |
@@ -195,24 +195,30 @@ The full action space is intentionally broad. The harness may expose a small set
 | 38b | `sell_livestock` | \* | Sell culls/excess at auction or direct; transport, weigh shrink and commission apply | `species`, `head`, `channel`, `dest?` |
 | 38c | `shear_animals` | A/E | Seasonal shearing (May–Jun window); labour + equipment; skipped → heat stress | `species` |
 | 38d | `husbandry_task` | M/A | Routine care: drench, foot trim, tag, castrate, pregnancy check assist | `species`, `task`, `head?` |
+| 38e | `assist_birth` | \* | Calving/lambing/farrowing assistance; complication roll | `species`, `herd_id?`, `head?` |
+| 38f | `give_colostrum` | \* | Newborn colostrum within the 2-hour window | `species`, `herd_id?`, `head?` |
+| 38g | `milk_test` | \* | Lab milk quality: fat, protein, SCC, residue | `herd_id`, `sample?` |
+| 38h | `clean_facility` | \* | Parlor, coop, pen or bulk-tank sanitation | `facility_id`, `task` |
+| 38i | `mix_tmr` | \* | Mix a TMR ration from forage/grain/protein/mineral | `ration_id`, `qty`, `ingredients{}` |
 
 *Note:* parturition and disease events can fire on **any tick**; `call_vet`/`move_herd` in the same phase the alert surfaces is often the correct triage. Routine husbandry is a *labour* task (see cattle/sheep issue hooks) and competes with field work in the phase budget.
 
 *Livestock marketing note:* `send_to_processing` is the processor channel only. Auction/direct sales via `sell_livestock` have different timing, shrink, commission and price risk; `sell_product` covers milk/eggs/wool/honey/meat returns.
 
-### 📈 Markets & Logistics (9)
+### 📈 Markets & Logistics (11)
 
 | # | Tool | Phase | Purpose | Key params |
 |---|---|---|---|---|
-| 39 | `sell_spot` | E | Sell at today's close | `crop`, `qty_bu`, `venue` |
+| 39 | `sell_spot` | E | Sell at today's close; lot must be at the buyer or a haul is scheduled | `crop`, `qty`, `venue`, `lot_id?`, `truck_id?`, `destination?`, `delivery_day?` |
 | 40 | `place_limit_order` | E | Standing offer | `crop`, `qty`, `price`, `expires_day` |
-| 41 | `buy_futures` | E | Open hedge; posts margin | `crop`, `month`, `qty_bu`, `side` |
+| 41 | `buy_futures` | E | Open hedge; posts margin | `crop`, `month`, `qty`, `side` |
 | 42 | `close_position` | E | Offset position | `position_id` |
-| 43 | `haul_load` | \* | Truck work order to elevator/processor (truck+driver bound) | `commodity`, `qty`, `dest` |
-| 44 | `sign_forward_contract` | E | Lock delivery obligation | `crop`, `qty`, `buyer` |
+| 43 | `haul_load` | \* | Truck work order to elevator/processor (truck+driver bound) | `commodity`, `qty`, `dest`, `lot_id?`, `truck_id?`, `from?` |
+| 44 | `sign_marketing_contract` | E | Forward, HTA, basis, minimum-price or deferred-pay contract | `type`, `crop`, `qty`, `buyer`, `price?`, `basis?`, `delivery_day?`, `payment_day?` |
 | 44a | `sell_product` | E | Sell eggs/milk/honey/wool/meat by grade and channel (spot, coop, processor, auction) | `product`, `qty`, `grade?`, `channel?` |
 | 44b | `schedule_delivery` | E | Book elevator/processor loading appointment; peak-week slots are scarce and queue time is real | `contract_id?`, `lot_id?`, `day`, `window?` |
 | 44c | `custom_work` | \* | Ancillary income from neighbours' jobs (08 §5): list offers, accept, decline, mark complete; checks machine, certification and window | `action` (`list`, `accept`, `decline`, `complete`), `job_id?` |
+| 44d | `get_market_offers` | \* | List buyer/channel bids, basis, delivery windows and fees | `crop?`, `channel?`, `delivery_day?` |
 
 ### 💰 Finance & Land (7)
 
@@ -368,7 +374,7 @@ Each morning's briefing includes the complete persisted records + the agent's sc
 
 Nothing else crosses sessions: no chat history, no engine hints.
 
-**Unit policy:** all tool schemas use one canonical unit per dimension (acres, bushels or lb, kg, L, km, mm, °C, local currency), with conversions shown in responses where useful. The agent should never have to guess whether "ton" means short ton, metric tonne or long ton. `get_crop_guide` and `read_document` may quote trade units, but tool parameters are canonical.
+**Unit policy:** all tool schemas use the canonical units in [24 §1.2](24-canonical-spec.md) — acres; bu for grains/oilseeds; lb for milk, wool, honey and seed; cwt for potatoes; short tons for forage/silage/beets; L; km; mm; °C; USD. Money is integer cents at the ledger and USD at the API. Never accept an unqualified "ton"; the canonical ton is the **short ton** (2,000 lb). `get_crop_guide` and `read_document` may quote trade units, but tool parameters are canonical.
 
 ---
 

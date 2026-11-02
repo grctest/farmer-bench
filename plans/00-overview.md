@@ -8,7 +8,7 @@
 
 ## What This Benchmark Is
 
-FarmBench is an AI benchmark in which an autonomous language-model agent runs a working farm. The initial official leaderboard evaluates one 365-day crop year; the engine saves a complete year-end state that can be continued into later years. Every model starts from the same farm position defined by the season configuration (the current starting-position figures remain provisional) and must make every decision itself: what to plant, which land to take, how to feed and breed livestock, when to harvest, when to sell, how to hedge, whom to hire, and how to survive the weather.
+FarmBench is an AI benchmark in which an autonomous language-model agent runs a working farm. The initial official leaderboard evaluates one 365-day crop year; the engine saves a complete year-end state that can be continued into later years. Every model starts from the same canonical farm position in [24 §4](24-canonical-spec.md) and must make every decision itself: what to plant, which land to take, how to feed, breed and milk livestock, when to harvest, when to sell, how to hedge, whom to hire, and how to survive the weather.
 
 It is the farming equivalent of FoodTruck Bench — same genre (long-horizon business/agentic simulation, deterministic seed-based world, leaderboard by net worth) — but scaled to a year-scale, four-phase-per-day agricultural operation with the ability to continue across year boundaries.
 
@@ -54,7 +54,7 @@ Farming is also *cheap to simulate*: it is well documented in real agronomy — 
 
 ## Planned System Scope
 
-**Everything — crops, livestock, and bees** (forestry remains excluded because timber is a multi-decade asset), over a **365-day initial evaluation** with **four phases per day**. The engine saves and supports continuation across year boundaries. Do not exclude a crop solely because establishment, harvest, or returns span more than one year; score the farm at the stated horizon and let the agent bear the associated risk.
+**Everything — crops, livestock (including a full dairy enterprise), and bees** (forestry remains excluded because timber is a multi-decade asset), over a **365-day initial evaluation** with **four phases per day**. The engine saves and supports continuation across year boundaries. Do not exclude a crop solely because establishment, harvest, or returns span more than one year; score the farm at the stated horizon and let the agent bear the associated risk.
 
 - **Crops:** seasonal planting → growth (GDD-driven, daily quality integral) → harvest via multi-day work orders → storage/sale, with annual soil stewardship effects that persist across years.
 - **Livestock:** per-tick feeding, health, breeding, products (eggs/milk/wool/meat), processing logistics — events (lambing, disease) can fire any tick.
@@ -71,13 +71,13 @@ Other potential extensions include multi-agent teams, human leaderboard parity t
 |---|---|---|
 | Duration | 30 days | 365 days for the initial official leaderboard; year-end state is resumable |
 | Daily structure | Morning decide → simulate → reflect (3 steps) | 4 phases/day = 3 interactive phases (Morning, Afternoon, Evening) plus a non-interactive Night tick (time blocks, not activity menus); world ticks at every phase end, Night included |
-| Starting capital | $2,000 | $100,000 (provisional) |
-| Primary metric | Net worth (cash + inventory) | Terminal farm net worth (cash + conservatively valued assets − debts/obligations) |
-| Demand model | 12-factor multiplicative | Commodity price + livestock product model (full rule details to be specified) |
+| Starting capital | $2,000 | $100,000 cash plus the canonical used fleet and 40 leased acres (24 §4) |
+| Primary metric | Net worth (cash + inventory) | Terminal farm net worth (cash + conservatively valued assets − debts/obligations; 24 §5) |
+| Demand model | 12-factor multiplicative | Commodity price + basis + livestock/dairy product model (07) |
 | Determinism | Same seed/weather/events per comparison | Open-source rules and engine; a new operator-held secret seed is shared by all models each leaderboard season |
-| Tools | 34 + 5 reflection | ~100 rows / ~96 names (see 03-agent-protocol) |
+| Tools | 34 + 5 reflection | ~105 rows / ~100 names (see 03-agent-protocol) |
 | Memory | Knowledge Base (scratchpad + KV + rolling records) | Same pattern, farm-flavored |
-| Runs per model | One valid 365-day run on the common season seed; no cross-seed averaging |
+| Runs per model | Repeated runs with a median (methodology) | One valid 365-day run on the common season seed; no cross-seed averaging |
 | Baseline | Rule-based scripted agent (floor) | **No published baseline** — rule-based drivers used internally only for engine lifecycle/regression testing |
 
 ## Official Evaluation Boundary

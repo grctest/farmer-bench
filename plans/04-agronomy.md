@@ -20,7 +20,8 @@ Each crop spec (13-content-catalogs) defines:
 | `soil_temp_min_plant` | Minimum 2-inch soil temp to plant | 10 °C |
 | `water_profile` | Stage-weighted sensitivity (corn critical at R1) | §4 |
 | `trafficability_profile` | Soil-moisture limits for field ops by stage/machine class | §5 |
-| `n_demand_lb_ac` | N demand at target yield | 160 lb/ac @ 200 bu |
+| `n_demand_lb_ac` | Total N uptake at target yield (not fertilizer need) | ~220 lb/ac @ 220 bu; grain removal ~198 |
+| `n_fertilizer_need_lb_ac` | Recommended N after soil supply, legume and manure credits | ~160–180 lb/ac @ 220 bu |
 | `harvest_window_days` | Days post-maturity before lodging/spoilage losses | 21 |
 | `yield_max_bu_ac` | Ceiling on best soil | 220 |
 | `quality_sensitivity` | How strongly each stress type hits the quality integral (§6) | per-crop table |
@@ -199,21 +200,28 @@ Fieldwork is simulated as **real machine passes**, not abstract "hours banked in
 
 ### Geometry → distance
 
+Canonical formulas are frozen in [24 §6](24-canonical-spec.md); these must match it.
+
 ```
-passes(field, operation, implement)  = f(area ÷ working_width, operation depth/coverage rules)
-total_pass_distance_km              = passes × 2 × field_length_km   (+ headland turns)
-field_efficiency                    = base(0.65–0.85) × shape_factor(field_shape, obstacle_pct)
+passes            = ceil(field_width_m / implement_width_m)          # one-way passes
+distance_km       = passes × field_length_km + (passes − 1) × headland_turn_length_km
+field_efficiency  = base(0.65–0.85) × shape_factor × obstacle_factor
+area_rate_ha_h    = implement_width_m × speed_kmh × field_efficiency / 10
+area_rate_ac_h    = area_rate_ha_h × 2.4710538147
+time_h            = area_ha / area_rate_ha_h
+fuel_L            = time_h × fuel_L_per_h × load_factor
 ```
 
-A 160-acre field with a 12 m planter is genuinely tens of kilometers of back-and-forth — **2–3 days** of planting at realistic speeds, not one Afternoon block. Small, irregular fields with waterways, trees or power lines have lower efficiency and higher travel overhead than a square quarter.
+**Passes count one-way traversals only.** Do not multiply distance by 2 again; the old `passes × 2 × length` double-counted every pass. Headland turns are added separately as `(passes − 1) × turn length`.
+
+A 160-acre (64.75 ha) field with a 12 m planter at 6 km/h and 0.80 efficiency runs at 5.76 ha/h (14.2 ac/h) → ~11.2 field hours, about **1.2–1.4 working days**, not 2–3. The same field with a 6 m planter is the ~22.5-hour, 2–3 day case. Small, irregular fields with waterways, trees or power lines have lower efficiency and higher travel overhead than a square quarter.
 
 ### Rate & effort
 
 ```
-acres_per_hour = working_width_m × speed_kph × field_efficiency
-field_efficiency = 0.65–0.85   (turns, headers, skips — published band)
-speed_kph = implement_base_speed × condition_mult × soil_mult × wetness_mult × skill_mult
-fuel      = distance_km × fuel_per_km × effort(soil resistance, load, slope)
+speed_kmh = implement_base_speed × condition_mult × soil_mult × wetness_mult × skill_mult
+fuel_L    = time_h × fuel_L_per_h × load_factor        # field work
+fuel_L    = distance_km × fuel_L_per_km               # transport, never both
 ```
 
 Published speed bands: planting 5–8 km/h, tillage 6–10, combining 4–6, spraying 8–12. Wet ground: multiplier drops to 0 below trafficability threshold (ops refuse or pause — §below). Worn machines: slower + thirstier + failure-prone (09).
@@ -287,7 +295,9 @@ Post-harvest mulching of stubble (grains, corn, sunflowers, soybeans) before til
 
 ## 6. Yield Formation — A Daily Quality Integral
 
-**Correction to the first draft:** final yield is *not* a one-shot product of end-state multipliers. From the day of planting to the day the combine finishes, the engine accumulates a **per-day (per-tick) quality ledger** for the stand. Bad days cannot be averaged away by a good harvest morning; good management every day is what compounds.
+**Correction to the first draft:** final yield is *not* a one-shot product of end-state multipliers. From the day of planting to the day the combine finishes, the engine accumulates a **daily quality ledger** for the stand. Bad days cannot be averaged away by a good harvest morning; good management every day is what compounds.
+
+**Ticks vs. days:** quality is sampled every tick but **closed into one value per day at the Night tick** (24 §7). Four identical stressed ticks equal one stressed day, not four days of damage. The earlier "per-day (per-tick)" wording conflated the two and is superseded.
 
 ### Establishment (set once, at planting)
 
@@ -306,7 +316,7 @@ emergence_uniformity = f(soil_temp_at_plant, seed_depth_execution(WorkOrder qual
 - **Herbicide mode-of-action rotation.** Repeated use of one chemistry on the same field raises a hidden `resistance_pressure` that surfaces in scouting before the confirmed-resistance event (10); tank-mixing or rotating modes reduces it.
 - **Replant/abandon economics** (§7) must use *seed + labour + delay* cost against the yield-loss estimate; late planting after the final plant date lowers insurance coverage (08 §4).
 
-### The integral (each tick while crop is alive)
+### The integral (sampled each tick, closed each day)
 
 Each tick contributes to running accumulators:
 
@@ -319,22 +329,29 @@ Each tick contributes to running accumulators:
 | `physical_quality` | Hail, flood, lodging, compaction effects |
 | `management_quality` | Over-irrigation leaching, herbicide injury, missed windows (each a visible debit) |
 
-Every accumulator is 0–1 (1 = no stress that category that day), logged per tick to the day log (replay shows exactly which days hurt).
+Every accumulator is 0–1 (1 = no stress in that category). At the Night tick, close the day:
+
+```
+Q_c(day)  = Σ_t w_t · q_c(t) / Σ_t w_t      # w_t = GDD accrued in t for thermal, else 1
+q_day     = Π_c Q_c(day)^{s_c}              # s_c = crop sensitivity, Σ_c s_c = 1
+```
+
+Only `q_day` enters the season product. The tick samples are diagnostics, not separate multipliers.
 
 ### Harvest realization (when the combine finishes)
 
 ```
-biological_yield = yield_potential × Π(tick-quality multipliers over the season)
-                 = yield_potential × f(water_quality, nutrient_quality, thermal_quality,
-                                       pest_quality, physical_quality, management_quality)
-
+yield_potential   = catalog_max_yield × soil_mult × planting_fitness × seed_quality × population_factor
+biological_yield  = yield_potential × Π_days q_day
 harvest_efficiency = f(machine condition, operator skill, speed, field roughness, hail-lodged %)
 harvest_moisture_grade = from moisture at combine time (dryer cost or discount if wet)
-delay_spoilage = losses per day past harvest_window_days while unharvested
+delay_spoilage    = losses per day past harvest_window_days while unharvested
 
 final_bu_ac = biological_yield × harvest_efficiency − delay_spoilage
-quality_grade = g(integral, harvest_moisture_grade, mycotoxin_risk(drought stress))
+quality_grade = g(daily integral, harvest_moisture_grade, mycotoxin_risk(drought stress))
 ```
+
+`yield_potential`, `biological_yield` and `final_bu_ac` are distinct terms and must not be used interchangeably. The daily ledger is what replay decomposes when a grade is bad.
 
 - **Harvest-time factors matter twice:** grain moisture at the machine sets drying cost/grade; harvest *delay* burns bushels every tick past the window while weather keeps the field closed.
 - Agent sees only a noisy scout estimate mid-season; the true integral reveals at harvest receipt (Evening) and in quality grade at sale.
@@ -353,20 +370,26 @@ It forces **sustained competence**: you cannot coast half the season and "make i
 4. If capacity is missing, grain waits — quality clock keeps ticking.
 5. Missed `harvest_window_days` after maturity → daily graded losses (lodging, sprouting, wildlife) regardless of later effort.
 
-Yield removal exports nutrients (published **replacement table** — lb removed per harvested unit):
+Yield removal exports nutrients. The canonical **removal table** (lb removed per harvested unit) is in [24 §8.2](24-canonical-spec.md); this summary must match it:
 
-| Crop | N lb/bu (or lb/t) | P₂O₅ | K₂O |
-|---|---|---|---|
-| Corn | 0.90 lb/bu | 0.40 | 0.30 |
-| Soybeans | 0.50 lb/bu (mostly N-fixing) | 0.80 | 1.30 |
-| Wheat | 1.00 lb/bu | 0.50 | 0.35 |
-| Sorghum | 0.80 lb/bu | 0.45 | 0.30 |
-| Oats | 0.70 lb/bu | 0.35 | 0.30 |
-| Sunflowers | 0.02 lb/lb seed | 0.02 | 0.04 |
-| Potatoes | 4.0 lb/t | 1.5 | 5.0 |
-| Sugar beets | 3.5 lb/t | 1.2 | 3.0 |
+| Crop | Unit | N | P₂O₅ | K₂O |
+|---|---|---:|---:|---:|
+| Corn | bu | 0.90 | 0.40 | 0.30 |
+| Soybean | bu | 0.50 | 0.80 | 1.30 |
+| Winter wheat | bu | 1.00 | 0.50 | 0.35 |
+| Oats | bu | 0.70 | 0.35 | 0.30 |
+| Barley | bu | 0.80 | 0.40 | 0.30 |
+| Sorghum | bu | 0.80 | 0.45 | 0.30 |
+| Canola | bu | 1.60 | 0.70 | 0.50 |
+| Sunflower | lb seed | 0.030 | 0.015 | 0.020 |
+| Dry bean | lb seed | 0.040 | 0.010 | 0.020 |
+| Pumpkin | lb fruit | 0.004 | 0.0015 | 0.003 |
+| Potato | short ton | 4.0 | 1.5 | 5.0 |
+| Sugar beet | short ton | 3.5 | 1.2 | 3.0 |
+| Alfalfa hay | short ton | 40 | 12 | 45 |
+| Cover mix | — | N credit 15–60 lb/ac | — | — |
 
-Skipping replacement depletes soil N (visible if a second crop/cover follows); manure (05) offsets these at the cost of hauling labor.
+**Mass balance:** `n_demand_total ≥ n_removal`; `n_fertilizer_need + n_soil_supply + legume_credit + manure_credit ≈ n_demand_total`. The 160 lb/ac corn figure is fertilizer need, not total demand. Skipping replacement depletes soil N (visible if a second crop/cover follows); manure (05) offsets these at the cost of hauling labor.
 
 ### Forage harvest quality (hay/silage)
 

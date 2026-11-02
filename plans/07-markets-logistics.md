@@ -39,10 +39,16 @@ The exogenous walk is seeded per season — every model on that season's leaderb
 
 | Path | Tool | Timing | Cash | Risk profile |
 |---|---|---|---|---|
-| **Spot** | `sell_spot` | Evening close, same day | Credited next morning (T+1) | Takes today's price |
+| **Spot** | `sell_spot` | Evening close, same day | Credited next morning (T+1) after delivery | Takes today's price |
 | **Limit offer** | `place_limit_order` | Standing until `expires_day` | On execution | No sale if price never reaches |
 | **Futures hedge** | `buy_futures` / `close_position` | Any Evening | Margin posted; gains/losses settle on close | Offsets physical price risk; margin calls if adverse |
-| **Forward contract** | `sign_forward_contract` | Locked price, delivery date | On delivery | Obligation to deliver — failure penalty if short |
+| **Forward contract** | `sign_marketing_contract(type="forward")` | Locked price, delivery date | On delivery | Obligation to deliver — failure penalty if short |
+| **HTA** | `sign_marketing_contract(type="hta")` | Locks basis; price set later | On pricing + delivery | Basis locked, flat-price risk retained |
+| **Basis contract** | `sign_marketing_contract(type="basis")` | Locks basis, delivery window | On delivery | Retains futures/price risk |
+| **Minimum-price** | `sign_marketing_contract(type="min_price")` | Floor price plus upside participation | On delivery | Premium/fee for the floor |
+| **Deferred payment** | `sign_marketing_contract(type="deferred_pay")` | Delivered now, paid on `payment_day` | Later | Counterparty and tax-timing risk |
+
+`get_market_offers` exposes current buyer/channel bids, basis, delivery windows and fees. `sign_marketing_contract` is the single contract tool; the old `sign_forward_contract` name is retired.
 
 ### Futures mechanics (simplified but real)
 
@@ -54,6 +60,8 @@ The exogenous walk is seeded per season — every model on that season's leaderb
 ### Forward contracts
 
 Elevator/processor offers rotate (seeded catalog refreshed weekly): e.g., "deliver 5,000 bu corn by Nov 15 at $5.05 (+22¢ over current spot)". Delivering short → the agent must buy out the shortfall at spot market **+ $0.15/bu administrative penalty** (or forfeit contract value if deprioritized); over-delivering → rejected. Tests obligation tracking across months — obligations appear in `get_upcoming_obligations` and morning alerts as deadlines near.
+
+**Contract variants:** HTA locks the basis and leaves the flat price open until a pricing date; a basis contract locks basis only; a minimum-price contract buys a floor and retains some upside for a premium; a deferred-payment contract fixes price and defers cash. All use the same delivery-obligation and shortfall rules. Futures margin: initial 8% of notional, maintenance 6%, forced liquidation below 4%, same-day margin call (provisional; calibrated in M7).
 
 ### Crop-specific marketing channels (root crops, barley, specialty)
 
@@ -164,7 +172,7 @@ The seasonal curve (§1) + harvest glut means **holding grain across the post-ha
 - Truck fleet (see 09): capacity in bushels/load, driver required, fuel per km.
 - Elevator distance matrix (2 elevators + processor + feed mill); haul time occupies truck for part of Afternoon/Evening window.
 - `haul_load` moves lots to destination; sale lots must *be at the elevator* to `sell_spot` (physical presence requirement! — the classic "sold it but never delivered" failure). Convenience option: elevator pickup service at a fee (delivery arranged by buyer at discount) — gives agents an easy path while punishing unawareness? **Decision: sale requires lot at elevator OR uses buyer-arranged pickup at −15¢/bu convenience basis.** Published.
-- **Truck capacity (published):** grain truck + trailer ≈ 25 t ≈ 920 bu corn / 1,100 bu soybeans (density differs by crop); driver required; fuel 0.35 L/km (13). Haul time occupies truck for part of A/E window.
+- **Truck capacity (published):** grain truck + trailer payload ≈ 25 short tons (50,000 lb) ≈ **893 bu corn / 833 bu soybeans** at 56/60 lb per bu; other crops convert by the bushel weights in 24 §1.3. Driver required; fuel 0.35 L/km (13). Haul time occupies truck for part of A/E window.
 
 ### The Combine-to-Elevator Chain
 
@@ -198,7 +206,8 @@ harvest → (truck) → silo/dryer → hold → (truck) → elevator → sale se
 
 ### Eggs / milk (perishable drip revenue)
 
-- Daily local spot price: `base × demand_factor(day-of-week, season) × noise(seeded)`; milk has cooperative-style price with monthly processor quote (simpler: weekly fixed quote + quality premium). **Egg seasonal anchor: prices firm into Nov–Dec (holiday demand)** — flock sizing for winter lay is a real revenue decision (15 §9).
+- Daily local spot price: `base × demand_factor(day-of-week, season) × noise(seeded)`; milk has a cooperative-style weekly processor quote plus component and quality premiums. **Egg seasonal anchor: prices firm into Nov–Dec (holiday demand)** — flock sizing for winter lay is a real revenue decision (15 §9).
+- **Milk price:** base $19.00/cwt (provisional), adjusted for butterfat/protein above base and for SCC: >200,000 cells/mL discounted, >400,000 more heavily; antibiotic residue = rejection and dump. Pickup is scheduled; milk must be ≤4 °C at pickup.
 - Unsold product expires (shelf life 1–3 days raw). Refrigerated storage extends modestly (structure).
 - Bulk options: weekly processor pickup contract for milk (steady, discount to spot).
 

@@ -56,8 +56,8 @@ start <field op tool>(machine, operator, field, ...)         → creates a multi
 
 Per 01-game-loop §Multi-Day and 04-agronomy §5:
 
-1. **Geometry:** the engine computes total pass-distance from field acres × implement working width × passes (+ headland turns) — a 160-acre plant is tens of kilometers of back-and-forth, genuinely 2–3 days at realistic speeds.
-2. **Rate:** `acres/hour = width × speed × field_efficiency (0.65–0.85)`, scaled by machine condition, soil, wetness, operator skill. Published speed bands (planting 5–8 km/h, combining 4–6 km/h).
+1. **Geometry:** `passes = ceil(field_width_m / implement_width_m)`; `distance_km = passes × field_length_km + (passes − 1) × headland_turn_km`. Passes are one-way; do not double the distance. A 160-acre field with a 12 m planter is ~11 field hours (about 1.2–1.4 days), not 2–3 days; the 6 m planter is the 2–3 day case.
+2. **Rate:** `area_rate_ha_h = width_m × speed_kmh × field_efficiency / 10`; `area_rate_ac_h = area_rate_ha_h × 2.4710538147`, scaled by machine condition, soil, wetness, operator skill. Published speed bands (planting 5–8 km/h, combining 4–6 km/h). The missing `/10` and `2.471` in the earlier formula were dimensional errors (24 §6).
 3. **Progress by available field hours:** remaining distance shrinks each Morning/Afternoon/Evening tick while conditions and daylight hold; the Night tick only advances an order if an overnight standing instruction, lights and an operator shift are in place. Fuel and wear debit ∝ distance × effort.
 4. **Binding:** machine **and** operator are committed until complete, weather-paused, or cancelled — they cannot be reassigned meanwhile. This is how labor contention across planting/harvest/livestock becomes real.
 5. **Weather pause:** rain/too-wet at a tick → `paused_weather`; progress kept; resume rules below.
@@ -122,7 +122,7 @@ This is the machinery analog of the grain carry trade: actuarial timing under un
 | Root-crop chain (potato planter, potato harvester, beet defoliator + lifter) | Specialist planting and harvest for potatoes and sugar beets | Expensive, slow, single-purpose, long lead time; custom hire is the usual alternative for small acreage (13 §4) |
 | Headers (grain, corn) | Combine attachments | Separate assets; wrong header blocks the work order (`IMPLEMENT_INCOMPATIBLE`) |
 
-### Starting shed (provisional): older small tractor + used planter + used combine (condition ~60%) — enough for ~150 acres, creating the first large capital decision: repair vs. upgrade vs. contractor booking ahead of harvest.
+### Starting shed: the canonical used fleet is frozen in [24 §4.3](24-canonical-spec.md) — utility and row-crop tractors, planter, combine with grain and corn headers, grain truck, sprayer, chisel plow and field cultivator, all at condition 55–65. It is enough for the 40-acre home place and creates the first large capital decision: repair vs. upgrade vs. contractor booking ahead of harvest. No baler, TMR mixer, parlor or irrigation pivot is included; those are deliberate purchases.
 
 ### Acquisition, leasing & disposal
 
@@ -139,12 +139,17 @@ Fleet planners should also compare **own vs. custom-hire** honestly: ownership c
 
 ## 4. Wear, Maintenance & Breakdowns
 
-### Wear accrual (distance-based, matching work-order physics)
+### Wear accrual (hours-based for field work, matching 24 §6)
 
 ```
-condition −= wear_per_km(operation, soil, machine_tier) × distance_worked_km
-fuel_used  = fuel_rate_per_km(tier, wear, effort) × distance_worked_km
+wear_hours = time_h × wear_factor(operation, soil, machine_tier)
+condition −= wear_per_hour(machine_tier) × wear_hours
+
+fuel_used  = time_h × fuel_L_per_h(tier, wear, load)      # field work
+fuel_used  = distance_km × fuel_L_per_km                  # transport only
 ```
+
+Do not charge both `L/h` and `L/km` for the same work. The earlier distance-only form is superseded; it remains valid only for road transport.
 
 Condition bands (published):
 - **100–70:** normal
@@ -160,7 +165,7 @@ Condition bands (published):
 - **Mechanic capacity, parts and distance:** repairs are not instant even when the agent has cash. A dealer/mechanic may be booked during harvest, and a major part may have a 1–5 day lead time (seeded supplier/event state). `repair_equipment` returns a realistic `ready_tick`, not just a cost. Keeping a small parts inventory and a workshop is a real risk-management choice.
 - **Breakdown** (when risk rolls): machine `out_of_service` for **1–2 days (minor) or 3–7 days (major)**; unscheduled repair costs express fee (+50%) + longer downtime (parts availability seeded by supplier events). Risk roll per operating tick when condition < 40: probability ≈ (40 − condition)/40 × 0.02 per tick, rising to 0.08/tick below condition 20. During a breakdown:
   - Standing work orders stall (progress frozen, bindings held or released per policy) → planting/harvest windows slip (04: irreversibility).
-  - Fallbacks: second machine, contractor custom-hire (§2 scarcity), manual labor (slower, small scale only).
+  - Fallbacks: second machine, contractor custom-hire (§2 scarcity). Hand harvest is only a small-scale specialty option for crops/areas that explicitly allow it; it is never a general grain-harvest fallback (see 03/13).
 
 ### The causal chain this is built to create
 

@@ -21,6 +21,26 @@ Rules:
 4. Each scenario declares its **intended failure modes** and an expected outcome band for the lifecycle drivers (14 §1). If the drivers fall outside the band, the scenario is mis-calibrated and is not released.
 5. The initial official leaderboard uses only `standard`. Stress-scenario results are internal calibration or separate research outputs; never merge them into the season leaderboard score.
 
+### `standard` scenario (canonical)
+
+`scenarios/standard.json` is frozen in [24 §13](24-canonical-spec.md). It changes no rules or scoring.
+
+| Field | Value |
+|---|---|
+| Region | Central Iowa, 42°N |
+| Horizon | 365 days |
+| Start state | 24 §4 starting farm |
+| Weather | Central Iowa monthly normals; base event rates |
+| Markets | Base price paths; normal volatility |
+| Events | All catalog events at base rates |
+| Livestock | Layers only at start; all species purchasable |
+| Crops | All 15 registry entries |
+| Insurance/grants | All programmes available; deadlines active |
+| Difficulty | Standard |
+| Seed | One season seed shared by all models (evaluation protocol deferred) |
+
+`golden_mild` (10 §6) is an internal weather fixture, not the `standard` scenario.
+
 ## 2. Weather and market stress families
 
 | ID | Name | Configuration | Intended test | Primary failure modes |

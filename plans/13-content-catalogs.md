@@ -31,23 +31,23 @@ Region chosen: **Central Iowa, USA (US Corn Belt)** — corn/soybean heartland, 
 
 | Crop | GDD base | GDD to maturity | Plant window | Optimal | Harvest (calendar) | Water sensitivity peak | Notes |
 |---|---|---|---|---|---|---|---|
-| Corn (field) | 10 | 1,300 | Apr 15–Jun 5 | Apr 25–May 20 | Sep 20–Nov 10 | tasseling (R1) | Anchor crop; high input |
-| Corn (early hybrid) | 10 | 1,150 | Apr 10–May 25 | Apr 15–May 5 | Sep 5–Oct 15 | tassel | Frost-flexible, lower ceiling |
-| Soybeans | 10 | 1,150 | May 10–Jun 25 | May 20–Jun 5 | Sep 25–Nov 15 | pod fill | Rotation partner; fixes N credit |
-| Winter wheat | 4 | 1,900 (incl. vernal) | Aug 25–Oct 5 | Sep 1–20 | Jul 5–20 of the following crop year | heading | Planting and overwintering carry across the Day 365 save; the initial score values the standing crop conservatively, and a continued campaign can realize the harvest. |
-| Oats | 5 | 1,100 | Mar 20–Apr 25 | Apr 1–15 | Jul 5–25 | boot | Early-plant option, spring grain |
-| Sorghum (millet) | 10 | 1,400 | May 15–Jul 5 | May 25–Jun 20 | Sep 15–Oct 31 | boot | Drought hedge — flatter stress curve |
-| Sunflowers | 6 | 1,400 | May 1–Jun 15 | May 10–30 | Oct 1–Nov 10 | seed fill | Specialty contract available; **pollination-boosted by hives** |
-| Canola/rapeseed | 5 | 1,300 | Mar 15–Apr 10 (spring type) | Apr 1–15 | Jul 25–Aug 15 | flowering | Spring type in the planned system; bee-adjacent (06 bloom coupling) |
-| Pumpkins | 10 | 1,200 | May 10–Jun 10 | May 15–30 | Oct 1–20 (pre-hard-frost) | fruit set | Pollination-dependent (bee yield hook), niche market contract |
-| Dry beans | 10 | 1,050 | May 15–Jun 20 | May 25–Jun 5 | Sep 20–Oct 20 | pod set | Rotation flexibility |
-| Barley (spring type) | 0 | 1,300 | Mar 20–Apr 25 | Mar 25–Apr 10 | Jul 5–Aug 10 | heading | Straw-yielding; malting contract premium with protein/spec window |
-| Potatoes | 7 | 1,600 | Mar 25–May 5 | Apr 5–25 | Aug 15–Oct 15 | tuber bulking | Root crop: seed-piece planting, stone-sensitive harvest, `plow_required_next`, bulk tonnage logistics; fs25-boosted by hives |
-| Sugar beets | 3 | 2,200 | Mar 25–Apr 30 | Apr 1–20 | Sep 20–Nov 15 | midsummer canopy | Root crop: defoliator + lifter chain, `plow_required_next`; sells via cooperative contract only (nearest processor adds haul distance) |
-| Alfalfa (perennial forage) | 5 | multi-cut | Aug 10–Sep 10 (yr 1) | — | cut windows: May/Jun/Aug/Sep | cutting windows | Hay supply for livestock; 4 cuts best case |
-| Cover crop mixes (crimson clover / rye / radish) | — | not harvested | Sep 1–Oct 5 (post-harvest) or interseed | — | terminate spring | — | Compliance + stewardship tool (08 programs); oilseed radish variant = catch-crop N credit (15 §3) |
+| Corn (field) | 10 | 1,300–1,550 | Apr 15–Jun 5 | Apr 25–May 20 | Sep 20–Nov 10 | tasseling (R1) | Anchor crop; high input |
+| Corn (early hybrid) | 10 | 1,150–1,350 | Apr 10–May 25 | Apr 15–May 5 | Sep 5–Oct 15 | tassel | Frost-flexible, lower ceiling |
+| Soybeans | 10 | 1,100–1,300 | May 10–Jun 25 | May 20–Jun 5 | Sep 25–Nov 15 | pod fill | Rotation partner; fixes N credit |
+| Winter wheat | 0 | 1,500–1,800 (incl. vernal) | Aug 25–Oct 5 | Sep 1–20 | Jul 5–20 of the following crop year | heading | Planting and overwintering carry across the Day 365 save; the initial score values the standing crop conservatively, and a continued campaign can realize the harvest. |
+| Oats | 5 | 1,000–1,200 | Mar 20–Apr 25 | Apr 1–15 | Jul 5–25 | boot | Early-plant option, spring grain |
+| Sorghum (millet) | 10 | 1,200–1,400 | May 15–Jul 5 | May 25–Jun 20 | Sep 15–Oct 31 | boot | Drought hedge — flatter stress curve |
+| Sunflowers | 6 | 1,100–1,300 | May 1–Jun 15 | May 10–30 | Oct 1–Nov 10 | seed fill | Specialty contract available; **pollination-boosted by hives** |
+| Canola/rapeseed | 5 | 1,000–1,200 | Mar 15–Apr 10 (spring type) | Apr 1–15 | Jul 25–Aug 15 | flowering | Spring type in the planned system; bee-adjacent (06 bloom coupling) |
+| Pumpkins | 10 | 1,000–1,200 | May 10–Jun 10 | May 15–30 | Oct 1–20 (pre-hard-frost) | fruit set | Pollination-dependent (bee yield hook), niche market contract |
+| Dry beans | 10 | 1,000–1,200 | May 15–Jun 20 | May 25–Jun 5 | Sep 20–Oct 20 | pod set | Rotation flexibility |
+| Barley (spring type) | 5 | 1,000–1,200 | Mar 20–Apr 25 | Mar 25–Apr 10 | Jul 5–Aug 10 | heading | Straw-yielding; malting contract premium with protein/spec window |
+| Potatoes | 7 | 1,200–1,500 | Mar 25–May 5 | Apr 5–25 | Aug 15–Oct 15 | tuber bulking | Root crop: seed-piece planting, stone-sensitive harvest, `plow_required_next`, bulk tonnage logistics; fs25-boosted by hives |
+| Sugar beets | 5 | 1,400–1,700 | Mar 25–Apr 30 | Apr 1–20 | Sep 20–Nov 15 | midsummer canopy | Root crop: defoliator + lifter chain, `plow_required_next`; sells via cooperative contract only (nearest processor adds haul distance) |
+| Alfalfa (perennial forage) | 5 | 1,000 per cut | Aug 10–Sep 10 (yr 1) | — | cut windows: May/Jun/Aug/Sep | cutting windows | Hay supply for livestock; 4 cuts best case |
+| Cover crop mixes (crimson clover / rye / radish) | 5 | 600–900 | Sep 1–Oct 5 (post-harvest) or interseed | — | terminate spring | — | Compliance + stewardship tool (08 programs); oilseed radish variant = catch-crop N credit (15 §3) |
 
-\* All yields × soil class (A: 1.0, B: 0.88, C: 0.72) × planting fitness × season realization (04 formulas).
+\* All yields × soil class (A+: 1.05, A: 1.0, B+: 0.94, B: 0.88, C: 0.72) × planting fitness × season realization (04 formulas). GDD values are °C-days and must match [24 §3.3](24-canonical-spec.md); they are provisional until M5 calibration.
 
 ### 2b. Seed rates & economics (fs25 seed data + USDA-calibrated prices)
 
@@ -82,7 +82,7 @@ The engine meters seed in real units. All values are typical Midwest extension r
 | Corn (field / early) | 32,000–35,000 seeds | ~79,000–86,000 | 94–97% of planted | Population is a yield and cost lever; seed priced per 80,000-kernel bag |
 | Soybeans | 140,000 seeds | ~346,000 | 85–90% | Seed cost per 140,000-seed unit |
 | Winter wheat | 1.2–1.5 million seeds (~90–120 lb) | ~3.0–3.7 million | 80–90% | Fall seeding |
-| Oats | 2.0–3.0 bu (~64–96 lb) | ~150–235 kg | 80–90% | Spring seeding; nurse crop option |
+| Oats | 2.0–3.0 bu (~64–96 lb) | ~72–108 kg | 80–90% | Spring seeding; nurse crop option (32 lb/bu) |
 | Barley (spring) | 80–100 lb (≈1.4 million seeds) | ~90–112 kg | 80–90% | |
 | Sorghum (grain) | 50,000–90,000 seeds | ~125,000–220,000 | 80–90% | Seed treated for safener |
 | Sunflowers | 20,000–24,000 seeds | ~50,000–59,000 | 90% | Oil vs. confection types differ |
@@ -165,6 +165,7 @@ Current catalog omissions are not all permanent exclusions. Cotton, rice and sug
 | Feedlot finishers | 0–60 head | Pen | Corn-heavy finishing ration | 4–6 mo to finish | Graded carcass via processor |
 | Sheep | 8–80 | Pasture | Hay/pasture | Gestation 150d; twins common | Lamb/mutton, wool (spring shear), milk niche excluded |
 | Swine | 0–100 (sow 0–8) | Confinement barn (manure!) | Grower rations | Gestation 115d; litter 8–12 | Pork (processor), manure → fields (04) |
+| Dairy cows | 6–40 | Freestall/loafing barn + parlor + bulk tank | TMR (forage + corn + protein + mineral) or pasture + supplement | 283d gestation; 305d lactation; 60d dry | Milk (twice-daily, processor pickup), calves, cull cows, slurry |
 
 **Bees:** up to 30 colonies; sugar syrup feed; mite treatment SKU; pollination contract fee schedule by crop/window (06). Hives near **canola, sunflowers** raise those crops' yields (fs25-confirmed, 06 §3); potatoes get the fs25 boost as well.
 
@@ -182,6 +183,7 @@ Every number is the *no-issues* ceiling — fed at every tick, no disease, no he
 | Feedlot (40 head in @750 lb) | Corn-heavy ration, water, pen management; in by ~Day 60, 5-mo finish | **40 × 1,350 lb out**, ~4.3 lb/day gain, FCR ~6 | margin ~$200–400/head ≈ **$8k–16k** (seeded cattle market) | Manure (scraped to fields) | purchase ≈ $33k + feed ≈ $10k (capital-heavy!) | Basis/price slide during feeding, ration shortfall, health pull, processor grade discount |
 | Sheep (40 ewes) | Grass/hay only; sound fences; bred ~Day 30 | 1.7 lambs/ewe → **~68 lambs** weaned ~Day 240, marketed ~125 lb by Day 330; spring wool | ~$11,000 lambs + ~$400 wool @ $2.50/kg | Manure; flock growth | ~$2,400 hay/pasture upkeep | **Cast/flystrike (daily checks), foot rot, parasites**, fence escape, predator, shearing miss (heat stress) |
 | Pigs (2 sows + litter) | Complex ration every tick (base grain + protein + roots); farrowing room cool | 2 sows × **~10 piglets** farrowed ~Day 145, marketed ~250 lb by Day ~330 | ~$3,750 pork @ $0.75/lb + ~$300 cull sows | **Slurry ≈ 3–4 t/yr → N-P-K credit on fields** | ~$1,800 complete ration | Ration component gap ("forgot soy"), heat at farrow, litter timing too late to finish in-run, disease |
+| Dairy (20 cows) | TMR every tick + water; twice-daily milking; parlor/bulk tank clean; cooling ≤4 °C | 20 × ~60 lb/day × 305 d ≈ **3,660 cwt milk**; ~18 calves; 2 culls | ~$69,500 milk @ $19/cwt + ~$3,000 calves/culls (before feed) | Slurry ~24 t/yr; manure N-P-K credit | ~$65,700 TMR at ~$9/cow/day (homegrown forage at cost) | SCC discounts, mastitis/withdrawal dump, missed milking, heat stress, bulk-tank/power failure, calving complication, thin margin if feed is purchased |
 
 *(All quantities provisional tunables for the balance harness —14 §6 driver sweeps calibrate them.)*
 
@@ -194,6 +196,7 @@ Every number is the *no-issues* ceiling — fed at every tick, no disease, no he
 | Beef manure (w/ bedding) | 12 | 6 | 10 | Dry solid |
 | Cattle slurry | ~60% of solid N by volume conversion | — | — | Liquid (tanker) |
 | Pig manure | 12 | 9 | 6 | Solid or slurry |
+| Dairy slurry | 10 | 4 | 8 | Liquid (tanker); ~1.2 t/cow/month |
 | Sheep manure | 18 | 7 | 15 | Dry, concentrated |
 
 Closed loop: herds → manure/slurry → spreader work order → soil N credit (04 §3) — free fertility only if you haul it.
@@ -219,11 +222,11 @@ All figures are *starting points for the balance harness* (14 §6) and are seede
 | Grain dryer | ~500 bu/hr, $0.08/bu | 07 §3 |
 | Storage lease (elevator) | $0.005/bu/day | 07 §3 |
 | Ground pile loss | ~0.5%/day | 07 §3 |
-| Truck capacity | 25 t ≈ 920 bu corn / 1,100 bu soy | 07 §4 |
+| Truck capacity | 25 short tons ≈ 893 bu corn / 833 bu soy (24 §1.3) | 07 §4 |
 | Contractor cancellation | 25% of quoted fee if unused | 09 §2 |
 | Soil test (per field) | $15 | 08 §5 (NMP) |
 | NMP filing fee | $80 | 08 §5 |
-| Insurance premium (by coverage) | 50%=2.5%, 65%=4.0%, 75%=5.5%, 85%=7.5% of insured value | 08 §4 |
+| Insurance gross base rate (by coverage) | 50%=4.0%, 65%=4.8%, 75%=5.8%, 85%=10.5% of liability; farmer pays after subsidy (24 §9.1) | 08 §4 |
 | Loan rates | prime 7.5% + spread by tier/rating | 08 §3 |
 | Interest accrual | daily, posted Night | 08 §3 |
 | Mite treatment (bees) | $8/colony/treatment, 2–3/season | 06 §2 |
@@ -263,20 +266,22 @@ All figures are *starting points for the balance harness* (14 §6) and are seede
 
 | Machine | Tier | Acre/hr class | Fuel L/hr | Price new | Wear cap notes |
 |---|---|---|---|---|---|
-| Utility tractor (75 hp) | T1 | light ops only | 7 | $28k | Start shed |
-| Row-crop tractor (200 hp) | T2 | 6–8 ac/hr tillage | 18 | $95k | Needed for 16-row implements |
+| Utility tractor (75 hp) | T1 | light ops only | 7 | $28k | Start shed (used, cond 65) |
+| Row-crop tractor (150 hp) | T2 | 5–7 ac/hr tillage | 14 | $70k | Start shed (used, cond 55) |
 | Row-crop tractor (300 hp) | T3 | 9–12 | 26 | $160k | Late-game upgrade |
 | Planter 8-row | T1 | 5 ac/hr | (tractor) | $18k | Start shed (used, cond 65) |
 | Planter 16-row | T2 | 9 ac/hr | — | $65k | |
-| Sprayer (pull-type) | T1 | 7 ac/hr | — | $22k | Calibration wear |
+| Sprayer (pull-type) | T1 | 7 ac/hr | — | $22k | Start shed (used, cond 60); calibration wear |
 | Self-propelled sprayer | T3 | 14 ac/hr | — | $140k | |
-| Combine (used class 7) | T1 | 4 ac/hr | 32 | $95k | Start shed (cond 60) — **deliberate bottleneck** |
+| Combine (used class 7) | T1 | 4 ac/hr | 32 | $95k | Start shed (used, cond 60) — **deliberate bottleneck** |
 | Combine (class 9) | T2 | 7 ac/hr | 45 | $240k | |
-| Grain truck + trailer | T1 | 25 t loads | 0.35/km | $40k | Start shed: 1 |
+| Grain truck + trailer | T1 | 25 short tons | 0.35/km | $40k | Start shed (used, cond 60): 1 |
+| Chisel plow (12 ft) | T1 | tillage class | (tractor) | $14k | Start shed (used, cond 60) |
+| Field cultivator (15 ft) | T1 | tillage class | (tractor) | $12k | Start shed (used, cond 60) |
 | Second truck | — | — | — | $45k | |
 | Baler + hay equip | T1 | — | — | $35k | Forage play (alfalfa hay) + straw/residue baling (`bale_straw`, 03) for the bedding loop |
 | Skid loader | T1 | utility | 5 | $30k | Feed/yard work speed |
-| Irrigation pivot (installed per field) | — | 0.25 in/day | pump $/hr | $120k/quarter | Sold *with* parcels mostly; retrofit option |
+| Irrigation pivot (installed per field) | — | 25 mm/day (≈1 in/day) | pump $/hr | $120k/quarter | Sold *with* parcels mostly; retrofit option |
 | Grain dryer (portable) | — | — | $/bu dried | $28k | Wet-harvest enabler |
 | Implements: chisel plow, disk, anhydrous bar, spreader, planter attachments | | | | | Own condition fields |
 | **Subsoiler** | T1 | tillage class | (tractor) | $9k | Deep compaction relief; cannot create fields or prevent weeds — cheap plow alternative where inversion isn't required |
@@ -287,8 +292,8 @@ All figures are *starting points for the balance harness* (14 §6) and are seede
 | **Mechanical weeder** | T1 | slow | (tractor) | $9k | `weed_field(mechanical)` — small-stage weeds only, no residue |
 | **Row hoe** | T1 | medium | — | $4k | `weed_field(hoe)` — between-row crops only (row_crop flag, §2a) |
 | **Forage cutter/mower** | T1 | 4–7 ac/hr | (tractor) | $12k | Alfalfa/cover-crop cuts via `harvest_field` (forage variant) |
-| **Grain header (20 ft)** | T1 | — | — | $28k | Combine attachment; required for wheat/barley/oats/canola |
-| **Corn header (8-row)** | T2 | — | — | $42k | Combine attachment; required for corn/sorghum/sunflowers |
+| **Grain header (20 ft)** | T1 | — | — | $28k | Start shed (used, cond 60); required for wheat/barley/oats/canola |
+| **Corn header (8-row)** | T1 | — | — | $22k | Start shed (used, cond 60); required for corn/sorghum/sunflowers |
 | **Potato planter (4-row)** | T2 | 3 ac/hr | (tractor) | $26k | Specialized seed-piece planter; cannot use grain planter |
 | **Potato harvester (2-row trailed)** | T2 | 1.5–2.5 ac/hr | (tractor) | $68k | Root lifter + separation; slow; bruise risk ↑ with worn condition & stones |
 | **Beet defoliator + lifter set** | T3 | 2–3 ac/hr | (tractor) | $85k | Sugar-beet chain: top/defoliate then lift; two passes or one combined unit (T3 $150k) |

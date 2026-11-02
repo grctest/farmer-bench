@@ -36,8 +36,9 @@ The simulator and scoring code are open source. Official season seeds are operat
 
 | Item | Rule |
 |---|---|
-| Official run | One 365-day run per model on the same season seed, start state, rules, and prompt. No seed averaging or best-of-N selection |
-| Bankruptcy | Valid completed outcome; stop at bankruptcy and rank by terminal farm net worth |
+| Official run | One 365-day run per model on the same season seed, start state, rules, and prompt. No seed averaging or best-of-N selection. Repeated-run medians (FoodTruck's practice) are an evaluation-protocol option, deferred |
+| Bankruptcy | Valid completed outcome; stop at bankruptcy and rank by forced-liquidation NAV (24 §5.2). Show the bankruptcy flag alongside the score |
+| Tie rule | Rank by terminal NAV descending; break ties by (1) completed before bankrupt, (2) higher cash, (3) lower debt, (4) deterministic model-name hash. Publish the rule with the results |
 | Agent stall/crash/context failure | Record as `agent_failure`, retain transcript and last valid state, and show visibly as not completed/not ranked. Do not auto-advance the farm or invent a numeric score |
 | Provider/API/rate-limit/infrastructure fault | Invalid attempt, not a model result. Archive evidence and restart the full run on the same seed after the fault is resolved |
 | Season seed | Select before any model runs; use one new seed for each leaderboard season. Never reroll because a model went bankrupt or stalled |

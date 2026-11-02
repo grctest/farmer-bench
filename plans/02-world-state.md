@@ -187,9 +187,14 @@ Represented *in* the field entity, plus:
 | `productivity` | 0–1.3 multiplier (feed/health/stress/heat) |
 | `gestation_timer_ticks` | Advances every tick; **parturition may fire any tick** (day or night) |
 | `breeding_status` | Gestation, litter timers, insemination options |
-| `housing` | Pasture/confined/barn |
+| `housing` | Pasture/confined/barn/freestall |
 | `vaccinated`, `vet_last_visit` | |
 | `labor_event_pending` | Flag when parturition/complication fires on a Night tick — surfaces Morning |
+| `days_in_milk`, `days_pregnant`, `dry_head`, `lactating_head` | Dairy only; drives the lactation curve and dry-off |
+| `milk_lb_day`, `milk_fat_pct`, `milk_protein_pct` | Dairy only; product quality and price components |
+| `scc`, `bulk_tank_temp_c`, `cooling_ok` | Dairy only; SCC discounts, ≤4 °C cooling, dump events |
+| `withdrawal_until_day`, `mastitis_cases`, `lameness_cases` | Dairy only; residue blocks milk sale |
+| `manure_storage_t`, `parlor_capacity`, `bulk_tank_capacity_l` | Dairy facilities and slurry capacity |
 
 ---
 
@@ -245,11 +250,11 @@ See 06-bees for rules and the crop-yield coupling.
 | `fuel_remaining_estimate` | Recomputed live |
 | `status` | pending / running / paused_weather (auto-resumes) / paused_operator (manual resume only) / complete / cancelled; plus `priority`, `resume_conditions` |
 | `paused_reason` | e.g., `field_not_trafficable`, `rain`, `fatigue` |
-| `progress_pct` | remaining ÷ total |
+| `progress_pct` | `completed / total` (0–100%); remaining is `1 − progress_pct` |
 | `continues_overnight` | Standing instruction for Night-tick progression |
 | `started_tick`, `last_progress_tick` | Audit |
 
-Work orders progress on **every tick with effective field hours** (01 §Resolution §1); the Night tick only advances them under an overnight standing instruction with lights. A 160-acre plant at 6 km/h is 2–3 days; agents must plan harvest weeks ahead.
+Work orders progress on **every tick with effective field hours** (01 §Resolution §1); the Night tick only advances them under an overnight standing instruction with lights. A 160-acre plant with a 6 m planter at 6 km/h is 2–3 field days; a 12 m planter is ~1.2–1.4 days (24 §6). Agents must plan harvest weeks ahead.
 
 **Entity: `Structure`**: silo (capacity, condition, aeration), barn, hay barn, manure/slurry store, well/pump, water system, fence, workshop (repair speed), fuel tank, greenhouse, grain dryer, cold storage, grain bin, livestock handling facility — capacity, condition, running cost, and (where relevant) environmental compliance.
 
@@ -292,6 +297,19 @@ Work orders progress on **every tick with effective field hours** (01 §Resoluti
 | `fixed_costs_daily` | Posted Night tick |
 | `ledger` | **Append-only full-year transaction log** — the agent's books of record; queryable any date range via tools (see §14) |
 | `net_worth_components` | Derived for scoring |
+
+**Entity: `PolicyRecord`** (insurance and programme policies; referenced by 08 §4)
+
+| Field | Notes |
+|---|---|
+| `policy_id`, `type` | crop / livestock / liability / forage-rainfall / programme |
+| `plan`, `coverage_level`, `unit_structure` | RP, RP-HPE, YP, ARPI, etc.; enterprise/basic/optional units |
+| `liability`, `gross_premium`, `subsidy`, `farmer_paid_premium` | Gross vs farmer-paid must match 24 §9.1 |
+| `approved_yield{crop}`, `projected_price`, `harvest_price?` | APH defaults per 24 §9.2 |
+| `fields[]`, `insured_acres` | Unit membership |
+| `sales_closing_day`, `acreage_report_day`, `premium_due_day`, `renewal_day` | Calendar-driven |
+| `notice_clock{event_id → deadline}`, `adjuster_hold{field}`, `claim_state` | Loss-notice and claim lifecycle |
+| `exclusions[]`, `endorsements[]`, `status` | Active/cancelled/expired |
 
 ---
 

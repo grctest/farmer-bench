@@ -14,19 +14,24 @@ The agent's *decisions* change the farm; the *world* (weather, base price path, 
 
 ### RNG stream design
 
-One global seed fans out into **independent named streams** (e.g., hashed: `stream = H(seed, "weather")`), so subsystems don't perturb each other:
+One global seed fans out into **independent named streams**, so subsystems don't perturb each other. Draws are counter-based and stateless: `u = H(seed_material, stream, day, phase, index)` (24 §2.3). This list is canonical:
 
 | Stream | Feeds |
 |---|---|
-| `weather` | Daily temp/precip/wind series, hourly profiles, forecast noise |
-| `events` | Black-swan rolls, staged reveal timing, severity |
-| `market` | Price trend walks, news shocks, offer catalog refreshes |
-| `labor` | Candidate rosters, reliability rolls, wage waves |
+| `weather` | Daily temp/precip/wind series, phase slices, spatial field variation, forecast noise |
+| `events` | Hazard rolls, staged reveal timing, severity |
+| `markets` | Price steps, basis, demand, contract fills |
+| `agronomy.pest` | Pest/weed/disease pressure and scouting noise |
+| `agronomy.yield_noise` | Residual yield variation not explained by stress |
 | `livestock` | Disease pressure, breeding success, mortality rolls |
-| `disease` (sub-stream) | Pest immigration, resistance mutations |
-| `npc` | Negotiation quotes, buyer schedules |
+| `dairy` | Dairy yield, mastitis, milk quality |
+| `apiary` | Colony dynamics, swarming, honey |
+| `labor` | Candidate rosters, reliability rolls, wage waves |
+| `machinery` | Breakdowns, defect discovery |
+| `contractors` | Contractor capacity and rates |
+| `scenario` | Initial parcel/equipment condition variation |
 
-**Stream consumption discipline:** each stream draws in strict *day-phase* order (e.g., weather always draws exactly its daily tuple at Night regardless of what happened during the day). Agent actions never draw from world streams directly — tools that feel "random" (quote negotiation) draw from `npc` keyed by `(day, request_fingerprint)`, so identical requests → identical results (FoodTruck's supplier-negotiation determinism).
+**Stream consumption discipline:** draws are addressed by `(stream, day, phase, index)`, not consumed from a mutable generator. Adding a system MUST NOT change another stream's outputs. Agent actions never draw from world streams directly — tools that feel "random" (quote negotiation) draw from `markets` keyed by `(day, request_fingerprint)`, so identical requests → identical results (FoodTruck's supplier-negotiation determinism).
 
 ### Reproducibility levels
 
@@ -67,8 +72,9 @@ wind/humidity/solar derived coarsely from regime
 |---|---|---|
 | Days 1–3 | High (small error band) | Morning briefing auto |
 | Days 4–7 | Medium (wider band, conditioned on regime) | `get_weather_forecast(days≤7)` |
-| Days 8–14 | Low / broad outlook only | Weekly seasonal outlook tool or ag-services doc (read_document) |
-| Beyond | Climatology only (agent's priors + crop guide) | — |
+| Beyond day 7 | Climatology only (agent's priors + crop guide) | — |
+
+The tool hard-caps at 7 days; there is no 8–14 day outlook tool. Climatology is available from the crop guide and is not seed-specific. This resolves the earlier 7-vs-14-day conflict.
 
 Forecasts publish distributions rather than single point estimates. The forecast publishes a central estimate plus a confidence band (e.g., 10th/50th/90th percentile minimum temperature, precipitation probability and amount range). Models that treat the point estimate as fact get burned; models that reason about frost risk can justify a heater automation or a delayed planting. Forecast skill degrades smoothly with horizon; never leak the seed's actual future path.
 

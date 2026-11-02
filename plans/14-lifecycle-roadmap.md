@@ -18,6 +18,10 @@
 | `survivalist` | Simple conservative schedule: lease land, corn/soy mix, standard inputs, insurance on, fixed maintenance intervals, sells harvest at scheduled windows | Touches **every** subsystem end-to-end (plant→grow→work orders→harvest→sell→finance→labor→livestock light) at zero token cost — the main lifecycle regression suite |
 | `greedy_leveraged` | Buys max land early, no insurance, minimal maintenance | Intended to bankrupt on most stress seeds — proves the risk/reward structure isn't flat |
 | `oracle_partial` | Same as `survivalist` but given future weather/price | Defines the "value of prophecy" ceiling for blog/methodology content ("how much is foreknowledge worth?") |
+| `cash_out` | Sells assets and holds cash | Release-validation only: proves asset liquidation is priced and cannot beat a going concern |
+| `null` | Alias of `noop_loop` for exploit-bot comparison | Baseline for the 20 §4 exploit bots |
+
+**Aliases:** 18 M9-05's "conservative/aggressive/neglectful/opportunistic/bankrupt-by-design" names map to `survivalist`/`greedy_leveraged`/`noop_loop`/`oracle_partial`/`greedy_leveraged` on stress seeds. Use the canonical names in code and CI. Calibration bands are in [24 §12.2](24-canonical-spec.md).
 
 **Never on the leaderboard, never cited as "the AI scored X% above the script."** They appear only in dev docs, CI logs, and the methodology's reproducibility appendix ("lifecycle drivers confirm the engine completes the selected horizon on seeds …").
 
@@ -35,12 +39,15 @@
 
 | Check | Requirement |
 |---|---|
-| No dominant seed | `survivalist` NAV distribution across seeds not degenerate (e.g., median within a sane band; bankruptcy only on shock seeds) |
-| Event frequency | Per-year severe-event rates and full-horizon counts match the declared calibration bands |
+| No dominant seed | `survivalist` median NAV 1.05–1.25 × opening NAV on `standard` seeds; bankruptcy <10% |
+| Event frequency | Severe weather 4–6/yr; pest outbreak 1–3/yr; disease 0.5–2/yr; market shock 1–2/yr; equipment failure 2–5/yr; fire/theft 0.05–0.2/yr |
 | Scenario coverage | Internal multi-seed calibration covers declared weather/market distributions; this is separate from the single-seed leaderboard |
-| Risk exists | `greedy_leveraged` bankrupts on a majority of stress seeds (proves the world can kill you) |
-| Inaction loses | `noop_loop` NAV strictly below `survivalist` median on all seeds (doing nothing is never optimal) |
-| Oracle ceiling | `oracle_partial` beats `survivalist` by a bounded margin — quantifies how much of the score is *prediction* vs. *management* (blog content) |
+| Risk exists | `greedy_leveraged` bankrupts on >60% of stress seeds |
+| Inaction loses | `noop_loop` NAV strictly below `survivalist` median on every seed |
+| Oracle ceiling | `oracle_partial` beats `survivalist` by +10–30% median |
+| Exploit margin | 0 for risk-free exploits; ≤10% for risk-carrying strategies |
+| Crop calibration | Within ±15% of USDA/Iowa reference for each crop |
+| Insurance calibration | Loss ratio ~0.85; average subsidy ~62% |
 
 ### C. Agent-side robustness tests (harness)
 

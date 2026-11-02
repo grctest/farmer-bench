@@ -62,7 +62,7 @@ farmbench/
 │   ├── crops.json  livestock.json  equipment.json  parcels.json
 │   ├── inputs.json  products.json  markets.json  calendar.json (daylight/hours)
 │   ├── programs.json  documents/  suppliers.json  events.json
-├── harness/                    # evaluation runner (5× runs, provider adapters)
+├── harness/                    # evaluation runner (repeated runs, provider adapters)
 ├── tests/
 │   ├── golden/                 # seed → expected checkpoint hashes
 │   └── ...
@@ -97,7 +97,7 @@ agent calls end_phase ─────────────────►│
                               observe.build_phase_delta(...) → next observation
 ```
 
-The tick runs after **every** phase end (Morning, Afternoon, Evening) and at Night (triggered by `end_day`) — same code path, no agent at Night.
+The tick runs after **every** phase end (Morning, Afternoon, Evening) and at Night (triggered by `end_day`) — same code path, no agent at Night. The resolver's step order is frozen in [24 §2.2](24-canonical-spec.md) and must match 01 §Resolution and 17 §4.3: clock/weather → events → scheduler → agronomy → livestock (incl. dairy) → apiary → machinery → labor → markets → finance → scoring → observation.
 
 ---
 
@@ -227,7 +227,7 @@ Replay tool: feed transcript intents into a fresh engine with same seed → asse
 
 ## 10. Implementation Order
 
-Superseded by [18-programming-todo-plan.md](18-programming-todo-plan.md) (milestones M0–M12 with tasks, dependencies and acceptance tests). The sequencing principle is unchanged: scheduling substrate first, then weather → agronomy → markets (crops-only vertical slice), then tools/API, then machinery/labour/finance, then livestock/bees/events, then scoring/replay/balance, then harness and UI.
+Superseded by [18-programming-todo-plan.md](18-programming-todo-plan.md) (milestones M0–M13 with tasks, dependencies and acceptance tests). The sequencing principle is unchanged: scheduling substrate first, then weather → agronomy → markets (crops-only vertical slice), then tools/API, then machinery/labour/finance, then livestock/bees/events, then scoring/replay/balance, then harness and UI.
 
 1. `state` + `clock` + `rng` + persistence + golden seed harness (skeleton).
 2. **Action budget + task queue + capacity reservations** (the scheduling substrate everything else uses).

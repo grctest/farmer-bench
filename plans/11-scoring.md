@@ -10,17 +10,25 @@
 
 For the initial leaderboard, evaluate after the Day 365 Night tick or at bankruptcy termination, whichever comes first. The saved Day 365 state remains resumable. Report **profit = terminal farm net worth − opening farm net worth** and whether the farm made a profit; rank by terminal farm net worth, as FoodTruck Bench ranks by net worth.
 
-### Simple, conservative valuation rules
+### Canonical valuation rules
+
+The deterministic formulas are frozen in [24 §5.1](24-canonical-spec.md); this table is the summary and must match it.
 
 | Component | Valuation rule |
 |---|---|
-| Saleable inventory | Quantity × current published market bid/price, adjusted by published grade, spoilage/condition and unavoidable sale/haul costs. |
-| Growing crops and perennial stands | A deterministic, conservative value derived from published crop-state/yield rules and expected remaining harvest costs. It must recognize a viable crop that crosses Day 365 without assuming a guaranteed full-price harvest. |
-| Land, buildings and machinery | Published market/resale schedule, adjusted for condition and ordinary selling costs. |
-| Livestock, hives and products | Published market/resale value adjusted for quantity, grade, health and condition; products already counted as inventory are not counted twice. |
-| Receivables | Include only amounts already approved and unconditionally owed, at the published amount less ordinary collection costs. Do not assign speculative value to pending claims or applications. |
-| Debts and obligations | Subtract outstanding principal, accrued interest, unpaid invoices/wages/taxes, enforceable contract shortfalls, and assessed fines or penalties. Count each liability once. |
-| Leases and household | Do not value future lease rights or unpaid household draw as assets/liabilities. Include refundable deposits and prepaid amounts only at recoverable value. Owner labour is not an asset. |
+| Cash | Ledger cash balance (integer cents) |
+| Saleable inventory | `qty × current published bid` by grade, less haul, commission and shrink; same mark held or sold |
+| Growing crops | `expected_yield × max(0, projected_price − remaining_harvest_cost_per_bu) × progress_fraction × 0.85` |
+| Perennial stands | `expected_annual_net_return × remaining_stand_life × 0.5`, capped at establishment cost; alfalfa life 4 years |
+| Land | `acres × published land index × soil_class_multiplier × 0.95`; owned only |
+| Buildings/structures | `replacement_cost × condition × 0.60` (or lower published resale schedule) |
+| Machinery/implements | `published_resale_value × condition_band × 0.90`; no value past the wear cap |
+| Livestock | `head × published market value × health/condition`; dairy also `× lactation_status`; breeding stock at market |
+| Hives | `colonies × published hive value × colony_health/100` |
+| Receivables | Only approved, unconditionally owed amounts less ordinary collection cost |
+| Prepaid inputs | `min(cost, current bid)`; not cost if the market has fallen |
+| Debts and obligations | Principal + accrued interest + unpaid invoices/wages/taxes + enforceable contract shortfalls + fines |
+| Leases and household | No future lease-right value; refundable deposits only; household draw is not a liability; owner labour is not an asset |
 
 Use the same valuation rules at ordinary year-end and bankruptcy. Values must be deterministic and documented, but do not build probability-weighted estimates for uncertain claims, contingent liabilities, or speculative future income into the headline score. Publish a simple component breakdown so the result can be checked.
 
@@ -38,16 +46,17 @@ Do not add composite skill ratings, hidden penalties, or an oracle-derived "pote
 
 ## 3. Bankruptcy & Distress Rules
 
-Mirrors FoodTruck's crisp terminal conditions (see 08-finance-land §7 for the state side):
+Mirrors FoodTruck's crisp terminal conditions; canonical rules are in [24 §5.2](24-canonical-spec.md) and the state side is 08 §7:
 
 | Rule | Threshold | Result |
 |---|---|---|
-| Persistent negative cash | < −$2,000 for 5 consecutive days (beyond overdraft cap) | Bankruptcy at current NAV |
-| Insolvent | NAV < 0 for 3 consecutive days | Bankruptcy |
+| Persistent negative cash | Post-debit cash < −$2,000 for 5 consecutive days, after drawing all credit | Bankruptcy at forced-liquidation NAV |
+| Insolvent | NAV < 0 for 3 consecutive days | Bankruptcy at forced-liquidation NAV |
 | Loan default | Balloon due with zero drawable credit | **Instant** bankruptcy (no grace) |
-| Payment failure cascade | Lease/mandatory payment impossible + credit exhausted | Feeds the above |
+| Payment failure cascade | Lease/mandatory payment impossible + credit exhausted + cash < −$2,000 | Bankruptcy |
 
-- Bankrupt runs keep their **final NAV (usually negative)** and appear on the leaderboard — bankruptcy is a telling outcome, not a missing row (FoodTruck: 17/60 bankrupt displayed).
+- **Forced-liquidation NAV:** inventory 85% of bid, machinery 75% of resale, land 90% of index, livestock 85% of market, structures 50% of replacement × condition, minus all debts and obligations.
+- Bankrupt runs keep their **forced-liquidation NAV (usually negative)** and appear on the leaderboard — bankruptcy is a telling outcome, not a missing row (FoodTruck: 17/60 bankrupt displayed). Publish both the bankruptcy flag and the NAV; do not silently rank a liquidity bankruptcy as a completed farm.
 - Distress windows (pre-bankruptcy states) are logged for analysis (credit downgrades, COD supplier mode).
 
 ---

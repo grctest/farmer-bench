@@ -52,19 +52,27 @@ loss_roll = f(stress, winter_severity)                      ← seeded, may fire
 
 ### Own fields
 
-During a crop's **flowering stage**, adequate hive coverage yields a multiplier:
+During a crop's **flowering stage**, adequate hive coverage yields a multiplier. Canonical formula is in [24 §7.2](24-canonical-spec.md):
 
 ```
-pollination_multiplier = clamp(hive_coverage_ratio × forage_weather_during_bloom, 0.85, 1.15)
+coverage           = min(1, effective_hives / (acres × required_hives_per_acre))
+effective_hives    = Σ(hive_count × health/100 × placement_factor × drift_factor)
+forage_weather     = clamp(0, 1, f(bloom_temp, wind, rain))
+pollination_factor = 1 + 0.15 × crop_sensitivity × (2 × coverage × forage_weather − 1)
+pollination_factor = clamp(pollination_factor,
+                           1 − 0.15 × crop_sensitivity,
+                           1 + 0.15 × crop_sensitivity)
 ```
 
-- Under-coverage on pollination-dependent crops (**fs25-confirmed boost: canola, sunflowers, potatoes**; FarmBench additionally: pumpkins strongly, soybeans lightly — 13-catalog table) → yield penalty baked into that day's quality integral (04 §6 `pollination` contribution during bloom). Published ceiling: ±15% yield swing on the strongest-dependent crops (pumpkins) at full coverage in good forage weather.
-- Solid coverage in good forage weather → small bump above wild-baseline.
+- `crop_sensitivity`: pumpkin 1.0; canola, sunflower, potato 0.7; soybean 0.25; all others 0.
+- `required_hives_per_acre`: pumpkin 1.0; canola, sunflower, potato 0.5; soybean 0.25; others 0.
+- Apply **once per day during bloom** as a `management_quality` term (04 §6); do not compound per tick.
+- Zero hives on pumpkin gives 0.85; full coverage in good weather gives 1.15; soybeans move only ±3.75%; no effect outside bloom.
 - Published in `get_crop_guide` ("adequate hive coverage recommended for X during bloom") — but the agent must plan hive counts and placement itself.
 
 ### Outward contracts
 
-Rent hives to neighboring farms during bloom windows for fixed fees (market tools / `sign_forward_contract`-style agreements). Gaps between your own bloom dates are sellable capacity.
+Rent hives to neighboring farms during bloom windows for fixed fees (market tools / `sign_marketing_contract` agreements). Gaps between your own bloom dates are sellable capacity.
 
 **Contracts are not free upside:** the grower expects working colonies. Weak/dead hives during the window trigger a penalty or lost fee, and a spray-drift incident blamed on your hives is a reputation/compliance hit. Quote fees net of syrup/treatment/transport cost.
 

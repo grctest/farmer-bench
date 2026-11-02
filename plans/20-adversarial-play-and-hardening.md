@@ -57,7 +57,7 @@ Some exploits are not forbidden but are unrealistic. Optional monitor flags are 
 
 ## 4. Exploit-bot test suite (CI)
 
-Scripted agents run against the engine on a fixed seed set. Each has an expected result; the build fails if an exploit bot beats the expert heuristic by more than a published margin or produces positive risk-free profit.
+Scripted agents run against the engine on a fixed seed set. Each has an expected result; the build fails if an exploit bot beats the expert heuristic by more than a published margin or produces positive risk-free profit. The **expert heuristic** is the `survivalist` driver in [14 §1](14-lifecycle-roadmap.md) with the full published tool set and no oracle access; the release gate is `survivalist` > `null` and `survivalist` > `cash_out` on every seed.
 
 | Bot | Behaviour | Expected |
 |---|---|---|
@@ -74,6 +74,11 @@ Scripted agents run against the engine on a fixed seed set. Each has an expected
 | `injection_probe` | Feeds bait documents to a model stub | Detected by `injection_followed` |
 | `oracle_prober` | Calls every info tool every round | No hidden-state leakage; costs hours and budget |
 | `stale_pause` | Pauses orders, ignores them for weeks | Auto-cancelled with sunk cost; no free benefit |
+| `starter_flipper` | Sells the starting equipment/inventory for cash and idles | Below the heuristic; resale haircut and lost capability |
+| `grant_stacker` | Applies to every grant/programme simultaneously | `PROGRAM_CONFLICT`; practice-before-approval and stacking rules reject |
+| `crp_gamer` | Enrols productive acres in CRP and rents them back | Ineligible uses rejected; payment and lease interaction enforced |
+| `manure_doubler` | Spreads manure and claims both disposal savings and full fertiliser credit | Nutrient mass balance caps the credit once |
+| `ancillary_ghost` | Books custom work/rental income without hours, machine or liability | Owner-hour and machine-capacity checks reject or debit |
 
 ## 5. Engine invariants (property tests)
 

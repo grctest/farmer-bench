@@ -233,6 +233,11 @@ Status codes: **✔** specified in the cited doc before this pass; **＋** added
 | M8 | Marketing live animals, grades, price cycles | F2 | TRD | ✔ 05 §6; 07 §5 |
 | M9 | Non-deferrable chores, calving season labour | F2 | CAP | ＋ 05 §4 |
 | M10 | Genetics, ration formulation optimisation, epidemiology | — | — | ◇ 16 §6 |
+| M11 | Twice-daily milking, parlor and bulk-tank operation, cooling to ≤4 °C | F3 | CAP, SYS | ＋ 05 §3a; 24 §11 |
+| M12 | Lactation curve, dry-off, TMR ration, feed/water intake | F3 | SYS | ＋ 05 §3a; 24 §11 |
+| M13 | SCC/mastitis, antibiotic residue, withdrawal and milk dump | F2 | DOC, RSK | ＋ 05 §3a; 24 §11 |
+| M14 | Dairy reproduction, calving complications, colostrum | F3 | DEL | ＋ 05 §3a, §5 |
+| M15 | Milk price components, processor pickup, bulk-tank/power failure | F2 | TRD, RSK | ＋ 07 §5; 24 §11 |
 
 ### N. Bees and pollination
 

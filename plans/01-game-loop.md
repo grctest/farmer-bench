@@ -106,39 +106,45 @@ This budget is what makes the three interactive phases a **scheduling problem** 
 
 After each phase (including Night), the engine runs a **partial world tick** in fixed order. Processes are split across the four daily ticks so nothing waits for midnight:
 
+This order is canonical and is restated in 24 §2.2. If any other doc shows a different order, 24 wins.
+
 ```
 TICK (end of any phase):
-  1. Work orders advance      — remaining pass-distance reduced by
-                                speed × available hours × field efficiency;
-                                fuel consumed ∝ distance × effort;
-                                combine pauses if grain tank is full
-  2. Queued tasks execute     — non-work-order tasks run in priority order
-                                against remaining crew/truck hours; unfinished
-                                tasks roll to the next tick
-  3. Weather applies          — the portion of today's weather assigned to
-                                this window (daytime heat in M/A/E, overnight
-                                minima & frost risk at Night); precipitation
-                                lands in the window it fell; snow accumulates,
-                                soil freeze/thaw updates, daylight expires
-  4. Biotic processes         — GDD accrues per window (phase-weighted temps);
-                                pest/weed spread step; soil moisture in/out
-  5. Livestock                — water and ration consumed this window (feed
-                                inventory decrements ¼ of daily need per tick);
-                                hunger/thirst tiers rise if stock hits zero
-                                mid-day; gestation timers advance; parturition,
-                                disease, mortality rolls may fire ANY tick
-  6. Products & storage       — egg/milk clocks, grain dry-down/spoilage,
-                                feed-hay heating, manure-storage fill
-  7. Machines                 — condition wear for hours actually worked;
-                                scheduled maintenance executes at Night tick
-  8. Finance                  — daily fixed costs, interest, wage accrual
-                                (posted once daily at the Night tick; business
-                                days only for bank/service transactions)
-  9. Event rolls              — seeded hazards; instant-reveal events surface
-                                immediately in the current phase update;
-                                staged events wait for Morning reveal
- 10. Checkpoint + phase log
+  1. Clock/window resolve     — advance phase; compute daylight, service
+                                hours, shift windows; generate the weather
+                                slice for the window just completed
+  2. Events                   — draw per-tick hazards; promote staged events
+                                whose trigger tick is now; apply instant
+                                effects that change conditions before work
+  3. Scheduler                — advance active work orders against available
+                                field hours and trafficability; consume fuel
+                                and wear for hours actually worked; execute
+                                queued non-work-order tasks in deterministic
+                                priority order; pause/resume/cancel per rules
+  4. Agronomy                 — soil water/temperature, GDD accrual, stress
+                                accumulators, pest/weed/disease; accumulate
+                                tick quality and close the daily quality
+                                ledger at the Night tick
+  5. Livestock (incl. dairy)  — feed/water draw, health, production, growth,
+                                breeding, milking, manure
+  6. Apiary                   — colony state, pollination contribution, honey
+  7. Machinery                — breakdown rolls for hours worked, maintenance
+                                completion, fuel transfers
+  8. Labor                    — hours, fatigue, pay accrual, resignations,
+                                hiring pipeline
+  9. Markets                  — price step, contract fills, delivery slots,
+                                storage losses
+ 10. Finance                  — accruals, interest, premiums, filings,
+                                compliance; fixed costs and daily interest
+                                post at the Night tick only; bankruptcy
+                                checks after postings
+ 11. Scoring snapshot + invariants
+ 12. Observation build/delta, checkpoint, day log
 ```
+
+**Weather before scheduler:** the tick resolves the window that just happened, so work orders in that window use that window's trafficability, not the previous tick's.
+
+**Event and finance cadence:** hazards are drawn every tick (per-tick rate derived from the published per-year rate in 24 §2.2); fixed costs and daily interest post only at the Night tick. Instant events surface in the current phase update; staged events reveal at Morning.
 
 **Night is not special biologically** — it is a long tick with no agent attached. The agent's lever over Night is *automations and standing work orders* configured in earlier phases (frost heater rules, irrigation timers, overnight harvest continuation, auto-feeders). But it is *not* a free 9-hour fieldwork shift: field work after dark needs lights, an authorised operator shift, and a standing instruction (see below).
 
@@ -201,8 +207,8 @@ Field operations are **not** atomic "hours spent in one phase." Each dispatched 
 
 1. **Scope from geometry:** the engine computes total pass-distance from field acres × implement working width × number of passes (tillage depth/planting rows/spray coverage), plus headland turns — i.e., the machine really drives back and forth across the field.
 2. **Rate from physics:** acres/hour = f(working speed, implement, soil condition, wetness, machine condition, operator skill). Published speed bands (e.g., planting 5–8 km/h, combining 4–6 km/h, field efficiency 65–85% for turns).
-3. **Progress per tick:** `remaining_distance -= speed × hours_available_this_tick × efficiency`. A 160-acre chisel pass at 7 km/h is genuinely 2–3 days of work — not one Afternoon.
-4. **Fuel ∝ distance × effort** (soil resistance, load, grade) — not a flat per-hour charge.
+3. **Progress per tick:** work advances by `area_rate_ha_h × hours_available_this_tick`; `area_rate_ha_h = width_m × speed_kmh × field_efficiency / 10` (24 §6). Passes count one-way traversals only. A 160-acre chisel pass with a 12 m implement at 8 km/h is ~9 field hours — about one long day, not 2–3 days; a 6 m planter on the same field is the 2–3 day case.
+4. **Fuel ∝ distance × effort** (soil resistance, load, grade) — not a flat per-hour charge; use `L/h` for field work or `L/km` for transport, never both.
 5. **Binding:** the machine *and* its operator are committed until the order completes, pauses, or is cancelled. They are not assignable to anything else meanwhile — this is how labor contention across planting/harvest/livestock becomes real.
 6. **Weather interruption:** rain/wind/too-wet soil pauses the order at the tick conditions fail; progress is kept; the order resumes when trafficable (or the agent re-plans). A week of rain can strand half-done tillage exactly as on a real farm.
 7. **Continuation:** because ticks run every phase, an order started in the Morning keeps running through Afternoon, Evening, and Night until done, paused, or the operator fatigues.
@@ -262,7 +268,7 @@ No artificial "vague text" penalties: schemas reject impossible actions (costing
 | Item | Estimate |
 |---|---|
 | Interactive phases per run | 1,095 |
-| Tool rounds per run (6×3 phases + 5 reflection, max) | ~6,050 |
+| Tool rounds per run (6×3 phases + 5 reflection, max) | 23 × 365 = 8,395 |
 | Sessions per run | 365 (independent) |
 | Expected tokens/day | ~5–50K depending on KB and activity |
 | Parallelism | Full runs independent → parallel per (model, seed) |
