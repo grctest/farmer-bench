@@ -8,17 +8,17 @@
 
 ## 1. Stack (locked)
 
-| Layer | Choice | Why |
-|---|---|---|
-| Runtime/language | Bun runtime with strict TypeScript; pin Bun and TypeScript versions (17 §1) | One runtime for the CLI and simulation; static types plus runtime validation |
-| User interface | Bun CLI (`farmbench`) | Runs scenarios, calls models, dispatches tools in-process, and exports results; no FarmBench HTTP server |
-| Provider access | `@openrouter/sdk` + `ollama` package | Provider-neutral tool-call loop; explicit adapters normalize provider differences |
-| Validation | `@sinclair/typebox` schemas with `ajv` runtime validation | Types and JSON Schemas come from one definition; strict objects, enums and structured errors |
-| Storage | SQLite via Bun's `bun:sqlite` API | Per-run file DB; no database service or ORM; WAL mode |
-| Numerics | TypeScript `number` for binary64 state values, safe-integer/fixed-point conventions and in-repo counter-based RNG (17 §4.4) | Stable, testable simulation within the recorded runtime; cross-CPU bit-identical replay is not a requirement |
-| Packaging | Bun project with `package.json` and committed `bun.lock` | Reproducible installs; Docker is not required for use or evaluation |
-| Local inference | Ollama server on the operator's machine | Local models avoid hosted API cost; tool calling is preflight-checked and model/runtime metadata is recorded |
-| Site (leaderboard) | Separate (Next.js/whatever — like FoodTruck's) | Consumes JSON result artifacts; not part of the CLI |
+| Layer              | Choice                                                                                                                      | Why                                                                                                          |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Runtime/language   | Bun runtime with strict TypeScript; pin Bun and TypeScript versions (17 §1)                                                 | One runtime for the CLI and simulation; static types plus runtime validation                                 |
+| User interface     | Bun CLI (`farmbench`)                                                                                                       | Runs scenarios, calls models, dispatches tools in-process, and exports results; no FarmBench HTTP server     |
+| Provider access    | `@openrouter/sdk` + `ollama` package                                                                                        | Provider-neutral tool-call loop; explicit adapters normalize provider differences                            |
+| Validation         | `@sinclair/typebox` schemas with `ajv` runtime validation                                                                   | Types and JSON Schemas come from one definition; strict objects, enums and structured errors                 |
+| Storage            | SQLite via Bun's `bun:sqlite` API                                                                                           | Per-run file DB; no database service or ORM; WAL mode                                                        |
+| Numerics           | TypeScript `number` for binary64 state values, safe-integer/fixed-point conventions and in-repo counter-based RNG (17 §4.4) | Stable, testable simulation within the recorded runtime; cross-CPU bit-identical replay is not a requirement |
+| Packaging          | Bun project with `package.json` and committed `bun.lock`                                                                    | Reproducible installs; Docker is not required for use or evaluation                                          |
+| Local inference    | Ollama server on the operator's machine                                                                                     | Local models avoid hosted API cost; tool calling is preflight-checked and model/runtime metadata is recorded |
+| Site (leaderboard) | Separate (Next.js/whatever — like FoodTruck's)                                                                              | Consumes JSON result artifacts; not part of the CLI                                                          |
 
 ---
 
@@ -66,7 +66,8 @@ farmbench/
 │   ├── crops/                   # one {crop_id}.json file per crop
 │   ├── animals/                 # one {animal_type}.json file per production type
 │   ├── equipment.json  parcels.json
-│   ├── inputs.json  products.json  markets.json  calendar.json (daylight/hours)
+│   ├── inputs.json  markets.json  calendar.json (daylight/hours)
+│   ├── products/                # manifest.json + one {category}.json per category
 │   ├── programs.json  documents/  suppliers.json  events.json
 ├── tests/
 │   ├── golden/                 # seed → expected checkpoint hashes
@@ -106,14 +107,14 @@ The tick runs after **every** phase end (Morning, Afternoon, Evening) and at Nig
 
 The CLI is the operator interface and evaluator. It owns run creation, seed assignment, inference requests, tool dispatch, context-window preflight, persistence, interruption detection, and report generation. The simulation engine and registered tools run in the same process; a model cannot directly access files, shell commands, credentials, or arbitrary network calls.
 
-| Command | Purpose |
-|---|---|
-| `farmbench models openrouter` | Query and filter OpenRouter's model catalog; show tool-calling availability, advertised context window and model/provider metadata |
-| `farmbench models ollama` | List locally available Ollama models, show known model/effective context settings and run a tool-calling compatibility preflight |
-| `farmbench run --provider openrouter --model <provider/model>` | Run declared seeds using `OPENROUTER_API_KEY` from the environment |
-| `farmbench run --provider ollama --model <local-tag>` | Run against the local Ollama endpoint; no hosted inference credential |
-| `farmbench replay <run>` | Display/export the chronological recorded run transcript and state snapshots; does not call a model or re-execute the simulation |
-| `farmbench report <run-or-model>` | Reconcile incomplete attempts from durable request records, then analyze saved run records and produce per-run scores or model-level statistical summaries |
+| Command                                                        | Purpose                                                                                                                                                    |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `farmbench models openrouter`                                  | Query and filter OpenRouter's model catalog; show tool-calling availability, advertised context window and model/provider metadata                         |
+| `farmbench models ollama`                                      | List locally available Ollama models, show known model/effective context settings and run a tool-calling compatibility preflight                           |
+| `farmbench run --provider openrouter --model <provider/model>` | Run declared seeds using `OPENROUTER_API_KEY` from the environment                                                                                         |
+| `farmbench run --provider ollama --model <local-tag>`          | Run against the local Ollama endpoint; no hosted inference credential                                                                                      |
+| `farmbench replay <run>`                                       | Display/export the chronological recorded run transcript and state snapshots; does not call a model or re-execute the simulation                           |
+| `farmbench report <run-or-model>`                              | Reconcile incomplete attempts from durable request records, then analyze saved run records and produce per-run scores or model-level statistical summaries |
 
 OpenRouter and Ollama adapters normalize tool-call requests/results to the same internal types. OpenRouter model discovery uses its model catalog; only models supporting the required tool interface are eligible for the standard leaderboard. Ollama's OpenAI-compatible local chat endpoint is the initial local runtime. Since tool and context-window support depend on the selected model and runtime version, the CLI preflights both. It records advertised context size and the effective Ollama context setting when available; unavailable values are marked unknown rather than guessed. The runner sends the complete constructed context without silent truncation, and a known over-limit request or provider rejection is recorded as a context failure. Unsloth-exported models can be used when exported to a format supported by Ollama; a separate Unsloth serving adapter is out of the initial scope. Model IDs, provider, runtime/version, local hardware, quantization where known, sampling settings, context/output limits, usage, latency, and errors are recorded. Different model quantizations or provider configurations are distinct evaluation entries. Provider-specific JSON-only fallback, if offered, is a separately labelled evaluation mode and is not mixed into standard tool-calling rankings.
 
@@ -127,18 +128,18 @@ Rule-based lifecycle drivers (14) call the same engine and tool dispatcher witho
 
 **Tables (logical design):**
 
-| Table | Rows |
-|---|---|
-| `run_meta` | run_id, config_id, engine_version, private season-seed reference/commitment, runner/provider/model id, discovered/effective context window, started/ended, status (completed/bankrupt/agent_failure/provider_failure/interrupted/harness_error) |
-| `state_snapshot` | (year, day, phase) → full state JSON blob + integrity digest — written every phase resolution for scoring and analysis, not for resuming or re-executing the run |
-| `day_log` | (day, phase, seq) → tool calls, responses, mutations summary (the chronological run record) |
-| `ledger` | (day, seq) → money movements (source of financial reports) |
-| `events` | Event ledger rows (onset, reveal and response timestamps for reporting) |
-| `tasks` | Phase task queue, capacity reservations, queue/start/complete/cancel timestamps |
-| `lab_results` | Soil/forage/grain samples awaiting or returning results |
-| `agent_memory` | Day-indexed snapshots of the memory state (+ archive), auto-records, and the day's scratchpad (diagnostics only) |
-| `metrics_daily` | NAV, cash, herd/field aggregates per day (charts) |
-| `transcript` | Full LLM conversation archive (outside SQLite as JSONL — see §7) |
+| Table            | Rows                                                                                                                                                                                                                                            |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `run_meta`       | run_id, config_id, engine_version, private season-seed reference/commitment, runner/provider/model id, discovered/effective context window, started/ended, status (completed/bankrupt/agent_failure/provider_failure/interrupted/harness_error) |
+| `state_snapshot` | (year, day, phase) → full state JSON blob + integrity digest — written every phase resolution for scoring and analysis, not for resuming or re-executing the run                                                                                |
+| `day_log`        | (day, phase, seq) → tool calls, responses, mutations summary (the chronological run record)                                                                                                                                                     |
+| `ledger`         | (day, seq) → money movements (source of financial reports)                                                                                                                                                                                      |
+| `events`         | Event ledger rows (onset, reveal and response timestamps for reporting)                                                                                                                                                                         |
+| `tasks`          | Phase task queue, capacity reservations, queue/start/complete/cancel timestamps                                                                                                                                                                 |
+| `lab_results`    | Soil/forage/grain samples awaiting or returning results                                                                                                                                                                                         |
+| `agent_memory`   | Day-indexed snapshots of the memory state (+ archive), auto-records, and the day's scratchpad (diagnostics only)                                                                                                                                |
+| `metrics_daily`  | NAV, cash, herd/field aggregates per day (charts)                                                                                                                                                                                               |
+| `transcript`     | Full LLM conversation archive (outside SQLite as JSONL — see §7)                                                                                                                                                                                |
 
 Each run archive has a manifest with per-file checksums for integrity verification. These checksums verify the saved evidence; they do not promise bit-for-bit re-execution across CPUs.
 
@@ -151,7 +152,7 @@ Each run archive has a manifest with per-file checksums for integrity verificati
 - [ ] Numeric math: document stable operation order in tick resolvers (01 §Resolution); use safe integers for fixed-point quantities and reject overflow; reject non-finite values and normalize negative zero in canonical state. Sort IDs explicitly rather than relying on `Map`/`Set` or object iteration for seeded outcomes. Record Bun/runtime/platform; cross-CPU bit-identical replay is not a requirement.
 - [ ] Serialization: canonical JSON (sorted keys) for hashing.
 - [ ] Golden tests: fixed development seeds → expected hashes at selected checkpoints, including at least one multi-year boundary; any unexplained drift fails CI.
-- [ ] Provider harness is *outside* the determinism boundary: LLM nondeterminism affects *intents only*; the world's response to identical `(state, intent)` sequences is fixed.
+- [ ] Provider harness is _outside_ the determinism boundary: LLM nondeterminism affects _intents only_; the world's response to identical `(state, intent)` sequences is fixed.
 - [ ] **Action queue ordering is deterministic:** priority, then submission sequence, then stable ID; never rely on `Map`, `Set`, or object iteration order.
 - [ ] **Canonical units:** one internal unit per dimension; conversion at the observation/schema boundary; money rounded to cents; quantities rounded consistently.
 - [ ] **Idempotency:** every mutating call carries a stable call ID; duplicate dispatch is a no-op, not a double order.
@@ -165,15 +166,15 @@ Each run archive has a manifest with per-file checksums for integrity verificati
 
 ## 6a. Test Strategy (beyond golden hashes)
 
-| Test class | What it catches |
-|---|---|
-| **Metamorphic** | More rain must not increase drought stress; later harvest must not raise yield; less feed must not raise milk; extra N must not make N stress negative |
-| **Invariant fuzzing** | Random tool streams must never produce negative inventory, double-bound machines, NaN/negative yield, capacity oversubscription or time reversal |
-| **Action completeness** | Every checklist operation in 14 §6 resolves to at least one tool and one mechanic |
-| **Economic sanity** | Gross margins, return per machine-hour and input costs sit in plausible Iowa bands; no negative-cost inputs or unbounded arbitrage |
-| **Capacity/queue** | Over-budget tasks queue, never execute free; cancelled/reordered tasks release reservations exactly once |
-| **Observation leakage** | No seed, future weather/price path, hidden event schedule or unrevealed state appears in agent-visible payloads |
-| **Run archive** | Every provider request, response, tool call/result, phase snapshot and score has a complete, ordered record; archive checksums detect altered files |
+| Test class              | What it catches                                                                                                                                        |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Metamorphic**         | More rain must not increase drought stress; later harvest must not raise yield; less feed must not raise milk; extra N must not make N stress negative |
+| **Invariant fuzzing**   | Random tool streams must never produce negative inventory, double-bound machines, NaN/negative yield, capacity oversubscription or time reversal       |
+| **Action completeness** | Every checklist operation in 14 §6 resolves to at least one tool and one mechanic                                                                      |
+| **Economic sanity**     | Gross margins, return per machine-hour and input costs sit in plausible Iowa bands; no negative-cost inputs or unbounded arbitrage                     |
+| **Capacity/queue**      | Over-budget tasks queue, never execute free; cancelled/reordered tasks release reservations exactly once                                               |
+| **Observation leakage** | No seed, future weather/price path, hidden event schedule or unrevealed state appears in agent-visible payloads                                        |
+| **Run archive**         | Every provider request, response, tool call/result, phase snapshot and score has a complete, ordered record; archive checksums detect altered files    |
 
 **Telemetry (operator-side, never agent-visible):** tool usage and error codes, queue depth, capacity utilisation, work-order pause reasons, event response latency, token/context use, and per-subsystem contribution to NAV. This is the raw material for balance passes and case-study write-ups.
 
@@ -220,7 +221,7 @@ Terminal: farmbench run --provider openrouter --model vendor/model-id
 - No engine-initiated LLM calls; inference belongs exclusively to the runner/provider adapters.
 - No multi-process writes to one run file (one writer process per run).
 - No plugin marketplace (catalogs are data files, not runtime-loaded user code).
-- No in-engine LLM calls (the *scoring* uses only arithmetic; document "AI-generated custom recipes" analog is unnecessary here).
+- No in-engine LLM calls (the _scoring_ uses only arithmetic; document "AI-generated custom recipes" analog is unnecessary here).
 
 ---
 
@@ -239,4 +240,4 @@ Superseded by [18-programming-todo-plan.md](18-programming-todo-plan.md) (milest
 
 ---
 
-*Next: [13-content-catalogs.md](13-content-catalogs.md) — the provisional data catalogs.*
+_Next: [13-content-catalogs.md](13-content-catalogs.md) — the provisional data catalogs._

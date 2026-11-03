@@ -1,0 +1,174 @@
+{
+  "schema_version": 1,
+  "checkpoints": [
+    {
+      "id": "lease-year-turnover",
+      "kind": "date",
+      "date": { "month": 3, "day": 1 },
+      "run_day": 1,
+      "item": "Lease year turnover, first rent installment, opening balance sheet, operating line available",
+      "owner_doc": "08 §2, §3"
+    },
+    {
+      "id": "fsa-enrolment-window",
+      "kind": "date_range",
+      "start_date": { "month": 3, "day": 1 },
+      "start_run_day": 1,
+      "end_date": { "month": 3, "day": 30 },
+      "end_run_day": 30,
+      "approximate": false,
+      "item": "FSA enrolment window (ARC/PLC election); lender annual review window opens",
+      "owner_doc": "08 §5, §9"
+    },
+    {
+      "id": "spring-road-restrictions",
+      "kind": "date_range",
+      "start_date": { "month": 3, "day": 10 },
+      "start_run_day": 10,
+      "end_date": { "month": 4, "day": 29 },
+      "end_run_day": 60,
+      "approximate": true,
+      "item": "Spring road restrictions (thaw)",
+      "owner_doc": "09 §8"
+    },
+    {
+      "id": "crop-insurance-sales-closing",
+      "kind": "date",
+      "date": { "month": 3, "day": 15 },
+      "run_day": 15,
+      "item": "Crop-insurance sales closing; seed order cut-off for best hybrids",
+      "owner_doc": "08 §4, 04 §2"
+    },
+    {
+      "id": "first-property-tax-installment",
+      "kind": "date",
+      "date": { "month": 3, "day": 31 },
+      "run_day": 31,
+      "item": "First property-tax installment; thaw ends",
+      "owner_doc": "08 §6"
+    },
+    {
+      "id": "first-estimated-tax-payment",
+      "kind": "date",
+      "date": { "month": 4, "day": 15 },
+      "run_day": 46,
+      "item": "First estimated tax payment; earliest corn insurance planting date",
+      "owner_doc": "08 §6, §4"
+    },
+    {
+      "id": "prime-corn-planting-window",
+      "kind": "date_range",
+      "start_date": { "month": 4, "day": 20 },
+      "start_run_day": 51,
+      "end_date": { "month": 5, "day": 10 },
+      "end_run_day": 71,
+      "approximate": false,
+      "item": "Prime corn planting window",
+      "owner_doc": "04 §2"
+    },
+    {
+      "id": "corn-final-planting-date",
+      "kind": "date",
+      "date": { "month": 5, "day": 31 },
+      "run_day": 92,
+      "item": "Corn final planting date; late-planting coverage reduction begins",
+      "owner_doc": "08 §4"
+    },
+    {
+      "id": "soybean-final-planting-date",
+      "kind": "date",
+      "date": { "month": 6, "day": 15 },
+      "run_day": 107,
+      "item": "Soybean final planting date; second estimated tax payment",
+      "owner_doc": "08 §4, §6"
+    },
+    {
+      "id": "acreage-report-deadline",
+      "kind": "date",
+      "date": { "month": 7, "day": 15 },
+      "run_day": 137,
+      "item": "Acreage report; FSA reporting deadline",
+      "owner_doc": "08 §4, §5"
+    },
+    {
+      "id": "lease-notice-and-insurance-billing",
+      "kind": "date",
+      "date": { "month": 9, "day": 1 },
+      "run_day": 185,
+      "item": "Lease notice date; insurance premium billing; supplier prepay offers",
+      "owner_doc": "08 §2, §4"
+    },
+    {
+      "id": "third-estimated-tax-payment",
+      "kind": "date",
+      "date": { "month": 9, "day": 15 },
+      "run_day": 199,
+      "item": "Third estimated tax payment",
+      "owner_doc": "08 §6"
+    },
+    {
+      "id": "second-property-tax-installment",
+      "kind": "date",
+      "date": { "month": 9, "day": 30 },
+      "run_day": 214,
+      "item": "Second property-tax installment; end of pasture-season grazing contracts",
+      "owner_doc": "08 §6"
+    },
+    {
+      "id": "second-rent-installment",
+      "kind": "date",
+      "date": { "month": 10, "day": 1 },
+      "run_day": 215,
+      "item": "Second rent installment; fall tillage/anhydrous window opens when soil is below 10 °C",
+      "owner_doc": "08 §2, 04 §2"
+    },
+    {
+      "id": "operating-line-balloon",
+      "kind": "date",
+      "date": { "month": 11, "day": 30 },
+      "run_day": 275,
+      "item": "Operating line balloon due (rolls on lender approval)",
+      "owner_doc": "08 §3"
+    },
+    {
+      "id": "forage-insurance-sales-closing",
+      "kind": "date",
+      "date": { "month": 12, "day": 1 },
+      "run_day": 276,
+      "item": "Forage/rainfall-index insurance sales closing",
+      "owner_doc": "08 §5"
+    },
+    {
+      "id": "tax-year-end",
+      "kind": "date",
+      "date": { "month": 12, "day": 31 },
+      "run_day": 306,
+      "item": "Tax year-end; household and employee year-end paperwork",
+      "owner_doc": "08 §6"
+    },
+    {
+      "id": "final-estimated-tax-payment",
+      "kind": "date",
+      "date": { "month": 1, "day": 15 },
+      "run_day": 321,
+      "item": "Final estimated tax payment",
+      "owner_doc": "08 §6"
+    },
+    {
+      "id": "livestock-and-honeybee-disaster-applications",
+      "kind": "date",
+      "date": { "month": 1, "day": 30 },
+      "run_day": 336,
+      "item": "Livestock and honeybee disaster-programme applications due",
+      "owner_doc": "08 §5"
+    },
+    {
+      "id": "crop-year-end",
+      "kind": "date",
+      "date": { "month": 2, "day": 28 },
+      "run_day": 365,
+      "item": "Lease/crop year ends; save year-end state after the Night tick",
+      "owner_doc": "08 §2"
+    }
+  ]
+}

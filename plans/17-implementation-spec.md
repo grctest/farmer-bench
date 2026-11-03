@@ -8,25 +8,25 @@ Rules are written as requirements: **MUST** (acceptance-blocking), **SHOULD** (d
 
 ## 1. Technology Decisions
 
-| Area | Decision | Notes |
-|---|---|---|
-| Runtime/language | Bun runtime with strict TypeScript; pin both versions in the repository | Reproducible runs record the Bun version and build identity |
-| Package manager | Bun with committed `bun.lock` | `bun install --frozen-lockfile` in CI and local setups |
-| User interface | `farmbench` Bun CLI | One local process owns the evaluator and simulation; no FarmBench HTTP server |
-| Hosted inference | `@openrouter/sdk` behind an OpenRouter adapter | Uses `OPENROUTER_API_KEY`; model discovery and tool-support checks are explicit |
-| Local inference | `ollama` package behind an Ollama adapter | Connects to the operator's Ollama server; preflight verifies model/tool support |
-| Validation | `@sinclair/typebox` schemas with `ajv` runtime validation; strict objects and literal unions | TypeScript types and provider-facing JSON Schemas derive from the same definitions |
-| Settings | Validated settings module using `process.env`, env prefix `FARMBENCH_` | No configuration reads outside `settings.ts` |
-| Persistence | SQLite via Bun's `bun:sqlite`, WAL, `synchronous=FULL` for phase snapshots | One DB file per run; no ORM; hand-written SQL in `persistence/` |
-| Logging | Structured JSON Lines logger with `run_id`, `day`, `phase`, `tool`, `request_id` | Operator log; never agent-visible |
-| Lint/format | Biome | Enforced in CI |
-| Types | `tsc --noEmit` with strict compiler options | Engine and tool code MUST be fully typed |
-| Tests | Bun's `bun test`, `fast-check` for property tests, built-in coverage | See §10 |
-| Tool docs | Registry-generated Markdown and JSON Schema | Schemas sent to models and documented for operators come from the same registry |
-| TypeScript API docs | TypeDoc generating HTML from TypeScript source | §11 |
-| Narrative docs | Plans stay in `plans/`; public docs built with VitePress from `docs/` once the plans stabilise | Optional, post-M10; no Python runtime dependency |
-| Task runner | Bun scripts in `package.json` | Same commands locally and in CI |
-| CI | GitHub Actions: lint, type, unit, property, golden, CLI smoke run | §12 |
+| Area                | Decision                                                                                       | Notes                                                                              |
+| ------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Runtime/language    | Bun runtime with strict TypeScript; pin both versions in the repository                        | Reproducible runs record the Bun version and build identity                        |
+| Package manager     | Bun with committed `bun.lock`                                                                  | `bun install --frozen-lockfile` in CI and local setups                             |
+| User interface      | `farmbench` Bun CLI                                                                            | One local process owns the evaluator and simulation; no FarmBench HTTP server      |
+| Hosted inference    | `@openrouter/sdk` behind an OpenRouter adapter                                                 | Uses `OPENROUTER_API_KEY`; model discovery and tool-support checks are explicit    |
+| Local inference     | `ollama` package behind an Ollama adapter                                                      | Connects to the operator's Ollama server; preflight verifies model/tool support    |
+| Validation          | `@sinclair/typebox` schemas with `ajv` runtime validation; strict objects and literal unions   | TypeScript types and provider-facing JSON Schemas derive from the same definitions |
+| Settings            | Validated settings module using `process.env`, env prefix `FARMBENCH_`                         | No configuration reads outside `settings.ts`                                       |
+| Persistence         | SQLite via Bun's `bun:sqlite`, WAL, `synchronous=FULL` for phase snapshots                     | One DB file per run; no ORM; hand-written SQL in `persistence/`                    |
+| Logging             | Structured JSON Lines logger with `run_id`, `day`, `phase`, `tool`, `request_id`               | Operator log; never agent-visible                                                  |
+| Lint/format         | Biome                                                                                          | Enforced in CI                                                                     |
+| Types               | `tsc --noEmit` with strict compiler options                                                    | Engine and tool code MUST be fully typed                                           |
+| Tests               | Bun's `bun test`, `fast-check` for property tests, built-in coverage                           | See §10                                                                            |
+| Tool docs           | Registry-generated Markdown and JSON Schema                                                    | Schemas sent to models and documented for operators come from the same registry    |
+| TypeScript API docs | TypeDoc generating HTML from TypeScript source                                                 | §11                                                                                |
+| Narrative docs      | Plans stay in `plans/`; public docs built with VitePress from `docs/` once the plans stabilise | Optional, post-M10; no Python runtime dependency                                   |
+| Task runner         | Bun scripts in `package.json`                                                                  | Same commands locally and in CI                                                    |
+| CI                  | GitHub Actions: lint, type, unit, property, golden, CLI smoke run                              | §12                                                                                |
 
 **Numerics.** The engine MUST NOT use `Math.random()` or depend on an external numerical library. Use binary64 `number` for biophysical values, safe-integer `number` values for fixed-point money and quantities, and the in-repository counter-based RNG. Validate safe-integer bounds at every mutation/serialization boundary; reject overflow, `NaN`, and infinities, and normalize negative zero. Keep the numerical core small and testable; cross-CPU bit-identical output is not a benchmark requirement.
 
@@ -57,7 +57,8 @@ farmer-bench/
 │   │       ├── crops/                  # one {crop_id}.json file per crop
 │   │       ├── animals/                # one {animal_type}.json file per production type
 │   │       ├── equipment.json  parcels.json
-│   │       ├── inputs.json  products.json  markets.json  calendar.json
+│   │       ├── inputs.json  markets.json  calendar.json
+│   │       ├── products/              # manifest.json + one {category}.json per category
 │   │       ├── programs.json  suppliers.json  events.json  labor.json
 │   │       ├── insurance.json  leases.json  tax.json  grading.json  seed_skus.json
 │   │       ├── pests.json  labels.json  regulations.json  safety.json  calibration.json  husbandry.json
@@ -167,28 +168,28 @@ Rules:
 
 **Effect categories** (closed set; each has a fixed apply rule and hash contribution):
 
-| Effect | Example |
-|---|---|
-| `Post` | ledger posting between accounts (cash, receivables, inventory value, fees) |
-| `Set` / `Delta` | change of a scalar on a typed entity field, with bounds enforced at apply |
-| `Create` / `Remove` | new work order, new lot, new animal group, closed loan |
-| `Reserve` / `Release` | capacity reservations on crew, machine, truck, field hours |
-| `Emit` | event-ledger row or agent-visible notice |
-| `Schedule` | future-dated item (delivery, repair completion, invoice due) |
+| Effect                | Example                                                                    |
+| --------------------- | -------------------------------------------------------------------------- |
+| `Post`                | ledger posting between accounts (cash, receivables, inventory value, fees) |
+| `Set` / `Delta`       | change of a scalar on a typed entity field, with bounds enforced at apply  |
+| `Create` / `Remove`   | new work order, new lot, new animal group, closed loan                     |
+| `Reserve` / `Release` | capacity reservations on crew, machine, truck, field hours                 |
+| `Emit`                | event-ledger row or agent-visible notice                                   |
+| `Schedule`            | future-dated item (delivery, repair completion, invoice due)               |
 
 ### 4.2 Numeric conventions
 
-| Quantity | Representation |
-|---|---|
-| Money | Safe-integer `number` cents. Rates use documented scaled integers; use `BigInt` only for exact intermediate multiplication/division where safe-integer arithmetic is insufficient, then range-check before storing. `money.roundHalfEven` is explicit integer arithmetic; never use `Math.round` for financial postings |
-| Mass in inventory | Safe-integer `number` grams; crop yields computed as binary64 numbers then rounded **once** at the transfer into inventory |
-| Area | Safe-integer `number` square metres on the entity; hectares/acres are display conversions |
-| Volume (liquids) | Safe-integer `number` millilitres |
-| Time | Safe-integer `number` simulation minutes since run start for scheduling; `(day, phase, tick)` for the calendar |
-| Biophysical state (soil moisture, GDD accumulators, stress indices, animal weights) | `number` (IEEE 754 binary64) |
-| GDD | `number` °C-days, base temperature per crop; never °F-days |
-| Distance / temperature | Safe-integer `number` metres / binary64 `number` °C internally; km and °C at the API boundary |
-| Prices | Safe-integer `number` cents per canonical base unit (bu, lb, cwt, t, head, L) at the contract boundary; model internals may use binary64 `number` |
+| Quantity                                                                            | Representation                                                                                                                                                                                                                                                                                                          |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Money                                                                               | Safe-integer `number` cents. Rates use documented scaled integers; use `BigInt` only for exact intermediate multiplication/division where safe-integer arithmetic is insufficient, then range-check before storing. `money.roundHalfEven` is explicit integer arithmetic; never use `Math.round` for financial postings |
+| Mass in inventory                                                                   | Safe-integer `number` grams; crop yields computed as binary64 numbers then rounded **once** at the transfer into inventory                                                                                                                                                                                              |
+| Area                                                                                | Safe-integer `number` square metres on the entity; hectares/acres are display conversions                                                                                                                                                                                                                               |
+| Volume (liquids)                                                                    | Safe-integer `number` millilitres                                                                                                                                                                                                                                                                                       |
+| Time                                                                                | Safe-integer `number` simulation minutes since run start for scheduling; `(day, phase, tick)` for the calendar                                                                                                                                                                                                          |
+| Biophysical state (soil moisture, GDD accumulators, stress indices, animal weights) | `number` (IEEE 754 binary64)                                                                                                                                                                                                                                                                                            |
+| GDD                                                                                 | `number` °C-days, base temperature per crop; never °F-days                                                                                                                                                                                                                                                              |
+| Distance / temperature                                                              | Safe-integer `number` metres / binary64 `number` °C internally; km and °C at the API boundary                                                                                                                                                                                                                           |
+| Prices                                                                              | Safe-integer `number` cents per canonical base unit (bu, lb, cwt, t, head, L) at the contract boundary; model internals may use binary64 `number`                                                                                                                                                                       |
 
 Canonical units and bushel weights are frozen in [24 §1](24-canonical-spec.md). Tool schemas use the agent-facing units in 24 §1.2; conversion happens only at the API boundary.
 
@@ -250,13 +251,13 @@ A production invariant failure marks the run `invalid_engine_error`, stops it, a
 
 ### 4.7 Performance budgets
 
-| Metric | Budget |
-|---|---|
-| One tick (full farm, 15 crops, ≤200 animal groups) | ≤ 50 ms |
-| `facade.invoke` for a typical mutating tool | ≤ 5 ms |
-| Checkpoint write (canonical JSON + SQLite insert) | ≤ 30 ms, ≤ 200 KB uncompressed |
-| One crop-year run with a scripted driver (no LLM) | ≤ 3 minutes single core; multi-year cost scales with the selected horizon |
-| Memory per active run | ≤ 150 MB |
+| Metric                                             | Budget                                                                    |
+| -------------------------------------------------- | ------------------------------------------------------------------------- |
+| One tick (full farm, 15 crops, ≤200 animal groups) | ≤ 50 ms                                                                   |
+| `facade.invoke` for a typical mutating tool        | ≤ 5 ms                                                                    |
+| Checkpoint write (canonical JSON + SQLite insert)  | ≤ 30 ms, ≤ 200 KB uncompressed                                            |
+| One crop-year run with a scripted driver (no LLM)  | ≤ 3 minutes single core; multi-year cost scales with the selected horizon |
+| Memory per active run                              | ≤ 150 MB                                                                  |
 
 Budgets are enforced by benchmark tests with generous CI thresholds (2×) and tracked over time.
 
@@ -282,13 +283,13 @@ Budgets are enforced by benchmark tests with generous CI thresholds (2×) and tr
 
 ### 6.2 CLI commands and configuration
 
-| Command | Purpose |
-|---|---|
-| `farmbench models openrouter` | List/filter provider models, declared tool support and advertised context windows |
-| `farmbench models ollama` | List local Ollama tags, known model/effective context settings and tool-call preflight |
-| `farmbench run --provider openrouter --model <id>` | Evaluate a selected OpenRouter model; read key from `OPENROUTER_API_KEY` |
-| `farmbench run --provider ollama --model <tag>` | Evaluate a model exposed by the local Ollama server |
-| `farmbench run --config <file>` | Run a predeclared season/model matrix with reproducible settings |
+| Command                                                      | Purpose                                                                                                                                     |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `farmbench models openrouter`                                | List/filter provider models, declared tool support and advertised context windows                                                           |
+| `farmbench models ollama`                                    | List local Ollama tags, known model/effective context settings and tool-call preflight                                                      |
+| `farmbench run --provider openrouter --model <id>`           | Evaluate a selected OpenRouter model; read key from `OPENROUTER_API_KEY`                                                                    |
+| `farmbench run --provider ollama --model <tag>`              | Evaluate a model exposed by the local Ollama server                                                                                         |
+| `farmbench run --config <file>`                              | Run a predeclared season/model matrix with reproducible settings                                                                            |
 | `farmbench replay <run>` / `farmbench report <run-or-model>` | Display/export recorded events and transcripts, or reconcile incomplete attempts and analyze saved runs; neither re-executes the simulation |
 
 Secrets MUST be sourced from environment variables or an OS secret store; they MUST NOT appear in command-line arguments, logs, prompts, or bundles. The selected provider, model ID, runtime version, local hardware, quantization (if known), sampling configuration, advertised/effective context window where available, inference wait/interruption events, reported usage, and provider errors are recorded in each run manifest. A different quantization, runtime, or provider configuration is a separate evaluation entry.
@@ -305,12 +306,12 @@ Secrets MUST be sourced from environment variables or an OS secret store; they M
 
 ### 6.4 Generated documentation
 
-| Artefact | Source | Command / output |
-|---|---|---|
-| Tool reference | tool registry (name, phase availability, parameters, errors, cost in rounds, worked example) | `farmbench docs tools` → Markdown table identical in structure to [03](03-agent-protocol.md) §4 |
-| TypeScript API reference | exported types/functions and TSDoc comments | `typedoc` → HTML under `docs/api` |
-| Catalog reference | catalog models + data | `farmbench docs catalogs` → Markdown tables per catalog |
-| Event/error code reference | enums in `core/errors.ts`, `catalog/events.json` | `farmbench docs codes` |
+| Artefact                   | Source                                                                                       | Command / output                                                                                |
+| -------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Tool reference             | tool registry (name, phase availability, parameters, errors, cost in rounds, worked example) | `farmbench docs tools` → Markdown table identical in structure to [03](03-agent-protocol.md) §4 |
+| TypeScript API reference   | exported types/functions and TSDoc comments                                                  | `typedoc` → HTML under `docs/api`                                                               |
+| Catalog reference          | catalog models + data                                                                        | `farmbench docs catalogs` → Markdown tables per catalog                                         |
+| Event/error code reference | enums in `core/errors.ts`, `catalog/events.json`                                             | `farmbench docs codes`                                                                          |
 
 Requirements:
 - A CI test fails if any tool is missing a description, example, or error list, or if the tool registry and the 03 §4 catalog table differ (names, phases, schemas).
@@ -338,18 +339,18 @@ Requirements:
 
 ## 8. CLI Evaluation Runner
 
-| Component | Requirement |
-|---|---|
-| Provider adapters | OpenRouter and local Ollama, plus `scripted` for drivers. Each adapter normalizes tool calls to internal `ToolCall`/`ToolResult` types and reports provider-reported token usage and latency where available |
-| Model discovery | OpenRouter catalog listing and local Ollama tag listing; preflight tool-call support and discover/record advertised context length plus effective Ollama context settings where available |
-| Session loop | Per [01](01-game-loop.md) and [03](03-agent-protocol.md): briefing → up to 5/4/4 rounds per phase (adaptive sleep/wake, quiet-pass) → reflection (≤3 rounds, skipped on quiet days) at day end; the initial leaderboard stops on bankruptcy, Day 365, explicit agent failure, or fatal engine/harness error; checkpoint year-end state for continuation |
-| Context policy | Fresh conversation each day; send the fixed system prompt, complete structured memory state, active tools, compact briefing and current-day transcript. Check each request's estimated input plus configured output allowance against the advertised model/runtime context window where available. Record unknown values; never silently truncate; record known-limit or provider rejections explicitly |
-| Request failures | No fixed inference deadline or automatic retry. Record explicit provider errors; empty/no-action responses close the phase when rounds remain. An operator-interrupted hung request is reconciled as a failed run from its last committed state; never restart or resume a failed run |
-| Budgets | No benchmark-imposed token, cost, or wall-clock run cap. Provider/runtime context limits still apply; the operator may interrupt a hung inference. Record provider-reported usage, discovered context window, effective runtime settings and elapsed wall time; score hard failures at their stop point |
-| Orchestrator | Official season: committed seed set × selected models on `standard`; internal experiments may run other configs. Bound concurrency separately for remote provider quotas and local hardware; do not resume failed model runs |
-| Results | Per-run score card JSON validated against the declared schema; rank completed runs by terminal farm net worth, with profit, profitability and outcome status, per [11](11-scoring.md) and [23](23-benchmark-validity-and-evaluation-protocol.md) |
-| Reproducibility record | `run_meta` stores provider/model snapshot, runtime/quantization when known, sampling parameters, adapter/build identity, prompt hash, catalog/rules hashes, engine revision, lockfile hash, seed commitment, and inference usage |
-| Safety | The model receives only registered FarmBench tools; the runner never offers arbitrary code, shell, filesystem, or network tools |
+| Component              | Requirement                                                                                                                                                                                                                                                                                                                                                                                             |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Provider adapters      | OpenRouter and local Ollama, plus `scripted` for drivers. Each adapter normalizes tool calls to internal `ToolCall`/`ToolResult` types and reports provider-reported token usage and latency where available                                                                                                                                                                                            |
+| Model discovery        | OpenRouter catalog listing and local Ollama tag listing; preflight tool-call support and discover/record advertised context length plus effective Ollama context settings where available                                                                                                                                                                                                               |
+| Session loop           | Per [01](01-game-loop.md) and [03](03-agent-protocol.md): briefing → up to 5/4/4 rounds per phase (adaptive sleep/wake, quiet-pass) → reflection (≤3 rounds, skipped on quiet days) at day end; the initial leaderboard stops on bankruptcy, Day 365, explicit agent failure, or fatal engine/harness error; checkpoint year-end state for continuation                                                 |
+| Context policy         | Fresh conversation each day; send the fixed system prompt, complete structured memory state, active tools, compact briefing and current-day transcript. Check each request's estimated input plus configured output allowance against the advertised model/runtime context window where available. Record unknown values; never silently truncate; record known-limit or provider rejections explicitly |
+| Request failures       | No fixed inference deadline or automatic retry. Record explicit provider errors; empty/no-action responses close the phase when rounds remain. An operator-interrupted hung request is reconciled as a failed run from its last committed state; never restart or resume a failed run                                                                                                                   |
+| Budgets                | No benchmark-imposed token, cost, or wall-clock run cap. Provider/runtime context limits still apply; the operator may interrupt a hung inference. Record provider-reported usage, discovered context window, effective runtime settings and elapsed wall time; score hard failures at their stop point                                                                                                 |
+| Orchestrator           | Official season: committed seed set × selected models on `standard`; internal experiments may run other configs. Bound concurrency separately for remote provider quotas and local hardware; do not resume failed model runs                                                                                                                                                                            |
+| Results                | Per-run score card JSON validated against the declared schema; rank completed runs by terminal farm net worth, with profit, profitability and outcome status, per [11](11-scoring.md) and [23](23-benchmark-validity-and-evaluation-protocol.md)                                                                                                                                                        |
+| Reproducibility record | `run_meta` stores provider/model snapshot, runtime/quantization when known, sampling parameters, adapter/build identity, prompt hash, catalog/rules hashes, engine revision, lockfile hash, seed commitment, and inference usage                                                                                                                                                                        |
+| Safety                 | The model receives only registered FarmBench tools; the runner never offers arbitrary code, shell, filesystem, or network tools                                                                                                                                                                                                                                                                         |
 
 ---
 
@@ -357,14 +358,14 @@ Requirements:
 
 FarmBench is installed and invoked with Bun (`bun install --frozen-lockfile`, then `bun run farmbench ...`). The `@openrouter/sdk` and `ollama` packages are the initial provider clients, wrapped by FarmBench adapters. Ollama is an optional, separately installed local inference runtime; OpenRouter inference runs over HTTPS from the CLI. Provider contract tests must verify that the chosen SDK versions support all required calls and preserve normalized tool-call/error semantics. Docker is not part of the supported evaluation workflow.
 
-| Variable | Meaning |
-|---|---|
-| `FARMBENCH_DATA_DIR` | Local data root (platform-appropriate user data directory by default) |
-| `FARMBENCH_SEED_MODE` | `random` or `fixed`; agent visibility is controlled separately by the session/observation contract |
-| `FARMBENCH_LOG_LEVEL` | Operator log level |
-| `OPENROUTER_API_KEY` | OpenRouter API key; read from environment/secret store, never persisted |
-| `FARMBENCH_OLLAMA_BASE_URL` | Optional local Ollama URL (default `http://localhost:11434`) |
-| `FARMBENCH_MAX_PARALLEL_RUNS` | Concurrency cap; local runs default conservatively based on operator configuration |
+| Variable                      | Meaning                                                                                            |
+| ----------------------------- | -------------------------------------------------------------------------------------------------- |
+| `FARMBENCH_DATA_DIR`          | Local data root (platform-appropriate user data directory by default)                              |
+| `FARMBENCH_SEED_MODE`         | `random` or `fixed`; agent visibility is controlled separately by the session/observation contract |
+| `FARMBENCH_LOG_LEVEL`         | Operator log level                                                                                 |
+| `OPENROUTER_API_KEY`          | OpenRouter API key; read from environment/secret store, never persisted                            |
+| `FARMBENCH_OLLAMA_BASE_URL`   | Optional local Ollama URL (default `http://localhost:11434`)                                       |
+| `FARMBENCH_MAX_PARALLEL_RUNS` | Concurrency cap; local runs default conservatively based on operator configuration                 |
 
 Run data, logs, results, and archives are written under a new provider/model/run-specific directory in the configured local data directory. Completed runs are immutable; analysis produces new result files. Archives are recorded evidence for statistical analysis, not a promise that another operator can re-execute inference or reproduce the same CPU-level state.
 
@@ -372,22 +373,22 @@ Run data, logs, results, and archives are written under a new provider/model/run
 
 ## 10. Quality Gates
 
-| Gate | Tooling | Threshold |
-|---|---|---|
-| Lint/format | Biome | zero findings |
-| Types | `tsc --noEmit` with strict settings | zero errors |
-| Architecture | TypeScript import-boundary tests (§2 dependency rule) | zero violations |
-| Unit | `bun test` | ≥ 90% line coverage on `engine/`, `core/`, `scoring/` |
-| Property | `fast-check`: generated tool streams against invariants ([12 §6a](12-architecture.md)) | no counterexamples over 1,000 examples per property in CI; nightly 20,000 |
-| Metamorphic | per [12 §6a](12-architecture.md) | all pass |
-| Golden | `(seed, scripted driver) → state_hash per phase`; fixtures committed | exact match; changes require an explicit `golden-update` commit with changelog entry |
-| Run archive | run → archive → checksum/required-record verification → report from saved records | exact |
-| CLI/provider contracts | Recorded OpenRouter/Ollama fixtures and optional marked live smoke tests | normalized tool calls/results and explicit errors |
-| Doc drift | tool registry vs 03 generated tool docs | zero diffs |
-| Economic sanity | scripted drivers across declared internal calibration runs: margin bands, no unbounded arbitrage, no dominant exploit | calibration samples are separate from the season seed-set leaderboard; see [11](11-scoring.md) and [13](13-content-catalogs.md) |
-| Performance | budgets in §4.7 | within 2× |
-| CLI smoke | install package, run help, run one scripted day, create archive and report from it | passes |
-| Security | Audit the locked npm dependency graph, secret scan, and targeted review of `runner/`, `providers/`, `tools/` | no high findings |
+| Gate                   | Tooling                                                                                                               | Threshold                                                                                                                       |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Lint/format            | Biome                                                                                                                 | zero findings                                                                                                                   |
+| Types                  | `tsc --noEmit` with strict settings                                                                                   | zero errors                                                                                                                     |
+| Architecture           | TypeScript import-boundary tests (§2 dependency rule)                                                                 | zero violations                                                                                                                 |
+| Unit                   | `bun test`                                                                                                            | ≥ 90% line coverage on `engine/`, `core/`, `scoring/`                                                                           |
+| Property               | `fast-check`: generated tool streams against invariants ([12 §6a](12-architecture.md))                                | no counterexamples over 1,000 examples per property in CI; nightly 20,000                                                       |
+| Metamorphic            | per [12 §6a](12-architecture.md)                                                                                      | all pass                                                                                                                        |
+| Golden                 | `(seed, scripted driver) → state_hash per phase`; fixtures committed                                                  | exact match; changes require an explicit `golden-update` commit with changelog entry                                            |
+| Run archive            | run → archive → checksum/required-record verification → report from saved records                                     | exact                                                                                                                           |
+| CLI/provider contracts | Recorded OpenRouter/Ollama fixtures and optional marked live smoke tests                                              | normalized tool calls/results and explicit errors                                                                               |
+| Doc drift              | tool registry vs 03 generated tool docs                                                                               | zero diffs                                                                                                                      |
+| Economic sanity        | scripted drivers across declared internal calibration runs: margin bands, no unbounded arbitrage, no dominant exploit | calibration samples are separate from the season seed-set leaderboard; see [11](11-scoring.md) and [13](13-content-catalogs.md) |
+| Performance            | budgets in §4.7                                                                                                       | within 2×                                                                                                                       |
+| CLI smoke              | install package, run help, run one scripted day, create archive and report from it                                    | passes                                                                                                                          |
+| Security               | Audit the locked npm dependency graph, secret scan, and targeted review of `runner/`, `providers/`, `tools/`          | no high findings                                                                                                                |
 
 ---
 
@@ -402,13 +403,13 @@ Run data, logs, results, and archives are written under a new provider/model/run
 
 ## 12. Versioning and Release
 
-| Identifier | Scheme | Changes when |
-|---|---|---|
-| `ENGINE_VERSION` | SemVer | any code change that can alter results = major/minor; bug fixes that do not alter results = patch |
-| `SCHEMA_VERSION` | integer | persistence or bundle format changes |
-| `catalog_hash` | SHA-256 | any catalog data change |
-| `ruleset_id` | string, e.g. `planned system_standard@3` | coefficient or feature-toggle change |
-| `benchmark_release` | `YYYY.N` | a published (engine, catalog, ruleset, prompt, provider-adapter) bundle |
+| Identifier          | Scheme                                   | Changes when                                                                                      |
+| ------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `ENGINE_VERSION`    | SemVer                                   | any code change that can alter results = major/minor; bug fixes that do not alter results = patch |
+| `SCHEMA_VERSION`    | integer                                  | persistence or bundle format changes                                                              |
+| `catalog_hash`      | SHA-256                                  | any catalog data change                                                                           |
+| `ruleset_id`        | string, e.g. `planned system_standard@3` | coefficient or feature-toggle change                                                              |
+| `benchmark_release` | `YYYY.N`                                 | a published (engine, catalog, ruleset, prompt, provider-adapter) bundle                           |
 
 A leaderboard row is comparable only within one `benchmark_release`. Release workflow: tag → CI installs from the frozen Bun lockfile and builds the CLI distribution → runs golden, archive-integrity and CLI smoke tests → publishes source/build and dependency-lock identities with `release.json` → docs build.
 
@@ -426,20 +427,20 @@ A leaderboard row is comparable only within one `benchmark_release`. Release wor
 
 ## 14. Decision Log
 
-| # | Decision | Alternative rejected | Reason |
-|---|---|---|---|
-| D1 | Counter-based RNG addressed by (stream, day, phase, index) | Stateful Mersenne Twister per stream | Order independence; new systems cannot disturb existing draws |
-| D2 | No external numerical library in engine | External numerical package for vectorised soil/crop math | The simulation is small; explicit algorithms keep numeric behavior testable (cross-CPU bit-identical replay is not required) |
-| D3 | Effects-based mutation | Direct field writes in systems | Auditing, ledger integrity and dry_run |
-| D4 | SQLite per run, no ORM | Postgres | Zero ops, portable bundles, single writer |
-| D5 | One CLI writer process per run DB | Multi-writer shared state | Simple single-writer guarantee and portable run artifacts |
-| D6 | Safe-integer cents and grams in persisted state; exact scaled-integer/`BigInt` intermediate arithmetic where needed | Persisted floating-point or decimal money values | Exact ledger totals and canonical serialization |
-| D11 | Bun runtime with strict TypeScript for the local evaluator and simulation | Python runtime | One Bun-based toolchain for the CLI and TypeScript code, with the selected npm SDKs for OpenRouter and Ollama; provider SDK compatibility is tested before evaluation |
-| D7 | In-process tool dispatch in the local evaluator | HTTP between an inference harness and simulation server | The supported benchmark is a local CLI that owns both provider calls and simulation execution |
-| D10 | OpenRouter for hosted models; Ollama for local inference | Require one hosted provider or add an Unsloth-specific serving stack | OpenRouter gives model breadth; Ollama is the simplest local chat/tool endpoint. Unsloth remains a model optimization/export workflow, not the initial serving adapter |
-| D8 | Agent-managed context and memory | Fixed benchmark-wide context cap or silent truncation | The provider/runtime context window is the limit; failures are recorded explicitly |
-| D9 | Tool docs generated from the registry | Hand-maintained docs | Prevents drift between what agents see and what is documented |
+| #   | Decision                                                                                                            | Alternative rejected                                                 | Reason                                                                                                                                                                 |
+| --- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | Counter-based RNG addressed by (stream, day, phase, index)                                                          | Stateful Mersenne Twister per stream                                 | Order independence; new systems cannot disturb existing draws                                                                                                          |
+| D2  | No external numerical library in engine                                                                             | External numerical package for vectorised soil/crop math             | The simulation is small; explicit algorithms keep numeric behavior testable (cross-CPU bit-identical replay is not required)                                           |
+| D3  | Effects-based mutation                                                                                              | Direct field writes in systems                                       | Auditing, ledger integrity and dry_run                                                                                                                                 |
+| D4  | SQLite per run, no ORM                                                                                              | Postgres                                                             | Zero ops, portable bundles, single writer                                                                                                                              |
+| D5  | One CLI writer process per run DB                                                                                   | Multi-writer shared state                                            | Simple single-writer guarantee and portable run artifacts                                                                                                              |
+| D6  | Safe-integer cents and grams in persisted state; exact scaled-integer/`BigInt` intermediate arithmetic where needed | Persisted floating-point or decimal money values                     | Exact ledger totals and canonical serialization                                                                                                                        |
+| D11 | Bun runtime with strict TypeScript for the local evaluator and simulation                                           | Python runtime                                                       | One Bun-based toolchain for the CLI and TypeScript code, with the selected npm SDKs for OpenRouter and Ollama; provider SDK compatibility is tested before evaluation  |
+| D7  | In-process tool dispatch in the local evaluator                                                                     | HTTP between an inference harness and simulation server              | The supported benchmark is a local CLI that owns both provider calls and simulation execution                                                                          |
+| D10 | OpenRouter for hosted models; Ollama for local inference                                                            | Require one hosted provider or add an Unsloth-specific serving stack | OpenRouter gives model breadth; Ollama is the simplest local chat/tool endpoint. Unsloth remains a model optimization/export workflow, not the initial serving adapter |
+| D8  | Agent-managed context and memory                                                                                    | Fixed benchmark-wide context cap or silent truncation                | The provider/runtime context window is the limit; failures are recorded explicitly                                                                                     |
+| D9  | Tool docs generated from the registry                                                                               | Hand-maintained docs                                                 | Prevents drift between what agents see and what is documented                                                                                                          |
 
 ---
 
-*Next: [18-programming-todo-plan.md](18-programming-todo-plan.md) — the ordered programming work breakdown.*
+_Next: [18-programming-todo-plan.md](18-programming-todo-plan.md) — the ordered programming work breakdown._

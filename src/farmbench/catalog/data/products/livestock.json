@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "category": "livestock",
+  "products": [
+    {
+      "id": "hatchery-chick",
+      "name": "Hatchery chick",
+      "category": "livestock",
+      "base_price": { "amount_cents": 350, "unit": "chick" },
+      "price_index": null,
+      "supplier_id": "hatchery",
+      "provenance": {
+        "source": "13 §3 additional operational anchors",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "semen-straw",
+      "name": "Semen straw",
+      "category": "livestock",
+      "base_price": { "amount_cents": 2500, "unit": "straw" },
+      "price_index": null,
+      "supplier_id": "breeding_stock",
+      "provenance": {
+        "source": "13 §3 additional operational anchors",
+        "confidence": "low"
+      }
+    }
+  ]
+}

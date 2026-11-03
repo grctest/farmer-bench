@@ -1,4 +1,35 @@
+export type {
+  CalendarCatalog,
+  CalendarCheckpoint,
+} from './catalog/calendar.ts';
+export {
+  CalendarCatalogSchema,
+  CalendarCheckpointSchema,
+  loadCalendarCatalog,
+  parseCalendarCatalog,
+} from './catalog/calendar.ts';
 export { loadCropCatalog, parseCropCatalog } from './catalog/crops.ts';
+export type {
+  InputPriceIndex,
+  InputProduct,
+  InputSupplierPolicy,
+  ProductCatalog,
+  ProductCategory,
+  ProductCategoryFile,
+  ProductManifest,
+} from './catalog/products.ts';
+export {
+  InputPriceIndexSchema,
+  InputProductSchema,
+  InputSupplierPolicySchema,
+  loadProductCatalog,
+  ProductCatalogSchema,
+  ProductCategoryFileSchema,
+  ProductCategorySchema,
+  ProductManifestSchema,
+  parseProductCatalog,
+  parseProductCategoryFile,
+} from './catalog/products.ts';
 export type {
   CropCatalog,
   CropDefinition,

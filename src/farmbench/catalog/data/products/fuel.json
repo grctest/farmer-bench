@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "category": "fuel",
+  "products": [
+    {
+      "id": "diesel",
+      "name": "Diesel fuel",
+      "category": "fuel",
+      "base_price": { "amount_cents": 118, "unit": "L" },
+      "price_index": "diesel",
+      "supplier_id": "fuel_terminal",
+      "quote_adjustments": [
+        { "id": "yard-delivery-fee", "amount_cents": 15, "unit": "L" },
+        { "id": "elevator-pump-surcharge", "amount_cents": 20, "unit": "L" }
+      ],
+      "notes": "Winter blend premium is specified, but its amount is not.",
+      "provenance": {
+        "source": "13 §3 additional operational anchors",
+        "confidence": "low"
+      }
+    }
+  ]
+}

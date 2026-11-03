@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "category": "fertilizer",
+  "products": [
+    {
+      "id": "fertilizer-n",
+      "name": "Nitrogen fertilizer",
+      "category": "fertilizer",
+      "base_price": { "amount_cents": 55, "unit": "lb" },
+      "price_index": "fertilizer",
+      "supplier_id": "coop_standard",
+      "provenance": {
+        "source": "13 §3 additional operational anchors",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "fertilizer-p2o5",
+      "name": "Phosphate fertilizer (P₂O₅)",
+      "category": "fertilizer",
+      "base_price": { "amount_cents": 60, "unit": "lb" },
+      "price_index": "fertilizer",
+      "supplier_id": "coop_standard",
+      "provenance": {
+        "source": "13 §3 additional operational anchors",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "fertilizer-k2o",
+      "name": "Potash fertilizer (K₂O)",
+      "category": "fertilizer",
+      "base_price": { "amount_cents": 55, "unit": "lb" },
+      "price_index": "fertilizer",
+      "supplier_id": "coop_standard",
+      "provenance": {
+        "source": "13 §3 additional operational anchors",
+        "confidence": "low"
+      }
+    }
+  ]
+}

@@ -1,0 +1,145 @@
+{
+  "schema_version": 1,
+  "product_categories": [
+    "bee_supply",
+    "fertilizer",
+    "fuel",
+    "livestock",
+    "soil_amendment",
+    "utility"
+  ],
+  "price_indices": [
+    {
+      "id": "fertilizer",
+      "market_stream": "market",
+      "correlated_with": ["energy", "commodity"],
+      "relationship": "correlated",
+      "qualitative_note": "A corn rally can raise next-spring fertilizer quotes."
+    },
+    {
+      "id": "chemical",
+      "market_stream": "market",
+      "correlated_with": ["energy", "commodity"],
+      "relationship": "correlated",
+      "qualitative_note": "Input prices co-move with the energy and commodity indices; coefficients are not yet specified."
+    },
+    {
+      "id": "diesel",
+      "market_stream": "market",
+      "correlated_with": ["energy", "commodity"],
+      "relationship": "correlated",
+      "qualitative_note": "Diesel has its own ticker and may receive shock events."
+    },
+    {
+      "id": "feed",
+      "market_stream": "market",
+      "correlated_with": ["energy", "commodity"],
+      "relationship": "correlated",
+      "qualitative_note": "Feed input prices co-move with the energy and commodity indices."
+    }
+  ],
+  "supplier_policies": [
+    {
+      "id": "coop_standard",
+      "product_categories": ["seed", "fertilizer", "crop_protection", "feed"],
+      "delivery": "next_morning",
+      "pricing_mode": "daily_reference",
+      "bulk_discounts": [
+        { "minimum_units": 10, "discount_basis_points": 400 },
+        { "minimum_units": 25, "discount_basis_points": 700 },
+        { "minimum_units": 50, "discount_basis_points": 1000 }
+      ],
+      "strike_exposure": null,
+      "cash_on_delivery_below_rating": null,
+      "price_shock_events": null
+    },
+    {
+      "id": "chemical_dealer",
+      "product_categories": ["crop_protection"],
+      "delivery": "unspecified",
+      "pricing_mode": "seeded_negotiation",
+      "bulk_discounts": [],
+      "strike_exposure": null,
+      "cash_on_delivery_below_rating": null,
+      "price_shock_events": null
+    },
+    {
+      "id": "feed_mill",
+      "product_categories": ["feed"],
+      "delivery": "unspecified",
+      "pricing_mode": "daily_reference",
+      "bulk_discounts": [],
+      "strike_exposure": true,
+      "cash_on_delivery_below_rating": "C",
+      "price_shock_events": null
+    },
+    {
+      "id": "fuel_terminal",
+      "product_categories": ["fuel"],
+      "delivery": "unspecified",
+      "pricing_mode": "spot_ticker",
+      "bulk_discounts": [],
+      "strike_exposure": null,
+      "cash_on_delivery_below_rating": null,
+      "price_shock_events": true
+    },
+    {
+      "id": "hatchery",
+      "product_categories": ["livestock"],
+      "delivery": "weekly_slot",
+      "pricing_mode": "fixed_published",
+      "bulk_discounts": [],
+      "strike_exposure": null,
+      "cash_on_delivery_below_rating": null,
+      "price_shock_events": null
+    },
+    {
+      "id": "breeding_stock",
+      "product_categories": ["livestock"],
+      "delivery": "unspecified",
+      "pricing_mode": "fixed_published",
+      "bulk_discounts": [],
+      "strike_exposure": null,
+      "cash_on_delivery_below_rating": null,
+      "price_shock_events": null
+    }
+  ],
+  "unpriced_requirements": [
+    {
+      "id": "seed-sku-prices",
+      "category": "seed",
+      "reason": "The plans specify seed rates and that each crop has 2–3 seed SKUs, but do not provide SKU identities, prices, or price schedules.",
+      "source": "13 §2c; 13 §2 dated rules"
+    },
+    {
+      "id": "daily-price-variation",
+      "category": "market_dynamics",
+      "reason": "Daily reference prices have small seeded variation, but the distribution and magnitude are not specified.",
+      "source": "07 §6"
+    },
+    {
+      "id": "crop-protection-sku-prices",
+      "category": "crop_protection",
+      "reason": "The plans specify crop-protection use and label rules but not a complete SKU list or prices.",
+      "source": "04; 13 §2 dated rules"
+    },
+    {
+      "id": "feed-sku-prices",
+      "category": "feed",
+      "reason": "The plans describe species rations and some aggregate feed-cost estimates, but not per-unit prices for the required feed SKUs.",
+      "source": "05 §3; 13 §3"
+    },
+    {
+      "id": "bedding-prices",
+      "category": "bedding",
+      "reason": "The plans identify bedding needs and straw production but do not specify a purchase price.",
+      "source": "05 §3; 13 §3"
+    },
+    {
+      "id": "input-index-coefficients",
+      "category": "market_dynamics",
+      "reason": "The plans specify qualitative correlations and a fertilizer lag, but no numerical index coefficients, volatility, or shock distributions.",
+      "source": "07 §6; 08 macro environment"
+    }
+  ]
+}
