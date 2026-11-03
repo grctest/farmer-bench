@@ -12,14 +12,17 @@
   },
   "scripts": {
     "farmbench": "bun src/farmbench/cli.ts",
-    "check": "bun run lint && bun run types && bun run arch && bun run test",
+    "check": "bun run lint && bun run types && bun run arch && bun run catalog && bun run test",
     "lint": "biome check src tests scripts",
     "types": "tsc --noEmit",
     "arch": "bun run scripts/check-architecture.ts",
     "test": "bun test",
     "test:coverage": "bun test --coverage",
     "golden": "bun test tests/golden",
+    "golden:update": "bun run scripts/generate_noop_golden.ts",
     "docs": "typedoc --out docs/api src/farmbench/index.ts",
+    "catalog": "bun run farmbench catalog check",
+    "catalog:lint": "bun run scripts/catalog_lint.ts",
     "run-smoke": "bun run farmbench smoke --seed 1"
   },
   "dependencies": {

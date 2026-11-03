@@ -2,6 +2,49 @@ export const PHASES = ['morning', 'afternoon', 'evening', 'night'] as const;
 
 export type Phase = (typeof PHASES)[number];
 
+export interface PhaseWindow {
+  readonly phase: Phase;
+  readonly startHour: number;
+  readonly endHour: number;
+  readonly interactive: boolean;
+  readonly maxRounds: number;
+}
+
+/** Phase windows and provisional action budgets from 24 §2.1 and §2.4. */
+export const PHASE_WINDOWS: Readonly<Record<Phase, PhaseWindow>> = {
+  morning: {
+    phase: 'morning',
+    startHour: 6,
+    endHour: 12,
+    interactive: true,
+    maxRounds: 5,
+  },
+  afternoon: {
+    phase: 'afternoon',
+    startHour: 12,
+    endHour: 17,
+    interactive: true,
+    maxRounds: 4,
+  },
+  evening: {
+    phase: 'evening',
+    startHour: 17,
+    endHour: 21,
+    interactive: true,
+    maxRounds: 4,
+  },
+  night: {
+    phase: 'night',
+    startHour: 21,
+    endHour: 6,
+    interactive: false,
+    maxRounds: 0,
+  },
+};
+
+export const MAX_REFLECTION_ROUNDS = 3;
+export const MAX_ROUNDS_PER_DAY = 16;
+
 const NEXT_PHASE: Record<Phase, Phase> = {
   morning: 'afternoon',
   afternoon: 'evening',
@@ -53,4 +96,14 @@ export function advancePhase(clock: SimClock): SimClock {
     phase: 'morning',
     ticks,
   };
+}
+
+/** Returns the published window and action budget for a phase. */
+export function phaseWindow(phase: Phase): PhaseWindow {
+  return PHASE_WINDOWS[phase];
+}
+
+/** Reports whether agents may act during a phase. */
+export function isInteractivePhase(phase: Phase): boolean {
+  return PHASE_WINDOWS[phase].interactive;
 }

@@ -1,0 +1,277 @@
+import { type Static, Type } from '@sinclair/typebox';
+import Ajv from 'ajv';
+import { CropIdSchema } from './schemas.ts';
+
+/** Field, transport and facility operations that require a machine chain. */
+export const EQUIPMENT_OPERATIONS = [
+  'till',
+  'plant',
+  'fertilize',
+  'spray',
+  'weed',
+  'terminate_cover',
+  'irrigate_run',
+  'harvest',
+  'unload_grain',
+  'roll',
+  'mulch',
+  'stone_pick',
+  'bale_straw',
+  'haul',
+  'transport_machine',
+  'construct',
+] as const;
+
+export type EquipmentOperation = (typeof EQUIPMENT_OPERATIONS)[number];
+
+const OperationSchema = Type.Union(
+  EQUIPMENT_OPERATIONS.map((operation) => Type.Literal(operation)),
+);
+
+const EquipmentKindSchema = Type.Union([
+  Type.Literal('tractor'),
+  Type.Literal('planter'),
+  Type.Literal('sprayer'),
+  Type.Literal('combine'),
+  Type.Literal('truck'),
+  Type.Literal('tillage'),
+  Type.Literal('spreader'),
+  Type.Literal('weeder'),
+  Type.Literal('roller'),
+  Type.Literal('mulcher'),
+  Type.Literal('stone_picker'),
+  Type.Literal('mower'),
+  Type.Literal('baler'),
+  Type.Literal('header'),
+  Type.Literal('loader'),
+  Type.Literal('irrigation'),
+  Type.Literal('specialist'),
+]);
+
+const MountSchema = Type.Union([
+  Type.Literal('tractor'),
+  Type.Literal('combine'),
+  Type.Literal('self_propelled'),
+]);
+
+const ProvenanceSchema = Type.Object(
+  {
+    source: Type.Union([
+      Type.Literal('estimate'),
+      Type.Literal('fs25_reference'),
+      Type.Literal('isu_extension'),
+      Type.Literal('usda_nass'),
+    ]),
+    confidence: Type.Union([
+      Type.Literal('low'),
+      Type.Literal('medium'),
+      Type.Literal('high'),
+    ]),
+  },
+  { additionalProperties: false },
+);
+
+const NullableNumberSchema = Type.Union([
+  Type.Number({ exclusiveMinimum: 0 }),
+  Type.Null(),
+]);
+
+export const MachineSchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1 }),
+    name: Type.String({ minLength: 1 }),
+    kind: EquipmentKindSchema,
+    tier: Type.Union([
+      Type.Literal('T1'),
+      Type.Literal('T2'),
+      Type.Literal('T3'),
+    ]),
+    mount: MountSchema,
+    power_hp: NullableNumberSchema,
+    required_power_hp: NullableNumberSchema,
+    working_width_m: NullableNumberSchema,
+    working_speed_kph: NullableNumberSchema,
+    acres_per_hour: NullableNumberSchema,
+    fuel_l_per_hour: NullableNumberSchema,
+    fuel_l_per_km: NullableNumberSchema,
+    grain_tank_bu: NullableNumberSchema,
+    payload_tons: NullableNumberSchema,
+    purchase_price_cents: Type.Integer({ minimum: 1 }),
+    used_price_cents: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()]),
+    lease_cents_per_month: Type.Union([
+      Type.Integer({ minimum: 1 }),
+      Type.Null(),
+    ]),
+    capabilities: Type.Array(OperationSchema, {
+      minItems: 1,
+      uniqueItems: true,
+    }),
+    crop_scope: Type.Array(CropIdSchema, { uniqueItems: true }),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export const StartingMachineSchema = Type.Object(
+  {
+    machine_id: Type.String({ minLength: 1 }),
+    condition: Type.Integer({ minimum: 0, maximum: 100 }),
+    engine_hours: Type.Union([Type.Number({ minimum: 0 }), Type.Null()]),
+    resale_value_cents: Type.Integer({ minimum: 0 }),
+  },
+  { additionalProperties: false },
+);
+
+export const EquipmentCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    machines: Type.Array(MachineSchema, { minItems: 1 }),
+    starting_fleet: Type.Array(StartingMachineSchema, { minItems: 1 }),
+  },
+  { additionalProperties: false },
+);
+
+export type Machine = Static<typeof MachineSchema>;
+export type StartingMachine = Static<typeof StartingMachineSchema>;
+export type EquipmentCatalog = Static<typeof EquipmentCatalogSchema>;
+
+const validateEquipmentCatalogSchema = new Ajv({ allErrors: true }).compile(
+  EquipmentCatalogSchema,
+);
+
+/** Loads the machine and implement catalog shipped with the benchmark. */
+export async function loadEquipmentCatalog(): Promise<EquipmentCatalog> {
+  const input: unknown = await Bun.file(
+    new URL('./data/equipment.json', import.meta.url),
+  ).json();
+  return parseEquipmentCatalog(input);
+}
+
+/** Validates machine records and the implement/operation compatibility graph. */
+export function parseEquipmentCatalog(value: unknown): EquipmentCatalog {
+  if (!validateEquipmentCatalogSchema(value)) {
+    throw new TypeError(
+      `Invalid equipment catalog: ${validationDetails(
+        validateEquipmentCatalogSchema.errors,
+      )}`,
+    );
+  }
+
+  const catalog = value as EquipmentCatalog;
+  const byId = new Map<string, Machine>();
+  for (const [index, machine] of catalog.machines.entries()) {
+    if (byId.has(machine.id)) {
+      throw new TypeError(`Duplicate machine ID: ${machine.id}`);
+    }
+    byId.set(machine.id, machine);
+    validateMachine(index, machine);
+  }
+
+  const startingIds = new Set<string>();
+  for (const [index, starting] of catalog.starting_fleet.entries()) {
+    if (startingIds.has(starting.machine_id)) {
+      throw new TypeError(
+        `equipment.starting_fleet[${index}].machine_id duplicates "${starting.machine_id}"`,
+      );
+    }
+    startingIds.add(starting.machine_id);
+    if (!byId.has(starting.machine_id)) {
+      throw new TypeError(
+        `equipment.starting_fleet[${index}].machine_id references unknown machine "${starting.machine_id}"`,
+      );
+    }
+  }
+
+  assertNoOrphanImplements(catalog);
+  assertOperationCoverage(catalog);
+  return catalog;
+}
+
+/** Checks per-machine numeric ranges and crop scope consistency. */
+function validateMachine(index: number, machine: Machine): void {
+  if (machine.kind === 'header' && machine.mount !== 'combine') {
+    throw new TypeError(
+      `equipment.machines[${index}].mount must be "combine" for a header`,
+    );
+  }
+  if (machine.crop_scope.length === 0 && machine.kind === 'header') {
+    throw new TypeError(
+      `equipment.machines[${index}].crop_scope must list compatible crops for a header`,
+    );
+  }
+  if (machine.mount === 'tractor' && machine.required_power_hp === null) {
+    throw new TypeError(
+      `equipment.machines[${index}].required_power_hp is required for a tractor-mounted implement`,
+    );
+  }
+  if (machine.power_hp !== null && machine.power_hp <= 0) {
+    throw new TypeError(
+      `equipment.machines[${index}].power_hp must be positive`,
+    );
+  }
+}
+
+/** Requires every tractor-mounted implement to have a tractor that can pull it. */
+function assertNoOrphanImplements(catalog: EquipmentCatalog): void {
+  const tractors = catalog.machines.filter(
+    (machine) => machine.kind === 'tractor' && machine.power_hp !== null,
+  );
+  for (const machine of catalog.machines) {
+    if (machine.mount !== 'tractor') {
+      continue;
+    }
+    const requiredPower = machine.required_power_hp ?? 0;
+    const hasCompatibleTractor = tractors.some(
+      (tractor) => (tractor.power_hp ?? 0) >= requiredPower,
+    );
+    if (!hasCompatibleTractor) {
+      throw new TypeError(
+        `equipment machine "${machine.id}" requires ${requiredPower} hp but no tractor is powerful enough`,
+      );
+    }
+  }
+}
+
+/** Requires at least one direct or tractor-implement chain per field operation. */
+function assertOperationCoverage(catalog: EquipmentCatalog): void {
+  const direct = new Set<EquipmentOperation>();
+  const implement = new Set<EquipmentOperation>();
+  for (const machine of catalog.machines) {
+    for (const capability of machine.capabilities) {
+      if (machine.mount === 'tractor') {
+        implement.add(capability);
+      } else {
+        direct.add(capability);
+      }
+    }
+  }
+
+  const missing = EQUIPMENT_OPERATIONS.filter(
+    (operation) => !direct.has(operation) && !implement.has(operation),
+  );
+  if (missing.length > 0) {
+    throw new TypeError(
+      `equipment catalog has no machine chain for operations: ${missing.join(', ')}`,
+    );
+  }
+}
+
+/** Formats schema validation errors without dropping their precise paths. */
+function validationDetails(
+  errors:
+    | Array<{
+        readonly instancePath: string;
+        readonly message?: string;
+      }>
+    | null
+    | undefined,
+): string {
+  return (
+    errors
+      ?.map(
+        (error) =>
+          `${error.instancePath || '/'} ${error.message ?? 'is invalid'}`,
+      )
+      .join('; ') ?? 'unknown schema validation error'
+  );
+}

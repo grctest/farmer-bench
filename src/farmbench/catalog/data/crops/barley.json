@@ -1,43 +1,43 @@
 {
-  "id": "soybeans",
-  "name": "Soybeans",
+  "id": "barley",
+  "name": "Barley (spring type)",
   "gdd": {
-    "base_c": 10,
-    "to_maturity_c_days": 1200,
+    "base_c": 5,
+    "to_maturity_c_days": 1100,
     "basis": "season",
     "vernalization_included": false
   },
   "planting": {
     "window": {
       "start": {
-        "month": 5,
-        "day": 10
+        "month": 3,
+        "day": 20
       },
       "end": {
-        "month": 6,
+        "month": 4,
         "day": 25
       }
     },
     "optimal_window": {
       "start": {
-        "month": 5,
-        "day": 20
+        "month": 3,
+        "day": 25
       },
       "end": {
-        "month": 6,
-        "day": 5
+        "month": 4,
+        "day": 10
       }
     },
     "interseed_allowed": false,
     "seed_rates": [
       {
-        "quantity": 140000,
-        "unit": "seeds/ac"
+        "quantity": 90,
+        "unit": "lb/ac"
       }
     ],
-    "typical_final_stand_fraction": 0.875,
+    "typical_final_stand_fraction": 0.85,
     "fs25_reference_seed_rate": {
-      "quantity": 214,
+      "quantity": 265,
       "unit": "L/ha"
     }
   },
@@ -45,35 +45,30 @@
     "kind": "date_range",
     "window": {
       "start": {
-        "month": 9,
-        "day": 25
+        "month": 7,
+        "day": 5
       },
       "end": {
-        "month": 11,
-        "day": 15
+        "month": 8,
+        "day": 10
       }
     },
     "year_offset": 0
   },
   "yield_ceiling": {
-    "quantity": 70,
+    "quantity": 95,
     "unit": "bu/ac"
   },
   "nitrogen_credit_lb_ac": null,
   "base_price": {
-    "amount_cents": 1150,
+    "amount_cents": 450,
     "unit": "bu",
-    "basis": "spot_reference"
+    "basis": "feed_bid_reference"
   },
   "soil_service_credit_cents_ac": null,
-  "water_sensitivity_peak": "pod fill",
-  "pollination_effect": "light",
-  "flags": [
-    "row_crop",
-    "stubble_crop",
-    "pollination_dependent",
-    "storage_sensitive"
-  ],
+  "water_sensitivity_peak": "heading",
+  "pollination_effect": null,
+  "flags": ["stubble_crop", "storage_sensitive", "straw_yielding"],
   "provenance": {
     "calendar": {
       "source": "fs25_reference",
@@ -104,5 +99,5 @@
       "confidence": "low"
     }
   },
-  "nitrogen_reference_lb_ac": 30
+  "nitrogen_reference_lb_ac": 80
 }

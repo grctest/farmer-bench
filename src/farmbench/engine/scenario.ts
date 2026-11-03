@@ -1,0 +1,205 @@
+import type { LoadedCatalogBundle } from '../catalog/loader.ts';
+import { initialClock } from './clock.ts';
+import { createLedgerState, post } from './ledger.ts';
+import { assertStateInvariants } from './state/invariants.ts';
+import type {
+  FarmState,
+  HerdState,
+  InventoryLotState,
+  LandParcelState,
+  MachineState,
+  ObligationState,
+  StructureState,
+} from './state/types.ts';
+
+const STARTING_CASH_CENTS = 10_000_000;
+const OPERATING_LINE_CENTS = 5_000_000;
+const HOUSEHOLD_DRAW_CENTS_PER_MONTH = 300_000;
+
+const STRUCTURES: StructureState[] = [
+  {
+    id: 'barn',
+    name: 'Barn',
+    capacity: 2_000,
+    capacityUnit: 'sq_ft',
+    condition: 70,
+    resaleValueCents: 2_500_000,
+  },
+  {
+    id: 'machine_shed',
+    name: 'Machine shed',
+    capacity: 3_000,
+    capacityUnit: 'sq_ft',
+    condition: 70,
+    resaleValueCents: 2_000_000,
+  },
+  {
+    id: 'grain_bin_hopper',
+    name: 'Grain bin (hopper)',
+    capacity: 1_000,
+    capacityUnit: 'bu',
+    condition: 70,
+    resaleValueCents: 800_000,
+  },
+  {
+    id: 'fuel_tank',
+    name: 'Fuel tank',
+    capacity: 2_000,
+    capacityUnit: 'L',
+    condition: 80,
+    resaleValueCents: 300_000,
+  },
+  {
+    id: 'water_system',
+    name: 'Well / water system',
+    capacity: 1,
+    capacityUnit: 'farmstead',
+    condition: 70,
+    resaleValueCents: 500_000,
+  },
+  {
+    id: 'perimeter_fence',
+    name: 'Fencing',
+    capacity: 40,
+    capacityUnit: 'ac',
+    condition: 60,
+    resaleValueCents: 400_000,
+  },
+];
+
+const INVENTORY: InventoryLotState[] = [
+  {
+    id: 'L-001',
+    productId: 'diesel',
+    quantity: 1_000,
+    unit: 'L',
+    valueCents: 120_000,
+  },
+  {
+    id: 'L-002',
+    productId: 'layer-ration',
+    quantity: 2_000,
+    unit: 'kg',
+    valueCents: 76_000,
+  },
+  {
+    id: 'L-003',
+    productId: 'straw-bedding',
+    quantity: 1_000,
+    unit: 'kg',
+    valueCents: 12_000,
+  },
+  {
+    id: 'L-004',
+    productId: 'spare-parts',
+    quantity: 1,
+    unit: 'lot',
+    valueCents: 100_000,
+  },
+];
+
+const LIVESTOCK: HerdState[] = [
+  {
+    id: 'H-001',
+    speciesId: 'layer',
+    head: 60,
+    valueCents: 48_000,
+  },
+];
+
+/** Builds the exact canonical starting farm frozen in 24 §4. */
+export function buildStartingState(catalog: LoadedCatalogBundle): FarmState {
+  const leases = catalog.parcels.parcels.filter(
+    (parcel) => parcel.starting_lease,
+  );
+  if (leases.length !== 1) {
+    throw new TypeError('catalog must define exactly one starting lease');
+  }
+  const lease = leases[0];
+  if (lease === undefined) {
+    throw new TypeError('catalog is missing the starting lease');
+  }
+
+  if (lease.annual_rent_cents_per_acre === null) {
+    throw new TypeError('starting lease must publish an annual rent');
+  }
+  const annualRentCents = lease.annual_rent_cents_per_acre * lease.acres;
+  if (annualRentCents % 2 !== 0) {
+    throw new TypeError(
+      'starting lease rent must split into two equal payments',
+    );
+  }
+  const leaseInstallmentCents = annualRentCents / 2;
+
+  const parcels: LandParcelState[] = [
+    {
+      parcelId: lease.id,
+      acres: lease.acres,
+      soilClass: lease.soil_class,
+      tenure: 'leased',
+      annualRentCents,
+    },
+  ];
+
+  const machines: MachineState[] = catalog.equipment.starting_fleet.map(
+    (machine) => ({
+      machineId: machine.machine_id,
+      condition: machine.condition,
+      engineHours: machine.engine_hours,
+      resaleValueCents: machine.resale_value_cents,
+    }),
+  );
+
+  const obligations: ObligationState[] = [
+    {
+      id: 'OBL-001',
+      kind: 'lease_rent',
+      dueDay: 1,
+      amountCents: leaseInstallmentCents,
+    },
+    {
+      id: 'OBL-002',
+      kind: 'lease_rent',
+      dueDay: 215,
+      amountCents: leaseInstallmentCents,
+    },
+  ];
+
+  const clock = initialClock();
+  const ledger = post(createLedgerState(), clock, 'Opening balance', [
+    { accountId: 'cash', direction: 'debit', amountCents: STARTING_CASH_CENTS },
+    {
+      accountId: 'owner_equity',
+      direction: 'credit',
+      amountCents: STARTING_CASH_CENTS,
+    },
+  ]);
+
+  const state: FarmState = {
+    schemaVersion: 1,
+    configId: 'standard',
+    clock,
+    finance: {
+      cashCents: STARTING_CASH_CENTS,
+      debtCents: 0,
+      operatingLineCents: OPERATING_LINE_CENTS,
+      householdDrawCentsPerMonth: HOUSEHOLD_DRAW_CENTS_PER_MONTH,
+    },
+    land: { parcels },
+    machinery: { machines },
+    structures: STRUCTURES.map((structure) => ({ ...structure })),
+    inventory: INVENTORY.map((lot) => ({ ...lot })),
+    livestock: LIVESTOCK.map((herd) => ({ ...herd })),
+    obligations,
+    programs: {
+      baseAcres: { corn: 20, soybean: 16, winter_wheat: 4 },
+      aph: { corn: 180, soybean: 55, winter_wheat: 65 },
+    },
+    ledger,
+    notices: [],
+    scheduled: [],
+  };
+
+  assertStateInvariants(state);
+  return state;
+}

@@ -1,3 +1,4 @@
+import { loadCatalogBundle } from './catalog/loader.ts';
 import { canonicalStringify } from './core/canonical.ts';
 import { advancePhase, initialClock } from './engine/clock.ts';
 import { createLogger } from './logging.ts';
@@ -10,17 +11,19 @@ Usage:
   farmbench --help
   farmbench --version
   farmbench smoke [--seed <value>]
+  farmbench catalog check
 
 Commands:
-  smoke    Run a deterministic one-day clock/CLI smoke test (not a scored simulation)
+  smoke           Run a deterministic one-day clock/CLI smoke test (not a scored simulation)
+  catalog check   Load and validate all catalogs, then print counts and the content hash
 `;
 
 /** Routes supported CLI commands while keeping output and errors injectable for tests. */
-export function runCli(
+export async function runCli(
   args: string[],
   writeOutput: (text: string) => void = console.log,
   writeError: (text: string) => void = console.error,
-): number {
+): Promise<number> {
   if (args.length === 0 || args.includes('--help') || args[0] === 'help') {
     writeOutput(HELP);
     return 0;
@@ -28,6 +31,9 @@ export function runCli(
   if (args[0] === '--version' || args[0] === '-V') {
     writeOutput(VERSION);
     return 0;
+  }
+  if (args[0] === 'catalog') {
+    return runCatalogCommand(args.slice(1), writeOutput, writeError);
   }
   if (args[0] !== 'smoke') {
     writeError(`Unknown command: ${args[0]}`);
@@ -80,6 +86,54 @@ export function runCli(
   return 0;
 }
 
+/** Handles catalog subcommands and reports load failures without throwing. */
+async function runCatalogCommand(
+  args: string[],
+  writeOutput: (text: string) => void,
+  writeError: (text: string) => void,
+): Promise<number> {
+  if (args.length !== 1 || args[0] !== 'check') {
+    writeError('Usage: farmbench catalog check');
+    return 2;
+  }
+
+  try {
+    const bundle = await loadCatalogBundle();
+    const productCategories = new Set(
+      bundle.products.products.map((product) => product.category),
+    );
+    writeOutput(
+      JSON.stringify(
+        {
+          kind: 'catalog_check',
+          schemaVersion: 1,
+          counts: {
+            calendarCheckpoints: bundle.calendar.checkpoints.length,
+            crops: bundle.crops.crops.length,
+            productCategories: productCategories.size,
+            products: bundle.products.products.length,
+            priceIndices: bundle.products.price_indices.length,
+            supplierPolicies: bundle.products.supplier_policies.length,
+            unpricedRequirements: bundle.products.unpriced_requirements.length,
+            machines: bundle.equipment.machines.length,
+            startingFleet: bundle.equipment.starting_fleet.length,
+            parcels: bundle.parcels.parcels.length,
+          },
+          catalogHash: bundle.hash,
+        },
+        null,
+        2,
+      ),
+    );
+    return 0;
+  } catch (error) {
+    writeError(
+      error instanceof Error ? error.message : 'Catalog check failed.',
+    );
+    return 1;
+  }
+}
+
 /** Validates smoke-command seed arguments without silently accepting unknown options. */
 function parseSeed(
   args: string[],
@@ -111,5 +165,5 @@ function parseSeed(
 }
 
 if (import.meta.main) {
-  process.exitCode = runCli(process.argv.slice(2));
+  process.exitCode = await runCli(process.argv.slice(2));
 }

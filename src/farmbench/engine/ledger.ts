@@ -1,0 +1,242 @@
+import { assertSafeInteger } from '../core/money.ts';
+import type { Phase } from './clock.ts';
+
+export type AccountType =
+  | 'asset'
+  | 'liability'
+  | 'equity'
+  | 'income'
+  | 'expense';
+
+export interface AccountDefinition {
+  readonly id: string;
+  readonly name: string;
+  readonly type: AccountType;
+}
+
+export type EntryDirection = 'debit' | 'credit';
+
+export interface LedgerEntry {
+  readonly accountId: string;
+  readonly direction: EntryDirection;
+  readonly amountCents: number;
+}
+
+export interface LedgerPosting {
+  readonly id: string;
+  readonly day: number;
+  readonly phase: Phase;
+  readonly tick: number;
+  readonly memo: string;
+  readonly entries: readonly LedgerEntry[];
+}
+
+export interface LedgerAccountState {
+  readonly accountId: string;
+  readonly debitsCents: number;
+  readonly creditsCents: number;
+}
+
+export interface LedgerState {
+  readonly accounts: readonly LedgerAccountState[];
+  readonly postings: readonly LedgerPosting[];
+}
+
+export const CHART_OF_ACCOUNTS: readonly AccountDefinition[] = [
+  { id: 'cash', name: 'Cash', type: 'asset' },
+  { id: 'receivables', name: 'Receivables', type: 'asset' },
+  { id: 'inventory', name: 'Inventory', type: 'asset' },
+  { id: 'prepaid_expenses', name: 'Prepaid expenses', type: 'asset' },
+  { id: 'equipment', name: 'Equipment', type: 'asset' },
+  { id: 'structures', name: 'Structures', type: 'asset' },
+  { id: 'livestock', name: 'Livestock', type: 'asset' },
+  { id: 'land', name: 'Land', type: 'asset' },
+  { id: 'accounts_payable', name: 'Accounts payable', type: 'liability' },
+  { id: 'operating_loan', name: 'Operating loan', type: 'liability' },
+  { id: 'accrued_interest', name: 'Accrued interest', type: 'liability' },
+  { id: 'taxes_payable', name: 'Taxes payable', type: 'liability' },
+  { id: 'owner_equity', name: 'Owner equity', type: 'equity' },
+  { id: 'retained_earnings', name: 'Retained earnings', type: 'equity' },
+  { id: 'crop_sales', name: 'Crop sales', type: 'income' },
+  { id: 'livestock_sales', name: 'Livestock sales', type: 'income' },
+  { id: 'custom_work', name: 'Custom work', type: 'income' },
+  { id: 'gov_payments', name: 'Government payments', type: 'income' },
+  { id: 'other_income', name: 'Other income', type: 'income' },
+  { id: 'seed', name: 'Seed', type: 'expense' },
+  { id: 'fertilizer', name: 'Fertilizer', type: 'expense' },
+  { id: 'chemical', name: 'Chemical', type: 'expense' },
+  { id: 'fuel', name: 'Fuel', type: 'expense' },
+  { id: 'repairs', name: 'Repairs', type: 'expense' },
+  { id: 'labor', name: 'Labor', type: 'expense' },
+  { id: 'rent', name: 'Rent', type: 'expense' },
+  { id: 'interest', name: 'Interest', type: 'expense' },
+  { id: 'insurance', name: 'Insurance', type: 'expense' },
+  { id: 'taxes', name: 'Taxes', type: 'expense' },
+  { id: 'utilities', name: 'Utilities', type: 'expense' },
+  { id: 'veterinary', name: 'Veterinary', type: 'expense' },
+  { id: 'feed', name: 'Feed', type: 'expense' },
+  { id: 'marketing', name: 'Marketing', type: 'expense' },
+  { id: 'storage', name: 'Storage', type: 'expense' },
+  { id: 'professional_fees', name: 'Professional fees', type: 'expense' },
+];
+
+const ACCOUNT_BY_ID = new Map(
+  CHART_OF_ACCOUNTS.map((account) => [account.id, account]),
+);
+
+/** Creates a zeroed ledger with the full chart of accounts. */
+export function createLedgerState(): LedgerState {
+  return {
+    accounts: CHART_OF_ACCOUNTS.map((account) => ({
+      accountId: account.id,
+      debitsCents: 0,
+      creditsCents: 0,
+    })),
+    postings: [],
+  };
+}
+
+/** Applies one balanced double-entry posting and returns the next ledger. */
+export function post(
+  ledger: LedgerState,
+  clock: { day: number; phase: Phase; ticks: number },
+  memo: string,
+  entries: readonly LedgerEntry[],
+): LedgerState {
+  validateEntries(entries);
+  const totals = entries.reduce(
+    (result, entry) => {
+      if (entry.direction === 'debit') {
+        result.debits += entry.amountCents;
+      } else {
+        result.credits += entry.amountCents;
+      }
+      return result;
+    },
+    { debits: 0, credits: 0 },
+  );
+  if (totals.debits !== totals.credits) {
+    throw new TypeError(
+      `ledger posting is not balanced: debits ${totals.debits} != credits ${totals.credits}`,
+    );
+  }
+
+  const accounts = ledger.accounts.map((account) => {
+    const posted = entries.filter(
+      (entry) => entry.accountId === account.accountId,
+    );
+    if (posted.length === 0) {
+      return account;
+    }
+    const debits = posted
+      .filter((entry) => entry.direction === 'debit')
+      .reduce((total, entry) => total + entry.amountCents, 0);
+    const credits = posted
+      .filter((entry) => entry.direction === 'credit')
+      .reduce((total, entry) => total + entry.amountCents, 0);
+    return {
+      accountId: account.accountId,
+      debitsCents: assertSafeInteger(account.debitsCents + debits),
+      creditsCents: assertSafeInteger(account.creditsCents + credits),
+    };
+  });
+
+  const posting: LedgerPosting = {
+    id: `POST-${String(ledger.postings.length + 1).padStart(6, '0')}`,
+    day: clock.day,
+    phase: clock.phase,
+    tick: clock.ticks,
+    memo,
+    entries: entries.map((entry) => ({ ...entry })),
+  };
+
+  return { accounts, postings: [...ledger.postings, posting] };
+}
+
+/** Returns the signed balance in the account's normal direction. */
+export function accountBalanceCents(
+  ledger: LedgerState,
+  accountId: string,
+): number {
+  const definition = ACCOUNT_BY_ID.get(accountId);
+  if (definition === undefined) {
+    throw new TypeError(`unknown ledger account: ${accountId}`);
+  }
+  const account = ledger.accounts.find(
+    (candidate) => candidate.accountId === accountId,
+  );
+  if (account === undefined) {
+    throw new TypeError(`ledger is missing account: ${accountId}`);
+  }
+  return definition.type === 'asset' || definition.type === 'expense'
+    ? account.debitsCents - account.creditsCents
+    : account.creditsCents - account.debitsCents;
+}
+
+/** Rejects a ledger whose accounts do not balance globally. */
+export function assertLedgerBalanced(ledger: LedgerState): void {
+  const totals = ledger.accounts.reduce(
+    (result, account) => {
+      result.debits += account.debitsCents;
+      result.credits += account.creditsCents;
+      return result;
+    },
+    { debits: 0, credits: 0 },
+  );
+  if (totals.debits !== totals.credits) {
+    throw new TypeError(
+      `ledger does not balance: debits ${totals.debits} != credits ${totals.credits}`,
+    );
+  }
+  for (const posting of ledger.postings) {
+    const postingTotals = posting.entries.reduce(
+      (result, entry) => {
+        if (entry.direction === 'debit') {
+          result.debits += entry.amountCents;
+        } else {
+          result.credits += entry.amountCents;
+        }
+        return result;
+      },
+      { debits: 0, credits: 0 },
+    );
+    if (postingTotals.debits !== postingTotals.credits) {
+      throw new TypeError(`ledger posting ${posting.id} is not balanced`);
+    }
+  }
+}
+
+/** Computes net income from the income and expense account balances. */
+export function profitAndLossCents(ledger: LedgerState): number {
+  return CHART_OF_ACCOUNTS.reduce((total, account) => {
+    const balance = accountBalanceCents(ledger, account.id);
+    if (account.type === 'income') {
+      return total + balance;
+    }
+    if (account.type === 'expense') {
+      return total - balance;
+    }
+    return total;
+  }, 0);
+}
+
+function validateEntries(entries: readonly LedgerEntry[]): void {
+  if (entries.length < 2) {
+    throw new TypeError('ledger posting requires at least two entries');
+  }
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    if (!ACCOUNT_BY_ID.has(entry.accountId)) {
+      throw new TypeError(`unknown ledger account: ${entry.accountId}`);
+    }
+    if (seen.has(entry.accountId)) {
+      throw new TypeError(`ledger posting repeats account: ${entry.accountId}`);
+    }
+    seen.add(entry.accountId);
+    if (!Number.isSafeInteger(entry.amountCents) || entry.amountCents <= 0) {
+      throw new TypeError(
+        'ledger entry amount must be a positive safe integer',
+      );
+    }
+  }
+}

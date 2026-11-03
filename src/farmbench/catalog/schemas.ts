@@ -37,23 +37,28 @@ const DateWindowSchema = Type.Object(
   { additionalProperties: false },
 );
 
-const CropIdSchema = Type.Union([
-  Type.Literal('corn'),
-  Type.Literal('corn_early'),
-  Type.Literal('soybeans'),
-  Type.Literal('winter_wheat'),
-  Type.Literal('oats'),
-  Type.Literal('sorghum'),
-  Type.Literal('sunflowers'),
-  Type.Literal('canola'),
-  Type.Literal('pumpkins'),
-  Type.Literal('dry_beans'),
-  Type.Literal('barley_spring'),
-  Type.Literal('potatoes'),
-  Type.Literal('sugar_beets'),
-  Type.Literal('alfalfa'),
-  Type.Literal('cover_mix'),
-]);
+/** Canonical crop IDs from 24 §3.2; filenames and registry keys must match. */
+export const CROP_IDS = [
+  'corn',
+  'corn_early',
+  'soybean',
+  'winter_wheat',
+  'oats',
+  'sorghum',
+  'sunflower',
+  'canola',
+  'pumpkin',
+  'dry_bean',
+  'barley',
+  'potato',
+  'sugar_beet',
+  'alfalfa',
+  'cover_mix',
+] as const;
+
+export type CropId = (typeof CROP_IDS)[number];
+
+export const CropIdSchema = Type.Union(CROP_IDS.map((id) => Type.Literal(id)));
 
 const SeedRateSchema = Type.Object(
   {

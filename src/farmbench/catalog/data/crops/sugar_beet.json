@@ -1,43 +1,43 @@
 {
-  "id": "sunflowers",
-  "name": "Sunflowers",
+  "id": "sugar_beet",
+  "name": "Sugar beets",
   "gdd": {
-    "base_c": 6,
-    "to_maturity_c_days": 1200,
+    "base_c": 5,
+    "to_maturity_c_days": 1550,
     "basis": "season",
     "vernalization_included": false
   },
   "planting": {
     "window": {
       "start": {
-        "month": 5,
-        "day": 1
+        "month": 3,
+        "day": 25
       },
       "end": {
-        "month": 6,
-        "day": 15
+        "month": 4,
+        "day": 30
       }
     },
     "optimal_window": {
       "start": {
-        "month": 5,
-        "day": 10
+        "month": 4,
+        "day": 1
       },
       "end": {
-        "month": 5,
-        "day": 30
+        "month": 4,
+        "day": 20
       }
     },
     "interseed_allowed": false,
     "seed_rates": [
       {
-        "quantity": 22000,
+        "quantity": 55000,
         "unit": "seeds/ac"
       }
     ],
-    "typical_final_stand_fraction": 0.9,
+    "typical_final_stand_fraction": 0.65,
     "fs25_reference_seed_rate": {
-      "quantity": 143,
+      "quantity": 34,
       "unit": "L/ha"
     }
   },
@@ -45,35 +45,30 @@
     "kind": "date_range",
     "window": {
       "start": {
-        "month": 10,
-        "day": 1
+        "month": 9,
+        "day": 20
       },
       "end": {
         "month": 11,
-        "day": 10
+        "day": 15
       }
     },
     "year_offset": 0
   },
   "yield_ceiling": {
-    "quantity": 2200,
-    "unit": "lb/ac"
+    "quantity": 35,
+    "unit": "t/ac"
   },
   "nitrogen_credit_lb_ac": null,
   "base_price": {
-    "amount_cents": 25,
-    "unit": "lb",
-    "basis": "spot_reference"
+    "amount_cents": 4800,
+    "unit": "t",
+    "basis": "cooperative_contract"
   },
   "soil_service_credit_cents_ac": null,
-  "water_sensitivity_peak": "seed fill",
-  "pollination_effect": "fs25_boosted",
-  "flags": [
-    "row_crop",
-    "stubble_crop",
-    "pollination_dependent",
-    "storage_sensitive"
-  ],
+  "water_sensitivity_peak": "midsummer canopy",
+  "pollination_effect": null,
+  "flags": ["root_crop"],
   "provenance": {
     "calendar": {
       "source": "fs25_reference",
@@ -104,5 +99,5 @@
       "confidence": "low"
     }
   },
-  "nitrogen_reference_lb_ac": 50
+  "nitrogen_reference_lb_ac": 150
 }

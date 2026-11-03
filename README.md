@@ -1,6 +1,6 @@
 # FarmBench
 
-FarmBench is a long-horizon farming simulation benchmark for AI agents. The project is in early implementation; this first slice establishes the Bun/TypeScript toolchain and a deterministic clock/CLI smoke test. It is not yet a playable or scored farm simulation.
+FarmBench is a long-horizon farming simulation benchmark for AI agents. The project is in early implementation: the Bun/TypeScript toolchain, deterministic core primitives (units, money, RNG, canonical hashing), the CLI smoke command, validated settings, and the crop/calendar/product/equipment/parcel catalogs are in place. The state model, simulation systems, tool surface, and model evaluation loop are not implemented yet, so it is not yet a playable or scored farm simulation.
 
 ## Requirements
 
@@ -27,9 +27,10 @@ Operator logs are JSON Lines on stderr and redact configured provider credential
 bun install
 bun run check
 bun run farmbench --help
+bun run catalog
 bun run run-smoke
 ```
 
-The `smoke` command only verifies deterministic phase-clock and CLI plumbing. It does not call a model or simulate farm mechanics.
+`bun run catalog` loads every catalog, validates cross-references, and prints the canonical content hash. The `smoke` command only verifies deterministic phase-clock and CLI plumbing. Neither calls a model or simulates farm mechanics.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development conventions and the [changelog](CHANGELOG.md) for implementation progress.

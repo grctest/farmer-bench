@@ -1,9 +1,9 @@
 {
-  "id": "dry_beans",
-  "name": "Dry beans",
+  "id": "soybean",
+  "name": "Soybeans",
   "gdd": {
     "base_c": 10,
-    "to_maturity_c_days": 1100,
+    "to_maturity_c_days": 1200,
     "basis": "season",
     "vernalization_included": false
   },
@@ -11,17 +11,17 @@
     "window": {
       "start": {
         "month": 5,
-        "day": 15
+        "day": 10
       },
       "end": {
         "month": 6,
-        "day": 20
+        "day": 25
       }
     },
     "optimal_window": {
       "start": {
         "month": 5,
-        "day": 25
+        "day": 20
       },
       "end": {
         "month": 6,
@@ -31,13 +31,13 @@
     "interseed_allowed": false,
     "seed_rates": [
       {
-        "quantity": 105000,
+        "quantity": 140000,
         "unit": "seeds/ac"
       }
     ],
     "typical_final_stand_fraction": 0.875,
     "fs25_reference_seed_rate": {
-      "quantity": 80,
+      "quantity": 214,
       "unit": "L/ha"
     }
   },
@@ -46,29 +46,34 @@
     "window": {
       "start": {
         "month": 9,
-        "day": 20
+        "day": 25
       },
       "end": {
-        "month": 10,
-        "day": 20
+        "month": 11,
+        "day": 15
       }
     },
     "year_offset": 0
   },
   "yield_ceiling": {
-    "quantity": 2000,
-    "unit": "lb/ac"
+    "quantity": 70,
+    "unit": "bu/ac"
   },
   "nitrogen_credit_lb_ac": null,
   "base_price": {
-    "amount_cents": 35,
-    "unit": "lb",
+    "amount_cents": 1150,
+    "unit": "bu",
     "basis": "spot_reference"
   },
   "soil_service_credit_cents_ac": null,
-  "water_sensitivity_peak": "pod set",
-  "pollination_effect": null,
-  "flags": ["storage_sensitive"],
+  "water_sensitivity_peak": "pod fill",
+  "pollination_effect": "light",
+  "flags": [
+    "row_crop",
+    "stubble_crop",
+    "pollination_dependent",
+    "storage_sensitive"
+  ],
   "provenance": {
     "calendar": {
       "source": "fs25_reference",
@@ -83,7 +88,7 @@
       "confidence": "low"
     },
     "fs25_seed_rate": {
-      "source": "estimate",
+      "source": "fs25_reference",
       "confidence": "low"
     },
     "yield": {
@@ -99,5 +104,5 @@
       "confidence": "low"
     }
   },
-  "nitrogen_reference_lb_ac": 40
+  "nitrogen_reference_lb_ac": 30
 }

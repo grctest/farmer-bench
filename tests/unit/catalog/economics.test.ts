@@ -1,0 +1,41 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  grossRevenueCentsPerAcre,
+  provenanceGaps,
+} from '../../../src/farmbench/catalog/economics.ts';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+
+const bundle = await loadCatalogBundle();
+
+/** Returns a catalog crop or fails with a clear fixture error. */
+function cropById(id: string) {
+  const crop = bundle.crops.crops.find((entry) => entry.id === id);
+  if (crop === undefined) {
+    throw new Error(`Catalog fixture is missing ${id}`);
+  }
+  return crop;
+}
+
+describe('catalog economics', () => {
+  test('computes gross revenue from matching yield and price units', () => {
+    expect(grossRevenueCentsPerAcre(cropById('corn'))).toBe(220 * 460);
+  });
+
+  test('uses per-acre contract prices directly', () => {
+    expect(grossRevenueCentsPerAcre(cropById('pumpkin'))).toBe(60000);
+  });
+
+  test('returns null when the crop has no market revenue', () => {
+    expect(grossRevenueCentsPerAcre(cropById('cover_mix'))).toBeNull();
+  });
+
+  test('reports estimate and low-confidence provenance rows', () => {
+    const gaps = provenanceGaps(cropById('corn'));
+    expect(gaps.length).toBeGreaterThan(0);
+    expect(
+      gaps.every(
+        (gap) => gap.source === 'estimate' || gap.confidence === 'low',
+      ),
+    ).toBe(true);
+  });
+});

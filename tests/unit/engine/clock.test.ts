@@ -2,7 +2,12 @@ import { describe, expect, test } from 'bun:test';
 import {
   advancePhase,
   initialClock,
+  isInteractivePhase,
+  MAX_REFLECTION_ROUNDS,
+  MAX_ROUNDS_PER_DAY,
+  PHASE_WINDOWS,
   PHASES,
+  phaseWindow,
 } from '../../../src/farmbench/engine/clock.ts';
 
 describe('simulation clock', () => {
@@ -38,6 +43,27 @@ describe('simulation clock', () => {
       phase: 'morning',
       ticks: 1460,
     });
+  });
+
+  test('publishes phase windows and action budgets', () => {
+    expect(PHASE_WINDOWS.morning).toMatchObject({
+      startHour: 6,
+      endHour: 12,
+      interactive: true,
+      maxRounds: 5,
+    });
+    expect(PHASE_WINDOWS.night).toMatchObject({
+      startHour: 21,
+      endHour: 6,
+      interactive: false,
+      maxRounds: 0,
+    });
+    expect(phaseWindow('evening').maxRounds).toBe(4);
+    expect(isInteractivePhase('night')).toBe(false);
+    expect(
+      PHASES.reduce((total, phase) => total + phaseWindow(phase).maxRounds, 0) +
+        MAX_REFLECTION_ROUNDS,
+    ).toBe(MAX_ROUNDS_PER_DAY);
   });
 
   test('rejects invalid clock state', () => {

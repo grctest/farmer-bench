@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "listing_policy": {
+    "weekly_additions": 2
+  },
+  "parcels": [
+    {
+      "id": "home_place_40",
+      "name": "Home place (start lease)",
+      "acres": 40,
+      "soil_class": "B",
+      "features": ["home_yard", "shed", "hopper"],
+      "starting_lease": true,
+      "annual_rent_cents_per_acre": 22500,
+      "purchase_price_cents_per_acre": null,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "river_bottom_80",
+      "name": "River bottom 80",
+      "acres": 80,
+      "soil_class": "A",
+      "features": ["flood_risk"],
+      "starting_lease": false,
+      "annual_rent_cents_per_acre": null,
+      "purchase_price_cents_per_acre": 520000,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "hill_quarter_160",
+      "name": "Hill quarter",
+      "acres": 160,
+      "soil_class": "C",
+      "features": [],
+      "starting_lease": false,
+      "annual_rent_cents_per_acre": null,
+      "purchase_price_cents_per_acre": 340000,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "irrigated_120",
+      "name": "Irrigated 120",
+      "acres": 120,
+      "soil_class": "A+",
+      "features": ["irrigation_pivot"],
+      "starting_lease": false,
+      "annual_rent_cents_per_acre": null,
+      "purchase_price_cents_per_acre": 680000,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "crp_ready_strip_35",
+      "name": "CRP-ready strip",
+      "acres": 35,
+      "soil_class": "C",
+      "features": ["program_eligible"],
+      "starting_lease": false,
+      "annual_rent_cents_per_acre": null,
+      "purchase_price_cents_per_acre": 180000,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "dads_place_240",
+      "name": "Dad's place (option)",
+      "acres": 240,
+      "soil_class": "B+",
+      "features": [],
+      "starting_lease": false,
+      "annual_rent_cents_per_acre": null,
+      "purchase_price_cents_per_acre": 790000,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    }
+  ]
+}

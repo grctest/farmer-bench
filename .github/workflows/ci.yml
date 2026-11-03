@@ -18,4 +18,5 @@ jobs:
           bun-version: 1.3.14
       - run: bun install --frozen-lockfile
       - run: bun run check
+      - run: bun run catalog:lint
       - run: bun run run-smoke

@@ -1,0 +1,313 @@
+import { canonicalHash, canonicalStringify } from '../core/canonical.ts';
+import { accountBalanceCents, type LedgerEntry, post } from './ledger.ts';
+import { assertStateInvariants } from './state/invariants.ts';
+import type {
+  FarmState,
+  InventoryLotState,
+  MachineState,
+  StructureState,
+} from './state/types.ts';
+
+export type ScalarTarget =
+  | {
+      readonly kind: 'finance';
+      readonly field: 'cashCents' | 'debtCents' | 'operatingLineCents';
+    }
+  | {
+      readonly kind: 'machine';
+      readonly machineId: string;
+      readonly field: 'condition' | 'engineHours' | 'resaleValueCents';
+    }
+  | {
+      readonly kind: 'inventory';
+      readonly lotId: string;
+      readonly field: 'quantity' | 'valueCents';
+    }
+  | {
+      readonly kind: 'structure';
+      readonly structureId: string;
+      readonly field: 'condition' | 'resaleValueCents';
+    }
+  | {
+      readonly kind: 'herd';
+      readonly herdId: string;
+      readonly field: 'head' | 'valueCents';
+    };
+
+export interface PostEffect {
+  readonly type: 'post';
+  readonly memo: string;
+  readonly entries: readonly LedgerEntry[];
+}
+
+export interface SetEffect {
+  readonly type: 'set';
+  readonly target: ScalarTarget;
+  readonly value: number;
+}
+
+export interface DeltaEffect {
+  readonly type: 'delta';
+  readonly target: ScalarTarget;
+  readonly amount: number;
+}
+
+export interface CreateInventoryLotEffect {
+  readonly type: 'create_inventory_lot';
+  readonly lot: InventoryLotState;
+}
+
+export interface RemoveInventoryLotEffect {
+  readonly type: 'remove_inventory_lot';
+  readonly lotId: string;
+}
+
+export interface EmitEffect {
+  readonly type: 'emit';
+  readonly code: string;
+  readonly message: string;
+}
+
+export interface ScheduleEffect {
+  readonly type: 'schedule';
+  readonly id: string;
+  readonly dueDay: number;
+  readonly kind: string;
+  readonly amountCents: number | null;
+}
+
+export type Effect =
+  | PostEffect
+  | SetEffect
+  | DeltaEffect
+  | CreateInventoryLotEffect
+  | RemoveInventoryLotEffect
+  | EmitEffect
+  | ScheduleEffect;
+
+/** Applies effects in order and validates the resulting state. */
+export function applyEffects(
+  state: FarmState,
+  effects: readonly Effect[],
+): FarmState {
+  let current = state;
+  for (const effect of effects) {
+    current = applyEffect(current, effect);
+  }
+  assertStateInvariants(current);
+  return current;
+}
+
+/** Applies a single effect without the final aggregate invariant check. */
+export function applyEffect(state: FarmState, effect: Effect): FarmState {
+  switch (effect.type) {
+    case 'post': {
+      const ledger = post(
+        state.ledger,
+        state.clock,
+        effect.memo,
+        effect.entries,
+      );
+      return {
+        ...state,
+        ledger,
+        finance: {
+          ...state.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+      };
+    }
+    case 'set':
+      return applyScalar(state, effect.target, effect.value);
+    case 'delta':
+      return applyScalar(
+        state,
+        effect.target,
+        readScalar(state, effect.target) + effect.amount,
+      );
+    case 'create_inventory_lot': {
+      if (state.inventory.some((lot) => lot.id === effect.lot.id)) {
+        throw new TypeError(`inventory lot already exists: ${effect.lot.id}`);
+      }
+      return { ...state, inventory: [...state.inventory, { ...effect.lot }] };
+    }
+    case 'remove_inventory_lot': {
+      if (!state.inventory.some((lot) => lot.id === effect.lotId)) {
+        throw new TypeError(`inventory lot does not exist: ${effect.lotId}`);
+      }
+      return {
+        ...state,
+        inventory: state.inventory.filter((lot) => lot.id !== effect.lotId),
+      };
+    }
+    case 'emit':
+      return {
+        ...state,
+        notices: [
+          ...state.notices,
+          {
+            id: `NOTICE-${String(state.notices.length + 1).padStart(6, '0')}`,
+            day: state.clock.day,
+            phase: state.clock.phase,
+            code: effect.code,
+            message: effect.message,
+          },
+        ],
+      };
+    case 'schedule': {
+      if (state.scheduled.some((item) => item.id === effect.id)) {
+        throw new TypeError(`scheduled item already exists: ${effect.id}`);
+      }
+      if (
+        !Number.isSafeInteger(effect.dueDay) ||
+        effect.dueDay < state.clock.day
+      ) {
+        throw new TypeError('scheduled item due day must not be in the past');
+      }
+      return {
+        ...state,
+        scheduled: [
+          ...state.scheduled,
+          {
+            id: effect.id,
+            dueDay: effect.dueDay,
+            kind: effect.kind,
+            amountCents: effect.amountCents,
+          },
+        ],
+      };
+    }
+  }
+}
+
+/** Encodes an effect list with the canonical JSON encoder. */
+export function canonicalEffects(effects: readonly Effect[]): string {
+  return canonicalStringify(effects);
+}
+
+/** Hashes an effect list for logs and idempotency checks. */
+export function hashEffects(effects: readonly Effect[]): string {
+  return canonicalHash(effects);
+}
+
+function readScalar(state: FarmState, target: ScalarTarget): number {
+  switch (target.kind) {
+    case 'finance':
+      return state.finance[target.field];
+    case 'machine': {
+      const value = readMachine(state, target.machineId)[target.field];
+      if (value === null) {
+        throw new TypeError(
+          `machine ${target.machineId} does not track ${target.field}`,
+        );
+      }
+      return value;
+    }
+    case 'inventory':
+      return readInventory(state, target.lotId)[target.field];
+    case 'structure':
+      return readStructure(state, target.structureId)[target.field];
+    case 'herd': {
+      const herd = state.livestock.find(
+        (candidate) => candidate.id === target.herdId,
+      );
+      if (herd === undefined) {
+        throw new TypeError(`herd does not exist: ${target.herdId}`);
+      }
+      return herd[target.field];
+    }
+  }
+}
+
+function applyScalar(
+  state: FarmState,
+  target: ScalarTarget,
+  value: number,
+): FarmState {
+  validateScalar(target, value);
+  switch (target.kind) {
+    case 'finance':
+      return {
+        ...state,
+        finance: { ...state.finance, [target.field]: value },
+      };
+    case 'machine':
+      return {
+        ...state,
+        machinery: {
+          machines: state.machinery.machines.map((machine) =>
+            machine.machineId === target.machineId
+              ? { ...machine, [target.field]: value }
+              : machine,
+          ),
+        },
+      };
+    case 'inventory':
+      return {
+        ...state,
+        inventory: state.inventory.map((lot) =>
+          lot.id === target.lotId ? { ...lot, [target.field]: value } : lot,
+        ),
+      };
+    case 'structure':
+      return {
+        ...state,
+        structures: state.structures.map((structure) =>
+          structure.id === target.structureId
+            ? { ...structure, [target.field]: value }
+            : structure,
+        ),
+      };
+    case 'herd':
+      return {
+        ...state,
+        livestock: state.livestock.map((herd) =>
+          herd.id === target.herdId ? { ...herd, [target.field]: value } : herd,
+        ),
+      };
+  }
+}
+
+function validateScalar(target: ScalarTarget, value: number): void {
+  if (!Number.isSafeInteger(value)) {
+    throw new TypeError('effect scalar must be a safe integer');
+  }
+  if (
+    (target.kind === 'machine' || target.kind === 'structure') &&
+    target.field === 'condition' &&
+    (value < 0 || value > 100)
+  ) {
+    throw new TypeError('condition must be between 0 and 100');
+  }
+  if (value < 0) {
+    throw new TypeError('effect scalar must not be negative');
+  }
+}
+
+function readMachine(state: FarmState, machineId: string): MachineState {
+  const machine = state.machinery.machines.find(
+    (candidate) => candidate.machineId === machineId,
+  );
+  if (machine === undefined) {
+    throw new TypeError(`machine does not exist: ${machineId}`);
+  }
+  return machine;
+}
+
+function readInventory(state: FarmState, lotId: string): InventoryLotState {
+  const lot = state.inventory.find((candidate) => candidate.id === lotId);
+  if (lot === undefined) {
+    throw new TypeError(`inventory lot does not exist: ${lotId}`);
+  }
+  return lot;
+}
+
+function readStructure(state: FarmState, structureId: string): StructureState {
+  const structure = state.structures.find(
+    (candidate) => candidate.id === structureId,
+  );
+  if (structure === undefined) {
+    throw new TypeError(`structure does not exist: ${structureId}`);
+  }
+  return structure;
+}

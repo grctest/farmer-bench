@@ -1,9 +1,9 @@
 {
-  "id": "sugar_beets",
-  "name": "Sugar beets",
+  "id": "potato",
+  "name": "Potatoes",
   "gdd": {
-    "base_c": 5,
-    "to_maturity_c_days": 1550,
+    "base_c": 7,
+    "to_maturity_c_days": 1350,
     "basis": "season",
     "vernalization_included": false
   },
@@ -14,61 +14,61 @@
         "day": 25
       },
       "end": {
-        "month": 4,
-        "day": 30
+        "month": 5,
+        "day": 5
       }
     },
     "optimal_window": {
       "start": {
         "month": 4,
-        "day": 1
+        "day": 5
       },
       "end": {
         "month": 4,
-        "day": 20
+        "day": 25
       }
     },
     "interseed_allowed": false,
     "seed_rates": [
       {
-        "quantity": 55000,
-        "unit": "seeds/ac"
+        "quantity": 2200,
+        "unit": "lb/ac"
       }
     ],
-    "typical_final_stand_fraction": 0.65,
+    "typical_final_stand_fraction": null,
     "fs25_reference_seed_rate": {
-      "quantity": 34,
-      "unit": "L/ha"
+      "quantity": 3733,
+      "unit": "seed_pieces/ha"
     }
   },
   "harvest": {
     "kind": "date_range",
     "window": {
       "start": {
-        "month": 9,
-        "day": 20
+        "month": 8,
+        "day": 15
       },
       "end": {
-        "month": 11,
+        "month": 10,
         "day": 15
       }
     },
     "year_offset": 0
   },
   "yield_ceiling": {
-    "quantity": 35,
-    "unit": "t/ac"
+    "quantity": 550,
+    "unit": "cwt/ac"
   },
   "nitrogen_credit_lb_ac": null,
   "base_price": {
-    "amount_cents": 4800,
-    "unit": "t",
-    "basis": "cooperative_contract"
+    "amount_cents": 1200,
+    "unit": "cwt",
+    "basis": "contract_estimate"
   },
   "soil_service_credit_cents_ac": null,
-  "water_sensitivity_peak": "midsummer canopy",
-  "pollination_effect": null,
-  "flags": ["root_crop"],
+  "water_sensitivity_peak": "tuber bulking",
+  "pollination_effect": "fs25_boosted",
+  "flags": ["root_crop", "row_crop", "pollination_dependent"],
   "provenance": {
     "calendar": {
       "source": "fs25_reference",
@@ -99,5 +99,5 @@
       "confidence": "low"
     }
   },
-  "nitrogen_reference_lb_ac": 150
+  "nitrogen_reference_lb_ac": 200
 }

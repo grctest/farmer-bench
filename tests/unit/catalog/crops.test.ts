@@ -12,19 +12,19 @@ describe('crop catalog', () => {
     expect(catalog.crops).toHaveLength(15);
     expect(catalog.crops.map((crop) => crop.id)).toEqual([
       'alfalfa',
-      'barley_spring',
+      'barley',
       'canola',
       'corn',
       'corn_early',
       'cover_mix',
-      'dry_beans',
+      'dry_bean',
       'oats',
-      'potatoes',
-      'pumpkins',
+      'potato',
+      'pumpkin',
       'sorghum',
-      'soybeans',
-      'sugar_beets',
-      'sunflowers',
+      'soybean',
+      'sugar_beet',
+      'sunflower',
       'winter_wheat',
     ]);
     expect(
@@ -38,7 +38,7 @@ describe('crop catalog', () => {
       year_offset: 1,
     });
     expect(
-      catalog.crops.find((crop) => crop.id === 'potatoes')?.planting
+      catalog.crops.find((crop) => crop.id === 'potato')?.planting
         .fs25_reference_seed_rate,
     ).toEqual({ quantity: 3733, unit: 'seed_pieces/ha' });
     expect(

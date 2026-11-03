@@ -1,0 +1,190 @@
+import { canonicalHash } from '../core/canonical.ts';
+import { type CalendarCatalog, loadCalendarCatalog } from './calendar.ts';
+import { loadCropCatalog } from './crops.ts';
+import { type EquipmentCatalog, loadEquipmentCatalog } from './equipment.ts';
+import { loadParcelCatalog, type ParcelCatalog } from './parcels.ts';
+import { loadProductCatalog, type ProductCatalog } from './products.ts';
+import { CROP_IDS, type CropCatalog } from './schemas.ts';
+
+/** All versioned catalog data needed to construct a run. */
+export interface CatalogBundle {
+  readonly calendar: CalendarCatalog;
+  readonly crops: CropCatalog;
+  readonly products: ProductCatalog;
+  readonly equipment: EquipmentCatalog;
+  readonly parcels: ParcelCatalog;
+}
+
+/** A validated catalog bundle plus its stable content hash. */
+export interface LoadedCatalogBundle extends CatalogBundle {
+  readonly hash: string;
+}
+
+const ROOT_CROPS = new Set<string>(['potato', 'sugar_beet']);
+
+/** Loads every shipped catalog, validates cross-references, and hashes the contents. */
+export async function loadCatalogBundle(): Promise<LoadedCatalogBundle> {
+  const [calendar, crops, products, equipment, parcels] = await Promise.all([
+    loadCalendarCatalog(),
+    loadCropCatalog(),
+    loadProductCatalog(),
+    loadEquipmentCatalog(),
+    loadParcelCatalog(),
+  ]);
+  return buildCatalogBundle({
+    calendar,
+    crops,
+    products,
+    equipment,
+    parcels,
+  });
+}
+
+/** Validates cross-catalog references and attaches a deterministic content hash. */
+export function buildCatalogBundle(bundle: CatalogBundle): LoadedCatalogBundle {
+  validateCrossReferences(bundle);
+  return {
+    calendar: bundle.calendar,
+    crops: bundle.crops,
+    products: bundle.products,
+    equipment: bundle.equipment,
+    parcels: bundle.parcels,
+    hash: hashCatalogBundle(bundle),
+  };
+}
+
+/** Hashes catalog contents independently of object key insertion order. */
+export function hashCatalogBundle(bundle: CatalogBundle): string {
+  return canonicalHash({
+    calendar: bundle.calendar,
+    crops: bundle.crops,
+    products: bundle.products,
+    equipment: bundle.equipment,
+    parcels: bundle.parcels,
+  });
+}
+
+/** Runs every cross-catalog consistency check with a precise failure path. */
+function validateCrossReferences(bundle: CatalogBundle): void {
+  assertCanonicalCropRegistry(bundle.crops);
+  assertCropFlagConsistency(bundle.crops);
+  assertProductReferences(bundle.products);
+  assertEquipmentReferences(bundle.equipment);
+  assertParcelReferences(bundle.parcels);
+}
+
+/** Requires exactly the 24 §3.2 crop registry, with no duplicates or omissions. */
+function assertCanonicalCropRegistry(crops: CropCatalog): void {
+  const expected = new Set<string>(CROP_IDS);
+  const seen = new Set<string>();
+  for (const [index, crop] of crops.crops.entries()) {
+    if (!expected.has(crop.id)) {
+      throw new TypeError(
+        `crops.crops[${index}].id references unknown crop "${crop.id}"`,
+      );
+    }
+    if (seen.has(crop.id)) {
+      throw new TypeError(
+        `crops.crops[${index}].id duplicates crop "${crop.id}"`,
+      );
+    }
+    seen.add(crop.id);
+  }
+  const missing = CROP_IDS.filter((id) => !seen.has(id));
+  if (missing.length > 0) {
+    throw new TypeError(
+      `crops is missing canonical crop IDs: ${missing.join(', ')}`,
+    );
+  }
+}
+
+/** Keeps pollination and root-crop flags aligned with the canonical registry. */
+function assertCropFlagConsistency(crops: CropCatalog): void {
+  for (const [index, crop] of crops.crops.entries()) {
+    const pollinationFlag = crop.flags.includes('pollination_dependent');
+    const pollinationEffect = crop.pollination_effect !== null;
+    if (pollinationFlag !== pollinationEffect) {
+      throw new TypeError(
+        `crops.crops[${index}].flags pollination_dependent must match pollination_effect for "${crop.id}"`,
+      );
+    }
+
+    const rootFlag = crop.flags.includes('root_crop');
+    if (rootFlag !== ROOT_CROPS.has(crop.id)) {
+      throw new TypeError(
+        `crops.crops[${index}].flags root_crop is invalid for "${crop.id}"`,
+      );
+    }
+  }
+}
+
+/** Confirms products only reference known price indices and supplier policies. */
+function assertProductReferences(products: ProductCatalog): void {
+  const priceIndexIds = new Set(
+    products.price_indices.map((index) => index.id),
+  );
+  const supplierIds = new Set(
+    products.supplier_policies.map((supplier) => supplier.id),
+  );
+
+  for (const [index, product] of products.products.entries()) {
+    if (
+      product.price_index !== null &&
+      !priceIndexIds.has(product.price_index)
+    ) {
+      throw new TypeError(
+        `products.products[${index}].price_index references unknown index "${product.price_index}"`,
+      );
+    }
+    if (product.supplier_id !== null && !supplierIds.has(product.supplier_id)) {
+      throw new TypeError(
+        `products.products[${index}].supplier_id references unknown supplier "${product.supplier_id}"`,
+      );
+    }
+  }
+}
+
+/** Confirms the starting fleet and header crop scopes resolve to known records. */
+function assertEquipmentReferences(equipment: EquipmentCatalog): void {
+  const machineIds = new Set(equipment.machines.map((machine) => machine.id));
+  for (const [index, starting] of equipment.starting_fleet.entries()) {
+    if (!machineIds.has(starting.machine_id)) {
+      throw new TypeError(
+        `equipment.starting_fleet[${index}].machine_id references unknown machine "${starting.machine_id}"`,
+      );
+    }
+  }
+
+  const cropIds = new Set<string>(CROP_IDS);
+  for (const [index, machine] of equipment.machines.entries()) {
+    for (const cropId of machine.crop_scope) {
+      if (!cropIds.has(cropId)) {
+        throw new TypeError(
+          `equipment.machines[${index}].crop_scope references unknown crop "${cropId}"`,
+        );
+      }
+    }
+  }
+}
+
+/** Confirms parcel IDs are unique and the starting lease matches the canonical farm. */
+function assertParcelReferences(parcels: ParcelCatalog): void {
+  const ids = new Set<string>();
+  let startingAcres = 0;
+  for (const [index, parcel] of parcels.parcels.entries()) {
+    if (ids.has(parcel.id)) {
+      throw new TypeError(
+        `parcels.parcels[${index}].id duplicates parcel "${parcel.id}"`,
+      );
+    }
+    ids.add(parcel.id);
+    if (parcel.starting_lease) {
+      startingAcres += parcel.acres;
+    }
+  }
+  if (startingAcres !== 40) {
+    throw new TypeError(
+      `starting lease acres must equal 40, received ${startingAcres}`,
+    );
+  }
+}
