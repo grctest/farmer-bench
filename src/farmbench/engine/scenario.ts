@@ -4,6 +4,7 @@ import { createLedgerState, post } from './ledger.ts';
 import { assertStateInvariants } from './state/invariants.ts';
 import type {
   FarmState,
+  FieldState,
   HerdState,
   InventoryLotState,
   LandParcelState,
@@ -175,6 +176,18 @@ export function buildStartingState(catalog: LoadedCatalogBundle): FarmState {
     },
   ]);
 
+  const fields: FieldState[] = [
+    {
+      id: 'F-001',
+      parcelId: lease.id,
+      acres: 40,
+      widthM: 200,
+      lengthM: 809,
+      soilClass: lease.soil_class,
+      trafficable: true,
+    },
+  ];
+
   const state: FarmState = {
     schemaVersion: 1,
     configId: 'standard',
@@ -186,6 +199,7 @@ export function buildStartingState(catalog: LoadedCatalogBundle): FarmState {
       householdDrawCentsPerMonth: HOUSEHOLD_DRAW_CENTS_PER_MONTH,
     },
     land: { parcels },
+    fields,
     machinery: { machines },
     structures: STRUCTURES.map((structure) => ({ ...structure })),
     inventory: INVENTORY.map((lot) => ({ ...lot })),
@@ -198,6 +212,7 @@ export function buildStartingState(catalog: LoadedCatalogBundle): FarmState {
     ledger,
     notices: [],
     scheduled: [],
+    workOrders: [],
   };
 
   assertStateInvariants(state);

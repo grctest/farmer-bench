@@ -1,5 +1,6 @@
 import type { SimClock } from '../clock.ts';
 import type { LedgerState } from '../ledger.ts';
+import type { WorkOrderState } from '../scheduler/work-orders.ts';
 
 export type Tenure = 'leased' | 'owned';
 
@@ -33,6 +34,16 @@ export interface InventoryLotState {
   quantity: number;
   unit: string;
   valueCents: number;
+}
+
+export interface FieldState {
+  readonly id: string;
+  readonly parcelId: string;
+  readonly acres: number;
+  readonly widthM: number;
+  readonly lengthM: number;
+  readonly soilClass: string;
+  readonly trafficable: boolean;
 }
 
 export interface HerdState {
@@ -87,10 +98,12 @@ export interface FarmState {
   machinery: { machines: MachineState[] };
   structures: StructureState[];
   inventory: InventoryLotState[];
+  fields: FieldState[];
   livestock: HerdState[];
   obligations: ObligationState[];
   programs: ProgramState;
   ledger: LedgerState;
   notices: NoticeState[];
   scheduled: ScheduledItemState[];
+  workOrders: WorkOrderState[];
 }

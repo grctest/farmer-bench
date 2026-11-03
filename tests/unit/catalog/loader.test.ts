@@ -47,6 +47,8 @@ describe('catalog bundle loader', () => {
       parcels: loaded.parcels,
       crops: loaded.crops,
       equipment: loaded.equipment,
+      animals: loaded.animals,
+      markets: loaded.markets,
       calendar: loaded.calendar,
     };
     expect(hashCatalogBundle(reordered)).toBe(loaded.hash);

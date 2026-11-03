@@ -1,0 +1,82 @@
+import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import {
+  CANONICAL_SYSTEM_ORDER,
+  runTick,
+  type TickSystem,
+} from '../../../src/farmbench/engine/tick.ts';
+
+const catalog = await loadCatalogBundle();
+
+describe('tick orchestrator', () => {
+  test('advances the clock and runs systems in canonical order', () => {
+    const visited: string[] = [];
+    const systems: TickSystem[] = [
+      {
+        name: 'events',
+        run: (state) => {
+          visited.push('events');
+          return state;
+        },
+      },
+      {
+        name: 'scheduler',
+        run: (state) => {
+          visited.push('scheduler');
+          return state;
+        },
+      },
+      {
+        name: 'finance',
+        run: (state) => {
+          visited.push('finance');
+          return state;
+        },
+      },
+    ];
+    const state = buildStartingState(catalog);
+    const next = runTick(state, systems);
+    expect(visited).toEqual(['events', 'scheduler', 'finance']);
+    expect(next.clock).toEqual({
+      yearIndex: 0,
+      day: 1,
+      phase: 'afternoon',
+      ticks: 1,
+    });
+  });
+
+  test('rejects out-of-order, duplicate, and unknown systems', () => {
+    const state = buildStartingState(catalog);
+    const make = (name: TickSystem['name']): TickSystem => ({
+      name,
+      run: (current) => current,
+    });
+    expect(() => runTick(state, [make('finance'), make('events')])).toThrow(
+      /canonical order/,
+    );
+    expect(() => runTick(state, [make('events'), make('events')])).toThrow(
+      /duplicate/,
+    );
+    expect(() =>
+      runTick(state, [{ ...make('events'), name: 'nope' as never }]),
+    ).toThrow(/unknown/);
+  });
+
+  test('publishes the frozen 12-system order', () => {
+    expect(CANONICAL_SYSTEM_ORDER).toEqual([
+      'clock',
+      'events',
+      'scheduler',
+      'agronomy',
+      'livestock',
+      'apiary',
+      'machinery',
+      'labor',
+      'markets',
+      'finance',
+      'scoring',
+      'observation',
+    ]);
+  });
+});

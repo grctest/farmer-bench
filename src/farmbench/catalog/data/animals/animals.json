@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "animals": [
+    {
+      "id": "layer",
+      "name": "Laying hen",
+      "units": "60 starter, cap 1,500",
+      "housing": "coop + range",
+      "feed": ["layer-ration"],
+      "cycle": "~18 mo lay",
+      "products": ["eggs", "spent hens", "manure"],
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "broiler",
+      "name": "Broiler",
+      "units": "300-2,500/batch",
+      "housing": "brooder/pen",
+      "feed": ["layer-ration"],
+      "cycle": "~9 wk",
+      "products": ["meat", "litter"],
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "beef_cow_calf",
+      "name": "Beef cow-calf",
+      "units": "6-40",
+      "housing": "pasture + hay barn",
+      "feed": ["layer-ration"],
+      "cycle": "283 d gestation",
+      "products": ["calves", "cull cows", "manure"],
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "feedlot",
+      "name": "Feedlot",
+      "units": "0-60",
+      "housing": "pen",
+      "feed": ["layer-ration"],
+      "cycle": "4-6 mo",
+      "products": ["graded carcass", "manure"],
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "sheep",
+      "name": "Sheep",
+      "units": "8-80",
+      "housing": "pasture",
+      "feed": ["layer-ration"],
+      "cycle": "150 d gestation",
+      "products": ["lambs", "wool", "manure"],
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "swine",
+      "name": "Swine",
+      "units": "0-100 (0-8 sows)",
+      "housing": "confinement",
+      "feed": ["layer-ration"],
+      "cycle": "115 d gestation",
+      "products": ["pork", "manure/slurry"],
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "dairy_cow",
+      "name": "Dairy cow",
+      "units": "6-40",
+      "housing": "freestall/parlor + bulk tank",
+      "feed": ["layer-ration"],
+      "cycle": "283 d gestation, 305 d lactation, 60 d dry",
+      "products": ["milk", "calves", "cull cows", "slurry"],
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "bees",
+      "name": "Bees",
+      "units": "<=30 colonies",
+      "housing": "apiary",
+      "feed": ["sugar-syrup"],
+      "cycle": "seasonal",
+      "products": ["honey", "pollination"],
+      "provenance": { "source": "estimate", "confidence": "low" }
+    }
+  ]
+}

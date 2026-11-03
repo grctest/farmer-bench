@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "channels": [
+    {
+      "id": "spot_elevator",
+      "name": "Local elevator spot",
+      "channel_type": "elevator",
+      "crop_ids": [
+        "corn",
+        "corn_early",
+        "soybean",
+        "winter_wheat",
+        "oats",
+        "sorghum",
+        "sunflower",
+        "canola",
+        "pumpkin",
+        "dry_bean",
+        "barley",
+        "potato",
+        "sugar_beet",
+        "alfalfa",
+        "cover_mix"
+      ],
+      "delivery_slots": ["morning", "afternoon"],
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "coop_contract",
+      "name": "Cooperative marketing contract",
+      "channel_type": "coop",
+      "crop_ids": ["corn", "soybean", "winter_wheat", "sugar_beet"],
+      "delivery_slots": ["morning"],
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "direct_local",
+      "name": "Direct local buyer",
+      "channel_type": "direct",
+      "crop_ids": ["pumpkin", "potato", "sunflower"],
+      "delivery_slots": ["afternoon"],
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    }
+  ]
+}

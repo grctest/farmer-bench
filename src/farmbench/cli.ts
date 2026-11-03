@@ -118,6 +118,8 @@ async function runCatalogCommand(
             machines: bundle.equipment.machines.length,
             startingFleet: bundle.equipment.starting_fleet.length,
             parcels: bundle.parcels.parcels.length,
+            animals: bundle.animals.animals.length,
+            marketChannels: bundle.markets.channels.length,
           },
           catalogHash: bundle.hash,
         },

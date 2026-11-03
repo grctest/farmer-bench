@@ -1,10 +1,17 @@
 import { canonicalHash } from '../core/canonical.ts';
+import { loadAnimalCatalog } from './animals.ts';
 import { type CalendarCatalog, loadCalendarCatalog } from './calendar.ts';
 import { loadCropCatalog } from './crops.ts';
 import { type EquipmentCatalog, loadEquipmentCatalog } from './equipment.ts';
+import { loadMarketCatalog } from './markets.ts';
 import { loadParcelCatalog, type ParcelCatalog } from './parcels.ts';
 import { loadProductCatalog, type ProductCatalog } from './products.ts';
-import { CROP_IDS, type CropCatalog } from './schemas.ts';
+import {
+  type AnimalCatalog,
+  CROP_IDS,
+  type CropCatalog,
+  type MarketCatalog,
+} from './schemas.ts';
 
 /** All versioned catalog data needed to construct a run. */
 export interface CatalogBundle {
@@ -13,6 +20,8 @@ export interface CatalogBundle {
   readonly products: ProductCatalog;
   readonly equipment: EquipmentCatalog;
   readonly parcels: ParcelCatalog;
+  readonly animals: AnimalCatalog;
+  readonly markets: MarketCatalog;
 }
 
 /** A validated catalog bundle plus its stable content hash. */
@@ -24,19 +33,24 @@ const ROOT_CROPS = new Set<string>(['potato', 'sugar_beet']);
 
 /** Loads every shipped catalog, validates cross-references, and hashes the contents. */
 export async function loadCatalogBundle(): Promise<LoadedCatalogBundle> {
-  const [calendar, crops, products, equipment, parcels] = await Promise.all([
-    loadCalendarCatalog(),
-    loadCropCatalog(),
-    loadProductCatalog(),
-    loadEquipmentCatalog(),
-    loadParcelCatalog(),
-  ]);
+  const [calendar, crops, products, equipment, parcels, animals, markets] =
+    await Promise.all([
+      loadCalendarCatalog(),
+      loadCropCatalog(),
+      loadProductCatalog(),
+      loadEquipmentCatalog(),
+      loadParcelCatalog(),
+      loadAnimalCatalog(),
+      loadMarketCatalog(),
+    ]);
   return buildCatalogBundle({
     calendar,
     crops,
     products,
     equipment,
     parcels,
+    animals,
+    markets,
   });
 }
 
@@ -49,6 +63,8 @@ export function buildCatalogBundle(bundle: CatalogBundle): LoadedCatalogBundle {
     products: bundle.products,
     equipment: bundle.equipment,
     parcels: bundle.parcels,
+    animals: bundle.animals,
+    markets: bundle.markets,
     hash: hashCatalogBundle(bundle),
   };
 }
@@ -61,6 +77,8 @@ export function hashCatalogBundle(bundle: CatalogBundle): string {
     products: bundle.products,
     equipment: bundle.equipment,
     parcels: bundle.parcels,
+    animals: bundle.animals,
+    markets: bundle.markets,
   });
 }
 

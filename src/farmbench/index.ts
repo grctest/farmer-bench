@@ -1,3 +1,4 @@
+export { loadAnimalCatalog, parseAnimalCatalog } from './catalog/animals.ts';
 export type {
   CalendarCatalog,
   CalendarCheckpoint,
@@ -40,6 +41,7 @@ export {
   hashCatalogBundle,
   loadCatalogBundle,
 } from './catalog/loader.ts';
+export { loadMarketCatalog, parseMarketCatalog } from './catalog/markets.ts';
 export type { Parcel, ParcelCatalog } from './catalog/parcels.ts';
 export {
   loadParcelCatalog,
@@ -70,9 +72,13 @@ export {
   parseProductCategoryFile,
 } from './catalog/products.ts';
 export type {
+  AnimalCatalog,
+  AnimalDefinition,
   CropCatalog,
   CropDefinition,
   CropId,
+  MarketCatalog,
+  MarketChannel,
 } from './catalog/schemas.ts';
 export {
   CROP_IDS,
@@ -192,6 +198,15 @@ export {
   phaseWindow,
 } from './engine/clock.ts';
 export type {
+  CommandDefinition,
+  CommandExecution,
+  CommandLogEntry,
+  CommandOptions,
+  CommandPlan,
+  CommandResult,
+} from './engine/commands.ts';
+export { executeCommand } from './engine/commands.ts';
+export type {
   CreateInventoryLotEffect,
   DeltaEffect,
   Effect,
@@ -236,11 +251,63 @@ export {
   post,
   profitAndLossCents,
 } from './engine/ledger.ts';
+export type {
+  FieldGeometry,
+  OperationPhysics,
+  OperationPlan,
+} from './engine/physics.ts';
+export {
+  fuelLitres,
+  planOperation,
+  progressAcres,
+  wearHours,
+} from './engine/physics.ts';
 export { buildStartingState } from './engine/scenario.ts';
+export type {
+  CapacityResources,
+  PhaseCapacity,
+} from './engine/scheduler/capacity.ts';
+export {
+  overlapWithDaylight,
+  phaseCapacity,
+} from './engine/scheduler/capacity.ts';
+export type {
+  SchedulerResult,
+  SchedulerSystemOptions,
+} from './engine/scheduler/index.ts';
+export {
+  createSchedulerSystem,
+  postWorkOrderCosts,
+  runScheduler,
+} from './engine/scheduler/index.ts';
+export type {
+  CreateWorkOrderInput,
+  WorkOrderOperation,
+  WorkOrderState,
+  WorkOrderStatus,
+} from './engine/scheduler/work-orders.ts';
+export {
+  activateWorkOrder,
+  advanceWorkOrder,
+  boundMachineIds,
+  boundOperatorIds,
+  cancelWorkOrder,
+  completeWorkOrder,
+  createWorkOrder,
+  failWorkOrder,
+  pauseWorkOrder,
+  queueWorkOrder,
+  reserveWorkOrder,
+  resumeWorkOrder,
+  sortWorkOrders,
+  WORK_ORDER_OPERATIONS,
+  WORK_ORDER_STATUSES,
+} from './engine/scheduler/work-orders.ts';
 export { assertStateInvariants } from './engine/state/invariants.ts';
 export { openingNavCents } from './engine/state/nav.ts';
 export type {
   FarmState,
+  FieldState,
   FinanceState,
   HerdState,
   InventoryLotState,
@@ -252,6 +319,11 @@ export type {
   StructureState,
   Tenure,
 } from './engine/state/types.ts';
+export type { TickSystem, TickSystemName } from './engine/tick.ts';
+export {
+  CANONICAL_SYSTEM_ORDER,
+  runTick,
+} from './engine/tick.ts';
 export type { LogContext, LoggerOptions, StructuredLogger } from './logging.ts';
 export { createLogger } from './logging.ts';
 export type { RunIdentity, RunLock } from './persistence/run-directory.ts';
@@ -260,6 +332,8 @@ export {
   createRunDirectory,
   runDirectoryPath,
 } from './persistence/run-directory.ts';
+export type { RunMeta, RunStore } from './persistence/run-store.ts';
+export { openRunStore } from './persistence/run-store.ts';
 export type {
   FarmBenchEnvironment,
   FarmBenchSettings,

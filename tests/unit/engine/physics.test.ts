@@ -1,0 +1,69 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  fuelLitres,
+  planOperation,
+  progressAcres,
+  wearHours,
+} from '../../../src/farmbench/engine/physics.ts';
+
+const field = { acres: 160, widthM: 402.3, lengthM: 1_610 };
+
+describe('field-operation physics', () => {
+  test('matches the canonical 24 §6.2 reference examples', () => {
+    const planter6 = planOperation(field, {
+      implementWidthM: 6,
+      speedKmh: 6,
+      baseEfficiency: 0.8,
+    });
+    expect(planter6.areaRateHaH).toBeCloseTo(2.88, 6);
+    expect(planter6.areaRateAcH).toBeCloseTo(7.12, 2);
+    expect(planter6.timeHours).toBeCloseTo(22.48, 2);
+
+    const planter12 = planOperation(field, {
+      implementWidthM: 12,
+      speedKmh: 6,
+      baseEfficiency: 0.8,
+    });
+    expect(planter12.areaRateHaH).toBeCloseTo(5.76, 6);
+    expect(planter12.timeHours).toBeCloseTo(11.24, 2);
+
+    const chisel12 = planOperation(field, {
+      implementWidthM: 12,
+      speedKmh: 8,
+      baseEfficiency: 0.75,
+    });
+    expect(chisel12.areaRateHaH).toBeCloseTo(7.2, 6);
+    expect(chisel12.timeHours).toBeCloseTo(8.99, 2);
+  });
+
+  test('counts one-way passes and applies night efficiency', () => {
+    const day = planOperation(field, {
+      implementWidthM: 6,
+      speedKmh: 6,
+      baseEfficiency: 0.8,
+    });
+    const night = planOperation(field, {
+      implementWidthM: 6,
+      speedKmh: 6,
+      baseEfficiency: 0.8,
+      night: true,
+    });
+    expect(day.passes).toBe(68);
+    expect(night.fieldEfficiency).toBeCloseTo(0.68, 6);
+    expect(night.timeHours).toBeGreaterThan(day.timeHours);
+  });
+
+  test('derives fuel, wear, and progress', () => {
+    const plan = planOperation(field, {
+      implementWidthM: 12,
+      speedKmh: 8,
+      baseEfficiency: 0.75,
+    });
+    expect(fuelLitres(plan, 20, 1.2)).toBeCloseTo(215.83, 1);
+    expect(wearHours(plan, 1)).toBeCloseTo(plan.timeHours, 6);
+    expect(progressAcres(plan, 2, 160)).toBeCloseTo(
+      Math.min(160, 2 * plan.areaRateAcH),
+      6,
+    );
+  });
+});

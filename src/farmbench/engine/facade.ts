@@ -1,11 +1,11 @@
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { loadCatalogBundle } from '../catalog/loader.ts';
 import { canonicalHash } from '../core/canonical.ts';
-import { advancePhase } from './clock.ts';
 import { buildStartingState } from './scenario.ts';
 import { assertStateInvariants } from './state/invariants.ts';
 import { openingNavCents } from './state/nav.ts';
 import type { FarmState } from './state/types.ts';
+import { runTick } from './tick.ts';
 
 export interface CreateRunOptions {
   seed: string;
@@ -37,12 +37,7 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
 /** Advances one phase-end tick. Systems are added milestone by milestone. */
 export function endPhase(run: FarmRun): FarmRun {
   assertStateInvariants(run.state);
-  const state: FarmState = {
-    ...run.state,
-    clock: advancePhase(run.state.clock),
-  };
-  assertStateInvariants(state);
-  return { ...run, state };
+  return { ...run, state: runTick(run.state) };
 }
 
 /** Returns the canonical hash and NAV for the current state. */

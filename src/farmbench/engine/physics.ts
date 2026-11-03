@@ -1,0 +1,98 @@
+export interface FieldGeometry {
+  readonly acres: number;
+  readonly widthM: number;
+  readonly lengthM: number;
+}
+
+export interface OperationPhysics {
+  readonly implementWidthM: number;
+  readonly speedKmh: number;
+  readonly baseEfficiency: number;
+  readonly shapeFactor?: number;
+  readonly obstacleFactor?: number;
+  readonly headlandTurnLengthKm?: number;
+  readonly night?: boolean;
+}
+
+export interface OperationPlan {
+  readonly passes: number;
+  readonly distanceKm: number;
+  readonly fieldEfficiency: number;
+  readonly areaRateHaH: number;
+  readonly areaRateAcH: number;
+  readonly timeHours: number;
+}
+
+const ACRES_PER_HECTARE = 2.4710538147;
+
+/** Computes pass geometry, area rate, and time from 24 §6.1. */
+export function planOperation(
+  field: FieldGeometry,
+  operation: OperationPhysics,
+): OperationPlan {
+  if (
+    field.acres <= 0 ||
+    field.widthM <= 0 ||
+    field.lengthM <= 0 ||
+    operation.implementWidthM <= 0 ||
+    operation.speedKmh <= 0 ||
+    operation.baseEfficiency <= 0 ||
+    operation.baseEfficiency > 1
+  ) {
+    throw new RangeError('field and operation geometry must be positive');
+  }
+
+  const passes = Math.ceil(field.widthM / operation.implementWidthM);
+  const fieldLengthKm = field.lengthM / 1_000;
+  const headlandTurnLengthKm = operation.headlandTurnLengthKm ?? 0.02;
+  const distanceKm =
+    passes * fieldLengthKm + (passes - 1) * headlandTurnLengthKm;
+  const efficiency =
+    operation.baseEfficiency *
+    (operation.shapeFactor ?? 1) *
+    (operation.obstacleFactor ?? 1) *
+    (operation.night === true ? 0.85 : 1);
+  const areaRateHaH =
+    (operation.implementWidthM * operation.speedKmh * efficiency) / 10;
+  const areaHa = field.acres / ACRES_PER_HECTARE;
+  return {
+    passes,
+    distanceKm,
+    fieldEfficiency: efficiency,
+    areaRateHaH,
+    areaRateAcH: areaRateHaH * ACRES_PER_HECTARE,
+    timeHours: areaHa / areaRateHaH,
+  };
+}
+
+/** Computes field-work fuel from time, burn rate, and load. */
+export function fuelLitres(
+  plan: OperationPlan,
+  fuelLitresPerHour: number,
+  loadFactor = 1,
+): number {
+  if (fuelLitresPerHour < 0 || loadFactor < 0) {
+    throw new RangeError('fuel rate and load factor must be non-negative');
+  }
+  return plan.timeHours * fuelLitresPerHour * loadFactor;
+}
+
+/** Computes engine wear hours from time and a wear factor. */
+export function wearHours(plan: OperationPlan, wearFactor = 1): number {
+  if (wearFactor < 0) {
+    throw new RangeError('wear factor must be non-negative');
+  }
+  return plan.timeHours * wearFactor;
+}
+
+/** Advances work progress by available field hours. */
+export function progressAcres(
+  plan: OperationPlan,
+  hours: number,
+  acres: number,
+): number {
+  if (hours < 0 || acres <= 0) {
+    throw new RangeError('hours and acres must be positive');
+  }
+  return Math.min(acres, hours * plan.areaRateAcH);
+}

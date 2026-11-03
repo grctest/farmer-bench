@@ -1,5 +1,10 @@
 import { PHASES } from '../clock.ts';
 import { accountBalanceCents, assertLedgerBalanced } from '../ledger.ts';
+import {
+  boundMachineIds,
+  boundOperatorIds,
+  WORK_ORDER_STATUSES,
+} from '../scheduler/work-orders.ts';
 import type { FarmState } from './types.ts';
 
 /** Rejects state that violates the cheap invariants checked at every phase boundary. */
@@ -12,6 +17,29 @@ export function assertStateInvariants(state: FarmState): void {
   assertNonNegative(state);
   assertConditions(state);
   assertLedger(state);
+  assertWorkOrders(state);
+}
+
+function assertWorkOrders(state: FarmState): void {
+  for (const order of state.workOrders) {
+    if (!WORK_ORDER_STATUSES.includes(order.status)) {
+      throw new TypeError(`work order ${order.id} has an invalid status`);
+    }
+    if (order.progressPct < 0 || order.progressPct > 100) {
+      throw new TypeError(`work order ${order.id} progress must be 0..100`);
+    }
+    if (order.acres <= 0) {
+      throw new TypeError(`work order ${order.id} acres must be positive`);
+    }
+    if (
+      (order.status === 'active' || order.status === 'reserved') &&
+      (order.machineId === null || order.operatorId === null)
+    ) {
+      throw new TypeError(
+        `work order ${order.id} must bind a machine and operator`,
+      );
+    }
+  }
 }
 
 function assertLedger(state: FarmState): void {
@@ -70,6 +98,16 @@ function assertUniqueIds(state: FarmState): void {
     state.scheduled.map((item) => item.id),
     'scheduled item',
   );
+  assertUnique(
+    state.workOrders.map((order) => order.id),
+    'work order',
+  );
+  assertUnique(
+    state.fields.map((field) => field.id),
+    'field',
+  );
+  assertUnique(boundMachineIds(state.workOrders), 'bound machine');
+  assertUnique(boundOperatorIds(state.workOrders), 'bound operator');
 }
 
 function assertUnique(values: string[], label: string): void {
@@ -94,6 +132,9 @@ function assertNonNegative(state: FarmState): void {
     ...state.ledger.accounts.map((account) => account.debitsCents),
     ...state.ledger.accounts.map((account) => account.creditsCents),
     ...state.scheduled.map((item) => item.dueDay),
+    ...state.workOrders.map((order) => order.createdTick),
+    ...state.workOrders.map((order) => order.acres),
+    ...state.fields.map((field) => field.acres),
   ];
   if (values.some((value) => !Number.isSafeInteger(value) || value < 0)) {
     throw new TypeError('state contains a negative or unsafe quantity');

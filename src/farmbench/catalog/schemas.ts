@@ -240,3 +240,59 @@ export const CropCatalogSchema = Type.Object(
 
 export type CropCatalog = Static<typeof CropCatalogSchema>;
 export type CropDefinition = Static<typeof CropDefinitionSchema>;
+
+const AnimalSourceSchema = ProvenanceSchema;
+
+export const AnimalDefinitionSchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1 }),
+    name: Type.String({ minLength: 1 }),
+    units: Type.String({ minLength: 1 }),
+    housing: Type.String({ minLength: 1 }),
+    feed: Type.Array(Type.String({ minLength: 1 })),
+    cycle: Type.String({ minLength: 1 }),
+    products: Type.Array(Type.String({ minLength: 1 })),
+    provenance: AnimalSourceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export const AnimalCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    animals: Type.Array(AnimalDefinitionSchema, { minItems: 1 }),
+  },
+  { additionalProperties: false },
+);
+
+export type AnimalCatalog = Static<typeof AnimalCatalogSchema>;
+export type AnimalDefinition = Static<typeof AnimalDefinitionSchema>;
+
+export const MarketChannelSchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1 }),
+    name: Type.String({ minLength: 1 }),
+    channel_type: Type.Union([
+      Type.Literal('spot'),
+      Type.Literal('coop'),
+      Type.Literal('contract'),
+      Type.Literal('elevator'),
+      Type.Literal('direct'),
+    ]),
+    crop_ids: Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }),
+    delivery_slots: Type.Array(Type.String({ minLength: 1 })),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export const MarketCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    channels: Type.Array(MarketChannelSchema, { minItems: 1 }),
+  },
+  { additionalProperties: false },
+);
+
+export type MarketCatalog = Static<typeof MarketCatalogSchema>;
+export type MarketChannel = Static<typeof MarketChannelSchema>;
