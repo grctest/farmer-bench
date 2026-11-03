@@ -31,8 +31,8 @@
 
 ### A. Determinism tests (CI, every PR)
 
-1. Golden-seed hash chain test (12 §6): identical checkpoints for fixed seeds.
-2. Cross-platform check: Linux CI vs. macOS dev — same hashes (watch float iteration order; canonical ordering).
+1. Golden-seed snapshot test (12 §6): identical phase snapshots for repeated fixed-seed runs on the same recorded test runtime.
+2. Runtime record check: the run archive records the Bun/TypeScript/runtime/platform identity used to produce its snapshots; cross-CPU hash equality is not a gate.
 3. Observation-leakage test: agent-visible responses contain no raw RNG state or unrevealed future draws.
 
 ### B. Internal calibration tests (before comparative evaluation)
@@ -41,7 +41,7 @@
 |---|---|
 | No dominant seed | `survivalist` median NAV 1.05–1.25 × opening NAV on `standard` seeds; bankruptcy <10% |
 | Event frequency | Severe weather 4–6/yr; pest outbreak 1–3/yr; disease 0.5–2/yr; market shock 1–2/yr; equipment failure 2–5/yr; fire/theft 0.05–0.2/yr |
-| Scenario coverage | Internal multi-seed calibration covers declared weather/market distributions; this is separate from the single-seed leaderboard |
+| Scenario coverage | Internal multi-seed calibration covers declared weather/market distributions; this is separate from the official committed seed-set leaderboard |
 | Risk exists | `greedy_leveraged` bankrupts on >60% of stress seeds |
 | Inaction loses | `noop_loop` NAV strictly below `survivalist` median on every seed |
 | Oracle ceiling | `oracle_partial` beats `survivalist` by +10–30% median |
@@ -49,10 +49,10 @@
 | Crop calibration | Within ±15% of USDA/Iowa reference for each crop |
 | Insurance calibration | Loss ratio ~0.85; average subsidy ~62% |
 
-### C. Agent-side robustness tests (harness)
+### C. Inference-runner robustness tests
 
 - **Invalid-call flood:** schema changes never crash engine; errors always structured.
-- **Stall handling:** an agent that never calls `end_phase` or cannot continue is recorded as an explicit agent failure with its last valid state; provider/harness faults are classified separately.
+- **Inference response handling:** no fixed wall-clock deadline or automatic retry; explicit `end_phase` is the wait/pass signal, no-action responses close the phase when rounds remain, and operator interruption of a hung request is recorded as a failed incomplete run from durable request records.
 - **JSON sanitization policy:** format may be repaired; decisions never modified; **published note required** on leaderboard if sanitization was needed.
 
 ### D. Reproducibility audit (quarterly)
@@ -61,7 +61,7 @@ Replay published runs from artifacts (12 §7) → hash verify → spot-check lea
 
 ### E. Contamination watch
 
-- Simulation source and rules are public; official season seeds and provider credentials remain operator-controlled. The tool boundary, not seed secrecy alone, protects the evaluation execution.
+- Simulation source and rules are public; official season seed sets and provider credentials remain operator-controlled. The runner gives models only the registered tool schemas and results; seed secrecy alone does not protect evaluation.
 - Ensure agent-visible observations never include raw RNG state or unrevealed future draws.
 - Record any permitted external tools or computation explicitly in the evaluation protocol.
 
@@ -72,10 +72,10 @@ Replay published runs from artifacts (12 §7) → hash verify → spot-check lea
 | Item | Estimate |
 |---|---|
 | Engine time per run | Measure against the selected multi-year horizon; lifecycle-driver sweeps should be reproducible and tractable |
-| Agent cost per run | Dominated by agent context and provider use; report actual tokens, API cost, and wall time without a benchmark-imposed token or cost cap |
-| Official runs × models | One valid season-seed run per model; separately budget internal calibration and regression runs |
-| Parallelism | Fully parallel across runs; SQLite per-run file |
-| Play UI | Human runs unbounded, same container |
+| Inference cost per run | Report provider-billed cost and token usage where available; for local Ollama record runtime, hardware, elapsed time, and token counts when exposed/derivable. No benchmark-imposed token or cost cap |
+| Official runs × models | N runs (default 5, odd; fixed after the pilot) per model on the season seed set; separately budget internal calibration and regression runs. Calibration and variance work use the short-slice tier (23 §2d). Failed runs are not restarted, which also removes restart cost |
+| Parallelism | Bounded per provider and hardware: remote OpenRouter requests respect provider quotas; local Ollama runs default to hardware-safe concurrency; SQLite per-run files |
+| Play mode | Optional local CLI scripted/human interaction; no shared service is required |
 
 If cost is prohibitive, reduce the number of models evaluated concurrently or conduct a declared pilot; do not silently cap/truncate an agent run or treat an agent-side stop as successful completion.
 
@@ -117,11 +117,11 @@ Full candidate list, sizing, dependencies and promotion criteria live in [16-har
 | # | Question | Default if unresolved |
 |---|---|---|
 | 1 | Starter herd: 60 layers included? | Yes — teaches the per-tick feed clock early |
-| 2 | Rounds/phase: 6 confirmed? | 6, revisited after first 3-model pilot cost read |
+| 2 | Rounds/phase: 6 confirmed? | Proposed 5/4/4 + 3 reflection (16/day max), adaptive sleep/wake and quiet-pass (03 §2, §5); revisit after first 3-model pilot using observed p95 rounds per phase on non-quiet days and measured tokens per layer (03 §6.4) |
 | 3 | Winter wheat (harvests next year): include as an option-value lesson? | Include and carry the standing crop through Day 365; value it conservatively at initial scoring and preserve it in the save state |
 | 4 | Hiring wage-bid mechanic | Include (small) |
 | 5 | Lease terms: fixed multi-year vs annual | Annual auto-renew |
-| 6 | Official leaderboard runs per model | One valid run on the common season seed; internal calibration sweeps are separate from leaderboard runs |
+| 6 | Official leaderboard runs per model | N runs (default 5, odd) on the season seed set; median by terminal NAV; failed runs scored at stop point; no restarts. N frozen after the pilot |
 | 7 | Insurance: county-level trigger simplification acceptable? | County-level in the current design; evaluate field-level fidelity as a later extension |
 | 8 | Should forecasts extend to 14d with low confidence? | Keep 7d hard cap |
 | 9 | Livestock product sales: processor-default confirmed? | Yes, cold-storage premium path as upgrade |
@@ -132,7 +132,7 @@ Full candidate list, sizing, dependencies and promotion criteria live in [16-har
 | 14 | Alfalfa harvest: single `harvest_field` cut vs full cut/ted/rake/bale chain? | Single cut → hay tons in the current design; multi-step chain may be considered later |
 | 15 | Straw: auto-collected grain byproduct vs explicit `bale_straw` order? | Explicit order (baler binding + time tradeoffs are the lesson) |
 | 16 | Replant/insurance covered-crop list per plan | Published per insurance plan SKU (13 §2a cross-check) |
-| 17 | Backend Knowledge Base/context cap or truncation? | None. The agent manages its context; inability to continue is recorded as an explicit agent failure |
+| 17 | Backend memory/context cap or truncation? | No benchmark-imposed token budget or silent truncation. The selected model/runtime context window is the limit; discover and record it where possible. Daily prompts use the complete structured memory state plus compact relevant context; full history is retrieved on demand; context overflow is recorded explicitly |
 | 18 | Income tax: simple year-end charge or out of scope? | Include a simple charge; document the formula (08 §6) |
 | 19 | Livestock water as a full tracked input? | Yes — water reserve/quality/freezing (05 §3) |
 | 20 | Grain tank + unloading in the planned system? | Yes — otherwise harvest logistics is not simulated (07 §4) |
@@ -140,7 +140,7 @@ Full candidate list, sizing, dependencies and promotion criteria live in [16-har
 | 22 | Live-animal auction/direct channel in the planned system? | Yes, alongside processor; commission/shrink/transport (05 §6, 07 §5) |
 | 23 | Equipment buy/lease/sell in the planned system? | Yes — capital allocation is otherwise rhetorical (09 §3) |
 | 24 | Source/seed publication and execution boundary? | Open-source simulation; operator-held season seed and credentials; official agents access only the published tool interface |
-| 25 | Statistical protocol and run count? | One common season seed and one valid run per model; report a season-specific leaderboard, not a statistical generalization |
+| 25 | Statistical protocol and run count? | N runs per model (default 5, odd) on a committed season seed set; median run by terminal NAV with min/max; failed runs scored at stop point; N frozen after pilot cost/variance evidence |
 | 26 | Soil test uncertainty vs. exact `get_soil_report`? | Free coarse estimate + paid lab test (04 §2) |
 | 27 | Weekend/holiday service calendar? | Track weekday; publish service hours; no Sunday elevator assumption (01, 10 §4) |
 | 28 | Field-shape/obstacle data per parcel? | Yes — cheap realism, big effect on work-order time (04 §5) |
@@ -154,12 +154,12 @@ Full candidate list, sizing, dependencies and promotion criteria live in [16-har
 | 36 | Fixed 365-day calendar, no Feb 29 | Yes (01) |
 | 37 | Which future-extension data-model hooks are useful now? | The ten fields in 16 §13 (fields only, no mechanics), subject to avoiding speculative complexity |
 | 38 | Engine RNG: counter-based blake2b streams vs stateful PRNG | Counter-based (17 §4.4, D1) |
-| 39 | Harness context policy | No backend context cap, truncation, or summarization; agent-managed context and explicit failure reporting (17 §8) |
-| 40 | Python version and dependency manager | Select the latest stable Python and dependency tooling when implementation begins (17 §1) |
+| 39 | Harness context policy | Fresh daily conversation with complete structured memory state and compact relevant briefing; full history is filterable/paginated on demand; use the model/runtime context window, discover it where possible and never silently truncate (03 §6, 17 §8) |
+| 40 | Runtime and package manager | Resolved: use Bun with TypeScript, pinned runtime/tooling and committed `bun.lock` (17 §1) |
 | 41 | Insurance fidelity | RP/YP/SCO with APH, final planting dates, prevented planting and notice clocks (08 §4); subsidy and premium figures to be verified against RMA (18 M2-14) |
 | 42 | Tax fidelity | Cash-basis timing, estimated payments, prepay/deferral and Section 179 only; no full return (08 §6) |
 | 43 | Crop-share leases | Included in the planned system alongside fixed cash and flex leases (08 §2) |
-| 44 | Realities register governance | 19 is the master list; CI matrix `scripts/realities_matrix.py` fails on empty cells (18 M8-11) |
+| 44 | Realities register governance | 19 is the master list; CI matrix `scripts/realities_matrix.ts` fails on empty cells (18 M8-11) |
 | 45 | Ancillary income scope | Off-farm work, custom work and rentals are in the planned system with per-phase caps (08 §5) |
 | 46 | Upkeep ledger fidelity | Deferral and debt model in the planned system (09 §10); chore-level hours are rolled into a reserve |
 | 47 | Programme catalog breadth | Extended catalog (08 §5 A–F) in the planned system; all figures `estimate` until sourced |
@@ -178,17 +178,17 @@ Full candidate list, sizing, dependencies and promotion criteria live in [16-har
 | 60 | Paused-order carry-over | Orders persist across days; operator released nightly, machine held 5 days, re-validated before resume, auto-cancel at 21 days (09 §2) |
 | 61 | Exploit defence | Engine constraints first; exploit-bot CI suite and plausibility monitor in 20; `null`/`cash_out` release-validation baselines (not leaderboard) |
 | 62 | Scenario families | Defined in 21 as config bundles (probabilities and start position only; never rules or scoring); initial leaderboard uses `standard`; other families support internal calibration and optional separate research |
-| 63 | Diagnostics | Preserve replayable events and decisions; optional summaries are post-run only and never affect NAV (22) |
+| 63 | Diagnostics | Preserve recorded events and decisions as post-run analysis data; optional summaries are post-run only and never affect NAV (22) |
 | 64 | Document size policy | A doc over ~45 KB is split at a section boundary into a new numbered doc, leaving a stub heading with a pointer so existing `NN §N` references stay valid. 08 §4–5 (insurance, programmes) is the first candidate |
-| 65 | Context policy | Fresh conversation per day (system prompt + complete KB + briefing + current-day transcript); no backend truncation or token budget (17 §8) |
+| 65 | Context policy | Fresh conversation per day with the complete structured memory state, compact current-state briefing and current-day transcript; discover/record model context windows where available, never silently truncate (03 §6, 17 §8) |
 | 66 | Units | GDD in °C-days; engine stores SI, displays US-customary for USDA/Iowa State continuity; seeds metered in real agronomic units (13 §2c), fs25 litres are provenance only |
 | 67 | Failed calls | Free of game cost, use rounds; third identical failing call in a phase is locked with `LIMIT_REACHED` (03 §5) |
 | 68 | Docs lint | Cross-references, calendar day pairs, counts and task IDs are checked by CI (18 M11-09) |
-| 69 | Evaluation protocol | One 365-day run per model on the common operator-held season seed; retain attempts and distinguish agent failures from infrastructure faults (23 §2a) |
-| 70 | Ranking | Order completed/bankrupt runs by terminal farm net worth; display agent stalls/crashes as visible unranked failures (23 §2b) |
-| 71 | Run attestation | Hash-chained bundle with replay verification; only operator-run entries are ranked; third-party bundles shown unverified (23 §3) |
-| 72 | Publication gate | Pass deterministic fairness, replay, scoring, calibration, exploit, and tool-boundary checks V1–V9 before publishing a season (23 §5) |
-| 73 | Errata | Score-affecting bugs and exploits require preserved prior evidence, documented corrections, and replay or reruns as appropriate (23 §6) |
+| 69 | Evaluation protocol | 365-day horizon; N runs per model on a committed operator-held season seed set (default 5, frozen after pilot); no restarts or resumes; provider failures and interrupted runs are scored at the stop point (23 §2a) |
+| 70 | Ranking | Order completed/bankrupt runs by terminal farm net worth; exact ties share rank; display agent and provider failures as visible failed outcomes (23 §2b) |
+| 71 | Run attestation | Per-model, per-run archive with manifest/checksum verification; only operator-run entries are ranked; third-party bundles shown unverified (23 §3) |
+| 72 | Publication gate | Pass fairness, artifact integrity, scoring, calibration, exploit, and tool-boundary checks V1–V9 before publishing a season (23 §5) |
+| 73 | Errata | Score-affecting bugs and exploits require preserved prior evidence, documented corrections, and new runs under corrected rules where needed (23 §6) |
 
 ---
 
@@ -254,7 +254,7 @@ Acceptance list for the engine. Each row must have a tool, a phase path, a time/
 - [ ] Soil test; lime; manure; drainage repair
 - [ ] Winterize water, barns, equipment, fuel
 - [ ] Review insurance claims, grants, taxes, obligations
-- [ ] Update Knowledge Base with next-year plan
+- [ ] Update memory state (`plans`, `commitments`) with next-year plan
 
 ### Winter
 - [ ] Feed hay/silage; water; monitor cold stress
@@ -296,13 +296,14 @@ Acceptance list for the engine. Each row must have a tool, a phase path, a time/
 - [x] Tool-catalog gap closure: `weed_field`, `roll_field`, `mulch_field`, `pick_stones`, `bale_straw` added to 03; WorkOrder operation enum expanded (02 §8); weed/weed-implements/forage-cutter rows in 13 §4; straw loop wired (04 → 05 → 13); forward-contract shortfall penalty quantified (07).
 - [x] Gap-analysis pass: action-surface audit, phase operating budget, winter/daylight, grain logistics, livestock water/manure/marketing, labour hours, NAV completeness, anti-overfitting (folded into 01–13; the standalone audit doc was retired).
 - [x] Realism addenda: owner-operator worker, household draw, macro rates/index coupling, compliance filings, counterparty standing, seed quality/population/traits, spatially patchy weather, wildlife/fire/theft events, `dry_run`, `get_advice`, fixed 365-day calendar, root crops + barley in the planned system (13 §2).
-- [ ] Stakeholder read-through of all docs; resolve Open Questions Backlog defaults (§5).
-- [ ] **Action-completeness sign-off:** every checklist row in §6 maps to a tool and a mechanic; no referenced-but-missing tools remain.
+- [x] Internal stakeholder read-through and action/catalogue consistency review completed; this is the design-team sign-off, not external domain-expert validation.
+- [x] **Action-completeness review:** checklist rows were crosswalked to tools/mechanics; livestock water control and explicit worker scheduling were added. Executable verification remains a CI gate when implementation exists.
 - [ ] **Capacity/queue prototype:** prove phase budgets, task queues and work-order bindings can be simulated without double-booking.
 - [ ] **Winter dry-run:** run a Noop/survivalist driver through Dec–Feb and confirm the farm has meaningful, non-dead winter decisions.
 - [ ] **Harvest-logistics dry-run:** prove a combine + truck cycle can complete without teleporting grain.
-- [ ] Sign-off that catalogs' flavor numbers "feel right" (spot-check against real USDA-ish ranges).
-- [ ] Then: begin engine skeleton per 12 §10 implementation order.
+- [x] Internal catalog review: scalar tuning values use explicit point estimates; fixed FS25 values remain point values and genuine physical/operating windows remain ranges. Source and uncertainty notes are retained where estimates are provisional.
+- [ ] External agronomy, livestock, finance and machinery review; record reviewer scope/findings before the first official season.
+- [ ] Then: begin engine skeleton per 12 §10 implementation order. Capacity/queue, winter and harvest-logistics prototypes are implementation-stage gates, not planning-document sign-offs.
 
 ---
 

@@ -16,16 +16,18 @@ The engine stores SI and fixed-point values. Tool schemas and observations use t
 
 | Dimension | Internal representation | Notes |
 |---|---|---|
-| Money | `int` cents (USD) | All postings round half-even at the posting boundary; no floats in the ledger |
-| Mass (inventory) | `int` grams | Yields are computed as floats, rounded **once** at transfer into inventory |
-| Area | `int` square metres | Acres/hectares are display conversions |
-| Volume (liquid) | `int` millilitres | Fuel, milk, chemicals |
-| Distance | `int` metres | Work-order distance; display km |
-| Time | `int` sim minutes since run start; `(year_index, day, phase, tick)` for calendar | No wall clock in engine paths |
-| Temperature | `float` °C | Display °F where a source uses it |
-| GDD | `float` °C-days, base temperature per crop | Never store °F-days |
-| Biophysical state | `float` (IEEE-754 double) | Hashed via exact `repr`; pinned image |
-| Prices | `int` cents per canonical base unit (bu, lb, cwt, t, head, L) at contract boundary | Model internals may use float |
+| Money | Safe-integer TypeScript `number` cents (USD) | Exact scaled-integer arithmetic; all postings round half-even at the boundary; no fractional values in the ledger |
+| Mass (inventory) | Safe-integer `number` grams | Yields are computed as binary64 numbers, rounded **once** at transfer into inventory |
+| Area | Safe-integer `number` square metres | Acres/hectares are display conversions |
+| Volume (liquid) | Safe-integer `number` millilitres | Fuel, milk, chemicals |
+| Distance | Safe-integer `number` metres | Work-order distance; display km |
+| Time | Safe-integer `number` simulation minutes since run start; `(year_index, day, phase, tick)` for calendar | No host wall clock in engine paths |
+| Temperature | Binary64 `number` °C | Display °F where a source uses it |
+| GDD | Binary64 `number` °C-days, base temperature per crop | Never store °F-days |
+| Biophysical state | Binary64 `number` (IEEE-754 double) | Serialized with the versioned canonical JSON number format; runtime is recorded, with no cross-CPU bit-identity promise |
+| Prices | Safe-integer `number` cents per canonical base unit (bu, lb, cwt, t, head, L) at contract boundary | Model internals may use binary64 `number` |
+
+Safe-integer ranges are checked before mutation and persistence. Financial rates use exact scaled-integer arithmetic (with transient `BigInt` intermediates where needed); `BigInt` is encoded as a canonical decimal string if ever persisted.
 
 ### 1.2 Agent-facing canonical units
 
@@ -65,11 +67,11 @@ One canonical unit per dimension. Tools never accept ambiguous units such as "to
 
 ### 1.4 Rounding rules
 
-- Money: integer cents; half-even at posting; allocation never loses cents.
-- Inventory mass: integer grams; transfer rounding once; display rounds to the published precision.
-- Yields: compute in float, round once at harvest-to-inventory.
-- Prices: integer cents per canonical unit at contract; internal price models may use float.
-- Hash: canonical JSON, sorted keys, exact float `repr`, no NaN/Inf, integer money.
+- Money: safe-integer `number` cents; half-even at posting; allocation never loses cents. Use exact scaled-integer arithmetic and transient `BigInt` where necessary; never use `Math.round` for financial postings.
+- Inventory mass: safe-integer `number` grams; transfer rounding once; display rounds to the published precision.
+- Yields: compute in binary64 `number`, round once at harvest-to-inventory.
+- Prices: safe-integer `number` cents per canonical unit at contract; internal price models may use binary64 `number`.
+- Hash: versioned canonical JSON with sorted object keys, stable sorted encodings for `Map`/`Set`, ECMAScript shortest round-trippable number strings, no `NaN`/infinities, normalize `-0` to `0`, and safe-integer money.
 
 ---
 
@@ -81,6 +83,7 @@ One canonical unit per dimension. Tools never accept ambiguous units such as "to
 - Four phases per day: Morning 06:00–12:00, Afternoon 12:00–17:00, Evening 17:00–21:00, Night 21:00–06:00.
 - Three interactive phases (M/A/E) plus a non-interactive Night tick. The world ticks at the end of **every** phase, including Night: 1,460 ticks per crop year.
 - Weekday advances by one per day; crop-year Day 1 is Monday only for `year_index = 0`; later years advance by 365 weekdays.
+- Daylight for the standard 42°N farm uses the no-leap day-of-year and the deterministic solar-declination approximation `δ = 23.44° sin(2π(n − 81)/365)`, `hours = 24 acos(−tan(42°) tan(δ))/π`; clamp the `acos` input to `[-1, 1]`. It models the solar centre and excludes refraction.
 
 ### 2.2 Authoritative tick order
 
@@ -120,7 +123,7 @@ TICK at end of phase p (Morning / Afternoon / Evening / Night):
     - fixed costs and daily interest post at the Night tick only
     - bankruptcy checks after postings
 11. Scoring snapshot and invariants
-12. Observation build/delta, checkpoint, day log
+12. Observation build/delta, phase snapshot, day log
 ```
 
 **Rationale for weather before scheduler:** a tick resolves the window that just happened. Work orders in that window must see that window's trafficability, not the previous tick's. A work order started in the Morning is evaluated at the Morning tick using Morning weather; it then continues into the Afternoon tick using Afternoon weather.
@@ -156,10 +159,11 @@ Rules:
 
 ### 2.4 Session and action budgets
 
-- Interactive phases: ≤6 rounds each; Reflection: ≤5 rounds; max 23 rounds/day.
-- Max rounds per 365-day run = 23 × 365 = **8,395** (the earlier 6,050 estimate was arithmetic error; 6,050 ≈ 16.6 rounds/day).
-- Quiet-day floor = 3 `end_phase` + 1 `end_day` = 4 rounds.
-- Per-round call cap: 12 calls (provisional; freeze after pilot).
+- Interactive phases: Morning ≤5 rounds, Afternoon ≤4, Evening ≤4; Reflection ≤3; max 16 rounds/day (provisional; freeze after pilot, 03 §5).
+- Max rounds per 365-day run = 16 × 365 = **5,840** (previous 6/6/6/5 design: 8,395). Expected use is far lower because of adaptive phases (03 §2.1–2.2): a quiet day is 2–3 rounds.
+- Adaptive phases: `end_phase` accepts `wake` (`auto`/`afternoon`/`evening`/`next_morning`), `wake_in_days` (1–30, engine simulates skipped days without the agent), `interrupt` (`critical`/`none`) and `reflect`. A deterministic quiet-pass skips Afternoon when nothing is running or due; published public-state wake triggers end single-phase sleeps early, and only critical events end a multi-day sleep unless `interrupt="none"` (03 §2.1). Reflection is skipped on quiet days (03 §2.2).
+- Quiet-day floor = Morning `end_phase` + Evening `end_phase` (+ no reflection) = 2 rounds; with reflection 3.
+- Per-round call cap: 12 calls, each with up to 25 `items[]` (provisional; freeze after pilot). Same-domain operations are batched in one call (03 §1.1, §4.0).
 - Physical tasks reserve crew/machine/truck/field hours; over-budget tasks return `QUEUED` with an estimated start tick.
 - Failed calls cost no game resources but consume a round; the third identical failing call in a phase returns `LIMIT_REACHED`.
 
@@ -173,7 +177,7 @@ Typed string IDs: `F-###` field, `M-###` machine, `I-###` implement/header, `W-#
 
 ### 3.2 Crop registry (15 entries, no reductions)
 
-All crops remain in scope. `corn_early` is a management variant of corn, not a separate species; `cover_mix` is a non-harvested cover. The registry is the single source for `crops.json`.
+All crops remain in scope. `corn_early` is a management variant of corn, not a separate species; `cover_mix` is a non-harvested cover. Each crop's canonical definition is stored in `catalog/data/crops/{crop_id}.json`; the filename must match its `id`.
 
 | `crop_id` | Class | Lifecycle | Pollination sensitivity | Row crop | Stubble crop | Notes |
 |---|---|---|---|---:|---|---|
@@ -199,20 +203,21 @@ All GDD values are °C-days. `base_c` is the base temperature. Values are provis
 
 | Crop | Base °C | GDD to maturity (typical) | Notes |
 |---|---:|---:|---|
-| Corn / corn_early | 10 | 1,300–1,550 / 1,150–1,350 | 2,350–2,800 °F-days for full-season |
-| Soybean | 10 | 1,100–1,300 | Maturity group 2.0–3.5 |
-| Winter wheat | 0 | 1,500–1,800 | Fall + spring accumulation |
-| Oats | 5 | 1,000–1,200 | Spring |
-| Sorghum | 10 | 1,200–1,400 | |
-| Sunflower | 6 | 1,100–1,300 | |
-| Canola | 5 | 1,000–1,200 | Spring |
-| Pumpkin | 10 | 1,000–1,200 | |
-| Dry bean | 10 | 1,000–1,200 | |
-| Barley | 5 | 1,000–1,200 | |
-| Potato | 7 | 1,200–1,500 | |
-| Sugar beet | 5 | 1,400–1,700 | |
+| Corn | 10 | 1,425 | 2,565 °F-days; base-value estimate |
+| Corn early | 10 | 1,250 | Base-value estimate |
+| Soybean | 10 | 1,200 | Maturity group 2.0–3.5 |
+| Winter wheat | 0 | 1,650 | Fall + spring accumulation |
+| Oats | 5 | 1,100 | Spring |
+| Sorghum | 10 | 1,300 | |
+| Sunflower | 6 | 1,200 | |
+| Canola | 5 | 1,100 | Spring |
+| Pumpkin | 10 | 1,100 | |
+| Dry bean | 10 | 1,100 | |
+| Barley | 5 | 1,100 | |
+| Potato | 7 | 1,350 | |
+| Sugar beet | 5 | 1,550 | |
 | Alfalfa | 5 | 1,000 per cut | 3–4 cuts |
-| Cover mix | 5 | 600–900 | Termination before cash crop |
+| Cover mix | 5 | 750 | Termination before cash crop |
 
 ### 3.4 Livestock and dairy registry (no reductions)
 
@@ -231,7 +236,7 @@ Seven production species plus bees. Dairy is a full subsystem, not a reference n
 
 ### 3.5 Tool registry authority
 
-The canonical tool registry is the generated registry in `tools/registry.py`, seeded from 03 §4 and this document. The registry must include every tool referenced by 05, 07, 08 and 14 §6. New tools added by this freeze:
+The canonical tool registry is the generated registry in `src/farmbench/tools/registry.ts`, seeded from 03 §4 and this document. It maps each legacy operation name to a `(domain tool, action)` pair (03 §4.0); a test asserts that every operation referenced in 04–14 resolves. The registry must include every tool referenced by 05, 07, 08 and 14 §6. New tools added by this freeze:
 
 | Tool | Phase | Purpose | Key params |
 |---|---|---|---|
@@ -676,7 +681,7 @@ Scenario-specific bands are in 21 §5.
 | P0-7 | Dairy/milk scope conflict | Full dairy subsystem and catalog data | 24 §11; 05 §3a; 07 §5; 13 §3a |
 | P0-8 | Insurance contradictions | Gross vs farmer-paid rates, subsidy, billing, APH, schema | 24 §9; 08 §4; 13 §3b; 03 §4 |
 | P0-9 | Catalog data errors | Corrected truck, oats, soil classes, flags, windows, nutrient table | 24 §1, §3, §8; 13 §2–§5; 04 §3, §6 |
-| P0-10 | Cost/tractability arithmetic | Correct 8,395 rounds; pilot required before scope freeze | 24 §2.4; 01 §Pacing |
+| P0-10 | Cost/tractability arithmetic | Round ceiling 16/day = 5,840/run (was 8,395); adaptive phases and context layering (03 §2, §6); pilot required before scope freeze | 24 §2.4; 01 §Pacing |
 
 ### 14.2 P1 findings
 
@@ -721,7 +726,7 @@ The freeze is complete only when these tests exist and pass.
 3. **RNG isolation:** adding a draw to one stream does not change another stream's outputs.
 4. **Starting NAV:** opening NAV computed from §4 equals the published fixture.
 5. **Work-order physics:** reference table in §6.2 matches within 2%; dimensional-analysis test rejects the old formula.
-6. **Yield integral:** four identical stressed ticks equal one stressed day; one bad day lowers yield; replay decomposes yield to named days.
+6. **Yield integral:** four identical stressed ticks equal one stressed day; one bad day lowers yield; the saved daily ledger attributes yield changes to named days.
 7. **Pollination boundaries:** zero hives on pumpkin = 0.85; full coverage good weather = 1.15; soybeans ±3.75%; no effect outside bloom.
 8. **Nutrient mass balance:** demand ≥ removal; fertilizer need + soil supply ≈ demand for all crops.
 9. **Insurance:** gross/farmer-paid/subsidy arithmetic matches §9.1 for every coverage level; billing dates resolve to the calendar.

@@ -1,0 +1,84 @@
+{
+  "id": "alfalfa",
+  "name": "Alfalfa (perennial forage)",
+  "gdd": {
+    "base_c": 5,
+    "to_maturity_c_days": 1000,
+    "basis": "per_cut",
+    "vernalization_included": false
+  },
+  "planting": {
+    "window": {
+      "start": {
+        "month": 8,
+        "day": 10
+      },
+      "end": {
+        "month": 9,
+        "day": 10
+      }
+    },
+    "optimal_window": null,
+    "interseed_allowed": false,
+    "seed_rates": [
+      {
+        "quantity": 17.5,
+        "unit": "lb/ac"
+      }
+    ],
+    "typical_final_stand_fraction": 0.5,
+    "fs25_reference_seed_rate": {
+      "quantity": 25,
+      "unit": "L/ha"
+    }
+  },
+  "harvest": {
+    "kind": "months",
+    "months": [5, 6, 8, 9]
+  },
+  "yield_ceiling": {
+    "quantity": 6,
+    "unit": "t/ac"
+  },
+  "nitrogen_credit_lb_ac": null,
+  "base_price": {
+    "amount_cents": 20000,
+    "unit": "t",
+    "basis": "spot_reference"
+  },
+  "soil_service_credit_cents_ac": null,
+  "water_sensitivity_peak": "cutting windows",
+  "pollination_effect": null,
+  "flags": [],
+  "provenance": {
+    "calendar": {
+      "source": "fs25_reference",
+      "confidence": "low"
+    },
+    "gdd": {
+      "source": "estimate",
+      "confidence": "low"
+    },
+    "seeding": {
+      "source": "estimate",
+      "confidence": "low"
+    },
+    "fs25_seed_rate": {
+      "source": "estimate",
+      "confidence": "low"
+    },
+    "yield": {
+      "source": "usda_nass",
+      "confidence": "low"
+    },
+    "economics": {
+      "source": "estimate",
+      "confidence": "low"
+    },
+    "nitrogen": {
+      "source": "estimate",
+      "confidence": "low"
+    }
+  },
+  "nitrogen_reference_lb_ac": null
+}

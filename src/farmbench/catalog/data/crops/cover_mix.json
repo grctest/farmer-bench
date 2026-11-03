@@ -1,0 +1,85 @@
+{
+  "id": "cover_mix",
+  "name": "Cover crop mixes (crimson clover / rye / radish)",
+  "gdd": {
+    "base_c": 5,
+    "to_maturity_c_days": 750,
+    "basis": "season",
+    "vernalization_included": false
+  },
+  "planting": {
+    "window": {
+      "start": {
+        "month": 9,
+        "day": 1
+      },
+      "end": {
+        "month": 10,
+        "day": 5
+      }
+    },
+    "optimal_window": null,
+    "interseed_allowed": true,
+    "seed_rates": [
+      {
+        "component": "rye",
+        "quantity": 70,
+        "unit": "lb/ac"
+      },
+      {
+        "component": "crimson_clover",
+        "quantity": 16,
+        "unit": "lb/ac"
+      },
+      {
+        "component": "oilseed_radish",
+        "quantity": 7,
+        "unit": "lb/ac"
+      }
+    ],
+    "typical_final_stand_fraction": 0.6,
+    "fs25_reference_seed_rate": null
+  },
+  "harvest": {
+    "kind": "season",
+    "season": "spring"
+  },
+  "yield_ceiling": null,
+  "nitrogen_credit_lb_ac": 38,
+  "base_price": null,
+  "soil_service_credit_cents_ac": 5000,
+  "water_sensitivity_peak": null,
+  "pollination_effect": null,
+  "flags": [],
+  "provenance": {
+    "calendar": {
+      "source": "fs25_reference",
+      "confidence": "low"
+    },
+    "gdd": {
+      "source": "estimate",
+      "confidence": "low"
+    },
+    "seeding": {
+      "source": "estimate",
+      "confidence": "low"
+    },
+    "fs25_seed_rate": {
+      "source": "estimate",
+      "confidence": "low"
+    },
+    "yield": {
+      "source": "estimate",
+      "confidence": "low"
+    },
+    "economics": {
+      "source": "estimate",
+      "confidence": "low"
+    },
+    "nitrogen": {
+      "source": "estimate",
+      "confidence": "low"
+    }
+  },
+  "nitrogen_reference_lb_ac": null
+}

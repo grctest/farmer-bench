@@ -47,7 +47,7 @@ The calendar is part of the benchmark's difficulty: many obligations are dated, 
 | 306 | Dec 31 | Tax year-end; household and employee year-end paperwork | 08 §6 |
 | 321 | Jan 15 | Final estimated tax payment | 08 §6 |
 | 336 | Jan 30 | Livestock and honeybee disaster-programme applications due | 08 §5 |
-| 365 | Feb 28 | Lease/crop year ends; save year-end state after the Night tick; continue only when the harness/operator starts the next year | 08 §2 |
+| 365 | Feb 28 | Lease/crop year ends; save year-end state after the Night tick; continue only when the CLI runner/operator starts the next year | 08 §2 |
 
 Dates specific to a ruleset (for example the operating-line due date) are published in the run manifest, not hard-coded.
 
@@ -223,23 +223,25 @@ Identical philosophy to FoodTruck Bench: **the conversation never accumulates ac
 
 ```
 DAY N SESSION
-├── System prompt          (fixed: rules, phase mechanics, tool schemas)
-├── Knowledge Base         (agent-authored: scratchpad + KV + auto records)
-├── Morning briefing       (pushed with session open)
+├── System prompt          (fixed: rules, phase and sleep/wake mechanics; ~3–5K tokens)
+├── Tool schemas           (state-derived active domains; fixed within a phase)
+├── Memory state           (agent-authored, schema-validated cross-day state; 03 §6.5)
+├── Morning briefing       (pushed with session open: compact, prioritized, one line per enterprise)
 ├── MORNING:   ≤R rounds of tool calls → end_phase
 ├── (world tick + Morning phase update)
-├── AFTERNOON: ≤R rounds → end_phase
+├── AFTERNOON: ≤R rounds → end_phase   (quiet-pass or sleep: skipped, tick still runs)
 ├── (world tick + Evening phase update)
 ├── EVENING:   ≤R rounds → end_phase
 ├── (world tick)
 ├── NIGHT: no agent — long tick (automations, weather, jobs continue)
 ├── Day results summary    (production, postings, event outcomes, job progress)
-└── REFLECTION: ≤R rounds, memory tools only → end_day
-      Knowledge Base carries into Day N+1
+└── REFLECTION: ≤R rounds, memory tools only → end_day   (skipped on quiet days)
+      Engine auto-records stay queryable; Day N+1 opens with briefing + memory state (scratchpad is cleared)
 ```
 
-- **R rounds per interactive phase:** proposed **6** (open question).
+- **R rounds per interactive phase:** proposed **5 / 4 / 4** (Morning / Afternoon / Evening) and **3** for reflection; provisional until the pilot (03 §5, 14 Q2).
 - Reflection is outside the business phases: memory-only window after the Night tick.
+- Phases are never removed from the world; adaptive scheduling only decides whether the agent is asked to act (03 §2.1).
 
 ### The agent does not know the evaluation horizon
 
@@ -257,7 +259,8 @@ No countdown, no "days remaining." The farm's date and year are visible; the ini
 | Machine never scheduled for service | Breakdown probability rises with wear; a breakdown mid-work-order burns irreplaceable windows |
 | Work order never dispatched | That field simply doesn't progress — plant/harvest windows slip as calendar days burn |
 | Harvest misses trafficable windows | Weather closes the field; lodging/spoilage accrues past maturity (04-agronomy) |
-| Agent stalls / skips `end_phase` | A returned response that explicitly ends the phase advances the world. If a response exceeds the shared ten-minute deadline, record an incomplete agent failure; never tick the world on the agent's behalf |
+| Agent stalls / skips `end_phase` | A valid `end_phase` explicitly passes and advances the world. A no-action response while rounds remain closes that phase with no further agent actions, keeps orders already applied, ticks the world and logs `no_action_response`. FarmBench sets no fixed inference deadline; if the operator interrupts a hung inference, the incomplete run is flagged from its request and run records (03 §2) |
+| Multi-day sleep | `end_phase(wake_in_days=N)` skips N days: the engine simulates weather, growth, passive stats, automations, running work orders and postings without the agent. Harm from absence is accepted; only critical events interrupt unless `interrupt="none"` (03 §2.1) |
 
 No artificial "vague text" penalties: schemas reject impossible actions (costing a round); everything else compounds naturally.
 
@@ -267,15 +270,15 @@ No artificial "vague text" penalties: schemas reject impossible actions (costing
 
 | Item | Estimate |
 |---|---|
-| Interactive phases per run | 1,095 |
-| Tool rounds per run (6×3 phases + 5 reflection, max) | 23 × 365 = 8,395 |
+| Interactive phases per run | ≤1,095 offered; typically far fewer after quiet-pass/sleep (03 §2.1) |
+| Tool rounds per run (5+4+4 phases + 3 reflection, max) | 16 × 365 = 5,840 ceiling; quiet days 2–3 rounds |
 | Sessions per run | 365 (independent) |
-| Expected tokens/day | ~5–50K depending on KB and activity |
+| Expected tokens/day | Reported per run, by layer (03 §6.4); design target keeps always-on prompt+schemas small and loads detail on demand |
 | Parallelism | Full runs independent → parallel per (model, seed) |
 
-**Cost levers (operator-side):** rounds-per-phase cap; batched calls per round; optional labeled "Budget Mode" (merged phases) for cheap-model boards — **Standard = full 3-phase interactive**; reflection restricted to memory tools.
+**Cost levers (operator-side):** rounds-per-phase caps; batched calls per round; adaptive sleep/wake and quiet-pass; state-derived tool sets; prefix-cache-friendly context ordering; playbooks and detail fetched on demand (03 §5–7). Standard remains 3 interactive phases offered per day, with the agent choosing when to sleep; the optional labeled "Budget Mode" (merged phases) is a separate cheap-model board only. Reflection is restricted to memory tools.
 
-Phases are skippable: `end_phase` immediately when idle (floor ≈ 3 `end_phase` + 1 `end_day` per quiet day).
+Phases are skippable: `end_phase` immediately when idle (floor ≈ 2 `end_phase` per quiet day; 03 §2.1).
 
 ---
 
@@ -291,7 +294,7 @@ The same loop (3 interactive phases plus the Night tick) backs a "Beat the AI" w
 > **Afternoon update:** harvest work order 34% complete (42 of 160 acres — pass-distance math), rain band arriving early: 6mm in this window → **work order auto-pauses** (field trafficable=false). Combine + operator freed but tied to the paused order. Agent assigns sprayer to Field 2 instead; calls vet — sheep in early labor (gestation timer fired on this tick, discovered at phase update, not waiting for Morning).
 > **Evening:** agent moves sheep to juggling pen (labor task), sells 400 bu at the close (price strong pre-rain), schedules combine service for the paused job's break, sets frost-heater automation for the overnight tick (temps dropping), orders diesel. Harvest job remains paused pending dry window.
 > **Night tick:** +5 GDD-equivalent overnight, rain 4mm, sheep lambs successfully (event was mid-day, resolved quietly — will show in Day results), auto-feeder covered the coop, combine maintenance completed, one staged event rolled: *feed supplier strike Day 63–65*.
-> **Day results / Reflection:** agent notes strike risk in KV (`supplier_risk: strike_day63`), notes harvest paused at 34% with rain window through Day 15, adjusts feed order upward tomorrow morning before the strike hits.
+> **Day results / Reflection:** agent records strike risk with `update_memory` (`watch.supplier_strike: {what: "feed supplier strike", trigger: "day 63", check_by: 62}`), notes harvest paused at 34% with rain window through Day 15 (`plans.harvest_F1`), adjusts feed order upward tomorrow morning before the strike hits.
 
 ---
 

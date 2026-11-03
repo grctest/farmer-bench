@@ -17,7 +17,7 @@ The core design supports runs that cross crop-year boundaries. The items below d
 
 | ID | Concept | Functional description | Tests | Deps | Size |
 |---|---|---|---|---|---|
-| HM-01 | Long campaign (five or more crop years) | Evaluate compounding policies, long-lived investments, succession and terminal value across an explicitly selected extended horizon; report NAV at each annual boundary. The agent session and complete Knowledge Base persist across years. | Very-long-horizon planning and memory management | 02, 11 | M |
+| HM-01 | Long campaign (five or more crop years) | Evaluate compounding policies, long-lived investments, succession and terminal value across an explicitly selected extended horizon; report NAV at each annual boundary. Persistent memory state and engine records remain retrievable across years; each day still starts with a fresh conversation and relevance-bounded briefing. | Very-long-horizon planning and memory management | 02, 11 | M |
 | HM-02 | Detailed rotation and pathogen ecology | Extend the core crop-history modifiers with quantitative multi-year pathogen, pest, herbicide-resistance, and weed-seedbank states and interactions. | Rotation planning | 02 §3, 04 | M |
 | HM-03 | Fall-planted crops complete | Winter wheat, winter barley and fall canola are planted in year N and harvested in year N+1 with a full vernalisation, winter-kill, snow-cover and spring-regrowth state machine. | Option-value reasoning across the year boundary | HM-01 | M |
 | HM-04 | Perennial stands | Alfalfa and grass-legume stands age over years (establishment year, peak years, thinning, rotation-out) with stand-persistence and winter-kill risk. | Capital-like crop decisions | HM-01 | M |
@@ -135,7 +135,7 @@ planned system uses stage machines, GDD accrual, an N-P-K budget and a daily qua
 | HM-58 | Difficulty tiers | Named configs (Standard, Hard, Stress) varying starting capital, parcel quality, shock frequency, forecast skill and information fidelity, each separately reported. | Capability ladder | 11 | S |
 | HM-59 | Scenario packs | Fixed adversity scenarios (drought year, price collapse, disease outbreak, input shortage, interest-rate spike) used as optional internal stress tests with paired seeds, never as the initial leaderboard protocol. | Targeted failure analysis | 10, 11 | M |
 | HM-60 | Calibration scoring | The agent can state probabilistic forecasts (yield, price, frost) at checkpoints; scored with proper scoring rules for calibration and sharpness, separate from NAV. | Calibration of beliefs | 11 | M |
-| HM-61 | Counterfactual replay | After a run, replay with one decision altered (same seed) to estimate the value of that decision; used for case studies and credit assignment. | Decision attribution | 12 §7 | M |
+| HM-61 | Counterfactual analysis | Compare archived outcomes or run a separately labelled new experiment with one decision changed; never alter or re-execute an official run archive. | Decision attribution | 12 §7 | M |
 | HM-62 | Partial-observability levels | Information-fidelity knobs: noisy state, delayed lab results, missing records, ambiguous alerts, so models are compared at each level. | Robustness to noise | 03 §3 | S |
 | HM-63 | Prompt and interface perturbation | Run the same seed with reworded system prompts, renamed tools, reordered parameters and unit variants to measure interface brittleness. | Robustness | 12 | S |
 | HM-64 | Human baseline cohorts | Experienced growers and novices play a restricted harness; human rows reported separately. | Calibrating difficulty | 11 | M |
@@ -150,7 +150,7 @@ planned system uses stage machines, GDD accrual, an N-P-K budget and a daily qua
 | HM-66 | Sub-daily ticks | 12 or 24 ticks per day with hourly weather for time-critical events (frost hours, spray windows, hay drying); agent phases stay at 3. | L |
 | HM-67 | Spatial grid | Fields as cell grids (e.g., 10–30 m) for erosion, pests, yield and operations coverage; machine paths simulated as coverage rather than pass-distance. | XL |
 | HM-68 | Route and traffic model | Road network, speed limits, weight limits, seasonal road restrictions, traffic at elevators, wide-load permits. | M |
-| HM-69 | Parallel and replayable simulation | Vectorised engine for 1,000-seed sweeps; deterministic replay with state diffs for debugging. | M |
+| HM-69 | Parallel simulation sweeps | Vectorised engine for 1,000-seed internal sweeps; compare distributions and save state diffs as diagnostics. | M |
 | HM-70 | Content generation | Procedural regions, parcel layouts, soil maps and event libraries from parametric generators, so evaluation configs can be rotated without hand authoring. | L |
 | HM-71 | Regional configs | Separate boards: dryland West with water rights, humid Southeast, northern short season, tropical, or an EU-style region with different subsidies and rules. Same engine, different catalogs and calendars. | L |
 
@@ -162,7 +162,7 @@ These are the main risks to account for before promoting any item:
 
 - **Balance explosion.** Every new subsystem multiplies the parameters needing calibration. Items with size L or XL need a published calibration plan and a reference-data source.
 - **Opaque difficulty.** More mechanics can make failure unattributable. Each promoted item must add a named diagnostic so a bad result can be traced to a cause.
-- **Context overload.** New tools and state increase the information an agent must manage. Preserve complete backend records; evaluate agent-side context failures explicitly rather than imposing a benchmark token cap.
+- **Context overload.** New tools and state increase the information an agent must manage. Preserve complete records; discover and record model/runtime context limits where possible, and report context failures explicitly rather than silently truncating.
 - **Exploit surface.** New markets, options and NPC interactions create arbitrage. Run dominance tests (11 §8) before release.
 - **Knowledge cut-off effects.** Deeper agronomy rewards models trained on more agronomic text. Report this as a limitation and keep reference data public.
 

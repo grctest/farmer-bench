@@ -1,0 +1,94 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  bernoulli,
+  beta,
+  choice,
+  gamma,
+  logNormal,
+  normal,
+  poisson,
+} from '../../../src/farmbench/core/rng.ts';
+
+describe('counter RNG distributions', () => {
+  test('derives deterministic, parameter-validated samples from counters', () => {
+    const normalValue = normal('seed', 'weather', 4, 'morning', 8, 3, 2);
+    expect(normal('seed', 'weather', 4, 'morning', 8, 3, 2)).toBe(normalValue);
+    expect(normal('seed', 'weather', 4, 'morning', 8, 3, 0)).toBe(3);
+    expect(logNormal('seed', 'markets', 4, 'evening', 1)).toBeGreaterThan(0);
+    expect(bernoulli(0, 'seed', 'events', 1, 'morning', 0)).toBe(false);
+    expect(bernoulli(1, 'seed', 'events', 1, 'morning', 0)).toBe(true);
+    expect(choice(['a', 'b'], 'seed', 'scenario', 1, 'morning', 0)).toMatch(
+      /^[ab]$/,
+    );
+    expect(poisson(0, 'seed', 'events', 1, 'night', 0)).toBe(0);
+    expect(Number.isInteger(poisson(3, 'seed', 'events', 1, 'night', 1))).toBe(
+      true,
+    );
+    expect(gamma(2, 3, 'seed', 'livestock', 1, 'night', 2)).toBeGreaterThan(0);
+    const betaValue = beta(2, 5, 'seed', 'agronomy.pest', 1, 'night', 3);
+    expect(betaValue).toBeGreaterThanOrEqual(0);
+    expect(betaValue).toBeLessThanOrEqual(1);
+  });
+
+  test('has expected aggregate behavior for normal and Poisson samples', () => {
+    const normalSamples = Array.from({ length: 1_500 }, (_, index) =>
+      normal('distribution-check', 'weather', 10, 'morning', index),
+    );
+    const normalMean =
+      normalSamples.reduce((sum, value) => sum + value, 0) /
+      normalSamples.length;
+    expect(normalMean).toBeGreaterThan(-0.1);
+    expect(normalMean).toBeLessThan(0.1);
+    const normalVariance =
+      normalSamples.reduce((sum, value) => sum + (value - normalMean) ** 2, 0) /
+      normalSamples.length;
+    expect(normalVariance).toBeGreaterThan(0.9);
+    expect(normalVariance).toBeLessThan(1.1);
+
+    const poissonSamples = Array.from({ length: 1_500 }, (_, index) =>
+      poisson(3, 'distribution-check', 'events', 10, 'night', index),
+    );
+    const poissonMean =
+      poissonSamples.reduce((sum, value) => sum + value, 0) /
+      poissonSamples.length;
+    expect(poissonMean).toBeGreaterThan(2.8);
+    expect(poissonMean).toBeLessThan(3.2);
+
+    const gammaSamples = Array.from({ length: 600 }, (_, index) =>
+      gamma(2, 3, 'distribution-check', 'livestock', 10, 'night', index),
+    );
+    const gammaMean =
+      gammaSamples.reduce((sum, value) => sum + value, 0) / gammaSamples.length;
+    expect(gammaMean).toBeGreaterThan(5.5);
+    expect(gammaMean).toBeLessThan(6.5);
+
+    const betaSamples = Array.from({ length: 600 }, (_, index) =>
+      beta(2, 5, 'distribution-check', 'agronomy.pest', 10, 'night', index),
+    );
+    const betaMean =
+      betaSamples.reduce((sum, value) => sum + value, 0) / betaSamples.length;
+    expect(betaMean).toBeGreaterThan(0.25);
+    expect(betaMean).toBeLessThan(0.32);
+  });
+
+  test('rejects invalid distribution parameters and empty choice sets', () => {
+    expect(() => normal('seed', 'weather', 1, 'morning', 0, 0, -1)).toThrow(
+      RangeError,
+    );
+    expect(() => bernoulli(1.1, 'seed', 'events', 1, 'morning', 0)).toThrow(
+      RangeError,
+    );
+    expect(() => choice([], 'seed', 'scenario', 1, 'morning', 0)).toThrow(
+      RangeError,
+    );
+    expect(() => poisson(701, 'seed', 'events', 1, 'night', 0)).toThrow(
+      RangeError,
+    );
+    expect(() => gamma(0, 1, 'seed', 'livestock', 1, 'night', 0)).toThrow(
+      RangeError,
+    );
+    expect(() => beta(-1, 2, 'seed', 'events', 1, 'night', 0)).toThrow(
+      RangeError,
+    );
+  });
+});

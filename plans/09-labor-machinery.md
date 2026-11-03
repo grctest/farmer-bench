@@ -23,6 +23,8 @@
 
 **Quality ladder:** top-skill workers appear rarely and are poached quickly (if the agent waits, the pool's best are gone — weekly refresh means *deliberate* HR timing). Open question: let agents post a wage *offer* above asking to secure candidates (bid mechanic à la FoodTruck's wage setting) — **include for the planned system**: `hire_worker(wage?)` allows over-ask.
 
+**Schedule control:** `set_worker_schedule` (03 §4) sets a hired worker's upcoming Morning/Afternoon/Evening shifts, weekly rest days, and dated leave using an explicit schedule payload and effective day. The engine rejects schedules exceeding shift, weekly-hour, overtime, or mandatory-rest limits. It cannot remove a worker from an active work-order binding; conflicting future bookings must be reassigned before the schedule takes effect. Last-minute changes can reduce satisfaction as described in §11.2.
+
 ### The owner-operator is a worker too
 
 The agent is the farm manager; the farm also has a physical owner, modelled as a built-in worker `W-owner` with these properties:

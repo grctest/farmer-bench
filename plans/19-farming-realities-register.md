@@ -490,7 +490,7 @@ Additions that would add complexity without exercising a distinct challenge clas
 
 ## 7. Coverage Audit Procedure
 
-- **Matrix:** a generated table (`scripts/realities_matrix.py`) joining this register's IDs to tools (03), state fields (02), events (10), scoring metrics (11) and tests (17/18); a row with an empty cell fails CI until the cell is filled or the item is moved to §6.
+- **Matrix:** a generated table (`scripts/realities_matrix.ts`) joining this register's IDs to tools (03), state fields (02), events (10), scoring metrics (11) and tests (17/18); a row with an empty cell fails CI until the cell is filled or the item is moved to §6.
 - **Challenge-class coverage:** at least five distinct register items per challenge class are active in every scenario seed; the class-wise failure rates feed the model-comparison report (11).
 - **Annual realism review:** after each benchmark release, compare observed model-agent behaviour with farm-management practice; add missing realities when a smart farmer would obviously do something the tools cannot express (tool-gap review, 18 M10-10).
 

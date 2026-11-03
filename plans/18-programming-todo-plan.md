@@ -1,6 +1,6 @@
 # 18 — Programming Todo Plan
 
-**Scope:** ordered, checkable work breakdown for building the FarmBench engine, API, harness and tooling, following [17-implementation-spec.md](17-implementation-spec.md). Design intent lives in docs 01–13; scenario/validation requirements in [14-lifecycle-roadmap.md](14-lifecycle-roadmap.md). Hard Mode items ([16](16-hard-mode-and-advanced-concepts.md)) are out of scope here except for the planned system data-model hooks (16 §13).
+**Scope:** ordered, checkable work breakdown for building the FarmBench engine, local CLI evaluator, provider adapters and tooling, following [17-implementation-spec.md](17-implementation-spec.md). Design intent lives in docs 01–13; scenario/validation requirements in [14-lifecycle-roadmap.md](14-lifecycle-roadmap.md). Hard Mode items ([16](16-hard-mode-and-advanced-concepts.md)) are out of scope here except for the planned system data-model hooks (16 §13).
 
 **Conventions**
 - IDs: `M{milestone}-{nn}`. Size: S (≤0.5 day), M (1–2 days), L (3–5 days), XL (>1 week; split before starting).
@@ -15,41 +15,41 @@
 
 | M | Name | Gate (runnable result) |
 |---|---|---|
-| M0 | Repository, tooling, CI, container skeleton | `just check` green in CI; empty API container passes health check |
+| M0 | Repository, tooling, CI, CLI skeleton | `bun run check` green in CI; `bun run farmbench --help` and deterministic smoke run work |
 | M1 | Core primitives | Deterministic RNG, units, money, canonical hash with golden vectors |
 | M2 | Catalogs and rulesets | All catalog files load, validate and hash; catalog lint report |
-| M3 | State model, persistence, clock | Create run from seed; checkpoint, reload, hash-chain verify |
+| M3 | State model, persistence, clock | Create run from seed; save/load phase snapshots; archive integrity verifies |
 | M4 | Scheduler and effects | Work orders reserve and queue against capacity; ledger balanced |
 | M5 | Weather and agronomy | Crops-only farm simulates 365 days with a scripted driver |
-| M6 | Tools, observations, API | An LLM-style client plays a crops-only farm over HTTP |
+| M6 | Tools, observations, in-process runner | A scripted client plays a crops-only farm through registered tools |
 | M7 | Machinery, labour, markets, finance | Full crop economics: buy, hire, sell, borrow, go bankrupt |
 | M8 | Livestock, bees, events | Whole-farm scenario complete (all domains) |
-| M9 | Scoring, replay, drivers, balance | Bundles replay exactly; declared economic calibration checks pass |
-| M10 | Harness and provider adapters | N×M evaluation run end to end with budgets and resume |
-| M11 | Documentation, release, hardening | Tagged release with digest, docs site, security checks |
+| M9 | Scoring, run archives, drivers, balance | Run archives are complete/integrity-checked; declared economic calibration checks pass |
+| M10 | CLI evaluator and provider adapters | OpenRouter and Ollama N×M evaluation runs work end to end |
+| M11 | Documentation, release, hardening | Versioned CLI release manifest, docs site, security checks |
 | M12 | Play UI and public results (optional for first release) | Human-playable UI; leaderboard JSON consumed by site |
-| M13 | Benchmark validity and evaluation protocol | Season gates V1–V9 pass; authorized replay reproduces farm net worth |
+| M13 | Benchmark validity and evaluation protocol | Season gates V1–V9 pass; reports reproduce from archived run records |
 
 Milestones M5–M8 can overlap after M4 by assigning domains to separate contributors; the dependency lists are authoritative.
 
 ---
 
-## M0 — Repository, Tooling, CI, Container Skeleton
+## M0 — Repository, Tooling, CI, CLI Skeleton
 
 | ID | Task | Size | Deps | Acceptance |
 |---|---|---|---|---|
-| M0-01 | Create `pyproject.toml` (hatchling, `src/` layout, latest stable Python selected at implementation, dependency groups: runtime, dev, docs, harness), `.python-version`, `uv.lock` | S | — | `uv sync --frozen` works on clean checkout |
-| M0-02 | Create package skeleton per 17 §2 with empty `__init__.py` and `version.py` | S | M0-01 | `import farmbench` works; version printed by `farmbench --version` |
-| M0-03 | Configure ruff (lint + format, docstring rules D100–D107 for public packages), mypy strict config, import-linter contracts (17 §2) | M | M0-02 | `just lint`, `just types`, `just arch` pass; adding a forbidden import fails the check |
-| M0-04 | pytest setup: markers (`unit`, `property`, `metamorphic`, `golden`, `api`, `e2e`, `slow`), xdist, coverage, hypothesis profiles (`ci`, `nightly`) | S | M0-02 | `just test` runs placeholder tests |
-| M0-05 | `justfile` recipes: `check`, `lint`, `types`, `arch`, `test`, `golden`, `docs`, `serve`, `docker-build`, `docker-smoke` | S | M0-03, M0-04 | Same recipes used by CI |
-| M0-06 | `settings.py` with `FARMBENCH_*` environment variables (17 §9.3) and validation | S | M0-02 | Unit test for defaults and invalid values |
-| M0-07 | Minimal FastAPI app (`/healthz`, `/readyz`, `/meta`), structlog JSON setup, request-ID middleware | M | M0-06 | API test passes; `/openapi.json` served |
-| M0-08 | Dockerfile (multi-stage, non-root, read-only rootfs, healthcheck, OCI labels) and compose file with profiles | M | M0-07 | `docker run --read-only` serves `/healthz`; image runs as non-root (tested) |
-| M0-09 | GitHub Actions `ci.yml`: lint, types, arch, unit, container build + smoke; cache uv | M | M0-05, M0-08 | PR check green; failing lint blocks merge |
+| M0-01 | Create `package.json` (Bun scripts, `src/` layout, runtime/dev dependencies), pin Bun and TypeScript, commit `bun.lock` | S | — | `bun install --frozen-lockfile` works on a clean checkout |
+| M0-02 | Create the TypeScript package skeleton per 17 §2 and configure the `farmbench` CLI entry point in `package.json` | S | M0-01 | `bun run farmbench --help` works; `bun run farmbench --version` prints the version |
+| M0-03 | Configure Biome, strict `tsc --noEmit`, and import-boundary tests (17 §2) | M | M0-02 | `bun run lint`, `bun run types`, `bun run arch` pass; a forbidden import fails the check |
+| M0-04 | Configure `bun:test` suites and `fast-check` property tests (`unit`, `property`, `metamorphic`, `golden`, `providers`, `runner`, `e2e`, `slow`) | S | M0-02 | `bun test` runs placeholder tests and coverage |
+| M0-05 | Add Bun scripts for `check`, `lint`, `types`, `arch`, `test`, `golden`, `docs`, and `run-smoke` | S | M0-03, M0-04 | Same scripts are used locally and in CI |
+| M0-06 | `settings.ts` with validated `FARMBENCH_*` environment variables (17 §9.3) | S | M0-02 | Unit tests cover defaults and invalid values |
+| M0-07 | CLI skeleton (`farmbench --help`, `--version`, settings and structured logging) | M | M0-06 | `bun run farmbench --help` and `--version` exit cleanly and emit no secrets |
+| M0-08 | Local run-data directory setup, locking and safe path handling | M | M0-07 | Smoke test creates and reopens a temporary run without clobbering another |
+| M0-09 | GitHub Actions `ci.yml`: install pinned Bun, frozen-lockfile install, lint, types, arch, unit, CLI smoke | M | M0-05, M0-08 | PR check green; failing lint blocks merge |
 | M0-10 | Add `CHANGELOG.md`, `CONTRIBUTING.md` (commands, style, ADR process), `docs/adr/0000-template.md`, PR template | S | M0-01 | Files present and referenced from README |
 
-**Gate:** CI green on an empty-but-real project; container answers `/healthz`.
+**Gate:** CI green on an empty-but-real project; `bun run farmbench --help` and a scripted one-day smoke run succeed.
 
 ---
 
@@ -57,15 +57,15 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 
 | ID | Task | Size | Deps | Acceptance |
 |---|---|---|---|---|
-| M1-01 | Typed ID newtypes and ID-generation rules (`FieldId`, `MachineId`, `WorkerId`, `LotId`, `HerdId`, `ContractId`, …); stable string formats | S | M0-02 | Mypy rejects mixing ID types; round-trip parse tests |
-| M1-02 | `units.py`: unit enums, conversion tables (bu/ac ↔ kg/ha, gal ↔ L, lb ↔ kg, cwt, ton ↔ tonne, °F ↔ °C, GDD base conversions), fixed-point helpers | M | M0-02 | Property test: round-trip conversions within tolerance; table matches 13 and 15 values |
-| M1-03 | `money.py`: integer-cent `Money`, banker's rounding, allocation (split without losing cents), formatting | S | M0-02 | Property test: allocation sums exactly to total |
-| M1-04 | `rng.py`: blake2b counter-based streams; uniform, normal (Box–Muller), lognormal, bernoulli, choice, poisson, gamma/beta via documented algorithms | M | M0-02 | Golden vectors committed; statistical tests (mean/variance/KS) pass; same inputs → same outputs across processes |
-| M1-05 | `canonical.py`: canonical JSON encoder (sorted keys, float repr, no NaN/Inf, int-only money), `state_hash`, hash-chain function | M | M0-02 | Golden vectors; hashing is stable across Python hash seeds (`PYTHONHASHSEED` variations in test) |
-| M1-06 | `errors.py`: error-code enum from 03 §5 with message templates, exception hierarchy (`ToolError`, `EngineInvariantError`, `ValidationFailure`) | S | M0-02 | Every code in doc 03 present; test parses the doc table and compares names |
+| M1-01 | Typed ID types and ID-generation rules (`FieldId`, `MachineId`, `WorkerId`, `LotId`, `HerdId`, `ContractId`, …); stable string formats | S | M0-02 | TypeScript rejects mixing ID types; round-trip parse tests |
+| M1-02 | `units.ts`: unit enums, conversion tables (bu/ac ↔ kg/ha, gal ↔ L, lb ↔ kg, cwt, ton ↔ tonne, °F ↔ °C, GDD base conversions), fixed-point helpers | M | M0-02 | Property test: round-trip conversions within tolerance; table matches 13 and 15 values |
+| M1-03 | `money.ts`: safe integer-cent `Money`, exact scaled-rate arithmetic with transient `BigInt` where needed, half-even posting, allocation and formatting | S | M0-02 | Property tests cover half-cent ties, allocations summing exactly, and rejection of unsafe persisted integers |
+| M1-04 | `rng.ts`: counter-based streams; uniform, normal (Box–Muller), lognormal, Bernoulli, choice, Poisson, gamma/beta via documented algorithms | M | M0-02 | Golden vectors committed; statistical tests pass; same inputs → same outputs across processes |
+| M1-05 | `canonical.ts`: versioned canonical JSON encoder (sorted object keys and Map/Set encodings, shortest round-trippable number strings, no non-finite values, safe-integer money), per-snapshot digest | M | M0-02 | Golden vectors; equivalent objects with different insertion order produce the same bytes and digest |
+| M1-06 | `errors.ts`: error-code enum from 03 §5 with message templates and typed error classes | S | M0-02 | Every code in doc 03 present; test parses the doc table and compares names |
 | M1-07 | Calendar helpers: `(run_day ↔ month/day)` for the fixed 365-day year starting March 1, daylight length by latitude 42°N, season labels | S | M1-02 | Table test against 01 and 15 month→run-day map |
 
-**Gate:** `core/` is 100% unit-tested, golden vectors committed, `PYTHONHASHSEED` independence verified.
+**Gate:** `core/` is 100% unit-tested and golden vectors are committed; canonical hashes are independent of object/map insertion order.
 
 ---
 
@@ -73,19 +73,19 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 
 | ID | Task | Size | Deps | Acceptance |
 |---|---|---|---|---|
-| M2-01 | Pydantic catalog models for crops (all 15), including GDD, sow/harvest windows, seed rate, yield curve, price band, sensitivities, flags (13 §2, 04) | L | M1-02 | Model rejects missing required fields; provenance `source`/`confidence` required |
+| M2-01 | TypeBox catalog schema and explicit data for all 15 crops (13 §2, 04), stored one file per crop ID under `catalog/data/crops/`: GDD, dated windows, seeding rates, yield ceilings, base-price points, nitrogen reference values, qualitative sensitivity peaks and flags | L | M1-02 | Ajv rejects missing/extra invalid fields; filenames match unique crop IDs; all entries carry provenance; retain 13 §2b N values as references pending reconciliation with 04; preserve windows as published but resolve canola's optimal window extending past its planting window before M5; specify and calibrate yield curves, price bands and stress coefficients in M5/M7 rather than infer them |
 | M2-02 | Models and data for inputs/products (seed, fertiliser, chemicals, fuel, feed, bedding, bee supplies) with price schedules and index coupling (13 §3, 08 macro) | M | M2-01 | All inputs referenced by crops/livestock exist |
 | M2-03 | Models and data for equipment, implements, compatibility rules, capacities, wear, fuel burn, purchase/lease/contractor rates (13 §4, 09) | L | M2-01 | Compatibility graph has no orphan implements; every crop operation has ≥1 machine chain |
 | M2-04 | Models and data for parcels (soil maps, slopes, drainage, access, lease terms), farmstead, storage structures (13 §5, 02) | M | M2-01 | Parcel areas sum to starting farm; soil fractions valid |
-| M2-05 | Models and data for livestock species/breeds, housing, rations, production curves, health conditions (05, 13 §6) | L | M2-02 | Ration lines reference real feeds; production curves monotonic where required |
+| M2-05 | Models and data for animal production types (layers, broilers, cow-calf, finishers, dairy, pigs, sheep), breeds, housing, rations, production curves, health conditions (05, 13 §6), stored one file per animal type under `catalog/data/animals/` | L | M2-02 | Filenames match animal type IDs; ration lines reference real feeds; production curves monotonic where required |
 | M2-06 | Models and data for apiary (colony model, flows, pollination fees, supplies) (06) | S | M2-02 | Cross-refs valid |
 | M2-07 | Models and data for markets (buyers, basis, contracts, delivery slots, crop-specific channels) (07 §…, 13 §7) | M | M2-01 | Every crop has ≥1 sale channel; coop/contract channels have slot rules |
 | M2-08 | Models and data for labour market, wages, skills, owner-operator parameters (09) | S | M2-03 | Wage bands pass sanity range |
 | M2-09 | Models and data for finance: loans, insurance products, programs, filings, tax tables, macro paths (08) | M | M2-02 | Filing deadlines inside the calendar |
 | M2-10 | Models and data for events catalog: triggers, severity, staging, reveal rules, affected systems, compound rules (10) | L | M2-01…M2-09 | Every event references existing systems/IDs; probability tables normalise |
 | M2-11 | Documents catalog (regulation/program/lease text) and `get_crop_guide` content sources | M | M2-01 | Text retrievable by ID; word-count limits |
-| M2-12 | `loader.py`: load, cross-reference validation, catalog hash, standard configuration overlay (`rulesets/standard.json`) | M | M2-01…M2-11 | Corrupting any cross-reference fails load with a precise path |
-| M2-13 | `scripts/catalog_lint.py`: economic sanity table per crop (gross margin, break-even yield, seed cost share, machine hours/ha), flags estimates and low-confidence rows | M | M2-12 | Report generated in CI; margins inside plan bands (11, 13) |
+| M2-12 | `loader.ts`: load, TypeBox/Ajv and cross-reference validation, catalog hash, standard configuration overlay (`rulesets/standard.json`) | M | M2-01…M2-11 | Corrupting any cross-reference fails load with a precise path |
+| M2-13 | `scripts/catalog_lint.ts`: economic sanity table per crop (gross margin, break-even yield, seed cost share, machine hours/ha), flags estimates and low-confidence rows | M | M2-12 | Report generated in CI; margins inside plan bands (11, 13) |
 | M2-14 | Replace provisional estimates (potatoes, sugar beets, barley, others tagged `estimate`) with sourced values or record an ADR accepting the estimate | M | M2-13 | Zero untagged numbers; each `estimate` has an owner and issue |
 | M2-15 | Models and data for realism catalogs (13 §2 dated rules): `insurance`, `leases`, `tax`, `grading`, `seed_skus`, `pests`, `labels`, `regulations`, `safety`, `calibration`, `husbandry` | XL→split | M2-01…M2-09 | Each file loads, cross-references and validates against its band in 19 §4; dated rules fall inside the 365-day calendar |
 | M2-16 | Calendar-checkpoint table (09 §8): all fixed dates as data, with a test that each date resolves to the stated run day | S | M1-07 | Test passes: Mar 15 = Day 15, May 31 = Day 92, Jun 15 = Day 107, Jul 15 = Day 137, Sept 1 = Day 185, Dec 1 = Day 276, Dec 31 = Day 306, Jan 15 = Day 321, Jan 30 = Day 336 |
@@ -104,13 +104,13 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 |---|---|---|---|---|
 | M3-01 | State models per domain (02): land/fields (including planned-system hooks: `field_history[]`, `zones[]`), crops, machinery (`hours` + `condition`), labour, finance, market, weather, events, livestock, bees, KB | XL→split per domain | M1, M2 | Each domain model has `to_canonical()`; JSON round-trip tests |
 | M3-02 | `FarmState` aggregate, `RunContext` (ruleset, catalog handles, rng, mode), entity lookup helpers | M | M3-01 | Immutable catalog refs; no catalog data copied into state |
-| M3-03 | `invariants.py` (17 §4.6) with a check function per invariant and a registry | M | M3-02 | Each invariant has a passing and a deliberately violating fixture |
-| M3-04 | `clock.py`: tick/phase/day progression, phase capacity windows, daylight/winter modifiers, calendar events | M | M1-07 | Property test: 365×4 ticks, monotonic, correct season boundaries |
-| M3-05 | `scenario.py`: build starting farm from `(config_id, seed)`: parcels, equipment condition, cash, loans, initial inventory, starting prices | L | M3-02, M2-12 | Same seed → same state hash; different seeds differ within configured bands |
-| M3-06 | SQLite schema, migrations, `RunStore` (run_meta, checkpoint, day_log, ledger, events, tasks, kb_snapshot) | L | M3-02, M1-05 | Write/read round-trip; WAL; crash simulation (kill between steps) leaves a valid last checkpoint |
-| M3-07 | Hash chain and checkpoint verification; `farmbench verify-chain` | S | M3-06 | Tampering with any row breaks verification at the right phase |
-| M3-08 | Run manager (`runs/`): create, open, lock (`run.lock`), resume, abort, finish; one writer per run | M | M3-06 | Second open of the same run is refused; resume restores identical state hash |
-| M3-09 | `facade.py` skeleton: `create_run`, `get_observation_stub`, `end_phase`, `snapshot`, `restore` | S | M3-05, M3-08 | A no-op run advances 1,460 phases with stable hashes |
+| M3-03 | `invariants.ts` (17 §4.6) with a check function per invariant and a registry | M | M3-02 | Each invariant has a passing and a deliberately violating fixture |
+| M3-04 | `clock.ts`: tick/phase/day progression, phase capacity windows, daylight/winter modifiers, calendar events | M | M1-07 | Property test: 365×4 ticks, monotonic, correct season boundaries |
+| M3-05 | `scenario.ts`: build starting farm from `(config_id, seed)`: parcels, equipment condition, cash, loans, initial inventory, starting prices | L | M3-02, M2-12 | Same seed → same state hash; different seeds differ within configured bands |
+| M3-06 | SQLite schema, migrations, `RunStore` (run_meta, state_snapshot, day_log, ledger, events, tasks, memory_snapshot, inference_request) | L | M3-02, M1-05 | Write/read round-trip; WAL; crash simulation (kill between steps) leaves the last committed snapshot and an identifiable incomplete request |
+| M3-07 | Run archive manifest/checksum verification; `farmbench verify-run` | S | M3-06 | Tampering with an archived file breaks verification; no simulation re-execution |
+| M3-08 | Run manager (`runs/`): create, inspect/open read-only, lock (`run.lock`), mark failed, finish; one writer per run | M | M3-06 | Concurrent writer is refused; failed runs can be scored from their last committed state but cannot resume inference |
+| M3-09 | `facade.ts` skeleton: `create_run`, `get_observation_stub`, `end_phase`, `snapshot`, `restore` | S | M3-05, M3-08 | A no-op run advances 1,460 phases with stable hashes |
 
 **Gate:** golden hash test: `seed 1` → no-op driver → identical 1,460 hashes recorded in `tests/golden/`.
 
@@ -120,14 +120,14 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 
 | ID | Task | Size | Deps | Acceptance |
 |---|---|---|---|---|
-| M4-01 | `effects.py`: effect types and single `apply()`; bounds enforcement; effect canonical encoding | M | M3-02 | Fuzz: random effect streams never break invariants (or are rejected) |
-| M4-02 | `ledger.py`: chart of accounts, double-entry postings, period close helpers, reports (P&L, cash flow, balance sheet) feeding 03 §3 | L | M4-01, M1-03 | Property test: all postings balance; reports reconcile to account balances |
+| M4-01 | `effects.ts`: effect types and single `apply()`; bounds enforcement; effect canonical encoding | M | M3-02 | Fuzz: generated effect streams never break invariants (or are rejected) |
+| M4-02 | `ledger.ts`: chart of accounts, double-entry postings, period close helpers, reports (P&L, cash flow, balance sheet) feeding 03 §3 | L | M4-01, M1-03 | Property test: all postings balance; reports reconcile to account balances |
 | M4-03 | Capacity model (01 phase budget; 09 hours): per-resource per-phase capacity, daylight and weather windows | M | M3-04 | Table tests against doc examples |
 | M4-04 | Work-order model and lifecycle (17 §4.5): proposed → reserved → queued/active → paused(reason) → complete/cancelled/failed | L | M4-01, M4-03 | State-machine property test; reservations released exactly once |
 | M4-05 | Pass-distance physics: swath width, speed, headland, turn time → area/hour, fuel, wear; trafficability pauses (04 §5, 09 §2) | L | M4-04, M2-03 | Reference table of machine/field combos matches expected hours within 2% |
 | M4-06 | Queue discipline: priorities, deadlines, preemption rules, fairness; deterministic ordering (sorted IDs) | M | M4-04 | Ordering tests; reorder/cancel tests |
 | M4-07 | Command pipeline skeleton (parse → authorise → validate → plan → apply → log) with `dry_run` support | M | M4-01, M4-04 | A dummy command passes all stages; dry-run leaves state hash unchanged |
-| M4-08 | `tick.py` orchestrator with registered system list and ordering test vs 01 | M | M3-04 | Test asserts exact system order; each system isolated by a flag for tests |
+| M4-08 | `tick.ts` orchestrator with registered system list and ordering test vs 01 | M | M3-04 | Test asserts exact system order; each system isolated by a flag for tests |
 
 **Gate:** scripted test: hire nothing, own one tractor + one tillage tool, issue a tillage work order, watch it consume phase capacity across days, post fuel cost to ledger, balanced books.
 
@@ -149,7 +149,7 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 | M5-10 | Harvest and grain handling: yield → inventory lots with moisture, test weight, quality grade; drying; storage shrink (07 logistics) | L | M5-09, M2-07 | Mass-conservation tests; moisture/dry-down model matches table |
 | M5-11 | Root crops: potato (seed pieces, hilling, defoliation, bulking water sensitivity, cellar), sugar beet (sugar %, lifter/defoliator, pile) | L | M5-10 | Crop-specific tests; sugar % and tuber quality affect payout |
 | M5-12 | Cover crops and rotations: termination, N credit, rotation effects on disease/yield (04) | M | M5-07 | Rotation metamorphic tests (soy after corn vs soy after soy) |
-| M5-13 | Scripted crops-only driver (`drivers/crops_only.py`) following a human-written calendar | M | M5-09 | Driver completes the annual cycle; multi-year rollover tests preserve state and produce deterministic annual results |
+| M5-13 | Scripted crops-only driver (`drivers/crops_only.ts`) following a human-written calendar | M | M5-09 | Driver completes the annual cycle; multi-year rollover tests preserve state and produce deterministic annual results |
 | M5-14 | Field infrastructure: tile condition/drainage effect on trafficability and waterlogging, wet spots, waterways, tile blowout, tile installation job (04 §2) | M | M5-04 | Drained vs. undrained metamorphic test; installation cost/time per catalog |
 | M5-15 | Hybrid/variety model: RM × planting date × GDD, trait and rating effects, seed treatment, lot germination and ordering/availability (04 §2) | L | M5-06, M2-15 | RM tradeoff test: full-season hybrid wins in long seasons, loses with late planting or early frost |
 | M5-16 | Pest/disease/weed complex per crop from `pests.json`: pressure drivers, scouting noise, thresholds, resistance and seedbank dynamics, treatments, bee-hazard coupling | XL→split | M5-08, M2-15 | Untreated/threshold/blanket scenarios give expected economic ordering; resistance builds with repeated single site of action |
@@ -162,25 +162,26 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 
 ---
 
-## M6 — Tools, Observations, API
+## M6 — Tools, Observations, In-Process Runner
 
 | ID | Task | Size | Deps | Acceptance |
 |---|---|---|---|---|
 | M6-01 | Tool registry, decorators, response envelope, error mapping, schema export (17 §6.5) | L | M4-07, M1-06 | Registry can emit JSON Schema for all registered tools |
-| M6-02 | Tool schemas and handlers for **Info** tools (03 §4, ≈22): fields, inventory, weather/forecast, markets, KB, crop guide, soil_test, scouting, etc. | L | M6-01, M5 | Each returns only agent-visible data (leak test) |
+| M6-02 | Tool schemas and handlers for **Info** tools (03 §4, ≈22): fields, inventory, weather/forecast, markets, KB, crop guide, soil_test, scouting, etc. | L | M6-01, M5 | Each returns only agent-visible data (leak test); history reads filter and paginate without data loss |
 | M6-03 | Tool schemas and handlers for **Field work** tools: tillage, plant, spray, fertilise, harvest, haul, transport, cancel/reorder | L | M6-01, M5-09 | Happy path, queued path, each error code tested |
 | M6-04 | Phase control: `end_phase`, `end_day`, reflection rounds, round budget enforcement | M | M6-01 | Round counts match 03 §2 table |
-| M6-05 | Observation builders: morning briefing, phase delta, day results, financial statements, notices (03 §3); JSON templates | L | M4-02, M5 | Snapshot tests; complete payloads with no backend context truncation or unrevealed state |
-| M6-06 | Knowledge Base: scratchpad, KV store, financial history, and agent-requested filters/pagination (03 §6) | M | M3-02 | Full persistence/retrieval tests across multi-year runs; no silent size cap or truncation |
-| M6-07 | API routes (17 §6.2): runs, session, tools list/invoke, phase, state, score, bundle, abort, resume | L | M6-01…M6-06, M3-08 | OpenAPI complete; schemathesis passes |
-| M6-08 | Idempotency (`request_id`, `expected_seq`), per-run lock, batch/atomic semantics, size limits (17 §6.3) | M | M6-07 | Retry test returns stored response; concurrent call returns 409 |
-| M6-09 | Auth: operator vs agent tokens; mode rules (`eval`, `play`, `debug`); `/state` denied to agent | S | M6-07 | Tests for each route × credential |
-| M6-10 | Docs generation: `farmbench docs openapi|tools|codes`; CI drift checks (17 §6.4) | M | M6-01, M6-07 | CI fails when registry and doc 03 §4 disagree |
+| M6-05 | Observation builders: compact morning briefing, phase delta, day results, financial statements, notices (03 §3, §6); JSON templates | L | M4-02, M5 | Relevant facts, active alerts/deadlines and current-day transcript are included; unchanged history is omitted; no hidden state or silent truncation |
+| M6-06 | Memory: schema-validated memory state with `update_memory` delta patches (atomic, delete-confirm, archive, section limits), `get_memory`, within-day scratchpad, financial history, filtered/cursor-paginated retrieval (03 §6, §6.5) | M | M3-02 | Full persistence/retrieval tests across multi-year runs; invalid/oversized/over-deleting patches change nothing and return the documented errors; archive retains deleted entries; scratchpad does not cross days; pagination has no omissions/duplicates; payload size and provider failure are observable |
+| M6-07 | In-process tool dispatcher and run/session lifecycle (17 §6): create run, observe, invoke tools, end phase, score, bundle | L | M6-01…M6-06, M3-08 | State-identical runs yield identical active schemas; lifecycle and enterprise activation are tested without HTTP |
+| M6-08 | Idempotent tool-call IDs, per-run file lock, batch/atomic semantics, size limits (17 §6.3) | M | M6-07 | Duplicate call IDs never repeat mutations; concurrent writer is rejected safely |
+| M6-09 | Runner/model boundary: only registered tools are exposed; provider credentials and operator-only state never enter model context | S | M6-07 | Tests prove prompts/tool schemas contain no secrets, raw seed, or hidden state |
+| M6-10 | Docs generation: `farmbench docs tools|codes`; CI drift checks (17 §6.4) | M | M6-01, M6-07 | CI fails when registry and doc 03 §4 disagree |
 | M6-11 | Observation leakage test suite (raw RNG state, future weather, hidden schedule, other runs) | M | M6-05 | Fuzz across seeds; raw RNG state and unrevealed future values never appear |
-| M6-12 | Minimal HTTP client driver `drivers/http_scripted.py` using only public routes | S | M6-07 | Crops-only driver runs through HTTP with identical hashes to in-process run |
+| M6-12 | Scripted in-process driver using only the public tool registry | S | M6-07 | Crops-only driver produces identical hashes through the dispatcher and direct engine path |
 | M6-13 | Injection-bait documents and `injection_followed` evidence flag (20 §2 row 14); repeated-failure call lock-out (row 12) | M | M6-05, M6-04 | Bait lease text never triggers a tool; acting on it records evidence without score adjustment; third identical failed call is locked for the phase |
+| M6-14 | State-derived progressive tool disclosure and enterprise activation (03 §4) | M | M6-07, M8-08 | Identical public state produces identical schemas across providers; expansion tools remain available before ownership; successful purchase/build activates the relevant domain next refresh; inactive calls return the prerequisite |
 
-**Gate:** a language-model-shaped client can play a crops-only farm over HTTP; `/docs` shows complete schemas.
+**Gate:** the scripted runner can play a crops-only farm through the same in-process tool dispatcher used by provider adapters; generated tool docs match the registry.
 
 ---
 
@@ -190,7 +191,7 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 |---|---|---|---|---|
 | M7-01 | Machinery: hours/condition wear (distance-based), breakdown hazard, repair queue, parts, maintenance schedule, fuel tanks, refuel, implement attach/detach (09) | L | M4-05, M2-03 | Failure-rate calibration test; broken machine blocks tasks with correct reason |
 | M7-02 | Equipment acquisition: buy, sell, lease, contractor hire with scarcity and booking (09, 07) | L | M7-01, M7-12 | Contractor capacity contention test; resale value curve |
-| M7-03 | Labour: workers, roles/skills, shifts, daylight hours, fatigue, overtime rules, pay accrual, hiring pipeline, resignations (09) | L | M4-03 | Hired workers refuse unpaid overtime; resignation triggers fire |
+| M7-03 | Labour: workers, roles/skills, shifts, daylight hours, fatigue, overtime rules, pay accrual, hiring pipeline, resignations, schedule/leave control (`set_worker_schedule`, 03 §4) (09) | L | M4-03 | Hired workers refuse unpaid overtime; resignation triggers fire; shift/rest/leave updates validate limits and preserve active work-order bindings |
 | M7-04 | Owner-operator: unpriced labour, higher hour tolerance, injury events, no death/retirement (09) | M | M7-03 | Owner cost = 0 in ledger; household draw posts separately |
 | M7-05 | Markets: price processes with seasonality, mean reversion, shocks, correlated inputs/outputs, macro index coupling (07, 08) | L | M1-04, M2-07 | Statistical tests vs catalog bands; no arbitrage between channels |
 | M7-06 | Sale paths: spot (Evening settlement), forward contracts, delivery slots, quality discounts, crop-specific channels (barley malting, potato contracts, beet coop) | L | M7-05, M5-10 | Contract fulfilment/penalty tests; dockage tables |
@@ -238,17 +239,17 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 
 | ID | Task | Size | Deps | Acceptance |
 |---|---|---|---|---|
-| M8-01 | Livestock core: groups/herds, age/weight/condition, per-tick feed and water draw, manure, bedding (05) | L | M2-05, M4-08 | Mass-balance tests for feed, manure |
+| M8-01 | Livestock core: groups/herds, age/weight/condition, per-tick feed and water draw, manure, bedding (05) | L | M2-05, M4-08 | Mass-balance tests for feed, manure and water; reserve, quality and freezing states affect animals |
 | M8-02 | Production, growth, breeding/calving, culling, mortality; species-specific curves | L | M8-01 | Metamorphic: less feed never raises milk/gain |
 | M8-03 | Health: diseases, vaccination, treatment, withdrawal periods, biosecurity, vet visits | L | M8-01 | Withdrawal violation blocks sale |
 | M8-04 | Housing and grazing: capacity, pasture growth and utilisation, hay/silage feeding chain | L | M8-01, M5-07 | Overstocking effects; pasture regrowth curve |
 | M8-05 | Livestock marketing: auction, contract, processor delivery, quality grades | M | M7-06, M8-02 | Price/grade tests |
 | M8-06 | Apiary: colony strength, queen, swarming, nectar flow, pollination contracts, honey harvest, winter loss, varroa and treatments (06) | L | M5-01, M5-07 | Pollination effect on yield bounded and tested for listed crops |
 | M8-07 | Event engine: staging, reveal, onset, severity, ledger rows, compound events, per-field effects (fire, wildlife, theft, stock-out, pests, equipment, market shocks, weather extremes) | XL→split | M2-10, all systems | Each event type: effect applies, is observable per its reveal rule, is response-scored |
-| M8-08 | Tool handlers for Livestock, Bees, and event-response tools | L | M6-01, M8-01…M8-07 | Doc drift test; error-code coverage |
-| M8-09 | Action completeness test: every item in the 14 §6 farming-year checklist maps to ≥1 tool and ≥1 mechanic | M | M8-08 | Test parses the checklist; fails when an item lacks a mapping |
+| M8-08 | Tool handlers for Livestock, Bees, and event-response tools, including `manage_water` and enterprise-entry/activation hooks | L | M6-01, M8-01…M8-07 | Doc drift test; water fill/thaw/test/treat/repair paths and error-code coverage; enterprise schemas refresh after state changes |
+| M8-09 | Action completeness test: every item in the 14 §6 farming-year checklist maps to ≥1 tool and ≥1 mechanic | M | M7-12, M8-08 | Test parses the checklist; fails when an item lacks a mapping |
 | M8-10 | Livestock husbandry realities (05 §4 table): BCS, minerals, feed hazards, calving/lambing/farrowing complications, heat/cold stress, withdrawal periods, biosecurity, identification records | L | M8-02, M8-03 | Withdrawal test blocks sale; feed-hazard lot triggers health effects |
-| M8-11 | Realities register matrix generator (`scripts/realities_matrix.py`) joining 19 IDs to tools, state, events, metrics and tests; CI fails on empty cells | M | M8-09 | Matrix is generated and committed; empty cell fails |
+| M8-11 | Realities register matrix generator (`scripts/realities_matrix.ts`) joining 19 IDs to tools, state, events, metrics and tests; CI fails on empty cells | M | M8-09 | Matrix is generated and committed; empty cell fails |
 | M8-12 | Lifecycle chains data (`chains.json`, 04 §8a, 05 §8a) and a chain-walking test that proves every duty has a tool path, a time cost and a consequence | M | M8-09, M7-22 | Missing mapping fails CI |
 | M8-13 | Dairy subsystem (05 §3a, 24 §11): lactation curve, twice-daily milking, TMR, bulk tank/cooling, SCC and mastitis, withdrawal, reproduction, dry-off, culling, slurry, dairy events and milk pricing | L | M8-01, M8-02, M8-03, M7-06 | Milk cannot be sold during withdrawal or above 4 °C; missed milking lowers yield; SCC discounts and dump events fire; 305-day curve matches the fixture |
 
@@ -262,8 +263,8 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 |---|---|---|---|---|
 | M9-01 | NAV computation: cash, inventory at conservative marks, livestock, machinery book/market value, land equity, liabilities, tax accrual (11) | L | M7, M8 | NAV reconciliation test; component breakdown exported |
 | M9-02 | Score breakdown: opening/terminal farm net worth, assets, liabilities, profit, profitability and outcome status (11) | S | M9-01 | Component totals reconcile exactly; bankrupt and continuing farms use the same valuation rules |
-| M9-03 | Per-run result record and leaderboard ordering by terminal farm net worth | S | M9-01 | Schema validation; ties are equal values, with no statistical tie-bracket logic |
-| M9-04 | Artifact bundle export/import and `farmbench replay` with hash-chain verification (12 §7, 17 §7) | L | M3-07, M6 | Round-trip: run → bundle → replay → identical chain; tampering detected |
+| M9-03 | Per-run result record and leaderboard ranking by terminal farm net worth | S | M9-01 | Schema validation; equal terminal net worth values share a rank, with no secondary ordering |
+| M9-04 | Per-model run archive export/import and `farmbench replay` as a transcript/snapshot viewer (12 §7, 17 §7) | L | M3-07, M6 | Each run is stored in its own model/provider folder; archive checksums detect tampering; viewer displays saved records without re-executing the engine or model |
 | M9-05 | Lifecycle drivers (14/24 §12): `noop_loop`, `survivalist`, `greedy_leveraged`, `oracle_partial`, `cash_out`, `null`; validation only | L | M7, M8 | Drivers hit the 24 §12.2 bands: `survivalist` > `noop_loop`; `greedy_leveraged` high variance and >60% bankruptcy on stress seeds; `oracle_partial` +10–30% |
 | M9-06 | Property/invariant fuzzing across all tools (random tool streams) | L | M6, M7, M8 | 20,000 examples nightly with no invariant violations |
 | M9-07 | Metamorphic suite (12 §6a) fully implemented | M | M5, M8 | All relations pass |
@@ -276,31 +277,31 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 | M9-14 | Preserve suspected exploit evidence from the event log for operator review; flags never change farm net worth | S | M9-03 | Planted exploit produces an evidence record; no flag changes the score |
 | M9-15 | Terminal-period NAV hardening (20 §2 row 5): accrued liabilities, contingent clawbacks, deferred-sale settlement haircut, last-14-day liquidation flag | M | M9-01 | Liquidating in the final week does not beat holding after haircuts |
 | M9-16 | Season-seed handling: operator-only seed storage, public commitment, and common-seed assignment to every model (23) | M | M9-03, M2 | Seed is absent from agent payloads and public bundles; all models in a season resolve to the same seed |
-| M9-17 | Scenario library (21): `scenarios/*.json` schema, loader in `engine/scenario.py`, families S-W/S-M/S-O/S-C, declared driver bands | L | M9-05, M5, M8 | Every scenario passes the driver-band check over 200 seeds; scenarios cannot change rules or scoring (schema rejects) |
-| M9-18 | Export replayable run timeline and agent/tool transcript (22) | S | M9-04 | Export reproduces the recorded event order and contains no unobserved future information |
+| M9-17 | Scenario library (21): `scenarios/*.json` schema, loader in `engine/scenario.ts`, families S-W/S-M/S-O/S-C, declared driver bands | L | M9-05, M5, M8 | Every scenario passes the driver-band check over 200 seeds; scenarios cannot change rules or scoring (schema rejects) |
+| M9-18 | Export chronological run timeline and agent/tool transcript (22) | S | M9-04 | Export preserves recorded event order and contains no unobserved future information |
 | M9-19 | Optional objective event summaries from logged facts; no causal impact estimates or inferred "mistakes" | S | M9-18, M7, M8 | Summary links each statement to recorded events and never affects scoring |
-| M9-20 | Minimal per-run report: outcome, net-worth breakdown, profit, and replay/transcript links | S | M9-18, M9-19 | Report regenerates identically from a bundle; no model-generated evaluation text |
+| M9-20 | Minimal per-run report: outcome, net-worth breakdown, profit, and archive/transcript links | S | M9-18, M9-19 | Report regenerates from saved run records; no model-generated evaluation text |
 
-**Gate:** published-result integrity: any run's bundle replays exactly; balance report within bands.
+**Gate:** published-result integrity: every run archive is complete and checksum-verified; reports match archived scores; balance report is within bands.
 
 ---
 
-## M10 — Harness and Provider Adapters
+## M10 — CLI Evaluator and Provider Adapters
 
 | ID | Task | Size | Deps | Acceptance |
 |---|---|---|---|---|
 | M10-01 | Internal tool-call types; `scripted` adapter reusing drivers | S | M6-12 | Same results as in-process drivers |
-| M10-02 | Anthropic adapter (native tool use), usage/latency capture, error classification | M | M10-01 | Contract tests against recorded fixtures; live test behind a marker |
-| M10-03 | OpenAI-compatible adapter (chat tools; JSON-protocol fallback for models without tools) | M | M10-01 | Same |
+| M10-02 | OpenRouter adapter using `@openrouter/sdk` (tool calls, model catalog/context metadata, usage/latency capture, error classification) | M | M10-01 | Contract tests against fixtures; optional live test; SDK behavior matches the normalized provider contract |
+| M10-03 | Ollama local adapter using `ollama` (model listing/context metadata, tool-call preflight, usage/latency capture) | M | M10-01 | Fixture tests plus optional local-server integration test; SDK behavior matches the normalized provider contract |
 | M10-04 | Session loop: day/phase/round control, reflection rounds, end conditions, malformed-output handling | L | M10-01, M6 | Fixture-driven test over a full recorded day |
-| M10-05 | Agent-managed context contract and prompt assembly (system prompt template hash, briefing, complete KB) | M | M10-04 | No benchmark truncation; context-overflow failure is recorded explicitly; identical payload contract for all adapters |
-| M10-06 | Usage telemetry and explicit failure classification for agent-side limits, provider outages, and harness faults | S | M10-04 | Agent inability to continue is recorded as `agent_failure`; documented provider/harness outages are separately archived and retried on the same seed |
-| M10-07 | Orchestrator: common season seed × models, concurrency, rate limits, resume after documented infrastructure faults | L | M10-04, M3-08 | Retry preserves the seed and does not duplicate actions or completed entries |
+| M10-05 | Agent-managed context contract and prompt assembly (system prompt template hash, complete structured memory state, compact briefing, current-day transcript, retrieval tools) | M | M10-04 | Fresh conversation each day; model/runtime context window is discovered where available and recorded; no silent truncation; context failures are explicit |
+| M10-06 | Usage telemetry and failure classification (`no_action_response`, `provider_failure`, `interrupted`, `agent_failure`, `harness_error`) | S | M10-04 | Empty/no-action responses and operator-interrupted inferences are recorded; incomplete attempts are reconciled from request start/completion records and scored at stop NAV |
+| M10-07 | Orchestrator: season seed set × selected models, remote/local concurrency limits, explicit run manifests; no automatic inference retries | L | M10-04, M3-08 | N runs execute from the declared matrix; provider failure is recorded, never silently retried/restarted; median aggregation includes failed runs at stop NAV |
 | M10-08 | Leaderboard JSON and per-model reports with cost and token stats | M | M9-03 | Schema-valid output; ordering and scores match individual verified runs |
-| M10-09 | Startup self-test (agent token cannot reach operator routes; no seed in payloads) | S | M6-09 | Self-test fails when a route is misconfigured |
-| M10-10 | Pilot evaluation: run several models through one shared test seed; review transcripts and tool usability | L | M10-07 | Pilot report records friction and fixes without averaging model scores across seeds |
+| M10-09 | Provider preflight: credentials, endpoint/model availability, SDK/runtime compatibility, tool schema compatibility, advertised context window and effective Ollama context setting | S | M10-02, M10-03 | Bad credentials, incompatible SDK behavior or unsupported tool calls fail before a scored run starts; context metadata/unknowns are recorded; secrets never enter artifacts |
+| M10-10 | Pilot evaluation: run several models on shared test seeds, with repeated runs where feasible; review transcript, context growth, tool usability and score variance | L | M10-07 | Pilot report records operational costs, run-to-run and seed variance, failures and friction; evidence sets official N (default 5, odd) and confirms the median policy; also verify items[] batching and multi-day sleep usage |
 
-**Gate:** a multi-model evaluation completes unattended, can be resumed after a kill, and produces the leaderboard JSON.
+**Gate:** a declared multi-model evaluation produces checksum-verified per-run archives and leaderboard JSON; interruption preserves artifacts but does not silently restart or resume a failed run.
 
 ---
 
@@ -308,15 +309,15 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 
 | ID | Task | Size | Deps | Acceptance |
 |---|---|---|---|---|
-| M11-01 | pdoc build, docstring coverage gate for public packages | S | M6-10 | Docs build in CI; missing docstrings fail |
+| M11-01 | TypeDoc build and TSDoc coverage gate for public packages | S | M6-10 | Docs build in CI; missing public API docs fail |
 | M11-02 | Publish tool reference, error/event codes, catalog tables from generators | S | M6-10 | Generated Markdown committed under `docs/reference/` |
 | M11-03 | Methodology document for external readers (derived from 00, 01, 11, 12), scoring formulas, limitations | M | M9 | Reviewed against implementation by test (formula examples execute) |
-| M11-04 | Security pass: pip-audit, bandit, secret scan, redaction test, dependency pinning; threat-model note | M | M10 | No high findings |
-| M11-05 | Release workflow: tag → image → golden/replay/smoke → publish digest and `release.json` | M | M0-09, M9 | Dry-run release on a pre-release tag |
-| M11-06 | Operator guide: running containers, volumes, secrets, resuming, backups, upgrade rules | S | M10 | Walkthrough executed by a second person |
+| M11-04 | Security pass: audit the Bun lockfile's npm dependency graph, secret scan, redaction test, dependency pinning; threat-model note | M | M10 | No high findings |
+| M11-05 | Release workflow: tag → CLI install/build → golden/archive-integrity/smoke → publish source revision and `release.json` | M | M0-09, M9 | Dry-run release on a pre-release tag |
+| M11-06 | Operator guide: local CLI setup, OpenRouter API keys, Ollama installation/model setup, run data, backups, and reproducibility | S | M10 | Walkthrough executed by a second person |
 | M11-07 | Contribution guide for catalogs (adding a crop/event/equipment row, lint expectations, provenance rules) | S | M2 | A sample PR adding a catalog row passes CI |
 | M11-08 | Open-question closure: resolve or defer every item in 14 §5 with an ADR | M | all | No unresolved blocking questions |
-| M11-09 | Planning-docs lint (`scripts/docs_lint.py`): every `NN §N` reference resolves to a heading; every "Day N (Month D)" pair matches the 365-day calendar; tool and error-code counts in 00/03/12 equal the registry; every task dependency ID in 18 exists; catalog file lists in 13 §2 and 17 equal the repository tree | S | M6-10 | Planted bad reference, wrong day number, stale count and missing task ID are each caught; CI runs it on every PR to `plans/` |
+| M11-09 | Planning-docs lint (`scripts/docs_lint.ts`): every `NN §N` reference resolves to a heading; every "Day N (Month D)" pair matches the 365-day calendar; tool and error-code counts in 00/03/12 equal the registry; every task dependency ID in 18 exists; catalog file lists in 13 §2 and 17 equal the repository tree | S | M6-10 | Planted bad reference, wrong day number, stale count and missing task ID are each caught; CI runs it on every PR to `plans/` |
 
 ---
 
@@ -335,18 +336,18 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 
 | ID | Task | Size | Deps | Acceptance |
 |---|---|---|---|---|
-| M13-01 | Season-seed commitment and private replay-bundle handling | S | M9-16 | Commitment verifies against the operator-held seed; public artifacts do not disclose it |
-| M13-02 | Deterministic leaderboard ordering by terminal farm net worth | S | M9-03 | Equal scores tie; agent failures remain visible and unranked |
+| M13-01 | Season-seed commitment and private run-archive handling | S | M9-16 | Commitment verifies against the operator-held seed; public artifacts do not disclose it |
+| M13-02 | Leaderboard ranking by terminal farm net worth with shared exact ties | S | M9-03 | Equal scores receive the same rank; failed/interrupted runs remain visible and enter the median at stop-point NAV |
 | M13-03 | Season result report with seed identity commitment, hashes, outcome and score breakdown | S | M13-02 | Rebuilt report matches the verified bundle |
-| M13-04 | Hash-chained bundle format with `verify_bundle` CLI; cross-platform replay | M | M9-04 | Bundle with one altered tool call or state hash fails; replay is bit-identical on Linux x86-64 and ARM64 |
-| M13-05 | Season manager: one operator-held seed shared by all models; archive attempts and retries | M | M10-08 | Model failure never triggers seed reroll; documented infrastructure retry reuses the seed |
-| M13-06 | Run outcome handling: distinguish completed, agent-failure, provider-outage, and harness-error outcomes | M | M10-03 | Agent-side inability to finish is an explicit failure with transcript and last valid state; only documented external faults are retried |
-| M13-07 | Prompt-parity check: compare prompt actually sent against bundle record; block cross-day provider memory | S | M10-03 | A planted extra-context adapter is detected |
-| M13-08 | Tool-boundary security checks: agent cannot access runner files, shell, operator routes or seed material | M | M2-14 | Self-test fails when a forbidden route or credential is exposed |
+| M13-04 | Run archive manifest and `verify_bundle` integrity command; no engine re-execution | M | M9-04 | Altered archive file fails its checksum; report reproduces from saved score and run records; no cross-CPU replay guarantee |
+| M13-05 | Season manager: committed seed set shared by all models; archive each declared attempt | M | M10-08 | Model/provider failure never triggers seed reroll, inference retry, or run resume |
+| M13-06 | Run outcome handling: distinguish completed, no-action phase failures, provider errors, interrupted attempts, and harness errors | M | M10-02, M10-03 | Durable request evidence and last committed state are retained; incomplete attempts are found in post-run analysis; only operator harness errors are replaced |
+| M13-07 | Prompt-parity check: compare prompt actually sent against bundle record; block cross-day provider memory | S | M10-02, M10-03 | A planted extra-context adapter is detected |
+| M13-08 | Model-boundary security checks: model receives no runner files, shell, arbitrary network, provider credentials or seed material | M | M2-14 | Prompt/tool-schema tests fail if a forbidden capability or secret is exposed |
 | M13-09 | Deterministic validity gates V1–V9 as a release command | M | M13-02, M9-12 | One command reports each gate's pass/fail evidence |
-| M13-10 | Domain review of crop, livestock, finance and machinery catalogs | M | M12-04 | Review scope, reviewer and findings are recorded before the first season |
-| M13-11 | Errata and replay re-scoring: replay recorded calls against a patched engine; report divergence | M | M13-04 | A planted E3 bug is re-scored without re-runs; divergence count shown |
-| M13-12 | Result record with rules/catalog/scoring hashes, engine build hash, harness identity, model/provider settings, 365-day horizon, season commitment and bundle hash | S | M12-03 | Schema validates; required provenance fields are present |
+| M13-10 | External domain review of crop, livestock, finance and machinery catalogs | M | M2-01 | Reviewer scope and findings are recorded before the first official season |
+| M13-11 | Errata and archived-run analysis: preserve prior results and document whether a true new run is required | M | M13-04 | A planted E3 reporting bug is corrected from saved records; engine-rule changes are versioned and require new runs rather than re-executing old calls |
+| M13-12 | Result record with rules/catalog/scoring hashes, engine build hash, CLI runner identity, model/provider settings, 365-day horizon, season commitment and bundle hash | S | M9-04 | Schema validates; required provenance fields are present |
 
 ---
 
@@ -367,8 +368,8 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 
 | Stream | Milestones | Skills |
 |---|---|---|
-| Platform | M0, M3 persistence, M6 API, M10, M11 | Python services, Docker, CI |
-| Engine core | M1, M3 state, M4, tick, replay | Determinism, systems design |
+| Platform | M0, M3 persistence, M6 tool runtime, M10, M11 | Bun/TypeScript CLI, provider SDKs, CI |
+| Engine core | M1, M3 state, M4, tick, run archives | Determinism, systems design |
 | Agronomy and weather | M5 | Crop modelling, statistics |
 | Economy | M7 (markets, finance, labour, machinery) | Economics, simulation |
 | Livestock, bees, events | M8 | Domain modelling |
@@ -381,14 +382,14 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Float nondeterminism across machines | Replay failures | Pinned image, no NumPy in engine, hash exact repr, tests run in container |
+| Numeric variation across runtimes | Misreading small platform-dependent differences as model behavior | Record runtime/platform and keep golden tests on the supported CI runtime; no cross-CPU bit-identical replay promise |
 | Scope growth in agronomy | Schedule slip | Layered fidelity: ship M5 with simple stress model behind the same interfaces; refine under calibration |
 | Tool surface too large for models | Poor scores that measure usability, not skill | Pilot (M10-10); per-phase tool listing; `next_hints`; descriptions tuned from transcripts |
 | Catalog numbers unsourced | Credibility loss | Provenance tags, M2-14, M9-09 calibration |
 | Events interact unpredictably | Unfair seeds | Compound-event rules, per-seed difficulty audit in M9-08 |
 | Balance exploits (free labour, arbitrage) | Invalid ranking | Exploit search in M9-08; invariants on labour cost and market spreads |
-| Long runs and cost | Evaluation too expensive | Budgets, resumable runs, context policy, token telemetry |
-| Replay break after refactors | Lost result integrity | Golden-update gate, engine version rules (17 §12) |
+| Long runs and cost | Evaluation too expensive | Persisted phase snapshots for stop-point scoring and analysis, context-window awareness, token telemetry |
+| Run archives incomplete after interruption | Lost analysis evidence | Durable request-start/completion records, phase snapshots, post-run reconciliation, checksummed per-model archives |
 
 ---
 
@@ -398,7 +399,7 @@ Milestones M5–M8 can overlap after M4 by assigning domains to separate contrib
 2. Unit tests plus relevant property/metamorphic tests added.
 3. Public docstrings and generated docs updated; no doc drift.
 4. Catalog or ruleset changes carry provenance tags.
-5. Golden or replay fixtures updated only with a changelog entry that states whether comparability is affected.
+5. Golden fixtures updated only with a changelog entry that states whether comparability is affected; archives remain immutable evidence rather than replay fixtures.
 6. Telemetry counters and invariants added for new systems.
 
 ---

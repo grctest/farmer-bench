@@ -41,16 +41,17 @@ Farming is also *cheap to simulate*: it is well documented in real agronomy — 
 
 ## Core Design Principles
 
-1. **Deterministic world, explicit rules.** Same seed ⇒ same weather, events, market path, and NPC rolls. The simulation and scoring rules are open source. Official leaderboard runs use an operator-controlled secret seed, shared by every model in that leaderboard season; seed secrecy supplements a tool-only execution boundary and is not claimed to make the benchmark cheat-proof.
-2. **Identical conditions for every model.** Same system prompt, tools, starting state, and season seed for every model in that season. Each model gets one valid run; no prompt tuning, hints, or human intervention mid-run. A new season uses a new seed.
-3. **Structured actions, unstructured memory.** All world-changing operations are validated JSON tool calls (Pydantic-checked); the agent's own notes are free text — a Knowledge Base it builds itself, exactly as in FoodTruck Bench.
-4. **Agent-managed memory and context.** Each day begins with a fresh conversation containing the system prompt, persistent Knowledge Base, and briefing. The benchmark does not impose context limits or silently truncate information; agents are responsible for managing their own context and memory.
+1. **Deterministic world, explicit rules.** Same seed ⇒ same weather, events, market path, and NPC rolls. The simulation and scoring rules are open source. Official leaderboard runs use an operator-controlled secret seed set shared by every model in that leaderboard season; seed secrecy supplements a tool-only execution boundary and is not claimed to make the benchmark cheat-proof.
+2. **Identical conditions for every model.** Same system prompt, state-derived tools, starting states, and committed season seed set for every model in that season. N defaults to five odd-numbered runs and is frozen after pilot evidence; no prompt tuning, hints, or human intervention mid-run. A new season uses a new seed set.
+3. **Structured actions, structured cross-day memory.** All world-changing operations are validated JSON tool calls (TypeBox/JSON-Schema checked at runtime). Cross-day memory is a schema-validated memory state the agent edits with delta tool calls (03 §6.5, after SKILL.state); free-text scratchpad exists only for within-day working notes. This deliberately departs from FoodTruck Bench's free-text diary.
+4. **Agent-managed memory and relevant context.** Each day begins with a fresh conversation, the complete structured memory state and a compact current-state briefing; the engine's historical records are retrieved on demand with filters and pagination. The selected model/runtime's context window is the limit; FarmBench discovers it where possible and never silently truncates information.
 5. **The agent doesn't know the finish line.** No countdown, no "days remaining." The farm behaves as if it continues; the initial leaderboard records the state after Day 365, and the engine can continue from that saved state when instructed.
 6. **Failure is data.** Bankruptcy, collapse, and ruin are valid, recorded outcomes — included on the leaderboard. They are often the most informative runs.
 7. **Scripted agents are for lifecycle testing, not leaderboard floors.** Simple rule-based drivers exist to exercise the selected multi-year horizon cheaply (no tokens) and regression-test the engine — not as a published "beat the script" bar. The leaderboard ranks AI models against each other.
-8. **Full audit trail.** Every run produces day logs, checkpoints, conversation history, and metadata so any result can be replayed decision-by-decision.
-9. **Every action costs real capacity.** Rounds limit decisions; crew/machine/truck/field hours limit execution; daylight and shift rules limit the day. A plausible plan that ignores capacity produces queued work and missed windows, not free progress.
-10. **Complete action surface.** If a real farm operation is in scope, there is a legal tool for it in an interactive phase (or a documented Night automation). The farming-year checklist in [14 §6](14-lifecycle-roadmap.md) is the acceptance test.
+8. **Full audit trail.** Every model run has its own new folder with day logs, state snapshots, provider conversations, tool calls/results and metadata for post-run statistical analysis; archives are inspected, not re-executed.
+9. **One local evaluator, explicit providers.** The FarmBench Bun/TypeScript CLI runs the simulation and inference loop, using `@openrouter/sdk` for hosted models or `ollama` for local models. The engine is not a Docker/FastAPI service; provider credentials remain local and out of run artifacts.
+10. **Every action costs real capacity.** Rounds limit decisions; crew/machine/truck/field hours limit execution; daylight and shift rules limit the day. A plausible plan that ignores capacity produces queued work and missed windows, not free progress.
+11. **Complete action surface.** If a real farm operation is in scope, there is a legal tool for it in an interactive phase (or a documented Night automation). The farming-year checklist in [14 §6](14-lifecycle-roadmap.md) is the acceptance test.
 
 ## Planned System Scope
 
@@ -74,15 +75,15 @@ Other potential extensions include multi-agent teams, human leaderboard parity t
 | Starting capital | $2,000 | $100,000 cash plus the canonical used fleet and 40 leased acres (24 §4) |
 | Primary metric | Net worth (cash + inventory) | Terminal farm net worth (cash + conservatively valued assets − debts/obligations; 24 §5) |
 | Demand model | 12-factor multiplicative | Commodity price + basis + livestock/dairy product model (07) |
-| Determinism | Same seed/weather/events per comparison | Open-source rules and engine; a new operator-held secret seed is shared by all models each leaderboard season |
+| Determinism | Same seed/weather/events per comparison | Open-source rules and engine; a new operator-held committed seed set is shared by all models each leaderboard season |
 | Tools | 34 + 5 reflection | ~105 rows / ~100 names (see 03-agent-protocol) |
-| Memory | Knowledge Base (scratchpad + KV + rolling records) | Same pattern, farm-flavored |
-| Runs per model | Repeated runs with a median (methodology) | One valid 365-day run on the common season seed; no cross-seed averaging |
+| Memory | Memory state + engine records (FoodTruck: scratchpad + KV + rolling records) | Schema-validated memory state edited by delta tool calls (cross-day) + within-day scratchpad; engine auto-records on demand |
+| Runs per model | Repeated runs with a median (methodology) | N runs (default 5) on the season seed set; median run by terminal NAV; failed runs scored at their stop point, no restarts |
 | Baseline | Rule-based scripted agent (floor) | **No published baseline** — rule-based drivers used internally only for engine lifecycle/regression testing |
 
 ## Official Evaluation Boundary
 
-The simulation source, rules, tools, and demo scenarios are open source. Official evaluation is operator-run with provider credentials controlled by the operator; the agent receives only the published tool interface, not shell, filesystem, or arbitrary network access to the runner. One secret seed is selected per leaderboard season and shared across models for that season; new seasons use new seeds. Keep the seed private in public artifacts while preserving it for authorized replay/audit. This reduces scenario memorization but does not make an open simulator cheat-proof; document this limitation.
+The simulation source, rules, tools, and demo scenarios are open source. Official evaluation is operator-run by the local CLI with provider credentials controlled by the operator; the model receives only the registered FarmBench tools, not shell, filesystem, or arbitrary network access to the runner. A committed secret seed set is shared across models for each leaderboard season; new seasons use new seed sets. Keep seeds private in public artifacts while preserving them for authorized audit. This reduces scenario memorization but does not make an open simulator cheat-proof; document this limitation.
 
 ## What We Are Explicitly Not
 
@@ -95,7 +96,7 @@ The simulation source, rules, tools, and demo scenarios are open source. Officia
 
 1. Every model in a leaderboard season receives the same deterministic world and starting position.
 2. The one-year season produces a useful, directly comparable result; publish it as performance on that season's configuration, not as a statistically general result across all possible years.
-3. Runs are replayable bit-for-bit from checkpoints (validated by internal lifecycle-test drivers, which also confirm every subsystem reaches end-of-year without deadlock on all golden seeds).
+3. Each run archive contains enough ordered evidence to analyze agent behavior and reproduce reported statistics; internal lifecycle tests validate the simulation on the recorded development runtime, without promising cross-CPU bit-identical replay.
 4. Cost per full run is tractable and reported; model reasoning is not artificially capped to force a result.
 5. No model can trivially "game" the loop (e.g., by never engaging a subsystem) without a NAV penalty — verified by the lifecycle drivers.
 

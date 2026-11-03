@@ -1,0 +1,30 @@
+import { describe, expect, test } from 'bun:test';
+import fc from 'fast-check';
+import {
+  allocateMoney,
+  moneyFromCents,
+} from '../../../src/farmbench/core/money.ts';
+
+describe('money allocation properties', () => {
+  test('allocations preserve the exact signed total for non-negative weights', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: -1_000_000_000, max: 1_000_000_000 }),
+        fc
+          .array(fc.integer({ min: 0, max: 10_000 }), {
+            minLength: 1,
+            maxLength: 20,
+          })
+          .filter((weights) => weights.some((weight) => weight > 0)),
+        (total, weights) => {
+          const allocation = allocateMoney(moneyFromCents(total), weights);
+          const allocatedCents = allocation.reduce(
+            (sum, cents) => sum + BigInt(cents),
+            0n,
+          );
+          expect(allocatedCents).toBe(BigInt(total));
+        },
+      ),
+    );
+  });
+});

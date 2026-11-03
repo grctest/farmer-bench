@@ -1,0 +1,38 @@
+{
+  "name": "farmer-bench",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.3.14",
+  "engines": {
+    "bun": "1.3.14"
+  },
+  "bin": {
+    "farmbench": "src/farmbench/cli.ts"
+  },
+  "scripts": {
+    "farmbench": "bun src/farmbench/cli.ts",
+    "check": "bun run lint && bun run types && bun run arch && bun run test",
+    "lint": "biome check src tests scripts",
+    "types": "tsc --noEmit",
+    "arch": "bun run scripts/check-architecture.ts",
+    "test": "bun test",
+    "test:coverage": "bun test --coverage",
+    "golden": "bun test tests/golden",
+    "docs": "typedoc --out docs/api src/farmbench/index.ts",
+    "run-smoke": "bun run farmbench smoke --seed 1"
+  },
+  "dependencies": {
+    "@openrouter/sdk": "^1.5.34",
+    "@sinclair/typebox": "^0.34.52",
+    "ajv": "^8.20.0",
+    "ollama": "^0.6.4"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.4",
+    "@types/bun": "^1.4.4",
+    "fast-check": "^4.10.2",
+    "typedoc": "^0.28.20",
+    "typescript": "6.0.3"
+  }
+}

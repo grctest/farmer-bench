@@ -1,8 +1,8 @@
 # 02 — World State Model
 
-**Scope of this doc:** every category of state the simulation tracks, its sub-entities, key fields, and lifecycle notes. This is the domain model the Python engine will embody — no code here, just the complete inventory of "what exists."
+**Scope of this doc:** every category of state the simulation tracks, its sub-entities, key fields, and lifecycle notes. This is the domain model the Bun/TypeScript engine will embody — no code here, just the complete inventory of "what exists."
 
-State is conceptually one document (`FarmState`) persisted per checkpoint; child structures are referenced below. Field/section names are provisional but should be treated as the canonical vocabulary for tools and observations.
+State is conceptually one document (`FarmState`) persisted per phase snapshot; child structures are referenced below. Field/section names are provisional but should be treated as the canonical vocabulary for tools and observations.
 
 **Timing model reminder (01-game-loop):** the world **ticks at the end of every phase** — Morning, Afternoon, Evening, and Night. All "nightly" processes below mean "each tick unless noted"; processes that are truly daily (fixed-cost posting, wage accrual) run once at the Night tick.
 
@@ -13,7 +13,7 @@ State is conceptually one document (`FarmState`) persisted per checkpoint; child
 | Field | Notes |
 |---|---|
 | `run_id` | UUID per evaluation run |
-| `seed` | Hidden in evaluation; shown in replay for verification |
+| `seed` | Hidden from the model; operator-held for evaluation and audit, with a commitment in public run records |
 | `day` | 1–365 |
 | `phase` | morning/afternoon/evening/night |
 | `tick_count` | Monotonic tick index (day × 4 + phase offset) — used for all rate math |
@@ -124,7 +124,7 @@ State is conceptually one document (`FarmState`) persisted per checkpoint; child
   - *Information network (09 §12):* `rumours[]` (source, claim, stated_confidence, true_value hidden), `attended_events[]`, `knowledge_flags[]`, `advisor_relationships{source → quality, bias}`.
   - *Waste and housekeeping (09 §13):* `waste_inventory{chemical_containers, expired_chemical, used_oil, dead_stock_hours, plastic}`, `spill_log[]`, `well_status`.
   - *Contracts and seed (07 §3):* `contract_programs[]` (programme, isolation/cleanout state, lot tests), `seed_inventory[]` (licence terms, saved-seed flag, treated flag).
-- **Multi-year state:** `year_index` is recorded on the calendar and dated ledger entries; annual obligations recur by crop/calendar year. Each field retains enough crop, yield, input, tillage, and amendment history to apply the rotation and carryover rules in 04. Soil, infrastructure, equipment wear, herd age, debt, contracts, reputation, and Knowledge Base records persist across year boundaries unless an explicit annual rule says otherwise.
+- **Multi-year state:** `year_index` is recorded on the calendar and dated ledger entries; annual obligations recur by crop/calendar year. Each field retains enough crop, yield, input, tillage, and amendment history to apply the rotation and carryover rules in 04. Soil, infrastructure, equipment wear, herd age, debt, contracts, reputation, and memory state and engine records persist across year boundaries unless an explicit annual rule says otherwise.
 
 ---
 
@@ -356,14 +356,15 @@ Work orders progress on **every tick with effective field hours** (01 §Resoluti
 
 ---
 
-## 14. Knowledge Base & Agent Memory (agent-owned)
+## 14. Agent Memory & Engine Records
 
 Persisted alongside world state, carried between days:
 
 | Component | Notes |
 |---|---|
-| `scratchpad` | Free-form text, persists whole run |
-| `kv_store` | Key → value, agent-managed |
+| `memory_state` | The agent's cross-day memory: versioned, schema-validated document (`plans`, `commitments`, `hypotheses`, `watch`, `beliefs`, `lessons`, `notes`), edited only by `update_memory` delta patches (03 §6.5). Deleted/overwritten entries go to `memory_archive` |
+| `memory_archive` | Prior versions and deleted entries with deletion day; never pruned, retrievable via `get_memory(archive=true)` |
+| `scratchpad` | Free text, **within-day only**; cleared at session close; retained in the run bundle for diagnostics, never shown to a later day |
 | `records.financial.detail` | **Rolling 30 days** of daily P&L lines (auto, pruned) — recent operational texture |
 | `records.financial.monthly` | **Permanent monthly P&L summaries** — 12 rows per calendar year, auto-appended at each month boundary; never pruned |
 | `records.operations` | Rolling 30-day window: field activity, herd snapshots, machine status, work-order history |
@@ -371,9 +372,9 @@ Persisted alongside world state, carried between days:
 
 **Full financial history is never out of reach:** the tools `get_ledger(from_day, to_day, category)` and `get_financial_report(days | from_day, to_day)` query the complete transaction ledger across the run on demand (03-agent-protocol). The KB's auto-records are a *convenience cache*, not the archive — daily detail and monthly summaries are retained for every year, with the full ledger available at any time.
 
-The agent sees *only what it writes* (plus auto-records) in tomorrow's briefing context — FoodTruck Knowledge Base rules.
+The agent sees its memory state, a compact current-state briefing and relevant recent changes; it may retrieve historical records and archived memory through filtered, paginated tools. As in FoodTruck Bench, the daily conversation is fresh, but the engine's auto-records are not replayed into every prompt.
 
-**Agent-managed memory:** the benchmark persists the complete Knowledge Base and records. It does not impose a token/byte cap or silently truncate agent-visible content. Tools may support explicit filtering or pagination so the agent can choose what to retrieve and retain in its own context.
+**Agent-managed memory:** the benchmark persists the complete memory state, archive and records without a benchmark token cap or silent truncation. Memory-state section limits are published schema rules that reject explicitly (03 §6.5). Briefings are relevance-bounded; complete records remain available through explicit retrieval and pagination.
 
 ---
 
@@ -403,7 +404,7 @@ All mutations flow through the tick resolver; tool calls only *enqueue intents* 
 4. Soil N ≥ 0; crop uptake clamps at available N.
 5. Storage capacity is hard-capped; overflow → field-spoilage path.
 6. Lease/loan payments post on schedule regardless of agent action; missed → escalation (08).
-7. Every tick mutation is logged for replay; state hash chain unbroken (12).
+7. Every tick mutation and phase snapshot is recorded for post-run analysis; archive checksums detect altered files (12).
 8. Work-order remaining distance only decreases while `running`; pause states freeze progress but not the calendar.
 9. Phase capacity (crew/machine/truck/field hours) is never oversubscribed: reservations + queued tasks ≤ budget.
 10. A machine bound to a work order is not simultaneously queued for another task; a worker likewise.

@@ -1,0 +1,103 @@
+{
+  "id": "oats",
+  "name": "Oats",
+  "gdd": {
+    "base_c": 5,
+    "to_maturity_c_days": 1100,
+    "basis": "season",
+    "vernalization_included": false
+  },
+  "planting": {
+    "window": {
+      "start": {
+        "month": 3,
+        "day": 20
+      },
+      "end": {
+        "month": 4,
+        "day": 25
+      }
+    },
+    "optimal_window": {
+      "start": {
+        "month": 4,
+        "day": 1
+      },
+      "end": {
+        "month": 4,
+        "day": 15
+      }
+    },
+    "interseed_allowed": false,
+    "seed_rates": [
+      {
+        "quantity": 2.5,
+        "unit": "bu/ac"
+      }
+    ],
+    "typical_final_stand_fraction": 0.85,
+    "fs25_reference_seed_rate": {
+      "quantity": 340,
+      "unit": "L/ha"
+    }
+  },
+  "harvest": {
+    "kind": "date_range",
+    "window": {
+      "start": {
+        "month": 7,
+        "day": 5
+      },
+      "end": {
+        "month": 7,
+        "day": 25
+      }
+    },
+    "year_offset": 0
+  },
+  "yield_ceiling": {
+    "quantity": 90,
+    "unit": "bu/ac"
+  },
+  "nitrogen_credit_lb_ac": null,
+  "base_price": {
+    "amount_cents": 400,
+    "unit": "bu",
+    "basis": "spot_reference"
+  },
+  "soil_service_credit_cents_ac": null,
+  "water_sensitivity_peak": "boot",
+  "pollination_effect": null,
+  "flags": ["stubble_crop", "storage_sensitive", "straw_yielding"],
+  "provenance": {
+    "calendar": {
+      "source": "fs25_reference",
+      "confidence": "low"
+    },
+    "gdd": {
+      "source": "estimate",
+      "confidence": "low"
+    },
+    "seeding": {
+      "source": "estimate",
+      "confidence": "low"
+    },
+    "fs25_seed_rate": {
+      "source": "fs25_reference",
+      "confidence": "low"
+    },
+    "yield": {
+      "source": "usda_nass",
+      "confidence": "low"
+    },
+    "economics": {
+      "source": "estimate",
+      "confidence": "low"
+    },
+    "nitrogen": {
+      "source": "estimate",
+      "confidence": "low"
+    }
+  },
+  "nitrogen_reference_lb_ac": 60
+}

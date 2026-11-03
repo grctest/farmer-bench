@@ -1,2 +1,7 @@
 /foodtruckbench
 /fs25
+/skillstate
+/node_modules/
+/dist/
+/coverage/
+/docs/api/

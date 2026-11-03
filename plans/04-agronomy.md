@@ -351,7 +351,7 @@ final_bu_ac = biological_yield × harvest_efficiency − delay_spoilage
 quality_grade = g(daily integral, harvest_moisture_grade, mycotoxin_risk(drought stress))
 ```
 
-`yield_potential`, `biological_yield` and `final_bu_ac` are distinct terms and must not be used interchangeably. The daily ledger is what replay decomposes when a grade is bad.
+`yield_potential`, `biological_yield` and `final_bu_ac` are distinct terms and must not be used interchangeably. The archived daily ledger shows the daily contributions when a grade is bad.
 
 - **Harvest-time factors matter twice:** grain moisture at the machine sets drying cost/grade; harvest *delay* burns bushels every tick past the window while weather keeps the field closed.
 - Agent sees only a noisy scout estimate mid-season; the true integral reveals at harvest receipt (Evening) and in quality grade at sale.
@@ -454,7 +454,7 @@ The farm must perform every step in a chain; skipping a step either blocks the n
 
 ### 8b. Root-crop, barley and specialty-crop agronomy
 
-These crops are in the planned system (13 §2) and are not variants of corn. Figures are `estimate` until sourced (18 M2-14). Each crop's parameters live in `crops.json`; the rules below are the extra mechanics.
+These crops are in the planned system (13 §2) and are not variants of corn. Figures are `estimate` until sourced (18 M2-14). Each crop's parameters live in its `catalog/data/crops/{crop_id}.json` file; the rules below are the extra mechanics.
 
 | Aspect | Potatoes | Sugar beets | Spring barley | Dry beans / sunflowers / pumpkins |
 |---|---|---|---|---|
@@ -472,7 +472,7 @@ These crops are in the planned system (13 §2) and are not variants of corn. Fig
 
 **Seed potato quality:** the certified seed lot has a generation, disease status and `lot_age_days`; cut-seed handling (cutting, suberisation, treatment) are `work order` steps with hours (09 §10). Planting uncertified or saved seed potatoes is allowed but raises disease risk and fails any contract that requires certified seed.
 
-**Labour:** potatoes and pumpkins demand more hours per acre than grain crops (sorting, grading, hand harvest for pumpkins, cellar work for potatoes). Hours per acre are in `crops.json` and are charged to the phase capacity and the labour budget (09).
+**Labour:** potatoes and pumpkins demand more hours per acre than grain crops (sorting, grading, hand harvest for pumpkins, cellar work for potatoes). Hours per acre are in each crop's catalog file and are charged to the phase capacity and the labour budget (09).
 
 ---
 

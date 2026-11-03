@@ -8,7 +8,7 @@
 
 **Farm net worth = cash + conservative value of remaining farm assets − debts and unpaid obligations.** This is the FarmBench equivalent of FoodTruck Bench's cash-plus-inventory net worth, extended to the assets and liabilities that make a farm valuable.
 
-For the initial leaderboard, evaluate after the Day 365 Night tick or at bankruptcy termination, whichever comes first. The saved Day 365 state remains resumable. Report **profit = terminal farm net worth − opening farm net worth** and whether the farm made a profit; rank by terminal farm net worth, as FoodTruck Bench ranks by net worth.
+For the initial leaderboard, evaluate after the Day 365 Night tick or at bankruptcy termination, whichever comes first. A completed Day 365 state may seed a separately identified later-year campaign; a failed leaderboard attempt is never resumed. Report **profit = terminal farm net worth − opening farm net worth** and whether the farm made a profit; rank by terminal farm net worth, as FoodTruck Bench ranks by net worth.
 
 ### Canonical valuation rules
 
@@ -38,7 +38,9 @@ Use the same valuation rules at ordinary year-end and bankruptcy. Values must be
 
 ## 2. Reported outcomes
 
-The initial leaderboard has one ranking value: terminal farm net worth. Show the opening net worth, terminal net worth, profit or loss, profitable/not-profitable status, and completed/bankrupt/agent-failure status. Include the deterministic asset and liability breakdown used to calculate net worth so the score can be audited. API cost and token use may be shown as context, never as score inputs.
+The initial leaderboard has one ranking value: median terminal farm net worth. Show the opening net worth, median-run terminal net worth, profit or loss, profitable/not-profitable status, and outcome status (`completed`, `bankrupt`, `agent_failure`, `provider_failure`, or `interrupted`); report specific causes such as no-action responses or operator interruption as failure details. Include the saved asset and liability breakdown used to calculate net worth so the score can be audited. Hosted inference cost, local runtime/hardware, context-window size, and token use where available may be shown as context, never as score inputs.
+
+Runs with exactly equal terminal farm net worth share the same rank. Do not apply a secondary tie-breaker based on completion status, cash, debt, model name, or any other value.
 
 Do not add composite skill ratings, hidden penalties, or an oracle-derived "potential score." Detailed event timelines and tool transcripts may support later analysis, but are not prerequisites for the leaderboard.
 
@@ -63,7 +65,7 @@ Mirrors FoodTruck's crisp terminal conditions; canonical rules are in [24 §5.2]
 
 ## 4. Event reporting
 
-Events and the agent's related actions remain in the run transcript and replay bundle. Do not compute a composite adaptability score or infer that a particular response caused a specific NAV change for the initial leaderboard.
+Events and the agent's related actions remain in the run archive. Do not compute a composite adaptability score or infer that a particular response caused a specific NAV change for the initial leaderboard.
 
 ---
 
@@ -71,31 +73,31 @@ Events and the agent's related actions remain in the run transcript and replay b
 
 | Parameter | Value |
 |---|---|
-| Runs per model | One valid 365-day run on the common secret seed for that leaderboard season; no averaging or best-of-N selection |
+| Runs per model | N runs (default 5, odd; frozen after pilot) on the season seed set, one per seed; leaderboard shows the median run by terminal NAV with min/max. No best-of-N |
 | Bankruptcy | A completed, ranked outcome. Stop the simulation and use the farm net worth at bankruptcy. |
-| Agent stall or crash | Explicit failed outcome with transcript and last valid state; not a completed run and not numerically ranked. Show it as a failure, as FoodTruck Bench does for a model that cannot complete. |
-| Response deadline | Ten minutes for one model response; expiration is an agent failure unless the provider/harness logs establish an external outage. Never auto-advance the farm. |
-| Provider/API/rate-limit or infrastructure failure | Invalid attempt, not a model score. Archive it and restart the run on the same season seed after the fault is resolved. |
+| Hard failure | No restart, no resume. The run is scored at its stop point with the bankruptcy rule (forced-liquidation NAV), flagged with its failure status, and counts in the median (23 §2a). |
+| Inference wait/interrupt | No fixed wall-clock inference deadline or automatic retry. A no-action response closes the phase when rounds remain; a valid `end_phase` is the explicit pass. If the operator interrupts a hung inference, post-run analysis flags the incomplete attempt as a failure and scores it at the last committed state. |
+| Provider/context failure | An explicit provider failure or known context-window rejection ends the run; score at stop point with a failure flag. Only operator `harness_error` is excluded and replaced. |
 | Intervention | **Zero** human input during a run; identical system prompt for all models |
-| Model settings | Record the selected provider/model settings and use the same settings for each model's season run; impose no artificial context or thinking-token caps |
+| Model settings | Record provider/model settings and the discovered/effective context window; use the same settings for that model's season runs. No benchmark-imposed token cap; the provider/runtime context window still applies |
 | Parallelism | Independent runs may execute concurrently, subject to provider constraints |
 
-The benchmark uses one shared deterministic seed per season, not a statistical sample. Publish rankings as results for that season's world; do not imply that one season establishes average performance across all possible years. Bankruptcy is ranked by its actual terminal net worth; stalls/crashes are recorded and shown but are not assigned an invented net-worth score.
+Each model's N runs use the season's committed seed set (one seed per run, identical for all models). Publish rankings as results for that season's worlds; the median of N runs is a summary, not proof of performance across all possible years. Bankruptcy is ranked by its actual terminal net worth; failed runs are scored at their stop point (forced-liquidation NAV) and flagged.
 
 ---
 
 ## 6. Leaderboard Presentation
 
-**Primary sort: terminal farm net worth for the single season run.** Show failed-to-complete models separately and visibly; do not silently omit them. Columns:
+**Primary sort: median terminal farm net worth across the model's N season runs** (min/max shown). Failed runs are flagged visibly and never silently omitted. Columns:
 
 ```
-# · Model · Farm net worth · Profit vs. opening net worth · Profitable? · Status · API $
+# · Model/config · Median farm net worth · Profit vs. opening net worth · Profitable? · Status · Inference cost/runtime
 ```
 
 Supporting views (site):
 - **Trajectories:** farm net worth and cash over the 365-day season, with seasonal markers.
 - **Survivor vs. bankrupt filter** and cost display.
-- **Run detail:** the deterministic score breakdown, transcript and replay bundle.
+- **Run detail:** the saved score breakdown, transcript and model-specific run archive.
 
 ### Result identity and configuration changes
 
@@ -106,7 +108,7 @@ Results are identified by hashes of the engine build, rules, catalogs, scoring c
 ## 7. Fairness Guarantees (methodology copy — draft)
 
 - **Same prompt:** no model-specific hints; identical tool schemas; identical catalogs.
-- **Same world:** use one secret season seed and the same starting state for every model in that season. Use a new seed for the next season; do not combine season scores into a statistical estimate.
+- **Same world:** use one secret season seed set (N seeds) and the same starting states for every model in that season. Use new seeds for the next season; do not pool seasons into one estimate.
 - **Same scoring:** automated, post-hoc terminal farm net worth; no adjustments or secondary-score aggregation.
 - **No gaming via memory:** models evaluated fresh each run; human play is a future direction and, if added, uses a separate board.
 - **Published:** source code, methodology, tool list, catalogs, formulas, and scoring definitions. Keep the official seed in operator-controlled storage; publish a commitment/hash and disclose seed handling without exposing the seed in agent inputs or public bundles.
@@ -114,7 +116,7 @@ Results are identified by hashes of the engine build, rules, catalogs, scoring c
 - **Idempotency and retries:** mutating calls carry idempotency keys; a harness retry must not double-order or double-charge. Interface failures are reported separately from decision quality (03 §1, 14 §2C).
 - **Exploit resistance:** engine defences and the exploit-bot CI suite are specified in 20. Baselines run only as operator-side validation drivers, never on the leaderboard (14 §1). Suspected exploits are reviewed and handled through 23; they do not silently modify NAV.
 - **Evaluation protocol and validity:** season seed handling, outcome classification, run attestation, publication checks, and errata rules are specified in 23.
-- **Diagnostics and scenarios:** retain the replayable event and decision record. Optional stress scenarios are specified in 21 and do not change the single-season rank.
+- **Diagnostics and scenarios:** retain the recorded event and decision data. Optional stress scenarios are specified in 21 and do not change the single-season rank.
 
 ---
 
@@ -152,4 +154,4 @@ If one strategy dominates, the benchmark is measuring arithmetic, not management
 
 ---
 
-*Next: [12-architecture.md](12-architecture.md) — Python engine structure, storage, API surface, replay.*
+*Next: [12-architecture.md](12-architecture.md) — Bun/TypeScript engine, CLI evaluator, provider adapters, storage and run archives.*

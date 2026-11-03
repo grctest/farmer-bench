@@ -1,0 +1,195 @@
+import { homedir, platform } from 'node:os';
+import { isAbsolute, join, resolve } from 'node:path';
+import { type Static, Type } from '@sinclair/typebox';
+import Ajv from 'ajv';
+
+const RawSettingsSchema = Type.Object(
+  {
+    dataDir: Type.Optional(Type.String({ minLength: 1 })),
+    seedMode: Type.Optional(
+      Type.Union([Type.Literal('random'), Type.Literal('fixed')]),
+    ),
+    logLevel: Type.Optional(
+      Type.Union([
+        Type.Literal('debug'),
+        Type.Literal('info'),
+        Type.Literal('warn'),
+        Type.Literal('error'),
+      ]),
+    ),
+    openRouterApiKey: Type.Optional(Type.String({ minLength: 1 })),
+    ollamaBaseUrl: Type.Optional(Type.String({ minLength: 1 })),
+    maxParallelRuns: Type.Optional(Type.String({ pattern: '^[1-9][0-9]*$' })),
+  },
+  { additionalProperties: false },
+);
+
+type RawSettings = Static<typeof RawSettingsSchema>;
+export type FarmBenchEnvironment = Readonly<Record<string, string | undefined>>;
+
+const validateRawSettings = new Ajv({ allErrors: true, strict: true }).compile(
+  RawSettingsSchema,
+);
+
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+
+export interface FarmBenchSettings {
+  readonly dataDir: string;
+  readonly seedMode: 'random' | 'fixed';
+  readonly logLevel: LogLevel;
+  readonly openRouterApiKey?: string;
+  readonly ollamaBaseUrl: string;
+  readonly maxParallelRuns: number;
+}
+
+/** Converts process environment values into validated, normalized settings. */
+export function loadSettings(
+  env: FarmBenchEnvironment = process.env,
+): FarmBenchSettings {
+  const raw: RawSettings = {};
+  if (env.FARMBENCH_DATA_DIR !== undefined) {
+    raw.dataDir = env.FARMBENCH_DATA_DIR;
+  }
+  if (env.FARMBENCH_SEED_MODE !== undefined) {
+    raw.seedMode = parseSeedMode(env.FARMBENCH_SEED_MODE);
+  }
+  if (env.FARMBENCH_LOG_LEVEL !== undefined) {
+    raw.logLevel = parseLogLevel(env.FARMBENCH_LOG_LEVEL);
+  }
+  if (env.OPENROUTER_API_KEY !== undefined) {
+    raw.openRouterApiKey = env.OPENROUTER_API_KEY;
+  }
+  if (env.FARMBENCH_OLLAMA_BASE_URL !== undefined) {
+    raw.ollamaBaseUrl = env.FARMBENCH_OLLAMA_BASE_URL;
+  }
+  if (env.FARMBENCH_MAX_PARALLEL_RUNS !== undefined) {
+    raw.maxParallelRuns = env.FARMBENCH_MAX_PARALLEL_RUNS;
+  }
+
+  if (!validateRawSettings(raw)) {
+    const details =
+      validateRawSettings.errors
+        ?.map(
+          ({ instancePath, message }) => `${instancePath || '/'} ${message}`,
+        )
+        .join('; ') ?? 'invalid values';
+    throw new TypeError(`Invalid FarmBench settings: ${details}`);
+  }
+
+  const dataDir = raw.dataDir ?? defaultDataDir(env);
+  if (!isAbsolute(dataDir)) {
+    throw new RangeError('FARMBENCH_DATA_DIR must be an absolute path');
+  }
+
+  if (
+    raw.openRouterApiKey !== undefined &&
+    raw.openRouterApiKey.trim() !== raw.openRouterApiKey
+  ) {
+    throw new TypeError(
+      'OPENROUTER_API_KEY must not contain surrounding whitespace',
+    );
+  }
+
+  return {
+    dataDir: resolve(dataDir),
+    seedMode: raw.seedMode ?? 'random',
+    logLevel: raw.logLevel ?? 'info',
+    ...(raw.openRouterApiKey === undefined
+      ? {}
+      : { openRouterApiKey: raw.openRouterApiKey }),
+    ollamaBaseUrl: normalizeOllamaBaseUrl(
+      raw.ollamaBaseUrl ?? 'http://localhost:11434',
+    ),
+    maxParallelRuns: parseMaxParallelRuns(raw.maxParallelRuns),
+  };
+}
+
+/** Selects the platform's conventional per-user FarmBench data location. */
+function defaultDataDir(env: FarmBenchEnvironment): string {
+  const home = homedir();
+  const os = platform();
+  if (os === 'win32') {
+    const localAppData = env.LOCALAPPDATA;
+    if (localAppData !== undefined && !isAbsolute(localAppData)) {
+      throw new RangeError('LOCALAPPDATA must be an absolute path');
+    }
+    return join(localAppData ?? join(home, 'AppData', 'Local'), 'FarmBench');
+  }
+  if (os === 'darwin') {
+    return join(home, 'Library', 'Application Support', 'FarmBench');
+  }
+
+  const xdgDataHome = env.XDG_DATA_HOME;
+  if (xdgDataHome !== undefined) {
+    if (!isAbsolute(xdgDataHome)) {
+      throw new RangeError('XDG_DATA_HOME must be an absolute path');
+    }
+    return join(xdgDataHome, 'farmbench');
+  }
+  return join(home, '.local', 'share', 'farmbench');
+}
+
+/** Validates and canonicalizes the local Ollama endpoint without exposing credentials. */
+function normalizeOllamaBaseUrl(value: string): string {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new TypeError(
+      'FARMBENCH_OLLAMA_BASE_URL must be an absolute HTTP(S) URL without credentials, query, or fragment',
+    );
+  }
+
+  if (
+    (url.protocol !== 'http:' && url.protocol !== 'https:') ||
+    url.username.length > 0 ||
+    url.password.length > 0 ||
+    url.search.length > 0 ||
+    url.hash.length > 0
+  ) {
+    throw new TypeError(
+      'FARMBENCH_OLLAMA_BASE_URL must be an absolute HTTP(S) URL without credentials, query, or fragment',
+    );
+  }
+
+  return url.href.endsWith('/') ? url.href.slice(0, -1) : url.href;
+}
+
+/** Parses the optional concurrency cap and rejects values outside safe integer range. */
+function parseMaxParallelRuns(value: string | undefined): number {
+  if (value === undefined) {
+    return 1;
+  }
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    throw new RangeError(
+      'FARMBENCH_MAX_PARALLEL_RUNS must be a positive safe integer',
+    );
+  }
+  return parsed;
+}
+
+/** Narrows the configured seed policy to the supported deterministic modes. */
+function parseSeedMode(value: string): 'random' | 'fixed' {
+  if (value === 'random' || value === 'fixed') {
+    return value;
+  }
+  throw new TypeError(
+    'Invalid FarmBench settings: FARMBENCH_SEED_MODE must be "random" or "fixed"',
+  );
+}
+
+/** Narrows the configured logging threshold to supported severity levels. */
+function parseLogLevel(value: string): LogLevel {
+  if (
+    value === 'debug' ||
+    value === 'info' ||
+    value === 'warn' ||
+    value === 'error'
+  ) {
+    return value;
+  }
+  throw new TypeError(
+    'Invalid FarmBench settings: FARMBENCH_LOG_LEVEL must be debug, info, warn, or error',
+  );
+}

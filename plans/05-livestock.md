@@ -91,6 +91,8 @@ Every herd needs daily water. Track `water_source`, capacity and reserve. Failur
 
 Water shortage raises a **thirst tier** analogous to hunger, but faster: cattle can lose condition and milk quickly, poultry suffer within hours. `get_herd_status` reports `water_reserve_ticks`, and a `WATER_SHORTAGE` alert is critical, not a warning.
 
+`manage_water(source_id, action, ...)` is the control surface (03 §4): `fill` draws from a connected source or schedules a haul; `thaw` clears ice; `test` submits a quality sample; `treat` applies a published treatment product; `repair` restores a failed pump/well. Each action checks source capacity, inventory, worker/equipment requirements, time and cost. It returns the resulting reserve/quality state and any completion or lab-result ETA; it never creates water or clears an event without satisfying those checks.
+
 ### Feed storage & spoilage
 
 Feed is not a single undifferentiated inventory. Hay, silage, straw, grain feed, pellets and mineral live in different structures with different rules:

@@ -8,7 +8,7 @@
 
 ### Principle
 
-> `(engine_build, config, seed)` ⇒ identical world over the selected horizon, bit-for-bit, regardless of agent behavior... *except* where the agent's own actions legitimately alter state (market impact, herd outcomes, compliance).
+> `(engine_build, config, seed, recorded runtime)` ⇒ the same seeded world within the tested runtime, regardless of agent behavior... *except* where the agent's own actions legitimately alter state (market impact, herd outcomes, compliance). Cross-CPU bit-identical output is not required.
 
 The agent's *decisions* change the farm; the *world* (weather, base price path, event rolls, market refreshes, NPC quotes) changes only as a function of seed + day.
 
@@ -261,7 +261,7 @@ Event ledger (02-world-state §13) timestamps: event onset, agent's first respon
 | `golden_winter` | Cold/snow-heavy year — tests winter feed, water, frozen ground, short days |
 | `golden_compound` | Correlated event bundles — tests cross-system triage |
 | `golden_harvest` | Tight harvest window with haul/dryer bottlenecks — tests grain-tank/truck chain |
-| Official season seed | One operator-selected secret seed shared by every model in that leaderboard season; retain it privately for authorized replay. Public/demo runs use published seeds |
+| Official season seed | One operator-selected secret seed shared by every model in that leaderboard season; retain it privately for authorized audit. Public/demo runs use published seeds |
 
 Regression rule: engine PRs must keep golden seeds' outcomes stable or *explicitly* bump a benchmark version (results versioned per engine config hash — methodology doc requirement).
 
