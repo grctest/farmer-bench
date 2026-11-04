@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { uniform } from '../../../src/farmbench/core/rng.ts';
+import {
+  rngPhaseCoordinate,
+  uniform,
+} from '../../../src/farmbench/core/rng.ts';
 
 describe('counter-based RNG', () => {
   test('is stable for the same coordinates and bounded in [0, 1)', () => {
@@ -14,6 +17,21 @@ describe('counter-based RNG', () => {
     const value = uniform('seed-1', 'weather', 12, 'morning', 0);
     expect(uniform('seed-1', 'events', 12, 'morning', 0)).not.toBe(value);
     expect(uniform('seed-1', 'weather', 12, 'morning', 1)).not.toBe(value);
+  });
+
+  test('phase coordinates distinguish years and stable entities', () => {
+    const keys = [
+      rngPhaseCoordinate(0, 'morning', 'crop', 'corn'),
+      rngPhaseCoordinate(0, 'morning', 'crop', 'oats'),
+      rngPhaseCoordinate(1, 'morning', 'crop', 'corn'),
+      rngPhaseCoordinate(0, 'afternoon', 'crop', 'corn'),
+      rngPhaseCoordinate(0, 'morning', 'machine', 'M-001'),
+      rngPhaseCoordinate(0, 'morning', 'machine', 'M-010'),
+      rngPhaseCoordinate(0, 'morning', 'event', 'drought'),
+      rngPhaseCoordinate(0, 'morning', 'event', 'frost'),
+    ] as const;
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(rngPhaseCoordinate(0, 'morning', 'crop', 'corn')).toBe(keys[0]);
   });
 
   test('rejects invalid coordinates', () => {

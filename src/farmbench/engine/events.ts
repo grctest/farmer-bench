@@ -1,5 +1,5 @@
-import { uniform } from '../core/rng.ts';
 import type { EventsCatalog } from '../catalog/schemas.ts';
+import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { EventState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
 
@@ -48,11 +48,14 @@ export function rollEvents(
 ): GameEvent[] {
   const pTick = 1 - (1 - pYear) ** (1 / 1460);
   const triggered: GameEvent[] = [];
-  const eventPhase = `${yearIndex}:${phase}`;
-  for (let i = 0; i < EVENT_CATALOG.length; i += 1) {
-    const entry = EVENT_CATALOG[i];
-    if (entry === undefined) continue;
-    const u = uniform(seed, 'events', day, eventPhase, i);
+  for (const entry of EVENT_CATALOG) {
+    const u = uniform(
+      seed,
+      'events',
+      day,
+      rngPhaseCoordinate(yearIndex, phase, 'event', entry.id),
+      0,
+    );
     if (u < pTick) {
       triggered.push({ ...entry, day });
     }
@@ -68,15 +71,24 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
       const seed =
         typeof context.seed === 'string' ? context.seed : 'farmbench';
       const clock = context.completedClock;
-      const eventPhase = `${clock.yearIndex}:${clock.phase}`;
       const triggered: EventState[] = [];
       const targetMachineId = state.machinery.machines[0]?.machineId;
-      for (const [index, definition] of catalog.events.entries()) {
+      for (const definition of catalog.events) {
         const tickProbability =
           1 - (1 - definition.annual_probability) ** (1 / 1460);
         if (
-          uniform(seed, 'events', clock.day, eventPhase, index) >=
-            tickProbability
+          uniform(
+            seed,
+            'events',
+            clock.day,
+            rngPhaseCoordinate(
+              clock.yearIndex,
+              clock.phase,
+              'event',
+              definition.id,
+            ),
+            0,
+          ) >= tickProbability
         ) {
           continue;
         }

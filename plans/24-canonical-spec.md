@@ -134,7 +134,7 @@ TICK at end of phase p (Morning / Afternoon / Evening / Night):
 
 ### 2.3 RNG streams
 
-Counter-based, stateless draws: `u = H(seed_material, stream, day, phase, index)` with `blake2b(digest_size=8)` mapped to a 53-bit float in [0,1). Normal and other distributions use in-repo algorithms. This replaces the stream lists in 10 §1 and 17 §4.4.
+Counter-based, stateless draws: `u = H(seed_material, stream, day, phase, index)` with `blake2b(digest_size=8)` mapped to a 53-bit float in [0,1). RNG version 2 frames each UTF-8 input part with a 4-byte big-endian byte length, hashes the `farmbench-rng-v2-blake2b-64` domain tag and coordinates with a true 8-byte BLAKE2b digest, then interprets the digest as a big-endian 64-bit integer and keeps its high 53 bits. Entity-specific draws encode `(year_index, phase, entity_type, entity_id)` as the phase coordinate and use a fixed index; catalog iteration order must not assign entity draws. Normal and other distributions use in-repo algorithms. This replaces the stream lists in 10 §1 and 17 §4.4.
 
 | Stream | Used by |
 |---|---|

@@ -1,3 +1,5 @@
+import { blake2b } from '@noble/hashes/blake2.js';
+
 export const RNG_STREAMS = [
   'weather',
   'events',
@@ -29,6 +31,22 @@ export function uniform(
   return drawUniform(seed, stream, day, phase, index);
 }
 
+/** Encodes simulation time and stable entity identity into the phase coordinate. */
+export function rngPhaseCoordinate(
+  yearIndex: number,
+  phase: string,
+  entityType: string,
+  entityId: string,
+): string {
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('year index must be a non-negative safe integer');
+  }
+  if ([phase, entityType, entityId].some((part) => part.length === 0)) {
+    throw new RangeError('RNG phase identity parts must not be empty');
+  }
+  return JSON.stringify([yearIndex, phase, entityType, entityId]);
+}
+
 /** Hashes framed coordinates and converts the high 53 digest bits to a unit interval value. */
 function drawUniform(
   seed: string,
@@ -38,19 +56,34 @@ function drawUniform(
   index: number,
 ): number {
   validateCoordinates(seed, stream, day, phase, index);
-  const hasher = new Bun.CryptoHasher('blake2b512');
-  for (const part of [
-    'farmbench-rng-v1',
+  const parts = [
+    'farmbench-rng-v2-blake2b-64',
     seed,
     stream,
     day.toString(),
     phase,
     index.toString(),
-  ]) {
-    updateFramed(hasher, part);
+  ];
+  const encoder = new TextEncoder();
+  const encodedParts = parts.map((part) => encoder.encode(part));
+  const inputLength = encodedParts.reduce(
+    (total, part) => total + 4 + part.length,
+    0,
+  );
+  const input = new Uint8Array(inputLength);
+  const inputView = new DataView(input.buffer);
+  let offset = 0;
+  for (const part of encodedParts) {
+    if (part.length > 0xffff_ffff) {
+      throw new RangeError('RNG input part is too large');
+    }
+    inputView.setUint32(offset, part.length, false);
+    offset += 4;
+    input.set(part, offset);
+    offset += part.length;
   }
 
-  const digest = hasher.digest();
+  const digest = blake2b(input, { dkLen: 8 });
   const view = new DataView(
     digest.buffer,
     digest.byteOffset,
@@ -391,17 +424,4 @@ function validateProbability(probability: number): void {
   if (!Number.isFinite(probability) || probability < 0 || probability > 1) {
     throw new RangeError('probability must be finite and between 0 and 1');
   }
-}
-
-/** Frames each RNG input so concatenated coordinate strings cannot collide. */
-function updateFramed(hasher: Bun.CryptoHasher, value: string): void {
-  const bytes = new TextEncoder().encode(value);
-  if (bytes.length > 0xffff_ffff) {
-    throw new RangeError('RNG input part is too large');
-  }
-
-  const prefix = new Uint8Array(4);
-  new DataView(prefix.buffer).setUint32(0, bytes.length, false);
-  hasher.update(prefix);
-  hasher.update(bytes);
 }

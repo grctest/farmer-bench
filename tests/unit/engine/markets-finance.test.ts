@@ -19,6 +19,18 @@ describe('markets', () => {
     expect(marketPrice(next, 'corn')).toBeGreaterThan(0);
   });
 
+  test('uses crop-specific and crop-year-specific price shocks', () => {
+    const market = {
+      pricesCents: { corn: 1_000_000_000, oats: 1_000_000_000 },
+    };
+    expect(stepMarketPrices(market, 'coord-test', 125, 'afternoon', 0)).toEqual(
+      { pricesCents: { corn: 1_002_344_692, oats: 1_003_445_911 } },
+    );
+    expect(stepMarketPrices(market, 'coord-test', 125, 'afternoon', 1)).toEqual(
+      { pricesCents: { corn: 1_006_227_158, oats: 990_608_557 } },
+    );
+  });
+
   test('sellSpot reduces inventory and increases cash', async () => {
     const run = await createRun({ seed: 'market-sell' });
     const state = {

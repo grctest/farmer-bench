@@ -1,4 +1,4 @@
-import { uniform } from '../core/rng.ts';
+import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { MachineState } from './state/types.ts';
 
 export interface MachineWearInput {
@@ -36,11 +36,17 @@ export function rollBreakdown(
   phase: string,
   machineId: string,
   probability: number,
+  yearIndex = 0,
 ): boolean {
-  const index = machineId
-    .split('')
-    .reduce((total, char) => total + char.charCodeAt(0), 0);
-  return uniform(seed, 'machinery', day, phase, index) < probability;
+  return (
+    uniform(
+      seed,
+      'machinery',
+      day,
+      rngPhaseCoordinate(yearIndex, phase, 'machine', machineId),
+      0,
+    ) < probability
+  );
 }
 
 /** Repairs a machine, restoring condition and recording cost. */

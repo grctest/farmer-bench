@@ -10,6 +10,35 @@ import {
 } from '../../../src/farmbench/core/rng.ts';
 
 describe('counter RNG distributions', () => {
+  test('matches pinned v2 distribution vectors', () => {
+    expect(
+      normal('rng-v2-vector', 'weather', 42, 'evening', 3, 1.5, 0.75),
+    ).toBeCloseTo(1.3342063894737088, 14);
+    expect(
+      logNormal('rng-v2-vector', 'markets', 42, 'evening', 3, 0.2, 0.4),
+    ).toBeCloseTo(0.7333138009390587, 14);
+    expect(bernoulli(0.37, 'rng-v2-vector', 'events', 42, 'night', 5)).toBe(
+      true,
+    );
+    expect(
+      choice(
+        ['corn', 'oats', 'wheat'],
+        'rng-v2-vector',
+        'scenario',
+        42,
+        'morning',
+        2,
+      ),
+    ).toBe('corn');
+    expect(poisson(3.2, 'rng-v2-vector', 'events', 42, 'night', 5)).toBe(3);
+    expect(
+      gamma(2.5, 1.2, 'rng-v2-vector', 'livestock', 42, 'night', 5),
+    ).toBeCloseTo(3.5676411787881626, 14);
+    expect(
+      beta(2, 5, 'rng-v2-vector', 'agronomy.pest', 42, 'afternoon', 1),
+    ).toBeCloseTo(0.5428149671844797, 14);
+  });
+
   test('derives deterministic, parameter-validated samples from counters', () => {
     const normalValue = normal('seed', 'weather', 4, 'morning', 8, 3, 2);
     expect(normal('seed', 'weather', 4, 'morning', 8, 3, 2)).toBe(normalValue);

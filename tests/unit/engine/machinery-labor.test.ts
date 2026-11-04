@@ -8,6 +8,7 @@ import {
   breakdownHazard,
   refuelTank,
   repairMachine,
+  rollBreakdown,
 } from '../../../src/farmbench/engine/machinery.ts';
 
 describe('machinery', () => {
@@ -47,6 +48,18 @@ describe('machinery', () => {
     };
     expect(breakdownHazard(worn, 5)).toBeGreaterThan(
       breakdownHazard({ ...worn, condition: 90 }, 5),
+    );
+  });
+
+  test('breakdown rolls are stable per machine and vary by crop year', () => {
+    expect(rollBreakdown('coord-test', 125, 'afternoon', 'M-001', 0.5, 0)).toBe(
+      false,
+    );
+    expect(rollBreakdown('coord-test', 125, 'afternoon', 'M-001', 0.5, 1)).toBe(
+      true,
+    );
+    expect(rollBreakdown('coord-test', 125, 'afternoon', 'M-001', 0.5, 1)).toBe(
+      true,
     );
   });
 });

@@ -12,7 +12,7 @@ describe('initial golden vectors', () => {
 
   test('counter RNG has a stable vector', () => {
     expect(uniform('golden-seed', 'weather', 1, 'morning', 0)).toBe(
-      0.6125604029475705,
+      0.4459064328054225,
     );
   });
 
@@ -23,6 +23,6 @@ describe('initial golden vectors', () => {
   });
 
   test('integer RNG distributions retain a stable vector', () => {
-    expect(poisson(3, 'golden-seed', 'weather', 1, 'morning', 0)).toBe(5);
+    expect(poisson(3, 'golden-seed', 'weather', 1, 'morning', 0)).toBe(4);
   });
 });

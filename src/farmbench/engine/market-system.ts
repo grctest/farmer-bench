@@ -1,6 +1,6 @@
+import { isEventActive } from './events.ts';
 import { binSpoilage } from './m7-helpers.ts';
 import { forceMajeureGranted } from './m7-remaining.ts';
-import { isEventActive } from './events.ts';
 import {
   applyStorageShrink,
   createMarketState,
@@ -26,6 +26,7 @@ export function createMarketSystem(): TickSystem {
         seed,
         clock.day,
         clock.phase,
+        clock.yearIndex,
       );
       let next = {
         ...state,

@@ -1,4 +1,4 @@
-import { uniform } from '../core/rng.ts';
+import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { FarmState } from './state/types.ts';
 
 export interface MarketState {
@@ -22,11 +22,20 @@ export function stepMarketPrices(
   seed: string,
   day: number,
   phase: string,
+  yearIndex = 0,
 ): MarketState {
   const next: Record<string, number> = {};
   for (const [crop, price] of Object.entries(state.pricesCents)) {
     const shock =
-      (uniform(seed, 'markets', day, phase, crop.length) - 0.5) * 0.02;
+      (uniform(
+        seed,
+        'markets',
+        day,
+        rngPhaseCoordinate(yearIndex, phase, 'crop', crop),
+        0,
+      ) -
+        0.5) *
+      0.02;
     next[crop] = Math.max(1, Math.round(price * (1 + shock)));
   }
   return { pricesCents: next };

@@ -31,6 +31,7 @@ export function createMachinerySystem(): TickSystem {
             clock.phase,
             machine.machineId,
             probability,
+            clock.yearIndex,
           )
         ) {
           broken.add(machine.machineId);
