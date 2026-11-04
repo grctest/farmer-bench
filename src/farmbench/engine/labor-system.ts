@@ -1,5 +1,4 @@
 import { settleWorkerPay, updateWorkerDay } from './labor.ts';
-import type { FarmState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
 
 export function createLaborSystem(): TickSystem {

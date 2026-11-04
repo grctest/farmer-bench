@@ -3,8 +3,7 @@ import {
   breakdownHazard,
   rollBreakdown,
 } from './machinery.ts';
-import { cancelWorkOrder, pauseWorkOrder } from './scheduler/work-orders.ts';
-import type { FarmState } from './state/types.ts';
+import { pauseWorkOrder } from './scheduler/work-orders.ts';
 import type { TickSystem } from './tick.ts';
 
 export function createMachinerySystem(): TickSystem {
@@ -13,7 +12,7 @@ export function createMachinerySystem(): TickSystem {
     run: (state, context) => {
       const seed =
         typeof context.seed === 'string' ? context.seed : 'farmbench';
-      const machineIds = new Set(
+      const _machineIds = new Set(
         state.machinery.machines.map((m) => m.machineId),
       );
       const broken = new Set<string>();

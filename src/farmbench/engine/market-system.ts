@@ -5,7 +5,6 @@ import {
   createMarketState,
   stepMarketPrices,
 } from './markets.ts';
-import type { FarmState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
 
 export function createMarketSystem(): TickSystem {

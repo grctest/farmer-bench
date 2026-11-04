@@ -2,7 +2,6 @@ import { applyEffects } from './effects.ts';
 import { accrueInterest } from './finance.ts';
 import { createInsurancePolicy } from './insurance-engine.ts';
 import { createLeaseAgreement } from './lease-engine.ts';
-import type { FarmState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
 import { upkeepReserve } from './upkeep.ts';
 

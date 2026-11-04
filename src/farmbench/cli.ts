@@ -12,6 +12,7 @@ Usage:
   farmbench --help
   farmbench --version
   farmbench smoke [--seed <value>]
+  farmbench run [--seed <value>]
   farmbench catalog check
   farmbench verify-run <dir>
 
@@ -46,6 +47,17 @@ export async function runCli(
     }
     return runVerifyRun(dir, writeOutput, writeError);
   }
+  if (args[0] === 'run') {
+    const seed = parseSeed(args.slice(1), writeError);
+    if (seed === null) return 2;
+    const { runDispatcherNoopYear } = await import(
+      './runner/dispatcher-scripted.ts'
+    );
+    const result = await runDispatcherNoopYear(seed);
+    writeOutput(JSON.stringify(result, null, 2));
+    return 0;
+  }
+
   if (args[0] !== 'smoke') {
     writeError(`Unknown command: ${args[0]}`);
     writeError('Run "farmbench --help" for usage.');

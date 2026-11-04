@@ -2,10 +2,7 @@ import { filingPenaltyCents } from '../engine/compliance.ts';
 import { coopEquityValueCents } from '../engine/coop.ts';
 import { creditDecision } from '../engine/credit.ts';
 import { dryingCostCents, safeStorageMoisture } from '../engine/drying.ts';
-import {
-  elevatorSettlementCents,
-  gradeDiscountCents,
-} from '../engine/elevator.ts';
+import { elevatorSettlementCents } from '../engine/elevator.ts';
 import { borrowOperatingLine, repayOperatingLine } from '../engine/finance.ts';
 import { fsaPaymentCents } from '../engine/fsa.ts';
 import { householdDrawCentsPerDay } from '../engine/household-system.ts';
@@ -26,7 +23,11 @@ import {
   wasteCollectionDue,
 } from '../engine/m7-remaining.ts';
 import { sellSpot } from '../engine/markets.ts';
-import { applyMemoryPatch, emptyMemory } from '../engine/memory.ts';
+import {
+  applyMemoryPatch,
+  emptyMemory,
+  type MemoryPatch,
+} from '../engine/memory.ts';
 import {
   coinsurancePayoutCents,
   nonCropPremiumCents,
@@ -105,7 +106,8 @@ function createOperationWorkOrder(
   );
   const order = createWorkOrder({
     id: `WO-${state.workOrders.length + 1}`,
-    operation: operation as any,
+    operation:
+      operation as import('../engine/scheduler/work-orders.ts').WorkOrderOperation,
     fieldId,
     acres,
     plan,
@@ -1472,7 +1474,7 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = [
             : undefined,
         scratchpad:
           typeof input.scratchpad === 'string' ? input.scratchpad : undefined,
-      } as any);
+      } as MemoryPatch);
       return {
         state: { ...state, memory: nextMemory },
         code: 'OK',

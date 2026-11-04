@@ -2,16 +2,14 @@ import { PHASE_WINDOWS } from '../engine/clock.ts';
 import type { FarmRun } from '../engine/facade.ts';
 import { endPhase, snapshot } from '../engine/facade.ts';
 import type { FarmState } from '../engine/state/types.ts';
-import {
-  availableToolsForState,
-  findTool,
-  listTools,
-} from '../tools/registry.ts';
+import { createStandardSystems } from '../engine/systems.ts';
+import { availableToolsForState, findTool } from '../tools/registry.ts';
 
 const MAX_ARGS_BYTES = 64 * 1024;
 
 export interface ToolSession {
   run: FarmRun;
+  systems: readonly import('../engine/tick.ts').TickSystem[];
   baitSeen: boolean;
   roundsUsed: number;
   reflectionRoundsUsed: number;
@@ -34,6 +32,7 @@ export interface ToolEnvelope {
 export function createSession(run: FarmRun): ToolSession {
   return {
     run,
+    systems: createStandardSystems(),
     baitSeen: false,
     roundsUsed: 0,
     reflectionRoundsUsed: 0,
@@ -77,7 +76,7 @@ export async function invokeTool(
   callId?: string,
 ): Promise<ToolEnvelope> {
   if (callId !== undefined && session.idempotency.has(callId)) {
-    return session.idempotency.get(callId)!;
+    return session.idempotency.get(callId) as ToolEnvelope;
   }
 
   const argsText = JSON.stringify(args ?? {});
@@ -162,7 +161,7 @@ export async function invokeTool(
   if (name === 'end_day') {
     let nextRun = session.run;
     do {
-      nextRun = { ...nextRun, state: endPhase(nextRun).state };
+      nextRun = { ...nextRun, state: endPhase(nextRun, session.systems).state };
     } while (nextRun.state.clock.phase !== 'morning');
     session.run = nextRun;
     session.roundsUsed = 0;
@@ -198,7 +197,7 @@ export async function invokeTool(
   let nextRun = { ...session.run, state: nextState };
   const isEndPhase = name === 'end_phase';
   if (isEndPhase && result.code === 'OK') {
-    nextRun = { ...nextRun, state: endPhase(nextRun).state };
+    nextRun = { ...nextRun, state: endPhase(nextRun, session.systems).state };
     session.roundsUsed = 0;
     session.failureCounts.clear();
     session.lockedCalls.clear();

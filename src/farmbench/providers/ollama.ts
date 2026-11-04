@@ -1,3 +1,4 @@
+import { Ollama } from 'ollama';
 import type {
   ProviderAdapter,
   ProviderRequest,
@@ -6,15 +7,26 @@ import type {
 
 export class OllamaProvider implements ProviderAdapter {
   readonly name = 'ollama';
-  private readonly baseUrl: string;
-  constructor(baseUrl: string = 'http://localhost:11434') {
-    this.baseUrl = baseUrl;
+  private readonly client: Ollama;
+
+  constructor(baseUrl = 'http://localhost:11434') {
+    this.client = new Ollama({ host: baseUrl });
   }
+
   async invoke(request: ProviderRequest): Promise<ProviderResponse> {
-    return {
-      text: `ollama:${this.baseUrl}:${request.model}:${request.prompt.slice(0, 20)}`,
+    const response = await this.client.chat({
       model: request.model,
-      tokensUsed: 0,
+      messages: [{ role: 'user', content: request.prompt }],
+      stream: false,
+      options:
+        request.maxTokens === undefined
+          ? {}
+          : { num_predict: request.maxTokens },
+    });
+    return {
+      text: response.message?.content ?? '',
+      model: response.model ?? request.model,
+      tokensUsed: response.eval_count ?? 0,
     };
   }
 }

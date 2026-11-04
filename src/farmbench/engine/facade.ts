@@ -5,6 +5,7 @@ import { buildStartingState } from './scenario.ts';
 import { assertStateInvariants } from './state/invariants.ts';
 import { openingNavCents } from './state/nav.ts';
 import type { FarmState } from './state/types.ts';
+import type { TickSystem } from './tick.ts';
 import { runTick } from './tick.ts';
 
 export interface CreateRunOptions {
@@ -35,9 +36,12 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
 }
 
 /** Advances one phase-end tick. Systems are added milestone by milestone. */
-export function endPhase(run: FarmRun): FarmRun {
+export function endPhase(
+  run: FarmRun,
+  systems: readonly TickSystem[] = [],
+): FarmRun {
   assertStateInvariants(run.state);
-  return { ...run, state: runTick(run.state) };
+  return { ...run, state: runTick(run.state, systems) };
 }
 
 /** Returns the canonical hash and NAV for the current state. */

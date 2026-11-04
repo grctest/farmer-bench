@@ -17,7 +17,7 @@ describe('machinery', () => {
       condition: 80,
       engineHours: 10,
       resaleValueCents: 1000,
-    } as any;
+    };
     const next = applyMachineWear(machine, { hours: 5, wearFactor: 1 });
     expect(next.engineHours).toBe(15);
     expect(next.condition).toBeLessThan(80);
@@ -29,7 +29,7 @@ describe('machinery', () => {
       condition: 50,
       engineHours: 10,
       resaleValueCents: 1000,
-    } as any;
+    };
     const repaired = repairMachine(machine, 20, 100).machine;
     expect(repaired.condition).toBe(70);
   });
@@ -44,7 +44,7 @@ describe('machinery', () => {
       condition: 40,
       engineHours: 10,
       resaleValueCents: 1000,
-    } as any;
+    };
     expect(breakdownHazard(worn, 5)).toBeGreaterThan(
       breakdownHazard({ ...worn, condition: 90 }, 5),
     );
