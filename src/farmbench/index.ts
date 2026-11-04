@@ -1,4 +1,5 @@
 export { loadAnimalCatalog, parseAnimalCatalog } from './catalog/animals.ts';
+export { loadApiaryCatalog, parseApiaryCatalog } from './catalog/apiary.ts';
 export type {
   CalendarCatalog,
   CalendarCheckpoint,
@@ -10,6 +11,10 @@ export {
   parseCalendarCatalog,
 } from './catalog/calendar.ts';
 export { loadCropCatalog, parseCropCatalog } from './catalog/crops.ts';
+export {
+  loadDocumentsCatalog,
+  parseDocumentsCatalog,
+} from './catalog/documents.ts';
 export type {
   CropProvenanceField,
   CropProvenanceGap,
@@ -32,6 +37,12 @@ export {
   parseEquipmentCatalog,
   StartingMachineSchema,
 } from './catalog/equipment.ts';
+export { loadEventsCatalog, parseEventsCatalog } from './catalog/events.ts';
+export { loadFinanceCatalog, parseFinanceCatalog } from './catalog/finance.ts';
+export {
+  loadLabourMarketCatalog,
+  parseLabourMarketCatalog,
+} from './catalog/labour.ts';
 export type {
   CatalogBundle,
   LoadedCatalogBundle,
@@ -71,6 +82,7 @@ export {
   parseProductCatalog,
   parseProductCategoryFile,
 } from './catalog/products.ts';
+export { loadRealismCatalogs, parseRealismCatalog } from './catalog/realism.ts';
 export type {
   AnimalCatalog,
   AnimalDefinition,
@@ -79,6 +91,7 @@ export type {
   CropId,
   MarketCatalog,
   MarketChannel,
+  RealismCatalog,
 } from './catalog/schemas.ts';
 export {
   CROP_IDS,
@@ -186,6 +199,9 @@ export {
   toScaledInteger,
   usGallonsToLitres,
 } from './core/units.ts';
+export { createAgronomySystem } from './engine/agronomy.ts';
+export type { ColonyState } from './engine/bees.ts';
+export { pollinationContribution, updateColony } from './engine/bees.ts';
 export type { Phase, PhaseWindow, SimClock } from './engine/clock.ts';
 export {
   advancePhase,
@@ -223,6 +239,8 @@ export {
   canonicalEffects,
   hashEffects,
 } from './engine/effects.ts';
+export type { GameEvent } from './engine/events.ts';
+export { rollEvents } from './engine/events.ts';
 export type {
   CreateRunOptions,
   FarmRun,
@@ -234,6 +252,7 @@ export {
   snapshot,
   stateHash,
 } from './engine/facade.ts';
+export { createFinanceSystem } from './engine/finance-system.ts';
 export type {
   AccountDefinition,
   AccountType,
@@ -251,6 +270,10 @@ export {
   post,
   profitAndLossCents,
 } from './engine/ledger.ts';
+export type { LivestockGroup, LivestockUpdate } from './engine/livestock.ts';
+export { productionEstimate, updateLivestock } from './engine/livestock.ts';
+export type { Observation } from './engine/observe.ts';
+export { buildObservation, observationDelta } from './engine/observe.ts';
 export type {
   FieldGeometry,
   OperationPhysics,
@@ -303,6 +326,15 @@ export {
   WORK_ORDER_OPERATIONS,
   WORK_ORDER_STATUSES,
 } from './engine/scheduler/work-orders.ts';
+export type { NavBreakdown } from './engine/scoring.ts';
+export { computeNav, isBankrupt } from './engine/scoring.ts';
+export type { SoilState, SoilUpdate } from './engine/soil.ts';
+export {
+  createSoil,
+  isTrafficable,
+  updateSoil,
+  waterStress,
+} from './engine/soil.ts';
 export { assertStateInvariants } from './engine/state/invariants.ts';
 export { openingNavCents } from './engine/state/nav.ts';
 export type {
@@ -324,20 +356,52 @@ export {
   CANONICAL_SYSTEM_ORDER,
   runTick,
 } from './engine/tick.ts';
+export type { DailyWeather } from './engine/weather.ts';
+export { dailyWeather, weatherYear } from './engine/weather.ts';
 export type { LogContext, LoggerOptions, StructuredLogger } from './logging.ts';
 export { createLogger } from './logging.ts';
+export type { ArchiveEntry, RunArchive } from './persistence/archive.ts';
+export { buildRunArchive, verifyRunArchive } from './persistence/archive.ts';
 export type { RunIdentity, RunLock } from './persistence/run-directory.ts';
 export {
   acquireRunLock,
   createRunDirectory,
   runDirectoryPath,
 } from './persistence/run-directory.ts';
+export type {
+  CreateRunInput,
+  OpenedRun,
+  RunManagerOptions,
+} from './persistence/run-manager.ts';
+export {
+  createManagedRun,
+  finishRun,
+  inspectRun,
+  markRunFailed,
+} from './persistence/run-manager.ts';
+export type { RunManifest } from './persistence/run-manifest.ts';
+export {
+  verifyRunManifest,
+  writeRunManifest,
+} from './persistence/run-manifest.ts';
 export type { RunMeta, RunStore } from './persistence/run-store.ts';
 export { openRunStore } from './persistence/run-store.ts';
+export { MockProvider } from './providers/mock.ts';
+export { OllamaProvider } from './providers/ollama.ts';
+export { OpenRouterProvider } from './providers/openrouter.ts';
+export type {
+  ProviderAdapter,
+  ProviderRequest,
+  ProviderResponse,
+} from './providers/types.ts';
+export type { ScriptedRunResult } from './runner/scripted.ts';
+export { runScriptedCropYear } from './runner/scripted.ts';
 export type {
   FarmBenchEnvironment,
   FarmBenchSettings,
   LogLevel,
 } from './settings.ts';
 export { loadSettings } from './settings.ts';
+export type { ToolDefinition } from './tools/registry.ts';
+export { findTool, listTools, TOOL_REGISTRY } from './tools/registry.ts';
 export { ENGINE_VERSION, SCHEMA_VERSION, VERSION } from './version.ts';

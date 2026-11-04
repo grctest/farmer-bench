@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "events": [
+    {
+      "id": "drought",
+      "name": "Drought",
+      "trigger": "weather",
+      "severity": "high",
+      "affected_systems": ["agronomy", "livestock"]
+    },
+    {
+      "id": "frost",
+      "name": "Frost",
+      "trigger": "weather",
+      "severity": "medium",
+      "affected_systems": ["agronomy"]
+    },
+    {
+      "id": "breakdown",
+      "name": "Machine breakdown",
+      "trigger": "machinery",
+      "severity": "medium",
+      "affected_systems": ["machinery", "scheduler"]
+    },
+    {
+      "id": "price_spike",
+      "name": "Price spike",
+      "trigger": "markets",
+      "severity": "low",
+      "affected_systems": ["markets"]
+    }
+  ],
+  "provenance": { "source": "estimate", "confidence": "low" }
+}

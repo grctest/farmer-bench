@@ -1,0 +1,33 @@
+import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import {
+  verifyRunManifest,
+  writeRunManifest,
+} from '../../../src/farmbench/persistence/run-manifest.ts';
+
+const catalog = await loadCatalogBundle();
+
+describe('run manifest', () => {
+  test('verifies an untampered run and fails on tampering', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'manifest-'));
+    try {
+      const state = buildStartingState(catalog);
+      await writeRunManifest(dir, 'run-1', state, catalog.hash);
+      expect(await verifyRunManifest(dir, state, catalog.hash)).toBe(true);
+
+      const tampered = {
+        ...state,
+        finance: { ...state.finance, cashCents: 0 },
+      };
+      expect(await verifyRunManifest(dir, tampered, catalog.hash)).toBe(false);
+
+      expect(await verifyRunManifest(dir, state, 'wrong-hash')).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

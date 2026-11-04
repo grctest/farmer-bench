@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "domain": "leases",
+  "rules": [
+    {
+      "id": "leases_rule_1",
+      "description": "Provisional rule for leases",
+      "value": true
+    }
+  ],
+  "provenance": { "source": "estimate", "confidence": "low" }
+}

@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "wage_bands": [
+    {
+      "skill": "machinery",
+      "min_cents_per_hour": 1800,
+      "max_cents_per_hour": 3200
+    },
+    {
+      "skill": "field",
+      "min_cents_per_hour": 1500,
+      "max_cents_per_hour": 2600
+    },
+    {
+      "skill": "livestock",
+      "min_cents_per_hour": 1600,
+      "max_cents_per_hour": 2800
+    },
+    {
+      "skill": "logistics",
+      "min_cents_per_hour": 1700,
+      "max_cents_per_hour": 3000
+    }
+  ],
+  "owner_operator": { "max_hours_per_day": 12, "overtime_multiplier": 1.5 },
+  "provenance": { "source": "estimate", "confidence": "low" }
+}

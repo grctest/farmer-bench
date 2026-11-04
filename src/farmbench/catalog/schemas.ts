@@ -296,3 +296,169 @@ export const MarketCatalogSchema = Type.Object(
 
 export type MarketCatalog = Static<typeof MarketCatalogSchema>;
 export type MarketChannel = Static<typeof MarketChannelSchema>;
+
+export const LabourMarketSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    wage_bands: Type.Array(
+      Type.Object(
+        {
+          skill: Type.String({ minLength: 1 }),
+          min_cents_per_hour: Type.Integer({ minimum: 0 }),
+          max_cents_per_hour: Type.Integer({ minimum: 0 }),
+        },
+        { additionalProperties: false },
+      ),
+    ),
+    owner_operator: Type.Object(
+      {
+        max_hours_per_day: Type.Integer({ minimum: 1 }),
+        overtime_multiplier: Type.Number({ exclusiveMinimum: 0 }),
+      },
+      { additionalProperties: false },
+    ),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export type LabourMarketCatalog = Static<typeof LabourMarketSchema>;
+
+export const ApiaryCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    supplies: Type.Array(
+      Type.Object(
+        {
+          id: Type.String({ minLength: 1 }),
+          name: Type.String({ minLength: 1 }),
+          unit: Type.String({ minLength: 1 }),
+        },
+        { additionalProperties: false },
+      ),
+    ),
+    colony: Type.Object(
+      {
+        max_colonies: Type.Integer({ minimum: 1 }),
+        pollination_fee_cents_per_colony: Type.Integer({ minimum: 0 }),
+      },
+      { additionalProperties: false },
+    ),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export type ApiaryCatalog = Static<typeof ApiaryCatalogSchema>;
+
+export const FinanceCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    loans: Type.Array(
+      Type.Object(
+        {
+          id: Type.String({ minLength: 1 }),
+          name: Type.String({ minLength: 1 }),
+          type: Type.Union([
+            Type.Literal('operating'),
+            Type.Literal('term'),
+            Type.Literal('equipment'),
+          ]),
+          max_cents: Type.Integer({ minimum: 0 }),
+        },
+        { additionalProperties: false },
+      ),
+    ),
+    insurance: Type.Array(
+      Type.Object(
+        {
+          id: Type.String({ minLength: 1 }),
+          name: Type.String({ minLength: 1 }),
+          coverage_level_pct: Type.Integer({ minimum: 0, maximum: 100 }),
+        },
+        { additionalProperties: false },
+      ),
+    ),
+    programs: Type.Array(
+      Type.Object(
+        {
+          id: Type.String({ minLength: 1 }),
+          name: Type.String({ minLength: 1 }),
+          deadline_day: Type.Integer({ minimum: 1, maximum: 365 }),
+        },
+        { additionalProperties: false },
+      ),
+    ),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export type FinanceCatalog = Static<typeof FinanceCatalogSchema>;
+
+export const EventsCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    events: Type.Array(
+      Type.Object(
+        {
+          id: Type.String({ minLength: 1 }),
+          name: Type.String({ minLength: 1 }),
+          trigger: Type.String({ minLength: 1 }),
+          severity: Type.Union([
+            Type.Literal('low'),
+            Type.Literal('medium'),
+            Type.Literal('high'),
+          ]),
+          affected_systems: Type.Array(Type.String({ minLength: 1 })),
+        },
+        { additionalProperties: false },
+      ),
+    ),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export type EventsCatalog = Static<typeof EventsCatalogSchema>;
+
+export const DocumentsCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    documents: Type.Array(
+      Type.Object(
+        {
+          id: Type.String({ minLength: 1 }),
+          title: Type.String({ minLength: 1 }),
+          body: Type.String({ minLength: 1 }),
+        },
+        { additionalProperties: false },
+      ),
+    ),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export type DocumentsCatalog = Static<typeof DocumentsCatalogSchema>;
+
+export const RealismCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    domain: Type.String({ minLength: 1 }),
+    rules: Type.Array(
+      Type.Object(
+        {
+          id: Type.String({ minLength: 1 }),
+          description: Type.String({ minLength: 1 }),
+          value: Type.Union([Type.String(), Type.Number(), Type.Boolean()]),
+        },
+        { additionalProperties: false },
+      ),
+    ),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export type RealismCatalog = Static<typeof RealismCatalogSchema>;

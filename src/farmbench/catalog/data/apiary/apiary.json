@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "supplies": [
+    { "id": "sugar-syrup", "name": "Sugar syrup", "unit": "L" },
+    { "id": "mite-treatment", "name": "Mite treatment", "unit": "dose" }
+  ],
+  "colony": { "max_colonies": 30, "pollination_fee_cents_per_colony": 5000 },
+  "provenance": { "source": "estimate", "confidence": "low" }
+}

@@ -1,8 +1,6 @@
 import { applyEffects, type Effect } from '../effects.ts';
-import { fuelLitres, wearHours } from '../physics.ts';
 import {
   advanceWorkOrder,
-  completeWorkOrder,
   pauseWorkOrder,
   sortWorkOrders,
   type WorkOrderState,
@@ -17,6 +15,7 @@ export interface SchedulerResult {
     readonly order: WorkOrderState;
     readonly hours: number;
   }[];
+  readonly completedMachineIds: readonly string[];
 }
 
 /** Advances active work orders against available field hours and pauses on trafficability. */
@@ -32,6 +31,7 @@ export function runScheduler(
   );
   const paused: string[] = [];
   const progressed: { order: WorkOrderState; hours: number }[] = [];
+  const completedMachineIds: string[] = [];
 
   for (const order of active) {
     const field = state.fields.find(
@@ -59,6 +59,9 @@ export function runScheduler(
     const advanced = advanceWorkOrder(order, hours, state.clock.ticks);
     byId.set(order.id, advanced);
     progressed.push({ order: advanced, hours });
+    if (advanced.status === 'complete' && order.machineId !== null) {
+      completedMachineIds.push(order.machineId);
+    }
 
     if (advanced.status === 'complete') {
       effects.push({
@@ -76,7 +79,7 @@ export function runScheduler(
     next = applyEffects(next, effects);
   }
   assertStateInvariants(next);
-  return { state: next, effects, progressed };
+  return { state: next, effects, progressed, completedMachineIds };
 }
 
 /** Posts fuel and wear for a completed or progressed work order. */
@@ -130,10 +133,28 @@ export function createSchedulerSystem(
       let next = result.state;
       for (const progressed of result.progressed) {
         const order = progressed.order;
-        const areaRate = Math.max(order.areaRateAcH, 0.0001);
         const fuelLitresValue = progressed.hours * 12;
         const wear = progressed.hours;
         next = postWorkOrderCosts(next, order, fuelLitresValue, wear);
+      }
+      for (const machineId of result.completedMachineIds) {
+        const machine = next.machinery.machines.find(
+          (candidate) => candidate.machineId === machineId,
+        );
+        if (machine !== undefined) {
+          const wearPoints = Math.min(5, Math.max(1, 1));
+          const newCondition = Math.max(0, machine.condition - wearPoints);
+          next = {
+            ...next,
+            machinery: {
+              machines: next.machinery.machines.map((m) =>
+                m.machineId === machineId
+                  ? { ...m, condition: newCondition }
+                  : m,
+              ),
+            },
+          };
+        }
       }
       return next;
     },

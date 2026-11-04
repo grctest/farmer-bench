@@ -1,16 +1,28 @@
 import { canonicalHash } from '../core/canonical.ts';
 import { loadAnimalCatalog } from './animals.ts';
+import { loadApiaryCatalog } from './apiary.ts';
 import { type CalendarCatalog, loadCalendarCatalog } from './calendar.ts';
 import { loadCropCatalog } from './crops.ts';
+import { loadDocumentsCatalog } from './documents.ts';
 import { type EquipmentCatalog, loadEquipmentCatalog } from './equipment.ts';
+import { loadEventsCatalog } from './events.ts';
+import { loadFinanceCatalog } from './finance.ts';
+import { loadLabourMarketCatalog } from './labour.ts';
 import { loadMarketCatalog } from './markets.ts';
 import { loadParcelCatalog, type ParcelCatalog } from './parcels.ts';
 import { loadProductCatalog, type ProductCatalog } from './products.ts';
+import { loadRealismCatalogs } from './realism.ts';
 import {
   type AnimalCatalog,
+  type ApiaryCatalog,
   CROP_IDS,
   type CropCatalog,
+  type DocumentsCatalog,
+  type EventsCatalog,
+  type FinanceCatalog,
+  type LabourMarketCatalog,
   type MarketCatalog,
+  type RealismCatalog,
 } from './schemas.ts';
 
 /** All versioned catalog data needed to construct a run. */
@@ -22,6 +34,12 @@ export interface CatalogBundle {
   readonly parcels: ParcelCatalog;
   readonly animals: AnimalCatalog;
   readonly markets: MarketCatalog;
+  readonly labour: LabourMarketCatalog;
+  readonly apiary: ApiaryCatalog;
+  readonly finance: FinanceCatalog;
+  readonly events: EventsCatalog;
+  readonly documents: DocumentsCatalog;
+  readonly realism: RealismCatalog[];
 }
 
 /** A validated catalog bundle plus its stable content hash. */
@@ -33,16 +51,35 @@ const ROOT_CROPS = new Set<string>(['potato', 'sugar_beet']);
 
 /** Loads every shipped catalog, validates cross-references, and hashes the contents. */
 export async function loadCatalogBundle(): Promise<LoadedCatalogBundle> {
-  const [calendar, crops, products, equipment, parcels, animals, markets] =
-    await Promise.all([
-      loadCalendarCatalog(),
-      loadCropCatalog(),
-      loadProductCatalog(),
-      loadEquipmentCatalog(),
-      loadParcelCatalog(),
-      loadAnimalCatalog(),
-      loadMarketCatalog(),
-    ]);
+  const [
+    calendar,
+    crops,
+    products,
+    equipment,
+    parcels,
+    animals,
+    markets,
+    labour,
+    apiary,
+    finance,
+    events,
+    documents,
+    realism,
+  ] = await Promise.all([
+    loadCalendarCatalog(),
+    loadCropCatalog(),
+    loadProductCatalog(),
+    loadEquipmentCatalog(),
+    loadParcelCatalog(),
+    loadAnimalCatalog(),
+    loadMarketCatalog(),
+    loadLabourMarketCatalog(),
+    loadApiaryCatalog(),
+    loadFinanceCatalog(),
+    loadEventsCatalog(),
+    loadDocumentsCatalog(),
+    loadRealismCatalogs(),
+  ]);
   return buildCatalogBundle({
     calendar,
     crops,
@@ -51,6 +88,12 @@ export async function loadCatalogBundle(): Promise<LoadedCatalogBundle> {
     parcels,
     animals,
     markets,
+    labour,
+    apiary,
+    finance,
+    events,
+    documents,
+    realism,
   });
 }
 
@@ -65,6 +108,12 @@ export function buildCatalogBundle(bundle: CatalogBundle): LoadedCatalogBundle {
     parcels: bundle.parcels,
     animals: bundle.animals,
     markets: bundle.markets,
+    labour: bundle.labour,
+    apiary: bundle.apiary,
+    finance: bundle.finance,
+    events: bundle.events,
+    documents: bundle.documents,
+    realism: bundle.realism,
     hash: hashCatalogBundle(bundle),
   };
 }
@@ -79,6 +128,12 @@ export function hashCatalogBundle(bundle: CatalogBundle): string {
     parcels: bundle.parcels,
     animals: bundle.animals,
     markets: bundle.markets,
+    labour: bundle.labour,
+    apiary: bundle.apiary,
+    finance: bundle.finance,
+    events: bundle.events,
+    documents: bundle.documents,
+    realism: bundle.realism,
   });
 }
 

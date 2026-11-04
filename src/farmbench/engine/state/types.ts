@@ -44,6 +44,8 @@ export interface FieldState {
   readonly lengthM: number;
   readonly soilClass: string;
   readonly trafficable: boolean;
+  readonly gddAccrued: number;
+  readonly soil: import('../soil.ts').SoilState;
 }
 
 export interface HerdState {

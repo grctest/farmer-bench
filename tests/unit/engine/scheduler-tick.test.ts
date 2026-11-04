@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { advancePhase } from '../../../src/farmbench/engine/clock.ts';
 import { assertLedgerBalanced } from '../../../src/farmbench/engine/ledger.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -17,7 +16,8 @@ const catalog = await loadCatalogBundle();
 describe('scheduler wired into tick', () => {
   test('advances a work order and posts costs on completion', () => {
     const state = buildStartingState(catalog);
-    const field = state.fields[0]!;
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
     const plan = planOperation(
       { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
       { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },

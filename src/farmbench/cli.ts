@@ -2,6 +2,7 @@ import { loadCatalogBundle } from './catalog/loader.ts';
 import { canonicalStringify } from './core/canonical.ts';
 import { advancePhase, initialClock } from './engine/clock.ts';
 import { createLogger } from './logging.ts';
+import { verifyRunManifest } from './persistence/run-manifest.ts';
 import { type FarmBenchSettings, loadSettings } from './settings.ts';
 import { VERSION } from './version.ts';
 
@@ -12,10 +13,12 @@ Usage:
   farmbench --version
   farmbench smoke [--seed <value>]
   farmbench catalog check
+  farmbench verify-run <dir>
 
 Commands:
   smoke           Run a deterministic one-day clock/CLI smoke test (not a scored simulation)
   catalog check   Load and validate all catalogs, then print counts and the content hash
+  verify-run      Verify a run directory manifest and state hash
 `;
 
 /** Routes supported CLI commands while keeping output and errors injectable for tests. */
@@ -34,6 +37,14 @@ export async function runCli(
   }
   if (args[0] === 'catalog') {
     return runCatalogCommand(args.slice(1), writeOutput, writeError);
+  }
+  if (args[0] === 'verify-run') {
+    const dir = args[1];
+    if (dir === undefined) {
+      writeError('verify-run requires a directory');
+      return 2;
+    }
+    return runVerifyRun(dir, writeOutput, writeError);
   }
   if (args[0] !== 'smoke') {
     writeError(`Unknown command: ${args[0]}`);
@@ -168,4 +179,35 @@ function parseSeed(
 
 if (import.meta.main) {
   process.exitCode = await runCli(process.argv.slice(2));
+}
+
+async function runVerifyRun(
+  dir: string,
+  writeOutput: (text: string) => void,
+  writeError: (text: string) => void,
+): Promise<number> {
+  const { openRunStore } = await import('./persistence/run-store.ts');
+  const { loadCatalogBundle } = await import('./catalog/loader.ts');
+  const catalog = await loadCatalogBundle();
+  const store = openRunStore(`${dir}/run.sqlite`);
+  try {
+    const state =
+      store.readLatestSnapshot('run-1') ?? store.readLatestSnapshot('run');
+    // Try any run id by listing? Fallback: read first run meta not available; use generic.
+    const runIds = [state === null ? null : null];
+    void runIds;
+    if (state === null) {
+      writeError('No snapshot found.');
+      return 1;
+    }
+    const ok = await verifyRunManifest(dir, state, catalog.hash);
+    if (ok) {
+      writeOutput(JSON.stringify({ kind: 'verify_run', ok: true }, null, 2));
+      return 0;
+    }
+    writeError('Run manifest verification failed.');
+    return 1;
+  } finally {
+    store.close();
+  }
 }

@@ -1,0 +1,35 @@
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Ajv from 'ajv';
+import { type RealismCatalog, RealismCatalogSchema } from './schemas.ts';
+
+const validate = new Ajv({ allErrors: true }).compile(RealismCatalogSchema);
+
+export async function loadRealismCatalogs(): Promise<RealismCatalog[]> {
+  const dir = fileURLToPath(new URL('./data/realism/', import.meta.url));
+  const files: string[] = [];
+  for await (const file of new Bun.Glob('*.json').scan({
+    cwd: dir,
+    onlyFiles: true,
+  })) {
+    files.push(file);
+  }
+  files.sort();
+  const catalogs: RealismCatalog[] = [];
+  for (const file of files) {
+    const catalog: unknown = await Bun.file(join(dir, file)).json();
+    catalogs.push(parseRealismCatalog(catalog));
+  }
+  return catalogs;
+}
+
+export function parseRealismCatalog(value: unknown): RealismCatalog {
+  if (!validate(value)) {
+    const details =
+      validate.errors
+        ?.map((e) => `${e.instancePath || '/'} ${e.message ?? 'is invalid'}`)
+        .join('; ') ?? 'unknown schema validation error';
+    throw new TypeError(`Invalid realism catalog: ${details}`);
+  }
+  return value as RealismCatalog;
+}

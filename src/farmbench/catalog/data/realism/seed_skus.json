@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "domain": "seed_skus",
+  "rules": [
+    {
+      "id": "seed_skus_rule_1",
+      "description": "Provisional rule for seed_skus",
+      "value": true
+    }
+  ],
+  "provenance": { "source": "estimate", "confidence": "low" }
+}

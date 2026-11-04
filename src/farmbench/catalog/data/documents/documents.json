@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "documents": [
+    {
+      "id": "DOC-001",
+      "title": "Farm lease summary",
+      "body": "40-acre home place lease at $225/ac/yr."
+    },
+    {
+      "id": "DOC-002",
+      "title": "Insurance guide",
+      "body": "MPCI enrollment deadline March 15."
+    }
+  ],
+  "provenance": { "source": "estimate", "confidence": "low" }
+}

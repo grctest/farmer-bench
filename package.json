@@ -23,7 +23,8 @@
     "docs": "typedoc --out docs/api src/farmbench/index.ts",
     "catalog": "bun run farmbench catalog check",
     "catalog:lint": "bun run scripts/catalog_lint.ts",
-    "run-smoke": "bun run farmbench smoke --seed 1"
+    "run-smoke": "bun run farmbench smoke --seed 1",
+    "security": "bun run scripts/check-security.ts"
   },
   "dependencies": {
     "@openrouter/sdk": "^1.5.34",

@@ -1,6 +1,7 @@
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { initialClock } from './clock.ts';
 import { createLedgerState, post } from './ledger.ts';
+import { createSoil } from './soil.ts';
 import { assertStateInvariants } from './state/invariants.ts';
 import type {
   FarmState,
@@ -185,6 +186,8 @@ export function buildStartingState(catalog: LoadedCatalogBundle): FarmState {
       lengthM: 809,
       soilClass: lease.soil_class,
       trafficable: true,
+      gddAccrued: 0,
+      soil: createSoil('loam'),
     },
   ];
 

@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "domain": "tax",
+  "rules": [
+    {
+      "id": "section_179_limit",
+      "description": "Section 179 deduction limit",
+      "value": 1160000
+    }
+  ],
+  "provenance": { "source": "estimate", "confidence": "low" }
+}

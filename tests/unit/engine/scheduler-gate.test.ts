@@ -21,7 +21,8 @@ const catalog = await loadCatalogBundle();
 describe('M4 scripted capacity gate', () => {
   test('a tillage work order consumes capacity and posts balanced fuel costs', () => {
     const state = buildStartingState(catalog);
-    const field = state.fields[0]!;
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
     const plan = planOperation(
       { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
       { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },

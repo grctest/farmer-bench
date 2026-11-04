@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "domain": "labels",
+  "rules": [
+    {
+      "id": "labels_rule_1",
+      "description": "Provisional rule for labels",
+      "value": true
+    }
+  ],
+  "provenance": { "source": "estimate", "confidence": "low" }
+}

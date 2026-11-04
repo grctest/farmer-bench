@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "domain": "pests",
+  "rules": [
+    {
+      "id": "pests_rule_1",
+      "description": "Provisional rule for pests",
+      "value": true
+    }
+  ],
+  "provenance": { "source": "estimate", "confidence": "low" }
+}

@@ -1,0 +1,23 @@
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Ajv from 'ajv';
+import { type ApiaryCatalog, ApiaryCatalogSchema } from './schemas.ts';
+
+const validate = new Ajv({ allErrors: true }).compile(ApiaryCatalogSchema);
+
+export async function loadApiaryCatalog(): Promise<ApiaryCatalog> {
+  const dir = fileURLToPath(new URL('./data/apiary/', import.meta.url));
+  const catalog: unknown = await Bun.file(join(dir, 'apiary.json')).json();
+  return parseApiaryCatalog(catalog);
+}
+
+export function parseApiaryCatalog(value: unknown): ApiaryCatalog {
+  if (!validate(value)) {
+    const details =
+      validate.errors
+        ?.map((e) => `${e.instancePath || '/'} ${e.message ?? 'is invalid'}`)
+        .join('; ') ?? 'unknown schema validation error';
+    throw new TypeError(`Invalid apiary catalog: ${details}`);
+  }
+  return value as ApiaryCatalog;
+}

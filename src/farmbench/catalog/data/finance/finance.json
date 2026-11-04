@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "loans": [
+    {
+      "id": "operating_line",
+      "name": "Operating line of credit",
+      "type": "operating",
+      "max_cents": 5000000
+    },
+    {
+      "id": "equipment_loan",
+      "name": "Equipment loan",
+      "type": "equipment",
+      "max_cents": 20000000
+    }
+  ],
+  "insurance": [
+    { "id": "mpci_corn", "name": "MPCI corn", "coverage_level_pct": 70 },
+    { "id": "mpci_soybean", "name": "MPCI soybean", "coverage_level_pct": 70 }
+  ],
+  "programs": [
+    { "id": "arc_plc", "name": "ARC/PLC", "deadline_day": 306 },
+    {
+      "id": "insurance_deadline",
+      "name": "Insurance application",
+      "deadline_day": 15
+    }
+  ],
+  "provenance": { "source": "estimate", "confidence": "low" }
+}
