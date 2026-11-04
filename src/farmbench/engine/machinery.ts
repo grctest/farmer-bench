@@ -1,0 +1,68 @@
+import { uniform } from '../core/rng.ts';
+import type { MachineState } from './state/types.ts';
+
+export interface MachineWearInput {
+  readonly hours: number;
+  readonly wearFactor: number;
+}
+
+/** Applies distance/time-based wear to a machine. */
+export function applyMachineWear(
+  machine: MachineState,
+  input: MachineWearInput,
+): MachineState {
+  const hours = Math.max(0, input.hours);
+  const wearPoints = Math.min(5, hours * input.wearFactor * 0.1);
+  const engineHours =
+    machine.engineHours === null ? hours : machine.engineHours + hours;
+  return {
+    ...machine,
+    engineHours,
+    condition: Math.max(0, machine.condition - wearPoints),
+  };
+}
+
+/** Returns a per-hour breakdown probability for a machine. */
+export function breakdownHazard(machine: MachineState, hours: number): number {
+  const conditionFactor = (100 - machine.condition) / 100;
+  const hoursFactor = Math.min(1, hours / 10);
+  return Math.min(0.25, 0.01 + 0.15 * conditionFactor * hoursFactor);
+}
+
+/** Rolls whether a machine breaks down during a work window. */
+export function rollBreakdown(
+  seed: string,
+  day: number,
+  phase: string,
+  machineId: string,
+  probability: number,
+): boolean {
+  const index = machineId
+    .split('')
+    .reduce((total, char) => total + char.charCodeAt(0), 0);
+  return uniform(seed, 'machinery', day, phase, index) < probability;
+}
+
+/** Repairs a machine, restoring condition and recording cost. */
+export function repairMachine(
+  machine: MachineState,
+  conditionGain: number,
+  costCents: number,
+): { machine: MachineState; costCents: number } {
+  return {
+    machine: {
+      ...machine,
+      condition: Math.min(100, machine.condition + conditionGain),
+    },
+    costCents: Math.max(0, Math.round(costCents)),
+  };
+}
+
+/** Refuels a tank without exceeding capacity. */
+export function refuelTank(
+  currentLitres: number,
+  amountLitres: number,
+  capacityLitres: number,
+): number {
+  return Math.max(0, Math.min(capacityLitres, currentLitres + amountLitres));
+}

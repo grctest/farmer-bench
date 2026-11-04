@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "domain": "non_crop_insurance",
+  "rules": [
+    {
+      "id": "non_crop_insurance_rule_1",
+      "description": "Provisional rule for non_crop_insurance",
+      "value": true
+    },
+    {
+      "id": "non_crop_insurance_rule_2",
+      "description": "Secondary rule for non_crop_insurance",
+      "value": 100
+    }
+  ],
+  "provenance": { "source": "estimate", "confidence": "low" }
+}

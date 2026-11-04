@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "domain": "specialty_contracts",
+  "rules": [
+    {
+      "id": "specialty_contracts_rule_1",
+      "description": "Provisional rule for specialty_contracts",
+      "value": true
+    },
+    {
+      "id": "specialty_contracts_rule_2",
+      "description": "Secondary rule for specialty_contracts",
+      "value": 100
+    }
+  ],
+  "provenance": { "source": "estimate", "confidence": "low" }
+}

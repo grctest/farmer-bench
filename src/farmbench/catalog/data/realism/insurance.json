@@ -2,8 +2,24 @@
   "schema_version": 1,
   "domain": "insurance",
   "rules": [
-    { "id": "loss_ratio", "description": "Target loss ratio", "value": 0.85 },
-    { "id": "mean_subsidy", "description": "Mean subsidy rate", "value": 0.62 }
+    {
+      "id": "loss_ratio",
+      "description": "Target loss ratio",
+      "value": 0.85
+    },
+    {
+      "id": "mean_subsidy",
+      "description": "Mean subsidy rate",
+      "value": 0.62
+    },
+    {
+      "id": "subsidy_rate_mean",
+      "description": "Mean subsidy rate",
+      "value": 0.62
+    }
   ],
-  "provenance": { "source": "estimate", "confidence": "low" }
+  "provenance": {
+    "source": "estimate",
+    "confidence": "low"
+  }
 }

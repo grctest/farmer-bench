@@ -222,6 +222,14 @@ export type {
   CommandResult,
 } from './engine/commands.ts';
 export { executeCommand } from './engine/commands.ts';
+export { filingPenaltyCents } from './engine/compliance.ts';
+export { coopEquityValueCents } from './engine/coop.ts';
+export { creditDecision } from './engine/credit.ts';
+export {
+  dryingCostCents,
+  safeStorageMoisture,
+  wetBinSpoilageBu,
+} from './engine/drying.ts';
 export type {
   CreateInventoryLotEffect,
   DeltaEffect,
@@ -239,6 +247,10 @@ export {
   canonicalEffects,
   hashEffects,
 } from './engine/effects.ts';
+export {
+  elevatorSettlementCents,
+  gradeDiscountCents,
+} from './engine/elevator.ts';
 export type { GameEvent } from './engine/events.ts';
 export { rollEvents } from './engine/events.ts';
 export type {
@@ -252,7 +264,45 @@ export {
   snapshot,
   stateHash,
 } from './engine/facade.ts';
+export {
+  accrueInterest,
+  borrowOperatingLine,
+  repayOperatingLine,
+} from './engine/finance.ts';
 export { createFinanceSystem } from './engine/finance-system.ts';
+export { fsaPaymentCents } from './engine/fsa.ts';
+export type { HarvestLotInput, InventoryLot } from './engine/harvest.ts';
+export { harvestToInventory } from './engine/harvest.ts';
+export {
+  insurancePremium,
+  latePlantingGuaranteeFactor,
+} from './engine/insurance.ts';
+export {
+  createInsurancePolicy,
+  indemnityCents,
+  preventedPlantingCents,
+} from './engine/insurance-engine.ts';
+export type {
+  LabourState,
+  WorkerDayInput,
+  WorkerState,
+} from './engine/labor.ts';
+export {
+  settleWorkerPay,
+  updateWorkerDay,
+  workerAvailable,
+} from './engine/labor.ts';
+export { createLaborSystem } from './engine/labor-system.ts';
+export {
+  createLeaseAgreement,
+  cropShareSettlement,
+  leaseTerminatedByNotice,
+} from './engine/lease-engine.ts';
+export {
+  leaseInstallments,
+  leaseNoticeRequiredDay,
+  leaseRenews,
+} from './engine/leases.ts';
 export type {
   AccountDefinition,
   AccountType,
@@ -270,10 +320,65 @@ export {
   post,
   profitAndLossCents,
 } from './engine/ledger.ts';
+export { borrowingBaseCents, covenantBreached } from './engine/lender.ts';
 export type { LivestockGroup, LivestockUpdate } from './engine/livestock.ts';
 export { productionEstimate, updateLivestock } from './engine/livestock.ts';
+export {
+  binSpoilage,
+  canResumePausedOrder,
+  contractorRate,
+  dryerCostCents,
+  gradePrice,
+  resaleHaircutCents,
+  upkeepReserveCents,
+} from './engine/m7-helpers.ts';
+export {
+  autoResumeAllowed,
+  forcedTreatmentCondemnsLot,
+  forceMajeureGranted,
+  transactionRoundTripLossCents,
+  wasteCollectionDue,
+  workOrderResumePriority,
+} from './engine/m7-remaining.ts';
+export type { MachineWearInput } from './engine/machinery.ts';
+export {
+  applyMachineWear,
+  breakdownHazard,
+  refuelTank,
+  repairMachine,
+  rollBreakdown,
+} from './engine/machinery.ts';
+export { createMachinerySystem } from './engine/machinery-system.ts';
+export { createMarketSystem } from './engine/market-system.ts';
+export type { MarketState } from './engine/markets.ts';
+export {
+  applyStorageShrink,
+  createMarketState,
+  marketPrice,
+  sellSpot,
+  stepMarketPrices,
+} from './engine/markets.ts';
+export type { MemoryPage, MemoryPatch, MemoryState } from './engine/memory.ts';
+export {
+  applyMemoryPatch,
+  emptyMemory,
+  paginateMemory,
+} from './engine/memory.ts';
+export {
+  coinsurancePayoutCents,
+  nonCropPremiumCents,
+} from './engine/non-crop-insurance.ts';
 export type { Observation } from './engine/observe.ts';
 export { buildObservation, observationDelta } from './engine/observe.ts';
+export type { PestPressure, PestUpdate } from './engine/pests.ts';
+export { advancePestPressure, pestQuality } from './engine/pests.ts';
+export type { CropStand, DailyQualityInputs } from './engine/phenology.ts';
+export {
+  advanceStandDay,
+  dailyQualityProduct,
+  gddForDay,
+  stageForGdd,
+} from './engine/phenology.ts';
 export type {
   FieldGeometry,
   OperationPhysics,
@@ -285,6 +390,8 @@ export {
   progressAcres,
   wearHours,
 } from './engine/physics.ts';
+export { fundsExhausted, programApproved } from './engine/programs.ts';
+export { roadRestricted, safetyHazardRate } from './engine/safety.ts';
 export { buildStartingState } from './engine/scenario.ts';
 export type {
   CapacityResources,
@@ -327,7 +434,12 @@ export {
   WORK_ORDER_STATUSES,
 } from './engine/scheduler/work-orders.ts';
 export type { NavBreakdown } from './engine/scoring.ts';
-export { computeNav, isBankrupt } from './engine/scoring.ts';
+export {
+  bankruptcyReason,
+  computeNav,
+  forcedLiquidationNav,
+  isBankrupt,
+} from './engine/scoring.ts';
 export type { SoilState, SoilUpdate } from './engine/soil.ts';
 export {
   createSoil,
@@ -335,6 +447,10 @@ export {
   updateSoil,
   waterStress,
 } from './engine/soil.ts';
+export {
+  contaminationDowngrade,
+  contractSettlementCents,
+} from './engine/specialty-contracts.ts';
 export { assertStateInvariants } from './engine/state/invariants.ts';
 export { openingNavCents } from './engine/state/nav.ts';
 export type {
@@ -351,13 +467,25 @@ export type {
   StructureState,
   Tenure,
 } from './engine/state/types.ts';
+export {
+  estimatedTaxDue,
+  taxableIncome,
+  underpaymentPenalty,
+} from './engine/tax.ts';
 export type { TickSystem, TickSystemName } from './engine/tick.ts';
 export {
   CANONICAL_SYSTEM_ORDER,
   runTick,
 } from './engine/tick.ts';
+export { upkeepReserve } from './engine/upkeep.ts';
 export type { DailyWeather } from './engine/weather.ts';
 export { dailyWeather, weatherYear } from './engine/weather.ts';
+export type { YieldPotentialInputs } from './engine/yield.ts';
+export {
+  biologicalYield,
+  harvestedYield,
+  yieldPotential,
+} from './engine/yield.ts';
 export type { LogContext, LoggerOptions, StructuredLogger } from './logging.ts';
 export { createLogger } from './logging.ts';
 export type { ArchiveEntry, RunArchive } from './persistence/archive.ts';
@@ -394,6 +522,15 @@ export type {
   ProviderRequest,
   ProviderResponse,
 } from './providers/types.ts';
+export type { ToolEnvelope, ToolSession } from './runner/dispatcher.ts';
+export {
+  createSession,
+  invokeBatch,
+  invokeTool,
+  sessionState,
+} from './runner/dispatcher.ts';
+export type { DispatcherScriptedResult } from './runner/dispatcher-scripted.ts';
+export { runDispatcherNoopYear } from './runner/dispatcher-scripted.ts';
 export type { ScriptedRunResult } from './runner/scripted.ts';
 export { runScriptedCropYear } from './runner/scripted.ts';
 export type {

@@ -1,0 +1,71 @@
+import { describe, expect, test } from 'bun:test';
+import { creditDecision } from '../../../src/farmbench/engine/credit.ts';
+import {
+  dryingCostCents,
+  safeStorageMoisture,
+  wetBinSpoilageBu,
+} from '../../../src/farmbench/engine/drying.ts';
+import {
+  elevatorSettlementCents,
+  gradeDiscountCents,
+} from '../../../src/farmbench/engine/elevator.ts';
+import {
+  createInsurancePolicy,
+  indemnityCents,
+  preventedPlantingCents,
+} from '../../../src/farmbench/engine/insurance-engine.ts';
+import {
+  createLeaseAgreement,
+  cropShareSettlement,
+  leaseTerminatedByNotice,
+} from '../../../src/farmbench/engine/lease-engine.ts';
+import {
+  roadRestricted,
+  safetyHazardRate,
+} from '../../../src/farmbench/engine/safety.ts';
+import { upkeepReserve } from '../../../src/farmbench/engine/upkeep.ts';
+
+describe('m7 advanced', () => {
+  test('insurance policy and indemnity', () => {
+    const policy = createInsurancePolicy({
+      policyId: 'P-1',
+      coverageLevel: 0.8,
+      unitStructure: 'basic',
+      fields: ['F-1'],
+      insuredAcres: 20,
+      aph: 180,
+      projectedPriceCents: 50000,
+      subsidyPct: 0.48,
+      premiumRate: 0.078,
+    });
+    expect(policy.premiumCents).toBeGreaterThan(0);
+    expect(indemnityCents(180, 120, 500, 20)).toBe(600000);
+    expect(preventedPlantingCents(10, 500)).toBe(2750);
+  });
+
+  test('lease agreement and crop share', () => {
+    const lease = createLeaseAgreement({
+      leaseId: 'L-1',
+      acres: 40,
+      annualRentCentsPerAcre: 22500,
+    });
+    expect(lease.installments).toEqual([450000, 450000]);
+    expect(leaseTerminatedByNotice(180)).toBe(true);
+    expect(cropShareSettlement(10000, 0.25, 1000)).toEqual({
+      landlordCents: 2500,
+      tenantCents: 6500,
+    });
+  });
+
+  test('elevator, drying, safety, upkeep, credit', () => {
+    expect(elevatorSettlementCents(100, 500, 1000, 500)).toBe(48500);
+    expect(gradeDiscountCents('grade_2', { grade_2: 100 })).toBe(100);
+    expect(dryingCostCents(10, 8)).toBe(80);
+    expect(safeStorageMoisture(14, 15)).toBe(true);
+    expect(wetBinSpoilageBu(100, 2, 0.01)).toBeGreaterThan(0);
+    expect(safetyHazardRate(true, 0.1)).toBe(0.05);
+    expect(roadRestricted(3, 2.5)).toBe(true);
+    expect(upkeepReserve(1000, 0.05, true).debtCents).toBe(50);
+    expect(creditDecision('C', 1000, 'government_direct').approved).toBe(false);
+  });
+});

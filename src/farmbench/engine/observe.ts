@@ -8,9 +8,11 @@ export interface Observation {
   readonly fieldCount: number;
   readonly workOrderCount: number;
   readonly noticeCount: number;
+  readonly workOrderIds: readonly string[];
+  readonly noticeCodes: readonly string[];
 }
 
-/** Builds a minimal observation from the current state. */
+/** Builds an agent-visible observation from the current state. */
 export function buildObservation(state: FarmState): Observation {
   return {
     day: state.clock.day,
@@ -20,6 +22,8 @@ export function buildObservation(state: FarmState): Observation {
     fieldCount: state.fields.length,
     workOrderCount: state.workOrders.length,
     noticeCount: state.notices.length,
+    workOrderIds: state.workOrders.map((order) => order.id),
+    noticeCodes: state.notices.map((notice) => notice.code),
   };
 }
 

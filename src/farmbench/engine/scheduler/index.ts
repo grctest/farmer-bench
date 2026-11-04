@@ -1,6 +1,7 @@
 import { applyEffects, type Effect } from '../effects.ts';
 import {
   advanceWorkOrder,
+  cancelWorkOrder,
   pauseWorkOrder,
   sortWorkOrders,
   type WorkOrderState,
@@ -128,8 +129,27 @@ export function createSchedulerSystem(
   return {
     name: 'scheduler',
     run: (state) => {
-      const capacity = phaseCapacity(state.clock, options.resources);
-      const result = runScheduler(state, capacity.fieldHours);
+      let working = state;
+      if (
+        state.clock.phase === 'night' &&
+        state.pausedOrderCarryover?.enabled !== false
+      ) {
+        working = {
+          ...state,
+          workOrders: state.workOrders.map((order) => {
+            if (
+              order.status === 'paused_operator' &&
+              order.pausedDay !== null &&
+              state.clock.day - order.pausedDay >= 21
+            ) {
+              return cancelWorkOrder(order, 'stale_paused_order');
+            }
+            return order;
+          }),
+        };
+      }
+      const capacity = phaseCapacity(working.clock, options.resources);
+      const result = runScheduler(working, capacity.fieldHours);
       let next = result.state;
       for (const progressed of result.progressed) {
         const order = progressed.order;

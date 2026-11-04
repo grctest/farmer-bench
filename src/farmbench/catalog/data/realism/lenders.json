@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "domain": "lenders",
+  "rules": [
+    {
+      "id": "lenders_rule_1",
+      "description": "Provisional rule for lenders",
+      "value": true
+    },
+    {
+      "id": "lenders_rule_2",
+      "description": "Secondary rule for lenders",
+      "value": 100
+    }
+  ],
+  "provenance": { "source": "estimate", "confidence": "low" }
+}

@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "domain": "waste",
+  "rules": [
+    {
+      "id": "waste_rule_1",
+      "description": "Provisional rule for waste",
+      "value": true
+    },
+    {
+      "id": "waste_rule_2",
+      "description": "Secondary rule for waste",
+      "value": 100
+    }
+  ],
+  "provenance": { "source": "estimate", "confidence": "low" }
+}

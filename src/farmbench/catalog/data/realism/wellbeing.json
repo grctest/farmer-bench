@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "domain": "wellbeing",
+  "rules": [
+    {
+      "id": "wellbeing_rule_1",
+      "description": "Provisional rule for wellbeing",
+      "value": true
+    },
+    {
+      "id": "wellbeing_rule_2",
+      "description": "Secondary rule for wellbeing",
+      "value": 100
+    }
+  ],
+  "provenance": { "source": "estimate", "confidence": "low" }
+}

@@ -21,6 +21,7 @@
     "golden": "bun test tests/golden",
     "golden:update": "bun run scripts/generate_noop_golden.ts",
     "docs": "typedoc --out docs/api src/farmbench/index.ts",
+    "docs:tools": "bun run scripts/docs_tools.ts",
     "catalog": "bun run farmbench catalog check",
     "catalog:lint": "bun run scripts/catalog_lint.ts",
     "run-smoke": "bun run farmbench smoke --seed 1",

@@ -1,0 +1,8 @@
+export function ancillaryIncomeCents(
+  offFarmHours: number,
+  wageCentsPerHour: number,
+  customWorkCents: number,
+  capCents: number,
+): number {
+  return Math.min(capCents, offFarmHours * wageCentsPerHour + customWorkCents);
+}

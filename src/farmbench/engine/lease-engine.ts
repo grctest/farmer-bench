@@ -1,0 +1,44 @@
+export interface LeaseAgreement {
+  readonly leaseId: string;
+  readonly acres: number;
+  readonly annualRentCents: number;
+  readonly installments: readonly [number, number];
+  readonly noticeDay: number;
+  readonly renewalDay: number;
+  readonly terminated: boolean;
+}
+
+export function createLeaseAgreement(input: {
+  leaseId: string;
+  acres: number;
+  annualRentCentsPerAcre: number;
+}): LeaseAgreement {
+  const annualRentCents = input.acres * input.annualRentCentsPerAcre;
+  const installments: [number, number] =
+    annualRentCents % 2 === 0
+      ? [annualRentCents / 2, annualRentCents / 2]
+      : [Math.floor(annualRentCents / 2), Math.ceil(annualRentCents / 2)];
+  return {
+    leaseId: input.leaseId,
+    acres: input.acres,
+    annualRentCents,
+    installments,
+    noticeDay: 185,
+    renewalDay: 185,
+    terminated: false,
+  };
+}
+
+export function leaseTerminatedByNotice(noticeDay: number | null): boolean {
+  return noticeDay !== null && noticeDay <= 185;
+}
+
+export function cropShareSettlement(
+  grainRevenueCents: number,
+  landlordSharePct: number,
+  inputCostCents: number,
+): { landlordCents: number; tenantCents: number } {
+  const landlordCents = Math.round(grainRevenueCents * landlordSharePct);
+  const tenantCents = grainRevenueCents - landlordCents - inputCostCents;
+  return { landlordCents, tenantCents };
+}

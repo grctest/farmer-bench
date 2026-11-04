@@ -1,0 +1,42 @@
+export interface InsuranceRate {
+  readonly coverageLevel: number;
+  readonly grossBaseRate: number;
+  readonly subsidy: number;
+}
+
+export const INSURANCE_RATES: readonly InsuranceRate[] = [
+  { coverageLevel: 0.5, grossBaseRate: 0.04, subsidy: 0.67 },
+  { coverageLevel: 0.55, grossBaseRate: 0.042, subsidy: 0.64 },
+  { coverageLevel: 0.6, grossBaseRate: 0.045, subsidy: 0.64 },
+  { coverageLevel: 0.65, grossBaseRate: 0.048, subsidy: 0.59 },
+  { coverageLevel: 0.7, grossBaseRate: 0.052, subsidy: 0.59 },
+  { coverageLevel: 0.75, grossBaseRate: 0.058, subsidy: 0.55 },
+  { coverageLevel: 0.8, grossBaseRate: 0.078, subsidy: 0.48 },
+  { coverageLevel: 0.85, grossBaseRate: 0.105, subsidy: 0.38 },
+];
+
+export function insurancePremium(
+  coverageLevel: number,
+  aph: number,
+  projectedPriceCents: number,
+  insuredAcres: number,
+): { grossPremiumCents: number; farmerPaidPremiumCents: number } {
+  const rate = INSURANCE_RATES.find(
+    (item) => item.coverageLevel === coverageLevel,
+  );
+  if (rate === undefined) {
+    throw new RangeError('unsupported coverage level');
+  }
+  const liability =
+    aph * coverageLevel * (projectedPriceCents / 100) * insuredAcres;
+  const grossPremiumCents = Math.round(liability * rate.grossBaseRate * 100);
+  const farmerPaidPremiumCents = Math.round(
+    grossPremiumCents * (1 - rate.subsidy),
+  );
+  return { grossPremiumCents, farmerPaidPremiumCents };
+}
+
+export function latePlantingGuaranteeFactor(daysLate: number): number {
+  if (daysLate <= 0) return 1;
+  return Math.max(0.75, 1 - 0.01 * Math.min(25, daysLate));
+}

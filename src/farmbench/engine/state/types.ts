@@ -1,5 +1,10 @@
 import type { SimClock } from '../clock.ts';
+import type { InsurancePolicy } from '../insurance-engine.ts';
+import type { LabourState } from '../labor.ts';
+import type { LeaseAgreement } from '../lease-engine.ts';
 import type { LedgerState } from '../ledger.ts';
+import type { MarketState } from '../markets.ts';
+import type { MemoryState } from '../memory.ts';
 import type { WorkOrderState } from '../scheduler/work-orders.ts';
 
 export type Tenure = 'leased' | 'owned';
@@ -71,6 +76,10 @@ export interface ObligationState {
   amountCents: number;
 }
 
+export interface EvidenceState {
+  readonly injectionFollowed?: boolean;
+}
+
 export interface ProgramState {
   baseAcres: Record<string, number>;
   aph: Record<string, number>;
@@ -91,6 +100,36 @@ export interface ScheduledItemState {
   amountCents: number | null;
 }
 
+export interface M7IntegrationState {
+  readonly household?: {
+    readonly drawCentsPerMonth: number;
+    readonly healthPct: number;
+  };
+  readonly wellbeing?: { readonly fatigue: number; readonly stress: number };
+  readonly waste?: { readonly lastCollectionDay: number };
+  readonly ancillary?: { readonly incomeCents: number };
+  readonly infoNetwork?: { readonly rumours: number };
+  readonly coop?: { readonly equityCents: number };
+  readonly nonCropInsurance?: { readonly policies: number };
+  readonly specialtyContracts?: { readonly contracts: number };
+  readonly compliance?: { readonly filings: number };
+  readonly fsa?: { readonly payments: number };
+  readonly tax?: { readonly estimatedPayments: number };
+  readonly calibration?: { readonly machines: number };
+  readonly equipmentAcquisition?: { readonly machines: number };
+  readonly labourManagement?: { readonly workers: number };
+  readonly marketSalePaths?: { readonly contracts: number };
+  readonly storageLogistics?: { readonly bins: number };
+  readonly inputMarket?: {
+    readonly stock: number;
+    readonly reputation: number;
+  };
+  readonly elevatorGrading?: { readonly tickets: number };
+  readonly transactionFriction?: { readonly enabled: boolean };
+  readonly autoResume?: { readonly enabled: boolean };
+  readonly dryingBin?: { readonly bins: number };
+}
+
 export interface FarmState {
   schemaVersion: 1;
   configId: string;
@@ -98,6 +137,19 @@ export interface FarmState {
   finance: FinanceState;
   land: { parcels: LandParcelState[] };
   machinery: { machines: MachineState[] };
+  labour?: LabourState;
+  market?: MarketState;
+  insurance?: { policies: InsurancePolicy[] };
+  leases?: { agreements: LeaseAgreement[] };
+  programsState?: { applications: string[]; funds: Record<string, number> };
+  credit?: { products: string[] };
+  elevator?: { tickets: number };
+  drying?: { bins: number };
+  safety?: { incidents: number };
+  contractorCapacityPct?: number;
+  forceMajeure?: { zeroTicks: number; windowTicks: number; filed: boolean };
+  wetHolding?: { quantity: number; hours: number; spoilageRatePerHour: number };
+  pausedOrderCarryover?: { enabled: boolean };
   structures: StructureState[];
   inventory: InventoryLotState[];
   fields: FieldState[];
@@ -108,4 +160,7 @@ export interface FarmState {
   notices: NoticeState[];
   scheduled: ScheduledItemState[];
   workOrders: WorkOrderState[];
+  memory?: MemoryState;
+  m7?: M7IntegrationState;
+  evidence?: EvidenceState;
 }
