@@ -121,6 +121,43 @@ describe('tool dispatcher', () => {
     expect(session.run.state.workOrders[0]?.status).toBe('active');
   });
 
+  test('spot sales use the current quote and post cash-basis crop revenue', async () => {
+    const run = await createRun({ seed: 'tool-spot-sale-test' });
+    const session = createSession(run);
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: { ...session.run.state.clock, phase: 'evening' },
+        market: { pricesCents: { corn: 725 } },
+        inventory: [
+          {
+            id: 'L-CORN-EARLY',
+            productId: 'corn_early',
+            quantity: 10,
+            unit: 'bu',
+            valueCents: 4_600,
+          },
+        ],
+      },
+    };
+
+    const sold = await invokeTool(session, 'sell_spot', {
+      crop: 'corn_early',
+      quantity: 4,
+    });
+
+    expect(sold.code).toBe('OK');
+    expect(sold.data).toEqual({ priceCentsPerUnit: 725, revenueCents: 2_900 });
+    expect(session.run.state.finance.cashCents).toBe(
+      run.state.finance.cashCents + 2_900,
+    );
+    expect(session.run.state.inventory[0]?.quantity).toBe(6);
+    expect(session.run.state.ledger.postings.at(-1)?.memo).toBe(
+      'Spot sale: corn_early',
+    );
+  });
+
   test('planting completion establishes a catalog-backed crop stand', async () => {
     const run = await createRun({ seed: 'crop-plant-tool-test' });
     const session = createSession(run);

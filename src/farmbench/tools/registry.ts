@@ -24,7 +24,7 @@ import {
   transactionRoundTripLossCents,
   wasteCollectionDue,
 } from '../engine/m7-remaining.ts';
-import { sellSpot } from '../engine/markets.ts';
+import { createMarketState, marketPrice, sellSpot } from '../engine/markets.ts';
 import {
   applyMemoryPatch,
   emptyMemory,
@@ -970,19 +970,45 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = [
     name: 'sell_spot',
     domain: 'markets',
     action: 'sell_spot',
-    phase: 'M/A/E',
-    description: 'Sell inventory at spot price.',
-    invoke: (state, args) => {
+    phase: 'E',
+    description: 'Sell inventory at the engine-controlled current spot quote.',
+    invoke: (state, args, context) => {
       const input = asRecord(args);
       const crop = stringArg(input, 'crop');
-      const quantity = numberArg(input, 'quantity', 0);
-      const price = numberArg(input, 'priceCents', 0);
+      if (input.priceCents !== undefined) {
+        return {
+          state,
+          code: 'INVALID_SALE',
+          data: {
+            field: 'priceCents',
+            reason: 'spot price is engine-controlled',
+          },
+        };
+      }
+      const quantity = numberArg(input, 'quantity', numberArg(input, 'qty', 0));
+      const marketCrop = crop === 'corn_early' ? 'corn' : crop;
+      const quote = marketPrice(
+        state.market ?? createMarketState(),
+        marketCrop,
+      );
+      const cropDefinition = context?.catalog?.crops.crops.find(
+        (candidate) => candidate.id === crop,
+      );
+      const price =
+        quote > 0 ? quote : (cropDefinition?.base_price?.amount_cents ?? 0);
+      if (price <= 0) {
+        return {
+          state,
+          code: 'INVALID_SALE',
+          data: { crop, reason: 'no current spot quote is available' },
+        };
+      }
       try {
         const result = sellSpot(state, crop, quantity, price);
         return {
           state: result.state,
           code: 'OK',
-          data: { revenueCents: result.revenueCents },
+          data: { priceCentsPerUnit: price, revenueCents: result.revenueCents },
         };
       } catch (error) {
         return {

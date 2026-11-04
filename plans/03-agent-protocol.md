@@ -248,7 +248,7 @@ Eligibility is a deterministic function of public run state and published prereq
 | 23c | `pick_stones` | M/A/E | Starts stone-picking WorkOrder: clears large stones (root-crop quality drag + machine wear otherwise). Slow — schedule ahead of root-crop harvest. | `field_id`, `machine_id`, `operator` |
 | 23d | `bale_straw` | M/A/E | Bales the straw swath left by a grain harvest (05 bedding loop, saleable byproduct). Needs baler; competes with forage baling for the machine. | `field_id`, `machine_id`, `operator` |
 | 24 | `pause_work_order` | \* | Voluntary pause (free machine/operator early) | `order_id`, `reason` |
-| 25 | `activate_work_order` | M/A/E | Bind a machine and operator to start or resume an order, including weather-paused orders; automatic weather resumption remains planned (09 §2) | `order_id`, `machine_id`, `operator` |
+| 25 | `activate_work_order` | M/A/E | Bind a machine and operator to start or manually resume an order; weather-paused work auto-resumes at the first eligible field-hours tick (09 §2) | `order_id`, `machine_id`, `operator` |
 | 25a | `reorder_work_order` | \* | Set `priority` and optional `resume_conditions` (`min_soil_temp`, `max_soil_moisture`, `wind_below`, `no_rain_next_ticks`) on an existing order; the only contention tie-break (09 §2) | `order_id`, `priority?`, `resume_conditions?` |
 | 26 | `cancel_work_order` | \* | Abandon (sunk cost; binding released) | `order_id` |
 | 27 | `repair_equipment` | \* | Workshop repair (time + cost) | `machine_id`, `express?` |

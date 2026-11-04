@@ -2,10 +2,14 @@ import type { CropCatalog } from '../../catalog/schemas.ts';
 import type { SimClock } from '../clock.ts';
 import { applyCropWorkOrderCompletion } from '../crop-operations.ts';
 import { applyEffects, type Effect } from '../effects.ts';
+import { workerAvailable } from '../labor.ts';
 import {
+  activateWorkOrder,
   advanceWorkOrder,
   cancelWorkOrder,
   pauseWorkOrder,
+  reserveWorkOrder,
+  resumeWorkOrder,
   sortWorkOrders,
   type WorkOrderState,
 } from '../scheduler/work-orders.ts';
@@ -42,7 +46,12 @@ export function runScheduler(
   }
 
   const effects: Effect[] = [];
-  const orders = [...state.workOrders];
+  const orders = resumeWeatherPausedOrders(
+    state,
+    fieldHours,
+    completedClock,
+    resources,
+  );
   const byId = new Map(orders.map((order) => [order.id, order]));
   const active = sortWorkOrders(
     orders.filter((order) => order.status === 'active'),
@@ -115,6 +124,53 @@ export function runScheduler(
     }
   }
 
+  const updatedOrders = orders.map((order) => byId.get(order.id) ?? order);
+  if (fieldHours > 0) {
+    const usedMachineIds = new Set(boundMachineIds(updatedOrders));
+    const usedOperatorIds = new Set(boundOperatorIds(updatedOrders));
+    let remainingSlots = Math.max(
+      0,
+      Math.min(
+        resources.machines - usedMachineIds.size,
+        resources.crew - usedOperatorIds.size,
+      ),
+    );
+    const machineIds = state.machinery.machines
+      .filter((machine) => machine.condition > 0)
+      .map((machine) => machine.machineId)
+      .sort(compareIds);
+    const operatorIds = availableOperatorIds(state, fieldHours);
+    const queued = sortWorkOrders(
+      updatedOrders.filter((order) => order.status === 'queued'),
+    );
+
+    for (const order of queued) {
+      if (remainingSlots === 0) {
+        break;
+      }
+      const field = state.fields.find(
+        (candidate) => candidate.id === order.fieldId,
+      );
+      if (field === undefined || !field.trafficable) {
+        continue;
+      }
+      const machineId = machineIds.find(
+        (candidate) => !usedMachineIds.has(candidate),
+      );
+      const operatorId = operatorIds.find(
+        (candidate) => !usedOperatorIds.has(candidate),
+      );
+      if (machineId === undefined || operatorId === undefined) {
+        continue;
+      }
+      const reserved = reserveWorkOrder(order, machineId, operatorId);
+      byId.set(order.id, activateWorkOrder(reserved, completedClock.ticks));
+      usedMachineIds.add(machineId);
+      usedOperatorIds.add(operatorId);
+      remainingSlots -= 1;
+    }
+  }
+
   const nextOrders = orders.map((order) => byId.get(order.id) ?? order);
   let next: FarmState = { ...state, workOrders: nextOrders };
 
@@ -123,6 +179,81 @@ export function runScheduler(
   }
   assertStateInvariants(next);
   return { state: next, effects, progressed, completedMachineIds };
+}
+
+function resumeWeatherPausedOrders(
+  state: FarmState,
+  fieldHours: number,
+  completedClock: SimClock,
+  resources: CapacityResources,
+): WorkOrderState[] {
+  const orders = [...state.workOrders];
+  if (fieldHours === 0 || state.pausedOrderCarryover?.enabled === false) {
+    return orders;
+  }
+
+  const usedMachineIds = new Set(boundMachineIds(orders));
+  if (usedMachineIds.size > resources.machines) {
+    return orders;
+  }
+  const usedOperatorIds = new Set(boundOperatorIds(orders));
+  let availableCrew = Math.max(0, resources.crew - usedOperatorIds.size);
+  const operatorIds = availableOperatorIds(state, fieldHours);
+  const byId = new Map(orders.map((order) => [order.id, order]));
+
+  for (const order of sortWorkOrders(
+    orders.filter((candidate) => candidate.status === 'paused_weather'),
+  )) {
+    if (availableCrew === 0) {
+      break;
+    }
+    if (order.machineId === null) {
+      continue;
+    }
+    const field = state.fields.find(
+      (candidate) => candidate.id === order.fieldId,
+    );
+    const machine = state.machinery.machines.find(
+      (candidate) => candidate.machineId === order.machineId,
+    );
+    const operatorId = operatorIds.find(
+      (candidate) => !usedOperatorIds.has(candidate),
+    );
+    if (
+      field === undefined ||
+      !field.trafficable ||
+      machine === undefined ||
+      machine.condition <= 0 ||
+      operatorId === undefined
+    ) {
+      continue;
+    }
+
+    byId.set(
+      order.id,
+      resumeWorkOrder(order, operatorId, completedClock.ticks),
+    );
+    usedOperatorIds.add(operatorId);
+    availableCrew -= 1;
+  }
+
+  return orders.map((order) => byId.get(order.id) ?? order);
+}
+
+function availableOperatorIds(state: FarmState, fieldHours: number): string[] {
+  return [
+    ...new Set([
+      'W-owner',
+      ...(state.labour?.workers
+        .filter((worker) => workerAvailable(worker, fieldHours))
+        .map((worker) => worker.id)
+        .sort(compareIds) ?? []),
+    ]),
+  ];
+}
+
+function compareIds(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 /** Posts fuel and wear for a completed or progressed work order. */

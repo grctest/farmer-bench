@@ -1,4 +1,5 @@
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { post } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
 export interface MarketState {
@@ -51,7 +52,15 @@ export function sellSpot(
   quantity: number,
   priceCentsPerUnit: number,
 ): { state: FarmState; revenueCents: number } {
-  const lotIndex = farm.inventory.findIndex((lot) => lot.productId === crop);
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    throw new RangeError('sale quantity must be positive');
+  }
+  if (!Number.isSafeInteger(priceCentsPerUnit) || priceCentsPerUnit <= 0) {
+    throw new RangeError('sale price must be positive whole cents');
+  }
+  const lotIndex = farm.inventory.findIndex(
+    (lot) => lot.productId === crop && lot.quantity > 0,
+  );
   if (lotIndex < 0) {
     throw new RangeError(`no inventory lot for ${crop}`);
   }
@@ -59,24 +68,40 @@ export function sellSpot(
   if (lot === undefined || lot.quantity < quantity) {
     throw new RangeError(`insufficient ${crop} inventory`);
   }
-  const revenueCents = quantity * priceCentsPerUnit;
+  const revenueCents = Math.round(quantity * priceCentsPerUnit);
+  if (!Number.isSafeInteger(revenueCents) || revenueCents <= 0) {
+    throw new RangeError('sale proceeds must be positive safe cents');
+  }
+  const cashCents = farm.finance.cashCents + revenueCents;
+  if (!Number.isSafeInteger(cashCents)) {
+    throw new RangeError('sale proceeds exceed the safe cash balance');
+  }
+  const inventoryValueReduction =
+    quantity === lot.quantity
+      ? lot.valueCents
+      : Math.round((lot.valueCents * quantity) / lot.quantity);
   const inventory = farm.inventory.map((item, index) =>
     index === lotIndex
       ? {
           ...item,
           quantity: item.quantity - quantity,
-          valueCents: item.valueCents - quantity * priceCentsPerUnit,
+          valueCents: Math.max(0, item.valueCents - inventoryValueReduction),
         }
       : item,
   );
+  const ledger = post(farm.ledger, farm.clock, `Spot sale: ${crop}`, [
+    { accountId: 'cash', direction: 'debit', amountCents: revenueCents },
+    { accountId: 'crop_sales', direction: 'credit', amountCents: revenueCents },
+  ]);
   return {
     state: {
       ...farm,
       finance: {
         ...farm.finance,
-        cashCents: farm.finance.cashCents + revenueCents,
+        cashCents,
       },
       inventory,
+      ledger,
     },
     revenueCents,
   };

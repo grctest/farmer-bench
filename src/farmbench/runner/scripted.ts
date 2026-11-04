@@ -1,5 +1,6 @@
 import { runDayFromCalendarDate } from '../core/calendar.ts';
 import { createRun, snapshot } from '../engine/facade.ts';
+import { accountBalanceCents } from '../engine/ledger.ts';
 import { createSession, invokeTool } from './dispatcher.ts';
 
 export interface ScriptedRunResult {
@@ -8,6 +9,9 @@ export interface ScriptedRunResult {
   readonly finalHash: string;
   readonly navCents: number;
   readonly harvestedCropLots: number;
+  readonly harvestedCropQuantity: number;
+  readonly soldCropLots: number;
+  readonly cropSaleRevenueCents: number;
 }
 
 /** Runs a scripted early-corn crop year only through the public tool dispatcher. */
@@ -42,6 +46,7 @@ export async function runScriptedCropYear(
   );
   let planted = false;
   let harvestStarted = false;
+  let soldCropLotId: string | null = null;
   const initialTicks = session.run.state.clock.ticks;
 
   for (let day = 1; day <= 365; day += 1) {
@@ -90,32 +95,65 @@ export async function runScriptedCropYear(
       harvestStarted = true;
     }
 
-    const pausedHarvest = state.workOrders.find(
-      (order) =>
-        order.effectData?.kind === 'harvest_crop' &&
-        order.status === 'paused_weather',
-    );
-    if (pausedHarvest !== undefined && currentField.trafficable) {
-      const result = await invokeTool(session, 'activate_work_order', {
-        id: pausedHarvest.id,
-        machine_id: machine.machineId,
-        operator: 'W-owner',
-      });
-      if (!result.ok) {
-        throw new Error(`scripted harvest resume failed: ${result.code}`);
-      }
+    const morningEnd = await invokeTool(session, 'end_phase');
+    if (!morningEnd.ok) {
+      throw new Error(`scripted morning ${day} failed: ${morningEnd.code}`);
+    }
+    const afternoonEnd = await invokeTool(session, 'end_phase');
+    if (!afternoonEnd.ok) {
+      throw new Error(`scripted afternoon ${day} failed: ${afternoonEnd.code}`);
     }
 
-    const result = await invokeTool(session, 'end_day');
-    if (!result.ok) {
-      throw new Error(`scripted day ${day} failed: ${result.code}`);
+    const saleLot = session.run.state.inventory.find(
+      (lot) =>
+        lot.productId === crop.id &&
+        lot.harvestReport !== undefined &&
+        lot.quantity > 0,
+    );
+    if (saleLot !== undefined) {
+      const sale = await invokeTool(session, 'sell_spot', {
+        crop: crop.id,
+        quantity: saleLot.quantity,
+      });
+      if (!sale.ok) {
+        throw new Error(`scripted crop sale failed: ${sale.code}`);
+      }
+      soldCropLotId = saleLot.id;
+    }
+
+    const eveningEnd = await invokeTool(session, 'end_phase');
+    if (!eveningEnd.ok) {
+      throw new Error(`scripted evening ${day} failed: ${eveningEnd.code}`);
+    }
+    const nightEnd = await invokeTool(session, 'end_day');
+    if (!nightEnd.ok) {
+      throw new Error(`scripted night ${day} failed: ${nightEnd.code}`);
     }
   }
 
-  const harvestedCropLots = session.run.state.inventory.filter(
+  const cropLots = session.run.state.inventory.filter(
     (lot) => lot.productId === crop.id && lot.harvestReport !== undefined,
+  );
+  const harvestedCropLots = cropLots.length;
+  const harvestedCropQuantity = cropLots.reduce(
+    (quantity, lot) =>
+      quantity +
+      Math.round((lot.harvestReport?.harvestedYieldPerAcre ?? 0) * field.acres),
+    0,
+  );
+  const soldCropLots = cropLots.filter(
+    (lot) => lot.id === soldCropLotId && lot.quantity === 0,
   ).length;
-  if (!planted || !harvestStarted || harvestedCropLots === 0) {
+  const cropSaleRevenueCents = accountBalanceCents(
+    session.run.state.ledger,
+    'crop_sales',
+  );
+  if (
+    !planted ||
+    !harvestStarted ||
+    harvestedCropLots === 0 ||
+    cropLots.some((lot) => lot.quantity > 0)
+  ) {
     const finalField = session.run.state.fields.find(
       (item) => item.id === field.id,
     );
@@ -135,11 +173,15 @@ export async function runScriptedCropYear(
           planted,
           harvestStarted,
           harvestedCropLots,
+          harvestedCropQuantity,
+          soldCropLots,
+          cropSaleRevenueCents,
           field: {
             trafficable: finalField?.trafficable,
             cropStage: finalField?.cropStand?.stage,
           },
           cropOrders,
+          cropLots,
         },
       )}`,
     );
@@ -151,5 +193,8 @@ export async function runScriptedCropYear(
     finalHash: snap.stateHash,
     navCents: snap.navCents,
     harvestedCropLots,
+    harvestedCropQuantity,
+    soldCropLots,
+    cropSaleRevenueCents,
   };
 }

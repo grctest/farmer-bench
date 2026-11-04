@@ -6,6 +6,10 @@ import {
   repayOperatingLine,
 } from '../../../src/farmbench/engine/finance.ts';
 import {
+  accountBalanceCents,
+  assertLedgerBalanced,
+} from '../../../src/farmbench/engine/ledger.ts';
+import {
   createMarketState,
   marketPrice,
   sellSpot,
@@ -49,6 +53,11 @@ describe('markets', () => {
     expect(result.revenueCents).toBe(2000);
     expect(result.state.finance.cashCents).toBe(state.finance.cashCents + 2000);
     expect(result.state.inventory[0]?.quantity).toBe(6);
+    expect(accountBalanceCents(result.state.ledger, 'cash')).toBe(
+      result.state.finance.cashCents,
+    );
+    expect(accountBalanceCents(result.state.ledger, 'crop_sales')).toBe(2000);
+    assertLedgerBalanced(result.state.ledger);
   });
 });
 
