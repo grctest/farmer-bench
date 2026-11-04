@@ -1,3 +1,9 @@
+import type {
+  AnimalCatalog,
+  ApiaryCatalog,
+  CropCatalog,
+  EventsCatalog,
+} from '../catalog/schemas.ts';
 import { createAgronomySystem } from './agronomy.ts';
 import { createApiarySystem } from './bees.ts';
 import { createEventSystem } from './events.ts';
@@ -6,13 +12,9 @@ import { createLaborSystem } from './labor-system.ts';
 import { createLivestockSystem } from './livestock.ts';
 import { createMachinerySystem } from './machinery-system.ts';
 import { createMarketSystem } from './market-system.ts';
+import { DEFAULT_CAPACITY_RESOURCES } from './scheduler/capacity.ts';
 import { createSchedulerSystem } from './scheduler/index.ts';
 import type { TickSystem } from './tick.ts';
-import type {
-  AnimalCatalog,
-  ApiaryCatalog,
-  EventsCatalog,
-} from '../catalog/schemas.ts';
 
 export interface StandardSystemResources {
   readonly crew: number;
@@ -24,6 +26,7 @@ export interface StandardSystemOptions {
   readonly resources?: StandardSystemResources;
   readonly animals?: AnimalCatalog;
   readonly apiary?: ApiaryCatalog;
+  readonly crops?: CropCatalog;
   readonly events?: EventsCatalog;
 }
 
@@ -37,7 +40,8 @@ export function createStandardSystems(
   }
   systems.push(
     createSchedulerSystem({
-      resources: options.resources ?? { crew: 2, machines: 1, trucks: 1 },
+      resources: options.resources ?? DEFAULT_CAPACITY_RESOURCES,
+      ...(options.crops === undefined ? {} : { crops: options.crops }),
     }),
     createAgronomySystem(10),
   );

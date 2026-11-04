@@ -46,4 +46,13 @@ describe('phase capacity', () => {
     const summer = phaseCapacity({ ...initialClock(), day: 172 }, resources);
     expect(winter.fieldHours).toBeLessThan(summer.fieldHours);
   });
+
+  test('rejects fractional and negative resource counts', () => {
+    expect(() =>
+      phaseCapacity(initialClock(), { ...resources, crew: 1.5 }),
+    ).toThrow('non-negative integers');
+    expect(() =>
+      phaseCapacity(initialClock(), { ...resources, machines: -1 }),
+    ).toThrow('non-negative integers');
+  });
 });

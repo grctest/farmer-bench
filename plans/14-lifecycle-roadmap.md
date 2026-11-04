@@ -268,8 +268,6 @@ Acceptance list for the engine. Each row must have a tool, a phase path, a time/
 - [ ] Year-end: tax records, depreciation, cost allocation; clean up the upkeep ledger; lease conversations
 - [ ] At each year boundary, roll forward recurring obligations while preserving persistent farm, soil, asset, herd, finance, contract, reputation, and Knowledge Base state
 - [ ] Run annual rollover fixtures across at least two consecutive crop years, including lease renewal/termination, calendar events, taxes, crop rotation, and long-lived assets
-- [ ] At each year boundary, roll forward recurring obligations while preserving persistent farm, soil, asset, herd, finance, contract, reputation, and Knowledge Base state
-- [ ] Run annual rollover fixtures across at least two consecutive crop years, including lease renewal/termination, calendar events, taxes, crop rotation, and long-lived assets
 
 ---
 
@@ -303,7 +301,7 @@ Acceptance list for the engine. Each row must have a tool, a phase path, a time/
 - [ ] **Harvest-logistics dry-run:** prove a combine + truck cycle can complete without teleporting grain.
 - [x] Internal catalog review: scalar tuning values use explicit point estimates; fixed FS25 values remain point values and genuine physical/operating windows remain ranges. Source and uncertainty notes are retained where estimates are provisional.
 - [ ] External agronomy, livestock, finance and machinery review; record reviewer scope/findings before the first official season.
-- [ ] Then: begin engine skeleton per 12 §10 implementation order. Capacity/queue, winter and harvest-logistics prototypes are implementation-stage gates, not planning-document sign-offs.
+- [x] Engine implementation is underway. Implementation progress and acceptance evidence are tracked in [18-programming-todo-plan.md](18-programming-todo-plan.md); this roadmap's remaining checklist items are engineering gates, not a prerequisite to starting the engine.
 
 ---
 

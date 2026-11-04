@@ -20,48 +20,56 @@ export function createFinanceSystem(): TickSystem {
         state.finance.householdDrawCentsPerMonth / 30,
       );
       if (householdCents > 0) {
-        next = applyEffects(next, [
-          {
-            type: 'post',
-            memo: 'Nightly household draw',
-            entries: [
-              {
-                accountId: 'utilities',
-                direction: 'debit',
-                amountCents: householdCents,
-              },
-              {
-                accountId: 'cash',
-                direction: 'credit',
-                amountCents: householdCents,
-              },
-            ],
-          },
-        ], clock);
+        next = applyEffects(
+          next,
+          [
+            {
+              type: 'post',
+              memo: 'Nightly household draw',
+              entries: [
+                {
+                  accountId: 'utilities',
+                  direction: 'debit',
+                  amountCents: householdCents,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: householdCents,
+                },
+              ],
+            },
+          ],
+          clock,
+        );
       }
 
       // Insurance premium billing notices and cash posting on the due day.
       const policies = next.insurance?.policies ?? [];
       for (const policy of policies) {
         if (policy.premiumDueDay === clock.day) {
-          next = applyEffects(next, [
-            {
-              type: 'post',
-              memo: `Insurance premium ${policy.policyId}`,
-              entries: [
-                {
-                  accountId: 'insurance',
-                  direction: 'debit',
-                  amountCents: policy.premiumCents,
-                },
-                {
-                  accountId: 'cash',
-                  direction: 'credit',
-                  amountCents: policy.premiumCents,
-                },
-              ],
-            },
-          ], clock);
+          next = applyEffects(
+            next,
+            [
+              {
+                type: 'post',
+                memo: `Insurance premium ${policy.policyId}`,
+                entries: [
+                  {
+                    accountId: 'insurance',
+                    direction: 'debit',
+                    amountCents: policy.premiumCents,
+                  },
+                  {
+                    accountId: 'cash',
+                    direction: 'credit',
+                    amountCents: policy.premiumCents,
+                  },
+                ],
+              },
+            ],
+            clock,
+          );
           next = {
             ...next,
             notices: [
@@ -86,24 +94,28 @@ export function createFinanceSystem(): TickSystem {
             clock.day === 1
               ? agreement.installments[0]
               : agreement.installments[1];
-          next = applyEffects(next, [
-            {
-              type: 'post',
-              memo: `Lease rent ${agreement.leaseId}`,
-              entries: [
-                {
-                  accountId: 'rent',
-                  direction: 'debit',
-                  amountCents: amount,
-                },
-                {
-                  accountId: 'cash',
-                  direction: 'credit',
-                  amountCents: amount,
-                },
-              ],
-            },
-          ], clock);
+          next = applyEffects(
+            next,
+            [
+              {
+                type: 'post',
+                memo: `Lease rent ${agreement.leaseId}`,
+                entries: [
+                  {
+                    accountId: 'rent',
+                    direction: 'debit',
+                    amountCents: amount,
+                  },
+                  {
+                    accountId: 'cash',
+                    direction: 'credit',
+                    amountCents: amount,
+                  },
+                ],
+              },
+            ],
+            clock,
+          );
         }
       }
 
@@ -113,24 +125,28 @@ export function createFinanceSystem(): TickSystem {
         next.structures.reduce((t, s) => t + s.resaleValueCents, 0);
       const upkeep = upkeepReserve(assetValueCents, 0.05 / 365, false);
       if (upkeep.reserveCents > 0) {
-        next = applyEffects(next, [
-          {
-            type: 'post',
-            memo: 'Upkeep reserve',
-            entries: [
-              {
-                accountId: 'repairs',
-                direction: 'debit',
-                amountCents: upkeep.reserveCents,
-              },
-              {
-                accountId: 'cash',
-                direction: 'credit',
-                amountCents: upkeep.reserveCents,
-              },
-            ],
-          },
-        ], clock);
+        next = applyEffects(
+          next,
+          [
+            {
+              type: 'post',
+              memo: 'Upkeep reserve',
+              entries: [
+                {
+                  accountId: 'repairs',
+                  direction: 'debit',
+                  amountCents: upkeep.reserveCents,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: upkeep.reserveCents,
+                },
+              ],
+            },
+          ],
+          clock,
+        );
       }
 
       // Quarterly estimated tax payment notices.

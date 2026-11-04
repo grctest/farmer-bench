@@ -50,7 +50,7 @@ export const CHART_OF_ACCOUNTS: readonly AccountDefinition[] = [
   { id: 'equipment', name: 'Equipment', type: 'asset' },
   { id: 'structures', name: 'Structures', type: 'asset' },
   { id: 'livestock', name: 'Livestock', type: 'asset' },
-    { id: 'apiary', name: 'Apiary', type: 'asset' },
+  { id: 'apiary', name: 'Apiary', type: 'asset' },
   { id: 'land', name: 'Land', type: 'asset' },
   { id: 'accounts_payable', name: 'Accounts payable', type: 'liability' },
   { id: 'operating_loan', name: 'Operating loan', type: 'liability' },

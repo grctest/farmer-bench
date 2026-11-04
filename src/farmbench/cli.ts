@@ -18,6 +18,7 @@ Usage:
 
 Commands:
   smoke           Run a deterministic one-day clock/CLI smoke test (not a scored simulation)
+  run             Advance a deterministic no-op year (not an AI evaluation)
   catalog check   Load and validate all catalogs, then print counts and the content hash
   verify-run      Verify a run directory manifest and state hash
 `;

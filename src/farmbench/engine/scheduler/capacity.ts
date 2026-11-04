@@ -8,6 +8,12 @@ export interface CapacityResources {
   readonly nightLights?: boolean;
 }
 
+export const DEFAULT_CAPACITY_RESOURCES: CapacityResources = {
+  crew: 2,
+  machines: 1,
+  trucks: 1,
+};
+
 export interface PhaseCapacity {
   readonly phase: Phase;
   readonly windowHours: number;
@@ -23,8 +29,15 @@ export function phaseCapacity(
   clock: SimClock,
   resources: CapacityResources,
 ): PhaseCapacity {
-  if (resources.crew < 0 || resources.machines < 0 || resources.trucks < 0) {
-    throw new RangeError('capacity resources must be non-negative');
+  if (
+    !Number.isSafeInteger(resources.crew) ||
+    !Number.isSafeInteger(resources.machines) ||
+    !Number.isSafeInteger(resources.trucks) ||
+    resources.crew < 0 ||
+    resources.machines < 0 ||
+    resources.trucks < 0
+  ) {
+    throw new RangeError('capacity resources must be non-negative integers');
   }
   const window = phaseWindow(clock.phase);
   const windowHours = (window.endHour - window.startHour + 24) % 24;

@@ -1,6 +1,11 @@
 import { PHASE_WINDOWS } from '../engine/clock.ts';
 import type { FarmRun } from '../engine/facade.ts';
 import { endPhase, snapshot } from '../engine/facade.ts';
+import {
+  type CapacityResources,
+  DEFAULT_CAPACITY_RESOURCES,
+  phaseCapacity,
+} from '../engine/scheduler/capacity.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { createStandardSystems } from '../engine/systems.ts';
 import {
@@ -14,6 +19,7 @@ const MAX_ARGS_BYTES = 64 * 1024;
 export interface ToolSession {
   run: FarmRun;
   systems: readonly import('../engine/tick.ts').TickSystem[];
+  capacityResources: CapacityResources;
   baitSeen: boolean;
   roundsUsed: number;
   reflectionRoundsUsed: number;
@@ -33,14 +39,21 @@ export interface ToolEnvelope {
   readonly availableTools: readonly string[];
 }
 
-export function createSession(run: FarmRun): ToolSession {
+export function createSession(
+  run: FarmRun,
+  capacityResources: CapacityResources = DEFAULT_CAPACITY_RESOURCES,
+): ToolSession {
+  phaseCapacity(run.state.clock, capacityResources);
   return {
     run,
     systems: createStandardSystems({
+      resources: capacityResources,
       animals: run.catalog.animals,
       apiary: run.catalog.apiary,
+      crops: run.catalog.crops,
       events: run.catalog.events,
     }),
+    capacityResources,
     baitSeen: false,
     roundsUsed: 0,
     reflectionRoundsUsed: 0,
@@ -193,6 +206,7 @@ export async function invokeTool(
 
   const result = tool.invoke(session.run.state, args, {
     catalog: session.run.catalog,
+    capacityResources: session.capacityResources,
   });
   let nextState = result.state;
   if (

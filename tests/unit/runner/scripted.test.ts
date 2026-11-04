@@ -6,6 +6,7 @@ describe('scripted crops-only run', () => {
     const a = await runScriptedCropYear('runner-seed-1');
     const b = await runScriptedCropYear('runner-seed-1');
     expect(a.ticks).toBe(1460);
+    expect(a.harvestedCropLots).toBe(1);
     expect(a.finalHash).toBe(b.finalHash);
     expect(a.navCents).toBe(b.navCents);
   });

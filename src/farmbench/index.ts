@@ -225,6 +225,7 @@ export { executeCommand } from './engine/commands.ts';
 export { filingPenaltyCents } from './engine/compliance.ts';
 export { coopEquityValueCents } from './engine/coop.ts';
 export { creditDecision } from './engine/credit.ts';
+export { applyCropWorkOrderCompletion } from './engine/crop-operations.ts';
 export {
   dryingCostCents,
   safeStorageMoisture,
@@ -256,11 +257,13 @@ export { rollEvents } from './engine/events.ts';
 export type {
   CreateRunOptions,
   FarmRun,
+  RestoreRunOptions,
   RunSnapshot,
 } from './engine/facade.ts';
 export {
   createRun,
   endPhase,
+  restoreRun,
   snapshot,
   stateHash,
 } from './engine/facade.ts';
@@ -271,7 +274,11 @@ export {
 } from './engine/finance.ts';
 export { createFinanceSystem } from './engine/finance-system.ts';
 export { fsaPaymentCents } from './engine/fsa.ts';
-export type { HarvestLotInput, InventoryLot } from './engine/harvest.ts';
+export type {
+  CropHarvestReport,
+  HarvestLotInput,
+  InventoryLot,
+} from './engine/harvest.ts';
 export { harvestToInventory } from './engine/harvest.ts';
 export {
   insurancePremium,
@@ -372,9 +379,18 @@ export type { Observation } from './engine/observe.ts';
 export { buildObservation, observationDelta } from './engine/observe.ts';
 export type { PestPressure, PestUpdate } from './engine/pests.ts';
 export { advancePestPressure, pestQuality } from './engine/pests.ts';
-export type { CropStand, DailyQualityInputs } from './engine/phenology.ts';
+export type {
+  CropStage,
+  CropStand,
+  CropStandInput,
+  DailyQualityAccumulator,
+  DailyQualityInputs,
+  DailyQualityRecord,
+} from './engine/phenology.ts';
 export {
+  advanceCropStandTick,
   advanceStandDay,
+  createCropStand,
   dailyQualityProduct,
   gddForDay,
   stageForGdd,
@@ -412,6 +428,7 @@ export {
 } from './engine/scheduler/index.ts';
 export type {
   CreateWorkOrderInput,
+  WorkOrderEffectData,
   WorkOrderOperation,
   WorkOrderState,
   WorkOrderStatus,

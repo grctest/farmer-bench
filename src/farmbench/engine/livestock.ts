@@ -60,10 +60,8 @@ export function updateLivestock(
     waterReserveL,
     healthPct,
     productUnits:
-      (group.productUnits ?? 0) +
-      head * (update.productUnitsPerHead ?? 0),
-    manureKg:
-      (group.manureKg ?? 0) + head * (update.manureKgPerHead ?? 0),
+      (group.productUnits ?? 0) + head * (update.productUnitsPerHead ?? 0),
+    manureKg: (group.manureKg ?? 0) + head * (update.manureKgPerHead ?? 0),
   };
 }
 
@@ -81,7 +79,9 @@ export function productionEstimate(group: LivestockGroup): number {
 export function createLivestockSystem(
   catalog: import('../catalog/schemas.ts').AnimalCatalog,
 ): import('./tick.ts').TickSystem {
-  const animalById = new Map(catalog.animals.map((animal) => [animal.id, animal]));
+  const animalById = new Map(
+    catalog.animals.map((animal) => [animal.id, animal]),
+  );
   return {
     name: 'livestock',
     run: (state, context) => {

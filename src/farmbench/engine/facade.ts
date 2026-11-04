@@ -14,6 +14,13 @@ export interface CreateRunOptions {
   catalog?: LoadedCatalogBundle;
 }
 
+export interface RestoreRunOptions {
+  seed: string;
+  state: FarmState;
+  catalogHash: string;
+  catalog?: LoadedCatalogBundle;
+}
+
 export interface FarmRun {
   readonly seed: string;
   readonly catalogHash: string;
@@ -38,12 +45,30 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
   };
 }
 
+/** Restores a validated snapshot only when its catalog matches the run record. */
+export async function restoreRun(options: RestoreRunOptions): Promise<FarmRun> {
+  const catalog = options.catalog ?? (await loadCatalogBundle());
+  if (options.catalogHash !== catalog.hash) {
+    throw new TypeError(
+      'run snapshot catalog hash does not match loaded catalog',
+    );
+  }
+  assertStateInvariants(options.state);
+  return {
+    seed: options.seed,
+    catalogHash: catalog.hash,
+    catalog,
+    state: options.state,
+  };
+}
+
 /** Advances one phase-end tick. Systems are added milestone by milestone. */
 export function endPhase(
   run: FarmRun,
   systems: readonly TickSystem[] = createStandardSystems({
     animals: run.catalog.animals,
     apiary: run.catalog.apiary,
+    crops: run.catalog.crops,
     events: run.catalog.events,
   }),
 ): FarmRun {

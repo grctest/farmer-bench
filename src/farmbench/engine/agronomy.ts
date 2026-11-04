@@ -1,7 +1,8 @@
-import { updateSoil, waterStress } from './soil.ts';
+import { advanceFieldCrop } from './crop-operations.ts';
+import { isEventActive } from './events.ts';
+import { isTrafficable, updateSoil, waterStress } from './soil.ts';
 import type { TickSystem } from './tick.ts';
 import { dailyWeather } from './weather.ts';
-import { isEventActive } from './events.ts';
 
 /** Agronomy system: soil water/temp, GDD accrual, trafficability. */
 export function createAgronomySystem(baseTempC = 10): TickSystem {
@@ -31,12 +32,19 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
           airTempC: airTemp,
         });
         const gdd = Math.max(0, airTemp - baseTempC) / 4;
-        return {
+        const updated = {
           ...field,
           soil,
-          trafficable: soil.temperatureC >= 2 && waterStress(soil) < 0.95,
+          trafficable: isTrafficable(soil),
           gddAccrued: field.gddAccrued + gdd,
         };
+        return advanceFieldCrop(updated, {
+          day: context.completedClock.day,
+          yearIndex: context.completedClock.yearIndex,
+          phase: context.completedClock.phase,
+          airTempC: airTemp,
+          waterQuality: 1 - waterStress(soil),
+        });
       });
       return { ...state, fields };
     },

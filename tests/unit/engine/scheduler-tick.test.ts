@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { advancePhase } from '../../../src/farmbench/engine/clock.ts';
 import { assertLedgerBalanced } from '../../../src/farmbench/engine/ledger.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -56,5 +57,53 @@ describe('scheduler wired into tick', () => {
     expect(current.notices.some((n) => n.code === 'WORK_ORDER_COMPLETE')).toBe(
       true,
     );
+  });
+
+  test('night tick with no field hours does not charge work-order costs', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const machine = state.machinery.machines[0];
+    if (machine === undefined) throw new Error('missing machine');
+
+    let nightState = state;
+    for (let index = 0; index < 3; index += 1) {
+      nightState = {
+        ...nightState,
+        clock: advancePhase(nightState.clock),
+      };
+    }
+    const plan = planOperation(
+      { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const active = activateWorkOrder(
+      reserveWorkOrder(
+        createWorkOrder({
+          id: 'WO-NIGHT',
+          operation: 'till',
+          fieldId: field.id,
+          acres: field.acres,
+          plan,
+          createdTick: 0,
+          machineId: machine.machineId,
+          operatorId: 'W-owner',
+        }),
+        machine.machineId,
+        'W-owner',
+      ),
+      0,
+    );
+    const seeded = { ...nightState, workOrders: [active] };
+    const cashBefore = seeded.finance.cashCents;
+    const scheduler = createSchedulerSystem({
+      resources: { crew: 1, machines: 1, trucks: 0 },
+    });
+
+    const next = runTick(seeded, [scheduler]);
+
+    expect(next.workOrders[0]?.progressPct).toBe(0);
+    expect(next.finance.cashCents).toBe(cashBefore);
+    assertLedgerBalanced(next.ledger);
   });
 });

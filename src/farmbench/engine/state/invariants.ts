@@ -20,6 +20,7 @@ export function assertStateInvariants(state: FarmState): void {
   assertEvents(state);
   assertLedger(state);
   assertWorkOrders(state);
+  assertCropStands(state);
 }
 
 function assertWorkOrders(state: FarmState): void {
@@ -40,6 +41,105 @@ function assertWorkOrders(state: FarmState): void {
       throw new TypeError(
         `work order ${order.id} must bind a machine and operator`,
       );
+    }
+    if (
+      (order.operation === 'plant' &&
+        order.effectData?.kind !== 'plant_crop') ||
+      (order.operation === 'harvest' &&
+        order.effectData?.kind !== 'harvest_crop') ||
+      (order.effectData?.kind === 'plant_crop' &&
+        order.operation !== 'plant') ||
+      (order.effectData?.kind === 'harvest_crop' &&
+        order.operation !== 'harvest')
+    ) {
+      throw new TypeError(
+        `work order ${order.id} has invalid crop effect data`,
+      );
+    }
+    if (
+      order.effectData?.kind === 'plant_crop' &&
+      (!Number.isFinite(order.effectData.seedUnits) ||
+        order.effectData.seedUnits <= 0 ||
+        !Number.isFinite(order.effectData.populationFactor) ||
+        order.effectData.populationFactor <= 0 ||
+        order.effectData.populationFactor > 1)
+    ) {
+      throw new TypeError(`work order ${order.id} has invalid planting data`);
+    }
+  }
+}
+
+function assertCropStands(state: FarmState): void {
+  for (const field of state.fields) {
+    const stand = field.cropStand;
+    if (stand === undefined) {
+      continue;
+    }
+    if (
+      !Number.isSafeInteger(stand.plantingDay) ||
+      stand.plantingDay < 1 ||
+      stand.plantingDay > 365 ||
+      !Number.isSafeInteger(stand.plantingYear) ||
+      stand.plantingYear < 0 ||
+      !Number.isFinite(stand.baseTempC) ||
+      !Number.isFinite(stand.gddTarget) ||
+      stand.gddTarget <= 0 ||
+      !Number.isFinite(stand.gddAccrued) ||
+      stand.gddAccrued < 0 ||
+      !Number.isFinite(stand.dailyQuality) ||
+      stand.dailyQuality < 0 ||
+      stand.dailyQuality > 1 ||
+      !Number.isFinite(stand.cumulativeQuality) ||
+      stand.cumulativeQuality < 0 ||
+      stand.cumulativeQuality > 1 ||
+      !Number.isFinite(stand.populationFactor) ||
+      stand.populationFactor <= 0 ||
+      stand.populationFactor > 1 ||
+      !Number.isFinite(stand.seedQuality) ||
+      stand.seedQuality < 0 ||
+      stand.seedQuality > 1 ||
+      !Number.isFinite(stand.soilClassMultiplier) ||
+      stand.soilClassMultiplier < 0 ||
+      !Number.isFinite(stand.plantingFitness) ||
+      stand.plantingFitness < 0 ||
+      !Number.isFinite(stand.yieldPotentialPerAcre) ||
+      stand.yieldPotentialPerAcre < 0 ||
+      stand.yieldUnit.length === 0 ||
+      stand.sensitivities.some(
+        (sensitivity) =>
+          !Number.isFinite(sensitivity) || sensitivity < 0 || sensitivity > 1,
+      ) ||
+      Math.abs(stand.sensitivities.reduce((sum, value) => sum + value, 0) - 1) >
+        1e-9
+    ) {
+      throw new TypeError(`field ${field.id} has an invalid crop stand`);
+    }
+    if (stand.qualityAccumulator !== null) {
+      const accumulator = stand.qualityAccumulator;
+      const values = [
+        accumulator.thermalGddWeight,
+        accumulator.waterQualitySum,
+        accumulator.nutrientQualitySum,
+        accumulator.thermalQualityWeightedSum,
+        accumulator.pestQualitySum,
+        accumulator.physicalQualitySum,
+        accumulator.managementQualitySum,
+      ];
+      if (
+        !Number.isSafeInteger(accumulator.day) ||
+        accumulator.day < 1 ||
+        accumulator.day > 365 ||
+        !Number.isSafeInteger(accumulator.yearIndex) ||
+        accumulator.yearIndex < 0 ||
+        !Number.isSafeInteger(accumulator.tickCount) ||
+        accumulator.tickCount < 1 ||
+        accumulator.tickCount > 4 ||
+        values.some((value) => !Number.isFinite(value) || value < 0)
+      ) {
+        throw new TypeError(
+          `field ${field.id} has an invalid crop quality ledger`,
+        );
+      }
     }
   }
 }
@@ -139,8 +239,8 @@ function assertNonNegative(state: FarmState): void {
     ...state.livestock.map((herd) => herd.head),
     ...state.livestock.map((herd) => herd.valueCents),
     ...state.livestock.map((herd) => herd.feedReserveValueCents ?? 0),
-      ...state.apiary.map((apiary) => apiary.valueCents),
-      ...state.apiary.map((apiary) => apiary.colony.population),
+    ...state.apiary.map((apiary) => apiary.valueCents),
+    ...state.apiary.map((apiary) => apiary.colony.population),
     ...state.obligations.map((obligation) => obligation.amountCents),
     ...state.ledger.accounts.map((account) => account.debitsCents),
     ...state.ledger.accounts.map((account) => account.creditsCents),

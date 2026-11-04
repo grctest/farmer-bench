@@ -30,6 +30,52 @@ describe('agronomy system', () => {
     expect(trafficableDays.length).toBe(10);
   });
 
+  test('dry but unfrozen soil remains trafficable', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing starting field');
+    const agronomy = createAgronomySystem(10);
+    const dryState = {
+      ...state,
+      fields: [
+        {
+          ...field,
+          soil: {
+            ...field.soil,
+            waterMm: field.soil.wiltingPointMm,
+          },
+        },
+      ],
+    };
+
+    const next = runTick(dryState, [agronomy], { seed: 'dry-field' });
+    expect(next.fields[0]?.trafficable).toBe(true);
+  });
+
+  test('saturated soil is not trafficable even when crop water stress is low', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing starting field');
+    const agronomy = createAgronomySystem(10);
+    const saturatedState = {
+      ...state,
+      fields: [
+        {
+          ...field,
+          soil: {
+            ...field.soil,
+            waterMm: field.soil.fieldCapacityMm,
+          },
+        },
+      ],
+    };
+
+    const next = runTick(saturatedState, [agronomy], {
+      seed: 'saturated-field',
+    });
+    expect(next.fields[0]?.trafficable).toBe(false);
+  });
+
   test('accrues one daily GDD total across four phase ticks', () => {
     const seed = 'daily-agronomy';
     const state = buildStartingState(catalog);

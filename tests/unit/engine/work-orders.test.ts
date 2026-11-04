@@ -122,4 +122,18 @@ describe('work orders', () => {
       'WO-005',
     ]);
   });
+
+  test('queueing an active order releases its machine and operator', () => {
+    const active = activateWorkOrder(
+      reserveWorkOrder(newOrder(), 'M-001', 'W-001'),
+      1,
+    );
+    const queued = queueWorkOrder(active, 'phase_capacity');
+
+    expect(queued.status).toBe('queued');
+    expect(queued.machineId).toBeNull();
+    expect(queued.operatorId).toBeNull();
+    expect(boundMachineIds([queued])).toEqual([]);
+    expect(boundOperatorIds([queued])).toEqual([]);
+  });
 });

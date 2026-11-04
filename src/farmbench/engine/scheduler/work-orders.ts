@@ -36,6 +36,16 @@ export const WORK_ORDER_STATUSES = [
 
 export type WorkOrderStatus = (typeof WORK_ORDER_STATUSES)[number];
 
+export type WorkOrderEffectData =
+  | {
+      readonly kind: 'plant_crop';
+      readonly cropId: string;
+      readonly seedUnits: number;
+      readonly seedUnit: string;
+      readonly populationFactor: number;
+    }
+  | { readonly kind: 'harvest_crop'; readonly cropId: string };
+
 export interface WorkOrderState {
   readonly id: string;
   readonly operation: WorkOrderOperation;
@@ -54,6 +64,7 @@ export interface WorkOrderState {
   readonly lastProgressTick: number | null;
   readonly pausedReason: string | null;
   readonly pausedDay: number | null;
+  readonly effectData?: WorkOrderEffectData;
 }
 
 export interface CreateWorkOrderInput {
@@ -66,6 +77,7 @@ export interface CreateWorkOrderInput {
   readonly createdTick: number;
   readonly machineId?: string | null;
   readonly operatorId?: string | null;
+  readonly effectData?: WorkOrderEffectData;
 }
 
 const TERMINAL = new Set<WorkOrderStatus>(['complete', 'cancelled', 'failed']);
@@ -75,6 +87,7 @@ const ALLOWED: Readonly<Record<WorkOrderStatus, readonly WorkOrderStatus[]>> = {
   reserved: ['active', 'queued', 'cancelled'],
   queued: ['reserved', 'active', 'cancelled'],
   active: [
+    'queued',
     'paused_weather',
     'paused_operator',
     'complete',
@@ -114,6 +127,7 @@ export function createWorkOrder(input: CreateWorkOrderInput): WorkOrderState {
     lastProgressTick: null,
     pausedReason: null,
     pausedDay: null,
+    ...(input.effectData === undefined ? {} : { effectData: input.effectData }),
   };
 }
 
@@ -157,7 +171,13 @@ export function queueWorkOrder(
   reason: string,
 ): WorkOrderState {
   assertTransition(order, 'queued');
-  return { ...order, status: 'queued', pausedReason: reason };
+  return {
+    ...order,
+    status: 'queued',
+    machineId: null,
+    operatorId: null,
+    pausedReason: reason,
+  };
 }
 
 /** Pauses an active order; weather pauses release the operator. */

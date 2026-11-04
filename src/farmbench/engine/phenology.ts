@@ -1,3 +1,5 @@
+import type { Phase } from './clock.ts';
+
 export type CropStage =
   | 'planted'
   | 'emergence'
@@ -11,11 +13,67 @@ export interface CropStand {
   readonly baseTempC: number;
   readonly gddTarget: number;
   readonly plantingDay: number;
+  readonly plantingYear: number;
   readonly stage: CropStage;
   readonly gddAccrued: number;
   readonly dailyQuality: number;
+  readonly cumulativeQuality: number;
+  readonly qualityAccumulator: DailyQualityAccumulator | null;
+  readonly qualityHistory: readonly DailyQualityRecord[];
   readonly populationFactor: number;
   readonly seedQuality: number;
+  readonly soilClassMultiplier: number;
+  readonly plantingFitness: number;
+  readonly sensitivities: readonly [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  readonly yieldPotentialPerAcre: number;
+  readonly yieldUnit: string;
+}
+
+export interface DailyQualityAccumulator {
+  readonly day: number;
+  readonly yearIndex: number;
+  readonly tickCount: number;
+  readonly thermalGddWeight: number;
+  readonly waterQualitySum: number;
+  readonly nutrientQualitySum: number;
+  readonly thermalQualityWeightedSum: number;
+  readonly pestQualitySum: number;
+  readonly physicalQualitySum: number;
+  readonly managementQualitySum: number;
+}
+
+export interface DailyQualityRecord {
+  readonly day: number;
+  readonly yearIndex: number;
+  readonly tickCount: number;
+  readonly waterQuality: number;
+  readonly nutrientQuality: number;
+  readonly thermalQuality: number;
+  readonly pestQuality: number;
+  readonly physicalQuality: number;
+  readonly managementQuality: number;
+  readonly dailyQuality: number;
+}
+
+export interface CropStandInput {
+  readonly cropId: string;
+  readonly baseTempC: number;
+  readonly gddTarget: number;
+  readonly plantingDay: number;
+  readonly plantingYear: number;
+  readonly populationFactor: number;
+  readonly seedQuality: number;
+  readonly soilClassMultiplier: number;
+  readonly plantingFitness: number;
+  readonly yieldPotentialPerAcre: number;
+  readonly yieldUnit: string;
 }
 
 export interface DailyQualityInputs {
@@ -33,6 +91,20 @@ export interface DailyQualityInputs {
     number,
     number,
   ];
+}
+
+/** Creates a crop stand with explicit provisional yield factors and empty daily history. */
+export function createCropStand(input: CropStandInput): CropStand {
+  return {
+    ...input,
+    stage: 'planted',
+    gddAccrued: 0,
+    dailyQuality: 1,
+    cumulativeQuality: 1,
+    qualityAccumulator: null,
+    qualityHistory: [],
+    sensitivities: [1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6],
+  };
 }
 
 /** Accumulates GDD for one day using the crop base temperature. */
@@ -71,10 +143,66 @@ export function advanceStandDay(
     ...stand,
     gddAccrued,
     stage,
-    dailyQuality:
-      stand.dailyQuality === 0
-        ? dailyQuality
-        : stand.dailyQuality * dailyQuality,
+    dailyQuality,
+    cumulativeQuality: stand.cumulativeQuality * dailyQuality,
+  };
+}
+
+/** Adds one phase's quality sample and closes its daily integral at Night. */
+export function advanceCropStandTick(
+  stand: CropStand,
+  input: {
+    readonly day: number;
+    readonly yearIndex: number;
+    readonly phase: Phase;
+    readonly gdd: number;
+    readonly quality: DailyQualityInputs;
+  },
+): CropStand {
+  if (!Number.isFinite(input.gdd) || input.gdd < 0) {
+    throw new RangeError('crop tick GDD must be non-negative');
+  }
+  const prior = stand.qualityAccumulator;
+  if (
+    prior !== null &&
+    (prior.day !== input.day || prior.yearIndex !== input.yearIndex)
+  ) {
+    throw new TypeError('crop quality day was not closed at the Night tick');
+  }
+  const accumulator = addQualitySample(
+    prior ?? emptyAccumulator(input.day, input.yearIndex),
+    input.quality,
+    input.gdd,
+  );
+  const gddAccrued = stand.gddAccrued + input.gdd;
+  const updated: CropStand = {
+    ...stand,
+    gddAccrued,
+    stage: stageForGdd(gddAccrued, stand.gddTarget),
+    qualityAccumulator: accumulator,
+  };
+  if (input.phase !== 'night') {
+    return updated;
+  }
+
+  const categories = meanDailyQuality(accumulator);
+  const dailyQuality = dailyQualityProduct({
+    ...categories,
+    sensitivities: stand.sensitivities,
+  });
+  const record: DailyQualityRecord = {
+    day: input.day,
+    yearIndex: input.yearIndex,
+    tickCount: accumulator.tickCount,
+    ...categories,
+    dailyQuality,
+  };
+  return {
+    ...updated,
+    dailyQuality,
+    cumulativeQuality: stand.cumulativeQuality * dailyQuality,
+    qualityAccumulator: null,
+    qualityHistory: [...stand.qualityHistory, record],
   };
 }
 
@@ -95,4 +223,77 @@ export function dailyQualityProduct(inputs: DailyQualityInputs): number {
     product *= value ** sensitivity;
   }
   return product;
+}
+
+function emptyAccumulator(
+  day: number,
+  yearIndex: number,
+): DailyQualityAccumulator {
+  return {
+    day,
+    yearIndex,
+    tickCount: 0,
+    thermalGddWeight: 0,
+    waterQualitySum: 0,
+    nutrientQualitySum: 0,
+    thermalQualityWeightedSum: 0,
+    pestQualitySum: 0,
+    physicalQualitySum: 0,
+    managementQualitySum: 0,
+  };
+}
+
+function addQualitySample(
+  accumulator: DailyQualityAccumulator,
+  quality: DailyQualityInputs,
+  gdd: number,
+): DailyQualityAccumulator {
+  const values = [
+    quality.waterQuality,
+    quality.nutrientQuality,
+    quality.thermalQuality,
+    quality.pestQuality,
+    quality.physicalQuality,
+    quality.managementQuality,
+  ];
+  if (
+    values.some((value) => !Number.isFinite(value) || value < 0 || value > 1)
+  ) {
+    throw new RangeError('crop quality samples must be between 0 and 1');
+  }
+  return {
+    ...accumulator,
+    tickCount: accumulator.tickCount + 1,
+    thermalGddWeight: accumulator.thermalGddWeight + gdd,
+    waterQualitySum: accumulator.waterQualitySum + quality.waterQuality,
+    nutrientQualitySum:
+      accumulator.nutrientQualitySum + quality.nutrientQuality,
+    thermalQualityWeightedSum:
+      accumulator.thermalQualityWeightedSum + quality.thermalQuality * gdd,
+    pestQualitySum: accumulator.pestQualitySum + quality.pestQuality,
+    physicalQualitySum:
+      accumulator.physicalQualitySum + quality.physicalQuality,
+    managementQualitySum:
+      accumulator.managementQualitySum + quality.managementQuality,
+  };
+}
+
+function meanDailyQuality(
+  accumulator: DailyQualityAccumulator,
+): Omit<DailyQualityInputs, 'sensitivities'> {
+  if (accumulator.tickCount === 0) {
+    throw new TypeError('cannot close a crop quality day without samples');
+  }
+  const divisor = accumulator.tickCount;
+  return {
+    waterQuality: accumulator.waterQualitySum / divisor,
+    nutrientQuality: accumulator.nutrientQualitySum / divisor,
+    thermalQuality:
+      accumulator.thermalGddWeight === 0
+        ? 1
+        : accumulator.thermalQualityWeightedSum / accumulator.thermalGddWeight,
+    pestQuality: accumulator.pestQualitySum / divisor,
+    physicalQuality: accumulator.physicalQualitySum / divisor,
+    managementQuality: accumulator.managementQualitySum / divisor,
+  };
 }

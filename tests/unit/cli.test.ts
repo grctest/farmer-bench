@@ -6,6 +6,9 @@ describe('CLI', () => {
     const output: string[] = [];
     expect(await runCli(['--help'], (text) => output.push(text))).toBe(0);
     expect(output[0]).toContain('Usage:');
+    expect(output[0]).toContain(
+      'Advance a deterministic no-op year (not an AI evaluation)',
+    );
     expect(await runCli(['--version'], (text) => output.push(text))).toBe(0);
     expect(output[1]).toBe('0.1.0');
   });

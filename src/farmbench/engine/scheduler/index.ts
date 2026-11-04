@@ -1,3 +1,6 @@
+import type { CropCatalog } from '../../catalog/schemas.ts';
+import type { SimClock } from '../clock.ts';
+import { applyCropWorkOrderCompletion } from '../crop-operations.ts';
 import { applyEffects, type Effect } from '../effects.ts';
 import {
   advanceWorkOrder,
@@ -8,7 +11,6 @@ import {
 } from '../scheduler/work-orders.ts';
 import { assertStateInvariants } from '../state/invariants.ts';
 import type { FarmState } from '../state/types.ts';
-import type { SimClock } from '../clock.ts';
 
 export interface SchedulerResult {
   readonly state: FarmState;
@@ -25,7 +27,20 @@ export function runScheduler(
   state: FarmState,
   fieldHours: number,
   completedClock: SimClock = state.clock,
+  resources: CapacityResources = DEFAULT_CAPACITY_RESOURCES,
 ): SchedulerResult {
+  if (!Number.isFinite(fieldHours) || fieldHours < 0) {
+    throw new RangeError('field hours must be non-negative');
+  }
+  if (
+    !Number.isSafeInteger(resources.crew) ||
+    !Number.isSafeInteger(resources.machines) ||
+    resources.crew < 0 ||
+    resources.machines < 0
+  ) {
+    throw new RangeError('work-order resources must be non-negative integers');
+  }
+
   const effects: Effect[] = [];
   const orders = [...state.workOrders];
   const byId = new Map(orders.map((order) => [order.id, order]));
@@ -35,8 +50,22 @@ export function runScheduler(
   const paused: string[] = [];
   const progressed: { order: WorkOrderState; hours: number }[] = [];
   const completedMachineIds: string[] = [];
+  const nonActiveOrders = orders.filter((order) => order.status !== 'active');
+  let availableSlots = Math.max(
+    0,
+    Math.min(
+      resources.machines - boundMachineIds(nonActiveOrders).length,
+      resources.crew - boundOperatorIds(nonActiveOrders).length,
+    ),
+  );
 
   for (const order of active) {
+    if (availableSlots === 0) {
+      byId.set(order.id, queueWorkOrder(order, 'phase_capacity'));
+      continue;
+    }
+    availableSlots -= 1;
+
     const field = state.fields.find(
       (candidate) => candidate.id === order.fieldId,
     );
@@ -66,10 +95,10 @@ export function runScheduler(
       paused.push(order.id);
       continue;
     }
-    const hours = Math.min(
-      fieldHours,
-      machine === undefined ? fieldHours : fieldHours,
-    );
+    const hours = fieldHours;
+    if (hours === 0) {
+      continue;
+    }
     const advanced = advanceWorkOrder(order, hours, completedClock.ticks);
     byId.set(order.id, advanced);
     progressed.push({ order: advanced, hours });
@@ -124,16 +153,28 @@ export function postWorkOrderCosts(
     direction: 'credit' as const,
     amountCents: total,
   });
-  return applyEffects(state, [
-    { type: 'post', memo: `${order.id} costs`, entries },
-  ], postingClock);
+  return applyEffects(
+    state,
+    [{ type: 'post', memo: `${order.id} costs`, entries }],
+    postingClock,
+  );
 }
 
 import type { TickSystem } from '../tick.ts';
-import { type CapacityResources, phaseCapacity } from './capacity.ts';
+import {
+  type CapacityResources,
+  DEFAULT_CAPACITY_RESOURCES,
+  phaseCapacity,
+} from './capacity.ts';
+import {
+  boundMachineIds,
+  boundOperatorIds,
+  queueWorkOrder,
+} from './work-orders.ts';
 
 export interface SchedulerSystemOptions {
   readonly resources: CapacityResources;
+  readonly crops?: CropCatalog;
 }
 
 /** Builds a tick system that advances work orders and posts completion fuel costs. */
@@ -168,6 +209,7 @@ export function createSchedulerSystem(
         working,
         capacity.fieldHours,
         completedClock,
+        options.resources,
       );
       let next = result.state;
       for (const progressed of result.progressed) {
@@ -199,6 +241,24 @@ export function createSchedulerSystem(
               ),
             },
           };
+        }
+      }
+      for (const progressed of result.progressed) {
+        if (
+          progressed.order.status === 'complete' &&
+          progressed.order.effectData !== undefined
+        ) {
+          if (options.crops === undefined) {
+            throw new TypeError(
+              `crop catalog is required to complete ${progressed.order.operation} work`,
+            );
+          }
+          next = applyCropWorkOrderCompletion(
+            next,
+            progressed.order,
+            options.crops,
+            completedClock,
+          );
         }
       }
       return next;

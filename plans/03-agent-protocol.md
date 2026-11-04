@@ -237,18 +237,18 @@ Eligibility is a deterministic function of public run state and published prereq
 |---|---|---|---|---|
 | 17 | `scout_field` | \* | Fresh pest/weed/disease/estimate; costs a worker half-tick; results in next phase update | `field_id`, `worker?` |
 | 18 | `till_field` | \* | Starts a multi-day **WorkOrder** (moldboard/chisel/no-till) | `field_id`, `mode`, `machine_id`, `operator` |
-| 19 | `plant_field` | \* | Planting WorkOrder into prepared seedbed (soil-temp gated) | `field_id`, `crop`, `seed_units`, `machine_id`, `operator` |
+| 19 | `plant_field` | \* | Full-field seasonal-crop planting WorkOrder; currently requires a trafficable field, with crop-specific soil-temperature/seedbed gates still pending | `field_id`, `crop`, `seed_units` (total in the first catalog rate unit); optional `machine_id` + `operator` activates immediately |
 | 20 | `apply_fertilizer` | \* | N-P-K/lime/manure WorkOrder | `field_id`, `product`, `rate_per_ac`, `machine_id?`, `operator?` |
 | 21 | `apply_pesticide` | \* | Spray WorkOrder with target | `field_id`, `product`, `target`, `machine_id`, `operator` |
 | 21a | `weed_field` | M/A/E | Mechanical weed control WorkOrder by stage: `mechanical` (small — cheap, slow, no residue), `hoe` (medium, between-row crops only), `herbicide` (large — reroute to `apply_pesticide`, residue/compliance cost). Stage ladder in 04 §6; mis-timing forces the expensive path. | `field_id`, `method`, `machine_id`, `operator` |
 | 22 | `irrigate_run` | \* | Manual irrigation run (also possible via Night automation) | `field_id`, `mm` or `hours` |
-| 23 | `harvest_field` | \* | Starts harvest WorkOrder — **any phase when field trafficable** (dry enough, not rained out). Morning starts are often optimal before forecast rain. Forage crops (alfalfa, cover) cut via this tool — output is hay/windrow tons, not bushels. | `field_id`, `machine_id`, `operator` |
+| 23 | `harvest_field` | \* | Starts a full-field harvest WorkOrder for a mature, priced seasonal crop. Forage/perennial harvest chains, moisture grading and harvest-delay losses remain planned work. | `field_id`; optional `machine_id` + `operator` activates immediately |
 | 23a | `roll_field` | M/A/E | Starts rolling WorkOrder: post-plant firming (+2.5% window), small-stone removal, grass-roll credit. | `field_id`, `machine_id`, `operator` |
 | 23b | `mulch_field` | M/A/E | Starts mulching WorkOrder: post-harvest stubble (+2.5% window, before next tillage). | `field_id`, `machine_id`, `operator` |
 | 23c | `pick_stones` | M/A/E | Starts stone-picking WorkOrder: clears large stones (root-crop quality drag + machine wear otherwise). Slow — schedule ahead of root-crop harvest. | `field_id`, `machine_id`, `operator` |
 | 23d | `bale_straw` | M/A/E | Bales the straw swath left by a grain harvest (05 bedding loop, saleable byproduct). Needs baler; competes with forage baling for the machine. | `field_id`, `machine_id`, `operator` |
 | 24 | `pause_work_order` | \* | Voluntary pause (free machine/operator early) | `order_id`, `reason` |
-| 25 | `resume_work_order` | \* | Manually restart an order that was paused by the agent (`paused_operator`); weather-paused orders auto-resume (09 §2 resume policy), so this is only needed after a voluntary pause or to override a gate | `order_id` |
+| 25 | `activate_work_order` | M/A/E | Bind a machine and operator to start or resume an order, including weather-paused orders; automatic weather resumption remains planned (09 §2) | `order_id`, `machine_id`, `operator` |
 | 25a | `reorder_work_order` | \* | Set `priority` and optional `resume_conditions` (`min_soil_temp`, `max_soil_moisture`, `wind_below`, `no_rain_next_ticks`) on an existing order; the only contention tie-break (09 §2) | `order_id`, `priority?`, `resume_conditions?` |
 | 26 | `cancel_work_order` | \* | Abandon (sunk cost; binding released) | `order_id` |
 | 27 | `repair_equipment` | \* | Workshop repair (time + cost) | `machine_id`, `express?` |

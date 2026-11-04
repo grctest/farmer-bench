@@ -24,7 +24,18 @@ describe('canonical starting farm', () => {
     expect(run.state.structures).toHaveLength(6);
     expect(run.state.inventory).toHaveLength(4);
     expect(run.state.livestock).toEqual([
-      { id: 'H-001', speciesId: 'layer', head: 60, valueCents: 48_000 },
+      {
+        id: 'H-001',
+        speciesId: 'layer',
+        head: 60,
+        valueCents: 48_000,
+        feedReserveKg: 0,
+        feedReserveValueCents: 0,
+        waterReserveL: 0,
+        healthPct: 100,
+        productUnits: 0,
+        manureKg: 0,
+      },
     ]);
     expect(accountBalanceCents(run.state.ledger, 'cash')).toBe(10_000_000);
     expect(accountBalanceCents(run.state.ledger, 'owner_equity')).toBe(

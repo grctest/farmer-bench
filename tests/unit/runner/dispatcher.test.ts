@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
 import { assertLedgerBalanced } from '../../../src/farmbench/engine/ledger.ts';
+import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import {
   createSession,
   invokeTool,
@@ -70,5 +71,226 @@ describe('tool dispatcher', () => {
     expect(tick.code).toBe('OK');
     expect(session.run.state.workOrders[0]?.progressPct).toBeGreaterThan(0);
     assertLedgerBalanced(session.run.state.ledger);
+  });
+
+  test('activation resumes a weather-paused work order', async () => {
+    const run = await createRun({ seed: 'resume-weather-order-test' });
+    const session = createSession(run);
+    const machineId = session.run.state.machinery.machines[0]?.machineId;
+    if (machineId === undefined) throw new Error('missing starting machine');
+
+    const proposed = await invokeTool(session, 'start_work_order', {
+      fieldId: 'F-001',
+      operation: 'till',
+    });
+    expect(proposed.code).toBe('OK');
+    const activated = await invokeTool(session, 'activate_work_order', {
+      id: 'WO-001',
+      machineId,
+      operatorId: 'W-owner',
+    });
+    expect(activated.code).toBe('OK');
+    const field = session.run.state.fields[0];
+    if (field === undefined) throw new Error('missing starting field');
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        fields: [{ ...field, trafficable: false }],
+      },
+    };
+    const paused = await invokeTool(session, 'end_phase');
+    expect(paused.code).toBe('OK');
+    expect(session.run.state.workOrders[0]?.status).toBe('paused_weather');
+
+    const pausedField = session.run.state.fields[0];
+    if (pausedField === undefined) throw new Error('missing starting field');
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        fields: [{ ...pausedField, trafficable: true }],
+      },
+    };
+    const resumed = await invokeTool(session, 'activate_work_order', {
+      id: 'WO-001',
+      machineId,
+      operatorId: 'W-owner',
+    });
+    expect(resumed.code).toBe('OK');
+    expect(session.run.state.workOrders[0]?.status).toBe('active');
+  });
+
+  test('planting completion establishes a catalog-backed crop stand', async () => {
+    const run = await createRun({ seed: 'crop-plant-tool-test' });
+    const session = createSession(run);
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: {
+          ...session.run.state.clock,
+          day: 60,
+        },
+      },
+    };
+    const machineId = session.run.state.machinery.machines[0]?.machineId;
+    if (machineId === undefined) throw new Error('missing starting machine');
+    const proposed = await invokeTool(session, 'plant_field', {
+      field_id: 'F-001',
+      crop: 'corn',
+      seed_units: 1_340_000,
+      machine_id: machineId,
+      operator: 'W-owner',
+    });
+    expect(proposed.code).toBe('OK');
+    expect(session.run.state.workOrders[0]?.effectData).toMatchObject({
+      kind: 'plant_crop',
+      cropId: 'corn',
+      seedUnits: 1_340_000,
+      populationFactor: 1,
+    });
+    expect(session.run.state.workOrders[0]?.status).toBe('active');
+
+    for (let tick = 0; tick < 4; tick += 1) {
+      if (session.run.state.workOrders[0]?.status === 'complete') break;
+      await invokeTool(session, 'end_phase');
+    }
+    expect(session.run.state.workOrders[0]?.status).toBe('complete');
+    expect(session.run.state.fields[0]?.cropStand).toMatchObject({
+      cropId: 'corn',
+      plantingYear: 0,
+      populationFactor: 1,
+    });
+    expect(typeof session.run.state.fields[0]?.cropStand?.stage).toBe('string');
+    const observed = await invokeTool(session, 'get_fields');
+    const observedField = (observed.data as Array<Record<string, unknown>>)[0];
+    expect(observedField?.cropStand).not.toHaveProperty('cumulativeQuality');
+  });
+
+  test('mature harvest completion creates deterministic inventory with its crop report', async () => {
+    const run = await createRun({ seed: 'crop-harvest-tool-test' });
+    const session = createSession(run);
+    const field = session.run.state.fields[0];
+    if (field === undefined) throw new Error('missing starting field');
+    const cropStand = {
+      ...createCropStand({
+        cropId: 'corn',
+        baseTempC: 10,
+        gddTarget: 1000,
+        plantingDay: 60,
+        plantingYear: 0,
+        populationFactor: 1,
+        seedQuality: 1,
+        soilClassMultiplier: 1,
+        plantingFitness: 1,
+        yieldPotentialPerAcre: 200,
+        yieldUnit: 'bu',
+      }),
+      stage: 'mature' as const,
+      cumulativeQuality: 0.8,
+      dailyQuality: 0.8,
+    };
+    const machineId = session.run.state.machinery.machines[0]?.machineId;
+    if (machineId === undefined) throw new Error('missing starting machine');
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: {
+          ...session.run.state.clock,
+          day: 60,
+        },
+        fields: [{ ...field, cropStand }],
+      },
+    };
+
+    const proposed = await invokeTool(session, 'harvest_field', {
+      field_id: 'F-001',
+      machine_id: machineId,
+      operator: 'W-owner',
+    });
+    expect(proposed.code).toBe('OK');
+    expect(session.run.state.workOrders[0]?.status).toBe('active');
+
+    for (let tick = 0; tick < 4; tick += 1) {
+      if (session.run.state.workOrders[0]?.status === 'complete') break;
+      await invokeTool(session, 'end_phase');
+    }
+    expect(session.run.state.workOrders[0]?.status).toBe('complete');
+    expect(session.run.state.fields[0]?.cropStand).toBeUndefined();
+    expect(session.run.state.inventory.at(-1)).toMatchObject({
+      id: 'L-WO-001',
+      productId: 'corn',
+      quantity: 6_400,
+      unit: 'bu',
+      valueCents: 2_944_000,
+      harvestReport: {
+        yieldPotentialPerAcre: 200,
+        biologicalYieldPerAcre: 160,
+        harvestedYieldPerAcre: 160,
+        cumulativeDailyQuality: 0.8,
+      },
+    });
+  });
+
+  test('activation queues work when configured machine capacity is full', async () => {
+    const run = await createRun({ seed: 'tool-capacity-test' });
+    const session = createSession(run);
+    const firstWorker = {
+      id: 'W-002',
+      role: 'tractor_operator',
+      skill: 1,
+      hourlyWageCents: 2_500,
+      shiftHours: 8,
+      fatigue: 0,
+      payAccruedCents: 0,
+      employed: true,
+    };
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        labour: { workers: [firstWorker], wagesPayableCents: 0 },
+      },
+    };
+
+    const first = await invokeTool(session, 'start_work_order', {
+      fieldId: 'F-001',
+      operation: 'till',
+    });
+    const second = await invokeTool(session, 'start_work_order', {
+      fieldId: 'F-001',
+      operation: 'till',
+    });
+    expect(first.code).toBe('OK');
+    expect(second.code).toBe('OK');
+
+    const machines = session.run.state.machinery.machines;
+    const firstMachine = machines[0];
+    const secondMachine = machines[1];
+    if (firstMachine === undefined || secondMachine === undefined) {
+      throw new Error('missing starting machines');
+    }
+    const firstActivation = await invokeTool(session, 'activate_work_order', {
+      id: 'WO-001',
+      machineId: firstMachine.machineId,
+      operatorId: 'W-owner',
+    });
+    const secondActivation = await invokeTool(session, 'activate_work_order', {
+      id: 'WO-002',
+      machineId: secondMachine.machineId,
+      operatorId: 'W-002',
+    });
+
+    expect(firstActivation.code).toBe('OK');
+    expect(secondActivation.code).toBe('OK');
+    expect(session.run.state.workOrders[0]?.status).toBe('active');
+    expect(session.run.state.workOrders[1]).toMatchObject({
+      status: 'queued',
+      machineId: null,
+      operatorId: null,
+      pausedReason: 'phase_capacity',
+    });
   });
 });

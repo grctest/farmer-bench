@@ -74,4 +74,157 @@ describe('M4 scripted capacity gate', () => {
     assertLedgerBalanced(current.ledger);
     expect(stateHash(current)).not.toBe(before);
   });
+
+  test('phase capacity queues lower-priority active work instead of double-booking', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const firstMachine = state.machinery.machines[0];
+    const secondMachine = state.machinery.machines[1];
+    if (
+      field === undefined ||
+      firstMachine === undefined ||
+      secondMachine === undefined
+    ) {
+      throw new Error('starting farm is missing scheduler fixtures');
+    }
+
+    const secondField = { ...field, id: 'F-002' };
+    const plan = planOperation(
+      { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const highPriority = activateWorkOrder(
+      reserveWorkOrder(
+        createWorkOrder({
+          id: 'WO-HIGH',
+          operation: 'till',
+          fieldId: field.id,
+          acres: field.acres,
+          plan,
+          priority: 10,
+          createdTick: 0,
+        }),
+        firstMachine.machineId,
+        'W-owner',
+      ),
+      0,
+    );
+    const lowPriority = activateWorkOrder(
+      reserveWorkOrder(
+        createWorkOrder({
+          id: 'WO-LOW',
+          operation: 'till',
+          fieldId: secondField.id,
+          acres: secondField.acres,
+          plan,
+          priority: 0,
+          createdTick: 0,
+        }),
+        secondMachine.machineId,
+        'W-002',
+      ),
+      0,
+    );
+    const seeded = {
+      ...state,
+      fields: [field, secondField],
+      workOrders: [lowPriority, highPriority],
+    };
+
+    const result = runScheduler(seeded, 2, state.clock, {
+      crew: 1,
+      machines: 1,
+      trucks: 0,
+    });
+
+    expect(result.progressed.map(({ order }) => order.id)).toEqual(['WO-HIGH']);
+    expect(
+      result.state.workOrders.find((order) => order.id === 'WO-HIGH')
+        ?.progressPct,
+    ).toBeGreaterThan(0);
+    expect(
+      result.state.workOrders.find((order) => order.id === 'WO-LOW'),
+    ).toMatchObject({
+      status: 'queued',
+      machineId: null,
+      operatorId: null,
+      pausedReason: 'phase_capacity',
+    });
+  });
+
+  test('weather-paused work retains its machine slot before other work advances', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const firstMachine = state.machinery.machines[0];
+    const secondMachine = state.machinery.machines[1];
+    if (
+      field === undefined ||
+      firstMachine === undefined ||
+      secondMachine === undefined
+    ) {
+      throw new Error('starting farm is missing scheduler fixtures');
+    }
+
+    const plan = planOperation(
+      { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const highPriority = activateWorkOrder(
+      reserveWorkOrder(
+        createWorkOrder({
+          id: 'WO-WET',
+          operation: 'till',
+          fieldId: field.id,
+          acres: field.acres,
+          plan,
+          priority: 10,
+          createdTick: 0,
+        }),
+        firstMachine.machineId,
+        'W-owner',
+      ),
+      0,
+    );
+    const lowPriority = activateWorkOrder(
+      reserveWorkOrder(
+        createWorkOrder({
+          id: 'WO-DRY',
+          operation: 'till',
+          fieldId: field.id,
+          acres: field.acres,
+          plan,
+          priority: 0,
+          createdTick: 0,
+        }),
+        secondMachine.machineId,
+        'W-002',
+      ),
+      0,
+    );
+    const wetField = { ...field, trafficable: false };
+
+    const result = runScheduler(
+      { ...state, fields: [wetField], workOrders: [lowPriority, highPriority] },
+      2,
+      state.clock,
+      { crew: 1, machines: 1, trucks: 0 },
+    );
+
+    expect(
+      result.state.workOrders.find((order) => order.id === 'WO-WET'),
+    ).toMatchObject({
+      status: 'paused_weather',
+      machineId: firstMachine.machineId,
+      operatorId: null,
+    });
+    expect(
+      result.state.workOrders.find((order) => order.id === 'WO-DRY'),
+    ).toMatchObject({
+      status: 'queued',
+      machineId: null,
+      operatorId: null,
+      pausedReason: 'phase_capacity',
+    });
+    expect(result.progressed).toHaveLength(0);
+  });
 });

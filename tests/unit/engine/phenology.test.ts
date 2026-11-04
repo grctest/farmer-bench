@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { harvestToInventory } from '../../../src/farmbench/engine/harvest.ts';
 import {
+  advanceCropStandTick,
   advanceStandDay,
+  createCropStand,
   dailyQualityProduct,
   gddForDay,
   stageForGdd,
@@ -38,17 +40,19 @@ describe('phenology', () => {
   });
 
   test('advance stand accumulates gdd and quality', () => {
-    const stand = {
+    const stand = createCropStand({
       cropId: 'corn',
       baseTempC: 10,
       gddTarget: 1000,
       plantingDay: 1,
-      stage: 'planted' as const,
-      gddAccrued: 0,
-      dailyQuality: 0,
+      plantingYear: 0,
       populationFactor: 1,
       seedQuality: 1,
-    };
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      yieldPotentialPerAcre: 200,
+      yieldUnit: 'bu',
+    });
     const next = advanceStandDay(stand, 12, 24, {
       waterQuality: 0.9,
       nutrientQuality: 0.9,
@@ -60,6 +64,64 @@ describe('phenology', () => {
     });
     expect(next.gddAccrued).toBe(8);
     expect(next.dailyQuality).toBeGreaterThan(0);
+  });
+
+  test('closes one GDD-weighted quality record at Night, not per tick', () => {
+    let stand = createCropStand({
+      cropId: 'corn',
+      baseTempC: 10,
+      gddTarget: 1000,
+      plantingDay: 1,
+      plantingYear: 0,
+      populationFactor: 1,
+      seedQuality: 1,
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      yieldPotentialPerAcre: 200,
+      yieldUnit: 'bu',
+    });
+    stand = {
+      ...stand,
+      sensitivities: [0, 0, 1, 0, 0, 0],
+    };
+    const thermalQuality = [0.2, 0.8, 0.5, 0.5];
+    const gdd = [1, 3, 0, 0];
+    const phases = ['morning', 'afternoon', 'evening', 'night'] as const;
+    for (let index = 0; index < phases.length; index += 1) {
+      const phase = phases[index];
+      const quality = thermalQuality[index];
+      if (phase === undefined || quality === undefined) {
+        throw new Error('test phase or quality sample is missing');
+      }
+      stand = advanceCropStandTick(stand, {
+        day: 1,
+        yearIndex: 0,
+        phase,
+        gdd: gdd[index] ?? 0,
+        quality: {
+          waterQuality: 1,
+          nutrientQuality: 1,
+          thermalQuality: quality,
+          pestQuality: 1,
+          physicalQuality: 1,
+          managementQuality: 1,
+          sensitivities: stand.sensitivities,
+        },
+      });
+      if (phase !== 'night') {
+        expect(stand.qualityHistory).toHaveLength(0);
+      }
+    }
+
+    expect(stand.qualityHistory).toHaveLength(1);
+    expect(stand.qualityHistory[0]).toMatchObject({
+      day: 1,
+      tickCount: 4,
+    });
+    expect(stand.qualityHistory[0]?.thermalQuality).toBeCloseTo(0.65);
+    expect(stand.qualityHistory[0]?.dailyQuality).toBeCloseTo(0.65);
+    expect(stand.cumulativeQuality).toBeCloseTo(0.65);
+    expect(stand.qualityAccumulator).toBeNull();
   });
 });
 
@@ -79,6 +141,7 @@ describe('yield and harvest', () => {
 
   test('harvest creates inventory lot', () => {
     const lot = harvestToInventory({
+      id: 'L-WO-001',
       cropId: 'corn',
       harvestedQuantity: 160,
       unit: 'bu',

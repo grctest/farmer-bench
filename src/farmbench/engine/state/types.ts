@@ -1,3 +1,4 @@
+import type { ApiaryState } from '../bees.ts';
 import type { SimClock } from '../clock.ts';
 import type { InsurancePolicy } from '../insurance-engine.ts';
 import type { LabourState } from '../labor.ts';
@@ -5,8 +6,8 @@ import type { LeaseAgreement } from '../lease-engine.ts';
 import type { LedgerState } from '../ledger.ts';
 import type { MarketState } from '../markets.ts';
 import type { MemoryState } from '../memory.ts';
+import type { CropStand } from '../phenology.ts';
 import type { WorkOrderState } from '../scheduler/work-orders.ts';
-import type { ApiaryState } from '../bees.ts';
 
 export type Tenure = 'leased' | 'owned';
 
@@ -40,6 +41,10 @@ export interface InventoryLotState {
   quantity: number;
   unit: string;
   valueCents: number;
+  moisturePct?: number | null;
+  testWeight?: number | null;
+  grade?: string | null;
+  harvestReport?: import('../harvest.ts').CropHarvestReport;
 }
 
 export interface FieldState {
@@ -52,6 +57,7 @@ export interface FieldState {
   readonly trafficable: boolean;
   readonly gddAccrued: number;
   readonly soil: import('../soil.ts').SoilState;
+  readonly cropStand?: CropStand;
 }
 
 export interface HerdState {

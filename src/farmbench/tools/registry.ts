@@ -1,5 +1,5 @@
-import { filingPenaltyCents } from '../engine/compliance.ts';
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
+import { filingPenaltyCents } from '../engine/compliance.ts';
 import { coopEquityValueCents } from '../engine/coop.ts';
 import { creditDecision } from '../engine/credit.ts';
 import { dryingCostCents, safeStorageMoisture } from '../engine/drying.ts';
@@ -14,6 +14,7 @@ import {
 import { createInsurancePolicy } from '../engine/insurance-engine.ts';
 import type { WorkerState } from '../engine/labor.ts';
 import { createLeaseAgreement } from '../engine/lease-engine.ts';
+import { post } from '../engine/ledger.ts';
 import { borrowingBaseCents, covenantBreached } from '../engine/lender.ts';
 import { contractorRate } from '../engine/m7-helpers.ts';
 import {
@@ -24,7 +25,6 @@ import {
   wasteCollectionDue,
 } from '../engine/m7-remaining.ts';
 import { sellSpot } from '../engine/markets.ts';
-import { post } from '../engine/ledger.ts';
 import {
   applyMemoryPatch,
   emptyMemory,
@@ -37,14 +37,21 @@ import {
 import { buildObservation } from '../engine/observe.ts';
 import { planOperation } from '../engine/physics.ts';
 import {
+  type CapacityResources,
+  DEFAULT_CAPACITY_RESOURCES,
+} from '../engine/scheduler/capacity.ts';
+import {
   activateWorkOrder,
   boundMachineIds,
   boundOperatorIds,
   cancelWorkOrder,
   createWorkOrder,
   pauseWorkOrder,
+  queueWorkOrder,
   reserveWorkOrder,
+  resumeWorkOrder,
   WORK_ORDER_OPERATIONS,
+  type WorkOrderEffectData,
 } from '../engine/scheduler/work-orders.ts';
 import {
   contaminationDowngrade,
@@ -62,6 +69,7 @@ export interface ToolInvocationResult {
 
 export interface ToolInvocationContext {
   readonly catalog?: LoadedCatalogBundle;
+  readonly capacityResources?: CapacityResources;
 }
 
 export interface ToolDefinition {
@@ -107,6 +115,19 @@ function stringArg(args: Record<string, unknown>, key: string): string {
   return typeof value === 'string' ? value : '';
 }
 
+function stringArgAny(
+  args: Record<string, unknown>,
+  ...keys: string[]
+): string {
+  for (const key of keys) {
+    const value = args[key];
+    if (typeof value === 'string' && value.length > 0) {
+      return value;
+    }
+  }
+  return '';
+}
+
 function numberArg(
   args: Record<string, unknown>,
   key: string,
@@ -120,15 +141,26 @@ function createOperationWorkOrder(
   state: FarmState,
   operation: string,
   args: unknown,
+  effectData?: WorkOrderEffectData,
 ): ToolInvocationResult {
   const input = asRecord(args);
-  const fieldId = stringArg(input, 'fieldId');
+  const fieldId = stringArgAny(input, 'fieldId', 'field_id');
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) {
     return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
   }
   if (!WORK_ORDER_OPERATIONS.includes(operation as never)) {
     return { state, code: 'VALIDATION_ERROR', data: { operation } };
+  }
+  if (
+    (operation === 'plant' || operation === 'harvest') &&
+    effectData === undefined
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { reason: `${operation} requires its crop-specific tool` },
+    };
   }
   const acres = numberArg(input, 'acres', field.acres);
   if (acres <= 0 || acres > field.acres) {
@@ -154,6 +186,7 @@ function createOperationWorkOrder(
     acres,
     plan,
     createdTick: state.clock.ticks,
+    ...(effectData === undefined ? {} : { effectData }),
   });
   return {
     state: { ...state, workOrders: [...state.workOrders, order] },
@@ -162,12 +195,212 @@ function createOperationWorkOrder(
   };
 }
 
+function maybeActivateCropWorkOrder(
+  state: FarmState,
+  args: unknown,
+  context: ToolInvocationContext | undefined,
+  proposed: ToolInvocationResult,
+): ToolInvocationResult {
+  if (proposed.code !== 'OK') {
+    return proposed;
+  }
+  const input = asRecord(args);
+  const machineId = stringArgAny(input, 'machineId', 'machine_id');
+  const operatorId = stringArgAny(
+    input,
+    'operatorId',
+    'operator',
+    'operator_id',
+  );
+  if (machineId.length === 0 && operatorId.length === 0) {
+    return proposed;
+  }
+  if (machineId.length === 0 || operatorId.length === 0) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { fields: ['machine_id', 'operator'] },
+    };
+  }
+  const order = proposed.state.workOrders.at(-1);
+  if (order === undefined) {
+    throw new TypeError('crop work order proposal was not persisted');
+  }
+  const activated = activateOperationWorkOrder(
+    proposed.state,
+    { id: order.id, machineId, operatorId },
+    context?.capacityResources ?? DEFAULT_CAPACITY_RESOURCES,
+  );
+  return activated.code === 'OK' ? activated : { ...activated, state };
+}
+
+function createPlantingWorkOrder(
+  state: FarmState,
+  args: unknown,
+  context?: ToolInvocationContext,
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+  const field = state.fields.find((item) => item.id === fieldId);
+  if (field === undefined) {
+    return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+  }
+  const cropId = stringArgAny(input, 'cropId', 'crop_id', 'crop');
+  const crop = context?.catalog?.crops.crops.find(
+    (candidate) => candidate.id === cropId,
+  );
+  if (crop === undefined) {
+    return {
+      state,
+      code: 'UNKNOWN_CROP',
+      data: { cropId, catalogAvailable: context?.catalog !== undefined },
+    };
+  }
+  if (crop.gdd.basis !== 'season' || crop.yield_ceiling === null) {
+    return {
+      state,
+      code: 'UNSUPPORTED_CROP',
+      data: { cropId, reason: 'crop lifecycle is not a seasonal harvest crop' },
+    };
+  }
+  if (field.cropStand !== undefined) {
+    return {
+      state,
+      code: 'FIELD_OCCUPIED',
+      data: { fieldId, cropId: field.cropStand.cropId },
+    };
+  }
+  if (!field.trafficable) {
+    return { state, code: 'FIELD_NOT_TRAFFICABLE', data: { fieldId } };
+  }
+  if (
+    state.workOrders.some(
+      (order) =>
+        order.fieldId === fieldId &&
+        order.effectData !== undefined &&
+        !['complete', 'cancelled', 'failed'].includes(order.status),
+    )
+  ) {
+    return { state, code: 'FIELD_CROP_WORK_PENDING', data: { fieldId } };
+  }
+  const acres = numberArg(input, 'acres', field.acres);
+  if (acres !== field.acres) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { reason: 'crop planting currently requires the full field area' },
+    };
+  }
+  const seedUnits =
+    typeof input.seedUnits === 'number'
+      ? input.seedUnits
+      : numberArg(input, 'seed_units');
+  const seedRate = crop.planting.seed_rates[0];
+  if (!Number.isFinite(seedUnits) || seedUnits <= 0 || seedRate === undefined) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { field: 'seedUnits', unit: seedRate?.unit },
+    };
+  }
+  const targetUnits = seedRate.quantity * field.acres;
+  const populationFactor = Math.min(1, seedUnits / targetUnits);
+  const effectData: WorkOrderEffectData = {
+    kind: 'plant_crop',
+    cropId: crop.id,
+    seedUnits,
+    seedUnit: seedRate.unit,
+    populationFactor,
+  };
+  const proposed = createOperationWorkOrder(
+    state,
+    'plant',
+    { ...input, fieldId },
+    effectData,
+  );
+  return maybeActivateCropWorkOrder(state, args, context, proposed);
+}
+
+function createHarvestWorkOrder(
+  state: FarmState,
+  args: unknown,
+  context?: ToolInvocationContext,
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+  const field = state.fields.find((item) => item.id === fieldId);
+  if (field === undefined) {
+    return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+  }
+  const stand = field.cropStand;
+  if (stand === undefined) {
+    return { state, code: 'NO_CROP', data: { fieldId } };
+  }
+  if (stand.stage !== 'mature') {
+    return {
+      state,
+      code: 'CROP_NOT_MATURE',
+      data: { fieldId, cropId: stand.cropId, stage: stand.stage },
+    };
+  }
+  if (!field.trafficable) {
+    return { state, code: 'FIELD_NOT_TRAFFICABLE', data: { fieldId } };
+  }
+  const crop = context?.catalog?.crops.crops.find(
+    (candidate) => candidate.id === stand.cropId,
+  );
+  if (
+    crop === undefined ||
+    crop.base_price === null ||
+    crop.base_price.unit !== stand.yieldUnit
+  ) {
+    return {
+      state,
+      code: 'UNPRICED_CROP',
+      data: {
+        cropId: stand.cropId,
+        catalogAvailable: context?.catalog !== undefined,
+      },
+    };
+  }
+  if (
+    state.workOrders.some(
+      (order) =>
+        order.fieldId === fieldId &&
+        order.effectData !== undefined &&
+        !['complete', 'cancelled', 'failed'].includes(order.status),
+    )
+  ) {
+    return { state, code: 'FIELD_CROP_WORK_PENDING', data: { fieldId } };
+  }
+  const acres = numberArg(input, 'acres', field.acres);
+  if (acres !== field.acres) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { reason: 'crop harvest currently requires the full field area' },
+    };
+  }
+  const effectData: WorkOrderEffectData = {
+    kind: 'harvest_crop',
+    cropId: stand.cropId,
+  };
+  const proposed = createOperationWorkOrder(
+    state,
+    'harvest',
+    { ...input, fieldId },
+    effectData,
+  );
+  return maybeActivateCropWorkOrder(state, args, context, proposed);
+}
+
 function activateOperationWorkOrder(
   state: FarmState,
   args: unknown,
+  capacityResources: CapacityResources = DEFAULT_CAPACITY_RESOURCES,
 ): ToolInvocationResult {
   const input = asRecord(args);
-  const id = stringArg(input, 'id');
+  const id = stringArgAny(input, 'id', 'orderId', 'order_id');
   const index = state.workOrders.findIndex((order) => order.id === id);
   const order = state.workOrders[index];
   if (order === undefined) {
@@ -177,11 +410,11 @@ function activateOperationWorkOrder(
   const machineId =
     order.status === 'reserved'
       ? order.machineId
-      : stringArg(input, 'machineId');
+      : stringArgAny(input, 'machineId', 'machine_id');
   const operatorId =
     order.status === 'reserved'
       ? order.operatorId
-      : stringArg(input, 'operatorId');
+      : stringArgAny(input, 'operatorId', 'operator', 'operator_id');
   if (machineId === null || machineId.length === 0) {
     return { state, code: 'VALIDATION_ERROR', data: { field: 'machineId' } };
   }
@@ -210,13 +443,30 @@ function activateOperationWorkOrder(
   if (boundOperatorIds(otherOrders).includes(operatorId)) {
     return { state, code: 'OPERATOR_BUSY', data: { operatorId } };
   }
+  if (
+    boundMachineIds(otherOrders).length >= capacityResources.machines ||
+    boundOperatorIds(otherOrders).length >= capacityResources.crew
+  ) {
+    const queued = queueWorkOrder(order, 'phase_capacity');
+    const workOrders = [...state.workOrders];
+    workOrders[index] = queued;
+    return {
+      state: { ...state, workOrders },
+      code: 'OK',
+      data: queued,
+    };
+  }
 
   try {
-    const reserved =
-      order.status === 'reserved'
-        ? order
-        : reserveWorkOrder(order, machineId, operatorId);
-    const active = activateWorkOrder(reserved, state.clock.ticks);
+    const active =
+      order.status === 'paused_weather' || order.status === 'paused_operator'
+        ? resumeWorkOrder(order, operatorId, state.clock.ticks)
+        : activateWorkOrder(
+            order.status === 'reserved'
+              ? order
+              : reserveWorkOrder(order, machineId, operatorId),
+            state.clock.ticks,
+          );
     const workOrders = [...state.workOrders];
     workOrders[index] = active;
     return { state: { ...state, workOrders }, code: 'OK', data: active };
@@ -305,8 +555,7 @@ function manageLivestock(
     livestock[index] = {
       ...herd,
       feedReserveKg: (herd.feedReserveKg ?? 0) + quantityKg,
-      feedReserveValueCents:
-        (herd.feedReserveValueCents ?? 0) + valueCents,
+      feedReserveValueCents: (herd.feedReserveValueCents ?? 0) + valueCents,
     };
     const next = { ...state, inventory, livestock };
     return { state: next, code: 'OK', data: livestock[index] };
@@ -436,8 +685,29 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = [
     domain: 'observe',
     action: 'get_fields',
     phase: '*',
-    description: 'Return field state, soil, trafficability, and GDD.',
-    invoke: (state) => ({ state, code: 'OK', data: state.fields }),
+    description:
+      'Return field state, soil, trafficability, GDD, and visible crop stage.',
+    invoke: (state) => ({
+      state,
+      code: 'OK',
+      data: state.fields.map((field) => {
+        const stand = field.cropStand;
+        if (stand === undefined) {
+          return field;
+        }
+        const { cropStand: _hiddenStand, ...publicField } = field;
+        return {
+          ...publicField,
+          cropStand: {
+            cropId: stand.cropId,
+            plantingDay: stand.plantingDay,
+            plantingYear: stand.plantingYear,
+            stage: stand.stage,
+            gddAccrued: stand.gddAccrued,
+          },
+        };
+      }),
+    }),
   },
   {
     name: 'get_inventory',
@@ -532,13 +802,28 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = [
     },
   },
   {
+    name: 'plant_field',
+    domain: 'field_work',
+    action: 'plant',
+    phase: '*',
+    description:
+      'Create a full-field planting work order. seed_units is total seed in the first catalog rate unit; machine_id and operator may activate it immediately.',
+    invoke: (state, args, context) =>
+      createPlantingWorkOrder(state, args, context),
+  },
+  {
     name: 'activate_work_order',
     domain: 'scheduler',
     action: 'activate',
     phase: 'M/A/E',
     description:
-      'Bind an owned machine and available operator, then activate a proposed work order.',
-    invoke: (state, args) => activateOperationWorkOrder(state, args),
+      'Bind an owned machine and available operator to activate or resume a work order.',
+    invoke: (state, args, context) =>
+      activateOperationWorkOrder(
+        state,
+        args,
+        context?.capacityResources ?? DEFAULT_CAPACITY_RESOURCES,
+      ),
   },
   {
     name: 'pause_work_order',
@@ -608,9 +893,10 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = [
     name: 'harvest_field',
     domain: 'field_work',
     action: 'harvest',
-    phase: 'M/A/E',
-    description: 'Create a harvest work order.',
-    invoke: (state, args) => createOperationWorkOrder(state, 'harvest', args),
+    phase: '*',
+    description: 'Create a full-field harvest work order for a mature crop.',
+    invoke: (state, args, context) =>
+      createHarvestWorkOrder(state, args, context),
   },
   {
     name: 'haul_load',

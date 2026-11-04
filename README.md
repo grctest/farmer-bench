@@ -1,6 +1,12 @@
 # FarmBench
 
-FarmBench is a long-horizon farming simulation benchmark for AI agents. The project is in early implementation: the Bun/TypeScript toolchain, deterministic core primitives (units, money, RNG, canonical hashing), the CLI smoke command, validated settings, and the crop/calendar/product/equipment/parcel catalogs are in place. The state model, simulation systems, tool surface, and model evaluation loop are not implemented yet, so it is not yet a playable or scored farm simulation.
+FarmBench is a long-horizon farming simulation benchmark for AI agents. The repository contains deterministic core primitives, validated catalogs, a farm state model, phase-based simulation systems, work orders, a tool dispatcher, SQLite run storage, and provider adapters. These are substantial foundations, but important systems and integrations remain incomplete: FarmBench is not yet a complete playable or scored benchmark.
+
+The current `farmbench run` command advances a no-op run through the dispatcher for one 365-day year. It does not make farm-management decisions, produce a scored evaluation, or call an AI model. The separate `smoke` command only checks CLI and phase-clock plumbing.
+
+The engine now has an initial catalog-backed seasonal crop lifecycle through the public planting and harvest tools. Its crop quality and yield factors are intentionally partial and uncalibrated; the no-op CLI run does not exercise this lifecycle.
+
+Implementation status and acceptance gates are tracked in the [programming plan](plans/18-programming-todo-plan.md); [canonical-spec.md](plans/24-canonical-spec.md) is authoritative for engine behavior. See the [planning index](plans/README.md) for the design and evaluation protocol.
 
 ## Requirements
 
@@ -19,18 +25,19 @@ FarmBench reads configuration from environment variables through its validated s
 | `FARMBENCH_OLLAMA_BASE_URL` | `http://localhost:11434` |
 | `FARMBENCH_MAX_PARALLEL_RUNS` | `1` |
 
-Operator logs are JSON Lines on stderr and redact configured provider credentials. Run data is stored under the data directory in provider/model/run-specific folders; an exclusive `run.lock` prevents concurrent writers. If a process is terminated before releasing its lock, remove that run's stale lock file only after confirming the process is no longer active.
+Settings validate the data directory, seed mode, logging level, provider configuration, and run concurrency. Structured logging redacts configured provider credentials. The persistence layer provides managed run directories and exclusive writer locks; the current no-op `run` CLI command does not create a scored run archive.
 
 ## Development
 
 ```sh
-bun install
+bun install --frozen-lockfile
 bun run check
 bun run farmbench --help
-bun run catalog
-bun run run-smoke
+bun run farmbench catalog check
+bun run farmbench smoke --seed 1
+bun run farmbench run --seed 1
 ```
 
-`bun run catalog` loads every catalog, validates cross-references, and prints the canonical content hash. The `smoke` command only verifies deterministic phase-clock and CLI plumbing. Neither calls a model or simulates farm mechanics.
+`bun run check` runs lint, type-checking, architecture checks, catalog validation, and tests. These commands do not invoke model providers. `farmbench catalog check` validates catalog cross-references and prints the content hash. `farmbench run` is a deterministic no-op simulation, not an AI evaluation; provider adapters are not yet integrated into a complete N×M evaluation workflow. Do not run live model evaluations without explicit operator authorization.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development conventions and the [changelog](CHANGELOG.md) for implementation progress.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development conventions, the [ADR template](docs/adr/0000-template.md) for design decisions, and the [changelog](CHANGELOG.md) for recent changes.
