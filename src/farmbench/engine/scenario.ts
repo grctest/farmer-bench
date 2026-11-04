@@ -106,6 +106,12 @@ const LIVESTOCK: HerdState[] = [
     speciesId: 'layer',
     head: 60,
     valueCents: 48_000,
+    feedReserveKg: 0,
+    feedReserveValueCents: 0,
+    waterReserveL: 0,
+    healthPct: 100,
+    productUnits: 0,
+    manureKg: 0,
   },
 ];
 
@@ -207,6 +213,8 @@ export function buildStartingState(catalog: LoadedCatalogBundle): FarmState {
     structures: STRUCTURES.map((structure) => ({ ...structure })),
     inventory: INVENTORY.map((lot) => ({ ...lot })),
     livestock: LIVESTOCK.map((herd) => ({ ...herd })),
+    apiary: [],
+    events: [],
     obligations,
     programs: {
       baseAcres: { corn: 20, soybean: 16, winter_wheat: 4 },

@@ -16,6 +16,8 @@ export function assertStateInvariants(state: FarmState): void {
   assertUniqueIds(state);
   assertNonNegative(state);
   assertConditions(state);
+  assertLivestock(state);
+  assertEvents(state);
   assertLedger(state);
   assertWorkOrders(state);
 }
@@ -87,6 +89,14 @@ function assertUniqueIds(state: FarmState): void {
     'herd',
   );
   assertUnique(
+    state.apiary.map((apiary) => apiary.colony.id),
+    'apiary colony',
+  );
+  assertUnique(
+    state.events.map((event) => event.id),
+    'event',
+  );
+  assertUnique(
     state.obligations.map((obligation) => obligation.id),
     'obligation',
   );
@@ -128,6 +138,9 @@ function assertNonNegative(state: FarmState): void {
     ...state.structures.map((structure) => structure.resaleValueCents),
     ...state.livestock.map((herd) => herd.head),
     ...state.livestock.map((herd) => herd.valueCents),
+    ...state.livestock.map((herd) => herd.feedReserveValueCents ?? 0),
+      ...state.apiary.map((apiary) => apiary.valueCents),
+      ...state.apiary.map((apiary) => apiary.colony.population),
     ...state.obligations.map((obligation) => obligation.amountCents),
     ...state.ledger.accounts.map((account) => account.debitsCents),
     ...state.ledger.accounts.map((account) => account.creditsCents),
@@ -138,6 +151,57 @@ function assertNonNegative(state: FarmState): void {
   ];
   if (values.some((value) => !Number.isSafeInteger(value) || value < 0)) {
     throw new TypeError('state contains a negative or unsafe quantity');
+  }
+}
+
+function assertLivestock(state: FarmState): void {
+  for (const herd of state.livestock) {
+    const quantities = [
+      herd.feedReserveKg ?? 0,
+      herd.waterReserveL ?? 0,
+      herd.productUnits ?? 0,
+      herd.manureKg ?? 0,
+    ];
+    if (quantities.some((value) => !Number.isFinite(value) || value < 0)) {
+      throw new TypeError(`herd ${herd.id} has an invalid reserve or output`);
+    }
+    const healthPct = herd.healthPct ?? 100;
+    if (!Number.isFinite(healthPct) || healthPct < 0 || healthPct > 100) {
+      throw new TypeError(`herd ${herd.id} health must be between 0 and 100`);
+    }
+  }
+  for (const { colony } of state.apiary) {
+    if (
+      !Number.isFinite(colony.healthPct) ||
+      colony.healthPct < 0 ||
+      colony.healthPct > 100 ||
+      !Number.isFinite(colony.miteLevel) ||
+      colony.miteLevel < 0 ||
+      colony.miteLevel > 1 ||
+      !Number.isFinite(colony.honeyKg) ||
+      colony.honeyKg < 0
+    ) {
+      throw new TypeError(`colony ${colony.id} has invalid condition`);
+    }
+  }
+}
+
+function assertEvents(state: FarmState): void {
+  for (const event of state.events) {
+    if (
+      !Number.isSafeInteger(event.yearIndex) ||
+      event.yearIndex < 0 ||
+      !Number.isSafeInteger(event.day) ||
+      event.day < 1 ||
+      event.day > 365 ||
+      !PHASES.includes(event.phase) ||
+      !Number.isSafeInteger(event.startTick) ||
+      event.startTick < 0 ||
+      !Number.isSafeInteger(event.expiresAtTick) ||
+      event.expiresAtTick <= event.startTick
+    ) {
+      throw new TypeError(`event ${event.id} has an invalid time window`);
+    }
   }
 }
 

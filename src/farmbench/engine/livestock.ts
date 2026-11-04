@@ -1,3 +1,5 @@
+import { isEventActive } from './events.ts';
+
 export interface LivestockGroup {
   readonly id: string;
   readonly speciesId: string;
@@ -5,12 +7,17 @@ export interface LivestockGroup {
   readonly feedReserveKg: number;
   readonly waterReserveL: number;
   readonly healthPct: number;
+  readonly feedReserveValueCents?: number;
+  readonly productUnits?: number;
+  readonly manureKg?: number;
 }
 
 export interface LivestockUpdate {
   readonly feedKgPerHead: number;
   readonly waterLPerHead: number;
   readonly mortalityRate: number;
+  readonly productUnitsPerHead?: number;
+  readonly manureKgPerHead?: number;
 }
 
 /** Advances a livestock group by one day. */
@@ -20,17 +27,44 @@ export function updateLivestock(
 ): LivestockGroup {
   const feedNeeded = group.head * update.feedKgPerHead;
   const waterNeeded = group.head * update.waterLPerHead;
-  const feedReserveKg = Math.max(0, group.feedReserveKg - feedNeeded);
-  const waterReserveL = Math.max(0, group.waterReserveL - waterNeeded);
-  const starved = feedReserveKg === 0 || waterReserveL === 0;
+  const feedConsumedKg = Math.min(group.feedReserveKg, feedNeeded);
+  const waterConsumedL = Math.min(group.waterReserveL, waterNeeded);
+  const feedReserveKg = group.feedReserveKg - feedConsumedKg;
+  const waterReserveL = group.waterReserveL - waterConsumedL;
+  const starved =
+    group.feedReserveKg < feedNeeded || group.waterReserveL < waterNeeded;
   const mortality = starved
-    ? Math.ceil(group.head * 0.05)
+    ? Math.ceil(group.head * update.mortalityRate)
     : Math.floor(group.head * update.mortalityRate);
   const head = Math.max(0, group.head - mortality);
+  const feedValueConsumed =
+    group.feedReserveKg > 0
+      ? feedConsumedKg >= group.feedReserveKg
+        ? (group.feedReserveValueCents ?? 0)
+        : Math.round(
+            ((group.feedReserveValueCents ?? 0) * feedConsumedKg) /
+              group.feedReserveKg,
+          )
+      : 0;
   const healthPct = starved
-    ? Math.max(0, group.healthPct - 10)
-    : Math.min(100, group.healthPct + 1);
-  return { ...group, head, feedReserveKg, waterReserveL, healthPct };
+    ? Math.max(0, group.healthPct - 2.5)
+    : Math.min(100, group.healthPct + 0.25);
+  return {
+    ...group,
+    head,
+    feedReserveKg,
+    feedReserveValueCents: Math.max(
+      0,
+      (group.feedReserveValueCents ?? 0) - feedValueConsumed,
+    ),
+    waterReserveL,
+    healthPct,
+    productUnits:
+      (group.productUnits ?? 0) +
+      head * (update.productUnitsPerHead ?? 0),
+    manureKg:
+      (group.manureKg ?? 0) + head * (update.manureKgPerHead ?? 0),
+  };
 }
 
 /** Returns egg/milk production estimate for the group. */
@@ -42,4 +76,52 @@ export function productionEstimate(group: LivestockGroup): number {
     return Math.round(group.head * 25);
   }
   return 0;
+}
+
+export function createLivestockSystem(
+  catalog: import('../catalog/schemas.ts').AnimalCatalog,
+): import('./tick.ts').TickSystem {
+  const animalById = new Map(catalog.animals.map((animal) => [animal.id, animal]));
+  return {
+    name: 'livestock',
+    run: (state, context) => {
+      const drought = isEventActive(
+        state.events,
+        'drought',
+        context.completedClock.ticks,
+      );
+      return {
+        ...state,
+        livestock: state.livestock.map((herd) => {
+          const animal = animalById.get(herd.speciesId);
+          if (animal === undefined) {
+            throw new TypeError(`unknown livestock species: ${herd.speciesId}`);
+          }
+          return {
+            ...herd,
+            ...updateLivestock(
+              {
+                ...herd,
+                feedReserveKg: herd.feedReserveKg ?? 0,
+                feedReserveValueCents: herd.feedReserveValueCents ?? 0,
+                waterReserveL: herd.waterReserveL ?? 0,
+                healthPct: herd.healthPct ?? 100,
+                productUnits: herd.productUnits ?? 0,
+                manureKg: herd.manureKg ?? 0,
+              },
+              {
+                feedKgPerHead: animal.daily_feed_kg_per_head / 4,
+                waterLPerHead:
+                  (animal.daily_water_l_per_head / 4) * (drought ? 1.5 : 1),
+                mortalityRate:
+                  context.completedClock.phase === 'night' ? 0.05 : 0,
+                productUnitsPerHead: animal.daily_product_units_per_head / 4,
+                manureKgPerHead: animal.daily_manure_kg_per_head / 4,
+              },
+            ),
+          };
+        }),
+      };
+    },
+  };
 }

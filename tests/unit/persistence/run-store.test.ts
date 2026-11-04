@@ -65,10 +65,12 @@ describe('run store persistence', () => {
     const dbPath = join(dir, 'run.sqlite');
     const store = openRunStore(dbPath);
     try {
-      const row = store.db.prepare('PRAGMA journal_mode').get() as {
+      const statement = store.db.prepare('PRAGMA journal_mode');
+      const row = statement.get() as {
         journal_mode: string;
       };
       expect(row.journal_mode).toBe('wal');
+      statement.finalize();
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });

@@ -1,10 +1,18 @@
 import { createAgronomySystem } from './agronomy.ts';
+import { createApiarySystem } from './bees.ts';
+import { createEventSystem } from './events.ts';
 import { createFinanceSystem } from './finance-system.ts';
 import { createLaborSystem } from './labor-system.ts';
+import { createLivestockSystem } from './livestock.ts';
 import { createMachinerySystem } from './machinery-system.ts';
 import { createMarketSystem } from './market-system.ts';
 import { createSchedulerSystem } from './scheduler/index.ts';
 import type { TickSystem } from './tick.ts';
+import type {
+  AnimalCatalog,
+  ApiaryCatalog,
+  EventsCatalog,
+} from '../catalog/schemas.ts';
 
 export interface StandardSystemResources {
   readonly crew: number;
@@ -12,16 +20,38 @@ export interface StandardSystemResources {
   readonly trucks: number;
 }
 
-/** Builds the standard crops-only system set used by tool-driven and scripted runs. */
+export interface StandardSystemOptions {
+  readonly resources?: StandardSystemResources;
+  readonly animals?: AnimalCatalog;
+  readonly apiary?: ApiaryCatalog;
+  readonly events?: EventsCatalog;
+}
+
+/** Builds the standard system set used by tool-driven and scripted runs. */
 export function createStandardSystems(
-  resources: StandardSystemResources = { crew: 2, machines: 1, trucks: 1 },
+  options: StandardSystemOptions = {},
 ): readonly TickSystem[] {
-  return [
-    createSchedulerSystem({ resources }),
+  const systems: TickSystem[] = [];
+  if (options.events !== undefined) {
+    systems.push(createEventSystem(options.events));
+  }
+  systems.push(
+    createSchedulerSystem({
+      resources: options.resources ?? { crew: 2, machines: 1, trucks: 1 },
+    }),
     createAgronomySystem(10),
+  );
+  if (options.animals !== undefined) {
+    systems.push(createLivestockSystem(options.animals));
+  }
+  if (options.apiary !== undefined) {
+    systems.push(createApiarySystem(options.apiary));
+  }
+  systems.push(
     createMachinerySystem(),
     createLaborSystem(),
     createMarketSystem(),
     createFinanceSystem(),
-  ];
+  );
+  return systems;
 }

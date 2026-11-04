@@ -14,7 +14,11 @@ export async function runScriptedCropYear(
   seed: string,
 ): Promise<ScriptedRunResult> {
   const run = await createRun({ seed });
-  const systems = createStandardSystems();
+  const systems = createStandardSystems({
+    animals: run.catalog.animals,
+    apiary: run.catalog.apiary,
+    events: run.catalog.events,
+  });
   let state = run.state;
   const ticks = 365 * 4;
   for (let i = 0; i < ticks; i += 1) {

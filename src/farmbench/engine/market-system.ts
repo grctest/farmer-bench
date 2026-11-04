@@ -1,5 +1,6 @@
 import { binSpoilage } from './m7-helpers.ts';
 import { forceMajeureGranted } from './m7-remaining.ts';
+import { isEventActive } from './events.ts';
 import {
   applyStorageShrink,
   createMarketState,
@@ -11,19 +12,34 @@ export function createMarketSystem(): TickSystem {
   return {
     name: 'markets',
     run: (state, context) => {
+      const clock = context.completedClock;
       const seed =
         typeof context.seed === 'string' ? context.seed : 'farmbench';
       const market = state.market ?? createMarketState();
+      const priceSpike = isEventActive(
+        state.events,
+        'price_spike',
+        clock.ticks,
+      );
+      const steppedMarket = stepMarketPrices(
+        market,
+        seed,
+        clock.day,
+        clock.phase,
+      );
       let next = {
         ...state,
-        market: stepMarketPrices(
-          market,
-          seed,
-          state.clock.day,
-          state.clock.phase,
-        ),
+        market: priceSpike
+          ? {
+              pricesCents: Object.fromEntries(
+                Object.entries(steppedMarket.pricesCents).map(
+                  ([crop, price]) => [crop, Math.round(price * 1.15)],
+                ),
+              ),
+            }
+          : steppedMarket,
       };
-      if (state.clock.phase === 'night') {
+      if (clock.phase === 'night') {
         next = {
           ...next,
           inventory: next.inventory.map((lot) => ({
@@ -41,9 +57,9 @@ export function createMarketSystem(): TickSystem {
             notices: [
               ...next.notices,
               {
-                id: `NOTICE-ELEVATOR-${next.clock.day}`,
-                day: next.clock.day,
-                phase: next.clock.phase,
+                id: `NOTICE-ELEVATOR-${clock.day}`,
+                day: clock.day,
+                phase: clock.phase,
                 code: 'ELEVATOR_QUEUE',
                 message: 'Elevator queue is active',
               },
@@ -56,9 +72,9 @@ export function createMarketSystem(): TickSystem {
             notices: [
               ...next.notices,
               {
-                id: `NOTICE-DRYING-${next.clock.day}`,
-                day: next.clock.day,
-                phase: next.clock.phase,
+                id: `NOTICE-DRYING-${clock.day}`,
+                day: clock.day,
+                phase: clock.phase,
                 code: 'DRYING_ACTIVE',
                 message: 'Drying bins are active',
               },
@@ -71,9 +87,9 @@ export function createMarketSystem(): TickSystem {
             notices: [
               ...next.notices,
               {
-                id: `NOTICE-CONTRACTOR-${next.clock.day}`,
-                day: next.clock.day,
-                phase: next.clock.phase,
+                id: `NOTICE-CONTRACTOR-${clock.day}`,
+                day: clock.day,
+                phase: clock.phase,
                 code: 'CONTRACTOR_UNAVAILABLE',
                 message: 'Contractor capacity is exhausted',
               },
@@ -93,9 +109,9 @@ export function createMarketSystem(): TickSystem {
             notices: [
               ...next.notices,
               {
-                id: `NOTICE-FORCE-MAJEURE-${next.clock.day}`,
-                day: next.clock.day,
-                phase: next.clock.phase,
+                id: `NOTICE-FORCE-MAJEURE-${clock.day}`,
+                day: clock.day,
+                phase: clock.phase,
                 code: 'FORCE_MAJEURE_GRANTED',
                 message: 'Force majeure extension granted',
               },
@@ -114,9 +130,9 @@ export function createMarketSystem(): TickSystem {
               notices: [
                 ...next.notices,
                 {
-                  id: `NOTICE-WET-HOLDING-${next.clock.day}`,
-                  day: next.clock.day,
-                  phase: next.clock.phase,
+                  id: `NOTICE-WET-HOLDING-${clock.day}`,
+                  day: clock.day,
+                  phase: clock.phase,
                   code: 'WET_HOLDING_SPOILAGE',
                   message: `Wet holding spoilage: ${spoiled}`,
                 },
@@ -132,9 +148,9 @@ export function createMarketSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-MARKET-SALE-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-MARKET-SALE-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'MARKET_SALE_PATHS',
               message: 'Market sale paths updated',
             },
@@ -147,9 +163,9 @@ export function createMarketSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-STORAGE-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-STORAGE-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'STORAGE_LOGISTICS',
               message: 'Storage logistics updated',
             },
@@ -162,9 +178,9 @@ export function createMarketSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-INPUT-MARKET-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-INPUT-MARKET-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'INPUT_MARKET',
               message: 'Input market updated',
             },
@@ -177,9 +193,9 @@ export function createMarketSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-ELEVATOR-GRADING-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-ELEVATOR-GRADING-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'ELEVATOR_GRADING',
               message: 'Elevator grading updated',
             },
@@ -192,9 +208,9 @@ export function createMarketSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-DRYING-BIN-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-DRYING-BIN-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'DRYING_BIN',
               message: 'Drying bin updated',
             },
@@ -207,9 +223,9 @@ export function createMarketSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-TX-FRICTION-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-TX-FRICTION-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'TRANSACTION_FRICTION',
               message: 'Transaction friction applied',
             },
@@ -222,9 +238,9 @@ export function createMarketSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-AUTO-RESUME-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-AUTO-RESUME-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'AUTO_RESUME',
               message: 'Work order auto-resume evaluated',
             },

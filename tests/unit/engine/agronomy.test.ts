@@ -3,6 +3,7 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createAgronomySystem } from '../../../src/farmbench/engine/agronomy.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
+import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -27,5 +28,19 @@ describe('agronomy system', () => {
       trafficableDays.push(current.fields[0]?.trafficable ?? false);
     }
     expect(trafficableDays.length).toBe(10);
+  });
+
+  test('accrues one daily GDD total across four phase ticks', () => {
+    const seed = 'daily-agronomy';
+    const state = buildStartingState(catalog);
+    const agronomy = createAgronomySystem(10);
+    const weather = dailyWeather(seed, 1);
+    const expectedGdd = Math.max(0, (weather.tMinC + weather.tMaxC) / 2 - 10);
+    let current = state;
+    for (let tick = 0; tick < 4; tick += 1) {
+      current = runTick(current, [agronomy], { seed });
+    }
+    expect(current.clock.day).toBe(2);
+    expect(current.fields[0]?.gddAccrued).toBe(expectedGdd);
   });
 });

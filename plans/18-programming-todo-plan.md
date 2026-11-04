@@ -11,6 +11,26 @@
 
 ---
 
+## Implementation Progress
+
+Status is evidence-based: **complete** means the task's acceptance criteria pass; **partial** means code or tests cover only part of the task. A partial task does not satisfy its milestone gate.
+
+| Date | Task | Status | Verified progress | Remaining acceptance |
+|---|---|---|---|---|
+| 2026-11-04 | M3-09 | Partial | `endPhase` uses the standard systems by default and passes the run seed; a facade test verifies system effects. | Snapshot/restore and the full no-op replay acceptance remain unverified. |
+| 2026-11-04 | M4-08 | Partial | `runTick` supplies the clock window that just completed; canonical ordering remains tested. | Test the exact complete system order and per-system isolation flags. |
+| 2026-11-04 | M5-04, M5-06 | Partial | Agronomy apportions the day-level precipitation, ET0, and GDD across four phase ticks; a fixed-seed test verifies one daily GDD total. | Phase weather slices, soil/metamorphic calibration, crop phenology/yield, and the annual driver gate remain. |
+| 2026-11-04 | M6-04 | Partial | Dispatcher `end_day` is tested to resolve four system ticks and return at next morning. | Reflection-round and round-budget acceptance remains. |
+| 2026-11-04 | M3-06, M3-08 | Partial | SQLite statements are explicitly finalized; run-store and run-manager tests now pass on Windows, including WAL and writer-lock checks. | Crash recovery, incomplete request evidence, stop-point scoring, and broader durable-run acceptance remain. |
+| 2026-11-04 | M4-04, M6-03 | Partial | Registered tools create and activate a work order with owned-machine/operator checks; a dispatcher tick advances progress and ledger costs. M/A/E/N tool phase codes now match clock phases. | Queue/reservation capacity, operation-specific effects, pause/resume paths, and the full crops-only tool driver remain. |
+| 2026-11-04 | M9-11 | Partial | The 1,460-phase golden fixture was regenerated after the intentional agronomy correction, with the change recorded in `CHANGELOG.md`. | CI enforcement for flagged golden changes is not implemented. |
+| 2026-11-04 | M0-10 | Partial | `CHANGELOG.md` is present. | `CONTRIBUTING.md`, PR template, README links, and the rest of M0-10 acceptance remain. |
+| 2026-11-04 | M2-05, M8-01, M8-02, M8-08 | Partial | Animal catalog includes low-confidence per-head feed, water, product, and manure rates; the standard tick advances herd reserves, health, production, and manure; `manage_livestock` supports inspect/feed/water. | Species-specific feed catalogs, reproduction/health/dairy mechanics, product collection and sale, whole-farm annual behavior, and runtime acceptance remain. No tests were run for this slice per current instruction. |
+| 2026-11-04 | M2-06, M8-06, M8-08 | Partial | Apiary catalog now supplies estimated colony cost, condition, seasonal nectar flow, mite growth, and mortality; colonies have state, per-tick updates, NAV valuation, and a paid `manage_bees` establishment action. | Pollination-to-yield coupling, honey harvest/sale, feed/treatment actions, event responses, and runtime acceptance remain. No tests were run for this slice per current instruction. |
+| 2026-11-04 | M2-10, M3-01, M4-08, M6-02, M7-01, M7-05, M8-07 | Partial | Systems now use the completed tick clock for finance, labor, machinery, markets, and scheduler timestamps. Catalog event probabilities and durations roll deterministically by year/phase; drought/frost affect agronomy, drought affects herd water demand, breakdowns disable machinery, and price spikes affect settlement. Events are recorded and exposed via `get_events`. Apiary colony value now adds to NAV. | Event probability/duration/compound calibration, pollination coupling, machine repair workflow, annual driver acceptance, and runtime verification remain. No tests were run for this slice per current instruction. |
+
+These entries track changes made during implementation; they do not claim the surrounding milestone is complete. Add a row when new task-level acceptance evidence is produced.
+
 ## Milestone Overview
 
 | M | Name | Gate (runnable result) |

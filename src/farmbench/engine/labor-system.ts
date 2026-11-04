@@ -4,11 +4,12 @@ import type { TickSystem } from './tick.ts';
 export function createLaborSystem(): TickSystem {
   return {
     name: 'labor',
-    run: (state) => {
+    run: (state, context) => {
       if (state.labour === undefined) {
         return state;
       }
-      const isNight = state.clock.phase === 'night';
+      const clock = context.completedClock;
+      const isNight = clock.phase === 'night';
       let wagesPayable = state.labour.wagesPayableCents;
       const workers = state.labour.workers.map((worker) => {
         const updated = updateWorkerDay(worker, {
@@ -38,9 +39,9 @@ export function createLaborSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-LABOUR-MGMT-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-LABOUR-MGMT-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'LABOUR_MANAGEMENT',
               message: 'Labour management updated',
             },
@@ -53,9 +54,9 @@ export function createLaborSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-WELLBEING-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-WELLBEING-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'WELLBEING_STATUS',
               message: 'Wellbeing status updated',
             },
@@ -68,9 +69,9 @@ export function createLaborSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-HOUSEHOLD-LABOUR-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-HOUSEHOLD-LABOUR-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'HOUSEHOLD_LABOUR',
               message: 'Household labour status updated',
             },

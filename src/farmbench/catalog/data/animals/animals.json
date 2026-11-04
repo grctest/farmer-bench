@@ -9,6 +9,10 @@
       "feed": ["layer-ration"],
       "cycle": "~18 mo lay",
       "products": ["eggs", "spent hens", "manure"],
+      "daily_feed_kg_per_head": 0.11,
+      "daily_water_l_per_head": 0.25,
+      "daily_product_units_per_head": 0.85,
+      "daily_manure_kg_per_head": 0.025,
       "provenance": { "source": "estimate", "confidence": "low" }
     },
     {
@@ -19,6 +23,10 @@
       "feed": ["layer-ration"],
       "cycle": "~9 wk",
       "products": ["meat", "litter"],
+      "daily_feed_kg_per_head": 0.11,
+      "daily_water_l_per_head": 0.22,
+      "daily_product_units_per_head": 0,
+      "daily_manure_kg_per_head": 0.03,
       "provenance": { "source": "estimate", "confidence": "low" }
     },
     {
@@ -29,6 +37,10 @@
       "feed": ["layer-ration"],
       "cycle": "283 d gestation",
       "products": ["calves", "cull cows", "manure"],
+      "daily_feed_kg_per_head": 12,
+      "daily_water_l_per_head": 50,
+      "daily_product_units_per_head": 0,
+      "daily_manure_kg_per_head": 25,
       "provenance": { "source": "estimate", "confidence": "low" }
     },
     {
@@ -39,6 +51,10 @@
       "feed": ["layer-ration"],
       "cycle": "4-6 mo",
       "products": ["graded carcass", "manure"],
+      "daily_feed_kg_per_head": 10,
+      "daily_water_l_per_head": 40,
+      "daily_product_units_per_head": 0,
+      "daily_manure_kg_per_head": 20,
       "provenance": { "source": "estimate", "confidence": "low" }
     },
     {
@@ -49,6 +65,10 @@
       "feed": ["layer-ration"],
       "cycle": "150 d gestation",
       "products": ["lambs", "wool", "manure"],
+      "daily_feed_kg_per_head": 2,
+      "daily_water_l_per_head": 5,
+      "daily_product_units_per_head": 0,
+      "daily_manure_kg_per_head": 1,
       "provenance": { "source": "estimate", "confidence": "low" }
     },
     {
@@ -59,6 +79,10 @@
       "feed": ["layer-ration"],
       "cycle": "115 d gestation",
       "products": ["pork", "manure/slurry"],
+      "daily_feed_kg_per_head": 2.5,
+      "daily_water_l_per_head": 8,
+      "daily_product_units_per_head": 0,
+      "daily_manure_kg_per_head": 1.5,
       "provenance": { "source": "estimate", "confidence": "low" }
     },
     {
@@ -69,6 +93,10 @@
       "feed": ["layer-ration"],
       "cycle": "283 d gestation, 305 d lactation, 60 d dry",
       "products": ["milk", "calves", "cull cows", "slurry"],
+      "daily_feed_kg_per_head": 22,
+      "daily_water_l_per_head": 80,
+      "daily_product_units_per_head": 25,
+      "daily_manure_kg_per_head": 25,
       "provenance": { "source": "estimate", "confidence": "low" }
     },
     {
@@ -79,6 +107,10 @@
       "feed": ["sugar-syrup"],
       "cycle": "seasonal",
       "products": ["honey", "pollination"],
+      "daily_feed_kg_per_head": 0,
+      "daily_water_l_per_head": 0,
+      "daily_product_units_per_head": 0,
+      "daily_manure_kg_per_head": 0,
       "provenance": { "source": "estimate", "confidence": "low" }
     }
   ]

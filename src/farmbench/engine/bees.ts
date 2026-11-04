@@ -6,6 +6,11 @@ export interface ColonyState {
   readonly miteLevel: number;
 }
 
+export interface ApiaryState {
+  readonly colony: ColonyState;
+  readonly valueCents: number;
+}
+
 export interface BeeUpdate {
   readonly nectarFlow: number;
   readonly miteGrowth: number;
@@ -36,4 +41,37 @@ export function updateColony(
 /** Returns pollination contribution score. */
 export function pollinationContribution(colony: ColonyState): number {
   return colony.healthPct * colony.population;
+}
+
+export function createApiarySystem(
+  catalog: import('../catalog/schemas.ts').ApiaryCatalog,
+): import('./tick.ts').TickSystem {
+  const rules = catalog.colony;
+  return {
+    name: 'apiary',
+    run: (state, context) => {
+      const day = context.completedClock.day;
+      const inNectarSeason =
+        day >= rules.nectar_season_start_day &&
+        day <= rules.nectar_season_end_day;
+      return {
+        ...state,
+        apiary: state.apiary.map((apiary) => {
+          const colony = updateColony(apiary.colony, {
+            nectarFlow: inNectarSeason ? rules.daily_nectar_flow_kg / 4 : 0,
+            miteGrowth: rules.daily_mite_growth / 4,
+            mortalityRate: rules.daily_mortality_rate / 4,
+          });
+          return {
+            colony,
+            valueCents: Math.round(
+              rules.hive_value_cents *
+                (colony.population / rules.starting_population) *
+                (colony.healthPct / 100),
+            ),
+          };
+        }),
+      };
+    },
+  };
 }

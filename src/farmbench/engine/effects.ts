@@ -89,22 +89,27 @@ export type Effect =
 export function applyEffects(
   state: FarmState,
   effects: readonly Effect[],
+  postingClock: FarmState['clock'] = state.clock,
 ): FarmState {
   let current = state;
   for (const effect of effects) {
-    current = applyEffect(current, effect);
+    current = applyEffect(current, effect, postingClock);
   }
   assertStateInvariants(current);
   return current;
 }
 
 /** Applies a single effect without the final aggregate invariant check. */
-export function applyEffect(state: FarmState, effect: Effect): FarmState {
+export function applyEffect(
+  state: FarmState,
+  effect: Effect,
+  postingClock: FarmState['clock'] = state.clock,
+): FarmState {
   switch (effect.type) {
     case 'post': {
       const ledger = post(
         state.ledger,
-        state.clock,
+        postingClock,
         effect.memo,
         effect.entries,
       );

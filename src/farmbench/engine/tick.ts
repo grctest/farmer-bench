@@ -1,3 +1,4 @@
+import type { SimClock } from './clock.ts';
 import { advancePhase } from './clock.ts';
 import { assertStateInvariants } from './state/invariants.ts';
 import type { FarmState } from './state/types.ts';
@@ -19,12 +20,13 @@ export const CANONICAL_SYSTEM_ORDER = [
 
 export type TickSystemName = (typeof CANONICAL_SYSTEM_ORDER)[number];
 
+export interface TickSystemContext extends Readonly<Record<string, unknown>> {
+  readonly completedClock: SimClock;
+}
+
 export type TickSystem = {
   readonly name: Exclude<TickSystemName, 'clock'>;
-  readonly run: (
-    state: FarmState,
-    context: Readonly<Record<string, unknown>>,
-  ) => FarmState;
+  readonly run: (state: FarmState, context: TickSystemContext) => FarmState;
 };
 
 const SYSTEM_INDEX = new Map<TickSystemName, number>(
@@ -38,12 +40,16 @@ export function runTick(
   context: Readonly<Record<string, unknown>> = {},
 ): FarmState {
   validateSystemOrder(systems);
+  const systemContext: TickSystemContext = {
+    ...context,
+    completedClock: state.clock,
+  };
   let current: FarmState = {
     ...state,
     clock: advancePhase(state.clock),
   };
   for (const system of systems) {
-    current = system.run(current, context);
+    current = system.run(current, systemContext);
   }
   assertStateInvariants(current);
   return current;

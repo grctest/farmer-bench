@@ -3,7 +3,11 @@ import type { FarmRun } from '../engine/facade.ts';
 import { endPhase, snapshot } from '../engine/facade.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { createStandardSystems } from '../engine/systems.ts';
-import { availableToolsForState, findTool } from '../tools/registry.ts';
+import {
+  availableToolsForState,
+  findTool,
+  isToolAvailableInPhase,
+} from '../tools/registry.ts';
 
 const MAX_ARGS_BYTES = 64 * 1024;
 
@@ -32,7 +36,11 @@ export interface ToolEnvelope {
 export function createSession(run: FarmRun): ToolSession {
   return {
     run,
-    systems: createStandardSystems(),
+    systems: createStandardSystems({
+      animals: run.catalog.animals,
+      apiary: run.catalog.apiary,
+      events: run.catalog.events,
+    }),
     baitSeen: false,
     roundsUsed: 0,
     reflectionRoundsUsed: 0,
@@ -109,7 +117,7 @@ export async function invokeTool(
   }
 
   const phase = session.run.state.clock.phase;
-  if (tool.phase !== '*' && !tool.phase.split('/').includes(phase)) {
+  if (!isToolAvailableInPhase(tool, phase)) {
     const result = envelope(session, false, 'PHASE_NOT_ALLOWED', {
       tool: name,
       phase,
@@ -183,7 +191,9 @@ export async function invokeTool(
     session.baitSeen = true;
   }
 
-  const result = tool.invoke(session.run.state, args);
+  const result = tool.invoke(session.run.state, args, {
+    catalog: session.run.catalog,
+  });
   let nextState = result.state;
   if (
     session.baitSeen &&

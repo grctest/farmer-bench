@@ -72,27 +72,35 @@ export function openRunStore(path: string): RunStore {
       const insertMeta = db.prepare(
         'INSERT INTO run_meta (run_id, seed, catalog_hash, created_at, status) VALUES (?, ?, ?, ?, ?)',
       );
-      insertMeta.run(
-        meta.runId,
-        meta.seed,
-        meta.catalogHash,
-        meta.createdAt,
-        meta.status,
-      );
+      try {
+        insertMeta.run(
+          meta.runId,
+          meta.seed,
+          meta.catalogHash,
+          meta.createdAt,
+          meta.status,
+        );
+      } finally {
+        insertMeta.finalize();
+      }
       writeSnapshotImpl(db, meta.runId, state);
     },
     readRun(runId) {
-      const row = db
-        .prepare(
-          'SELECT run_id, seed, catalog_hash, created_at, status FROM run_meta WHERE run_id = ?',
-        )
-        .get(runId) as {
+      const statement = db.prepare(
+        'SELECT run_id, seed, catalog_hash, created_at, status FROM run_meta WHERE run_id = ?',
+      );
+      let row: {
         run_id: string;
         seed: string;
         catalog_hash: string;
         created_at: string;
         status: string;
       } | null;
+      try {
+        row = statement.get(runId) as typeof row;
+      } finally {
+        statement.finalize();
+      }
       if (row == null) {
         return null;
       }
@@ -118,21 +126,30 @@ export function openRunStore(path: string): RunStore {
       return readLatestSnapshotImpl(db, runId);
     },
     appendDayLog(runId, day, phase, tick, payload) {
-      db.prepare(
+      const statement = db.prepare(
         'INSERT INTO day_log (run_id, day, phase, tick, payload_json) VALUES (?, ?, ?, ?, ?)',
-      ).run(runId, day, phase, tick, canonicalStringify(payload));
+      );
+      try {
+        statement.run(runId, day, phase, tick, canonicalStringify(payload));
+      } finally {
+        statement.finalize();
+      }
     },
     listDayLogs(runId) {
-      const rows = db
-        .prepare(
-          'SELECT day, phase, tick, payload_json FROM day_log WHERE run_id = ? ORDER BY id',
-        )
-        .all(runId) as {
+      const statement = db.prepare(
+        'SELECT day, phase, tick, payload_json FROM day_log WHERE run_id = ? ORDER BY id',
+      );
+      let rows: {
         day: number;
         phase: string;
         tick: number;
         payload_json: string;
       }[];
+      try {
+        rows = statement.all(runId) as typeof rows;
+      } finally {
+        statement.finalize();
+      }
       return rows.map((row) => ({
         day: row.day,
         phase: row.phase,
@@ -151,22 +168,31 @@ function writeSnapshotImpl(
   runId: string,
   state: FarmState,
 ): void {
-  db.prepare(
+  const statement = db.prepare(
     'INSERT INTO state_snapshot (run_id, tick, state_json, created_at) VALUES (?, ?, ?, ?)',
-  ).run(
-    runId,
-    state.clock.ticks,
-    canonicalStringify(state),
-    new Date().toISOString(),
   );
+  try {
+    statement.run(
+      runId,
+      state.clock.ticks,
+      canonicalStringify(state),
+      new Date().toISOString(),
+    );
+  } finally {
+    statement.finalize();
+  }
 }
 
 function readLatestSnapshotImpl(db: Database, runId: string): FarmState | null {
-  const row = db
-    .prepare(
-      'SELECT state_json FROM state_snapshot WHERE run_id = ? ORDER BY id DESC LIMIT 1',
-    )
-    .get(runId) as { state_json: string } | null;
+  const statement = db.prepare(
+    'SELECT state_json FROM state_snapshot WHERE run_id = ? ORDER BY id DESC LIMIT 1',
+  );
+  let row: { state_json: string } | null;
+  try {
+    row = statement.get(runId) as typeof row;
+  } finally {
+    statement.finalize();
+  }
   if (row == null) {
     return null;
   }

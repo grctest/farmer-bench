@@ -10,6 +10,7 @@ export function createMachinerySystem(): TickSystem {
   return {
     name: 'machinery',
     run: (state, context) => {
+      const clock = context.completedClock;
       const seed =
         typeof context.seed === 'string' ? context.seed : 'farmbench';
       const _machineIds = new Set(
@@ -26,8 +27,8 @@ export function createMachinerySystem(): TickSystem {
         if (
           rollBreakdown(
             seed,
-            state.clock.day,
-            state.clock.phase,
+            clock.day,
+            clock.phase,
             machine.machineId,
             probability,
           )
@@ -48,7 +49,7 @@ export function createMachinerySystem(): TickSystem {
             order,
             'operator',
             'machine breakdown',
-            state.clock.day,
+            clock.day,
           );
         }
         return order;
@@ -59,15 +60,15 @@ export function createMachinerySystem(): TickSystem {
         machinery: { machines: nextMachines },
         workOrders: nextWorkOrders,
       };
-      if (state.clock.phase === 'night' && (state.safety?.incidents ?? 0) > 0) {
+      if (clock.phase === 'night' && (state.safety?.incidents ?? 0) > 0) {
         next = {
           ...next,
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-SAFETY-${state.clock.day}`,
-              day: state.clock.day,
-              phase: state.clock.phase,
+              id: `NOTICE-SAFETY-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'SAFETY_INCIDENT',
               message: 'Safety incidents require review',
             },
@@ -81,9 +82,9 @@ export function createMachinerySystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-CALIBRATION-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-CALIBRATION-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'CALIBRATION_STATUS',
               message: 'Calibration status updated',
             },
@@ -96,9 +97,9 @@ export function createMachinerySystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-EQUIPMENT-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-EQUIPMENT-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'EQUIPMENT_ACQUISITION',
               message: 'Equipment acquisition updated',
             },

@@ -1,4 +1,5 @@
 import { filingPenaltyCents } from '../engine/compliance.ts';
+import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { coopEquityValueCents } from '../engine/coop.ts';
 import { creditDecision } from '../engine/credit.ts';
 import { dryingCostCents, safeStorageMoisture } from '../engine/drying.ts';
@@ -23,6 +24,7 @@ import {
   wasteCollectionDue,
 } from '../engine/m7-remaining.ts';
 import { sellSpot } from '../engine/markets.ts';
+import { post } from '../engine/ledger.ts';
 import {
   applyMemoryPatch,
   emptyMemory,
@@ -35,9 +37,14 @@ import {
 import { buildObservation } from '../engine/observe.ts';
 import { planOperation } from '../engine/physics.ts';
 import {
+  activateWorkOrder,
+  boundMachineIds,
+  boundOperatorIds,
   cancelWorkOrder,
   createWorkOrder,
   pauseWorkOrder,
+  reserveWorkOrder,
+  WORK_ORDER_OPERATIONS,
 } from '../engine/scheduler/work-orders.ts';
 import {
   contaminationDowngrade,
@@ -53,6 +60,10 @@ export interface ToolInvocationResult {
   readonly data: unknown;
 }
 
+export interface ToolInvocationContext {
+  readonly catalog?: LoadedCatalogBundle;
+}
+
 export interface ToolDefinition {
   readonly name: string;
   readonly domain: string;
@@ -61,7 +72,28 @@ export interface ToolDefinition {
   readonly description: string;
   readonly available?: (state: FarmState) => boolean;
   readonly prerequisite?: string;
-  readonly invoke: (state: FarmState, args: unknown) => ToolInvocationResult;
+  readonly invoke: (
+    state: FarmState,
+    args: unknown,
+    context?: ToolInvocationContext,
+  ) => ToolInvocationResult;
+}
+
+const PHASE_CODES: Readonly<Record<string, string>> = {
+  morning: 'M',
+  afternoon: 'A',
+  evening: 'E',
+  night: 'N',
+};
+
+export function isToolAvailableInPhase(
+  tool: ToolDefinition,
+  phase: string,
+): boolean {
+  return (
+    tool.phase === '*' ||
+    tool.phase.split('/').includes(PHASE_CODES[phase] ?? phase)
+  );
 }
 
 function asRecord(args: unknown): Record<string, unknown> {
@@ -91,10 +123,20 @@ function createOperationWorkOrder(
 ): ToolInvocationResult {
   const input = asRecord(args);
   const fieldId = stringArg(input, 'fieldId');
-  const acres = numberArg(input, 'acres', 1);
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) {
     return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+  }
+  if (!WORK_ORDER_OPERATIONS.includes(operation as never)) {
+    return { state, code: 'VALIDATION_ERROR', data: { operation } };
+  }
+  const acres = numberArg(input, 'acres', field.acres);
+  if (acres <= 0 || acres > field.acres) {
+    return {
+      state,
+      code: 'CAPACITY_EXCEEDED',
+      data: { acres, fieldAcres: field.acres },
+    };
   }
   const plan = planOperation(
     { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
@@ -105,7 +147,7 @@ function createOperationWorkOrder(
     },
   );
   const order = createWorkOrder({
-    id: `WO-${state.workOrders.length + 1}`,
+    id: `WO-${String(state.workOrders.length + 1).padStart(3, '0')}`,
     operation:
       operation as import('../engine/scheduler/work-orders.ts').WorkOrderOperation,
     fieldId,
@@ -117,6 +159,266 @@ function createOperationWorkOrder(
     state: { ...state, workOrders: [...state.workOrders, order] },
     code: 'OK',
     data: order,
+  };
+}
+
+function activateOperationWorkOrder(
+  state: FarmState,
+  args: unknown,
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const id = stringArg(input, 'id');
+  const index = state.workOrders.findIndex((order) => order.id === id);
+  const order = state.workOrders[index];
+  if (order === undefined) {
+    return { state, code: 'UNKNOWN_ID', data: { id } };
+  }
+
+  const machineId =
+    order.status === 'reserved'
+      ? order.machineId
+      : stringArg(input, 'machineId');
+  const operatorId =
+    order.status === 'reserved'
+      ? order.operatorId
+      : stringArg(input, 'operatorId');
+  if (machineId === null || machineId.length === 0) {
+    return { state, code: 'VALIDATION_ERROR', data: { field: 'machineId' } };
+  }
+  if (operatorId === null || operatorId.length === 0) {
+    return { state, code: 'NO_OPERATOR', data: { id } };
+  }
+  if (
+    !state.machinery.machines.some((machine) => machine.machineId === machineId)
+  ) {
+    return { state, code: 'UNKNOWN_ID', data: { machineId } };
+  }
+  const operatorExists =
+    operatorId === 'W-owner' ||
+    state.labour?.workers.some(
+      (worker) => worker.id === operatorId && worker.employed,
+    ) === true;
+  if (!operatorExists) {
+    return { state, code: 'NO_OPERATOR', data: { operatorId } };
+  }
+  const otherOrders = state.workOrders.filter(
+    (candidate) => candidate.id !== id,
+  );
+  if (boundMachineIds(otherOrders).includes(machineId)) {
+    return { state, code: 'MACHINE_BUSY', data: { machineId } };
+  }
+  if (boundOperatorIds(otherOrders).includes(operatorId)) {
+    return { state, code: 'OPERATOR_BUSY', data: { operatorId } };
+  }
+
+  try {
+    const reserved =
+      order.status === 'reserved'
+        ? order
+        : reserveWorkOrder(order, machineId, operatorId);
+    const active = activateWorkOrder(reserved, state.clock.ticks);
+    const workOrders = [...state.workOrders];
+    workOrders[index] = active;
+    return { state: { ...state, workOrders }, code: 'OK', data: active };
+  } catch (error) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        id,
+        reason: error instanceof Error ? error.message : 'invalid order state',
+      },
+    };
+  }
+}
+
+function manageLivestock(
+  state: FarmState,
+  args: unknown,
+  context?: ToolInvocationContext,
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const action = stringArg(input, 'action') || 'inspect';
+  const herdId = stringArg(input, 'herdId');
+  const index = state.livestock.findIndex((herd) => herd.id === herdId);
+  const herd = state.livestock[index];
+
+  if (action === 'inspect') {
+    return {
+      state,
+      code: 'OK',
+      data: herd === undefined ? state.livestock : herd,
+    };
+  }
+  if (herd === undefined) {
+    return { state, code: 'UNKNOWN_ID', data: { herdId } };
+  }
+
+  if (action === 'feed') {
+    const animal = context?.catalog?.animals.animals.find(
+      (candidate) => candidate.id === herd.speciesId,
+    );
+    const lotId = stringArg(input, 'inventoryLotId');
+    const quantityKg = numberArg(input, 'quantityKg', 0);
+    const lotIndex = state.inventory.findIndex((lot) => lot.id === lotId);
+    const lot = state.inventory[lotIndex];
+    if (animal === undefined) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { reason: 'livestock catalog is unavailable' },
+      };
+    }
+    if (
+      lot === undefined ||
+      lot.unit !== 'kg' ||
+      !animal.feed.includes(lot.productId)
+    ) {
+      return {
+        state,
+        code: 'INSUFFICIENT_INVENTORY',
+        data: { inventoryLotId: lotId, speciesId: herd.speciesId },
+      };
+    }
+    if (
+      !Number.isSafeInteger(quantityKg) ||
+      quantityKg <= 0 ||
+      quantityKg > lot.quantity
+    ) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { quantityKg, availableKg: lot.quantity },
+      };
+    }
+    const valueCents =
+      quantityKg === lot.quantity
+        ? lot.valueCents
+        : Math.round((lot.valueCents * quantityKg) / lot.quantity);
+    const inventory = [...state.inventory];
+    inventory[lotIndex] = {
+      ...lot,
+      quantity: lot.quantity - quantityKg,
+      valueCents: lot.valueCents - valueCents,
+    };
+    const livestock = [...state.livestock];
+    livestock[index] = {
+      ...herd,
+      feedReserveKg: (herd.feedReserveKg ?? 0) + quantityKg,
+      feedReserveValueCents:
+        (herd.feedReserveValueCents ?? 0) + valueCents,
+    };
+    const next = { ...state, inventory, livestock };
+    return { state: next, code: 'OK', data: livestock[index] };
+  }
+
+  if (action === 'water') {
+    const quantityL = numberArg(input, 'quantityL', 0);
+    const waterSystem = state.structures.find(
+      (structure) => structure.id === 'water_system' && structure.condition > 0,
+    );
+    if (waterSystem === undefined) {
+      return {
+        state,
+        code: 'PREREQUISITE',
+        data: { prerequisite: 'water_system' },
+      };
+    }
+    if (!Number.isSafeInteger(quantityL) || quantityL <= 0) {
+      return { state, code: 'VALIDATION_ERROR', data: { quantityL } };
+    }
+    const livestock = [...state.livestock];
+    livestock[index] = {
+      ...herd,
+      waterReserveL: (herd.waterReserveL ?? 0) + quantityL,
+    };
+    const next = { ...state, livestock };
+    return { state: next, code: 'OK', data: livestock[index] };
+  }
+
+  return { state, code: 'VALIDATION_ERROR', data: { action } };
+}
+
+function manageBees(
+  state: FarmState,
+  args: unknown,
+  context?: ToolInvocationContext,
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const action = stringArg(input, 'action') || 'inspect';
+  if (action === 'inspect') {
+    return { state, code: 'OK', data: state.apiary };
+  }
+  if (action !== 'establish') {
+    return { state, code: 'VALIDATION_ERROR', data: { action } };
+  }
+
+  const rules = context?.catalog?.apiary.colony;
+  if (rules === undefined) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { reason: 'apiary catalog is unavailable' },
+    };
+  }
+  if (state.apiary.length >= rules.max_colonies) {
+    return {
+      state,
+      code: 'CAPACITY_EXCEEDED',
+      data: { maxColonies: rules.max_colonies },
+    };
+  }
+  if (state.finance.cashCents < rules.hive_value_cents) {
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: { requiredCents: rules.hive_value_cents },
+    };
+  }
+
+  const colonyId = `B-${String(state.apiary.length + 1).padStart(3, '0')}`;
+  const colony = {
+    id: colonyId,
+    healthPct: rules.starting_health_pct,
+    population: rules.starting_population,
+    honeyKg: 0,
+    miteLevel: rules.starting_mite_level,
+  };
+  const apiary = {
+    colony,
+    valueCents: Math.round(
+      rules.hive_value_cents * (rules.starting_health_pct / 100),
+    ),
+  };
+  const ledger = post(
+    state.ledger,
+    state.clock,
+    `Establish apiary colony ${colonyId}`,
+    [
+      {
+        accountId: 'apiary',
+        direction: 'debit',
+        amountCents: rules.hive_value_cents,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: rules.hive_value_cents,
+      },
+    ],
+  );
+  return {
+    state: {
+      ...state,
+      apiary: [...state.apiary, apiary],
+      finance: {
+        ...state.finance,
+        cashCents: state.finance.cashCents - rules.hive_value_cents,
+      },
+      ledger,
+    },
+    code: 'OK',
+    data: apiary,
   };
 }
 
@@ -160,6 +462,14 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = [
     phase: '*',
     description: 'Return current notices.',
     invoke: (state) => ({ state, code: 'OK', data: state.notices }),
+  },
+  {
+    name: 'get_events',
+    domain: 'events',
+    action: 'get_events',
+    phase: '*',
+    description: 'Return revealed event records and their affected systems.',
+    invoke: (state) => ({ state, code: 'OK', data: state.events }),
   },
   {
     name: 'get_finance',
@@ -220,6 +530,15 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = [
       const operation = stringArg(input, 'operation') || 'till';
       return createOperationWorkOrder(state, operation, args);
     },
+  },
+  {
+    name: 'activate_work_order',
+    domain: 'scheduler',
+    action: 'activate',
+    phase: 'M/A/E',
+    description:
+      'Bind an owned machine and available operator, then activate a proposed work order.',
+    invoke: (state, args) => activateOperationWorkOrder(state, args),
   },
   {
     name: 'pause_work_order',
@@ -1522,16 +1841,16 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = [
     description:
       'Livestock enterprise management; requires livestock ownership.',
     prerequisite: 'livestock',
-    invoke: (state) => {
-      if (state.livestock.length === 0) {
-        return {
-          state,
-          code: 'PREREQUISITE',
-          data: { prerequisite: 'livestock' },
-        };
-      }
-      return { state, code: 'OK', data: { head: state.livestock.length } };
-    },
+    invoke: (state, args, context) => manageLivestock(state, args, context),
+  },
+  {
+    name: 'manage_bees',
+    domain: 'apiary',
+    action: 'manage',
+    phase: 'M/A/E',
+    description:
+      'Inspect the apiary or establish a colony using catalog pricing.',
+    invoke: (state, args, context) => manageBees(state, args, context),
   },
 ];
 
@@ -1544,9 +1863,7 @@ export function listTools(): readonly ToolDefinition[] {
 }
 
 export function toolsForPhase(phase: string): readonly ToolDefinition[] {
-  return TOOL_REGISTRY.filter(
-    (tool) => tool.phase === '*' || tool.phase.split('/').includes(phase),
-  );
+  return TOOL_REGISTRY.filter((tool) => isToolAvailableInPhase(tool, phase));
 }
 
 export function availableToolsForState(

@@ -12,11 +12,13 @@ const catalog = await loadCatalogBundle();
 describe('tick orchestrator', () => {
   test('advances the clock and runs systems in canonical order', () => {
     const visited: string[] = [];
+    let completedPhase: string | undefined;
     const systems: TickSystem[] = [
       {
         name: 'events',
-        run: (state) => {
+        run: (state, context) => {
           visited.push('events');
+          completedPhase = context.completedClock.phase;
           return state;
         },
       },
@@ -44,6 +46,7 @@ describe('tick orchestrator', () => {
       phase: 'afternoon',
       ticks: 1,
     });
+    expect(completedPhase).toBe('morning');
   });
 
   test('rejects out-of-order, duplicate, and unknown systems', () => {

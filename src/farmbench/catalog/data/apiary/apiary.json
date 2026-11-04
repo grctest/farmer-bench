@@ -4,6 +4,18 @@
     { "id": "sugar-syrup", "name": "Sugar syrup", "unit": "L" },
     { "id": "mite-treatment", "name": "Mite treatment", "unit": "dose" }
   ],
-  "colony": { "max_colonies": 30, "pollination_fee_cents_per_colony": 5000 },
+  "colony": {
+    "max_colonies": 30,
+    "pollination_fee_cents_per_colony": 5000,
+    "hive_value_cents": 25000,
+    "starting_population": 20000,
+    "starting_health_pct": 80,
+    "starting_mite_level": 0.1,
+    "nectar_season_start_day": 60,
+    "nectar_season_end_day": 240,
+    "daily_nectar_flow_kg": 0.08,
+    "daily_mite_growth": 0.001,
+    "daily_mortality_rate": 0.0005
+  },
   "provenance": { "source": "estimate", "confidence": "low" }
 }

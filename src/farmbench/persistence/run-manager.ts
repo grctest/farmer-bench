@@ -72,10 +72,14 @@ export function markRunFailed(
   runId: string,
 ): void {
   const db = store.db;
-  db.prepare('UPDATE run_meta SET status = ? WHERE run_id = ?').run(
-    'failed',
-    runId,
+  const statement = db.prepare(
+    'UPDATE run_meta SET status = ? WHERE run_id = ?',
   );
+  try {
+    statement.run('failed', runId);
+  } finally {
+    statement.finalize();
+  }
 }
 
 /** Marks a run completed. */
@@ -84,8 +88,12 @@ export function finishRun(
   runId: string,
 ): void {
   const db = store.db;
-  db.prepare('UPDATE run_meta SET status = ? WHERE run_id = ?').run(
-    'completed',
-    runId,
+  const statement = db.prepare(
+    'UPDATE run_meta SET status = ? WHERE run_id = ?',
   );
+  try {
+    statement.run('completed', runId);
+  } finally {
+    statement.finalize();
+  }
 }

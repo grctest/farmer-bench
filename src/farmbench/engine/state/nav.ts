@@ -16,7 +16,12 @@ export function openingNavCents(state: FarmState): number {
     0,
   );
   const livestock = state.livestock.reduce(
-    (total, herd) => total + herd.valueCents,
+    (total, herd) =>
+      total + herd.valueCents + (herd.feedReserveValueCents ?? 0),
+    0,
+  );
+  const apiary = state.apiary.reduce(
+    (total, colony) => total + colony.valueCents,
     0,
   );
   return assertSafeInteger(
@@ -24,7 +29,8 @@ export function openingNavCents(state: FarmState): number {
       inventory +
       machinery +
       structures +
-      livestock -
+      livestock +
+      apiary -
       state.finance.debtCents,
     'opening NAV',
   );

@@ -5,6 +5,7 @@ import { buildStartingState } from './scenario.ts';
 import { assertStateInvariants } from './state/invariants.ts';
 import { openingNavCents } from './state/nav.ts';
 import type { FarmState } from './state/types.ts';
+import { createStandardSystems } from './systems.ts';
 import type { TickSystem } from './tick.ts';
 import { runTick } from './tick.ts';
 
@@ -16,6 +17,7 @@ export interface CreateRunOptions {
 export interface FarmRun {
   readonly seed: string;
   readonly catalogHash: string;
+  readonly catalog: LoadedCatalogBundle;
   readonly state: FarmState;
 }
 
@@ -31,6 +33,7 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
   return {
     seed: options.seed,
     catalogHash: catalog.hash,
+    catalog,
     state: buildStartingState(catalog),
   };
 }
@@ -38,10 +41,17 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
 /** Advances one phase-end tick. Systems are added milestone by milestone. */
 export function endPhase(
   run: FarmRun,
-  systems: readonly TickSystem[] = [],
+  systems: readonly TickSystem[] = createStandardSystems({
+    animals: run.catalog.animals,
+    apiary: run.catalog.apiary,
+    events: run.catalog.events,
+  }),
 ): FarmRun {
   assertStateInvariants(run.state);
-  return { ...run, state: runTick(run.state, systems) };
+  return {
+    ...run,
+    state: runTick(run.state, systems, { seed: run.seed }),
+  };
 }
 
 /** Returns the canonical hash and NAV for the current state. */

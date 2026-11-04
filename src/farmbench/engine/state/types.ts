@@ -6,6 +6,7 @@ import type { LedgerState } from '../ledger.ts';
 import type { MarketState } from '../markets.ts';
 import type { MemoryState } from '../memory.ts';
 import type { WorkOrderState } from '../scheduler/work-orders.ts';
+import type { ApiaryState } from '../bees.ts';
 
 export type Tenure = 'leased' | 'owned';
 
@@ -58,6 +59,12 @@ export interface HerdState {
   speciesId: string;
   head: number;
   valueCents: number;
+  feedReserveKg?: number;
+  feedReserveValueCents?: number;
+  waterReserveL?: number;
+  healthPct?: number;
+  productUnits?: number;
+  manureKg?: number;
 }
 
 export interface FinanceState {
@@ -98,6 +105,20 @@ export interface ScheduledItemState {
   dueDay: number;
   kind: string;
   amountCents: number | null;
+}
+
+export interface EventState {
+  readonly id: string;
+  readonly eventId: string;
+  readonly name: string;
+  readonly day: number;
+  readonly yearIndex: number;
+  readonly phase: SimClock['phase'];
+  readonly startTick: number;
+  readonly expiresAtTick: number;
+  readonly severity: 'low' | 'medium' | 'high';
+  readonly affectedSystems: readonly string[];
+  readonly targetMachineId?: string;
 }
 
 export interface M7IntegrationState {
@@ -154,6 +175,8 @@ export interface FarmState {
   inventory: InventoryLotState[];
   fields: FieldState[];
   livestock: HerdState[];
+  apiary: ApiaryState[];
+  events: EventState[];
   obligations: ObligationState[];
   programs: ProgramState;
   ledger: LedgerState;

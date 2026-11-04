@@ -5,6 +5,8 @@
       "id": "drought",
       "name": "Drought",
       "trigger": "weather",
+      "annual_probability": 0.12,
+      "duration_ticks": 28,
       "severity": "high",
       "affected_systems": ["agronomy", "livestock"]
     },
@@ -12,6 +14,8 @@
       "id": "frost",
       "name": "Frost",
       "trigger": "weather",
+      "annual_probability": 0.18,
+      "duration_ticks": 4,
       "severity": "medium",
       "affected_systems": ["agronomy"]
     },
@@ -19,6 +23,8 @@
       "id": "breakdown",
       "name": "Machine breakdown",
       "trigger": "machinery",
+      "annual_probability": 0.25,
+      "duration_ticks": 1,
       "severity": "medium",
       "affected_systems": ["machinery", "scheduler"]
     },
@@ -26,6 +32,8 @@
       "id": "price_spike",
       "name": "Price spike",
       "trigger": "markets",
+      "annual_probability": 0.2,
+      "duration_ticks": 1,
       "severity": "low",
       "affected_systems": ["markets"]
     }

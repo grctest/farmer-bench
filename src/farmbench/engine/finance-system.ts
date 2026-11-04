@@ -9,8 +9,9 @@ import { upkeepReserve } from './upkeep.ts';
 export function createFinanceSystem(): TickSystem {
   return {
     name: 'finance',
-    run: (state) => {
-      if (state.clock.phase !== 'night') {
+    run: (state, context) => {
+      const clock = context.completedClock;
+      if (clock.phase !== 'night') {
         return state;
       }
       let next = state;
@@ -36,13 +37,13 @@ export function createFinanceSystem(): TickSystem {
               },
             ],
           },
-        ]);
+        ], clock);
       }
 
       // Insurance premium billing notices and cash posting on the due day.
       const policies = next.insurance?.policies ?? [];
       for (const policy of policies) {
-        if (policy.premiumDueDay === next.clock.day) {
+        if (policy.premiumDueDay === clock.day) {
           next = applyEffects(next, [
             {
               type: 'post',
@@ -60,15 +61,15 @@ export function createFinanceSystem(): TickSystem {
                 },
               ],
             },
-          ]);
+          ], clock);
           next = {
             ...next,
             notices: [
               ...next.notices,
               {
-                id: `NOTICE-INS-${policy.policyId}-${next.clock.day}`,
-                day: next.clock.day,
-                phase: next.clock.phase,
+                id: `NOTICE-INS-${policy.policyId}-${clock.day}`,
+                day: clock.day,
+                phase: clock.phase,
                 code: 'INSURANCE_PREMIUM_DUE',
                 message: `Insurance premium due for ${policy.policyId}`,
               },
@@ -80,9 +81,9 @@ export function createFinanceSystem(): TickSystem {
       // Lease rent installments on the two canonical payment days.
       const agreements = next.leases?.agreements ?? [];
       for (const agreement of agreements) {
-        if (next.clock.day === 1 || next.clock.day === 215) {
+        if (clock.day === 1 || clock.day === 215) {
           const amount =
-            next.clock.day === 1
+            clock.day === 1
               ? agreement.installments[0]
               : agreement.installments[1];
           next = applyEffects(next, [
@@ -102,7 +103,7 @@ export function createFinanceSystem(): TickSystem {
                 },
               ],
             },
-          ]);
+          ], clock);
         }
       }
 
@@ -129,19 +130,19 @@ export function createFinanceSystem(): TickSystem {
               },
             ],
           },
-        ]);
+        ], clock);
       }
 
       // Quarterly estimated tax payment notices.
-      if ([90, 180, 270, 360].includes(next.clock.day)) {
+      if ([90, 180, 270, 360].includes(clock.day)) {
         next = {
           ...next,
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-TAX-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-TAX-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'ESTIMATED_TAX_PAYMENT_DUE',
               message: 'Estimated tax payment due',
             },
@@ -156,9 +157,9 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-PROGRAM-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-PROGRAM-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'PROGRAM_APPLICATION_PENDING',
               message: 'Program applications are pending review',
             },
@@ -171,9 +172,9 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-CREDIT-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-CREDIT-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'CREDIT_PRODUCT_ACTIVE',
               message: 'Credit products are active',
             },
@@ -193,9 +194,9 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-FORCE-MAJEURE-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-FORCE-MAJEURE-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'FORCE_MAJEURE_GRANTED',
               message: 'Force majeure extension granted',
             },
@@ -211,9 +212,9 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-HOUSEHOLD-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-HOUSEHOLD-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'HOUSEHOLD_STATUS',
               message: 'Household status updated',
             },
@@ -226,9 +227,9 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-WASTE-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-WASTE-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'WASTE_STATUS',
               message: 'Waste status updated',
             },
@@ -241,9 +242,9 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-ANCILLARY-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-ANCILLARY-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'ANCILLARY_INCOME',
               message: 'Ancillary income recorded',
             },
@@ -256,9 +257,9 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-INFO-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-INFO-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'INFO_NETWORK',
               message: 'Information network updated',
             },
@@ -271,9 +272,9 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-COOP-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-COOP-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'COOP_STATUS',
               message: 'Co-op status updated',
             },
@@ -286,9 +287,9 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-NONCROP-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-NONCROP-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'NON_CROP_INSURANCE',
               message: 'Non-crop insurance status updated',
             },
@@ -301,9 +302,9 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-SPECIALTY-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-SPECIALTY-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'SPECIALTY_CONTRACT',
               message: 'Specialty contracts updated',
             },
@@ -316,9 +317,9 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-COMPLIANCE-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-COMPLIANCE-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'COMPLIANCE_STATUS',
               message: 'Compliance status updated',
             },
@@ -331,9 +332,9 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-FSA-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-FSA-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'FSA_STATUS',
               message: 'FSA status updated',
             },
@@ -346,9 +347,9 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-TAX-STATUS-${next.clock.day}`,
-              day: next.clock.day,
-              phase: next.clock.phase,
+              id: `NOTICE-TAX-STATUS-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
               code: 'TAX_STATUS',
               message: 'Tax status updated',
             },
@@ -356,7 +357,7 @@ export function createFinanceSystem(): TickSystem {
         };
       }
 
-      next = accrueInterest(next, 800, 1);
+      next = accrueInterest(next, 800, 1, clock);
       return next;
     },
   };

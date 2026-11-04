@@ -84,6 +84,7 @@ export function accrueInterest(
   state: FarmState,
   annualRateBps: number,
   days: number,
+  postingClock: FarmState['clock'] = state.clock,
 ): FarmState {
   if (state.finance.debtCents <= 0) {
     return state;
@@ -120,5 +121,6 @@ export function accrueInterest(
         ],
       },
     ],
+    postingClock,
   );
 }
