@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "category": "feed",
+  "products": [
+    {
+      "id": "layer-ration",
+      "name": "Layer ration",
+      "category": "feed",
+      "base_price": { "amount_cents": 38, "unit": "kg" },
+      "price_index": "feed",
+      "supplier_id": "coop_standard",
+      "provenance": {
+        "source": "24 §4 opening inventory L-002 ($760/2,000 kg); 13 §3b feed-cost cross-check",
+        "confidence": "low"
+      }
+    }
+  ]
+}

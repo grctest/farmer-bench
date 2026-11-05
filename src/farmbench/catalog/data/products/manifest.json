@@ -3,6 +3,7 @@
   "product_categories": [
     "bee_supply",
     "fertilizer",
+    "feed",
     "fuel",
     "livestock",
     "soil_amendment",
@@ -126,7 +127,7 @@
     {
       "id": "feed-sku-prices",
       "category": "feed",
-      "reason": "The plans describe species rations and some aggregate feed-cost estimates, but not per-unit prices for the required feed SKUs.",
+      "reason": "The layer-ration price is a provisional anchor derived from the canonical opening inventory; species-specific feed prices and daily variation remain unspecified.",
       "source": "05 §3; 13 §3"
     },
     {

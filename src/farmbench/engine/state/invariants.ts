@@ -19,6 +19,7 @@ export function assertStateInvariants(state: FarmState): void {
   assertLivestock(state);
   assertEvents(state);
   assertLedger(state);
+  assertScheduledItems(state);
   assertWorkOrders(state);
   assertCropStands(state);
 }
@@ -228,29 +229,93 @@ function assertUnique(values: string[], label: string): void {
 
 function assertNonNegative(state: FarmState): void {
   const values = [
-    state.finance.cashCents,
-    state.finance.debtCents,
-    state.finance.operatingLineCents,
-    state.finance.householdDrawCentsPerMonth,
-    ...state.inventory.map((lot) => lot.valueCents),
-    ...state.inventory.map((lot) => lot.quantity),
-    ...state.machinery.machines.map((machine) => machine.resaleValueCents),
-    ...state.structures.map((structure) => structure.resaleValueCents),
-    ...state.livestock.map((herd) => herd.head),
-    ...state.livestock.map((herd) => herd.valueCents),
-    ...state.livestock.map((herd) => herd.feedReserveValueCents ?? 0),
-    ...state.apiary.map((apiary) => apiary.valueCents),
-    ...state.apiary.map((apiary) => apiary.colony.population),
-    ...state.obligations.map((obligation) => obligation.amountCents),
-    ...state.ledger.accounts.map((account) => account.debitsCents),
-    ...state.ledger.accounts.map((account) => account.creditsCents),
-    ...state.scheduled.map((item) => item.dueDay),
-    ...state.workOrders.map((order) => order.createdTick),
-    ...state.workOrders.map((order) => order.acres),
-    ...state.fields.map((field) => field.acres),
+    { label: 'finance.debtCents', value: state.finance.debtCents },
+    {
+      label: 'finance.operatingLineCents',
+      value: state.finance.operatingLineCents,
+    },
+    {
+      label: 'finance.householdDrawCentsPerMonth',
+      value: state.finance.householdDrawCentsPerMonth,
+    },
+    {
+      label: 'finance.negativeCashDays',
+      value: state.finance.negativeCashDays ?? 0,
+    },
+    {
+      label: 'finance.insolventDays',
+      value: state.finance.insolventDays ?? 0,
+    },
+    ...state.inventory.flatMap((lot) => [
+      { label: `inventory.${lot.id}.valueCents`, value: lot.valueCents },
+      { label: `inventory.${lot.id}.quantity`, value: lot.quantity },
+    ]),
+    ...state.machinery.machines.map((machine) => ({
+      label: `machinery.${machine.machineId}.resaleValueCents`,
+      value: machine.resaleValueCents,
+    })),
+    ...state.structures.map((structure) => ({
+      label: `structures.${structure.id}.resaleValueCents`,
+      value: structure.resaleValueCents,
+    })),
+    ...state.livestock.flatMap((herd) => [
+      { label: `livestock.${herd.id}.head`, value: herd.head },
+      { label: `livestock.${herd.id}.valueCents`, value: herd.valueCents },
+      {
+        label: `livestock.${herd.id}.feedReserveValueCents`,
+        value: herd.feedReserveValueCents ?? 0,
+      },
+    ]),
+    ...state.apiary.flatMap((apiary) => [
+      {
+        label: `apiary.${apiary.colony.id}.valueCents`,
+        value: apiary.valueCents,
+      },
+      {
+        label: `apiary.${apiary.colony.id}.population`,
+        value: apiary.colony.population,
+      },
+    ]),
+    ...state.obligations.map((obligation) => ({
+      label: `obligations.${obligation.id}.amountCents`,
+      value: obligation.amountCents,
+    })),
+    ...state.ledger.accounts.flatMap((account) => [
+      {
+        label: `ledger.${account.accountId}.debitsCents`,
+        value: account.debitsCents,
+      },
+      {
+        label: `ledger.${account.accountId}.creditsCents`,
+        value: account.creditsCents,
+      },
+    ]),
+    ...state.scheduled.map((item) => ({
+      label: `scheduled.${item.id}.dueDay`,
+      value: item.dueDay,
+    })),
+    ...state.workOrders.flatMap((order) => [
+      { label: `workOrders.${order.id}.createdTick`, value: order.createdTick },
+      { label: `workOrders.${order.id}.acres`, value: order.acres },
+    ]),
+    ...state.fields.map((field) => ({
+      label: `fields.${field.id}.acres`,
+      value: field.acres,
+    })),
   ];
-  if (values.some((value) => !Number.isSafeInteger(value) || value < 0)) {
-    throw new TypeError('state contains a negative or unsafe quantity');
+  const invalidValues = values.filter(
+    ({ value }) => !Number.isSafeInteger(value) || value < 0,
+  );
+  if (!Number.isSafeInteger(state.finance.cashCents)) {
+    throw new TypeError('finance.cashCents must be a safe integer');
+  }
+  if (invalidValues.length > 0) {
+    const details = invalidValues
+      .map(({ label, value }) => `${label}=${value}`)
+      .join(', ');
+    throw new TypeError(
+      `state contains a negative or unsafe quantity: ${details}`,
+    );
   }
 }
 
@@ -301,6 +366,36 @@ function assertEvents(state: FarmState): void {
       event.expiresAtTick <= event.startTick
     ) {
       throw new TypeError(`event ${event.id} has an invalid time window`);
+    }
+  }
+}
+
+function assertScheduledItems(state: FarmState): void {
+  for (const item of state.scheduled) {
+    if (item.kind !== 'input_delivery') {
+      continue;
+    }
+    if (
+      !Number.isSafeInteger(item.dueYearIndex) ||
+      (item.dueYearIndex ?? -1) < 0 ||
+      !Number.isSafeInteger(item.dueDay) ||
+      item.dueDay < 1 ||
+      item.dueDay > 365 ||
+      item.amountCents === null ||
+      !Number.isSafeInteger(item.amountCents) ||
+      item.amountCents <= 0 ||
+      item.productId === undefined ||
+      item.productId.length === 0 ||
+      item.inventoryLotId === undefined ||
+      item.inventoryLotId.length === 0 ||
+      item.supplierId === undefined ||
+      item.supplierId.length === 0 ||
+      item.unit === undefined ||
+      item.unit.length === 0 ||
+      !Number.isSafeInteger(item.quantity) ||
+      (item.quantity ?? 0) <= 0
+    ) {
+      throw new TypeError(`scheduled input delivery ${item.id} is invalid`);
     }
   }
 }

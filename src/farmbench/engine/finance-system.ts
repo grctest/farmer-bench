@@ -1,7 +1,8 @@
 import { applyEffects } from './effects.ts';
-import { accrueInterest } from './finance.ts';
+import { accrueInterest, borrowOperatingLine } from './finance.ts';
 import { createInsurancePolicy } from './insurance-engine.ts';
 import { createLeaseAgreement } from './lease-engine.ts';
+import { computeNav } from './scoring.ts';
 import type { TickSystem } from './tick.ts';
 import { upkeepReserve } from './upkeep.ts';
 
@@ -75,7 +76,7 @@ export function createFinanceSystem(): TickSystem {
             notices: [
               ...next.notices,
               {
-                id: `NOTICE-INS-${policy.policyId}-${clock.day}`,
+                id: `NOTICE-INS-${policy.policyId}-${clock.yearIndex}-${clock.day}`,
                 day: clock.day,
                 phase: clock.phase,
                 code: 'INSURANCE_PREMIUM_DUE',
@@ -89,6 +90,9 @@ export function createFinanceSystem(): TickSystem {
       // Lease rent installments on the two canonical payment days.
       const agreements = next.leases?.agreements ?? [];
       for (const agreement of agreements) {
+        if (agreement.terminated) {
+          continue;
+        }
         if (clock.day === 1 || clock.day === 215) {
           const amount =
             clock.day === 1
@@ -156,7 +160,7 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-TAX-${clock.day}`,
+              id: `NOTICE-TAX-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
               phase: clock.phase,
               code: 'ESTIMATED_TAX_PAYMENT_DUE',
@@ -173,7 +177,7 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-PROGRAM-${clock.day}`,
+              id: `NOTICE-PROGRAM-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
               phase: clock.phase,
               code: 'PROGRAM_APPLICATION_PENDING',
@@ -188,7 +192,7 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-CREDIT-${clock.day}`,
+              id: `NOTICE-CREDIT-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
               phase: clock.phase,
               code: 'CREDIT_PRODUCT_ACTIVE',
@@ -210,7 +214,7 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-FORCE-MAJEURE-${clock.day}`,
+              id: `NOTICE-FORCE-MAJEURE-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
               phase: clock.phase,
               code: 'FORCE_MAJEURE_GRANTED',
@@ -228,7 +232,7 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-HOUSEHOLD-${clock.day}`,
+              id: `NOTICE-HOUSEHOLD-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
               phase: clock.phase,
               code: 'HOUSEHOLD_STATUS',
@@ -243,7 +247,7 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-WASTE-${clock.day}`,
+              id: `NOTICE-WASTE-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
               phase: clock.phase,
               code: 'WASTE_STATUS',
@@ -258,7 +262,7 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-ANCILLARY-${clock.day}`,
+              id: `NOTICE-ANCILLARY-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
               phase: clock.phase,
               code: 'ANCILLARY_INCOME',
@@ -273,7 +277,7 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-INFO-${clock.day}`,
+              id: `NOTICE-INFO-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
               phase: clock.phase,
               code: 'INFO_NETWORK',
@@ -288,7 +292,7 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-COOP-${clock.day}`,
+              id: `NOTICE-COOP-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
               phase: clock.phase,
               code: 'COOP_STATUS',
@@ -303,7 +307,7 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-NONCROP-${clock.day}`,
+              id: `NOTICE-NONCROP-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
               phase: clock.phase,
               code: 'NON_CROP_INSURANCE',
@@ -318,7 +322,7 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-SPECIALTY-${clock.day}`,
+              id: `NOTICE-SPECIALTY-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
               phase: clock.phase,
               code: 'SPECIALTY_CONTRACT',
@@ -333,7 +337,7 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-COMPLIANCE-${clock.day}`,
+              id: `NOTICE-COMPLIANCE-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
               phase: clock.phase,
               code: 'COMPLIANCE_STATUS',
@@ -348,7 +352,7 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-FSA-${clock.day}`,
+              id: `NOTICE-FSA-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
               phase: clock.phase,
               code: 'FSA_STATUS',
@@ -363,7 +367,7 @@ export function createFinanceSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-TAX-STATUS-${clock.day}`,
+              id: `NOTICE-TAX-STATUS-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
               phase: clock.phase,
               code: 'TAX_STATUS',
@@ -374,6 +378,27 @@ export function createFinanceSystem(): TickSystem {
       }
 
       next = accrueInterest(next, 800, 1, clock);
+      const availableCreditCents = Math.max(
+        0,
+        next.finance.operatingLineCents - next.finance.debtCents,
+      );
+      if (next.finance.cashCents < 0 && availableCreditCents > 0) {
+        next = borrowOperatingLine(
+          next,
+          Math.min(-next.finance.cashCents, availableCreditCents),
+          clock,
+        );
+      }
+      const negativeCashDays =
+        next.finance.cashCents < -200_000
+          ? (next.finance.negativeCashDays ?? 0) + 1
+          : 0;
+      const insolventDays =
+        computeNav(next).total < 0 ? (next.finance.insolventDays ?? 0) + 1 : 0;
+      next = {
+        ...next,
+        finance: { ...next.finance, negativeCashDays, insolventDays },
+      };
       return next;
     },
   };

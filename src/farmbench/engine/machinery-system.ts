@@ -67,7 +67,7 @@ export function createMachinerySystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-SAFETY-${clock.day}`,
+              id: `NOTICE-SAFETY-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
               phase: clock.phase,
               code: 'SAFETY_INCIDENT',
@@ -83,7 +83,7 @@ export function createMachinerySystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-CALIBRATION-${clock.day}`,
+              id: `NOTICE-CALIBRATION-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
               phase: clock.phase,
               code: 'CALIBRATION_STATUS',
@@ -98,7 +98,7 @@ export function createMachinerySystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-EQUIPMENT-${clock.day}`,
+              id: `NOTICE-EQUIPMENT-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
               phase: clock.phase,
               code: 'EQUIPMENT_ACQUISITION',

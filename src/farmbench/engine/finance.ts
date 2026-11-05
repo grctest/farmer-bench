@@ -5,6 +5,7 @@ import type { FarmState } from './state/types.ts';
 export function borrowOperatingLine(
   state: FarmState,
   amountCents: number,
+  postingClock: FarmState['clock'] = state.clock,
 ): FarmState {
   if (amountCents <= 0) {
     throw new RangeError('borrow amount must be positive');
@@ -15,16 +16,20 @@ export function borrowOperatingLine(
   ) {
     throw new RangeError('borrow amount exceeds the operating line');
   }
-  const posted = applyEffects(state, [
-    {
-      type: 'post',
-      memo: 'Operating line draw',
-      entries: [
-        { accountId: 'cash', direction: 'debit', amountCents },
-        { accountId: 'operating_loan', direction: 'credit', amountCents },
-      ],
-    },
-  ]);
+  const posted = applyEffects(
+    state,
+    [
+      {
+        type: 'post',
+        memo: 'Operating line draw',
+        entries: [
+          { accountId: 'cash', direction: 'debit', amountCents },
+          { accountId: 'operating_loan', direction: 'credit', amountCents },
+        ],
+      },
+    ],
+    postingClock,
+  );
   return {
     ...posted,
     finance: {

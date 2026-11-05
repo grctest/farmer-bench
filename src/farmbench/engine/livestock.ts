@@ -1,4 +1,5 @@
 import { isEventActive } from './events.ts';
+import { post } from './ledger.ts';
 
 export interface LivestockGroup {
   readonly id: string;
@@ -90,37 +91,60 @@ export function createLivestockSystem(
         'drought',
         context.completedClock.ticks,
       );
+      let ledger = state.ledger;
+      const livestock = state.livestock.map((herd) => {
+        const animal = animalById.get(herd.speciesId);
+        if (animal === undefined) {
+          throw new TypeError(`unknown livestock species: ${herd.speciesId}`);
+        }
+        const updated = updateLivestock(
+          {
+            ...herd,
+            feedReserveKg: herd.feedReserveKg ?? 0,
+            feedReserveValueCents: herd.feedReserveValueCents ?? 0,
+            waterReserveL: herd.waterReserveL ?? 0,
+            healthPct: herd.healthPct ?? 100,
+            productUnits: herd.productUnits ?? 0,
+            manureKg: herd.manureKg ?? 0,
+          },
+          {
+            feedKgPerHead: animal.daily_feed_kg_per_head / 4,
+            waterLPerHead:
+              (animal.daily_water_l_per_head / 4) * (drought ? 1.5 : 1),
+            mortalityRate:
+              context.completedClock.phase === 'night' ? 0.05 / 365 : 0,
+            productUnitsPerHead: animal.daily_product_units_per_head / 4,
+            manureKgPerHead: animal.daily_manure_kg_per_head / 4,
+          },
+        );
+        const feedConsumedCents =
+          (herd.feedReserveValueCents ?? 0) -
+          (updated.feedReserveValueCents ?? 0);
+        if (feedConsumedCents > 0) {
+          ledger = post(
+            ledger,
+            context.completedClock,
+            `Livestock feed: ${herd.id}`,
+            [
+              {
+                accountId: 'feed',
+                direction: 'debit',
+                amountCents: feedConsumedCents,
+              },
+              {
+                accountId: 'inventory',
+                direction: 'credit',
+                amountCents: feedConsumedCents,
+              },
+            ],
+          );
+        }
+        return { ...herd, ...updated };
+      });
       return {
         ...state,
-        livestock: state.livestock.map((herd) => {
-          const animal = animalById.get(herd.speciesId);
-          if (animal === undefined) {
-            throw new TypeError(`unknown livestock species: ${herd.speciesId}`);
-          }
-          return {
-            ...herd,
-            ...updateLivestock(
-              {
-                ...herd,
-                feedReserveKg: herd.feedReserveKg ?? 0,
-                feedReserveValueCents: herd.feedReserveValueCents ?? 0,
-                waterReserveL: herd.waterReserveL ?? 0,
-                healthPct: herd.healthPct ?? 100,
-                productUnits: herd.productUnits ?? 0,
-                manureKg: herd.manureKg ?? 0,
-              },
-              {
-                feedKgPerHead: animal.daily_feed_kg_per_head / 4,
-                waterLPerHead:
-                  (animal.daily_water_l_per_head / 4) * (drought ? 1.5 : 1),
-                mortalityRate:
-                  context.completedClock.phase === 'night' ? 0.05 : 0,
-                productUnitsPerHead: animal.daily_product_units_per_head / 4,
-                manureKgPerHead: animal.daily_manure_kg_per_head / 4,
-              },
-            ),
-          };
-        }),
+        ledger,
+        livestock,
       };
     },
   };

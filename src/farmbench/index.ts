@@ -450,12 +450,17 @@ export {
   WORK_ORDER_OPERATIONS,
   WORK_ORDER_STATUSES,
 } from './engine/scheduler/work-orders.ts';
-export type { NavBreakdown } from './engine/scoring.ts';
+export type {
+  FarmOutcome,
+  FarmScoreBreakdown,
+  NavBreakdown,
+} from './engine/scoring.ts';
 export {
   bankruptcyReason,
   computeNav,
   forcedLiquidationNav,
   isBankrupt,
+  scoreFarmRun,
 } from './engine/scoring.ts';
 export type { SoilState, SoilUpdate } from './engine/soil.ts';
 export {
@@ -549,7 +554,11 @@ export {
 export type { DispatcherScriptedResult } from './runner/dispatcher-scripted.ts';
 export { runDispatcherNoopYear } from './runner/dispatcher-scripted.ts';
 export type { ScriptedRunResult } from './runner/scripted.ts';
-export { runScriptedCropYear } from './runner/scripted.ts';
+export {
+  runScriptedCropYear,
+  runScriptedFarmYear,
+  runScriptedFarmYears,
+} from './runner/scripted.ts';
 export type {
   FarmBenchEnvironment,
   FarmBenchSettings,

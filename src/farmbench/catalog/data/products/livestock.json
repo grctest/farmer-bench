@@ -3,6 +3,18 @@
   "category": "livestock",
   "products": [
     {
+      "id": "eggs",
+      "name": "Eggs",
+      "category": "livestock",
+      "base_price": { "amount_cents": 320, "unit": "dozen" },
+      "price_index": null,
+      "supplier_id": null,
+      "provenance": {
+        "source": "13 §3b layer baseline and 24 §11 egg price anchor",
+        "confidence": "low"
+      }
+    },
+    {
       "id": "hatchery-chick",
       "name": "Hatchery chick",
       "category": "livestock",

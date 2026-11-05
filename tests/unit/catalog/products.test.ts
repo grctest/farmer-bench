@@ -16,17 +16,27 @@ describe('input product catalog', () => {
       'diesel',
       'feed',
     ]);
-    expect(catalog.products).toHaveLength(12);
+    expect(catalog.products).toHaveLength(14);
     expect(
       [...new Set(catalog.products.map((product) => product.category))].sort(),
     ).toEqual([
       'bee_supply',
+      'feed',
       'fertilizer',
       'fuel',
       'livestock',
       'soil_amendment',
       'utility',
     ]);
+
+    const layerRation = catalog.products.find(
+      (product) => product.id === 'layer-ration',
+    );
+    expect(layerRation?.base_price).toEqual({ amount_cents: 38, unit: 'kg' });
+    expect(layerRation?.supplier_id).toBe('coop_standard');
+
+    const eggs = catalog.products.find((product) => product.id === 'eggs');
+    expect(eggs?.base_price).toEqual({ amount_cents: 320, unit: 'dozen' });
 
     const nitrogen = catalog.products.find(
       (product) => product.id === 'fertilizer-n',

@@ -10,11 +10,16 @@ import { householdDrawCentsPerDay } from '../engine/household-system.ts';
 import {
   bulkDiscountCents,
   inputAvailability,
+  placeInputOrder,
 } from '../engine/input-market.ts';
 import { createInsurancePolicy } from '../engine/insurance-engine.ts';
 import type { WorkerState } from '../engine/labor.ts';
 import { createLeaseAgreement } from '../engine/lease-engine.ts';
-import { post } from '../engine/ledger.ts';
+import {
+  accountBalanceCents,
+  type LedgerEntry,
+  post,
+} from '../engine/ledger.ts';
 import { borrowingBaseCents, covenantBreached } from '../engine/lender.ts';
 import { contractorRate } from '../engine/m7-helpers.ts';
 import {
@@ -561,6 +566,98 @@ function manageLivestock(
     return { state: next, code: 'OK', data: livestock[index] };
   }
 
+  if (action === 'collect') {
+    const animal = context?.catalog?.animals.animals.find(
+      (candidate) => candidate.id === herd.speciesId,
+    );
+    const productId = stringArg(input, 'product');
+    const product = context?.catalog?.products.products.find(
+      (candidate) => candidate.id === productId,
+    );
+    if (animal === undefined || product === undefined) {
+      return {
+        state,
+        code: 'UNKNOWN_ID',
+        data: { herdId, productId },
+      };
+    }
+    if (
+      product.category !== 'livestock' ||
+      !animal.products.includes(productId)
+    ) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          herdId,
+          productId,
+          reason: 'product is not produced by this herd',
+        },
+      };
+    }
+    const stockUnits = Math.floor(herd.productUnits ?? 0);
+    if (stockUnits <= 0) {
+      return {
+        state,
+        code: 'INSUFFICIENT_INVENTORY',
+        data: { herdId, productId },
+      };
+    }
+    const unitsPerPriceUnit =
+      product.id === 'eggs' && product.base_price.unit === 'dozen' ? 12 : 1;
+    const inventoryUnit =
+      unitsPerPriceUnit === 12 ? 'egg' : product.base_price.unit;
+    const valueCents = Math.round(
+      (product.base_price.amount_cents * stockUnits) / unitsPerPriceUnit,
+    );
+    if (!Number.isSafeInteger(valueCents) || valueCents <= 0) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { productId, stockUnits, valueCents },
+      };
+    }
+    const lotId = `LIV-${herd.id}-${state.clock.yearIndex}-${state.clock.day}-${state.clock.phase}-${state.ledger.postings.length + 1}`;
+    const ledger = post(state.ledger, state.clock, `Collect ${productId}`, [
+      { accountId: 'inventory', direction: 'debit', amountCents: valueCents },
+      {
+        accountId: 'livestock_sales',
+        direction: 'credit',
+        amountCents: valueCents,
+      },
+    ]);
+    const livestock = [...state.livestock];
+    livestock[index] = {
+      ...herd,
+      productUnits: (herd.productUnits ?? 0) - stockUnits,
+    };
+    return {
+      state: {
+        ...state,
+        inventory: [
+          ...state.inventory,
+          {
+            id: lotId,
+            productId,
+            quantity: stockUnits,
+            unit: inventoryUnit,
+            valueCents,
+          },
+        ],
+        ledger,
+        livestock,
+      },
+      code: 'OK',
+      data: {
+        lotId,
+        productId,
+        quantity: stockUnits,
+        unit: inventoryUnit,
+        valueCents,
+      },
+    };
+  }
+
   if (action === 'water') {
     const quantityL = numberArg(input, 'quantityL', 0);
     const waterSystem = state.structures.find(
@@ -573,6 +670,7 @@ function manageLivestock(
         data: { prerequisite: 'water_system' },
       };
     }
+
     if (!Number.isSafeInteger(quantityL) || quantityL <= 0) {
       return { state, code: 'VALIDATION_ERROR', data: { quantityL } };
     }
@@ -586,6 +684,145 @@ function manageLivestock(
   }
 
   return { state, code: 'VALIDATION_ERROR', data: { action } };
+}
+
+function sellLivestockProduct(
+  state: FarmState,
+  args: unknown,
+  context?: ToolInvocationContext,
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const productId = stringArg(input, 'product');
+  if (input.priceCents !== undefined) {
+    return {
+      state,
+      code: 'INVALID_SALE',
+      data: {
+        field: 'priceCents',
+        reason: 'product price is catalog-controlled',
+      },
+    };
+  }
+  const product = context?.catalog?.products.products.find(
+    (candidate) => candidate.id === productId,
+  );
+  if (product === undefined || product.category !== 'livestock') {
+    return { state, code: 'UNKNOWN_ID', data: { productId } };
+  }
+  const unitsPerPriceUnit =
+    product.id === 'eggs' && product.base_price.unit === 'dozen' ? 12 : 1;
+  const inventoryUnit =
+    unitsPerPriceUnit === 12 ? 'egg' : product.base_price.unit;
+  const lots = state.inventory.filter(
+    (lot) => lot.productId === productId && lot.unit === inventoryUnit,
+  );
+  const availableQuantity = lots.reduce(
+    (total, lot) => total + lot.quantity,
+    0,
+  );
+  const quantity = numberArg(input, 'qty', numberArg(input, 'quantity', 0));
+  if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+    return { state, code: 'INVALID_SALE', data: { quantity } };
+  }
+  if (quantity > availableQuantity) {
+    return {
+      state,
+      code: 'INSUFFICIENT_INVENTORY',
+      data: { productId, quantity, availableQuantity },
+    };
+  }
+  const revenueCents = Math.round(
+    (product.base_price.amount_cents * quantity) / unitsPerPriceUnit,
+  );
+  if (!Number.isSafeInteger(revenueCents) || revenueCents <= 0) {
+    return {
+      state,
+      code: 'INVALID_SALE',
+      data: { productId, quantity, revenueCents },
+    };
+  }
+
+  let remaining = quantity;
+  let bookValueCents = 0;
+  const inventory = state.inventory.map((lot) => {
+    if (
+      lot.productId !== productId ||
+      lot.unit !== inventoryUnit ||
+      remaining === 0
+    ) {
+      return lot;
+    }
+    const sold = Math.min(lot.quantity, remaining);
+    const valueRemoved =
+      sold === lot.quantity
+        ? lot.valueCents
+        : Math.round((lot.valueCents * sold) / lot.quantity);
+    remaining -= sold;
+    bookValueCents += valueRemoved;
+    return {
+      ...lot,
+      quantity: lot.quantity - sold,
+      valueCents: lot.valueCents - valueRemoved,
+    };
+  });
+  if (remaining !== 0 || !Number.isSafeInteger(bookValueCents)) {
+    return {
+      state,
+      code: 'INSUFFICIENT_INVENTORY',
+      data: { productId, quantity, availableQuantity },
+    };
+  }
+
+  const entries: LedgerEntry[] = [
+    { accountId: 'cash', direction: 'debit', amountCents: revenueCents },
+  ];
+  if (bookValueCents > 0) {
+    entries.push({
+      accountId: 'inventory',
+      direction: 'credit',
+      amountCents: bookValueCents,
+    });
+  }
+  if (revenueCents > bookValueCents) {
+    entries.push({
+      accountId: 'livestock_sales',
+      direction: 'credit',
+      amountCents: revenueCents - bookValueCents,
+    });
+  } else if (bookValueCents > revenueCents) {
+    entries.push({
+      accountId: 'livestock_sales',
+      direction: 'debit',
+      amountCents: bookValueCents - revenueCents,
+    });
+  }
+  const ledger = post(
+    state.ledger,
+    state.clock,
+    `Sell livestock product ${productId}`,
+    entries,
+  );
+  return {
+    state: {
+      ...state,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      inventory,
+      ledger,
+    },
+    code: 'OK',
+    data: {
+      productId,
+      quantitySold: quantity,
+      inventoryUnit,
+      priceCentsPerUnit: product.base_price.amount_cents,
+      priceUnit: product.base_price.unit,
+      revenueCents,
+      bookValueCents,
+    },
+  };
 }
 
 function manageBees(
@@ -1637,38 +1874,40 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = [
     },
   },
   {
+    name: 'order_input',
+    domain: 'inputs',
+    action: 'order_input',
+    phase: 'M/A/E',
+    description: 'Order a catalog-priced input for next-morning delivery.',
+    invoke: (state, args, context) => {
+      const input = asRecord(args);
+      const productId = stringArgAny(input, 'product', 'item');
+      const quantity = numberArg(input, 'quantity', numberArg(input, 'qty', 0));
+      const product = context?.catalog?.products.products.find(
+        (candidate) => candidate.id === productId,
+      );
+      if (product === undefined) {
+        return { state, code: 'UNKNOWN_ID', data: { productId } };
+      }
+      const supplierId =
+        stringArgAny(input, 'supplier', 'supplier_id') || product.supplier_id;
+      const supplier = context?.catalog?.products.supplier_policies.find(
+        (candidate) => candidate.id === supplierId,
+      );
+      if (supplier === undefined) {
+        return { state, code: 'UNKNOWN_ID', data: { supplierId } };
+      }
+      return placeInputOrder(state, product, supplier, quantity);
+    },
+  },
+  {
     name: 'sell_product',
     domain: 'markets',
     action: 'sell_product',
     phase: 'M/A/E',
     description: 'Sell a product.',
-    invoke: (state, args) => {
-      const input = asRecord(args);
-      const product = stringArg(input, 'product');
-      const quantity = numberArg(input, 'qty', 0);
-      const lot = state.inventory.find((item) => item.productId === product);
-      if (lot === undefined || lot.quantity < quantity) {
-        return { state, code: 'INSUFFICIENT_INVENTORY', data: { product } };
-      }
-      const revenue = quantity * numberArg(input, 'priceCents', 0);
-      const inventory = state.inventory.map((item) =>
-        item.id === lot.id
-          ? { ...item, quantity: item.quantity - quantity }
-          : item,
-      );
-      return {
-        state: {
-          ...state,
-          inventory,
-          finance: {
-            ...state.finance,
-            cashCents: state.finance.cashCents + revenue,
-          },
-        },
-        code: 'OK',
-        data: { revenueCents: revenue },
-      };
-    },
+    invoke: (state, args, context) =>
+      sellLivestockProduct(state, args, context),
   },
   {
     name: 'schedule_delivery',

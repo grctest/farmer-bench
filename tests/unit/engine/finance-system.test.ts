@@ -1,0 +1,179 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  createRun,
+  endPhase,
+  type FarmRun,
+} from '../../../src/farmbench/engine/facade.ts';
+import { borrowOperatingLine } from '../../../src/farmbench/engine/finance.ts';
+import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
+import {
+  accountBalanceCents,
+  post,
+} from '../../../src/farmbench/engine/ledger.ts';
+import { bankruptcyReason } from '../../../src/farmbench/engine/scoring.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+
+function withCash(state: FarmState, cashCents: number): FarmState {
+  const reductionCents = state.finance.cashCents - cashCents;
+  const ledger = post(state.ledger, state.clock, 'Test cash reduction', [
+    { accountId: 'utilities', direction: 'debit', amountCents: reductionCents },
+    { accountId: 'cash', direction: 'credit', amountCents: reductionCents },
+  ]);
+  return {
+    ...state,
+    finance: { ...state.finance, cashCents },
+    ledger,
+  };
+}
+
+describe('finance system lease obligations', () => {
+  test('posts each starting lease installment once and renews annually', async () => {
+    let run = await createRun({ seed: 'starting-lease-finance' });
+    const lease = run.state.leases?.agreements[0];
+    if (lease === undefined) {
+      throw new TypeError('canonical starting lease is missing');
+    }
+
+    for (let tick = 0; tick < 4; tick += 1) {
+      run = endPhase(run);
+    }
+    expect(accountBalanceCents(run.state.ledger, 'rent')).toBe(
+      lease.installments[0],
+    );
+
+    for (let tick = 0; tick < 4; tick += 1) {
+      run = endPhase(run);
+    }
+    expect(accountBalanceCents(run.state.ledger, 'rent')).toBe(
+      lease.installments[0],
+    );
+
+    for (let tick = 0; tick < 363 * 4; tick += 1) {
+      run = endPhase(run);
+    }
+    expect(run.state.clock).toEqual({
+      yearIndex: 1,
+      day: 1,
+      phase: 'morning',
+      ticks: 1460,
+    });
+    expect(accountBalanceCents(run.state.ledger, 'rent')).toBe(
+      lease.installments[0] + lease.installments[1],
+    );
+
+    for (let tick = 0; tick < 4; tick += 1) {
+      run = endPhase(run);
+    }
+    expect(accountBalanceCents(run.state.ledger, 'rent')).toBe(
+      lease.installments[0] * 2 + lease.installments[1],
+    );
+  });
+
+  test('does not charge a terminated lease', async () => {
+    const run = await createRun({ seed: 'terminated-lease-finance' });
+    const agreements = run.state.leases?.agreements ?? [];
+    const terminatedRun = {
+      ...run,
+      state: {
+        ...run.state,
+        leases: {
+          agreements: agreements.map((agreement) => ({
+            ...agreement,
+            terminated: true,
+          })),
+        },
+      },
+    };
+
+    let current: FarmRun = terminatedRun;
+    for (let tick = 0; tick < 4; tick += 1) {
+      current = endPhase(current);
+    }
+    expect(accountBalanceCents(current.state.ledger, 'rent')).toBe(0);
+  });
+
+  test('automatically draws available credit to cover a night-time cash deficit', async () => {
+    const run = await createRun({ seed: 'auto-overdraft-available' });
+    const state = withCash(run.state, 5_000);
+    const completedClock = { ...state.clock, day: 2, phase: 'night' as const };
+    const next = createFinanceSystem().run(state, { completedClock });
+
+    expect(next.finance.cashCents).toBeGreaterThanOrEqual(0);
+    expect(next.finance.debtCents).toBeGreaterThan(0);
+    expect(accountBalanceCents(next.ledger, 'operating_loan')).toBe(
+      next.finance.debtCents,
+    );
+    expect(next.ledger.postings.at(-1)).toMatchObject({
+      day: 2,
+      phase: 'night',
+      memo: 'Operating line draw',
+    });
+    assertStateInvariants(next);
+  });
+
+  test('allows negative cash after the operating line is exhausted', async () => {
+    const run = await createRun({ seed: 'auto-overdraft-exhausted' });
+    const borrowed = borrowOperatingLine(
+      run.state,
+      run.state.finance.operatingLineCents,
+    );
+    const state = withCash(borrowed, 5_000);
+    const completedClock = { ...state.clock, day: 2, phase: 'night' as const };
+    const next = createFinanceSystem().run(state, { completedClock });
+
+    expect(next.finance.debtCents).toBeGreaterThanOrEqual(
+      state.finance.operatingLineCents,
+    );
+    expect(next.finance.cashCents).toBeLessThan(0);
+    assertStateInvariants(next);
+  });
+
+  test('requires five consecutive days below the negative-cash threshold', async () => {
+    const run = await createRun({ seed: 'negative-cash-bankruptcy-window' });
+    let state = withCash(run.state, -200_000);
+    state = {
+      ...state,
+      finance: {
+        ...state.finance,
+        debtCents: state.finance.operatingLineCents,
+      },
+    };
+    const financeSystem = createFinanceSystem();
+
+    for (let day = 2; day <= 5; day += 1) {
+      state = financeSystem.run(state, {
+        completedClock: { ...state.clock, day, phase: 'night' },
+      });
+      expect(bankruptcyReason(state)).toBeNull();
+    }
+    state = financeSystem.run(state, {
+      completedClock: { ...state.clock, day: 6, phase: 'night' },
+    });
+
+    expect(state.finance.negativeCashDays).toBe(5);
+    expect(bankruptcyReason(state)).toBe('persistent_negative_cash');
+  });
+
+  test('requires three consecutive insolvent nights', async () => {
+    const run = await createRun({ seed: 'insolvency-bankruptcy-window' });
+    let state = {
+      ...run.state,
+      finance: { ...run.state.finance, debtCents: 100_000_000 },
+    };
+    const financeSystem = createFinanceSystem();
+
+    for (let day = 2; day <= 3; day += 1) {
+      state = financeSystem.run(state, {
+        completedClock: { ...state.clock, day, phase: 'night' },
+      });
+      expect(bankruptcyReason(state)).toBeNull();
+    }
+    state = financeSystem.run(state, {
+      completedClock: { ...state.clock, day: 4, phase: 'night' },
+    });
+
+    expect(state.finance.insolventDays).toBe(3);
+    expect(bankruptcyReason(state)).toBe('insolvent');
+  });
+});

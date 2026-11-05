@@ -78,6 +78,8 @@ export interface FinanceState {
   debtCents: number;
   operatingLineCents: number;
   householdDrawCentsPerMonth: number;
+  negativeCashDays?: number;
+  insolventDays?: number;
 }
 
 export type ObligationKind = 'lease_rent';
@@ -111,6 +113,12 @@ export interface ScheduledItemState {
   dueDay: number;
   kind: string;
   amountCents: number | null;
+  dueYearIndex?: number;
+  productId?: string;
+  quantity?: number;
+  unit?: string;
+  inventoryLotId?: string;
+  supplierId?: string;
 }
 
 export interface EventState {

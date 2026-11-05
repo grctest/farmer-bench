@@ -1,3 +1,7 @@
+import type { InputProduct, InputSupplierPolicy } from '../catalog/products.ts';
+import { accountBalanceCents, post } from './ledger.ts';
+import type { FarmState, ScheduledItemState } from './state/types.ts';
+
 export function inputAvailability(
   stock: number,
   requested: number,
@@ -15,4 +19,205 @@ export function bulkDiscountCents(
 ): number {
   if (quantity < threshold) return 0;
   return Math.round(unitPriceCents * quantity * discountRate);
+}
+
+export function placeInputOrder(
+  state: FarmState,
+  product: InputProduct,
+  supplier: InputSupplierPolicy,
+  quantity: number,
+): {
+  readonly state: FarmState;
+  readonly code: string;
+  readonly data: unknown;
+} {
+  if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { quantity, reason: 'quantity must be a positive safe integer' },
+    };
+  }
+  if (!supplier.product_categories.includes(product.category)) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        supplierId: supplier.id,
+        productId: product.id,
+        reason: 'supplier does not offer this product category',
+      },
+    };
+  }
+  if (supplier.delivery !== 'next_morning') {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        supplierId: supplier.id,
+        delivery: supplier.delivery,
+        reason: 'supplier delivery timing is not supported',
+      },
+    };
+  }
+  if (
+    supplier.pricing_mode !== 'daily_reference' &&
+    supplier.pricing_mode !== 'fixed_published'
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        supplierId: supplier.id,
+        pricingMode: supplier.pricing_mode,
+        reason: 'supplier pricing mode has no deterministic catalog quote',
+      },
+    };
+  }
+
+  const grossCostCents = product.base_price.amount_cents * quantity;
+  if (!Number.isSafeInteger(grossCostCents) || grossCostCents <= 0) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { quantity, unitPriceCents: product.base_price.amount_cents },
+    };
+  }
+  const tier = [...supplier.bulk_discounts]
+    .reverse()
+    .find((discount) => quantity >= discount.minimum_units);
+  const discountCents =
+    tier === undefined
+      ? 0
+      : bulkDiscountCents(
+          product.base_price.amount_cents,
+          quantity,
+          tier.minimum_units,
+          tier.discount_basis_points / 10_000,
+        );
+  const costCents = grossCostCents - discountCents;
+  if (!Number.isSafeInteger(costCents) || costCents <= 0) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { costCents, reason: 'order cost must be positive and safe' },
+    };
+  }
+  if (state.finance.cashCents < costCents) {
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: {
+        requiredCents: costCents,
+        availableCents: state.finance.cashCents,
+      },
+    };
+  }
+
+  const orderId = `PO-${String(state.ledger.postings.length + 1).padStart(6, '0')}`;
+  const inventoryLotId = `L-${orderId}`;
+  const dueYearIndex =
+    state.clock.day === 365 ? state.clock.yearIndex + 1 : state.clock.yearIndex;
+  const dueDay = state.clock.day === 365 ? 1 : state.clock.day + 1;
+  const scheduled: ScheduledItemState = {
+    id: orderId,
+    dueDay,
+    dueYearIndex,
+    kind: 'input_delivery',
+    amountCents: costCents,
+    productId: product.id,
+    quantity,
+    unit: product.base_price.unit,
+    inventoryLotId,
+    supplierId: supplier.id,
+  };
+  const ledger = post(state.ledger, state.clock, `Order input ${product.id}`, [
+    {
+      accountId: 'prepaid_expenses',
+      direction: 'debit',
+      amountCents: costCents,
+    },
+    { accountId: 'cash', direction: 'credit', amountCents: costCents },
+  ]);
+  return {
+    state: {
+      ...state,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      ledger,
+      scheduled: [...state.scheduled, scheduled],
+    },
+    code: 'OK',
+    data: {
+      ...scheduled,
+      costCents,
+      grossCostCents,
+      discountCents,
+      unitPriceCents: product.base_price.amount_cents,
+    },
+  };
+}
+
+export function deliverDueInputOrders(state: FarmState): FarmState {
+  if (state.clock.phase !== 'morning') {
+    return state;
+  }
+  const dueOrders = state.scheduled.filter(
+    (item) =>
+      item.kind === 'input_delivery' &&
+      item.dueYearIndex === state.clock.yearIndex &&
+      item.dueDay === state.clock.day,
+  );
+  let next = state;
+  for (const order of dueOrders) {
+    if (
+      order.amountCents === null ||
+      order.productId === undefined ||
+      order.quantity === undefined ||
+      order.unit === undefined ||
+      order.inventoryLotId === undefined
+    ) {
+      throw new TypeError(`scheduled input delivery ${order.id} is incomplete`);
+    }
+    if (next.inventory.some((lot) => lot.id === order.inventoryLotId)) {
+      throw new TypeError(
+        `input delivery inventory lot already exists: ${order.inventoryLotId}`,
+      );
+    }
+    const ledger = post(
+      next.ledger,
+      next.clock,
+      `Receive input order ${order.id}`,
+      [
+        {
+          accountId: 'inventory',
+          direction: 'debit',
+          amountCents: order.amountCents,
+        },
+        {
+          accountId: 'prepaid_expenses',
+          direction: 'credit',
+          amountCents: order.amountCents,
+        },
+      ],
+    );
+    next = {
+      ...next,
+      inventory: [
+        ...next.inventory,
+        {
+          id: order.inventoryLotId,
+          productId: order.productId,
+          quantity: order.quantity,
+          unit: order.unit,
+          valueCents: order.amountCents,
+        },
+      ],
+      ledger,
+      scheduled: next.scheduled.filter((item) => item.id !== order.id),
+    };
+  }
+  return next;
 }

@@ -39,7 +39,7 @@ export function createLaborSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-LABOUR-MGMT-${clock.day}`,
+              id: `NOTICE-LABOUR-MGMT-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
               phase: clock.phase,
               code: 'LABOUR_MANAGEMENT',
@@ -54,7 +54,7 @@ export function createLaborSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-WELLBEING-${clock.day}`,
+              id: `NOTICE-WELLBEING-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
               phase: clock.phase,
               code: 'WELLBEING_STATUS',
@@ -69,7 +69,7 @@ export function createLaborSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-HOUSEHOLD-LABOUR-${clock.day}`,
+              id: `NOTICE-HOUSEHOLD-LABOUR-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
               phase: clock.phase,
               code: 'HOUSEHOLD_LABOUR',

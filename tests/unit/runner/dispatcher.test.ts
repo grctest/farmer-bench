@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
-import { assertLedgerBalanced } from '../../../src/farmbench/engine/ledger.ts';
+import {
+  accountBalanceCents,
+  assertLedgerBalanced,
+} from '../../../src/farmbench/engine/ledger.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import {
   createSession,
@@ -45,6 +48,10 @@ describe('tool dispatcher', () => {
     expect(session.run.state.clock).toMatchObject({ day: 2, phase: 'morning' });
     expect(session.run.state.clock.ticks - ticksBefore).toBe(4);
     expect(session.run.state.fields[0]?.soil).not.toEqual(soilBefore);
+    expect(
+      accountBalanceCents(session.run.state.ledger, 'storage'),
+    ).toBeGreaterThan(0);
+    assertLedgerBalanced(session.run.state.ledger);
   });
 
   test('registered work-order tools activate and progress an operation', async () => {
@@ -156,6 +163,145 @@ describe('tool dispatcher', () => {
     expect(session.run.state.ledger.postings.at(-1)?.memo).toBe(
       'Spot sale: corn_early',
     );
+  });
+
+  test('input orders are prepaid and delivered next morning across year rollover', async () => {
+    const run = await createRun({ seed: 'tool-input-order-test' });
+    const session = createSession(run);
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: { ...session.run.state.clock, day: 365, phase: 'evening' },
+        livestock: [],
+      },
+    };
+
+    const ordered = await invokeTool(session, 'order_input', {
+      product: 'layer-ration',
+      quantity: 500,
+    });
+    expect(ordered.code).toBe('OK');
+    expect(ordered.data).toMatchObject({
+      costCents: 17_100,
+      dueYearIndex: 1,
+      dueDay: 1,
+      productId: 'layer-ration',
+    });
+    expect(
+      session.run.state.inventory.some((lot) => lot.id.startsWith('L-PO-')),
+    ).toBe(false);
+    const cashAfterOrder = accountBalanceCents(
+      session.run.state.ledger,
+      'cash',
+    );
+    expect(cashAfterOrder).toBe(run.state.finance.cashCents - 17_100);
+
+    const delivered = await invokeTool(session, 'end_day');
+    expect(delivered.code).toBe('OK');
+    expect(session.run.state.clock).toMatchObject({
+      yearIndex: 1,
+      day: 1,
+      phase: 'morning',
+    });
+    expect(session.run.state.inventory.at(-1)).toMatchObject({
+      productId: 'layer-ration',
+      quantity: 500,
+      unit: 'kg',
+      valueCents: 17_100,
+    });
+    expect(session.run.state.scheduled).toHaveLength(0);
+    expect(
+      accountBalanceCents(session.run.state.ledger, 'prepaid_expenses'),
+    ).toBe(0);
+    const receipt = session.run.state.ledger.postings.find((posting) =>
+      posting.memo.startsWith('Receive input order'),
+    );
+    expect(receipt?.entries).toEqual([
+      { accountId: 'inventory', direction: 'debit', amountCents: 17_100 },
+      {
+        accountId: 'prepaid_expenses',
+        direction: 'credit',
+        amountCents: 17_100,
+      },
+    ]);
+    assertLedgerBalanced(session.run.state.ledger);
+  });
+
+  test('input orders reject unsupported delivery and unaffordable quantities', async () => {
+    const run = await createRun({ seed: 'tool-input-order-validation-test' });
+    const session = createSession(run);
+
+    const unsupported = await invokeTool(session, 'order_input', {
+      product: 'layer-ration',
+      quantity: 500,
+      supplier: 'feed_mill',
+    });
+    expect(unsupported.code).toBe('VALIDATION_ERROR');
+
+    const unaffordable = await invokeTool(session, 'order_input', {
+      product: 'layer-ration',
+      quantity: 1_000_000,
+    });
+    expect(unaffordable.code).toBe('INSUFFICIENT_FUNDS');
+    expect(session.run.state.finance.cashCents).toBe(
+      run.state.finance.cashCents,
+    );
+    expect(session.run.state.scheduled).toHaveLength(0);
+    assertLedgerBalanced(session.run.state.ledger);
+  });
+
+  test('livestock products are collected and sold at catalog prices only', async () => {
+    const run = await createRun({ seed: 'tool-livestock-product-test' });
+    const session = createSession(run);
+    const herd = session.run.state.livestock[0];
+    if (herd === undefined) throw new Error('missing starting herd');
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        livestock: [{ ...herd, productUnits: 51.75 }],
+      },
+    };
+
+    const collected = await invokeTool(session, 'manage_livestock', {
+      action: 'collect',
+      herdId: herd.id,
+      product: 'eggs',
+    });
+    expect(collected.code).toBe('OK');
+    expect(session.run.state.inventory.at(-1)).toMatchObject({
+      productId: 'eggs',
+      quantity: 51,
+      unit: 'egg',
+      valueCents: 1_360,
+    });
+    expect(session.run.state.livestock[0]?.productUnits).toBeCloseTo(0.75);
+
+    const rejectedPrice = await invokeTool(session, 'sell_product', {
+      product: 'eggs',
+      qty: 51,
+      priceCents: 1,
+    });
+    expect(rejectedPrice.code).toBe('INVALID_SALE');
+
+    const cashBeforeSale = session.run.state.finance.cashCents;
+    const sold = await invokeTool(session, 'sell_product', {
+      product: 'eggs',
+      qty: 51,
+    });
+    expect(sold.code).toBe('OK');
+    expect(sold.data).toMatchObject({
+      priceCentsPerUnit: 320,
+      priceUnit: 'dozen',
+      revenueCents: 1_360,
+    });
+    expect(session.run.state.finance.cashCents).toBe(cashBeforeSale + 1_360);
+    expect(session.run.state.inventory.at(-1)?.quantity).toBe(0);
+    expect(
+      accountBalanceCents(session.run.state.ledger, 'livestock_sales'),
+    ).toBe(1_360);
+    assertLedgerBalanced(session.run.state.ledger);
   });
 
   test('planting completion establishes a catalog-backed crop stand', async () => {

@@ -6,6 +6,12 @@ import {
   stateHash,
 } from '../../../src/farmbench/engine/facade.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
+import {
+  bankruptcyReason,
+  computeNav,
+  forcedLiquidationNav,
+  scoreFarmRun,
+} from '../../../src/farmbench/engine/scoring.ts';
 
 describe('canonical starting farm', () => {
   test('builds the frozen balance sheet and opening NAV', async () => {
@@ -20,6 +26,9 @@ describe('canonical starting farm', () => {
     expect(run.state.land.parcels[0]?.parcelId).toBe('home_place_40');
     expect(run.state.land.parcels[0]?.acres).toBe(40);
     expect(run.state.land.parcels[0]?.annualRentCents).toBe(900_000);
+    expect(run.state.leases?.agreements).toHaveLength(1);
+    expect(run.state.leases?.agreements[0]?.leaseId).toBe('home_place_40');
+    expect(run.state.obligations).toHaveLength(0);
     expect(run.state.machinery.machines).toHaveLength(10);
     expect(run.state.structures).toHaveLength(6);
     expect(run.state.inventory).toHaveLength(4);
@@ -38,8 +47,9 @@ describe('canonical starting farm', () => {
       },
     ]);
     expect(accountBalanceCents(run.state.ledger, 'cash')).toBe(10_000_000);
+    expect(accountBalanceCents(run.state.ledger, 'inventory')).toBe(308_000);
     expect(accountBalanceCents(run.state.ledger, 'owner_equity')).toBe(
-      10_000_000,
+      10_308_000,
     );
     expect(snapshot(run).navCents).toBe(34_656_000);
   });
@@ -50,6 +60,134 @@ describe('canonical starting farm', () => {
     const right = await createRun({ seed: 'right', catalog });
     expect(stateHash(left.state)).toBe(stateHash(right.state));
     expect(left.catalogHash).toBe(right.catalogHash);
+  });
+
+  test('counts stored livestock feed in NAV and liquidation value', async () => {
+    const run = await createRun({ seed: 'feed-reserve-nav-test' });
+    const herd = run.state.livestock[0];
+    if (herd === undefined) throw new Error('missing starting herd');
+    const state = {
+      ...run.state,
+      livestock: [{ ...herd, feedReserveValueCents: 25_000 }],
+    };
+
+    expect(computeNav(state).inventory).toBe(
+      computeNav(run.state).inventory + 25_000,
+    );
+    expect(computeNav(state).livestock).toBe(computeNav(run.state).livestock);
+    expect(snapshot({ ...run, state }).navCents).toBe(
+      snapshot(run).navCents + 25_000,
+    );
+    expect(forcedLiquidationNav(state)).toBe(
+      forcedLiquidationNav(run.state) + 21_250,
+    );
+  });
+
+  test('includes apiary assets in operating and liquidation NAV', async () => {
+    const run = await createRun({ seed: 'apiary-nav-test' });
+    const state = {
+      ...run.state,
+      apiary: [
+        {
+          colony: {
+            id: 'BEE-001',
+            healthPct: 100,
+            population: 10_000,
+            honeyKg: 0,
+            miteLevel: 0,
+          },
+          valueCents: 20_000,
+        },
+      ],
+    };
+
+    expect(computeNav(state).apiary).toBe(20_000);
+    expect(computeNav(state).total).toBe(computeNav(run.state).total + 20_000);
+    expect(forcedLiquidationNav(state)).toBe(
+      forcedLiquidationNav(run.state) + 17_000,
+    );
+    expect(snapshot({ ...run, state }).navCents).toBe(
+      snapshot(run).navCents + 20_000,
+    );
+  });
+
+  test('applies bankruptcy boundaries only after insolvency or exhausted credit', async () => {
+    const run = await createRun({ seed: 'bankruptcy-boundary-test' });
+    const withFinance = (
+      cashCents: number,
+      debtCents: number,
+      negativeCashDays = 0,
+      insolventDays = 0,
+    ) => ({
+      ...run.state,
+      finance: {
+        ...run.state.finance,
+        cashCents,
+        debtCents,
+        negativeCashDays,
+        insolventDays,
+      },
+    });
+
+    expect(
+      bankruptcyReason(
+        withFinance(-200_000, run.state.finance.operatingLineCents, 5),
+      ),
+    ).toBeNull();
+    expect(
+      bankruptcyReason(
+        withFinance(-200_001, run.state.finance.operatingLineCents, 4),
+      ),
+    ).toBeNull();
+    expect(
+      bankruptcyReason(
+        withFinance(-200_001, run.state.finance.operatingLineCents, 5),
+      ),
+    ).toBe('persistent_negative_cash');
+    expect(bankruptcyReason(withFinance(1, 100_000_000, 0, 2))).toBeNull();
+    expect(bankruptcyReason(withFinance(1, 100_000_000, 0, 3))).toBe(
+      'insolvent',
+    );
+  });
+
+  test('scores opening, continuing, and bankrupt NAV from reconcilable components', async () => {
+    const run = await createRun({ seed: 'score-breakdown-test' });
+    const continuingState = {
+      ...run.state,
+      finance: {
+        ...run.state.finance,
+        cashCents: run.state.finance.cashCents + 100_000,
+      },
+    };
+    const continuing = scoreFarmRun(run.state, continuingState);
+    expect(continuing.opening.total).toBe(computeNav(run.state).total);
+    expect(continuing.terminal.total).toBe(
+      continuing.terminal.cash +
+        continuing.terminal.inventory +
+        continuing.terminal.machinery +
+        continuing.terminal.structures +
+        continuing.terminal.livestock +
+        continuing.terminal.apiary -
+        continuing.terminal.debt,
+    );
+    expect(continuing.profitCents).toBe(100_000);
+    expect(continuing.profitable).toBe(true);
+    expect(continuing.outcome).toBe('completed');
+
+    const insolventState = {
+      ...run.state,
+      finance: {
+        ...run.state.finance,
+        debtCents: 100_000_000,
+        insolventDays: 3,
+      },
+    };
+    const bankrupt = scoreFarmRun(run.state, insolventState);
+    expect(bankrupt.outcome).toBe('bankrupt');
+    expect(bankrupt.terminal.total).toBe(forcedLiquidationNav(insolventState));
+    expect(bankrupt.profitCents).toBe(
+      bankrupt.terminal.total - bankrupt.opening.total,
+    );
   });
 
   test('starts at the first morning of the first crop year', async () => {

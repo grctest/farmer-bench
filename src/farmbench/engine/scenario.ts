@@ -1,5 +1,6 @@
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { initialClock } from './clock.ts';
+import { createLeaseAgreement } from './lease-engine.ts';
 import { createLedgerState, post } from './ledger.ts';
 import { createSoil } from './soil.ts';
 import { assertStateInvariants } from './state/invariants.ts';
@@ -10,7 +11,6 @@ import type {
   InventoryLotState,
   LandParcelState,
   MachineState,
-  ObligationState,
   StructureState,
 } from './state/types.ts';
 
@@ -137,7 +137,11 @@ export function buildStartingState(catalog: LoadedCatalogBundle): FarmState {
       'starting lease rent must split into two equal payments',
     );
   }
-  const leaseInstallmentCents = annualRentCents / 2;
+  const startingLease = createLeaseAgreement({
+    leaseId: lease.id,
+    acres: lease.acres,
+    annualRentCentsPerAcre: lease.annual_rent_cents_per_acre,
+  });
 
   const parcels: LandParcelState[] = [
     {
@@ -158,28 +162,22 @@ export function buildStartingState(catalog: LoadedCatalogBundle): FarmState {
     }),
   );
 
-  const obligations: ObligationState[] = [
-    {
-      id: 'OBL-001',
-      kind: 'lease_rent',
-      dueDay: 1,
-      amountCents: leaseInstallmentCents,
-    },
-    {
-      id: 'OBL-002',
-      kind: 'lease_rent',
-      dueDay: 215,
-      amountCents: leaseInstallmentCents,
-    },
-  ];
-
   const clock = initialClock();
+  const openingInventoryValueCents = INVENTORY.reduce(
+    (total, lot) => total + lot.valueCents,
+    0,
+  );
   const ledger = post(createLedgerState(), clock, 'Opening balance', [
     { accountId: 'cash', direction: 'debit', amountCents: STARTING_CASH_CENTS },
     {
+      accountId: 'inventory',
+      direction: 'debit',
+      amountCents: openingInventoryValueCents,
+    },
+    {
       accountId: 'owner_equity',
       direction: 'credit',
-      amountCents: STARTING_CASH_CENTS,
+      amountCents: STARTING_CASH_CENTS + openingInventoryValueCents,
     },
   ]);
 
@@ -206,7 +204,10 @@ export function buildStartingState(catalog: LoadedCatalogBundle): FarmState {
       debtCents: 0,
       operatingLineCents: OPERATING_LINE_CENTS,
       householdDrawCentsPerMonth: HOUSEHOLD_DRAW_CENTS_PER_MONTH,
+      negativeCashDays: 0,
+      insolventDays: 0,
     },
+    leases: { agreements: [startingLease] },
     land: { parcels },
     fields,
     machinery: { machines },
@@ -215,7 +216,7 @@ export function buildStartingState(catalog: LoadedCatalogBundle): FarmState {
     livestock: LIVESTOCK.map((herd) => ({ ...herd })),
     apiary: [],
     events: [],
-    obligations,
+    obligations: [],
     programs: {
       baseAcres: { corn: 20, soybean: 16, winter_wheat: 4 },
       aph: { corn: 180, soybean: 55, winter_wheat: 65 },
