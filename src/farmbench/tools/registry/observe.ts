@@ -1,6 +1,7 @@
 import { householdDrawCentsPerDay } from '../../engine/household-system.ts';
 import { buildObservation } from '../../engine/observe.ts';
 import { estimatedTaxDue, taxableIncome } from '../../engine/tax.ts';
+import { forecastWeatherWithConfidence } from '../../engine/weather.ts';
 import {
   asRecord,
   numberArg,
@@ -82,6 +83,62 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description: 'Return current notices.',
       invoke: (state) => ({ state, code: 'OK', data: state.notices }),
+    },
+  },
+  {
+    order: 5,
+    tool: {
+      name: 'get_weather_forecast',
+      domain: 'observe',
+      action: 'get_weather_forecast',
+      phase: '*',
+      description:
+        'Return daily forecasts and approximate central 80% confidence bands for up to seven days.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const days = input.days;
+        if (
+          typeof days !== 'number' ||
+          !Number.isSafeInteger(days) ||
+          days < 1 ||
+          days > 7
+        ) {
+          return {
+            state,
+            code: 'INVALID_FORECAST_WINDOW',
+            data: { days, minimum: 1, maximum: 7 },
+          };
+        }
+        const seed = context?.seed;
+        if (seed === undefined) {
+          return {
+            state,
+            code: 'WEATHER_SEED_UNAVAILABLE',
+            data: { message: 'A run seed is required to generate a forecast.' },
+          };
+        }
+        const availableDays = Math.min(days, 365 - state.clock.day);
+        const forecasts = Array.from({ length: availableDays }, (_, index) => {
+          const horizonDays = index + 1;
+          const targetDay = state.clock.day + horizonDays;
+          return forecastWeatherWithConfidence(
+            seed,
+            targetDay,
+            horizonDays,
+            state.clock.day,
+          );
+        });
+        return {
+          state,
+          code: 'OK',
+          data: {
+            issuedDay: state.clock.day,
+            requestedDays: days,
+            availableDays,
+            forecasts,
+          },
+        };
+      },
     },
   },
   {

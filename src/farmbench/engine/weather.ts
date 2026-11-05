@@ -11,6 +11,28 @@ export interface DailyWeather {
   readonly windMs: number;
 }
 
+export interface ForecastInterval {
+  readonly p10: number;
+  readonly p50: number;
+  readonly p90: number;
+}
+
+export interface WeatherForecast {
+  readonly targetDay: number;
+  readonly horizonDays: number;
+  readonly point: DailyWeather;
+  readonly confidence: {
+    readonly tMinC: ForecastInterval;
+    readonly tMaxC: ForecastInterval;
+    readonly precipMm: ForecastInterval;
+    readonly et0Mm: ForecastInterval;
+    readonly solarMj: ForecastInterval;
+    readonly windMs: ForecastInterval;
+  };
+}
+
+const CENTRAL_80_Z = 1.2815515655446004;
+
 const MONTHLY_NORMALS: readonly {
   tMin: number;
   tMax: number;
@@ -30,6 +52,12 @@ const MONTHLY_NORMALS: readonly {
   { tMin: -6, tMax: 3, precip: 30 },
 ];
 
+const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const RAIN_INTENSITY_MEAN = 1.28;
+const RAIN_SCORE_THRESHOLD = 0.2533471031357997;
+const TEMPERATURE_PERSISTENCE = 0.65;
+const TEMPERATURE_PERSISTENCE_DAYS = 5;
+
 export function weatherMonthForRunDay(day: number): number {
   return calendarDateFromRunDay(day).month;
 }
@@ -41,18 +69,27 @@ export function dailyWeather(seed: string, day: number): DailyWeather {
   }
   const month = weatherMonthForRunDay(day);
   const normal = MONTHLY_NORMALS[month - 1];
-  if (normal === undefined) throw new RangeError('invalid month');
+  const daysInMonth = DAYS_IN_MONTH[month - 1];
+  if (normal === undefined || daysInMonth === undefined) {
+    throw new RangeError('invalid month');
+  }
   const u1 = uniform(seed, 'weather', day, 'day', 0);
   const u2 = uniform(seed, 'weather', day, 'day', 1);
   const u3 = uniform(seed, 'weather', day, 'day', 2);
+  const u4 = uniform(seed, 'weather', day, 'day', 3);
   const tMean = (normal.tMin + normal.tMax) / 2;
-  const swing = (normal.tMax - normal.tMin) / 2;
-  const tMaxC = tMean + swing * (0.6 + 0.4 * u1) - 3 * u2;
-  const tMinC = tMean - swing * (0.6 + 0.4 * u3);
-  const precipMm = Math.max(0, (normal.precip / 30) * (u2 > 0.6 ? 4 * u2 : 0));
+  const commonTemperatureOffset = persistentTemperatureOffset(seed, day, u4);
+  const tMaxC = normal.tMax + commonTemperatureOffset + (u1 - 0.5) * 2;
+  const tMinC = normal.tMin + commonTemperatureOffset + (u3 - 0.5) * 2;
+  const isWet =
+    persistentNormal(seed, day, 'rain-occurrence') > RAIN_SCORE_THRESHOLD;
+  const rainIntensity = isWet
+    ? (4 * (0.6 + 0.4 * u2)) / RAIN_INTENSITY_MEAN
+    : 0;
+  const precipMm = (normal.precip / daysInMonth) * rainIntensity;
   const et0Mm = Math.max(0.5, (tMean + 10) / 5 + 0.5 * u1);
   const solarMj = Math.max(2, 8 + 12 * Math.sin((day / 365) * Math.PI));
-  const windMs = 2 + 3 * uniform(seed, 'weather', day, 'day', 3);
+  const windMs = 2 + 3 * uniform(seed, 'weather', day, 'day', 4);
   return {
     day,
     tMinC: Math.round(tMinC * 10) / 10,
@@ -90,7 +127,7 @@ export function forecastWeather(
     throw new RangeError('issuedDay must match targetDay and horizonDays');
   }
   const truth = dailyWeather(seed, targetDay);
-  const errorScale = 0.05 + 0.12 * horizonDays;
+  const errorScale = forecastErrorScale(horizonDays);
   const tNoise =
     normal(seed, 'weather', issuedDay, `forecast-${targetDay}`, 0) *
     errorScale *
@@ -107,6 +144,31 @@ export function forecastWeather(
     et0Mm: Math.max(0.1, Math.round((truth.et0Mm + tNoise * 0.2) * 10) / 10),
     solarMj: Math.max(1, Math.round((truth.solarMj + tNoise * 0.3) * 10) / 10),
     windMs: Math.max(0, Math.round((truth.windMs + tNoise * 0.1) * 10) / 10),
+  };
+}
+
+/** Returns the point forecast and approximate central 80% error bands. */
+export function forecastWeatherWithConfidence(
+  seed: string,
+  targetDay: number,
+  horizonDays: number,
+  issuedDay: number = targetDay - horizonDays,
+): WeatherForecast {
+  const point = forecastWeather(seed, targetDay, horizonDays, issuedDay);
+  const temperatureSd = forecastErrorScale(horizonDays) * 5;
+  const precipitationSd = forecastErrorScale(horizonDays) * 20;
+  return {
+    targetDay,
+    horizonDays,
+    point,
+    confidence: {
+      tMinC: forecastInterval(point.tMinC, temperatureSd),
+      tMaxC: forecastInterval(point.tMaxC, temperatureSd),
+      precipMm: forecastInterval(point.precipMm, precipitationSd, 0),
+      et0Mm: forecastInterval(point.et0Mm, temperatureSd * 0.2, 0.1),
+      solarMj: forecastInterval(point.solarMj, temperatureSd * 0.3, 1),
+      windMs: forecastInterval(point.windMs, temperatureSd * 0.1, 0),
+    },
   };
 }
 
@@ -146,4 +208,62 @@ export function weatherYear(seed: string): DailyWeather[] {
     out.push(dailyWeather(seed, day));
   }
   return out;
+}
+
+function forecastErrorScale(horizonDays: number): number {
+  return 0.05 + 0.12 * horizonDays;
+}
+
+function forecastInterval(
+  median: number,
+  standardDeviation: number,
+  minimum = Number.NEGATIVE_INFINITY,
+): ForecastInterval {
+  const halfWidth = CENTRAL_80_Z * standardDeviation;
+  const round = (value: number) => Math.round(value * 10) / 10;
+  return {
+    p10: Math.max(minimum, round(median - halfWidth)),
+    p50: median,
+    p90: round(median + halfWidth),
+  };
+}
+
+function persistentTemperatureOffset(
+  seed: string,
+  day: number,
+  currentInnovation: number,
+): number {
+  let weightedOffset = 0;
+  let weightSquared = 0;
+  let weight = 1;
+  for (
+    let offset = 0;
+    offset < TEMPERATURE_PERSISTENCE_DAYS && day - offset >= 1;
+    offset += 1
+  ) {
+    const innovation =
+      offset === 0
+        ? currentInnovation
+        : uniform(seed, 'weather', day - offset, 'day', 3);
+    weightedOffset += weight * (innovation - 0.5) * 4;
+    weightSquared += weight ** 2;
+    weight *= TEMPERATURE_PERSISTENCE;
+  }
+  return weightedOffset / Math.sqrt(weightSquared);
+}
+
+function persistentNormal(seed: string, day: number, phase: string): number {
+  let weightedValue = 0;
+  let weightSquared = 0;
+  let weight = 1;
+  for (
+    let offset = 0;
+    offset < TEMPERATURE_PERSISTENCE_DAYS && day - offset >= 1;
+    offset += 1
+  ) {
+    weightedValue += weight * normal(seed, 'weather', day - offset, phase, 0);
+    weightSquared += weight ** 2;
+    weight *= TEMPERATURE_PERSISTENCE;
+  }
+  return weightedValue / Math.sqrt(weightSquared);
 }

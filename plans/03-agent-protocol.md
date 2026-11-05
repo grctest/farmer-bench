@@ -203,7 +203,7 @@ Eligibility is a deterministic function of public run state and published prereq
 | 1 | `get_farm_overview` | One-page: date, cash, acreage, herd totals, crop totals, alerts count | — |
 | 2 | `get_financial_report` | P&L for **any window**: `days=N` (trailing) or `from_day`/`to_day`, or `monthly=true` (full-year monthly summaries) | `days?`, `from_day?`, `to_day?`, `monthly?`, `category?` |
 | 3 | `get_ledger` | Full-year transaction list — arbitrary range, filters, cursor pagination | `from_day?`, `to_day?`, `category?`, `cursor?`, `limit?` |
-| 4 | `get_weather_forecast` | Daily forecast with confidence | `days` (≤7) |
+| 4 | `get_weather_forecast` | Daily forecast with approximate confidence bands, within the current crop year | `days` (1–7) |
 | 5 | `get_field_status` | Stage, moisture, trafficable, pest/weed/disease (last-scouted + age), work orders on field | `field_id?` |
 | 6 | `get_soil_report` | N-P-K, pH, OM, erosion, compaction, seedbank | `field_id` |
 | 7 | `get_crop_guide` | Reference bulletin: stages, GDD, water sensitivity, planting windows, replacement rates | `crop` |

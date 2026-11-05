@@ -223,6 +223,7 @@ export async function invokeTool(
   const result = tool.invoke(session.run.state, args, {
     catalog: session.run.catalog,
     capacityResources: session.capacityResources,
+    seed: session.run.seed,
   });
   let nextState = result.state;
   if (

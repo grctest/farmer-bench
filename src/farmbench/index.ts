@@ -226,8 +226,10 @@ export { filingPenaltyCents } from './engine/compliance.ts';
 export { coopEquityValueCents } from './engine/coop.ts';
 export { creditDecision } from './engine/credit.ts';
 export { applyCropWorkOrderCompletion } from './engine/crop-operations.ts';
+export type { DryingEstimate } from './engine/drying.ts';
 export {
   dryingCostCents,
+  estimateDrying,
   safeStorageMoisture,
   wetBinSpoilageBu,
 } from './engine/drying.ts';

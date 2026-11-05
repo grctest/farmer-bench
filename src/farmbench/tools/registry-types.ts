@@ -11,6 +11,7 @@ export interface ToolInvocationResult {
 export interface ToolInvocationContext {
   readonly catalog?: LoadedCatalogBundle;
   readonly capacityResources?: CapacityResources;
+  readonly seed?: string;
 }
 
 export interface ToolDefinition {

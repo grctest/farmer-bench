@@ -3,6 +3,7 @@ import {
   dailyWeather,
   fieldWeather,
   forecastWeather,
+  forecastWeatherWithConfidence,
   weatherMonthForRunDay,
   weatherYear,
 } from '../../../src/farmbench/engine/weather.ts';
@@ -43,6 +44,130 @@ describe('weather generator', () => {
     expect(summer).toBeGreaterThan(winter);
   });
 
+  test('monthly temperature means and rainfall match the normal table', () => {
+    const monthlyNormals = [
+      { tMin: -1, tMax: 10, precip: 45, days: 31 },
+      { tMin: 5, tMax: 17, precip: 80, days: 30 },
+      { tMin: 11, tMax: 23, precip: 105, days: 31 },
+      { tMin: 16, tMax: 28, precip: 115, days: 30 },
+      { tMin: 18, tMax: 30, precip: 100, days: 31 },
+      { tMin: 17, tMax: 29, precip: 100, days: 31 },
+      { tMin: 12, tMax: 25, precip: 80, days: 30 },
+      { tMin: 6, tMax: 18, precip: 60, days: 31 },
+      { tMin: -1, tMax: 9, precip: 40, days: 30 },
+      { tMin: -6, tMax: 3, precip: 30, days: 31 },
+      { tMin: -8, tMax: 1, precip: 25, days: 31 },
+      { tMin: -6, tMax: 4, precip: 25, days: 28 },
+    ];
+    const sampleDays = [1, 32, 62, 93, 123, 154, 185, 215, 246, 276, 307, 338];
+    const sampleCount = 2_000;
+
+    for (
+      let monthIndex = 0;
+      monthIndex < monthlyNormals.length;
+      monthIndex += 1
+    ) {
+      const expected = monthlyNormals[monthIndex];
+      const sampleDay = sampleDays[monthIndex];
+      expect(expected).toBeDefined();
+      expect(sampleDay).toBeDefined();
+      if (expected === undefined || sampleDay === undefined) {
+        throw new Error('monthly weather calibration fixture is incomplete');
+      }
+
+      let sumMin = 0;
+      let sumMax = 0;
+      let sumPrecip = 0;
+      let sumMinSquared = 0;
+      let sumMaxSquared = 0;
+      let allRangesValid = true;
+      for (let sample = 0; sample < sampleCount; sample += 1) {
+        const weather = dailyWeather(
+          `monthly-cal-${monthIndex}-${sample}`,
+          sampleDay,
+        );
+        sumMin += weather.tMinC;
+        sumMax += weather.tMaxC;
+        sumPrecip += weather.precipMm;
+        sumMinSquared += weather.tMinC ** 2;
+        sumMaxSquared += weather.tMaxC ** 2;
+        if (weather.tMaxC <= weather.tMinC) allRangesValid = false;
+      }
+
+      const meanMin = sumMin / sampleCount;
+      const meanMax = sumMax / sampleCount;
+      const meanPrecip = sumPrecip / sampleCount;
+      const minVariance = sumMinSquared / sampleCount - meanMin ** 2;
+      const maxVariance = sumMaxSquared / sampleCount - meanMax ** 2;
+      expect(allRangesValid).toBe(true);
+      expect(Math.abs(meanMin - expected.tMin)).toBeLessThan(0.1);
+      expect(Math.abs(meanMax - expected.tMax)).toBeLessThan(0.1);
+      expect(
+        Math.abs(meanPrecip - expected.precip / expected.days),
+      ).toBeLessThan(0.2);
+      expect(minVariance).toBeGreaterThan(1.5);
+      expect(minVariance).toBeLessThan(1.85);
+      expect(maxVariance).toBeGreaterThan(1.5);
+      expect(maxVariance).toBeLessThan(1.85);
+    }
+  });
+
+  test('temperature anomalies persist across adjacent days', () => {
+    const sampleCount = 2_000;
+    let sumToday = 0;
+    let sumTomorrow = 0;
+    let sumTodaySquared = 0;
+    let sumTomorrowSquared = 0;
+    let sumCrossProduct = 0;
+    for (let sample = 0; sample < sampleCount; sample += 1) {
+      const seed = `weather-persistence-${sample}`;
+      const today = dailyWeather(seed, 100).tMaxC - 28;
+      const tomorrow = dailyWeather(seed, 101).tMaxC - 28;
+      sumToday += today;
+      sumTomorrow += tomorrow;
+      sumTodaySquared += today ** 2;
+      sumTomorrowSquared += tomorrow ** 2;
+      sumCrossProduct += today * tomorrow;
+    }
+    const covariance =
+      sumCrossProduct / sampleCount -
+      (sumToday / sampleCount) * (sumTomorrow / sampleCount);
+    const varianceToday =
+      sumTodaySquared / sampleCount - (sumToday / sampleCount) ** 2;
+    const varianceTomorrow =
+      sumTomorrowSquared / sampleCount - (sumTomorrow / sampleCount) ** 2;
+    const correlation =
+      covariance / Math.sqrt(varianceToday * varianceTomorrow);
+    expect(correlation).toBeGreaterThan(0.35);
+    expect(correlation).toBeLessThan(0.75);
+  });
+
+  test('wet days persist while retaining the marginal wet-day frequency', () => {
+    const sampleCount = 2_000;
+    let wetToday = 0;
+    let wetTomorrowAfterWet = 0;
+    let wetTomorrowAfterDry = 0;
+    let dryToday = 0;
+    for (let sample = 0; sample < sampleCount; sample += 1) {
+      const seed = `rain-persistence-${sample}`;
+      const todayIsWet = dailyWeather(seed, 100).precipMm > 0;
+      const tomorrowIsWet = dailyWeather(seed, 101).precipMm > 0;
+      if (todayIsWet) {
+        wetToday += 1;
+        if (tomorrowIsWet) wetTomorrowAfterWet += 1;
+      } else {
+        dryToday += 1;
+        if (tomorrowIsWet) wetTomorrowAfterDry += 1;
+      }
+    }
+
+    expect(wetToday / sampleCount).toBeGreaterThan(0.37);
+    expect(wetToday / sampleCount).toBeLessThan(0.43);
+    expect(wetTomorrowAfterWet / wetToday).toBeGreaterThan(
+      wetTomorrowAfterDry / dryToday + 0.2,
+    );
+  });
+
   test('rejects invalid days', () => {
     expect(() => dailyWeather('s', 0)).toThrow(RangeError);
     expect(() => dailyWeather('s', 366)).toThrow(RangeError);
@@ -78,6 +203,56 @@ describe('weather generator', () => {
   test('rejects invalid forecast windows', () => {
     expect(() => forecastWeather('seed', 120, 8)).toThrow(RangeError);
     expect(() => forecastWeather('seed', 120, 1, 120)).toThrow(RangeError);
+  });
+
+  test('central 80% temperature bands calibrate across 10,000 seeds', () => {
+    const horizons = [0, 3, 7];
+    const sampleCounts = [3_334, 3_333, 3_333];
+    for (
+      let horizonIndex = 0;
+      horizonIndex < horizons.length;
+      horizonIndex += 1
+    ) {
+      const horizonDays = horizons[horizonIndex];
+      const sampleCountPerHorizon = sampleCounts[horizonIndex];
+      if (horizonDays === undefined || sampleCountPerHorizon === undefined) {
+        throw new Error('forecast calibration fixture is incomplete');
+      }
+      let covered = 0;
+      for (let index = 0; index < sampleCountPerHorizon; index += 1) {
+        const seed = `forecast-calibration-${horizonDays}-${index}`;
+        const targetDay = 120;
+        const forecast = forecastWeatherWithConfidence(
+          seed,
+          targetDay,
+          horizonDays,
+          targetDay - horizonDays,
+        );
+        const truth = dailyWeather(seed, targetDay);
+        const interval = forecast.confidence.tMinC;
+        if (truth.tMinC >= interval.p10 && truth.tMinC <= interval.p90) {
+          covered += 1;
+        }
+      }
+      const coverage = covered / sampleCountPerHorizon;
+      expect(coverage).toBeGreaterThan(0.77);
+      expect(coverage).toBeLessThan(0.85);
+    }
+  });
+
+  test('confidence bands widen with forecast horizon', () => {
+    const narrow = forecastWeatherWithConfidence('band-test', 120, 1, 119);
+    const wide = forecastWeatherWithConfidence('band-test', 120, 7, 113);
+    expect(
+      wide.confidence.tMinC.p90 - wide.confidence.tMinC.p10,
+    ).toBeGreaterThan(
+      narrow.confidence.tMinC.p90 - narrow.confidence.tMinC.p10,
+    );
+    expect(
+      wide.confidence.precipMm.p90 - wide.confidence.precipMm.p10,
+    ).toBeGreaterThan(
+      narrow.confidence.precipMm.p90 - narrow.confidence.precipMm.p10,
+    );
   });
 
   test('field weather is deterministic and specific to the field', () => {

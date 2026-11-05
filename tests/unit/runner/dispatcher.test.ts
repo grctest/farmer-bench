@@ -23,6 +23,100 @@ describe('tool dispatcher', () => {
     expect(session.run.state.clock.phase).toBe('afternoon');
   });
 
+  test('weather forecast tool returns seeded future estimates and confidence', async () => {
+    const run = await createRun({ seed: 'weather-forecast-tool-test' });
+    const session = createSession(run);
+    const result = await invokeTool(session, 'get_weather_forecast', {
+      days: 3,
+    });
+
+    expect(result.code).toBe('OK');
+    expect(result.data).toMatchObject({
+      issuedDay: 1,
+      requestedDays: 3,
+      availableDays: 3,
+    });
+    const forecasts = (
+      result.data as { forecasts: Array<Record<string, unknown>> }
+    ).forecasts;
+    expect(forecasts).toHaveLength(3);
+    expect(forecasts[0]).toMatchObject({
+      targetDay: 2,
+      horizonDays: 1,
+      confidence: {
+        tMinC: {
+          p10: expect.any(Number),
+          p50: expect.any(Number),
+          p90: expect.any(Number),
+        },
+        precipMm: {
+          p10: expect.any(Number),
+          p50: expect.any(Number),
+          p90: expect.any(Number),
+        },
+      },
+    });
+    expect(
+      (await invokeTool(session, 'get_weather_forecast', { days: 8 })).code,
+    ).toBe('INVALID_FORECAST_WINDOW');
+  });
+
+  test('manage_storage reports dry-matter shrink without changing inventory', async () => {
+    const run = await createRun({ seed: 'storage-drying-test' });
+    const session = createSession(run);
+    const inventoryBefore = session.run.state.inventory;
+    const result = await invokeTool(session, 'manage_storage', {
+      bushels: 100,
+      moisturePct: 20,
+      maxMoisturePct: 15,
+      rateCentsPerBu: 8,
+    });
+
+    expect(result.code).toBe('UNSAFE_STORAGE');
+    expect(result.data).toMatchObject({
+      dryingCostCents: 800,
+      moisturePointsRemoved: 5,
+      targetMoisturePct: 15,
+      dryingHours: 0.2,
+      fuelGallons: 10,
+      safe: false,
+    });
+    expect(result.data).toMatchObject({
+      driedBushels: expect.closeTo(80 / 0.85, 10),
+      shrinkBushels: expect.closeTo(100 - 80 / 0.85, 10),
+    });
+    expect(session.run.state.inventory).toBe(inventoryBefore);
+  });
+
+  test('manage_storage reports capacity shortfall for a load that will not fit', async () => {
+    const run = await createRun({ seed: 'storage-capacity-test' });
+    const session = createSession(run);
+    const capacityBu = session.run.state.structures
+      .filter((structure) => structure.capacityUnit === 'bu')
+      .reduce((total, structure) => total + structure.capacity, 0);
+    const storedGrainBu = session.run.state.inventory
+      .filter((lot) => lot.unit === 'bu')
+      .reduce((total, lot) => total + lot.quantity, 0);
+    const availableStorageBu = Math.max(0, capacityBu - storedGrainBu);
+
+    const result = await invokeTool(session, 'manage_storage', {
+      bushels: availableStorageBu + 250,
+      moisturePct: 15,
+      maxMoisturePct: 15,
+    });
+
+    expect(result.code).toBe('UNSAFE_STORAGE');
+    expect(result.data).toMatchObject({
+      bushelStorageCapacityBu: capacityBu,
+      storedGrainBu,
+      availableStorageBu,
+      capacityShortfallBu: 250,
+      moistureSafe: true,
+      fitsStorage: false,
+      safe: false,
+    });
+  });
+
   test('idempotent call ids return the same result', async () => {
     const run = await createRun({ seed: 'idempotent-test' });
     const session = createSession(run);

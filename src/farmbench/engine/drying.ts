@@ -3,18 +3,93 @@ export interface DryerState {
   readonly fuelLitresPerBu: number;
 }
 
+export interface DryingEstimate {
+  readonly inputQuantityBu: number;
+  readonly outputQuantityBu: number;
+  readonly shrinkBushels: number;
+  readonly moisturePointsRemoved: number;
+  readonly initialMoisturePct: number;
+  readonly targetMoisturePct: number;
+  readonly dryingCostCents: number;
+  readonly dryingHours: number;
+  readonly fuelGallons: number;
+}
+
+const PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR = 500;
+const PROVISIONAL_FUEL_GALLONS_PER_BU_PER_POINT = 0.02;
+
 export function dryingCostCents(
   wetBushels: number,
   rateCentsPerBu: number,
 ): number {
-  return Math.max(0, Math.round(wetBushels * rateCentsPerBu));
+  if (!Number.isFinite(wetBushels) || wetBushels < 0) {
+    throw new RangeError('wet bushels must be finite and non-negative');
+  }
+  assertDryingRate(rateCentsPerBu);
+  const cost = Math.round(wetBushels * rateCentsPerBu);
+  if (!Number.isSafeInteger(cost)) {
+    throw new RangeError('drying cost exceeds safe cents');
+  }
+  return cost;
 }
 
 export function safeStorageMoisture(
   moisturePct: number,
   maxMoisturePct: number,
 ): boolean {
+  assertPercentage(moisturePct, 'moisture');
+  assertPercentage(maxMoisturePct, 'maximum moisture');
   return moisturePct <= maxMoisturePct;
+}
+
+/** Estimates dry-matter-preserving shrink and cost for drying a grain lot. */
+export function estimateDrying(
+  quantityBu: number,
+  moisturePct: number,
+  targetMoisturePct: number,
+  rateCentsPerBu: number,
+): DryingEstimate {
+  if (!Number.isFinite(quantityBu) || quantityBu < 0) {
+    throw new RangeError('grain quantity must be finite and non-negative');
+  }
+  assertPercentage(moisturePct, 'initial moisture');
+  assertPercentage(targetMoisturePct, 'target moisture');
+  assertDryingRate(rateCentsPerBu);
+
+  const needsDrying = moisturePct > targetMoisturePct;
+  const moisturePointsRemoved = needsDrying
+    ? moisturePct - targetMoisturePct
+    : 0;
+  const outputQuantityBu = needsDrying
+    ? (quantityBu * (100 - moisturePct)) / (100 - targetMoisturePct)
+    : quantityBu;
+  const dryingHours = needsDrying
+    ? quantityBu / PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR
+    : 0;
+  const fuelGallons = needsDrying
+    ? quantityBu *
+      moisturePointsRemoved *
+      PROVISIONAL_FUEL_GALLONS_PER_BU_PER_POINT
+    : 0;
+  if (!Number.isFinite(outputQuantityBu)) {
+    throw new RangeError('dried grain quantity must be finite');
+  }
+  if (!Number.isFinite(dryingHours) || !Number.isFinite(fuelGallons)) {
+    throw new RangeError('drying time and fuel estimates must be finite');
+  }
+  return {
+    inputQuantityBu: quantityBu,
+    outputQuantityBu,
+    shrinkBushels: quantityBu - outputQuantityBu,
+    moisturePointsRemoved,
+    initialMoisturePct: moisturePct,
+    targetMoisturePct: needsDrying ? targetMoisturePct : moisturePct,
+    dryingCostCents: needsDrying
+      ? dryingCostCents(quantityBu, rateCentsPerBu)
+      : 0,
+    dryingHours,
+    fuelGallons,
+  };
 }
 
 export function wetBinSpoilageBu(
@@ -22,8 +97,36 @@ export function wetBinSpoilageBu(
   hours: number,
   spoilageRatePerHour: number,
 ): number {
-  return Math.max(
-    0,
-    Math.round(quantityBu * (1 - (1 - spoilageRatePerHour) ** hours)),
+  if (!Number.isFinite(quantityBu) || quantityBu < 0) {
+    throw new RangeError('grain quantity must be finite and non-negative');
+  }
+  if (!Number.isFinite(hours) || hours < 0) {
+    throw new RangeError('wet-bin hours must be finite and non-negative');
+  }
+  if (
+    !Number.isFinite(spoilageRatePerHour) ||
+    spoilageRatePerHour < 0 ||
+    spoilageRatePerHour > 1
+  ) {
+    throw new RangeError('spoilage rate must be between 0 and 1');
+  }
+  const spoiled = Math.round(
+    quantityBu * (1 - (1 - spoilageRatePerHour) ** hours),
   );
+  if (!Number.isSafeInteger(spoiled)) {
+    throw new RangeError('spoiled quantity exceeds the safe integer range');
+  }
+  return Math.max(0, spoiled);
+}
+
+function assertPercentage(value: number, label: string): void {
+  if (!Number.isFinite(value) || value < 0 || value > 100) {
+    throw new RangeError(`${label} must be between 0 and 100`);
+  }
+}
+
+function assertDryingRate(rateCentsPerBu: number): void {
+  if (!Number.isSafeInteger(rateCentsPerBu) || rateCentsPerBu < 0) {
+    throw new RangeError('drying rate must be non-negative whole cents');
+  }
 }
