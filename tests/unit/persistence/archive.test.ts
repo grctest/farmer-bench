@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import {
   buildRunArchive,
   verifyRunArchive,
+  verifyRunArchiveManifest,
+  writeRunArchiveManifest,
 } from '../../../src/farmbench/persistence/archive.ts';
 
 describe('run archive', () => {
@@ -17,9 +19,23 @@ describe('run archive', () => {
       const archive = await buildRunArchive(dir, 'run-1');
       expect(archive.entries).toHaveLength(2);
       expect(await verifyRunArchive(dir, archive)).toBe(true);
+      await writeRunArchiveManifest(dir, 'run-1');
+      expect(await verifyRunArchiveManifest(dir, 'run-1')).toBe(true);
+
+      const alteredEntry = {
+        ...archive,
+        entries: archive.entries.map((entry, index) =>
+          index === 0 ? { ...entry, size: entry.size + 1 } : entry,
+        ),
+      };
+      expect(await verifyRunArchive(dir, alteredEntry)).toBe(false);
+      expect(
+        await verifyRunArchive(dir, { ...archive, runId: 'other-run' }),
+      ).toBe(false);
 
       writeFileSync(join(dir, 'a.txt'), 'tampered');
       expect(await verifyRunArchive(dir, archive)).toBe(false);
+      expect(await verifyRunArchiveManifest(dir, 'run-1')).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

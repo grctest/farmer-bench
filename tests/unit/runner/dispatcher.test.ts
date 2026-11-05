@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
 import {
   accountBalanceCents,
@@ -6,9 +9,11 @@ import {
   post,
 } from '../../../src/farmbench/engine/ledger.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
+import { openRunStore } from '../../../src/farmbench/persistence/run-store.ts';
 import {
   availableTools,
   createSession,
+  invokeBatch,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
@@ -21,6 +26,67 @@ describe('tool dispatcher', () => {
     const phase = await invokeTool(session, 'end_phase');
     expect(phase.code).toBe('OK');
     expect(session.run.state.clock.phase).toBe('afternoon');
+  });
+
+  test('persists every phase resolved by end_phase and end_day', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'farmbench-dispatch-persist-'));
+    const run = await createRun({ seed: 'dispatcher-persistence-test' });
+    const store = openRunStore(join(dir, 'run.sqlite'));
+    try {
+      store.createRun(
+        {
+          runId: 'dispatcher-run',
+          seed: run.seed,
+          catalogHash: run.catalogHash,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'running',
+        },
+        run.state,
+      );
+      const session = createSession(run, undefined, {
+        runId: 'dispatcher-run',
+        store,
+      });
+
+      expect((await invokeTool(session, 'end_phase')).code).toBe('OK');
+      expect((await invokeTool(session, 'end_day')).code).toBe('OK');
+      expect(session.run.state.clock).toMatchObject({
+        day: 2,
+        phase: 'morning',
+      });
+      expect(store.readLatestSnapshot('dispatcher-run')).toEqual(
+        session.run.state,
+      );
+      expect(
+        store.listDayLogs('dispatcher-run').map((log) => log.phase),
+      ).toEqual(['morning', 'afternoon', 'evening', 'night']);
+      await expect(
+        invokeBatch(session, [
+          { name: 'end_phase' },
+          { name: 'get_observation' },
+        ]),
+      ).rejects.toThrow(/final call in a persisted batch/);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('does not advance in-memory state when phase persistence fails', async () => {
+    const run = await createRun({ seed: 'dispatcher-persistence-failure' });
+    const session = createSession(run, undefined, {
+      runId: 'failed-write',
+      store: {
+        commitPhase() {
+          throw new Error('disk write failed');
+        },
+      },
+    });
+
+    await expect(invokeTool(session, 'end_phase')).rejects.toThrow(
+      'disk write failed',
+    );
+    expect(session.run).toBe(run);
   });
 
   test('weather forecast tool returns seeded future estimates and confidence', async () => {
@@ -115,6 +181,86 @@ describe('tool dispatcher', () => {
       fitsStorage: false,
       safe: false,
     });
+  });
+
+  test('manage_storage uses provisional crop handling data when supplied', async () => {
+    const run = await createRun({ seed: 'storage-window-test' });
+    const session = createSession(run);
+    const result = await invokeTool(session, 'manage_storage', {
+      bushels: 100,
+      moisturePct: 22,
+      maxMoisturePct: 15,
+      cropId: 'corn',
+      temperatureC: 20,
+    });
+
+    expect(result.data).toMatchObject({
+      cropFuelGallonsRange: { min: 14, max: 14 },
+      grainHandlingProfile: {
+        status: 'user_supplied_provisional',
+        profile: {
+          typical_harvest_moisture_pct: { min: 20, max: 28 },
+          safe_storage_moisture_pct: { min: 13, max: 15 },
+        },
+      },
+      wetHoldingWindow: {
+        status: 'provisional',
+        minSafeHours: 24,
+        maxSafeHours: 48,
+        temperatureRangeC: { min: 15, max: 20 },
+      },
+    });
+    const inferredTarget = await invokeTool(session, 'manage_storage', {
+      bushels: 100,
+      moisturePct: 22,
+      cropId: 'corn',
+      temperatureC: 20,
+    });
+    expect(inferredTarget.data).toMatchObject({
+      targetMoisturePct: 13,
+      targetMoistureSource: 'user_supplied_provisional_profile_minimum',
+      cropFuelGallonsRange: { min: 18, max: 18 },
+    });
+    const unsupported = await invokeTool(session, 'manage_storage', {
+      bushels: 100,
+      moisturePct: 22,
+      maxMoisturePct: 15,
+      cropId: 'soybean',
+      temperatureC: 20,
+    });
+    expect(unsupported.data).toMatchObject({
+      wetHoldingWindow: {
+        status: 'unavailable',
+      },
+      grainHandlingProfile: {
+        status: 'user_supplied_provisional',
+      },
+    });
+  });
+
+  test('manage_storage does not treat root crops as grain dryer loads', async () => {
+    const run = await createRun({ seed: 'root-storage-profile-test' });
+    const session = createSession(run);
+    const stateBefore = session.run.state;
+    const result = await invokeTool(session, 'manage_storage', {
+      cropId: 'potato',
+      bushels: 100,
+      moisturePct: 78,
+      temperatureC: 8,
+    });
+
+    expect(result.code).toBe('NON_GRAIN_STORAGE_PROFILE');
+    expect(result.data).toMatchObject({
+      grainHandlingProfile: {
+        status: 'user_supplied_provisional',
+        profile: {
+          handling_class: 'root',
+          safe_storage_temperature_c: { min: 4, max: 10 },
+          safe_storage_relative_humidity_pct: { min: 90, max: 95 },
+        },
+      },
+    });
+    expect(session.run.state).toBe(stateBefore);
   });
 
   test('idempotent call ids return the same result', async () => {

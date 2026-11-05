@@ -1,5 +1,10 @@
 import { Database } from 'bun:sqlite';
 import { canonicalStringify } from '../core/canonical.ts';
+import {
+  type FarmOutcome,
+  type FarmScoreBreakdown,
+  scoreFarmRun,
+} from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
 
 export interface RunMeta {
@@ -21,7 +26,18 @@ export interface InferenceRequest {
 export interface RunStore {
   readonly db: Database;
   createRun(meta: RunMeta, state: FarmState): void;
+  listRunIds(): string[];
   readRun(runId: string): { meta: RunMeta; state: FarmState } | null;
+  scoreRunAtStop(runId: string, outcome?: FarmOutcome): FarmScoreBreakdown;
+  readRunScore(runId: string): FarmScoreBreakdown | null;
+  commitPhase(
+    runId: string,
+    day: number,
+    phase: string,
+    tick: number,
+    payload: unknown,
+    state: FarmState,
+  ): void;
   writeSnapshot(runId: string, state: FarmState): void;
   readLatestSnapshot(runId: string): FarmState | null;
   appendDayLog(
@@ -52,7 +68,22 @@ export interface RunStore {
   close(): void;
 }
 
-const SCHEMA = `
+export type RunStoreReader = Pick<
+  RunStore,
+  | 'db'
+  | 'listRunIds'
+  | 'readRun'
+  | 'readRunScore'
+  | 'readLatestSnapshot'
+  | 'listIncompleteInferenceRequests'
+  | 'listDayLogs'
+  | 'close'
+>;
+
+const MIGRATIONS = [
+  {
+    version: 1,
+    sql: `
 CREATE TABLE IF NOT EXISTS run_meta (
   run_id TEXT PRIMARY KEY,
   seed TEXT NOT NULL,
@@ -66,6 +97,39 @@ CREATE TABLE IF NOT EXISTS state_snapshot (
   tick INTEGER NOT NULL,
   state_json TEXT NOT NULL,
   created_at TEXT NOT NULL,
+  FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+CREATE TABLE IF NOT EXISTS ledger (
+  run_id TEXT NOT NULL,
+  posting_id TEXT NOT NULL,
+  tick INTEGER NOT NULL,
+  payload_json TEXT NOT NULL,
+  PRIMARY KEY (run_id, posting_id),
+  FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+CREATE TABLE IF NOT EXISTS events (
+  run_id TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  start_tick INTEGER NOT NULL,
+  payload_json TEXT NOT NULL,
+  PRIMARY KEY (run_id, event_id),
+  FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+CREATE TABLE IF NOT EXISTS tasks (
+  snapshot_id INTEGER NOT NULL,
+  run_id TEXT NOT NULL,
+  task_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  PRIMARY KEY (snapshot_id, task_id),
+  FOREIGN KEY (snapshot_id) REFERENCES state_snapshot(id),
+  FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+CREATE TABLE IF NOT EXISTS memory_snapshot (
+  snapshot_id INTEGER PRIMARY KEY,
+  run_id TEXT NOT NULL,
+  memory_json TEXT NOT NULL,
+  FOREIGN KEY (snapshot_id) REFERENCES state_snapshot(id),
   FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
 );
 CREATE TABLE IF NOT EXISTS day_log (
@@ -85,33 +149,95 @@ CREATE TABLE IF NOT EXISTS inference_request (
   status TEXT NOT NULL CHECK (status IN ('started', 'completed', 'failed')),
   FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
 );
-`;
+`,
+  },
+  {
+    version: 2,
+    sql: `
+CREATE TABLE IF NOT EXISTS run_score (
+  run_id TEXT PRIMARY KEY,
+  outcome TEXT NOT NULL,
+  score_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+`,
+  },
+  { version: 3, sql: '' },
+] as const;
 
-/** Opens (or creates) a SQLite run store with WAL mode. */
-export function openRunStore(path: string): RunStore {
-  const db = new Database(path, { create: true });
-  db.exec('PRAGMA journal_mode = WAL;');
-  db.exec('PRAGMA foreign_keys = ON;');
-  db.exec(SCHEMA);
+/** Opens (or creates) a SQLite run store, optionally enforcing read-only access. */
+export function openRunStore(path: string): RunStore;
+export function openRunStore(
+  path: string,
+  options: { readonly: true },
+): RunStoreReader;
+export function openRunStore(
+  path: string,
+  options: { readonly?: false },
+): RunStore;
+export function openRunStore(
+  path: string,
+  options: { readonly?: boolean } = {},
+): RunStore | RunStoreReader {
+  const readonly = options.readonly === true;
+  const db = new Database(
+    path,
+    readonly ? { readonly: true } : { create: true },
+  );
+  try {
+    db.exec('PRAGMA foreign_keys = ON;');
+    if (readonly) {
+      assertCurrentSchema(db);
+    } else {
+      db.exec('PRAGMA journal_mode = WAL;');
+      db.exec('PRAGMA synchronous = FULL;');
+      migrate(db);
+    }
+  } catch (error) {
+    try {
+      db.close();
+    } catch (closeError) {
+      throw new AggregateError(
+        [error, closeError],
+        'Could not open or close the run store',
+      );
+    }
+    throw error;
+  }
 
   return {
     db,
     createRun(meta, state) {
-      const insertMeta = db.prepare(
-        'INSERT INTO run_meta (run_id, seed, catalog_hash, created_at, status) VALUES (?, ?, ?, ?, ?)',
-      );
-      try {
-        insertMeta.run(
-          meta.runId,
-          meta.seed,
-          meta.catalogHash,
-          meta.createdAt,
-          meta.status,
+      db.transaction(() => {
+        const insertMeta = db.prepare(
+          'INSERT INTO run_meta (run_id, seed, catalog_hash, created_at, status) VALUES (?, ?, ?, ?, ?)',
         );
+        try {
+          insertMeta.run(
+            meta.runId,
+            meta.seed,
+            meta.catalogHash,
+            meta.createdAt,
+            meta.status,
+          );
+        } finally {
+          insertMeta.finalize();
+        }
+        writeSnapshotImpl(db, meta.runId, state);
+      })();
+    },
+    listRunIds() {
+      const statement = db.prepare(
+        'SELECT run_id FROM run_meta ORDER BY run_id',
+      );
+      let rows: { run_id: string }[];
+      try {
+        rows = statement.all() as typeof rows;
       } finally {
-        insertMeta.finalize();
+        statement.finalize();
       }
-      writeSnapshotImpl(db, meta.runId, state);
+      return rows.map((row) => row.run_id);
     },
     readRun(runId) {
       const statement = db.prepare(
@@ -147,21 +273,88 @@ export function openRunStore(path: string): RunStore {
         state,
       };
     },
+    scoreRunAtStop(runId, outcome) {
+      return db.transaction(() => {
+        const existingQuery = db.prepare(
+          'SELECT run_id FROM run_score WHERE run_id = ?',
+        );
+        let existing: { run_id: string } | null;
+        try {
+          existing = existingQuery.get(runId) as typeof existing;
+        } finally {
+          existingQuery.finalize();
+        }
+        if (existing !== null) {
+          throw new Error(`run ${runId} already has a persisted score`);
+        }
+
+        const openingState = readSnapshotImpl(db, runId, 'ASC');
+        const terminalState = readSnapshotImpl(db, runId, 'DESC');
+        if (openingState === null || terminalState === null) {
+          throw new Error(`run ${runId} has no committed snapshots to score`);
+        }
+
+        const score = scoreFarmRun(openingState, terminalState, outcome);
+        const insert = db.prepare(
+          'INSERT INTO run_score (run_id, outcome, score_json, created_at) VALUES (?, ?, ?, ?)',
+        );
+        try {
+          insert.run(
+            runId,
+            score.outcome,
+            canonicalStringify(score),
+            new Date().toISOString(),
+          );
+        } finally {
+          insert.finalize();
+        }
+
+        const status =
+          score.outcome === 'completed' || score.outcome === 'bankrupt'
+            ? 'completed'
+            : 'failed';
+        const update = db.prepare(
+          'UPDATE run_meta SET status = ? WHERE run_id = ?',
+        );
+        try {
+          const result = update.run(status, runId);
+          if (result.changes !== 1) {
+            throw new Error(`run ${runId} does not exist`);
+          }
+        } finally {
+          update.finalize();
+        }
+        return score;
+      })();
+    },
+    readRunScore(runId) {
+      const statement = db.prepare(
+        'SELECT score_json FROM run_score WHERE run_id = ?',
+      );
+      let row: { score_json: string } | null;
+      try {
+        row = statement.get(runId) as typeof row;
+      } finally {
+        statement.finalize();
+      }
+      return row === null
+        ? null
+        : (JSON.parse(row.score_json) as FarmScoreBreakdown);
+    },
     writeSnapshot(runId, state) {
-      writeSnapshotImpl(db, runId, state);
+      db.transaction(() => writeSnapshotImpl(db, runId, state))();
+    },
+    commitPhase(runId, day, phase, tick, payload, state) {
+      db.transaction(() => {
+        appendDayLogImpl(db, runId, day, phase, tick, payload);
+        writeSnapshotImpl(db, runId, state);
+      })();
     },
     readLatestSnapshot(runId) {
       return readLatestSnapshotImpl(db, runId);
     },
     appendDayLog(runId, day, phase, tick, payload) {
-      const statement = db.prepare(
-        'INSERT INTO day_log (run_id, day, phase, tick, payload_json) VALUES (?, ?, ?, ?, ?)',
-      );
-      try {
-        statement.run(runId, day, phase, tick, canonicalStringify(payload));
-      } finally {
-        statement.finalize();
-      }
+      appendDayLogImpl(db, runId, day, phase, tick, payload);
     },
     beginInferenceRequest(runId, requestId, startedAt) {
       if (requestId.length === 0) {
@@ -243,29 +436,218 @@ export function openRunStore(path: string): RunStore {
   };
 }
 
+function migrate(db: Database): void {
+  const version = readSchemaVersion(db);
+  const latestVersion = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
+  if (version > latestVersion) {
+    throw new RangeError(
+      `run store schema ${version} is newer than supported schema ${latestVersion}`,
+    );
+  }
+
+  for (const migration of MIGRATIONS) {
+    if (migration.version <= version) continue;
+    if (migration.version === 3) {
+      db.transaction(() => {
+        backfillNormalizedRecords(db);
+        db.exec(`PRAGMA user_version = ${migration.version}`);
+      })();
+    } else {
+      db.transaction(() => {
+        db.exec(migration.sql);
+        db.exec(`PRAGMA user_version = ${migration.version}`);
+      })();
+    }
+  }
+}
+
+function assertCurrentSchema(db: Database): void {
+  const version = readSchemaVersion(db);
+  const latestVersion = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
+  if (version > latestVersion) {
+    throw new RangeError(
+      `run store schema ${version} is newer than supported schema ${latestVersion}`,
+    );
+  }
+  if (version < latestVersion) {
+    throw new RangeError(
+      `run store schema ${version} must be migrated to ${latestVersion} before read-only access`,
+    );
+  }
+}
+
+function readSchemaVersion(db: Database): number {
+  const statement = db.prepare('PRAGMA user_version');
+  try {
+    const row = statement.get() as { user_version: number };
+    return row.user_version;
+  } finally {
+    statement.finalize();
+  }
+}
+
 function writeSnapshotImpl(
   db: Database,
   runId: string,
   state: FarmState,
 ): void {
+  persistLedgerAndEvents(db, runId, state);
   const statement = db.prepare(
     'INSERT INTO state_snapshot (run_id, tick, state_json, created_at) VALUES (?, ?, ?, ?)',
   );
+  let snapshotId: number;
   try {
-    statement.run(
+    const result = statement.run(
       runId,
       state.clock.ticks,
       canonicalStringify(state),
       new Date().toISOString(),
     );
+    snapshotId = Number(result.lastInsertRowid);
+  } finally {
+    statement.finalize();
+  }
+  persistTasksAndMemory(db, runId, snapshotId, state);
+}
+
+function persistLedgerAndEvents(
+  db: Database,
+  runId: string,
+  state: FarmState,
+): void {
+  const insertPosting = db.prepare(
+    'INSERT INTO ledger (run_id, posting_id, tick, payload_json) VALUES (?, ?, ?, ?) ON CONFLICT (run_id, posting_id) DO NOTHING',
+  );
+  const readPosting = db.prepare(
+    'SELECT payload_json FROM ledger WHERE run_id = ? AND posting_id = ?',
+  );
+  const insertEvent = db.prepare(
+    'INSERT INTO events (run_id, event_id, start_tick, payload_json) VALUES (?, ?, ?, ?) ON CONFLICT (run_id, event_id) DO NOTHING',
+  );
+  const readEvent = db.prepare(
+    'SELECT payload_json FROM events WHERE run_id = ? AND event_id = ?',
+  );
+  try {
+    for (const posting of state.ledger.postings) {
+      const payload = canonicalStringify(posting);
+      const result = insertPosting.run(
+        runId,
+        posting.id,
+        posting.tick,
+        payload,
+      );
+      if (result.changes === 0) {
+        const existing = readPosting.get(runId, posting.id) as {
+          payload_json: string;
+        } | null;
+        if (existing?.payload_json !== payload) {
+          throw new Error(`ledger posting ${posting.id} changed after commit`);
+        }
+      }
+    }
+    for (const event of state.events) {
+      const payload = canonicalStringify(event);
+      const result = insertEvent.run(runId, event.id, event.startTick, payload);
+      if (result.changes === 0) {
+        const existing = readEvent.get(runId, event.id) as {
+          payload_json: string;
+        } | null;
+        if (existing?.payload_json !== payload) {
+          throw new Error(`event ${event.id} changed after commit`);
+        }
+      }
+    }
+  } finally {
+    insertPosting.finalize();
+    readPosting.finalize();
+    insertEvent.finalize();
+    readEvent.finalize();
+  }
+}
+
+function persistTasksAndMemory(
+  db: Database,
+  runId: string,
+  snapshotId: number,
+  state: FarmState,
+): void {
+  const insertTask = db.prepare(
+    'INSERT INTO tasks (snapshot_id, run_id, task_id, status, payload_json) VALUES (?, ?, ?, ?, ?)',
+  );
+  try {
+    for (const task of state.workOrders) {
+      insertTask.run(
+        snapshotId,
+        runId,
+        task.id,
+        task.status,
+        canonicalStringify(task),
+      );
+    }
+  } finally {
+    insertTask.finalize();
+  }
+
+  const insertMemory = db.prepare(
+    'INSERT INTO memory_snapshot (snapshot_id, run_id, memory_json) VALUES (?, ?, ?)',
+  );
+  try {
+    insertMemory.run(
+      snapshotId,
+      runId,
+      canonicalStringify(state.memory ?? { sections: {}, scratchpad: '' }),
+    );
+  } finally {
+    insertMemory.finalize();
+  }
+}
+
+function backfillNormalizedRecords(db: Database): void {
+  const statement = db.prepare(
+    'SELECT id, run_id, state_json FROM state_snapshot ORDER BY id',
+  );
+  let snapshots: { id: number; run_id: string; state_json: string }[];
+  try {
+    snapshots = statement.all() as typeof snapshots;
+  } finally {
+    statement.finalize();
+  }
+  for (const snapshot of snapshots) {
+    const state = JSON.parse(snapshot.state_json) as FarmState;
+    persistLedgerAndEvents(db, snapshot.run_id, state);
+    persistTasksAndMemory(db, snapshot.run_id, snapshot.id, state);
+  }
+}
+
+function appendDayLogImpl(
+  db: Database,
+  runId: string,
+  day: number,
+  phase: string,
+  tick: number,
+  payload: unknown,
+): void {
+  const statement = db.prepare(
+    'INSERT INTO day_log (run_id, day, phase, tick, payload_json) VALUES (?, ?, ?, ?, ?)',
+  );
+  try {
+    statement.run(runId, day, phase, tick, canonicalStringify(payload));
   } finally {
     statement.finalize();
   }
 }
 
 function readLatestSnapshotImpl(db: Database, runId: string): FarmState | null {
+  return readSnapshotImpl(db, runId, 'DESC');
+}
+
+function readSnapshotImpl(
+  db: Database,
+  runId: string,
+  order: 'ASC' | 'DESC',
+): FarmState | null {
   const statement = db.prepare(
-    'SELECT state_json FROM state_snapshot WHERE run_id = ? ORDER BY id DESC LIMIT 1',
+    `SELECT state_json FROM state_snapshot WHERE run_id = ? ORDER BY id ${order} LIMIT 1`,
   );
   let row: { state_json: string } | null;
   try {

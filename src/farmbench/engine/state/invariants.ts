@@ -5,6 +5,7 @@ import {
   boundOperatorIds,
   WORK_ORDER_STATUSES,
 } from '../scheduler/work-orders.ts';
+import { assertSoilState } from '../soil.ts';
 import type { FarmState } from './types.ts';
 
 /** Rejects state that violates the cheap invariants checked at every phase boundary. */
@@ -23,7 +24,14 @@ export function assertStateInvariants(state: FarmState): void {
   assertLedger(state);
   assertScheduledItems(state);
   assertWorkOrders(state);
+  assertSoils(state);
   assertCropStands(state);
+}
+
+function assertSoils(state: FarmState): void {
+  for (const field of state.fields) {
+    assertSoilState(field.soil);
+  }
 }
 
 function assertWorkOrders(state: FarmState): void {

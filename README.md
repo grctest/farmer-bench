@@ -40,4 +40,6 @@ bun run farmbench run --seed 1
 
 `bun run check` runs lint, type-checking, architecture checks, catalog validation, and tests. These commands do not invoke model providers. `farmbench catalog check` validates catalog cross-references and prints the content hash. `farmbench run` is a deterministic no-op simulation, not an AI evaluation; provider adapters are not yet integrated into a complete N×M evaluation workflow. Do not run live model evaluations without explicit operator authorization.
 
+When changing `tests/golden/**`, include the commit trailer `Golden-Update: true` and add an Unreleased `CHANGELOG.md` bullet stating the comparability impact, for example `Comparability: unchanged`. The golden update gate checks both requirements on pull requests.
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development conventions, the [ADR template](docs/adr/0000-template.md) for design decisions, and the [changelog](CHANGELOG.md) for recent changes.

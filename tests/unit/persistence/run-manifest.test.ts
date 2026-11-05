@@ -17,15 +17,24 @@ describe('run manifest', () => {
     try {
       const state = buildStartingState(catalog);
       await writeRunManifest(dir, 'run-1', state, catalog.hash);
-      expect(await verifyRunManifest(dir, state, catalog.hash)).toBe(true);
+      expect(await verifyRunManifest(dir, 'run-1', state, catalog.hash)).toBe(
+        true,
+      );
+      expect(
+        await verifyRunManifest(dir, 'other-run', state, catalog.hash),
+      ).toBe(false);
 
       const tampered = {
         ...state,
         finance: { ...state.finance, cashCents: 0 },
       };
-      expect(await verifyRunManifest(dir, tampered, catalog.hash)).toBe(false);
+      expect(
+        await verifyRunManifest(dir, 'run-1', tampered, catalog.hash),
+      ).toBe(false);
 
-      expect(await verifyRunManifest(dir, state, 'wrong-hash')).toBe(false);
+      expect(await verifyRunManifest(dir, 'run-1', state, 'wrong-hash')).toBe(
+        false,
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

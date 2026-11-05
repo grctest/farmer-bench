@@ -2,7 +2,14 @@ import { loadCatalogBundle } from './catalog/loader.ts';
 import { canonicalStringify } from './core/canonical.ts';
 import { advancePhase, initialClock } from './engine/clock.ts';
 import { createLogger } from './logging.ts';
-import { verifyRunManifest } from './persistence/run-manifest.ts';
+import {
+  verifyRunArchiveManifest,
+  writeRunArchiveManifest,
+} from './persistence/archive.ts';
+import {
+  verifyRunManifest,
+  writeRunManifest,
+} from './persistence/run-manifest.ts';
 import { type FarmBenchSettings, loadSettings } from './settings.ts';
 import { VERSION } from './version.ts';
 
@@ -14,13 +21,15 @@ Usage:
   farmbench smoke [--seed <value>]
   farmbench run [--seed <value>]
   farmbench catalog check
+  farmbench archive-run <dir>
   farmbench verify-run <dir>
 
 Commands:
   smoke           Run a deterministic one-day clock/CLI smoke test (not a scored simulation)
   run             Advance a deterministic no-op year (not an AI evaluation)
   catalog check   Load and validate all catalogs, then print counts and the content hash
-  verify-run      Verify a run directory manifest and state hash
+  archive-run     Score-finalized run, then write state and checksum manifests
+  verify-run      Verify the state manifest and archive file checksums
 `;
 
 /** Routes supported CLI commands while keeping output and errors injectable for tests. */
@@ -47,6 +56,14 @@ export async function runCli(
       return 2;
     }
     return runVerifyRun(dir, writeOutput, writeError);
+  }
+  if (args[0] === 'archive-run') {
+    const dir = args[1];
+    if (dir === undefined) {
+      writeError('archive-run requires a directory');
+      return 2;
+    }
+    return runArchiveRun(dir, writeOutput, writeError);
   }
   if (args[0] === 'run') {
     const seed = parseSeed(args.slice(1), writeError);
@@ -144,6 +161,7 @@ async function runCatalogCommand(
             parcels: bundle.parcels.parcels.length,
             animals: bundle.animals.animals.length,
             marketChannels: bundle.markets.channels.length,
+            grainHandlingProfiles: bundle.grainHandling.profiles.length,
           },
           catalogHash: bundle.hash,
         },
@@ -203,24 +221,106 @@ async function runVerifyRun(
   const { loadCatalogBundle } = await import('./catalog/loader.ts');
   const catalog = await loadCatalogBundle();
   const store = openRunStore(`${dir}/run.sqlite`);
+  let closed = false;
   try {
-    const state =
-      store.readLatestSnapshot('run-1') ?? store.readLatestSnapshot('run');
-    // Try any run id by listing? Fallback: read first run meta not available; use generic.
-    const runIds = [state === null ? null : null];
-    void runIds;
-    if (state === null) {
-      writeError('No snapshot found.');
+    const runIds = store.listRunIds();
+    if (runIds.length !== 1) {
+      writeError(
+        runIds.length === 0
+          ? 'No run found.'
+          : 'verify-run expects a directory containing exactly one run.',
+      );
       return 1;
     }
-    const ok = await verifyRunManifest(dir, state, catalog.hash);
-    if (ok) {
-      writeOutput(JSON.stringify({ kind: 'verify_run', ok: true }, null, 2));
-      return 0;
+    const runId = runIds[0];
+    if (runId === undefined) {
+      throw new Error('run ID listing returned an invalid empty result');
     }
-    writeError('Run manifest verification failed.');
+    const run = store.readRun(runId);
+    if (run === null) {
+      writeError('Run has no readable state snapshot.');
+      return 1;
+    }
+    const manifestOk = await verifyRunManifest(
+      dir,
+      runId,
+      run.state,
+      catalog.hash,
+    );
+    store.close();
+    closed = true;
+    const archiveOk = await verifyRunArchiveManifest(dir, runId);
+    if (!manifestOk || !archiveOk) {
+      writeError('Run archive or state manifest verification failed.');
+      return 1;
+    }
+    writeOutput(
+      JSON.stringify(
+        { kind: 'verify_run', ok: true, runId, archiveVerified: true },
+        null,
+        2,
+      ),
+    );
+    return 0;
+  } finally {
+    if (!closed) store.close();
+  }
+}
+
+async function runArchiveRun(
+  dir: string,
+  writeOutput: (text: string) => void,
+  writeError: (text: string) => void,
+): Promise<number> {
+  const { openRunStore } = await import('./persistence/run-store.ts');
+  const store = openRunStore(`${dir}/run.sqlite`);
+  let closed = false;
+  try {
+    const runIds = store.listRunIds();
+    if (runIds.length !== 1) {
+      writeError(
+        runIds.length === 0
+          ? 'No run found.'
+          : 'archive-run expects a directory containing exactly one run.',
+      );
+      return 1;
+    }
+    const runId = runIds[0];
+    if (runId === undefined) {
+      throw new Error('run ID listing returned an invalid empty result');
+    }
+    const run = store.readRun(runId);
+    if (run === null) {
+      writeError('Run has no readable state snapshot.');
+      return 1;
+    }
+    if (run.meta.status === 'running' || store.readRunScore(runId) === null) {
+      writeError('Only score-finalized runs can be archived.');
+      return 1;
+    }
+    store.close();
+    closed = true;
+    await writeRunManifest(dir, runId, run.state, run.meta.catalogHash);
+    const archive = await writeRunArchiveManifest(dir, runId);
+    writeOutput(
+      JSON.stringify(
+        {
+          kind: 'archive_run',
+          runId,
+          entries: archive.entries.length,
+          rootHash: archive.rootHash,
+        },
+        null,
+        2,
+      ),
+    );
+    return 0;
+  } catch (error) {
+    writeError(
+      error instanceof Error ? error.message : 'Run archive creation failed.',
+    );
     return 1;
   } finally {
-    store.close();
+    if (!closed) store.close();
   }
 }

@@ -2,8 +2,14 @@ import { describe, expect, test } from 'bun:test';
 import {
   applyNutrients,
   createSoil,
+  dailyDenitrificationLossKgHa,
+  dailyNitrogenMineralizationKgHa,
   isTrafficable,
+  k2oKgHaToElementalKKgHa,
   nutrientMassBalance,
+  nutrientSufficiency,
+  p2o5KgHaToElementalPKgHa,
+  soilTestPpmToKgHa,
   updateSoil,
   updateSoilWithFlux,
   waterStress,
@@ -93,6 +99,26 @@ describe('soil model', () => {
     ).toEqual(result.soil);
   });
 
+  test('applies daily mineralization and denitrification with mass balance', () => {
+    const soil = createSoil('clay');
+    const result = updateSoilWithFlux(
+      { ...soil, waterMm: soil.fieldCapacityMm },
+      { precipMm: 100, et0Mm: 0, airTempC: 20 },
+    );
+    const balance = nutrientMassBalance(soil, result.soil, result.nutrientFlux);
+
+    expect(result.nitrogenProcessFlux.mineralizationKgHa).toBeGreaterThan(0);
+    expect(result.nitrogenProcessFlux.denitrificationKgHa).toBeGreaterThan(0);
+    expect(result.nitrogenProcessFlux.leachingKgHa).toBeGreaterThan(0);
+    expect(result.soil.activeOrganicNitrogenKgHa).toBeLessThan(
+      soil.activeOrganicNitrogenKgHa,
+    );
+    expect(result.soil.ammoniumNitrogenKgHa).toBeGreaterThan(
+      soil.ammoniumNitrogenKgHa,
+    );
+    expect(balance.nitrogenKgHa).toBeCloseTo(0, 10);
+  });
+
   test('rejects invalid nutrient applications', () => {
     const soil = createSoil('loam');
     expect(() => applyNutrients(soil, { nitrogenKgHa: -1 })).toThrow(
@@ -101,6 +127,16 @@ describe('soil model', () => {
     expect(() =>
       applyNutrients(soil, { phosphorusKgHa: Number.POSITIVE_INFINITY }),
     ).toThrow(RangeError);
+  });
+
+  test('computes bounded nutrient sufficiency from uptake and demand', () => {
+    expect(nutrientSufficiency(60, 100)).toBe(0.6);
+    expect(nutrientSufficiency(120, 100)).toBe(1);
+    expect(nutrientSufficiency(0, 0)).toBe(1);
+    expect(() => nutrientSufficiency(-1, 100)).toThrow(RangeError);
+    expect(() => nutrientSufficiency(100, Number.POSITIVE_INFINITY)).toThrow(
+      RangeError,
+    );
   });
 
   test('rejects invalid water inputs and profiles', () => {
@@ -125,5 +161,59 @@ describe('soil model', () => {
         { precipMm: 0, et0Mm: 0, airTempC: 20 },
       ),
     ).toThrow(RangeError);
+  });
+
+  test('converts oxide nutrients and soil-test concentration to elemental pools', () => {
+    expect(p2o5KgHaToElementalPKgHa(100)).toBeCloseTo(43.64, 10);
+    expect(k2oKgHaToElementalKKgHa(100)).toBeCloseTo(83.02, 10);
+    expect(soilTestPpmToKgHa(1, 15, 1300)).toBeCloseTo(1.95, 10);
+    expect(() => p2o5KgHaToElementalPKgHa(-1)).toThrow(RangeError);
+    expect(() => soilTestPpmToKgHa(1, 0, 1300)).toThrow(RangeError);
+  });
+
+  test('calculates bounded temperature- and moisture-driven N processes', () => {
+    const mineralization = {
+      activeOrganicNitrogenKgHa: 1000,
+      soilTemperatureC: 20,
+      waterContent: 0.25,
+      wiltingPoint: 0.1,
+      fieldCapacity: 0.25,
+      saturation: 0.5,
+    };
+    expect(dailyNitrogenMineralizationKgHa(mineralization)).toBeCloseTo(5, 10);
+    expect(
+      dailyNitrogenMineralizationKgHa({
+        ...mineralization,
+        soilTemperatureC: 35,
+      }),
+    ).toBeCloseTo(12.5, 10);
+    expect(
+      dailyNitrogenMineralizationKgHa({
+        ...mineralization,
+        soilTemperatureC: 0,
+      }),
+    ).toBe(0);
+    expect(
+      dailyDenitrificationLossKgHa({
+        nitrateNitrogenKgHa: 100,
+        soilTemperatureC: 15,
+        waterFilledPoreSpace: 0.6,
+      }),
+    ).toBe(0);
+    expect(
+      dailyDenitrificationLossKgHa({
+        nitrateNitrogenKgHa: 100,
+        soilTemperatureC: 15,
+        waterFilledPoreSpace: 0.8,
+      }),
+    ).toBeCloseTo(1, 10);
+    expect(
+      dailyDenitrificationLossKgHa({
+        nitrateNitrogenKgHa: 1,
+        soilTemperatureC: 35,
+        waterFilledPoreSpace: 1,
+        ratePerDay: 100,
+      }),
+    ).toBe(1);
   });
 });

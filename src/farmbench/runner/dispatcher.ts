@@ -9,6 +9,7 @@ import {
 import { bankruptcyReason, isBankrupt } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { createStandardSystems } from '../engine/systems.ts';
+import type { RunStore } from '../persistence/run-store.ts';
 import {
   availableToolsForState,
   findTool,
@@ -17,8 +18,14 @@ import {
 
 const MAX_ARGS_BYTES = 64 * 1024;
 
+export interface SessionPersistence {
+  readonly runId: string;
+  readonly store: Pick<RunStore, 'commitPhase'>;
+}
+
 export interface ToolSession {
   run: FarmRun;
+  persistence?: SessionPersistence;
   systems: readonly import('../engine/tick.ts').TickSystem[];
   capacityResources: CapacityResources;
   baitSeen: boolean;
@@ -43,10 +50,12 @@ export interface ToolEnvelope {
 export function createSession(
   run: FarmRun,
   capacityResources: CapacityResources = DEFAULT_CAPACITY_RESOURCES,
+  persistence?: SessionPersistence,
 ): ToolSession {
   phaseCapacity(run.state.clock, capacityResources);
   return {
     run,
+    ...(persistence === undefined ? {} : { persistence }),
     systems: createStandardSystems({
       resources: capacityResources,
       animals: run.catalog.animals,
@@ -66,6 +75,27 @@ export function createSession(
 
 export function sessionState(session: ToolSession): FarmState {
   return session.run.state;
+}
+
+function advanceSessionPhase(
+  session: ToolSession,
+  run: FarmRun,
+  triggerTool: 'end_phase' | 'end_day',
+): FarmRun {
+  const completedClock = run.state.clock;
+  const advanced = endPhase(run, session.systems);
+  if (advanced === run || session.persistence === undefined) {
+    return advanced;
+  }
+  session.persistence.store.commitPhase(
+    session.persistence.runId,
+    completedClock.day,
+    completedClock.phase,
+    completedClock.ticks,
+    { kind: 'phase_resolution', triggerTool },
+    advanced.state,
+  );
+  return advanced;
 }
 
 function envelope(
@@ -198,9 +228,9 @@ export async function invokeTool(
   if (name === 'end_day') {
     let nextRun = session.run;
     do {
-      nextRun = { ...nextRun, state: endPhase(nextRun, session.systems).state };
+      nextRun = advanceSessionPhase(session, nextRun, 'end_day');
+      session.run = nextRun;
     } while (nextRun.state.clock.phase !== 'morning');
-    session.run = nextRun;
     session.roundsUsed = 0;
     session.reflectionRoundsUsed = 0;
     session.failureCounts.clear();
@@ -238,7 +268,7 @@ export async function invokeTool(
   let nextRun = { ...session.run, state: nextState };
   const isEndPhase = name === 'end_phase';
   if (isEndPhase && result.code === 'OK') {
-    nextRun = { ...nextRun, state: endPhase(nextRun, session.systems).state };
+    nextRun = advanceSessionPhase(session, nextRun, 'end_phase');
     session.roundsUsed = 0;
     session.failureCounts.clear();
     session.lockedCalls.clear();
@@ -283,6 +313,18 @@ export async function invokeBatch(
   session: ToolSession,
   calls: readonly BatchCall[],
 ): Promise<readonly ToolEnvelope[]> {
+  if (
+    session.persistence !== undefined &&
+    calls.some(
+      (call, index) =>
+        (call.name === 'end_phase' || call.name === 'end_day') &&
+        index !== calls.length - 1,
+    )
+  ) {
+    throw new TypeError(
+      'phase advancement must be the final call in a persisted batch',
+    );
+  }
   const snapshotRun = session.run;
   const snapshotBaitSeen = session.baitSeen;
   const snapshotRounds = session.roundsUsed;

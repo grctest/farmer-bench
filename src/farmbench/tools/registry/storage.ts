@@ -3,6 +3,7 @@ import {
   asRecord,
   numberArg,
   type OrderedToolDefinition,
+  stringArg,
 } from '../registry-types.ts';
 
 export const storageToolEntries: readonly OrderedToolDefinition[] = [
@@ -13,18 +14,108 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'storage',
       action: 'manage',
       phase: 'M/A/E',
-      description: 'Estimate drying cost and storage safety.',
-      invoke: (state, args) => {
+      description:
+        'Estimate grain drying and storage; report crop profiles or refuse unsupported grain calculations.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const bushels = numberArg(input, 'bushels', 0);
         const moisture = numberArg(input, 'moisturePct', 0);
-        const maxMoisture = numberArg(input, 'maxMoisturePct', 15);
+        const cropId = stringArg(input, 'cropId');
+        const temperatureC = input.temperatureC;
+        const handlingProfile = context?.catalog?.grainHandling.profiles.find(
+          (profile) => profile.crop_id === cropId,
+        );
+        const explicitMaxMoisture = Object.hasOwn(input, 'maxMoisturePct');
+        const profileSafeMoisture = handlingProfile?.safe_storage_moisture_pct;
+        const maxMoisture = explicitMaxMoisture
+          ? numberArg(input, 'maxMoisturePct', 15)
+          : (profileSafeMoisture?.min ?? 15);
+        const maxMoistureSource = explicitMaxMoisture
+          ? 'caller_supplied'
+          : profileSafeMoisture === null || profileSafeMoisture === undefined
+            ? 'generic_default'
+            : 'user_supplied_provisional_profile_minimum';
+        if (
+          explicitMaxMoisture &&
+          (typeof input.maxMoisturePct !== 'number' ||
+            !Number.isFinite(input.maxMoisturePct))
+        ) {
+          throw new RangeError('maxMoisturePct must be finite');
+        }
+        const wetHoldingWindowRequested = Object.hasOwn(input, 'temperatureC');
+        if (
+          wetHoldingWindowRequested &&
+          (cropId.length === 0 ||
+            typeof input.moisturePct !== 'number' ||
+            !Number.isFinite(input.moisturePct) ||
+            typeof temperatureC !== 'number' ||
+            !Number.isFinite(temperatureC))
+        ) {
+          throw new RangeError(
+            'cropId, finite moisturePct, and finite temperatureC are required for a wet-holding estimate',
+          );
+        }
+        const grainHandlingProfile =
+          handlingProfile === undefined
+            ? {
+                status: 'unavailable',
+                reason: `No supplied grain-handling profile for ${cropId}.`,
+              }
+            : {
+                status: 'user_supplied_provisional',
+                provenance:
+                  context?.catalog?.grainHandling.provenance ?? 'unavailable',
+                profile: handlingProfile,
+              };
+        if (cropId.length > 0 && handlingProfile === undefined) {
+          return {
+            state,
+            code: 'GRAIN_HANDLING_PROFILE_UNAVAILABLE',
+            data: { grainHandlingProfile },
+          };
+        }
+        if (
+          cropId.length > 0 &&
+          handlingProfile !== undefined &&
+          handlingProfile.handling_class !== 'grain' &&
+          handlingProfile.handling_class !== 'oilseed'
+        ) {
+          return {
+            state,
+            code: 'NON_GRAIN_STORAGE_PROFILE',
+            data: { grainHandlingProfile },
+          };
+        }
         const estimate = estimateDrying(
           bushels,
           moisture,
           maxMoisture,
           numberArg(input, 'rateCentsPerBu', 8),
         );
+        const fuelRateRange =
+          handlingProfile?.propane_gal_per_bu_per_moisture_point ?? null;
+        const cropFuelGallonsRange =
+          fuelRateRange === null
+            ? null
+            : {
+                min:
+                  estimate.inputQuantityBu *
+                  estimate.moisturePointsRemoved *
+                  fuelRateRange.min,
+                max:
+                  estimate.inputQuantityBu *
+                  estimate.moisturePointsRemoved *
+                  fuelRateRange.max,
+              };
+        if (
+          cropFuelGallonsRange !== null &&
+          (!Number.isFinite(cropFuelGallonsRange.min) ||
+            !Number.isFinite(cropFuelGallonsRange.max))
+        ) {
+          throw new RangeError(
+            'crop-specific fuel estimate exceeds finite range',
+          );
+        }
         const bushelStorageCapacityBu = state.structures.reduce(
           (total, structure) => {
             if (structure.capacityUnit !== 'bu') return total;
@@ -64,6 +155,34 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
         const fitsStorage = capacityShortfallBu === 0;
         const moistureSafe = safeStorageMoisture(moisture, maxMoisture);
         const safe = moistureSafe && fitsStorage;
+        const profileMoistureRange =
+          handlingProfile?.typical_harvest_moisture_pct;
+        const holdingHours = handlingProfile?.short_term_holding_hours;
+        const holdingTemperature =
+          handlingProfile?.short_term_holding_temperature_c;
+        const wetHoldingWindow =
+          wetHoldingWindowRequested &&
+          handlingProfile !== undefined &&
+          (handlingProfile.handling_class === 'grain' ||
+            handlingProfile.handling_class === 'oilseed') &&
+          holdingHours !== undefined &&
+          holdingHours !== null &&
+          holdingTemperature !== undefined &&
+          holdingTemperature !== null &&
+          profileMoistureRange !== undefined &&
+          moisture >= profileMoistureRange.min &&
+          moisture <= profileMoistureRange.max &&
+          typeof temperatureC === 'number' &&
+          temperatureC >= holdingTemperature.min &&
+          temperatureC <= holdingTemperature.max
+            ? {
+                status: 'provisional',
+                minSafeHours: holdingHours.min,
+                maxSafeHours: holdingHours.max,
+                temperatureRangeC: holdingTemperature,
+                provenance: context?.catalog?.grainHandling.provenance,
+              }
+            : null;
         return {
           state,
           code: safe ? 'OK' : 'UNSAFE_STORAGE',
@@ -73,8 +192,11 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             shrinkBushels: estimate.shrinkBushels,
             moisturePointsRemoved: estimate.moisturePointsRemoved,
             targetMoisturePct: estimate.targetMoisturePct,
+            targetMoistureSource: maxMoistureSource,
             dryingHours: estimate.dryingHours,
             fuelGallons: estimate.fuelGallons,
+            fuelGallonsSource: 'generic_provisional_dryer_baseline',
+            cropFuelGallonsRange,
             bushelStorageCapacityBu,
             storedGrainBu,
             availableStorageBu,
@@ -82,6 +204,16 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             moistureSafe,
             fitsStorage,
             safe,
+            ...(cropId.length > 0 ? { grainHandlingProfile } : {}),
+            ...(wetHoldingWindowRequested
+              ? {
+                  wetHoldingWindow: wetHoldingWindow ?? {
+                    status: 'unavailable',
+                    reason:
+                      'No supplied wet-holding estimate covers this crop, moisture, and temperature.',
+                  },
+                }
+              : {}),
           },
         };
       },

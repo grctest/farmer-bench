@@ -7,6 +7,10 @@ import { loadDocumentsCatalog } from './documents.ts';
 import { type EquipmentCatalog, loadEquipmentCatalog } from './equipment.ts';
 import { loadEventsCatalog } from './events.ts';
 import { loadFinanceCatalog } from './finance.ts';
+import {
+  type GrainHandlingCatalog,
+  loadGrainHandlingCatalog,
+} from './grain-handling.ts';
 import { loadLabourMarketCatalog } from './labour.ts';
 import { loadMarketCatalog } from './markets.ts';
 import { loadParcelCatalog, type ParcelCatalog } from './parcels.ts';
@@ -37,6 +41,7 @@ export interface CatalogBundle {
   readonly labour: LabourMarketCatalog;
   readonly apiary: ApiaryCatalog;
   readonly finance: FinanceCatalog;
+  readonly grainHandling: GrainHandlingCatalog;
   readonly events: EventsCatalog;
   readonly documents: DocumentsCatalog;
   readonly realism: RealismCatalog[];
@@ -62,6 +67,7 @@ export async function loadCatalogBundle(): Promise<LoadedCatalogBundle> {
     labour,
     apiary,
     finance,
+    grainHandling,
     events,
     documents,
     realism,
@@ -76,6 +82,7 @@ export async function loadCatalogBundle(): Promise<LoadedCatalogBundle> {
     loadLabourMarketCatalog(),
     loadApiaryCatalog(),
     loadFinanceCatalog(),
+    loadGrainHandlingCatalog(),
     loadEventsCatalog(),
     loadDocumentsCatalog(),
     loadRealismCatalogs(),
@@ -91,6 +98,7 @@ export async function loadCatalogBundle(): Promise<LoadedCatalogBundle> {
     labour,
     apiary,
     finance,
+    grainHandling,
     events,
     documents,
     realism,
@@ -111,6 +119,7 @@ export function buildCatalogBundle(bundle: CatalogBundle): LoadedCatalogBundle {
     labour: bundle.labour,
     apiary: bundle.apiary,
     finance: bundle.finance,
+    grainHandling: bundle.grainHandling,
     events: bundle.events,
     documents: bundle.documents,
     realism: bundle.realism,
@@ -131,6 +140,7 @@ export function hashCatalogBundle(bundle: CatalogBundle): string {
     labour: bundle.labour,
     apiary: bundle.apiary,
     finance: bundle.finance,
+    grainHandling: bundle.grainHandling,
     events: bundle.events,
     documents: bundle.documents,
     realism: bundle.realism,

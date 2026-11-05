@@ -3,6 +3,7 @@ import { loadCatalogBundle } from '../catalog/loader.ts';
 import { canonicalHash } from '../core/canonical.ts';
 import { buildStartingState } from './scenario.ts';
 import { isBankrupt } from './scoring.ts';
+import { migrateLegacySoilState } from './soil.ts';
 import { assertStateInvariants } from './state/invariants.ts';
 import { openingNavCents } from './state/nav.ts';
 import type { FarmState } from './state/types.ts';
@@ -54,12 +55,19 @@ export async function restoreRun(options: RestoreRunOptions): Promise<FarmRun> {
       'run snapshot catalog hash does not match loaded catalog',
     );
   }
-  assertStateInvariants(options.state);
+  const state: FarmState = {
+    ...options.state,
+    fields: options.state.fields.map((field) => ({
+      ...field,
+      soil: migrateLegacySoilState(field.soil),
+    })),
+  };
+  assertStateInvariants(state);
   return {
     seed: options.seed,
     catalogHash: catalog.hash,
     catalog,
-    state: options.state,
+    state,
   };
 }
 

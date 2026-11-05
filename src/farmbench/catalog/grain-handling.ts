@@ -1,0 +1,113 @@
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { type Static, Type } from '@sinclair/typebox';
+import Ajv from 'ajv';
+import { CROP_IDS, type CropId } from './schemas.ts';
+
+const RangeSchema = Type.Object(
+  {
+    min: Type.Number({ minimum: 0 }),
+    max: Type.Number({ minimum: 0 }),
+  },
+  { additionalProperties: false },
+);
+
+const GrainHandlingProfileSchema = Type.Object(
+  {
+    crop_id: Type.Union(CROP_IDS.map((id) => Type.Literal(id))),
+    handling_class: Type.Union([
+      Type.Literal('grain'),
+      Type.Literal('oilseed'),
+      Type.Literal('root'),
+      Type.Literal('hay'),
+      Type.Literal('produce'),
+    ]),
+    moisture_kind: Type.String({ minLength: 1 }),
+    typical_harvest_moisture_pct: RangeSchema,
+    short_term_holding_hours: Type.Union([RangeSchema, Type.Null()]),
+    short_term_holding_temperature_c: Type.Union([RangeSchema, Type.Null()]),
+    safe_storage_moisture_pct: Type.Union([RangeSchema, Type.Null()]),
+    safe_storage_temperature_c: Type.Union([RangeSchema, Type.Null()]),
+    safe_storage_relative_humidity_pct: Type.Union([RangeSchema, Type.Null()]),
+    test_weight_lb_per_bu: Type.Union([RangeSchema, Type.Null()]),
+    propane_gal_per_bu_per_moisture_point: Type.Union([
+      RangeSchema,
+      Type.Null(),
+    ]),
+    handling_notes: Type.String({ minLength: 1 }),
+  },
+  { additionalProperties: false },
+);
+
+export const GrainHandlingCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    provenance: Type.String({ minLength: 1 }),
+    profiles: Type.Array(GrainHandlingProfileSchema, { minItems: 1 }),
+  },
+  { additionalProperties: false },
+);
+
+export type GrainHandlingProfile = Static<typeof GrainHandlingProfileSchema>;
+export type GrainHandlingCatalog = Static<typeof GrainHandlingCatalogSchema>;
+
+const validateGrainHandlingCatalog = new Ajv({ allErrors: true }).compile(
+  GrainHandlingCatalogSchema,
+);
+
+/** Loads the user-supplied provisional grain-handling reference table. */
+export async function loadGrainHandlingCatalog(): Promise<GrainHandlingCatalog> {
+  const directory = fileURLToPath(new URL('./data/', import.meta.url));
+  const value: unknown = await Bun.file(
+    join(directory, 'grain-handling.json'),
+  ).json();
+  return parseGrainHandlingCatalog(value);
+}
+
+/** Validates profile IDs and numeric ranges without treating estimates as calibrated facts. */
+export function parseGrainHandlingCatalog(
+  value: unknown,
+): GrainHandlingCatalog {
+  if (!validateGrainHandlingCatalog(value)) {
+    const details =
+      validateGrainHandlingCatalog.errors
+        ?.map(
+          (error) =>
+            `${error.instancePath || '/'} ${error.message ?? 'is invalid'}`,
+        )
+        .join('; ') ?? 'unknown schema validation error';
+    throw new TypeError(`Invalid grain-handling catalog: ${details}`);
+  }
+
+  const catalog = value as GrainHandlingCatalog;
+  const ids = new Set<CropId>();
+  for (const profile of catalog.profiles) {
+    if (ids.has(profile.crop_id)) {
+      throw new TypeError(
+        `Duplicate grain-handling profile for crop ${profile.crop_id}`,
+      );
+    }
+    ids.add(profile.crop_id);
+    for (const [label, range] of Object.entries(profile)) {
+      if (isNumericRange(range) && range.max < range.min) {
+        throw new RangeError(
+          `Invalid ${label} range for crop ${profile.crop_id}`,
+        );
+      }
+    }
+  }
+  return catalog;
+}
+
+function isNumericRange(
+  value: unknown,
+): value is { readonly min: number; readonly max: number } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'min' in value &&
+    'max' in value &&
+    typeof value.min === 'number' &&
+    typeof value.max === 'number'
+  );
+}

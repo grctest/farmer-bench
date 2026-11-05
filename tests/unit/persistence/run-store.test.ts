@@ -1,16 +1,281 @@
+import { Database } from 'bun:sqlite';
 import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { advancePhase } from '../../../src/farmbench/engine/clock.ts';
 import { stateHash } from '../../../src/farmbench/engine/facade.ts';
+import { post } from '../../../src/farmbench/engine/ledger.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { createWorkOrder } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import {
+  computeNav,
+  forcedLiquidationNav,
+} from '../../../src/farmbench/engine/scoring.ts';
 import { openRunStore } from '../../../src/farmbench/persistence/run-store.ts';
 
 const catalog = await loadCatalogBundle();
 
 describe('run store persistence', () => {
+  test('migrates an unversioned store and backfills normalized snapshot rows', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'farmbench-migrate-'));
+    const dbPath = join(dir, 'run.sqlite');
+    const state = buildStartingState(catalog);
+    const legacy = new Database(dbPath, { create: true });
+    try {
+      legacy.exec(`
+        CREATE TABLE run_meta (
+          run_id TEXT PRIMARY KEY,
+          seed TEXT NOT NULL,
+          catalog_hash TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          status TEXT NOT NULL
+        );
+        CREATE TABLE state_snapshot (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          run_id TEXT NOT NULL,
+          tick INTEGER NOT NULL,
+          state_json TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+      `);
+      const metaInsert = legacy.prepare(
+        'INSERT INTO run_meta VALUES (?, ?, ?, ?, ?)',
+      );
+      try {
+        metaInsert.run(
+          'legacy-run',
+          'legacy-seed',
+          catalog.hash,
+          '2026-01-01T00:00:00.000Z',
+          'running',
+        );
+      } finally {
+        metaInsert.finalize();
+      }
+      const snapshotInsert = legacy.prepare(
+        'INSERT INTO state_snapshot (run_id, tick, state_json, created_at) VALUES (?, ?, ?, ?)',
+      );
+      try {
+        snapshotInsert.run(
+          'legacy-run',
+          state.clock.ticks,
+          JSON.stringify(state),
+          '2026-01-01T00:00:00.000Z',
+        );
+      } finally {
+        snapshotInsert.finalize();
+      }
+    } finally {
+      legacy.close();
+    }
+
+    const store = openRunStore(dbPath);
+    try {
+      expect(store.readRun('legacy-run')?.meta.seed).toBe('legacy-seed');
+      expect(
+        stateHash(store.readLatestSnapshot('legacy-run') as typeof state),
+      ).toBe(stateHash(state));
+      expect(
+        readOne<{ user_version: number }>(store.db, 'PRAGMA user_version')
+          .user_version,
+      ).toBe(3);
+      expect(
+        readOne<{ count: number }>(
+          store.db,
+          'SELECT COUNT(*) AS count FROM ledger WHERE run_id = ?',
+          'legacy-run',
+        ).count,
+      ).toBe(state.ledger.postings.length);
+      expect(
+        readOne<{ count: number }>(
+          store.db,
+          'SELECT COUNT(*) AS count FROM memory_snapshot WHERE run_id = ?',
+          'legacy-run',
+        ).count,
+      ).toBe(1);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  for (const version of [1, 2] as const) {
+    test(`migrates schema version ${version} and backfills its snapshot`, () => {
+      const dir = mkdtempSync(join(tmpdir(), `farmbench-migrate-v${version}-`));
+      const dbPath = join(dir, 'run.sqlite');
+      const state = buildStartingState(catalog);
+      const legacy = new Database(dbPath, { create: true });
+      legacy.exec(`
+        CREATE TABLE run_meta (
+          run_id TEXT PRIMARY KEY,
+          seed TEXT NOT NULL,
+          catalog_hash TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          status TEXT NOT NULL
+        );
+        CREATE TABLE state_snapshot (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          run_id TEXT NOT NULL,
+          tick INTEGER NOT NULL,
+          state_json TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE TABLE ledger (
+          run_id TEXT NOT NULL,
+          posting_id TEXT NOT NULL,
+          tick INTEGER NOT NULL,
+          payload_json TEXT NOT NULL,
+          PRIMARY KEY (run_id, posting_id)
+        );
+        CREATE TABLE events (
+          run_id TEXT NOT NULL,
+          event_id TEXT NOT NULL,
+          start_tick INTEGER NOT NULL,
+          payload_json TEXT NOT NULL,
+          PRIMARY KEY (run_id, event_id)
+        );
+        CREATE TABLE tasks (
+          snapshot_id INTEGER NOT NULL,
+          run_id TEXT NOT NULL,
+          task_id TEXT NOT NULL,
+          status TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          PRIMARY KEY (snapshot_id, task_id)
+        );
+        CREATE TABLE memory_snapshot (
+          snapshot_id INTEGER PRIMARY KEY,
+          run_id TEXT NOT NULL,
+          memory_json TEXT NOT NULL
+        );
+        CREATE TABLE day_log (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          run_id TEXT NOT NULL,
+          day INTEGER NOT NULL,
+          phase TEXT NOT NULL,
+          tick INTEGER NOT NULL,
+          payload_json TEXT NOT NULL
+        );
+        CREATE TABLE inference_request (
+          request_id TEXT PRIMARY KEY,
+          run_id TEXT NOT NULL,
+          started_at TEXT NOT NULL,
+          completed_at TEXT,
+          status TEXT NOT NULL
+        );
+        ${
+          version === 2
+            ? `CREATE TABLE run_score (
+              run_id TEXT PRIMARY KEY,
+              outcome TEXT NOT NULL,
+              score_json TEXT NOT NULL,
+              created_at TEXT NOT NULL
+            );`
+            : ''
+        }
+        PRAGMA user_version = ${version};
+      `);
+      try {
+        const metaInsert = legacy.prepare(
+          'INSERT INTO run_meta VALUES (?, ?, ?, ?, ?)',
+        );
+        try {
+          metaInsert.run(
+            'historical-run',
+            'historical-seed',
+            catalog.hash,
+            '2026-01-01T00:00:00.000Z',
+            'running',
+          );
+        } finally {
+          metaInsert.finalize();
+        }
+        const snapshotInsert = legacy.prepare(
+          'INSERT INTO state_snapshot (run_id, tick, state_json, created_at) VALUES (?, ?, ?, ?)',
+        );
+        try {
+          snapshotInsert.run(
+            'historical-run',
+            state.clock.ticks,
+            JSON.stringify(state),
+            '2026-01-01T00:00:00.000Z',
+          );
+        } finally {
+          snapshotInsert.finalize();
+        }
+      } finally {
+        legacy.close();
+      }
+
+      const store = openRunStore(dbPath);
+      try {
+        expect(store.readRun('historical-run')?.meta.seed).toBe(
+          'historical-seed',
+        );
+        expect(
+          readOne<{ user_version: number }>(store.db, 'PRAGMA user_version')
+            .user_version,
+        ).toBe(3);
+        expect(
+          readOne<{ count: number }>(
+            store.db,
+            'SELECT COUNT(*) AS count FROM tasks WHERE run_id = ?',
+            'historical-run',
+          ).count,
+        ).toBe(state.workOrders.length);
+        expect(
+          readOne<{ count: number }>(
+            store.db,
+            'SELECT COUNT(*) AS count FROM memory_snapshot WHERE run_id = ?',
+            'historical-run',
+          ).count,
+        ).toBe(1);
+      } finally {
+        store.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
+
+  test('rejects databases created by a newer schema version', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'farmbench-future-schema-'));
+    const dbPath = join(dir, 'run.sqlite');
+    const future = new Database(dbPath, { create: true });
+    future.exec('PRAGMA user_version = 999');
+    future.close();
+    try {
+      expect(() => openRunStore(dbPath)).toThrow(/newer than supported schema/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('does not migrate older stores during read-only access', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'farmbench-readonly-schema-'));
+    const dbPath = join(dir, 'run.sqlite');
+    const legacy = new Database(dbPath, { create: true });
+    legacy.exec('PRAGMA user_version = 1');
+    legacy.close();
+    try {
+      expect(() => openRunStore(dbPath, { readonly: true })).toThrow(
+        /must be migrated/,
+      );
+      const inspected = new Database(dbPath, { readonly: true });
+      try {
+        expect(
+          readOne<{ user_version: number }>(inspected, 'PRAGMA user_version')
+            .user_version,
+        ).toBe(1);
+      } finally {
+        inspected.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('round-trips run meta, snapshots, and day logs', () => {
     const dir = mkdtempSync(join(tmpdir(), 'farmbench-run-'));
     const dbPath = join(dir, 'run.sqlite');
@@ -59,6 +324,166 @@ describe('run store persistence', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('commits phase records together and rolls back a failed event write', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'farmbench-phase-'));
+    const store = openRunStore(join(dir, 'run.sqlite'));
+    try {
+      const state = buildStartingState(catalog);
+      store.createRun(
+        {
+          runId: 'run-phase',
+          seed: 'seed-phase',
+          catalogHash: catalog.hash,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'running',
+        },
+        state,
+      );
+      const field = state.fields[0];
+      if (field === undefined) throw new Error('starting field missing');
+      const event = {
+        id: 'event-1',
+        eventId: 'drought',
+        name: 'Drought',
+        day: 1,
+        yearIndex: 0,
+        phase: state.clock.phase,
+        startTick: 0,
+        expiresAtTick: 4,
+        severity: 'medium' as const,
+        affectedSystems: ['agronomy'],
+      };
+      const nextState = {
+        ...state,
+        clock: advancePhase(state.clock),
+        finance: { ...state.finance, cashCents: state.finance.cashCents + 100 },
+        ledger: post(state.ledger, state.clock, 'Test income', [
+          { accountId: 'cash', direction: 'debit', amountCents: 100 },
+          {
+            accountId: 'other_income',
+            direction: 'credit',
+            amountCents: 100,
+          },
+        ]),
+        events: [event],
+        workOrders: [
+          createWorkOrder({
+            id: 'task-1',
+            operation: 'till',
+            fieldId: field.id,
+            acres: 1,
+            plan: {
+              passes: 1,
+              distanceKm: 1,
+              fieldEfficiency: 1,
+              areaRateHaH: 1,
+              areaRateAcH: 1,
+              timeHours: 1,
+            },
+            createdTick: 0,
+          }),
+        ],
+        memory: {
+          sections: { plan: 'rotate crops' },
+          scratchpad: 'phase note',
+        },
+      };
+
+      store.commitPhase(
+        'run-phase',
+        1,
+        'morning',
+        0,
+        { action: 'end_phase' },
+        nextState,
+      );
+
+      const lastPosting = nextState.ledger.postings.at(-1);
+      if (lastPosting === undefined) throw new Error('test posting missing');
+      const posting = readOne<{ payload_json: string }>(
+        store.db,
+        'SELECT payload_json FROM ledger WHERE posting_id = ?',
+        lastPosting.id,
+      );
+      expect(JSON.parse(posting.payload_json)).toEqual(lastPosting);
+      const storedEvent = readOne<{ payload_json: string }>(
+        store.db,
+        'SELECT payload_json FROM events WHERE event_id = ?',
+        'event-1',
+      );
+      expect(JSON.parse(storedEvent.payload_json)).toEqual(event);
+      const task = readOne<{ status: string; payload_json: string }>(
+        store.db,
+        'SELECT status, payload_json FROM tasks WHERE task_id = ?',
+        'task-1',
+      );
+      expect(task.status).toBe('proposed');
+      expect(JSON.parse(task.payload_json)).toEqual(nextState.workOrders[0]);
+      const memory = readOne<{ memory_json: string }>(
+        store.db,
+        'SELECT memory_json FROM memory_snapshot WHERE snapshot_id = (SELECT MAX(id) FROM state_snapshot WHERE run_id = ?)',
+        'run-phase',
+      );
+      expect(JSON.parse(memory.memory_json)).toEqual(nextState.memory);
+      expect(store.listDayLogs('run-phase')).toHaveLength(1);
+
+      store.db.exec(`
+        CREATE TRIGGER reject_event_insert
+        BEFORE INSERT ON events
+        BEGIN SELECT RAISE(ABORT, 'test event failure'); END;
+      `);
+      const failedState = {
+        ...nextState,
+        ledger: post(nextState.ledger, nextState.clock, 'Second test income', [
+          { accountId: 'cash', direction: 'debit', amountCents: 200 },
+          {
+            accountId: 'other_income',
+            direction: 'credit',
+            amountCents: 200,
+          },
+        ]),
+        events: [
+          ...nextState.events,
+          { ...event, id: 'event-2', startTick: 1 },
+        ],
+      };
+      expect(() =>
+        store.commitPhase('run-phase', 1, 'afternoon', 1, {}, failedState),
+      ).toThrow(/test event failure/);
+      expect(store.listDayLogs('run-phase')).toHaveLength(1);
+      expect(
+        readOne<{ count: number }>(
+          store.db,
+          'SELECT COUNT(*) AS count FROM ledger WHERE run_id = ?',
+          'run-phase',
+        ),
+      ).toEqual({ count: state.ledger.postings.length + 1 });
+      expect(
+        readOne<{ count: number }>(
+          store.db,
+          'SELECT COUNT(*) AS count FROM state_snapshot WHERE run_id = ?',
+          'run-phase',
+        ),
+      ).toEqual({ count: 2 });
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  function readOne<T>(
+    db: ReturnType<typeof openRunStore>['db'],
+    sql: string,
+    ...values: string[]
+  ): T {
+    const statement = db.prepare(sql);
+    try {
+      return statement.get(...values) as T;
+    } finally {
+      statement.finalize();
+    }
+  }
 
   test('recovers the last snapshot and identifies an incomplete request', () => {
     const dir = mkdtempSync(join(tmpdir(), 'farmbench-run-'));
@@ -118,6 +543,97 @@ describe('run store persistence', () => {
     }
   });
 
+  test('recovers committed state after a process kill and scores the stop point', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'farmbench-kill-'));
+    const dbPath = join(dir, 'run.sqlite');
+    const initial = buildStartingState(catalog);
+    const store = openRunStore(dbPath);
+    store.createRun(
+      {
+        runId: 'run-killed',
+        seed: 'seed-killed',
+        catalogHash: catalog.hash,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        status: 'running',
+      },
+      initial,
+    );
+    store.close();
+
+    const runStoreUrl = pathToFileURL(
+      join(process.cwd(), 'src', 'farmbench', 'persistence', 'run-store.ts'),
+    ).href;
+    const clockUrl = pathToFileURL(
+      join(process.cwd(), 'src', 'farmbench', 'engine', 'clock.ts'),
+    ).href;
+    const childScript = `
+      import { openRunStore } from ${JSON.stringify(runStoreUrl)};
+      import { advancePhase } from ${JSON.stringify(clockUrl)};
+      const store = openRunStore(${JSON.stringify(dbPath)});
+      const state = store.readLatestSnapshot('run-killed');
+      if (state === null) throw new Error('initial snapshot missing');
+      store.writeSnapshot('run-killed', {
+        ...state,
+        clock: advancePhase(state.clock),
+        finance: {
+          ...state.finance,
+          cashCents: state.finance.cashCents + 12_345,
+        },
+      });
+      store.beginInferenceRequest('run-killed', 'request-killed', '2026-01-01T00:01:00.000Z');
+      process.stdout.write('committed\\n');
+      setInterval(() => {}, 1000);
+    `;
+    const child = Bun.spawn([process.execPath, '-e', childScript], {
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+
+    try {
+      const reader = child.stdout.getReader();
+      let output = '';
+      const decoder = new TextDecoder();
+      while (!output.includes('committed')) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        output += decoder.decode(chunk.value, { stream: true });
+      }
+      reader.releaseLock();
+      expect(output).toContain('committed');
+      child.kill('SIGKILL');
+      await child.exited;
+    } finally {
+      if (child.exitCode === null) {
+        child.kill('SIGKILL');
+        await child.exited;
+      }
+    }
+
+    const recovered = openRunStore(dbPath);
+    try {
+      const checkpoint = recovered.readLatestSnapshot('run-killed');
+      expect(checkpoint?.clock.ticks).toBe(1);
+      expect(
+        recovered.listIncompleteInferenceRequests('run-killed'),
+      ).toHaveLength(1);
+
+      const score = recovered.scoreRunAtStop('run-killed', 'interrupted');
+      expect(score.opening.total).toBe(computeNav(initial).total);
+      expect(score.terminal.total).toBe(
+        forcedLiquidationNav(checkpoint as NonNullable<typeof checkpoint>),
+      );
+      expect(score.terminal.total).not.toBe(forcedLiquidationNav(initial));
+      expect(recovered.readRunScore('run-killed')).toEqual(score);
+      expect(recovered.readRun('run-killed')?.meta.status).toBe('failed');
+      expect(() =>
+        recovered.scoreRunAtStop('run-killed', 'interrupted'),
+      ).toThrow(/already has a persisted score/);
+    } finally {
+      recovered.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('WAL mode is enabled', () => {
     const dir = mkdtempSync(join(tmpdir(), 'farmbench-run-'));
     const dbPath = join(dir, 'run.sqlite');
@@ -129,6 +645,13 @@ describe('run store persistence', () => {
       };
       expect(row.journal_mode).toBe('wal');
       statement.finalize();
+      const synchronous = store.db.prepare('PRAGMA synchronous');
+      try {
+        const syncRow = synchronous.get() as { synchronous: number };
+        expect(syncRow.synchronous).toBe(2);
+      } finally {
+        synchronous.finalize();
+      }
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });

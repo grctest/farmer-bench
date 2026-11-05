@@ -124,9 +124,9 @@ export function scoreFarmRun(
     (bankruptcyReason(terminalState) === null ? 'completed' : 'bankrupt');
   const opening = computeNav(openingState);
   const terminal =
-    resolvedOutcome === 'bankrupt'
-      ? forcedLiquidationBreakdown(terminalState)
-      : computeNav(terminalState);
+    resolvedOutcome === 'completed'
+      ? computeNav(terminalState)
+      : forcedLiquidationBreakdown(terminalState);
   const profitCents = terminal.total - opening.total;
   return {
     opening,

@@ -1,15 +1,31 @@
 export interface SoilState {
-  readonly texture: 'sand' | 'loam' | 'clay';
+  readonly texture: SoilTexture;
   readonly organicMatterPct: number;
   readonly waterMm: number;
   readonly fieldCapacityMm: number;
   readonly wiltingPointMm: number;
   readonly temperatureC: number;
   readonly nitrogenKgHa: number;
+  readonly activeOrganicNitrogenKgHa: number;
+  readonly nitrateNitrogenKgHa: number;
+  readonly ammoniumNitrogenKgHa: number;
+  readonly bulkDensityGcm3: number;
+  readonly saturation: number;
   readonly phosphorusKgHa: number;
   readonly potassiumKgHa: number;
   readonly ph: number;
 }
+
+export const SOIL_TEXTURES = [
+  'sand',
+  'sandy_loam',
+  'loam',
+  'silt_loam',
+  'clay_loam',
+  'clay',
+] as const;
+
+export type SoilTexture = (typeof SOIL_TEXTURES)[number];
 
 export interface SoilUpdate {
   readonly precipMm: number;
@@ -39,6 +55,11 @@ export interface SoilUpdateResult {
   readonly soil: SoilState;
   readonly waterFlux: SoilWaterFlux;
   readonly nutrientFlux: NutrientFlux;
+  readonly nitrogenProcessFlux: {
+    readonly mineralizationKgHa: number;
+    readonly denitrificationKgHa: number;
+    readonly leachingKgHa: number;
+  };
 }
 
 export interface SoilWaterFlux {
@@ -49,6 +70,52 @@ export interface SoilWaterFlux {
   readonly evapotranspirationMm: number;
 }
 
+/** User-supplied baseline profiles; nitrate and ammonium ranges remain explicit. */
+export const SOIL_NITROGEN_BASELINES = {
+  sand: {
+    bulkDensityGcm3: 1.55,
+    saturation: 0.415,
+    activeOrganicNitrogenKgHa: 1200,
+    nitrateNitrogenKgHa: { min: 10, max: 25 },
+    ammoniumNitrogenKgHa: { min: 5, max: 15 },
+  },
+  sandy_loam: {
+    bulkDensityGcm3: 1.45,
+    saturation: 0.435,
+    activeOrganicNitrogenKgHa: 1800,
+    nitrateNitrogenKgHa: { min: 15, max: 35 },
+    ammoniumNitrogenKgHa: { min: 8, max: 20 },
+  },
+  loam: {
+    bulkDensityGcm3: 1.35,
+    saturation: 0.463,
+    activeOrganicNitrogenKgHa: 2500,
+    nitrateNitrogenKgHa: { min: 20, max: 50 },
+    ammoniumNitrogenKgHa: { min: 10, max: 25 },
+  },
+  silt_loam: {
+    bulkDensityGcm3: 1.3,
+    saturation: 0.485,
+    activeOrganicNitrogenKgHa: 3200,
+    nitrateNitrogenKgHa: { min: 25, max: 60 },
+    ammoniumNitrogenKgHa: { min: 15, max: 30 },
+  },
+  clay_loam: {
+    bulkDensityGcm3: 1.32,
+    saturation: 0.471,
+    activeOrganicNitrogenKgHa: 3500,
+    nitrateNitrogenKgHa: { min: 20, max: 45 },
+    ammoniumNitrogenKgHa: { min: 15, max: 35 },
+  },
+  clay: {
+    bulkDensityGcm3: 1.25,
+    saturation: 0.51,
+    activeOrganicNitrogenKgHa: 4000,
+    nitrateNitrogenKgHa: { min: 15, max: 40 },
+    ammoniumNitrogenKgHa: { min: 20, max: 40 },
+  },
+} as const;
+
 type NutrientField = 'nitrogenKgHa' | 'phosphorusKgHa' | 'potassiumKgHa';
 
 const NUTRIENT_FIELDS: readonly NutrientField[] = [
@@ -57,32 +124,49 @@ const NUTRIENT_FIELDS: readonly NutrientField[] = [
   'potassiumKgHa',
 ];
 
-const CAPACITY: Record<SoilState['texture'], number> = {
+const P2O5_TO_P = 0.4364;
+const K2O_TO_K = 0.8302;
+
+const CAPACITY: Record<SoilTexture, number> = {
   sand: 120,
+  sandy_loam: 120,
   loam: 200,
+  silt_loam: 200,
+  clay_loam: 260,
   clay: 260,
 };
 
-const WILTING: Record<SoilState['texture'], number> = {
+const WILTING: Record<SoilTexture, number> = {
   sand: 40,
+  sandy_loam: 40,
   loam: 80,
+  silt_loam: 80,
+  clay_loam: 110,
   clay: 110,
 };
 
 const INITIAL_NUTRIENTS: Record<
-  SoilState['texture'],
-  { n: number; p: number; k: number; ph: number }
+  SoilTexture,
+  { p: number; k: number; ph: number }
 > = {
-  sand: { n: 15, p: 10, k: 90, ph: 6.4 },
-  loam: { n: 25, p: 18, k: 130, ph: 6.5 },
-  clay: { n: 22, p: 20, k: 150, ph: 6.6 },
+  sand: { p: 10, k: 90, ph: 6.4 },
+  sandy_loam: { p: 10, k: 90, ph: 6.4 },
+  loam: { p: 18, k: 130, ph: 6.5 },
+  silt_loam: { p: 18, k: 130, ph: 6.5 },
+  clay_loam: { p: 20, k: 150, ph: 6.6 },
+  clay: { p: 20, k: 150, ph: 6.6 },
 };
 
 /** Creates a soil profile for a given texture. */
-export function createSoil(texture: SoilState['texture']): SoilState {
+export function createSoil(texture: SoilTexture): SoilState {
   const fieldCapacityMm = CAPACITY[texture];
   const wiltingPointMm = WILTING[texture];
   const nutrients = INITIAL_NUTRIENTS[texture];
+  const nitrogen = SOIL_NITROGEN_BASELINES[texture];
+  const nitrateNitrogenKgHa =
+    (nitrogen.nitrateNitrogenKgHa.min + nitrogen.nitrateNitrogenKgHa.max) / 2;
+  const ammoniumNitrogenKgHa =
+    (nitrogen.ammoniumNitrogenKgHa.min + nitrogen.ammoniumNitrogenKgHa.max) / 2;
   return {
     texture,
     organicMatterPct: 3,
@@ -90,11 +174,61 @@ export function createSoil(texture: SoilState['texture']): SoilState {
     fieldCapacityMm,
     wiltingPointMm,
     temperatureC: 10,
-    nitrogenKgHa: nutrients.n,
+    nitrogenKgHa: nitrateNitrogenKgHa + ammoniumNitrogenKgHa,
+    activeOrganicNitrogenKgHa: nitrogen.activeOrganicNitrogenKgHa,
+    nitrateNitrogenKgHa,
+    ammoniumNitrogenKgHa,
+    bulkDensityGcm3: nitrogen.bulkDensityGcm3,
+    saturation: nitrogen.saturation,
     phosphorusKgHa: nutrients.p,
     potassiumKgHa: nutrients.k,
     ph: nutrients.ph,
   };
+}
+
+/** Migrates snapshots written before soil N pools were separated. */
+export function migrateLegacySoilState(soil: SoilState): SoilState {
+  const pools = [
+    soil.activeOrganicNitrogenKgHa,
+    soil.nitrateNitrogenKgHa,
+    soil.ammoniumNitrogenKgHa,
+    soil.bulkDensityGcm3,
+    soil.saturation,
+  ];
+  if (pools.every((value) => value === undefined)) {
+    const profile = SOIL_NITROGEN_BASELINES[soil.texture];
+    return {
+      ...soil,
+      activeOrganicNitrogenKgHa: 0,
+      nitrateNitrogenKgHa: soil.nitrogenKgHa,
+      ammoniumNitrogenKgHa: 0,
+      bulkDensityGcm3: profile.bulkDensityGcm3,
+      saturation: profile.saturation,
+    };
+  }
+  if (pools.some((value) => value === undefined)) {
+    throw new TypeError('soil snapshot has incomplete nitrogen pool data');
+  }
+  validateNutrientPools(soil);
+  return soil;
+}
+
+/** Validates the persisted soil profile and nutrient pool invariants. */
+export function assertSoilState(soil: SoilState): void {
+  validateNutrientPools(soil);
+  if (
+    !SOIL_TEXTURES.includes(soil.texture) ||
+    !Number.isFinite(soil.waterMm) ||
+    !Number.isFinite(soil.fieldCapacityMm) ||
+    !Number.isFinite(soil.wiltingPointMm) ||
+    !Number.isFinite(soil.temperatureC) ||
+    soil.wiltingPointMm < 0 ||
+    soil.fieldCapacityMm <= soil.wiltingPointMm ||
+    soil.waterMm < soil.wiltingPointMm ||
+    soil.waterMm > soil.fieldCapacityMm
+  ) {
+    throw new RangeError('soil water profile is invalid');
+  }
 }
 
 /** Advances soil water and temperature by one day and reports nutrient losses. */
@@ -129,18 +263,57 @@ export function updateSoilWithFlux(
     evapotranspirationMm: evapotranspiration,
   };
   const leachingFactor = Math.min(0.15, drainage / 50);
+  const mineralizationKgHa = dailyNitrogenMineralizationKgHa({
+    activeOrganicNitrogenKgHa: soil.activeOrganicNitrogenKgHa,
+    soilTemperatureC: temperatureC,
+    waterContent: waterMm / 1000,
+    wiltingPoint: soil.wiltingPointMm / 1000,
+    fieldCapacity: soil.fieldCapacityMm / 1000,
+    saturation: soil.saturation,
+  });
+  const transientWaterContent = Math.min(
+    soil.saturation,
+    (soil.waterMm + infiltrated) / 1000,
+  );
+  const denitrificationKgHa = dailyDenitrificationLossKgHa({
+    nitrateNitrogenKgHa: soil.nitrateNitrogenKgHa,
+    soilTemperatureC: temperatureC,
+    waterFilledPoreSpace: transientWaterContent / soil.saturation,
+  });
+  const leachableNitrateKgHa = Math.max(
+    0,
+    soil.nitrateNitrogenKgHa - denitrificationKgHa,
+  );
+  const leachingKgHa = leachableNitrateKgHa * leachingFactor;
   const nutrientFlux: NutrientFlux = {
     applied: {},
     cropUptake: {},
     losses: {
-      nitrogenKgHa: soil.nitrogenKgHa * leachingFactor,
+      nitrogenKgHa: denitrificationKgHa + leachingKgHa,
     },
   };
-  const updatedSoil = applyNutrientFlux(
+  const soilAfterLosses = applyNutrientFlux(
     { ...soil, waterMm, temperatureC },
     nutrientFlux,
   );
-  return { soil: updatedSoil, waterFlux, nutrientFlux };
+  const updatedSoil: SoilState = {
+    ...soilAfterLosses,
+    activeOrganicNitrogenKgHa:
+      soil.activeOrganicNitrogenKgHa - mineralizationKgHa,
+    ammoniumNitrogenKgHa:
+      soilAfterLosses.ammoniumNitrogenKgHa + mineralizationKgHa,
+    nitrogenKgHa: soilAfterLosses.nitrogenKgHa + mineralizationKgHa,
+  };
+  return {
+    soil: updatedSoil,
+    waterFlux,
+    nutrientFlux,
+    nitrogenProcessFlux: {
+      mineralizationKgHa,
+      denitrificationKgHa,
+      leachingKgHa,
+    },
+  };
 }
 
 /** Advances soil water and temperature by one day. */
@@ -207,9 +380,16 @@ export function applyNutrientFlux(
     updated[field] = available - removed;
   }
 
+  const nitrogenRemoved = cropUptake.nitrogenKgHa + losses.nitrogenKgHa;
+  const nitrateAvailable = soil.nitrateNitrogenKgHa + applied.nitrogenKgHa;
+  const nitrateRemoved = Math.min(nitrateAvailable, nitrogenRemoved);
+  const ammoniumRemoved = nitrogenRemoved - nitrateRemoved;
+
   return {
     ...soil,
     ...updated,
+    nitrateNitrogenKgHa: nitrateAvailable - nitrateRemoved,
+    ammoniumNitrogenKgHa: soil.ammoniumNitrogenKgHa - ammoniumRemoved,
   };
 }
 
@@ -218,6 +398,134 @@ export function nitrogenStress(soil: SoilState, demandKgHa: number): number {
   if (demandKgHa <= 0) return 0;
   const ratio = soil.nitrogenKgHa / demandKgHa;
   return Math.max(0, Math.min(1, 1 - ratio));
+}
+
+/** Returns the 0..1 fraction of potential nutrient demand met by actual uptake. */
+export function nutrientSufficiency(
+  actualUptakeKgHa: number,
+  potentialDemandKgHa: number,
+): number {
+  const actual = validateFluxAmount(actualUptakeKgHa, 'actual nutrient uptake');
+  const demand = validateFluxAmount(
+    potentialDemandKgHa,
+    'potential nutrient demand',
+  );
+  return demand === 0 ? 1 : Math.min(1, actual / demand);
+}
+
+/** Converts soil-test concentration to analyte mass for the sampled soil layer. */
+export function soilTestPpmToKgHa(
+  concentrationPpm: number,
+  sampleDepthCm: number,
+  bulkDensityKgM3: number,
+): number {
+  const concentration = validateFluxAmount(
+    concentrationPpm,
+    'soil-test concentration',
+  );
+  if (!Number.isFinite(sampleDepthCm) || sampleDepthCm <= 0) {
+    throw new RangeError('soil-test sample depth must be finite and positive');
+  }
+  if (!Number.isFinite(bulkDensityKgM3) || bulkDensityKgM3 <= 0) {
+    throw new RangeError('soil bulk density must be finite and positive');
+  }
+  return (concentration * sampleDepthCm * bulkDensityKgM3) / 10_000;
+}
+
+/** Converts fertilizer or removal expressed as P₂O₅ to elemental phosphorus. */
+export function p2o5KgHaToElementalPKgHa(p2o5KgHa: number): number {
+  return validateFluxAmount(p2o5KgHa, 'P₂O₅ amount') * P2O5_TO_P;
+}
+
+/** Converts fertilizer or removal expressed as K₂O to elemental potassium. */
+export function k2oKgHaToElementalKKgHa(k2oKgHa: number): number {
+  return validateFluxAmount(k2oKgHa, 'K₂O amount') * K2O_TO_K;
+}
+
+/** Calculates daily mineralization from the active organic-N pool. */
+export function dailyNitrogenMineralizationKgHa(input: {
+  readonly activeOrganicNitrogenKgHa: number;
+  readonly soilTemperatureC: number;
+  readonly waterContent: number;
+  readonly wiltingPoint: number;
+  readonly fieldCapacity: number;
+  readonly saturation: number;
+  readonly ratePerDay?: number;
+}): number {
+  const active = validateFluxAmount(
+    input.activeOrganicNitrogenKgHa,
+    'active organic nitrogen',
+  );
+  const rate = input.ratePerDay ?? 0.005;
+  if (!Number.isFinite(rate) || rate < 0) {
+    throw new RangeError('mineralization rate must be finite and non-negative');
+  }
+  if (
+    !Number.isFinite(input.soilTemperatureC) ||
+    !Number.isFinite(input.waterContent) ||
+    !Number.isFinite(input.wiltingPoint) ||
+    !Number.isFinite(input.fieldCapacity) ||
+    !Number.isFinite(input.saturation) ||
+    input.wiltingPoint < 0 ||
+    input.wiltingPoint >= input.fieldCapacity ||
+    input.fieldCapacity >= input.saturation ||
+    input.waterContent < 0 ||
+    input.waterContent > input.saturation
+  ) {
+    throw new RangeError('mineralization soil conditions are invalid');
+  }
+  if (active === 0 || input.soilTemperatureC <= 0) return 0;
+
+  const waterFactor =
+    input.waterContent < input.wiltingPoint
+      ? 0
+      : input.waterContent <= input.fieldCapacity
+        ? (input.waterContent - input.wiltingPoint) /
+          (input.fieldCapacity - input.wiltingPoint)
+        : 1 -
+          0.5 *
+            ((input.waterContent - input.fieldCapacity) /
+              (input.saturation - input.fieldCapacity));
+  const temperatureFactor = Math.min(
+    2.5,
+    2 ** ((input.soilTemperatureC - 20) / 10),
+  );
+  return Math.min(active, active * rate * temperatureFactor * waterFactor);
+}
+
+/** Calculates daily denitrification loss from the nitrate-N pool. */
+export function dailyDenitrificationLossKgHa(input: {
+  readonly nitrateNitrogenKgHa: number;
+  readonly soilTemperatureC: number;
+  readonly waterFilledPoreSpace: number;
+  readonly ratePerDay?: number;
+}): number {
+  const nitrate = validateFluxAmount(
+    input.nitrateNitrogenKgHa,
+    'nitrate nitrogen',
+  );
+  const rate = input.ratePerDay ?? 0.04;
+  if (!Number.isFinite(rate) || rate < 0) {
+    throw new RangeError(
+      'denitrification rate must be finite and non-negative',
+    );
+  }
+  if (
+    !Number.isFinite(input.soilTemperatureC) ||
+    !Number.isFinite(input.waterFilledPoreSpace) ||
+    input.waterFilledPoreSpace < 0 ||
+    input.waterFilledPoreSpace > 1
+  ) {
+    throw new RangeError('denitrification soil conditions are invalid');
+  }
+  if (nitrate === 0 || input.waterFilledPoreSpace <= 0.6) return 0;
+  const anaerobicFactor = ((input.waterFilledPoreSpace - 0.6) / 0.4) ** 2;
+  const loss =
+    rate *
+    nitrate *
+    Math.exp(0.08 * (input.soilTemperatureC - 15)) *
+    anaerobicFactor;
+  return Math.min(nitrate, loss);
 }
 
 /** Estimates nitrogen credit from a terminated cover crop. */
@@ -253,7 +561,13 @@ export function nutrientMassBalance(
     const uptake = validateFluxAmount(uptakeN, 'nitrogen uptake');
     const leached = validateFluxAmount(leachedN, 'leached nitrogen');
     return (
-      before.nitrogenKgHa + applied - uptake - leached - after.nitrogenKgHa
+      before.nitrogenKgHa +
+      before.activeOrganicNitrogenKgHa +
+      applied -
+      uptake -
+      leached -
+      after.nitrogenKgHa -
+      after.activeOrganicNitrogenKgHa
     );
   }
 
@@ -264,10 +578,12 @@ export function nutrientMassBalance(
   return {
     nitrogenKgHa:
       before.nitrogenKgHa +
+      before.activeOrganicNitrogenKgHa +
       applied.nitrogenKgHa -
       cropUptake.nitrogenKgHa -
       losses.nitrogenKgHa -
-      after.nitrogenKgHa,
+      after.nitrogenKgHa -
+      after.activeOrganicNitrogenKgHa,
     phosphorusKgHa:
       before.phosphorusKgHa +
       applied.phosphorusKgHa -
@@ -289,9 +605,28 @@ function validateNutrientPools(soil: SoilState): void {
       throw new RangeError(`soil ${field} must be a finite non-negative value`);
     }
   }
+  if (
+    !Number.isFinite(soil.activeOrganicNitrogenKgHa) ||
+    soil.activeOrganicNitrogenKgHa < 0 ||
+    !Number.isFinite(soil.nitrateNitrogenKgHa) ||
+    soil.nitrateNitrogenKgHa < 0 ||
+    !Number.isFinite(soil.ammoniumNitrogenKgHa) ||
+    soil.ammoniumNitrogenKgHa < 0 ||
+    Math.abs(
+      soil.nitrogenKgHa - soil.nitrateNitrogenKgHa - soil.ammoniumNitrogenKgHa,
+    ) > 1e-8 ||
+    !Number.isFinite(soil.saturation) ||
+    soil.saturation <= soil.fieldCapacityMm / 1000 ||
+    soil.saturation > 1 ||
+    !Number.isFinite(soil.bulkDensityGcm3) ||
+    soil.bulkDensityGcm3 <= 0
+  ) {
+    throw new RangeError('soil nitrogen or physical pools are invalid');
+  }
 }
 
 function validateWaterInputs(soil: SoilState, update: SoilUpdate): void {
+  validateNutrientPools(soil);
   if (
     !Number.isFinite(soil.waterMm) ||
     !Number.isFinite(soil.fieldCapacityMm) ||
@@ -299,7 +634,8 @@ function validateWaterInputs(soil: SoilState, update: SoilUpdate): void {
     !Number.isFinite(soil.temperatureC) ||
     soil.wiltingPointMm < 0 ||
     soil.fieldCapacityMm <= soil.wiltingPointMm ||
-    soil.waterMm < soil.wiltingPointMm
+    soil.waterMm < soil.wiltingPointMm ||
+    soil.waterMm > soil.fieldCapacityMm
   ) {
     throw new RangeError('soil water profile is invalid');
   }

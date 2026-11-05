@@ -29,6 +29,32 @@ describe('run facade', () => {
     );
   });
 
+  test('migrates snapshots with legacy aggregate nitrogen pools', async () => {
+    const catalog = await loadCatalogBundle();
+    const run = await createRun({ seed: 'restore-legacy-soil-test', catalog });
+    const legacyState = JSON.parse(JSON.stringify(run.state));
+    for (const field of legacyState.fields) {
+      delete field.soil.activeOrganicNitrogenKgHa;
+      delete field.soil.nitrateNitrogenKgHa;
+      delete field.soil.ammoniumNitrogenKgHa;
+      delete field.soil.bulkDensityGcm3;
+      delete field.soil.saturation;
+    }
+
+    const restored = await restoreRun({
+      seed: run.seed,
+      state: legacyState,
+      catalogHash: run.catalogHash,
+      catalog,
+    });
+
+    for (const field of restored.state.fields) {
+      expect(field.soil.activeOrganicNitrogenKgHa).toBe(0);
+      expect(field.soil.nitrateNitrogenKgHa).toBe(field.soil.nitrogenKgHa);
+      expect(field.soil.ammoniumNitrogenKgHa).toBe(0);
+    }
+  });
+
   test('rejects snapshots from a different catalog', async () => {
     const catalog = await loadCatalogBundle();
     const run = await createRun({ seed: 'restore-catalog-test', catalog });
@@ -59,5 +85,37 @@ describe('run facade', () => {
         catalog,
       }),
     ).rejects.toThrow('state clock is invalid');
+  });
+
+  test('rejects snapshots with inconsistent soil nitrogen pools', async () => {
+    const catalog = await loadCatalogBundle();
+    const run = await createRun({ seed: 'restore-invalid-soil-test', catalog });
+    const firstField = run.state.fields[0];
+    if (firstField === undefined) {
+      throw new Error('test scenario has no fields');
+    }
+    const invalidState = {
+      ...run.state,
+      fields: run.state.fields.map((field) =>
+        field.id === firstField.id
+          ? {
+              ...field,
+              soil: {
+                ...field.soil,
+                nitrateNitrogenKgHa: field.soil.nitrateNitrogenKgHa + 1,
+              },
+            }
+          : field,
+      ),
+    };
+
+    await expect(
+      restoreRun({
+        seed: run.seed,
+        state: invalidState,
+        catalogHash: run.catalogHash,
+        catalog,
+      }),
+    ).rejects.toThrow('soil nitrogen or physical pools are invalid');
   });
 });

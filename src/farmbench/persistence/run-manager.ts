@@ -1,10 +1,11 @@
+import type { FarmOutcome, FarmScoreBreakdown } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
   acquireRunLock,
   createRunDirectory,
   runDirectoryPath,
 } from './run-directory.ts';
-import { openRunStore } from './run-store.ts';
+import { openRunStore, type RunStoreReader } from './run-store.ts';
 
 export interface RunManagerOptions {
   readonly dataDir: string;
@@ -60,9 +61,9 @@ export async function createManagedRun(
 export function inspectRun(
   options: RunManagerOptions,
   identity: { provider: string; modelKey: string; runId: string },
-): { directory: string; store: ReturnType<typeof openRunStore> } {
+): { directory: string; store: RunStoreReader } {
   const directory = runDirectoryPath(options.dataDir, identity);
-  const store = openRunStore(`${directory}/run.sqlite`);
+  const store = openRunStore(`${directory}/run.sqlite`, { readonly: true });
   return { directory, store };
 }
 
@@ -70,30 +71,29 @@ export function inspectRun(
 export function markRunFailed(
   store: ReturnType<typeof openRunStore>,
   runId: string,
-): void {
-  const db = store.db;
-  const statement = db.prepare(
-    'UPDATE run_meta SET status = ? WHERE run_id = ?',
-  );
-  try {
-    statement.run('failed', runId);
-  } finally {
-    statement.finalize();
+  outcome: Exclude<FarmOutcome, 'completed' | 'bankrupt'> = 'agent_failure',
+): FarmScoreBreakdown {
+  const existing = store.readRunScore(runId);
+  if (existing !== null) {
+    if (existing.outcome !== outcome) {
+      throw new Error(`run ${runId} already has outcome ${existing.outcome}`);
+    }
+    return existing;
   }
+  return store.scoreRunAtStop(runId, outcome);
 }
 
 /** Marks a run completed. */
 export function finishRun(
   store: ReturnType<typeof openRunStore>,
   runId: string,
-): void {
-  const db = store.db;
-  const statement = db.prepare(
-    'UPDATE run_meta SET status = ? WHERE run_id = ?',
-  );
-  try {
-    statement.run('completed', runId);
-  } finally {
-    statement.finalize();
+): FarmScoreBreakdown {
+  const existing = store.readRunScore(runId);
+  if (existing !== null) {
+    if (existing.outcome !== 'completed' && existing.outcome !== 'bankrupt') {
+      throw new Error(`run ${runId} already has outcome ${existing.outcome}`);
+    }
+    return existing;
   }
+  return store.scoreRunAtStop(runId);
 }

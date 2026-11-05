@@ -59,6 +59,18 @@ function addNutrients(
   };
 }
 
+function withMineralNitrogen<T extends ReturnType<typeof createSoil>>(
+  soil: T,
+  nitrogenKgHa: number,
+): T {
+  return {
+    ...soil,
+    nitrogenKgHa,
+    nitrateNitrogenKgHa: nitrogenKgHa,
+    ammoniumNitrogenKgHa: 0,
+  };
+}
+
 describe('soil nutrient properties', () => {
   test('application, uptake, and losses conserve each tracked nutrient pool', () => {
     fc.assert(
@@ -73,7 +85,14 @@ describe('soil nutrient properties', () => {
           const remaining = subtractNutrients(available, cropUptake);
           const losses = scaleNutrients(remaining, lossFraction);
           const flux = { applied, cropUptake, losses };
-          const before = { ...createSoil('loam'), ...initial };
+          const before = withMineralNitrogen(
+            {
+              ...createSoil('loam'),
+              phosphorusKgHa: initial.phosphorusKgHa ?? 0,
+              potassiumKgHa: initial.potassiumKgHa ?? 0,
+            },
+            initial.nitrogenKgHa ?? 0,
+          );
           const after = applyNutrientFlux(before, flux);
           const balance = nutrientMassBalance(before, after, flux);
 
@@ -95,13 +114,14 @@ describe('soil nutrient properties', () => {
         fc.integer({ min: 0, max: 100_000 }),
         fc.integer({ min: 1, max: 100_000 }),
         (lowSupply, addedSupply, demand) => {
-          const lowSoil = {
-            ...createSoil('loam'),
-            nitrogenKgHa: lowSupply / 10,
-          };
+          const lowSoil = withMineralNitrogen(
+            createSoil('loam'),
+            lowSupply / 10,
+          );
           const highSoil = {
             ...lowSoil,
             nitrogenKgHa: lowSoil.nitrogenKgHa + addedSupply / 10,
+            nitrateNitrogenKgHa: lowSoil.nitrateNitrogenKgHa + addedSupply / 10,
           };
           const demandKgHa = demand / 10;
 
@@ -118,7 +138,14 @@ describe('soil water properties', () => {
   test('water inputs, runoff, drainage, ET, and storage conserve water', () => {
     fc.assert(
       fc.property(
-        fc.constantFrom('sand', 'loam', 'clay'),
+        fc.constantFrom(
+          'sand',
+          'sandy_loam',
+          'loam',
+          'silt_loam',
+          'clay_loam',
+          'clay',
+        ),
         fc.integer({ min: 0, max: 1_000 }),
         fc.integer({ min: 0, max: 2_000 }),
         fc.integer({ min: 0, max: 1_000 }),
@@ -167,7 +194,14 @@ describe('soil water properties', () => {
   test('more rain never increases water stress', () => {
     fc.assert(
       fc.property(
-        fc.constantFrom('sand', 'loam', 'clay'),
+        fc.constantFrom(
+          'sand',
+          'sandy_loam',
+          'loam',
+          'silt_loam',
+          'clay_loam',
+          'clay',
+        ),
         fc.integer({ min: 0, max: 1_000 }),
         fc.integer({ min: 0, max: 1_000 }),
         fc.integer({ min: 0, max: 1_000 }),

@@ -31,6 +31,7 @@ describe('catalog bundle loader', () => {
     expect(loaded.calendar.checkpoints).toHaveLength(20);
     expect(loaded.crops.crops).toHaveLength(15);
     expect(loaded.products.products.length).toBeGreaterThan(0);
+    expect(loaded.grainHandling.profiles).toHaveLength(13);
     expect(loaded.equipment.machines.length).toBeGreaterThan(0);
     expect(loaded.equipment.starting_fleet).toHaveLength(10);
     expect(loaded.parcels.parcels).toHaveLength(6);
@@ -55,6 +56,7 @@ describe('catalog bundle loader', () => {
       events: loaded.events,
       documents: loaded.documents,
       realism: loaded.realism,
+      grainHandling: loaded.grainHandling,
       calendar: loaded.calendar,
     };
     expect(hashCatalogBundle(reordered)).toBe(loaded.hash);
@@ -123,6 +125,22 @@ describe('catalog bundle loader', () => {
     const changed = structuredClone(loaded);
     const crop = firstCrop(changed);
     crop.name = `${crop.name} (edited)`;
+    expect(hashCatalogBundle(changed)).not.toBe(loaded.hash);
+  });
+
+  test('includes provisional grain-handling data in the catalog hash', () => {
+    const changed = structuredClone(loaded);
+    const corn = changed.grainHandling.profiles.find(
+      (profile) => profile.crop_id === 'corn',
+    );
+    if (corn === undefined) {
+      throw new Error('Grain-handling fixture is missing corn');
+    }
+    const safeStorageMoisture = corn.safe_storage_moisture_pct;
+    if (safeStorageMoisture === null) {
+      throw new Error('Corn fixture is missing safe storage moisture');
+    }
+    safeStorageMoisture.min = 12;
     expect(hashCatalogBundle(changed)).not.toBe(loaded.hash);
   });
 });

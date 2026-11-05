@@ -39,6 +39,15 @@ export {
 } from './catalog/equipment.ts';
 export { loadEventsCatalog, parseEventsCatalog } from './catalog/events.ts';
 export { loadFinanceCatalog, parseFinanceCatalog } from './catalog/finance.ts';
+export type {
+  GrainHandlingCatalog,
+  GrainHandlingProfile,
+} from './catalog/grain-handling.ts';
+export {
+  GrainHandlingCatalogSchema,
+  loadGrainHandlingCatalog,
+  parseGrainHandlingCatalog,
+} from './catalog/grain-handling.ts';
 export {
   loadLabourMarketCatalog,
   parseLabourMarketCatalog,
@@ -513,7 +522,12 @@ export {
 export type { LogContext, LoggerOptions, StructuredLogger } from './logging.ts';
 export { createLogger } from './logging.ts';
 export type { ArchiveEntry, RunArchive } from './persistence/archive.ts';
-export { buildRunArchive, verifyRunArchive } from './persistence/archive.ts';
+export {
+  buildRunArchive,
+  verifyRunArchive,
+  verifyRunArchiveManifest,
+  writeRunArchiveManifest,
+} from './persistence/archive.ts';
 export type { RunIdentity, RunLock } from './persistence/run-directory.ts';
 export {
   acquireRunLock,
@@ -537,7 +551,10 @@ export {
   writeRunManifest,
 } from './persistence/run-manifest.ts';
 export type { RunMeta, RunStore } from './persistence/run-store.ts';
-export { openRunStore } from './persistence/run-store.ts';
+export {
+  openRunStore,
+  type RunStoreReader,
+} from './persistence/run-store.ts';
 export { MockProvider } from './providers/mock.ts';
 export { OllamaProvider } from './providers/ollama.ts';
 export { OpenRouterProvider } from './providers/openrouter.ts';

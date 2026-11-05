@@ -33,6 +33,7 @@ export async function writeRunManifest(
 /** Verifies the manifest matches the current state. Returns false on tampering. */
 export async function verifyRunManifest(
   runDirectory: string,
+  expectedRunId: string,
   state: FarmState,
   catalogHash: string,
 ): Promise<boolean> {
@@ -40,7 +41,7 @@ export async function verifyRunManifest(
     const raw = await readFile(join(runDirectory, 'manifest.json'), 'utf8');
     const manifest = JSON.parse(raw) as RunManifest;
     return (
-      manifest.runId !== undefined &&
+      manifest.runId === expectedRunId &&
       manifest.stateHash === canonicalHash(state) &&
       manifest.catalogHash === catalogHash
     );
