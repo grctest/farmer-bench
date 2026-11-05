@@ -1,9 +1,15 @@
+import { applyEffects } from '../../engine/effects.ts';
+import { issueTermLoan } from '../../engine/finance.ts';
+import { accountBalanceCents } from '../../engine/ledger.ts';
 import {
   asRecord,
   numberArg,
   type OrderedToolDefinition,
   stringArg,
 } from '../registry-types.ts';
+
+const PROVISIONAL_EQUIPMENT_LOAN_RATE_BPS = 800;
+const PROVISIONAL_EQUIPMENT_LOAN_TERM_DAYS = 365;
 
 export const machineryToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -13,33 +19,139 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'machinery',
       action: 'buy',
       phase: 'M/A/E',
-      description: 'Buy a machine.',
-      invoke: (state, args) => {
+      description:
+        'Buy catalog-listed equipment, optionally with term financing.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
-        const machineId =
-          stringArg(input, 'machineId') ||
-          `M-${state.machinery.machines.length + 1}`;
-        const costCents = numberArg(input, 'costCents', 0);
-        if (costCents > state.finance.cashCents) {
-          return { state, code: 'INSUFFICIENT_CASH', data: { costCents } };
+        const equipmentId = stringArg(input, 'equipmentId');
+        const equipment = context?.catalog?.equipment.machines.find(
+          (item) => item.id === equipmentId,
+        );
+        if (equipment === undefined) {
+          return {
+            state,
+            code:
+              context?.catalog === undefined
+                ? 'CATALOG_UNAVAILABLE'
+                : 'UNKNOWN_EQUIPMENT',
+            data: { equipmentId },
+          };
+        }
+        const costCents = equipment.purchase_price_cents;
+        const requestedMachineId = stringArg(input, 'machineId');
+        let nextMachineNumber = state.machinery.machines.length + 1;
+        while (
+          requestedMachineId.length === 0 &&
+          state.machinery.machines.some(
+            (item) => item.machineId === `M-${nextMachineNumber}`,
+          )
+        ) {
+          nextMachineNumber += 1;
+        }
+        const machineId = requestedMachineId || `M-${nextMachineNumber}`;
+        if (
+          state.machinery.machines.some((item) => item.machineId === machineId)
+        ) {
+          return { state, code: 'DUPLICATE_MACHINE', data: { machineId } };
+        }
+        const financed = input.financed === true;
+        let fundedState = state;
+        let loanDue: {
+          readonly dueYearIndex: number;
+          readonly dueDay: number;
+        } | null = null;
+        if (financed) {
+          const loanProduct = context?.catalog?.finance.loans.find(
+            (item) => item.id === 'equipment_loan',
+          );
+          if (loanProduct === undefined) {
+            return {
+              state,
+              code:
+                context?.catalog === undefined
+                  ? 'CATALOG_UNAVAILABLE'
+                  : 'LOAN_PRODUCT_UNAVAILABLE',
+              data: { productId: 'equipment_loan' },
+            };
+          }
+          const outstandingTermLoans = (state.finance.termLoans ?? []).reduce(
+            (total, loan) => total + loan.balanceCents,
+            0,
+          );
+          if (outstandingTermLoans + costCents > loanProduct.max_cents) {
+            return {
+              state,
+              code: 'LOAN_LIMIT_EXCEEDED',
+              data: {
+                productId: 'equipment_loan',
+                limitCents: loanProduct.max_cents,
+                outstandingCents: outstandingTermLoans,
+                requestedCents: costCents,
+              },
+            };
+          }
+          const maturityTick =
+            state.clock.yearIndex * 365 +
+            state.clock.day +
+            PROVISIONAL_EQUIPMENT_LOAN_TERM_DAYS;
+          const dueYearIndex = Math.floor((maturityTick - 1) / 365);
+          const dueDay = ((maturityTick - 1) % 365) + 1;
+          const loanId = `equipment-loan-${machineId}`;
+          fundedState = issueTermLoan(state, {
+            id: loanId,
+            balanceCents: costCents,
+            annualInterestBps: PROVISIONAL_EQUIPMENT_LOAN_RATE_BPS,
+            dueYearIndex,
+            dueDay,
+          });
+          loanDue = { dueYearIndex, dueDay };
+        }
+        if (costCents > fundedState.finance.cashCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_CASH',
+            data: { costCents, financed },
+          };
         }
         const machine = {
           machineId,
-          condition: numberArg(input, 'condition', 80),
+          equipmentId: equipment.id,
+          purchaseCostCents: costCents,
+          condition: 100,
           engineHours: 0,
-          resaleValueCents: numberArg(input, 'resaleValueCents', costCents),
+          resaleValueCents: equipment.used_price_cents ?? 0,
         };
+        const posted = applyEffects(fundedState, [
+          {
+            type: 'post',
+            memo: `Equipment purchase ${equipment.id}`,
+            entries: [
+              {
+                accountId: 'equipment',
+                direction: 'debit',
+                amountCents: costCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: costCents,
+              },
+            ],
+          },
+        ]);
         return {
           state: {
-            ...state,
+            ...posted,
             machinery: { machines: [...state.machinery.machines, machine] },
-            finance: {
-              ...state.finance,
-              cashCents: state.finance.cashCents - costCents,
-            },
           },
           code: 'OK',
-          data: machine,
+          data: {
+            ...machine,
+            purchasePriceCents: costCents,
+            ...(loanDue === null
+              ? {}
+              : { financing: { productId: 'equipment_loan', ...loanDue } }),
+          },
         };
       },
     },
@@ -51,7 +163,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'machinery',
       action: 'sell',
       phase: 'M/A/E',
-      description: 'Sell a machine.',
+      description: 'Sell a machine at its engine-calculated resale quote.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const machineId = stringArg(input, 'machineId');
@@ -61,22 +173,70 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         if (machine === undefined) {
           return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
         }
-        const proceeds = numberArg(
-          input,
-          'proceedsCents',
-          machine.resaleValueCents,
+        const proceeds = Math.round(
+          machine.resaleValueCents * (machine.condition / 100) * 0.75,
         );
+        const bookValue = Math.min(
+          machine.purchaseCostCents ?? 0,
+          Math.max(0, accountBalanceCents(state.ledger, 'equipment')),
+        );
+        const gainCents = Math.max(0, proceeds - bookValue);
+        const lossCents = Math.max(0, bookValue - proceeds);
+        const entries = [
+          ...(proceeds > 0
+            ? [
+                {
+                  accountId: 'cash',
+                  direction: 'debit' as const,
+                  amountCents: proceeds,
+                },
+              ]
+            : []),
+          ...(bookValue > 0
+            ? [
+                {
+                  accountId: 'equipment',
+                  direction: 'credit' as const,
+                  amountCents: bookValue,
+                },
+              ]
+            : []),
+          ...(gainCents > 0
+            ? [
+                {
+                  accountId: 'other_income',
+                  direction: 'credit' as const,
+                  amountCents: gainCents,
+                },
+              ]
+            : []),
+          ...(lossCents > 0
+            ? [
+                {
+                  accountId: 'equipment_disposal_loss',
+                  direction: 'debit' as const,
+                  amountCents: lossCents,
+                },
+              ]
+            : []),
+        ];
+        const posted =
+          entries.length > 0
+            ? applyEffects(state, [
+                {
+                  type: 'post',
+                  memo: `Equipment sale ${machine.equipmentId ?? machineId}`,
+                  entries,
+                },
+              ])
+            : state;
         return {
           state: {
-            ...state,
+            ...posted,
             machinery: {
               machines: state.machinery.machines.filter(
                 (item) => item.machineId !== machineId,
               ),
-            },
-            finance: {
-              ...state.finance,
-              cashCents: state.finance.cashCents + proceeds,
             },
           },
           code: 'OK',
@@ -92,7 +252,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'machinery',
       action: 'repair',
       phase: 'M/A/E',
-      description: 'Repair a machine.',
+      description: 'Repair a machine at its engine-calculated cost.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const machineId = stringArg(input, 'machineId');
@@ -106,27 +266,61 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         if (machine === undefined) {
           return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
         }
-        const costCents = numberArg(input, 'costCents', 0);
+        const conditionGain = numberArg(input, 'conditionGain', 20);
+        if (!Number.isFinite(conditionGain) || conditionGain <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'conditionGain' },
+          };
+        }
+        const repairedCondition = Math.min(
+          100,
+          machine.condition + conditionGain,
+        );
+        const conditionGainApplied = repairedCondition - machine.condition;
+        if (conditionGainApplied === 0) {
+          return {
+            state,
+            code: 'MACHINE_AT_FULL_CONDITION',
+            data: { machineId },
+          };
+        }
+        const costCents = Math.max(
+          1,
+          Math.round((machine.resaleValueCents * conditionGainApplied) / 100),
+        );
         if (costCents > state.finance.cashCents) {
           return { state, code: 'INSUFFICIENT_CASH', data: { costCents } };
         }
         const repaired = {
           ...machine,
-          condition: Math.min(
-            100,
-            machine.condition + numberArg(input, 'conditionGain', 20),
-          ),
+          condition: repairedCondition,
         };
         const machines = [...state.machinery.machines];
         machines[index] = repaired;
+        const posted = applyEffects(state, [
+          {
+            type: 'post',
+            memo: `Equipment repair ${machineId}`,
+            entries: [
+              {
+                accountId: 'repairs',
+                direction: 'debit',
+                amountCents: costCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: costCents,
+              },
+            ],
+          },
+        ]);
         return {
           state: {
-            ...state,
+            ...posted,
             machinery: { machines },
-            finance: {
-              ...state.finance,
-              cashCents: state.finance.cashCents - costCents,
-            },
           },
           code: 'OK',
           data: repaired,
@@ -141,26 +335,13 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'machinery',
       action: 'lease',
       phase: 'M/A/E',
-      description: 'Lease a machine.',
-      invoke: (state, args) => {
-        const input = asRecord(args);
-        const machine = {
-          machineId:
-            stringArg(input, 'machineId') ||
-            `M-${state.machinery.machines.length + 1}`,
-          condition: numberArg(input, 'condition', 80),
-          engineHours: 0,
-          resaleValueCents: numberArg(input, 'resaleValueCents', 0),
-        };
-        return {
-          state: {
-            ...state,
-            machinery: { machines: [...state.machinery.machines, machine] },
-          },
-          code: 'OK',
-          data: machine,
-        };
-      },
+      description:
+        'Leasing is unavailable until recurring lease terms are modeled.',
+      invoke: (state) => ({
+        state,
+        code: 'UNSUPPORTED',
+        data: { reason: 'recurring machinery lease payments are not modeled' },
+      }),
     },
   },
   {

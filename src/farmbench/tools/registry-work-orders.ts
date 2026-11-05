@@ -1,3 +1,5 @@
+import { provisionalCropSeedCostCents } from '../engine/crop-valuation.ts';
+import { applyEffects } from '../engine/effects.ts';
 import { planOperation } from '../engine/physics.ts';
 import {
   type CapacityResources,
@@ -142,11 +144,24 @@ export function createPlantingWorkOrder(
       data: { cropId, catalogAvailable: context?.catalog !== undefined },
     };
   }
-  if (crop.gdd.basis !== 'season' || crop.yield_ceiling === null) {
+  if (
+    crop.yield_ceiling === null ||
+    (crop.gdd.basis === 'per_cut' && crop.harvest.kind !== 'months')
+  ) {
     return {
       state,
       code: 'UNSUPPORTED_CROP',
-      data: { cropId, reason: 'crop lifecycle is not a seasonal harvest crop' },
+      data: { cropId, reason: 'crop lifecycle is not supported' },
+    };
+  }
+  if (
+    crop.base_price === null ||
+    crop.base_price.unit !== crop.yield_ceiling.unit.split('/')[0]
+  ) {
+    return {
+      state,
+      code: 'UNPRICED_CROP',
+      data: { cropId },
     };
   }
   if (field.cropStand !== undefined) {
@@ -191,6 +206,19 @@ export function createPlantingWorkOrder(
   }
   const targetUnits = seedRate.quantity * field.acres;
   const populationFactor = Math.min(1, seedUnits / targetUnits);
+  const seedCostCents = provisionalCropSeedCostCents({
+    annualYieldPerAcre: crop.yield_ceiling.quantity,
+    referencePriceCentsPerUnit: crop.base_price.amount_cents,
+    acres: field.acres,
+    populationFactor,
+  });
+  if (seedCostCents > state.finance.cashCents) {
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: { seedCostCents, cashCents: state.finance.cashCents },
+    };
+  }
   const effectData: WorkOrderEffectData = {
     kind: 'plant_crop',
     cropId: crop.id,
@@ -204,7 +232,28 @@ export function createPlantingWorkOrder(
     { ...input, fieldId },
     effectData,
   );
-  return maybeActivateCropWorkOrder(state, args, context, proposed);
+  const result = maybeActivateCropWorkOrder(state, args, context, proposed);
+  if (
+    seedCostCents === 0 ||
+    (result.code !== 'OK' && result.code !== 'QUEUED')
+  ) {
+    return result;
+  }
+  const posted = applyEffects(result.state, [
+    {
+      type: 'post',
+      memo: `Crop seed expense ${crop.id}`,
+      entries: [
+        { accountId: 'seed', direction: 'debit', amountCents: seedCostCents },
+        { accountId: 'cash', direction: 'credit', amountCents: seedCostCents },
+      ],
+    },
+  ]);
+  return {
+    ...result,
+    state: posted,
+    data: { ...asRecord(result.data), seedCostCents },
+  };
 }
 
 export function createHarvestWorkOrder(

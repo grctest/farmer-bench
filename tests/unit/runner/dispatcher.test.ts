@@ -196,6 +196,7 @@ describe('tool dispatcher', () => {
     const sold = await invokeTool(session, 'sell_spot', {
       crop: 'corn_early',
       quantity: 4,
+      priceCentsPerUnit: 1_000_000,
     });
 
     expect(sold.code).toBe('OK');
@@ -207,6 +208,124 @@ describe('tool dispatcher', () => {
     expect(session.run.state.ledger.postings.at(-1)?.memo).toBe(
       'Spot sale: corn_early',
     );
+  });
+
+  test('rejects unbacked ancillary income without changing cash or ledger', async () => {
+    const run = await createRun({ seed: 'ancillary-income-exploit' });
+    const session = createSession(run);
+    const initialPostings = session.run.state.ledger.postings.length;
+    const initialCash = session.run.state.finance.cashCents;
+
+    const first = await invokeTool(session, 'record_ancillary_income', {
+      amountCents: 500_000_000,
+    });
+    const second = await invokeTool(session, 'record_ancillary_income', {
+      amountCents: 500_000_000,
+    });
+
+    expect(first.code).toBe('NO_OFFER');
+    expect(second.code).toBe('NO_OFFER');
+    expect(session.run.state.finance.cashCents).toBe(initialCash);
+    expect(session.run.state.ledger.postings).toHaveLength(initialPostings);
+  });
+
+  test('prices machine purchases and sales from the catalog, not caller values', async () => {
+    const run = await createRun({ seed: 'machine-price-exploit' });
+    const session = createSession(run);
+    const initialCash = session.run.state.finance.cashCents;
+
+    const bought = await invokeTool(session, 'buy_machine', {
+      equipmentId: 'utility_tractor_75',
+      machineId: 'M-PRICE-TEST',
+      costCents: 1,
+      resaleValueCents: 900_000_000,
+    });
+
+    expect(bought.code).toBe('OK');
+    expect(bought.data).toMatchObject({
+      purchaseCostCents: 2_800_000,
+      resaleValueCents: 1_470_000,
+    });
+    expect(session.run.state.finance.cashCents).toBe(initialCash - 2_800_000);
+    expect(accountBalanceCents(session.run.state.ledger, 'equipment')).toBe(
+      2_800_000,
+    );
+
+    const sold = await invokeTool(session, 'sell_machine', {
+      machineId: 'M-PRICE-TEST',
+      proceedsCents: 900_000_000,
+    });
+    expect(sold.code).toBe('OK');
+    expect(sold.data).toEqual({
+      machineId: 'M-PRICE-TEST',
+      proceedsCents: 1_102_500,
+    });
+    expect(accountBalanceCents(session.run.state.ledger, 'equipment')).toBe(0);
+    expect(session.run.state.finance.cashCents).toBe(
+      initialCash - 2_800_000 + 1_102_500,
+    );
+    assertLedgerBalanced(session.run.state.ledger);
+  });
+
+  test('equipment financing creates a capped, dated term loan', async () => {
+    const run = await createRun({ seed: 'equipment-loan-tool' });
+    const session = createSession(run);
+    const overLimit = await invokeTool(session, 'buy_machine', {
+      equipmentId: 'combine_class9',
+      machineId: 'M-OVER-LIMIT',
+      financed: true,
+    });
+    expect(overLimit.code).toBe('LOAN_LIMIT_EXCEEDED');
+    expect(session.run.state.finance.termLoans).toEqual([]);
+
+    const bought = await invokeTool(session, 'buy_machine', {
+      equipmentId: 'planter_8row',
+      machineId: 'M-FINANCED',
+      financed: true,
+    });
+
+    expect(bought.code).toBe('OK');
+    expect(session.run.state.finance.cashCents).toBe(
+      run.state.finance.cashCents,
+    );
+    expect(session.run.state.finance.termLoans).toEqual([
+      {
+        id: 'equipment-loan-M-FINANCED',
+        balanceCents: 1_800_000,
+        annualInterestBps: 800,
+        dueYearIndex: 1,
+        dueDay: 1,
+      },
+    ]);
+    expect(accountBalanceCents(session.run.state.ledger, 'term_loan')).toBe(
+      1_800_000,
+    );
+  });
+
+  test('repair cost is derived from machine condition and free leasing is rejected', async () => {
+    const run = await createRun({ seed: 'machine-repair-exploit' });
+    const session = createSession(run);
+    const machine = session.run.state.machinery.machines[0];
+    if (machine === undefined) throw new Error('missing starting machine');
+
+    const repaired = await invokeTool(session, 'repair_machine', {
+      machineId: machine.machineId,
+      conditionGain: 100,
+      costCents: -1_000_000,
+    });
+    expect(repaired.code).toBe('OK');
+    expect(session.run.state.machinery.machines[0]?.condition).toBe(100);
+    expect(accountBalanceCents(session.run.state.ledger, 'repairs')).toBe(
+      Math.round((machine.resaleValueCents * (100 - machine.condition)) / 100),
+    );
+
+    const machineCount = session.run.state.machinery.machines.length;
+    const leased = await invokeTool(session, 'lease_machine', {
+      machineId: 'M-FREE',
+      resaleValueCents: 900_000_000,
+    });
+    expect(leased.code).toBe('UNSUPPORTED');
+    expect(session.run.state.machinery.machines).toHaveLength(machineCount);
   });
 
   test('input orders are prepaid and delivered next morning across year rollover', async () => {
@@ -371,6 +490,11 @@ describe('tool dispatcher', () => {
       operator: 'W-owner',
     });
     expect(proposed.code).toBe('OK');
+    const seedCostCents = accountBalanceCents(session.run.state.ledger, 'seed');
+    expect(seedCostCents).toBeGreaterThan(0);
+    expect(session.run.state.finance.cashCents).toBe(
+      run.state.finance.cashCents - seedCostCents,
+    );
     expect(session.run.state.workOrders[0]?.effectData).toMatchObject({
       kind: 'plant_crop',
       cropId: 'corn',
@@ -395,6 +519,44 @@ describe('tool dispatcher', () => {
     expect(observedField?.cropStand).not.toHaveProperty('cumulativeQuality');
   });
 
+  test('plants alfalfa with a perennial valuation and per-cut yield', async () => {
+    const run = await createRun({ seed: 'alfalfa-plant-tool-test' });
+    const session = createSession(run);
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: { ...session.run.state.clock, day: 60 },
+      },
+    };
+    const machineId = session.run.state.machinery.machines[0]?.machineId;
+    if (machineId === undefined) throw new Error('missing starting machine');
+
+    const proposed = await invokeTool(session, 'plant_field', {
+      field_id: 'F-001',
+      crop: 'alfalfa',
+      seed_units: 700,
+      machine_id: machineId,
+      operator: 'W-owner',
+    });
+    expect(proposed.code).toBe('OK');
+    for (let tick = 0; tick < 4; tick += 1) {
+      if (session.run.state.workOrders[0]?.status === 'complete') break;
+      await invokeTool(session, 'end_phase');
+    }
+
+    expect(session.run.state.fields[0]?.cropStand).toMatchObject({
+      cropId: 'alfalfa',
+      yieldPotentialPerAcre: 1.5,
+      valuation: {
+        kind: 'perennial',
+        expectedCutsPerYear: 4,
+        standLifeYears: 4,
+      },
+    });
+    expect(accountBalanceCents(session.run.state.ledger, 'seed')).toBe(480_000);
+  });
+
   test('mature harvest completion creates deterministic inventory with its crop report', async () => {
     const run = await createRun({ seed: 'crop-harvest-tool-test' });
     const session = createSession(run);
@@ -413,6 +575,14 @@ describe('tool dispatcher', () => {
         plantingFitness: 1,
         yieldPotentialPerAcre: 200,
         yieldUnit: 'bu',
+        valuation: {
+          kind: 'annual',
+          referencePriceCentsPerUnit: 460,
+          harvestCostCentsPerUnit: 92,
+          expectedCutsPerYear: 1,
+          standLifeYears: 1,
+          establishmentCostCentsPerAcre: 0,
+        },
       }),
       stage: 'mature' as const,
       cumulativeQuality: 0.8,

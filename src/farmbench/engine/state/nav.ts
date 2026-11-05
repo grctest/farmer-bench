@@ -24,6 +24,10 @@ export function openingNavCents(state: FarmState): number {
     (total, colony) => total + colony.valueCents,
     0,
   );
+  const termLoanDebt = (state.finance.termLoans ?? []).reduce(
+    (total, loan) => total + loan.balanceCents,
+    0,
+  );
   return assertSafeInteger(
     state.finance.cashCents +
       inventory +
@@ -31,7 +35,8 @@ export function openingNavCents(state: FarmState): number {
       structures +
       livestock +
       apiary -
-      state.finance.debtCents,
+      state.finance.debtCents -
+      termLoanDebt,
     'opening NAV',
   );
 }

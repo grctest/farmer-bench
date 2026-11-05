@@ -1,5 +1,6 @@
 import type { CropCatalog } from '../catalog/schemas.ts';
 import type { SimClock } from './clock.ts';
+import { PROVISIONAL_HARVEST_COST_RATE } from './crop-valuation.ts';
 import { harvestToInventory } from './harvest.ts';
 import { advanceCropStandTick, createCropStand } from './phenology.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
@@ -61,16 +62,30 @@ export function applyCropWorkOrderCompletion(
         `planting work order ${order.id} has inconsistent seed data`,
       );
     }
+    if (
+      crop.base_price === null ||
+      crop.base_price.unit !== crop.yield_ceiling.unit.split('/')[0]
+    ) {
+      throw new TypeError(`crop ${crop.id} has no compatible reference price`);
+    }
     const soilClassMultiplier = 1;
     const plantingFitness = 1;
     const seedQuality = 1;
-    const yieldPotentialPerAcre = yieldPotential({
+    const annualYieldPotentialPerAcre = yieldPotential({
       catalogMaxYield: crop.yield_ceiling.quantity,
       soilClassMultiplier,
       plantingFitness,
       seedQuality,
       populationFactor: effectData.populationFactor,
     });
+    const perennial = crop.gdd.basis === 'per_cut';
+    const expectedCutsPerYear =
+      perennial && crop.harvest.kind === 'months'
+        ? crop.harvest.months.length
+        : 1;
+    const yieldPotentialPerAcre =
+      annualYieldPotentialPerAcre / expectedCutsPerYear;
+    const referencePriceCentsPerUnit = crop.base_price.amount_cents;
     const cropStand = createCropStand({
       cropId: crop.id,
       baseTempC: crop.gdd.base_c,
@@ -84,6 +99,20 @@ export function applyCropWorkOrderCompletion(
       yieldPotentialPerAcre,
       yieldUnit:
         crop.yield_ceiling.unit.split('/')[0] ?? crop.yield_ceiling.unit,
+      valuation: {
+        kind: perennial ? 'perennial' : 'annual',
+        referencePriceCentsPerUnit,
+        harvestCostCentsPerUnit: Math.round(
+          referencePriceCentsPerUnit * PROVISIONAL_HARVEST_COST_RATE,
+        ),
+        expectedCutsPerYear,
+        standLifeYears: perennial ? 4 : 1,
+        establishmentCostCentsPerAcre: perennial
+          ? Math.round(
+              annualYieldPotentialPerAcre * referencePriceCentsPerUnit * 0.5,
+            )
+          : 0,
+      },
     });
     const fields = [...state.fields];
     fields[fieldIndex] = { ...field, cropStand };
@@ -127,8 +156,23 @@ export function applyCropWorkOrderCompletion(
     },
   });
   const fields = [...state.fields];
-  const { cropStand: _cropStand, ...harvestedField } = field;
-  fields[fieldIndex] = harvestedField;
+  if (stand.valuation?.kind === 'perennial') {
+    fields[fieldIndex] = {
+      ...field,
+      cropStand: {
+        ...stand,
+        stage: 'planted',
+        gddAccrued: 0,
+        dailyQuality: 1,
+        cumulativeQuality: 1,
+        qualityAccumulator: null,
+        qualityHistory: [],
+      },
+    };
+  } else {
+    const { cropStand: _cropStand, ...harvestedField } = field;
+    fields[fieldIndex] = harvestedField;
+  }
   const inventory = [...state.inventory, lot];
   return { ...state, fields, inventory };
 }
@@ -147,6 +191,15 @@ export function advanceFieldCrop(
   const stand = field.cropStand;
   if (stand === undefined) {
     return field;
+  }
+  if (
+    stand.valuation?.kind === 'perennial' &&
+    input.day === 365 &&
+    input.phase === 'night' &&
+    input.yearIndex - stand.plantingYear + 1 >= stand.valuation.standLifeYears
+  ) {
+    const { cropStand: _cropStand, ...expiredField } = field;
+    return expiredField;
   }
   const gdd = Math.max(0, input.airTempC - stand.baseTempC) / 4;
   const cropStand = advanceCropStandTick(stand, {

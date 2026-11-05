@@ -15,6 +15,7 @@ export function assertStateInvariants(state: FarmState): void {
   assertClock(state);
   assertUniqueIds(state);
   assertNonNegative(state);
+  assertFinance(state);
   assertLand(state);
   assertConditions(state);
   assertLivestock(state);
@@ -116,6 +117,23 @@ function assertCropStands(state: FarmState): void {
     ) {
       throw new TypeError(`field ${field.id} has an invalid crop stand`);
     }
+    if (stand.valuation === undefined) {
+      throw new TypeError(`field ${field.id} is missing crop valuation terms`);
+    }
+    if (
+      !Number.isSafeInteger(stand.valuation.referencePriceCentsPerUnit) ||
+      stand.valuation.referencePriceCentsPerUnit < 0 ||
+      !Number.isSafeInteger(stand.valuation.harvestCostCentsPerUnit) ||
+      stand.valuation.harvestCostCentsPerUnit < 0 ||
+      !Number.isSafeInteger(stand.valuation.expectedCutsPerYear) ||
+      stand.valuation.expectedCutsPerYear < 1 ||
+      !Number.isSafeInteger(stand.valuation.standLifeYears) ||
+      stand.valuation.standLifeYears < 1 ||
+      !Number.isSafeInteger(stand.valuation.establishmentCostCentsPerAcre) ||
+      stand.valuation.establishmentCostCentsPerAcre < 0
+    ) {
+      throw new TypeError(`field ${field.id} has invalid crop valuation terms`);
+    }
     if (stand.qualityAccumulator !== null) {
       const accumulator = stand.qualityAccumulator;
       const values = [
@@ -151,6 +169,72 @@ function assertLedger(state: FarmState): void {
   if (accountBalanceCents(state.ledger, 'cash') !== state.finance.cashCents) {
     throw new TypeError('ledger cash must equal the finance cash balance');
   }
+  const termLoanBalanceCents = (state.finance.termLoans ?? []).reduce(
+    (total, loan) => total + loan.balanceCents,
+    0,
+  );
+  if (accountBalanceCents(state.ledger, 'term_loan') !== termLoanBalanceCents) {
+    throw new TypeError(
+      'ledger term loans must equal the finance loan balances',
+    );
+  }
+}
+
+function assertFinance(state: FarmState): void {
+  for (const loan of state.finance.termLoans ?? []) {
+    if (
+      loan.id.length === 0 ||
+      !Number.isSafeInteger(loan.balanceCents) ||
+      loan.balanceCents <= 0 ||
+      !Number.isSafeInteger(loan.annualInterestBps) ||
+      loan.annualInterestBps < 0 ||
+      !Number.isSafeInteger(loan.dueYearIndex) ||
+      loan.dueYearIndex < 0 ||
+      !Number.isSafeInteger(loan.dueDay) ||
+      loan.dueDay < 1 ||
+      loan.dueDay > 365
+    ) {
+      throw new TypeError(`term loan ${loan.id} is invalid`);
+    }
+  }
+  if (
+    state.finance.defaultedLoanId !== undefined &&
+    !(state.finance.termLoans ?? []).some(
+      (loan) => loan.id === state.finance.defaultedLoanId,
+    )
+  ) {
+    throw new TypeError('defaulted loan must remain in finance state');
+  }
+  if (
+    state.finance.propertyTaxAccrualYearIndex !== undefined &&
+    (!Number.isSafeInteger(state.finance.propertyTaxAccrualYearIndex) ||
+      state.finance.propertyTaxAccrualYearIndex < 0)
+  ) {
+    throw new TypeError('property tax accrual year is invalid');
+  }
+  if (
+    state.finance.propertyTaxInstallmentsPaid !== undefined &&
+    (!Number.isSafeInteger(state.finance.propertyTaxInstallmentsPaid) ||
+      state.finance.propertyTaxInstallmentsPaid < 0 ||
+      state.finance.propertyTaxInstallmentsPaid > 2)
+  ) {
+    throw new TypeError('property tax installment count is invalid');
+  }
+  const failure = state.finance.mandatoryPaymentFailure;
+  if (
+    failure !== undefined &&
+    (!Number.isSafeInteger(failure.yearIndex) ||
+      failure.yearIndex < 0 ||
+      !Number.isSafeInteger(failure.day) ||
+      failure.day < 1 ||
+      failure.day > 365 ||
+      !Number.isSafeInteger(failure.amountCents) ||
+      failure.amountCents <= 0 ||
+      !Number.isSafeInteger(failure.shortfallCents) ||
+      failure.shortfallCents <= 0)
+  ) {
+    throw new TypeError('mandatory payment failure record is invalid');
+  }
 }
 
 function assertClock(state: FarmState): void {
@@ -177,6 +261,10 @@ function assertUniqueIds(state: FarmState): void {
   assertUnique(
     state.machinery.machines.map((machine) => machine.machineId),
     'machine',
+  );
+  assertUnique(
+    (state.finance.termLoans ?? []).map((loan) => loan.id),
+    'term loan',
   );
   assertUnique(
     state.structures.map((structure) => structure.id),
@@ -241,6 +329,14 @@ function assertNonNegative(state: FarmState): void {
       },
     ]),
     { label: 'finance.debtCents', value: state.finance.debtCents },
+    ...(state.finance.termLoans ?? []).map((loan) => ({
+      label: `finance.termLoans.${loan.id}.balanceCents`,
+      value: loan.balanceCents,
+    })),
+    {
+      label: 'finance.propertyTaxAccruedCents',
+      value: state.finance.propertyTaxAccruedCents ?? 0,
+    },
     {
       label: 'finance.operatingLineCents',
       value: state.finance.operatingLineCents,
@@ -261,10 +357,16 @@ function assertNonNegative(state: FarmState): void {
       { label: `inventory.${lot.id}.valueCents`, value: lot.valueCents },
       { label: `inventory.${lot.id}.quantity`, value: lot.quantity },
     ]),
-    ...state.machinery.machines.map((machine) => ({
-      label: `machinery.${machine.machineId}.resaleValueCents`,
-      value: machine.resaleValueCents,
-    })),
+    ...state.machinery.machines.flatMap((machine) => [
+      {
+        label: `machinery.${machine.machineId}.resaleValueCents`,
+        value: machine.resaleValueCents,
+      },
+      {
+        label: `machinery.${machine.machineId}.purchaseCostCents`,
+        value: machine.purchaseCostCents ?? 0,
+      },
+    ]),
     ...state.structures.map((structure) => ({
       label: `structures.${structure.id}.resaleValueCents`,
       value: structure.resaleValueCents,

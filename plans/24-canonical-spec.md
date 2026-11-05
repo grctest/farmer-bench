@@ -360,6 +360,8 @@ This replaces the qualitative rules in 11 §1. All components are deterministic 
 
 **Conservatism rule:** use net realizable value, not purchase price or optimistic book value. Apply the same fees and marks to held and sold assets. Do not add a separate end-of-run penalty.
 
+**Current provisional crop implementation:** planting charges an estimated seed expense equal to 10% of full-population reference gross, scaled by the stand's population factor. Growing crops use the catalog's reference price and a 20% harvest-cost estimate, with GDD progress, cumulative quality and the 0.85 haircut stored/applied deterministically. Alfalfa's 6 t/ac annual ceiling is divided across four expected cuts; its four-year stand value is capped at an establishment-cost proxy equal to 50% of annual gross reference value. These assumptions are deliberately low-confidence and require later local-source calibration. Harvested lots are valued separately from the remaining perennial stand.
+
 ### 5.2 Bankruptcy and forced liquidation
 
 A run ends in bankruptcy when any of the following occurs:
@@ -368,8 +370,8 @@ A run ends in bankruptcy when any of the following occurs:
 |---|---|---|
 | Persistent negative cash | Cash < −$2,000 for 5 consecutive days, measured after all automatic debits and after drawing available credit | Bankruptcy at forced-liquidation NAV |
 | Insolvent | NAV < 0 for 3 consecutive days | Bankruptcy at forced-liquidation NAV |
-| Loan default | A balloon is due and drawable credit is zero | Instant bankruptcy |
-| Payment failure cascade | Lease/mandatory payment impossible + credit exhausted + cash < −$2,000 | Bankruptcy |
+| Loan default | A balloon is due and cash plus drawable operating credit cannot cover it | Instant bankruptcy |
+| Payment failure cascade | Lease/property-tax installment unfundable + credit exhausted + cash < −$2,000 | Bankruptcy |
 
 **Overdraft and credit interaction:** cash may go negative only through automatic debits (feed delivered, wages, lease, utilities) after available credit is exhausted. Purchasing actions are rejected when cash would go below the overdraft cap. The emergency micro-loan is part of drawable credit. The −$2,000 threshold is measured on the post-debit cash balance; it is reachable once the $50,000 line and $5,000 emergency loan are exhausted.
 

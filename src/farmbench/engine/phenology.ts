@@ -8,6 +8,15 @@ export type CropStage =
   | 'grain_fill'
   | 'mature';
 
+export interface CropStandValuation {
+  readonly kind: 'annual' | 'perennial';
+  readonly referencePriceCentsPerUnit: number;
+  readonly harvestCostCentsPerUnit: number;
+  readonly expectedCutsPerYear: number;
+  readonly standLifeYears: number;
+  readonly establishmentCostCentsPerAcre: number;
+}
+
 export interface CropStand {
   readonly cropId: string;
   readonly baseTempC: number;
@@ -34,6 +43,7 @@ export interface CropStand {
   ];
   readonly yieldPotentialPerAcre: number;
   readonly yieldUnit: string;
+  readonly valuation?: CropStandValuation;
 }
 
 export interface DailyQualityAccumulator {
@@ -74,6 +84,7 @@ export interface CropStandInput {
   readonly plantingFitness: number;
   readonly yieldPotentialPerAcre: number;
   readonly yieldUnit: string;
+  readonly valuation?: CropStandValuation;
 }
 
 export interface DailyQualityInputs {

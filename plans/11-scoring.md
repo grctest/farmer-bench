@@ -18,7 +18,7 @@ The deterministic formulas are frozen in [24 §5.1](24-canonical-spec.md); this 
 |---|---|
 | Cash | Ledger cash balance (integer cents) |
 | Saleable inventory | `qty × current published bid` by grade, less haul, commission and shrink; same mark held or sold |
-| Growing crops | `expected_yield × max(0, projected_price − remaining_harvest_cost_per_bu) × progress_fraction × 0.85` |
+| Growing crops | `expected_yield × max(0, projected_price − remaining_harvest_cost) × GDD progress × current quality × 0.85` |
 | Perennial stands | `expected_annual_net_return × remaining_stand_life × 0.5`, capped at establishment cost; alfalfa life 4 years |
 | Land | `acres × published land index × soil_class_multiplier × 0.95`; owned only |
 | Buildings/structures | `replacement_cost × condition × 0.60` (or lower published resale schedule) |
@@ -29,6 +29,8 @@ The deterministic formulas are frozen in [24 §5.1](24-canonical-spec.md); this 
 | Prepaid inputs | `min(cost, current bid)`; not cost if the market has fallen |
 | Debts and obligations | Principal + accrued interest + unpaid invoices/wages/taxes + enforceable contract shortfalls + fines |
 | Leases and household | No future lease-right value; refundable deposits only; household draw is not a liability; owner labour is not an asset |
+
+**Current provisional crop implementation:** the engine uses each crop's catalog reference price, estimates seed cost at 10% of full-population reference gross (scaled by population factor), and estimates harvest cost at 20% of reference price. Harvest terms are stored on the planted stand. Alfalfa's 6 t/ac annual yield ceiling is divided among four expected cuts; its four-year establishment cap is estimated at 50% of one year's gross reference value. These assumptions are low-confidence placeholders, not calibrated published budgets.
 
 Use the same valuation rules at ordinary year-end and bankruptcy. Values must be deterministic and documented, but do not build probability-weighted estimates for uncertain claims, contingent liabilities, or speculative future income into the headline score. Publish a simple component breakdown so the result can be checked.
 
@@ -54,8 +56,8 @@ Mirrors FoodTruck's crisp terminal conditions; canonical rules are in [24 §5.2]
 |---|---|---|
 | Persistent negative cash | Post-debit cash < −$2,000 for 5 consecutive days, after drawing all credit | Bankruptcy at forced-liquidation NAV |
 | Insolvent | NAV < 0 for 3 consecutive days | Bankruptcy at forced-liquidation NAV |
-| Loan default | Balloon due with zero drawable credit | **Instant** bankruptcy (no grace) |
-| Payment failure cascade | Lease/mandatory payment impossible + credit exhausted + cash < −$2,000 | Bankruptcy |
+| Loan default | Balloon due and the balance cannot be covered by cash plus drawable operating credit | **Instant** bankruptcy (no grace) |
+| Payment failure cascade | Lease/property-tax installment unfundable + credit exhausted + cash < −$2,000 | Bankruptcy |
 
 - **Forced-liquidation NAV:** inventory 85% of bid, machinery 75% of resale, land 90% of index, livestock 85% of market, structures 50% of replacement × condition, minus all debts and obligations.
 - Bankrupt runs keep their **forced-liquidation NAV (usually negative)** and appear on the leaderboard — bankruptcy is a telling outcome, not a missing row (FoodTruck: 17/60 bankrupt displayed). Publish both the bankruptcy flag and the NAV; do not silently rank a liquidity bankruptcy as a completed farm.

@@ -23,6 +23,8 @@ export interface LandParcelState {
 
 export interface MachineState {
   machineId: string;
+  equipmentId?: string;
+  purchaseCostCents?: number;
   condition: number;
   engineHours: number | null;
   resaleValueCents: number;
@@ -80,8 +82,30 @@ export interface FinanceState {
   debtCents: number;
   operatingLineCents: number;
   householdDrawCentsPerMonth: number;
+  termLoans?: TermLoanState[];
   negativeCashDays?: number;
   insolventDays?: number;
+  defaultedLoanId?: string;
+  mandatoryPaymentFailure?: MandatoryPaymentFailureState;
+  propertyTaxAccrualYearIndex?: number;
+  propertyTaxAccruedCents?: number;
+  propertyTaxInstallmentsPaid?: number;
+}
+
+export interface TermLoanState {
+  readonly id: string;
+  readonly balanceCents: number;
+  readonly annualInterestBps: number;
+  readonly dueYearIndex: number;
+  readonly dueDay: number;
+}
+
+export interface MandatoryPaymentFailureState {
+  readonly kind: 'lease_rent' | 'property_tax';
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly amountCents: number;
+  readonly shortfallCents: number;
 }
 
 export type ObligationKind = 'lease_rent';

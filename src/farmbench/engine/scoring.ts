@@ -1,3 +1,7 @@
+import {
+  growingCropValueCents,
+  perennialStandValueCents,
+} from './crop-valuation.ts';
 import { accountBalanceCents } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -8,9 +12,12 @@ export interface NavBreakdown {
   readonly structures: number;
   readonly livestock: number;
   readonly apiary: number;
+  readonly growingCrops: number;
+  readonly perennialStands: number;
   readonly land: number;
   readonly receivables: number;
   readonly prepaidExpenses: number;
+  readonly termLoanDebt: number;
   readonly debt: number;
   readonly obligations: number;
   readonly total: number;
@@ -53,10 +60,15 @@ export function computeNav(state: FarmState): NavBreakdown {
     (total, colony) => total + colony.valueCents,
     0,
   );
+  const crops = cropAssetValues(state);
   const land = landMarketValueCents(state);
   const receivables = accountBalanceCents(state.ledger, 'receivables');
   const prepaidExpenses = accountBalanceCents(state.ledger, 'prepaid_expenses');
-  const debt = state.finance.debtCents;
+  const termLoanDebt = (state.finance.termLoans ?? []).reduce(
+    (total, loan) => total + loan.balanceCents,
+    0,
+  );
+  const debt = state.finance.debtCents + termLoanDebt;
   const obligations = outstandingObligationsCents(state);
   const total =
     cash +
@@ -65,6 +77,8 @@ export function computeNav(state: FarmState): NavBreakdown {
     structures +
     livestock +
     apiary +
+    crops.growing +
+    crops.perennial +
     land +
     receivables +
     prepaidExpenses -
@@ -77,9 +91,12 @@ export function computeNav(state: FarmState): NavBreakdown {
     structures,
     livestock,
     apiary,
+    growingCrops: crops.growing,
+    perennialStands: crops.perennial,
     land,
     receivables,
     prepaidExpenses,
+    termLoanDebt,
     debt,
     obligations,
     total,
@@ -152,10 +169,15 @@ function forcedLiquidationBreakdown(state: FarmState): NavBreakdown {
     (total, colony) => total + Math.round(colony.valueCents * 0.85),
     0,
   );
+  const crops = cropAssetValues(state);
   const land = Math.round(landMarketValueCents(state) * 0.9);
   const receivables = accountBalanceCents(state.ledger, 'receivables');
   const prepaidExpenses = accountBalanceCents(state.ledger, 'prepaid_expenses');
-  const debt = state.finance.debtCents;
+  const termLoanDebt = (state.finance.termLoans ?? []).reduce(
+    (total, loan) => total + loan.balanceCents,
+    0,
+  );
+  const debt = state.finance.debtCents + termLoanDebt;
   const obligations = outstandingObligationsCents(state);
   const total =
     cash +
@@ -164,6 +186,8 @@ function forcedLiquidationBreakdown(state: FarmState): NavBreakdown {
     structures +
     livestock +
     apiary +
+    crops.growing +
+    crops.perennial +
     land +
     receivables +
     prepaidExpenses -
@@ -176,13 +200,41 @@ function forcedLiquidationBreakdown(state: FarmState): NavBreakdown {
     structures,
     livestock,
     apiary,
+    growingCrops: crops.growing,
+    perennialStands: crops.perennial,
     land,
     receivables,
     prepaidExpenses,
+    termLoanDebt,
     debt,
     obligations,
     total,
   };
+}
+
+function cropAssetValues(state: FarmState): {
+  growing: number;
+  perennial: number;
+} {
+  return state.fields.reduce(
+    (total, field) => {
+      const stand = field.cropStand;
+      if (stand === undefined) {
+        return total;
+      }
+      if (stand.valuation?.kind === 'perennial') {
+        total.perennial += perennialStandValueCents(
+          stand,
+          field.acres,
+          state.clock.yearIndex,
+        );
+      } else {
+        total.growing += growingCropValueCents(stand, field.acres);
+      }
+      return total;
+    },
+    { growing: 0, perennial: 0 },
+  );
 }
 
 function landMarketValueCents(state: FarmState): number {
@@ -213,6 +265,12 @@ function outstandingObligationsCents(state: FarmState): number {
 
 /** Returns the first applicable bankruptcy reason, or null when solvent. */
 export function bankruptcyReason(state: FarmState): string | null {
+  if (state.finance.defaultedLoanId !== undefined) {
+    return 'loan_default';
+  }
+  if (state.finance.mandatoryPaymentFailure !== undefined) {
+    return 'payment_failure_cascade';
+  }
   if ((state.finance.insolventDays ?? 0) >= 3) {
     return 'insolvent';
   }

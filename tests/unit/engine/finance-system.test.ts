@@ -4,7 +4,10 @@ import {
   endPhase,
   type FarmRun,
 } from '../../../src/farmbench/engine/facade.ts';
-import { borrowOperatingLine } from '../../../src/farmbench/engine/finance.ts';
+import {
+  borrowOperatingLine,
+  issueTermLoan,
+} from '../../../src/farmbench/engine/finance.ts';
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
 import {
   accountBalanceCents,
@@ -91,6 +94,136 @@ describe('finance system lease obligations', () => {
       current = endPhase(current);
     }
     expect(accountBalanceCents(current.state.ledger, 'rent')).toBe(0);
+  });
+
+  test('accrues owned-land property tax and pays both annual installments', async () => {
+    const run = await createRun({ seed: 'property-tax-installments' });
+    const parcel = run.state.land.parcels[0];
+    if (parcel === undefined) throw new Error('missing starting parcel');
+    let state: FarmState = {
+      ...run.state,
+      land: {
+        parcels: [
+          {
+            ...parcel,
+            tenure: 'owned',
+            annualRentCents: null,
+            marketValueCents: 2_000_000,
+          },
+        ],
+      },
+      leases: { agreements: [] },
+      finance: {
+        ...run.state.finance,
+        householdDrawCentsPerMonth: 0,
+      },
+    };
+    const financeSystem = createFinanceSystem();
+    state = financeSystem.run(state, {
+      completedClock: { ...state.clock, day: 1, phase: 'night' },
+    });
+    expect(accountBalanceCents(state.ledger, 'taxes_payable')).toBe(150_000);
+
+    state = financeSystem.run(state, {
+      completedClock: { ...state.clock, day: 31, phase: 'night' },
+    });
+    expect(accountBalanceCents(state.ledger, 'taxes_payable')).toBe(75_000);
+
+    state = financeSystem.run(state, {
+      completedClock: { ...state.clock, day: 214, phase: 'night' },
+    });
+    expect(accountBalanceCents(state.ledger, 'taxes_payable')).toBe(0);
+    expect(accountBalanceCents(state.ledger, 'taxes')).toBe(150_000);
+    assertStateInvariants(state);
+  });
+
+  test('services a term loan at maturity when cash is available', async () => {
+    const run = await createRun({ seed: 'term-loan-payment' });
+    const loaned = issueTermLoan(run.state, {
+      id: 'equipment-loan-1',
+      balanceCents: 100_000,
+      annualInterestBps: 0,
+      dueYearIndex: 0,
+      dueDay: 2,
+    });
+    const next = createFinanceSystem().run(loaned, {
+      completedClock: { ...loaned.clock, day: 2, phase: 'night' },
+    });
+
+    expect(next.finance.termLoans).toEqual([]);
+    expect(accountBalanceCents(next.ledger, 'term_loan')).toBe(0);
+    expect(next.ledger.postings.at(-1)?.memo).toBe(
+      'Term loan repayment equipment-loan-1',
+    );
+    assertStateInvariants(next);
+  });
+
+  test('defaults immediately when a matured term loan cannot be funded', async () => {
+    const run = await createRun({ seed: 'term-loan-default' });
+    const loaned = issueTermLoan(run.state, {
+      id: 'equipment-loan-default',
+      balanceCents: 100_000,
+      annualInterestBps: 0,
+      dueYearIndex: 0,
+      dueDay: 2,
+    });
+    let state = withCash(loaned, 0);
+    state = {
+      ...state,
+      finance: {
+        ...state.finance,
+        operatingLineCents: 0,
+        householdDrawCentsPerMonth: 0,
+      },
+      leases: { agreements: [] },
+    };
+    state = createFinanceSystem().run(state, {
+      completedClock: { ...state.clock, day: 2, phase: 'night' },
+    });
+
+    expect(state.finance.defaultedLoanId).toBe('equipment-loan-default');
+    expect(bankruptcyReason(state)).toBe('loan_default');
+    assertStateInvariants(state);
+  });
+
+  test('terminates on an unfundable property-tax installment after credit exhaustion', async () => {
+    const run = await createRun({ seed: 'property-tax-payment-failure' });
+    const parcel = run.state.land.parcels[0];
+    if (parcel === undefined) throw new Error('missing starting parcel');
+    let state = withCash(run.state, 0);
+    state = {
+      ...state,
+      land: {
+        parcels: [
+          {
+            ...parcel,
+            acres: 3_000,
+            tenure: 'owned',
+            annualRentCents: null,
+            marketValueCents: 100_000_000,
+          },
+        ],
+      },
+      leases: { agreements: [] },
+      finance: {
+        ...state.finance,
+        operatingLineCents: 0,
+        householdDrawCentsPerMonth: 0,
+      },
+    };
+    const financeSystem = createFinanceSystem();
+    state = financeSystem.run(state, {
+      completedClock: { ...state.clock, day: 1, phase: 'night' },
+    });
+    state = financeSystem.run(state, {
+      completedClock: { ...state.clock, day: 31, phase: 'night' },
+    });
+
+    expect(state.finance.mandatoryPaymentFailure).toMatchObject({
+      kind: 'property_tax',
+      day: 31,
+    });
+    expect(bankruptcyReason(state)).toBe('payment_failure_cascade');
   });
 
   test('automatically draws available credit to cover a night-time cash deficit', async () => {

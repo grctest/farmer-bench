@@ -9,6 +9,7 @@ import {
   accountBalanceCents,
   post,
 } from '../../../src/farmbench/engine/ledger.ts';
+import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import {
   bankruptcyReason,
   computeNav,
@@ -111,6 +112,94 @@ describe('canonical starting farm', () => {
     );
     expect(snapshot({ ...run, state }).navCents).toBe(
       snapshot(run).navCents + 20_000,
+    );
+  });
+
+  test('values growing crops by progress, quality, and net reference price', async () => {
+    const run = await createRun({ seed: 'growing-crop-nav-test' });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing starting field');
+    const cropStand = createCropStand({
+      cropId: 'corn_early',
+      baseTempC: 10,
+      gddTarget: 100,
+      plantingDay: 1,
+      plantingYear: 0,
+      populationFactor: 1,
+      seedQuality: 1,
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      yieldPotentialPerAcre: 10,
+      yieldUnit: 'bu',
+      valuation: {
+        kind: 'annual',
+        referencePriceCentsPerUnit: 500,
+        harvestCostCentsPerUnit: 100,
+        expectedCutsPerYear: 1,
+        standLifeYears: 1,
+        establishmentCostCentsPerAcre: 0,
+      },
+    });
+    const state = {
+      ...run.state,
+      fields: [
+        {
+          ...field,
+          cropStand: {
+            ...cropStand,
+            gddAccrued: 50,
+            cumulativeQuality: 0.5,
+          },
+        },
+      ],
+    };
+
+    expect(computeNav(state).growingCrops).toBe(34_000);
+  });
+
+  test('values perennial stands separately from already-harvested inventory', async () => {
+    const run = await createRun({ seed: 'perennial-nav-test' });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing starting field');
+    const cropStand = createCropStand({
+      cropId: 'alfalfa',
+      baseTempC: 5,
+      gddTarget: 1_000,
+      plantingDay: 1,
+      plantingYear: 0,
+      populationFactor: 1,
+      seedQuality: 1,
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      yieldPotentialPerAcre: 1.5,
+      yieldUnit: 't',
+      valuation: {
+        kind: 'perennial',
+        referencePriceCentsPerUnit: 20_000,
+        harvestCostCentsPerUnit: 4_000,
+        expectedCutsPerYear: 4,
+        standLifeYears: 4,
+        establishmentCostCentsPerAcre: 60_000,
+      },
+    });
+    const state = {
+      ...run.state,
+      fields: [{ ...field, cropStand }],
+      inventory: [
+        ...run.state.inventory,
+        {
+          id: 'L-ALFALFA-HARVESTED',
+          productId: 'alfalfa',
+          quantity: 1.5 * field.acres,
+          unit: 't',
+          valueCents: 30_000,
+        },
+      ],
+    };
+
+    expect(computeNav(state).perennialStands).toBe(2_400_000);
+    expect(computeNav(state).inventory).toBe(
+      computeNav(run.state).inventory + 30_000,
     );
   });
 

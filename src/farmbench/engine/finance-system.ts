@@ -1,8 +1,15 @@
 import { applyEffects } from './effects.ts';
-import { accrueInterest, borrowOperatingLine } from './finance.ts';
+import {
+  accrueInterest,
+  accrueTermLoanInterest,
+  borrowOperatingLine,
+  serviceDueTermLoans,
+} from './finance.ts';
 import { createInsurancePolicy } from './insurance-engine.ts';
 import { createLeaseAgreement } from './lease-engine.ts';
+import { applyPropertyTax } from './property-tax.ts';
 import { computeNav } from './scoring.ts';
+import type { FarmState, MandatoryPaymentFailureState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
 import { upkeepReserve } from './upkeep.ts';
 
@@ -16,6 +23,7 @@ export function createFinanceSystem(): TickSystem {
         return state;
       }
       let next = state;
+      let paymentFailureCandidate: MandatoryPaymentFailureState | undefined;
 
       const householdCents = Math.round(
         state.finance.householdDrawCentsPerMonth / 30,
@@ -98,6 +106,16 @@ export function createFinanceSystem(): TickSystem {
             clock.day === 1
               ? agreement.installments[0]
               : agreement.installments[1];
+          const shortfallCents = paymentShortfallCents(next, amount);
+          if (shortfallCents > 0 && paymentFailureCandidate === undefined) {
+            paymentFailureCandidate = {
+              kind: 'lease_rent',
+              yearIndex: clock.yearIndex,
+              day: clock.day,
+              amountCents: amount,
+              shortfallCents,
+            };
+          }
           next = applyEffects(
             next,
             [
@@ -121,6 +139,42 @@ export function createFinanceSystem(): TickSystem {
             clock,
           );
         }
+      }
+
+      const propertyTax = applyPropertyTax(next, clock);
+      next = propertyTax.state;
+      if (propertyTax.accruedCents > 0 || propertyTax.paymentDueCents > 0) {
+        next = {
+          ...next,
+          notices: [
+            ...next.notices,
+            {
+              id: `NOTICE-PROPERTY-TAX-${clock.yearIndex}-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
+              code:
+                propertyTax.paymentDueCents > 0
+                  ? 'PROPERTY_TAX_INSTALLMENT_DUE'
+                  : 'PROPERTY_TAX_ACCRUED',
+              message:
+                propertyTax.paymentDueCents > 0
+                  ? `Owned-land property tax installment due: ${propertyTax.paymentDueCents} cents`
+                  : `Owned-land property tax accrued: ${propertyTax.accruedCents} cents`,
+            },
+          ],
+        };
+      }
+      if (
+        propertyTax.paymentShortfallCents > 0 &&
+        paymentFailureCandidate === undefined
+      ) {
+        paymentFailureCandidate = {
+          kind: 'property_tax',
+          yearIndex: clock.yearIndex,
+          day: clock.day,
+          amountCents: propertyTax.paymentDueCents,
+          shortfallCents: propertyTax.paymentShortfallCents,
+        };
       }
 
       // Upkeep reserve posting.
@@ -378,6 +432,8 @@ export function createFinanceSystem(): TickSystem {
       }
 
       next = accrueInterest(next, 800, 1, clock);
+      next = accrueTermLoanInterest(next, clock);
+      next = serviceDueTermLoans(next, clock);
       const availableCreditCents = Math.max(
         0,
         next.finance.operatingLineCents - next.finance.debtCents,
@@ -389,6 +445,13 @@ export function createFinanceSystem(): TickSystem {
           clock,
         );
       }
+      const paymentFailure =
+        next.finance.mandatoryPaymentFailure ??
+        (paymentFailureCandidate !== undefined &&
+        next.finance.cashCents < -200_000 &&
+        next.finance.debtCents >= next.finance.operatingLineCents
+          ? paymentFailureCandidate
+          : undefined);
       const negativeCashDays =
         next.finance.cashCents < -200_000
           ? (next.finance.negativeCashDays ?? 0) + 1
@@ -397,11 +460,29 @@ export function createFinanceSystem(): TickSystem {
         computeNav(next).total < 0 ? (next.finance.insolventDays ?? 0) + 1 : 0;
       next = {
         ...next,
-        finance: { ...next.finance, negativeCashDays, insolventDays },
+        finance: {
+          ...next.finance,
+          negativeCashDays,
+          insolventDays,
+          ...(paymentFailure === undefined
+            ? {}
+            : { mandatoryPaymentFailure: paymentFailure }),
+        },
       };
       return next;
     },
   };
+}
+
+function paymentShortfallCents(state: FarmState, amountCents: number): number {
+  const availableCreditCents = Math.max(
+    0,
+    state.finance.operatingLineCents - state.finance.debtCents,
+  );
+  return Math.max(
+    0,
+    amountCents - state.finance.cashCents - availableCreditCents,
+  );
 }
 
 export { createInsurancePolicy, createLeaseAgreement };

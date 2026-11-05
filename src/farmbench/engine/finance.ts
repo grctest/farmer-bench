@@ -1,5 +1,5 @@
 import { applyEffects } from './effects.ts';
-import type { FarmState } from './state/types.ts';
+import type { FarmState, TermLoanState } from './state/types.ts';
 
 /** Borrows against the operating line and posts the cash/debt entries. */
 export function borrowOperatingLine(
@@ -128,4 +128,184 @@ export function accrueInterest(
     ],
     postingClock,
   );
+}
+
+/** Issues a term loan with explicit terms and balanced cash/liability entries. */
+export function issueTermLoan(
+  state: FarmState,
+  loan: TermLoanState,
+): FarmState {
+  if (
+    loan.id.length === 0 ||
+    !Number.isSafeInteger(loan.balanceCents) ||
+    loan.balanceCents <= 0 ||
+    !Number.isSafeInteger(loan.annualInterestBps) ||
+    loan.annualInterestBps < 0 ||
+    !Number.isSafeInteger(loan.dueYearIndex) ||
+    loan.dueYearIndex < state.clock.yearIndex ||
+    !Number.isSafeInteger(loan.dueDay) ||
+    loan.dueDay < 1 ||
+    loan.dueDay > 365 ||
+    (loan.dueYearIndex === state.clock.yearIndex &&
+      loan.dueDay <= state.clock.day)
+  ) {
+    throw new RangeError('term loan terms are invalid or already due');
+  }
+  if ((state.finance.termLoans ?? []).some((item) => item.id === loan.id)) {
+    throw new TypeError(`term loan ${loan.id} already exists`);
+  }
+  const next = applyEffects(
+    {
+      ...state,
+      finance: {
+        ...state.finance,
+        termLoans: [...(state.finance.termLoans ?? []), { ...loan }],
+      },
+    },
+    [
+      {
+        type: 'post',
+        memo: `Term loan issued ${loan.id}`,
+        entries: [
+          {
+            accountId: 'cash',
+            direction: 'debit',
+            amountCents: loan.balanceCents,
+          },
+          {
+            accountId: 'term_loan',
+            direction: 'credit',
+            amountCents: loan.balanceCents,
+          },
+        ],
+      },
+    ],
+  );
+  return next;
+}
+
+/** Capitalizes one night's interest on each outstanding term loan. */
+export function accrueTermLoanInterest(
+  state: FarmState,
+  postingClock: FarmState['clock'] = state.clock,
+): FarmState {
+  const loans = state.finance.termLoans ?? [];
+  const updatedLoans: TermLoanState[] = [];
+  const entries = [];
+  let totalInterestCents = 0;
+  for (const loan of loans) {
+    const interestCents = Math.round(
+      (loan.balanceCents * loan.annualInterestBps) / (10000 * 365),
+    );
+    updatedLoans.push({
+      ...loan,
+      balanceCents: loan.balanceCents + interestCents,
+    });
+    if (interestCents > 0) {
+      totalInterestCents += interestCents;
+    }
+  }
+  if (totalInterestCents === 0) {
+    return state;
+  }
+  entries.push(
+    {
+      accountId: 'interest',
+      direction: 'debit' as const,
+      amountCents: totalInterestCents,
+    },
+    {
+      accountId: 'term_loan',
+      direction: 'credit' as const,
+      amountCents: totalInterestCents,
+    },
+  );
+  const next = applyEffects(
+    {
+      ...state,
+      finance: { ...state.finance, termLoans: updatedLoans },
+    },
+    [
+      {
+        type: 'post',
+        memo: 'Term loan interest accrual',
+        entries,
+      },
+    ],
+    postingClock,
+  );
+  return next;
+}
+
+/** Pays matured term loans from cash and available operating credit. */
+export function serviceDueTermLoans(
+  state: FarmState,
+  postingClock: FarmState['clock'] = state.clock,
+): FarmState {
+  let next = state;
+  const dueLoans = [...(state.finance.termLoans ?? [])].sort(
+    (left, right) =>
+      left.dueYearIndex - right.dueYearIndex ||
+      left.dueDay - right.dueDay ||
+      left.id.localeCompare(right.id),
+  );
+  for (const loan of dueLoans) {
+    if (
+      loan.dueYearIndex > postingClock.yearIndex ||
+      (loan.dueYearIndex === postingClock.yearIndex &&
+        loan.dueDay > postingClock.day)
+    ) {
+      continue;
+    }
+    const requiredDrawCents = Math.max(
+      0,
+      loan.balanceCents - next.finance.cashCents,
+    );
+    const availableCreditCents = Math.max(
+      0,
+      next.finance.operatingLineCents - next.finance.debtCents,
+    );
+    if (requiredDrawCents > 0 && availableCreditCents > 0) {
+      next = borrowOperatingLine(
+        next,
+        Math.min(requiredDrawCents, availableCreditCents),
+        postingClock,
+      );
+    }
+    if (next.finance.cashCents < loan.balanceCents) {
+      return {
+        ...next,
+        finance: { ...next.finance, defaultedLoanId: loan.id },
+      };
+    }
+    const remainingLoans = (next.finance.termLoans ?? []).filter(
+      (item) => item.id !== loan.id,
+    );
+    next = applyEffects(
+      {
+        ...next,
+        finance: { ...next.finance, termLoans: remainingLoans },
+      },
+      [
+        {
+          type: 'post',
+          memo: `Term loan repayment ${loan.id}`,
+          entries: [
+            {
+              accountId: 'term_loan',
+              direction: 'debit',
+              amountCents: loan.balanceCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: loan.balanceCents,
+            },
+          ],
+        },
+      ],
+      postingClock,
+    );
+  }
+  return next;
 }

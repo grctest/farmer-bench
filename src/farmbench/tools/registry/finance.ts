@@ -185,22 +185,12 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'finance',
       action: 'record_ancillary',
       phase: 'M/A/E',
-      description: 'Record ancillary income.',
-      invoke: (state, args) => {
-        const input = asRecord(args);
-        const amount = numberArg(input, 'amountCents', 0);
-        return {
-          state: {
-            ...state,
-            finance: {
-              ...state.finance,
-              cashCents: state.finance.cashCents + amount,
-            },
-          },
-          code: 'OK',
-          data: { amountCents: amount },
-        };
-      },
+      description: 'Record ancillary income from an active offer.',
+      invoke: (state) => ({
+        state,
+        code: 'NO_OFFER',
+        data: { reason: 'no ancillary income offers are currently modeled' },
+      }),
     },
   },
 ];
