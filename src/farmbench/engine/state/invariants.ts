@@ -15,6 +15,7 @@ export function assertStateInvariants(state: FarmState): void {
   assertClock(state);
   assertUniqueIds(state);
   assertNonNegative(state);
+  assertLand(state);
   assertConditions(state);
   assertLivestock(state);
   assertEvents(state);
@@ -229,6 +230,16 @@ function assertUnique(values: string[], label: string): void {
 
 function assertNonNegative(state: FarmState): void {
   const values = [
+    ...state.land.parcels.flatMap((parcel) => [
+      {
+        label: `land.${parcel.parcelId}.marketValueCents`,
+        value: parcel.marketValueCents ?? 0,
+      },
+      {
+        label: `land.${parcel.parcelId}.mortgageBalanceCents`,
+        value: parcel.mortgageBalanceCents ?? 0,
+      },
+    ]),
     { label: 'finance.debtCents', value: state.finance.debtCents },
     {
       label: 'finance.operatingLineCents',
@@ -316,6 +327,21 @@ function assertNonNegative(state: FarmState): void {
     throw new TypeError(
       `state contains a negative or unsafe quantity: ${details}`,
     );
+  }
+}
+
+function assertLand(state: FarmState): void {
+  for (const parcel of state.land.parcels) {
+    if (parcel.tenure === 'owned' && parcel.marketValueCents === undefined) {
+      throw new TypeError(
+        `owned parcel ${parcel.parcelId} is missing its market value`,
+      );
+    }
+    if (parcel.tenure === 'leased' && (parcel.mortgageBalanceCents ?? 0) > 0) {
+      throw new TypeError(
+        `leased parcel ${parcel.parcelId} cannot have a mortgage balance`,
+      );
+    }
   }
 }
 

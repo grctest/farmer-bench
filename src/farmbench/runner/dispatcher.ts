@@ -6,6 +6,7 @@ import {
   DEFAULT_CAPACITY_RESOURCES,
   phaseCapacity,
 } from '../engine/scheduler/capacity.ts';
+import { bankruptcyReason, isBankrupt } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { createStandardSystems } from '../engine/systems.ts';
 import {
@@ -84,9 +85,11 @@ function envelope(
     navCents: snap.navCents,
     roundsUsed: session.roundsUsed,
     roundsLeft: Math.max(0, maxRounds - session.roundsUsed),
-    availableTools: availableToolsForState(session.run.state, phase).map(
-      (tool) => tool.name,
-    ),
+    availableTools: isBankrupt(session.run.state)
+      ? []
+      : availableToolsForState(session.run.state, phase).map(
+          (tool) => tool.name,
+        ),
   };
 }
 
@@ -125,6 +128,19 @@ export async function invokeTool(
     }
     session.failureCounts.set(failureKey, current + 1);
     const result = envelope(session, false, 'UNKNOWN_TOOL', { name });
+    if (callId !== undefined) session.idempotency.set(callId, result);
+    return result;
+  }
+
+  const terminalReason = bankruptcyReason(session.run.state);
+  if (
+    terminalReason !== null &&
+    name !== 'reflect' &&
+    !name.startsWith('get_')
+  ) {
+    const result = envelope(session, false, 'BANKRUPT', {
+      reason: terminalReason,
+    });
     if (callId !== undefined) session.idempotency.set(callId, result);
     return result;
   }
@@ -247,6 +263,9 @@ export async function invokeTool(
 }
 
 export function availableTools(session: ToolSession): readonly string[] {
+  if (isBankrupt(session.run.state)) {
+    return [];
+  }
   return availableToolsForState(
     session.run.state,
     session.run.state.clock.phase,

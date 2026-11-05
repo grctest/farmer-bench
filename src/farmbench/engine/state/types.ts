@@ -17,6 +17,8 @@ export interface LandParcelState {
   soilClass: string;
   tenure: Tenure;
   annualRentCents: number | null;
+  marketValueCents?: number;
+  mortgageBalanceCents?: number;
 }
 
 export interface MachineState {

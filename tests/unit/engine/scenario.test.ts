@@ -5,7 +5,10 @@ import {
   snapshot,
   stateHash,
 } from '../../../src/farmbench/engine/facade.ts';
-import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
+import {
+  accountBalanceCents,
+  post,
+} from '../../../src/farmbench/engine/ledger.ts';
 import {
   bankruptcyReason,
   computeNav,
@@ -111,6 +114,91 @@ describe('canonical starting farm', () => {
     );
   });
 
+  test('values owned land, receivables, prepaid assets, and liabilities', async () => {
+    const run = await createRun({ seed: 'complete-nav-components-test' });
+    const parcel = run.state.land.parcels[0];
+    if (parcel === undefined) throw new Error('missing starting parcel');
+    let ledger = post(
+      run.state.ledger,
+      run.state.clock,
+      'Approved receivable',
+      [
+        {
+          accountId: 'receivables',
+          direction: 'debit',
+          amountCents: 60_000,
+        },
+        {
+          accountId: 'gov_payments',
+          direction: 'credit',
+          amountCents: 60_000,
+        },
+      ],
+    );
+    ledger = post(ledger, run.state.clock, 'Unpaid supplier invoice', [
+      { accountId: 'feed', direction: 'debit', amountCents: 20_000 },
+      {
+        accountId: 'accounts_payable',
+        direction: 'credit',
+        amountCents: 20_000,
+      },
+    ]);
+    ledger = post(ledger, run.state.clock, 'Accrued tax', [
+      { accountId: 'taxes', direction: 'debit', amountCents: 5_000 },
+      {
+        accountId: 'taxes_payable',
+        direction: 'credit',
+        amountCents: 5_000,
+      },
+    ]);
+    ledger = post(ledger, run.state.clock, 'Prepaid input', [
+      {
+        accountId: 'prepaid_expenses',
+        direction: 'debit',
+        amountCents: 80_000,
+      },
+      { accountId: 'cash', direction: 'credit', amountCents: 80_000 },
+    ]);
+    const state = {
+      ...run.state,
+      finance: {
+        ...run.state.finance,
+        cashCents: run.state.finance.cashCents - 80_000,
+      },
+      land: {
+        parcels: [
+          {
+            ...parcel,
+            tenure: 'owned' as const,
+            annualRentCents: null,
+            marketValueCents: 2_000_000,
+            mortgageBalanceCents: 500_000,
+          },
+        ],
+      },
+      obligations: [
+        {
+          id: 'LEASE-OBLIGATION-001',
+          kind: 'lease_rent' as const,
+          dueDay: 100,
+          amountCents: 10_000,
+        },
+      ],
+      ledger,
+    };
+
+    const nav = computeNav(state);
+    expect(nav.land).toBe(2_000_000);
+    expect(nav.receivables).toBe(60_000);
+    expect(nav.prepaidExpenses).toBe(80_000);
+    expect(nav.obligations).toBe(535_000);
+    expect(nav.total).toBe(computeNav(run.state).total + 1_525_000);
+
+    expect(forcedLiquidationNav(state)).toBe(
+      forcedLiquidationNav(run.state) + 1_325_000,
+    );
+  });
+
   test('applies bankruptcy boundaries only after insolvency or exhausted credit', async () => {
     const run = await createRun({ seed: 'bankruptcy-boundary-test' });
     const withFinance = (
@@ -167,8 +255,12 @@ describe('canonical starting farm', () => {
         continuing.terminal.machinery +
         continuing.terminal.structures +
         continuing.terminal.livestock +
-        continuing.terminal.apiary -
-        continuing.terminal.debt,
+        continuing.terminal.apiary +
+        continuing.terminal.land +
+        continuing.terminal.receivables +
+        continuing.terminal.prepaidExpenses -
+        continuing.terminal.debt -
+        continuing.terminal.obligations,
     );
     expect(continuing.profitCents).toBe(100_000);
     expect(continuing.profitable).toBe(true);

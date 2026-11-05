@@ -3,9 +3,11 @@ import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
 import {
   accountBalanceCents,
   assertLedgerBalanced,
+  post,
 } from '../../../src/farmbench/engine/ledger.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import {
+  availableTools,
   createSession,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
@@ -52,6 +54,48 @@ describe('tool dispatcher', () => {
       accountBalanceCents(session.run.state.ledger, 'storage'),
     ).toBeGreaterThan(0);
     assertLedgerBalanced(session.run.state.ledger);
+  });
+
+  test('bankruptcy stops ticks and blocks further actions', async () => {
+    const run = await createRun({ seed: 'terminal-bankruptcy-test' });
+    const overdraftCents = run.state.finance.cashCents + 200_001;
+    const ledger = post(run.state.ledger, run.state.clock, 'Automatic debit', [
+      {
+        accountId: 'utilities',
+        direction: 'debit',
+        amountCents: overdraftCents,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: overdraftCents,
+      },
+    ]);
+    const bankruptRun = {
+      ...run,
+      state: {
+        ...run.state,
+        finance: {
+          ...run.state.finance,
+          cashCents: -200_001,
+          debtCents: run.state.finance.operatingLineCents,
+          negativeCashDays: 5,
+        },
+        ledger,
+      },
+    };
+    const session = createSession(bankruptRun);
+    const terminalState = session.run.state;
+
+    expect(endPhase(bankruptRun).state).toBe(terminalState);
+    expect(availableTools(session)).toEqual([]);
+    expect((await invokeTool(session, 'end_phase')).code).toBe('BANKRUPT');
+    expect((await invokeTool(session, 'end_day')).code).toBe('BANKRUPT');
+    expect((await invokeTool(session, 'borrow_operating_line')).code).toBe(
+      'BANKRUPT',
+    );
+    expect((await invokeTool(session, 'get_observation')).code).toBe('OK');
+    expect(session.run.state).toBe(terminalState);
   });
 
   test('registered work-order tools activate and progress an operation', async () => {

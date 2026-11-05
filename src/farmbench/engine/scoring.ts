@@ -1,3 +1,4 @@
+import { accountBalanceCents } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
 export interface NavBreakdown {
@@ -7,7 +8,11 @@ export interface NavBreakdown {
   readonly structures: number;
   readonly livestock: number;
   readonly apiary: number;
+  readonly land: number;
+  readonly receivables: number;
+  readonly prepaidExpenses: number;
   readonly debt: number;
+  readonly obligations: number;
   readonly total: number;
 }
 
@@ -48,9 +53,23 @@ export function computeNav(state: FarmState): NavBreakdown {
     (total, colony) => total + colony.valueCents,
     0,
   );
+  const land = landMarketValueCents(state);
+  const receivables = accountBalanceCents(state.ledger, 'receivables');
+  const prepaidExpenses = accountBalanceCents(state.ledger, 'prepaid_expenses');
   const debt = state.finance.debtCents;
+  const obligations = outstandingObligationsCents(state);
   const total =
-    cash + inventory + machinery + structures + livestock + apiary - debt;
+    cash +
+    inventory +
+    machinery +
+    structures +
+    livestock +
+    apiary +
+    land +
+    receivables +
+    prepaidExpenses -
+    debt -
+    obligations;
   return {
     cash,
     inventory,
@@ -58,7 +77,11 @@ export function computeNav(state: FarmState): NavBreakdown {
     structures,
     livestock,
     apiary,
+    land,
+    receivables,
+    prepaidExpenses,
     debt,
+    obligations,
     total,
   };
 }
@@ -129,9 +152,23 @@ function forcedLiquidationBreakdown(state: FarmState): NavBreakdown {
     (total, colony) => total + Math.round(colony.valueCents * 0.85),
     0,
   );
+  const land = Math.round(landMarketValueCents(state) * 0.9);
+  const receivables = accountBalanceCents(state.ledger, 'receivables');
+  const prepaidExpenses = accountBalanceCents(state.ledger, 'prepaid_expenses');
   const debt = state.finance.debtCents;
+  const obligations = outstandingObligationsCents(state);
   const total =
-    cash + inventory + machinery + structures + livestock + apiary - debt;
+    cash +
+    inventory +
+    machinery +
+    structures +
+    livestock +
+    apiary +
+    land +
+    receivables +
+    prepaidExpenses -
+    debt -
+    obligations;
   return {
     cash,
     inventory,
@@ -139,9 +176,39 @@ function forcedLiquidationBreakdown(state: FarmState): NavBreakdown {
     structures,
     livestock,
     apiary,
+    land,
+    receivables,
+    prepaidExpenses,
     debt,
+    obligations,
     total,
   };
+}
+
+function landMarketValueCents(state: FarmState): number {
+  return state.land.parcels.reduce((total, parcel) => {
+    if (parcel.tenure !== 'owned') return total;
+    if (parcel.marketValueCents === undefined) {
+      throw new TypeError(
+        `owned parcel ${parcel.parcelId} is missing its market value`,
+      );
+    }
+    return total + parcel.marketValueCents;
+  }, 0);
+}
+
+function outstandingObligationsCents(state: FarmState): number {
+  const scheduled = state.obligations.reduce(
+    (total, obligation) => total + obligation.amountCents,
+    0,
+  );
+  const payables = accountBalanceCents(state.ledger, 'accounts_payable');
+  const taxes = accountBalanceCents(state.ledger, 'taxes_payable');
+  const mortgages = state.land.parcels.reduce(
+    (total, parcel) => total + (parcel.mortgageBalanceCents ?? 0),
+    0,
+  );
+  return scheduled + payables + taxes + mortgages;
 }
 
 /** Returns the first applicable bankruptcy reason, or null when solvent. */

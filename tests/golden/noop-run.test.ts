@@ -17,15 +17,34 @@ interface NoopGolden {
     phase: Phase;
     ticks: number;
   };
-  hashes: string[];
+  hashFiles: string[];
 }
 
 const golden = (await Bun.file(
   new URL('./noop-run.json', import.meta.url),
 ).json()) as NoopGolden;
 
+function isHashChunk(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.every((hash): hash is string => typeof hash === 'string')
+  );
+}
+
 describe('no-op crop-year replay', () => {
   test('reproduces all 1,460 phase hashes', async () => {
+    const hashChunks = await Promise.all(
+      golden.hashFiles.map(async (fileName) => {
+        const chunk: unknown = await Bun.file(
+          new URL(fileName, import.meta.url),
+        ).json();
+        if (!isHashChunk(chunk)) {
+          throw new TypeError(`Invalid no-op hash shard: ${fileName}`);
+        }
+        return chunk;
+      }),
+    );
+    const expectedHashes = hashChunks.flat();
     const run = await createRun({ seed: golden.seed });
     expect(run.catalogHash).toBe(golden.catalogHash);
     expect(snapshot(run).stateHash).toBe(golden.initialStateHash);
@@ -37,7 +56,7 @@ describe('no-op crop-year replay', () => {
       hashes.push(snapshot(current).stateHash);
     }
 
-    expect(hashes).toEqual(golden.hashes);
+    expect(hashes).toEqual(expectedHashes);
     expect(current.state.clock).toEqual(golden.finalClock);
     expect(current.state.clock).toEqual({
       yearIndex: 1,

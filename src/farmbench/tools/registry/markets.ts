@@ -1,0 +1,378 @@
+import { elevatorSettlementCents } from '../../engine/elevator.ts';
+import {
+  bulkDiscountCents,
+  inputAvailability,
+} from '../../engine/input-market.ts';
+import { contractorRate } from '../../engine/m7-helpers.ts';
+import { transactionRoundTripLossCents } from '../../engine/m7-remaining.ts';
+import {
+  createMarketState,
+  marketPrice,
+  sellSpot,
+} from '../../engine/markets.ts';
+import {
+  contaminationDowngrade,
+  contractSettlementCents,
+} from '../../engine/specialty-contracts.ts';
+import { sellLivestockProduct } from '../registry-livestock.ts';
+import {
+  asRecord,
+  numberArg,
+  type OrderedToolDefinition,
+  stringArg,
+} from '../registry-types.ts';
+
+export const marketsToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 22,
+    tool: {
+      name: 'sell_spot',
+      domain: 'markets',
+      action: 'sell_spot',
+      phase: 'E',
+      description:
+        'Sell inventory at the engine-controlled current spot quote.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const crop = stringArg(input, 'crop');
+        if (input.priceCents !== undefined) {
+          return {
+            state,
+            code: 'INVALID_SALE',
+            data: {
+              field: 'priceCents',
+              reason: 'spot price is engine-controlled',
+            },
+          };
+        }
+        const quantity = numberArg(
+          input,
+          'quantity',
+          numberArg(input, 'qty', 0),
+        );
+        const marketCrop = crop === 'corn_early' ? 'corn' : crop;
+        const quote = marketPrice(
+          state.market ?? createMarketState(),
+          marketCrop,
+        );
+        const cropDefinition = context?.catalog?.crops.crops.find(
+          (candidate) => candidate.id === crop,
+        );
+        const price =
+          quote > 0 ? quote : (cropDefinition?.base_price?.amount_cents ?? 0);
+        if (price <= 0) {
+          return {
+            state,
+            code: 'INVALID_SALE',
+            data: { crop, reason: 'no current spot quote is available' },
+          };
+        }
+        try {
+          const result = sellSpot(state, crop, quantity, price);
+          return {
+            state: result.state,
+            code: 'OK',
+            data: {
+              priceCentsPerUnit: price,
+              revenueCents: result.revenueCents,
+            },
+          };
+        } catch (error) {
+          return {
+            state,
+            code: 'INVALID_SALE',
+            data: { message: (error as Error).message },
+          };
+        }
+      },
+    },
+  },
+  {
+    order: 33,
+    tool: {
+      name: 'settle_specialty_contract',
+      domain: 'markets',
+      action: 'settle_specialty',
+      phase: 'M/A/E',
+      description: 'Settle a specialty contract.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const amount = contractSettlementCents(
+          numberArg(input, 'quantity', 0),
+          numberArg(input, 'priceCentsPerUnit', 0),
+          numberArg(input, 'discountCents', 0),
+        );
+        const grade = contaminationDowngrade(
+          stringArg(input, 'grade') || 'grade_1',
+          input.contaminated === true,
+        );
+        return { state, code: 'OK', data: { settlementCents: amount, grade } };
+      },
+    },
+  },
+  {
+    order: 37,
+    tool: {
+      name: 'settle_elevator',
+      domain: 'markets',
+      action: 'settle_elevator',
+      phase: 'M/A/E',
+      description: 'Settle an elevator ticket.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const amount = elevatorSettlementCents(
+          numberArg(input, 'quantityBu', 0),
+          numberArg(input, 'priceCentsPerBu', 0),
+          numberArg(input, 'discountCents', 0),
+          numberArg(input, 'dryingCents', 0),
+        );
+        return { state, code: 'OK', data: { settlementCents: amount } };
+      },
+    },
+  },
+  {
+    order: 38,
+    tool: {
+      name: 'get_contractor_rate',
+      domain: 'markets',
+      action: 'get_contractor_rate',
+      phase: '*',
+      description: 'Return contractor rate.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        try {
+          const rate = contractorRate(
+            numberArg(input, 'baseCents', 0),
+            numberArg(input, 'remainingCapacityPct', 0),
+          );
+          return { state, code: 'OK', data: { rateCents: rate } };
+        } catch (error) {
+          return {
+            state,
+            code: 'CONTRACTOR_UNAVAILABLE',
+            data: { message: (error as Error).message },
+          };
+        }
+      },
+    },
+  },
+  {
+    order: 42,
+    tool: {
+      name: 'get_transaction_friction',
+      domain: 'markets',
+      action: 'get_friction',
+      phase: '*',
+      description: 'Return round-trip loss.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const loss = transactionRoundTripLossCents(
+          numberArg(input, 'buyCents', 0),
+          numberArg(input, 'sellCents', 0),
+          numberArg(input, 'feesCents', 0),
+        );
+        return { state, code: 'OK', data: { lossCents: loss } };
+      },
+    },
+  },
+  {
+    order: 49,
+    tool: {
+      name: 'place_limit_order',
+      domain: 'markets',
+      action: 'place_limit',
+      phase: 'M/A/E',
+      description: 'Place a limit order.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const item = {
+          id: `SCHED-${state.scheduled.length + 1}`,
+          dueDay: numberArg(input, 'expiresDay', state.clock.day),
+          kind: 'limit_order',
+          amountCents: numberArg(input, 'priceCents', 0),
+        };
+        return {
+          state: { ...state, scheduled: [...state.scheduled, item] },
+          code: 'OK',
+          data: item,
+        };
+      },
+    },
+  },
+  {
+    order: 50,
+    tool: {
+      name: 'sign_marketing_contract',
+      domain: 'markets',
+      action: 'sign_contract',
+      phase: 'M/A/E',
+      description: 'Sign a marketing contract.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const item = {
+          id: `CONTRACT-${state.scheduled.length + 1}`,
+          dueDay: numberArg(input, 'deliveryDay', state.clock.day),
+          kind: stringArg(input, 'type') || 'forward',
+          amountCents: numberArg(input, 'qty', 0),
+        };
+        return {
+          state: { ...state, scheduled: [...state.scheduled, item] },
+          code: 'OK',
+          data: item,
+        };
+      },
+    },
+  },
+  {
+    order: 52,
+    tool: {
+      name: 'sell_product',
+      domain: 'markets',
+      action: 'sell_product',
+      phase: 'M/A/E',
+      description: 'Sell a product.',
+      invoke: (state, args, context) =>
+        sellLivestockProduct(state, args, context),
+    },
+  },
+  {
+    order: 62,
+    tool: {
+      name: 'place_limit_order',
+      domain: 'markets',
+      action: 'place_limit',
+      phase: 'M/A/E',
+      description: 'Place a limit order.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const item = {
+          id: `LIMIT-${state.scheduled.length + 1}`,
+          dueDay: numberArg(input, 'expiresDay', state.clock.day),
+          kind: 'limit_order',
+          amountCents: numberArg(input, 'priceCents', 0),
+        };
+        return {
+          state: { ...state, scheduled: [...state.scheduled, item] },
+          code: 'OK',
+          data: item,
+        };
+      },
+    },
+  },
+  {
+    order: 63,
+    tool: {
+      name: 'buy_futures',
+      domain: 'markets',
+      action: 'buy_futures',
+      phase: 'M/A/E',
+      description: 'Open a futures position.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const item = {
+          id: `FUTURES-${state.scheduled.length + 1}`,
+          dueDay: numberArg(input, 'deliveryDay', state.clock.day),
+          kind: 'futures',
+          amountCents: numberArg(input, 'qty', 0),
+        };
+        return {
+          state: { ...state, scheduled: [...state.scheduled, item] },
+          code: 'OK',
+          data: item,
+        };
+      },
+    },
+  },
+  {
+    order: 64,
+    tool: {
+      name: 'close_position',
+      domain: 'markets',
+      action: 'close_position',
+      phase: 'M/A/E',
+      description: 'Close a futures position.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        return {
+          state,
+          code: 'OK',
+          data: { positionId: stringArg(input, 'positionId') },
+        };
+      },
+    },
+  },
+  {
+    order: 65,
+    tool: {
+      name: 'sign_marketing_contract',
+      domain: 'markets',
+      action: 'sign_contract',
+      phase: 'M/A/E',
+      description: 'Sign a marketing contract.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const item = {
+          id: `CONTRACT-${state.scheduled.length + 1}`,
+          dueDay: numberArg(input, 'deliveryDay', state.clock.day),
+          kind: stringArg(input, 'type') || 'forward',
+          amountCents: numberArg(input, 'qty', 0),
+        };
+        return {
+          state: { ...state, scheduled: [...state.scheduled, item] },
+          code: 'OK',
+          data: item,
+        };
+      },
+    },
+  },
+  {
+    order: 66,
+    tool: {
+      name: 'send_to_processing',
+      domain: 'markets',
+      action: 'process',
+      phase: 'M/A/E',
+      description: 'Send livestock to processing.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        return {
+          state,
+          code: 'OK',
+          data: {
+            species: stringArg(input, 'species'),
+            headCount: numberArg(input, 'headCount', 0),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 74,
+    tool: {
+      name: 'get_input_market',
+      domain: 'markets',
+      action: 'get_input_market',
+      phase: '*',
+      description: 'Return input market availability and discounts.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const available = inputAvailability(
+          numberArg(input, 'stock', 0),
+          numberArg(input, 'requested', 0),
+          numberArg(input, 'reputation', 1),
+        );
+        const discount = bulkDiscountCents(
+          numberArg(input, 'unitPriceCents', 0),
+          numberArg(input, 'quantity', 0),
+          numberArg(input, 'threshold', 0),
+          numberArg(input, 'discountRate', 0),
+        );
+        return {
+          state,
+          code: 'OK',
+          data: { available, discountCents: discount },
+        };
+      },
+    },
+  },
+];

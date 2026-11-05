@@ -1,0 +1,20 @@
+import { forcedTreatmentCondemnsLot } from '../../engine/m7-remaining.ts';
+import { asRecord, type OrderedToolDefinition } from '../registry-types.ts';
+
+export const beesToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 41,
+    tool: {
+      name: 'get_bee_treatment_guard',
+      domain: 'bees',
+      action: 'get_bee_guard',
+      phase: '*',
+      description: 'Return bee treatment guard result.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const condemns = forcedTreatmentCondemnsLot(input.supersOn === true);
+        return { state, code: 'OK', data: { condemns } };
+      },
+    },
+  },
+];

@@ -1,7 +1,11 @@
 import { runDayFromCalendarDate } from '../core/calendar.ts';
 import { createRun, snapshot } from '../engine/facade.ts';
 import { accountBalanceCents } from '../engine/ledger.ts';
-import { type FarmScoreBreakdown, scoreFarmRun } from '../engine/scoring.ts';
+import {
+  bankruptcyReason,
+  type FarmScoreBreakdown,
+  scoreFarmRun,
+} from '../engine/scoring.ts';
 import { createSession, invokeTool } from './dispatcher.ts';
 
 export interface ScriptedRunResult {
@@ -76,6 +80,7 @@ export async function runScriptedFarmYears(
   const soldCropLotIds = new Set<string>();
   const initialTicks = session.run.state.clock.ticks;
   const operatingCashReserveCents = 500_000;
+  let completedYears = 0;
 
   for (let year = 0; year < years; year += 1) {
     const yearIndex = session.run.state.clock.yearIndex;
@@ -90,6 +95,9 @@ export async function runScriptedFarmYears(
     let harvestStarted = false;
 
     for (let day = 1; day <= 365; day += 1) {
+      if (bankruptcyReason(session.run.state) !== null) {
+        break;
+      }
       const state = session.run.state;
       if (
         state.clock.yearIndex !== yearIndex ||
@@ -313,6 +321,10 @@ export async function runScriptedFarmYears(
       }
     }
 
+    if (bankruptcyReason(session.run.state) !== null) {
+      break;
+    }
+
     const yearCropLots = session.run.state.inventory.filter(
       (lot) =>
         lot.productId === crop.id &&
@@ -354,6 +366,7 @@ export async function runScriptedFarmYears(
         )}`,
       );
     }
+    completedYears += 1;
   }
 
   const cropLots = session.run.state.inventory.filter(
@@ -383,7 +396,7 @@ export async function runScriptedFarmYears(
   const snap = snapshot(session.run);
   return {
     seed,
-    completedYears: years,
+    completedYears,
     ticks: session.run.state.clock.ticks - initialTicks,
     finalHash: snap.stateHash,
     navCents: score.terminal.total,

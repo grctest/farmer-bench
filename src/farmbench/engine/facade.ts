@@ -2,6 +2,7 @@ import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { loadCatalogBundle } from '../catalog/loader.ts';
 import { canonicalHash } from '../core/canonical.ts';
 import { buildStartingState } from './scenario.ts';
+import { isBankrupt } from './scoring.ts';
 import { assertStateInvariants } from './state/invariants.ts';
 import { openingNavCents } from './state/nav.ts';
 import type { FarmState } from './state/types.ts';
@@ -73,6 +74,9 @@ export function endPhase(
   }),
 ): FarmRun {
   assertStateInvariants(run.state);
+  if (isBankrupt(run.state)) {
+    return run;
+  }
   return {
     ...run,
     state: runTick(run.state, systems, { seed: run.seed }),
