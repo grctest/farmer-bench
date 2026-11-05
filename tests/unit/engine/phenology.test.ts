@@ -26,6 +26,71 @@ describe('phenology', () => {
     expect(stageForGdd(1000, 1000)).toBe('mature');
   });
 
+  test('rejects invalid GDD values, targets, and quality sensitivities', () => {
+    expect(() => gddForDay(10, 20, 10)).toThrow(RangeError);
+    expect(() => stageForGdd(Number.NaN, 1000)).toThrow(RangeError);
+    expect(() => stageForGdd(0, 0)).toThrow(RangeError);
+    expect(() =>
+      dailyQualityProduct({
+        waterQuality: 1.1,
+        nutrientQuality: 1,
+        thermalQuality: 1,
+        pestQuality: 1,
+        physicalQuality: 1,
+        managementQuality: 1,
+        sensitivities: [1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6],
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      dailyQualityProduct({
+        waterQuality: 1,
+        nutrientQuality: 1,
+        thermalQuality: 1,
+        pestQuality: 1,
+        physicalQuality: 1,
+        managementQuality: 1,
+        sensitivities: [1, 1, 1, 1, 1, 1],
+      }),
+    ).toThrow(RangeError);
+  });
+
+  test('validates crop targets and tick calendar coordinates', () => {
+    const standInput = {
+      cropId: 'corn',
+      baseTempC: 10,
+      gddTarget: 1000,
+      plantingDay: 1,
+      plantingYear: 0,
+      populationFactor: 1,
+      seedQuality: 1,
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      yieldPotentialPerAcre: 200,
+      yieldUnit: 'bu',
+    };
+    const stand = createCropStand(standInput);
+    expect(() => createCropStand({ ...standInput, gddTarget: 0 })).toThrow(
+      RangeError,
+    );
+    expect(() =>
+      advanceCropStandTick(stand, {
+        day: 366,
+        yearIndex: 0,
+        phase: 'morning',
+        gdd: 0,
+        quality: {
+          waterQuality: 1,
+          nutrientQuality: 1,
+          thermalQuality: 1,
+          pestQuality: 1,
+          physicalQuality: 1,
+          managementQuality: 1,
+          sensitivities: stand.sensitivities,
+        },
+      }),
+    ).toThrow(RangeError);
+  });
+
   test('daily quality product weights sensitivities', () => {
     const q = dailyQualityProduct({
       waterQuality: 1,

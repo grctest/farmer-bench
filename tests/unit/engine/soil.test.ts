@@ -25,6 +25,22 @@ describe('soil model', () => {
     expect(wet.waterMm).toBeGreaterThanOrEqual(soil.waterMm);
   });
 
+  test('reports runoff, drainage, and actual evapotranspiration', () => {
+    const profile = createSoil('loam');
+    const soil = { ...profile, waterMm: profile.fieldCapacityMm };
+    const result = updateSoilWithFlux(soil, {
+      precipMm: 100,
+      et0Mm: 10,
+      airTempC: 20,
+    });
+
+    expect(result.waterFlux.infiltrationMm).toBe(50);
+    expect(result.waterFlux.runoffMm).toBe(50);
+    expect(result.waterFlux.drainageMm).toBe(50);
+    expect(result.waterFlux.evapotranspirationMm).toBe(10);
+    expect(result.soil.waterMm).toBe(190);
+  });
+
   test('drought raises water stress', () => {
     const soil = createSoil('loam');
     const dry = updateSoil(soil, { precipMm: 0, et0Mm: 8, airTempC: 30 });
@@ -84,6 +100,30 @@ describe('soil model', () => {
     );
     expect(() =>
       applyNutrients(soil, { phosphorusKgHa: Number.POSITIVE_INFINITY }),
+    ).toThrow(RangeError);
+  });
+
+  test('rejects invalid water inputs and profiles', () => {
+    const soil = createSoil('loam');
+    expect(() =>
+      updateSoilWithFlux(soil, {
+        precipMm: -1,
+        et0Mm: 0,
+        airTempC: 20,
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      updateSoilWithFlux(soil, {
+        precipMm: 0,
+        et0Mm: Number.NaN,
+        airTempC: 20,
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      updateSoilWithFlux(
+        { ...soil, waterMm: soil.wiltingPointMm - 1 },
+        { precipMm: 0, et0Mm: 0, airTempC: 20 },
+      ),
     ).toThrow(RangeError);
   });
 });

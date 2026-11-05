@@ -6,6 +6,8 @@ import {
   type NutrientApplication,
   nitrogenStress,
   nutrientMassBalance,
+  updateSoilWithFlux,
+  waterStress,
 } from '../../../src/farmbench/engine/soil.ts';
 
 const nutrientAmounts = fc.record({
@@ -106,6 +108,91 @@ describe('soil nutrient properties', () => {
           expect(nitrogenStress(highSoil, demandKgHa)).toBeLessThanOrEqual(
             nitrogenStress(lowSoil, demandKgHa),
           );
+        },
+      ),
+    );
+  });
+});
+
+describe('soil water properties', () => {
+  test('water inputs, runoff, drainage, ET, and storage conserve water', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom('sand', 'loam', 'clay'),
+        fc.integer({ min: 0, max: 1_000 }),
+        fc.integer({ min: 0, max: 2_000 }),
+        fc.integer({ min: 0, max: 1_000 }),
+        fc.integer({ min: -300, max: 400 }),
+        (texture, waterFraction, precipitation, et0, airTemperature) => {
+          const profile = createSoil(texture);
+          const before = {
+            ...profile,
+            waterMm:
+              profile.wiltingPointMm +
+              ((profile.fieldCapacityMm - profile.wiltingPointMm) *
+                waterFraction) /
+                1_000,
+          };
+          const update = {
+            precipMm: precipitation / 10,
+            et0Mm: et0 / 10,
+            airTempC: airTemperature / 10,
+          };
+          const result = updateSoilWithFlux(before, update);
+          const flux = result.waterFlux;
+
+          expect(
+            before.waterMm +
+              flux.precipitationMm -
+              flux.runoffMm -
+              flux.drainageMm -
+              flux.evapotranspirationMm -
+              result.soil.waterMm,
+          ).toBeCloseTo(0, 8);
+          expect(flux.infiltrationMm + flux.runoffMm).toBeCloseTo(
+            flux.precipitationMm,
+            8,
+          );
+          expect(result.soil.waterMm).toBeGreaterThanOrEqual(
+            result.soil.wiltingPointMm,
+          );
+          expect(result.soil.waterMm).toBeLessThanOrEqual(
+            result.soil.fieldCapacityMm,
+          );
+        },
+      ),
+    );
+  });
+
+  test('more rain never increases water stress', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom('sand', 'loam', 'clay'),
+        fc.integer({ min: 0, max: 1_000 }),
+        fc.integer({ min: 0, max: 1_000 }),
+        fc.integer({ min: 0, max: 1_000 }),
+        (texture, waterFraction, precipitation, extraRain) => {
+          const profile = createSoil(texture);
+          const soil = {
+            ...profile,
+            waterMm:
+              profile.wiltingPointMm +
+              ((profile.fieldCapacityMm - profile.wiltingPointMm) *
+                waterFraction) /
+                1_000,
+          };
+          const dry = updateSoilWithFlux(soil, {
+            precipMm: precipitation / 10,
+            et0Mm: 20,
+            airTempC: 20,
+          }).soil;
+          const wet = updateSoilWithFlux(soil, {
+            precipMm: (precipitation + extraRain) / 10,
+            et0Mm: 20,
+            airTempC: 20,
+          }).soil;
+
+          expect(waterStress(wet)).toBeLessThanOrEqual(waterStress(dry));
         },
       ),
     );

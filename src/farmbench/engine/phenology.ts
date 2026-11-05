@@ -1,4 +1,4 @@
-import type { Phase } from './clock.ts';
+import { PHASES, type Phase } from './clock.ts';
 
 export type CropStage =
   | 'planted'
@@ -106,6 +106,21 @@ export interface DailyQualityInputs {
 
 /** Creates a crop stand with explicit provisional yield factors and empty daily history. */
 export function createCropStand(input: CropStandInput): CropStand {
+  if (!Number.isFinite(input.baseTempC)) {
+    throw new RangeError('crop base temperature must be finite');
+  }
+  if (!Number.isFinite(input.gddTarget) || input.gddTarget <= 0) {
+    throw new RangeError('crop GDD target must be finite and positive');
+  }
+  if (
+    !Number.isSafeInteger(input.plantingDay) ||
+    input.plantingDay < 1 ||
+    input.plantingDay > 365 ||
+    !Number.isSafeInteger(input.plantingYear) ||
+    input.plantingYear < 0
+  ) {
+    throw new RangeError('crop planting date is invalid');
+  }
   return {
     ...input,
     stage: 'planted',
@@ -124,13 +139,27 @@ export function gddForDay(
   tMinC: number,
   tMaxC: number,
 ): number {
+  if (
+    !Number.isFinite(baseTempC) ||
+    !Number.isFinite(tMinC) ||
+    !Number.isFinite(tMaxC) ||
+    tMinC > tMaxC
+  ) {
+    throw new RangeError('GDD temperatures must be finite and ordered');
+  }
   const mean = (tMinC + tMaxC) / 2;
   return Math.max(0, mean - baseTempC);
 }
 
 /** Returns the phenological stage for accumulated GDD. */
 export function stageForGdd(gdd: number, target: number): CropStage {
-  const fraction = target <= 0 ? 1 : gdd / target;
+  if (!Number.isFinite(gdd) || gdd < 0) {
+    throw new RangeError('accumulated GDD must be finite and non-negative');
+  }
+  if (!Number.isFinite(target) || target <= 0) {
+    throw new RangeError('crop GDD target must be finite and positive');
+  }
+  const fraction = gdd / target;
   if (fraction <= 0) return 'planted';
   if (fraction < 0.15) return 'emergence';
   if (fraction < 0.5) return 'vegetative';
@@ -170,6 +199,16 @@ export function advanceCropStandTick(
     readonly quality: DailyQualityInputs;
   },
 ): CropStand {
+  if (
+    !Number.isSafeInteger(input.day) ||
+    input.day < 1 ||
+    input.day > 365 ||
+    !Number.isSafeInteger(input.yearIndex) ||
+    input.yearIndex < 0 ||
+    !PHASES.includes(input.phase)
+  ) {
+    throw new RangeError('crop tick clock is invalid');
+  }
   if (!Number.isFinite(input.gdd) || input.gdd < 0) {
     throw new RangeError('crop tick GDD must be non-negative');
   }
@@ -227,10 +266,32 @@ export function dailyQualityProduct(inputs: DailyQualityInputs): number {
     inputs.physicalQuality,
     inputs.managementQuality,
   ];
+  if (
+    values.some((value) => !Number.isFinite(value) || value < 0 || value > 1)
+  ) {
+    throw new RangeError('crop quality values must be between 0 and 1');
+  }
+  if (
+    inputs.sensitivities.some(
+      (sensitivity) => !Number.isFinite(sensitivity) || sensitivity < 0,
+    )
+  ) {
+    throw new RangeError('crop sensitivities must be finite and non-negative');
+  }
+  const sensitivityTotal = inputs.sensitivities.reduce(
+    (sum, sensitivity) => sum + sensitivity,
+    0,
+  );
+  if (Math.abs(sensitivityTotal - 1) > 1e-9) {
+    throw new RangeError('crop sensitivities must sum to 1');
+  }
   let product = 1;
   for (let i = 0; i < values.length; i += 1) {
-    const value = Math.max(0, Math.min(1, values[i] ?? 1));
-    const sensitivity = inputs.sensitivities[i] ?? 1 / 6;
+    const value = values[i];
+    const sensitivity = inputs.sensitivities[i];
+    if (value === undefined || sensitivity === undefined) {
+      throw new TypeError('crop quality categories are incomplete');
+    }
     product *= value ** sensitivity;
   }
   return product;

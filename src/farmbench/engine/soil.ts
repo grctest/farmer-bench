@@ -37,7 +37,16 @@ export interface NutrientMassBalance {
 
 export interface SoilUpdateResult {
   readonly soil: SoilState;
+  readonly waterFlux: SoilWaterFlux;
   readonly nutrientFlux: NutrientFlux;
+}
+
+export interface SoilWaterFlux {
+  readonly precipitationMm: number;
+  readonly infiltrationMm: number;
+  readonly runoffMm: number;
+  readonly drainageMm: number;
+  readonly evapotranspirationMm: number;
 }
 
 type NutrientField = 'nitrogenKgHa' | 'phosphorusKgHa' | 'potassiumKgHa';
@@ -93,19 +102,32 @@ export function updateSoilWithFlux(
   soil: SoilState,
   update: SoilUpdate,
 ): SoilUpdateResult {
+  validateWaterInputs(soil, update);
   const infiltrated = Math.min(update.precipMm, 50);
+  const runoff = update.precipMm - infiltrated;
   const drainage = Math.max(
     0,
     soil.waterMm + infiltrated - soil.fieldCapacityMm,
   );
   const waterAfterDrain = soil.waterMm + infiltrated - drainage;
   const et = Math.min(waterAfterDrain - soil.wiltingPointMm, update.et0Mm);
+  const evapotranspiration = Math.max(0, et);
   const waterMm = Math.max(
     soil.wiltingPointMm,
-    waterAfterDrain - Math.max(0, et),
+    waterAfterDrain - evapotranspiration,
   );
   const temperatureC =
     soil.temperatureC + (update.airTempC - soil.temperatureC) * 0.3;
+  if (!Number.isFinite(temperatureC)) {
+    throw new RangeError('updated soil temperature must be finite');
+  }
+  const waterFlux: SoilWaterFlux = {
+    precipitationMm: update.precipMm,
+    infiltrationMm: infiltrated,
+    runoffMm: runoff,
+    drainageMm: drainage,
+    evapotranspirationMm: evapotranspiration,
+  };
   const leachingFactor = Math.min(0.15, drainage / 50);
   const nutrientFlux: NutrientFlux = {
     applied: {},
@@ -118,7 +140,7 @@ export function updateSoilWithFlux(
     { ...soil, waterMm, temperatureC },
     nutrientFlux,
   );
-  return { soil: updatedSoil, nutrientFlux };
+  return { soil: updatedSoil, waterFlux, nutrientFlux };
 }
 
 /** Advances soil water and temperature by one day. */
@@ -266,6 +288,31 @@ function validateNutrientPools(soil: SoilState): void {
     if (!Number.isFinite(soil[field]) || soil[field] < 0) {
       throw new RangeError(`soil ${field} must be a finite non-negative value`);
     }
+  }
+}
+
+function validateWaterInputs(soil: SoilState, update: SoilUpdate): void {
+  if (
+    !Number.isFinite(soil.waterMm) ||
+    !Number.isFinite(soil.fieldCapacityMm) ||
+    !Number.isFinite(soil.wiltingPointMm) ||
+    !Number.isFinite(soil.temperatureC) ||
+    soil.wiltingPointMm < 0 ||
+    soil.fieldCapacityMm <= soil.wiltingPointMm ||
+    soil.waterMm < soil.wiltingPointMm
+  ) {
+    throw new RangeError('soil water profile is invalid');
+  }
+  if (
+    !Number.isFinite(update.precipMm) ||
+    update.precipMm < 0 ||
+    !Number.isFinite(update.et0Mm) ||
+    update.et0Mm < 0 ||
+    !Number.isFinite(update.airTempC)
+  ) {
+    throw new RangeError(
+      'soil update requires finite temperature and non-negative water inputs',
+    );
   }
 }
 
