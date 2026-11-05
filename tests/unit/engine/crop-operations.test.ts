@@ -7,6 +7,10 @@ import {
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import {
+  applyNutrientFlux,
+  applyNutrients,
+} from '../../../src/farmbench/engine/soil.ts';
 
 describe('perennial crop lifecycle', () => {
   test('keeps an alfalfa stand after a cut and records only that cut in inventory', async () => {
@@ -14,6 +18,19 @@ describe('perennial crop lifecycle', () => {
     const run = await createRun({ seed: 'alfalfa-cut-lifecycle', catalog });
     const field = run.state.fields[0];
     if (field === undefined) throw new Error('missing starting field');
+    const soilUptakeKgHa = {
+      nitrogenKgHa: 60,
+      phosphorusKgHa: 15,
+      potassiumKgHa: 70,
+    };
+    const soilAfterUptake = applyNutrientFlux(
+      applyNutrients(field.soil, {
+        nitrogenKgHa: 100,
+        phosphorusKgHa: 100,
+        potassiumKgHa: 100,
+      }),
+      { applied: {}, cropUptake: soilUptakeKgHa, losses: {} },
+    );
     const cropStand = {
       ...createCropStand({
         cropId: 'alfalfa',
@@ -39,10 +56,12 @@ describe('perennial crop lifecycle', () => {
       stage: 'mature' as const,
       gddAccrued: 1_000,
       cumulativeQuality: 0.8,
+      biologicalYieldPerAcre: 1.2,
+      soilNutrientUptakeKgHa: soilUptakeKgHa,
     };
     const state = {
       ...run.state,
-      fields: [{ ...field, cropStand }],
+      fields: [{ ...field, soil: soilAfterUptake, cropStand }],
     };
     const order: WorkOrderState = {
       id: 'WO-ALFALFA-CUT',

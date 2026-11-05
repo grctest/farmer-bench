@@ -1,3 +1,4 @@
+import { poundsPerAcreToKilogramsPerHectare } from '../core/units.ts';
 import { k2oKgHaToElementalKKgHa, p2o5KgHaToElementalPKgHa } from './soil.ts';
 
 export type CropNutrient = 'nitrogen' | 'phosphorus' | 'potassium';
@@ -92,7 +93,21 @@ export interface CropUptakeBaseline {
   readonly phosphorusP2O5KgHa: number;
   readonly potassiumK2OKgHa: number;
   readonly includesBiologicalNitrogenFixation?: boolean;
+  readonly biologicalNitrogenFixationFraction?: number;
   readonly returnsToOrganicPoolAtTermination?: boolean;
+}
+
+export interface CropNutrientAmounts {
+  readonly nitrogenKgHa: number;
+  readonly phosphorusKgHa: number;
+  readonly potassiumKgHa: number;
+}
+
+interface NutrientRemovalBaseline {
+  readonly yieldUnit: 'bu' | 'lb' | 'short ton';
+  readonly nitrogenLbPerUnit: number;
+  readonly phosphorusP2O5LbPerUnit: number;
+  readonly potassiumK2OLbPerUnit: number;
 }
 
 const UPTAKE_BASELINES: Readonly<Record<string, CropUptakeBaseline>> = {
@@ -117,6 +132,7 @@ const UPTAKE_BASELINES: Readonly<Record<string, CropUptakeBaseline>> = {
     phosphorusP2O5KgHa: 60,
     potassiumK2OKgHa: 168,
     includesBiologicalNitrogenFixation: true,
+    biologicalNitrogenFixationFraction: 0.6,
   },
   winter_wheat: {
     targetYield: 80,
@@ -206,6 +222,93 @@ const UPTAKE_BASELINES: Readonly<Record<string, CropUptakeBaseline>> = {
   },
 };
 
+const NUTRIENT_REMOVALS: Readonly<Record<string, NutrientRemovalBaseline>> = {
+  corn: {
+    yieldUnit: 'bu',
+    nitrogenLbPerUnit: 0.9,
+    phosphorusP2O5LbPerUnit: 0.4,
+    potassiumK2OLbPerUnit: 0.3,
+  },
+  corn_early: {
+    yieldUnit: 'bu',
+    nitrogenLbPerUnit: 0.9,
+    phosphorusP2O5LbPerUnit: 0.4,
+    potassiumK2OLbPerUnit: 0.3,
+  },
+  soybean: {
+    yieldUnit: 'bu',
+    nitrogenLbPerUnit: 0.52,
+    phosphorusP2O5LbPerUnit: 0.8,
+    potassiumK2OLbPerUnit: 1.3,
+  },
+  winter_wheat: {
+    yieldUnit: 'bu',
+    nitrogenLbPerUnit: 1,
+    phosphorusP2O5LbPerUnit: 0.5,
+    potassiumK2OLbPerUnit: 0.35,
+  },
+  oats: {
+    yieldUnit: 'bu',
+    nitrogenLbPerUnit: 0.7,
+    phosphorusP2O5LbPerUnit: 0.35,
+    potassiumK2OLbPerUnit: 0.3,
+  },
+  barley: {
+    yieldUnit: 'bu',
+    nitrogenLbPerUnit: 0.8,
+    phosphorusP2O5LbPerUnit: 0.4,
+    potassiumK2OLbPerUnit: 0.3,
+  },
+  sorghum: {
+    yieldUnit: 'bu',
+    nitrogenLbPerUnit: 0.8,
+    phosphorusP2O5LbPerUnit: 0.45,
+    potassiumK2OLbPerUnit: 0.3,
+  },
+  canola: {
+    yieldUnit: 'bu',
+    nitrogenLbPerUnit: 1.6,
+    phosphorusP2O5LbPerUnit: 0.7,
+    potassiumK2OLbPerUnit: 0.5,
+  },
+  sunflower: {
+    yieldUnit: 'lb',
+    nitrogenLbPerUnit: 0.03,
+    phosphorusP2O5LbPerUnit: 0.015,
+    potassiumK2OLbPerUnit: 0.02,
+  },
+  dry_bean: {
+    yieldUnit: 'lb',
+    nitrogenLbPerUnit: 0.04,
+    phosphorusP2O5LbPerUnit: 0.01,
+    potassiumK2OLbPerUnit: 0.02,
+  },
+  pumpkin: {
+    yieldUnit: 'lb',
+    nitrogenLbPerUnit: 0.004,
+    phosphorusP2O5LbPerUnit: 0.0015,
+    potassiumK2OLbPerUnit: 0.003,
+  },
+  potato: {
+    yieldUnit: 'short ton',
+    nitrogenLbPerUnit: 4,
+    phosphorusP2O5LbPerUnit: 1.5,
+    potassiumK2OLbPerUnit: 5,
+  },
+  sugar_beet: {
+    yieldUnit: 'short ton',
+    nitrogenLbPerUnit: 3.5,
+    phosphorusP2O5LbPerUnit: 1.2,
+    potassiumK2OLbPerUnit: 3,
+  },
+  alfalfa: {
+    yieldUnit: 'short ton',
+    nitrogenLbPerUnit: 40,
+    phosphorusP2O5LbPerUnit: 12,
+    potassiumK2OLbPerUnit: 45,
+  },
+};
+
 const LANCZOS_COEFFICIENTS = [
   676.5203681218851, -1259.1392167224028, 771.3234287776531, -176.6150291621406,
   12.507343278686905, -0.13857109526572012, 9.984369578019572e-6,
@@ -242,6 +345,116 @@ export function cropPotentialNutrientUptakeKgHa(
         ? p2o5KgHaToElementalPKgHa(baseline.phosphorusP2O5KgHa)
         : k2oKgHaToElementalKKgHa(baseline.potassiumK2OKgHa);
   return total * yieldScale;
+}
+
+/** Scales crop uptake to its yield potential, including perennial annualization. */
+export function cropNutrientYieldScale(input: {
+  readonly cropId: string;
+  readonly yieldPotentialPerAcre: number;
+  readonly yieldUnit: string;
+}): number {
+  if (
+    !Number.isFinite(input.yieldPotentialPerAcre) ||
+    input.yieldPotentialPerAcre < 0
+  ) {
+    throw new RangeError('crop nutrient yield potential is invalid');
+  }
+  const baseline = cropUptakeBaseline(input.cropId);
+  if (baseline === null) {
+    throw new TypeError(`crop ${input.cropId} has no nutrient uptake baseline`);
+  }
+  const targetUnit = baseline.targetYieldUnit.replace(/\/ac$/, '');
+  const targetInYieldUnits = convertYieldUnits(
+    baseline.targetYield,
+    targetUnit,
+    input.yieldUnit,
+  );
+  return input.yieldPotentialPerAcre / targetInYieldUnits;
+}
+
+/** Converts plan removal rates to elemental N/P/K kg/ha at harvested yield. */
+export function cropNutrientRemovalKgHa(input: {
+  readonly cropId: string;
+  readonly harvestedYieldPerAcre: number;
+  readonly yieldUnit: string;
+}): CropNutrientAmounts | null {
+  if (
+    !Number.isFinite(input.harvestedYieldPerAcre) ||
+    input.harvestedYieldPerAcre < 0
+  ) {
+    throw new RangeError(
+      'harvested crop yield must be finite and non-negative',
+    );
+  }
+  const removal = NUTRIENT_REMOVALS[input.cropId];
+  if (removal === undefined) {
+    return cropUptakeBaseline(input.cropId)?.returnsToOrganicPoolAtTermination
+      ? { nitrogenKgHa: 0, phosphorusKgHa: 0, potassiumKgHa: 0 }
+      : null;
+  }
+  const yieldInRemovalUnits = convertYieldUnits(
+    input.harvestedYieldPerAcre,
+    input.yieldUnit,
+    removal.yieldUnit,
+  );
+  const poundsPerAcre = yieldInRemovalUnits * removal.nitrogenLbPerUnit;
+  const phosphorusPoundsPerAcre =
+    yieldInRemovalUnits * removal.phosphorusP2O5LbPerUnit;
+  const potassiumPoundsPerAcre =
+    yieldInRemovalUnits * removal.potassiumK2OLbPerUnit;
+  return {
+    nitrogenKgHa: poundsPerAcreToKilogramsPerHectare(poundsPerAcre),
+    phosphorusKgHa: p2o5KgHaToElementalPKgHa(
+      poundsPerAcreToKilogramsPerHectare(phosphorusPoundsPerAcre),
+    ),
+    potassiumKgHa: k2oKgHaToElementalKKgHa(
+      poundsPerAcreToKilogramsPerHectare(potassiumPoundsPerAcre),
+    ),
+  };
+}
+
+/** Returns the explicit user-supplied fraction of N demand supplied by fixation. */
+export function cropNitrogenFixationFraction(cropId: string): number {
+  const baseline = cropUptakeBaseline(cropId);
+  if (baseline === null) {
+    throw new TypeError(`crop ${cropId} has no nutrient uptake baseline`);
+  }
+  const fraction = baseline.biologicalNitrogenFixationFraction ?? 0;
+  if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1) {
+    throw new RangeError(
+      `crop ${cropId} has an invalid nitrogen fixation rate`,
+    );
+  }
+  return fraction;
+}
+
+function convertYieldUnits(
+  value: number,
+  fromUnit: string,
+  toUnit: string,
+): number {
+  if (fromUnit === toUnit || (isTonUnit(fromUnit) && isTonUnit(toUnit))) {
+    return value;
+  }
+  const poundsPerUnit: Readonly<Record<string, number>> = {
+    lb: 1,
+    cwt: 100,
+    t: 2000,
+    'dry t': 2000,
+    'short ton': 2000,
+  };
+  const sourceWeight = poundsPerUnit[fromUnit];
+  const targetWeight = poundsPerUnit[toUnit];
+  if (sourceWeight === undefined || targetWeight === undefined) {
+    throw new TypeError(
+      `cannot convert crop yield from ${fromUnit} to ${toUnit}`,
+    );
+  }
+  return (value * sourceWeight) / targetWeight;
+}
+
+function isTonUnit(unit: string): boolean {
+  return unit === 't' || unit === 'dry t' || unit === 'short ton';
 }
 
 /** Computes the cumulative fraction of nutrient uptake by relative thermal time. */

@@ -1,11 +1,19 @@
 import type { CropCatalog } from '../catalog/schemas.ts';
 import type { SimClock } from './clock.ts';
+import { settleCropNutrientsAtHarvest } from './crop-nutrients.ts';
 import { PROVISIONAL_HARVEST_COST_RATE } from './crop-valuation.ts';
 import { harvestToInventory } from './harvest.ts';
+import type { CropNutrientAmounts } from './nutrient-demand.ts';
 import { advanceCropStandTick, createCropStand } from './phenology.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import type { FarmState } from './state/types.ts';
 import { biologicalYield, harvestedYield, yieldPotential } from './yield.ts';
+
+const ZERO_NUTRIENT_UPTAKE: CropNutrientAmounts = {
+  nitrogenKgHa: 0,
+  phosphorusKgHa: 0,
+  potassiumKgHa: 0,
+};
 
 /** Applies crop-specific consequences when a planting or harvest order completes. */
 export function applyCropWorkOrderCompletion(
@@ -136,11 +144,17 @@ export function applyCropWorkOrderCompletion(
     throw new TypeError(`crop ${crop.id} has no compatible reference price`);
   }
 
-  const biologicalYieldPerAcre = biologicalYield(
-    stand.yieldPotentialPerAcre,
-    stand.cumulativeQuality,
-  );
+  const biologicalYieldPerAcre =
+    stand.biologicalYieldPerAcre ??
+    biologicalYield(stand.yieldPotentialPerAcre, stand.cumulativeQuality);
   const harvestedYieldPerAcre = harvestedYield(biologicalYieldPerAcre, 1, 1);
+  const nutrientSettlement = settleCropNutrientsAtHarvest({
+    soil: field.soil,
+    cropId: crop.id,
+    soilUptakeKgHa: stand.soilNutrientUptakeKgHa ?? ZERO_NUTRIENT_UPTAKE,
+    harvestedYieldPerAcre,
+    yieldUnit: stand.yieldUnit,
+  });
   const lot = harvestToInventory({
     id: `L-${order.id}`,
     cropId: crop.id,
@@ -159,19 +173,22 @@ export function applyCropWorkOrderCompletion(
   if (stand.valuation?.kind === 'perennial') {
     fields[fieldIndex] = {
       ...field,
+      soil: nutrientSettlement.soil,
       cropStand: {
         ...stand,
         stage: 'planted',
         gddAccrued: 0,
         dailyQuality: 1,
         cumulativeQuality: 1,
+        biologicalYieldPerAcre: 0,
+        soilNutrientUptakeKgHa: ZERO_NUTRIENT_UPTAKE,
         qualityAccumulator: null,
         qualityHistory: [],
       },
     };
   } else {
     const { cropStand: _cropStand, ...harvestedField } = field;
-    fields[fieldIndex] = harvestedField;
+    fields[fieldIndex] = { ...harvestedField, soil: nutrientSettlement.soil };
   }
   const inventory = [...state.inventory, lot];
   return { ...state, fields, inventory };
@@ -186,6 +203,8 @@ export function advanceFieldCrop(
     readonly phase: SimClock['phase'];
     readonly airTempC: number;
     readonly waterQuality: number;
+    readonly nutrientQuality?: number;
+    readonly soilNutrientUptakeKgHa?: CropNutrientAmounts;
   },
 ): FarmState['fields'][number] {
   const stand = field.cropStand;
@@ -202,14 +221,14 @@ export function advanceFieldCrop(
     return expiredField;
   }
   const gdd = Math.max(0, input.airTempC - stand.baseTempC) / 4;
-  const cropStand = advanceCropStandTick(stand, {
+  const advancedStand = advanceCropStandTick(stand, {
     day: input.day,
     yearIndex: input.yearIndex,
     phase: input.phase,
     gdd,
     quality: {
       waterQuality: input.waterQuality,
-      nutrientQuality: 1,
+      nutrientQuality: input.nutrientQuality ?? 1,
       thermalQuality: 1,
       pestQuality: 1,
       physicalQuality: 1,
@@ -217,5 +236,15 @@ export function advanceFieldCrop(
       sensitivities: stand.sensitivities,
     },
   });
+  const priorUptake = stand.soilNutrientUptakeKgHa ?? ZERO_NUTRIENT_UPTAKE;
+  const uptake = input.soilNutrientUptakeKgHa ?? ZERO_NUTRIENT_UPTAKE;
+  const cropStand = {
+    ...advancedStand,
+    soilNutrientUptakeKgHa: {
+      nitrogenKgHa: priorUptake.nitrogenKgHa + uptake.nitrogenKgHa,
+      phosphorusKgHa: priorUptake.phosphorusKgHa + uptake.phosphorusKgHa,
+      potassiumKgHa: priorUptake.potassiumKgHa + uptake.potassiumKgHa,
+    },
+  };
   return { ...field, cropStand };
 }

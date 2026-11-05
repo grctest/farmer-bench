@@ -188,6 +188,58 @@ describe('phenology', () => {
     expect(stand.cumulativeQuality).toBeCloseTo(0.65);
     expect(stand.qualityAccumulator).toBeNull();
   });
+
+  test('uses Liebig stress for daily biomass and a seasonal quality index', () => {
+    let stand = createCropStand({
+      cropId: 'corn',
+      baseTempC: 10,
+      gddTarget: 1_000,
+      plantingDay: 1,
+      plantingYear: 0,
+      populationFactor: 1,
+      seedQuality: 1,
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      yieldPotentialPerAcre: 200,
+      yieldUnit: 'bu',
+    });
+    const sensitivities = stand.sensitivities;
+    stand = advanceCropStandTick(stand, {
+      day: 1,
+      yearIndex: 0,
+      phase: 'night',
+      gdd: 100,
+      quality: {
+        waterQuality: 1,
+        nutrientQuality: 0.2,
+        thermalQuality: 1,
+        pestQuality: 1,
+        physicalQuality: 1,
+        managementQuality: 1,
+        sensitivities,
+      },
+    });
+    expect(stand.biologicalYieldPerAcre).toBeCloseTo(4);
+    expect(stand.qualityHistory[0]?.growthSufficiency).toBeCloseTo(0.2);
+
+    stand = advanceCropStandTick(stand, {
+      day: 2,
+      yearIndex: 0,
+      phase: 'night',
+      gdd: 900,
+      quality: {
+        waterQuality: 1,
+        nutrientQuality: 1,
+        thermalQuality: 1,
+        pestQuality: 1,
+        physicalQuality: 1,
+        managementQuality: 1,
+        sensitivities,
+      },
+    });
+    expect(stand.biologicalYieldPerAcre).toBeCloseTo(184);
+    expect(stand.cumulativeQuality).toBeCloseTo(0.6 ** (1 / 6));
+  });
 });
 
 describe('yield and harvest', () => {

@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createAgronomySystem } from '../../../src/farmbench/engine/agronomy.ts';
+import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { applyNutrients } from '../../../src/farmbench/engine/soil.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
 import {
   dailyWeather,
@@ -93,6 +95,71 @@ describe('agronomy system', () => {
     }
     expect(current.clock.day).toBe(2);
     expect(current.fields[0]?.gddAccrued).toBe(expectedGdd);
+  });
+
+  test('soil nutrient supply changes crop uptake and nutrient stress', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing starting field');
+    const cropStand = {
+      ...createCropStand({
+        cropId: 'corn',
+        baseTempC: -100,
+        gddTarget: 1_000,
+        plantingDay: state.clock.day,
+        plantingYear: state.clock.yearIndex,
+        populationFactor: 1,
+        seedQuality: 1,
+        soilClassMultiplier: 1,
+        plantingFitness: 1,
+        yieldPotentialPerAcre: 200,
+        yieldUnit: 'bu',
+        valuation: {
+          kind: 'annual' as const,
+          referencePriceCentsPerUnit: 500,
+          harvestCostCentsPerUnit: 100,
+          expectedCutsPerYear: 1,
+          standLifeYears: 1,
+          establishmentCostCentsPerAcre: 0,
+        },
+      }),
+      gddAccrued: 500,
+    };
+    const lowNutrients = {
+      ...field,
+      cropStand,
+      soil: {
+        ...field.soil,
+        nitrogenKgHa: 0,
+        nitrateNitrogenKgHa: 0,
+        ammoniumNitrogenKgHa: 0,
+        phosphorusKgHa: 0,
+        potassiumKgHa: 0,
+      },
+    };
+    const highNutrients = {
+      ...field,
+      cropStand,
+      soil: applyNutrients(field.soil, {
+        nitrogenKgHa: 1_000,
+        phosphorusKgHa: 1_000,
+        potassiumKgHa: 1_000,
+      }),
+    };
+    const agronomy = createAgronomySystem(10);
+    const low = runTick({ ...state, fields: [lowNutrients] }, [agronomy], {
+      seed: 'nutrient-stress',
+    }).fields[0]?.cropStand;
+    const high = runTick({ ...state, fields: [highNutrients] }, [agronomy], {
+      seed: 'nutrient-stress',
+    }).fields[0]?.cropStand;
+
+    expect(low?.qualityAccumulator?.nutrientQualitySum).toBeLessThan(
+      high?.qualityAccumulator?.nutrientQualitySum ?? 0,
+    );
+    expect(low?.soilNutrientUptakeKgHa?.nitrogenKgHa).toBeLessThan(
+      high?.soilNutrientUptakeKgHa?.nitrogenKgHa ?? 0,
+    );
   });
 
   test('applies spatial weather independently to each field', () => {

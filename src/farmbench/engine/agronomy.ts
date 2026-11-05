@@ -1,3 +1,4 @@
+import { applyCropNutrientUptake } from './crop-nutrients.ts';
 import { advanceFieldCrop } from './crop-operations.ts';
 import { isEventActive } from './events.ts';
 import { isTrafficable, updateSoil, waterStress } from './soil.ts';
@@ -32,16 +33,41 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
         const fieldAirTemp = frost
           ? Math.min(-2, (localWeather.tMinC + localWeather.tMaxC) / 2)
           : (localWeather.tMinC + localWeather.tMaxC) / 2;
-        const soil = updateSoil(field.soil, {
+        const soilAfterWeather = updateSoil(field.soil, {
           precipMm: drought ? 0 : localWeather.precipMm / 4,
           et0Mm: (localWeather.et0Mm * (drought ? 1.5 : 1)) / 4,
           airTempC: fieldAirTemp,
         });
+        const cropGdd = field.cropStand
+          ? Math.max(0, fieldAirTemp - field.cropStand.baseTempC) / 4
+          : 0;
+        const expiredPerennial =
+          field.cropStand?.valuation?.kind === 'perennial' &&
+          context.completedClock.day === 365 &&
+          context.completedClock.phase === 'night' &&
+          context.completedClock.yearIndex - field.cropStand.plantingYear + 1 >=
+            field.cropStand.valuation.standLifeYears;
+        const cropNutrients =
+          field.cropStand !== undefined && !expiredPerennial
+            ? applyCropNutrientUptake(
+                soilAfterWeather,
+                field.cropStand,
+                cropGdd,
+              )
+            : {
+                soil: soilAfterWeather,
+                nutrientQuality: 1,
+                soilUptakeKgHa: {
+                  nitrogenKgHa: 0,
+                  phosphorusKgHa: 0,
+                  potassiumKgHa: 0,
+                },
+              };
         const gdd = Math.max(0, fieldAirTemp - baseTempC) / 4;
         const updated = {
           ...field,
-          soil,
-          trafficable: isTrafficable(soil),
+          soil: cropNutrients.soil,
+          trafficable: isTrafficable(cropNutrients.soil),
           gddAccrued: field.gddAccrued + gdd,
         };
         return advanceFieldCrop(updated, {
@@ -49,7 +75,9 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
           yearIndex: context.completedClock.yearIndex,
           phase: context.completedClock.phase,
           airTempC: fieldAirTemp,
-          waterQuality: 1 - waterStress(soil),
+          waterQuality: 1 - waterStress(cropNutrients.soil),
+          nutrientQuality: cropNutrients.nutrientQuality,
+          soilNutrientUptakeKgHa: cropNutrients.soilUptakeKgHa,
         });
       });
       return { ...state, fields };

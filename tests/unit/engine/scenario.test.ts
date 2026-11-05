@@ -118,7 +118,7 @@ describe('canonical starting farm', () => {
     );
   });
 
-  test('values growing crops by progress, quality, and net reference price', async () => {
+  test('values growing crops by accumulated biological yield and net price', async () => {
     const run = await createRun({ seed: 'growing-crop-nav-test' });
     const field = run.state.fields[0];
     if (field === undefined) throw new Error('missing starting field');
@@ -152,6 +152,7 @@ describe('canonical starting farm', () => {
             ...cropStand,
             gddAccrued: 50,
             cumulativeQuality: 0.5,
+            biologicalYieldPerAcre: 2.5,
           },
         },
       ],

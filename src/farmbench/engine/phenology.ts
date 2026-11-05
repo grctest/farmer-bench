@@ -1,4 +1,5 @@
 import { PHASES, type Phase } from './clock.ts';
+import type { CropNutrientAmounts } from './nutrient-demand.ts';
 
 export type CropStage =
   | 'planted'
@@ -27,6 +28,8 @@ export interface CropStand {
   readonly gddAccrued: number;
   readonly dailyQuality: number;
   readonly cumulativeQuality: number;
+  readonly biologicalYieldPerAcre?: number;
+  readonly soilNutrientUptakeKgHa?: CropNutrientAmounts;
   readonly qualityAccumulator: DailyQualityAccumulator | null;
   readonly qualityHistory: readonly DailyQualityRecord[];
   readonly populationFactor: number;
@@ -70,6 +73,8 @@ export interface DailyQualityRecord {
   readonly physicalQuality: number;
   readonly managementQuality: number;
   readonly dailyQuality: number;
+  readonly growthGdd?: number;
+  readonly growthSufficiency?: number;
 }
 
 export interface CropStandInput {
@@ -127,6 +132,12 @@ export function createCropStand(input: CropStandInput): CropStand {
     gddAccrued: 0,
     dailyQuality: 1,
     cumulativeQuality: 1,
+    biologicalYieldPerAcre: 0,
+    soilNutrientUptakeKgHa: {
+      nitrogenKgHa: 0,
+      phosphorusKgHa: 0,
+      potassiumKgHa: 0,
+    },
     qualityAccumulator: null,
     qualityHistory: [],
     sensitivities: [1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6],
@@ -176,16 +187,20 @@ export function advanceStandDay(
   quality: DailyQualityInputs,
 ): CropStand {
   const gdd = gddForDay(stand.baseTempC, tMinC, tMaxC);
-  const gddAccrued = stand.gddAccrued + gdd;
-  const stage = stageForGdd(gddAccrued, stand.gddTarget);
-  const dailyQuality = dailyQualityProduct(quality);
-  return {
-    ...stand,
-    gddAccrued,
-    stage,
-    dailyQuality,
-    cumulativeQuality: stand.cumulativeQuality * dailyQuality,
-  };
+  const previous = stand.qualityHistory.at(-1);
+  const day =
+    previous === undefined ? stand.plantingDay : (previous.day % 365) + 1;
+  const yearIndex =
+    previous === undefined
+      ? stand.plantingYear
+      : previous.yearIndex + (previous.day === 365 ? 1 : 0);
+  return advanceCropStandTick(stand, {
+    day,
+    yearIndex,
+    phase: 'night',
+    gdd,
+    quality,
+  });
 }
 
 /** Adds one phase's quality sample and closes its daily integral at Night. */
@@ -246,13 +261,27 @@ export function advanceCropStandTick(
     tickCount: accumulator.tickCount,
     ...categories,
     dailyQuality,
+    growthGdd: gddForDailyGrowth(updated),
+    growthSufficiency: dailyGrowthSufficiency(categories),
   };
+  const qualityHistory = [...stand.qualityHistory, record];
+  const growthGdd = record.growthGdd ?? 0;
+  const growthSufficiency = record.growthSufficiency ?? 1;
+  const priorBiologicalYield =
+    stand.biologicalYieldPerAcre ??
+    stand.yieldPotentialPerAcre * stand.cumulativeQuality;
   return {
     ...updated,
     dailyQuality,
-    cumulativeQuality: stand.cumulativeQuality * dailyQuality,
+    cumulativeQuality: seasonQualityIndex(qualityHistory, stand.sensitivities),
+    biologicalYieldPerAcre: Math.min(
+      stand.yieldPotentialPerAcre,
+      priorBiologicalYield +
+        (stand.yieldPotentialPerAcre * growthGdd * growthSufficiency) /
+          stand.gddTarget,
+    ),
     qualityAccumulator: null,
-    qualityHistory: [...stand.qualityHistory, record],
+    qualityHistory,
   };
 }
 
@@ -368,4 +397,62 @@ function meanDailyQuality(
     physicalQuality: accumulator.physicalQualitySum / divisor,
     managementQuality: accumulator.managementQualitySum / divisor,
   };
+}
+
+function gddForDailyGrowth(stand: CropStand): number {
+  const dailyGdd = stand.qualityAccumulator?.thermalGddWeight ?? 0;
+  const gddBeforeDay = Math.max(0, stand.gddAccrued - dailyGdd);
+  return Math.max(
+    0,
+    Math.min(stand.gddTarget, stand.gddAccrued) -
+      Math.min(stand.gddTarget, gddBeforeDay),
+  );
+}
+
+function dailyGrowthSufficiency(
+  categories: Omit<DailyQualityInputs, 'sensitivities'>,
+): number {
+  return Math.min(
+    categories.waterQuality,
+    categories.nutrientQuality,
+    categories.thermalQuality,
+    categories.pestQuality,
+    categories.physicalQuality,
+    categories.managementQuality,
+  );
+}
+
+function seasonQualityIndex(
+  history: readonly DailyQualityRecord[],
+  sensitivities: DailyQualityInputs['sensitivities'],
+): number {
+  if (history.length === 0) return 1;
+  const means = history.reduce(
+    (total, record) => ({
+      waterQuality: total.waterQuality + record.waterQuality,
+      nutrientQuality: total.nutrientQuality + record.nutrientQuality,
+      thermalQuality: total.thermalQuality + record.thermalQuality,
+      pestQuality: total.pestQuality + record.pestQuality,
+      physicalQuality: total.physicalQuality + record.physicalQuality,
+      managementQuality: total.managementQuality + record.managementQuality,
+    }),
+    {
+      waterQuality: 0,
+      nutrientQuality: 0,
+      thermalQuality: 0,
+      pestQuality: 0,
+      physicalQuality: 0,
+      managementQuality: 0,
+    },
+  );
+  const count = history.length;
+  return dailyQualityProduct({
+    waterQuality: means.waterQuality / count,
+    nutrientQuality: means.nutrientQuality / count,
+    thermalQuality: means.thermalQuality / count,
+    pestQuality: means.pestQuality / count,
+    physicalQuality: means.physicalQuality / count,
+    managementQuality: means.managementQuality / count,
+    sensitivities,
+  });
 }

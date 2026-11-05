@@ -115,7 +115,15 @@ function assertCropStands(state: FarmState): void {
       stand.plantingFitness < 0 ||
       !Number.isFinite(stand.yieldPotentialPerAcre) ||
       stand.yieldPotentialPerAcre < 0 ||
+      (stand.biologicalYieldPerAcre !== undefined &&
+        (!Number.isFinite(stand.biologicalYieldPerAcre) ||
+          stand.biologicalYieldPerAcre < 0 ||
+          stand.biologicalYieldPerAcre > stand.yieldPotentialPerAcre)) ||
       stand.yieldUnit.length === 0 ||
+      (stand.soilNutrientUptakeKgHa !== undefined &&
+        Object.values(stand.soilNutrientUptakeKgHa).some(
+          (amount) => !Number.isFinite(amount) || amount < 0,
+        )) ||
       stand.sensitivities.some(
         (sensitivity) =>
           !Number.isFinite(sensitivity) || sensitivity < 0 || sensitivity > 1,
@@ -166,6 +174,22 @@ function assertCropStands(state: FarmState): void {
       ) {
         throw new TypeError(
           `field ${field.id} has an invalid crop quality ledger`,
+        );
+      }
+    }
+    for (const record of stand.qualityHistory) {
+      if (
+        (record.growthGdd !== undefined &&
+          (!Number.isFinite(record.growthGdd) ||
+            record.growthGdd < 0 ||
+            record.growthGdd > stand.gddTarget)) ||
+        (record.growthSufficiency !== undefined &&
+          (!Number.isFinite(record.growthSufficiency) ||
+            record.growthSufficiency < 0 ||
+            record.growthSufficiency > 1))
+      ) {
+        throw new TypeError(
+          `field ${field.id} has an invalid crop growth ledger`,
         );
       }
     }

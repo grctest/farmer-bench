@@ -9,6 +9,10 @@ import {
   post,
 } from '../../../src/farmbench/engine/ledger.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
+import {
+  applyNutrientFlux,
+  applyNutrients,
+} from '../../../src/farmbench/engine/soil.ts';
 import { openRunStore } from '../../../src/farmbench/persistence/run-store.ts';
 import {
   availableTools,
@@ -802,6 +806,19 @@ describe('tool dispatcher', () => {
     const session = createSession(run);
     const field = session.run.state.fields[0];
     if (field === undefined) throw new Error('missing starting field');
+    const soilUptakeKgHa = {
+      nitrogenKgHa: 180,
+      phosphorusKgHa: 40,
+      potassiumKgHa: 60,
+    };
+    const soilAfterUptake = applyNutrientFlux(
+      applyNutrients(field.soil, {
+        nitrogenKgHa: 500,
+        phosphorusKgHa: 500,
+        potassiumKgHa: 500,
+      }),
+      { applied: {}, cropUptake: soilUptakeKgHa, losses: {} },
+    );
     const cropStand = {
       ...createCropStand({
         cropId: 'corn',
@@ -825,8 +842,11 @@ describe('tool dispatcher', () => {
         },
       }),
       stage: 'mature' as const,
+      gddAccrued: 1000,
       cumulativeQuality: 0.8,
       dailyQuality: 0.8,
+      biologicalYieldPerAcre: 160,
+      soilNutrientUptakeKgHa: soilUptakeKgHa,
     };
     const machineId = session.run.state.machinery.machines[0]?.machineId;
     if (machineId === undefined) throw new Error('missing starting machine');
@@ -838,7 +858,7 @@ describe('tool dispatcher', () => {
           ...session.run.state.clock,
           day: 60,
         },
-        fields: [{ ...field, cropStand }],
+        fields: [{ ...field, soil: soilAfterUptake, cropStand }],
       },
     };
 

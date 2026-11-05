@@ -33,12 +33,13 @@ export function growingCropValueCents(stand: CropStand, acres: number): number {
     0,
     terms.referencePriceCentsPerUnit - terms.harvestCostCentsPerUnit,
   );
+  const biologicalYieldPerAcre =
+    stand.biologicalYieldPerAcre ??
+    stand.yieldPotentialPerAcre * stand.cumulativeQuality * progress;
   return Math.round(
-    stand.yieldPotentialPerAcre *
-      stand.cumulativeQuality *
+    biologicalYieldPerAcre *
       acres *
       netPrice *
-      progress *
       PROVISIONAL_GROWING_CROP_HAIRCUT,
   );
 }
