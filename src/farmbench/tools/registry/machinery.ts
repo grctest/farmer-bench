@@ -1,6 +1,6 @@
 import { applyEffects } from '../../engine/effects.ts';
 import { issueTermLoan } from '../../engine/finance.ts';
-import { accountBalanceCents } from '../../engine/ledger.ts';
+import { accountBalanceCents, post } from '../../engine/ledger.ts';
 import {
   asRecord,
   numberArg,
@@ -380,7 +380,49 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const acres = numberArg(input, 'acres', 0);
         const rate = numberArg(input, 'rateCentsPerAcre', 0);
-        return { state, code: 'OK', data: { costCents: acres * rate } };
+        if (
+          !Number.isSafeInteger(acres) ||
+          acres <= 0 ||
+          !Number.isSafeInteger(rate) ||
+          rate <= 0
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { acres, rate },
+          };
+        }
+        const costCents = acres * rate;
+        if (state.finance.cashCents < costCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: {
+              requiredCents: costCents,
+              cashCents: state.finance.cashCents,
+            },
+          };
+        }
+        const ledger = post(state.ledger, state.clock, 'Hire contractor', [
+          {
+            accountId: 'contractor_expense',
+            direction: 'debit',
+            amountCents: costCents,
+          },
+          { accountId: 'cash', direction: 'credit', amountCents: costCents },
+        ]);
+        return {
+          state: {
+            ...state,
+            finance: {
+              ...state.finance,
+              cashCents: state.finance.cashCents - costCents,
+            },
+            ledger,
+          },
+          code: 'OK',
+          data: { acres, rate, costCents },
+        };
       },
     },
   },
@@ -394,13 +436,60 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       description: 'Refuel a machine.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        return {
-          state,
-          code: 'OK',
-          data: {
-            machineId: stringArg(input, 'machineId'),
-            litres: numberArg(input, 'litres', 0),
+        const machineId = stringArg(input, 'machineId');
+        const litres = numberArg(input, 'litres', 0);
+        if (!Number.isSafeInteger(litres) || litres <= 0) {
+          return { state, code: 'VALIDATION_ERROR', data: { litres } };
+        }
+        const machine = state.machinery.machines.find(
+          (candidate) => candidate.machineId === machineId,
+        );
+        if (machine === undefined) {
+          return { state, code: 'UNKNOWN_ID', data: { machineId } };
+        }
+        const priceCentsPerLitre = 120;
+        const costCents = litres * priceCentsPerLitre;
+        if (state.finance.cashCents < costCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: {
+              requiredCents: costCents,
+              cashCents: state.finance.cashCents,
+            },
+          };
+        }
+        const lotId = `FUEL-${machineId}-${state.clock.yearIndex}-${state.clock.day}-${state.clock.phase}`;
+        const inventory = [
+          ...state.inventory,
+          {
+            id: lotId,
+            productId: 'diesel',
+            quantity: litres,
+            unit: 'L',
+            valueCents: costCents,
           },
+        ];
+        const ledger = post(state.ledger, state.clock, `Refuel ${machineId}`, [
+          {
+            accountId: 'fuel_expense',
+            direction: 'debit',
+            amountCents: costCents,
+          },
+          { accountId: 'cash', direction: 'credit', amountCents: costCents },
+        ]);
+        return {
+          state: {
+            ...state,
+            inventory,
+            finance: {
+              ...state.finance,
+              cashCents: state.finance.cashCents - costCents,
+            },
+            ledger,
+          },
+          code: 'OK',
+          data: { machineId, litres, costCents },
         };
       },
     },

@@ -1,4 +1,4 @@
-import { uniform } from '../core/rng.ts';
+import { normal, uniform } from '../core/rng.ts';
 
 export interface DailyWeather {
   readonly day: number;
@@ -75,6 +75,54 @@ export function dailyWeather(seed: string, day: number): DailyWeather {
   };
 }
 
+/** Generates a forecast for a future day with horizon-dependent error. */
+export function forecastWeather(
+  seed: string,
+  targetDay: number,
+  horizonDays: number,
+  issuedDay: number = targetDay - horizonDays,
+): DailyWeather {
+  if (targetDay < 1 || targetDay > 365) {
+    throw new RangeError('targetDay must be between 1 and 365');
+  }
+  const horizon = Math.max(0, Math.min(7, horizonDays));
+  const truth = dailyWeather(seed, targetDay);
+  const errorScale = 0.05 + 0.12 * horizon;
+  const tNoise =
+    normal(seed, 'weather', issuedDay, 'horizon', 0) * errorScale * 5;
+  const pNoise =
+    normal(seed, 'weather', issuedDay, 'horizon', 1) * errorScale * 20;
+  return {
+    day: targetDay,
+    tMinC: Math.round((truth.tMinC + tNoise) * 10) / 10,
+    tMaxC: Math.round((truth.tMaxC + tNoise) * 10) / 10,
+    precipMm: Math.max(0, Math.round((truth.precipMm + pNoise) * 10) / 10),
+    et0Mm: Math.max(0.1, Math.round((truth.et0Mm + tNoise * 0.2) * 10) / 10),
+    solarMj: Math.max(1, Math.round((truth.solarMj + tNoise * 0.3) * 10) / 10),
+    windMs: Math.max(0, Math.round((truth.windMs + tNoise * 0.1) * 10) / 10),
+  };
+}
+
+/** Applies per-field spatial variability to a regional daily weather value. */
+export function fieldWeather(
+  weather: DailyWeather,
+  seed: string,
+  fieldId: string,
+  day: number,
+): DailyWeather {
+  const u = uniform(seed, 'weather', day, fieldId, 0);
+  const tempOffset = (u - 0.5) * 2;
+  const precipFactor = 0.8 + 0.4 * uniform(seed, 'weather', day, fieldId, 1);
+  return {
+    ...weather,
+    tMinC: Math.round((weather.tMinC + tempOffset) * 10) / 10,
+    tMaxC: Math.round((weather.tMaxC + tempOffset) * 10) / 10,
+    precipMm: Math.max(
+      0,
+      Math.round(weather.precipMm * precipFactor * 10) / 10,
+    ),
+  };
+}
 /** Generates the full year path. */
 export function weatherYear(seed: string): DailyWeather[] {
   const out: DailyWeather[] = [];

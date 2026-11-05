@@ -121,7 +121,10 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state) => ({
         state,
         code: 'OK',
-        data: state.insurance ?? { policies: [] },
+        data: {
+          fatigue: state.m7?.wellbeing?.fatigue ?? 0,
+          stress: state.m7?.wellbeing?.stress ?? 0,
+        },
       }),
     },
   },
@@ -151,7 +154,14 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state) => ({
         state,
         code: 'OK',
-        data: { advice: 'Monitor weather and maintain equipment.' },
+        data: {
+          advice:
+            state.finance.cashCents < 0
+              ? 'Cash is negative; review spending and credit.'
+              : 'Monitor weather, fields, and equipment condition.',
+          cashCents: state.finance.cashCents,
+          fieldCount: state.fields.length,
+        },
       }),
     },
   },
@@ -166,7 +176,10 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state) => ({
         state,
         code: 'OK',
-        data: { standing: 'good' },
+        data: {
+          standing: state.finance.cashCents >= 0 ? 'good' : 'watch',
+          cashCents: state.finance.cashCents,
+        },
       }),
     },
   },
@@ -181,7 +194,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state) => ({
         state,
         code: 'OK',
-        data: { hazards: 0 },
+        data: { hazards: state.safety?.incidents ?? 0 },
       }),
     },
   },

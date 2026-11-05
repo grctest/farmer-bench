@@ -48,11 +48,11 @@ export function computeNav(state: FarmState): NavBreakdown {
       0,
     );
   const machinery = state.machinery.machines.reduce(
-    (t, m) => t + Math.round(m.resaleValueCents * (m.condition / 100) * 0.9),
+    (total, machine) => total + machine.resaleValueCents,
     0,
   );
   const structures = state.structures.reduce(
-    (t, s) => t + Math.round(s.resaleValueCents * (s.condition / 100) * 0.6),
+    (total, structure) => total + structure.resaleValueCents,
     0,
   );
   const livestock = state.livestock.reduce((t, h) => t + h.valueCents, 0);
@@ -154,11 +154,7 @@ function forcedLiquidationBreakdown(state: FarmState): NavBreakdown {
     0,
   );
   const structures = state.structures.reduce(
-    (total, structure) =>
-      total +
-      Math.round(
-        structure.resaleValueCents * (structure.condition / 100) * 0.5,
-      ),
+    (total, structure) => total + Math.round(structure.resaleValueCents * 0.5),
     0,
   );
   const livestock = state.livestock.reduce(

@@ -154,4 +154,16 @@ describe('yield and harvest', () => {
     expect(lot.quantity).toBe(160);
     expect(lot.valueCents).toBe(80000);
   });
+
+  test('rejects harvested lots without an ID', () => {
+    expect(() =>
+      harvestToInventory({
+        id: '',
+        cropId: 'corn',
+        harvestedQuantity: 1,
+        unit: 'bu',
+        valueCentsPerUnit: 500,
+      }),
+    ).toThrow(/ID/);
+  });
 });

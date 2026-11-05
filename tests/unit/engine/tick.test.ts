@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { createStandardSystems } from '../../../src/farmbench/engine/systems.ts';
 import {
   CANONICAL_SYSTEM_ORDER,
   runTick,
@@ -81,5 +82,50 @@ describe('tick orchestrator', () => {
       'scoring',
       'observation',
     ]);
+  });
+
+  test('registers the complete standard system set in canonical order', () => {
+    const systems = createStandardSystems({
+      animals: catalog.animals,
+      apiary: catalog.apiary,
+      crops: catalog.crops,
+      events: catalog.events,
+    });
+    expect(systems.map((system) => system.name)).toEqual([
+      'events',
+      'scheduler',
+      'agronomy',
+      'livestock',
+      'apiary',
+      'machinery',
+      'labor',
+      'markets',
+      'finance',
+    ]);
+  });
+
+  test('allows each registered system to be isolated in a tick test', () => {
+    const state = buildStartingState(catalog);
+    const registeredNames = createStandardSystems({
+      animals: catalog.animals,
+      apiary: catalog.apiary,
+      crops: catalog.crops,
+      events: catalog.events,
+    }).map((system) => system.name);
+
+    for (const isolatedName of registeredNames) {
+      const visited: string[] = [];
+      const isolatedSystem: TickSystem = {
+        name: isolatedName,
+        run: (current) => {
+          visited.push(isolatedName);
+          return current;
+        },
+      };
+
+      runTick(state, [isolatedSystem]);
+
+      expect(visited).toEqual([isolatedName]);
+    }
   });
 });

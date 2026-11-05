@@ -13,12 +13,14 @@ export function applyMachineWear(
 ): MachineState {
   const hours = Math.max(0, input.hours);
   const wearPoints = Math.min(5, hours * input.wearFactor * 0.1);
+  const condition = Math.max(0, machine.condition - wearPoints);
   const engineHours =
     machine.engineHours === null ? hours : machine.engineHours + hours;
   return {
     ...machine,
     engineHours,
-    condition: Math.max(0, machine.condition - wearPoints),
+    condition,
+    resaleValueCents: resaleValueAtCondition(machine, condition),
   };
 }
 
@@ -55,13 +57,26 @@ export function repairMachine(
   conditionGain: number,
   costCents: number,
 ): { machine: MachineState; costCents: number } {
+  const condition = Math.min(100, machine.condition + conditionGain);
   return {
     machine: {
       ...machine,
-      condition: Math.min(100, machine.condition + conditionGain),
+      condition,
+      resaleValueCents: resaleValueAtCondition(machine, condition),
     },
     costCents: Math.max(0, Math.round(costCents)),
   };
+}
+
+function resaleValueAtCondition(
+  machine: MachineState,
+  condition: number,
+): number {
+  if (machine.condition <= 0) return machine.resaleValueCents;
+  return Math.max(
+    0,
+    Math.round(machine.resaleValueCents * (condition / machine.condition)),
+  );
 }
 
 /** Refuels a tank without exceeding capacity. */

@@ -56,6 +56,9 @@ describe('canonical starting farm', () => {
       10_308_000,
     );
     expect(snapshot(run).navCents).toBe(34_656_000);
+    expect(snapshot(run).navCents).toBe(
+      scoreFarmRun(run.state, run.state).opening.total,
+    );
   });
 
   test('is deterministic for the same catalog', async () => {

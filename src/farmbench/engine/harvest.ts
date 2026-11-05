@@ -32,6 +32,40 @@ export interface InventoryLot {
   readonly harvestReport?: CropHarvestReport;
 }
 
+/** Estimates moisture after air-drying for a given number of days. */
+export function drydownMoisture(
+  initialMoisturePct: number,
+  days: number,
+  ratePctPerDay: number = 0.5,
+): number {
+  const moisture = initialMoisturePct - days * ratePctPerDay;
+  return Math.max(8, Math.round(moisture * 10) / 10);
+}
+
+/** Assigns a grade based on moisture and test weight. */
+export function harvestGrade(
+  moisturePct: number,
+  testWeightLbPerBu: number,
+  maxMoisturePct: number = 15.5,
+  minTestWeight: number = 54,
+): string {
+  if (moisturePct > maxMoisturePct) return 'high moisture';
+  if (testWeightLbPerBu < minTestWeight) return 'light test weight';
+  if (testWeightLbPerBu >= 58) return 'US No. 1';
+  return 'US No. 2';
+}
+
+/** Applies a moisture discount to a price per unit. */
+export function moistureDiscountCents(
+  priceCentsPerUnit: number,
+  moisturePct: number,
+  standardMoisturePct: number = 15.5,
+  discountPerPct: number = 0.02,
+): number {
+  if (moisturePct <= standardMoisturePct) return 0;
+  const excess = moisturePct - standardMoisturePct;
+  return Math.round(priceCentsPerUnit * excess * discountPerPct);
+}
 /** Converts a harvested yield into a canonical inventory lot. */
 export function harvestToInventory(input: HarvestLotInput): InventoryLot {
   if (

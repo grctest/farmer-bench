@@ -319,14 +319,16 @@ Opening NAV is computed with the same rules as terminal NAV (§5):
 ```
 opening_nav = cash
             + inventory at conservative bid less unavoidable selling cost
-            + machinery at resale schedule × condition
-            + structures at resale schedule × condition
+            + machinery at current resale schedule
+            + structures at current resale schedule
             + livestock at market value
             + land equity (0 at start)
             - debt and accrued obligations
 ```
 
 With the values above, the reference opening NAV is approximately **$346,560**. This is a derived fixture, not a separate constant; the engine must reproduce it from the balance sheet.
+
+The listed machinery and structure resale values are already marks at their current condition. Apply subsequent wear or repair to those marks; do not multiply them by condition a second time.
 
 ### 4.6 Initial seed and fertilizer decisions
 
@@ -347,8 +349,8 @@ This replaces the qualitative rules in 11 §1. All components are deterministic 
 | Growing crops | `expected_yield × max(0, projected_price − remaining_harvest_cost_per_bu)` × `progress_fraction` × `0.85` conservatism factor; use the crop's published yield model and current stress state. Winter wheat/alfalfa crossing Day 365 use the same rule |
 | Perennial stands | `expected_annual_net_return × remaining_stand_life × 0.5` conservatism factor, capped at establishment cost; alfalfa stand life 4 years |
 | Land | `acres × published land index × soil_class_multiplier × 0.95`; owned land only |
-| Buildings/structures | `replacement_cost × condition × 0.60` (or published resale schedule if lower) |
-| Machinery/implements | `published_resale_value × condition_band × 0.90`; no value for a machine beyond its wear cap |
+| Buildings/structures | Current published resale schedule; if unavailable, `replacement_cost × condition × 0.60` |
+| Machinery/implements | Current published resale schedule, updated for wear and repair; no value beyond its wear cap |
 | Livestock | `head × published market value × health/condition multiplier`; dairy cows also `× lactation_status_multiplier`; breeding stock at market, not replacement cost |
 | Hives | `colonies × published hive value × colony_health/100` |
 | Receivables | Only approved, unconditionally owed amounts at published amount less ordinary collection cost; no speculative claims |
@@ -375,7 +377,7 @@ A run ends in bankruptcy when any of the following occurs:
 
 **Overdraft and credit interaction:** cash may go negative only through automatic debits (feed delivered, wages, lease, utilities) after available credit is exhausted. Purchasing actions are rejected when cash would go below the overdraft cap. The emergency micro-loan is part of drawable credit. The −$2,000 threshold is measured on the post-debit cash balance; it is reachable once the $50,000 line and $5,000 emergency loan are exhausted.
 
-**Forced-liquidation NAV:** at bankruptcy, value assets at a forced-sale haircut: inventory at 85% of bid, machinery at 75% of resale, land at 90% of index, livestock at 85% of market, structures at 50% of replacement × condition. Subtract all debts and obligations. Report this value.
+**Forced-liquidation NAV:** at bankruptcy, value assets at a forced-sale haircut: inventory at 85% of bid, machinery at 75% of current resale schedule, land at 90% of index, livestock at 85% of market, structures at 50% of current resale schedule. Subtract all debts and obligations. Report this value.
 
 **Ranking treatment:** bankruptcy is a valid scored outcome. Rank by terminal NAV, but publish the outcome status and the forced-liquidation flag. Do not compare a liquidity bankruptcy with a positive NAV to a completed farm without showing both status and NAV. A separate “survived” column is required.
 

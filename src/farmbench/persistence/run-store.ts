@@ -10,6 +10,14 @@ export interface RunMeta {
   readonly status: 'running' | 'completed' | 'failed';
 }
 
+export interface InferenceRequest {
+  readonly runId: string;
+  readonly requestId: string;
+  readonly startedAt: string;
+  readonly completedAt: string | null;
+  readonly status: 'started' | 'completed' | 'failed';
+}
+
 export interface RunStore {
   readonly db: Database;
   createRun(meta: RunMeta, state: FarmState): void;
@@ -23,6 +31,18 @@ export interface RunStore {
     tick: number,
     payload: unknown,
   ): void;
+  beginInferenceRequest(
+    runId: string,
+    requestId: string,
+    startedAt: string,
+  ): void;
+  finishInferenceRequest(
+    runId: string,
+    requestId: string,
+    completedAt: string,
+    status: 'completed' | 'failed',
+  ): void;
+  listIncompleteInferenceRequests(runId: string): InferenceRequest[];
   listDayLogs(runId: string): {
     day: number;
     phase: string;
@@ -55,6 +75,14 @@ CREATE TABLE IF NOT EXISTS day_log (
   phase TEXT NOT NULL,
   tick INTEGER NOT NULL,
   payload_json TEXT NOT NULL,
+  FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+CREATE TABLE IF NOT EXISTS inference_request (
+  request_id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  completed_at TEXT,
+  status TEXT NOT NULL CHECK (status IN ('started', 'completed', 'failed')),
   FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
 );
 `;
@@ -134,6 +162,58 @@ export function openRunStore(path: string): RunStore {
       } finally {
         statement.finalize();
       }
+    },
+    beginInferenceRequest(runId, requestId, startedAt) {
+      if (requestId.length === 0) {
+        throw new RangeError('inference request ID must not be empty');
+      }
+      const statement = db.prepare(
+        'INSERT INTO inference_request (request_id, run_id, started_at, completed_at, status) VALUES (?, ?, ?, NULL, ?)',
+      );
+      try {
+        statement.run(requestId, runId, startedAt, 'started');
+      } finally {
+        statement.finalize();
+      }
+    },
+    finishInferenceRequest(runId, requestId, completedAt, status) {
+      const statement = db.prepare(
+        "UPDATE inference_request SET completed_at = ?, status = ? WHERE run_id = ? AND request_id = ? AND status = 'started'",
+      );
+      try {
+        const result = statement.run(completedAt, status, runId, requestId);
+        if (result.changes !== 1) {
+          throw new Error(
+            `inference request ${requestId} is missing or already finished`,
+          );
+        }
+      } finally {
+        statement.finalize();
+      }
+    },
+    listIncompleteInferenceRequests(runId) {
+      const statement = db.prepare(
+        "SELECT run_id, request_id, started_at, completed_at, status FROM inference_request WHERE run_id = ? AND status = 'started' ORDER BY started_at, request_id",
+      );
+      let rows: {
+        run_id: string;
+        request_id: string;
+        started_at: string;
+        completed_at: string | null;
+        status: InferenceRequest['status'];
+      }[];
+      try {
+        rows = statement.all(runId) as typeof rows;
+      } finally {
+        statement.finalize();
+      }
+      return rows.map((row) => ({
+        runId: row.run_id,
+        requestId: row.request_id,
+        startedAt: row.started_at,
+        completedAt: row.completed_at,
+        status: row.status,
+      }));
     },
     listDayLogs(runId) {
       const statement = db.prepare(

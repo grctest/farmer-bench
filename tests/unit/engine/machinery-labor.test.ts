@@ -22,6 +22,7 @@ describe('machinery', () => {
     const next = applyMachineWear(machine, { hours: 5, wearFactor: 1 });
     expect(next.engineHours).toBe(15);
     expect(next.condition).toBeLessThan(80);
+    expect(next.resaleValueCents).toBeLessThan(machine.resaleValueCents);
   });
 
   test('repair restores condition', () => {
@@ -33,6 +34,7 @@ describe('machinery', () => {
     };
     const repaired = repairMachine(machine, 20, 100).machine;
     expect(repaired.condition).toBe(70);
+    expect(repaired.resaleValueCents).toBe(1400);
   });
 
   test('refuel caps capacity', () => {

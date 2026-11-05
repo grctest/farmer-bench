@@ -208,6 +208,33 @@ export function manageLivestock(
     return { state: next, code: 'OK', data: livestock[index] };
   }
 
+  if (action === 'breed') {
+    const gestationDays = numberArg(input, 'gestationDays', 150);
+    if (!Number.isSafeInteger(gestationDays) || gestationDays <= 0) {
+      return { state, code: 'VALIDATION_ERROR', data: { gestationDays } };
+    }
+    const item = {
+      id: `BREED-${herd.id}-${state.clock.yearIndex}-${state.clock.day}`,
+      dueDay: state.clock.day + gestationDays,
+      kind: 'parturition',
+      amountCents: null,
+      dueYearIndex: state.clock.yearIndex,
+      productId: herd.speciesId,
+      quantity: 1,
+      unit: 'head',
+    };
+    return {
+      state: { ...state, scheduled: [...state.scheduled, item] },
+      code: 'OK',
+      data: {
+        herdId,
+        speciesId: herd.speciesId,
+        gestationDays,
+        scheduledId: item.id,
+      },
+    };
+  }
+
   return { state, code: 'VALIDATION_ERROR', data: { action } };
 }
 

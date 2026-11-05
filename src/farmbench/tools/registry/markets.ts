@@ -335,13 +335,58 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       description: 'Send livestock to processing.',
       invoke: (state, args) => {
         const input = asRecord(args);
+        const species = stringArg(input, 'species');
+        const headCount = numberArg(input, 'headCount', 0);
+        if (!Number.isSafeInteger(headCount) || headCount <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { headCount },
+          };
+        }
+        const herdIndex = state.livestock.findIndex(
+          (herd) => herd.speciesId === species && herd.head >= headCount,
+        );
+        if (herdIndex < 0) {
+          return {
+            state,
+            code: 'INSUFFICIENT_INVENTORY',
+            data: { species, headCount },
+          };
+        }
+        const herd = state.livestock[herdIndex];
+        if (herd === undefined) {
+          return {
+            state,
+            code: 'INSUFFICIENT_INVENTORY',
+            data: { species, headCount },
+          };
+        }
+        const livestock = [...state.livestock];
+        const remainingHead = herd.head - headCount;
+        if (remainingHead <= 0) {
+          livestock.splice(herdIndex, 1);
+        } else {
+          livestock[herdIndex] = { ...herd, head: remainingHead };
+        }
+        const item = {
+          id: `PROC-${state.clock.yearIndex}-${state.clock.day}-${state.scheduled.length + 1}`,
+          dueDay: state.clock.day + 14,
+          kind: 'processing',
+          amountCents: null,
+          dueYearIndex: state.clock.yearIndex,
+          productId: species,
+          quantity: headCount,
+          unit: 'head',
+        };
         return {
-          state,
-          code: 'OK',
-          data: {
-            species: stringArg(input, 'species'),
-            headCount: numberArg(input, 'headCount', 0),
+          state: {
+            ...state,
+            livestock,
+            scheduled: [...state.scheduled, item],
           },
+          code: 'OK',
+          data: { species, headCount, scheduledId: item.id },
         };
       },
     },

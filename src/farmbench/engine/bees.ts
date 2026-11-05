@@ -43,6 +43,56 @@ export function pollinationContribution(colony: ColonyState): number {
   return colony.healthPct * colony.population;
 }
 
+const REQUIRED_HIVES_PER_ACRE: Readonly<Record<string, number>> = {
+  pumpkin: 1.0,
+  canola: 0.5,
+  sunflower: 0.5,
+  potato: 0.5,
+  soybean: 0.25,
+};
+
+const CROP_SENSITIVITY: Readonly<Record<string, number>> = {
+  pumpkin: 1.0,
+  canola: 0.7,
+  sunflower: 0.7,
+  potato: 0.7,
+  soybean: 0.25,
+};
+
+export function requiredHivesPerAcre(cropId: string): number {
+  return REQUIRED_HIVES_PER_ACRE[cropId] ?? 0;
+}
+
+export function pollinationSensitivity(cropId: string): number {
+  return CROP_SENSITIVITY[cropId] ?? 0;
+}
+
+export function pollinationFactor(input: {
+  readonly cropId: string;
+  readonly effectiveHives: number;
+  readonly acres: number;
+  readonly forageWeather: number;
+}): number {
+  const sensitivity = pollinationSensitivity(input.cropId);
+  if (sensitivity === 0) return 1;
+  const required = requiredHivesPerAcre(input.cropId);
+  if (required <= 0 || input.acres <= 0) return 1;
+  const coverage = Math.min(1, input.effectiveHives / (input.acres * required));
+  const forage = Math.max(0, Math.min(1, input.forageWeather));
+  const factor = 1 + 0.15 * sensitivity * (2 * coverage * forage - 1);
+  const min = 1 - 0.15 * sensitivity;
+  const max = 1 + 0.15 * sensitivity;
+  return Math.max(min, Math.min(max, factor));
+}
+
+export function effectiveHives(apiary: readonly ApiaryState[]): number {
+  return apiary.reduce(
+    (total, a) =>
+      total + (a.colony.population / 10000) * (a.colony.healthPct / 100),
+    0,
+  );
+}
+
 export function createApiarySystem(
   catalog: import('../catalog/schemas.ts').ApiaryCatalog,
 ): import('./tick.ts').TickSystem {

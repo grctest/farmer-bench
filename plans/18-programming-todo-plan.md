@@ -17,6 +17,9 @@ Status is evidence-based: **complete** means the task's acceptance criteria pass
 
 | Date | Task | Status | Verified progress | Remaining acceptance |
 |---|---|---|---|---|
+| 2026-11-05 | M3-06 | Partial | RunStore now records inference request start/completion and, after close/reopen, reports an unfinished request alongside the last committed snapshot. | Process-kill durability, full ledger/event/task/memory persistence, and run stop-point scoring remain. |
+| 2026-11-05 | M9-02 | Partial | Opening snapshots and score breakdowns now share one NAV calculation; the canonical $346,560 starting fixture is asserted, and machinery resale marks track wear/repair. | Published-data calibration, broader catalog-marked assets, persisted score records, and leaderboard ranking remain. |
+| 2026-11-05 | M4-08 | Complete | Tests assert the complete standard tick-system registration order and run each registered system in isolation through `runTick`. | None. |
 | 2026-11-04 | M3-09 | Complete | `restoreRun` validates state invariants and catalog identity; a test confirms deterministic continuation after restore. The golden no-op test reproduces all 1,460 phase hashes. | None. |
 | 2026-11-04 | M4-08 | Partial | `runTick` supplies the clock window that just completed; canonical ordering remains tested. | Test the exact complete system order and per-system isolation flags. |
 | 2026-11-04 | M5-04, M5-06 | Partial | Agronomy apportions day-level precipitation, ET0, and GDD across phase ticks; field trafficability uses frozen/saturated-soil limits independently of crop drought stress. Crop stands accrue crop-specific GDD and close a GDD-weighted daily quality ledger at Night. Focused tests cover daily weighting and both dry and saturated trafficability edges. | Phase weather slices, soil/metamorphic calibration, crop-specific vernalisation/photoperiod and stress curves, and golden phenology curves remain. |

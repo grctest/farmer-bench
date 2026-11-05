@@ -26,3 +26,29 @@ export function deferredPaymentDay(
 ): number {
   return deliveryDay + deferralDays;
 }
+
+const GRADE_DISCOUNTS: Readonly<Record<string, number>> = {
+  'US No. 1': 0,
+  'US No. 2': 0.02,
+  'US No. 3': 0.05,
+  sample: 0.15,
+};
+
+/** Returns a quality discount in cents for a given grade. */
+export function gradeDiscountCents(
+  grade: string,
+  priceCentsPerUnit: number,
+  quantity: number,
+): number {
+  const rate = GRADE_DISCOUNTS[grade] ?? 0;
+  return Math.round(priceCentsPerUnit * quantity * rate);
+}
+
+/** Returns a quality-adjusted price per unit. */
+export function qualityAdjustedPriceCents(
+  priceCentsPerUnit: number,
+  grade: string,
+): number {
+  const rate = GRADE_DISCOUNTS[grade] ?? 0;
+  return Math.round(priceCentsPerUnit * (1 - rate));
+}

@@ -34,10 +34,18 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       description: 'Record waste collection.',
       invoke: (state, args) => {
         const input = asRecord(args);
+        const collected = input.collected === true;
+        const next = {
+          ...state,
+          m7: {
+            ...state.m7,
+            waste: { lastCollectionDay: state.clock.day },
+          },
+        };
         return {
-          state,
+          state: next,
           code: 'OK',
-          data: { collected: input.collected === true },
+          data: { collected, day: state.clock.day },
         };
       },
     },
