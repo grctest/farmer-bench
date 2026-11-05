@@ -3,7 +3,10 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createAgronomySystem } from '../../../src/farmbench/engine/agronomy.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
-import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
+import {
+  dailyWeather,
+  fieldWeather,
+} from '../../../src/farmbench/engine/weather.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -80,7 +83,9 @@ describe('agronomy system', () => {
     const seed = 'daily-agronomy';
     const state = buildStartingState(catalog);
     const agronomy = createAgronomySystem(10);
-    const weather = dailyWeather(seed, 1);
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing starting field');
+    const weather = fieldWeather(dailyWeather(seed, 1), seed, field.id, 1);
     const expectedGdd = Math.max(0, (weather.tMinC + weather.tMaxC) / 2 - 10);
     let current = state;
     for (let tick = 0; tick < 4; tick += 1) {
@@ -88,5 +93,29 @@ describe('agronomy system', () => {
     }
     expect(current.clock.day).toBe(2);
     expect(current.fields[0]?.gddAccrued).toBe(expectedGdd);
+  });
+
+  test('applies spatial weather independently to each field', () => {
+    const seed = 'field-weather';
+    const state = buildStartingState(catalog);
+    const firstField = state.fields[0];
+    if (firstField === undefined) throw new Error('missing starting field');
+    const secondField = { ...firstField, id: 'F-002' };
+    const regional = dailyWeather(seed, 1);
+    const localFirst = fieldWeather(regional, seed, firstField.id, 1);
+    const localSecond = fieldWeather(regional, seed, secondField.id, 1);
+    const next = runTick(
+      { ...state, fields: [firstField, secondField] },
+      [createAgronomySystem(10)],
+      { seed },
+    );
+
+    expect(next.fields[0]?.gddAccrued).toBe(
+      Math.max(0, (localFirst.tMinC + localFirst.tMaxC) / 2 - 10) / 4,
+    );
+    expect(next.fields[1]?.gddAccrued).toBe(
+      Math.max(0, (localSecond.tMinC + localSecond.tMaxC) / 2 - 10) / 4,
+    );
+    expect(localFirst).not.toEqual(localSecond);
   });
 });

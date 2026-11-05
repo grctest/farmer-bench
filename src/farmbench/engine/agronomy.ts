@@ -2,7 +2,7 @@ import { advanceFieldCrop } from './crop-operations.ts';
 import { isEventActive } from './events.ts';
 import { isTrafficable, updateSoil, waterStress } from './soil.ts';
 import type { TickSystem } from './tick.ts';
-import { dailyWeather } from './weather.ts';
+import { dailyWeather, fieldWeather } from './weather.ts';
 
 /** Agronomy system: soil water/temp, GDD accrual, trafficability. */
 export function createAgronomySystem(baseTempC = 10): TickSystem {
@@ -22,16 +22,22 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
         'frost',
         context.completedClock.ticks,
       );
-      const airTemp = frost
-        ? Math.min(-2, (weather.tMinC + weather.tMaxC) / 2)
-        : (weather.tMinC + weather.tMaxC) / 2;
       const fields = state.fields.map((field) => {
+        const localWeather = fieldWeather(
+          weather,
+          seed,
+          field.id,
+          context.completedClock.day,
+        );
+        const fieldAirTemp = frost
+          ? Math.min(-2, (localWeather.tMinC + localWeather.tMaxC) / 2)
+          : (localWeather.tMinC + localWeather.tMaxC) / 2;
         const soil = updateSoil(field.soil, {
-          precipMm: drought ? 0 : weather.precipMm / 4,
-          et0Mm: (weather.et0Mm * (drought ? 1.5 : 1)) / 4,
-          airTempC: airTemp,
+          precipMm: drought ? 0 : localWeather.precipMm / 4,
+          et0Mm: (localWeather.et0Mm * (drought ? 1.5 : 1)) / 4,
+          airTempC: fieldAirTemp,
         });
-        const gdd = Math.max(0, airTemp - baseTempC) / 4;
+        const gdd = Math.max(0, fieldAirTemp - baseTempC) / 4;
         const updated = {
           ...field,
           soil,
@@ -42,7 +48,7 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
           day: context.completedClock.day,
           yearIndex: context.completedClock.yearIndex,
           phase: context.completedClock.phase,
-          airTempC: airTemp,
+          airTempC: fieldAirTemp,
           waterQuality: 1 - waterStress(soil),
         });
       });

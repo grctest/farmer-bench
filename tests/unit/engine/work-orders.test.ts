@@ -6,7 +6,9 @@ import {
   boundMachineIds,
   boundOperatorIds,
   cancelWorkOrder,
+  completeWorkOrder,
   createWorkOrder,
+  failWorkOrder,
   pauseWorkOrder,
   queueWorkOrder,
   reserveWorkOrder,
@@ -104,6 +106,19 @@ describe('work orders', () => {
     const cancelled = cancelWorkOrder(active, 'changed plan');
     expect(cancelled.status).toBe('cancelled');
     expect(() => cancelWorkOrder(cancelled, 'again')).toThrow(/invalid/);
+  });
+
+  test('completion is idempotent but cannot override failure', () => {
+    const active = activateWorkOrder(
+      reserveWorkOrder(newOrder(), 'M-001', 'W-001'),
+      1,
+    );
+    const completed = advanceWorkOrder(active, 1_000, 2);
+    expect(completeWorkOrder(completed)).toBe(completed);
+
+    const failed = failWorkOrder(active, 'machine failure');
+    const inconsistentFailedOrder = { ...failed, progressPct: 100 };
+    expect(() => completeWorkOrder(inconsistentFailedOrder)).toThrow(/invalid/);
   });
 
   test('queues and orders by priority, age, then ID', () => {

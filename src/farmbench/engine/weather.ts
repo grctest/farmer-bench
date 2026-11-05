@@ -1,3 +1,4 @@
+import { calendarDateFromRunDay } from '../core/calendar.ts';
 import { normal, uniform } from '../core/rng.ts';
 
 export interface DailyWeather {
@@ -29,20 +30,8 @@ const MONTHLY_NORMALS: readonly {
   { tMin: -6, tMax: 3, precip: 30 },
 ];
 
-function monthForDay(day: number): number {
-  const months = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  let remaining = day;
-  for (let i = 0; i < months.length; i += 1) {
-    const monthDays = months[i];
-    if (monthDays === undefined) break;
-    if (remaining <= monthDays) {
-      return i;
-    }
-    const md = months[i];
-    if (md === undefined) break;
-    remaining -= md;
-  }
-  return 11;
+export function weatherMonthForRunDay(day: number): number {
+  return calendarDateFromRunDay(day).month;
 }
 
 /** Generates the daily weather path; pure function of (seed, day). */
@@ -50,8 +39,8 @@ export function dailyWeather(seed: string, day: number): DailyWeather {
   if (day < 1 || day > 365) {
     throw new RangeError('day must be between 1 and 365');
   }
-  const month = monthForDay(day);
-  const normal = MONTHLY_NORMALS[month];
+  const month = weatherMonthForRunDay(day);
+  const normal = MONTHLY_NORMALS[month - 1];
   if (normal === undefined) throw new RangeError('invalid month');
   const u1 = uniform(seed, 'weather', day, 'day', 0);
   const u2 = uniform(seed, 'weather', day, 'day', 1);
@@ -82,16 +71,34 @@ export function forecastWeather(
   horizonDays: number,
   issuedDay: number = targetDay - horizonDays,
 ): DailyWeather {
-  if (targetDay < 1 || targetDay > 365) {
+  if (!Number.isSafeInteger(targetDay) || targetDay < 1 || targetDay > 365) {
     throw new RangeError('targetDay must be between 1 and 365');
   }
-  const horizon = Math.max(0, Math.min(7, horizonDays));
+  if (
+    !Number.isSafeInteger(horizonDays) ||
+    horizonDays < 0 ||
+    horizonDays > 7
+  ) {
+    throw new RangeError('horizonDays must be an integer between 0 and 7');
+  }
+  if (
+    !Number.isSafeInteger(issuedDay) ||
+    issuedDay < 1 ||
+    issuedDay > targetDay ||
+    targetDay - issuedDay !== horizonDays
+  ) {
+    throw new RangeError('issuedDay must match targetDay and horizonDays');
+  }
   const truth = dailyWeather(seed, targetDay);
-  const errorScale = 0.05 + 0.12 * horizon;
+  const errorScale = 0.05 + 0.12 * horizonDays;
   const tNoise =
-    normal(seed, 'weather', issuedDay, 'horizon', 0) * errorScale * 5;
+    normal(seed, 'weather', issuedDay, `forecast-${targetDay}`, 0) *
+    errorScale *
+    5;
   const pNoise =
-    normal(seed, 'weather', issuedDay, 'horizon', 1) * errorScale * 20;
+    normal(seed, 'weather', issuedDay, `forecast-${targetDay}`, 1) *
+    errorScale *
+    20;
   return {
     day: targetDay,
     tMinC: Math.round((truth.tMinC + tNoise) * 10) / 10,
@@ -110,6 +117,15 @@ export function fieldWeather(
   fieldId: string,
   day: number,
 ): DailyWeather {
+  if (!Number.isSafeInteger(day) || day < 1 || day > 365) {
+    throw new RangeError('day must be between 1 and 365');
+  }
+  if (weather.day !== day) {
+    throw new RangeError('weather day must match the requested field day');
+  }
+  if (fieldId.length === 0) {
+    throw new RangeError('fieldId must not be empty');
+  }
   const u = uniform(seed, 'weather', day, fieldId, 0);
   const tempOffset = (u - 0.5) * 2;
   const precipFactor = 0.8 + 0.4 * uniform(seed, 'weather', day, fieldId, 1);

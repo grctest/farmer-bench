@@ -23,6 +23,31 @@ export interface NutrientApplication {
   readonly potassiumKgHa?: number;
 }
 
+export interface NutrientFlux {
+  readonly applied: NutrientApplication;
+  readonly cropUptake: NutrientApplication;
+  readonly losses: NutrientApplication;
+}
+
+export interface NutrientMassBalance {
+  readonly nitrogenKgHa: number;
+  readonly phosphorusKgHa: number;
+  readonly potassiumKgHa: number;
+}
+
+export interface SoilUpdateResult {
+  readonly soil: SoilState;
+  readonly nutrientFlux: NutrientFlux;
+}
+
+type NutrientField = 'nitrogenKgHa' | 'phosphorusKgHa' | 'potassiumKgHa';
+
+const NUTRIENT_FIELDS: readonly NutrientField[] = [
+  'nitrogenKgHa',
+  'phosphorusKgHa',
+  'potassiumKgHa',
+];
+
 const CAPACITY: Record<SoilState['texture'], number> = {
   sand: 120,
   loam: 200,
@@ -63,8 +88,11 @@ export function createSoil(texture: SoilState['texture']): SoilState {
   };
 }
 
-/** Advances soil water and temperature by one day. */
-export function updateSoil(soil: SoilState, update: SoilUpdate): SoilState {
+/** Advances soil water and temperature by one day and reports nutrient losses. */
+export function updateSoilWithFlux(
+  soil: SoilState,
+  update: SoilUpdate,
+): SoilUpdateResult {
   const infiltrated = Math.min(update.precipMm, 50);
   const drainage = Math.max(
     0,
@@ -79,8 +107,23 @@ export function updateSoil(soil: SoilState, update: SoilUpdate): SoilState {
   const temperatureC =
     soil.temperatureC + (update.airTempC - soil.temperatureC) * 0.3;
   const leachingFactor = Math.min(0.15, drainage / 50);
-  const nitrogenKgHa = Math.max(0, soil.nitrogenKgHa * (1 - leachingFactor));
-  return { ...soil, waterMm, temperatureC, nitrogenKgHa };
+  const nutrientFlux: NutrientFlux = {
+    applied: {},
+    cropUptake: {},
+    losses: {
+      nitrogenKgHa: soil.nitrogenKgHa * leachingFactor,
+    },
+  };
+  const updatedSoil = applyNutrientFlux(
+    { ...soil, waterMm, temperatureC },
+    nutrientFlux,
+  );
+  return { soil: updatedSoil, nutrientFlux };
+}
+
+/** Advances soil water and temperature by one day. */
+export function updateSoil(soil: SoilState, update: SoilUpdate): SoilState {
+  return updateSoilWithFlux(soil, update).soil;
 }
 
 /** Returns a 0..1 water stress index (0 = no stress). */
@@ -109,11 +152,42 @@ export function applyNutrients(
   soil: SoilState,
   application: NutrientApplication,
 ): SoilState {
+  return applyNutrientFlux(soil, {
+    applied: application,
+    cropUptake: {},
+    losses: {},
+  });
+}
+
+/** Applies validated application, uptake, and loss fluxes to the soil pools. */
+export function applyNutrientFlux(
+  soil: SoilState,
+  flux: NutrientFlux,
+): SoilState {
+  validateNutrientPools(soil);
+  const applied = validateApplication(flux.applied, 'applied');
+  const cropUptake = validateApplication(flux.cropUptake, 'crop uptake');
+  const losses = validateApplication(flux.losses, 'losses');
+  const updated: Record<NutrientField, number> = {
+    nitrogenKgHa: 0,
+    phosphorusKgHa: 0,
+    potassiumKgHa: 0,
+  };
+
+  for (const field of NUTRIENT_FIELDS) {
+    const available = soil[field] + applied[field];
+    const removed = cropUptake[field] + losses[field];
+    if (!Number.isFinite(available) || removed > available) {
+      throw new RangeError(
+        `nutrient ${field} flux exceeds available soil pool`,
+      );
+    }
+    updated[field] = available - removed;
+  }
+
   return {
     ...soil,
-    nitrogenKgHa: soil.nitrogenKgHa + (application.nitrogenKgHa ?? 0),
-    phosphorusKgHa: soil.phosphorusKgHa + (application.phosphorusKgHa ?? 0),
-    potassiumKgHa: soil.potassiumKgHa + (application.potassiumKgHa ?? 0),
+    ...updated,
   };
 }
 
@@ -134,11 +208,100 @@ export function coverCropNitrogenCredit(
 export function nutrientMassBalance(
   before: SoilState,
   after: SoilState,
+  flux: NutrientFlux,
+): NutrientMassBalance;
+export function nutrientMassBalance(
+  before: SoilState,
+  after: SoilState,
   appliedN: number,
   uptakeN: number,
   leachedN: number,
+): number;
+export function nutrientMassBalance(
+  before: SoilState,
+  after: SoilState,
+  fluxOrAppliedN: NutrientFlux | number,
+  uptakeN?: number,
+  leachedN?: number,
+): NutrientMassBalance | number {
+  validateNutrientPools(before);
+  validateNutrientPools(after);
+  if (typeof fluxOrAppliedN === 'number') {
+    const applied = validateFluxAmount(fluxOrAppliedN, 'applied nitrogen');
+    const uptake = validateFluxAmount(uptakeN, 'nitrogen uptake');
+    const leached = validateFluxAmount(leachedN, 'leached nitrogen');
+    return (
+      before.nitrogenKgHa + applied - uptake - leached - after.nitrogenKgHa
+    );
+  }
+
+  const flux = fluxOrAppliedN;
+  const applied = validateApplication(flux.applied, 'applied');
+  const cropUptake = validateApplication(flux.cropUptake, 'crop uptake');
+  const losses = validateApplication(flux.losses, 'losses');
+  return {
+    nitrogenKgHa:
+      before.nitrogenKgHa +
+      applied.nitrogenKgHa -
+      cropUptake.nitrogenKgHa -
+      losses.nitrogenKgHa -
+      after.nitrogenKgHa,
+    phosphorusKgHa:
+      before.phosphorusKgHa +
+      applied.phosphorusKgHa -
+      cropUptake.phosphorusKgHa -
+      losses.phosphorusKgHa -
+      after.phosphorusKgHa,
+    potassiumKgHa:
+      before.potassiumKgHa +
+      applied.potassiumKgHa -
+      cropUptake.potassiumKgHa -
+      losses.potassiumKgHa -
+      after.potassiumKgHa,
+  };
+}
+
+function validateNutrientPools(soil: SoilState): void {
+  for (const field of NUTRIENT_FIELDS) {
+    if (!Number.isFinite(soil[field]) || soil[field] < 0) {
+      throw new RangeError(`soil ${field} must be a finite non-negative value`);
+    }
+  }
+}
+
+function validateApplication(
+  application: NutrientApplication,
+  label: string,
+): Record<NutrientField, number> {
+  const values: Record<NutrientField, number> = {
+    nitrogenKgHa: validateFluxAmount(
+      application.nitrogenKgHa,
+      label,
+      'nitrogen',
+    ),
+    phosphorusKgHa: validateFluxAmount(
+      application.phosphorusKgHa,
+      label,
+      'phosphorus',
+    ),
+    potassiumKgHa: validateFluxAmount(
+      application.potassiumKgHa,
+      label,
+      'potassium',
+    ),
+  };
+  return values;
+}
+
+function validateFluxAmount(
+  value: number | undefined,
+  label: string,
+  nutrient = '',
 ): number {
-  return (
-    before.nitrogenKgHa + appliedN - uptakeN - leachedN - after.nitrogenKgHa
-  );
+  const amount = value ?? 0;
+  if (!Number.isFinite(amount) || amount < 0) {
+    const name = nutrient.length > 0 ? `${nutrient} ` : '';
+    throw new RangeError(`${label} ${name}must be finite and non-negative`);
+  }
+  return amount;
 }

@@ -1,8 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  applyNutrients,
   createSoil,
   isTrafficable,
+  nutrientMassBalance,
   updateSoil,
+  updateSoilWithFlux,
   waterStress,
 } from '../../../src/farmbench/engine/soil.ts';
 
@@ -44,5 +47,43 @@ describe('soil model', () => {
     const dry = updateSoil(soil, { precipMm: 0, et0Mm: 6, airTempC: 25 });
     const wet = updateSoil(soil, { precipMm: 30, et0Mm: 6, airTempC: 25 });
     expect(waterStress(wet)).toBeLessThanOrEqual(waterStress(dry));
+  });
+
+  test('reports nitrogen leaching and balances every tracked nutrient pool', () => {
+    const profile = createSoil('loam');
+    const soil = { ...profile, waterMm: profile.fieldCapacityMm };
+    const result = updateSoilWithFlux(soil, {
+      precipMm: 100,
+      et0Mm: 0,
+      airTempC: 20,
+    });
+    const balance = nutrientMassBalance(soil, result.soil, result.nutrientFlux);
+    const leachedN = result.nutrientFlux.losses.nitrogenKgHa ?? 0;
+
+    expect(leachedN).toBeGreaterThan(0);
+    expect(balance.nitrogenKgHa).toBeCloseTo(0, 10);
+    expect(balance.phosphorusKgHa).toBe(0);
+    expect(balance.potassiumKgHa).toBe(0);
+    expect(nutrientMassBalance(soil, result.soil, 0, 0, leachedN)).toBeCloseTo(
+      0,
+      10,
+    );
+    expect(
+      updateSoil(soil, {
+        precipMm: 100,
+        et0Mm: 0,
+        airTempC: 20,
+      }),
+    ).toEqual(result.soil);
+  });
+
+  test('rejects invalid nutrient applications', () => {
+    const soil = createSoil('loam');
+    expect(() => applyNutrients(soil, { nitrogenKgHa: -1 })).toThrow(
+      RangeError,
+    );
+    expect(() =>
+      applyNutrients(soil, { phosphorusKgHa: Number.POSITIVE_INFINITY }),
+    ).toThrow(RangeError);
   });
 });

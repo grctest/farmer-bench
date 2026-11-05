@@ -80,8 +80,6 @@ export interface CreateWorkOrderInput {
   readonly effectData?: WorkOrderEffectData;
 }
 
-const TERMINAL = new Set<WorkOrderStatus>(['complete', 'cancelled', 'failed']);
-
 const ALLOWED: Readonly<Record<WorkOrderStatus, readonly WorkOrderStatus[]>> = {
   proposed: ['reserved', 'queued', 'cancelled'],
   reserved: ['active', 'queued', 'cancelled'],
@@ -285,9 +283,8 @@ export function completeWorkOrder(order: WorkOrderState): WorkOrderState {
   if (order.progressPct < 100) {
     throw new TypeError('cannot complete a work order below 100%');
   }
-  if (!TERMINAL.has(order.status)) {
-    assertTransition(order, 'complete');
-  }
+  if (order.status === 'complete') return order;
+  assertTransition(order, 'complete');
   return {
     ...order,
     status: 'complete',
