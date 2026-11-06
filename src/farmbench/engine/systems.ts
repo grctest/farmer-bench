@@ -1,3 +1,4 @@
+import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type {
   AnimalCatalog,
   ApiaryCatalog,
@@ -27,6 +28,7 @@ export interface StandardSystemOptions {
   readonly animals?: AnimalCatalog;
   readonly apiary?: ApiaryCatalog;
   readonly crops?: CropCatalog;
+  readonly grainHandling?: GrainHandlingCatalog;
   readonly events?: EventsCatalog;
 }
 
@@ -42,6 +44,9 @@ export function createStandardSystems(
     createSchedulerSystem({
       resources: options.resources ?? DEFAULT_CAPACITY_RESOURCES,
       ...(options.crops === undefined ? {} : { crops: options.crops }),
+      ...(options.grainHandling === undefined
+        ? {}
+        : { grainHandling: options.grainHandling }),
     }),
     createAgronomySystem(10),
   );

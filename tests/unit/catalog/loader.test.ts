@@ -31,7 +31,7 @@ describe('catalog bundle loader', () => {
     expect(loaded.calendar.checkpoints).toHaveLength(20);
     expect(loaded.crops.crops).toHaveLength(15);
     expect(loaded.products.products.length).toBeGreaterThan(0);
-    expect(loaded.grainHandling.profiles).toHaveLength(13);
+    expect(loaded.grainHandling.profiles).toHaveLength(14);
     expect(loaded.equipment.machines.length).toBeGreaterThan(0);
     expect(loaded.equipment.starting_fleet).toHaveLength(10);
     expect(loaded.parcels.parcels).toHaveLength(6);

@@ -1,12 +1,15 @@
+import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { CropCatalog } from '../catalog/schemas.ts';
 import type { SimClock } from './clock.ts';
 import { settleCropNutrientsAtHarvest } from './crop-nutrients.ts';
 import { PROVISIONAL_HARVEST_COST_RATE } from './crop-valuation.ts';
 import { harvestToInventory } from './harvest.ts';
+import { estimateFieldHarvestMoisturePct } from './harvest-moisture.ts';
 import type { CropNutrientAmounts } from './nutrient-demand.ts';
 import { advanceCropStandTick, createCropStand } from './phenology.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import type { FarmState } from './state/types.ts';
+import { dailyWeather } from './weather.ts';
 import { biologicalYield, harvestedYield, yieldPotential } from './yield.ts';
 
 const ZERO_NUTRIENT_UPTAKE: CropNutrientAmounts = {
@@ -15,12 +18,78 @@ const ZERO_NUTRIENT_UPTAKE: CropNutrientAmounts = {
   potassiumKgHa: 0,
 };
 
+function estimateHarvestMoisture(
+  stand: NonNullable<FarmState['fields'][number]['cropStand']>,
+  profile: GrainHandlingCatalog['profiles'][number] | undefined,
+  completedClock: SimClock,
+  seed: string | undefined,
+): number | null {
+  if (
+    profile?.handling_class !== 'grain' &&
+    profile?.handling_class !== 'oilseed'
+  ) {
+    return null;
+  }
+  const typicalMoisture = midpoint(profile.typical_harvest_moisture_pct);
+  if (
+    seed === undefined ||
+    profile.maturity_moisture_pct === null ||
+    profile.field_drydown_rate_pct_per_day === null ||
+    profile.field_rewet_pct_per_mm === null
+  ) {
+    return typicalMoisture;
+  }
+  const maturityOrdinal = findMaturityOrdinal(stand);
+  const harvestOrdinal = completedClock.yearIndex * 365 + completedClock.day;
+  if (maturityOrdinal === null || maturityOrdinal > harvestOrdinal) {
+    return typicalMoisture;
+  }
+  const weatherDays = [];
+  for (
+    let ordinal = maturityOrdinal + 1;
+    ordinal <= harvestOrdinal;
+    ordinal += 1
+  ) {
+    const day = ((ordinal - 1) % 365) + 1;
+    weatherDays.push(dailyWeather(seed, day));
+  }
+  return estimateFieldHarvestMoisturePct({
+    maturityMoisturePct: midpoint(profile.maturity_moisture_pct),
+    drydownRatePctPerDay: midpoint(profile.field_drydown_rate_pct_per_day),
+    rewetPctPerMm: profile.field_rewet_pct_per_mm,
+    baseTemperatureC: stand.baseTempC,
+    weatherDays,
+  });
+}
+
+function findMaturityOrdinal(
+  stand: NonNullable<FarmState['fields'][number]['cropStand']>,
+): number | null {
+  let accruedGdd = 0;
+  for (const record of stand.qualityHistory) {
+    accruedGdd += record.growthGdd ?? 0;
+    if (accruedGdd >= stand.gddTarget * 0.95) {
+      return record.yearIndex * 365 + record.day;
+    }
+  }
+  return null;
+}
+
+function midpoint(range: {
+  readonly min: number;
+  readonly max: number;
+}): number {
+  return (range.min + range.max) / 2;
+}
+
 /** Applies crop-specific consequences when a planting or harvest order completes. */
 export function applyCropWorkOrderCompletion(
   state: FarmState,
   order: WorkOrderState,
   crops: CropCatalog,
   completedClock: SimClock,
+  grainHandling?: GrainHandlingCatalog,
+  seed?: string,
 ): FarmState {
   const effectData = order.effectData;
   if (effectData === undefined) {
@@ -155,11 +224,23 @@ export function applyCropWorkOrderCompletion(
     harvestedYieldPerAcre,
     yieldUnit: stand.yieldUnit,
   });
+  const handlingProfile = grainHandling?.profiles.find(
+    (profile) =>
+      profile.crop_id === crop.id ||
+      (crop.id === 'corn_early' && profile.crop_id === 'corn'),
+  );
+  const harvestMoisturePct = estimateHarvestMoisture(
+    stand,
+    handlingProfile,
+    completedClock,
+    seed,
+  );
   const lot = harvestToInventory({
     id: `L-${order.id}`,
     cropId: crop.id,
     harvestedQuantity: harvestedYieldPerAcre * field.acres,
     unit: stand.yieldUnit,
+    moisturePct: harvestMoisturePct,
     valueCentsPerUnit: crop.base_price.amount_cents,
     harvestReport: {
       yieldPotentialPerAcre: stand.yieldPotentialPerAcre,

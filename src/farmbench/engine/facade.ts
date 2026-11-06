@@ -79,6 +79,7 @@ export function endPhase(
     apiary: run.catalog.apiary,
     crops: run.catalog.crops,
     events: run.catalog.events,
+    grainHandling: run.catalog.grainHandling,
   }),
 ): FarmRun {
   assertStateInvariants(run.state);

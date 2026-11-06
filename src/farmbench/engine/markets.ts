@@ -266,7 +266,13 @@ export function sellSpot(
   quantity: number,
   priceCentsPerUnit: number,
   postingClock = farm.clock,
-): { state: FarmState; revenueCents: number } {
+  dryingFeeCents = 0,
+): {
+  state: FarmState;
+  revenueCents: number;
+  grossRevenueCents: number;
+  dryingFeeCents: number;
+} {
   assertSaleAmounts(quantity, priceCentsPerUnit);
   const lot = farm.inventory.find(
     (item) => item.productId === crop && item.quantity > 0,
@@ -281,6 +287,7 @@ export function sellSpot(
     quantity,
     priceCentsPerUnit,
     postingClock,
+    dryingFeeCents,
   );
 }
 
@@ -291,8 +298,17 @@ export function sellSpotLot(
   quantity: number,
   priceCentsPerUnit: number,
   postingClock = farm.clock,
-): { state: FarmState; revenueCents: number } {
+  dryingFeeCents = 0,
+): {
+  state: FarmState;
+  revenueCents: number;
+  grossRevenueCents: number;
+  dryingFeeCents: number;
+} {
   assertSaleAmounts(quantity, priceCentsPerUnit);
+  if (!Number.isSafeInteger(dryingFeeCents) || dryingFeeCents < 0) {
+    throw new RangeError('drying fee must be non-negative whole cents');
+  }
   const lotIndex = farm.inventory.findIndex((lot) => lot.id === lotId);
   const lot = farm.inventory[lotIndex];
   if (
@@ -303,10 +319,11 @@ export function sellSpotLot(
   ) {
     throw new RangeError(`insufficient ${crop} inventory`);
   }
-  const revenueCents = Math.round(quantity * priceCentsPerUnit);
-  if (!Number.isSafeInteger(revenueCents) || revenueCents <= 0) {
+  const grossRevenueCents = Math.round(quantity * priceCentsPerUnit);
+  if (!Number.isSafeInteger(grossRevenueCents) || grossRevenueCents <= 0) {
     throw new RangeError('sale proceeds must be positive safe cents');
   }
+  const revenueCents = grossRevenueCents - dryingFeeCents;
   const cashCents = farm.finance.cashCents + revenueCents;
   if (!Number.isSafeInteger(cashCents)) {
     throw new RangeError('sale proceeds exceed the safe cash balance');
@@ -324,10 +341,40 @@ export function sellSpotLot(
         }
       : item,
   );
-  const ledger = post(farm.ledger, postingClock, `Spot sale: ${crop}`, [
-    { accountId: 'cash', direction: 'debit', amountCents: revenueCents },
-    { accountId: 'crop_sales', direction: 'credit', amountCents: revenueCents },
-  ]);
+  const entries = [
+    ...(revenueCents > 0
+      ? [
+          {
+            accountId: 'cash',
+            direction: 'debit' as const,
+            amountCents: revenueCents,
+          },
+        ]
+      : revenueCents < 0
+        ? [
+            {
+              accountId: 'cash',
+              direction: 'credit' as const,
+              amountCents: -revenueCents,
+            },
+          ]
+        : []),
+    ...(dryingFeeCents > 0
+      ? [
+          {
+            accountId: 'storage',
+            direction: 'debit' as const,
+            amountCents: dryingFeeCents,
+          },
+        ]
+      : []),
+    {
+      accountId: 'crop_sales',
+      direction: 'credit' as const,
+      amountCents: grossRevenueCents,
+    },
+  ];
+  const ledger = post(farm.ledger, postingClock, `Spot sale: ${crop}`, entries);
   return {
     state: {
       ...farm,
@@ -339,6 +386,8 @@ export function sellSpotLot(
       ledger,
     },
     revenueCents,
+    grossRevenueCents,
+    dryingFeeCents,
   };
 }
 

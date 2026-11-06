@@ -95,6 +95,7 @@ describe('perennial crop lifecycle', () => {
       productId: 'alfalfa',
       quantity: 48,
       unit: 't',
+      moisturePct: null,
     });
     expect(harvested.fields[0]?.cropStand).toMatchObject({
       cropId: 'alfalfa',
@@ -102,6 +103,166 @@ describe('perennial crop lifecycle', () => {
       gddAccrued: 0,
       cumulativeQuality: 1,
     });
+  });
+
+  test('records a provisional crop-profile moisture estimate for grain harvest', async () => {
+    const catalog = await loadCatalogBundle();
+    const run = await createRun({ seed: 'corn-harvest-moisture', catalog });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing starting field');
+    const cropStand = {
+      ...createCropStand({
+        cropId: 'corn',
+        baseTempC: 10,
+        gddTarget: 1_444,
+        plantingDay: 90,
+        plantingYear: 0,
+        populationFactor: 1,
+        seedQuality: 1,
+        soilClassMultiplier: 1,
+        plantingFitness: 1,
+        yieldPotentialPerAcre: 180,
+        yieldUnit: 'bu',
+        valuation: {
+          kind: 'annual' as const,
+          referencePriceCentsPerUnit: 450,
+          harvestCostCentsPerUnit: 90,
+          expectedCutsPerYear: 1,
+          standLifeYears: 1,
+          establishmentCostCentsPerAcre: 0,
+        },
+      }),
+      stage: 'mature' as const,
+      gddAccrued: 1_444,
+    };
+    const state = {
+      ...run.state,
+      fields: [{ ...field, cropStand }],
+    };
+    const order: WorkOrderState = {
+      id: 'WO-CORN-HARVEST',
+      operation: 'harvest',
+      fieldId: field.id,
+      acres: field.acres,
+      machineId: null,
+      operatorId: null,
+      priority: 0,
+      createdTick: state.clock.ticks,
+      status: 'complete',
+      progressPct: 100,
+      totalDistanceKm: 0,
+      remainingDistanceKm: 0,
+      areaRateAcH: 0,
+      startedTick: state.clock.ticks,
+      lastProgressTick: state.clock.ticks,
+      pausedReason: null,
+      pausedDay: null,
+      effectData: { kind: 'harvest_crop', cropId: 'corn' },
+    };
+
+    const harvested = applyCropWorkOrderCompletion(
+      state,
+      order,
+      catalog.crops,
+      { ...state.clock, phase: 'afternoon' },
+      catalog.grainHandling,
+    );
+
+    expect(harvested.inventory.at(-1)).toMatchObject({
+      productId: 'corn',
+      moisturePct: 24,
+    });
+  });
+
+  test('estimates grain moisture from weather after physiological maturity', async () => {
+    const { dailyWeather } = await import(
+      '../../../src/farmbench/engine/weather.ts'
+    );
+    const { estimateFieldHarvestMoisturePct } = await import(
+      '../../../src/farmbench/engine/harvest-moisture.ts'
+    );
+    const catalog = await loadCatalogBundle();
+    const seed = 'corn-post-maturity-moisture';
+    const run = await createRun({ seed, catalog });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing starting field');
+    const cropStand = {
+      ...createCropStand({
+        cropId: 'corn',
+        baseTempC: 10,
+        gddTarget: 1_444,
+        plantingDay: 90,
+        plantingYear: 0,
+        populationFactor: 1,
+        seedQuality: 1,
+        soilClassMultiplier: 1,
+        plantingFitness: 1,
+        yieldPotentialPerAcre: 180,
+        yieldUnit: 'bu',
+      }),
+      stage: 'mature' as const,
+      gddAccrued: 1_444,
+      qualityHistory: [
+        {
+          day: 180,
+          yearIndex: 0,
+          tickCount: 4,
+          waterQuality: 1,
+          nutrientQuality: 1,
+          thermalQuality: 1,
+          pestQuality: 1,
+          physicalQuality: 1,
+          managementQuality: 1,
+          dailyQuality: 1,
+          growthGdd: 1_444,
+        },
+      ],
+    };
+    const state = {
+      ...run.state,
+      fields: [{ ...field, cropStand }],
+    };
+    const order: WorkOrderState = {
+      id: 'WO-CORN-WEATHER-HARVEST',
+      operation: 'harvest',
+      fieldId: field.id,
+      acres: field.acres,
+      machineId: null,
+      operatorId: null,
+      priority: 0,
+      createdTick: state.clock.ticks,
+      status: 'complete',
+      progressPct: 100,
+      totalDistanceKm: 0,
+      remainingDistanceKm: 0,
+      areaRateAcH: 0,
+      startedTick: state.clock.ticks,
+      lastProgressTick: state.clock.ticks,
+      pausedReason: null,
+      pausedDay: null,
+      effectData: { kind: 'harvest_crop', cropId: 'corn' },
+    };
+    const weatherDays = [181, 182, 183, 184, 185].map((day) =>
+      dailyWeather(seed, day),
+    );
+    const expectedMoisture = estimateFieldHarvestMoisturePct({
+      maturityMoisturePct: 32.5,
+      drydownRatePctPerDay: 0.65,
+      rewetPctPerMm: 0.4,
+      baseTemperatureC: 10,
+      weatherDays,
+    });
+
+    const harvested = applyCropWorkOrderCompletion(
+      state,
+      order,
+      catalog.crops,
+      { ...state.clock, day: 185, phase: 'afternoon' },
+      catalog.grainHandling,
+      seed,
+    );
+
+    expect(harvested.inventory.at(-1)?.moisturePct).toBe(expectedMoisture);
   });
 
   test('retires a perennial stand after its four-year life', async () => {

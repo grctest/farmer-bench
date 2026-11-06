@@ -62,6 +62,7 @@ export function createSession(
       apiary: run.catalog.apiary,
       crops: run.catalog.crops,
       events: run.catalog.events,
+      grainHandling: run.catalog.grainHandling,
     }),
     capacityResources,
     baitSeen: false,

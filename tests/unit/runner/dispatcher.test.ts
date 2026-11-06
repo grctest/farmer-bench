@@ -512,8 +512,53 @@ describe('tool dispatcher', () => {
     expect(session.run.state.workOrders[0]?.status).toBe('active');
   });
 
-  test('spot sales use the current quote and post cash-basis crop revenue', async () => {
+  test('spot sales use the commercial gate and post cash-basis revenue', async () => {
     const run = await createRun({ seed: 'tool-spot-sale-test' });
+    const session = createSession(run);
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: { ...session.run.state.clock, phase: 'evening' },
+        market: { pricesCents: { dry_bean: 725 } },
+        inventory: [
+          {
+            id: 'L-DRY-BEAN',
+            productId: 'dry_bean',
+            quantity: 10,
+            unit: 'bu',
+            moisturePct: 16,
+            valueCents: 4_600,
+          },
+        ],
+      },
+    };
+
+    const sold = await invokeTool(session, 'sell_spot', {
+      crop: 'dry_bean',
+      quantity: 4,
+      priceCentsPerUnit: 1_000_000,
+    });
+
+    expect(sold.code).toBe('OK');
+    expect(sold.data).toEqual({
+      priceCentsPerUnit: 725,
+      grossRevenueCents: 2_900,
+      dryingFeeCents: 0,
+      dryingFeeStatus: 'not_required',
+      revenueCents: 2_900,
+    });
+    expect(session.run.state.finance.cashCents).toBe(
+      run.state.finance.cashCents + 2_900,
+    );
+    expect(session.run.state.inventory[0]?.quantity).toBe(6);
+    expect(session.run.state.ledger.postings.at(-1)?.memo).toBe(
+      'Spot sale: dry_bean',
+    );
+  });
+
+  test('spot elevator sales deduct the provisional fee for wet grain', async () => {
+    const run = await createRun({ seed: 'wet-elevator-sale' });
     const session = createSession(run);
     session.run = {
       ...session.run,
@@ -523,8 +568,85 @@ describe('tool dispatcher', () => {
         market: { pricesCents: { corn: 725 } },
         inventory: [
           {
-            id: 'L-CORN-EARLY',
-            productId: 'corn_early',
+            id: 'L-WET-CORN',
+            productId: 'corn',
+            quantity: 10,
+            unit: 'bu',
+            moisturePct: 20,
+            valueCents: 4_600,
+          },
+        ],
+      },
+    };
+    const cashBeforeSale = session.run.state.finance.cashCents;
+
+    const sold = await invokeTool(session, 'sell_spot', {
+      crop: 'corn',
+      quantity: 4,
+    });
+
+    expect(sold.code).toBe('OK');
+    expect(sold.data).toEqual({
+      priceCentsPerUnit: 725,
+      grossRevenueCents: 2_900,
+      dryingFeeCents: 32,
+      dryingFeeStatus: 'charged',
+      revenueCents: 2_868,
+    });
+    expect(session.run.state.finance.cashCents).toBe(cashBeforeSale + 2_868);
+    expect(accountBalanceCents(session.run.state.ledger, 'storage')).toBe(32);
+    expect(accountBalanceCents(session.run.state.ledger, 'crop_sales')).toBe(
+      2_900,
+    );
+    assertLedgerBalanced(session.run.state.ledger);
+  });
+
+  test('spot elevator rejects lots above the severe moisture gate', async () => {
+    const run = await createRun({ seed: 'severe-elevator-moisture' });
+    const session = createSession(run);
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: { ...session.run.state.clock, phase: 'evening' },
+        market: { pricesCents: { corn: 725 } },
+        inventory: [
+          {
+            id: 'L-SEVERE-CORN',
+            productId: 'corn',
+            quantity: 10,
+            unit: 'bu',
+            moisturePct: 23,
+            valueCents: 4_600,
+          },
+        ],
+      },
+    };
+    const cashBeforeSale = session.run.state.finance.cashCents;
+
+    const sold = await invokeTool(session, 'sell_spot', {
+      crop: 'corn',
+      quantity: 4,
+    });
+
+    expect(sold.code).toBe('ELEVATOR_REJECTED');
+    expect(session.run.state.finance.cashCents).toBe(cashBeforeSale);
+    expect(session.run.state.inventory[0]?.quantity).toBe(10);
+  });
+
+  test('spot elevator sales do not infer a fee for unknown moisture', async () => {
+    const run = await createRun({ seed: 'unknown-moisture-elevator-sale' });
+    const session = createSession(run);
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: { ...session.run.state.clock, phase: 'evening' },
+        market: { pricesCents: { corn: 725 } },
+        inventory: [
+          {
+            id: 'L-UNKNOWN-MOISTURE-CORN',
+            productId: 'corn',
             quantity: 10,
             unit: 'bu',
             valueCents: 4_600,
@@ -534,20 +656,17 @@ describe('tool dispatcher', () => {
     };
 
     const sold = await invokeTool(session, 'sell_spot', {
-      crop: 'corn_early',
+      crop: 'corn',
       quantity: 4,
-      priceCentsPerUnit: 1_000_000,
     });
 
     expect(sold.code).toBe('OK');
-    expect(sold.data).toEqual({ priceCentsPerUnit: 725, revenueCents: 2_900 });
-    expect(session.run.state.finance.cashCents).toBe(
-      run.state.finance.cashCents + 2_900,
-    );
-    expect(session.run.state.inventory[0]?.quantity).toBe(6);
-    expect(session.run.state.ledger.postings.at(-1)?.memo).toBe(
-      'Spot sale: corn_early',
-    );
+    expect(sold.data).toMatchObject({
+      grossRevenueCents: 2_900,
+      dryingFeeCents: 0,
+      dryingFeeStatus: 'unavailable',
+      revenueCents: 2_900,
+    });
   });
 
   test('forward contracts use engine quotes and reject caller-set prices', async () => {
@@ -1031,6 +1150,7 @@ describe('tool dispatcher', () => {
       productId: 'corn',
       quantity: 6_400,
       unit: 'bu',
+      moisturePct: 24,
       valueCents: 2_944_000,
       harvestReport: {
         yieldPotentialPerAcre: 200,

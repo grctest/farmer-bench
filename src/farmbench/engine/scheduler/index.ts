@@ -1,3 +1,4 @@
+import type { GrainHandlingCatalog } from '../../catalog/grain-handling.ts';
 import type { CropCatalog } from '../../catalog/schemas.ts';
 import type { SimClock } from '../clock.ts';
 import { applyCropWorkOrderCompletion } from '../crop-operations.ts';
@@ -306,6 +307,7 @@ import {
 export interface SchedulerSystemOptions {
   readonly resources: CapacityResources;
   readonly crops?: CropCatalog;
+  readonly grainHandling?: GrainHandlingCatalog;
 }
 
 /** Builds a tick system that advances work orders and posts completion fuel costs. */
@@ -389,6 +391,8 @@ export function createSchedulerSystem(
             progressed.order,
             options.crops,
             completedClock,
+            options.grainHandling,
+            typeof context.seed === 'string' ? context.seed : undefined,
           );
         }
       }

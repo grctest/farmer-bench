@@ -9,11 +9,16 @@ const catalog = await loadGrainHandlingCatalog();
 describe('grain-handling catalog', () => {
   test('loads provisional crop profiles with explicit provenance', () => {
     expect(catalog.provenance).toContain('User-supplied');
-    expect(catalog.profiles).toHaveLength(13);
+    expect(catalog.profiles).toHaveLength(14);
     expect(
       catalog.profiles.find((profile) => profile.crop_id === 'corn'),
     ).toMatchObject({
       typical_harvest_moisture_pct: { min: 20, max: 28 },
+      maturity_moisture_pct: { min: 30, max: 35 },
+      field_drydown_rate_pct_per_day: { min: 0.5, max: 0.8 },
+      field_rewet_pct_per_mm: 0.4,
+      elevator_drying_gate_pct: 15,
+      elevator_severe_moisture_pct: 22,
       short_term_holding_hours: { min: 24, max: 48 },
       safe_storage_moisture_pct: { min: 13, max: 15 },
       propane_gal_per_bu_per_moisture_point: { min: 0.02, max: 0.02 },

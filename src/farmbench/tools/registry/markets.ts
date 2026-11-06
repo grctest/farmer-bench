@@ -1,4 +1,7 @@
-import { elevatorSettlementCents } from '../../engine/elevator.ts';
+import {
+  elevatorDryingFeeCents,
+  elevatorSettlementCents,
+} from '../../engine/elevator.ts';
 import {
   bulkDiscountCents,
   inputAvailability,
@@ -33,7 +36,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'sell_spot',
       phase: 'E',
       description:
-        'Sell inventory at the engine-controlled current spot quote.',
+        'Sell at the engine-controlled elevator spot quote; wet grain may incur a provisional drying fee, and severe moisture may be rejected.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const crop = stringArg(input, 'crop');
@@ -70,12 +73,77 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         try {
-          const result = sellSpot(state, crop, quantity, price);
+          const lot = state.inventory.find(
+            (candidate) =>
+              candidate.productId === crop && candidate.quantity > 0,
+          );
+          const handlingProfile = context?.catalog?.grainHandling.profiles.find(
+            (profile) =>
+              profile.crop_id === crop || profile.crop_id === marketCrop,
+          );
+          const dryingGate = handlingProfile?.elevator_drying_gate_pct;
+          const severeMoistureGate =
+            handlingProfile?.elevator_severe_moisture_pct;
+          if (
+            lot !== undefined &&
+            lot.unit === 'bu' &&
+            (handlingProfile?.handling_class === 'grain' ||
+              handlingProfile?.handling_class === 'oilseed') &&
+            typeof lot.moisturePct === 'number' &&
+            typeof severeMoistureGate === 'number' &&
+            lot.moisturePct > severeMoistureGate
+          ) {
+            return {
+              state,
+              code: 'ELEVATOR_REJECTED',
+              data: {
+                crop,
+                moisturePct: lot.moisturePct,
+                severeMoistureGatePct: severeMoistureGate,
+              },
+            };
+          }
+          const dryingFeeStatus =
+            lot === undefined
+              ? 'unavailable'
+              : lot.unit !== 'bu' ||
+                  (handlingProfile?.handling_class !== 'grain' &&
+                    handlingProfile?.handling_class !== 'oilseed')
+                ? 'not_applicable'
+                : lot.moisturePct === undefined ||
+                    lot.moisturePct === null ||
+                    typeof dryingGate !== 'number'
+                  ? 'unavailable'
+                  : lot.moisturePct > dryingGate
+                    ? 'charged'
+                    : 'not_required';
+          const dryingFeeCents =
+            dryingFeeStatus === 'charged' &&
+            lot !== undefined &&
+            typeof lot.moisturePct === 'number' &&
+            typeof dryingGate === 'number'
+              ? elevatorDryingFeeCents(
+                  Math.min(quantity, lot.quantity),
+                  lot.moisturePct,
+                  dryingGate,
+                )
+              : 0;
+          const result = sellSpot(
+            state,
+            crop,
+            quantity,
+            price,
+            state.clock,
+            dryingFeeCents,
+          );
           return {
             state: result.state,
             code: 'OK',
             data: {
               priceCentsPerUnit: price,
+              grossRevenueCents: result.grossRevenueCents,
+              dryingFeeCents: result.dryingFeeCents,
+              dryingFeeStatus,
               revenueCents: result.revenueCents,
             },
           };

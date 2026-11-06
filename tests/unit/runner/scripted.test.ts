@@ -14,10 +14,15 @@ describe('scripted whole-farm run', () => {
     expect(a.harvestedCropQuantity).toBeGreaterThanOrEqual(0);
     if (a.harvestedCropQuantity === 0) {
       expect(a.soldCropLots).toBe(0);
+      expect(a.rejectedCropLots).toBe(0);
       expect(a.cropSaleRevenueCents).toBe(0);
     } else {
-      expect(a.soldCropLots).toBe(1);
-      expect(a.cropSaleRevenueCents).toBeGreaterThan(0);
+      expect(a.soldCropLots + a.rejectedCropLots).toBe(1);
+      if (a.rejectedCropLots === 0) {
+        expect(a.cropSaleRevenueCents).toBeGreaterThan(0);
+      } else {
+        expect(a.cropSaleRevenueCents).toBe(0);
+      }
     }
     expect(a.feedOrdersPlaced).toBeGreaterThan(0);
     expect(a.feedCostsCents).toBeGreaterThan(0);
@@ -44,6 +49,7 @@ describe('scripted whole-farm run', () => {
     expect(result.ticks).toBe(2920);
     expect(result.completedYears).toBe(2);
     expect(result.harvestedCropLots).toBe(2);
+    expect(result.soldCropLots + result.rejectedCropLots).toBe(2);
     expect(result.feedOrdersPlaced).toBeGreaterThan(1);
     expect(result.feedCostsCents).toBeGreaterThan(0);
     expect(result.rentCostsCents).toBe(1_800_000);

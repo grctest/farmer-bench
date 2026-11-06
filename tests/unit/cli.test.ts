@@ -56,7 +56,7 @@ describe('CLI', () => {
       counts: {
         calendarCheckpoints: 20,
         crops: 15,
-        grainHandlingProfiles: 13,
+        grainHandlingProfiles: 14,
       },
     });
     expect(result.catalogHash).toMatch(/^[0-9a-f]{64}$/);

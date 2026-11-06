@@ -18,6 +18,7 @@ export interface ScriptedRunResult {
   readonly harvestedCropLots: number;
   readonly harvestedCropQuantity: number;
   readonly soldCropLots: number;
+  readonly rejectedCropLots: number;
   readonly cropSaleRevenueCents: number;
   readonly feedOrdersPlaced: number;
   readonly feedCostsCents: number;
@@ -78,6 +79,7 @@ export async function runScriptedFarmYears(
   let feedOrdersPlaced = 0;
   let collectedEggLots = 0;
   const soldCropLotIds = new Set<string>();
+  const rejectedCropLotIds = new Set<string>();
   const initialTicks = session.run.state.clock.ticks;
   const operatingCashReserveCents = 500_000;
   let completedYears = 0;
@@ -285,17 +287,22 @@ export async function runScriptedFarmYears(
         (lot) =>
           lot.productId === crop.id &&
           lot.harvestReport !== undefined &&
-          lot.quantity > 0,
+          lot.quantity > 0 &&
+          !soldCropLotIds.has(lot.id) &&
+          !rejectedCropLotIds.has(lot.id),
       );
       if (saleLot !== undefined) {
         const sale = await invokeTool(session, 'sell_spot', {
           crop: crop.id,
           quantity: saleLot.quantity,
         });
-        if (!sale.ok) {
+        if (sale.code === 'ELEVATOR_REJECTED') {
+          rejectedCropLotIds.add(saleLot.id);
+        } else if (!sale.ok) {
           throw new Error(`scripted crop sale failed: ${sale.code}`);
+        } else {
+          soldCropLotIds.add(saleLot.id);
         }
-        soldCropLotIds.add(saleLot.id);
       }
       const eggLots = session.run.state.inventory.filter(
         (lot) =>
@@ -335,7 +342,9 @@ export async function runScriptedFarmYears(
       !planted ||
       !harvestStarted ||
       yearCropLots.length === 0 ||
-      yearCropLots.some((lot) => lot.quantity > 0)
+      yearCropLots.some(
+        (lot) => lot.quantity > 0 && !rejectedCropLotIds.has(lot.id),
+      )
     ) {
       const finalField = session.run.state.fields.find(
         (item) => item.id === field.id,
@@ -382,6 +391,9 @@ export async function runScriptedFarmYears(
   const soldCropLots = cropLots.filter(
     (lot) => soldCropLotIds.has(lot.id) && lot.quantity === 0,
   ).length;
+  const rejectedCropLots = cropLots.filter((lot) =>
+    rejectedCropLotIds.has(lot.id),
+  ).length;
   const cropSaleRevenueCents = accountBalanceCents(
     session.run.state.ledger,
     'crop_sales',
@@ -404,6 +416,7 @@ export async function runScriptedFarmYears(
     harvestedCropLots,
     harvestedCropQuantity,
     soldCropLots,
+    rejectedCropLots,
     cropSaleRevenueCents,
     feedOrdersPlaced,
     feedCostsCents: accountBalanceCents(session.run.state.ledger, 'feed'),

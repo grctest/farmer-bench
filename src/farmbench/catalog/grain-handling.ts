@@ -21,9 +21,25 @@ const GrainHandlingProfileSchema = Type.Object(
       Type.Literal('root'),
       Type.Literal('hay'),
       Type.Literal('produce'),
+      Type.Literal('cover_crop'),
     ]),
     moisture_kind: Type.String({ minLength: 1 }),
     typical_harvest_moisture_pct: RangeSchema,
+    maturity_moisture_pct: Type.Union([RangeSchema, Type.Null()]),
+    field_drydown_rate_pct_per_day: Type.Union([RangeSchema, Type.Null()]),
+    field_rewet_pct_per_mm: Type.Union([
+      Type.Number({ minimum: 0 }),
+      Type.Null(),
+    ]),
+    ideal_harvest_moisture_pct: Type.Union([RangeSchema, Type.Null()]),
+    elevator_drying_gate_pct: Type.Union([
+      Type.Number({ minimum: 0, maximum: 100 }),
+      Type.Null(),
+    ]),
+    elevator_severe_moisture_pct: Type.Union([
+      Type.Number({ minimum: 0, maximum: 100 }),
+      Type.Null(),
+    ]),
     short_term_holding_hours: Type.Union([RangeSchema, Type.Null()]),
     short_term_holding_temperature_c: Type.Union([RangeSchema, Type.Null()]),
     safe_storage_moisture_pct: Type.Union([RangeSchema, Type.Null()]),
@@ -55,7 +71,7 @@ const validateGrainHandlingCatalog = new Ajv({ allErrors: true }).compile(
   GrainHandlingCatalogSchema,
 );
 
-/** Loads the user-supplied provisional grain-handling reference table. */
+/** Loads the user-supplied provisional harvest-moisture and handling table. */
 export async function loadGrainHandlingCatalog(): Promise<GrainHandlingCatalog> {
   const directory = fileURLToPath(new URL('./data/', import.meta.url));
   const value: unknown = await Bun.file(
@@ -64,7 +80,7 @@ export async function loadGrainHandlingCatalog(): Promise<GrainHandlingCatalog> 
   return parseGrainHandlingCatalog(value);
 }
 
-/** Validates profile IDs and numeric ranges without treating estimates as calibrated facts. */
+/** Validates profile IDs and ranges without treating estimates as calibrated facts. */
 export function parseGrainHandlingCatalog(
   value: unknown,
 ): GrainHandlingCatalog {
