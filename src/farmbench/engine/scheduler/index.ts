@@ -182,6 +182,7 @@ export function runScheduler(
   return { state: next, effects, progressed, completedMachineIds };
 }
 
+/** Reactivates work orders paused by weather when conditions permit. */
 function resumeWeatherPausedOrders(
   state: FarmState,
   fieldHours: number,
@@ -241,6 +242,7 @@ function resumeWeatherPausedOrders(
   return orders.map((order) => byId.get(order.id) ?? order);
 }
 
+/** Returns the operators who are free to take on a scheduled task. */
 function availableOperatorIds(state: FarmState, fieldHours: number): string[] {
   return [
     ...new Set([
@@ -253,6 +255,7 @@ function availableOperatorIds(state: FarmState, fieldHours: number): string[] {
   ];
 }
 
+/** Orders identifiers consistently for deterministic processing. */
 function compareIds(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }

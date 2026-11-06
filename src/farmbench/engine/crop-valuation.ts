@@ -4,6 +4,7 @@ export const PROVISIONAL_HARVEST_COST_RATE = 0.2;
 export const PROVISIONAL_SEED_COST_SHARE = 0.1;
 export const PROVISIONAL_GROWING_CROP_HAIRCUT = 0.85;
 
+/** Calculates the seed expense for a provisional crop planting plan. */
 export function provisionalCropSeedCostCents(input: {
   readonly annualYieldPerAcre: number;
   readonly referencePriceCentsPerUnit: number;
@@ -23,6 +24,7 @@ export function provisionalCropSeedCostCents(input: {
   return costCents;
 }
 
+/** Estimates the current asset value of planted crops that have not yet been harvested. */
 export function growingCropValueCents(stand: CropStand, acres: number): number {
   const terms = requireValuation(stand);
   if (terms.kind !== 'annual') {
@@ -44,6 +46,7 @@ export function growingCropValueCents(stand: CropStand, acres: number): number {
   );
 }
 
+/** Values established perennial crops for farm asset calculations. */
 export function perennialStandValueCents(
   stand: CropStand,
   acres: number,
@@ -74,6 +77,7 @@ export function perennialStandValueCents(
   return valuePerAcre * acres;
 }
 
+/** Returns a crop valuation or throws when the requested valuation is unavailable. */
 function requireValuation(stand: CropStand) {
   if (stand.valuation === undefined) {
     throw new TypeError(`crop stand ${stand.cropId} has no valuation terms`);

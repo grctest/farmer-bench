@@ -474,6 +474,7 @@ export function createFinanceSystem(): TickSystem {
   };
 }
 
+/** Calculates the unpaid portion of a scheduled debt payment. */
 function paymentShortfallCents(state: FarmState, amountCents: number): number {
   const availableCreditCents = Math.max(
     0,

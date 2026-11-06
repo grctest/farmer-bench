@@ -55,6 +55,7 @@ export function runTick(
   return current;
 }
 
+/** Checks that simulation systems run in the required deterministic order. */
 function validateSystemOrder(systems: readonly TickSystem[]): void {
   let previous = -1;
   const seen = new Set<string>();

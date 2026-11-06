@@ -13,6 +13,7 @@ export class OllamaProvider implements ProviderAdapter {
     this.client = new Ollama({ host: baseUrl });
   }
 
+  /** Sends a non-streaming chat request to the configured local Ollama model. */
   async invoke(request: ProviderRequest): Promise<ProviderResponse> {
     const response = await this.client.chat({
       model: request.model,

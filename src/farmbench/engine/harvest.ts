@@ -105,6 +105,7 @@ export function moistureDiscountCents(
   return discount;
 }
 
+/** Rejects percentage values outside the supported range. */
 function assertPercentage(value: number, label: string): void {
   if (!Number.isFinite(value) || value < 0 || value > 100) {
     throw new RangeError(`${label} must be between 0 and 100`);

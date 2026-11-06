@@ -6,6 +6,7 @@ import type {
   ToolInvocationResult,
 } from './registry-types.ts';
 
+/** Harvests available honey after checking phase, colony, and withdrawal constraints. */
 export function harvestApiaryHoney(
   state: FarmState,
   context?: ToolInvocationContext,

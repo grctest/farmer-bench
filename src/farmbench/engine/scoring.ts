@@ -137,6 +137,7 @@ export function scoreFarmRun(
   };
 }
 
+/** Breaks down farm assets and obligations under a forced liquidation. */
 function forcedLiquidationBreakdown(state: FarmState): NavBreakdown {
   const cash = state.finance.cashCents;
   const inventory =
@@ -208,6 +209,7 @@ function forcedLiquidationBreakdown(state: FarmState): NavBreakdown {
   };
 }
 
+/** Values standing and harvested crops for farm balance calculations. */
 function cropAssetValues(state: FarmState): {
   growing: number;
   perennial: number;
@@ -233,6 +235,7 @@ function cropAssetValues(state: FarmState): {
   );
 }
 
+/** Estimates land value using its current market characteristics. */
 function landMarketValueCents(state: FarmState): number {
   return state.land.parcels.reduce((total, parcel) => {
     if (parcel.tenure !== 'owned') return total;
@@ -245,6 +248,7 @@ function landMarketValueCents(state: FarmState): number {
   }, 0);
 }
 
+/** Totals the farm?s unpaid financial obligations. */
 function outstandingObligationsCents(state: FarmState): number {
   const scheduled = state.obligations.reduce(
     (total, obligation) => total + obligation.amountCents,

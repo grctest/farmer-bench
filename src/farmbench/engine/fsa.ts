@@ -1,3 +1,4 @@
+/** Calculates the payment due under the applicable farm-support program. */
 export function fsaPaymentCents(
   baseAcres: number,
   paymentRateCentsPerAcre: number,

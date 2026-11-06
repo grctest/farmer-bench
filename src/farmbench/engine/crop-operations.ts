@@ -18,6 +18,7 @@ const ZERO_NUTRIENT_UPTAKE: CropNutrientAmounts = {
   potassiumKgHa: 0,
 };
 
+/** Estimates crop moisture at harvest from crop and weather conditions. */
 function estimateHarvestMoisture(
   stand: NonNullable<FarmState['fields'][number]['cropStand']>,
   profile: GrainHandlingCatalog['profiles'][number] | undefined,
@@ -62,6 +63,7 @@ function estimateHarvestMoisture(
   });
 }
 
+/** Finds the crop-development stage at which the crop reaches maturity. */
 function findMaturityOrdinal(
   stand: NonNullable<FarmState['fields'][number]['cropStand']>,
 ): number | null {
@@ -75,6 +77,7 @@ function findMaturityOrdinal(
   return null;
 }
 
+/** Returns the midpoint between two numeric bounds. */
 function midpoint(range: {
   readonly min: number;
   readonly max: number;

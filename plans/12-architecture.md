@@ -182,7 +182,7 @@ Each run archive has a manifest with per-file checksums for integrity verificati
 
 ## 7. Run Archives (audit trail — methodology promise)
 
-Per run, exported bundle (`run-{id}.zip`):
+Per run, exported bundle (`run-{id}.tar.gz`):
 
 ```
 meta.json            config_id, engine_version, provider/model, context window, token & cost usage

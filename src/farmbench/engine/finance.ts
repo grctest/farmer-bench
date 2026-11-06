@@ -39,6 +39,7 @@ export function borrowOperatingLine(
   };
 }
 
+/** Synchronizes debt records with the current finance state. */
 export function syncDebt(state: FarmState, debtCents: number): FarmState {
   return { ...state, finance: { ...state.finance, debtCents } };
 }

@@ -1,15 +1,19 @@
 import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { runResultFilePath } from '../../../src/farmbench/persistence/run-directory.ts';
 import {
   createManagedRun,
-  finishRun,
+  failManagedRun,
+  finishManagedRun,
   inspectRun,
-  markRunFailed,
+  reconcileManagedRunResult,
 } from '../../../src/farmbench/persistence/run-manager.ts';
+import { loadRunResultRecords } from '../../../src/farmbench/runner/results.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -46,13 +50,40 @@ describe('run manager', () => {
       expect(opened.store.readRun('run-1')?.meta.status).toBe('running');
       inspected.store.close();
 
-      finishRun(opened.store, 'run-1');
+      const completedResult = await finishManagedRun(
+        { dataDir },
+        opened,
+        'season-1',
+      );
+      expect(completedResult).toMatchObject({
+        seasonId: 'season-1',
+        runId: 'run-1',
+        provider: 'test',
+        modelKey: 'model',
+        score: { outcome: 'completed' },
+      });
       expect(opened.store.readRun('run-1')?.meta.status).toBe('completed');
       expect(opened.store.readRunScore('run-1')?.outcome).toBe('completed');
-      expect(finishRun(opened.store, 'run-1').outcome).toBe('completed');
+      expect(await finishManagedRun({ dataDir }, opened, 'season-1')).toEqual(
+        completedResult,
+      );
+      expect(await loadRunResultRecords(dataDir, 'season-1')).toEqual([
+        completedResult,
+      ]);
 
       await opened.lock.release();
       opened.store.close();
+      const scoreCardPath = runResultFilePath(dataDir, opened.identity);
+      await unlink(scoreCardPath);
+      expect(
+        await reconcileManagedRunResult(
+          { dataDir },
+          { ...opened.identity, seasonId: 'season-1' },
+        ),
+      ).toEqual(completedResult);
+      expect(await loadRunResultRecords(dataDir, 'season-1')).toEqual([
+        completedResult,
+      ]);
 
       // failed run
       const opened2 = await createManagedRun(
@@ -71,13 +102,19 @@ describe('run manager', () => {
         'unfinished-request',
         '2026-01-01T00:00:00.000Z',
       );
-      markRunFailed(opened2.store, 'run-2');
+      const failedResult = await failManagedRun(
+        { dataDir },
+        opened2,
+        'season-1',
+      );
       expect(opened2.store.readRun('run-2')?.meta.status).toBe('failed');
       expect(opened2.store.readRunScore('run-2')?.outcome).toBe(
         'agent_failure',
       );
+      expect(failedResult.score.outcome).toBe('agent_failure');
       await opened2.lock.release();
       opened2.store.close();
+      expect(await loadRunResultRecords(dataDir, 'season-1')).toHaveLength(2);
 
       const failedInspection = inspectRun(
         { dataDir },

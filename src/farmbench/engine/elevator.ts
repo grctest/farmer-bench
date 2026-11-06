@@ -98,6 +98,7 @@ export function elevatorScaleShrink(
   };
 }
 
+/** Calculates the net elevator payment after applying the delivery terms and deductions. */
 export function elevatorSettlementCents(
   quantityBu: number,
   priceCentsPerBu: number,
@@ -110,6 +111,7 @@ export function elevatorSettlementCents(
   );
 }
 
+/** Calculates the price reduction associated with a grain grade. */
 export function gradeDiscountCents(
   grade: string,
   discountTable: Readonly<Record<string, number>>,

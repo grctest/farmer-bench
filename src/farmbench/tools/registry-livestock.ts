@@ -17,6 +17,7 @@ import {
   type ToolInvocationResult,
 } from './registry-types.ts';
 
+/** Applies the requested changes to livestock and reports the resulting state. */
 export function manageLivestock(
   state: FarmState,
   args: unknown,
@@ -243,6 +244,7 @@ export function manageLivestock(
   return { state, code: 'VALIDATION_ERROR', data: { action } };
 }
 
+/** Sells a livestock product and records the resulting inventory and revenue changes. */
 export function sellLivestockProduct(
   state: FarmState,
   args: unknown,
@@ -421,6 +423,7 @@ export function sellLivestockProduct(
   };
 }
 
+/** Applies the requested changes to bees and reports the resulting state. */
 export function manageBees(
   state: FarmState,
   args: unknown,

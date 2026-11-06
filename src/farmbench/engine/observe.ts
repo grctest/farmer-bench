@@ -27,7 +27,7 @@ export function buildObservation(state: FarmState): Observation {
   };
 }
 
-/** Computes a delta between two observations. */
+/** Returns changed counters, or the full current observation when no baseline exists. */
 export function observationDelta(
   previous: Observation | null,
   current: Observation,

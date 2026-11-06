@@ -37,6 +37,7 @@ export function estimateFieldHarvestMoisturePct(
   return Math.round(moisturePct * 10) / 10;
 }
 
+/** Checks harvest-moisture inputs before they are used in crop calculations. */
 function validateMoistureInput(input: FieldHarvestMoistureInput): void {
   if (
     !Number.isFinite(input.maturityMoisturePct) ||

@@ -335,6 +335,7 @@ export function boundOperatorIds(orders: readonly WorkOrderState[]): string[] {
     .map((order) => order.operatorId as string);
 }
 
+/** Rejects work-order status changes that are not permitted by the lifecycle. */
 function assertTransition(order: WorkOrderState, next: WorkOrderStatus): void {
   if (!ALLOWED[order.status].includes(next)) {
     throw new TypeError(

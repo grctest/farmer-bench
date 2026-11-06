@@ -227,6 +227,7 @@ export function profitAndLossCents(ledger: LedgerState): number {
   }, 0);
 }
 
+/** Checks ledger entries for valid amounts, references, and accounting consistency. */
 function validateEntries(entries: readonly LedgerEntry[]): void {
   if (entries.length < 2) {
     throw new TypeError('ledger posting requires at least two entries');

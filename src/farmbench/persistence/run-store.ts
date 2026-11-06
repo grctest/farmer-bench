@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite';
-import { canonicalStringify } from '../core/canonical.ts';
+import { canonicalHash, canonicalStringify } from '../core/canonical.ts';
 import {
   type FarmOutcome,
   type FarmScoreBreakdown,
@@ -40,6 +40,11 @@ export interface RunStore {
   ): void;
   writeSnapshot(runId: string, state: FarmState): void;
   readLatestSnapshot(runId: string): FarmState | null;
+  listSnapshots(runId: string): {
+    tick: number;
+    clock: FarmState['clock'];
+    stateHash: string;
+  }[];
   appendDayLog(
     runId: string,
     day: number,
@@ -75,6 +80,7 @@ export type RunStoreReader = Pick<
   | 'readRun'
   | 'readRunScore'
   | 'readLatestSnapshot'
+  | 'listSnapshots'
   | 'listIncompleteInferenceRequests'
   | 'listDayLogs'
   | 'close'
@@ -168,14 +174,17 @@ CREATE TABLE IF NOT EXISTS run_score (
 
 /** Opens (or creates) a SQLite run store, optionally enforcing read-only access. */
 export function openRunStore(path: string): RunStore;
+/** Opens run store and prepares it for the requested access mode. */
 export function openRunStore(
   path: string,
   options: { readonly: true },
 ): RunStoreReader;
+/** Opens run store and prepares it for the requested access mode. */
 export function openRunStore(
   path: string,
   options: { readonly?: false },
 ): RunStore;
+/** Opens run store and prepares it for the requested access mode. */
 export function openRunStore(
   path: string,
   options: { readonly?: boolean } = {},
@@ -208,6 +217,7 @@ export function openRunStore(
 
   return {
     db,
+    /** Atomically creates run metadata and its initial state snapshot. */
     createRun(meta, state) {
       db.transaction(() => {
         const insertMeta = db.prepare(
@@ -227,6 +237,7 @@ export function openRunStore(
         writeSnapshotImpl(db, meta.runId, state);
       })();
     },
+    /** Lists persisted run IDs in lexical order. */
     listRunIds() {
       const statement = db.prepare(
         'SELECT run_id FROM run_meta ORDER BY run_id',
@@ -239,6 +250,7 @@ export function openRunStore(
       }
       return rows.map((row) => row.run_id);
     },
+    /** Loads run metadata and its latest snapshot, or returns null if either is missing. */
     readRun(runId) {
       const statement = db.prepare(
         'SELECT run_id, seed, catalog_hash, created_at, status FROM run_meta WHERE run_id = ?',
@@ -273,6 +285,7 @@ export function openRunStore(
         state,
       };
     },
+    /** Scores the run from its opening and terminal snapshots and persists the outcome. */
     scoreRunAtStop(runId, outcome) {
       return db.transaction(() => {
         const existingQuery = db.prepare(
@@ -327,6 +340,7 @@ export function openRunStore(
         return score;
       })();
     },
+    /** Returns the persisted score for a run, or null when it has not been scored. */
     readRunScore(runId) {
       const statement = db.prepare(
         'SELECT score_json FROM run_score WHERE run_id = ?',
@@ -341,21 +355,46 @@ export function openRunStore(
         ? null
         : (JSON.parse(row.score_json) as FarmScoreBreakdown);
     },
+    /** Stores a state snapshot in a transaction. */
     writeSnapshot(runId, state) {
       db.transaction(() => writeSnapshotImpl(db, runId, state))();
     },
+    /** Atomically appends a phase log entry and saves the matching state snapshot. */
     commitPhase(runId, day, phase, tick, payload, state) {
       db.transaction(() => {
         appendDayLogImpl(db, runId, day, phase, tick, payload);
         writeSnapshotImpl(db, runId, state);
       })();
     },
+    /** Returns the latest persisted state snapshot for a run. */
     readLatestSnapshot(runId) {
       return readLatestSnapshotImpl(db, runId);
     },
+    /** Lists saved snapshot clocks and hashes in commit order. */
+    listSnapshots(runId) {
+      const statement = db.prepare(
+        'SELECT tick, state_json FROM state_snapshot WHERE run_id = ? ORDER BY id',
+      );
+      let rows: { tick: number; state_json: string }[];
+      try {
+        rows = statement.all(runId) as typeof rows;
+      } finally {
+        statement.finalize();
+      }
+      return rows.map((row) => {
+        const state = JSON.parse(row.state_json) as FarmState;
+        return {
+          tick: row.tick,
+          clock: state.clock,
+          stateHash: canonicalHash(state),
+        };
+      });
+    },
+    /** Appends a serialized record of a completed simulation phase. */
     appendDayLog(runId, day, phase, tick, payload) {
       appendDayLogImpl(db, runId, day, phase, tick, payload);
     },
+    /** Records a provider request as started so incomplete work can be recovered. */
     beginInferenceRequest(runId, requestId, startedAt) {
       if (requestId.length === 0) {
         throw new RangeError('inference request ID must not be empty');
@@ -369,6 +408,7 @@ export function openRunStore(
         statement.finalize();
       }
     },
+    /** Marks a started provider request complete and rejects unknown or finished requests. */
     finishInferenceRequest(runId, requestId, completedAt, status) {
       const statement = db.prepare(
         "UPDATE inference_request SET completed_at = ?, status = ? WHERE run_id = ? AND request_id = ? AND status = 'started'",
@@ -384,6 +424,7 @@ export function openRunStore(
         statement.finalize();
       }
     },
+    /** Lists started provider requests in deterministic start-time and ID order. */
     listIncompleteInferenceRequests(runId) {
       const statement = db.prepare(
         "SELECT run_id, request_id, started_at, completed_at, status FROM inference_request WHERE run_id = ? AND status = 'started' ORDER BY started_at, request_id",
@@ -408,6 +449,7 @@ export function openRunStore(
         status: row.status,
       }));
     },
+    /** Returns a run's phase log entries in commit order. */
     listDayLogs(runId) {
       const statement = db.prepare(
         'SELECT day, phase, tick, payload_json FROM day_log WHERE run_id = ? ORDER BY id',
@@ -430,12 +472,14 @@ export function openRunStore(
         payload: row.payload_json,
       }));
     },
+    /** Closes the SQLite connection owned by this store. */
     close() {
       db.close();
     },
   };
 }
 
+/** Applies each missing schema migration and updates the database version transactionally. */
 function migrate(db: Database): void {
   const version = readSchemaVersion(db);
   const latestVersion = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
@@ -461,6 +505,7 @@ function migrate(db: Database): void {
   }
 }
 
+/** Checks the current schema invariant and throws if the state is inconsistent. */
 function assertCurrentSchema(db: Database): void {
   const version = readSchemaVersion(db);
   const latestVersion = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
@@ -476,6 +521,7 @@ function assertCurrentSchema(db: Database): void {
   }
 }
 
+/** Loads schema version from the current state or persisted store. */
 function readSchemaVersion(db: Database): number {
   const statement = db.prepare('PRAGMA user_version');
   try {
@@ -486,6 +532,7 @@ function readSchemaVersion(db: Database): number {
   }
 }
 
+/** Persists snapshot impl so it can be restored by a later operation. */
 function writeSnapshotImpl(
   db: Database,
   runId: string,
@@ -510,6 +557,7 @@ function writeSnapshotImpl(
   persistTasksAndMemory(db, runId, snapshotId, state);
 }
 
+/** Writes ledger and events to durable storage as part of run completion. */
 function persistLedgerAndEvents(
   db: Database,
   runId: string,
@@ -565,6 +613,7 @@ function persistLedgerAndEvents(
   }
 }
 
+/** Writes tasks and memory to durable storage as part of run completion. */
 function persistTasksAndMemory(
   db: Database,
   runId: string,
@@ -602,6 +651,7 @@ function persistTasksAndMemory(
   }
 }
 
+/** Populates normalized tables from snapshots created by earlier schema versions. */
 function backfillNormalizedRecords(db: Database): void {
   const statement = db.prepare(
     'SELECT id, run_id, state_json FROM state_snapshot ORDER BY id',
@@ -619,6 +669,7 @@ function backfillNormalizedRecords(db: Database): void {
   }
 }
 
+/** Inserts a serialized phase record into the run's day log. */
 function appendDayLogImpl(
   db: Database,
   runId: string,
@@ -637,10 +688,12 @@ function appendDayLogImpl(
   }
 }
 
+/** Loads latest snapshot impl from the current state or persisted store. */
 function readLatestSnapshotImpl(db: Database, runId: string): FarmState | null {
   return readSnapshotImpl(db, runId, 'DESC');
 }
 
+/** Loads snapshot impl from the current state or persisted store. */
 function readSnapshotImpl(
   db: Database,
   runId: string,

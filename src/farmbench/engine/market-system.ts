@@ -15,6 +15,7 @@ import type { FarmState } from './state/types.ts';
 import { advanceWetHoldingClocks } from './storage-logistics.ts';
 import type { TickSystem } from './tick.ts';
 
+/** Creates the system that updates prices, deliveries, storage, and contract settlements. */
 export function createMarketSystem(
   grainHandling?: GrainHandlingCatalog,
 ): TickSystem {

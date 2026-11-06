@@ -8,6 +8,7 @@ export type SalePath =
   | 'min_price'
   | 'deferred_pay';
 
+/** Calculates the seller?s net proceeds for the selected sale path. */
 export function salePathSettlementCents(
   quantity: number,
   priceCentsPerUnit: number,
@@ -20,6 +21,7 @@ export function salePathSettlementCents(
   );
 }
 
+/** Determines when a deferred sale payment becomes due. */
 export function deferredPaymentDay(
   deliveryDay: number,
   deferralDays: number,

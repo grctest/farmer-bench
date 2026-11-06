@@ -29,6 +29,7 @@ export interface SignForwardContractInput {
   readonly paymentDay?: number;
 }
 
+/** Calculates the offered price for a forward crop contract. */
 export function forwardOfferPriceCents(spotPriceCents: number): number {
   if (!Number.isSafeInteger(spotPriceCents) || spotPriceCents <= 0) {
     throw new RangeError(
@@ -44,6 +45,7 @@ export function forwardOfferPriceCents(spotPriceCents: number): number {
   return price;
 }
 
+/** Records an accepted forward contract and reserves the committed crop quantity. */
 export function signForwardContract(
   state: FarmState,
   input: SignForwardContractInput,
@@ -180,6 +182,7 @@ export function signForwardContract(
   };
 }
 
+/** Pays forward contracts whose settlement date has arrived. */
 export function settleDueForwardContracts(
   state: FarmState,
   postingClock: SimClock,

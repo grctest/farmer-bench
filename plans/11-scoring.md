@@ -96,6 +96,8 @@ Each model's N runs use the season's committed seed set (one seed per run, ident
 # · Model/config · Median farm net worth · Profit vs. opening net worth · Profitable? · Status · Inference cost/runtime
 ```
 
+Schema-versioned run result records carry the season ID, run ID, provider/model key, and complete score breakdown; they do not contain the private seed. Managed-run success and failure finalizers persist each card append-only under `results/{provider}/{model_key}/{run_id}.json`; retrying an identical finalization is idempotent, while conflicting content is rejected. Recovery can rebuild a missing card from the persisted SQLite score without replaying the engine. Validate records when reading them and validate the generated leaderboard before export. A leaderboard contains results from one season and the same odd number of attempts for every model. Failed and interrupted attempts remain in the median and are listed with their stop-point NAV and outcome. Models are ordered only by median terminal NAV; exact ties share a rank and retain input order without a secondary tiebreaker. The derived `results/leaderboard.json` is atomically replaced when rebuilt.
+
 Supporting views (site):
 - **Trajectories:** farm net worth and cash over the 365-day season, with seasonal markers.
 - **Survivor vs. bankrupt filter** and cost display.

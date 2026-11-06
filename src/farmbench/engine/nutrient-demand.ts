@@ -428,6 +428,7 @@ export function cropNitrogenFixationFraction(cropId: string): number {
   return fraction;
 }
 
+/** Converts a yield quantity into the units expected by the nutrient model. */
 function convertYieldUnits(
   value: number,
   fromUnit: string,
@@ -453,6 +454,7 @@ function convertYieldUnits(
   return (value * sourceWeight) / targetWeight;
 }
 
+/** Checks whether the supplied unit represents a ton-based quantity. */
 function isTonUnit(unit: string): boolean {
   return unit === 't' || unit === 'dry t' || unit === 'short ton';
 }
@@ -529,6 +531,7 @@ export function betaUptakePeak(shape: BetaUptakeShape): number {
   return (shape.alpha - 1) / (shape.alpha + shape.beta - 2);
 }
 
+/** Validates the dimensions and values of the distribution parameters. */
 function validateShape(shape: BetaUptakeShape): void {
   if (
     !Number.isFinite(shape.alpha) ||
@@ -542,6 +545,7 @@ function validateShape(shape: BetaUptakeShape): void {
   }
 }
 
+/** Evaluates the continued fraction used to compute the incomplete beta function. */
 function betaContinuedFraction(a: number, b: number, x: number): number {
   const maxIterations = 200;
   const epsilon = 3e-14;
@@ -582,6 +586,7 @@ function betaContinuedFraction(a: number, b: number, x: number): number {
   throw new RangeError('beta uptake calculation did not converge');
 }
 
+/** Approximates the log-gamma function for probability calculations. */
 function logGamma(value: number): number {
   const shifted = value - 1;
   let sum = 0.9999999999998099;

@@ -133,6 +133,7 @@ const DAILY_MEAN_REVERSION = 0.12;
 const PRE_HARVEST_PREMIUM = 0.04;
 const HARVEST_DISCOUNT = 0.1;
 
+/** Initializes market state from the supplied inputs, applying required defaults. */
 export function createMarketState(
   basePricesCents: Readonly<Record<string, number>> = {},
 ): MarketState {
@@ -193,6 +194,7 @@ export function seasonalMarketFactor(
   );
 }
 
+/** Advances market prices by one simulation step while preserving its state rules. */
 export function stepMarketPrices(
   state: MarketState,
   seed: string,
@@ -264,16 +266,19 @@ export function stepMarketPrices(
   };
 }
 
+/** Returns a crop's current market price, falling back to its reference profile. */
 export function marketPrice(state: MarketState, crop: string): number {
   return state.pricesCents[marketCrop(crop)] ?? 0;
 }
 
+/** Maps crop names to the commodity key used by market profiles. */
 export function marketCrop(cropId: string): string {
   if (cropId === 'corn_early') return 'corn';
   if (cropId === 'winter_wheat') return 'wheat';
   return cropId;
 }
 
+/** Sells crop at the current spot price and records the resulting proceeds. */
 export function sellSpot(
   farm: FarmState,
   crop: string,
@@ -312,6 +317,7 @@ export function sellSpot(
   );
 }
 
+/** Sells a stored lot at spot, applying its grade and quantity adjustments. */
 export function sellSpotLot(
   farm: FarmState,
   lotId: string,
@@ -435,6 +441,7 @@ export function sellSpotLot(
   };
 }
 
+/** Checks the sale amounts invariant and throws if the state is inconsistent. */
 function assertSaleAmounts(quantity: number, priceCentsPerUnit: number): void {
   if (!Number.isFinite(quantity) || quantity <= 0) {
     throw new RangeError('sale quantity must be positive');
@@ -444,11 +451,13 @@ function assertSaleAmounts(quantity: number, priceCentsPerUnit: number): void {
   }
 }
 
+/** Measures the shortest distance between two days across the crop-year boundary. */
 function circularDayDistance(left: number, right: number): number {
   const difference = Math.abs(left - right);
   return Math.min(difference, 365 - difference);
 }
 
+/** Applies storage shrink to the current farm state. */
 export function applyStorageShrink(
   quantity: number,
   shrinkRate: number,

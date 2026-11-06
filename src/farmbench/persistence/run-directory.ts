@@ -19,6 +19,14 @@ export interface RunLock {
   release(): Promise<void>;
 }
 
+/** Returns the root for score-card and leaderboard output. */
+export function resultsDirectoryPath(dataDir: string): string {
+  if (!isAbsolute(dataDir)) {
+    throw new RangeError('run data directory must be an absolute path');
+  }
+  return resolve(dataDir, 'results');
+}
+
 /** Builds an identity-specific path while encoding all provider-controlled segments. */
 export function runDirectoryPath(
   dataDir: string,
@@ -45,6 +53,32 @@ export function runDirectoryPath(
     throw new RangeError('run identity resolves outside the data directory');
   }
   return runDirectory;
+}
+
+/** Builds an identity-specific path for an append-only per-run score card. */
+export function runResultFilePath(
+  dataDir: string,
+  identity: RunIdentity,
+): string {
+  const resultsRoot = resultsDirectoryPath(dataDir);
+  const resultPath = resolve(
+    resultsRoot,
+    safeSegment(identity.provider),
+    safeSegment(identity.modelKey),
+    `${safeSegment(identity.runId)}.json`,
+  );
+  const pathFromRoot = relative(resultsRoot, resultPath);
+  if (
+    pathFromRoot.length === 0 ||
+    pathFromRoot === '..' ||
+    pathFromRoot.startsWith(`..${sep}`) ||
+    isAbsolute(pathFromRoot)
+  ) {
+    throw new RangeError(
+      'run result identity resolves outside the data directory',
+    );
+  }
+  return resultPath;
 }
 
 /** Creates or reopens a run directory without replacing data already in it. */
@@ -107,6 +141,7 @@ export async function acquireRunLock(runDirectory: string): Promise<RunLock> {
   let released = false;
   return {
     path: lockPath,
+    /** Releases the directory lock and removes its lock file. */
     async release() {
       if (released) {
         return;

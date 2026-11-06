@@ -1,3 +1,4 @@
+/** Estimates the reserve needed for routine machinery maintenance. */
 export function upkeepReserve(
   assetValueCents: number,
   rate: number,

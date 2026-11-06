@@ -15,6 +15,7 @@ export class OpenRouterProvider implements ProviderAdapter {
     this.client = apiKey === undefined ? undefined : new OpenRouter({ apiKey });
   }
 
+  /** Sends a chat request through OpenRouter and normalizes its response. */
   async invoke(request: ProviderRequest): Promise<ProviderResponse> {
     if (this.apiKey === undefined || this.apiKey.length === 0) {
       throw new Error('OpenRouter API key is not configured');

@@ -334,6 +334,7 @@ export function dailyQualityProduct(inputs: DailyQualityInputs): number {
   return product;
 }
 
+/** Creates an empty accumulator for daily crop-quality observations. */
 function emptyAccumulator(
   day: number,
   yearIndex: number,
@@ -353,6 +354,7 @@ function emptyAccumulator(
   };
 }
 
+/** Adds one day of crop-quality measurements to the season accumulator. */
 function addQualitySample(
   accumulator: DailyQualityAccumulator,
   quality: DailyQualityInputs,
@@ -399,6 +401,7 @@ function addQualitySample(
   };
 }
 
+/** Averages the recorded daily crop-quality measures. */
 function meanDailyQuality(
   accumulator: DailyQualityAccumulator,
 ): Omit<DailyQualityInputs, 'sensitivities'> {
@@ -419,6 +422,7 @@ function meanDailyQuality(
   };
 }
 
+/** Converts daily temperature into growing-degree contribution for crop growth. */
 function gddForDailyGrowth(stand: CropStand): number {
   const dailyGdd = stand.qualityAccumulator?.thermalGddWeight ?? 0;
   const gddBeforeDay = Math.max(0, stand.gddAccrued - dailyGdd);
@@ -429,6 +433,7 @@ function gddForDailyGrowth(stand: CropStand): number {
   );
 }
 
+/** Measures whether daily growth conditions meet the crop?s needs. */
 function dailyGrowthSufficiency(
   categories: Omit<DailyQualityInputs, 'sensitivities'>,
 ): number {
@@ -442,6 +447,7 @@ function dailyGrowthSufficiency(
   );
 }
 
+/** Combines accumulated observations into a season-level crop-quality score. */
 function seasonQualityIndex(
   history: readonly DailyQualityRecord[],
   sensitivities: DailyQualityInputs['sensitivities'],

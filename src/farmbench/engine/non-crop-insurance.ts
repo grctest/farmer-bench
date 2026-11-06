@@ -1,3 +1,4 @@
+/** Calculates the cash amount due for non crop premium under the current conditions. */
 export function nonCropPremiumCents(
   sumInsuredCents: number,
   rate: number,
@@ -5,6 +6,7 @@ export function nonCropPremiumCents(
   return Math.max(0, Math.round(sumInsuredCents * rate));
 }
 
+/** Calculates the cash amount due for coinsurance payout under the current conditions. */
 export function coinsurancePayoutCents(
   lossCents: number,
   carriedCents: number,

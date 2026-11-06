@@ -1,3 +1,4 @@
+/** Values the member?s remaining equity in the cooperative. */
 export function coopEquityValueCents(
   equityCents: number,
   haircutPct: number,

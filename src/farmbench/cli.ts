@@ -3,6 +3,8 @@ import { canonicalStringify } from './core/canonical.ts';
 import { advancePhase, initialClock } from './engine/clock.ts';
 import { createLogger } from './logging.ts';
 import {
+  exportRunBundle,
+  importRunBundle,
   verifyRunArchiveManifest,
   writeRunArchiveManifest,
 } from './persistence/archive.ts';
@@ -10,7 +12,12 @@ import {
   verifyRunManifest,
   writeRunManifest,
 } from './persistence/run-manifest.ts';
-import { type FarmBenchSettings, loadSettings } from './settings.ts';
+import { exportLeaderboard } from './runner/results.ts';
+import {
+  type FarmBenchEnvironment,
+  type FarmBenchSettings,
+  loadSettings,
+} from './settings.ts';
 import { VERSION } from './version.ts';
 
 const HELP = `FarmBench ${VERSION}
@@ -21,14 +28,22 @@ Usage:
   farmbench smoke [--seed <value>]
   farmbench run [--seed <value>]
   farmbench catalog check
+  farmbench leaderboard <season-id>
   farmbench archive-run <dir>
+  farmbench export-run <dir> <bundle.tar.gz>
+  farmbench import-run <bundle.tar.gz> <destination>
+  farmbench replay <dir>
   farmbench verify-run <dir>
 
 Commands:
   smoke           Run a deterministic one-day clock/CLI smoke test (not a scored simulation)
   run             Advance a deterministic no-op year (not an AI evaluation)
   catalog check   Load and validate all catalogs, then print counts and the content hash
+  leaderboard     Rebuild and print a schema-validated season leaderboard
   archive-run     Score-finalized run, then write state and checksum manifests
+  export-run      Export a checksum-verified run as a gzip-compressed tar bundle
+  import-run      Verify and import a run bundle into a new directory
+  replay          Display saved run metadata, score, and chronological day logs
   verify-run      Verify the state manifest and archive file checksums
 `;
 
@@ -37,6 +52,7 @@ export async function runCli(
   args: string[],
   writeOutput: (text: string) => void = console.log,
   writeError: (text: string) => void = console.error,
+  environment: FarmBenchEnvironment = process.env,
 ): Promise<number> {
   if (args.length === 0 || args.includes('--help') || args[0] === 'help') {
     writeOutput(HELP);
@@ -57,6 +73,36 @@ export async function runCli(
     }
     return runVerifyRun(dir, writeOutput, writeError);
   }
+  if (args[0] === 'export-run') {
+    const dir = args[1];
+    const bundlePath = args[2];
+    if (dir === undefined || bundlePath === undefined || args.length !== 3) {
+      writeError('export-run requires a run directory and bundle path');
+      return 2;
+    }
+    return runExportRun(dir, bundlePath, writeOutput, writeError);
+  }
+  if (args[0] === 'import-run') {
+    const bundlePath = args[1];
+    const destination = args[2];
+    if (
+      bundlePath === undefined ||
+      destination === undefined ||
+      args.length !== 3
+    ) {
+      writeError('import-run requires a bundle path and destination directory');
+      return 2;
+    }
+    return runImportRun(bundlePath, destination, writeOutput, writeError);
+  }
+  if (args[0] === 'replay') {
+    const dir = args[1];
+    if (dir === undefined || args.length !== 2) {
+      writeError('replay requires exactly one run directory');
+      return 2;
+    }
+    return runReplay(dir, writeOutput, writeError);
+  }
   if (args[0] === 'archive-run') {
     const dir = args[1];
     if (dir === undefined) {
@@ -64,6 +110,14 @@ export async function runCli(
       return 2;
     }
     return runArchiveRun(dir, writeOutput, writeError);
+  }
+  if (args[0] === 'leaderboard') {
+    const seasonId = args[1];
+    if (seasonId === undefined || seasonId.length === 0 || args.length !== 2) {
+      writeError('leaderboard requires exactly one season ID');
+      return 2;
+    }
+    return runLeaderboard(seasonId, environment, writeOutput, writeError);
   }
   if (args[0] === 'run') {
     const seed = parseSeed(args.slice(1), writeError);
@@ -89,7 +143,7 @@ export async function runCli(
 
   let settings: FarmBenchSettings;
   try {
-    settings = loadSettings();
+    settings = loadSettings(environment);
   } catch (error) {
     writeError(
       error instanceof Error ? error.message : 'Invalid FarmBench settings.',
@@ -212,6 +266,7 @@ if (import.meta.main) {
   process.exitCode = await runCli(process.argv.slice(2));
 }
 
+/** Verifies a saved run by checking its manifest and archived data for consistency. */
 async function runVerifyRun(
   dir: string,
   writeOutput: (text: string) => void,
@@ -267,6 +322,27 @@ async function runVerifyRun(
   }
 }
 
+/** Loads and displays scored runs for the requested season. */
+async function runLeaderboard(
+  seasonId: string,
+  environment: FarmBenchEnvironment,
+  writeOutput: (text: string) => void,
+  writeError: (text: string) => void,
+): Promise<number> {
+  try {
+    const settings = loadSettings(environment);
+    const leaderboard = await exportLeaderboard(settings.dataDir, seasonId);
+    writeOutput(JSON.stringify(leaderboard, null, 2));
+    return 0;
+  } catch (error) {
+    writeError(
+      error instanceof Error ? error.message : 'Leaderboard export failed.',
+    );
+    return 1;
+  }
+}
+
+/** Creates an archive bundle for the selected completed run. */
 async function runArchiveRun(
   dir: string,
   writeOutput: (text: string) => void,
@@ -285,6 +361,7 @@ async function runArchiveRun(
       );
       return 1;
     }
+
     const runId = runIds[0];
     if (runId === undefined) {
       throw new Error('run ID listing returned an invalid empty result');
@@ -319,6 +396,132 @@ async function runArchiveRun(
     writeError(
       error instanceof Error ? error.message : 'Run archive creation failed.',
     );
+    return 1;
+  } finally {
+    if (!closed) store.close();
+  }
+}
+
+/** Exports a saved run to a portable archive file. */
+async function runExportRun(
+  dir: string,
+  bundlePath: string,
+  writeOutput: (text: string) => void,
+  writeError: (text: string) => void,
+): Promise<number> {
+  try {
+    const archive = await exportRunBundle(dir, bundlePath);
+    writeOutput(
+      JSON.stringify(
+        {
+          kind: 'export_run',
+          runId: archive.runId,
+          entries: archive.entries.length,
+          rootHash: archive.rootHash,
+          bundlePath,
+        },
+        null,
+        2,
+      ),
+    );
+    return 0;
+  } catch (error) {
+    writeError(
+      error instanceof Error ? error.message : 'Run bundle export failed.',
+    );
+    return 1;
+  }
+}
+
+/** Imports a portable run archive into the local run store. */
+async function runImportRun(
+  bundlePath: string,
+  destination: string,
+  writeOutput: (text: string) => void,
+  writeError: (text: string) => void,
+): Promise<number> {
+  try {
+    const archive = await importRunBundle(bundlePath, destination);
+    writeOutput(
+      JSON.stringify(
+        {
+          kind: 'import_run',
+          runId: archive.runId,
+          entries: archive.entries.length,
+          rootHash: archive.rootHash,
+          destination,
+        },
+        null,
+        2,
+      ),
+    );
+    return 0;
+  } catch (error) {
+    writeError(
+      error instanceof Error ? error.message : 'Run bundle import failed.',
+    );
+    return 1;
+  }
+}
+
+/** Replays a saved run and checks the regenerated state against its recorded result. */
+async function runReplay(
+  dir: string,
+  writeOutput: (text: string) => void,
+  writeError: (text: string) => void,
+): Promise<number> {
+  const { openRunStore } = await import('./persistence/run-store.ts');
+  const store = openRunStore(`${dir}/run.sqlite`, { readonly: true });
+  let closed = false;
+  try {
+    const runIds = store.listRunIds();
+    if (runIds.length !== 1) {
+      writeError(
+        runIds.length === 0
+          ? 'No run found.'
+          : 'replay expects a directory containing exactly one run.',
+      );
+      return 1;
+    }
+    const runId = runIds[0];
+    if (runId === undefined) {
+      throw new Error('run ID listing returned an invalid empty result');
+    }
+    const run = store.readRun(runId);
+    if (run === null) {
+      writeError('Run has no readable state snapshot.');
+      return 1;
+    }
+    const dayLogs = store.listDayLogs(runId).map((entry) => ({
+      day: entry.day,
+      phase: entry.phase,
+      tick: entry.tick,
+      payload: JSON.parse(entry.payload),
+    }));
+    const snapshots = store.listSnapshots(runId);
+    const score = store.readRunScore(runId);
+    store.close();
+    closed = true;
+    writeOutput(
+      JSON.stringify(
+        {
+          kind: 'run_replay',
+          schemaVersion: 1,
+          runId,
+          status: run.meta.status,
+          createdAt: run.meta.createdAt,
+          catalogHash: run.meta.catalogHash,
+          score,
+          dayLogs,
+          snapshots,
+        },
+        null,
+        2,
+      ),
+    );
+    return 0;
+  } catch (error) {
+    writeError(error instanceof Error ? error.message : 'Run replay failed.');
     return 1;
   } finally {
     if (!closed) store.close();

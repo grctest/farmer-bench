@@ -5,6 +5,7 @@ import { type RealismCatalog, RealismCatalogSchema } from './schemas.ts';
 
 const validate = new Ajv({ allErrors: true }).compile(RealismCatalogSchema);
 
+/** Loads the bundled realism catalogs that tune simulation behavior. */
 export async function loadRealismCatalogs(): Promise<RealismCatalog[]> {
   const dir = fileURLToPath(new URL('./data/realism/', import.meta.url));
   const files: string[] = [];
@@ -23,6 +24,7 @@ export async function loadRealismCatalogs(): Promise<RealismCatalog[]> {
   return catalogs;
 }
 
+/** Validates raw realism data and returns its typed catalog representation. */
 export function parseRealismCatalog(value: unknown): RealismCatalog {
   if (!validate(value)) {
     const details =

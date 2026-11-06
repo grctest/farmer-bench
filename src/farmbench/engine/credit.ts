@@ -5,6 +5,7 @@ export interface CreditDecision {
   readonly lagDays: number;
 }
 
+/** Determines whether requested credit satisfies the lender?s underwriting rules. */
 export function creditDecision(
   rating: 'A' | 'B' | 'C',
   amountCents: number,

@@ -1,6 +1,7 @@
 import { settleWorkerPay, updateWorkerDay } from './labor.ts';
 import type { TickSystem } from './tick.ts';
 
+/** Creates the daily workforce system that updates hours and settles night wages. */
 export function createLaborSystem(): TickSystem {
   return {
     name: 'labor',

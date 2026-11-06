@@ -1,3 +1,4 @@
+/** Calculates the penalty incurred for filing after the deadline. */
 export function filingPenaltyCents(
   daysLate: number,
   dailyPenaltyCents: number,

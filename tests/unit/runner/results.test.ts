@@ -1,0 +1,203 @@
+import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type {
+  FarmOutcome,
+  FarmScoreBreakdown,
+} from '../../../src/farmbench/engine/scoring.ts';
+import {
+  buildLeaderboard,
+  createRunResultRecord,
+  exportLeaderboard,
+  loadRunResultRecords,
+  validateLeaderboard,
+  validateRunResultRecord,
+  writeRunResultRecord,
+} from '../../../src/farmbench/runner/results.ts';
+
+function result(
+  modelKey: string,
+  runId: string,
+  terminalNavCents: number,
+  outcome: FarmOutcome = 'completed',
+) {
+  return createRunResultRecord(
+    {
+      seasonId: 'season-1',
+      runId,
+      provider: 'provider',
+      modelKey,
+    },
+    score(terminalNavCents, outcome),
+  );
+}
+
+function score(
+  terminalNavCents: number,
+  outcome: FarmOutcome,
+): FarmScoreBreakdown {
+  const opening = nav(0);
+  const terminal = nav(terminalNavCents);
+  return {
+    opening,
+    terminal,
+    profitCents: terminalNavCents,
+    profitable: terminalNavCents > 0,
+    outcome,
+  };
+}
+
+function nav(total: number) {
+  return {
+    cash: total,
+    inventory: 0,
+    machinery: 0,
+    structures: 0,
+    livestock: 0,
+    apiary: 0,
+    growingCrops: 0,
+    perennialStands: 0,
+    land: 0,
+    receivables: 0,
+    prepaidExpenses: 0,
+    termLoanDebt: 0,
+    debt: 0,
+    obligations: 0,
+    total,
+  };
+}
+
+describe('leaderboard results', () => {
+  test('validates score cards and rejects inconsistent score arithmetic', () => {
+    const record = result('model', 'run-1', 100);
+    expect(validateRunResultRecord(record)).toEqual(record);
+
+    expect(() =>
+      validateRunResultRecord({
+        ...record,
+        score: { ...record.score, profitCents: 101 },
+      }),
+    ).toThrow(/profit is inconsistent/);
+    expect(() =>
+      validateRunResultRecord({ ...record, seed: 'must-not-be-published' }),
+    ).toThrow(/Invalid run result record/);
+  });
+
+  test('ranks model medians, shares exact ties, and retains failed runs', () => {
+    const leaderboard = buildLeaderboard([
+      result('z-model', 'z-1', 100),
+      result('z-model', 'z-2', 200, 'provider_failure'),
+      result('z-model', 'z-3', 300),
+      result('a-model', 'a-1', 200),
+      result('a-model', 'a-2', 200, 'interrupted'),
+      result('a-model', 'a-3', 400),
+      result('lower-model', 'l-1', -100, 'bankrupt'),
+      result('lower-model', 'l-2', 50, 'agent_failure'),
+      result('lower-model', 'l-3', 150),
+    ]);
+
+    expect(
+      leaderboard.entries.map((entry) => [
+        entry.rank,
+        entry.modelKey,
+        entry.medianTerminalNavCents,
+      ]),
+    ).toEqual([
+      [1, 'z-model', 200],
+      [1, 'a-model', 200],
+      [3, 'lower-model', 50],
+    ]);
+    expect(leaderboard.entries[0]?.runs).toContainEqual({
+      runId: 'z-2',
+      terminalNavCents: 200,
+      outcome: 'provider_failure',
+    });
+    expect(leaderboard.entries[1]?.runs).toContainEqual({
+      runId: 'a-2',
+      terminalNavCents: 200,
+      outcome: 'interrupted',
+    });
+    expect(validateLeaderboard(leaderboard)).toEqual(leaderboard);
+  });
+
+  test('rejects mixed seasons, duplicate runs, and uneven or even model samples', () => {
+    expect(() =>
+      buildLeaderboard([
+        result('model', 'run-1', 10),
+        {
+          ...result('model', 'run-2', 20),
+          seasonId: 'season-2',
+        },
+      ]),
+    ).toThrow(/one season/);
+    expect(() =>
+      buildLeaderboard([
+        result('model', 'run-1', 10),
+        result('model', 'run-1', 20),
+        result('model', 'run-3', 30),
+      ]),
+    ).toThrow(/Duplicate run result/);
+    expect(() =>
+      buildLeaderboard([
+        result('model', 'run-1', 10),
+        result('model', 'run-2', 20),
+      ]),
+    ).toThrow(/odd number/);
+    expect(() =>
+      buildLeaderboard([
+        result('model', 'run-1', 10),
+        result('model', 'run-2', 20),
+        result('model', 'run-3', 30),
+        result('other', 'other-1', 10),
+      ]),
+    ).toThrow(/same number/);
+  });
+
+  test('persists immutable score cards and exports a leaderboard from disk', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-results-'));
+    try {
+      const first = result('model', 'run-1', 100);
+      const second = result('model', 'run-2', 200, 'provider_failure');
+      const third = result('model', 'run-3', 300);
+      const records = [first, second, third];
+      const firstPath = await writeRunResultRecord(dataDir, first);
+      expect(await readFile(firstPath, 'utf8')).not.toContain('"seed"');
+      expect(await writeRunResultRecord(dataDir, first)).toBe(firstPath);
+      await expect(
+        writeRunResultRecord(dataDir, result('model', 'run-1', 101)),
+      ).rejects.toThrow(/Conflicting run result/);
+      await writeRunResultRecord(dataDir, second);
+      await writeRunResultRecord(dataDir, third);
+
+      expect(await loadRunResultRecords(dataDir, 'season-1')).toEqual(records);
+      const leaderboard = await exportLeaderboard(dataDir, 'season-1');
+      expect(leaderboard).toEqual(buildLeaderboard(records));
+      expect(await exportLeaderboard(dataDir, 'season-1')).toEqual(leaderboard);
+      expect(
+        validateLeaderboard(
+          JSON.parse(
+            await readFile(
+              join(dataDir, 'results', 'leaderboard.json'),
+              'utf8',
+            ),
+          ),
+        ),
+      ).toEqual(leaderboard);
+
+      await writeFile(
+        firstPath,
+        JSON.stringify({
+          ...first,
+          score: { ...first.score, profitCents: 101 },
+        }),
+      );
+      await expect(loadRunResultRecords(dataDir)).rejects.toThrow(
+        /profit is inconsistent/,
+      );
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+});

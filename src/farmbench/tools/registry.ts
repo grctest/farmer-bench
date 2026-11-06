@@ -63,18 +63,22 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = [...orderedTools]
   .sort((left, right) => left.order - right.order)
   .map(({ tool }) => tool);
 
+/** Locates tool that matches the supplied criteria. */
 export function findTool(name: string): ToolDefinition | undefined {
   return TOOL_REGISTRY.find((tool) => tool.name === name);
 }
 
+/** Returns the available tools in a stable order. */
 export function listTools(): readonly ToolDefinition[] {
   return TOOL_REGISTRY;
 }
 
+/** Selects registered tools whose phase declaration includes the requested phase. */
 export function toolsForPhase(phase: string): readonly ToolDefinition[] {
   return TOOL_REGISTRY.filter((tool) => isToolAvailableInPhase(tool, phase));
 }
 
+/** Filters registered tools by both phase and the current farm state. */
 export function availableToolsForState(
   state: FarmState,
   phase: string,

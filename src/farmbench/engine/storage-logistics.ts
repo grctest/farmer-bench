@@ -1,11 +1,13 @@
 import type { InventoryLotState } from './state/types.ts';
 
+/** Calculates the number of truckloads needed for the supplied quantity. */
 export function truckLoads(quantity: number, truckCapacity: number): number {
   if (truckCapacity <= 0)
     throw new RangeError('truck capacity must be positive');
   return Math.ceil(quantity / truckCapacity);
 }
 
+/** Estimates waiting time from the elevator queue and service rate. */
 export function elevatorQueueWaitMinutes(
   queueDepth: number,
   throughputBuPerHour: number,
@@ -14,6 +16,7 @@ export function elevatorQueueWaitMinutes(
   return Math.round((queueDepth / throughputBuPerHour) * 60);
 }
 
+/** Returns the unused capacity available in the selected structure. */
 export function storageCapacityAvailable(
   used: number,
   capacity: number,
@@ -21,6 +24,7 @@ export function storageCapacityAvailable(
   return Math.max(0, capacity - used);
 }
 
+/** Totals the quantity currently held in one storage structure. */
 export function storedQuantityInStructure(
   inventory: readonly InventoryLotState[],
   structureId: string,
@@ -32,6 +36,7 @@ export function storedQuantityInStructure(
   );
 }
 
+/** Totals stored quantities grouped by measurement unit. */
 export function storedQuantityByUnit(
   inventory: readonly InventoryLotState[],
   unit: string,
@@ -45,6 +50,7 @@ export function storedQuantityByUnit(
   );
 }
 
+/** Advances wet-grain holding time and applies any resulting spoilage. */
 export function advanceWetHoldingClocks(
   inventory: readonly InventoryLotState[],
   elapsedHours: number,

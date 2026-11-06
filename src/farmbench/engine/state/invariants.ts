@@ -31,12 +31,14 @@ export function assertStateInvariants(state: FarmState): void {
   assertCropStands(state);
 }
 
+/** Checks soil state for valid nutrient and water values. */
 function assertSoils(state: FarmState): void {
   for (const field of state.fields) {
     assertSoilState(field.soil);
   }
 }
 
+/** Ensures stored lots are assigned to compatible available structures. */
 function assertStorageAssignments(state: FarmState): void {
   const structures = new Map(
     state.structures.map((structure) => [structure.id, structure]),
@@ -104,6 +106,7 @@ function assertStorageAssignments(state: FarmState): void {
   }
 }
 
+/** Checks work-order state and relationships for consistency. */
 function assertWorkOrders(state: FarmState): void {
   for (const order of state.workOrders) {
     if (!WORK_ORDER_STATUSES.includes(order.status)) {
@@ -150,6 +153,7 @@ function assertWorkOrders(state: FarmState): void {
   }
 }
 
+/** Ensures planted crop stands have valid acreage and development state. */
 function assertCropStands(state: FarmState): void {
   for (const field of state.fields) {
     const stand = field.cropStand;
@@ -274,6 +278,7 @@ function assertCropStands(state: FarmState): void {
   }
 }
 
+/** Checks that ledger records and account balances remain consistent. */
 function assertLedger(state: FarmState): void {
   assertLedgerBalanced(state.ledger);
   if (accountBalanceCents(state.ledger, 'cash') !== state.finance.cashCents) {
@@ -290,6 +295,7 @@ function assertLedger(state: FarmState): void {
   }
 }
 
+/** Validates debt, cash, and finance state invariants. */
 function assertFinance(state: FarmState): void {
   for (const loan of state.finance.termLoans ?? []) {
     if (
@@ -347,6 +353,7 @@ function assertFinance(state: FarmState): void {
   }
 }
 
+/** Checks that the simulation clock is within its valid range. */
 function assertClock(state: FarmState): void {
   const { clock } = state;
   if (
@@ -363,6 +370,7 @@ function assertClock(state: FarmState): void {
   }
 }
 
+/** Rejects duplicate identifiers in state collections. */
 function assertUniqueIds(state: FarmState): void {
   assertUnique(
     state.land.parcels.map((parcel) => parcel.parcelId),
@@ -420,12 +428,14 @@ function assertUniqueIds(state: FarmState): void {
   assertUnique(boundOperatorIds(state.workOrders), 'bound operator');
 }
 
+/** Ensures a collection contains no repeated values. */
 function assertUnique(values: string[], label: string): void {
   if (new Set(values).size !== values.length) {
     throw new TypeError(`state contains duplicate ${label} IDs`);
   }
 }
 
+/** Rejects quantities that must not fall below zero. */
 function assertNonNegative(state: FarmState): void {
   const values = [
     ...state.land.parcels.flatMap((parcel) => [
@@ -542,6 +552,7 @@ function assertNonNegative(state: FarmState): void {
   }
 }
 
+/** Checks land parcels for valid ownership and acreage state. */
 function assertLand(state: FarmState): void {
   for (const parcel of state.land.parcels) {
     if (parcel.tenure === 'owned' && parcel.marketValueCents === undefined) {
@@ -557,6 +568,7 @@ function assertLand(state: FarmState): void {
   }
 }
 
+/** Checks livestock counts and condition values for consistency. */
 function assertLivestock(state: FarmState): void {
   for (const herd of state.livestock) {
     const quantities = [
@@ -634,6 +646,7 @@ function assertLivestock(state: FarmState): void {
   }
 }
 
+/** Validates pollination contract references and settlement state. */
 function assertApiaryContracts(state: FarmState): void {
   const contracts = state.apiaryContracts ?? [];
   const contractIds = new Set<string>();
@@ -725,6 +738,7 @@ function assertApiaryContracts(state: FarmState): void {
   }
 }
 
+/** Checks scheduled events for valid timing and state. */
 function assertEvents(state: FarmState): void {
   for (const event of state.events) {
     if (
@@ -744,6 +758,7 @@ function assertEvents(state: FarmState): void {
   }
 }
 
+/** Validates market prices and profile data. */
 function assertMarket(state: FarmState): void {
   const market = state.market;
   if (market === undefined) return;
@@ -884,6 +899,7 @@ function assertMarket(state: FarmState): void {
   }
 }
 
+/** Ensures scheduled items have valid dates and references. */
 function assertScheduledItems(state: FarmState): void {
   for (const item of state.scheduled) {
     if (item.kind !== 'input_delivery') {
@@ -914,6 +930,7 @@ function assertScheduledItems(state: FarmState): void {
   }
 }
 
+/** Checks persisted condition values for valid ranges. */
 function assertConditions(state: FarmState): void {
   const conditions = [
     ...state.machinery.machines.map((machine) => machine.condition),

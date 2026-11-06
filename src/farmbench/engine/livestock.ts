@@ -77,6 +77,7 @@ export function productionEstimate(group: LivestockGroup): number {
   return 0;
 }
 
+/** Creates the daily system that updates herds, feed reserves, and livestock finances. */
 export function createLivestockSystem(
   catalog: import('../catalog/schemas.ts').AnimalCatalog,
 ): import('./tick.ts').TickSystem {

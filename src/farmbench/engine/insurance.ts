@@ -15,6 +15,7 @@ export const INSURANCE_RATES: readonly InsuranceRate[] = [
   { coverageLevel: 0.85, grossBaseRate: 0.105, subsidy: 0.38 },
 ];
 
+/** Calculates the premium charged for the selected insurance coverage. */
 export function insurancePremium(
   coverageLevel: number,
   aph: number,
@@ -36,6 +37,7 @@ export function insurancePremium(
   return { grossPremiumCents, farmerPaidPremiumCents };
 }
 
+/** Adjusts the insured yield guarantee for planting delays. */
 export function latePlantingGuaranteeFactor(daysLate: number): number {
   if (daysLate <= 0) return 1;
   return Math.max(0.75, 1 - 0.01 * Math.min(25, daysLate));

@@ -8,6 +8,7 @@ export interface LeaseAgreement {
   readonly terminated: boolean;
 }
 
+/** Creates a land-lease record from the negotiated lease terms. */
 export function createLeaseAgreement(input: {
   leaseId: string;
   acres: number;
@@ -29,10 +30,12 @@ export function createLeaseAgreement(input: {
   };
 }
 
+/** Checks whether the notice given ends a lease on the requested date. */
 export function leaseTerminatedByNotice(noticeDay: number | null): boolean {
   return noticeDay !== null && noticeDay <= 185;
 }
 
+/** Calculates the crop-share payment owed under a lease agreement. */
 export function cropShareSettlement(
   grainRevenueCents: number,
   landlordSharePct: number,

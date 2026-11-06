@@ -1,9 +1,17 @@
 import type { FarmOutcome, FarmScoreBreakdown } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
+  createRunResultRecord,
+  type RunResultIdentity,
+  type RunResultRecord,
+  writeRunResultRecord,
+} from '../runner/results.ts';
+import {
   acquireRunLock,
   createRunDirectory,
+  resultsDirectoryPath,
   runDirectoryPath,
+  runResultFilePath,
 } from './run-directory.ts';
 import { openRunStore, type RunStoreReader } from './run-store.ts';
 
@@ -22,6 +30,11 @@ export interface CreateRunInput {
 
 export interface OpenedRun {
   readonly directory: string;
+  readonly identity: {
+    readonly provider: string;
+    readonly modelKey: string;
+    readonly runId: string;
+  };
   readonly lock: { release(): Promise<void> };
   readonly store: ReturnType<typeof openRunStore>;
 }
@@ -54,7 +67,16 @@ export async function createManagedRun(
     await lock.release();
     throw error;
   }
-  return { directory, lock, store };
+  return {
+    directory,
+    identity: {
+      provider: input.provider,
+      modelKey: input.modelKey,
+      runId: input.runId,
+    },
+    lock,
+    store,
+  };
 }
 
 /** Opens an existing run read-only (no lock). */
@@ -96,4 +118,84 @@ export function finishRun(
     return existing;
   }
   return store.scoreRunAtStop(runId);
+}
+
+/** Completes a managed run and persists its validated score card for the season. */
+export async function finishManagedRun(
+  options: RunManagerOptions,
+  run: OpenedRun,
+  seasonId: string,
+): Promise<RunResultRecord> {
+  validateManagedResultTarget(options, run, seasonId);
+  const score = finishRun(run.store, run.identity.runId);
+  return persistManagedRunResult(options, run, seasonId, score);
+}
+
+/** Scores a failed managed run at its committed stop point and persists its score card. */
+export async function failManagedRun(
+  options: RunManagerOptions,
+  run: OpenedRun,
+  seasonId: string,
+  outcome: Exclude<FarmOutcome, 'completed' | 'bankrupt'> = 'agent_failure',
+): Promise<RunResultRecord> {
+  validateManagedResultTarget(options, run, seasonId);
+  const score = markRunFailed(run.store, run.identity.runId, outcome);
+  return persistManagedRunResult(options, run, seasonId, score);
+}
+
+/** Rebuilds a missing score card from the persisted score without engine replay. */
+export async function reconcileManagedRunResult(
+  options: RunManagerOptions,
+  identity: RunResultIdentity,
+): Promise<RunResultRecord> {
+  if (identity.seasonId.length === 0) {
+    throw new RangeError('season ID must not be empty');
+  }
+  resultsDirectoryPath(options.dataDir);
+  const directory = runDirectoryPath(options.dataDir, identity);
+  const store = openRunStore(`${directory}/run.sqlite`, { readonly: true });
+  try {
+    const score = store.readRunScore(identity.runId);
+    if (score === null) {
+      throw new Error(
+        `Run ${identity.runId} has no persisted score to reconcile`,
+      );
+    }
+    const record = createRunResultRecord(identity, score);
+    await writeRunResultRecord(options.dataDir, record);
+    return record;
+  } finally {
+    store.close();
+  }
+}
+
+/** Writes managed run result to durable storage as part of run completion. */
+async function persistManagedRunResult(
+  options: RunManagerOptions,
+  run: OpenedRun,
+  seasonId: string,
+  score: FarmScoreBreakdown,
+): Promise<RunResultRecord> {
+  const record = createRunResultRecord(
+    {
+      ...run.identity,
+      seasonId,
+    },
+    score,
+  );
+  await writeRunResultRecord(options.dataDir, record);
+  return record;
+}
+
+/** Rejects invalid managed result target values before downstream processing. */
+function validateManagedResultTarget(
+  options: RunManagerOptions,
+  run: OpenedRun,
+  seasonId: string,
+): void {
+  if (seasonId.length === 0) {
+    throw new RangeError('season ID must not be empty');
+  }
+  resultsDirectoryPath(options.dataDir);
+  runResultFilePath(options.dataDir, run.identity);
 }

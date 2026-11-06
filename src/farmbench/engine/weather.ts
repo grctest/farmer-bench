@@ -58,6 +58,7 @@ const RAIN_SCORE_THRESHOLD = 0.2533471031357997;
 const TEMPERATURE_PERSISTENCE = 0.65;
 const TEMPERATURE_PERSISTENCE_DAYS = 5;
 
+/** Maps a crop-year day to its corresponding weather month. */
 export function weatherMonthForRunDay(day: number): number {
   return calendarDateFromRunDay(day).month;
 }
@@ -210,10 +211,12 @@ export function weatherYear(seed: string): DailyWeather[] {
   return out;
 }
 
+/** Returns the forecast uncertainty applied at the requested lead time. */
 function forecastErrorScale(horizonDays: number): number {
   return 0.05 + 0.12 * horizonDays;
 }
 
+/** Calculates the range of plausible forecast values around the central estimate. */
 function forecastInterval(
   median: number,
   standardDeviation: number,
@@ -228,6 +231,7 @@ function forecastInterval(
   };
 }
 
+/** Returns the persistent temperature shift for the current weather pattern. */
 function persistentTemperatureOffset(
   seed: string,
   day: number,
@@ -252,6 +256,7 @@ function persistentTemperatureOffset(
   return weightedOffset / Math.sqrt(weightSquared);
 }
 
+/** Samples a stable normal value for the requested simulation coordinates. */
 function persistentNormal(seed: string, day: number, phase: string): number {
   let weightedValue = 0;
   let weightSquared = 0;

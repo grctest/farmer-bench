@@ -1,3 +1,4 @@
+/** Calculates income from non-crop farm activities for the current period. */
 export function ancillaryIncomeCents(
   offFarmHours: number,
   wageCentsPerHour: number,

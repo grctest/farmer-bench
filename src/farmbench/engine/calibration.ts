@@ -1,3 +1,4 @@
+/** Computes the financial adjustment associated with equipment calibration. */
 export function calibrationAdjustmentCents(
   baseCents: number,
   calibrationFactor: number,
@@ -5,6 +6,7 @@ export function calibrationAdjustmentCents(
   return Math.round(baseCents * calibrationFactor);
 }
 
+/** Returns the rate penalty applied when equipment is not calibrated. */
 export function uncalibratedRatePenalty(
   rateCents: number,
   penaltyRate: number,

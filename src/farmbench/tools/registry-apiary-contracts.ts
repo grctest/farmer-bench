@@ -17,6 +17,7 @@ interface PollinationOffer {
   readonly maxHives: number;
 }
 
+/** Finds the next available pollination contract offer for the current apiary. */
 function nextPollinationOffer(
   state: FarmState,
   context?: ToolInvocationContext,
@@ -62,6 +63,7 @@ function nextPollinationOffer(
   };
 }
 
+/** Applies the requested changes to apiary contracts and reports the resulting state. */
 export function manageApiaryContracts(
   state: FarmState,
   args: unknown,

@@ -6,6 +6,7 @@ import {
   stringArg,
 } from '../registry-types.ts';
 
+/** Dispatches a request to the apiary tool handler and returns its result. */
 function invokeApiaryTool(
   state: Parameters<typeof manageBees>[0],
   args: unknown,

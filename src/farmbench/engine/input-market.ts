@@ -2,6 +2,7 @@ import type { InputProduct, InputSupplierPolicy } from '../catalog/products.ts';
 import { accountBalanceCents, post } from './ledger.ts';
 import type { FarmState, ScheduledItemState } from './state/types.ts';
 
+/** Determines whether the requested farm input is available for purchase. */
 export function inputAvailability(
   stock: number,
   requested: number,
@@ -11,6 +12,7 @@ export function inputAvailability(
   return Math.max(0, Math.round(available * (0.8 + 0.2 * reputation)));
 }
 
+/** Calculates the discount applied to a qualifying bulk input order. */
 export function bulkDiscountCents(
   unitPriceCents: number,
   quantity: number,
@@ -21,6 +23,7 @@ export function bulkDiscountCents(
   return Math.round(unitPriceCents * quantity * discountRate);
 }
 
+/** Records an input purchase request for later delivery. */
 export function placeInputOrder(
   state: FarmState,
   product: InputProduct,
@@ -160,6 +163,7 @@ export function placeInputOrder(
   };
 }
 
+/** Delivers input orders whose scheduled arrival date has been reached. */
 export function deliverDueInputOrders(state: FarmState): FarmState {
   if (state.clock.phase !== 'morning') {
     return state;

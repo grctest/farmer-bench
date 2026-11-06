@@ -25,6 +25,7 @@ import {
   type ToolInvocationResult,
 } from './registry-types.ts';
 
+/** Initializes operation work order from the supplied inputs, applying required defaults. */
 export function createOperationWorkOrder(
   state: FarmState,
   operation: string,
@@ -83,6 +84,7 @@ export function createOperationWorkOrder(
   };
 }
 
+/** Adds scheduling details to a successful crop-work proposal when resources are specified. */
 export function maybeActivateCropWorkOrder(
   state: FarmState,
   args: unknown,
@@ -122,6 +124,7 @@ export function maybeActivateCropWorkOrder(
   return activated.code === 'OK' ? activated : { ...activated, state };
 }
 
+/** Initializes planting work order from the supplied inputs, applying required defaults. */
 export function createPlantingWorkOrder(
   state: FarmState,
   args: unknown,
@@ -256,6 +259,7 @@ export function createPlantingWorkOrder(
   };
 }
 
+/** Initializes harvest work order from the supplied inputs, applying required defaults. */
 export function createHarvestWorkOrder(
   state: FarmState,
   args: unknown,
@@ -329,6 +333,7 @@ export function createHarvestWorkOrder(
   return maybeActivateCropWorkOrder(state, args, context, proposed);
 }
 
+/** Activates an operation's queued work order when its prerequisites are satisfied. */
 export function activateOperationWorkOrder(
   state: FarmState,
   args: unknown,

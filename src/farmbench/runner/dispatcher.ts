@@ -47,6 +47,7 @@ export interface ToolEnvelope {
   readonly availableTools: readonly string[];
 }
 
+/** Initializes session from the supplied inputs, applying required defaults. */
 export function createSession(
   run: FarmRun,
   capacityResources: CapacityResources = DEFAULT_CAPACITY_RESOURCES,
@@ -74,10 +75,12 @@ export function createSession(
   };
 }
 
+/** Returns the farm state currently held by a tool session. */
 export function sessionState(session: ToolSession): FarmState {
   return session.run.state;
 }
 
+/** Moves session phase forward and applies any effects due at the new point in time. */
 function advanceSessionPhase(
   session: ToolSession,
   run: FarmRun,
@@ -99,6 +102,7 @@ function advanceSessionPhase(
   return advanced;
 }
 
+/** Builds a tool response with the current state hash, NAV, and phase limits. */
 function envelope(
   session: ToolSession,
   ok: boolean,
@@ -124,6 +128,7 @@ function envelope(
   };
 }
 
+/** Dispatches a request to the tool handler and returns its result. */
 export async function invokeTool(
   session: ToolSession,
   name: string,
@@ -294,6 +299,7 @@ export async function invokeTool(
   return final;
 }
 
+/** Lists tools enabled for the session's current phase, or none after bankruptcy. */
 export function availableTools(session: ToolSession): readonly string[] {
   if (isBankrupt(session.run.state)) {
     return [];
@@ -310,6 +316,7 @@ export interface BatchCall {
   readonly callId?: string;
 }
 
+/** Dispatches a request to the batch handler and returns its result. */
 export async function invokeBatch(
   session: ToolSession,
   calls: readonly BatchCall[],

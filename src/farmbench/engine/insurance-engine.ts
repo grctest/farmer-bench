@@ -13,6 +13,7 @@ export interface InsurancePolicy {
   readonly premiumDueDay: number;
 }
 
+/** Creates an insurance policy from the selected coverage and premium terms. */
 export function createInsurancePolicy(input: {
   policyId: string;
   coverageLevel: number;
@@ -46,6 +47,7 @@ export function createInsurancePolicy(input: {
   };
 }
 
+/** Calculates the insurance indemnity owed for a covered loss. */
 export function indemnityCents(
   guaranteedYield: number,
   actualYield: number,
@@ -56,6 +58,7 @@ export function indemnityCents(
   return Math.round(shortfall * priceCents * acres);
 }
 
+/** Calculates the planting loss attributable to an insured event. */
 export function preventedPlantingCents(
   acres: number,
   guaranteeCentsPerAcre: number,

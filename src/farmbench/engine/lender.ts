@@ -1,3 +1,4 @@
+/** Calculates the collateral-backed amount available for borrowing. */
 export function borrowingBaseCents(
   eligibleReceivablesCents: number,
   inventoryCents: number,
@@ -9,6 +10,7 @@ export function borrowingBaseCents(
   );
 }
 
+/** Checks whether current farm finances violate a lender covenant. */
 export function covenantBreached(
   debtCents: number,
   ebitdaCents: number,

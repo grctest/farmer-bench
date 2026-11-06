@@ -20,6 +20,7 @@ export interface MiteTreatmentState {
 
 export type ApiaryPlacement = 'yard' | 'near_bloom' | 'spray_adjacent';
 
+/** Checks whether a value names one of the supported apiary placements. */
 export function isApiaryPlacement(value: string): value is ApiaryPlacement {
   return (
     value === 'yard' || value === 'near_bloom' || value === 'spray_adjacent'
@@ -113,14 +114,17 @@ const CROP_SENSITIVITY: Readonly<Record<string, number>> = {
   soybean: 0.25,
 };
 
+/** Returns the configured hive density for a crop, or zero when it has no requirement. */
 export function requiredHivesPerAcre(cropId: string): number {
   return REQUIRED_HIVES_PER_ACRE[cropId] ?? 0;
 }
 
+/** Returns how strongly a crop's yield responds to pollination. */
 export function pollinationSensitivity(cropId: string): number {
   return CROP_SENSITIVITY[cropId] ?? 0;
 }
 
+/** Returns the adjustment factor for pollination under current conditions. */
 export function pollinationFactor(input: {
   readonly cropId: string;
   readonly effectiveHives: number;
@@ -158,6 +162,7 @@ export function forageWeatherFactor(precipMm: number): number {
   return precipMm === 0 ? 1 : 0;
 }
 
+/** Collects colony IDs committed to pollination on the requested crop-year day. */
 export function activePollinationContractColonyIds(
   contracts: readonly ApiaryPollinationContract[] | undefined,
   yearIndex: number,
@@ -176,6 +181,7 @@ export function activePollinationContractColonyIds(
   );
 }
 
+/** Checks whether a colony is committed to any accepted pollination contract. */
 export function isColonyReservedForPollination(
   contracts: readonly ApiaryPollinationContract[] | undefined,
   colonyId: string,
@@ -188,6 +194,7 @@ export function isColonyReservedForPollination(
   );
 }
 
+/** Totals healthy, unreserved colonies weighted by their placement effectiveness. */
 export function effectiveHives(
   apiary: readonly ApiaryState[],
   excludedColonyIds: ReadonlySet<string> = new Set(),
@@ -202,6 +209,7 @@ export function effectiveHives(
   );
 }
 
+/** Creates the daily system that updates colonies and applies apiary contracts. */
 export function createApiarySystem(
   catalog: import('../catalog/schemas.ts').ApiaryCatalog,
 ): import('./tick.ts').TickSystem {

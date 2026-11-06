@@ -535,11 +535,13 @@ export function coverCropNitrogenCredit(
 ): number {
   return Math.round(biomassKgHa * (nitrogenConcentrationPct / 100));
 }
+/** Checks or calculates nutrient mass entering, leaving, and remaining in the soil. */
 export function nutrientMassBalance(
   before: SoilState,
   after: SoilState,
   flux: NutrientFlux,
 ): NutrientMassBalance;
+/** Checks or calculates nutrient mass entering, leaving, and remaining in the soil. */
 export function nutrientMassBalance(
   before: SoilState,
   after: SoilState,
@@ -547,6 +549,7 @@ export function nutrientMassBalance(
   uptakeN: number,
   leachedN: number,
 ): number;
+/** Checks or calculates nutrient mass entering, leaving, and remaining in the soil. */
 export function nutrientMassBalance(
   before: SoilState,
   after: SoilState,
@@ -599,6 +602,7 @@ export function nutrientMassBalance(
   };
 }
 
+/** Checks soil nutrient pools for valid, non-negative quantities. */
 function validateNutrientPools(soil: SoilState): void {
   for (const field of NUTRIENT_FIELDS) {
     if (!Number.isFinite(soil[field]) || soil[field] < 0) {
@@ -625,6 +629,7 @@ function validateNutrientPools(soil: SoilState): void {
   }
 }
 
+/** Rejects invalid water amounts before soil-water calculations. */
 function validateWaterInputs(soil: SoilState, update: SoilUpdate): void {
   validateNutrientPools(soil);
   if (
@@ -652,6 +657,7 @@ function validateWaterInputs(soil: SoilState, update: SoilUpdate): void {
   }
 }
 
+/** Checks that an applied nutrient quantity is valid for the target pool. */
 function validateApplication(
   application: NutrientApplication,
   label: string,
@@ -676,6 +682,7 @@ function validateApplication(
   return values;
 }
 
+/** Ensures a nutrient flux is finite and non-negative. */
 function validateFluxAmount(
   value: number | undefined,
   label: string,

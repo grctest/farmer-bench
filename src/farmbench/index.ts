@@ -542,6 +542,8 @@ export { createLogger } from './logging.ts';
 export type { ArchiveEntry, RunArchive } from './persistence/archive.ts';
 export {
   buildRunArchive,
+  exportRunBundle,
+  importRunBundle,
   verifyRunArchive,
   verifyRunArchiveManifest,
   writeRunArchiveManifest,
@@ -550,7 +552,9 @@ export type { RunIdentity, RunLock } from './persistence/run-directory.ts';
 export {
   acquireRunLock,
   createRunDirectory,
+  resultsDirectoryPath,
   runDirectoryPath,
+  runResultFilePath,
 } from './persistence/run-directory.ts';
 export type {
   CreateRunInput,
@@ -559,9 +563,12 @@ export type {
 } from './persistence/run-manager.ts';
 export {
   createManagedRun,
+  failManagedRun,
+  finishManagedRun,
   finishRun,
   inspectRun,
   markRunFailed,
+  reconcileManagedRunResult,
 } from './persistence/run-manager.ts';
 export type { RunManifest } from './persistence/run-manifest.ts';
 export {
@@ -590,6 +597,23 @@ export {
 } from './runner/dispatcher.ts';
 export type { DispatcherScriptedResult } from './runner/dispatcher-scripted.ts';
 export { runDispatcherNoopYear } from './runner/dispatcher-scripted.ts';
+export type {
+  Leaderboard,
+  RunResultIdentity,
+  RunResultRecord,
+} from './runner/results.ts';
+export {
+  buildLeaderboard,
+  createRunResultRecord,
+  exportLeaderboard,
+  LeaderboardSchema,
+  loadRunResultRecords,
+  RunResultRecordSchema,
+  validateLeaderboard,
+  validateRunResultRecord,
+  writeLeaderboard,
+  writeRunResultRecord,
+} from './runner/results.ts';
 export type { ScriptedRunResult } from './runner/scripted.ts';
 export {
   runScriptedCropYear,

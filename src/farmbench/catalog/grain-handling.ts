@@ -123,6 +123,7 @@ export function parseGrainHandlingCatalog(
   return catalog;
 }
 
+/** Checks whether a catalog value is a finite numeric range with valid bounds. */
 function isNumericRange(
   value: unknown,
 ): value is { readonly min: number; readonly max: number } {

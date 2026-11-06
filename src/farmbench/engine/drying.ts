@@ -18,6 +18,7 @@ export interface DryingEstimate {
 const PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR = 500;
 const PROVISIONAL_FUEL_GALLONS_PER_BU_PER_POINT = 0.02;
 
+/** Calculates the cost of drying grain from its current moisture level. */
 export function dryingCostCents(
   wetBushels: number,
   rateCentsPerBu: number,
@@ -33,6 +34,7 @@ export function dryingCostCents(
   return cost;
 }
 
+/** Returns the maximum moisture level that can be stored safely. */
 export function safeStorageMoisture(
   moisturePct: number,
   maxMoisturePct: number,
@@ -92,6 +94,7 @@ export function estimateDrying(
   };
 }
 
+/** Estimates grain lost to spoilage while held in a wet bin. */
 export function wetBinSpoilageBu(
   quantityBu: number,
   hours: number,
@@ -119,12 +122,14 @@ export function wetBinSpoilageBu(
   return Math.max(0, spoiled);
 }
 
+/** Rejects percentage values outside the supported range. */
 function assertPercentage(value: number, label: string): void {
   if (!Number.isFinite(value) || value < 0 || value > 100) {
     throw new RangeError(`${label} must be between 0 and 100`);
   }
 }
 
+/** Checks that a grain-drying rate is valid before it is applied. */
 function assertDryingRate(rateCentsPerBu: number): void {
   if (!Number.isSafeInteger(rateCentsPerBu) || rateCentsPerBu < 0) {
     throw new RangeError('drying rate must be non-negative whole cents');

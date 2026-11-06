@@ -10,6 +10,7 @@ export interface GameEvent {
   readonly affectedSystems: readonly string[];
 }
 
+/** Checks whether an event is currently active under its schedule and conditions. */
 export function isEventActive(
   events: readonly EventState[],
   eventId: string,

@@ -1,11 +1,17 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCli } from '../../src/farmbench/cli.ts';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
+import { scoreFarmRun } from '../../src/farmbench/engine/scoring.ts';
 import { finishRun } from '../../src/farmbench/persistence/run-manager.ts';
 import { openRunStore } from '../../src/farmbench/persistence/run-store.ts';
+import {
+  createRunResultRecord,
+  validateLeaderboard,
+  writeRunResultRecord,
+} from '../../src/farmbench/runner/results.ts';
 
 describe('CLI', () => {
   test('prints help and version', async () => {
@@ -62,9 +68,60 @@ describe('CLI', () => {
     expect(result.catalogHash).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  test('archives and verifies a scored run using its stored run ID', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'farmbench-verify-'));
+  test('exports a persisted season leaderboard as schema-valid JSON', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-leaderboard-'));
     try {
+      const run = await createRun({ seed: 'leaderboard-cli-test' });
+      await writeRunResultRecord(
+        dataDir,
+        createRunResultRecord(
+          {
+            seasonId: 'season-cli',
+            runId: 'run-cli',
+            provider: 'test',
+            modelKey: 'model',
+          },
+          scoreFarmRun(run.state, run.state, 'completed'),
+        ),
+      );
+
+      const output: string[] = [];
+      expect(
+        await runCli(
+          ['leaderboard', 'season-cli'],
+          (text) => output.push(text),
+          () => {},
+          { FARMBENCH_DATA_DIR: dataDir },
+        ),
+      ).toBe(0);
+      const leaderboard = validateLeaderboard(JSON.parse(output[0] ?? '{}'));
+      expect(leaderboard).toMatchObject({
+        schemaVersion: 1,
+        seasonId: 'season-cli',
+        entries: [{ provider: 'test', modelKey: 'model', runCount: 1 }],
+      });
+
+      const errors: string[] = [];
+      expect(
+        await runCli(
+          ['leaderboard'],
+          () => {},
+          (text) => errors.push(text),
+        ),
+      ).toBe(2);
+      expect(errors[0]).toContain('exactly one season ID');
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  test('archives and verifies a scored run using its stored run ID', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'farmbench-verify-'));
+    const dir = join(root, 'run');
+    const bundlePath = join(root, 'run.tar.gz');
+    const importedDir = join(root, 'imported');
+    try {
+      mkdirSync(dir);
       const run = await createRun({ seed: 'verify-run-test' });
       const store = openRunStore(join(dir, 'run.sqlite'));
       store.createRun(
@@ -77,6 +134,9 @@ describe('CLI', () => {
         },
         run.state,
       );
+      store.appendDayLog('non-default-run-id', 1, 'morning', 0, {
+        note: 'saved-before-finish',
+      });
       finishRun(store, 'non-default-run-id');
       store.close();
 
@@ -95,15 +155,74 @@ describe('CLI', () => {
 
       expect(
         await runCli(
+          ['replay', dir],
+          (text) => output.push(text),
+          () => {},
+        ),
+      ).toBe(0);
+      const replay = JSON.parse(output[1] ?? '{}');
+      expect(replay).toMatchObject({
+        kind: 'run_replay',
+        runId: 'non-default-run-id',
+        score: { outcome: 'completed' },
+        dayLogs: [
+          {
+            day: 1,
+            phase: 'morning',
+            payload: { note: 'saved-before-finish' },
+          },
+        ],
+        snapshots: [
+          {
+            tick: run.state.clock.ticks,
+            clock: run.state.clock,
+          },
+        ],
+      });
+      expect(replay.snapshots[0].stateHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(output[1]).not.toContain('verify-run-test');
+
+      expect(
+        await runCli(
           ['verify-run', dir],
           (text) => output.push(text),
           () => {},
         ),
       ).toBe(0);
-      expect(JSON.parse(output[1] ?? '{}')).toMatchObject({
+      expect(JSON.parse(output[2] ?? '{}')).toMatchObject({
         kind: 'verify_run',
         ok: true,
       });
+
+      expect(
+        await runCli(
+          ['export-run', dir, bundlePath],
+          (text) => output.push(text),
+          () => {},
+        ),
+      ).toBe(0);
+      expect(JSON.parse(output[3] ?? '{}')).toMatchObject({
+        kind: 'export_run',
+        runId: 'non-default-run-id',
+      });
+      expect(
+        await runCli(
+          ['import-run', bundlePath, importedDir],
+          (text) => output.push(text),
+          () => {},
+        ),
+      ).toBe(0);
+      expect(JSON.parse(output[4] ?? '{}')).toMatchObject({
+        kind: 'import_run',
+        runId: 'non-default-run-id',
+      });
+      expect(
+        await runCli(
+          ['verify-run', importedDir],
+          (text) => output.push(text),
+          () => {},
+        ),
+      ).toBe(0);
 
       writeFileSync(join(dir, 'unexpected.txt'), 'extra file');
       const errors: string[] = [];
@@ -116,7 +235,7 @@ describe('CLI', () => {
       ).toBe(1);
       expect(errors[0]).toContain('archive or state manifest');
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
     }
   });
 

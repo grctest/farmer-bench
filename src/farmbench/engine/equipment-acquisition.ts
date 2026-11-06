@@ -1,5 +1,6 @@
 import type { FarmState, MachineState } from './state/types.ts';
 
+/** Adds a purchased machine to farm assets and records its acquisition cost. */
 export function buyMachine(
   state: FarmState,
   machine: MachineState,
@@ -18,6 +19,7 @@ export function buyMachine(
   };
 }
 
+/** Removes a machine from farm assets and credits its resale proceeds. */
 export function sellMachine(
   state: FarmState,
   machineId: string,
@@ -37,6 +39,7 @@ export function sellMachine(
   };
 }
 
+/** Calculates the cost of leasing a machine for the requested term. */
 export function leaseMachineCostCents(
   monthlyLeaseCents: number,
   months: number,
@@ -44,6 +47,7 @@ export function leaseMachineCostCents(
   return monthlyLeaseCents * months;
 }
 
+/** Calculates the charge for hiring a contractor to complete farm work. */
 export function contractorHireCents(
   acres: number,
   rateCentsPerAcre: number,

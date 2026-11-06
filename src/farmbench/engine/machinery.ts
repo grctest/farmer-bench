@@ -68,6 +68,7 @@ export function repairMachine(
   };
 }
 
+/** Estimates machinery resale value after accounting for its current condition. */
 function resaleValueAtCondition(
   machine: MachineState,
   condition: number,

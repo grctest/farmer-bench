@@ -1,3 +1,4 @@
+/** Calculates the financial penalty for unresolved compliance failures. */
 export function compliancePenaltyCents(
   daysLate: number,
   dailyPenaltyCents: number,
@@ -6,6 +7,7 @@ export function compliancePenaltyCents(
   return Math.min(capCents, Math.max(0, daysLate) * dailyPenaltyCents);
 }
 
+/** Checks whether the required filing was completed by its deadline. */
 export function filingDeadlineMet(filedDay: number, dueDay: number): boolean {
   return filedDay <= dueDay;
 }

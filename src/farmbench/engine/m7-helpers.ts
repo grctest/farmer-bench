@@ -1,3 +1,4 @@
+/** Returns the contractor charge rate used for the requested operation. */
 export function contractorRate(
   baseCents: number,
   remainingCapacityPct: number,
@@ -10,10 +11,12 @@ export function contractorRate(
   return Math.min(baseCents * 2.5, Math.round(rate));
 }
 
+/** Applies grain grade adjustments to the reference sale price. */
 export function gradePrice(baseCents: number, discountCents: number): number {
   return Math.max(0, baseCents - discountCents);
 }
 
+/** Calculates the cost of drying grain at the configured rate. */
 export function dryerCostCents(
   bushels: number,
   rateCentsPerBu: number,
@@ -21,6 +24,7 @@ export function dryerCostCents(
   return Math.max(0, Math.round(bushels * rateCentsPerBu));
 }
 
+/** Estimates the quantity of grain spoiled in storage. */
 export function binSpoilage(
   quantity: number,
   days: number,
@@ -29,6 +33,7 @@ export function binSpoilage(
   return Math.max(0, Math.round(quantity * (1 - (1 - ratePerDay) ** days)));
 }
 
+/** Calculates the reduction from market value applied to a machine resale. */
 export function resaleHaircutCents(
   valueCents: number,
   haircutRate: number,
@@ -36,6 +41,7 @@ export function resaleHaircutCents(
   return Math.max(0, Math.round(valueCents * (1 - haircutRate)));
 }
 
+/** Calculates the cash reserve needed for expected equipment upkeep. */
 export function upkeepReserveCents(
   assetValueCents: number,
   rate: number,
@@ -43,6 +49,7 @@ export function upkeepReserveCents(
   return Math.max(0, Math.round(assetValueCents * rate));
 }
 
+/** Checks whether a paused work order is eligible to resume. */
 export function canResumePausedOrder(windowOpen: boolean): boolean {
   return windowOpen;
 }

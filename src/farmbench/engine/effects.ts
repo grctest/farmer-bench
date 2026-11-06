@@ -195,6 +195,7 @@ export function hashEffects(effects: readonly Effect[]): string {
   return canonicalHash(effects);
 }
 
+/** Reads a scalar property from the requested state path. */
 function readScalar(state: FarmState, target: ScalarTarget): number {
   switch (target.kind) {
     case 'finance':
@@ -224,6 +225,7 @@ function readScalar(state: FarmState, target: ScalarTarget): number {
   }
 }
 
+/** Updates a scalar state property while preserving its declared value type. */
 function applyScalar(
   state: FarmState,
   target: ScalarTarget,
@@ -273,6 +275,7 @@ function applyScalar(
   }
 }
 
+/** Checks that a scalar state value matches the expected type and constraints. */
 function validateScalar(target: ScalarTarget, value: number): void {
   if (!Number.isSafeInteger(value)) {
     throw new TypeError('effect scalar must be a safe integer');
@@ -289,6 +292,7 @@ function validateScalar(target: ScalarTarget, value: number): void {
   }
 }
 
+/** Resolves the requested machine from farm state or reports that it is unavailable. */
 function readMachine(state: FarmState, machineId: string): MachineState {
   const machine = state.machinery.machines.find(
     (candidate) => candidate.machineId === machineId,
@@ -299,6 +303,7 @@ function readMachine(state: FarmState, machineId: string): MachineState {
   return machine;
 }
 
+/** Reads inventory quantities for the requested item from farm state. */
 function readInventory(state: FarmState, lotId: string): InventoryLotState {
   const lot = state.inventory.find((candidate) => candidate.id === lotId);
   if (lot === undefined) {
@@ -307,6 +312,7 @@ function readInventory(state: FarmState, lotId: string): InventoryLotState {
   return lot;
 }
 
+/** Resolves the requested farm structure from state. */
 function readStructure(state: FarmState, structureId: string): StructureState {
   const structure = state.structures.find(
     (candidate) => candidate.id === structureId,

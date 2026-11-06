@@ -6,6 +6,7 @@ import {
 import { pauseWorkOrder } from './scheduler/work-orders.ts';
 import type { TickSystem } from './tick.ts';
 
+/** Creates the system that applies machine wear and breakdowns to active work. */
 export function createMachinerySystem(): TickSystem {
   return {
     name: 'machinery',

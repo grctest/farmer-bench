@@ -1,3 +1,4 @@
+/** Checks whether accumulated waste is due for collection. */
 export function wasteCollectionDue(
   day: number,
   collectionDay: number,
@@ -5,6 +6,7 @@ export function wasteCollectionDue(
   return day === collectionDay;
 }
 
+/** Calculates the penalty charged for a reportable spill. */
 export function spillPenaltyCents(
   spillSize: number,
   basePenaltyCents: number,

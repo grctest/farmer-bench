@@ -36,6 +36,7 @@ export const PHASE_CODES: Readonly<Record<string, string>> = {
   night: 'N',
 };
 
+/** Checks whether a tool's phase declaration includes the current phase. */
 export function isToolAvailableInPhase(
   tool: ToolDefinition,
   phase: string,
@@ -46,17 +47,20 @@ export function isToolAvailableInPhase(
   );
 }
 
+/** Coerces object-like tool arguments to a record, defaulting other values to empty. */
 export function asRecord(args: unknown): Record<string, unknown> {
   return args !== null && typeof args === 'object'
     ? (args as Record<string, unknown>)
     : {};
 }
 
+/** Reads a string argument, returning an empty string when it is absent or invalid. */
 export function stringArg(args: Record<string, unknown>, key: string): string {
   const value = args[key];
   return typeof value === 'string' ? value : '';
 }
 
+/** Returns the first non-empty string argument among the requested keys. */
 export function stringArgAny(
   args: Record<string, unknown>,
   ...keys: string[]
@@ -70,6 +74,7 @@ export function stringArgAny(
   return '';
 }
 
+/** Reads a finite numeric argument, using the fallback for missing or invalid values. */
 export function numberArg(
   args: Record<string, unknown>,
   key: string,
