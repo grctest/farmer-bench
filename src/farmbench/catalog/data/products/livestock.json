@@ -15,6 +15,19 @@
       }
     },
     {
+      "id": "honey_extracted",
+      "name": "Raw Extracted Honey",
+      "category": "livestock",
+      "base_price": { "amount_cents": 500, "unit": "lb" },
+      "price_index": null,
+      "supplier_id": null,
+      "notes": "Storable at ambient temperature when kept dry; no grade degradation is modeled.",
+      "provenance": {
+        "source": "User-provided benchmark: $5.00/lb, local raw honey wholesale range $4.50-$7.00/lb",
+        "confidence": "medium"
+      }
+    },
+    {
       "id": "hatchery-chick",
       "name": "Hatchery chick",
       "category": "livestock",

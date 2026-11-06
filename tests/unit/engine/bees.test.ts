@@ -1,9 +1,14 @@
 import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
+  createApiarySystem,
   effectiveHives,
   forageWeatherFactor,
   pollinationFactor,
 } from '../../../src/farmbench/engine/bees.ts';
+import { PHASES } from '../../../src/farmbench/engine/clock.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
 describe('pollination', () => {
   test('counts each colony once, scaled by health', () => {
@@ -21,6 +26,20 @@ describe('pollination', () => {
         },
       ]),
     ).toBe(0.8);
+    expect(
+      effectiveHives([
+        {
+          colony: {
+            id: 'B-dead',
+            healthPct: 100,
+            population: 0,
+            honeyKg: 0,
+            miteLevel: 0,
+          },
+          valueCents: 0,
+        },
+      ]),
+    ).toBe(0);
   });
 
   test('applies crop-specific coverage and sensitivity bounds', () => {
@@ -55,5 +74,299 @@ describe('pollination', () => {
     expect(forageWeatherFactor(0)).toBe(1);
     expect(forageWeatherFactor(0.1)).toBe(0);
     expect(() => forageWeatherFactor(-1)).toThrow(RangeError);
+  });
+
+  test('keeps seasonal honey production in the supplied per-hive range', async () => {
+    const catalog = await loadCatalogBundle();
+    const initial = buildStartingState(catalog);
+    let state = {
+      ...initial,
+      apiary: [
+        {
+          colony: {
+            id: 'B-001',
+            healthPct: 80,
+            population: 20_000,
+            honeyKg: 0,
+            miteLevel: 0.1,
+          },
+          valueCents: 25_000,
+        },
+      ],
+    };
+    const apiarySystem = createApiarySystem({
+      ...catalog.apiary,
+      colony: {
+        ...catalog.apiary.colony,
+        annual_queen_failure_probability: 0,
+      },
+    });
+    for (let day = 1; day <= 240; day += 1) {
+      for (let phaseIndex = 0; phaseIndex < PHASES.length; phaseIndex += 1) {
+        const phase = PHASES[phaseIndex];
+        if (phase === undefined) throw new Error('test phase is missing');
+        state = apiarySystem.run(state, {
+          completedClock: {
+            yearIndex: 0,
+            day,
+            phase,
+            ticks: (day - 1) * PHASES.length + phaseIndex,
+          },
+          seed: 'honey-season-baseline',
+        });
+      }
+    }
+
+    const honeyKg = state.apiary[0]?.colony.honeyKg ?? 0;
+    const pounds = honeyKg * 2.2046226218487757;
+    expect(pounds).toBeGreaterThanOrEqual(30);
+    expect(pounds).toBeLessThanOrEqual(60);
+  });
+
+  test('winter feed is consumed and a sustained shortfall harms colony viability', async () => {
+    const catalog = await loadCatalogBundle();
+    const initial = buildStartingState(catalog);
+    const apiarySystem = createApiarySystem(catalog.apiary);
+    const colony = {
+      id: 'B-001',
+      healthPct: 80,
+      population: 20_000,
+      honeyKg: 0,
+      miteLevel: 0.1,
+    };
+    const fedState = {
+      ...initial,
+      apiary: [
+        {
+          colony,
+          valueCents: 26_800,
+          syrupReserveKg: 15,
+          syrupReserveValueCents: 1_800,
+        },
+      ],
+    };
+    const fed = apiarySystem.run(fedState, {
+      completedClock: {
+        yearIndex: 0,
+        day: 241,
+        phase: 'morning',
+        ticks: 960,
+      },
+      seed: 'winter-feed',
+    });
+    expect(fed.apiary[0]?.syrupReserveKg).toBeLessThan(15);
+    expect(
+      fed.ledger.accounts.find((account) => account.accountId === 'feed')
+        ?.debitsCents,
+    ).toBeGreaterThan(0);
+
+    const honeyState = {
+      ...initial,
+      apiary: [
+        {
+          colony: { ...colony, honeyKg: 15 },
+          valueCents: 20_000,
+        },
+      ],
+    };
+    const honeyFed = apiarySystem.run(honeyState, {
+      completedClock: {
+        yearIndex: 0,
+        day: 241,
+        phase: 'morning',
+        ticks: 960,
+      },
+      seed: 'winter-honey',
+    });
+    expect(honeyFed.apiary[0]?.colony.honeyKg).toBeLessThan(15);
+    expect(honeyFed.apiary[0]?.winterFeedDeficitKg).toBe(0);
+
+    const underfedState = {
+      ...initial,
+      apiary: [
+        {
+          colony,
+          valueCents: 25_000,
+          winterFeedDeficitKg: 15,
+        },
+      ],
+    };
+    const underfed = apiarySystem.run(underfedState, {
+      completedClock: {
+        yearIndex: 1,
+        day: 60,
+        phase: 'night',
+        ticks: 1_439,
+      },
+      seed: 'winter-shortfall',
+    });
+    expect(underfed.apiary[0]?.colony.healthPct).toBeLessThan(81);
+    expect(underfed.apiary[0]?.colony.population).toBeLessThan(20_000);
+    expect(underfed.apiary[0]?.winterFeedDeficitKg).toBe(0);
+  });
+
+  test('mite treatment applies the 48-hour knockdown and completes its efficacy cycle', async () => {
+    const catalog = await loadCatalogBundle();
+    const initial = buildStartingState(catalog);
+    const startTick = 99 * PHASES.length;
+    const apiarySystem = createApiarySystem(catalog.apiary);
+    let state: FarmState = {
+      ...initial,
+      apiary: [
+        {
+          colony: {
+            id: 'B-001',
+            healthPct: 100,
+            population: 20_000,
+            honeyKg: 0,
+            miteLevel: 0.4,
+          },
+          valueCents: 25_000,
+          miteTreatment: {
+            startedAtTick: startTick,
+            startingMiteLevel: 0.4,
+            accumulatedMiteGrowth: 0,
+            immediateKnockdownApplied: false,
+          },
+          honeyWithdrawalUntilTick:
+            startTick +
+            (catalog.apiary.colony.mite_treatment_days +
+              catalog.apiary.colony.mite_post_treatment_withdrawal_days) *
+              PHASES.length,
+        },
+      ],
+    };
+    let miteLevelAt48Hours = 0;
+    const cycleTicks =
+      catalog.apiary.colony.mite_treatment_days * PHASES.length;
+    for (let elapsedTicks = 1; elapsedTicks <= cycleTicks; elapsedTicks += 1) {
+      const ticks = startTick + elapsedTicks;
+      const day = Math.floor((ticks - 1) / PHASES.length) + 1;
+      const phase = PHASES[(ticks - 1) % PHASES.length];
+      if (phase === undefined) throw new Error('test phase is missing');
+      state = apiarySystem.run(state, {
+        completedClock: { yearIndex: 0, day, phase, ticks },
+        seed: 'mite-treatment-cycle',
+      });
+      if (elapsedTicks === 2 * PHASES.length) {
+        miteLevelAt48Hours = state.apiary[0]?.colony.miteLevel ?? 1;
+      }
+    }
+
+    const completed = state.apiary[0];
+    expect(miteLevelAt48Hours).toBeCloseTo(
+      0.4 * (1 - catalog.apiary.colony.mite_immediate_efficacy),
+    );
+    expect(completed?.colony.miteLevel).toBeCloseTo(
+      0.4 * (1 - catalog.apiary.colony.mite_cumulative_efficacy),
+    );
+    expect(completed?.miteTreatment).toBeUndefined();
+  });
+
+  test('queen failure is seeded, queenless colonies decline, and requeening recovers', async () => {
+    const catalog = await loadCatalogBundle();
+    const initial = buildStartingState(catalog);
+    const apiaryEntry = {
+      colony: {
+        id: 'B-001',
+        healthPct: 100,
+        population: 20_000,
+        honeyKg: 0,
+        miteLevel: 0.1,
+      },
+      valueCents: 25_000,
+      queenStatus: 'queenright' as const,
+    };
+    const guaranteedFailureSystem = createApiarySystem({
+      ...catalog.apiary,
+      colony: {
+        ...catalog.apiary.colony,
+        annual_queen_failure_probability: 1,
+      },
+    });
+    const failed = guaranteedFailureSystem.run(
+      { ...initial, apiary: [apiaryEntry] },
+      {
+        completedClock: {
+          yearIndex: 0,
+          day: 1,
+          phase: 'morning',
+          ticks: 1,
+        },
+        seed: 'queen-failure',
+      },
+    );
+    expect(failed.apiary[0]?.queenStatus).toBe('queenless');
+
+    const startTick = 99 * PHASES.length;
+    const apiarySystem = createApiarySystem(catalog.apiary);
+    let queenlessState: FarmState = {
+      ...initial,
+      apiary: [
+        {
+          colony: apiaryEntry.colony,
+          valueCents: apiaryEntry.valueCents,
+          queenStatus: 'queenless',
+        },
+      ],
+    };
+    for (
+      let elapsedTicks = 1;
+      elapsedTicks <= 7 * PHASES.length;
+      elapsedTicks += 1
+    ) {
+      const ticks = startTick + elapsedTicks;
+      const day = Math.floor((ticks - 1) / PHASES.length) + 1;
+      const phase = PHASES[(ticks - 1) % PHASES.length];
+      if (phase === undefined) throw new Error('test phase is missing');
+      queenlessState = apiarySystem.run(queenlessState, {
+        completedClock: { yearIndex: 0, day, phase, ticks },
+        seed: 'queenless-decline',
+      });
+    }
+    expect(queenlessState.apiary[0]?.colony.population).toBeLessThan(19_000);
+    expect(queenlessState.apiary[0]?.colony.population).toBeGreaterThan(18_000);
+    expect(queenlessState.apiary[0]?.colony.honeyKg).toBe(0);
+
+    let recoveringState: FarmState = {
+      ...initial,
+      apiary: [
+        {
+          colony: { ...apiaryEntry.colony, population: 18_500 },
+          valueCents: apiaryEntry.valueCents,
+          queenStatus: 'recovering',
+          requeenUntilTick:
+            startTick +
+            catalog.apiary.colony.requeening_recovery_days * PHASES.length,
+          queenPopulationRecoveryCap: catalog.apiary.colony.starting_population,
+        },
+      ],
+    };
+    const recoveryTicks =
+      catalog.apiary.colony.requeening_recovery_days * PHASES.length;
+    let populationAtRecovery = 0;
+    for (
+      let elapsedTicks = 1;
+      elapsedTicks <= recoveryTicks + 7 * PHASES.length;
+      elapsedTicks += 1
+    ) {
+      const ticks = startTick + elapsedTicks;
+      const day = Math.floor((ticks - 1) / PHASES.length) + 1;
+      const phase = PHASES[(ticks - 1) % PHASES.length];
+      if (phase === undefined) throw new Error('test phase is missing');
+      recoveringState = apiarySystem.run(recoveringState, {
+        completedClock: { yearIndex: 0, day, phase, ticks },
+        seed: 'queen-recovery',
+      });
+      if (elapsedTicks === recoveryTicks) {
+        populationAtRecovery =
+          recoveringState.apiary[0]?.colony.population ?? 0;
+      }
+    }
+    expect(recoveringState.apiary[0]?.queenStatus).toBe('queenright');
+    expect(recoveringState.apiary[0]?.requeenUntilTick).toBeUndefined();
+    expect(populationAtRecovery).toBeLessThan(18_500);
+    expect(recoveringState.apiary[0]?.colony.population).toBe(20_000);
+    expect(recoveringState.apiary[0]?.queenPopulationRecoveryCap).toBe(20_000);
   });
 });

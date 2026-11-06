@@ -572,16 +572,50 @@ function assertLivestock(state: FarmState): void {
       throw new TypeError(`herd ${herd.id} health must be between 0 and 100`);
     }
   }
-  for (const { colony } of state.apiary) {
+  for (const apiary of state.apiary) {
+    const { colony } = apiary;
     if (
       !Number.isFinite(colony.healthPct) ||
       colony.healthPct < 0 ||
       colony.healthPct > 100 ||
+      !Number.isFinite(colony.population) ||
+      colony.population < 0 ||
       !Number.isFinite(colony.miteLevel) ||
       colony.miteLevel < 0 ||
       colony.miteLevel > 1 ||
       !Number.isFinite(colony.honeyKg) ||
-      colony.honeyKg < 0
+      colony.honeyKg < 0 ||
+      !Number.isFinite(apiary.syrupReserveKg ?? 0) ||
+      (apiary.syrupReserveKg ?? 0) < 0 ||
+      !Number.isSafeInteger(apiary.syrupReserveValueCents ?? 0) ||
+      (apiary.syrupReserveValueCents ?? 0) < 0 ||
+      !Number.isFinite(apiary.winterFeedDeficitKg ?? 0) ||
+      (apiary.winterFeedDeficitKg ?? 0) < 0 ||
+      (apiary.queenStatus !== undefined &&
+        !['queenright', 'queenless', 'recovering'].includes(
+          apiary.queenStatus,
+        )) ||
+      (apiary.requeenUntilTick !== undefined &&
+        (!Number.isSafeInteger(apiary.requeenUntilTick) ||
+          apiary.requeenUntilTick < 0)) ||
+      (apiary.queenPopulationRecoveryCap !== undefined &&
+        (!Number.isSafeInteger(apiary.queenPopulationRecoveryCap) ||
+          apiary.queenPopulationRecoveryCap < 0)) ||
+      (apiary.queenStatus === 'recovering') !==
+        (apiary.requeenUntilTick !== undefined) ||
+      (colony.chemicalResidueViolation !== undefined &&
+        typeof colony.chemicalResidueViolation !== 'boolean') ||
+      (apiary.honeyWithdrawalUntilTick !== undefined &&
+        (!Number.isSafeInteger(apiary.honeyWithdrawalUntilTick) ||
+          apiary.honeyWithdrawalUntilTick < 0)) ||
+      (apiary.miteTreatment !== undefined &&
+        (!Number.isSafeInteger(apiary.miteTreatment.startedAtTick) ||
+          apiary.miteTreatment.startedAtTick < 0 ||
+          !Number.isFinite(apiary.miteTreatment.startingMiteLevel) ||
+          apiary.miteTreatment.startingMiteLevel < 0 ||
+          apiary.miteTreatment.startingMiteLevel > 1 ||
+          !Number.isFinite(apiary.miteTreatment.accumulatedMiteGrowth) ||
+          apiary.miteTreatment.accumulatedMiteGrowth < 0))
     ) {
       throw new TypeError(`colony ${colony.id} has invalid condition`);
     }

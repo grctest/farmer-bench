@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "seed": "farmbench-noop-golden-v1",
-  "catalogHash": "314382b169c822eea0324501e85668d1b145b6190327b6abcb522ca7214ea26d",
+  "catalogHash": "edc407496abc39351e9dfd5cd72fd6c58c9345d10163a84ec49981bd1a802f10",
   "initialStateHash": "3f59ccfde5177b95176ba635ee513221b73119a24a14a1b9c1cde66a107ed9a7",
   "finalClock": {
     "yearIndex": 1,

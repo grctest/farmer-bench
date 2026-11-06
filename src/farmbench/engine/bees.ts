@@ -1,20 +1,41 @@
+import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { post } from './ledger.ts';
+import { dailyWeather } from './weather.ts';
+
 export interface ColonyState {
   readonly id: string;
   readonly healthPct: number;
   readonly population: number;
   readonly honeyKg: number;
   readonly miteLevel: number;
+  readonly chemicalResidueViolation?: boolean;
+}
+
+export interface MiteTreatmentState {
+  readonly startedAtTick: number;
+  readonly startingMiteLevel: number;
+  readonly accumulatedMiteGrowth: number;
+  readonly immediateKnockdownApplied: boolean;
 }
 
 export interface ApiaryState {
   readonly colony: ColonyState;
   readonly valueCents: number;
+  readonly queenStatus?: 'queenright' | 'queenless' | 'recovering';
+  readonly requeenUntilTick?: number;
+  readonly queenPopulationRecoveryCap?: number;
+  readonly syrupReserveKg?: number;
+  readonly syrupReserveValueCents?: number;
+  readonly winterFeedDeficitKg?: number;
+  readonly miteTreatment?: MiteTreatmentState;
+  readonly honeyWithdrawalUntilTick?: number;
 }
 
 export interface BeeUpdate {
   readonly nectarFlow: number;
   readonly miteGrowth: number;
   readonly mortalityRate: number;
+  readonly forageWeather?: number;
 }
 
 /** Advances a colony by one day. */
@@ -26,15 +47,22 @@ export function updateColony(
     0,
     Math.round(colony.population * (1 - update.mortalityRate)),
   );
-  const honeyKg = colony.honeyKg + update.nectarFlow * (population / 10000);
+  const honeyKg =
+    colony.honeyKg +
+    update.nectarFlow *
+      (population / 10000) *
+      (colony.healthPct / 100) *
+      (update.forageWeather ?? 1);
   const miteLevel = Math.min(
     1,
     colony.miteLevel + update.miteGrowth * (1 - colony.healthPct / 100),
   );
   const healthPct =
-    miteLevel > 0.5
-      ? Math.max(0, colony.healthPct - 5)
-      : Math.min(100, colony.healthPct + 1);
+    population <= 0
+      ? 0
+      : miteLevel > 0.5
+        ? Math.max(0, colony.healthPct - 5)
+        : Math.min(100, colony.healthPct + 1);
   return { ...colony, population, honeyKg, miteLevel, healthPct };
 }
 
@@ -105,38 +133,226 @@ export function forageWeatherFactor(precipMm: number): number {
 }
 
 export function effectiveHives(apiary: readonly ApiaryState[]): number {
-  return apiary.reduce((total, a) => total + a.colony.healthPct / 100, 0);
+  return apiary.reduce(
+    (total, a) =>
+      total + (a.colony.population > 0 ? a.colony.healthPct / 100 : 0),
+    0,
+  );
 }
 
 export function createApiarySystem(
   catalog: import('../catalog/schemas.ts').ApiaryCatalog,
 ): import('./tick.ts').TickSystem {
   const rules = catalog.colony;
+  const nectarSeasonDays =
+    rules.nectar_season_end_day >= rules.nectar_season_start_day
+      ? rules.nectar_season_end_day - rules.nectar_season_start_day + 1
+      : 365 - rules.nectar_season_start_day + rules.nectar_season_end_day + 1;
+  const winterPhaseCount = Math.max(1, (365 - nectarSeasonDays) * 4);
   return {
     name: 'apiary',
     run: (state, context) => {
       const day = context.completedClock.day;
+      const seed =
+        typeof context.seed === 'string' ? context.seed : 'farmbench';
+      const forageWeather = forageWeatherFactor(
+        dailyWeather(seed, day).precipMm,
+      );
+      const completedClock = context.completedClock;
       const inNectarSeason =
         day >= rules.nectar_season_start_day &&
         day <= rules.nectar_season_end_day;
-      return {
-        ...state,
-        apiary: state.apiary.map((apiary) => {
-          const colony = updateColony(apiary.colony, {
-            nectarFlow: inNectarSeason ? rules.daily_nectar_flow_kg / 4 : 0,
-            miteGrowth: rules.daily_mite_growth / 4,
-            mortalityRate: rules.daily_mortality_rate / 4,
-          });
-          return {
-            colony,
-            valueCents: Math.round(
+      let feedExpenseCents = 0;
+      const apiary = state.apiary.map((entry) => {
+        const {
+          miteTreatment: currentMiteTreatment,
+          queenStatus: currentQueenStatus,
+          requeenUntilTick: currentRequeenUntilTick,
+          queenPopulationRecoveryCap: currentPopulationRecoveryCap,
+          ...entryWithoutLifecycle
+        } = entry;
+        let queenStatus = currentQueenStatus ?? 'queenright';
+        let requeenUntilTick = currentRequeenUntilTick;
+        const queenPopulationRecoveryCap = currentPopulationRecoveryCap;
+        if (
+          queenStatus === 'recovering' &&
+          requeenUntilTick !== undefined &&
+          completedClock.ticks >= requeenUntilTick
+        ) {
+          queenStatus = 'queenright';
+          requeenUntilTick = undefined;
+        }
+        if (
+          queenStatus === 'queenright' &&
+          completedClock.day === 1 &&
+          completedClock.phase === 'morning' &&
+          uniform(
+            seed,
+            'apiary',
+            completedClock.day,
+            rngPhaseCoordinate(
+              completedClock.yearIndex,
+              'queen_failure',
+              'colony',
+              entry.colony.id,
+            ),
+            0,
+          ) < rules.annual_queen_failure_probability
+        ) {
+          queenStatus = 'queenless';
+          requeenUntilTick = undefined;
+        }
+        const queenlessMortalityRate =
+          1 - (1 - rules.queenless_population_loss_per_week) ** (1 / (7 * 4));
+        let colony = updateColony(entry.colony, {
+          nectarFlow:
+            inNectarSeason && queenStatus === 'queenright'
+              ? rules.daily_nectar_flow_kg / 4
+              : 0,
+          miteGrowth: rules.daily_mite_growth / 4,
+          mortalityRate:
+            queenStatus === 'queenless'
+              ? queenlessMortalityRate
+              : rules.daily_mortality_rate / 4,
+          forageWeather,
+        });
+        if (
+          queenStatus === 'queenright' &&
+          queenPopulationRecoveryCap !== undefined &&
+          colony.population < queenPopulationRecoveryCap
+        ) {
+          const perTickRecovery =
+            (1 + rules.queen_population_recovery_rate_per_day) ** (1 / 4) - 1;
+          colony = {
+            ...colony,
+            population: Math.min(
+              queenPopulationRecoveryCap,
+              Math.round(colony.population * (1 + perTickRecovery)),
+            ),
+          };
+        }
+        let miteTreatment = currentMiteTreatment;
+        if (miteTreatment !== undefined) {
+          const accumulatedMiteGrowth =
+            miteTreatment.accumulatedMiteGrowth +
+            Math.max(0, colony.miteLevel - entry.colony.miteLevel);
+          const elapsedTicks =
+            context.completedClock.ticks - miteTreatment.startedAtTick;
+          let immediateKnockdownApplied =
+            miteTreatment.immediateKnockdownApplied;
+          let miteLevel = colony.miteLevel;
+          if (!immediateKnockdownApplied && elapsedTicks >= 2 * 4) {
+            miteLevel =
+              miteTreatment.startingMiteLevel *
+                (1 - rules.mite_immediate_efficacy) +
+              accumulatedMiteGrowth;
+            immediateKnockdownApplied = true;
+          }
+          if (elapsedTicks >= rules.mite_treatment_days * 4) {
+            miteLevel =
+              miteTreatment.startingMiteLevel *
+                (1 - rules.mite_cumulative_efficacy) +
+              accumulatedMiteGrowth;
+            miteTreatment = undefined;
+          } else {
+            miteTreatment = {
+              ...miteTreatment,
+              accumulatedMiteGrowth,
+              immediateKnockdownApplied,
+            };
+          }
+          colony = {
+            ...colony,
+            miteLevel: Math.max(0, Math.min(1, miteLevel)),
+          };
+        }
+        let syrupReserveKg = entry.syrupReserveKg ?? 0;
+        let syrupReserveValueCents = entry.syrupReserveValueCents ?? 0;
+        let winterFeedDeficitKg = entry.winterFeedDeficitKg ?? 0;
+        if (!inNectarSeason) {
+          const rationKg = rules.winter_feed_target_kg / winterPhaseCount;
+          const honeyConsumedKg = Math.min(colony.honeyKg, rationKg);
+          colony = {
+            ...colony,
+            honeyKg: colony.honeyKg - honeyConsumedKg,
+          };
+          const syrupConsumedKg = Math.min(
+            syrupReserveKg,
+            rationKg - honeyConsumedKg,
+          );
+          const syrupValueConsumedCents =
+            syrupConsumedKg >= syrupReserveKg
+              ? syrupReserveValueCents
+              : Math.min(
+                  syrupReserveValueCents,
+                  Math.round(
+                    (syrupReserveValueCents * syrupConsumedKg) / syrupReserveKg,
+                  ),
+                );
+          syrupReserveKg -= syrupConsumedKg;
+          syrupReserveValueCents -= syrupValueConsumedCents;
+          feedExpenseCents += syrupValueConsumedCents;
+          winterFeedDeficitKg += rationKg - honeyConsumedKg - syrupConsumedKg;
+        }
+
+        if (
+          day === rules.nectar_season_start_day &&
+          context.completedClock.phase === 'night'
+        ) {
+          const shortfallKg = Math.min(
+            rules.winter_feed_target_kg,
+            winterFeedDeficitKg,
+          );
+          const populationLossFraction =
+            rules.winter_feed_target_kg > 0
+              ? (0.25 * shortfallKg) / rules.winter_feed_target_kg
+              : 0;
+          colony = {
+            ...colony,
+            healthPct: Math.max(0, colony.healthPct - shortfallKg),
+            population: Math.round(
+              colony.population * (1 - populationLossFraction),
+            ),
+          };
+          winterFeedDeficitKg = 0;
+        }
+
+        return {
+          ...entryWithoutLifecycle,
+          colony,
+          queenStatus,
+          ...(requeenUntilTick === undefined ? {} : { requeenUntilTick }),
+          ...(queenPopulationRecoveryCap === undefined
+            ? {}
+            : { queenPopulationRecoveryCap }),
+          syrupReserveKg,
+          syrupReserveValueCents,
+          winterFeedDeficitKg,
+          ...(miteTreatment === undefined ? {} : { miteTreatment }),
+          valueCents:
+            Math.round(
               rules.hive_value_cents *
                 (colony.population / rules.starting_population) *
                 (colony.healthPct / 100),
-            ),
-          };
-        }),
-      };
+            ) + syrupReserveValueCents,
+        };
+      });
+      const ledger =
+        feedExpenseCents > 0
+          ? post(state.ledger, context.completedClock, 'Bee winter feed', [
+              {
+                accountId: 'feed',
+                direction: 'debit',
+                amountCents: feedExpenseCents,
+              },
+              {
+                accountId: 'apiary',
+                direction: 'credit',
+                amountCents: feedExpenseCents,
+              },
+            ])
+          : state.ledger;
+      return { ...state, apiary, ledger };
     },
   };
 }

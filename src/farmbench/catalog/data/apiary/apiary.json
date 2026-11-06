@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "supplies": [
-    { "id": "sugar-syrup", "name": "Sugar syrup", "unit": "L" },
+    { "id": "sugar-syrup", "name": "Sugar syrup", "unit": "kg" },
     { "id": "mite-treatment", "name": "Mite treatment", "unit": "dose" }
   ],
   "colony": {
@@ -15,7 +15,16 @@
     "nectar_season_end_day": 240,
     "daily_nectar_flow_kg": 0.08,
     "daily_mite_growth": 0.001,
-    "daily_mortality_rate": 0.0005
+    "daily_mortality_rate": 0.0005,
+    "winter_feed_target_kg": 15,
+    "mite_treatment_days": 42,
+    "mite_post_treatment_withdrawal_days": 14,
+    "mite_immediate_efficacy": 0.83,
+    "mite_cumulative_efficacy": 0.92,
+    "annual_queen_failure_probability": 0.175,
+    "queenless_population_loss_per_week": 0.075,
+    "requeening_recovery_days": 25,
+    "queen_population_recovery_rate_per_day": 0.02
   },
   "provenance": { "source": "estimate", "confidence": "low" }
 }

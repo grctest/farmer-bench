@@ -106,7 +106,7 @@
       "housing": "apiary",
       "feed": ["sugar-syrup"],
       "cycle": "seasonal",
-      "products": ["honey", "pollination"],
+      "products": ["honey_extracted", "pollination"],
       "daily_feed_kg_per_head": 0,
       "daily_water_l_per_head": 0,
       "daily_product_units_per_head": 0,

@@ -19,7 +19,7 @@ Bees are the specialty system that **feeds back into the main crop loop**: polli
 | `forage_index` | Derived per tick from weather + bloom calendar (02 §7) |
 | `pollination_contracts[]` | Partner field/outside farm, fee, bloom window |
 
-Tools: `manage_hives` (inspect, feed, requeen, split, mite treatment), `get_herd_status(species=bees)`, `collect_products` for honey, contracts via market tools.
+Tools: `manage_bees` (inspect, establish, split, feed syrup, treat mites, requeen from inventory, Evening honey harvest), contracts via market tools.
 
 **Placement and site:** `hive_location` and an effective **forage radius** (roughly 1–3 km) matter, not just hive count. Hives placed next to the agent's blooming canola/sunflowers (and potatoes) forage better than hives at the yard; hives next to a neighbour's sprayed field carry drift risk. A **water source** and summer shade are real site requirements; winter windbreak improves survival. This turns "buy more hives" into a placement decision.
 
@@ -80,9 +80,9 @@ Rent hives to neighboring farms during bloom windows for fixed fees (market tool
 
 ## 4. Honey (seasonal batch revenue)
 
-- Flow quality from forage weather; extraction costs labor/time.
-- Spot price with seasonal firmness (summer/fall flow) — 07-markets.
-- Storage-friendly (slow spoilage) — a natural carry candidate alongside grain.
+- Active colonies produce about 30–60 lb of honey per season, adjusted by population, health, and the provisional rain-only forage factor.
+- Raw extracted honey uses the user-provided $5.00/lb baseline (wholesale range $4.50–$7.00/lb). Evening harvest posts whole-pound inventory lots; the existing `sell_product` tool sells them at the catalog price.
+- Dry, ambient storage has no modeled grade degradation or spoilage. Extraction labor and seasonal auction price variation remain unmodeled.
 
 ---
 
@@ -121,6 +121,26 @@ Rent hives to neighboring farms during bloom windows for fixed fees (market tool
 ### Implemented pollination slice
 
 The engine applies the canonical coverage and crop-sensitivity formula once per flowering day. Each apiary entry represents one hive, effective hive count is scaled by colony health, and a field's rain-free day currently has forage weather 1 while a rainy day has forage weather 0. This forage proxy is provisional: bloom temperature, wind, placement, and drift are not modeled. Pollination is recorded separately from the six bounded quality categories and scales daily yield growth once, subject to the existing yield-potential cap.
+
+### Implemented honey slice
+
+The seasonal apiary system accumulates honey from colony population and health on rain-free days. The Evening `manage_bees(action=harvest)` action converts whole-pound quantities into inventory at the catalog's $5/lb mark; `sell_product(product=honey_extracted)` uses the same catalog price. Honey is storable in dry ambient conditions, with no decay modeled.
+
+### Implemented winter-feed slice
+
+The colony catalog sets a 15 kg winter ration target. `manage_bees(action=feed)` transfers cataloged sugar-syrup from inventory into a colony reserve; reserve value stays in apiary assets and is expensed as feed when consumed. Honey stores are consumed before syrup. Any remaining winter ration deficit at spring rollover provisionally reduces health by 1 point per missing kg and population by up to 25% in proportion to the deficit; this provides a survival consequence without treating syrup as mandatory when honey stores remain.
+
+### Implemented mite-treatment slice
+
+`manage_bees(action=treat)` consumes one inventory dose and expenses its carrying value to chemicals (the catalog mark is $8 per treatment). The provisional strip cycle lasts 42 days: mite load is reduced 83% after 48 hours and reaches 92% cumulative reduction at cycle completion. Honey withdrawal lasts 56 days from treatment start (42 treatment days plus 14 post-removal days). Evening harvest is blocked while any colony has honey and an active withdrawal timer. Treatment with on-hive honey returns `LABEL_VIOLATION`; `force=true` discards that colony's current honey and permanently flags its residue violation. These figures are user-provided provisional simulation parameters, not a substitute for product-specific label instructions. Buyer-standing and future inspection effects remain unmodeled.
+
+### Implemented queen-management slice
+
+The colony catalog uses provisional midpoints of the user-provided ranges: a 17.5% seeded annual queen-failure chance, 7.5% adult-population loss per queenless week, and 25 days from requeening to resumed honey flow. Queenless and recovering colonies produce no honey; the 7.5% weekly attrition applies only while queenless. `manage_bees(action=requeen)` consumes one cataloged queen from inventory, expenses its carrying value to veterinary, and holds the colony in recovery until the timer expires. After the delay, population recovers at 2% per day, compounded and capped at starting population; the action does not directly restore health. These estimates are low-confidence model parameters, not product- or region-specific calibration.
+
+### Implemented colony-split slice
+
+`manage_bees(action=split)` uses one $60 cataloged split supply to divide a queenright colony with at least the catalog starting population. Half the population, honey, syrup reserve/value, and winter-feed deficit transfer to the daughter; hive asset value is divided proportionally. The parent stays queenright and the daughter starts queenless, so it incurs the modeled decline and requires a separate $45 `requeen` purchase. Splits are blocked during active mite treatment or honey withdrawal. The 50/50 allocation and minimum-strength rule are provisional; no split-season or post-split success calibration is available.
 
 ---
 

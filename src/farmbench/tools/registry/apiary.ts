@@ -10,7 +10,7 @@ export const apiaryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage',
       phase: 'M/A/E',
       description:
-        'Inspect the apiary or establish a colony using catalog pricing.',
+        'Inspect or establish colonies, split, feed, treat, or requeen from inventory, or harvest honey in Evening.',
       invoke: (state, args, context) => manageBees(state, args, context),
     },
   },

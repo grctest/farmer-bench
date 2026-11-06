@@ -16,7 +16,13 @@ describe('input product catalog', () => {
       'diesel',
       'feed',
     ]);
-    expect(catalog.products).toHaveLength(14);
+    expect(catalog.products).toHaveLength(15);
+    expect(
+      catalog.products.find((product) => product.id === 'honey_extracted'),
+    ).toMatchObject({
+      name: 'Raw Extracted Honey',
+      base_price: { amount_cents: 500, unit: 'lb' },
+    });
     expect(
       [...new Set(catalog.products.map((product) => product.category))].sort(),
     ).toEqual([
