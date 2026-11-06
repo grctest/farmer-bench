@@ -618,7 +618,10 @@ export {
   writeLeaderboard,
   writeRunResultRecord,
 } from './runner/results.ts';
-export type { ScriptedRunResult } from './runner/scripted.ts';
+export type {
+  ScriptedExecutionPath,
+  ScriptedRunResult,
+} from './runner/scripted.ts';
 export {
   runScriptedCropYear,
   runScriptedFarmYear,

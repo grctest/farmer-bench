@@ -490,7 +490,7 @@ Additions that would add complexity without exercising a distinct challenge clas
 
 ## 7. Coverage Audit Procedure
 
-- **Matrix:** a generated table (`scripts/realities_matrix.ts`) joining this register's IDs to tools (03), state fields (02), events (10), scoring metrics (11) and tests (17/18); a row with an empty cell fails CI until the cell is filled or the item is moved to §6.
+- **Matrix:** `plans/19-realities-matrix.md` is generated from this register and `plans/19-reality-evidence.json` by `scripts/realities_matrix.ts`. CI rejects stale output, unknown mapping IDs, invalid statuses, and blank evidence cells. Current mappings cover 33 active realities; all other active rows remain explicitly unmapped. A mapped row can still contain explicit evidence gaps and is not accepted merely because its cells are populated. M8-11 remains open until every active row is supported across state, mechanics, observations/tools, costs, events, outcomes/metrics, tests, and calibration evidence, or has a reviewed deferral/exclusion.
 - **Challenge-class coverage:** at least five distinct register items per challenge class are active in every scenario seed; the class-wise failure rates feed the model-comparison report (11).
 - **Annual realism review:** after each benchmark release, compare observed model-agent behaviour with farm-management practice; add missing realities when a smart farmer would obviously do something the tools cannot express (tool-gap review, 18 M10-10).
 

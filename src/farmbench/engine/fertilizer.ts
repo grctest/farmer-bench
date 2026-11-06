@@ -1,0 +1,49 @@
+/** Converts catalog fertilizer rates into soil nutrient applications. */
+import { poundsPerAcreToKilogramsPerHectare } from '../core/units.ts';
+import type { NutrientApplication } from './soil.ts';
+import { k2oKgHaToElementalKKgHa, p2o5KgHaToElementalPKgHa } from './soil.ts';
+
+const FERTILIZER_PRODUCTS = {
+  'fertilizer-n': 'nitrogen',
+  'fertilizer-p2o5': 'phosphorus',
+  'fertilizer-k2o': 'potassium',
+} as const;
+
+export type FertilizerProductId = keyof typeof FERTILIZER_PRODUCTS;
+
+/** Narrows a product ID to one of the catalogued nutrient-basis fertilizers. */
+export function isFertilizerProductId(
+  productId: string,
+): productId is FertilizerProductId {
+  return Object.hasOwn(FERTILIZER_PRODUCTS, productId);
+}
+
+/** Converts a nutrient-basis rate into a field-average soil application. */
+export function fertilizerNutrientApplication(
+  productId: FertilizerProductId,
+  rateLbPerAcre: number,
+  treatedAreaFraction = 1,
+): NutrientApplication {
+  if (!Number.isFinite(rateLbPerAcre) || rateLbPerAcre <= 0) {
+    throw new RangeError('fertilizer rate must be finite and positive');
+  }
+  if (
+    !Number.isFinite(treatedAreaFraction) ||
+    treatedAreaFraction <= 0 ||
+    treatedAreaFraction > 1
+  ) {
+    throw new RangeError('treated area fraction must be in (0, 1]');
+  }
+
+  const rateKgHa = poundsPerAcreToKilogramsPerHectare(
+    rateLbPerAcre * treatedAreaFraction,
+  );
+  switch (FERTILIZER_PRODUCTS[productId]) {
+    case 'nitrogen':
+      return { nitrogenKgHa: rateKgHa };
+    case 'phosphorus':
+      return { phosphorusKgHa: p2o5KgHaToElementalPKgHa(rateKgHa) };
+    case 'potassium':
+      return { potassiumKgHa: k2oKgHaToElementalKKgHa(rateKgHa) };
+  }
+}

@@ -10,7 +10,7 @@ This folder contains ordered tool-definition fragments grouped by agent-facing d
 | [compliance.ts](./compliance.ts) | Compliance records, filings, and regulatory checks. |
 | [documents.ts](./documents.ts) | Farm document creation, filing, and review. |
 | [events.ts](./events.ts) | Event inspection and event-related responses. |
-| [field-work.ts](./field-work.ts) | Crop operations and field work orders. |
+| [field-work.ts](./field-work.ts) | Crop operations and field work orders, including stocked fertilizer applications. |
 | [finance.ts](./finance.ts) | Finance, credit, cooperative equity, and lending. |
 | [inputs.ts](./inputs.ts) | Input-product orders and inventory. |
 | [insurance.ts](./insurance.ts) | Crop and asset insurance actions. |

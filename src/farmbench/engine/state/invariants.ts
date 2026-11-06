@@ -1,5 +1,6 @@
 /** Validates structural and domain invariants that every persisted farm state must satisfy. */
 import { PHASES } from '../clock.ts';
+import { isFertilizerProductId } from '../fertilizer.ts';
 import { accountBalanceCents, assertLedgerBalanced } from '../ledger.ts';
 import {
   boundMachineIds,
@@ -132,13 +133,17 @@ function assertWorkOrders(state: FarmState): void {
         order.effectData?.kind !== 'plant_crop') ||
       (order.operation === 'harvest' &&
         order.effectData?.kind !== 'harvest_crop') ||
+      (order.operation === 'fertilize' &&
+        order.effectData?.kind !== 'fertilize_soil') ||
       (order.effectData?.kind === 'plant_crop' &&
         order.operation !== 'plant') ||
       (order.effectData?.kind === 'harvest_crop' &&
-        order.operation !== 'harvest')
+        order.operation !== 'harvest') ||
+      (order.effectData?.kind === 'fertilize_soil' &&
+        order.operation !== 'fertilize')
     ) {
       throw new TypeError(
-        `work order ${order.id} has invalid crop effect data`,
+        `work order ${order.id} has invalid operation effect data`,
       );
     }
     if (
@@ -150,6 +155,44 @@ function assertWorkOrders(state: FarmState): void {
         order.effectData.populationFactor > 1)
     ) {
       throw new TypeError(`work order ${order.id} has invalid planting data`);
+    }
+    if (
+      order.effectData?.kind === 'fertilize_soil' &&
+      (!isFertilizerProductId(order.effectData.productId) ||
+        !Number.isFinite(order.effectData.rateLbPerAcre) ||
+        order.effectData.rateLbPerAcre <= 0)
+    ) {
+      throw new TypeError(
+        `work order ${order.id} has invalid fertilizer application data`,
+      );
+    }
+  }
+
+  const reservedFertilizer = new Map<string, number>();
+  for (const order of state.workOrders) {
+    const effectData = order.effectData;
+    if (
+      effectData?.kind !== 'fertilize_soil' ||
+      order.status === 'complete' ||
+      order.status === 'cancelled' ||
+      order.status === 'failed'
+    ) {
+      continue;
+    }
+    reservedFertilizer.set(
+      effectData.productId,
+      (reservedFertilizer.get(effectData.productId) ?? 0) +
+        order.acres * effectData.rateLbPerAcre,
+    );
+  }
+  for (const [productId, reservedQuantity] of reservedFertilizer) {
+    const availableQuantity = state.inventory
+      .filter((lot) => lot.productId === productId && lot.unit === 'lb')
+      .reduce((total, lot) => total + lot.quantity, 0);
+    if (reservedQuantity > availableQuantity + 1e-9) {
+      throw new TypeError(
+        `fertilizer work orders reserve more ${productId} than available inventory`,
+      );
     }
   }
 }

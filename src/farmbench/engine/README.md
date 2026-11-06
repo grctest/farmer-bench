@@ -18,7 +18,7 @@ The engine owns farm state transitions and domain calculations. Systems are comp
 | [coop.ts](./coop.ts) | Implements cooperative membership, transactions, and equity calculations. |
 | [credit.ts](./credit.ts) | Evaluates credit decisions and financing eligibility. |
 | [crop-nutrients.ts](./crop-nutrients.ts) | Applies crop nutrient uptake and settles harvest export/residue return. |
-| [crop-operations.ts](./crop-operations.ts) | Applies field operations that establish, advance, or terminate crop stands. |
+| [crop-operations.ts](./crop-operations.ts) | Applies crop lifecycle and fertilizer work-order effects. |
 | [crop-valuation.ts](./crop-valuation.ts) | Estimates crop-stand value from yield potential and market inputs. |
 | [drying.ts](./drying.ts) | Calculates grain moisture change, drying, and supported wet-storage limits. |
 | [effects.ts](./effects.ts) | Defines auditable state effects and deterministic application/hashing helpers. |
@@ -28,6 +28,7 @@ The engine owns farm state transitions and domain calculations. Systems are comp
 | [facade.ts](./facade.ts) | Public engine lifecycle for run creation, restoration, ticking, and snapshots. |
 | [finance-system.ts](./finance-system.ts) | Settles recurring financial obligations and updates balances during ticks. |
 | [finance.ts](./finance.ts) | Executes farm finance actions such as borrowing, repayment, and cash management. |
+| [fertilizer.ts](./fertilizer.ts) | Converts supported nutrient-basis fertilizer rates into soil N/P/K applications. |
 | [fsa.ts](./fsa.ts) | Calculates eligibility and payments for farm support programs. |
 | [harvest-moisture.ts](./harvest-moisture.ts) | Estimates standing-crop moisture from weather and maturity. |
 | [harvest.ts](./harvest.ts) | Resolves harvested quantity, quality, nutrient settlement, and field outcomes. |

@@ -44,6 +44,17 @@ describe('scripted whole-farm run', () => {
     expect(a.finalHash).not.toBe(b.finalHash);
   }, 90_000);
 
+  test('matches the two-year rotation through direct handlers and dispatcher', async () => {
+    const seed = 'runner-direct-rotation-parity';
+    const dispatched = await runScriptedFarmYears(seed, 2);
+    const direct = await runScriptedFarmYears(seed, 2, 'direct');
+    expect(direct.cropYears).toEqual(['corn_early', 'soybean']);
+    expect(direct.finalHash).toBe(dispatched.finalHash);
+    expect(direct.navCents).toBe(dispatched.navCents);
+    expect(direct.cropSaleRevenueCents).toBe(dispatched.cropSaleRevenueCents);
+    expect(direct.score.outcome).toBe(dispatched.score.outcome);
+  }, 360_000);
+
   test('continues the farm through a second year with recurring rent and flock care', async () => {
     const result = await runScriptedFarmYears('runner-two-year-seed', 2);
     expect(result.ticks).toBe(2920);

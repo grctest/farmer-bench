@@ -1,5 +1,6 @@
 /** Defines work-order lifecycle state and operations for queueing and execution. */
 import type { OperationPlan } from '../physics.ts';
+import type { FertilizerProductId } from '../fertilizer.ts';
 
 export const WORK_ORDER_OPERATIONS = [
   'till',
@@ -44,6 +45,11 @@ export type WorkOrderEffectData =
       readonly seedUnits: number;
       readonly seedUnit: string;
       readonly populationFactor: number;
+    }
+  | {
+      readonly kind: 'fertilize_soil';
+      readonly productId: FertilizerProductId;
+      readonly rateLbPerAcre: number;
     }
   | { readonly kind: 'harvest_crop'; readonly cropId: string };
 

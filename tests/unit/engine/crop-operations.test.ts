@@ -1,10 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { poundsPerAcreToKilogramsPerHectare } from '../../../src/farmbench/core/units.ts';
 import {
   advanceFieldCrop,
   applyCropWorkOrderCompletion,
 } from '../../../src/farmbench/engine/crop-operations.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import {
+  assertLedgerBalanced,
+  post,
+} from '../../../src/farmbench/engine/ledger.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import {
@@ -303,5 +308,95 @@ describe('perennial crop lifecycle', () => {
     );
 
     expect(retired).not.toHaveProperty('cropStand');
+  });
+
+  test('applies partial-area fertilizer and expenses consumed inventory', async () => {
+    const catalog = await loadCatalogBundle();
+    const run = await createRun({ seed: 'fertilizer-work-order' });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing starting field');
+    const inventoryValueCents = 5_500;
+    const ledger = post(
+      run.state.ledger,
+      run.state.clock,
+      'Receive fertilizer',
+      [
+        {
+          accountId: 'inventory',
+          direction: 'debit',
+          amountCents: inventoryValueCents,
+        },
+        {
+          accountId: 'owner_equity',
+          direction: 'credit',
+          amountCents: inventoryValueCents,
+        },
+      ],
+    );
+    const state = {
+      ...run.state,
+      inventory: [
+        ...run.state.inventory,
+        {
+          id: 'L-FERTILIZER-SEED',
+          productId: 'fertilizer-n',
+          quantity: 100,
+          unit: 'lb',
+          valueCents: inventoryValueCents,
+        },
+      ],
+      ledger,
+    };
+    const order: WorkOrderState = {
+      id: 'WO-FERTILIZER',
+      operation: 'fertilize',
+      fieldId: field.id,
+      acres: 10,
+      machineId: null,
+      operatorId: null,
+      priority: 0,
+      createdTick: state.clock.ticks,
+      status: 'complete',
+      progressPct: 100,
+      totalDistanceKm: 0,
+      remainingDistanceKm: 0,
+      areaRateAcH: 0,
+      startedTick: state.clock.ticks,
+      lastProgressTick: state.clock.ticks,
+      pausedReason: null,
+      pausedDay: null,
+      effectData: {
+        kind: 'fertilize_soil',
+        productId: 'fertilizer-n',
+        rateLbPerAcre: 10,
+      },
+    };
+
+    const applied = applyCropWorkOrderCompletion(state, order, catalog.crops, {
+      ...state.clock,
+      phase: 'afternoon',
+    });
+
+    expect(applied.fields[0]?.soil.nitrogenKgHa).toBeCloseTo(
+      field.soil.nitrogenKgHa +
+        poundsPerAcreToKilogramsPerHectare(10 * (10 / field.acres)),
+    );
+    expect(
+      applied.inventory.some((lot) => lot.id === 'L-FERTILIZER-SEED'),
+    ).toBe(false);
+    const fertilizerPosting = applied.ledger.postings.at(-1);
+    expect(fertilizerPosting?.entries).toEqual([
+      {
+        accountId: 'fertilizer',
+        direction: 'debit',
+        amountCents: inventoryValueCents,
+      },
+      {
+        accountId: 'inventory',
+        direction: 'credit',
+        amountCents: inventoryValueCents,
+      },
+    ]);
+    assertLedgerBalanced(applied.ledger);
   });
 });

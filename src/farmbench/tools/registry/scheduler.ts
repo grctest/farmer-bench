@@ -12,6 +12,7 @@ import {
 } from '../registry-types.ts';
 import {
   activateOperationWorkOrder,
+  createFertilizerWorkOrder,
   createOperationWorkOrder,
 } from '../registry-work-orders.ts';
 
@@ -38,10 +39,14 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'scheduler',
       action: 'start',
       phase: 'M/A/E',
-      description: 'Create a proposed work order for a field operation.',
-      invoke: (state, args) => {
+      description:
+        'Create a proposed field work order. Fertilizing requires product_id and rate_lb_ac; the product must be in inventory.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const operation = stringArg(input, 'operation') || 'till';
+        if (operation === 'fertilize') {
+          return createFertilizerWorkOrder(state, args, context);
+        }
         return createOperationWorkOrder(state, operation, args);
       },
     },

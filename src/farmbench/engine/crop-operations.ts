@@ -1,14 +1,17 @@
-/** Applies field operations that establish, advance, or terminate crop stands. */
+/** Applies crop lifecycle and fertilizer work-order effects. */
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { CropCatalog } from '../catalog/schemas.ts';
 import type { SimClock } from './clock.ts';
 import { settleCropNutrientsAtHarvest } from './crop-nutrients.ts';
 import { PROVISIONAL_HARVEST_COST_RATE } from './crop-valuation.ts';
+import { fertilizerNutrientApplication } from './fertilizer.ts';
 import { harvestToInventory } from './harvest.ts';
 import { estimateFieldHarvestMoisturePct } from './harvest-moisture.ts';
+import { post } from './ledger.ts';
 import type { CropNutrientAmounts } from './nutrient-demand.ts';
 import { advanceCropStandTick, createCropStand } from './phenology.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
+import { applyNutrients } from './soil.ts';
 import type { FarmState } from './state/types.ts';
 import { dailyWeather } from './weather.ts';
 import { biologicalYield, harvestedYield, yieldPotential } from './yield.ts';
@@ -86,6 +89,121 @@ function midpoint(range: {
   return (range.min + range.max) / 2;
 }
 
+/** Applies fertilizer, consumes its inventory, and recognizes its expense. */
+function applyFertilizerWorkOrder(
+  state: FarmState,
+  order: WorkOrderState,
+  effectData: Extract<
+    NonNullable<WorkOrderState['effectData']>,
+    { readonly kind: 'fertilize_soil' }
+  >,
+  completedClock: SimClock,
+): FarmState {
+  if (
+    order.operation !== 'fertilize' ||
+    !Number.isFinite(effectData.rateLbPerAcre) ||
+    effectData.rateLbPerAcre <= 0 ||
+    order.acres <= 0
+  ) {
+    throw new TypeError(`fertilizer work order ${order.id} is invalid`);
+  }
+  const fieldIndex = state.fields.findIndex(
+    (field) => field.id === order.fieldId,
+  );
+  const field = state.fields[fieldIndex];
+  if (field === undefined || order.acres > field.acres) {
+    throw new TypeError(
+      `fertilizer work order ${order.id} references an invalid field area`,
+    );
+  }
+  const quantityLb = effectData.rateLbPerAcre * order.acres;
+  const consumed = consumeFertilizerInventory(
+    state,
+    effectData.productId,
+    quantityLb,
+    order.id,
+  );
+  const soil = applyNutrients(
+    field.soil,
+    fertilizerNutrientApplication(
+      effectData.productId,
+      effectData.rateLbPerAcre,
+      order.acres / field.acres,
+    ),
+  );
+  const ledger =
+    consumed.valueCents === 0
+      ? state.ledger
+      : post(
+          state.ledger,
+          completedClock,
+          `Apply ${effectData.productId} (${order.id})`,
+          [
+            {
+              accountId: 'fertilizer',
+              direction: 'debit',
+              amountCents: consumed.valueCents,
+            },
+            {
+              accountId: 'inventory',
+              direction: 'credit',
+              amountCents: consumed.valueCents,
+            },
+          ],
+        );
+  const fields = [...state.fields];
+  fields[fieldIndex] = { ...field, soil };
+  return { ...state, fields, inventory: consumed.inventory, ledger };
+}
+
+/** Consumes available fertilizer lots in order, preserving remaining book value. */
+function consumeFertilizerInventory(
+  state: FarmState,
+  productId: string,
+  requiredQuantityLb: number,
+  orderId: string,
+): { readonly inventory: FarmState['inventory']; readonly valueCents: number } {
+  let remainingQuantityLb = requiredQuantityLb;
+  let consumedValueCents = 0;
+  const inventory: FarmState['inventory'][number][] = [];
+  for (const lot of state.inventory) {
+    if (
+      lot.productId !== productId ||
+      lot.unit !== 'lb' ||
+      lot.quantity <= 1e-9 ||
+      remainingQuantityLb <= 1e-9
+    ) {
+      inventory.push(lot);
+      continue;
+    }
+
+    const consumesEntireLot = remainingQuantityLb >= lot.quantity - 1e-9;
+    const quantityTaken = consumesEntireLot
+      ? lot.quantity
+      : Math.min(lot.quantity, remainingQuantityLb);
+    const valueTaken = consumesEntireLot
+      ? lot.valueCents
+      : Math.round((lot.valueCents * quantityTaken) / lot.quantity);
+    remainingQuantityLb = Math.max(0, remainingQuantityLb - quantityTaken);
+    consumedValueCents += valueTaken;
+    const quantityRemaining = lot.quantity - quantityTaken;
+    if (quantityRemaining > 1e-9) {
+      inventory.push({
+        ...lot,
+        quantity: quantityRemaining,
+        valueCents: lot.valueCents - valueTaken,
+      });
+    }
+  }
+
+  if (remainingQuantityLb > 1e-7) {
+    throw new TypeError(
+      `fertilizer work order ${orderId} exceeded reserved inventory by ${remainingQuantityLb} lb`,
+    );
+  }
+  return { inventory, valueCents: consumedValueCents };
+}
+
 /** Applies crop-specific consequences when a planting or harvest order completes. */
 export function applyCropWorkOrderCompletion(
   state: FarmState,
@@ -98,6 +216,9 @@ export function applyCropWorkOrderCompletion(
   const effectData = order.effectData;
   if (effectData === undefined) {
     return state;
+  }
+  if (effectData.kind === 'fertilize_soil') {
+    return applyFertilizerWorkOrder(state, order, effectData, completedClock);
   }
   const fieldIndex = state.fields.findIndex(
     (field) => field.id === order.fieldId,

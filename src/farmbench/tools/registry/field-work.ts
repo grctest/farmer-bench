@@ -1,6 +1,7 @@
 /** Defines agent tools for field operations and crop work-order management. */
 import type { OrderedToolDefinition } from '../registry-types.ts';
 import {
+  createFertilizerWorkOrder,
   createHarvestWorkOrder,
   createOperationWorkOrder,
   createPlantingWorkOrder,
@@ -38,9 +39,10 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'field_work',
       action: 'fertilize',
       phase: 'M/A/E',
-      description: 'Create a fertilising work order.',
-      invoke: (state, args) =>
-        createOperationWorkOrder(state, 'fertilize', args),
+      description:
+        'Create a fertilizer work order using product_id and rate_lb_ac. Product must already be in inventory; acres defaults to the whole field. Fertilizer catalog units are on the named nutrient basis (N, P2O5, or K2O).',
+      invoke: (state, args, context) =>
+        createFertilizerWorkOrder(state, args, context),
     },
   },
   {

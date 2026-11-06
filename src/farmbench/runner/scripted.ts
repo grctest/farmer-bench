@@ -1,15 +1,19 @@
 /** Parses and executes deterministic scripted farm actions for benchmark scenarios. */
 import { runDayFromCalendarDate } from '../core/calendar.ts';
-import { createRun, snapshot } from '../engine/facade.ts';
+import { PHASE_WINDOWS } from '../engine/clock.ts';
+import { createRun, endPhase, snapshot } from '../engine/facade.ts';
 import { accountBalanceCents } from '../engine/ledger.ts';
 import {
   bankruptcyReason,
   type FarmScoreBreakdown,
   scoreFarmRun,
 } from '../engine/scoring.ts';
-import { createSession, invokeTool } from './dispatcher.ts';
+import { findTool, isToolAvailableInPhase } from '../tools/registry.ts';
+import { createSession, invokeTool, type ToolSession } from './dispatcher.ts';
 
 const SCRIPTED_CROP_ROTATION = ['corn_early', 'soybean'] as const;
+
+export type ScriptedExecutionPath = 'direct' | 'dispatcher';
 
 export interface ScriptedRunResult {
   readonly seed: string;
@@ -38,12 +42,17 @@ export interface ScriptedRunResult {
 export async function runScriptedFarmYears(
   seed: string,
   years: number,
+  executionPath: ScriptedExecutionPath = 'dispatcher',
 ): Promise<ScriptedRunResult> {
   if (!Number.isSafeInteger(years) || years < 1) {
     throw new RangeError('scripted farm years must be a positive safe integer');
   }
   const run = await createRun({ seed });
   const session = createSession(run);
+  const invoke = (name: string, args: unknown = {}) =>
+    executionPath === 'direct'
+      ? invokeDirectTool(session, name, args)
+      : invokeTool(session, name, args);
   const field = run.state.fields[0];
   const machine = run.state.machinery.machines[0];
   const cropRotation = SCRIPTED_CROP_ROTATION.map((cropId) => {
@@ -99,6 +108,7 @@ export async function runScriptedFarmYears(
     );
     cropYears.push(crop.id);
     const yearIndex = session.run.state.clock.yearIndex;
+    const yearStartTicks = session.run.state.clock.ticks;
     const existingCropLotIds = new Set(
       session.run.state.inventory
         .filter(
@@ -113,7 +123,7 @@ export async function runScriptedFarmYears(
       if (bankruptcyReason(session.run.state) !== null) {
         break;
       }
-      const state = session.run.state;
+      let state = session.run.state;
       if (
         state.clock.yearIndex !== yearIndex ||
         state.clock.day !== day ||
@@ -121,6 +131,60 @@ export async function runScriptedFarmYears(
       ) {
         throw new TypeError('scripted farm year lost its morning day boundary');
       }
+      const pausedCropOrders = session.run.state.workOrders.filter(
+        (order) =>
+          order.fieldId === field.id &&
+          order.effectData !== undefined &&
+          order.status === 'paused_operator' &&
+          order.pausedReason === 'machine breakdown' &&
+          order.machineId !== null,
+      );
+      for (const order of pausedCropOrders) {
+        const machineState = session.run.state.machinery.machines.find(
+          (item) => item.machineId === order.machineId,
+        );
+        if (machineState === undefined) {
+          throw new TypeError(
+            `paused crop work order ${order.id} references a missing machine`,
+          );
+        }
+        if (machineState.condition < 100) {
+          const repair = await invoke('repair_machine', {
+            machineId: machineState.machineId,
+            conditionGain: 20,
+          });
+          if (!repair.ok) {
+            throw new Error(`scripted machine repair failed: ${repair.code}`);
+          }
+        }
+        const resume = await invoke('activate_work_order', {
+          id: order.id,
+          machineId: machineState.machineId,
+          operatorId: 'W-owner',
+        });
+        if (!resume.ok) {
+          throw new Error(
+            `scripted work-order recovery failed: ${resume.code}`,
+          );
+        }
+      }
+
+      const latestHarvestOrder = session.run.state.workOrders
+        .filter(
+          (order) =>
+            order.fieldId === field.id &&
+            order.createdTick >= yearStartTicks &&
+            order.effectData?.kind === 'harvest_crop' &&
+            order.effectData.cropId === crop.id,
+        )
+        .at(-1);
+      if (
+        latestHarvestOrder?.status === 'cancelled' ||
+        latestHarvestOrder?.status === 'failed'
+      ) {
+        harvestStarted = false;
+      }
+      state = session.run.state;
       if (state.finance.cashCents < operatingCashReserveCents) {
         const availableCreditCents = Math.max(
           0,
@@ -131,7 +195,7 @@ export async function runScriptedFarmYears(
           availableCreditCents,
         );
         if (amountCents > 0) {
-          const borrowing = await invokeTool(session, 'borrow_operating_line', {
+          const borrowing = await invoke('borrow_operating_line', {
             amountCents,
           });
           if (!borrowing.ok) {
@@ -158,7 +222,7 @@ export async function runScriptedFarmYears(
           layerAnimal.feed.includes(item.productId),
       );
       if (feedStock < 500 && !pendingFeedOrder) {
-        const order = await invokeTool(session, 'order_input', {
+        const order = await invoke('order_input', {
           product: 'layer-ration',
           quantity: 500,
         });
@@ -193,7 +257,7 @@ export async function runScriptedFarmYears(
           currentFeedLot.quantity,
         );
         if (quantityKg > 0) {
-          const feed = await invokeTool(session, 'manage_livestock', {
+          const feed = await invoke('manage_livestock', {
             action: 'feed',
             herdId: layerHerd.id,
             inventoryLotId: currentFeedLot.id,
@@ -213,7 +277,7 @@ export async function runScriptedFarmYears(
       }
       const dailyWaterL = afterFeed.head * layerAnimal.daily_water_l_per_head;
       if ((afterFeed.waterReserveL ?? 0) < dailyWaterL * 2) {
-        const water = await invokeTool(session, 'manage_livestock', {
+        const water = await invoke('manage_livestock', {
           action: 'water',
           herdId: layerHerd.id,
           quantityL: Math.ceil(
@@ -233,7 +297,7 @@ export async function runScriptedFarmYears(
         throw new TypeError(`scripted layer flock ${layerHerd.id} is missing`);
       }
       if ((beforeCollection.productUnits ?? 0) >= 1) {
-        const collection = await invokeTool(session, 'manage_livestock', {
+        const collection = await invoke('manage_livestock', {
           action: 'collect',
           herdId: layerHerd.id,
           product: 'eggs',
@@ -255,7 +319,7 @@ export async function runScriptedFarmYears(
         day <= lastPlantDay &&
         currentField.trafficable
       ) {
-        const result = await invokeTool(session, 'plant_field', {
+        const result = await invoke('plant_field', {
           field_id: field.id,
           crop: crop.id,
           seed_units: seedRate.quantity * field.acres,
@@ -274,7 +338,7 @@ export async function runScriptedFarmYears(
         currentField.cropStand?.stage === 'mature' &&
         currentField.trafficable
       ) {
-        const result = await invokeTool(session, 'harvest_field', {
+        const result = await invoke('harvest_field', {
           field_id: field.id,
           machine_id: machine.machineId,
           operator: 'W-owner',
@@ -285,11 +349,11 @@ export async function runScriptedFarmYears(
         harvestStarted = true;
       }
 
-      const morningEnd = await invokeTool(session, 'end_phase');
+      const morningEnd = await invoke('end_phase');
       if (!morningEnd.ok) {
         throw new Error(`scripted morning ${day} failed: ${morningEnd.code}`);
       }
-      const afternoonEnd = await invokeTool(session, 'end_phase');
+      const afternoonEnd = await invoke('end_phase');
       if (!afternoonEnd.ok) {
         throw new Error(
           `scripted afternoon ${day} failed: ${afternoonEnd.code}`,
@@ -305,7 +369,7 @@ export async function runScriptedFarmYears(
           !rejectedCropLotIds.has(lot.id),
       );
       if (saleLot !== undefined) {
-        const sale = await invokeTool(session, 'sell_spot', {
+        const sale = await invoke('sell_spot', {
           crop: crop.id,
           quantity: saleLot.quantity,
         });
@@ -322,7 +386,7 @@ export async function runScriptedFarmYears(
           lot.productId === 'eggs' && lot.unit === 'egg' && lot.quantity > 0,
       );
       for (const lot of eggLots) {
-        const sale = await invokeTool(session, 'sell_product', {
+        const sale = await invoke('sell_product', {
           product: 'eggs',
           qty: lot.quantity,
         });
@@ -331,11 +395,11 @@ export async function runScriptedFarmYears(
         }
       }
 
-      const eveningEnd = await invokeTool(session, 'end_phase');
+      const eveningEnd = await invoke('end_phase');
       if (!eveningEnd.ok) {
         throw new Error(`scripted evening ${day} failed: ${eveningEnd.code}`);
       }
-      const nightEnd = await invokeTool(session, 'end_day');
+      const nightEnd = await invoke('end_day');
       if (!nightEnd.ok) {
         throw new Error(`scripted night ${day} failed: ${nightEnd.code}`);
       }
@@ -455,3 +519,57 @@ export function runScriptedFarmYear(seed: string): Promise<ScriptedRunResult> {
 
 /** @deprecated Use runScriptedFarmYear. */
 export const runScriptedCropYear = runScriptedFarmYear;
+
+/** Applies a registered action and canonical tick directly, without dispatcher envelopes. */
+function invokeDirectTool(
+  session: ToolSession,
+  name: string,
+  args: unknown,
+): { readonly ok: boolean; readonly code: string } {
+  const tool = findTool(name);
+  if (tool === undefined) {
+    return { ok: false, code: 'UNKNOWN_TOOL' };
+  }
+  if (
+    bankruptcyReason(session.run.state) !== null &&
+    name !== 'reflect' &&
+    !name.startsWith('get_')
+  ) {
+    return { ok: false, code: 'BANKRUPT' };
+  }
+  const phase = session.run.state.clock.phase;
+  if (!isToolAvailableInPhase(tool, phase)) {
+    return { ok: false, code: 'PHASE_NOT_ALLOWED' };
+  }
+  const maxRounds = PHASE_WINDOWS[phase].maxRounds;
+  if (maxRounds > 0 && session.roundsUsed >= maxRounds) {
+    return { ok: false, code: 'ROUND_BUDGET_EXHAUSTED' };
+  }
+  if (name === 'end_day') {
+    do {
+      session.run = endPhase(session.run, session.systems);
+    } while (session.run.state.clock.phase !== 'morning');
+    session.roundsUsed = 0;
+    session.reflectionRoundsUsed = 0;
+    session.failureCounts.clear();
+    session.lockedCalls.clear();
+    return { ok: true, code: 'OK' };
+  }
+
+  const result = tool.invoke(session.run.state, args, {
+    catalog: session.run.catalog,
+    capacityResources: session.capacityResources,
+    seed: session.run.seed,
+  });
+  let nextRun = { ...session.run, state: result.state };
+  if (name === 'end_phase' && result.code === 'OK') {
+    nextRun = endPhase(nextRun, session.systems);
+    session.roundsUsed = 0;
+    session.failureCounts.clear();
+    session.lockedCalls.clear();
+  } else {
+    session.roundsUsed += 1;
+  }
+  session.run = nextRun;
+  return { ok: result.code === 'OK', code: result.code };
+}

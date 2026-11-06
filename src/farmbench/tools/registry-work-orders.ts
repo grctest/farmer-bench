@@ -1,6 +1,7 @@
-/** Implements crop and field work-order creation, validation, and activation. */
+/** Implements crop, field, and fertilizer work-order creation and activation. */
 import { provisionalCropSeedCostCents } from '../engine/crop-valuation.ts';
 import { applyEffects } from '../engine/effects.ts';
+import { isFertilizerProductId } from '../engine/fertilizer.ts';
 import { planOperation } from '../engine/physics.ts';
 import {
   type CapacityResources,
@@ -52,6 +53,16 @@ export function createOperationWorkOrder(
       data: { reason: `${operation} requires its crop-specific tool` },
     };
   }
+  if (
+    (operation === 'fertilize' && effectData?.kind !== 'fertilize_soil') ||
+    (effectData?.kind === 'fertilize_soil' && operation !== 'fertilize')
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { reason: 'fertilize requires a fertilizer application plan' },
+    };
+  }
   const acres = numberArg(input, 'acres', field.acres);
   if (acres <= 0 || acres > field.acres) {
     return {
@@ -83,6 +94,129 @@ export function createOperationWorkOrder(
     code: 'OK',
     data: order,
   };
+}
+
+/** Creates a fertilizer work order backed by delivered product inventory. */
+export function createFertilizerWorkOrder(
+  state: FarmState,
+  args: unknown,
+  context?: ToolInvocationContext,
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+  const field = state.fields.find((item) => item.id === fieldId);
+  if (field === undefined) {
+    return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+  }
+
+  const productId = stringArgAny(input, 'productId', 'product_id', 'product');
+  const product = context?.catalog?.products.products.find(
+    (candidate) => candidate.id === productId,
+  );
+  if (product === undefined) {
+    return {
+      state,
+      code: 'UNKNOWN_ID',
+      data: { productId, catalogAvailable: context?.catalog !== undefined },
+    };
+  }
+  if (
+    product.category !== 'fertilizer' ||
+    product.base_price.unit !== 'lb' ||
+    !isFertilizerProductId(productId)
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        productId,
+        reason:
+          'fertilizer applications require a supported nutrient-basis product priced per lb',
+      },
+    };
+  }
+
+  const rateValue = input.rateLbPerAcre ?? input.rate_lb_ac;
+  if (
+    typeof rateValue !== 'number' ||
+    !Number.isFinite(rateValue) ||
+    rateValue <= 0
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { field: 'rate_lb_ac', reason: 'rate must be finite and positive' },
+    };
+  }
+
+  const acresValue = input.acres;
+  const acres = acresValue === undefined ? field.acres : acresValue;
+  if (acresValue !== undefined && typeof acresValue !== 'number') {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { field: 'acres', reason: 'acres must be a number' },
+    };
+  }
+  if (
+    typeof acres !== 'number' ||
+    !Number.isFinite(acres) ||
+    acres <= 0 ||
+    acres > field.acres
+  ) {
+    return {
+      state,
+      code: 'CAPACITY_EXCEEDED',
+      data: { acres, fieldAcres: field.acres },
+    };
+  }
+  const requestedQuantityLb = rateValue * acres;
+  if (!Number.isFinite(requestedQuantityLb) || requestedQuantityLb <= 0) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { rateLbPerAcre: rateValue, acres },
+    };
+  }
+
+  const reservedQuantityLb = state.workOrders.reduce((total, order) => {
+    if (
+      order.status === 'complete' ||
+      order.status === 'cancelled' ||
+      order.status === 'failed' ||
+      order.effectData?.kind !== 'fertilize_soil' ||
+      order.effectData.productId !== productId
+    ) {
+      return total;
+    }
+    return total + order.acres * order.effectData.rateLbPerAcre;
+  }, 0);
+  const availableQuantityLb = state.inventory
+    .filter((lot) => lot.productId === productId && lot.unit === 'lb')
+    .reduce((total, lot) => total + lot.quantity, 0);
+  if (reservedQuantityLb + requestedQuantityLb > availableQuantityLb + 1e-9) {
+    return {
+      state,
+      code: 'INSUFFICIENT_INVENTORY',
+      data: {
+        productId,
+        requestedQuantityLb,
+        reservedQuantityLb,
+        availableQuantityLb,
+      },
+    };
+  }
+
+  return createOperationWorkOrder(
+    state,
+    'fertilize',
+    { ...input, acres },
+    {
+      kind: 'fertilize_soil',
+      productId,
+      rateLbPerAcre: rateValue,
+    },
+  );
 }
 
 /** Adds scheduling details to a successful crop-work proposal when resources are specified. */
