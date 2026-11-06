@@ -267,11 +267,15 @@ export function sellSpot(
   priceCentsPerUnit: number,
   postingClock = farm.clock,
   dryingFeeCents = 0,
+  paidQuantity = quantity,
 ): {
   state: FarmState;
   revenueCents: number;
   grossRevenueCents: number;
   dryingFeeCents: number;
+  paidQuantity: number;
+  scaleShrinkQuantity: number;
+  scaleShrinkPct: number;
 } {
   assertSaleAmounts(quantity, priceCentsPerUnit);
   const lot = farm.inventory.find(
@@ -288,6 +292,7 @@ export function sellSpot(
     priceCentsPerUnit,
     postingClock,
     dryingFeeCents,
+    paidQuantity,
   );
 }
 
@@ -299,15 +304,28 @@ export function sellSpotLot(
   priceCentsPerUnit: number,
   postingClock = farm.clock,
   dryingFeeCents = 0,
+  paidQuantity = quantity,
 ): {
   state: FarmState;
   revenueCents: number;
   grossRevenueCents: number;
   dryingFeeCents: number;
+  paidQuantity: number;
+  scaleShrinkQuantity: number;
+  scaleShrinkPct: number;
 } {
   assertSaleAmounts(quantity, priceCentsPerUnit);
   if (!Number.isSafeInteger(dryingFeeCents) || dryingFeeCents < 0) {
     throw new RangeError('drying fee must be non-negative whole cents');
+  }
+  if (
+    !Number.isFinite(paidQuantity) ||
+    paidQuantity <= 0 ||
+    paidQuantity > quantity
+  ) {
+    throw new RangeError(
+      'paid sale quantity must be positive and no greater than delivered quantity',
+    );
   }
   const lotIndex = farm.inventory.findIndex((lot) => lot.id === lotId);
   const lot = farm.inventory[lotIndex];
@@ -319,7 +337,7 @@ export function sellSpotLot(
   ) {
     throw new RangeError(`insufficient ${crop} inventory`);
   }
-  const grossRevenueCents = Math.round(quantity * priceCentsPerUnit);
+  const grossRevenueCents = Math.round(paidQuantity * priceCentsPerUnit);
   if (!Number.isSafeInteger(grossRevenueCents) || grossRevenueCents <= 0) {
     throw new RangeError('sale proceeds must be positive safe cents');
   }
@@ -388,6 +406,9 @@ export function sellSpotLot(
     revenueCents,
     grossRevenueCents,
     dryingFeeCents,
+    paidQuantity,
+    scaleShrinkQuantity: quantity - paidQuantity,
+    scaleShrinkPct: ((quantity - paidQuantity) / quantity) * 100,
   };
 }
 

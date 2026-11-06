@@ -7,11 +7,19 @@ export interface ScaleTicket {
 
 export const PROVISIONAL_ELEVATOR_DRYING_CENTS_PER_BU = 8;
 
-/** Charges the provisional flat elevator drying fee above the commercial gate. */
+export interface ElevatorScaleShrink {
+  readonly grossQuantityBu: number;
+  readonly paidQuantityBu: number;
+  readonly shrinkQuantityBu: number;
+  readonly shrinkPct: number;
+}
+
+/** Charges the crop-specific per-point fee or provisional flat fee above the gate. */
 export function elevatorDryingFeeCents(
   quantityBu: number,
   moisturePct: number,
   dryingGatePct: number,
+  centsPerBuPerPoint?: number | null,
 ): number {
   if (!Number.isFinite(quantityBu) || quantityBu < 0) {
     throw new RangeError('elevator bushels must be finite and non-negative');
@@ -27,13 +35,67 @@ export function elevatorDryingFeeCents(
     throw new RangeError('elevator moisture values must be between 0 and 100');
   }
   if (moisturePct <= dryingGatePct) return 0;
+  if (
+    centsPerBuPerPoint !== undefined &&
+    centsPerBuPerPoint !== null &&
+    (!Number.isFinite(centsPerBuPerPoint) || centsPerBuPerPoint < 0)
+  ) {
+    throw new RangeError('elevator fee rate must be non-negative');
+  }
+  const feeRate =
+    centsPerBuPerPoint ?? PROVISIONAL_ELEVATOR_DRYING_CENTS_PER_BU;
   const feeCents = Math.round(
-    quantityBu * PROVISIONAL_ELEVATOR_DRYING_CENTS_PER_BU,
+    quantityBu *
+      (centsPerBuPerPoint === undefined || centsPerBuPerPoint === null
+        ? feeRate
+        : feeRate * (moisturePct - dryingGatePct)),
   );
   if (!Number.isSafeInteger(feeCents)) {
     throw new RangeError('elevator drying fee exceeds safe cents');
   }
   return feeCents;
+}
+
+/** Applies a catalog scale-shrink rate to delivered bushels above the elevator gate. */
+export function elevatorScaleShrink(
+  quantityBu: number,
+  moisturePct: number,
+  dryingGatePct: number,
+  shrinkPctPerMoisturePoint?: number | null,
+): ElevatorScaleShrink {
+  if (!Number.isFinite(quantityBu) || quantityBu < 0) {
+    throw new RangeError('elevator bushels must be finite and non-negative');
+  }
+  if (
+    !Number.isFinite(moisturePct) ||
+    moisturePct < 0 ||
+    moisturePct > 100 ||
+    !Number.isFinite(dryingGatePct) ||
+    dryingGatePct < 0 ||
+    dryingGatePct > 100
+  ) {
+    throw new RangeError('elevator moisture values must be between 0 and 100');
+  }
+  const shrinkRate = shrinkPctPerMoisturePoint ?? 0;
+  if (!Number.isFinite(shrinkRate) || shrinkRate < 0) {
+    throw new RangeError('elevator shrink rate must be non-negative');
+  }
+  const shrinkPct =
+    moisturePct <= dryingGatePct
+      ? 0
+      : (moisturePct - dryingGatePct) * shrinkRate;
+  if (shrinkPct > 100) {
+    throw new RangeError(
+      'elevator scale shrink cannot exceed delivered quantity',
+    );
+  }
+  const shrinkQuantityBu = quantityBu * (shrinkPct / 100);
+  return {
+    grossQuantityBu: quantityBu,
+    paidQuantityBu: quantityBu - shrinkQuantityBu,
+    shrinkQuantityBu,
+    shrinkPct,
+  };
 }
 
 export function elevatorSettlementCents(

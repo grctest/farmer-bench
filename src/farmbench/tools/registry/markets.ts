@@ -1,5 +1,6 @@
 import {
   elevatorDryingFeeCents,
+  elevatorScaleShrink,
   elevatorSettlementCents,
 } from '../../engine/elevator.ts';
 import {
@@ -36,7 +37,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'sell_spot',
       phase: 'E',
       description:
-        'Sell at the engine-controlled elevator spot quote; wet grain may incur a provisional drying fee, and severe moisture may be rejected.',
+        'Sell at the engine-controlled elevator spot quote; crop-specific drying fees and scale shrink may apply, and severe moisture may be rejected.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const crop = stringArg(input, 'crop');
@@ -84,6 +85,10 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           const dryingGate = handlingProfile?.elevator_drying_gate_pct;
           const severeMoistureGate =
             handlingProfile?.elevator_severe_moisture_pct;
+          const dryingFeeRate =
+            handlingProfile?.elevator_drying_fee_cents_per_bu_per_point;
+          const scaleShrinkRate =
+            handlingProfile?.elevator_shrink_pct_per_moisture_point;
           if (
             lot !== undefined &&
             lot.unit === 'bu' &&
@@ -123,11 +128,35 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             typeof lot.moisturePct === 'number' &&
             typeof dryingGate === 'number'
               ? elevatorDryingFeeCents(
-                  Math.min(quantity, lot.quantity),
+                  quantity,
                   lot.moisturePct,
                   dryingGate,
+                  dryingFeeRate === null || dryingFeeRate === undefined
+                    ? null
+                    : (dryingFeeRate.min + dryingFeeRate.max) / 2,
                 )
               : 0;
+          const scaleSettlement =
+            lot !== undefined &&
+            lot.unit === 'bu' &&
+            (handlingProfile?.handling_class === 'grain' ||
+              handlingProfile?.handling_class === 'oilseed') &&
+            typeof lot.moisturePct === 'number' &&
+            typeof dryingGate === 'number'
+              ? elevatorScaleShrink(
+                  quantity,
+                  lot.moisturePct,
+                  dryingGate,
+                  scaleShrinkRate === null || scaleShrinkRate === undefined
+                    ? null
+                    : (scaleShrinkRate.min + scaleShrinkRate.max) / 2,
+                )
+              : {
+                  grossQuantityBu: quantity,
+                  paidQuantityBu: quantity,
+                  shrinkQuantityBu: 0,
+                  shrinkPct: 0,
+                };
           const result = sellSpot(
             state,
             crop,
@@ -135,12 +164,17 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             price,
             state.clock,
             dryingFeeCents,
+            scaleSettlement.paidQuantityBu,
           );
           return {
             state: result.state,
             code: 'OK',
             data: {
               priceCentsPerUnit: price,
+              grossQuantity: quantity,
+              paidQuantity: result.paidQuantity,
+              scaleShrinkQuantity: result.scaleShrinkQuantity,
+              scaleShrinkPct: result.scaleShrinkPct,
               grossRevenueCents: result.grossRevenueCents,
               dryingFeeCents: result.dryingFeeCents,
               dryingFeeStatus,

@@ -6,6 +6,8 @@ import {
   wetBinSpoilageBu,
 } from '../../../src/farmbench/engine/drying.ts';
 import {
+  elevatorDryingFeeCents,
+  elevatorScaleShrink,
   elevatorSettlementCents,
   gradeDiscountCents,
 } from '../../../src/farmbench/engine/elevator.ts';
@@ -59,6 +61,19 @@ describe('m7 advanced', () => {
 
   test('elevator, drying, safety, upkeep, credit', () => {
     expect(elevatorSettlementCents(100, 500, 1000, 500)).toBe(48500);
+    expect(elevatorDryingFeeCents(4, 20, 15, 6)).toBe(120);
+    expect(elevatorDryingFeeCents(4, 20, 15)).toBe(32);
+    expect(elevatorScaleShrink(4, 20, 15, 1.35)).toEqual({
+      grossQuantityBu: 4,
+      paidQuantityBu: 3.73,
+      shrinkQuantityBu: 0.27,
+      shrinkPct: 6.75,
+    });
+    expect(elevatorScaleShrink(100, 14, 13, 3)).toMatchObject({
+      paidQuantityBu: 97,
+      shrinkQuantityBu: 3,
+      shrinkPct: 3,
+    });
     expect(gradeDiscountCents('grade_2', { grade_2: 100 })).toBe(100);
     expect(dryingCostCents(10, 8)).toBe(80);
     expect(safeStorageMoisture(14, 15)).toBe(true);

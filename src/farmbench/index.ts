@@ -260,6 +260,8 @@ export {
   hashEffects,
 } from './engine/effects.ts';
 export {
+  elevatorDryingFeeCents,
+  elevatorScaleShrink,
   elevatorSettlementCents,
   gradeDiscountCents,
 } from './engine/elevator.ts';

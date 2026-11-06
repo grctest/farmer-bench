@@ -40,6 +40,14 @@ const GrainHandlingProfileSchema = Type.Object(
       Type.Number({ minimum: 0, maximum: 100 }),
       Type.Null(),
     ]),
+    elevator_drying_fee_cents_per_bu_per_point: Type.Union([
+      RangeSchema,
+      Type.Null(),
+    ]),
+    elevator_shrink_pct_per_moisture_point: Type.Union([
+      RangeSchema,
+      Type.Null(),
+    ]),
     short_term_holding_hours: Type.Union([RangeSchema, Type.Null()]),
     short_term_holding_temperature_c: Type.Union([RangeSchema, Type.Null()]),
     safe_storage_moisture_pct: Type.Union([RangeSchema, Type.Null()]),

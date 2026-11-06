@@ -543,6 +543,10 @@ describe('tool dispatcher', () => {
     expect(sold.code).toBe('OK');
     expect(sold.data).toEqual({
       priceCentsPerUnit: 725,
+      grossQuantity: 4,
+      paidQuantity: 4,
+      scaleShrinkQuantity: 0,
+      scaleShrinkPct: 0,
       grossRevenueCents: 2_900,
       dryingFeeCents: 0,
       dryingFeeStatus: 'not_required',
@@ -588,15 +592,19 @@ describe('tool dispatcher', () => {
     expect(sold.code).toBe('OK');
     expect(sold.data).toEqual({
       priceCentsPerUnit: 725,
-      grossRevenueCents: 2_900,
-      dryingFeeCents: 32,
+      grossQuantity: 4,
+      paidQuantity: 3.73,
+      scaleShrinkQuantity: 0.27,
+      scaleShrinkPct: 6.75,
+      grossRevenueCents: 2_704,
+      dryingFeeCents: 120,
       dryingFeeStatus: 'charged',
-      revenueCents: 2_868,
+      revenueCents: 2_584,
     });
-    expect(session.run.state.finance.cashCents).toBe(cashBeforeSale + 2_868);
-    expect(accountBalanceCents(session.run.state.ledger, 'storage')).toBe(32);
+    expect(session.run.state.finance.cashCents).toBe(cashBeforeSale + 2_584);
+    expect(accountBalanceCents(session.run.state.ledger, 'storage')).toBe(120);
     expect(accountBalanceCents(session.run.state.ledger, 'crop_sales')).toBe(
-      2_900,
+      2_704,
     );
     assertLedgerBalanced(session.run.state.ledger);
   });

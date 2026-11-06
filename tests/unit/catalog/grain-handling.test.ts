@@ -19,9 +19,17 @@ describe('grain-handling catalog', () => {
       field_rewet_pct_per_mm: 0.4,
       elevator_drying_gate_pct: 15,
       elevator_severe_moisture_pct: 22,
+      elevator_drying_fee_cents_per_bu_per_point: { min: 4, max: 8 },
+      elevator_shrink_pct_per_moisture_point: { min: 1.3, max: 1.4 },
       short_term_holding_hours: { min: 24, max: 48 },
       safe_storage_moisture_pct: { min: 13, max: 15 },
       propane_gal_per_bu_per_moisture_point: { min: 0.02, max: 0.02 },
+    });
+    expect(
+      catalog.profiles.find((profile) => profile.crop_id === 'soybean'),
+    ).toMatchObject({
+      elevator_drying_gate_pct: 13,
+      elevator_shrink_pct_per_moisture_point: { min: 3, max: 3 },
     });
   });
 
