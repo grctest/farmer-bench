@@ -1,10 +1,14 @@
-import { isApiaryPlacement } from '../engine/bees.ts';
+import {
+  isApiaryPlacement,
+  isColonyReservedForPollination,
+} from '../engine/bees.ts';
 import {
   accountBalanceCents,
   type LedgerEntry,
   post,
 } from '../engine/ledger.ts';
 import type { FarmState } from '../engine/state/types.ts';
+import { harvestApiaryHoney } from './registry-apiary-harvest.ts';
 import {
   asRecord,
   numberArg,
@@ -262,6 +266,44 @@ export function sellLivestockProduct(
   if (product === undefined || product.category !== 'livestock') {
     return { state, code: 'UNKNOWN_ID', data: { productId } };
   }
+  const channel = stringArg(input, 'channel');
+  if (product.id === 'honey_extracted' && channel.length > 0) {
+    if (channel !== 'spot' && channel !== 'auction') {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { channel, allowedChannels: ['spot', 'auction'] },
+      };
+    }
+    if (channel === 'auction') {
+      const rules = context?.catalog?.apiary.colony;
+      if (
+        rules === undefined ||
+        rules.nectar_season_start_day > rules.nectar_season_end_day
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { reason: 'apiary nectar-season catalog is unavailable' },
+        };
+      }
+      if (
+        state.clock.day < rules.nectar_season_start_day ||
+        state.clock.day > rules.nectar_season_end_day
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            channel,
+            seasonStartDay: rules.nectar_season_start_day,
+            seasonEndDay: rules.nectar_season_end_day,
+          },
+        };
+      }
+    }
+  }
+  const saleChannel = product.id === 'honey_extracted' ? channel : '';
   const unitsPerPriceUnit =
     product.id === 'eggs' && product.base_price.unit === 'dozen' ? 12 : 1;
   const inventoryUnit =
@@ -352,7 +394,7 @@ export function sellLivestockProduct(
   const ledger = post(
     state.ledger,
     state.clock,
-    `Sell livestock product ${productId}`,
+    `Sell livestock product ${productId}${saleChannel ? ` via ${saleChannel}` : ''}`,
     entries,
   );
   return {
@@ -374,6 +416,7 @@ export function sellLivestockProduct(
       priceUnit: product.base_price.unit,
       revenueCents,
       bookValueCents,
+      ...(saleChannel.length > 0 ? { channel: saleChannel } : {}),
     },
   };
 }
@@ -848,6 +891,16 @@ export function manageBees(
     if (source === undefined) {
       return { state, code: 'UNKNOWN_ID', data: { colonyId } };
     }
+    if (isColonyReservedForPollination(state.apiaryContracts, colonyId)) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          colonyId,
+          reason: 'colony is reserved for an accepted pollination contract',
+        },
+      };
+    }
     if (
       source.colony.population < 1 ||
       (source.queenStatus ?? 'queenright') !== 'queenright'
@@ -1057,120 +1110,7 @@ export function manageBees(
       },
     };
   }
-  if (action === 'harvest') {
-    if (state.clock.phase !== 'evening') {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { action, requiredPhase: 'evening' },
-      };
-    }
-    const withdrawalViolations = state.apiary.filter(
-      (entry) =>
-        entry.colony.honeyKg > 0 &&
-        (entry.honeyWithdrawalUntilTick ?? 0) > state.clock.ticks,
-    );
-    if (withdrawalViolations.length > 0) {
-      return {
-        state,
-        code: 'LABEL_VIOLATION',
-        data: {
-          colonyIds: withdrawalViolations.map((entry) => entry.colony.id),
-          withdrawalDaysRemaining: Math.max(
-            ...withdrawalViolations.map((entry) =>
-              Math.ceil(
-                ((entry.honeyWithdrawalUntilTick ?? state.clock.ticks) -
-                  state.clock.ticks) /
-                  4,
-              ),
-            ),
-          ),
-        },
-      };
-    }
-    const product = context?.catalog?.products.products.find(
-      (candidate) => candidate.id === 'honey_extracted',
-    );
-    if (
-      product === undefined ||
-      product.category !== 'livestock' ||
-      product.base_price.unit !== 'lb'
-    ) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { reason: 'extracted honey product catalog is unavailable' },
-      };
-    }
-    const totalHoneyKg = state.apiary.reduce(
-      (total, apiary) =>
-        total + (apiary.colony.population > 0 ? apiary.colony.honeyKg : 0),
-      0,
-    );
-    const quantityLb = Math.floor(totalHoneyKg * 2.2046226218487757);
-    const valueCents = quantityLb * product.base_price.amount_cents;
-    if (
-      quantityLb <= 0 ||
-      !Number.isSafeInteger(quantityLb) ||
-      !Number.isSafeInteger(valueCents)
-    ) {
-      return {
-        state,
-        code: 'INSUFFICIENT_INVENTORY',
-        data: { honeyKg: totalHoneyKg, availableLb: quantityLb },
-      };
-    }
-    const harvestedKg = quantityLb / 2.2046226218487757;
-    const harvestFraction = harvestedKg / totalHoneyKg;
-    const apiary = state.apiary.map((entry) =>
-      entry.colony.population > 0
-        ? {
-            ...entry,
-            colony: {
-              ...entry.colony,
-              honeyKg: Math.max(
-                0,
-                entry.colony.honeyKg * (1 - harvestFraction),
-              ),
-            },
-          }
-        : entry,
-    );
-    const lotId = `HNY-${state.clock.yearIndex}-${state.clock.day}-${state.clock.phase}-${state.ledger.postings.length + 1}`;
-    const ledger = post(state.ledger, state.clock, 'Harvest extracted honey', [
-      { accountId: 'inventory', direction: 'debit', amountCents: valueCents },
-      {
-        accountId: 'livestock_sales',
-        direction: 'credit',
-        amountCents: valueCents,
-      },
-    ]);
-    return {
-      state: {
-        ...state,
-        apiary,
-        inventory: [
-          ...state.inventory,
-          {
-            id: lotId,
-            productId: product.id,
-            quantity: quantityLb,
-            unit: product.base_price.unit,
-            valueCents,
-          },
-        ],
-        ledger,
-      },
-      code: 'OK',
-      data: {
-        lotId,
-        productId: product.id,
-        quantity: quantityLb,
-        unit: product.base_price.unit,
-        valueCents,
-      },
-    };
-  }
+  if (action === 'harvest') return harvestApiaryHoney(state, context);
   if (action !== 'establish') {
     return { state, code: 'VALIDATION_ERROR', data: { action } };
   }

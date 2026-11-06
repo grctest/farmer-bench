@@ -1,4 +1,4 @@
-import type { ApiaryState } from '../bees.ts';
+import type { ApiaryPollinationContract, ApiaryState } from '../bees.ts';
 import type { SimClock } from '../clock.ts';
 import type { InsurancePolicy } from '../insurance-engine.ts';
 import type { LabourState } from '../labor.ts';
@@ -219,6 +219,7 @@ export interface FarmState {
   fields: FieldState[];
   livestock: HerdState[];
   apiary: ApiaryState[];
+  apiaryContracts?: ApiaryPollinationContract[];
   events: EventState[];
   obligations: ObligationState[];
   programs: ProgramState;

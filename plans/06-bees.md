@@ -81,8 +81,8 @@ Rent hives to neighboring farms during bloom windows for fixed fees (market tool
 ## 4. Honey (seasonal batch revenue)
 
 - Active colonies produce about 30–60 lb of honey per season, adjusted by population, health, and the provisional rain-only forage factor.
-- Raw extracted honey uses the user-provided $5.00/lb baseline (wholesale range $4.50–$7.00/lb). Evening harvest posts whole-pound inventory lots; the existing `sell_product` tool sells them at the catalog price.
-- Dry, ambient storage has no modeled grade degradation or spoilage. Extraction labor and seasonal auction price variation remain unmodeled.
+- Raw extracted honey uses the user-provided $5.00/lb baseline (wholesale range $4.50–$7.00/lb). Evening harvest posts whole-pound inventory lots; `sell_product(channel=auction)` is available during the catalog nectar season (Days 60–240) at the fixed catalog price. `channel=spot` remains available outside that window.
+- Dry, ambient storage has no modeled grade degradation or spoilage. Auction bids, premiums, fees, product grades, extraction labor, and honey storage capacity remain unmodeled.
 
 ---
 
@@ -145,6 +145,10 @@ The colony catalog uses provisional midpoints of the user-provided ranges: a 17.
 ### Implemented placement and drift slice
 
 Each colony can configure one initial site using `manage_bees(action=place)`: `yard` (factor 1.0), `near_bloom` (provisional factor 1.15 for honey flow and effective pollination), or `spray_adjacent` (factor 1.0). A spray-adjacent colony has a provisional 10% exposure chance per day with an active farm spray work order; exposure lowers health by 5 points, at most once per day. Because work orders do not encode neighboring-field geometry, any active farm spray acts as the adjacency proxy. Repositioning and crop-specific forage radii are not modeled.
+
+### Implemented pollination-contract slice
+
+`manage_bees(action=offers)` generates the next available annual pollination offer from the catalog nectar-season window (days 60–240) at the active $50/hive/window catalog rate. `accept_contract` selects a requested hive count and reserves the first available living colonies; accepted colonies stop contributing to the farm's pollination and honey flow during the contracted window. At the final Night tick, the ledger pays $50 for each contracted colony that still has positive population and health; a dead colony earns no fee. The single generic neighbor offer, survival-only fulfillment, and absence of field geography, buyer standing, and a separate transport/care model are deliberate simplifications.
 
 ---
 

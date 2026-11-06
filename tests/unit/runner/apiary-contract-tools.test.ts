@@ -1,0 +1,152 @@
+import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
+import { manageApiaryContracts } from '../../../src/farmbench/tools/registry-apiary-contracts.ts';
+import { manageBees } from '../../../src/farmbench/tools/registry-livestock.ts';
+
+const catalog = await loadCatalogBundle();
+
+describe('apiary pollination contracts', () => {
+  test('lists a catalog-priced seasonal offer and accepts only available hives', () => {
+    const initial = buildStartingState(catalog);
+    const established = manageBees(
+      initial,
+      { action: 'establish' },
+      { catalog },
+    );
+    const context = { catalog };
+    const listed = manageApiaryContracts(
+      established.state,
+      { action: 'offers' },
+      context,
+    );
+    expect(listed.code).toBe('OK');
+    expect(listed.data).toMatchObject({
+      offers: [
+        {
+          offerId: 'POLL-0-60-240',
+          yearIndex: 0,
+          startDay: 60,
+          endDay: 240,
+          feeCentsPerHive: 5_000,
+          maxHives: 1,
+        },
+      ],
+    });
+
+    const tooMany = manageApiaryContracts(
+      established.state,
+      { action: 'accept_contract', offerId: 'POLL-0-60-240', hiveCount: 2 },
+      context,
+    );
+    expect(tooMany.code).toBe('VALIDATION_ERROR');
+    expect(tooMany.state).toBe(established.state);
+
+    const accepted = manageApiaryContracts(
+      established.state,
+      { action: 'accept_contract', offerId: 'POLL-0-60-240', hiveCount: 1 },
+      context,
+    );
+    expect(accepted.code).toBe('OK');
+    expect(accepted.state.apiaryContracts?.[0]).toMatchObject({
+      id: 'POLL-0-60-240',
+      feeCentsPerHive: 5_000,
+      colonyIds: ['B-001'],
+      status: 'accepted',
+    });
+    assertStateInvariants(accepted.state);
+    const splitBlocked = manageBees(
+      {
+        ...accepted.state,
+        inventory: [
+          {
+            id: 'split-lot',
+            productId: 'colony-split',
+            quantity: 1,
+            unit: 'colony',
+            valueCents: 6_000,
+          },
+        ],
+      },
+      {
+        action: 'split',
+        colonyId: 'B-001',
+        inventoryLotId: 'split-lot',
+      },
+      { catalog },
+    );
+    expect(splitBlocked.code).toBe('VALIDATION_ERROR');
+    expect(splitBlocked.data).toMatchObject({
+      reason: 'colony is reserved for an accepted pollination contract',
+    });
+
+    const nextSeason = manageApiaryContracts(
+      accepted.state,
+      { action: 'offers' },
+      context,
+    );
+    expect(nextSeason.data).toMatchObject({
+      offers: [{ offerId: 'POLL-1-60-240', yearIndex: 1 }],
+    });
+  });
+
+  test('offers the next crop-year window after the current window has started', () => {
+    const initial = buildStartingState(catalog);
+    const established = manageBees(
+      initial,
+      { action: 'establish' },
+      { catalog },
+    );
+    const inSeason = {
+      ...established.state,
+      clock: { ...established.state.clock, day: 60 },
+    };
+    const listed = manageApiaryContracts(
+      inSeason,
+      { action: 'offers' },
+      { catalog },
+    );
+    expect(listed.data).toMatchObject({
+      offers: [{ offerId: 'POLL-1-60-240', yearIndex: 1 }],
+    });
+  });
+
+  test('does not extract honey from colonies during their contracted window', () => {
+    const initial = buildStartingState(catalog);
+    const established = manageBees(
+      initial,
+      { action: 'establish' },
+      { catalog },
+    );
+    const state = {
+      ...established.state,
+      clock: {
+        ...established.state.clock,
+        day: 100,
+        phase: 'evening' as const,
+      },
+      apiary: established.state.apiary.map((entry) => ({
+        ...entry,
+        colony: { ...entry.colony, honeyKg: 2 },
+      })),
+      apiaryContracts: [
+        {
+          id: 'POLL-0-60-240',
+          yearIndex: 0,
+          startDay: 60,
+          endDay: 240,
+          feeCentsPerHive: 5_000,
+          colonyIds: ['B-001'],
+          acceptedYearIndex: 0,
+          acceptedDay: 1,
+          status: 'accepted' as const,
+        },
+      ],
+    };
+
+    const harvested = manageBees(state, { action: 'harvest' }, { catalog });
+    expect(harvested.code).toBe('INSUFFICIENT_INVENTORY');
+    expect(harvested.state.apiary[0]?.colony.honeyKg).toBe(2);
+  });
+});

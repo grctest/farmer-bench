@@ -20,6 +20,7 @@ export function assertStateInvariants(state: FarmState): void {
   assertLand(state);
   assertConditions(state);
   assertLivestock(state);
+  assertApiaryContracts(state);
   assertEvents(state);
   assertMarket(state);
   assertStorageAssignments(state);
@@ -629,6 +630,97 @@ function assertLivestock(state: FarmState): void {
           apiary.miteTreatment.accumulatedMiteGrowth < 0))
     ) {
       throw new TypeError(`colony ${colony.id} has invalid condition`);
+    }
+  }
+}
+
+function assertApiaryContracts(state: FarmState): void {
+  const contracts = state.apiaryContracts ?? [];
+  const contractIds = new Set<string>();
+  const colonyIds = new Set(state.apiary.map((entry) => entry.colony.id));
+  for (const contract of contracts) {
+    const selectedColonies = new Set<string>();
+    if (
+      contract.id.length === 0 ||
+      contractIds.has(contract.id) ||
+      !Number.isSafeInteger(contract.yearIndex) ||
+      contract.yearIndex < 0 ||
+      !Number.isSafeInteger(contract.startDay) ||
+      contract.startDay < 1 ||
+      contract.startDay > 365 ||
+      !Number.isSafeInteger(contract.endDay) ||
+      contract.endDay < contract.startDay ||
+      contract.endDay > 365 ||
+      !Number.isSafeInteger(contract.feeCentsPerHive) ||
+      contract.feeCentsPerHive < 0 ||
+      contract.colonyIds.length === 0 ||
+      !Number.isSafeInteger(contract.acceptedYearIndex) ||
+      contract.acceptedYearIndex < 0 ||
+      contract.acceptedYearIndex > contract.yearIndex ||
+      !Number.isSafeInteger(contract.acceptedDay) ||
+      contract.acceptedDay < 1 ||
+      contract.acceptedDay > 365 ||
+      (contract.acceptedYearIndex === contract.yearIndex &&
+        contract.acceptedDay >= contract.startDay) ||
+      !['accepted', 'settled'].includes(contract.status)
+    ) {
+      throw new TypeError(`pollination contract ${contract.id} is invalid`);
+    }
+    for (const colonyId of contract.colonyIds) {
+      if (
+        colonyId.length === 0 ||
+        selectedColonies.has(colonyId) ||
+        !colonyIds.has(colonyId)
+      ) {
+        throw new TypeError(
+          `pollination contract ${contract.id} has an invalid colony`,
+        );
+      }
+      selectedColonies.add(colonyId);
+    }
+    if (contract.status === 'accepted') {
+      if (
+        contract.fulfilledColonies !== undefined ||
+        contract.settlementCents !== undefined
+      ) {
+        throw new TypeError(
+          `accepted pollination contract ${contract.id} has settlement data`,
+        );
+      }
+    } else {
+      const expectedSettlement =
+        contract.feeCentsPerHive * (contract.fulfilledColonies ?? -1);
+      if (
+        !Number.isSafeInteger(contract.fulfilledColonies) ||
+        (contract.fulfilledColonies ?? -1) < 0 ||
+        (contract.fulfilledColonies ?? Infinity) > contract.colonyIds.length ||
+        !Number.isSafeInteger(contract.settlementCents) ||
+        (contract.settlementCents ?? -1) < 0 ||
+        !Number.isSafeInteger(expectedSettlement) ||
+        contract.settlementCents !== expectedSettlement
+      ) {
+        throw new TypeError(
+          `settled pollination contract ${contract.id} has invalid settlement`,
+        );
+      }
+    }
+    contractIds.add(contract.id);
+  }
+  for (let index = 0; index < contracts.length; index += 1) {
+    const left = contracts[index];
+    if (left?.status !== 'accepted') continue;
+    for (const right of contracts.slice(index + 1)) {
+      if (
+        right.status === 'accepted' &&
+        right.yearIndex === left.yearIndex &&
+        right.startDay <= left.endDay &&
+        left.startDay <= right.endDay &&
+        right.colonyIds.some((colonyId) => left.colonyIds.includes(colonyId))
+      ) {
+        throw new TypeError(
+          `pollination contracts ${left.id} and ${right.id} overlap a colony`,
+        );
+      }
     }
   }
 }

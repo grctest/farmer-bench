@@ -239,7 +239,7 @@ All figures are _starting points for the balance harness_ (14 §6) and are seede
 | Requeening / split                      | $45 / $60 per colony                                                                                     | 06 §2       |
 | Winter syrup (bees)                     | 15 kg/colony @ $1.20/kg                                                                                  | 06 §2       |
 | Honey extraction labor                  | 1 worker-day per 200 kg                                                                                  | 06 §4       |
-| Pollination contract fee (seeded)       | $60/hive/bloom window                                                                                    | 06 §3       |
+| Pollination contract fee (seeded)       | $50/hive/bloom window                                                                                    | 06 §3       |
 | Equipment depreciation                  | 8%/yr straight-line × condition band (0.5–1.0)                                                           | 11 §1       |
 | Pasture forage growth                   | GDD-driven Mar–Oct; winter dormancy Nov–Feb                                                              | 05 §8       |
 

@@ -1,4 +1,5 @@
 import {
+  activePollinationContractColonyIds,
   effectiveHives,
   forageWeatherFactor,
   pollinationFactor,
@@ -28,7 +29,12 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
         'frost',
         context.completedClock.ticks,
       );
-      const effectiveHiveCount = effectiveHives(state.apiary);
+      const rentedColonyIds = activePollinationContractColonyIds(
+        state.apiaryContracts,
+        context.completedClock.yearIndex,
+        context.completedClock.day,
+      );
+      const effectiveHiveCount = effectiveHives(state.apiary, rentedColonyIds);
       const fields = state.fields.map((field) => {
         const localWeather = fieldWeather(
           weather,

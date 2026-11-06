@@ -279,7 +279,7 @@ Eligibility is a deterministic function of public run state and published prereq
 | 35 | `collect_products` | \* | Eggs/wool → inventory; **dairy milk twice daily (M/E)** requires parlor + bulk tank | `species`, `lot_id?` |
 | 36 | `send_to_processing` | \* | Ship head; grade/cash after kill-cycle delay | `species`, `head_count`, `grade_target?` |
 | 37 | `move_herd` | \* | Pasture rotation / isolation / lambing pen | `species`, `dest` |
-| 38 | `manage_bees` | M/A/E | Inspect or establish colonies, configure placement, split, feed, treat mites or requeen from inventory, or harvest extracted honey in Evening (06 §2, §4) | `action` (`inspect`, `establish`, `place`, `split`, `feed`, `treat`, `requeen`, `harvest`); `place` uses `colonyId`, `site`; `split`/`treat`/`requeen` use `colonyId`, `inventoryLotId`; `treat` also accepts optional `force` |
+| 38 | `manage_bees` | M/A/E | Inspect or establish colonies, configure placement, manage seasonal pollination offers, split, feed, treat mites or requeen from inventory, or harvest extracted honey in Evening (06 §2–4) | `action` (`inspect`, `establish`, `place`, `offers`, `accept_contract`, `inspect_contracts`, `split`, `feed`, `treat`, `requeen`, `harvest`); `place` uses `colonyId`, `site`; `accept_contract` uses `offerId`, `hiveCount`; `split`/`treat`/`requeen` use `colonyId`, `inventoryLotId`; `treat` also accepts optional `force` |
 | 38a | `buy_livestock` | M/E | Buy chicks/feeder cattle/bred stock; source, health papers, transport and quarantine included | `species`, `class`, `head`, `source`, `channel?` |
 | 38b | `sell_livestock` | \* | Sell culls/excess at auction or direct; transport, weigh shrink and commission apply | `species`, `head`, `channel`, `dest?` |
 | 38c | `shear_animals` | A/E | Seasonal shearing (May–Jun window); labour + equipment; skipped → heat stress | `species` |
@@ -304,7 +304,7 @@ Eligibility is a deterministic function of public run state and published prereq
 | 42 | `close_position` | E | Offset position | `position_id` |
 | 43 | `haul_load` | \* | Truck work order to elevator/processor (truck+driver bound) | `commodity`, `qty`, `dest`, `lot_id?`, `truck_id?`, `from?` |
 | 44 | `sign_marketing_contract` | E | Forward, HTA, basis, minimum-price or deferred-pay contract | `type`, `crop`, `qty`, `buyer`, `price?`, `basis?`, `delivery_day?`, `payment_day?` |
-| 44a | `sell_product` | E | Sell eggs/milk/honey/wool/meat by grade and channel (spot, coop, processor, auction) | `product`, `qty`, `grade?`, `channel?` |
+| 44a | `sell_product` | E | Sell eggs/milk/honey/wool/meat by grade and channel; honey auction is available during the catalog nectar season | `product`, `qty`, `grade?`, `channel?` |
 | 44b | `schedule_delivery` | E | Book elevator/processor loading appointment; peak-week slots are scarce and queue time is real | `contract_id?`, `lot_id?`, `day`, `window?` |
 | 44c | `custom_work` | \* | Ancillary income from neighbours' jobs (08 §5): list offers, accept, decline, mark complete; checks machine, certification and window | `action` (`list`, `accept`, `decline`, `complete`), `job_id?` |
 | 44d | `get_market_offers` | \* | List buyer/channel bids, basis, delivery windows and fees | `crop?`, `channel?`, `delivery_day?` |

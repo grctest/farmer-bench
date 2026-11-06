@@ -245,6 +245,8 @@ Eggs (size/grade), milk (components/SCC/withdrawal), wool (clean yield), honey (
 
 - Spot seasonal auctions (honey: summer/fall flow), wool at shearing delivery. Lower frequency, simpler paths (each a "sell at buyer on delivery" action).
 
+**Implemented honey auction path:** `sell_product(product=honey_extracted, channel=auction)` is enabled during the catalog nectar-season window and settles at the existing $5/lb catalog price. This exposes seasonal channel timing without implying calibrated bids, auction fees, or grade premiums; `channel=spot` remains the direct-sale path.
+
 ---
 
 ## 6. Input Markets (buying side)

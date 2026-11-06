@@ -421,7 +421,8 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'markets',
       action: 'sell_product',
       phase: 'M/A/E',
-      description: 'Sell a product.',
+      description:
+        'Sell livestock products at catalog prices; extracted honey can use a seasonal auction channel.',
       invoke: (state, args, context) =>
         sellLivestockProduct(state, args, context),
     },

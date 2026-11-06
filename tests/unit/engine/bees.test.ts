@@ -1,12 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
+  activePollinationContractColonyIds,
   createApiarySystem,
   effectiveHives,
   forageWeatherFactor,
   pollinationFactor,
 } from '../../../src/farmbench/engine/bees.ts';
 import { PHASES } from '../../../src/farmbench/engine/clock.ts';
+import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
@@ -517,6 +519,128 @@ describe('pollination', () => {
     );
     expect(nearBloom.apiary[0]?.colony.honeyKg).toBeCloseTo(
       (yard.apiary[0]?.colony.honeyKg ?? 0) * 1.15,
+    );
+  });
+
+  test('rented colonies stop contributing to on-farm pollination and honey flow', async () => {
+    const catalog = await loadCatalogBundle();
+    const seed = 'pollination-rental';
+    let dryDay: number | undefined;
+    for (let day = 60; day <= 240; day += 1) {
+      if (dailyWeather(seed, day).precipMm === 0) {
+        dryDay = day;
+        break;
+      }
+    }
+    if (dryDay === undefined) throw new Error('test seed has no dry bloom day');
+
+    const initial = buildStartingState(catalog);
+    const apiarySystem = createApiarySystem(catalog.apiary);
+    const contract = {
+      id: 'POLL-0-60-240',
+      yearIndex: 0,
+      startDay: 60,
+      endDay: 240,
+      feeCentsPerHive: 5_000,
+      colonyIds: ['B-001'],
+      acceptedYearIndex: 0,
+      acceptedDay: 1,
+      status: 'accepted' as const,
+    };
+    const colony = {
+      id: 'B-001',
+      healthPct: 80,
+      population: 20_000,
+      honeyKg: 0,
+      miteLevel: 0.1,
+    };
+    const context = {
+      completedClock: {
+        yearIndex: 0,
+        day: dryDay,
+        phase: 'morning' as const,
+        ticks: (dryDay - 1) * PHASES.length,
+      },
+      seed,
+    };
+    const yard = apiarySystem.run(
+      { ...initial, apiary: [{ colony, valueCents: 25_000 }] },
+      context,
+    );
+    const rentedState = {
+      ...initial,
+      apiary: [{ colony, valueCents: 25_000 }],
+      apiaryContracts: [contract],
+    };
+    const rented = apiarySystem.run(rentedState, context);
+    const excluded = activePollinationContractColonyIds(
+      rentedState.apiaryContracts,
+      0,
+      dryDay,
+    );
+    expect(effectiveHives(rentedState.apiary, excluded)).toBe(0);
+    expect(yard.apiary[0]?.colony.honeyKg).toBeGreaterThan(0);
+    expect(rented.apiary[0]?.colony.honeyKg).toBe(0);
+  });
+
+  test('settles pollination fees only for colonies alive at the end of the window', async () => {
+    const catalog = await loadCatalogBundle();
+    const initial = buildStartingState(catalog);
+    const contract = {
+      id: 'POLL-0-60-60',
+      yearIndex: 0,
+      startDay: 60,
+      endDay: 60,
+      feeCentsPerHive: 5_000,
+      colonyIds: ['B-001', 'B-002'],
+      acceptedYearIndex: 0,
+      acceptedDay: 1,
+      status: 'accepted' as const,
+    };
+    const colony = {
+      id: 'B-001',
+      healthPct: 80,
+      population: 20_000,
+      honeyKg: 0,
+      miteLevel: 0.1,
+    };
+    const system = createApiarySystem(catalog.apiary);
+    const settled = system.run(
+      {
+        ...initial,
+        apiary: [
+          { colony, valueCents: 25_000 },
+          {
+            colony: {
+              ...colony,
+              id: 'B-002',
+              healthPct: 0,
+              population: 0,
+            },
+            valueCents: 0,
+          },
+        ],
+        apiaryContracts: [contract],
+      },
+      {
+        completedClock: {
+          yearIndex: 0,
+          day: 60,
+          phase: 'night',
+          ticks: (60 - 1) * PHASES.length + (PHASES.length - 1),
+        },
+        seed: 'pollination-settlement',
+      },
+    );
+
+    expect(settled.apiaryContracts?.[0]).toMatchObject({
+      status: 'settled',
+      fulfilledColonies: 1,
+      settlementCents: 5_000,
+    });
+    expect(settled.finance.cashCents).toBe(initial.finance.cashCents + 5_000);
+    expect(accountBalanceCents(settled.ledger, 'cash')).toBe(
+      settled.finance.cashCents,
     );
   });
 });

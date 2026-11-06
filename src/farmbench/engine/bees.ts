@@ -1,5 +1,5 @@
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
-import { post } from './ledger.ts';
+import { accountBalanceCents, post } from './ledger.ts';
 import { dailyWeather } from './weather.ts';
 
 export interface ColonyState {
@@ -41,6 +41,20 @@ export interface ApiaryState {
   readonly winterFeedDeficitKg?: number;
   readonly miteTreatment?: MiteTreatmentState;
   readonly honeyWithdrawalUntilTick?: number;
+}
+
+export interface ApiaryPollinationContract {
+  readonly id: string;
+  readonly yearIndex: number;
+  readonly startDay: number;
+  readonly endDay: number;
+  readonly feeCentsPerHive: number;
+  readonly colonyIds: readonly string[];
+  readonly acceptedYearIndex: number;
+  readonly acceptedDay: number;
+  readonly status: 'accepted' | 'settled';
+  readonly fulfilledColonies?: number;
+  readonly settlementCents?: number;
 }
 
 export interface BeeUpdate {
@@ -144,11 +158,44 @@ export function forageWeatherFactor(precipMm: number): number {
   return precipMm === 0 ? 1 : 0;
 }
 
-export function effectiveHives(apiary: readonly ApiaryState[]): number {
+export function activePollinationContractColonyIds(
+  contracts: readonly ApiaryPollinationContract[] | undefined,
+  yearIndex: number,
+  day: number,
+): ReadonlySet<string> {
+  return new Set(
+    (contracts ?? [])
+      .filter(
+        (contract) =>
+          contract.status === 'accepted' &&
+          contract.yearIndex === yearIndex &&
+          day >= contract.startDay &&
+          day <= contract.endDay,
+      )
+      .flatMap((contract) => contract.colonyIds),
+  );
+}
+
+export function isColonyReservedForPollination(
+  contracts: readonly ApiaryPollinationContract[] | undefined,
+  colonyId: string,
+): boolean {
+  return (
+    contracts?.some(
+      (contract) =>
+        contract.status === 'accepted' && contract.colonyIds.includes(colonyId),
+    ) ?? false
+  );
+}
+
+export function effectiveHives(
+  apiary: readonly ApiaryState[],
+  excludedColonyIds: ReadonlySet<string> = new Set(),
+): number {
   return apiary.reduce(
     (total, a) =>
       total +
-      (a.colony.population > 0
+      (a.colony.population > 0 && !excludedColonyIds.has(a.colony.id)
         ? (a.colony.healthPct / 100) * (a.placementFactor ?? 1)
         : 0),
     0,
@@ -174,6 +221,11 @@ export function createApiarySystem(
         dailyWeather(seed, day).precipMm,
       );
       const completedClock = context.completedClock;
+      const rentedColonyIds = activePollinationContractColonyIds(
+        state.apiaryContracts,
+        completedClock.yearIndex,
+        day,
+      );
       const inNectarSeason =
         day >= rules.nectar_season_start_day &&
         day <= rules.nectar_season_end_day;
@@ -254,7 +306,9 @@ export function createApiarySystem(
         const placementFactor = entry.placementFactor ?? 1;
         let colony = updateColony(entry.colony, {
           nectarFlow:
-            inNectarSeason && queenStatus === 'queenright'
+            inNectarSeason &&
+            queenStatus === 'queenright' &&
+            !rentedColonyIds.has(entry.colony.id)
               ? (rules.daily_nectar_flow_kg * placementFactor) / 4
               : 0,
           miteGrowth: rules.daily_mite_growth / 4,
@@ -397,7 +451,7 @@ export function createApiarySystem(
             ) + syrupReserveValueCents,
         };
       });
-      const ledger =
+      let ledger =
         feedExpenseCents > 0
           ? post(state.ledger, context.completedClock, 'Bee winter feed', [
               {
@@ -412,7 +466,73 @@ export function createApiarySystem(
               },
             ])
           : state.ledger;
-      return { ...state, apiary, ledger };
+      let pollinationRevenueCents = 0;
+      const apiaryContracts = (state.apiaryContracts ?? []).map((contract) => {
+        if (
+          contract.status !== 'accepted' ||
+          contract.yearIndex !== completedClock.yearIndex ||
+          completedClock.day < contract.endDay ||
+          completedClock.phase !== 'night'
+        ) {
+          return contract;
+        }
+        const fulfilledColonies = contract.colonyIds.filter((colonyId) =>
+          apiary.some(
+            (entry) =>
+              entry.colony.id === colonyId &&
+              entry.colony.population > 0 &&
+              entry.colony.healthPct > 0,
+          ),
+        ).length;
+        const settlementCents = contract.feeCentsPerHive * fulfilledColonies;
+        if (!Number.isSafeInteger(settlementCents)) {
+          throw new RangeError(
+            `pollination contract ${contract.id} settlement is unsafe`,
+          );
+        }
+        pollinationRevenueCents += settlementCents;
+        return {
+          ...contract,
+          status: 'settled' as const,
+          fulfilledColonies,
+          settlementCents,
+        };
+      });
+      if (!Number.isSafeInteger(pollinationRevenueCents)) {
+        throw new RangeError('pollination contract settlements are unsafe');
+      }
+      if (pollinationRevenueCents > 0) {
+        ledger = post(
+          ledger,
+          completedClock,
+          'Settle apiary pollination contracts',
+          [
+            {
+              accountId: 'cash',
+              direction: 'debit',
+              amountCents: pollinationRevenueCents,
+            },
+            {
+              accountId: 'livestock_sales',
+              direction: 'credit',
+              amountCents: pollinationRevenueCents,
+            },
+          ],
+        );
+      }
+      return {
+        ...state,
+        apiary,
+        ledger,
+        finance:
+          pollinationRevenueCents > 0
+            ? {
+                ...state.finance,
+                cashCents: accountBalanceCents(ledger, 'cash'),
+              }
+            : state.finance,
+        ...(state.apiaryContracts === undefined ? {} : { apiaryContracts }),
+      };
     },
   };
 }

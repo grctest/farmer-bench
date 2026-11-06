@@ -77,6 +77,50 @@ describe('apiary tools', () => {
     expect(empty.code).toBe('INSUFFICIENT_INVENTORY');
   });
 
+  test('limits honey auction sales to the catalog nectar season at catalog price', () => {
+    const initial = buildStartingState(catalog);
+    const inventory = [
+      {
+        id: 'honey-lot',
+        productId: 'honey_extracted',
+        quantity: 3,
+        unit: 'lb',
+        valueCents: 1_500,
+      },
+    ];
+    const inSeason = {
+      ...initial,
+      clock: { ...initial.clock, day: 60 },
+      inventory,
+    };
+    const auction = sellLivestockProduct(
+      inSeason,
+      { product: 'honey_extracted', qty: 3, channel: 'auction' },
+      { catalog },
+    );
+    expect(auction.code).toBe('OK');
+    expect(auction.data).toMatchObject({
+      channel: 'auction',
+      priceCentsPerUnit: 500,
+      revenueCents: 1_500,
+    });
+
+    const outOfSeason = sellLivestockProduct(
+      { ...inSeason, clock: { ...inSeason.clock, day: 59 } },
+      { product: 'honey_extracted', qty: 3, channel: 'auction' },
+      { catalog },
+    );
+    expect(outOfSeason.code).toBe('VALIDATION_ERROR');
+    expect(outOfSeason.state.inventory[0]?.quantity).toBe(3);
+
+    const directSpot = sellLivestockProduct(
+      { ...inSeason, clock: { ...inSeason.clock, day: 59 } },
+      { product: 'honey_extracted', qty: 3, channel: 'spot' },
+      { catalog },
+    );
+    expect(directSpot.code).toBe('OK');
+  });
+
   test('transfers syrup inventory to a colony with balanced asset postings', () => {
     const initial = buildStartingState(catalog);
     const established = manageBees(
