@@ -162,6 +162,89 @@ describe('agronomy system', () => {
     );
   });
 
+  test('pollination changes crop growth only during a dry flowering day', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing starting field');
+    let seed: string | undefined;
+    let weather = fieldWeather(
+      dailyWeather('pollination-0', 1),
+      'pollination-0',
+      field.id,
+      1,
+    );
+    for (let index = 0; index < 1000 && weather.precipMm > 0; index += 1) {
+      seed = `pollination-${index + 1}`;
+      weather = fieldWeather(dailyWeather(seed, 1), seed, field.id, 1);
+    }
+    if (weather.precipMm > 0) throw new Error('no dry test weather found');
+    seed ??= 'pollination-0';
+
+    const cropStand = {
+      ...createCropStand({
+        cropId: 'soybean',
+        baseTempC: (weather.tMinC + weather.tMaxC) / 2 - 5,
+        gddTarget: 1_000,
+        plantingDay: state.clock.day,
+        plantingYear: state.clock.yearIndex,
+        populationFactor: 1,
+        seedQuality: 1,
+        soilClassMultiplier: 1,
+        plantingFitness: 1,
+        yieldPotentialPerAcre: 200,
+        yieldUnit: 'bu',
+        valuation: {
+          kind: 'annual',
+          referencePriceCentsPerUnit: 500,
+          harvestCostCentsPerUnit: 100,
+          expectedCutsPerYear: 1,
+          standLifeYears: 1,
+          establishmentCostCentsPerAcre: 0,
+        },
+      }),
+      gddAccrued: 600,
+      stage: 'flowering' as const,
+    };
+    const cropField = { ...field, acres: 1, cropStand };
+    const beeState = {
+      ...state,
+      fields: [cropField],
+      apiary: [
+        {
+          colony: {
+            id: 'B-001',
+            healthPct: 100,
+            population: 10_000,
+            honeyKg: 0,
+            miteLevel: 0,
+          },
+          valueCents: 0,
+        },
+      ],
+    };
+    const noBeeState = { ...beeState, apiary: [] };
+    const agronomy = createAgronomySystem(10);
+    const runDay = (initial: typeof state) => {
+      let current = initial;
+      for (let tick = 0; tick < 4; tick += 1) {
+        current = runTick(current, [agronomy], { seed });
+      }
+      return current.fields[0]?.cropStand;
+    };
+
+    const noBees = runDay(noBeeState);
+    const withBees = runDay(beeState);
+    expect(noBees?.qualityHistory.at(-1)?.pollinationFactor).toBeCloseTo(
+      0.9625,
+    );
+    expect(withBees?.qualityHistory.at(-1)?.pollinationFactor).toBeCloseTo(
+      1.0375,
+    );
+    expect(withBees?.biologicalYieldPerAcre).toBeGreaterThan(
+      noBees?.biologicalYieldPerAcre ?? 0,
+    );
+  });
+
   test('applies spatial weather independently to each field', () => {
     const seed = 'field-weather';
     const state = buildStartingState(catalog);

@@ -9,6 +9,19 @@ describe('market tools', () => {
   test('uses the selected buyer delivery slot for deferred-payment contracts', async () => {
     const run = await createRun({ seed: 'deferred-payment-tool' });
     const session = createSession(run);
+    const offers = await invokeTool(session, 'get_market_offers', {});
+    expect(offers.data).toMatchObject({
+      forwardOffers: expect.arrayContaining([
+        expect.objectContaining({
+          crop: 'corn',
+          buyers: ['spot_elevator', 'coop_contract'],
+          deliverySlotsByBuyer: {
+            spot_elevator: ['morning', 'afternoon'],
+            coop_contract: ['morning'],
+          },
+        }),
+      ]),
+    });
     const result = await invokeTool(session, 'sign_marketing_contract', {
       type: 'deferred_pay',
       crop: 'corn',

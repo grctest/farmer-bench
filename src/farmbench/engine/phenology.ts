@@ -60,6 +60,7 @@ export interface DailyQualityAccumulator {
   readonly pestQualitySum: number;
   readonly physicalQualitySum: number;
   readonly managementQualitySum: number;
+  readonly pollinationFactorSum?: number;
 }
 
 export interface DailyQualityRecord {
@@ -73,6 +74,7 @@ export interface DailyQualityRecord {
   readonly physicalQuality: number;
   readonly managementQuality: number;
   readonly dailyQuality: number;
+  readonly pollinationFactor?: number;
   readonly growthGdd?: number;
   readonly growthSufficiency?: number;
 }
@@ -99,6 +101,8 @@ export interface DailyQualityInputs {
   readonly pestQuality: number;
   readonly physicalQuality: number;
   readonly managementQuality: number;
+  /** Yield multiplier kept separate because pollination can exceed 1. */
+  readonly pollinationFactor?: number;
   readonly sensitivities: readonly [
     number,
     number,
@@ -261,6 +265,9 @@ export function advanceCropStandTick(
     tickCount: accumulator.tickCount,
     ...categories,
     dailyQuality,
+    pollinationFactor:
+      (accumulator.pollinationFactorSum ?? accumulator.tickCount) /
+      accumulator.tickCount,
     growthGdd: gddForDailyGrowth(updated),
     growthSufficiency: dailyGrowthSufficiency(categories),
   };
@@ -277,8 +284,9 @@ export function advanceCropStandTick(
     biologicalYieldPerAcre: Math.min(
       stand.yieldPotentialPerAcre,
       priorBiologicalYield +
-        (stand.yieldPotentialPerAcre * growthGdd * growthSufficiency) /
-          stand.gddTarget,
+        ((stand.yieldPotentialPerAcre * growthGdd * growthSufficiency) /
+          stand.gddTarget) *
+          (record.pollinationFactor ?? 1),
     ),
     qualityAccumulator: null,
     qualityHistory,
@@ -341,6 +349,7 @@ function emptyAccumulator(
     pestQualitySum: 0,
     physicalQualitySum: 0,
     managementQualitySum: 0,
+    pollinationFactorSum: 0,
   };
 }
 
@@ -362,6 +371,14 @@ function addQualitySample(
   ) {
     throw new RangeError('crop quality samples must be between 0 and 1');
   }
+  const pollinationFactor = quality.pollinationFactor ?? 1;
+  if (
+    !Number.isFinite(pollinationFactor) ||
+    pollinationFactor < 0.85 ||
+    pollinationFactor > 1.15
+  ) {
+    throw new RangeError('pollination factor must be between 0.85 and 1.15');
+  }
   return {
     ...accumulator,
     tickCount: accumulator.tickCount + 1,
@@ -376,6 +393,9 @@ function addQualitySample(
       accumulator.physicalQualitySum + quality.physicalQuality,
     managementQualitySum:
       accumulator.managementQualitySum + quality.managementQuality,
+    pollinationFactorSum:
+      (accumulator.pollinationFactorSum ?? accumulator.tickCount) +
+      pollinationFactor,
   };
 }
 

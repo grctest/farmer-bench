@@ -285,6 +285,7 @@ export function advanceFieldCrop(
     readonly airTempC: number;
     readonly waterQuality: number;
     readonly nutrientQuality?: number;
+    readonly pollinationFactor?: number;
     readonly soilNutrientUptakeKgHa?: CropNutrientAmounts;
   },
 ): FarmState['fields'][number] {
@@ -314,6 +315,9 @@ export function advanceFieldCrop(
       pestQuality: 1,
       physicalQuality: 1,
       managementQuality: 1,
+      ...(input.pollinationFactor === undefined
+        ? {}
+        : { pollinationFactor: input.pollinationFactor }),
       sensitivities: stand.sensitivities,
     },
   });

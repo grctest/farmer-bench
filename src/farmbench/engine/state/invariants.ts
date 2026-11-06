@@ -239,7 +239,11 @@ function assertCropStands(state: FarmState): void {
         !Number.isSafeInteger(accumulator.tickCount) ||
         accumulator.tickCount < 1 ||
         accumulator.tickCount > 4 ||
-        values.some((value) => !Number.isFinite(value) || value < 0)
+        values.some((value) => !Number.isFinite(value) || value < 0) ||
+        (accumulator.pollinationFactorSum !== undefined &&
+          (!Number.isFinite(accumulator.pollinationFactorSum) ||
+            accumulator.pollinationFactorSum < accumulator.tickCount * 0.85 ||
+            accumulator.pollinationFactorSum > accumulator.tickCount * 1.15))
       ) {
         throw new TypeError(
           `field ${field.id} has an invalid crop quality ledger`,
@@ -255,7 +259,11 @@ function assertCropStands(state: FarmState): void {
         (record.growthSufficiency !== undefined &&
           (!Number.isFinite(record.growthSufficiency) ||
             record.growthSufficiency < 0 ||
-            record.growthSufficiency > 1))
+            record.growthSufficiency > 1)) ||
+        (record.pollinationFactor !== undefined &&
+          (!Number.isFinite(record.pollinationFactor) ||
+            record.pollinationFactor < 0.85 ||
+            record.pollinationFactor > 1.15))
       ) {
         throw new TypeError(
           `field ${field.id} has an invalid crop growth ledger`,

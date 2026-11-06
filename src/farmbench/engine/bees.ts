@@ -73,6 +73,15 @@ export function pollinationFactor(input: {
   readonly acres: number;
   readonly forageWeather: number;
 }): number {
+  if (!Number.isFinite(input.effectiveHives) || input.effectiveHives < 0) {
+    throw new RangeError('effective hives must be finite and non-negative');
+  }
+  if (!Number.isFinite(input.acres) || input.acres < 0) {
+    throw new RangeError('pollinated acres must be finite and non-negative');
+  }
+  if (!Number.isFinite(input.forageWeather)) {
+    throw new RangeError('forage weather must be finite');
+  }
   const sensitivity = pollinationSensitivity(input.cropId);
   if (sensitivity === 0) return 1;
   const required = requiredHivesPerAcre(input.cropId);
@@ -85,12 +94,18 @@ export function pollinationFactor(input: {
   return Math.max(min, Math.min(max, factor));
 }
 
+/** Rain-only provisional proxy until forage temperature and wind response is calibrated. */
+export function forageWeatherFactor(precipMm: number): number {
+  if (!Number.isFinite(precipMm) || precipMm < 0) {
+    throw new RangeError(
+      'forage precipitation must be finite and non-negative',
+    );
+  }
+  return precipMm === 0 ? 1 : 0;
+}
+
 export function effectiveHives(apiary: readonly ApiaryState[]): number {
-  return apiary.reduce(
-    (total, a) =>
-      total + (a.colony.population / 10000) * (a.colony.healthPct / 100),
-    0,
-  );
+  return apiary.reduce((total, a) => total + a.colony.healthPct / 100, 0);
 }
 
 export function createApiarySystem(

@@ -328,7 +328,8 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'observe',
       action: 'get_market_offers',
       phase: '*',
-      description: 'Return spot and forward price offers by crop.',
+      description:
+        'Return spot/forward prices and buyer delivery slots by crop.',
       invoke: (state, _args, context) => {
         const market = state.market ?? createMarketState();
         const forwardOffers = (context?.catalog?.crops.crops ?? [])
@@ -343,18 +344,20 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
             }
             const spotPriceCents =
               marketPrice(market, marketCrop(crop.id)) || base.amount_cents;
+            const channels = (context?.catalog?.markets.channels ?? []).filter(
+              (channel) =>
+                channel.crop_ids.includes(crop.id) ||
+                channel.crop_ids.includes('*'),
+            );
             return {
               crop: crop.id,
               unit: base.unit,
               spotPriceCents,
               forwardPriceCents: forwardOfferPriceCents(spotPriceCents),
-              buyers: (context?.catalog?.markets.channels ?? [])
-                .filter(
-                  (channel) =>
-                    channel.crop_ids.includes(crop.id) ||
-                    channel.crop_ids.includes('*'),
-                )
-                .map((channel) => channel.id),
+              buyers: channels.map((channel) => channel.id),
+              deliverySlotsByBuyer: Object.fromEntries(
+                channels.map((channel) => [channel.id, channel.delivery_slots]),
+              ),
             };
           });
         return {

@@ -39,7 +39,7 @@ The engine now closes crop prices once per Evening from catalog-backed base pric
 
 The initial forward path offers spot plus 450 basis points, validates the selected buyer against catalog crop channels, locks the price at signing, and settles matching inventory with the current grade discount. A quantity shortfall is charged at the current close plus the planned $0.15/unit penalty. Public contracts settle at the selected buyer's catalog delivery slot; when omitted, the tool uses the buyer's first listed slot. Direct engine contracts without a slot retain the legacy Evening delivery. Slot throughput, queues, hauling, capacity, contract quality specifications, and HTA/basis/minimum-price variants are not modeled.
 
-The deferred-payment path accepts `type="deferred_pay"` with a later `payment_day`, prices from the engine's current spot quote at signing, and delivers inventory at the due Evening close. Net proceeds are recorded as receivables and transferred to cash on the scheduled Evening; missed-payment/default risk and tax-timing effects are not modeled.
+The deferred-payment path accepts `type="deferred_pay"` with a later `payment_day`, prices from the engine's current spot quote at signing, and delivers inventory at the selected buyer slot. Net proceeds are recorded as receivables and transferred to cash on the scheduled Evening; missed-payment/default risk and tax-timing effects are not modeled.
 
 Grain and oilseed lots can be assigned to an installed bushel-capacity structure with `store_grain`; occupancy is tracked by structure and over-capacity storage is rejected. Provisional nightly shrink applies only to stored bushel lots. If a stored lot has recorded moisture above its profile's safe-moisture maximum, the engine tracks phase-window hours and warns once at the shortest supplied holding duration. Harvest lots currently lack recorded moisture, bin temperature is not modeled, and this warning does not cause loss. Drying/intake throughput, truck hauling, and lot-level spoilage and quality decay remain open.
 
@@ -58,7 +58,7 @@ Grain and oilseed lots can be assigned to an installed bushel-capacity structure
 | **Minimum-price** | `sign_marketing_contract(type="min_price")` | Floor price plus upside participation | On delivery | Premium/fee for the floor |
 | **Deferred payment** | `sign_marketing_contract(type="deferred_pay")` | Delivered now, paid on `payment_day` | Later | Counterparty and tax-timing risk |
 
-`get_market_offers` exposes current buyer/channel bids, basis, delivery windows and fees. `sign_marketing_contract` is the single contract tool; the old `sign_forward_contract` name is retired.
+`get_market_offers` exposes current buyer/channel offers and each buyer's available delivery slots. `sign_marketing_contract` is the single contract tool; the old `sign_forward_contract` name is retired.
 
 ### Futures mechanics (simplified but real)
 

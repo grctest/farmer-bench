@@ -118,6 +118,10 @@ Rent hives to neighboring farms during bloom windows for fixed fees (market tool
 **In:** one apiary, ≤30 colonies, honey + contracts + mite/queen management, yield hooks for the pollination-dependent catalog crops.
 **Out:** bee breeding/queens for sale, almond-pollination mega-contracts, honey branding/processing beyond raw sale.
 
+### Implemented pollination slice
+
+The engine applies the canonical coverage and crop-sensitivity formula once per flowering day. Each apiary entry represents one hive, effective hive count is scaled by colony health, and a field's rain-free day currently has forage weather 1 while a rainy day has forage weather 0. This forage proxy is provisional: bloom temperature, wind, placement, and drift are not modeled. Pollination is recorded separately from the six bounded quality categories and scales daily yield growth once, subject to the existing yield-potential cap.
+
 ---
 
 *Next: [07-markets-logistics.md](07-markets-logistics.md) — commodity prices, futures, storage & hauling.*

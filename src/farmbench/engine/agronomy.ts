@@ -1,3 +1,8 @@
+import {
+  effectiveHives,
+  forageWeatherFactor,
+  pollinationFactor,
+} from './bees.ts';
 import { applyCropNutrientUptake } from './crop-nutrients.ts';
 import { advanceFieldCrop } from './crop-operations.ts';
 import { isEventActive } from './events.ts';
@@ -23,6 +28,7 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
         'frost',
         context.completedClock.ticks,
       );
+      const effectiveHiveCount = effectiveHives(state.apiary);
       const fields = state.fields.map((field) => {
         const localWeather = fieldWeather(
           weather,
@@ -41,6 +47,17 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
         const cropGdd = field.cropStand
           ? Math.max(0, fieldAirTemp - field.cropStand.baseTempC) / 4
           : 0;
+        const pollination =
+          field.cropStand?.stage === 'flowering'
+            ? pollinationFactor({
+                cropId: field.cropStand.cropId,
+                effectiveHives: effectiveHiveCount,
+                acres: field.acres,
+                forageWeather: forageWeatherFactor(
+                  drought ? 0 : localWeather.precipMm,
+                ),
+              })
+            : 1;
         const expiredPerennial =
           field.cropStand?.valuation?.kind === 'perennial' &&
           context.completedClock.day === 365 &&
@@ -77,6 +94,7 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
           airTempC: fieldAirTemp,
           waterQuality: 1 - waterStress(cropNutrients.soil),
           nutrientQuality: cropNutrients.nutrientQuality,
+          pollinationFactor: pollination,
           soilNutrientUptakeKgHa: cropNutrients.soilUptakeKgHa,
         });
       });
