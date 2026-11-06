@@ -9,9 +9,12 @@ import {
 } from '../engine/scoring.ts';
 import { createSession, invokeTool } from './dispatcher.ts';
 
+const SCRIPTED_CROP_ROTATION = ['corn_early', 'soybean'] as const;
+
 export interface ScriptedRunResult {
   readonly seed: string;
   readonly completedYears: number;
+  readonly cropYears: readonly string[];
   readonly ticks: number;
   readonly finalHash: string;
   readonly navCents: number;
@@ -43,9 +46,15 @@ export async function runScriptedFarmYears(
   const session = createSession(run);
   const field = run.state.fields[0];
   const machine = run.state.machinery.machines[0];
-  const crop = run.catalog.crops.crops.find(
-    (candidate) => candidate.id === 'corn_early',
-  );
+  const cropRotation = SCRIPTED_CROP_ROTATION.map((cropId) => {
+    const crop = run.catalog.crops.crops.find(
+      (candidate) => candidate.id === cropId,
+    );
+    if (crop === undefined) {
+      throw new TypeError(`scripted crop rotation is missing ${cropId}`);
+    }
+    return crop;
+  });
   const layerHerd = run.state.livestock.find(
     (candidate) => candidate.speciesId === 'layer',
   );
@@ -55,37 +64,40 @@ export async function runScriptedFarmYears(
   if (
     field === undefined ||
     machine === undefined ||
-    crop === undefined ||
     layerHerd === undefined ||
     layerAnimal === undefined
   ) {
     throw new TypeError(
-      'scripted farm year is missing its field, machine, crop, or layer flock',
+      'scripted farm year is missing its field, machine, or layer flock',
     );
   }
-  const seedRate = crop.planting.seed_rates[0];
-  if (seedRate === undefined) {
-    throw new TypeError('early-corn catalog is missing its seed rate');
-  }
-  const plantingStart = crop.planting.window.start;
-  const plantingEnd = crop.planting.window.end;
-  const firstPlantDay = runDayFromCalendarDate(
-    plantingStart.month,
-    plantingStart.day,
-  );
-  const lastPlantDay = runDayFromCalendarDate(
-    plantingEnd.month,
-    plantingEnd.day,
-  );
   let feedOrdersPlaced = 0;
   let collectedEggLots = 0;
   const soldCropLotIds = new Set<string>();
   const rejectedCropLotIds = new Set<string>();
+  const cropYears: string[] = [];
   const initialTicks = session.run.state.clock.ticks;
   const operatingCashReserveCents = 500_000;
   let completedYears = 0;
 
   for (let year = 0; year < years; year += 1) {
+    const crop = cropRotation[year % cropRotation.length];
+    if (crop === undefined) {
+      throw new TypeError('scripted crop rotation produced no crop');
+    }
+    const seedRate = crop.planting.seed_rates[0];
+    if (seedRate === undefined) {
+      throw new TypeError(`scripted crop ${crop.id} is missing its seed rate`);
+    }
+    const firstPlantDay = runDayFromCalendarDate(
+      crop.planting.window.start.month,
+      crop.planting.window.start.day,
+    );
+    const lastPlantDay = runDayFromCalendarDate(
+      crop.planting.window.end.month,
+      crop.planting.window.end.day,
+    );
+    cropYears.push(crop.id);
     const yearIndex = session.run.state.clock.yearIndex;
     const existingCropLotIds = new Set(
       session.run.state.inventory
@@ -379,8 +391,10 @@ export async function runScriptedFarmYears(
     completedYears += 1;
   }
 
+  const cropRotationIds = new Set<string>(SCRIPTED_CROP_ROTATION);
   const cropLots = session.run.state.inventory.filter(
-    (lot) => lot.productId === crop.id && lot.harvestReport !== undefined,
+    (lot) =>
+      cropRotationIds.has(lot.productId) && lot.harvestReport !== undefined,
   );
   const harvestedCropLots = cropLots.length;
   const harvestedCropQuantity = cropLots.reduce(
@@ -410,6 +424,7 @@ export async function runScriptedFarmYears(
   return {
     seed,
     completedYears,
+    cropYears,
     ticks: session.run.state.clock.ticks - initialTicks,
     finalHash: snap.stateHash,
     navCents: score.terminal.total,

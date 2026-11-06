@@ -27,7 +27,7 @@ Usage:
   farmbench --help
   farmbench --version
   farmbench smoke [--seed <value>]
-  farmbench run [--seed <value>]
+  farmbench run [--seed <value>] [--driver <noop_loop|scripted_farm_year>] [--years <count>]
   farmbench catalog check
   farmbench leaderboard <season-id>
   farmbench archive-run <dir>
@@ -38,7 +38,7 @@ Usage:
 
 Commands:
   smoke           Run a deterministic one-day clock/CLI smoke test (not a scored simulation)
-  run             Advance a deterministic no-op year (not an AI evaluation)
+  run             Run deterministic no-op or scripted farm years (not an AI evaluation)
   catalog check   Load and validate all catalogs, then print counts and the content hash
   leaderboard     Rebuild and print a schema-validated season leaderboard
   archive-run     Score-finalized run, then write state and checksum manifests
@@ -121,14 +121,24 @@ export async function runCli(
     return runLeaderboard(seasonId, environment, writeOutput, writeError);
   }
   if (args[0] === 'run') {
-    const seed = parseSeed(args.slice(1), writeError);
-    if (seed === null) return 2;
-    const { runDispatcherNoopYear } = await import(
-      './runner/dispatcher-scripted.ts'
-    );
-    const result = await runDispatcherNoopYear(seed);
-    writeOutput(JSON.stringify(result, null, 2));
-    return 0;
+    const options = parseRunOptions(args.slice(1), writeError);
+    if (options === null) return 2;
+    try {
+      const result =
+        options.driver === 'scripted_farm_year'
+          ? await (await import('./runner/scripted.ts')).runScriptedFarmYears(
+              options.seed,
+              options.years,
+            )
+          : await (
+              await import('./runner/dispatcher-scripted.ts')
+            ).runDispatcherNoopYears(options.seed, options.years);
+      writeOutput(JSON.stringify(result, null, 2));
+      return 0;
+    } catch (error) {
+      writeError(error instanceof Error ? error.message : 'Farm run failed.');
+      return 1;
+    }
   }
 
   if (args[0] !== 'smoke') {
@@ -261,6 +271,62 @@ function parseSeed(
     index += 1;
   }
   return seed;
+}
+
+/** Parses the run command's seed and explicitly supported local drivers. */
+function parseRunOptions(
+  args: string[],
+  writeError: (text: string) => void,
+): {
+  readonly seed: string;
+  readonly driver: 'noop_loop' | 'scripted_farm_year';
+  readonly years: number;
+} | null {
+  let seed = '1';
+  let driver: 'noop_loop' | 'scripted_farm_year' = 'noop_loop';
+  let years = 1;
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
+    if (
+      argument !== '--seed' &&
+      argument !== '--driver' &&
+      argument !== '--years'
+    ) {
+      writeError(`Unknown run option: ${argument}`);
+      return null;
+    }
+    const value = args[index + 1];
+    if (value === undefined || value.startsWith('--') || value.length === 0) {
+      writeError(`${argument} requires a value.`);
+      return null;
+    }
+    if (argument === '--seed') {
+      if (value.length > 128) {
+        writeError('--seed requires a value of at most 128 characters.');
+        return null;
+      }
+      seed = value;
+    } else if (argument === '--driver') {
+      if (value !== 'noop_loop' && value !== 'scripted_farm_year') {
+        writeError(
+          '--driver must be either "noop_loop" or "scripted_farm_year".',
+        );
+        return null;
+      }
+      driver = value;
+    } else if (/^[0-9]+$/.test(value)) {
+      years = Number(value);
+      if (!Number.isSafeInteger(years) || years < 1) {
+        writeError('--years must be a positive safe integer.');
+        return null;
+      }
+    } else {
+      writeError('--years must be a positive safe integer.');
+      return null;
+    }
+    index += 1;
+  }
+  return { seed, driver, years };
 }
 
 if (import.meta.main) {

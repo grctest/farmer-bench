@@ -1,4 +1,10 @@
 import { describe, expect, test } from 'bun:test';
+import {
+  createRun,
+  endPhase,
+  snapshot,
+} from '../../../src/farmbench/engine/facade.ts';
+import { createSession } from '../../../src/farmbench/runner/dispatcher.ts';
 import { runDispatcherNoopYear } from '../../../src/farmbench/runner/dispatcher-scripted.ts';
 
 describe('dispatcher scripted driver', () => {
@@ -7,4 +13,15 @@ describe('dispatcher scripted driver', () => {
     expect(result.steps).toBe(1460);
     expect(result.finalHash).toBeTruthy();
   });
+
+  test('matches direct-engine state after a no-op year', async () => {
+    const seed = 'dispatcher-direct-parity';
+    const dispatched = await runDispatcherNoopYear(seed);
+    const run = await createRun({ seed });
+    const session = createSession(run);
+    for (let step = 0; step < 1460; step += 1) {
+      session.run = endPhase(session.run, session.systems);
+    }
+    expect(snapshot(session.run).stateHash).toBe(dispatched.finalHash);
+  }, 90_000);
 });

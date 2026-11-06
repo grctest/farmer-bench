@@ -2,7 +2,7 @@
 
 FarmBench is a long-horizon farming simulation benchmark for AI agents. The repository contains deterministic core primitives, validated catalogs, a farm state model, phase-based simulation systems, work orders, a tool dispatcher, SQLite run storage, and provider adapters. These are substantial foundations, but important systems and integrations remain incomplete: FarmBench is not yet a complete playable or scored benchmark.
 
-The current `farmbench run` command advances a no-op run through the dispatcher for one 365-day year. It does not make farm-management decisions, produce a scored evaluation, or call an AI model. The separate `smoke` command only checks CLI and phase-clock plumbing.
+`farmbench run` defaults to advancing a no-op run through the dispatcher for one 365-day year. `farmbench run --driver scripted_farm_year` runs the existing deterministic crop-and-layer script through public tools and reports its score. This scripted driver is a partial lifecycle test—not the full canonical `survivalist` driver, a completed benchmark, or an AI evaluation. The separate `smoke` command only checks CLI and phase-clock plumbing.
 
 The engine now has an initial catalog-backed seasonal crop lifecycle through the public planting and harvest tools. Its crop quality and yield factors are intentionally partial and uncalibrated; the no-op CLI run does not exercise this lifecycle.
 
@@ -36,9 +36,11 @@ bun run farmbench --help
 bun run farmbench catalog check
 bun run farmbench smoke --seed 1
 bun run farmbench run --seed 1
+bun run farmbench run --driver scripted_farm_year --seed 1
+bun run farmbench run --driver scripted_farm_year --seed 1 --years 2
 ```
 
-`bun run check` runs lint, type-checking, architecture checks, catalog validation, and tests. These commands do not invoke model providers. `farmbench catalog check` validates catalog cross-references and prints the content hash. `farmbench run` is a deterministic no-op simulation, not an AI evaluation; provider adapters are not yet integrated into a complete N×M evaluation workflow. Do not run live model evaluations without explicit operator authorization.
+`bun run check` runs lint, type-checking, architecture checks, catalog validation, and tests. These commands do not invoke model providers. `farmbench catalog check` validates catalog cross-references and prints the content hash. Both `farmbench run` drivers are deterministic simulation/regression tools, not AI evaluations; provider adapters are not yet integrated into a complete N×M evaluation workflow. Do not run live model evaluations without explicit operator authorization.
 
 When changing `tests/golden/**`, include the commit trailer `Golden-Update: true` and add an Unreleased `CHANGELOG.md` bullet stating the comparability impact, for example `Comparability: unchanged`. The golden update gate checks both requirements on pull requests.
 

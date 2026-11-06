@@ -19,7 +19,7 @@ describe('CLI', () => {
     expect(await runCli(['--help'], (text) => output.push(text))).toBe(0);
     expect(output[0]).toContain('Usage:');
     expect(output[0]).toContain(
-      'Advance a deterministic no-op year (not an AI evaluation)',
+      'Run deterministic no-op or scripted farm years (not an AI evaluation)',
     );
     expect(await runCli(['--version'], (text) => output.push(text))).toBe(0);
     expect(output[1]).toBe('0.1.0');
@@ -50,6 +50,64 @@ describe('CLI', () => {
       finalClock: { yearIndex: 0, day: 2, phase: 'morning', ticks: 4 },
     });
   });
+
+  test('runs the dispatcher no-op driver by default and rejects unknown drivers', async () => {
+    const output: string[] = [];
+    expect(
+      await runCli(['run', '--seed', 'cli-noop', '--years', '2'], (text) =>
+        output.push(text),
+      ),
+    ).toBe(0);
+    expect(JSON.parse(output[0] ?? '{}')).toMatchObject({
+      seed: 'cli-noop',
+      steps: 2920,
+    });
+
+    const errors: string[] = [];
+    expect(
+      await runCli(
+        ['run', '--driver', 'survivalist'],
+        () => {},
+        (text) => errors.push(text),
+      ),
+    ).toBe(2);
+    expect(errors[0]).toContain(
+      'must be either "noop_loop" or "scripted_farm_year"',
+    );
+
+    expect(
+      await runCli(
+        ['run', '--years', '0'],
+        () => {},
+        (text) => errors.push(text),
+      ),
+    ).toBe(2);
+    expect(errors[1]).toContain('positive safe integer');
+  }, 90_000);
+
+  test('runs the scored scripted farm-year driver', async () => {
+    const output: string[] = [];
+    expect(
+      await runCli(
+        [
+          'run',
+          '--driver',
+          'scripted_farm_year',
+          '--seed',
+          'cli-farm-year',
+          '--years',
+          '2',
+        ],
+        (text) => output.push(text),
+      ),
+    ).toBe(0);
+    expect(JSON.parse(output[0] ?? '{}')).toMatchObject({
+      seed: 'cli-farm-year',
+      completedYears: 2,
+      ticks: 2920,
+      score: { outcome: 'completed' },
+    });
+  }, 90_000);
 
   test('loads and hashes all catalogs', async () => {
     const output: string[] = [];

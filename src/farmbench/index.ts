@@ -597,7 +597,10 @@ export {
   sessionState,
 } from './runner/dispatcher.ts';
 export type { DispatcherScriptedResult } from './runner/dispatcher-scripted.ts';
-export { runDispatcherNoopYear } from './runner/dispatcher-scripted.ts';
+export {
+  runDispatcherNoopYear,
+  runDispatcherNoopYears,
+} from './runner/dispatcher-scripted.ts';
 export type {
   Leaderboard,
   RunResultIdentity,

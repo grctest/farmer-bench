@@ -26,6 +26,6 @@ This directory contains the shipped TypeScript runtime for FarmBench: a local Bu
 
 ## Implementation status and plan alignment
 
-The runtime has working catalog validation, deterministic engine primitives and systems, tool definitions, SQLite persistence, archive handling, and provider adapters. These components are not yet a complete AI benchmark workflow: the current `farmbench run` path is a no-op simulation and does not perform model inference or produce a scored evaluation.
+The runtime has working catalog validation, deterministic engine primitives and systems, tool definitions, SQLite persistence, archive handling, and provider adapters. These components are not yet a complete AI benchmark workflow: `farmbench run` defaults to a no-op simulation, while its optional `scripted_farm_year` driver exercises a limited crop-and-layer horizon through public tools. Neither path performs model inference or constitutes an AI evaluation.
 
 The architecture and boundaries are described in [Plan 12](../../plans/12-architecture.md). [Plan 17](../../plans/17-implementation-spec.md) defines implementation contracts, [Plan 18](../../plans/18-programming-todo-plan.md) tracks acceptance evidence and remaining work, and [Plan 24](../../plans/24-canonical-spec.md) is authoritative for frozen engine behavior.

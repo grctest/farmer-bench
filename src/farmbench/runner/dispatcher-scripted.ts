@@ -1,5 +1,6 @@
 /** Runs scripted agent actions through the same simulation lifecycle as provider runs. */
 import { createRun, snapshot } from '../engine/facade.ts';
+import { bankruptcyReason } from '../engine/scoring.ts';
 import { createSession, invokeTool } from './dispatcher.ts';
 
 export interface DispatcherScriptedResult {
@@ -9,14 +10,27 @@ export interface DispatcherScriptedResult {
   readonly navCents: number;
 }
 
-/** Runs a no-op crop year through the public tool dispatcher. */
-export async function runDispatcherNoopYear(
+/** Runs up to the requested number of no-op years, stopping at bankruptcy. */
+export async function runDispatcherNoopYears(
   seed: string,
+  years: number,
 ): Promise<DispatcherScriptedResult> {
+  if (!Number.isSafeInteger(years) || years < 1) {
+    throw new RangeError(
+      'dispatcher no-op years must be a positive safe integer',
+    );
+  }
+  const requestedSteps = years * 1460;
+  if (!Number.isSafeInteger(requestedSteps)) {
+    throw new RangeError('dispatcher no-op year count is too large');
+  }
   const run = await createRun({ seed });
   const session = createSession(run);
-  const steps = 1460;
-  for (let i = 0; i < steps; i += 1) {
+  const initialTicks = session.run.state.clock.ticks;
+  for (let i = 0; i < requestedSteps; i += 1) {
+    if (bankruptcyReason(session.run.state) !== null) {
+      break;
+    }
     const result = await invokeTool(session, 'end_phase');
     if (!result.ok) {
       throw new Error(`dispatcher step failed: ${result.code}`);
@@ -24,8 +38,15 @@ export async function runDispatcherNoopYear(
   }
   return {
     seed,
-    steps,
+    steps: session.run.state.clock.ticks - initialTicks,
     finalHash: snapshot(session.run).stateHash,
     navCents: snapshot(session.run).navCents,
   };
+}
+
+/** Runs one no-op crop year through the public tool dispatcher. */
+export function runDispatcherNoopYear(
+  seed: string,
+): Promise<DispatcherScriptedResult> {
+  return runDispatcherNoopYears(seed, 1);
 }
