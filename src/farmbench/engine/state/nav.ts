@@ -1,3 +1,4 @@
+/** Computes net asset value from farm assets, debt, and opening balance records. */
 import { assertSafeInteger } from '../../core/money.ts';
 import { computeNav } from '../scoring.ts';
 import type { FarmState } from './types.ts';

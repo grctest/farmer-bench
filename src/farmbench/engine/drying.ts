@@ -1,3 +1,4 @@
+/** Models grain drying, moisture changes, and condition-based wet holding limits. */
 export interface DryerState {
   readonly capacityBuPerHour: number;
   readonly fuelLitresPerBu: number;

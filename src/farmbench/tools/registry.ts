@@ -1,3 +1,4 @@
+/** Builds the canonical tool catalog and exposes lookup, phase filtering, and schema export. */
 import type { FarmState } from '../engine/state/types.ts';
 import { apiaryToolEntries } from './registry/apiary.ts';
 import { beesToolEntries } from './registry/bees.ts';

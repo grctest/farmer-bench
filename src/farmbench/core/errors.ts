@@ -1,3 +1,4 @@
+/** Defines stable protocol error codes, messages, and typed error classes. */
 export const ERROR_CODES = [
   'VALIDATION_ERROR',
   'UNKNOWN_ID',

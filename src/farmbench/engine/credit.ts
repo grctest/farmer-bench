@@ -1,3 +1,4 @@
+/** Represents credit decisions and evaluates financing eligibility for farm actions. */
 export interface CreditDecision {
   readonly approved: boolean;
   readonly product: string;

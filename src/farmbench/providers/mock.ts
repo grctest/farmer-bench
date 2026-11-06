@@ -1,3 +1,4 @@
+/** Supplies a deterministic mock agent provider for tests and local benchmark runs. */
 import type {
   ProviderAdapter,
   ProviderRequest,

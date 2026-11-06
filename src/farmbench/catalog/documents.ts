@@ -1,3 +1,4 @@
+/** Loads and validates document templates used by farm records and compliance. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';

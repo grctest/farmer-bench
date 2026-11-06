@@ -1,3 +1,4 @@
+/** Runs scripted agent actions through the same simulation lifecycle as provider runs. */
 import { createRun, snapshot } from '../engine/facade.ts';
 import { createSession, invokeTool } from './dispatcher.ts';
 

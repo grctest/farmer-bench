@@ -1,3 +1,4 @@
+/** Loads and validates user settings, environment overrides, and runtime defaults. */
 import { homedir, platform } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { type Static, Type } from '@sinclair/typebox';

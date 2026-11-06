@@ -1,3 +1,4 @@
+/** Estimates parcel property taxes from assessed values and the simulation calendar. */
 import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
 import type { FarmState } from './state/types.ts';

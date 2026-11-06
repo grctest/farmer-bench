@@ -1,3 +1,4 @@
+/** Manages inventory movement, storage capacity, and grain logistics across the farm. */
 import type { InventoryLotState } from './state/types.ts';
 
 /** Calculates the number of truckloads needed for the supplied quantity. */

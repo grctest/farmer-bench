@@ -1,3 +1,4 @@
+/** Classifies sale routes and their settlement behavior for farm products. */
 export type SalePath =
   | 'spot'
   | 'limit'

@@ -1,3 +1,4 @@
+/** Provides safe integer money arithmetic, exact rounding, allocation, and formatting. */
 declare const moneyBrand: unique symbol;
 
 export type Money = number & { readonly [moneyBrand]: 'Money' };

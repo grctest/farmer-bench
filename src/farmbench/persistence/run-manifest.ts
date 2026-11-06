@@ -1,3 +1,4 @@
+/** Reads, validates, and writes versioned metadata manifests for persisted runs. */
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { canonicalHash } from '../core/canonical.ts';

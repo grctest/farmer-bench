@@ -1,3 +1,4 @@
+/** Implements the farmbench command-line interface for running, inspecting, and managing benchmarks. */
 import { loadCatalogBundle } from './catalog/loader.ts';
 import { canonicalStringify } from './core/canonical.ts';
 import { advancePhase, initialClock } from './engine/clock.ts';

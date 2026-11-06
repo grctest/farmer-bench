@@ -1,3 +1,4 @@
+/** Defines machine and implement data, then validates operation compatibility across the fleet. */
 import { type Static, Type } from '@sinclair/typebox';
 import Ajv from 'ajv';
 import { CropIdSchema } from './schemas.ts';

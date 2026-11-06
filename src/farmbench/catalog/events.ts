@@ -1,3 +1,4 @@
+/** Loads and validates event definitions consumed by the simulation event system. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';

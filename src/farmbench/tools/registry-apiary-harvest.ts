@@ -1,3 +1,4 @@
+/** Implements the honey-harvest tool with contract and withdrawal constraints. */
 import { activePollinationContractColonyIds } from '../engine/bees.ts';
 import { post } from '../engine/ledger.ts';
 import type { FarmState } from '../engine/state/types.ts';

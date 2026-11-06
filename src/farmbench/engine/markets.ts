@@ -1,3 +1,4 @@
+/** Generates market conditions and executes commodity pricing and sale calculations. */
 import { normal, rngPhaseCoordinate } from '../core/rng.ts';
 import { post } from './ledger.ts';
 import type { FarmState } from './state/types.ts';

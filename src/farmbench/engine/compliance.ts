@@ -1,3 +1,4 @@
+/** Evaluates filing, licensing, label, and regulatory requirements for farm actions. */
 /** Calculates the penalty incurred for filing after the deadline. */
 export function filingPenaltyCents(
   daysLate: number,

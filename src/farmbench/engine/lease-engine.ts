@@ -1,3 +1,4 @@
+/** Defines lease agreements and calculates their active terms and obligations. */
 export interface LeaseAgreement {
   readonly leaseId: string;
   readonly acres: number;

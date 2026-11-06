@@ -1,3 +1,4 @@
+/** Defines agent tools for hiring, scheduling, and managing farm workers. */
 import type { WorkerState } from '../../engine/labor.ts';
 import {
   asRecord,

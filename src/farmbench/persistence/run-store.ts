@@ -1,3 +1,4 @@
+/** Persists farm state and run history in SQLite, including forward schema migrations. */
 import { Database } from 'bun:sqlite';
 import { canonicalHash, canonicalStringify } from '../core/canonical.ts';
 import {

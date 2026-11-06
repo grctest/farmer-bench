@@ -1,3 +1,4 @@
+/** Applies recurring compliance checks and penalties to the simulation state. */
 /** Calculates the financial penalty for unresolved compliance failures. */
 export function compliancePenaltyCents(
   daysLate: number,

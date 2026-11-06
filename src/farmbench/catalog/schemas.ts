@@ -1,3 +1,4 @@
+/** Centralizes runtime schemas and TypeScript types shared by catalog modules. */
 import { type Static, Type } from '@sinclair/typebox';
 
 const SourceSchema = Type.Union([

@@ -1,3 +1,4 @@
+/** Supplies finite-number validation, deterministic rounding, and compensated summation. */
 /** Rejects non-finite arithmetic inputs and normalizes negative zero. */
 export function assertFiniteNumber(value: number, name = 'value'): number {
   if (!Number.isFinite(value)) {

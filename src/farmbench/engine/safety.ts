@@ -1,3 +1,4 @@
+/** Evaluates safety risks and computes incidents or mitigation effects for farm work. */
 /** Calculates the likelihood of a safety hazard under current conditions. */
 export function safetyHazardRate(certified: boolean, baseRate: number): number {
   return certified ? baseRate * 0.5 : baseRate;

@@ -1,3 +1,4 @@
+/** Estimates and applies recurring maintenance reserves and asset upkeep costs. */
 /** Estimates the reserve needed for routine machinery maintenance. */
 export function upkeepReserve(
   assetValueCents: number,

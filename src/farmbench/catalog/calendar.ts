@@ -1,3 +1,4 @@
+/** Defines calendar checkpoint schemas and validates their crop-year dates. */
 import { type Static, Type } from '@sinclair/typebox';
 import Ajv from 'ajv';
 import { runDayFromCalendarDate } from '../core/calendar.ts';

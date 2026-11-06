@@ -1,3 +1,4 @@
+/** Models input availability, supplier pricing, and purchases for farm supplies. */
 import type { InputProduct, InputSupplierPolicy } from '../catalog/products.ts';
 import { accountBalanceCents, post } from './ledger.ts';
 import type { FarmState, ScheduledItemState } from './state/types.ts';

@@ -1,3 +1,4 @@
+/** Defines agent tools for financial decisions, cooperative equity, and lending. */
 import { coopEquityValueCents } from '../../engine/coop.ts';
 import { creditDecision } from '../../engine/credit.ts';
 import {

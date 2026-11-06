@@ -1,3 +1,4 @@
+/** Loads and validates commodity prices, market channels, and delivery constraints. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';

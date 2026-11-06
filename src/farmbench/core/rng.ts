@@ -1,3 +1,4 @@
+/** Implements stateless seed-addressed random draws and probability distributions. */
 import { blake2b } from '@noble/hashes/blake2.js';
 
 export const RNG_STREAMS = [

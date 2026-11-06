@@ -1,3 +1,4 @@
+/** Loads crop-specific grain handling profiles for storage and drying estimates. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Static, Type } from '@sinclair/typebox';

@@ -1,3 +1,4 @@
+/** Calculates crop yield potential and realized harvest output from crop conditions. */
 export interface YieldPotentialInputs {
   readonly catalogMaxYield: number;
   readonly soilClassMultiplier: number;

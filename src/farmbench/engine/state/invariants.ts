@@ -1,3 +1,4 @@
+/** Validates structural and domain invariants that every persisted farm state must satisfy. */
 import { PHASES } from '../clock.ts';
 import { accountBalanceCents, assertLedgerBalanced } from '../ledger.ts';
 import {

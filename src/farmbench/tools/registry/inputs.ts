@@ -1,3 +1,4 @@
+/** Defines agent tools for ordering and managing farm input products. */
 import { placeInputOrder } from '../../engine/input-market.ts';
 import {
   asRecord,

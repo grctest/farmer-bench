@@ -1,3 +1,4 @@
+/** Computes household well-being from health, needs, and recurring farm conditions. */
 /** Combines household health and needs into a farm well-being measure. */
 export function wellbeingScore(
   fatigue: number,

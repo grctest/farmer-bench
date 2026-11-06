@@ -1,3 +1,4 @@
+/** Calculates crop insurance rates, coverage choices, and settlement amounts. */
 export interface InsuranceRate {
   readonly coverageLevel: number;
   readonly grossBaseRate: number;

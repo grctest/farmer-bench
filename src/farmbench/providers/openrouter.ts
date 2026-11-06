@@ -1,3 +1,4 @@
+/** Adapts OpenRouter chat completions to the benchmark's agent-provider contract. */
 import { OpenRouter } from '@openrouter/sdk';
 import type {
   ProviderAdapter,

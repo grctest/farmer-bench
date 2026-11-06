@@ -1,3 +1,4 @@
+/** Simulates animal health, feeding, reproduction, and livestock product output. */
 import { isEventActive } from './events.ts';
 import { post } from './ledger.ts';
 

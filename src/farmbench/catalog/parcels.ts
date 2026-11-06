@@ -1,3 +1,4 @@
+/** Defines and validates land parcel, soil-class, and parcel-feature catalog data. */
 import { type Static, Type } from '@sinclair/typebox';
 import Ajv from 'ajv';
 

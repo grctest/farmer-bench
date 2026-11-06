@@ -1,3 +1,4 @@
+/** Validates and executes land lease actions against parcels and farm finances. */
 export interface LeaseTerms {
   readonly acres: number;
   readonly annualRentCentsPerAcre: number;

@@ -1,3 +1,4 @@
+/** Applies crop nutrient demand to soil and settles nutrient exports at harvest. */
 import {
   type CropNutrient,
   type CropNutrientAmounts,

@@ -1,3 +1,4 @@
+/** Tracks household needs and applies their recurring effects to farm operations. */
 export interface HouseholdState {
   readonly drawCentsPerMonth: number;
   readonly healthPct: number;

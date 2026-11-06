@@ -1,3 +1,4 @@
+/** Defines and executes validated commands through planning, effects, and audit logging. */
 import { canonicalHash } from '../core/canonical.ts';
 import { applyEffects, type Effect, hashEffects } from './effects.ts';
 import type { FarmState } from './state/types.ts';

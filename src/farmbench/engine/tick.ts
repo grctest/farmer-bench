@@ -1,3 +1,4 @@
+/** Defines deterministic system ordering and applies one simulation phase tick. */
 import type { SimClock } from './clock.ts';
 import { advancePhase } from './clock.ts';
 import { assertStateInvariants } from './state/invariants.ts';

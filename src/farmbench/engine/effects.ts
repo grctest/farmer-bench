@@ -1,3 +1,4 @@
+/** Defines deterministic state effects and helpers to apply and hash command changes. */
 import { canonicalHash, canonicalStringify } from '../core/canonical.ts';
 import { accountBalanceCents, type LedgerEntry, post } from './ledger.ts';
 import { assertStateInvariants } from './state/invariants.ts';

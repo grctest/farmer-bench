@@ -1,3 +1,4 @@
+/** Models pest pressure, crop risk, and the effects of pest-control actions. */
 export interface PestPressure {
   readonly weeds: number;
   readonly insects: number;

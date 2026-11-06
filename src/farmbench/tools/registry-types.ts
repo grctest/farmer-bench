@@ -1,3 +1,4 @@
+/** Defines tool contracts and shared argument parsing and phase-availability helpers. */
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import type { CapacityResources } from '../engine/scheduler/capacity.ts';
 import type { FarmState } from '../engine/state/types.ts';

@@ -1,3 +1,4 @@
+/** Defines agent tools for inspecting and managing livestock herds. */
 import { manageLivestock } from '../registry-livestock.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 

@@ -1,3 +1,4 @@
+/** Applies recurring machinery wear, maintenance, and operating costs during ticks. */
 import {
   applyMachineWear,
   breakdownHazard,

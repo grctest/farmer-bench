@@ -1,3 +1,4 @@
+/** Defines agent tools for apiary inspection, colony management, and contracts. */
 import { manageApiaryContracts } from '../registry-apiary-contracts.ts';
 import { manageBees } from '../registry-livestock.ts';
 import {

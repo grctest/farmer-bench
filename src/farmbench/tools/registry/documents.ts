@@ -1,3 +1,4 @@
+/** Defines agent tools for creating, filing, and reviewing farm documents. */
 import {
   asRecord,
   type OrderedToolDefinition,

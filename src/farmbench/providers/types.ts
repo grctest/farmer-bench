@@ -1,3 +1,4 @@
+/** Defines provider request, response, and capability types shared by agent adapters. */
 export interface ProviderRequest {
   readonly model: string;
   readonly prompt: string;

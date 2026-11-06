@@ -1,3 +1,4 @@
+/** Defines agent tools that advance or reflect on the simulation clock. */
 import type { OrderedToolDefinition } from '../registry-types.ts';
 
 export const clockToolEntries: readonly OrderedToolDefinition[] = [

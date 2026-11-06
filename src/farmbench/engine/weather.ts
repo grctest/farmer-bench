@@ -1,3 +1,4 @@
+/** Generates deterministic daily and field-local weather from run coordinates. */
 import { calendarDateFromRunDay } from '../core/calendar.ts';
 import { normal, uniform } from '../core/rng.ts';
 

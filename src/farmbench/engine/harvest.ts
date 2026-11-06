@@ -1,3 +1,4 @@
+/** Resolves crop harvest quantity, quality, nutrient settlement, and field outcomes. */
 import type { DailyQualityRecord } from './phenology.ts';
 
 export interface HarvestLotInput {

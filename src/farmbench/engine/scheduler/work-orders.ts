@@ -1,3 +1,4 @@
+/** Defines work-order lifecycle state and operations for queueing and execution. */
 import type { OperationPlan } from '../physics.ts';
 
 export const WORK_ORDER_OPERATIONS = [

@@ -1,3 +1,4 @@
+/** Defines insurance policies and evaluates coverage, premiums, and insured losses. */
 export interface InsurancePolicy {
   readonly policyId: string;
   readonly coverageLevel: number;

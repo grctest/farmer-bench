@@ -1,3 +1,4 @@
+/** Settles recurring farm financial obligations and updates balances during simulation. */
 import { applyEffects } from './effects.ts';
 import {
   accrueInterest,

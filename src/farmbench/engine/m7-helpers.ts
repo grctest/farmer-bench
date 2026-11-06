@@ -1,3 +1,4 @@
+/** Collects small shared calculations for contractor fees, grain, and asset values. */
 /** Returns the contractor charge rate used for the requested operation. */
 export function contractorRate(
   baseCents: number,

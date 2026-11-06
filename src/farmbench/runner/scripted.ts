@@ -1,3 +1,4 @@
+/** Parses and executes deterministic scripted farm actions for benchmark scenarios. */
 import { runDayFromCalendarDate } from '../core/calendar.ts';
 import { createRun, snapshot } from '../engine/facade.ts';
 import { accountBalanceCents } from '../engine/ledger.ts';

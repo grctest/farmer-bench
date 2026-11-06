@@ -1,3 +1,4 @@
+/** Selects, schedules, and tracks weather and other catalogued farm events. */
 import type { EventsCatalog } from '../catalog/schemas.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { EventState } from './state/types.ts';

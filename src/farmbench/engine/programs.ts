@@ -1,3 +1,4 @@
+/** Validates and computes farm-program applications, eligibility, and benefits. */
 export interface ProgramApplication {
   readonly programId: string;
   readonly eligible: boolean;

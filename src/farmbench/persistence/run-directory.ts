@@ -1,3 +1,4 @@
+/** Creates and resolves managed run directories and their filesystem artifacts. */
 import { randomUUID } from 'node:crypto';
 import {
   type FileHandle,

@@ -1,3 +1,4 @@
+/** Loads and validates provenance-tagged realism parameters used across simulation systems. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';

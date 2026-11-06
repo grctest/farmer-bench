@@ -1,3 +1,4 @@
+/** Calculates eligibility and payments for farm support programs and benefits. */
 /** Calculates the payment due under the applicable farm-support program. */
 export function fsaPaymentCents(
   baseAcres: number,

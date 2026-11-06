@@ -1,3 +1,4 @@
+/** Defines agent tools for field operations and crop work-order management. */
 import type { OrderedToolDefinition } from '../registry-types.ts';
 import {
   createHarvestWorkOrder,

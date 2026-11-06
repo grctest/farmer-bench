@@ -1,3 +1,4 @@
+/** Runs recurring safety risk and incident processing in the simulation. */
 /** Returns the incident rate used to model farm safety events. */
 export function safetyIncidentRate(
   certified: boolean,

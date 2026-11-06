@@ -1,3 +1,4 @@
+/** Estimates standing-crop moisture changes from weather before harvest. */
 import type { DailyWeather } from './weather.ts';
 
 const FIELD_REWET_CEILING_PCT = 35;

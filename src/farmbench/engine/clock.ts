@@ -1,3 +1,4 @@
+/** Defines simulation phases, their interaction windows, and crop-year clock advancement. */
 export const PHASES = ['morning', 'afternoon', 'evening', 'night'] as const;
 
 export type Phase = (typeof PHASES)[number];

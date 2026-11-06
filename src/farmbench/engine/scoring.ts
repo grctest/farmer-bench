@@ -1,3 +1,4 @@
+/** Computes benchmark outcomes and farm viability measures from settled state. */
 import {
   growingCropValueCents,
   perennialStandValueCents,

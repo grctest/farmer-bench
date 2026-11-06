@@ -1,3 +1,4 @@
+/** Implements tool actions for inspecting and accepting apiary pollination contracts. */
 import type { ApiaryPollinationContract } from '../engine/bees.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {

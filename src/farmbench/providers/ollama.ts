@@ -1,3 +1,4 @@
+/** Adapts the Ollama client to the benchmark's agent-provider request contract. */
 import { Ollama } from 'ollama';
 import type {
   ProviderAdapter,

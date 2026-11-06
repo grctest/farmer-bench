@@ -1,3 +1,4 @@
+/** Creates and settles crop marketing contracts with delivery and quality terms. */
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { SimClock } from './clock.ts';
 import { elevatorDryingFeeCents, elevatorScaleShrink } from './elevator.ts';

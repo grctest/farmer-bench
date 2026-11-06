@@ -1,3 +1,4 @@
+/** Estimates crop-stand value from its production potential and applicable prices. */
 import type { CropStand } from './phenology.ts';
 
 export const PROVISIONAL_HARVEST_COST_RATE = 0.2;

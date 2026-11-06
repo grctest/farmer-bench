@@ -1,3 +1,4 @@
+/** Defines agent tools for compliance filings, records, and regulatory checks. */
 import { filingPenaltyCents } from '../../engine/compliance.ts';
 import { forceMajeureGranted } from '../../engine/m7-remaining.ts';
 import {

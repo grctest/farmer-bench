@@ -1,3 +1,4 @@
+/** Models colony health, forage, pollination services, honey production, and contracts. */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { accountBalanceCents, post } from './ledger.ts';
 import { dailyWeather } from './weather.ts';

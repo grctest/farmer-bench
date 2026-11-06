@@ -1,3 +1,4 @@
+/** Loads crop definitions and validates their planting and harvest windows. */
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';

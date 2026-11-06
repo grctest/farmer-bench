@@ -1,3 +1,4 @@
+/** Calculates farm tax liabilities and payment amounts from accounting inputs. */
 export interface TaxInputs {
   readonly incomeCents: number;
   readonly deductionsCents: number;

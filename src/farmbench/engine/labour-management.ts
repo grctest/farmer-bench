@@ -1,3 +1,4 @@
+/** Implements workforce actions such as hiring, assignment, training, and dismissal. */
 import type { WorkerState } from './labor.ts';
 
 /** Adds a worker to the farm workforce with the requested terms. */

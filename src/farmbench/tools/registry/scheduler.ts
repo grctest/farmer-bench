@@ -1,3 +1,4 @@
+/** Defines agent tools for creating, inspecting, and resuming scheduled work. */
 import { autoResumeAllowed } from '../../engine/m7-remaining.ts';
 import { DEFAULT_CAPACITY_RESOURCES } from '../../engine/scheduler/capacity.ts';
 import {

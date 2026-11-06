@@ -1,3 +1,4 @@
+/** Models soil water, nutrients, trafficability, and daily soil-state changes. */
 export interface SoilState {
   readonly texture: SoilTexture;
   readonly organicMatterPct: number;

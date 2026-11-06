@@ -1,3 +1,4 @@
+/** Exposes the run lifecycle: creation, restoration, ticking, and state snapshots. */
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { loadCatalogBundle } from '../catalog/loader.ts';
 import { canonicalHash } from '../core/canonical.ts';

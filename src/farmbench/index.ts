@@ -1,3 +1,4 @@
+/** Re-exports the supported public API for catalogs, engine runs, tools, and providers. */
 export { loadAnimalCatalog, parseAnimalCatalog } from './catalog/animals.ts';
 export { loadApiaryCatalog, parseApiaryCatalog } from './catalog/apiary.ts';
 export type {

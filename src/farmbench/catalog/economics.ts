@@ -1,3 +1,4 @@
+/** Derives crop revenue indicators and reports catalog values needing stronger provenance. */
 import type { CropDefinition } from './schemas.ts';
 
 const PROVENANCE_FIELDS = [

@@ -1,3 +1,4 @@
+/** Loads and validates animal definitions used to initialize and manage livestock. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';

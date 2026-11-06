@@ -1,3 +1,4 @@
+/** Implements shared rule calculations for work-order recovery and exceptional cases. */
 /** Ranks paused work orders for automatic resumption. */
 export function workOrderResumePriority(priorities: readonly number[]): number {
   return Math.max(...priorities, 0);

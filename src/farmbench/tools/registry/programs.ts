@@ -1,3 +1,4 @@
+/** Defines agent tools for applying to and managing farm support programs. */
 import {
   asRecord,
   type OrderedToolDefinition,

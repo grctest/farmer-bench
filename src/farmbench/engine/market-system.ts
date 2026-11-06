@@ -1,3 +1,4 @@
+/** Advances market conditions and applies recurring market-side settlement effects. */
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import { phaseWindow } from './clock.ts';
 import { isEventActive } from './events.ts';

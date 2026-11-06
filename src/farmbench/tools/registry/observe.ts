@@ -1,3 +1,4 @@
+/** Defines agent tools for observing farm state, reports, and operational notices. */
 import { householdDrawCentsPerDay } from '../../engine/household-system.ts';
 import { forwardOfferPriceCents } from '../../engine/marketing-contracts.ts';
 import {

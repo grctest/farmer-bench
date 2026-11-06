@@ -1,3 +1,4 @@
+/** Dispatches agent turns, tools, and simulation phases through the provider protocol. */
 import { PHASE_WINDOWS } from '../engine/clock.ts';
 import type { FarmRun } from '../engine/facade.ts';
 import { endPhase, snapshot } from '../engine/facade.ts';

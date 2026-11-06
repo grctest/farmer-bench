@@ -1,3 +1,4 @@
+/** Defines input and output product schemas and validates the bundled product catalog. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Static, Type } from '@sinclair/typebox';

@@ -1,3 +1,4 @@
+/** Defines agent tools for reading and updating the run's bounded memory store. */
 import {
   applyMemoryPatch,
   emptyMemory,

@@ -1,3 +1,4 @@
+/** Settles cooperative patronage distributions and related member obligations. */
 /** Calculates a member?s cooperative patronage distribution from eligible business. */
 export function coopPatronageCents(
   netIncomeCents: number,

@@ -1,3 +1,4 @@
+/** Defines agent tools for creating and managing crop and asset insurance. */
 import { createInsurancePolicy } from '../../engine/insurance-engine.ts';
 import {
   coinsurancePayoutCents,

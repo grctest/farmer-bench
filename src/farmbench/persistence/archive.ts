@@ -1,3 +1,4 @@
+/** Exports and imports portable run archives with integrity and schema validation. */
 import {
   lstat,
   mkdir,

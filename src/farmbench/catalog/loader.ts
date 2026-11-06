@@ -1,3 +1,4 @@
+/** Loads all domain catalogs into one validated, deterministically hashed bundle. */
 import { canonicalHash } from '../core/canonical.ts';
 import { loadAnimalCatalog } from './animals.ts';
 import { loadApiaryCatalog } from './apiary.ts';

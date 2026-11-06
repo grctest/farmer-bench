@@ -1,3 +1,4 @@
+/** Encodes supported values as canonical JSON and hashes them for stable run identity. */
 const TYPE_TAG = '$farmbenchType';
 export const CANONICAL_VERSION = 1;
 

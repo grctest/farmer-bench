@@ -1,3 +1,4 @@
+/** Coordinates work-order planning, capacity checks, and scheduled execution. */
 import type { GrainHandlingCatalog } from '../../catalog/grain-handling.ts';
 import type { CropCatalog } from '../../catalog/schemas.ts';
 import type { SimClock } from '../clock.ts';

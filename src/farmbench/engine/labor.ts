@@ -1,3 +1,4 @@
+/** Defines worker state and calculates availability, skills, pay, and labor costs. */
 export interface WorkerState {
   readonly id: string;
   readonly role: string;

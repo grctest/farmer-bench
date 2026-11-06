@@ -1,3 +1,4 @@
+/** Maintains the farm's accounting ledger and validates balanced financial postings. */
 import { assertSafeInteger } from '../core/money.ts';
 import type { Phase } from './clock.ts';
 

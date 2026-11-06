@@ -1,3 +1,4 @@
+/** Loads and validates bee-colony and forage data used by apiary systems. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';

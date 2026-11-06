@@ -1,3 +1,4 @@
+/** Advances worker availability and settles labor pay during each simulation tick. */
 import { settleWorkerPay, updateWorkerDay } from './labor.ts';
 import type { TickSystem } from './tick.ts';
 

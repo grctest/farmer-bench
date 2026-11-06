@@ -1,3 +1,4 @@
+/** Loads and validates workforce roles, certifications, and labor-market rules. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';

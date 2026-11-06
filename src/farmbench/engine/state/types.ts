@@ -1,3 +1,4 @@
+/** Declares the aggregate farm-state data model shared across engine systems. */
 import type { ApiaryPollinationContract, ApiaryState } from '../bees.ts';
 import type { SimClock } from '../clock.ts';
 import type { InsurancePolicy } from '../insurance-engine.ts';

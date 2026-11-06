@@ -1,3 +1,4 @@
+/** Defines the bounded, schema-checked agent memory state stored with a farm run. */
 export interface MemoryState {
   readonly sections: Readonly<Record<string, string>>;
   readonly scratchpad: string;

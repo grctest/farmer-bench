@@ -1,3 +1,4 @@
+/** Implements crop and field work-order creation, validation, and activation. */
 import { provisionalCropSeedCostCents } from '../engine/crop-valuation.ts';
 import { applyEffects } from '../engine/effects.ts';
 import { planOperation } from '../engine/physics.ts';

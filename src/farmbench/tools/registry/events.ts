@@ -1,3 +1,4 @@
+/** Defines agent tools for inspecting active events and their effects. */
 import type { OrderedToolDefinition } from '../registry-types.ts';
 
 export const eventsToolEntries: readonly OrderedToolDefinition[] = [

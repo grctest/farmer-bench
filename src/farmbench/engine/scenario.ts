@@ -1,3 +1,4 @@
+/** Builds the canonical opening farm state from the run's loaded catalogs. */
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { initialClock } from './clock.ts';
 import { createLeaseAgreement } from './lease-engine.ts';

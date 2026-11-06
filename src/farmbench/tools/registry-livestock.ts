@@ -1,3 +1,4 @@
+/** Implements the livestock action handlers exposed through the agent tool registry. */
 import {
   isApiaryPlacement,
   isColonyReservedForPollination,

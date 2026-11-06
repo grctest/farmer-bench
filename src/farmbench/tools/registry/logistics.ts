@@ -1,3 +1,4 @@
+/** Defines agent tools for transporting, storing, and moving farm inventory. */
 import {
   asRecord,
   numberArg,

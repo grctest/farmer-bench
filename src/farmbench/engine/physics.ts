@@ -1,3 +1,4 @@
+/** Estimates field-operation capacity, travel, duration, and machine requirements. */
 export interface FieldGeometry {
   readonly acres: number;
   readonly widthM: number;

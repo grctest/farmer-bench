@@ -1,3 +1,4 @@
+/** Records grain scale tickets and reconciles delivered quantities and grades. */
 export interface ScaleTicket {
   readonly grossBu: number;
   readonly moisturePct: number;

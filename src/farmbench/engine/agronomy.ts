@@ -1,3 +1,4 @@
+/** Advances field soil, weather exposure, crop growth, and nutrient uptake each tick. */
 import {
   activePollinationContractColonyIds,
   effectiveHives,

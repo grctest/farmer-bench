@@ -1,3 +1,4 @@
+/** Creates, parses, and brands the stable run-local identifiers used by farm state. */
 export const ID_PREFIXES = {
   field: 'F',
   machine: 'M',

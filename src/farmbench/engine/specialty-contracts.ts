@@ -1,3 +1,4 @@
+/** Creates and settles specialty-crop contracts with quality and delivery terms. */
 /** Calculates the payment due when a specialty-crop contract is settled. */
 export function contractSettlementCents(
   quantity: number,

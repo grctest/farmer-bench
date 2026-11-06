@@ -1,3 +1,4 @@
+/** Defines and writes normalized benchmark result records for completed runs. */
 import { randomUUID } from 'node:crypto';
 import {
   mkdir,

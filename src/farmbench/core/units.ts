@@ -1,3 +1,4 @@
+/** Converts canonical farm quantities between standard units and scaled integers. */
 import { assertSafeInteger } from './money.ts';
 import { assertFiniteNumber, roundHalfEven } from './numerics.ts';
 

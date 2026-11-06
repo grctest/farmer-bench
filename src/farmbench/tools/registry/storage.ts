@@ -1,3 +1,4 @@
+/** Defines agent tools for grain storage, drying, and inventory handling. */
 import { estimateDrying, safeStorageMoisture } from '../../engine/drying.ts';
 import { marketCrop } from '../../engine/markets.ts';
 import {

@@ -1,3 +1,4 @@
+/** Calculates machine operation, fuel use, wear, repair, and condition changes. */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { MachineState } from './state/types.ts';
 

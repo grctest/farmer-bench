@@ -1,3 +1,4 @@
+/** Coordinates managed run creation, enumeration, inspection, and archive lifecycle. */
 import type { FarmOutcome, FarmScoreBreakdown } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {

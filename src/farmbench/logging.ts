@@ -1,3 +1,4 @@
+/** Provides structured application logging with configurable levels and output formats. */
 import type { LogLevel } from './settings.ts';
 
 const LEVEL_PRIORITY: Record<LogLevel, number> = {

@@ -1,3 +1,4 @@
+/** Defines agent tools for non-field operations and recurring farm services. */
 import { wasteCollectionDue } from '../../engine/m7-remaining.ts';
 import {
   asRecord,

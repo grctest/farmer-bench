@@ -1,3 +1,4 @@
+/** Defines agent tools for commodity sales, market information, and contracts. */
 import {
   elevatorDryingFeeCents,
   elevatorScaleShrink,

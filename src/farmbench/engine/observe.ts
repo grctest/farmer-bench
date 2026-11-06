@@ -1,3 +1,4 @@
+/** Builds compact agent-visible observations and deltas from internal farm state. */
 import type { FarmState } from './state/types.ts';
 
 export interface Observation {

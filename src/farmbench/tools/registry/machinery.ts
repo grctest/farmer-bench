@@ -1,3 +1,4 @@
+/** Defines agent tools for acquiring, operating, repairing, and fueling machinery. */
 import { applyEffects } from '../../engine/effects.ts';
 import { issueTermLoan } from '../../engine/finance.ts';
 import { accountBalanceCents, post } from '../../engine/ledger.ts';

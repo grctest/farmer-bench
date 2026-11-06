@@ -1,3 +1,4 @@
+/** Assembles the canonical ordered set of simulation systems for a farm run. */
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type {
   AnimalCatalog,

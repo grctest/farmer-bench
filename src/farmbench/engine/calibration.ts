@@ -1,3 +1,4 @@
+/** Computes adjustments to machinery costs and performance from calibration. */
 /** Computes the financial adjustment associated with equipment calibration. */
 export function calibrationAdjustmentCents(
   baseCents: number,

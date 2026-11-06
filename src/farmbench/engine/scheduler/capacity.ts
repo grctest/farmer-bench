@@ -1,3 +1,4 @@
+/** Calculates daily and phase-specific work capacity from crews, machines, and daylight. */
 import { daylightHoursForRunDay } from '../../core/calendar.ts';
 import { type Phase, phaseWindow, type SimClock } from '../clock.ts';
 

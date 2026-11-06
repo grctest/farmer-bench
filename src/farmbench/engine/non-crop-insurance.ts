@@ -1,3 +1,4 @@
+/** Calculates premiums and payouts for insured farm assets other than crops. */
 /** Calculates the cash amount due for non crop premium under the current conditions. */
 export function nonCropPremiumCents(
   sumInsuredCents: number,

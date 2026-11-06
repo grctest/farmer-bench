@@ -1,3 +1,4 @@
+/** Tracks crop growth stages, accumulated development, and daily quality exposure. */
 import { PHASES, type Phase } from './clock.ts';
 import type { CropNutrientAmounts } from './nutrient-demand.ts';
 

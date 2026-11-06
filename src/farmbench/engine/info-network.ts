@@ -1,3 +1,4 @@
+/** Models information sources, rumors, and the reliability of farm intelligence. */
 /** Returns the probability that a reported rumor is accurate. */
 export function rumourTruthRate(seedRumour: number): number {
   return Math.max(0, Math.min(1, seedRumour));

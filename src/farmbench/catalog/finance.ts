@@ -1,3 +1,4 @@
+/** Loads and validates credit, insurance, and program terms used by farm finance. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';

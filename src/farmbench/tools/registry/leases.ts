@@ -1,3 +1,4 @@
+/** Defines agent tools for leasing and managing farm land agreements. */
 import { createLeaseAgreement } from '../../engine/lease-engine.ts';
 import {
   asRecord,

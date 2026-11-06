@@ -1,3 +1,4 @@
+/** Defines crop nutrient requirements and distributes demand across growth stages. */
 import { poundsPerAcreToKilogramsPerHectare } from '../core/units.ts';
 import { k2oKgHaToElementalKKgHa, p2o5KgHaToElementalPKgHa } from './soil.ts';
 

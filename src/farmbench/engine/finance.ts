@@ -1,3 +1,4 @@
+/** Implements farm finance actions such as borrowing, repayment, and cash management. */
 import { applyEffects } from './effects.ts';
 import type { FarmState, TermLoanState } from './state/types.ts';
 

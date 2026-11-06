@@ -1,3 +1,4 @@
+/** Calculates lender exposure, collateral limits, and available borrowing capacity. */
 /** Calculates the collateral-backed amount available for borrowing. */
 export function borrowingBaseCents(
   eligibleReceivablesCents: number,
