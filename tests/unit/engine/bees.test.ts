@@ -9,6 +9,7 @@ import {
 import { PHASES } from '../../../src/farmbench/engine/clock.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
 
 describe('pollination', () => {
   test('counts each colony once, scaled by health', () => {
@@ -40,6 +41,21 @@ describe('pollination', () => {
         },
       ]),
     ).toBe(0);
+    expect(
+      effectiveHives([
+        {
+          colony: {
+            id: 'B-near-bloom',
+            healthPct: 80,
+            population: 25_000,
+            honeyKg: 0,
+            miteLevel: 0,
+          },
+          valueCents: 0,
+          placementFactor: 1.15,
+        },
+      ]),
+    ).toBeCloseTo(0.92);
   });
 
   test('applies crop-specific coverage and sensitivity bounds', () => {
@@ -368,5 +384,139 @@ describe('pollination', () => {
     expect(populationAtRecovery).toBeLessThan(18_500);
     expect(recoveringState.apiary[0]?.colony.population).toBe(20_000);
     expect(recoveringState.apiary[0]?.queenPopulationRecoveryCap).toBe(20_000);
+  });
+
+  test('spray-adjacent colonies take at most one seeded drift penalty per day', async () => {
+    const catalog = await loadCatalogBundle();
+    const initial = buildStartingState(catalog);
+    const apiarySystem = createApiarySystem({
+      ...catalog.apiary,
+      colony: {
+        ...catalog.apiary.colony,
+        spray_drift_exposure_probability: 1,
+      },
+    });
+    const sprayWorkOrder: FarmState['workOrders'][number] = {
+      id: 'WO-spray',
+      operation: 'spray',
+      fieldId: 'F-001',
+      acres: 1,
+      machineId: 'sprayer',
+      operatorId: 'operator',
+      priority: 0,
+      createdTick: 0,
+      status: 'active',
+      progressPct: 50,
+      totalDistanceKm: 1,
+      remainingDistanceKm: 0.5,
+      areaRateAcH: 10,
+      startedTick: 1,
+      lastProgressTick: 396,
+      pausedReason: null,
+      pausedDay: null,
+    };
+    const state: FarmState = {
+      ...initial,
+      apiary: [
+        {
+          colony: {
+            id: 'B-001',
+            healthPct: 100,
+            population: 20_000,
+            honeyKg: 0,
+            miteLevel: 0.1,
+          },
+          valueCents: 25_000,
+          queenStatus: 'queenright',
+          placement: 'spray_adjacent',
+          placementFactor: 1,
+          placementConfigured: true,
+        },
+      ],
+      workOrders: [sprayWorkOrder],
+    };
+    const exposed = apiarySystem.run(state, {
+      completedClock: {
+        yearIndex: 0,
+        day: 100,
+        phase: 'morning',
+        ticks: 396,
+      },
+      seed: 'spray-drift',
+    });
+    expect(exposed.apiary[0]?.colony.healthPct).toBe(95);
+    expect(exposed.apiary[0]?.lastDriftExposureOrdinal).toBe(100);
+
+    const sameDay = apiarySystem.run(exposed, {
+      completedClock: {
+        yearIndex: 0,
+        day: 100,
+        phase: 'afternoon',
+        ticks: 397,
+      },
+      seed: 'spray-drift',
+    });
+    expect(sameDay.apiary[0]?.colony.healthPct).toBe(96);
+
+    const nextDay = apiarySystem.run(sameDay, {
+      completedClock: {
+        yearIndex: 0,
+        day: 101,
+        phase: 'morning',
+        ticks: 400,
+      },
+      seed: 'spray-drift',
+    });
+    expect(nextDay.apiary[0]?.colony.healthPct).toBe(92);
+    expect(nextDay.apiary[0]?.lastDriftExposureOrdinal).toBe(101);
+  });
+
+  test('near-bloom placement increases honey flow on a rain-free day', async () => {
+    const catalog = await loadCatalogBundle();
+    const seed = 'near-bloom-honey';
+    let dryDay: number | undefined;
+    for (let day = 60; day <= 240; day += 1) {
+      if (dailyWeather(seed, day).precipMm === 0) {
+        dryDay = day;
+        break;
+      }
+    }
+    if (dryDay === undefined) throw new Error('test seed has no dry bloom day');
+
+    const initial = buildStartingState(catalog);
+    const apiarySystem = createApiarySystem(catalog.apiary);
+    const colony = {
+      id: 'B-001',
+      healthPct: 80,
+      population: 20_000,
+      honeyKg: 0,
+      miteLevel: 0.1,
+    };
+    const context = {
+      completedClock: {
+        yearIndex: 0,
+        day: dryDay,
+        phase: 'morning' as const,
+        ticks: (dryDay - 1) * PHASES.length,
+      },
+      seed,
+    };
+    const yard = apiarySystem.run(
+      {
+        ...initial,
+        apiary: [{ colony, valueCents: 25_000, placementFactor: 1 }],
+      },
+      context,
+    );
+    const nearBloom = apiarySystem.run(
+      {
+        ...initial,
+        apiary: [{ colony, valueCents: 25_000, placementFactor: 1.15 }],
+      },
+      context,
+    );
+    expect(nearBloom.apiary[0]?.colony.honeyKg).toBeCloseTo(
+      (yard.apiary[0]?.colony.honeyKg ?? 0) * 1.15,
+    );
   });
 });

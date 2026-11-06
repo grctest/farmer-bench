@@ -591,6 +591,17 @@ function assertLivestock(state: FarmState): void {
       (apiary.syrupReserveValueCents ?? 0) < 0 ||
       !Number.isFinite(apiary.winterFeedDeficitKg ?? 0) ||
       (apiary.winterFeedDeficitKg ?? 0) < 0 ||
+      (apiary.placement !== undefined &&
+        !['yard', 'near_bloom', 'spray_adjacent'].includes(apiary.placement)) ||
+      (apiary.placementFactor !== undefined &&
+        (!Number.isFinite(apiary.placementFactor) ||
+          apiary.placementFactor < 0 ||
+          apiary.placementFactor > 2)) ||
+      (apiary.placementConfigured !== undefined &&
+        typeof apiary.placementConfigured !== 'boolean') ||
+      (apiary.lastDriftExposureOrdinal !== undefined &&
+        (!Number.isSafeInteger(apiary.lastDriftExposureOrdinal) ||
+          apiary.lastDriftExposureOrdinal < 1)) ||
       (apiary.queenStatus !== undefined &&
         !['queenright', 'queenless', 'recovering'].includes(
           apiary.queenStatus,

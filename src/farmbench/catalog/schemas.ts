@@ -372,6 +372,15 @@ export const ApiaryCatalogSchema = Type.Object(
           minimum: 0,
           maximum: 1,
         }),
+        near_bloom_placement_factor: Type.Number({ minimum: 0, maximum: 2 }),
+        spray_drift_exposure_probability: Type.Number({
+          minimum: 0,
+          maximum: 1,
+        }),
+        spray_drift_health_loss_points: Type.Number({
+          minimum: 0,
+          maximum: 100,
+        }),
       },
       { additionalProperties: false },
     ),

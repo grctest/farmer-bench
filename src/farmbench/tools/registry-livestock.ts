@@ -1,3 +1,4 @@
+import { isApiaryPlacement } from '../engine/bees.ts';
 import {
   accountBalanceCents,
   type LedgerEntry,
@@ -386,6 +387,57 @@ export function manageBees(
   const action = stringArg(input, 'action') || 'inspect';
   if (action === 'inspect') {
     return { state, code: 'OK', data: state.apiary };
+  }
+  if (action === 'place') {
+    const colonyId = stringArg(input, 'colonyId');
+    const site = stringArg(input, 'site');
+    const colonyIndex = state.apiary.findIndex(
+      (entry) => entry.colony.id === colonyId,
+    );
+    const colony = state.apiary[colonyIndex];
+    if (colony === undefined) {
+      return { state, code: 'UNKNOWN_ID', data: { colonyId } };
+    }
+    if (colony.placementConfigured === true) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { colonyId, reason: 'colony placement is already configured' },
+      };
+    }
+    if (!isApiaryPlacement(site)) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          site,
+          allowedSites: ['yard', 'near_bloom', 'spray_adjacent'],
+        },
+      };
+    }
+    const placementFactor =
+      site === 'near_bloom'
+        ? context?.catalog?.apiary.colony.near_bloom_placement_factor
+        : 1;
+    if (placementFactor === undefined) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { reason: 'apiary placement catalog is unavailable' },
+      };
+    }
+    const apiary = [...state.apiary];
+    apiary[colonyIndex] = {
+      ...colony,
+      placement: site,
+      placementFactor,
+      placementConfigured: true,
+    };
+    return {
+      state: { ...state, apiary },
+      code: 'OK',
+      data: { colonyId, site, placementFactor },
+    };
   }
   if (action === 'feed') {
     const colonyId = stringArg(input, 'colonyId');
@@ -962,6 +1014,12 @@ export function manageBees(
         population: daughterPopulation,
         honeyKg: daughterHoneyKg,
       },
+      placement: source.placement ?? 'yard',
+      placementFactor: source.placementFactor ?? 1,
+      placementConfigured: source.placementConfigured ?? false,
+      ...(source.lastDriftExposureOrdinal === undefined
+        ? {}
+        : { lastDriftExposureOrdinal: source.lastDriftExposureOrdinal }),
       queenStatus: 'queenless',
       syrupReserveKg: daughterSyrupReserveKg,
       syrupReserveValueCents: daughterSyrupReserveValueCents,
@@ -1151,6 +1209,9 @@ export function manageBees(
   const apiary = {
     colony,
     queenStatus: 'queenright' as const,
+    placement: 'yard' as const,
+    placementFactor: 1,
+    placementConfigured: false,
     valueCents: Math.round(
       rules.hive_value_cents * (rules.starting_health_pct / 100),
     ),

@@ -24,7 +24,10 @@
     "annual_queen_failure_probability": 0.175,
     "queenless_population_loss_per_week": 0.075,
     "requeening_recovery_days": 25,
-    "queen_population_recovery_rate_per_day": 0.02
+    "queen_population_recovery_rate_per_day": 0.02,
+    "near_bloom_placement_factor": 1.15,
+    "spray_drift_exposure_probability": 0.1,
+    "spray_drift_health_loss_points": 5
   },
   "provenance": { "source": "estimate", "confidence": "low" }
 }

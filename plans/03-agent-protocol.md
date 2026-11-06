@@ -279,7 +279,7 @@ Eligibility is a deterministic function of public run state and published prereq
 | 35 | `collect_products` | \* | Eggs/wool → inventory; **dairy milk twice daily (M/E)** requires parlor + bulk tank | `species`, `lot_id?` |
 | 36 | `send_to_processing` | \* | Ship head; grade/cash after kill-cycle delay | `species`, `head_count`, `grade_target?` |
 | 37 | `move_herd` | \* | Pasture rotation / isolation / lambing pen | `species`, `dest` |
-| 38 | `manage_bees` | M/A/E | Inspect or establish colonies, split, feed, treat mites or requeen from inventory, or harvest extracted honey in Evening (06 §2, §4) | `action` (`inspect`, `establish`, `split`, `feed`, `treat`, `requeen`, `harvest`); `split`/`treat`/`requeen` use `colonyId`, `inventoryLotId`; `treat` also accepts optional `force` |
+| 38 | `manage_bees` | M/A/E | Inspect or establish colonies, configure placement, split, feed, treat mites or requeen from inventory, or harvest extracted honey in Evening (06 §2, §4) | `action` (`inspect`, `establish`, `place`, `split`, `feed`, `treat`, `requeen`, `harvest`); `place` uses `colonyId`, `site`; `split`/`treat`/`requeen` use `colonyId`, `inventoryLotId`; `treat` also accepts optional `force` |
 | 38a | `buy_livestock` | M/E | Buy chicks/feeder cattle/bred stock; source, health papers, transport and quarantine included | `species`, `class`, `head`, `source`, `channel?` |
 | 38b | `sell_livestock` | \* | Sell culls/excess at auction or direct; transport, weigh shrink and commission apply | `species`, `head`, `channel`, `dest?` |
 | 38c | `shear_animals` | A/E | Seasonal shearing (May–Jun window); labour + equipment; skipped → heat stress | `species` |

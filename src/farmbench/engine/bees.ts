@@ -18,9 +18,21 @@ export interface MiteTreatmentState {
   readonly immediateKnockdownApplied: boolean;
 }
 
+export type ApiaryPlacement = 'yard' | 'near_bloom' | 'spray_adjacent';
+
+export function isApiaryPlacement(value: string): value is ApiaryPlacement {
+  return (
+    value === 'yard' || value === 'near_bloom' || value === 'spray_adjacent'
+  );
+}
+
 export interface ApiaryState {
   readonly colony: ColonyState;
   readonly valueCents: number;
+  readonly placement?: ApiaryPlacement;
+  readonly placementFactor?: number;
+  readonly placementConfigured?: boolean;
+  readonly lastDriftExposureOrdinal?: number;
   readonly queenStatus?: 'queenright' | 'queenless' | 'recovering';
   readonly requeenUntilTick?: number;
   readonly queenPopulationRecoveryCap?: number;
@@ -135,7 +147,10 @@ export function forageWeatherFactor(precipMm: number): number {
 export function effectiveHives(apiary: readonly ApiaryState[]): number {
   return apiary.reduce(
     (total, a) =>
-      total + (a.colony.population > 0 ? a.colony.healthPct / 100 : 0),
+      total +
+      (a.colony.population > 0
+        ? (a.colony.healthPct / 100) * (a.placementFactor ?? 1)
+        : 0),
     0,
   );
 }
@@ -162,6 +177,13 @@ export function createApiarySystem(
       const inNectarSeason =
         day >= rules.nectar_season_start_day &&
         day <= rules.nectar_season_end_day;
+      const activeSprayOrder = state.workOrders.some(
+        (order) =>
+          order.operation === 'spray' &&
+          (order.status === 'active' ||
+            (order.status === 'complete' &&
+              order.lastProgressTick === completedClock.ticks)),
+      );
       let feedExpenseCents = 0;
       const apiary = state.apiary.map((entry) => {
         const {
@@ -169,6 +191,7 @@ export function createApiarySystem(
           queenStatus: currentQueenStatus,
           requeenUntilTick: currentRequeenUntilTick,
           queenPopulationRecoveryCap: currentPopulationRecoveryCap,
+          lastDriftExposureOrdinal: currentLastDriftExposureOrdinal,
           ...entryWithoutLifecycle
         } = entry;
         let queenStatus = currentQueenStatus ?? 'queenright';
@@ -204,10 +227,35 @@ export function createApiarySystem(
         }
         const queenlessMortalityRate =
           1 - (1 - rules.queenless_population_loss_per_week) ** (1 / (7 * 4));
+        const currentDayOrdinal =
+          completedClock.yearIndex * 365 + completedClock.day;
+        let lastDriftExposureOrdinal = currentLastDriftExposureOrdinal;
+        let driftExposure = false;
+        if (
+          entry.placement === 'spray_adjacent' &&
+          activeSprayOrder &&
+          lastDriftExposureOrdinal !== currentDayOrdinal
+        ) {
+          lastDriftExposureOrdinal = currentDayOrdinal;
+          driftExposure =
+            uniform(
+              seed,
+              'apiary',
+              completedClock.day,
+              rngPhaseCoordinate(
+                completedClock.yearIndex,
+                completedClock.phase,
+                'spray_drift',
+                entry.colony.id,
+              ),
+              0,
+            ) < rules.spray_drift_exposure_probability;
+        }
+        const placementFactor = entry.placementFactor ?? 1;
         let colony = updateColony(entry.colony, {
           nectarFlow:
             inNectarSeason && queenStatus === 'queenright'
-              ? rules.daily_nectar_flow_kg / 4
+              ? (rules.daily_nectar_flow_kg * placementFactor) / 4
               : 0,
           miteGrowth: rules.daily_mite_growth / 4,
           mortalityRate:
@@ -216,6 +264,15 @@ export function createApiarySystem(
               : rules.daily_mortality_rate / 4,
           forageWeather,
         });
+        if (driftExposure) {
+          colony = {
+            ...colony,
+            healthPct: Math.max(
+              0,
+              colony.healthPct - rules.spray_drift_health_loss_points,
+            ),
+          };
+        }
         if (
           queenStatus === 'queenright' &&
           queenPopulationRecoveryCap !== undefined &&
@@ -320,6 +377,9 @@ export function createApiarySystem(
         return {
           ...entryWithoutLifecycle,
           colony,
+          ...(lastDriftExposureOrdinal === undefined
+            ? {}
+            : { lastDriftExposureOrdinal }),
           queenStatus,
           ...(requeenUntilTick === undefined ? {} : { requeenUntilTick }),
           ...(queenPopulationRecoveryCap === undefined

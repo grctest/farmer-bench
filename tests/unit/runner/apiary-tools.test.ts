@@ -403,4 +403,31 @@ describe('apiary tools', () => {
       )?.debitsCents,
     ).toBe(6_000);
   });
+
+  test('configures a colony site once and applies the near-bloom factor', () => {
+    const initial = buildStartingState(catalog);
+    const established = manageBees(
+      initial,
+      { action: 'establish' },
+      { catalog },
+    );
+    const placed = manageBees(
+      established.state,
+      { action: 'place', colonyId: 'B-001', site: 'near_bloom' },
+      { catalog },
+    );
+    expect(placed.code).toBe('OK');
+    expect(placed.state.apiary[0]).toMatchObject({
+      placement: 'near_bloom',
+      placementFactor: 1.15,
+      placementConfigured: true,
+    });
+    const repeat = manageBees(
+      placed.state,
+      { action: 'place', colonyId: 'B-001', site: 'yard' },
+      { catalog },
+    );
+    expect(repeat.code).toBe('VALIDATION_ERROR');
+    expect(repeat.state.apiary[0]?.placement).toBe('near_bloom');
+  });
 });

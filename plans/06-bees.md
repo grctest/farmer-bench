@@ -142,6 +142,10 @@ The colony catalog uses provisional midpoints of the user-provided ranges: a 17.
 
 `manage_bees(action=split)` uses one $60 cataloged split supply to divide a queenright colony with at least the catalog starting population. Half the population, honey, syrup reserve/value, and winter-feed deficit transfer to the daughter; hive asset value is divided proportionally. The parent stays queenright and the daughter starts queenless, so it incurs the modeled decline and requires a separate $45 `requeen` purchase. Splits are blocked during active mite treatment or honey withdrawal. The 50/50 allocation and minimum-strength rule are provisional; no split-season or post-split success calibration is available.
 
+### Implemented placement and drift slice
+
+Each colony can configure one initial site using `manage_bees(action=place)`: `yard` (factor 1.0), `near_bloom` (provisional factor 1.15 for honey flow and effective pollination), or `spray_adjacent` (factor 1.0). A spray-adjacent colony has a provisional 10% exposure chance per day with an active farm spray work order; exposure lowers health by 5 points, at most once per day. Because work orders do not encode neighboring-field geometry, any active farm spray acts as the adjacency proxy. Repositioning and crop-specific forage radii are not modeled.
+
 ---
 
 *Next: [07-markets-logistics.md](07-markets-logistics.md) — commodity prices, futures, storage & hauling.*
