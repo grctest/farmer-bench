@@ -44,3 +44,55 @@ export function storedQuantityByUnit(
     0,
   );
 }
+
+export function advanceWetHoldingClocks(
+  inventory: readonly InventoryLotState[],
+  elapsedHours: number,
+): {
+  readonly inventory: readonly InventoryLotState[];
+  readonly limitsReached: readonly {
+    readonly lotId: string;
+    readonly limitHours: number;
+  }[];
+} {
+  if (!Number.isFinite(elapsedHours) || elapsedHours < 0) {
+    throw new RangeError(
+      'storage elapsed hours must be finite and non-negative',
+    );
+  }
+
+  const limitsReached: { lotId: string; limitHours: number }[] = [];
+  let changed = false;
+  const nextInventory = inventory.map((lot) => {
+    if (
+      lot.quantity <= 0 ||
+      lot.wetHoldingHours === undefined ||
+      lot.wetHoldingLimitHours === undefined
+    ) {
+      return lot;
+    }
+
+    const wetHoldingHours = lot.wetHoldingHours + elapsedHours;
+    if (!Number.isFinite(wetHoldingHours)) {
+      throw new RangeError(
+        `wet holding time exceeds finite range for ${lot.id}`,
+      );
+    }
+    if (
+      lot.wetHoldingHours < lot.wetHoldingLimitHours &&
+      wetHoldingHours >= lot.wetHoldingLimitHours
+    ) {
+      limitsReached.push({
+        lotId: lot.id,
+        limitHours: lot.wetHoldingLimitHours,
+      });
+    }
+    changed = true;
+    return { ...lot, wetHoldingHours };
+  });
+
+  return {
+    inventory: changed ? nextInventory : inventory,
+    limitsReached,
+  };
+}

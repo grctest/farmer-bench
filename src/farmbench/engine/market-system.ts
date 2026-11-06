@@ -1,3 +1,4 @@
+import { phaseWindow } from './clock.ts';
 import { isEventActive } from './events.ts';
 import { deliverDueInputOrders } from './input-market.ts';
 import { post } from './ledger.ts';
@@ -10,6 +11,7 @@ import {
   stepMarketPrices,
 } from './markets.ts';
 import type { FarmState } from './state/types.ts';
+import { advanceWetHoldingClocks } from './storage-logistics.ts';
 import type { TickSystem } from './tick.ts';
 
 export function createMarketSystem(): TickSystem {
@@ -52,6 +54,27 @@ export function createMarketSystem(): TickSystem {
         ...state,
         market: marketAfterEvent,
       };
+      const window = phaseWindow(clock.phase);
+      const elapsedHours = (window.endHour - window.startHour + 24) % 24;
+      const wetHolding = advanceWetHoldingClocks(next.inventory, elapsedHours);
+      if (wetHolding.inventory !== next.inventory) {
+        next = { ...next, inventory: [...wetHolding.inventory] };
+      }
+      if (wetHolding.limitsReached.length > 0) {
+        next = {
+          ...next,
+          notices: [
+            ...next.notices,
+            ...wetHolding.limitsReached.map((lot) => ({
+              id: `NOTICE-WET-LIMIT-${clock.yearIndex}-${clock.day}-${lot.lotId}`,
+              day: clock.day,
+              phase: clock.phase,
+              code: 'WET_HOLDING_LIMIT',
+              message: `Lot ${lot.lotId} reached its provisional ${lot.limitHours}-hour wet-holding limit; spoilage is not modeled yet.`,
+            })),
+          ],
+        };
+      }
       if (clock.phase === 'evening') {
         next = settleDueForwardContracts(next, clock);
       }

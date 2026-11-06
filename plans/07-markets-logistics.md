@@ -39,7 +39,7 @@ The engine now closes crop prices once per Evening from catalog-backed base pric
 
 The initial forward path offers spot plus 450 basis points, validates the selected buyer against catalog crop channels, locks the price at signing, and settles matching inventory at the due Evening close with the current grade discount. A quantity shortfall is charged at the current close plus the planned $0.15/unit penalty. It does not yet model delivery-slot/hauling constraints, capacity, contract quality specifications, or HTA/basis/minimum-price/deferred-payment variants.
 
-Grain and oilseed lots can be assigned to an installed bushel-capacity structure with `store_grain`; occupancy is tracked by structure and over-capacity storage is rejected. Provisional nightly shrink applies only to stored bushel lots. The current slice has no wet-grain safe-hours clock, drying/intake throughput, truck hauling, or lot-level spoilage and quality decay.
+Grain and oilseed lots can be assigned to an installed bushel-capacity structure with `store_grain`; occupancy is tracked by structure and over-capacity storage is rejected. Provisional nightly shrink applies only to stored bushel lots. If a stored lot has recorded moisture above its profile's safe-moisture maximum, the engine tracks phase-window hours and warns once at the shortest supplied holding duration. Harvest lots currently lack recorded moisture, bin temperature is not modeled, and this warning does not cause loss. Drying/intake throughput, truck hauling, and lot-level spoilage and quality decay remain open.
 
 ---
 

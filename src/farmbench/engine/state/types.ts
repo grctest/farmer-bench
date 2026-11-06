@@ -46,6 +46,8 @@ export interface InventoryLotState {
   unit: string;
   valueCents: number;
   storageStructureId?: string;
+  wetHoldingHours?: number;
+  wetHoldingLimitHours?: number;
   moisturePct?: number | null;
   testWeight?: number | null;
   grade?: string | null;

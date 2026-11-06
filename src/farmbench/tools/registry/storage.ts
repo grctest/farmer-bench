@@ -351,12 +351,77 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
 
+        if (
+          lot.moisturePct !== undefined &&
+          lot.moisturePct !== null &&
+          (!Number.isFinite(lot.moisturePct) ||
+            lot.moisturePct < 0 ||
+            lot.moisturePct > 100)
+        ) {
+          throw new RangeError(`inventory lot ${lotId} has invalid moisture`);
+        }
+        const safeMoistureMaximum =
+          handlingProfile.safe_storage_moisture_pct?.max;
+        const holdingHours = handlingProfile.short_term_holding_hours;
+        let wetHolding:
+          | { readonly status: 'not_required' }
+          | { readonly status: 'unavailable'; readonly reason: string }
+          | {
+              readonly status: 'tracked';
+              readonly limitHours: number;
+              readonly basis: 'conservative_profile_minimum';
+            };
+        let wetHoldingClock: {
+          wetHoldingHours?: number;
+          wetHoldingLimitHours?: number;
+        } = {};
+        if (typeof lot.moisturePct !== 'number') {
+          wetHolding = {
+            status: 'unavailable',
+            reason: 'lot moisture is not recorded',
+          };
+        } else if (
+          safeMoistureMaximum === undefined ||
+          safeMoistureMaximum === null
+        ) {
+          wetHolding = {
+            status: 'unavailable',
+            reason: 'profile does not define a safe-storage moisture limit',
+          };
+        } else if (lot.moisturePct <= safeMoistureMaximum) {
+          wetHolding = { status: 'not_required' };
+        } else if (
+          holdingHours === undefined ||
+          holdingHours === null ||
+          !Number.isFinite(holdingHours.min) ||
+          holdingHours.min <= 0
+        ) {
+          wetHolding = {
+            status: 'unavailable',
+            reason: 'profile does not define a positive wet-holding window',
+          };
+        } else {
+          wetHoldingClock = {
+            wetHoldingHours: 0,
+            wetHoldingLimitHours: holdingHours.min,
+          };
+          wetHolding = {
+            status: 'tracked',
+            limitHours: holdingHours.min,
+            basis: 'conservative_profile_minimum',
+          };
+        }
+
         return {
           state: {
             ...state,
             inventory: state.inventory.map((candidate) =>
               candidate.id === lotId
-                ? { ...candidate, storageStructureId: structureId }
+                ? {
+                    ...candidate,
+                    storageStructureId: structureId,
+                    ...wetHoldingClock,
+                  }
                 : candidate,
             ),
           },
@@ -367,6 +432,7 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             storedBushels: lot.quantity,
             occupiedBu: occupiedBu + lot.quantity,
             remainingCapacityBu: availableBu - lot.quantity,
+            wetHolding,
           },
         };
       },

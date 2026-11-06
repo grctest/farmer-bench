@@ -197,6 +197,7 @@ describe('tool dispatcher', () => {
       quantity: 501,
       unit: 'bu',
       valueCents: 50_100,
+      moisturePct: 20,
     };
     const overflowLot = {
       id: 'STORE-GRAIN-OVERFLOW',
@@ -228,6 +229,11 @@ describe('tool dispatcher', () => {
       structureId: 'grain_bin_hopper',
       occupiedBu: 501,
       remainingCapacityBu: 499,
+      wetHolding: {
+        status: 'tracked',
+        limitHours: 24,
+        basis: 'conservative_profile_minimum',
+      },
     });
 
     const overflow = await invokeTool(session, 'store_grain', {
@@ -257,7 +263,14 @@ describe('tool dispatcher', () => {
       quantity: 500,
       valueCents: 50_000,
       storageStructureId: 'grain_bin_hopper',
+      wetHoldingHours: 24,
+      wetHoldingLimitHours: 24,
     });
+    expect(
+      session.run.state.notices.filter(
+        (notice) => notice.code === 'WET_HOLDING_LIMIT',
+      ),
+    ).toHaveLength(1);
     expect(
       session.run.state.inventory.find((lot) => lot.id === overflowLot.id),
     ).toMatchObject({

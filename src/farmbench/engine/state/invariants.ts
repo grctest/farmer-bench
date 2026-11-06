@@ -44,6 +44,28 @@ function assertStorageAssignments(state: FarmState): void {
 
   for (const lot of state.inventory) {
     const structureId = lot.storageStructureId;
+    const hasWetHoldingHours = lot.wetHoldingHours !== undefined;
+    const hasWetHoldingLimit = lot.wetHoldingLimitHours !== undefined;
+    if (hasWetHoldingHours !== hasWetHoldingLimit) {
+      throw new TypeError(
+        `inventory lot ${lot.id} has an incomplete wet-holding clock`,
+      );
+    }
+    if (
+      hasWetHoldingHours &&
+      (typeof lot.wetHoldingHours !== 'number' ||
+        !Number.isFinite(lot.wetHoldingHours) ||
+        lot.wetHoldingHours < 0 ||
+        typeof lot.wetHoldingLimitHours !== 'number' ||
+        !Number.isFinite(lot.wetHoldingLimitHours) ||
+        lot.wetHoldingLimitHours <= 0 ||
+        lot.unit !== 'bu' ||
+        structureId === undefined)
+    ) {
+      throw new TypeError(
+        `inventory lot ${lot.id} has an invalid wet-holding clock`,
+      );
+    }
     if (structureId === undefined) continue;
     if (structureId.trim().length === 0) {
       throw new TypeError(`inventory lot ${lot.id} has an invalid storage ID`);
