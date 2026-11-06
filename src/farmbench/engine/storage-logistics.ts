@@ -1,3 +1,5 @@
+import type { InventoryLotState } from './state/types.ts';
+
 export function truckLoads(quantity: number, truckCapacity: number): number {
   if (truckCapacity <= 0)
     throw new RangeError('truck capacity must be positive');
@@ -17,4 +19,28 @@ export function storageCapacityAvailable(
   capacity: number,
 ): number {
   return Math.max(0, capacity - used);
+}
+
+export function storedQuantityInStructure(
+  inventory: readonly InventoryLotState[],
+  structureId: string,
+): number {
+  return inventory.reduce(
+    (total, lot) =>
+      lot.storageStructureId === structureId ? total + lot.quantity : total,
+    0,
+  );
+}
+
+export function storedQuantityByUnit(
+  inventory: readonly InventoryLotState[],
+  unit: string,
+): number {
+  return inventory.reduce(
+    (total, lot) =>
+      lot.storageStructureId !== undefined && lot.unit === unit
+        ? total + lot.quantity
+        : total,
+    0,
+  );
 }

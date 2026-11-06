@@ -1,4 +1,10 @@
 import { estimateDrying, safeStorageMoisture } from '../../engine/drying.ts';
+import { marketCrop } from '../../engine/markets.ts';
+import {
+  storageCapacityAvailable,
+  storedQuantityByUnit,
+  storedQuantityInStructure,
+} from '../../engine/storage-logistics.ts';
 import {
   asRecord,
   numberArg,
@@ -23,7 +29,9 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
         const cropId = stringArg(input, 'cropId');
         const temperatureC = input.temperatureC;
         const handlingProfile = context?.catalog?.grainHandling.profiles.find(
-          (profile) => profile.crop_id === cropId,
+          (profile) =>
+            profile.crop_id === cropId ||
+            profile.crop_id === marketCrop(cropId),
         );
         const explicitMaxMoisture = Object.hasOwn(input, 'maxMoisturePct');
         const profileSafeMoisture = handlingProfile?.safe_storage_moisture_pct;
@@ -137,10 +145,7 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
           },
           0,
         );
-        const storedGrainBu = state.inventory.reduce(
-          (total, lot) => (lot.unit === 'bu' ? total + lot.quantity : total),
-          0,
-        );
+        const storedGrainBu = storedQuantityByUnit(state.inventory, 'bu');
         if (!Number.isFinite(storedGrainBu) || storedGrainBu < 0) {
           throw new RangeError('stored grain quantity is invalid');
         }
@@ -214,6 +219,154 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
                   },
                 }
               : {}),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 26,
+    tool: {
+      name: 'store_grain',
+      domain: 'storage',
+      action: 'store',
+      phase: 'M/A/E',
+      description:
+        'Assign a grain or oilseed inventory lot to an installed bushel-capacity structure.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const lotId = stringArg(input, 'lotId');
+        const structureId = stringArg(input, 'structureId');
+        const lot = state.inventory.find((candidate) => candidate.id === lotId);
+        const structure = state.structures.find(
+          (candidate) => candidate.id === structureId,
+        );
+        if (lot === undefined || structure === undefined) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              lotId,
+              structureId,
+              reason: 'inventory lot and storage structure must exist',
+            },
+          };
+        }
+
+        const handlingProfile = context?.catalog?.grainHandling.profiles.find(
+          (profile) =>
+            profile.crop_id === lot.productId ||
+            profile.crop_id === marketCrop(lot.productId),
+        );
+        if (handlingProfile === undefined) {
+          return {
+            state,
+            code: 'GRAIN_HANDLING_PROFILE_UNAVAILABLE',
+            data: { cropId: lot.productId },
+          };
+        }
+        if (
+          lot.unit !== 'bu' ||
+          (handlingProfile.handling_class !== 'grain' &&
+            handlingProfile.handling_class !== 'oilseed')
+        ) {
+          return {
+            state,
+            code: 'NON_GRAIN_STORAGE_PROFILE',
+            data: {
+              cropId: lot.productId,
+              unit: lot.unit,
+              handlingClass: handlingProfile.handling_class,
+            },
+          };
+        }
+        if (structure.capacityUnit !== 'bu') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              structureId,
+              reason: 'grain requires a bushel-capacity structure',
+            },
+          };
+        }
+        if (!Number.isFinite(structure.capacity) || structure.capacity < 0) {
+          throw new RangeError('storage structure capacity is invalid');
+        }
+        if (!Number.isFinite(lot.quantity) || lot.quantity <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              lotId,
+              reason: 'only positive-quantity grain lots can be stored',
+            },
+          };
+        }
+
+        const occupiedBu = storedQuantityInStructure(
+          state.inventory,
+          structureId,
+        );
+        const availableBu = storageCapacityAvailable(
+          occupiedBu,
+          structure.capacity,
+        );
+        if (lot.storageStructureId === structureId) {
+          return {
+            state,
+            code: 'OK',
+            data: {
+              lotId,
+              structureId,
+              storedBushels: lot.quantity,
+              occupiedBu,
+              availableBu,
+            },
+          };
+        }
+        if (lot.storageStructureId !== undefined) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              lotId,
+              currentStructureId: lot.storageStructureId,
+              reason: 'stored lots cannot be moved without a transfer action',
+            },
+          };
+        }
+        if (lot.quantity > availableBu) {
+          return {
+            state,
+            code: 'UNSAFE_STORAGE',
+            data: {
+              lotId,
+              structureId,
+              quantityBu: lot.quantity,
+              occupiedBu,
+              availableBu,
+              capacityShortfallBu: lot.quantity - availableBu,
+            },
+          };
+        }
+
+        return {
+          state: {
+            ...state,
+            inventory: state.inventory.map((candidate) =>
+              candidate.id === lotId
+                ? { ...candidate, storageStructureId: structureId }
+                : candidate,
+            ),
+          },
+          code: 'OK',
+          data: {
+            lotId,
+            structureId,
+            storedBushels: lot.quantity,
+            occupiedBu: occupiedBu + lot.quantity,
+            remainingCapacityBu: availableBu - lot.quantity,
           },
         };
       },

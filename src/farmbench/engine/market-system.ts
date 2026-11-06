@@ -58,6 +58,9 @@ export function createMarketSystem(): TickSystem {
       if (clock.phase === 'night') {
         let shrinkageCents = 0;
         const inventory = next.inventory.map((lot) => {
+          if (lot.storageStructureId === undefined || lot.unit !== 'bu') {
+            return lot;
+          }
           const quantity = applyStorageShrink(lot.quantity, 0.001);
           const valueCents = Math.round(
             quantity * (lot.valueCents / Math.max(1, lot.quantity)),

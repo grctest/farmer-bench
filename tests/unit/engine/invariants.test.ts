@@ -42,4 +42,25 @@ describe('state invariants', () => {
     };
     expect(() => assertStateInvariants(bad)).toThrow();
   });
+
+  test('violating fixture: stored grain exceeds bin capacity', () => {
+    const state = buildStartingState(catalog);
+    const bad = {
+      ...state,
+      inventory: [
+        ...state.inventory,
+        {
+          id: 'OVER-CAPACITY-GRAIN',
+          productId: 'corn',
+          quantity: 1_001,
+          unit: 'bu',
+          valueCents: 100_100,
+          storageStructureId: 'grain_bin_hopper',
+        },
+      ],
+    };
+    expect(() => assertStateInvariants(bad)).toThrow(
+      /grain_bin_hopper exceeds its bu capacity/,
+    );
+  });
 });

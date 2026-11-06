@@ -22,6 +22,7 @@ export function assertStateInvariants(state: FarmState): void {
   assertLivestock(state);
   assertEvents(state);
   assertMarket(state);
+  assertStorageAssignments(state);
   assertLedger(state);
   assertScheduledItems(state);
   assertWorkOrders(state);
@@ -32,6 +33,51 @@ export function assertStateInvariants(state: FarmState): void {
 function assertSoils(state: FarmState): void {
   for (const field of state.fields) {
     assertSoilState(field.soil);
+  }
+}
+
+function assertStorageAssignments(state: FarmState): void {
+  const structures = new Map(
+    state.structures.map((structure) => [structure.id, structure]),
+  );
+  const occupiedByStructure = new Map<string, number>();
+
+  for (const lot of state.inventory) {
+    const structureId = lot.storageStructureId;
+    if (structureId === undefined) continue;
+    if (structureId.trim().length === 0) {
+      throw new TypeError(`inventory lot ${lot.id} has an invalid storage ID`);
+    }
+    const structure = structures.get(structureId);
+    if (structure === undefined) {
+      throw new TypeError(
+        `inventory lot ${lot.id} references missing storage ${structureId}`,
+      );
+    }
+    if (structure.capacityUnit !== lot.unit) {
+      throw new TypeError(
+        `inventory lot ${lot.id} unit does not match storage ${structureId}`,
+      );
+    }
+    const occupied = (occupiedByStructure.get(structureId) ?? 0) + lot.quantity;
+    if (!Number.isFinite(occupied)) {
+      throw new TypeError(`storage ${structureId} occupancy is invalid`);
+    }
+    occupiedByStructure.set(structureId, occupied);
+  }
+
+  for (const [structureId, occupied] of occupiedByStructure) {
+    const structure = structures.get(structureId);
+    if (structure === undefined) continue;
+    if (
+      !Number.isFinite(structure.capacity) ||
+      structure.capacity < 0 ||
+      occupied > structure.capacity
+    ) {
+      throw new TypeError(
+        `storage ${structureId} exceeds its ${structure.capacityUnit} capacity`,
+      );
+    }
   }
 }
 

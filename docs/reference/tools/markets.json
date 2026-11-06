@@ -319,35 +319,6 @@
     }
   },
   {
-    "name": "sign_marketing_contract",
-    "inputSchema": {
-      "type": "object",
-      "additionalProperties": true
-    },
-    "outputSchema": {
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
     "name": "send_to_processing",
     "inputSchema": {
       "type": "object",

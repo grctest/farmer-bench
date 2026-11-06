@@ -165,7 +165,9 @@ describe('tool dispatcher', () => {
       .filter((structure) => structure.capacityUnit === 'bu')
       .reduce((total, structure) => total + structure.capacity, 0);
     const storedGrainBu = session.run.state.inventory
-      .filter((lot) => lot.unit === 'bu')
+      .filter(
+        (lot) => lot.storageStructureId !== undefined && lot.unit === 'bu',
+      )
       .reduce((total, lot) => total + lot.quantity, 0);
     const availableStorageBu = Math.max(0, capacityBu - storedGrainBu);
 
@@ -184,6 +186,89 @@ describe('tool dispatcher', () => {
       moistureSafe: true,
       fitsStorage: false,
       safe: false,
+    });
+  });
+
+  test('store_grain enforces bin capacity and shrinks only stored grain overnight', async () => {
+    const run = await createRun({ seed: 'store-grain-capacity' });
+    const grainLot = {
+      id: 'STORE-GRAIN-LOT',
+      productId: 'corn',
+      quantity: 501,
+      unit: 'bu',
+      valueCents: 50_100,
+    };
+    const overflowLot = {
+      id: 'STORE-GRAIN-OVERFLOW',
+      productId: 'corn',
+      quantity: 500,
+      unit: 'bu',
+      valueCents: 50_000,
+    };
+    const dieselBefore = run.state.inventory.find(
+      (lot) => lot.productId === 'diesel',
+    );
+    if (dieselBefore === undefined)
+      throw new Error('starting diesel is missing');
+    const session = createSession({
+      ...run,
+      state: {
+        ...run.state,
+        inventory: [...run.state.inventory, grainLot, overflowLot],
+      },
+    });
+
+    const stored = await invokeTool(session, 'store_grain', {
+      lotId: grainLot.id,
+      structureId: 'grain_bin_hopper',
+    });
+    expect(stored.code).toBe('OK');
+    expect(stored.data).toMatchObject({
+      lotId: grainLot.id,
+      structureId: 'grain_bin_hopper',
+      occupiedBu: 501,
+      remainingCapacityBu: 499,
+    });
+
+    const overflow = await invokeTool(session, 'store_grain', {
+      lotId: overflowLot.id,
+      structureId: 'grain_bin_hopper',
+    });
+    expect(overflow.code).toBe('UNSAFE_STORAGE');
+    expect(
+      session.run.state.inventory.find((lot) => lot.id === overflowLot.id)
+        ?.storageStructureId,
+    ).toBeUndefined();
+
+    const estimate = await invokeTool(session, 'manage_storage', {
+      bushels: 1,
+      moisturePct: 15,
+      maxMoisturePct: 15,
+    });
+    expect(estimate.data).toMatchObject({
+      storedGrainBu: 501,
+      availableStorageBu: 499,
+    });
+
+    expect((await invokeTool(session, 'end_day')).code).toBe('OK');
+    expect(
+      session.run.state.inventory.find((lot) => lot.id === grainLot.id),
+    ).toMatchObject({
+      quantity: 500,
+      valueCents: 50_000,
+      storageStructureId: 'grain_bin_hopper',
+    });
+    expect(
+      session.run.state.inventory.find((lot) => lot.id === overflowLot.id),
+    ).toMatchObject({
+      quantity: overflowLot.quantity,
+      valueCents: overflowLot.valueCents,
+    });
+    expect(
+      session.run.state.inventory.find((lot) => lot.id === dieselBefore.id),
+    ).toMatchObject({
+      quantity: dieselBefore.quantity,
+      valueCents: dieselBefore.valueCents,
     });
   });
 
@@ -294,9 +379,7 @@ describe('tool dispatcher', () => {
     expect(session.run.state.clock).toMatchObject({ day: 2, phase: 'morning' });
     expect(session.run.state.clock.ticks - ticksBefore).toBe(4);
     expect(session.run.state.fields[0]?.soil).not.toEqual(soilBefore);
-    expect(
-      accountBalanceCents(session.run.state.ledger, 'storage'),
-    ).toBeGreaterThan(0);
+    expect(accountBalanceCents(session.run.state.ledger, 'storage')).toBe(0);
     assertLedgerBalanced(session.run.state.ledger);
   });
 
