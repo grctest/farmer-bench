@@ -21,6 +21,7 @@ export function assertStateInvariants(state: FarmState): void {
   assertConditions(state);
   assertLivestock(state);
   assertEvents(state);
+  assertMarket(state);
   assertLedger(state);
   assertScheduledItems(state);
   assertWorkOrders(state);
@@ -527,6 +528,89 @@ function assertEvents(state: FarmState): void {
     ) {
       throw new TypeError(`event ${event.id} has an invalid time window`);
     }
+  }
+}
+
+function assertMarket(state: FarmState): void {
+  const market = state.market;
+  if (market === undefined) return;
+  for (const [crop, price] of Object.entries(market.pricesCents)) {
+    if (crop.length === 0 || !Number.isSafeInteger(price) || price <= 0) {
+      throw new TypeError('market price entries must be positive whole cents');
+    }
+  }
+  for (const [crop, profile] of Object.entries(market.priceProfiles ?? {})) {
+    if (
+      crop.length === 0 ||
+      !Number.isSafeInteger(profile.basePriceCents) ||
+      profile.basePriceCents <= 0 ||
+      !Number.isSafeInteger(profile.preHarvestPeakDay) ||
+      profile.preHarvestPeakDay < 1 ||
+      profile.preHarvestPeakDay > 365 ||
+      !Number.isSafeInteger(profile.harvestPeakDay) ||
+      profile.harvestPeakDay < 1 ||
+      profile.harvestPeakDay > 365
+    ) {
+      throw new TypeError(`market profile for ${crop} is invalid`);
+    }
+  }
+  if (
+    market.lastClose !== undefined &&
+    (!Number.isSafeInteger(market.lastClose.yearIndex) ||
+      market.lastClose.yearIndex < 0 ||
+      !Number.isSafeInteger(market.lastClose.day) ||
+      market.lastClose.day < 1 ||
+      market.lastClose.day > 365)
+  ) {
+    throw new TypeError('market close date is invalid');
+  }
+  const contractIds = new Set<string>();
+  for (const contract of market.contracts ?? []) {
+    if (
+      contract.id.length === 0 ||
+      contractIds.has(contract.id) ||
+      contract.cropId.length === 0 ||
+      contract.buyer.length === 0 ||
+      contract.unit.length === 0 ||
+      !Number.isFinite(contract.quantity) ||
+      contract.quantity <= 0 ||
+      !Number.isSafeInteger(contract.priceCentsPerUnit) ||
+      contract.priceCentsPerUnit <= 0 ||
+      !Number.isSafeInteger(contract.deliveryYearIndex) ||
+      contract.deliveryYearIndex < 0 ||
+      !Number.isSafeInteger(contract.deliveryDay) ||
+      contract.deliveryDay < 1 ||
+      contract.deliveryDay > 365 ||
+      !Number.isFinite(contract.deliveredQuantity) ||
+      contract.deliveredQuantity < 0 ||
+      contract.deliveredQuantity > contract.quantity ||
+      !Number.isFinite(contract.shortfallQuantity) ||
+      contract.shortfallQuantity < 0 ||
+      contract.shortfallQuantity > contract.quantity ||
+      !['open', 'settled', 'defaulted'].includes(contract.status) ||
+      (contract.settlementCents !== null &&
+        !Number.isSafeInteger(contract.settlementCents)) ||
+      (contract.status === 'open' &&
+        (contract.deliveredQuantity !== 0 ||
+          contract.shortfallQuantity !== 0 ||
+          contract.settlementCents !== null)) ||
+      (contract.status === 'settled' &&
+        (contract.deliveredQuantity !== contract.quantity ||
+          contract.shortfallQuantity !== 0 ||
+          contract.settlementCents === null)) ||
+      (contract.status === 'defaulted' &&
+        (contract.shortfallQuantity <= 0 ||
+          contract.settlementCents === null)) ||
+      (contract.status !== 'open' &&
+        Math.abs(
+          contract.deliveredQuantity +
+            contract.shortfallQuantity -
+            contract.quantity,
+        ) > 1e-8)
+    ) {
+      throw new TypeError(`forward contract ${contract.id} is invalid`);
+    }
+    contractIds.add(contract.id);
   }
 }
 

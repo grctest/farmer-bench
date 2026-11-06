@@ -2,6 +2,7 @@ import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { initialClock } from './clock.ts';
 import { createLeaseAgreement } from './lease-engine.ts';
 import { createLedgerState, post } from './ledger.ts';
+import { createMarketState, marketCrop } from './markets.ts';
 import { createSoil } from './soil.ts';
 import { assertStateInvariants } from './state/invariants.ts';
 import type {
@@ -163,6 +164,15 @@ export function buildStartingState(catalog: LoadedCatalogBundle): FarmState {
   );
 
   const clock = initialClock();
+  const marketBasePrices = Object.fromEntries(
+    catalog.crops.crops.flatMap((crop) =>
+      crop.base_price === null ||
+      crop.base_price.unit === 'acre' ||
+      crop.id === 'corn_early'
+        ? []
+        : [[marketCrop(crop.id), crop.base_price.amount_cents]],
+    ),
+  );
   const openingInventoryValueCents = INVENTORY.reduce(
     (total, lot) => total + lot.valueCents,
     0,
@@ -210,6 +220,7 @@ export function buildStartingState(catalog: LoadedCatalogBundle): FarmState {
       propertyTaxInstallmentsPaid: 0,
     },
     leases: { agreements: [startingLease] },
+    market: createMarketState(marketBasePrices),
     land: { parcels },
     fields,
     machinery: { machines },

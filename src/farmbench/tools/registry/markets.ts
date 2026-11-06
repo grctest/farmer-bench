@@ -5,6 +5,7 @@ import {
 } from '../../engine/input-market.ts';
 import { contractorRate } from '../../engine/m7-helpers.ts';
 import { transactionRoundTripLossCents } from '../../engine/m7-remaining.ts';
+import { signForwardContract } from '../../engine/marketing-contracts.ts';
 import {
   createMarketState,
   marketPrice,
@@ -20,6 +21,7 @@ import {
   numberArg,
   type OrderedToolDefinition,
   stringArg,
+  stringArgAny,
 } from '../registry-types.ts';
 
 export const marketsToolEntries: readonly OrderedToolDefinition[] = [
@@ -206,20 +208,68 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'markets',
       action: 'sign_contract',
       phase: 'M/A/E',
-      description: 'Sign a marketing contract.',
-      invoke: (state, args) => {
+      description:
+        'Sign an engine-priced forward contract with a crop and delivery date.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
-        const item = {
-          id: `CONTRACT-${state.scheduled.length + 1}`,
-          dueDay: numberArg(input, 'deliveryDay', state.clock.day),
-          kind: stringArg(input, 'type') || 'forward',
-          amountCents: numberArg(input, 'qty', 0),
-        };
-        return {
-          state: { ...state, scheduled: [...state.scheduled, item] },
-          code: 'OK',
-          data: item,
-        };
+        const cropId = stringArg(input, 'crop');
+        const crop = context?.catalog?.crops.crops.find(
+          (candidate) => candidate.id === cropId,
+        );
+        if (crop === undefined || crop.base_price === null) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              crop: cropId,
+              reason: 'crop has no contract price profile',
+            },
+          };
+        }
+        const buyer = stringArgAny(input, 'buyer', 'buyerId');
+        const channel = context?.catalog?.markets.channels.find(
+          (candidate) =>
+            candidate.id === buyer &&
+            (candidate.crop_ids.includes(cropId) ||
+              candidate.crop_ids.includes('*')),
+        );
+        if (channel === undefined) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              buyer,
+              crop: cropId,
+              reason: 'buyer does not offer a contract for this crop',
+            },
+          };
+        }
+        if (
+          (input.type !== undefined && input.type !== 'forward') ||
+          input.price !== undefined ||
+          input.priceCents !== undefined
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              reason:
+                'only engine-priced forward contracts are currently supported',
+            },
+          };
+        }
+        return signForwardContract(state, {
+          cropId,
+          buyer: channel.id,
+          quantity: numberArg(input, 'qty', numberArg(input, 'quantity', 0)),
+          unit: crop.base_price.unit,
+          basePriceCentsPerUnit: crop.base_price.amount_cents,
+          deliveryDay: numberArg(
+            input,
+            'deliveryDay',
+            numberArg(input, 'delivery_day', 0),
+          ),
+        });
       },
     },
   },
@@ -297,30 +347,6 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           state,
           code: 'OK',
           data: { positionId: stringArg(input, 'positionId') },
-        };
-      },
-    },
-  },
-  {
-    order: 65,
-    tool: {
-      name: 'sign_marketing_contract',
-      domain: 'markets',
-      action: 'sign_contract',
-      phase: 'M/A/E',
-      description: 'Sign a marketing contract.',
-      invoke: (state, args) => {
-        const input = asRecord(args);
-        const item = {
-          id: `CONTRACT-${state.scheduled.length + 1}`,
-          dueDay: numberArg(input, 'deliveryDay', state.clock.day),
-          kind: stringArg(input, 'type') || 'forward',
-          amountCents: numberArg(input, 'qty', 0),
-        };
-        return {
-          state: { ...state, scheduled: [...state.scheduled, item] },
-          code: 'OK',
-          data: item,
         };
       },
     },

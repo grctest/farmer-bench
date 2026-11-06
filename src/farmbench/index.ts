@@ -368,12 +368,28 @@ export {
 } from './engine/machinery.ts';
 export { createMachinerySystem } from './engine/machinery-system.ts';
 export { createMarketSystem } from './engine/market-system.ts';
-export type { MarketState } from './engine/markets.ts';
+export {
+  FORWARD_PREMIUM_BPS,
+  FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT,
+  forwardOfferPriceCents,
+  settleDueForwardContracts,
+  signForwardContract,
+} from './engine/marketing-contracts.ts';
+export type {
+  ForwardMarketingContract,
+  ForwardMarketingContractStatus,
+  MarketClose,
+  MarketPriceProfile,
+  MarketState,
+} from './engine/markets.ts';
 export {
   applyStorageShrink,
   createMarketState,
+  marketCrop,
   marketPrice,
+  seasonalMarketFactor,
   sellSpot,
+  sellSpotLot,
   stepMarketPrices,
 } from './engine/markets.ts';
 export type { MemoryPage, MemoryPatch, MemoryState } from './engine/memory.ts';

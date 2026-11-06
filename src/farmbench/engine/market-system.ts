@@ -3,11 +3,13 @@ import { deliverDueInputOrders } from './input-market.ts';
 import { post } from './ledger.ts';
 import { binSpoilage } from './m7-helpers.ts';
 import { forceMajeureGranted } from './m7-remaining.ts';
+import { settleDueForwardContracts } from './marketing-contracts.ts';
 import {
   applyStorageShrink,
   createMarketState,
   stepMarketPrices,
 } from './markets.ts';
+import type { FarmState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
 
 export function createMarketSystem(): TickSystem {
@@ -30,18 +32,29 @@ export function createMarketSystem(): TickSystem {
         clock.phase,
         clock.yearIndex,
       );
-      let next = {
-        ...state,
-        market: priceSpike
+      const newClose =
+        steppedMarket.lastClose?.yearIndex === clock.yearIndex &&
+        steppedMarket.lastClose.day === clock.day &&
+        (market.lastClose?.yearIndex !== clock.yearIndex ||
+          market.lastClose.day !== clock.day);
+      const marketAfterEvent =
+        priceSpike && newClose
           ? {
+              ...steppedMarket,
               pricesCents: Object.fromEntries(
                 Object.entries(steppedMarket.pricesCents).map(
                   ([crop, price]) => [crop, Math.round(price * 1.15)],
                 ),
               ),
             }
-          : steppedMarket,
+          : steppedMarket;
+      let next: FarmState = {
+        ...state,
+        market: marketAfterEvent,
       };
+      if (clock.phase === 'evening') {
+        next = settleDueForwardContracts(next, clock);
+      }
       if (clock.phase === 'night') {
         let shrinkageCents = 0;
         const inventory = next.inventory.map((lot) => {

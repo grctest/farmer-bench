@@ -454,6 +454,60 @@ describe('tool dispatcher', () => {
     );
   });
 
+  test('forward contracts use engine quotes and reject caller-set prices', async () => {
+    const run = await createRun({ seed: 'forward-contract-tool' });
+    const session = createSession(run);
+    const offers = await invokeTool(session, 'get_market_offers', {});
+    expect(offers.code).toBe('OK');
+    expect(offers.data).toMatchObject({
+      forwardOffers: expect.arrayContaining([
+        expect.objectContaining({
+          crop: 'corn',
+          buyers: ['spot_elevator', 'coop_contract'],
+        }),
+      ]),
+    });
+
+    const signed = await invokeTool(session, 'sign_marketing_contract', {
+      type: 'forward',
+      crop: 'corn',
+      qty: 5,
+      buyer: 'spot_elevator',
+      deliveryDay: 30,
+    });
+
+    expect(signed.code).toBe('OK');
+    expect(session.run.state.market?.contracts?.[0]).toMatchObject({
+      cropId: 'corn',
+      buyer: 'spot_elevator',
+      quantity: 5,
+      unit: 'bu',
+      status: 'open',
+    });
+    const contractCount = session.run.state.market?.contracts?.length ?? 0;
+    const spoofed = await invokeTool(session, 'sign_marketing_contract', {
+      type: 'forward',
+      crop: 'corn',
+      qty: 5,
+      buyer: 'spot_elevator',
+      deliveryDay: 30,
+      priceCents: 1,
+    });
+
+    expect(spoofed.code).toBe('VALIDATION_ERROR');
+    expect(session.run.state.market?.contracts).toHaveLength(contractCount);
+
+    const unknownBuyer = await invokeTool(session, 'sign_marketing_contract', {
+      type: 'forward',
+      crop: 'corn',
+      qty: 5,
+      buyer: 'made-up-buyer',
+      deliveryDay: 30,
+    });
+    expect(unknownBuyer.code).toBe('VALIDATION_ERROR');
+    expect(session.run.state.market?.contracts).toHaveLength(contractCount);
+  });
+
   test('rejects unbacked ancillary income without changing cash or ledger', async () => {
     const run = await createRun({ seed: 'ancillary-income-exploit' });
     const session = createSession(run);

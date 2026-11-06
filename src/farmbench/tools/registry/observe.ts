@@ -1,4 +1,10 @@
 import { householdDrawCentsPerDay } from '../../engine/household-system.ts';
+import { forwardOfferPriceCents } from '../../engine/marketing-contracts.ts';
+import {
+  createMarketState,
+  marketCrop,
+  marketPrice,
+} from '../../engine/markets.ts';
 import { buildObservation } from '../../engine/observe.ts';
 import { estimatedTaxDue, taxableIncome } from '../../engine/tax.ts';
 import { forecastWeatherWithConfidence } from '../../engine/weather.ts';
@@ -163,7 +169,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state) => ({
         state,
         code: 'OK',
-        data: state.market ?? { pricesCents: {} },
+        data: state.market ?? createMarketState(),
       }),
     },
   },
@@ -322,12 +328,41 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'observe',
       action: 'get_market_offers',
       phase: '*',
-      description: 'Return market offers.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: state.market ?? { pricesCents: {} },
-      }),
+      description: 'Return spot and forward price offers by crop.',
+      invoke: (state, _args, context) => {
+        const market = state.market ?? createMarketState();
+        const forwardOffers = (context?.catalog?.crops.crops ?? [])
+          .filter(
+            (crop) =>
+              crop.base_price !== null && crop.base_price.unit !== 'acre',
+          )
+          .map((crop) => {
+            const base = crop.base_price;
+            if (base === null) {
+              throw new TypeError(`crop ${crop.id} is missing a base price`);
+            }
+            const spotPriceCents =
+              marketPrice(market, marketCrop(crop.id)) || base.amount_cents;
+            return {
+              crop: crop.id,
+              unit: base.unit,
+              spotPriceCents,
+              forwardPriceCents: forwardOfferPriceCents(spotPriceCents),
+              buyers: (context?.catalog?.markets.channels ?? [])
+                .filter(
+                  (channel) =>
+                    channel.crop_ids.includes(crop.id) ||
+                    channel.crop_ids.includes('*'),
+                )
+                .map((channel) => channel.id),
+            };
+          });
+        return {
+          state,
+          code: 'OK',
+          data: { ...market, forwardOffers },
+        };
+      },
     },
   },
   {

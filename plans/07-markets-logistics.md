@@ -33,6 +33,12 @@ spot_price(crop, day) = base_price(crop)
 
 The exogenous walk is seeded per season — every model on that season's leaderboard faces the same base market path and shocks, while a later season uses a new seed. Agent-specific volume and market impact still affect local quotes according to the published rules. Trend component has momentum windows (a week-long rally) so "held 5 days longer" can pay or punish; the black-swan catalog includes sudden crashes/spikes (e.g., "export corridor closed: −12% corn, 6-day window").
 
+### Current implementation slice (provisional)
+
+The engine now closes crop prices once per Evening from catalog-backed base prices for crops with sale-unit prices. Its seasonal reference applies a 4% Gaussian pre-harvest premium and a 10% harvest discount; seeded daily common/crop shocks use 0.6%/1.2% volatility with 12% mean reversion. These parameters and crop peak dates are provisional, not calibrated acceptance values. This slice does not yet implement input-price coupling, regional basis, multiple local bids, farm-volume impact, a historical close series, or futures curves.
+
+The initial forward path offers spot plus 450 basis points, validates the selected buyer against catalog crop channels, locks the price at signing, and settles matching inventory at the due Evening close with the current grade discount. A quantity shortfall is charged at the current close plus the planned $0.15/unit penalty. It does not yet model delivery-slot/hauling constraints, capacity, contract quality specifications, or HTA/basis/minimum-price/deferred-payment variants.
+
 ---
 
 ## 2. Four Ways to Sell

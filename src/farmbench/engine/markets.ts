@@ -1,9 +1,40 @@
-import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { normal, rngPhaseCoordinate } from '../core/rng.ts';
 import { post } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
+export interface MarketClose {
+  readonly yearIndex: number;
+  readonly day: number;
+}
+
+export interface MarketPriceProfile {
+  readonly basePriceCents: number;
+  readonly preHarvestPeakDay: number;
+  readonly harvestPeakDay: number;
+}
+
 export interface MarketState {
   readonly pricesCents: Readonly<Record<string, number>>;
+  readonly priceProfiles?: Readonly<Record<string, MarketPriceProfile>>;
+  readonly lastClose?: MarketClose;
+  readonly contracts?: readonly ForwardMarketingContract[];
+}
+
+export type ForwardMarketingContractStatus = 'open' | 'settled' | 'defaulted';
+
+export interface ForwardMarketingContract {
+  readonly id: string;
+  readonly cropId: string;
+  readonly buyer: string;
+  readonly quantity: number;
+  readonly unit: string;
+  readonly priceCentsPerUnit: number;
+  readonly deliveryYearIndex: number;
+  readonly deliveryDay: number;
+  readonly status: ForwardMarketingContractStatus;
+  readonly deliveredQuantity: number;
+  readonly shortfallQuantity: number;
+  readonly settlementCents: number | null;
 }
 
 const BASE_PRICES_CENTS: Readonly<Record<string, number>> = {
@@ -14,8 +45,138 @@ const BASE_PRICES_CENTS: Readonly<Record<string, number>> = {
   barley: 450,
 };
 
-export function createMarketState(): MarketState {
-  return { pricesCents: { ...BASE_PRICES_CENTS } };
+const DEFAULT_PRICE_PROFILES: Readonly<Record<string, MarketPriceProfile>> = {
+  corn: {
+    basePriceCents: BASE_PRICES_CENTS.corn ?? 500,
+    preHarvestPeakDay: 150,
+    harvestPeakDay: 225,
+  },
+  soybean: {
+    basePriceCents: BASE_PRICES_CENTS.soybean ?? 1200,
+    preHarvestPeakDay: 150,
+    harvestPeakDay: 225,
+  },
+  wheat: {
+    basePriceCents: BASE_PRICES_CENTS.wheat ?? 600,
+    preHarvestPeakDay: 85,
+    harvestPeakDay: 130,
+  },
+  oats: {
+    basePriceCents: BASE_PRICES_CENTS.oats ?? 350,
+    preHarvestPeakDay: 100,
+    harvestPeakDay: 145,
+  },
+  barley: {
+    basePriceCents: BASE_PRICES_CENTS.barley ?? 450,
+    preHarvestPeakDay: 100,
+    harvestPeakDay: 145,
+  },
+  sorghum: {
+    basePriceCents: 500,
+    preHarvestPeakDay: 175,
+    harvestPeakDay: 240,
+  },
+  sunflower: {
+    basePriceCents: 2_000,
+    preHarvestPeakDay: 175,
+    harvestPeakDay: 240,
+  },
+  canola: {
+    basePriceCents: 1_800,
+    preHarvestPeakDay: 150,
+    harvestPeakDay: 215,
+  },
+  pumpkin: {
+    basePriceCents: 1_500,
+    preHarvestPeakDay: 220,
+    harvestPeakDay: 270,
+  },
+  dry_bean: {
+    basePriceCents: 3_000,
+    preHarvestPeakDay: 175,
+    harvestPeakDay: 235,
+  },
+  potato: {
+    basePriceCents: 1_200,
+    preHarvestPeakDay: 215,
+    harvestPeakDay: 270,
+  },
+  sugar_beet: {
+    basePriceCents: 600,
+    preHarvestPeakDay: 220,
+    harvestPeakDay: 275,
+  },
+  alfalfa: {
+    basePriceCents: 15_000,
+    preHarvestPeakDay: 150,
+    harvestPeakDay: 200,
+  },
+};
+
+const COMMON_DAILY_VOLATILITY = 0.006;
+const CROP_DAILY_VOLATILITY = 0.012;
+const DAILY_MEAN_REVERSION = 0.12;
+const PRE_HARVEST_PREMIUM = 0.04;
+const HARVEST_DISCOUNT = 0.1;
+
+export function createMarketState(
+  basePricesCents: Readonly<Record<string, number>> = {},
+): MarketState {
+  const priceProfiles: Record<string, MarketPriceProfile> = {
+    ...DEFAULT_PRICE_PROFILES,
+  };
+  for (const [crop, basePriceCents] of Object.entries(basePricesCents)) {
+    const key = marketCrop(crop);
+    if (!Number.isSafeInteger(basePriceCents) || basePriceCents <= 0) {
+      throw new RangeError(
+        `market base price for ${crop} must be positive cents`,
+      );
+    }
+    const profile =
+      priceProfiles[key] ??
+      ({
+        basePriceCents,
+        preHarvestPeakDay: 150,
+        harvestPeakDay: 225,
+      } satisfies MarketPriceProfile);
+    priceProfiles[key] = { ...profile, basePriceCents };
+  }
+  return {
+    pricesCents: Object.fromEntries(
+      Object.entries(priceProfiles).map(([crop, profile]) => [
+        crop,
+        profile.basePriceCents,
+      ]),
+    ),
+    priceProfiles,
+  };
+}
+
+/** Returns the provisional seasonal reference factor for a commodity and crop-year day. */
+export function seasonalMarketFactor(
+  crop: string,
+  day: number,
+  profiles: Readonly<
+    Record<string, MarketPriceProfile>
+  > = DEFAULT_PRICE_PROFILES,
+): number {
+  if (!Number.isSafeInteger(day) || day < 1 || day > 365) {
+    throw new RangeError('market day must be an integer from 1 to 365');
+  }
+  const profile = profiles[marketCrop(crop)];
+  if (profile === undefined) {
+    throw new TypeError(`crop ${crop} has no market price profile`);
+  }
+  const preHarvestDistance = circularDayDistance(
+    day,
+    profile.preHarvestPeakDay,
+  );
+  const harvestDistance = circularDayDistance(day, profile.harvestPeakDay);
+  const preHarvestPulse = Math.exp(-0.5 * (preHarvestDistance / 45) ** 2);
+  const harvestPulse = Math.exp(-0.5 * (harvestDistance / 36) ** 2);
+  return (
+    1 + PRE_HARVEST_PREMIUM * preHarvestPulse - HARVEST_DISCOUNT * harvestPulse
+  );
 }
 
 export function stepMarketPrices(
@@ -25,25 +186,78 @@ export function stepMarketPrices(
   phase: string,
   yearIndex = 0,
 ): MarketState {
-  const next: Record<string, number> = {};
-  for (const [crop, price] of Object.entries(state.pricesCents)) {
-    const shock =
-      (uniform(
-        seed,
-        'markets',
-        day,
-        rngPhaseCoordinate(yearIndex, phase, 'crop', crop),
-        0,
-      ) -
-        0.5) *
-      0.02;
-    next[crop] = Math.max(1, Math.round(price * (1 + shock)));
+  if (!Number.isSafeInteger(day) || day < 1 || day > 365) {
+    throw new RangeError('market day must be an integer from 1 to 365');
   }
-  return { pricesCents: next };
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('market year index must be a non-negative integer');
+  }
+  if (phase !== 'evening') return state;
+  if (state.lastClose?.yearIndex === yearIndex && state.lastClose.day === day) {
+    return state;
+  }
+
+  const next: Record<string, number> = {};
+  const commonShock = normal(
+    seed,
+    'markets',
+    day,
+    rngPhaseCoordinate(yearIndex, 'evening', 'market', 'crop-index'),
+    0,
+    0,
+    COMMON_DAILY_VOLATILITY,
+  );
+  const innovationVariance =
+    COMMON_DAILY_VOLATILITY ** 2 + CROP_DAILY_VOLATILITY ** 2;
+  const stationaryVariance =
+    innovationVariance / (1 - (1 - DAILY_MEAN_REVERSION) ** 2);
+
+  for (const [crop, price] of Object.entries(state.pricesCents)) {
+    const profile = state.priceProfiles?.[crop] ?? DEFAULT_PRICE_PROFILES[crop];
+    if (profile === undefined) {
+      next[crop] = price;
+      continue;
+    }
+    const priorSeasonalFactor =
+      state.lastClose === undefined
+        ? 1
+        : seasonalMarketFactor(crop, state.lastClose.day, state.priceProfiles);
+    const priorTarget = profile.basePriceCents * priorSeasonalFactor;
+    const priorDeviation = Math.log(price / priorTarget);
+    const cropShock = normal(
+      seed,
+      'markets',
+      day,
+      rngPhaseCoordinate(yearIndex, 'evening', 'crop', crop),
+      0,
+      0,
+      CROP_DAILY_VOLATILITY,
+    );
+    const deviation =
+      (1 - DAILY_MEAN_REVERSION) * priorDeviation + commonShock + cropShock;
+    const target =
+      profile.basePriceCents *
+      seasonalMarketFactor(crop, day, state.priceProfiles);
+    next[crop] = Math.max(
+      1,
+      Math.round(target * Math.exp(deviation - stationaryVariance / 2)),
+    );
+  }
+  return {
+    ...state,
+    pricesCents: next,
+    lastClose: { yearIndex, day },
+  };
 }
 
 export function marketPrice(state: MarketState, crop: string): number {
-  return state.pricesCents[crop] ?? 0;
+  return state.pricesCents[marketCrop(crop)] ?? 0;
+}
+
+export function marketCrop(cropId: string): string {
+  if (cropId === 'corn_early') return 'corn';
+  if (cropId === 'winter_wheat') return 'wheat';
+  return cropId;
 }
 
 export function sellSpot(
@@ -51,21 +265,42 @@ export function sellSpot(
   crop: string,
   quantity: number,
   priceCentsPerUnit: number,
+  postingClock = farm.clock,
 ): { state: FarmState; revenueCents: number } {
-  if (!Number.isFinite(quantity) || quantity <= 0) {
-    throw new RangeError('sale quantity must be positive');
-  }
-  if (!Number.isSafeInteger(priceCentsPerUnit) || priceCentsPerUnit <= 0) {
-    throw new RangeError('sale price must be positive whole cents');
-  }
-  const lotIndex = farm.inventory.findIndex(
-    (lot) => lot.productId === crop && lot.quantity > 0,
+  assertSaleAmounts(quantity, priceCentsPerUnit);
+  const lot = farm.inventory.find(
+    (item) => item.productId === crop && item.quantity > 0,
   );
-  if (lotIndex < 0) {
+  if (lot === undefined) {
     throw new RangeError(`no inventory lot for ${crop}`);
   }
+  return sellSpotLot(
+    farm,
+    lot.id,
+    crop,
+    quantity,
+    priceCentsPerUnit,
+    postingClock,
+  );
+}
+
+export function sellSpotLot(
+  farm: FarmState,
+  lotId: string,
+  crop: string,
+  quantity: number,
+  priceCentsPerUnit: number,
+  postingClock = farm.clock,
+): { state: FarmState; revenueCents: number } {
+  assertSaleAmounts(quantity, priceCentsPerUnit);
+  const lotIndex = farm.inventory.findIndex((lot) => lot.id === lotId);
   const lot = farm.inventory[lotIndex];
-  if (lot === undefined || lot.quantity < quantity) {
+  if (
+    lot === undefined ||
+    lot.productId !== crop ||
+    lot.quantity <= 0 ||
+    lot.quantity < quantity
+  ) {
     throw new RangeError(`insufficient ${crop} inventory`);
   }
   const revenueCents = Math.round(quantity * priceCentsPerUnit);
@@ -89,7 +324,7 @@ export function sellSpot(
         }
       : item,
   );
-  const ledger = post(farm.ledger, farm.clock, `Spot sale: ${crop}`, [
+  const ledger = post(farm.ledger, postingClock, `Spot sale: ${crop}`, [
     { accountId: 'cash', direction: 'debit', amountCents: revenueCents },
     { accountId: 'crop_sales', direction: 'credit', amountCents: revenueCents },
   ]);
@@ -105,6 +340,20 @@ export function sellSpot(
     },
     revenueCents,
   };
+}
+
+function assertSaleAmounts(quantity: number, priceCentsPerUnit: number): void {
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    throw new RangeError('sale quantity must be positive');
+  }
+  if (!Number.isSafeInteger(priceCentsPerUnit) || priceCentsPerUnit <= 0) {
+    throw new RangeError('sale price must be positive whole cents');
+  }
+}
+
+function circularDayDistance(left: number, right: number): number {
+  const difference = Math.abs(left - right);
+  return Math.min(difference, 365 - difference);
 }
 
 export function applyStorageShrink(
