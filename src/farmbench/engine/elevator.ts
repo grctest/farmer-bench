@@ -84,9 +84,9 @@ export function elevatorScaleShrink(
     moisturePct <= dryingGatePct
       ? 0
       : (moisturePct - dryingGatePct) * shrinkRate;
-  if (shrinkPct > 100) {
+  if (shrinkPct >= 100) {
     throw new RangeError(
-      'elevator scale shrink cannot exceed delivered quantity',
+      'elevator scale shrink must be below delivered quantity',
     );
   }
   const shrinkQuantityBu = quantityBu * (shrinkPct / 100);

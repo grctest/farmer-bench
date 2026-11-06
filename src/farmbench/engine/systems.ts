@@ -59,7 +59,7 @@ export function createStandardSystems(
   systems.push(
     createMachinerySystem(),
     createLaborSystem(),
-    createMarketSystem(),
+    createMarketSystem(options.grainHandling),
     createFinanceSystem(),
   );
   return systems;

@@ -9,6 +9,7 @@ import {
   accountBalanceCents,
   assertLedgerBalanced,
 } from '../../../src/farmbench/engine/ledger.ts';
+import { qualityAdjustedPriceCents } from '../../../src/farmbench/engine/market-sale-paths.ts';
 import { createMarketSystem } from '../../../src/farmbench/engine/market-system.ts';
 import {
   FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT,
@@ -23,6 +24,7 @@ import {
   sellSpot,
   stepMarketPrices,
 } from '../../../src/farmbench/engine/markets.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
 
 describe('markets', () => {
@@ -162,6 +164,187 @@ describe('markets', () => {
     assertLedgerBalanced(settled.ledger);
   });
 
+  test('deferred-payment contracts hold proceeds as receivables until due', async () => {
+    const run = await createRun({ seed: 'deferred-payment-contract' });
+    const signed = signForwardContract(run.state, {
+      type: 'deferred_pay',
+      cropId: 'corn',
+      buyer: 'spot_elevator',
+      quantity: 2,
+      unit: 'bu',
+      basePriceCentsPerUnit: 500,
+      deliveryDay: 1,
+      paymentDay: 3,
+    });
+    expect(signed.code).toBe('OK');
+    const contract = signed.state.market?.contracts?.[0];
+    if (contract === undefined) {
+      throw new Error('deferred-payment contract was not saved');
+    }
+    expect(contract.priceCentsPerUnit).toBe(
+      marketPrice(signed.state.market ?? createMarketState(), 'corn'),
+    );
+    const inventoryState = {
+      ...signed.state,
+      inventory: [
+        {
+          id: 'DEFERRED-CORN',
+          productId: 'corn',
+          quantity: 2,
+          unit: 'bu',
+          valueCents: 1_000,
+        },
+      ],
+    };
+    const deliveryClock = {
+      ...inventoryState.clock,
+      day: 1,
+      phase: 'evening' as const,
+    };
+    const delivered = settleDueForwardContracts(inventoryState, deliveryClock);
+    const receivableCents = Math.round(2 * contract.priceCentsPerUnit);
+    expect(delivered.market?.contracts?.[0]).toMatchObject({
+      type: 'deferred_pay',
+      status: 'pending_payment',
+      deliveredQuantity: 2,
+      paymentDay: 3,
+      receivableCents,
+    });
+    expect(delivered.finance.cashCents).toBe(signed.state.finance.cashCents);
+    expect(accountBalanceCents(delivered.ledger, 'receivables')).toBe(
+      accountBalanceCents(signed.state.ledger, 'receivables') + receivableCents,
+    );
+    assertStateInvariants(delivered);
+
+    const beforePayment = settleDueForwardContracts(delivered, {
+      ...deliveryClock,
+      day: 2,
+    });
+    expect(beforePayment.finance.cashCents).toBe(delivered.finance.cashCents);
+    expect(beforePayment.ledger.postings).toHaveLength(
+      delivered.ledger.postings.length,
+    );
+
+    const paid = settleDueForwardContracts(delivered, {
+      ...deliveryClock,
+      day: 3,
+    });
+    expect(paid.market?.contracts?.[0]).toMatchObject({
+      status: 'settled',
+      receivableCents: 0,
+    });
+    expect(paid.finance.cashCents).toBe(
+      delivered.finance.cashCents + receivableCents,
+    );
+    expect(accountBalanceCents(paid.ledger, 'receivables')).toBe(
+      accountBalanceCents(run.state.ledger, 'receivables'),
+    );
+    expect(paid.ledger.postings.at(-1)?.memo).toBe(
+      `Deferred payment received: ${contract.id}`,
+    );
+    assertLedgerBalanced(delivered.ledger);
+    assertLedgerBalanced(paid.ledger);
+    assertStateInvariants(paid);
+  });
+
+  test('forward deliveries apply elevator fees, shrink, and severe gates', async () => {
+    const run = await createRun({ seed: 'forward-elevator-settlement' });
+    const signed = signForwardContract(run.state, {
+      cropId: 'corn',
+      buyer: 'regional-elevator',
+      quantity: 3.73,
+      unit: 'bu',
+      basePriceCentsPerUnit: 500,
+      deliveryDay: 2,
+    });
+    const contract = signed.state.market?.contracts?.[0];
+    if (contract === undefined) {
+      throw new Error('forward contract was not saved');
+    }
+    const inventoryState = {
+      ...signed.state,
+      inventory: [
+        {
+          id: 'FWD-WET-CORN',
+          productId: 'corn',
+          quantity: 4,
+          unit: 'bu',
+          moisturePct: 20,
+          valueCents: 2_000,
+          grade: 'US No. 2',
+        },
+      ],
+    };
+    const deliveryClock = {
+      ...inventoryState.clock,
+      day: 2,
+      phase: 'evening' as const,
+    };
+    const unitPrice = qualityAdjustedPriceCents(
+      contract.priceCentsPerUnit,
+      'US No. 2',
+    );
+    const grossRevenue = Math.round(3.73 * unitPrice);
+    const dryingFee = 120;
+    const settled = settleDueForwardContracts(
+      inventoryState,
+      deliveryClock,
+      run.catalog.grainHandling,
+    );
+    const settledContract = settled.market?.contracts?.[0];
+    if (settledContract === undefined) {
+      throw new Error('settled forward contract was not saved');
+    }
+
+    expect(settledContract).toMatchObject({
+      status: 'settled',
+      deliveredQuantity: 3.73,
+      grossDeliveredQuantity: 4,
+      scaleShrinkQuantity: 0.27,
+      dryingFeeCents: dryingFee,
+      shortfallQuantity: 0,
+      settlementCents: grossRevenue - dryingFee,
+    });
+    expect(settled.inventory[0]?.quantity).toBe(0);
+    expect(accountBalanceCents(settled.ledger, 'storage')).toBe(dryingFee);
+    expect(accountBalanceCents(settled.ledger, 'crop_sales')).toBe(
+      grossRevenue,
+    );
+    expect(settled.ledger.postings.at(-1)?.memo).toBe(
+      `Forward contract delivery: ${contract.id}`,
+    );
+    assertLedgerBalanced(settled.ledger);
+
+    const severeState = {
+      ...signed.state,
+      inventory: [
+        {
+          id: 'FWD-SEVERE-CORN',
+          productId: 'corn',
+          quantity: 4,
+          unit: 'bu',
+          moisturePct: 23,
+          valueCents: 2_000,
+        },
+      ],
+    };
+    const rejected = settleDueForwardContracts(
+      severeState,
+      deliveryClock,
+      run.catalog.grainHandling,
+    );
+    expect(rejected.market?.contracts?.[0]).toMatchObject({
+      status: 'defaulted',
+      deliveredQuantity: 0,
+      grossDeliveredQuantity: 0,
+      scaleShrinkQuantity: 0,
+      dryingFeeCents: 0,
+      shortfallQuantity: 3.73,
+    });
+    expect(rejected.inventory[0]?.quantity).toBe(4);
+    assertLedgerBalanced(rejected.ledger);
+  });
+
   test('the evening market close settles due contracts through the tick system', async () => {
     const run = await createRun({ seed: 'forward-contract-evening-close' });
     const signed = signForwardContract(run.state, {
@@ -187,9 +370,13 @@ describe('markets', () => {
         },
       ],
     };
-    const closed = runTick(state, [createMarketSystem()], {
-      seed: 'forward-contract-evening-close',
-    });
+    const closed = runTick(
+      state,
+      [createMarketSystem(run.catalog.grainHandling)],
+      {
+        seed: 'forward-contract-evening-close',
+      },
+    );
 
     expect(closed.market?.lastClose).toEqual({ yearIndex: 0, day: 1 });
     expect(closed.market?.contracts?.[0]).toMatchObject({
@@ -199,6 +386,48 @@ describe('markets', () => {
     });
     expect(closed.inventory[0]?.quantity).toBe(0);
     assertLedgerBalanced(closed.ledger);
+  });
+
+  test('the market system waits for a contract delivery slot', async () => {
+    const run = await createRun({ seed: 'forward-contract-delivery-slot' });
+    const signed = signForwardContract(run.state, {
+      cropId: 'corn',
+      buyer: 'spot_elevator',
+      quantity: 2,
+      unit: 'bu',
+      basePriceCentsPerUnit: 500,
+      deliveryDay: 1,
+      deliverySlot: 'afternoon',
+    });
+    const state = {
+      ...signed.state,
+      inventory: [
+        {
+          id: 'FWD-AFTERNOON-LOT',
+          productId: 'corn',
+          quantity: 2,
+          unit: 'bu',
+          valueCents: 1_000,
+        },
+      ],
+    };
+    const marketSystem = createMarketSystem(run.catalog.grainHandling);
+    const afterMorning = runTick(state, [marketSystem], {
+      seed: 'forward-contract-delivery-slot',
+    });
+    expect(afterMorning.market?.contracts?.[0]?.status).toBe('open');
+    expect(afterMorning.inventory[0]?.quantity).toBe(2);
+
+    const afterAfternoon = runTick(afterMorning, [marketSystem], {
+      seed: 'forward-contract-delivery-slot',
+    });
+    expect(afterAfternoon.market?.contracts?.[0]).toMatchObject({
+      status: 'settled',
+      deliveredQuantity: 2,
+    });
+    expect(afterAfternoon.inventory[0]?.quantity).toBe(0);
+    expect(afterAfternoon.ledger.postings.at(-1)?.phase).toBe('afternoon');
+    assertLedgerBalanced(afterAfternoon.ledger);
   });
 
   test('forward shortfall is bought back at spot plus the published penalty', async () => {
@@ -252,6 +481,22 @@ describe('markets', () => {
       deliveryDay: 1,
     });
     expect(signed.state.market?.contracts?.[0]?.deliveryYearIndex).toBe(1);
+
+    const deferred = signForwardContract(state, {
+      type: 'deferred_pay',
+      cropId: 'corn',
+      buyer: 'spot_elevator',
+      quantity: 1,
+      unit: 'bu',
+      basePriceCentsPerUnit: 500,
+      deliveryDay: 300,
+      paymentDay: 30,
+    });
+    expect(deferred.state.market?.contracts?.[0]).toMatchObject({
+      deliveryYearIndex: 1,
+      paymentYearIndex: 2,
+      paymentDay: 30,
+    });
   });
 });
 

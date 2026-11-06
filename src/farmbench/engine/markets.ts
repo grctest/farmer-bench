@@ -20,10 +20,17 @@ export interface MarketState {
   readonly contracts?: readonly ForwardMarketingContract[];
 }
 
-export type ForwardMarketingContractStatus = 'open' | 'settled' | 'defaulted';
+export type ForwardMarketingContractType = 'forward' | 'deferred_pay';
+export type ContractDeliverySlot = 'morning' | 'afternoon' | 'evening';
+export type ForwardMarketingContractStatus =
+  | 'open'
+  | 'pending_payment'
+  | 'settled'
+  | 'defaulted';
 
 export interface ForwardMarketingContract {
   readonly id: string;
+  readonly type?: ForwardMarketingContractType;
   readonly cropId: string;
   readonly buyer: string;
   readonly quantity: number;
@@ -31,8 +38,15 @@ export interface ForwardMarketingContract {
   readonly priceCentsPerUnit: number;
   readonly deliveryYearIndex: number;
   readonly deliveryDay: number;
+  readonly deliverySlot?: ContractDeliverySlot;
+  readonly paymentYearIndex?: number;
+  readonly paymentDay?: number;
   readonly status: ForwardMarketingContractStatus;
   readonly deliveredQuantity: number;
+  readonly grossDeliveredQuantity?: number;
+  readonly scaleShrinkQuantity?: number;
+  readonly dryingFeeCents?: number;
+  readonly receivableCents?: number;
   readonly shortfallQuantity: number;
   readonly settlementCents: number | null;
 }
@@ -268,6 +282,7 @@ export function sellSpot(
   postingClock = farm.clock,
   dryingFeeCents = 0,
   paidQuantity = quantity,
+  postingMemo = `Spot sale: ${crop}`,
 ): {
   state: FarmState;
   revenueCents: number;
@@ -293,6 +308,7 @@ export function sellSpot(
     postingClock,
     dryingFeeCents,
     paidQuantity,
+    postingMemo,
   );
 }
 
@@ -305,6 +321,8 @@ export function sellSpotLot(
   postingClock = farm.clock,
   dryingFeeCents = 0,
   paidQuantity = quantity,
+  postingMemo = `Spot sale: ${crop}`,
+  settlementAccount: 'cash' | 'receivables' = 'cash',
 ): {
   state: FarmState;
   revenueCents: number;
@@ -342,7 +360,11 @@ export function sellSpotLot(
     throw new RangeError('sale proceeds must be positive safe cents');
   }
   const revenueCents = grossRevenueCents - dryingFeeCents;
-  const cashCents = farm.finance.cashCents + revenueCents;
+  if (settlementAccount === 'receivables' && revenueCents < 0) {
+    throw new RangeError('deferred sale fees cannot exceed gross proceeds');
+  }
+  const cashCents =
+    farm.finance.cashCents + (settlementAccount === 'cash' ? revenueCents : 0);
   if (!Number.isSafeInteger(cashCents)) {
     throw new RangeError('sale proceeds exceed the safe cash balance');
   }
@@ -359,11 +381,12 @@ export function sellSpotLot(
         }
       : item,
   );
+  const proceedsAccount = settlementAccount === 'cash' ? 'cash' : 'receivables';
   const entries = [
     ...(revenueCents > 0
       ? [
           {
-            accountId: 'cash',
+            accountId: proceedsAccount,
             direction: 'debit' as const,
             amountCents: revenueCents,
           },
@@ -371,7 +394,7 @@ export function sellSpotLot(
       : revenueCents < 0
         ? [
             {
-              accountId: 'cash',
+              accountId: proceedsAccount,
               direction: 'credit' as const,
               amountCents: -revenueCents,
             },
@@ -392,7 +415,7 @@ export function sellSpotLot(
       amountCents: grossRevenueCents,
     },
   ];
-  const ledger = post(farm.ledger, postingClock, `Spot sale: ${crop}`, entries);
+  const ledger = post(farm.ledger, postingClock, postingMemo, entries);
   return {
     state: {
       ...farm,

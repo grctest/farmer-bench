@@ -1,9 +1,13 @@
+import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { SimClock } from './clock.ts';
+import { elevatorDryingFeeCents, elevatorScaleShrink } from './elevator.ts';
 import { accountBalanceCents, post } from './ledger.ts';
 import { qualityAdjustedPriceCents } from './market-sale-paths.ts';
 import {
+  type ContractDeliverySlot,
   createMarketState,
   type ForwardMarketingContract,
+  type ForwardMarketingContractType,
   marketCrop,
   marketPrice,
   sellSpotLot,
@@ -20,6 +24,9 @@ export interface SignForwardContractInput {
   readonly unit: string;
   readonly basePriceCentsPerUnit: number;
   readonly deliveryDay: number;
+  readonly deliverySlot?: ContractDeliverySlot;
+  readonly type?: ForwardMarketingContractType;
+  readonly paymentDay?: number;
 }
 
 export function forwardOfferPriceCents(spotPriceCents: number): number {
@@ -45,6 +52,7 @@ export function signForwardContract(
   readonly code: string;
   readonly data: unknown;
 } {
+  const type = input.type ?? 'forward';
   if (
     input.cropId.length === 0 ||
     input.buyer.trim().length === 0 ||
@@ -56,7 +64,15 @@ export function signForwardContract(
     input.basePriceCentsPerUnit <= 0 ||
     !Number.isSafeInteger(input.deliveryDay) ||
     input.deliveryDay < 1 ||
-    input.deliveryDay > 365
+    input.deliveryDay > 365 ||
+    (input.deliverySlot !== undefined &&
+      !['morning', 'afternoon', 'evening'].includes(input.deliverySlot)) ||
+    !['forward', 'deferred_pay'].includes(type) ||
+    (type === 'deferred_pay' &&
+      (!Number.isSafeInteger(input.paymentDay) ||
+        (input.paymentDay ?? 0) < 1 ||
+        (input.paymentDay ?? 0) > 365)) ||
+    (type === 'forward' && input.paymentDay !== undefined)
   ) {
     return {
       state,
@@ -69,13 +85,44 @@ export function signForwardContract(
     input.deliveryDay < state.clock.day
       ? state.clock.yearIndex + 1
       : state.clock.yearIndex;
+  const deliverySlot = input.deliverySlot ?? 'evening';
+  const phaseOrder = {
+    morning: 0,
+    afternoon: 1,
+    evening: 2,
+    night: 3,
+  } as const;
+  if (
+    input.deliveryDay === state.clock.day &&
+    phaseOrder[deliverySlot] < phaseOrder[state.clock.phase]
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { reason: 'delivery slot has already passed for this day' },
+    };
+  }
+  const paymentYearIndex =
+    type === 'deferred_pay' &&
+    input.paymentDay !== undefined &&
+    input.paymentDay <= input.deliveryDay
+      ? dueYearIndex + 1
+      : dueYearIndex;
+  if (type === 'deferred_pay' && input.paymentDay === input.deliveryDay) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { reason: 'deferred payment must follow delivery' },
+    };
+  }
   const market = state.market ?? createMarketState();
   const marketCropId = marketCrop(input.cropId);
   const spotPrice =
     marketPrice(market, marketCropId) || input.basePriceCentsPerUnit;
   let priceCentsPerUnit: number;
   try {
-    priceCentsPerUnit = forwardOfferPriceCents(spotPrice);
+    priceCentsPerUnit =
+      type === 'forward' ? forwardOfferPriceCents(spotPrice) : spotPrice;
   } catch (error) {
     return {
       state,
@@ -99,6 +146,7 @@ export function signForwardContract(
   ).padStart(4, '0')}`;
   const contract: ForwardMarketingContract = {
     id,
+    type,
     cropId: input.cropId,
     buyer: input.buyer.trim(),
     quantity: input.quantity,
@@ -106,8 +154,21 @@ export function signForwardContract(
     priceCentsPerUnit,
     deliveryYearIndex: dueYearIndex,
     deliveryDay: input.deliveryDay,
+    ...(input.deliverySlot === undefined
+      ? {}
+      : { deliverySlot: input.deliverySlot }),
+    ...(type === 'deferred_pay'
+      ? {
+          paymentYearIndex,
+          paymentDay: input.paymentDay,
+          receivableCents: 0,
+        }
+      : {}),
     status: 'open',
     deliveredQuantity: 0,
+    grossDeliveredQuantity: 0,
+    scaleShrinkQuantity: 0,
+    dryingFeeCents: 0,
     shortfallQuantity: 0,
     settlementCents: null,
   };
@@ -122,28 +183,87 @@ export function signForwardContract(
 export function settleDueForwardContracts(
   state: FarmState,
   postingClock: SimClock,
+  grainHandling?: GrainHandlingCatalog,
 ): FarmState {
-  if (
-    postingClock.phase !== 'evening' ||
-    state.market?.contracts === undefined
-  ) {
+  if (state.market?.contracts === undefined) {
     return state;
   }
-  const dueContracts = state.market.contracts.filter(
+  let next = state;
+  const duePayments =
+    postingClock.phase === 'evening'
+      ? (next.market?.contracts ?? []).filter(
+          (contract) =>
+            contract.type === 'deferred_pay' &&
+            (contract.receivableCents ?? 0) > 0 &&
+            contract.paymentYearIndex !== undefined &&
+            contract.paymentDay !== undefined &&
+            (contract.paymentYearIndex < postingClock.yearIndex ||
+              (contract.paymentYearIndex === postingClock.yearIndex &&
+                contract.paymentDay <= postingClock.day)),
+        )
+      : [];
+  for (const contract of duePayments) {
+    const receivableCents = contract.receivableCents ?? 0;
+    const ledger = post(
+      next.ledger,
+      postingClock,
+      `Deferred payment received: ${contract.id}`,
+      [
+        {
+          accountId: 'cash',
+          direction: 'debit',
+          amountCents: receivableCents,
+        },
+        {
+          accountId: 'receivables',
+          direction: 'credit',
+          amountCents: receivableCents,
+        },
+      ],
+    );
+    next = {
+      ...next,
+      finance: {
+        ...next.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      ledger,
+      market: {
+        ...(next.market ?? createMarketState()),
+        contracts: (next.market?.contracts ?? []).map((candidate) =>
+          candidate.id === contract.id
+            ? {
+                ...candidate,
+                status:
+                  candidate.status === 'pending_payment'
+                    ? 'settled'
+                    : candidate.status,
+                receivableCents: 0,
+              }
+            : candidate,
+        ),
+      },
+    };
+  }
+  const dueContracts = (next.market?.contracts ?? []).filter(
     (contract) =>
       contract.status === 'open' &&
+      (contract.deliverySlot ?? 'evening') === postingClock.phase &&
       (contract.deliveryYearIndex < postingClock.yearIndex ||
         (contract.deliveryYearIndex === postingClock.yearIndex &&
           contract.deliveryDay <= postingClock.day)),
   );
-  if (dueContracts.length === 0) return state;
+  if (dueContracts.length === 0) return next;
 
   const updates = new Map<string, ForwardMarketingContract>();
-  let next = state;
   for (const contract of dueContracts) {
     let remaining = contract.quantity;
     let deliveredQuantity = 0;
+    let grossDeliveredQuantity = 0;
+    let scaleShrinkQuantity = 0;
+    let dryingFeeCents = 0;
     let revenueCents = 0;
+    let receivableCents = 0;
     for (const lot of next.inventory) {
       if (
         remaining <= 0 ||
@@ -153,7 +273,72 @@ export function settleDueForwardContracts(
       ) {
         continue;
       }
-      const quantity = Math.min(remaining, lot.quantity);
+      const handlingProfile = grainHandling?.profiles.find(
+        (profile) =>
+          profile.crop_id === contract.cropId ||
+          (contract.cropId === 'corn_early' && profile.crop_id === 'corn'),
+      );
+      const elevatorEligible =
+        lot.unit === 'bu' &&
+        (handlingProfile?.handling_class === 'grain' ||
+          handlingProfile?.handling_class === 'oilseed');
+      const moisturePct = lot.moisturePct;
+      const dryingGate = handlingProfile?.elevator_drying_gate_pct;
+      const severeGate = handlingProfile?.elevator_severe_moisture_pct;
+      if (
+        elevatorEligible &&
+        typeof moisturePct === 'number' &&
+        typeof severeGate === 'number' &&
+        moisturePct > severeGate
+      ) {
+        continue;
+      }
+      const shrinkRate =
+        handlingProfile?.elevator_shrink_pct_per_moisture_point;
+      const shrinkPctPerPoint =
+        shrinkRate === null || shrinkRate === undefined
+          ? null
+          : (shrinkRate.min + shrinkRate.max) / 2;
+      let quantity = Math.min(remaining, lot.quantity);
+      let paidQuantity = quantity;
+      if (
+        elevatorEligible &&
+        typeof moisturePct === 'number' &&
+        typeof dryingGate === 'number'
+      ) {
+        const oneBushelSettlement = elevatorScaleShrink(
+          1,
+          moisturePct,
+          dryingGate,
+          shrinkPctPerPoint,
+        );
+        quantity = Math.min(
+          lot.quantity,
+          remaining / oneBushelSettlement.paidQuantityBu,
+        );
+        const scaleSettlement = elevatorScaleShrink(
+          quantity,
+          moisturePct,
+          dryingGate,
+          shrinkPctPerPoint,
+        );
+        paidQuantity = Math.min(remaining, scaleSettlement.paidQuantityBu);
+      }
+      const feeRate =
+        handlingProfile?.elevator_drying_fee_cents_per_bu_per_point;
+      const dryingFeeCentsForLot =
+        elevatorEligible &&
+        typeof moisturePct === 'number' &&
+        typeof dryingGate === 'number'
+          ? elevatorDryingFeeCents(
+              quantity,
+              moisturePct,
+              dryingGate,
+              feeRate === null || feeRate === undefined
+                ? null
+                : (feeRate.min + feeRate.max) / 2,
+            )
+          : 0;
       const priceCentsPerUnit = qualityAdjustedPriceCents(
         contract.priceCentsPerUnit,
         lot.grade ?? 'US No. 1',
@@ -165,11 +350,21 @@ export function settleDueForwardContracts(
         quantity,
         priceCentsPerUnit,
         postingClock,
+        dryingFeeCentsForLot,
+        paidQuantity,
+        `Forward contract delivery: ${contract.id}`,
+        contract.type === 'deferred_pay' ? 'receivables' : 'cash',
       );
       next = sale.state;
-      deliveredQuantity += quantity;
-      remaining -= quantity;
+      deliveredQuantity += sale.paidQuantity;
+      grossDeliveredQuantity += quantity;
+      scaleShrinkQuantity += sale.scaleShrinkQuantity;
+      dryingFeeCents += sale.dryingFeeCents;
+      remaining = Math.max(0, contract.quantity - deliveredQuantity);
       revenueCents += sale.revenueCents;
+      if (contract.type === 'deferred_pay') {
+        receivableCents += sale.revenueCents;
+      }
     }
 
     const remainingQuantity = Math.max(
@@ -223,8 +418,17 @@ export function settleDueForwardContracts(
     }
     updates.set(contract.id, {
       ...contract,
-      status: shortfallQuantity > 0 ? 'defaulted' : 'settled',
+      status:
+        shortfallQuantity > 0
+          ? 'defaulted'
+          : contract.type === 'deferred_pay' && receivableCents > 0
+            ? 'pending_payment'
+            : 'settled',
       deliveredQuantity,
+      grossDeliveredQuantity,
+      scaleShrinkQuantity,
+      dryingFeeCents,
+      ...(contract.type === 'deferred_pay' ? { receivableCents } : {}),
       shortfallQuantity,
       settlementCents,
     });

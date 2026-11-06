@@ -634,6 +634,33 @@ function assertMarket(state: FarmState): void {
   }
   const contractIds = new Set<string>();
   for (const contract of market.contracts ?? []) {
+    const settlementMetrics = [
+      contract.grossDeliveredQuantity,
+      contract.scaleShrinkQuantity,
+      contract.dryingFeeCents,
+    ];
+    const hasSettlementMetrics = settlementMetrics.some(
+      (value) => value !== undefined,
+    );
+    const contractType = contract.type ?? 'forward';
+    const deferredTermsInvalid =
+      contractType === 'deferred_pay'
+        ? !Number.isSafeInteger(contract.paymentYearIndex) ||
+          (contract.paymentYearIndex ?? -1) < contract.deliveryYearIndex ||
+          !Number.isSafeInteger(contract.paymentDay) ||
+          (contract.paymentDay ?? 0) < 1 ||
+          (contract.paymentDay ?? 366) > 365 ||
+          !Number.isSafeInteger(contract.receivableCents ?? 0) ||
+          (contract.receivableCents ?? -1) < 0 ||
+          !(
+            (contract.paymentYearIndex ?? -1) > contract.deliveryYearIndex ||
+            ((contract.paymentYearIndex ?? -1) === contract.deliveryYearIndex &&
+              (contract.paymentDay ?? 0) > contract.deliveryDay)
+          )
+        : !['forward'].includes(contractType) ||
+          contract.paymentYearIndex !== undefined ||
+          contract.paymentDay !== undefined ||
+          contract.receivableCents !== undefined;
     if (
       contract.id.length === 0 ||
       contractIds.has(contract.id) ||
@@ -649,23 +676,53 @@ function assertMarket(state: FarmState): void {
       !Number.isSafeInteger(contract.deliveryDay) ||
       contract.deliveryDay < 1 ||
       contract.deliveryDay > 365 ||
+      (contract.deliverySlot !== undefined &&
+        !['morning', 'afternoon', 'evening'].includes(contract.deliverySlot)) ||
+      deferredTermsInvalid ||
       !Number.isFinite(contract.deliveredQuantity) ||
       contract.deliveredQuantity < 0 ||
       contract.deliveredQuantity > contract.quantity ||
       !Number.isFinite(contract.shortfallQuantity) ||
       contract.shortfallQuantity < 0 ||
       contract.shortfallQuantity > contract.quantity ||
-      !['open', 'settled', 'defaulted'].includes(contract.status) ||
+      !['open', 'pending_payment', 'settled', 'defaulted'].includes(
+        contract.status,
+      ) ||
       (contract.settlementCents !== null &&
         !Number.isSafeInteger(contract.settlementCents)) ||
+      (hasSettlementMetrics &&
+        (settlementMetrics.some((value) => value === undefined) ||
+          !Number.isFinite(contract.grossDeliveredQuantity) ||
+          (contract.grossDeliveredQuantity ?? -1) <
+            contract.deliveredQuantity ||
+          !Number.isFinite(contract.scaleShrinkQuantity) ||
+          (contract.scaleShrinkQuantity ?? -1) < 0 ||
+          !Number.isSafeInteger(contract.dryingFeeCents) ||
+          (contract.dryingFeeCents ?? -1) < 0 ||
+          Math.abs(
+            (contract.grossDeliveredQuantity ?? 0) -
+              contract.deliveredQuantity -
+              (contract.scaleShrinkQuantity ?? 0),
+          ) > 1e-8)) ||
       (contract.status === 'open' &&
         (contract.deliveredQuantity !== 0 ||
           contract.shortfallQuantity !== 0 ||
-          contract.settlementCents !== null)) ||
+          contract.settlementCents !== null ||
+          (contract.grossDeliveredQuantity ?? 0) !== 0 ||
+          (contract.scaleShrinkQuantity ?? 0) !== 0 ||
+          (contract.dryingFeeCents ?? 0) !== 0 ||
+          (contract.receivableCents ?? 0) !== 0)) ||
+      (contract.status === 'pending_payment' &&
+        (contractType !== 'deferred_pay' ||
+          contract.deliveredQuantity !== contract.quantity ||
+          contract.shortfallQuantity !== 0 ||
+          contract.settlementCents === null ||
+          (contract.receivableCents ?? 0) <= 0)) ||
       (contract.status === 'settled' &&
         (contract.deliveredQuantity !== contract.quantity ||
           contract.shortfallQuantity !== 0 ||
-          contract.settlementCents === null)) ||
+          contract.settlementCents === null ||
+          (contract.receivableCents ?? 0) !== 0)) ||
       (contract.status === 'defaulted' &&
         (contract.shortfallQuantity <= 0 ||
           contract.settlementCents === null)) ||

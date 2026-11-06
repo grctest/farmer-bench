@@ -74,6 +74,9 @@ describe('m7 advanced', () => {
       shrinkQuantityBu: 3,
       shrinkPct: 3,
     });
+    expect(() => elevatorScaleShrink(1, 100, 0, 1)).toThrow(
+      'elevator scale shrink must be below delivered quantity',
+    );
     expect(gradeDiscountCents('grade_2', { grade_2: 100 })).toBe(100);
     expect(dryingCostCents(10, 8)).toBe(80);
     expect(safeStorageMoisture(14, 15)).toBe(true);

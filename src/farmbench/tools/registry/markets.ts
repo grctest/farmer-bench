@@ -311,7 +311,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'sign_contract',
       phase: 'M/A/E',
       description:
-        'Sign an engine-priced forward contract with a crop and delivery date.',
+        'Sign an engine-priced crop contract with the selected buyer delivery slot.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const cropId = stringArg(input, 'crop');
@@ -346,8 +346,36 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const requestedSlot = input.deliverySlot ?? input.delivery_slot;
+        const deliverySlot =
+          requestedSlot === undefined
+            ? channel.delivery_slots[0]
+            : requestedSlot;
+        if (deliverySlot !== 'morning' && deliverySlot !== 'afternoon') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              buyer: channel.id,
+              deliverySlot: requestedSlot,
+              reason: 'buyer has no supported delivery slot for this contract',
+            },
+          };
+        }
+        if (!channel.delivery_slots.includes(deliverySlot)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              buyer: channel.id,
+              deliverySlot,
+              reason: 'buyer does not offer this delivery slot',
+            },
+          };
+        }
+        const type = input.type ?? 'forward';
         if (
-          (input.type !== undefined && input.type !== 'forward') ||
+          (type !== 'forward' && type !== 'deferred_pay') ||
           input.price !== undefined ||
           input.priceCents !== undefined
         ) {
@@ -356,11 +384,12 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             code: 'VALIDATION_ERROR',
             data: {
               reason:
-                'only engine-priced forward contracts are currently supported',
+                'contract type must be forward or deferred_pay; prices are engine-set',
             },
           };
         }
         return signForwardContract(state, {
+          type,
           cropId,
           buyer: channel.id,
           quantity: numberArg(input, 'qty', numberArg(input, 'quantity', 0)),
@@ -371,6 +400,16 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             'deliveryDay',
             numberArg(input, 'delivery_day', 0),
           ),
+          deliverySlot,
+          ...(type === 'deferred_pay'
+            ? {
+                paymentDay: numberArg(
+                  input,
+                  'paymentDay',
+                  numberArg(input, 'payment_day', 0),
+                ),
+              }
+            : {}),
         });
       },
     },

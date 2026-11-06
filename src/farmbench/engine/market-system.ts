@@ -1,3 +1,4 @@
+import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import { phaseWindow } from './clock.ts';
 import { isEventActive } from './events.ts';
 import { deliverDueInputOrders } from './input-market.ts';
@@ -14,7 +15,9 @@ import type { FarmState } from './state/types.ts';
 import { advanceWetHoldingClocks } from './storage-logistics.ts';
 import type { TickSystem } from './tick.ts';
 
-export function createMarketSystem(): TickSystem {
+export function createMarketSystem(
+  grainHandling?: GrainHandlingCatalog,
+): TickSystem {
   return {
     name: 'markets',
     run: (state, context) => {
@@ -75,9 +78,7 @@ export function createMarketSystem(): TickSystem {
           ],
         };
       }
-      if (clock.phase === 'evening') {
-        next = settleDueForwardContracts(next, clock);
-      }
+      next = settleDueForwardContracts(next, clock, grainHandling);
       if (clock.phase === 'night') {
         let shrinkageCents = 0;
         const inventory = next.inventory.map((lot) => {
