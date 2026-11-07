@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import {
@@ -17,6 +18,7 @@ describe('manure application tools', () => {
       ...run,
       state: {
         ...run.state,
+        clock: clockAtTick(32 * 4),
         livestock: run.state.livestock.map((candidate) =>
           candidate.id === herd.id
             ? { ...candidate, manureKg: 1_000 }
@@ -135,5 +137,58 @@ describe('manure application tools', () => {
     });
     expect(unsupported.code).toBe('UNSUPPORTED');
     expect(session.run.state).toBe(initialState);
+  });
+
+  test('blocks applications within the provisional winter date window', async () => {
+    const run = await createRun({ seed: 'manure-winter-ban-test' });
+    const herd = run.state.livestock.find(
+      (candidate) => candidate.speciesId === 'layer',
+    );
+    if (herd === undefined) throw new Error('missing starting layer herd');
+
+    const makeSession = (day: number) =>
+      createSession({
+        ...run,
+        state: {
+          ...run.state,
+          clock: clockAtTick((day - 1) * 4),
+          livestock: run.state.livestock.map((candidate) =>
+            candidate.id === herd.id
+              ? { ...candidate, manureKg: 100 }
+              : candidate,
+          ),
+        },
+      });
+
+    for (const day of [296, 32]) {
+      const session = makeSession(day);
+      const initialState = session.run.state;
+      const result = await invokeTool(session, 'apply_manure', {
+        herd_id: herd.id,
+        field_id: 'F-001',
+        manure_kg: 10,
+        application_method: 'surface_broadcast',
+      });
+      expect(result.code).toBe('PREREQUISITE');
+      expect(result.data).toMatchObject({
+        restrictionBasis: 'unverified_user_supplied_packet',
+        frozenGroundAndSnowCoverChecks: 'not_modeled',
+      });
+      expect(session.run.state).toBe(initialState);
+    }
+
+    for (const day of [295, 33]) {
+      const session = makeSession(day);
+      const result = await invokeTool(session, 'apply_manure', {
+        herd_id: herd.id,
+        field_id: 'F-001',
+        manure_kg: 10,
+        application_method: 'surface_broadcast',
+      });
+      expect(result.code).toBe('OK');
+      expect(result.data).toMatchObject({
+        frozenGroundAndSnowCoverChecks: 'not_modeled',
+      });
+    }
   });
 });

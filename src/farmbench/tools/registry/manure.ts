@@ -2,6 +2,7 @@
 import {
   calculateManureNutrients,
   isManureApplicationMethod,
+  isWithinProvisionalWinterManureBan,
 } from '../../engine/manure-application.ts';
 import { applyNutrients } from '../../engine/soil.ts';
 import type {
@@ -107,6 +108,18 @@ function applyManure(state: FarmState, args: unknown) {
       },
     };
   }
+  if (isWithinProvisionalWinterManureBan(state.clock.day)) {
+    return {
+      state,
+      code: 'PREREQUISITE',
+      data: {
+        reason:
+          'manure application is blocked by the provisional December 21-April 1 winter restriction',
+        restrictionBasis: 'unverified_user_supplied_packet',
+        frozenGroundAndSnowCoverChecks: 'not_modeled',
+      },
+    };
+  }
 
   const compliance = state.m7?.compliance;
   const priorRecords = compliance?.manureApplicationRecords ?? [];
@@ -162,6 +175,7 @@ function applyManure(state: FarmState, args: unknown) {
       remainingManureKg: Math.max(0, availableManureKg - manureKg),
       futureOrganicNitrogenRelease: 'not_modeled',
       laborMachineryAndSpreadingCost: 'not_modeled',
+      frozenGroundAndSnowCoverChecks: 'not_modeled',
       evidenceStatus: 'provisional',
     },
   };
@@ -176,7 +190,7 @@ export const manureToolEntries: readonly OrderedToolDefinition[] = [
       action: 'apply_manure',
       phase: '*',
       description:
-        'Apply manure already accumulated by a supported herd, update field N/P/K, and retain a record. Requires herd_id, field_id, manure_kg, and application_method (immediate_incorporation, incorporated_within_1_to_4_days, or surface_broadcast). Profiles are provisional; application labor, machinery, and cost are not modeled.',
+        'Apply manure already accumulated by a supported herd, update field N/P/K, and retain a record. Requires herd_id, field_id, manure_kg, and application_method (immediate_incorporation, incorporated_within_1_to_4_days, or surface_broadcast). A provisional December 21-April 1 calendar restriction blocks applications; frozen/snow cover and waterway setbacks are not modeled. Profiles are provisional; application labor, machinery, and cost are not modeled.',
       invoke: (state, args) => applyManure(state, args),
     },
   },

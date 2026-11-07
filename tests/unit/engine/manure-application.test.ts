@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   calculateManureNutrients,
   isManureApplicationMethod,
+  isWithinProvisionalWinterManureBan,
   manureProfileIdForSpecies,
 } from '../../../src/farmbench/engine/manure-application.ts';
 
@@ -48,5 +49,15 @@ describe('manure application nutrient profiles', () => {
     expect(isManureApplicationMethod('immediate_incorporation')).toBe(true);
     expect(isManureApplicationMethod('surface_broadcast')).toBe(true);
     expect(isManureApplicationMethod('unknown')).toBe(false);
+  });
+
+  test('bounds the provisional winter restriction to its inclusive crop-year dates', () => {
+    expect(isWithinProvisionalWinterManureBan(295)).toBe(false);
+    expect(isWithinProvisionalWinterManureBan(296)).toBe(true);
+    expect(isWithinProvisionalWinterManureBan(32)).toBe(true);
+    expect(isWithinProvisionalWinterManureBan(33)).toBe(false);
+    expect(() => isWithinProvisionalWinterManureBan(0)).toThrow(
+      'crop-year day must be an integer from 1 to 365',
+    );
   });
 });

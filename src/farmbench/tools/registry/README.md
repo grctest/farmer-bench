@@ -21,7 +21,7 @@ This folder contains ordered tool-definition fragments grouped by agent-facing d
 | [machinery.ts](./machinery.ts)   | Machinery purchase, operation, repair, and fueling.                                                                                                           |
 | [markets.ts](./markets.ts)       | Market information, commodity sales, and contracts.                                                                                                           |
 | [memory.ts](./memory.ts)         | Bounded agent-memory reads and updates.                                                                                                                       |
-| [manure.ts](./manure.ts)         | Provisional manure application, herd-stock consumption, and retained field records.                                                                           |
+| [manure.ts](./manure.ts)         | Provisional manure application, herd-stock consumption, retained field records, and a calendar-based winter restriction.                                      |
 | [observe.ts](./observe.ts)       | Farm observations, soil-test reports and IDW surfaces, fertilizer/manure application history, and provisional corn/soybean nitrogen guidance.                 |
 | [operations.ts](./operations.ts) | General farm services and non-field operations.                                                                                                               |
 | [programs.ts](./programs.ts)     | Farm support program applications and management.                                                                                                             |

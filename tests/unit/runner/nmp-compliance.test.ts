@@ -235,6 +235,7 @@ describe('nutrient management plan compliance', () => {
         ...session.run,
         state: {
           ...session.run.state,
+          clock: clockAtTick(32 * 4),
           livestock: session.run.state.livestock.map((candidate) =>
             candidate.id === herd.id
               ? { ...candidate, manureKg: 1_000 }
@@ -283,8 +284,8 @@ describe('nutrient management plan compliance', () => {
         session.run.state.m7?.compliance?.manureManagementPlan,
       ).toMatchObject({
         initialFeePaid: true,
-        anniversaryDayOfCropYear: 1,
-        anniversaryMonth: 3,
+        anniversaryDayOfCropYear: 33,
+        anniversaryMonth: 4,
       });
       assertLedgerBalanced(session.run.state.ledger);
 
@@ -292,7 +293,7 @@ describe('nutrient management plan compliance', () => {
         ...session.run,
         state: {
           ...session.run.state,
-          clock: clockAtTick(1_460),
+          clock: clockAtTick(1_588),
         },
       });
       const annualStatus = await invokeTool(

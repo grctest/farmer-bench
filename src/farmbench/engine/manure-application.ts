@@ -5,6 +5,8 @@ import { k2oKgHaToElementalKKgHa, p2o5KgHaToElementalPKgHa } from './soil.ts';
 
 const KILOGRAMS_PER_SHORT_TON = 907.18474;
 const KILOGRAMS_PER_THOUSAND_GALLONS_AT_WATER_DENSITY = 3_785.411784;
+const FIRST_WINTER_BAN_CROP_YEAR_DAY = 296;
+const LAST_WINTER_BAN_CROP_YEAR_DAY = 32;
 
 interface ManureProfile {
   readonly nutrientBasis: 'short_ton' | 'thousand_gallons';
@@ -59,6 +61,23 @@ export type ManureApplicationMethod =
   | 'immediate_incorporation'
   | 'incorporated_within_1_to_4_days'
   | 'surface_broadcast';
+
+/** Applies the packet's provisional December 21-April 1 calendar restriction. */
+export function isWithinProvisionalWinterManureBan(
+  cropYearDay: number,
+): boolean {
+  if (
+    !Number.isSafeInteger(cropYearDay) ||
+    cropYearDay < 1 ||
+    cropYearDay > 365
+  ) {
+    throw new RangeError('crop-year day must be an integer from 1 to 365');
+  }
+  return (
+    cropYearDay >= FIRST_WINTER_BAN_CROP_YEAR_DAY ||
+    cropYearDay <= LAST_WINTER_BAN_CROP_YEAR_DAY
+  );
+}
 
 const NITROGEN_VOLATILIZATION_FRACTION: Readonly<
   Record<ManureApplicationMethod, number>
