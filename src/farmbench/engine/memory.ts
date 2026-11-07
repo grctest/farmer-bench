@@ -17,8 +17,18 @@ export function isMemorySection(value: string): value is MemorySection {
   return memorySectionSet.has(value);
 }
 
+export type MemoryEntryValue = string | number | readonly string[];
+export type MemoryEntry = Readonly<Record<string, MemoryEntryValue>>;
+export type MemoryEntrySection = Readonly<Record<string, MemoryEntry | null>>;
+export type MemoryEntryPatch = Readonly<
+  Partial<Record<MemorySection, MemoryEntrySection>>
+>;
+
 export interface MemoryState {
   readonly sections: Readonly<Record<string, string>>;
+  readonly entries?: Readonly<
+    Partial<Record<MemorySection, Readonly<Record<string, MemoryEntry>>>>
+  >;
   readonly scratchpad: string;
   readonly archive?: readonly MemoryArchiveEntry[];
 }
@@ -30,12 +40,15 @@ export interface MemoryArchiveStamp {
 
 export interface MemoryArchiveEntry {
   readonly section: MemorySection;
-  readonly value: string;
+  readonly entryId?: string;
+  readonly value: string | MemoryEntry;
   readonly archivedAt: MemoryArchiveStamp;
   readonly reason: 'overwritten' | 'deleted';
 }
 
 export interface MemoryPatch {
+  readonly entries?: MemoryEntryPatch;
+  readonly confirmDelete?: boolean;
   readonly section?: MemorySection;
   readonly value?: string;
   readonly deleteSection?: MemorySection;
@@ -50,17 +63,216 @@ export type MemoryPatchParseResult =
       readonly reason: string;
     };
 
-/** Validates the supported atomic patch shape before memory is changed. */
-export function parseMemoryPatch(input: unknown): MemoryPatchParseResult {
-  if (input === null || typeof input !== 'object' || Array.isArray(input)) {
+type EntryValidationResult =
+  | { readonly ok: true; readonly entry: MemoryEntry }
+  | {
+      readonly ok: false;
+      readonly field: string;
+      readonly reason: string;
+    };
+
+type EntryPatchValidationResult =
+  | { readonly ok: true; readonly patch: MemoryEntryPatch }
+  | {
+      readonly ok: false;
+      readonly field: string;
+      readonly reason: string;
+    };
+
+const memoryEntryFields: Readonly<
+  Record<
+    MemorySection,
+    {
+      readonly required: readonly string[];
+      readonly optional: readonly string[];
+    }
+  >
+> = {
+  plans: { required: ['text'], optional: ['due_day', 'refs'] },
+  commitments: {
+    required: ['what', 'due_day'],
+    optional: ['counterparty', 'refs'],
+  },
+  hypotheses: {
+    required: ['claim', 'evidence', 'status'],
+    optional: ['check_by'],
+  },
+  watch: { required: ['what', 'trigger'], optional: ['check_by'] },
+  beliefs: { required: ['value', 'as_of_day'], optional: ['basis'] },
+  lessons: { required: ['text'], optional: ['source_day'] },
+  notes: { required: ['text'], optional: [] },
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isPositiveSafeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+function isStringArray(value: unknown): value is readonly string[] {
+  return (
+    Array.isArray(value) &&
+    value.every((item) => typeof item === 'string' && item.length > 0)
+  );
+}
+
+function isValidEntryField(
+  section: MemorySection,
+  field: string,
+  value: unknown,
+): value is MemoryEntryValue {
+  if (field === 'refs') {
+    return isStringArray(value);
+  }
+  if (['due_day', 'check_by', 'as_of_day', 'source_day'].includes(field)) {
+    return isPositiveSafeInteger(value);
+  }
+  if (field === 'status') {
+    return value === 'open' || value === 'supported' || value === 'refuted';
+  }
+  if (field === 'value' && section === 'beliefs') {
+    return (
+      (typeof value === 'string' && value.length > 0) ||
+      (typeof value === 'number' && Number.isFinite(value))
+    );
+  }
+  return typeof value === 'string' && value.length > 0;
+}
+
+function parseMemoryEntry(
+  section: MemorySection,
+  input: unknown,
+): EntryValidationResult {
+  if (!isRecord(input)) {
+    return {
+      ok: false,
+      field: 'entry',
+      reason: 'entry must be an object',
+    };
+  }
+
+  const schema = memoryEntryFields[section];
+  const allowedFields = new Set([...schema.required, ...schema.optional]);
+  const unknownField = Object.keys(input).find(
+    (field) => !allowedFields.has(field),
+  );
+  if (unknownField !== undefined) {
+    return {
+      ok: false,
+      field: unknownField,
+      reason: 'field is not supported for this section',
+    };
+  }
+
+  for (const field of schema.required) {
+    if (!Object.hasOwn(input, field)) {
+      return {
+        ok: false,
+        field,
+        reason: 'required field is missing',
+      };
+    }
+  }
+
+  const entry: Record<string, MemoryEntryValue> = {};
+  for (const [field, value] of Object.entries(input)) {
+    if (!isValidEntryField(section, field, value)) {
+      return {
+        ok: false,
+        field,
+        reason: 'field value does not match the section schema',
+      };
+    }
+    entry[field] = value;
+  }
+  return { ok: true, entry };
+}
+
+function parseMemoryEntryPatch(input: unknown): EntryPatchValidationResult {
+  if (!isRecord(input)) {
     return {
       ok: false,
       field: 'patch',
       reason: 'patch must be an object',
     };
   }
-  const record = input as Record<string, unknown>;
+  const sections = Object.entries(input);
+  if (sections.length === 0) {
+    return {
+      ok: false,
+      field: 'patch',
+      reason: 'patch must contain at least one section',
+    };
+  }
+
+  const parsedPatch: Partial<
+    Record<MemorySection, Readonly<Record<string, MemoryEntry | null>>>
+  > = {};
+  for (const [sectionName, sectionInput] of sections) {
+    if (!isMemorySection(sectionName)) {
+      return {
+        ok: false,
+        field: sectionName,
+        reason: 'section is not supported',
+      };
+    }
+    if (!isRecord(sectionInput)) {
+      return {
+        ok: false,
+        field: sectionName,
+        reason: 'section patch must be an object',
+      };
+    }
+    const entries: Array<[string, MemoryEntry | null]> = [];
+    for (const [entryId, entryInput] of Object.entries(sectionInput)) {
+      if (entryId.length === 0) {
+        return {
+          ok: false,
+          field: `${sectionName}.entry_id`,
+          reason: 'entry id must be a non-empty string',
+        };
+      }
+      if (entryInput === null) {
+        entries.push([entryId, null]);
+        continue;
+      }
+      const parsedEntry = parseMemoryEntry(sectionName, entryInput);
+      if (!parsedEntry.ok) {
+        return {
+          ok: false,
+          field: `${sectionName}.${entryId}.${parsedEntry.field}`,
+          reason: parsedEntry.reason,
+        };
+      }
+      entries.push([entryId, parsedEntry.entry]);
+    }
+    if (entries.length === 0) {
+      return {
+        ok: false,
+        field: sectionName,
+        reason: 'section patch must contain at least one entry',
+      };
+    }
+    parsedPatch[sectionName] = Object.fromEntries(entries);
+  }
+  return { ok: true, patch: parsedPatch };
+}
+
+/** Validates the supported atomic patch shape before memory is changed. */
+export function parseMemoryPatch(input: unknown): MemoryPatchParseResult {
+  if (!isRecord(input)) {
+    return {
+      ok: false,
+      field: 'patch',
+      reason: 'patch must be an object',
+    };
+  }
+  const record = input;
   const allowedFields = new Set([
+    'patch',
+    'confirm_delete',
     'section',
     'value',
     'deleteSection',
@@ -74,6 +286,50 @@ export function parseMemoryPatch(input: unknown): MemoryPatchParseResult {
       ok: false,
       field: unknownField,
       reason: 'field is not supported',
+    };
+  }
+
+  const hasStructuredPatch = Object.hasOwn(record, 'patch');
+  const hasConfirmDelete = Object.hasOwn(record, 'confirm_delete');
+  if (hasStructuredPatch) {
+    const conflictingField = [
+      'section',
+      'value',
+      'deleteSection',
+      'scratchpad',
+    ].find((field) => Object.hasOwn(record, field));
+    if (conflictingField !== undefined) {
+      return {
+        ok: false,
+        field: conflictingField,
+        reason: 'structured patches cannot be combined with legacy fields',
+      };
+    }
+    const confirmDelete = record.confirm_delete;
+    if (hasConfirmDelete && typeof confirmDelete !== 'boolean') {
+      return {
+        ok: false,
+        field: 'confirm_delete',
+        reason: 'confirm_delete must be a boolean',
+      };
+    }
+    const parsedEntries = parseMemoryEntryPatch(record.patch);
+    if (!parsedEntries.ok) {
+      return parsedEntries;
+    }
+    return {
+      ok: true,
+      patch: {
+        entries: parsedEntries.patch,
+        confirmDelete: confirmDelete === true,
+      },
+    };
+  }
+  if (hasConfirmDelete) {
+    return {
+      ok: false,
+      field: 'confirm_delete',
+      reason: 'confirm_delete requires a structured patch',
     };
   }
 
@@ -177,6 +433,9 @@ export function applyMemoryPatch(
 ): MemoryState {
   const sections = { ...memory.sections };
   const archive = [...(memory.archive ?? [])];
+  const entries: Partial<
+    Record<MemorySection, Readonly<Record<string, MemoryEntry>>>
+  > = { ...memory.entries };
   if (patch.section !== undefined && patch.value !== undefined) {
     const previousValue = sections[patch.section];
     if (previousValue !== undefined && previousValue !== patch.value) {
@@ -201,8 +460,57 @@ export function applyMemoryPatch(
     }
     delete sections[patch.deleteSection];
   }
+  if (patch.entries !== undefined) {
+    for (const section of MEMORY_SECTIONS) {
+      const updates = patch.entries[section];
+      if (updates === undefined) {
+        continue;
+      }
+      const sectionEntries = { ...(entries[section] ?? {}) };
+      for (const [entryId, entry] of Object.entries(updates)) {
+        const previousEntry = Object.hasOwn(sectionEntries, entryId)
+          ? sectionEntries[entryId]
+          : undefined;
+        if (entry === null) {
+          if (previousEntry !== undefined) {
+            archive.push({
+              section,
+              entryId,
+              value: previousEntry,
+              archivedAt,
+              reason: 'deleted',
+            });
+          }
+          delete sectionEntries[entryId];
+          continue;
+        }
+        if (
+          previousEntry !== undefined &&
+          JSON.stringify(previousEntry) !== JSON.stringify(entry)
+        ) {
+          archive.push({
+            section,
+            entryId,
+            value: previousEntry,
+            archivedAt,
+            reason: 'overwritten',
+          });
+        }
+        Object.defineProperty(sectionEntries, entryId, {
+          value: entry,
+          enumerable: true,
+          configurable: true,
+          writable: true,
+        });
+      }
+      entries[section] = sectionEntries;
+    }
+  }
   return {
     sections,
+    ...(memory.entries === undefined && patch.entries === undefined
+      ? {}
+      : { entries }),
     scratchpad: patch.scratchpad ?? memory.scratchpad,
     archive,
   };
@@ -223,6 +531,15 @@ export function clearScratchpad(memory: MemoryState): MemoryState {
 export interface MemoryPage {
   readonly items: readonly { readonly key: string; readonly value: string }[];
   readonly nextCursor: number | null;
+}
+
+export interface MemoryEntryPage {
+  readonly items: readonly {
+    readonly entryId: string;
+    readonly entry: MemoryEntry;
+  }[];
+  readonly nextCursor: number | null;
+  readonly legacyValue?: string;
 }
 
 export interface MemoryArchivePage {
@@ -247,15 +564,44 @@ export function paginateMemory(
   return { items, nextCursor };
 }
 
+/** Paginates structured entries in one section without omission or duplication. */
+export function paginateMemoryEntries(
+  memory: MemoryState,
+  section: MemorySection,
+  cursor = 0,
+  limit = 10,
+  entryId?: string,
+): MemoryEntryPage {
+  const entries = Object.entries(memory.entries?.[section] ?? {}).sort(
+    ([left], [right]) => left.localeCompare(right),
+  );
+  const filtered =
+    entryId === undefined ? entries : entries.filter(([id]) => id === entryId);
+  const items = filtered
+    .slice(cursor, cursor + limit)
+    .map(([id, entry]) => ({ entryId: id, entry }));
+  const nextCursor = cursor + limit < filtered.length ? cursor + limit : null;
+  const legacyValue =
+    entryId === undefined ? memory.sections[section] : undefined;
+  return {
+    items,
+    nextCursor,
+    ...(legacyValue === undefined ? {} : { legacyValue }),
+  };
+}
+
 /** Paginates archived memory values in their append-only history order. */
 export function paginateMemoryArchive(
   memory: MemoryState,
   cursor = 0,
   limit = 10,
   section?: MemorySection,
+  entryId?: string,
 ): MemoryArchivePage {
   const entries = (memory.archive ?? []).filter(
-    (entry) => section === undefined || entry.section === section,
+    (entry) =>
+      (section === undefined || entry.section === section) &&
+      (entryId === undefined || entry.entryId === entryId),
   );
   const items = entries.slice(cursor, cursor + limit);
   const nextCursor = cursor + limit < entries.length ? cursor + limit : null;

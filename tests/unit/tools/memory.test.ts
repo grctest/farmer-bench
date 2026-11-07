@@ -109,6 +109,177 @@ describe('update_memory tool', () => {
     });
   });
 
+  test('applies structured entries and supports filtered entry reads', async () => {
+    const run = await createRun({ seed: 'structured-memory' });
+    const updateTool = findTool('update_memory');
+    const readTool = findTool('get_memory');
+    if (updateTool === undefined || readTool === undefined) {
+      throw new TypeError('memory tools are not registered');
+    }
+
+    const updated = updateTool.invoke(run.state, {
+      patch: {
+        plans: {
+          spring: { text: 'plant corn', due_day: 30, refs: ['F-001'] },
+          fall: { text: 'price grain', due_day: 200 },
+        },
+        beliefs: {
+          corn_yield: { value: 180, as_of_day: 12, basis: 'recent average' },
+        },
+      },
+    });
+    const changed = updateTool.invoke(updated.state, {
+      patch: {
+        plans: {
+          spring: { text: 'plant soybeans', due_day: 30, refs: ['F-001'] },
+        },
+      },
+    });
+    const firstPage = readTool.invoke(changed.state, {
+      section: 'plans',
+      limit: 1,
+    });
+    const secondPage = readTool.invoke(changed.state, {
+      section: 'plans',
+      cursor: 1,
+      limit: 1,
+    });
+    const selectedEntry = readTool.invoke(changed.state, {
+      section: 'plans',
+      entry_id: 'spring',
+    });
+    const archivedEntry = readTool.invoke(changed.state, {
+      archive: true,
+      section: 'plans',
+      entry_id: 'spring',
+    });
+
+    expect(updated).toMatchObject({
+      code: 'OK',
+      state: {
+        memory: {
+          entries: {
+            plans: {
+              spring: { text: 'plant corn', due_day: 30, refs: ['F-001'] },
+              fall: { text: 'price grain', due_day: 200 },
+            },
+            beliefs: {
+              corn_yield: {
+                value: 180,
+                as_of_day: 12,
+                basis: 'recent average',
+              },
+            },
+          },
+        },
+      },
+    });
+    expect(firstPage.data).toMatchObject({
+      items: [{ entryId: 'fall' }],
+      nextCursor: 1,
+    });
+    expect(secondPage.data).toMatchObject({
+      items: [{ entryId: 'spring' }],
+      nextCursor: null,
+    });
+    expect(selectedEntry.data).toMatchObject({
+      items: [{ entryId: 'spring', entry: { text: 'plant soybeans' } }],
+      nextCursor: null,
+    });
+    expect(archivedEntry.data).toMatchObject({
+      items: [
+        {
+          entryId: 'spring',
+          value: { text: 'plant corn' },
+          reason: 'overwritten',
+        },
+      ],
+      nextCursor: null,
+    });
+  });
+
+  test('requires confirmation before deleting more than three entries', async () => {
+    const run = await createRun({ seed: 'confirm-memory-delete' });
+    const state = {
+      ...run.state,
+      memory: {
+        sections: {},
+        entries: {
+          plans: {
+            a: { text: 'a' },
+            b: { text: 'b' },
+            c: { text: 'c' },
+            d: { text: 'd' },
+          },
+        },
+        scratchpad: '',
+      },
+    };
+    const tool = findTool('update_memory');
+    if (tool === undefined) {
+      throw new TypeError('update_memory tool is not registered');
+    }
+    const patch = {
+      patch: { plans: { a: null, b: null, c: null, d: null } },
+    };
+
+    const rejected = tool.invoke(state, patch);
+    const confirmed = tool.invoke(state, {
+      ...patch,
+      confirm_delete: true,
+    });
+
+    expect(rejected).toMatchObject({
+      code: 'CONFIRM_REQUIRED',
+      data: {
+        deletions: [
+          { section: 'plans', entryId: 'a' },
+          { section: 'plans', entryId: 'b' },
+          { section: 'plans', entryId: 'c' },
+          { section: 'plans', entryId: 'd' },
+        ],
+      },
+    });
+    expect(rejected.state).toBe(state);
+    expect(confirmed).toMatchObject({
+      code: 'OK',
+      state: { memory: { entries: { plans: {} } } },
+    });
+    expect(confirmed.state.memory?.archive).toHaveLength(4);
+  });
+
+  test('allows deleting exactly three entries without confirmation', async () => {
+    const run = await createRun({ seed: 'three-memory-deletes' });
+    const state = {
+      ...run.state,
+      memory: {
+        sections: {},
+        entries: {
+          plans: {
+            a: { text: 'a' },
+            b: { text: 'b' },
+            c: { text: 'c' },
+          },
+        },
+        scratchpad: '',
+      },
+    };
+    const tool = findTool('update_memory');
+    if (tool === undefined) {
+      throw new TypeError('update_memory tool is not registered');
+    }
+
+    const result = tool.invoke(state, {
+      patch: { plans: { a: null, b: null, c: null } },
+    });
+
+    expect(result).toMatchObject({
+      code: 'OK',
+      state: { memory: { entries: { plans: {} } } },
+    });
+    expect(result.state.memory?.archive).toHaveLength(3);
+  });
+
   describe('get_memory tool', () => {
     test('preserves the full-state response when no query is supplied', async () => {
       const run = await createRun({ seed: 'full-memory-read' });

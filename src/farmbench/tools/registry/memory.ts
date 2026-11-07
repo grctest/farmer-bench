@@ -5,8 +5,10 @@ import {
   applyMemoryPatch,
   emptyMemory,
   isMemorySection,
+  MEMORY_SECTIONS,
   paginateMemory,
   paginateMemoryArchive,
+  paginateMemoryEntries,
   parseMemoryPatch,
 } from '../../engine/memory.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
@@ -17,6 +19,7 @@ type MemoryReadQuery =
       readonly paginated: boolean;
       readonly archive: boolean;
       readonly section?: MemorySection;
+      readonly entryId?: string;
       readonly cursor: number;
       readonly limit: number;
     }
@@ -45,7 +48,13 @@ function parseMemoryReadQuery(input: unknown): MemoryReadQuery {
   }
 
   const record = input as Record<string, unknown>;
-  const allowedFields = new Set(['section', 'archive', 'cursor', 'limit']);
+  const allowedFields = new Set([
+    'section',
+    'entry_id',
+    'archive',
+    'cursor',
+    'limit',
+  ]);
   const unknownField = Object.keys(record).find(
     (field) => !allowedFields.has(field),
   );
@@ -80,6 +89,23 @@ function parseMemoryReadQuery(input: unknown): MemoryReadQuery {
         typeof section === 'string' && section.length === 0
           ? 'section must be a non-empty string'
           : 'section is not supported',
+    };
+  }
+
+  const hasEntryId = Object.hasOwn(record, 'entry_id');
+  const entryId = record.entry_id;
+  if (hasEntryId && (typeof entryId !== 'string' || entryId.length === 0)) {
+    return {
+      ok: false,
+      field: 'entry_id',
+      reason: 'entry_id must be a non-empty string',
+    };
+  }
+  if (hasEntryId && parsedSection === undefined) {
+    return {
+      ok: false,
+      field: 'entry_id',
+      reason: 'entry_id requires a section',
     };
   }
 
@@ -129,6 +155,7 @@ function parseMemoryReadQuery(input: unknown): MemoryReadQuery {
     ...(hasSection && parsedSection !== undefined
       ? { section: parsedSection }
       : {}),
+    ...(hasEntryId && typeof entryId === 'string' ? { entryId } : {}),
     cursor,
     limit,
   };
@@ -147,6 +174,20 @@ function readMemory(
       query.cursor,
       query.limit,
       query.section,
+      query.entryId,
+    );
+  }
+  if (
+    query.section !== undefined &&
+    (query.entryId !== undefined ||
+      memory.entries?.[query.section] !== undefined)
+  ) {
+    return paginateMemoryEntries(
+      memory,
+      query.section,
+      query.cursor,
+      query.limit,
+      query.entryId,
     );
   }
   let selectedMemory = memory;
@@ -169,7 +210,7 @@ export const memoryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get',
       phase: '*',
       description:
-        'Return memory, section pages, or paginated archived values.',
+        'Return memory, filtered section or entry pages, or archived values.',
       invoke: (state, args) => {
         const query = parseMemoryReadQuery(args);
         if (!query.ok) {
@@ -194,7 +235,8 @@ export const memoryToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'memory',
       action: 'patch',
       phase: '*',
-      description: 'Apply a validated memory delta patch.',
+      description:
+        'Apply a validated structured memory patch or legacy string update.',
       invoke: (state, args) => {
         const parsed = parseMemoryPatch(args);
         if (!parsed.ok) {
@@ -205,6 +247,22 @@ export const memoryToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const memory = state.memory ?? emptyMemory();
+        const deletions = MEMORY_SECTIONS.flatMap((section) =>
+          Object.entries(parsed.patch.entries?.[section] ?? {})
+            .filter(
+              ([entryId, value]) =>
+                value === null &&
+                Object.hasOwn(memory.entries?.[section] ?? {}, entryId),
+            )
+            .map(([entryId]) => ({ section, entryId })),
+        );
+        if (deletions.length > 3 && !parsed.patch.confirmDelete) {
+          return {
+            state,
+            code: 'CONFIRM_REQUIRED',
+            data: { deletions },
+          };
+        }
         const nextMemory = applyMemoryPatch(memory, parsed.patch, {
           yearIndex: state.clock.yearIndex,
           day: state.clock.day,

@@ -125,4 +125,177 @@ describe('memory patches', () => {
       field: 'deleteSection',
     });
   });
+
+  test('validates typed section entries before applying an atomic patch', () => {
+    const parsed = parseMemoryPatch({
+      patch: {
+        plans: {
+          spring: { text: 'plant corn after the soil warms', due_day: 30 },
+        },
+        commitments: {
+          delivery: {
+            what: 'deliver corn to the elevator',
+            counterparty: 'Prairie Grain',
+            due_day: 250,
+            refs: ['C-001'],
+          },
+        },
+        hypotheses: {
+          dryland: {
+            claim: 'reduced tillage will conserve water',
+            evidence: 'soil moisture trend',
+            status: 'open',
+            check_by: 45,
+          },
+        },
+        watch: {
+          rainfall: {
+            what: 'rainfall forecast',
+            trigger: 'less than 10 mm this week',
+            check_by: 25,
+          },
+        },
+        beliefs: {
+          yield: { value: 180, as_of_day: 12, basis: 'recent average' },
+        },
+        lessons: {
+          planting: { text: 'wait for trafficable soil', source_day: 8 },
+        },
+        notes: {
+          reminder: { text: 'review the crop plan' },
+        },
+      },
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      throw new TypeError('valid typed memory patch was rejected');
+    }
+
+    const next = applyMemoryPatch(emptyMemory(), parsed.patch, {
+      yearIndex: 0,
+      day: 1,
+    });
+
+    expect(next.entries).toEqual({
+      plans: {
+        spring: { text: 'plant corn after the soil warms', due_day: 30 },
+      },
+      commitments: {
+        delivery: {
+          what: 'deliver corn to the elevator',
+          counterparty: 'Prairie Grain',
+          due_day: 250,
+          refs: ['C-001'],
+        },
+      },
+      hypotheses: {
+        dryland: {
+          claim: 'reduced tillage will conserve water',
+          evidence: 'soil moisture trend',
+          status: 'open',
+          check_by: 45,
+        },
+      },
+      watch: {
+        rainfall: {
+          what: 'rainfall forecast',
+          trigger: 'less than 10 mm this week',
+          check_by: 25,
+        },
+      },
+      beliefs: {
+        yield: { value: 180, as_of_day: 12, basis: 'recent average' },
+      },
+      lessons: {
+        planting: { text: 'wait for trafficable soil', source_day: 8 },
+      },
+      notes: { reminder: { text: 'review the crop plan' } },
+    });
+    expect(
+      parseMemoryPatch({
+        patch: { commitments: { contract: { what: 'deliver grain' } } },
+      }),
+    ).toMatchObject({
+      ok: false,
+      field: 'commitments.contract.due_day',
+    });
+    expect(
+      parseMemoryPatch({
+        patch: {
+          hypotheses: {
+            test: {
+              claim: 'claim',
+              evidence: 'evidence',
+              status: 'maybe',
+            },
+          },
+        },
+      }),
+    ).toMatchObject({ ok: false, field: 'hypotheses.test.status' });
+    expect(
+      parseMemoryPatch({ patch: { notes: { empty: { text: '' } } } }),
+    ).toMatchObject({ ok: false, field: 'notes.empty.text' });
+  });
+
+  test('archives overwritten and deleted structured entries', () => {
+    const initial = applyMemoryPatch(
+      emptyMemory(),
+      { entries: { plans: { spring: { text: 'plant corn' } } } },
+      { yearIndex: 0, day: 1 },
+    );
+    const next = applyMemoryPatch(
+      initial,
+      {
+        entries: {
+          plans: { spring: { text: 'plant soybeans' }, later: null },
+        },
+      },
+      { yearIndex: 0, day: 2 },
+    );
+    const deleted = applyMemoryPatch(
+      next,
+      { entries: { plans: { spring: null } } },
+      { yearIndex: 0, day: 3 },
+    );
+
+    expect(deleted.entries?.plans).toEqual({});
+    expect(deleted.archive).toEqual([
+      {
+        section: 'plans',
+        entryId: 'spring',
+        value: { text: 'plant corn' },
+        archivedAt: { yearIndex: 0, day: 2 },
+        reason: 'overwritten',
+      },
+      {
+        section: 'plans',
+        entryId: 'spring',
+        value: { text: 'plant soybeans' },
+        archivedAt: { yearIndex: 0, day: 3 },
+        reason: 'deleted',
+      },
+    ]);
+  });
+
+  test('preserves reserved-looking entry ids as ordinary keys', () => {
+    const parsed = parseMemoryPatch({
+      patch: {
+        notes: Object.fromEntries([['__proto__', { text: 'keep safely' }]]),
+      },
+    });
+    if (!parsed.ok) {
+      throw new TypeError('reserved-looking entry id was rejected');
+    }
+
+    const next = applyMemoryPatch(emptyMemory(), parsed.patch, {
+      yearIndex: 0,
+      day: 1,
+    });
+
+    expect(Object.hasOwn(next.entries?.notes ?? {}, '__proto__')).toBe(true);
+    expect(
+      Object.getOwnPropertyDescriptor(next.entries?.notes ?? {}, '__proto__')
+        ?.value,
+    ).toEqual({ text: 'keep safely' });
+  });
 });

@@ -398,6 +398,10 @@ export type {
   MemoryArchiveEntry,
   MemoryArchivePage,
   MemoryArchiveStamp,
+  MemoryEntry,
+  MemoryEntryPage,
+  MemoryEntryPatch,
+  MemoryEntryValue,
   MemoryPage,
   MemoryPatch,
   MemoryPatchParseResult,
@@ -412,6 +416,7 @@ export {
   MEMORY_SECTIONS,
   paginateMemory,
   paginateMemoryArchive,
+  paginateMemoryEntries,
   parseMemoryPatch,
 } from './engine/memory.ts';
 export {

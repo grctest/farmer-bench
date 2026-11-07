@@ -386,6 +386,11 @@ describe('run store persistence', () => {
         ],
         memory: {
           sections: { plans: 'rotate crops' },
+          entries: {
+            plans: {
+              spring: { text: 'plant corn after frost risk' },
+            },
+          },
           scratchpad: 'phase note',
           archive: [
             {
