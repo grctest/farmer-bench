@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
-import { post } from '../../../src/farmbench/engine/ledger.ts';
+import {
+  createLedgerState,
+  post,
+} from '../../../src/farmbench/engine/ledger.ts';
 import {
   buildObservation,
   observationDelta,
@@ -26,7 +29,7 @@ describe('observation leakage', () => {
   test('summarizes current-day activity, active alerts, and near-term deadlines', async () => {
     const run = await createRun({ seed: 'observation-summary-test' });
     const priorPosting = post(
-      run.state.ledger,
+      createLedgerState(),
       clockAtTick(0),
       'Prior-day posting',
       [
@@ -119,6 +122,14 @@ describe('observation leakage', () => {
     expect(observation.activity.events.map((event) => event.id)).toEqual([
       'event-active',
     ]);
+    expect(observation.yesterday).toEqual({
+      yearIndex: 0,
+      day: 1,
+      postingCount: 1,
+      revenueCents: 100,
+      expensesCents: 0,
+      netCents: 100,
+    });
   });
 
   test('phase deltas include changed records and omit unchanged history', async () => {

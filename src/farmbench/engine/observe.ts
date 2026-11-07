@@ -1,5 +1,6 @@
 /** Builds compact agent-visible observations and deltas from internal farm state. */
 import { clockAtTick, type Phase } from './clock.ts';
+import { buildFinancialReport } from './financial-report.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import type {
   EventState,
@@ -68,6 +69,15 @@ export type DayEventObservation = Pick<
   'id' | 'eventId' | 'name' | 'phase' | 'severity'
 >;
 
+export interface DayResultObservation {
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly postingCount: number;
+  readonly revenueCents: number;
+  readonly expensesCents: number;
+  readonly netCents: number;
+}
+
 export interface Observation {
   readonly yearIndex: number;
   readonly day: number;
@@ -88,10 +98,15 @@ export interface Observation {
   readonly workOrders: readonly WorkOrderObservation[];
   readonly alerts: readonly AlertObservation[];
   readonly deadlines: readonly DeadlineObservation[];
+  readonly yesterday?: DayResultObservation;
   readonly activity: {
     readonly postings: readonly DayPostingObservation[];
     readonly events: readonly DayEventObservation[];
   };
+}
+
+export interface ObservationOptions {
+  readonly includeYesterday?: boolean;
 }
 
 export interface RecordChanges<T> {
@@ -125,7 +140,10 @@ export interface ObservationDelta {
 }
 
 /** Builds an agent-visible summary without exposing internal or operator-only state. */
-export function buildObservation(state: FarmState): Observation {
+export function buildObservation(
+  state: FarmState,
+  options: ObservationOptions = {},
+): Observation {
   const { clock } = state;
   const fields = state.fields
     .map((field) => ({
@@ -243,6 +261,8 @@ export function buildObservation(state: FarmState): Observation {
         entries: posting.entries,
       }),
     );
+  const yesterday =
+    options.includeYesterday === false ? undefined : previousDayResult(state);
 
   return {
     yearIndex: clock.yearIndex,
@@ -264,6 +284,7 @@ export function buildObservation(state: FarmState): Observation {
     workOrders,
     alerts,
     deadlines,
+    ...(yesterday === undefined ? {} : { yesterday }),
     activity: { postings, events: dayEvents },
   };
 }
@@ -350,6 +371,37 @@ function obligationDeadline(
     dueDay: obligation.dueDay,
     daysUntil: obligation.dueDay - day,
     amountCents: obligation.amountCents,
+  };
+}
+
+function previousDayResult(state: FarmState): DayResultObservation | undefined {
+  const currentAbsoluteDay =
+    state.clock.yearIndex * DAYS_PER_CROP_YEAR + state.clock.day - 1;
+  if (state.clock.phase !== 'morning' || currentAbsoluteDay === 0) {
+    return undefined;
+  }
+  const previousAbsoluteDay = currentAbsoluteDay - 1;
+  const previousDate = {
+    yearIndex: Math.floor(previousAbsoluteDay / DAYS_PER_CROP_YEAR),
+    day: (previousAbsoluteDay % DAYS_PER_CROP_YEAR) + 1,
+  };
+  const previousPostings = state.ledger.postings.filter((posting) => {
+    const postingClock = clockAtTick(posting.tick);
+    return (
+      postingClock.yearIndex === previousDate.yearIndex &&
+      postingClock.day === previousDate.day
+    );
+  });
+  const financials = buildFinancialReport(state, {
+    fromAbsoluteDay: previousAbsoluteDay,
+    toAbsoluteDay: previousAbsoluteDay,
+  });
+  return {
+    ...previousDate,
+    postingCount: previousPostings.length,
+    revenueCents: financials.revenueCents,
+    expensesCents: financials.expensesCents,
+    netCents: financials.netCents,
   };
 }
 

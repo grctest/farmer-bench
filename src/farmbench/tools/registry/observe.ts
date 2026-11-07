@@ -1,7 +1,9 @@
 /** Defines agent tools for observing farm state, reports, and operational notices. */
 
 import { completedFertilizerApplications } from '../../engine/compliance.ts';
+import { buildFinancialReport } from '../../engine/financial-report.ts';
 import { householdDrawCentsPerDay } from '../../engine/household-system.ts';
+import { CHART_OF_ACCOUNTS } from '../../engine/ledger.ts';
 import { forwardOfferPriceCents } from '../../engine/marketing-contracts.ts';
 import {
   createMarketState,
@@ -24,6 +26,7 @@ import {
   soilTestNitrateCredit,
   soilTestResultAvailable,
 } from '../../engine/soil-test.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import { estimatedTaxDue, taxableIncome } from '../../engine/tax.ts';
 import { forecastWeatherWithConfidence } from '../../engine/weather.ts';
 import {
@@ -34,6 +37,116 @@ import {
 } from '../registry-types.ts';
 
 const KG_HA_TO_LB_ACRE = 0.892179;
+const DAYS_PER_CROP_YEAR = 365;
+
+function financialReportTool(state: FarmState, args: unknown) {
+  const input = asRecord(args);
+  const rawDays = input.days;
+  const rawFromDay =
+    input.from_day !== undefined ? input.from_day : input.fromDay;
+  const rawToDay = input.to_day !== undefined ? input.to_day : input.toDay;
+  const rawCategory = input.category;
+  const rawMonthly = input.monthly;
+  const hasDays = rawDays !== undefined;
+  const hasFromDay = rawFromDay !== undefined;
+  const hasToDay = rawToDay !== undefined;
+  const monthly = rawMonthly === true;
+  const validationError = (field: string, reason: string) => ({
+    state,
+    code: 'VALIDATION_ERROR',
+    data: { field, reason },
+  });
+
+  if (rawMonthly !== undefined && typeof rawMonthly !== 'boolean') {
+    return validationError('monthly', 'monthly must be a boolean');
+  }
+  if (
+    rawCategory !== undefined &&
+    (typeof rawCategory !== 'string' || rawCategory.length === 0)
+  ) {
+    return validationError('category', 'category must be a non-empty string');
+  }
+  const category = typeof rawCategory === 'string' ? rawCategory : undefined;
+  if (
+    category !== undefined &&
+    category !== 'income' &&
+    category !== 'expense' &&
+    !CHART_OF_ACCOUNTS.some(
+      (account) =>
+        account.id === category &&
+        (account.type === 'income' || account.type === 'expense'),
+    )
+  ) {
+    return validationError(
+      'category',
+      'category must be income, expense, or a P&L account id',
+    );
+  }
+
+  const currentAbsoluteDay =
+    state.clock.yearIndex * DAYS_PER_CROP_YEAR + state.clock.day - 1;
+  let fromAbsoluteDay: number;
+  let toAbsoluteDay: number;
+  if (monthly) {
+    if (hasDays || hasFromDay || hasToDay) {
+      return validationError(
+        'window',
+        'monthly cannot be combined with a day window',
+      );
+    }
+    fromAbsoluteDay = state.clock.yearIndex * DAYS_PER_CROP_YEAR;
+    toAbsoluteDay = currentAbsoluteDay;
+  } else if (hasFromDay || hasToDay) {
+    if (hasDays || !hasFromDay || !hasToDay) {
+      return validationError(
+        'window',
+        'from_day and to_day must be supplied together without days',
+      );
+    }
+    if (
+      typeof rawFromDay !== 'number' ||
+      !Number.isSafeInteger(rawFromDay) ||
+      rawFromDay < 1 ||
+      rawFromDay > DAYS_PER_CROP_YEAR ||
+      typeof rawToDay !== 'number' ||
+      !Number.isSafeInteger(rawToDay) ||
+      rawToDay < 1 ||
+      rawToDay > DAYS_PER_CROP_YEAR
+    ) {
+      return validationError(
+        'window',
+        'from_day and to_day must be crop-year days from 1 to 365',
+      );
+    }
+    if (rawFromDay > rawToDay) {
+      return validationError(
+        'window',
+        'from_day must not be later than to_day',
+      );
+    }
+    fromAbsoluteDay =
+      state.clock.yearIndex * DAYS_PER_CROP_YEAR + rawFromDay - 1;
+    toAbsoluteDay = state.clock.yearIndex * DAYS_PER_CROP_YEAR + rawToDay - 1;
+  } else {
+    const days = rawDays === undefined ? 30 : rawDays;
+    if (typeof days !== 'number' || !Number.isSafeInteger(days) || days < 1) {
+      return validationError('days', 'days must be a positive safe integer');
+    }
+    toAbsoluteDay = currentAbsoluteDay;
+    fromAbsoluteDay = Math.max(0, toAbsoluteDay - days + 1);
+  }
+
+  return {
+    state,
+    code: 'OK',
+    data: buildFinancialReport(state, {
+      fromAbsoluteDay,
+      toAbsoluteDay,
+      ...(category === undefined ? {} : { category }),
+      ...(monthly ? { monthly: true } : {}),
+    }),
+  };
+}
 
 export const observeToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -44,7 +157,15 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get',
       phase: '*',
       description: 'Return the current agent-visible observation.',
-      invoke: (state) => ({ state, code: 'OK', data: buildObservation(state) }),
+      invoke: (state, _args, context) => ({
+        state,
+        code: 'OK',
+        data: buildObservation(state, {
+          ...(context?.includeYesterday === undefined
+            ? {}
+            : { includeYesterday: context.includeYesterday }),
+        }),
+      }),
     },
   },
   {
@@ -187,6 +308,18 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description: 'Return cash, debt, and operating line.',
       invoke: (state) => ({ state, code: 'OK', data: state.finance }),
+    },
+  },
+  {
+    order: 6.5,
+    tool: {
+      name: 'get_financial_report',
+      domain: 'observe',
+      action: 'get_financial_report',
+      phase: '*',
+      description:
+        'Report ledger P&L in cents for trailing days (default 30), a crop-year day range, or monthly year-to-date; category may be income, expense, or a P&L account id.',
+      invoke: financialReportTool,
     },
   },
   {

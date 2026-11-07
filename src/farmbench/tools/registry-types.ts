@@ -13,6 +13,7 @@ export interface ToolInvocationContext {
   readonly catalog?: LoadedCatalogBundle;
   readonly capacityResources?: CapacityResources;
   readonly seed?: string;
+  readonly includeYesterday?: boolean;
 }
 
 export interface ToolDefinition {

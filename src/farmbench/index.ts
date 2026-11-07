@@ -287,6 +287,13 @@ export {
   repayOperatingLine,
 } from './engine/finance.ts';
 export { createFinanceSystem } from './engine/finance-system.ts';
+export type {
+  FinancialAccountTotal,
+  FinancialReport,
+  FinancialReportRange,
+  FinancialTotals,
+} from './engine/financial-report.ts';
+export { buildFinancialReport } from './engine/financial-report.ts';
 export { fsaPaymentCents } from './engine/fsa.ts';
 export type {
   CropHarvestReport,
@@ -397,7 +404,12 @@ export {
   coinsurancePayoutCents,
   nonCropPremiumCents,
 } from './engine/non-crop-insurance.ts';
-export type { Observation, ObservationDelta } from './engine/observe.ts';
+export type {
+  DayResultObservation,
+  Observation,
+  ObservationDelta,
+  ObservationOptions,
+} from './engine/observe.ts';
 export { buildObservation, observationDelta } from './engine/observe.ts';
 export {
   autoResumeAllowed,

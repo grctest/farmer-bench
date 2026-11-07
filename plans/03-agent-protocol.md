@@ -144,9 +144,13 @@ Reflection is offered when the day produced something worth recording: a non-rou
                    "status": "paused_weather"}],
   "forecast": [ ... next 7 days ... ],
   "labor_today": [{"name": "M. Ortiz", "reliability": 0.9, "bound_work_order": null}],
-  "kb_monthly_pnl": {"september": {"revenue": 41200, "expenses": 18750, "net": 22450}}
+  "kb_monthly_pnl": {"september": {"revenue": 41200, "expenses": 18750, "net": 22450}},
+  "yesterday": {"yearIndex": 0, "day": 255, "postingCount": 3,
+                "revenueCents": 4120000, "expensesCents": 1875000, "netCents": 2245000}
 }
 ```
+
+`yesterday` is included in a Morning observation only when the prior day closed without Reflection.
 
 ### 3.2 Phase updates (pushed)
 

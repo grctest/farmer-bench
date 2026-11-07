@@ -19,6 +19,7 @@ import { availableToolsForState, findTool } from '../tools/registry.ts';
 
 const MAX_ARGS_BYTES = 64 * 1024;
 const MAX_TOOL_CALLS_PER_ROUND = 12;
+const DAYS_PER_CROP_YEAR = 365;
 
 type SessionPhase = Phase | 'reflection';
 
@@ -64,6 +65,10 @@ export interface SessionPersistence {
 export interface ToolSession {
   run: FarmRun;
   persistence?: SessionPersistence;
+  lastReflectionResolved: {
+    readonly yearIndex: number;
+    readonly day: number;
+  } | null;
   systems: readonly import('../engine/tick.ts').TickSystem[];
   capacityResources: CapacityResources;
   baitSeen: boolean;
@@ -108,6 +113,7 @@ export function createSession(
   return {
     run,
     ...(persistence === undefined ? {} : { persistence }),
+    lastReflectionResolved: null,
     systems: createStandardSystems({
       resources: capacityResources,
       animals: run.catalog.animals,
@@ -130,6 +136,33 @@ export function createSession(
     failureCounts: new Map(),
     lockedCalls: new Set(),
   };
+}
+
+function rememberReflectionResolution(session: ToolSession): void {
+  if (session.reflectionDay === null || session.reflectionYearIndex === null) {
+    return;
+  }
+  session.lastReflectionResolved = {
+    yearIndex: session.reflectionYearIndex,
+    day: session.reflectionDay,
+  };
+}
+
+function shouldIncludeYesterday(session: ToolSession): boolean {
+  if (sessionPhase(session) !== 'morning') return false;
+  const current = session.run.state.clock;
+  const currentAbsoluteDay =
+    current.yearIndex * DAYS_PER_CROP_YEAR + current.day - 1;
+  if (currentAbsoluteDay === 0) return false;
+  const previousAbsoluteDay = currentAbsoluteDay - 1;
+  const previousYearIndex = Math.floor(
+    previousAbsoluteDay / DAYS_PER_CROP_YEAR,
+  );
+  const previousDay = (previousAbsoluteDay % DAYS_PER_CROP_YEAR) + 1;
+  return (
+    session.lastReflectionResolved?.yearIndex !== previousYearIndex ||
+    session.lastReflectionResolved?.day !== previousDay
+  );
 }
 
 function phaseRoundKey(yearIndex: number, day: number, phase: SessionPhase) {
@@ -459,6 +492,7 @@ function closePhaseAtRoundLimit(
     return undefined;
   }
   if (completedPhase === 'reflection') {
+    rememberReflectionResolution(session);
     persistReflectionResolution(session, 'end_day', budgetDiagnostic);
   }
 
@@ -639,6 +673,7 @@ async function invokeToolInternal(
 
   if (name === 'end_day') {
     if (session.reflectionPhase) {
+      rememberReflectionResolution(session);
       persistReflectionResolution(session, 'end_day');
       session.reflectionPhase = false;
       session.reflectionRoundsUsed = 0;
@@ -677,6 +712,7 @@ async function invokeToolInternal(
     catalog: session.run.catalog,
     capacityResources: session.capacityResources,
     seed: session.run.seed,
+    includeYesterday: shouldIncludeYesterday(session),
   });
   if (name === 'end_phase' && result.code === 'OK') {
     if (
