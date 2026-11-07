@@ -89,4 +89,54 @@ describe('field-operation physics', () => {
       'time and wear factor must be non-negative finite numbers',
     );
   });
+
+  test('rejects invalid planning and progress inputs', () => {
+    const operation = {
+      implementWidthM: 12,
+      speedKmh: 8,
+      baseEfficiency: 0.75,
+    };
+    const plan = planOperation(field, operation);
+
+    expect(() =>
+      planOperation({ ...field, acres: Number.NaN }, operation),
+    ).toThrow('field and operation geometry must be finite and positive');
+    expect(() =>
+      planOperation(field, {
+        ...operation,
+        shapeFactor: Number.POSITIVE_INFINITY,
+      }),
+    ).toThrow('field and operation geometry must be finite and positive');
+    expect(() =>
+      planOperation(field, { ...operation, headlandTurnLengthKm: -1 }),
+    ).toThrow('field and operation geometry must be finite and positive');
+    expect(() => progressAcres(plan, Number.NaN, field.acres)).toThrow(
+      'hours must be non-negative and acres and area rate must be finite and positive',
+    );
+    expect(() =>
+      progressAcres(
+        { ...plan, areaRateAcH: Number.POSITIVE_INFINITY },
+        1,
+        field.acres,
+      ),
+    ).toThrow(
+      'hours must be non-negative and acres and area rate must be finite and positive',
+    );
+  });
+
+  test('rejects fuel and wear calculations that overflow', () => {
+    const plan = planOperation(field, {
+      implementWidthM: 12,
+      speedKmh: 8,
+      baseEfficiency: 0.75,
+    });
+    const extremePlan = { ...plan, timeHours: Number.MAX_VALUE };
+
+    expect(() => fuelLitres(extremePlan, 2)).toThrow(
+      'calculated fuel must be finite',
+    );
+    expect(() => wearHours(extremePlan, 2)).toThrow(
+      'calculated wear hours must be finite',
+    );
+  });
 });

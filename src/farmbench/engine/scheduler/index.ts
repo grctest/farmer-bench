@@ -101,7 +101,11 @@ export function runScheduler(
     const machine = state.machinery.machines.find(
       (candidate) => candidate.machineId === order.machineId,
     );
-    if (machine === undefined || machine.condition <= 0) {
+    if (
+      machine === undefined ||
+      machine.condition <= 0 ||
+      machine.outOfService === true
+    ) {
       const pausedOrder = pauseWorkOrder(
         order,
         'operator',
@@ -150,7 +154,9 @@ export function runScheduler(
       ),
     );
     const machineIds = state.machinery.machines
-      .filter((machine) => machine.condition > 0)
+      .filter(
+        (machine) => machine.condition > 0 && machine.outOfService !== true,
+      )
       .map((machine) => machine.machineId)
       .sort(compareIds);
     const operatorIds = availableOperatorIds(state, fieldHours);
@@ -239,6 +245,7 @@ function resumeWeatherPausedOrders(
       !field.trafficable ||
       machine === undefined ||
       machine.condition <= 0 ||
+      machine.outOfService === true ||
       operatorId === undefined
     ) {
       continue;

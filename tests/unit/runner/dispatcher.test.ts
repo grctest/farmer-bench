@@ -307,7 +307,7 @@ describe('tool dispatcher', () => {
           { name: 'end_phase' },
           { name: 'get_observation' },
         ]),
-      ).rejects.toThrow(/final call in a persisted batch/);
+      ).rejects.toThrow(/final call in a batch/);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });
@@ -702,6 +702,41 @@ describe('tool dispatcher', () => {
     assertLedgerBalanced(session.run.state.ledger);
   });
 
+  test('activation rejects an out-of-service machine', async () => {
+    const run = await createRun({ seed: 'broken-machine-activation' });
+    const session = createSession(run);
+    const machine = session.run.state.machinery.machines[0];
+    if (machine === undefined) throw new Error('missing starting machine');
+
+    const proposed = await invokeTool(session, 'start_work_order', {
+      fieldId: 'F-001',
+      operation: 'till',
+    });
+    expect(proposed.code).toBe('OK');
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        machinery: {
+          machines: session.run.state.machinery.machines.map((candidate) =>
+            candidate.machineId === machine.machineId
+              ? { ...candidate, outOfService: true }
+              : candidate,
+          ),
+        },
+      },
+    };
+
+    const activated = await invokeTool(session, 'activate_work_order', {
+      id: 'WO-001',
+      machineId: machine.machineId,
+      operatorId: 'W-owner',
+    });
+
+    expect(activated.code).toBe('MACHINE_OUT_OF_SERVICE');
+    expect(session.run.state.workOrders[0]?.status).toBe('proposed');
+  });
+
   test('activation resumes a weather-paused work order', async () => {
     const run = await createRun({ seed: 'resume-weather-order-test' });
     const session = createSession(run);
@@ -1077,12 +1112,26 @@ describe('tool dispatcher', () => {
       costCents: expect.any(Number),
       scheduledFor: 'night',
     });
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        machinery: {
+          machines: session.run.state.machinery.machines.map((candidate) =>
+            candidate.machineId === machine.machineId
+              ? { ...candidate, outOfService: true }
+              : candidate,
+          ),
+        },
+      },
+    };
 
     const status = await invokeTool(session, 'get_machinery_status');
     expect(status.data).toMatchObject({
       machines: expect.arrayContaining([
         expect.objectContaining({
           machineId: machine.machineId,
+          outOfService: true,
           maintenanceScheduled: true,
         }),
       ]),
@@ -1098,6 +1147,7 @@ describe('tool dispatcher', () => {
     ).toMatchObject({
       condition: 100,
       maintenanceScheduled: false,
+      outOfService: false,
     });
   });
 
@@ -1141,6 +1191,19 @@ describe('tool dispatcher', () => {
     const session = createSession(run);
     const machine = session.run.state.machinery.machines[0];
     if (machine === undefined) throw new Error('missing starting machine');
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        machinery: {
+          machines: session.run.state.machinery.machines.map((candidate) =>
+            candidate.machineId === machine.machineId
+              ? { ...candidate, outOfService: true }
+              : candidate,
+          ),
+        },
+      },
+    };
 
     const repaired = await invokeTool(session, 'repair_machine', {
       machineId: machine.machineId,
@@ -1149,12 +1212,32 @@ describe('tool dispatcher', () => {
     });
     expect(repaired.code).toBe('OK');
     expect(session.run.state.machinery.machines[0]?.condition).toBe(100);
+    expect(session.run.state.machinery.machines[0]?.outOfService).toBe(false);
     expect(session.run.state.machinery.machines[0]?.resaleValueCents).toBe(
       Math.round(machine.resaleValueCents * (100 / machine.condition)),
     );
     expect(accountBalanceCents(session.run.state.ledger, 'repairs')).toBe(
       Math.round((machine.resaleValueCents * (100 - machine.condition)) / 100),
     );
+
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        machinery: {
+          machines: session.run.state.machinery.machines.map((candidate) =>
+            candidate.machineId === machine.machineId
+              ? { ...candidate, outOfService: true }
+              : candidate,
+          ),
+        },
+      },
+    };
+    const fullConditionRepair = await invokeTool(session, 'repair_machine', {
+      machineId: machine.machineId,
+    });
+    expect(fullConditionRepair.code).toBe('OK');
+    expect(session.run.state.machinery.machines[0]?.outOfService).toBe(false);
 
     const machineCount = session.run.state.machinery.machines.length;
     const leased = await invokeTool(session, 'lease_machine', {

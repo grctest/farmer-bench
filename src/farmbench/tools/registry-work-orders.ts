@@ -506,10 +506,14 @@ export function activateOperationWorkOrder(
   if (operatorId === null || operatorId.length === 0) {
     return { state, code: 'NO_OPERATOR', data: { id } };
   }
-  if (
-    !state.machinery.machines.some((machine) => machine.machineId === machineId)
-  ) {
+  const machine = state.machinery.machines.find(
+    (candidate) => candidate.machineId === machineId,
+  );
+  if (machine === undefined) {
     return { state, code: 'UNKNOWN_ID', data: { machineId } };
+  }
+  if (machine.condition <= 0 || machine.outOfService === true) {
+    return { state, code: 'MACHINE_OUT_OF_SERVICE', data: { machineId } };
   }
   const operatorExists =
     operatorId === 'W-owner' ||

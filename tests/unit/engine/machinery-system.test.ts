@@ -8,6 +8,7 @@ import { machineMaintenanceCostCents } from '../../../src/farmbench/engine/machi
 import { createMachinerySystem } from '../../../src/farmbench/engine/machinery-system.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { runScheduler } from '../../../src/farmbench/engine/scheduler/index.ts';
 import {
   activateWorkOrder,
   advanceWorkOrder,
@@ -144,6 +145,63 @@ describe('machinery system operating hours', () => {
     );
 
     expect(result.workOrders[0]?.status).toBe('paused_operator');
+    expect(result.machinery.machines[0]?.outOfService).toBe(true);
+  });
+
+  test('out-of-service machines cannot continue assigned work', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const machine = state.machinery.machines[0];
+    if (field === undefined || machine === undefined) {
+      throw new Error('starting farm is missing machinery fixtures');
+    }
+    const plan = planOperation(
+      { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const active = activateWorkOrder(
+      reserveWorkOrder(
+        createWorkOrder({
+          id: 'WO-BROKEN-MACHINE',
+          operation: 'till',
+          fieldId: field.id,
+          acres: field.acres,
+          plan,
+          createdTick: state.clock.ticks,
+        }),
+        machine.machineId,
+        'W-001',
+      ),
+      state.clock.ticks,
+    );
+    const queued = createWorkOrder({
+      id: 'WO-BROKEN-QUEUED',
+      operation: 'till',
+      fieldId: field.id,
+      acres: field.acres,
+      plan,
+      createdTick: state.clock.ticks,
+    });
+    const brokenState = {
+      ...state,
+      machinery: {
+        machines: state.machinery.machines.map((candidate) => ({
+          ...candidate,
+          outOfService: true,
+        })),
+      },
+      workOrders: [active, queued],
+    };
+
+    const result = runScheduler(brokenState, 8, state.clock);
+
+    expect(result.progressed).toHaveLength(0);
+    expect(
+      result.state.workOrders.find((order) => order.id === active.id)?.status,
+    ).toBe('paused_operator');
+    expect(
+      result.state.workOrders.find((order) => order.id === queued.id)?.status,
+    ).toBe('proposed');
   });
 
   test('rejects invalid work-order operating hours', () => {

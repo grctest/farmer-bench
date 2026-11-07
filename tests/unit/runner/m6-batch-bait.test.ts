@@ -29,6 +29,6 @@ describe('batch invocation', () => {
     ]);
     expect(results).toHaveLength(2);
     expect(results[1]?.code).toBe('UNKNOWN_TOOL');
-    expect(session.roundsUsed).toBe(0);
+    expect(session.roundsUsed).toBe(1);
   });
 });

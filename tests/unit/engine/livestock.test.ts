@@ -42,6 +42,102 @@ describe('livestock', () => {
     expect(next.healthPct).toBeLessThan(group.healthPct);
     expect(next.head).toBeLessThan(group.head);
   });
+
+  test('rejects invalid group state and daily update rates', () => {
+    const group = {
+      id: 'H-3',
+      speciesId: 'layer',
+      head: 60,
+      feedReserveKg: 2000,
+      waterReserveL: 500,
+      healthPct: 90,
+    };
+    const update = {
+      feedKgPerHead: 0.12,
+      waterLPerHead: 0.3,
+      mortalityRate: 0.001,
+    };
+
+    expect(() =>
+      updateLivestock(group, { ...update, feedKgPerHead: -0.12 }),
+    ).toThrow('livestock update values are outside supported ranges');
+    expect(() =>
+      updateLivestock(group, { ...update, mortalityRate: Number.NaN }),
+    ).toThrow('livestock update values are outside supported ranges');
+    expect(() => updateLivestock({ ...group, head: -1 }, update)).toThrow(
+      'livestock group state is invalid',
+    );
+  });
+
+  test('prorates feed value without overflowing quantity multiplication', () => {
+    const group = {
+      id: 'H-4',
+      speciesId: 'layer',
+      head: 2,
+      feedReserveKg: 1e307,
+      feedReserveValueCents: 1000,
+      waterReserveL: 0,
+      healthPct: 100,
+    };
+    const next = updateLivestock(group, {
+      feedKgPerHead: 2.5e306,
+      waterLPerHead: 0,
+      mortalityRate: 0,
+    });
+
+    expect(next.feedReserveKg).toBe(5e306);
+    expect(next.feedReserveValueCents).toBe(500);
+  });
+
+  test('rejects livestock calculations that overflow', () => {
+    const group = {
+      id: 'H-5',
+      speciesId: 'layer',
+      head: 60,
+      feedReserveKg: 2000,
+      waterReserveL: 500,
+      healthPct: 90,
+    };
+    const update = {
+      feedKgPerHead: 0.12,
+      waterLPerHead: 0.3,
+      mortalityRate: 0,
+    };
+
+    expect(() =>
+      updateLivestock(group, { ...update, feedKgPerHead: Number.MAX_VALUE }),
+    ).toThrow('livestock requirements must be finite');
+    expect(() =>
+      updateLivestock(group, {
+        ...update,
+        productUnitsPerHead: Number.MAX_VALUE,
+      }),
+    ).toThrow('livestock outputs must be finite');
+  });
+
+  test('reduces product output when feed or water is insufficient', () => {
+    const group = {
+      id: 'H-6',
+      speciesId: 'layer',
+      head: 10,
+      feedReserveKg: 20,
+      waterReserveL: 20,
+      healthPct: 100,
+    };
+    const update = {
+      feedKgPerHead: 1,
+      waterLPerHead: 1,
+      mortalityRate: 0,
+      productUnitsPerHead: 2,
+    };
+    const fullySupplied = updateLivestock(group, update);
+    const feedShort = updateLivestock({ ...group, feedReserveKg: 5 }, update);
+    const waterShort = updateLivestock({ ...group, waterReserveL: 0 }, update);
+
+    expect(fullySupplied.productUnits).toBe(20);
+    expect(feedShort.productUnits).toBe(10);
+    expect(waterShort.productUnits).toBe(0);
+  });
 });
 
 describe('events', () => {

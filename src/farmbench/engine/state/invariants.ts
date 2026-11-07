@@ -1263,6 +1263,8 @@ function assertScheduledItems(state: FarmState): void {
 function assertConditions(state: FarmState): void {
   for (const machine of state.machinery.machines) {
     if (
+      (machine.outOfService !== undefined &&
+        typeof machine.outOfService !== 'boolean') ||
       (machine.maintenanceScheduled !== undefined &&
         typeof machine.maintenanceScheduled !== 'boolean') ||
       (machine.lastServiceEngineHours !== undefined &&

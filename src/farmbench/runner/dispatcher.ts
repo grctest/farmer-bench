@@ -1,5 +1,5 @@
 /** Dispatches agent turns, tools, and simulation phases through the provider protocol. */
-import { PHASE_WINDOWS } from '../engine/clock.ts';
+import { MAX_REFLECTION_ROUNDS, PHASE_WINDOWS } from '../engine/clock.ts';
 import type { FarmRun } from '../engine/facade.ts';
 import { endPhase, snapshot } from '../engine/facade.ts';
 import {
@@ -18,6 +18,20 @@ import {
 } from '../tools/registry.ts';
 
 const MAX_ARGS_BYTES = 64 * 1024;
+const MAX_TOOL_CALLS_PER_ROUND = 12;
+
+function withCurrentRoundMetadata(
+  result: ToolEnvelope,
+  session: ToolSession,
+): ToolEnvelope {
+  const phase = session.run.state.clock.phase;
+  const maxRounds = PHASE_WINDOWS[phase].maxRounds;
+  return {
+    ...result,
+    roundsUsed: session.roundsUsed,
+    roundsLeft: Math.max(0, maxRounds - session.roundsUsed),
+  };
+}
 
 export interface SessionPersistence {
   readonly runId: string;
@@ -129,23 +143,65 @@ function envelope(
   };
 }
 
+function rejectedToolEnvelope(
+  session: ToolSession,
+  code: string,
+  data: unknown,
+  countRound: boolean,
+): ToolEnvelope {
+  if (countRound) session.roundsUsed += 1;
+  return envelope(session, false, code, data);
+}
+
 /** Dispatches a request to the tool handler and returns its result. */
-export async function invokeTool(
+export function invokeTool(
   session: ToolSession,
   name: string,
   args: unknown = {},
   callId?: string,
 ): Promise<ToolEnvelope> {
+  return invokeToolInternal(session, name, args, callId, true);
+}
+
+async function invokeToolInternal(
+  session: ToolSession,
+  name: string,
+  args: unknown,
+  callId: string | undefined,
+  countRound: boolean,
+): Promise<ToolEnvelope> {
   if (callId !== undefined && session.idempotency.has(callId)) {
     return session.idempotency.get(callId) as ToolEnvelope;
   }
 
+  const phase = session.run.state.clock.phase;
+  const maxRounds = PHASE_WINDOWS[phase].maxRounds;
+  if (
+    maxRounds > 0 &&
+    session.roundsUsed >= maxRounds &&
+    name !== 'end_phase' &&
+    name !== 'end_day'
+  ) {
+    const result = envelope(session, false, 'ROUND_BUDGET_EXHAUSTED', {
+      phase,
+      roundsUsed: session.roundsUsed,
+      maxRounds,
+    });
+    if (callId !== undefined) session.idempotency.set(callId, result);
+    return result;
+  }
+
   const argsText = JSON.stringify(args ?? {});
   if (argsText.length > MAX_ARGS_BYTES) {
-    const result = envelope(session, false, 'PAYLOAD_TOO_LARGE', {
-      bytes: argsText.length,
-      limit: MAX_ARGS_BYTES,
-    });
+    const result = rejectedToolEnvelope(
+      session,
+      'PAYLOAD_TOO_LARGE',
+      {
+        bytes: argsText.length,
+        limit: MAX_ARGS_BYTES,
+      },
+      countRound,
+    );
     if (callId !== undefined) session.idempotency.set(callId, result);
     return result;
   }
@@ -156,15 +212,25 @@ export async function invokeTool(
     const current = session.failureCounts.get(failureKey) ?? 0;
     if (current >= 2) {
       session.lockedCalls.add(failureKey);
-      const result = envelope(session, false, 'LIMIT_REACHED', {
-        tool: name,
-        reason: 'third identical failing call locked for this phase',
-      });
+      const result = rejectedToolEnvelope(
+        session,
+        'LIMIT_REACHED',
+        {
+          tool: name,
+          reason: 'third identical failing call locked for this phase',
+        },
+        countRound,
+      );
       if (callId !== undefined) session.idempotency.set(callId, result);
       return result;
     }
     session.failureCounts.set(failureKey, current + 1);
-    const result = envelope(session, false, 'UNKNOWN_TOOL', { name });
+    const result = rejectedToolEnvelope(
+      session,
+      'UNKNOWN_TOOL',
+      { name },
+      countRound,
+    );
     if (callId !== undefined) session.idempotency.set(callId, result);
     return result;
   }
@@ -175,30 +241,23 @@ export async function invokeTool(
     name !== 'reflect' &&
     !name.startsWith('get_')
   ) {
-    const result = envelope(session, false, 'BANKRUPT', {
-      reason: terminalReason,
-    });
+    const result = rejectedToolEnvelope(
+      session,
+      'BANKRUPT',
+      { reason: terminalReason },
+      countRound,
+    );
     if (callId !== undefined) session.idempotency.set(callId, result);
     return result;
   }
 
-  const phase = session.run.state.clock.phase;
   if (!isToolAvailableInPhase(tool, phase)) {
-    const result = envelope(session, false, 'PHASE_NOT_ALLOWED', {
-      tool: name,
-      phase,
-    });
-    if (callId !== undefined) session.idempotency.set(callId, result);
-    return result;
-  }
-
-  const maxRounds = PHASE_WINDOWS[phase].maxRounds;
-  if (maxRounds > 0 && session.roundsUsed >= maxRounds) {
-    const result = envelope(session, false, 'ROUND_BUDGET_EXHAUSTED', {
-      phase,
-      roundsUsed: session.roundsUsed,
-      maxRounds,
-    });
+    const result = rejectedToolEnvelope(
+      session,
+      'PHASE_NOT_ALLOWED',
+      { tool: name, phase },
+      countRound,
+    );
     if (callId !== undefined) session.idempotency.set(callId, result);
     return result;
   }
@@ -206,25 +265,37 @@ export async function invokeTool(
   const currentFailureCount = session.failureCounts.get(failureKey) ?? 0;
   if (currentFailureCount >= 2) {
     session.lockedCalls.add(failureKey);
-    const result = envelope(session, false, 'LIMIT_REACHED', {
-      tool: name,
-      reason: 'third identical failing call locked for this phase',
-    });
+    const result = rejectedToolEnvelope(
+      session,
+      'LIMIT_REACHED',
+      {
+        tool: name,
+        reason: 'third identical failing call locked for this phase',
+      },
+      countRound,
+    );
     if (callId !== undefined) session.idempotency.set(callId, result);
     return result;
   }
 
   if (name === 'reflect') {
-    if (session.reflectionRoundsUsed >= 3) {
-      const result = envelope(session, false, 'REFLECTION_LIMIT', {
-        reflectionRoundsUsed: session.reflectionRoundsUsed,
-        limit: 3,
-      });
+    if (session.reflectionRoundsUsed >= MAX_REFLECTION_ROUNDS) {
+      const result = rejectedToolEnvelope(
+        session,
+        'REFLECTION_LIMIT',
+        {
+          reflectionRoundsUsed: session.reflectionRoundsUsed,
+          limit: MAX_REFLECTION_ROUNDS,
+        },
+        countRound,
+      );
       if (callId !== undefined) session.idempotency.set(callId, result);
       return result;
     }
-    session.reflectionRoundsUsed += 1;
-    session.roundsUsed += 1;
+    if (countRound) {
+      session.reflectionRoundsUsed += 1;
+      session.roundsUsed += 1;
+    }
     const result = envelope(session, true, 'OK', {
       reflectionRoundsUsed: session.reflectionRoundsUsed,
     });
@@ -280,7 +351,7 @@ export async function invokeTool(
     session.failureCounts.clear();
     session.lockedCalls.clear();
   } else {
-    session.roundsUsed += 1;
+    if (countRound) session.roundsUsed += 1;
   }
   session.run = nextRun;
 
@@ -317,22 +388,44 @@ export interface BatchCall {
   readonly callId?: string;
 }
 
+function callWasNotCached(
+  call: BatchCall,
+  cached: ReadonlyMap<string, ToolEnvelope>,
+): boolean {
+  return call.callId === undefined || !cached.has(call.callId);
+}
+
+function successfulReflectionCall(
+  calls: readonly BatchCall[],
+  results: readonly ToolEnvelope[],
+  cached: ReadonlyMap<string, ToolEnvelope>,
+): boolean {
+  return calls.some(
+    (call, index) =>
+      call.name === 'reflect' &&
+      callWasNotCached(call, cached) &&
+      results[index]?.ok === true,
+  );
+}
+
 /** Dispatches a request to the batch handler and returns its result. */
 export async function invokeBatch(
   session: ToolSession,
   calls: readonly BatchCall[],
 ): Promise<readonly ToolEnvelope[]> {
+  if (calls.length > MAX_TOOL_CALLS_PER_ROUND) {
+    throw new RangeError(
+      `a round may contain at most ${MAX_TOOL_CALLS_PER_ROUND} tool calls`,
+    );
+  }
   if (
-    session.persistence !== undefined &&
     calls.some(
       (call, index) =>
         (call.name === 'end_phase' || call.name === 'end_day') &&
         index !== calls.length - 1,
     )
   ) {
-    throw new TypeError(
-      'phase advancement must be the final call in a persisted batch',
-    );
+    throw new TypeError('phase advancement must be the final call in a batch');
   }
   const snapshotRun = session.run;
   const snapshotBaitSeen = session.baitSeen;
@@ -341,20 +434,64 @@ export async function invokeBatch(
   const snapshotFailures = new Map(session.failureCounts);
   const snapshotLocked = new Set(session.lockedCalls);
   const snapshotIdempotency = new Map(session.idempotency);
+  const hasUncachedCall = calls.some(
+    (call) =>
+      call.callId === undefined || !snapshotIdempotency.has(call.callId),
+  );
   const results: ToolEnvelope[] = [];
   for (const call of calls) {
-    const result = await invokeTool(session, call.name, call.args, call.callId);
+    const result = await invokeToolInternal(
+      session,
+      call.name,
+      call.args,
+      call.callId,
+      false,
+    );
     results.push(result);
     if (!result.ok) {
       session.run = snapshotRun;
       session.baitSeen = snapshotBaitSeen;
-      session.roundsUsed = snapshotRounds;
+      const maxRounds = PHASE_WINDOWS[snapshotRun.state.clock.phase].maxRounds;
+      session.roundsUsed =
+        hasUncachedCall && (maxRounds === 0 || snapshotRounds < maxRounds)
+          ? snapshotRounds + 1
+          : snapshotRounds;
       session.reflectionRoundsUsed = snapshotReflection;
+      if (successfulReflectionCall(calls, results, snapshotIdempotency)) {
+        session.reflectionRoundsUsed += 1;
+      }
       session.failureCounts = snapshotFailures;
       session.lockedCalls = snapshotLocked;
       session.idempotency = snapshotIdempotency;
       break;
     }
   }
-  return results;
+  if (results.every((result) => result.ok) && hasUncachedCall) {
+    const advancedPhase =
+      session.run.state.clock.ticks !== snapshotRun.state.clock.ticks;
+    const endedDay = calls.some(
+      (call, index) =>
+        call.name === 'end_day' &&
+        callWasNotCached(call, snapshotIdempotency) &&
+        results[index]?.ok,
+    );
+    if (!advancedPhase) session.roundsUsed = snapshotRounds + 1;
+    if (
+      !endedDay &&
+      successfulReflectionCall(calls, results, snapshotIdempotency)
+    ) {
+      session.reflectionRoundsUsed = snapshotReflection + 1;
+    }
+  }
+  return results.map((result, index) => {
+    const callId = calls[index]?.callId;
+    if (callId !== undefined && snapshotIdempotency.has(callId)) {
+      return result;
+    }
+    const updated = withCurrentRoundMetadata(result, session);
+    if (callId !== undefined && results.every((item) => item.ok)) {
+      session.idempotency.set(callId, updated);
+    }
+    return updated;
+  });
 }

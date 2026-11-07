@@ -29,6 +29,7 @@ export interface MachineState {
   purchaseCostCents?: number;
   condition: number;
   engineHours: number | null;
+  outOfService?: boolean;
   lastServiceEngineHours?: number;
   maintenanceScheduled?: boolean;
   resaleValueCents: number;

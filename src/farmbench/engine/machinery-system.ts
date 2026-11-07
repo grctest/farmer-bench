@@ -28,7 +28,7 @@ export function createMachinerySystem(): TickSystem {
             order.lastProgressTick === clock.ticks,
         );
         const hours = operatingOrder?.lastProgressHours ?? 0;
-        if (hours <= 0) return machine;
+        if (hours <= 0 || machine.outOfService === true) return machine;
         const probability = breakdownHazard(machine, hours);
         if (
           rollBreakdown(
@@ -41,7 +41,10 @@ export function createMachinerySystem(): TickSystem {
           )
         ) {
           broken.add(machine.machineId);
-          return applyMachineWear(machine, { hours, wearFactor: 2 });
+          return {
+            ...applyMachineWear(machine, { hours, wearFactor: 2 }),
+            outOfService: true,
+          };
         }
         return applyMachineWear(machine, { hours, wearFactor: 0.5 });
       });
@@ -160,6 +163,7 @@ function runScheduledMaintenance(state: FarmState): FarmState {
 
     const serviced = {
       ...repairMachine(machine, 100 - machine.condition, 0).machine,
+      outOfService: false,
       lastServiceEngineHours: machine.engineHours ?? 0,
       maintenanceScheduled: false,
     };

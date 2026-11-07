@@ -27,10 +27,50 @@ export function updateLivestock(
   group: LivestockGroup,
   update: LivestockUpdate,
 ): LivestockGroup {
+  const groupQuantities = [
+    group.feedReserveKg,
+    group.waterReserveL,
+    group.feedReserveValueCents ?? 0,
+    group.productUnits ?? 0,
+    group.manureKg ?? 0,
+  ];
+  if (
+    !Number.isSafeInteger(group.head) ||
+    group.head < 0 ||
+    groupQuantities.some((value) => !Number.isFinite(value) || value < 0) ||
+    !Number.isSafeInteger(group.feedReserveValueCents ?? 0) ||
+    !Number.isFinite(group.healthPct) ||
+    group.healthPct < 0 ||
+    group.healthPct > 100
+  ) {
+    throw new RangeError('livestock group state is invalid');
+  }
+  const updateRates = [
+    update.feedKgPerHead,
+    update.waterLPerHead,
+    update.mortalityRate,
+    update.productUnitsPerHead ?? 0,
+    update.manureKgPerHead ?? 0,
+  ];
+  if (
+    updateRates.some((value) => !Number.isFinite(value) || value < 0) ||
+    update.mortalityRate > 1
+  ) {
+    throw new RangeError(
+      'livestock update values are outside supported ranges',
+    );
+  }
+
   const feedNeeded = group.head * update.feedKgPerHead;
   const waterNeeded = group.head * update.waterLPerHead;
+  if (!Number.isFinite(feedNeeded) || !Number.isFinite(waterNeeded)) {
+    throw new RangeError('livestock requirements must be finite');
+  }
   const feedConsumedKg = Math.min(group.feedReserveKg, feedNeeded);
   const waterConsumedL = Math.min(group.waterReserveL, waterNeeded);
+  const feedSufficiency = feedNeeded === 0 ? 1 : feedConsumedKg / feedNeeded;
+  const waterSufficiency = waterNeeded === 0 ? 1 : waterConsumedL / waterNeeded;
+  const productionSufficiency = Math.min(feedSufficiency, waterSufficiency);
   const feedReserveKg = group.feedReserveKg - feedConsumedKg;
   const waterReserveL = group.waterReserveL - waterConsumedL;
   const starved =
@@ -44,13 +84,20 @@ export function updateLivestock(
       ? feedConsumedKg >= group.feedReserveKg
         ? (group.feedReserveValueCents ?? 0)
         : Math.round(
-            ((group.feedReserveValueCents ?? 0) * feedConsumedKg) /
-              group.feedReserveKg,
+            (group.feedReserveValueCents ?? 0) *
+              (feedConsumedKg / group.feedReserveKg),
           )
       : 0;
   const healthPct = starved
     ? Math.max(0, group.healthPct - 2.5)
     : Math.min(100, group.healthPct + 0.25);
+  const productUnits =
+    (group.productUnits ?? 0) +
+    head * (update.productUnitsPerHead ?? 0) * productionSufficiency;
+  const manureKg = (group.manureKg ?? 0) + head * (update.manureKgPerHead ?? 0);
+  if (!Number.isFinite(productUnits) || !Number.isFinite(manureKg)) {
+    throw new RangeError('livestock outputs must be finite');
+  }
   return {
     ...group,
     head,
@@ -61,9 +108,8 @@ export function updateLivestock(
     ),
     waterReserveL,
     healthPct,
-    productUnits:
-      (group.productUnits ?? 0) + head * (update.productUnitsPerHead ?? 0),
-    manureKg: (group.manureKg ?? 0) + head * (update.manureKgPerHead ?? 0),
+    productUnits,
+    manureKg,
   };
 }
 

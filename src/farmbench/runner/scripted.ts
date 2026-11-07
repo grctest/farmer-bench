@@ -148,7 +148,10 @@ export async function runScriptedFarmYears(
             `paused crop work order ${order.id} references a missing machine`,
           );
         }
-        if (machineState.condition < 100) {
+        if (
+          machineState.condition < 100 ||
+          machineState.outOfService === true
+        ) {
           const repair = await invoke('repair_machine', {
             machineId: machineState.machineId,
             conditionGain: 20,
@@ -166,6 +169,21 @@ export async function runScriptedFarmYears(
           throw new Error(
             `scripted work-order recovery failed: ${resume.code}`,
           );
+        }
+      }
+      const activeMachine = session.run.state.machinery.machines.find(
+        (item) => item.machineId === machine.machineId,
+      );
+      if (activeMachine === undefined) {
+        throw new TypeError(`scripted machine ${machine.machineId} is missing`);
+      }
+      if (activeMachine.condition <= 0 || activeMachine.outOfService === true) {
+        const repair = await invoke('repair_machine', {
+          machineId: activeMachine.machineId,
+          conditionGain: 20,
+        });
+        if (!repair.ok) {
+          throw new Error(`scripted machine repair failed: ${repair.code}`);
         }
       }
 
@@ -542,7 +560,12 @@ function invokeDirectTool(
     return { ok: false, code: 'PHASE_NOT_ALLOWED' };
   }
   const maxRounds = PHASE_WINDOWS[phase].maxRounds;
-  if (maxRounds > 0 && session.roundsUsed >= maxRounds) {
+  if (
+    maxRounds > 0 &&
+    session.roundsUsed >= maxRounds &&
+    name !== 'end_phase' &&
+    name !== 'end_day'
+  ) {
     return { ok: false, code: 'ROUND_BUDGET_EXHAUSTED' };
   }
   if (name === 'end_day') {

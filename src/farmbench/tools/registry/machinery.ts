@@ -27,7 +27,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'status',
       phase: '*',
       description:
-        'Return machine condition, engine hours, maintenance status, and hours until routine service is due.',
+        'Return machine condition, engine hours, out-of-service status, maintenance status, and hours until routine service is due.',
       invoke: (state) => ({
         state,
         code: 'OK',
@@ -37,6 +37,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             equipmentId: machine.equipmentId ?? null,
             condition: machine.condition,
             engineHours: machine.engineHours,
+            outOfService: machine.outOfService === true,
             hoursUntilService: machineHoursUntilService(machine),
             maintenanceScheduled: machine.maintenanceScheduled === true,
           })),
@@ -320,7 +321,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           machine.condition + conditionGain,
         );
         const conditionGainApplied = repairedCondition - machine.condition;
-        if (conditionGainApplied === 0) {
+        if (conditionGainApplied === 0 && machine.outOfService !== true) {
           return {
             state,
             code: 'MACHINE_AT_FULL_CONDITION',
@@ -334,11 +335,10 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         if (costCents > state.finance.cashCents) {
           return { state, code: 'INSUFFICIENT_CASH', data: { costCents } };
         }
-        const repaired = repairMachine(
-          machine,
-          conditionGainApplied,
-          costCents,
-        ).machine;
+        const repaired = {
+          ...repairMachine(machine, conditionGainApplied, costCents).machine,
+          outOfService: false,
+        };
         const machines = [...state.machinery.machines];
         machines[index] = repaired;
         const posted = applyEffects(state, [
