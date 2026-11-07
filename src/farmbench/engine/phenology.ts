@@ -496,3 +496,43 @@ function seasonQualityIndex(
     sensitivities,
   });
 }
+
+/** Reports the completed fraction of a crop's vernalization requirement. */
+export function vernalizationProgress(
+  chillingHours: number,
+  requiredChillingHours: number,
+): number {
+  if (!Number.isFinite(chillingHours) || chillingHours < 0) {
+    throw new RangeError('chilling hours must be finite and non-negative');
+  }
+  if (!Number.isFinite(requiredChillingHours) || requiredChillingHours <= 0) {
+    throw new RangeError(
+      'vernalization requirement must be finite and positive',
+    );
+  }
+  return Math.max(0, Math.min(1, chillingHours / requiredChillingHours));
+}
+
+/** Reports the photoperiod response factor for a day length. */
+export function photoperiodFactor(
+  dayLengthHours: number,
+  criticalDayLengthHours: number,
+  sensitivity = 1,
+): number {
+  if (!Number.isFinite(dayLengthHours) || dayLengthHours < 0) {
+    throw new RangeError('day length must be finite and non-negative');
+  }
+  if (!Number.isFinite(criticalDayLengthHours) || criticalDayLengthHours <= 0) {
+    throw new RangeError('critical day length must be finite and positive');
+  }
+  if (!Number.isFinite(sensitivity) || sensitivity < 0) {
+    throw new RangeError(
+      'photoperiod sensitivity must be finite and non-negative',
+    );
+  }
+  const ratio = dayLengthHours / criticalDayLengthHours;
+  return Math.max(0, Math.min(1 + sensitivity, ratio));
+}
+
+export const vernalizationFraction = vernalizationProgress;
+export const daylightResponseFactor = photoperiodFactor;

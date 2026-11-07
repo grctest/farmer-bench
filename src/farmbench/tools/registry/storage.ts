@@ -1,5 +1,10 @@
 /** Defines agent tools for grain storage, drying, and inventory handling. */
-import { estimateDrying, safeStorageMoisture } from '../../engine/drying.ts';
+import {
+  dryGrainLot,
+  estimateDrying,
+  safeStorageMoisture,
+} from '../../engine/drying.ts';
+import { post } from '../../engine/ledger.ts';
 import { marketCrop } from '../../engine/markets.ts';
 import {
   storageCapacityAvailable,
@@ -25,6 +30,71 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
         'Estimate grain drying and storage; report crop profiles or refuse unsupported grain calculations.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
+        const action = stringArg(input, 'action') || 'estimate';
+        if (action === 'dry_batch' || action === 'dry') {
+          const lotId = stringArg(input, 'lotId');
+          const lot = state.inventory.find(
+            (candidate) => candidate.id === lotId,
+          );
+          if (lot === undefined) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { lotId, reason: 'inventory lot must exist' },
+            };
+          }
+          const targetMoisturePct = numberArg(input, 'targetMoisturePct', 15);
+          const rateCentsPerBu = numberArg(input, 'rateCentsPerBu', 8);
+          const dried = dryGrainLot(lot, targetMoisturePct, rateCentsPerBu);
+          if (
+            dried.costCents > 0 &&
+            state.finance.cashCents < dried.costCents
+          ) {
+            return {
+              state,
+              code: 'INSUFFICIENT_FUNDS',
+              data: {
+                requiredCents: dried.costCents,
+                availableCents: state.finance.cashCents,
+              },
+            };
+          }
+          const ledger =
+            dried.costCents > 0
+              ? post(state.ledger, state.clock, `Dry grain lot ${lotId}`, [
+                  {
+                    accountId: 'storage',
+                    direction: 'debit',
+                    amountCents: dried.costCents,
+                  },
+                  {
+                    accountId: 'cash',
+                    direction: 'credit',
+                    amountCents: dried.costCents,
+                  },
+                ])
+              : state.ledger;
+          return {
+            state: {
+              ...state,
+              inventory: state.inventory.map((candidate) =>
+                candidate.id === lotId ? dried.lot : candidate,
+              ),
+              finance: {
+                ...state.finance,
+                cashCents: state.finance.cashCents - dried.costCents,
+              },
+              ledger,
+            },
+            code: 'OK',
+            data: {
+              action,
+              lotId,
+              costCents: dried.costCents,
+              ...dried.estimate,
+            },
+          };
+        }
         const bushels = numberArg(input, 'bushels', 0);
         const moisture = numberArg(input, 'moisturePct', 0);
         const cropId = stringArg(input, 'cropId');

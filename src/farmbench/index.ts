@@ -247,6 +247,9 @@ export { creditDecision } from './engine/credit.ts';
 export { applyCropWorkOrderCompletion } from './engine/crop-operations.ts';
 export type { DryingEstimate } from './engine/drying.ts';
 export {
+  dryBatch,
+  dryGrainBatch,
+  dryGrainLot,
   dryingCostCents,
   estimateDrying,
   openAirExposureLossBu,
@@ -274,10 +277,13 @@ export {
   hashEffects,
 } from './engine/effects.ts';
 export {
+  buyerDispositionForMoisture,
   elevatorDryingFeeCents,
+  elevatorMoistureDisposition,
   elevatorScaleShrink,
   elevatorSettlementCents,
   gradeDiscountCents,
+  severeMoistureDisposition,
 } from './engine/elevator.ts';
 export type { GameEvent } from './engine/events.ts';
 export {
@@ -465,8 +471,12 @@ export {
   advanceStandDay,
   createCropStand,
   dailyQualityProduct,
+  daylightResponseFactor,
   gddForDay,
+  photoperiodFactor,
   stageForGdd,
+  vernalizationFraction,
+  vernalizationProgress,
 } from './engine/phenology.ts';
 export type {
   FieldGeometry,
@@ -602,6 +612,18 @@ export type {
   Tenure,
 } from './engine/state/types.ts';
 export {
+  grainHaulLoads,
+  grainQualityDecayBu,
+  haulLoads,
+  moveGrainLot,
+  siloHeatingLossBu,
+  siloHeatingRisk,
+  storageDecayBu as storageLogisticsDecayBu,
+  storageOverflowBu,
+  storageOverflowQuantityBu,
+  transferGrainLot,
+} from './engine/storage-logistics.ts';
+export {
   estimatedTaxDue,
   taxableIncome,
   underpaymentPenalty,
@@ -617,7 +639,18 @@ export { dailyWeather, weatherYear } from './engine/weather.ts';
 export type { YieldPotentialInputs } from './engine/yield.ts';
 export {
   biologicalYield,
+  frostStress,
+  frostStressFactor,
   harvestedYield,
+  heatStress,
+  heatStressFactor,
+  lodgingStress,
+  lodgingStressFactor,
+  nitrogenStress,
+  nitrogenStressFactor,
+  waterloggingStress,
+  waterloggingStressFactor,
+  waterStressFactor,
   yieldPotential,
 } from './engine/yield.ts';
 export type { LogContext, LoggerOptions, StructuredLogger } from './logging.ts';

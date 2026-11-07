@@ -1,4 +1,6 @@
 /** Dispatches agent turns, tools, and simulation phases through the provider protocol. */
+
+import { activeDomains } from '../engine/active-domains.ts';
 import {
   MAX_REFLECTION_ROUNDS,
   PHASE_WINDOWS,
@@ -649,6 +651,24 @@ async function invokeToolInternal(
       session,
       'UNKNOWN_TOOL',
       { name },
+      countRound,
+    );
+    if (callId !== undefined) session.idempotency.set(callId, result);
+    return result;
+  }
+
+  if (
+    tool.prerequisite !== undefined &&
+    !activeDomains(session.run.state).includes(tool.prerequisite)
+  ) {
+    const result = rejectedToolEnvelope(
+      session,
+      'TOOL_NOT_AVAILABLE',
+      {
+        tool: name,
+        prerequisite: tool.prerequisite,
+        activeDomains: activeDomains(session.run.state),
+      },
       countRound,
     );
     if (callId !== undefined) session.idempotency.set(callId, result);

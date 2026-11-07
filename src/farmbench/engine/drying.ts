@@ -1,4 +1,5 @@
 /** Models grain drying, moisture changes, and condition-based wet holding limits. */
+import type { InventoryLotState } from './state/types.ts';
 export interface DryerState {
   readonly capacityBuPerHour: number;
   readonly fuelLitresPerBu: number;
@@ -152,6 +153,87 @@ export function openAirExposureLossBu(
 export const openAirSpoilageBu = openAirExposureLossBu;
 export const openAirLossBu = openAirExposureLossBu;
 export const storageDecayBu = openAirExposureLossBu;
+
+/** Dries a grain lot while conserving dry matter and returns the updated lot. */
+export function dryGrainLot(
+  lot: InventoryLotState,
+  targetMoisturePct: number,
+  rateCentsPerBu = 8,
+): {
+  readonly lot: InventoryLotState;
+  readonly estimate: DryingEstimate;
+  readonly costCents: number;
+} {
+  if (lot.unit !== 'bu') {
+    throw new RangeError('only bushel grain lots can be dried');
+  }
+  const moisturePct =
+    typeof lot.moisturePct === 'number' ? lot.moisturePct : targetMoisturePct;
+  const estimate = estimateDrying(
+    lot.quantity,
+    moisturePct,
+    targetMoisturePct,
+    rateCentsPerBu,
+  );
+  const pricePerBu = lot.quantity > 0 ? lot.valueCents / lot.quantity : 0;
+  const updatedLot: InventoryLotState = {
+    ...lot,
+    quantity: estimate.outputQuantityBu,
+    moisturePct: estimate.targetMoisturePct,
+    valueCents: Math.round(pricePerBu * estimate.outputQuantityBu),
+  };
+  return {
+    lot: updatedLot,
+    estimate,
+    costCents: estimate.dryingCostCents,
+  };
+}
+
+export const dryGrainBatch = dryGrainLot;
+export const dryBatch = dryGrainLot;
+
+/** Estimates the hours needed to dry a grain batch at the configured throughput. */
+export function dryerBatchHours(
+  quantityBu: number,
+  capacityBuPerHour: number,
+): number {
+  if (!Number.isFinite(quantityBu) || quantityBu < 0) {
+    throw new RangeError('grain quantity must be finite and non-negative');
+  }
+  if (!Number.isFinite(capacityBuPerHour) || capacityBuPerHour <= 0) {
+    throw new RangeError('dryer capacity must be finite and positive');
+  }
+  const hours = quantityBu / capacityBuPerHour;
+  if (!Number.isFinite(hours)) {
+    throw new RangeError('dryer batch hours exceed finite range');
+  }
+  return hours;
+}
+
+/** Estimates fuel use for a grain drying batch. */
+export function dryerBatchFuelGallons(
+  quantityBu: number,
+  moisturePointsRemoved: number,
+  gallonsPerBuPerPoint: number,
+): number {
+  if (!Number.isFinite(quantityBu) || quantityBu < 0) {
+    throw new RangeError('grain quantity must be finite and non-negative');
+  }
+  if (!Number.isFinite(moisturePointsRemoved) || moisturePointsRemoved < 0) {
+    throw new RangeError('moisture points must be finite and non-negative');
+  }
+  if (!Number.isFinite(gallonsPerBuPerPoint) || gallonsPerBuPerPoint < 0) {
+    throw new RangeError('fuel rate must be finite and non-negative');
+  }
+  const gallons = quantityBu * moisturePointsRemoved * gallonsPerBuPerPoint;
+  if (!Number.isFinite(gallons)) {
+    throw new RangeError('dryer fuel estimate exceeds finite range');
+  }
+  return gallons;
+}
+
+export const batchDryingHours = dryerBatchHours;
+export const batchDryingFuelGallons = dryerBatchFuelGallons;
 
 /** Rejects percentage values outside the supported range. */
 function assertPercentage(value: number, label: string): void {

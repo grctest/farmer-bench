@@ -29,3 +29,33 @@ export function forceMajeureEligible(
 }
 
 export const isForceMajeureEligible = forceMajeureEligible;
+
+/** Reports whether two programme IDs are known to conflict. */
+export function programStackingConflict(
+  leftProgramId: string,
+  rightProgramId: string,
+): boolean {
+  if (leftProgramId === rightProgramId) return true;
+  const conflicts = new Set([
+    'eqip:crp',
+    'crp:eqip',
+    'arc:plc',
+    'plc:arc',
+  ]);
+  return conflicts.has(`${leftProgramId}:${rightProgramId}`);
+}
+
+/** Checks whether all requested programmes can be stacked. */
+export function programStackingAllowed(
+  programIds: readonly string[],
+): boolean {
+  return programIds.every((left, leftIndex) =>
+    programIds.every((right, rightIndex) =>
+      leftIndex === rightIndex ||
+      !programStackingConflict(left, right),
+    ),
+  );
+}
+
+export const stackingConflict = programStackingConflict;
+export const stackingAllowed = programStackingAllowed;

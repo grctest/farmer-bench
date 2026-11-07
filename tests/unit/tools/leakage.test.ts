@@ -169,6 +169,7 @@ describe('observation leakage', () => {
           severity: 'high',
         },
       ],
+      notices: [],
       completedWorkOrders: [
         {
           id: 'WO-YESTERDAY',

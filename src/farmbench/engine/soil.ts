@@ -232,6 +232,93 @@ export function assertSoilState(soil: SoilState): void {
   }
 }
 
+/** Returns the provisional field capacity for a soil texture. */
+export function fieldCapacityMmForTexture(texture: SoilTexture): number {
+  return CAPACITY[texture];
+}
+
+/** Returns the provisional wilting point for a soil texture. */
+export function wiltingPointMmForTexture(texture: SoilTexture): number {
+  return WILTING[texture];
+}
+
+/** Estimates saturated hydraulic conductivity for a texture and organic matter level. */
+export function hydraulicConductivityMmPerHour(
+  texture: SoilTexture,
+  organicMatterPct = 3,
+): number {
+  const base: Record<SoilTexture, number> = {
+    sand: 120,
+    sandy_loam: 60,
+    loam: 25,
+    silt_loam: 15,
+    clay_loam: 8,
+    clay: 3,
+  };
+  if (!Number.isFinite(organicMatterPct) || organicMatterPct < 0) {
+    throw new RangeError('organic matter must be finite and non-negative');
+  }
+  return base[texture] * (1 + organicMatterPct / 100);
+}
+
+/** Estimates infiltration capacity for a texture and organic matter level. */
+export function infiltrationCapacityMm(
+  texture: SoilTexture,
+  organicMatterPct = 3,
+): number {
+  return hydraulicConductivityMmPerHour(texture, organicMatterPct) * 2;
+}
+
+/** Estimates drainage rate for a texture. */
+export function drainageRateMmPerHour(texture: SoilTexture): number {
+  const base: Record<SoilTexture, number> = {
+    sand: 90,
+    sandy_loam: 45,
+    loam: 20,
+    silt_loam: 12,
+    clay_loam: 6,
+    clay: 2,
+  };
+  return base[texture];
+}
+
+/** Returns the organic-matter water-retention bonus for a texture. */
+export function organicMatterWaterRetentionBonusMm(
+  texture: SoilTexture,
+  organicMatterPct: number,
+): number {
+  if (!Number.isFinite(organicMatterPct) || organicMatterPct < 0) {
+    throw new RangeError('organic matter must be finite and non-negative');
+  }
+  return Math.round(
+    fieldCapacityMmForTexture(texture) * (organicMatterPct / 100) * 0.1,
+  );
+}
+
+/** Reports a compaction factor from bulk density. */
+export function compactionFactor(bulkDensityGcm3: number): number {
+  if (!Number.isFinite(bulkDensityGcm3) || bulkDensityGcm3 <= 0) {
+    throw new RangeError('bulk density must be finite and positive');
+  }
+  return Math.max(0, Math.min(1, 1.6 / bulkDensityGcm3));
+}
+
+/** Returns a trafficability reason for the current soil state. */
+export function soilTrafficabilityReason(soil: SoilState): string {
+  if (soil.waterMm >= soil.fieldCapacityMm * 0.95) return 'saturated';
+  if (soil.temperatureC <= 0) return 'frozen';
+  return 'trafficable';
+}
+
+export const fieldCapacityForTexture = fieldCapacityMmForTexture;
+export const wiltingPointForTexture = wiltingPointMmForTexture;
+export const hydraulicConductivity = hydraulicConductivityMmPerHour;
+export const infiltrationCapacity = infiltrationCapacityMm;
+export const drainageRate = drainageRateMmPerHour;
+export const organicMatterWaterRetentionBonus =
+  organicMatterWaterRetentionBonusMm;
+export const trafficabilityReason = soilTrafficabilityReason;
+
 /** Advances soil water and temperature by one day and reports nutrient losses. */
 export function updateSoilWithFlux(
   soil: SoilState,

@@ -1,0 +1,27 @@
+/** Derives the publicly active enterprise domains from farm state. */
+import type { FarmState } from './state/types.ts';
+
+/** Returns the enterprise domains activated by the current farm state. */
+export function activeDomains(state: FarmState): readonly string[] {
+  const domains = ['farm'];
+  if (state.livestock.length > 0) {
+    domains.push('livestock');
+  }
+  if (state.apiary.length > 0) {
+    domains.push('apiary', 'bees');
+  }
+  if (state.machinery.machines.length > 0) {
+    domains.push('machinery');
+  }
+  if (state.structures.length > 0) {
+    domains.push('storage');
+  }
+  if (
+    state.m7?.compliance?.manureManagementPlan?.initialFiledAt !== undefined
+  ) {
+    domains.push('manure');
+  }
+  return domains;
+}
+
+export const activeEnterpriseDomains = activeDomains;

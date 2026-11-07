@@ -86,6 +86,7 @@ export interface DayResultObservation {
   readonly expensesCents: number;
   readonly netCents: number;
   readonly events: readonly DayEventObservation[];
+  readonly notices: readonly NoticeObservation[];
   readonly completedWorkOrders: readonly {
     readonly id: string;
     readonly operation: WorkOrderState['operation'];
@@ -458,6 +459,18 @@ function previousDayResult(state: FarmState): DayResultObservation | undefined {
       acres: order.acres,
     }))
     .sort(byId);
+  const notices = state.notices
+    .filter((notice) => notice.day === previousDate.day)
+    .map(
+      (notice): NoticeObservation => ({
+        id: notice.id,
+        code: notice.code,
+        message: notice.message,
+        day: notice.day,
+        phase: notice.phase,
+      }),
+    )
+    .sort(byId);
   const financials = buildFinancialReport(state, {
     fromAbsoluteDay: previousAbsoluteDay,
     toAbsoluteDay: previousAbsoluteDay,
@@ -469,6 +482,7 @@ function previousDayResult(state: FarmState): DayResultObservation | undefined {
     expensesCents: financials.expensesCents,
     netCents: financials.netCents,
     events,
+    notices,
     completedWorkOrders,
   };
 }

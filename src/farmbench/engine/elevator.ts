@@ -119,3 +119,30 @@ export function gradeDiscountCents(
 ): number {
   return discountTable[grade] ?? 0;
 }
+
+/** Classifies an elevator's disposition for a delivered grain lot. */
+export function elevatorMoistureDisposition(
+  moisturePct: number,
+  dryingGatePct: number,
+  severeGatePct: number,
+): 'accept' | 'dry' | 'reject' {
+  if (
+    !Number.isFinite(moisturePct) ||
+    moisturePct < 0 ||
+    moisturePct > 100 ||
+    !Number.isFinite(dryingGatePct) ||
+    dryingGatePct < 0 ||
+    dryingGatePct > 100 ||
+    !Number.isFinite(severeGatePct) ||
+    severeGatePct < 0 ||
+    severeGatePct > 100
+  ) {
+    throw new RangeError('elevator moisture values must be between 0 and 100');
+  }
+  if (moisturePct > severeGatePct) return 'reject';
+  if (moisturePct > dryingGatePct) return 'dry';
+  return 'accept';
+}
+
+export const severeMoistureDisposition = elevatorMoistureDisposition;
+export const buyerDispositionForMoisture = elevatorMoistureDisposition;
