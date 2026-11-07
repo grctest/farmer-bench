@@ -2,9 +2,9 @@
 import {
   applyMemoryPatch,
   emptyMemory,
-  type MemoryPatch,
+  parseMemoryPatch,
 } from '../../engine/memory.ts';
-import { asRecord, type OrderedToolDefinition } from '../registry-types.ts';
+import type { OrderedToolDefinition } from '../registry-types.ts';
 
 export const memoryToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -31,19 +31,16 @@ export const memoryToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description: 'Apply a validated memory delta patch.',
       invoke: (state, args) => {
-        const input = asRecord(args);
+        const parsed = parseMemoryPatch(args);
+        if (!parsed.ok) {
+          return {
+            state,
+            code: 'MEMORY_SCHEMA_VIOLATION',
+            data: { field: parsed.field, reason: parsed.reason },
+          };
+        }
         const memory = state.memory ?? emptyMemory();
-        const nextMemory = applyMemoryPatch(memory, {
-          section:
-            typeof input.section === 'string' ? input.section : undefined,
-          value: typeof input.value === 'string' ? input.value : undefined,
-          deleteSection:
-            typeof input.deleteSection === 'string'
-              ? input.deleteSection
-              : undefined,
-          scratchpad:
-            typeof input.scratchpad === 'string' ? input.scratchpad : undefined,
-        } as MemoryPatch);
+        const nextMemory = applyMemoryPatch(memory, parsed.patch);
         return {
           state: { ...state, memory: nextMemory },
           code: 'OK',

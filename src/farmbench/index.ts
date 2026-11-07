@@ -394,12 +394,18 @@ export {
   sellSpotLot,
   stepMarketPrices,
 } from './engine/markets.ts';
-export type { MemoryPage, MemoryPatch, MemoryState } from './engine/memory.ts';
+export type {
+  MemoryPage,
+  MemoryPatch,
+  MemoryPatchParseResult,
+  MemoryState,
+} from './engine/memory.ts';
 export {
   applyMemoryPatch,
   clearScratchpad,
   emptyMemory,
   paginateMemory,
+  parseMemoryPatch,
 } from './engine/memory.ts';
 export {
   coinsurancePayoutCents,

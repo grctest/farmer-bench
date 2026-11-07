@@ -3,6 +3,7 @@ import {
   applyMemoryPatch,
   clearScratchpad,
   emptyMemory,
+  parseMemoryPatch,
 } from '../../../src/farmbench/engine/memory.ts';
 
 describe('memory patches', () => {
@@ -36,5 +37,40 @@ describe('memory patches', () => {
       sections: { plans: 'plant corn' },
       scratchpad: '',
     });
+  });
+
+  test('validates complete, non-conflicting patch operations', () => {
+    expect(
+      parseMemoryPatch({
+        section: 'plans',
+        value: 'plant corn',
+        scratchpad: 'check moisture',
+      }),
+    ).toEqual({
+      ok: true,
+      patch: {
+        section: 'plans',
+        value: 'plant corn',
+        scratchpad: 'check moisture',
+      },
+    });
+    expect(parseMemoryPatch({ scratchpad: '' })).toEqual({
+      ok: true,
+      patch: { scratchpad: '' },
+    });
+    expect(parseMemoryPatch({ section: 'plans' })).toMatchObject({
+      ok: false,
+      field: 'value',
+    });
+    expect(
+      parseMemoryPatch({
+        section: 'plans',
+        value: 'plant corn',
+        deleteSection: 'plans',
+      }),
+    ).toMatchObject({ ok: false, field: 'deleteSection' });
+    expect(
+      parseMemoryPatch({ section: 'plans', value: 'plant corn', typo: true }),
+    ).toMatchObject({ ok: false, field: 'typo' });
   });
 });
