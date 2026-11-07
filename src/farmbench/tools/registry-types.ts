@@ -35,6 +35,7 @@ export const PHASE_CODES: Readonly<Record<string, string>> = {
   afternoon: 'A',
   evening: 'E',
   night: 'N',
+  reflection: 'R',
 };
 
 /** Checks whether a tool's phase declaration includes the current phase. */

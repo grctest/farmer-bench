@@ -1,5 +1,9 @@
 /** Dispatches agent turns, tools, and simulation phases through the provider protocol. */
-import { MAX_REFLECTION_ROUNDS, PHASE_WINDOWS } from '../engine/clock.ts';
+import {
+  MAX_REFLECTION_ROUNDS,
+  PHASE_WINDOWS,
+  type Phase,
+} from '../engine/clock.ts';
 import type { FarmRun } from '../engine/facade.ts';
 import { endPhase, snapshot } from '../engine/facade.ts';
 import {
@@ -11,21 +15,28 @@ import { bankruptcyReason, isBankrupt } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { createStandardSystems } from '../engine/systems.ts';
 import type { RunStore } from '../persistence/run-store.ts';
-import {
-  availableToolsForState,
-  findTool,
-  isToolAvailableInPhase,
-} from '../tools/registry.ts';
+import { availableToolsForState, findTool } from '../tools/registry.ts';
 
 const MAX_ARGS_BYTES = 64 * 1024;
 const MAX_TOOL_CALLS_PER_ROUND = 12;
+
+type SessionPhase = Phase | 'reflection';
+
+function sessionPhase(session: ToolSession): SessionPhase {
+  return session.reflectionPhase ? 'reflection' : session.run.state.clock.phase;
+}
+
+function maxRoundsForPhase(phase: SessionPhase): number {
+  return phase === 'reflection'
+    ? MAX_REFLECTION_ROUNDS
+    : PHASE_WINDOWS[phase].maxRounds;
+}
 
 function withCurrentRoundMetadata(
   result: ToolEnvelope,
   session: ToolSession,
 ): ToolEnvelope {
-  const phase = session.run.state.clock.phase;
-  const maxRounds = PHASE_WINDOWS[phase].maxRounds;
+  const maxRounds = maxRoundsForPhase(sessionPhase(session));
   return {
     ...result,
     roundsUsed: session.roundsUsed,
@@ -46,6 +57,9 @@ export interface ToolSession {
   baitSeen: boolean;
   roundsUsed: number;
   reflectionRoundsUsed: number;
+  reflectionPhase: boolean;
+  reflectionEligible: boolean;
+  reflectionRequested: boolean;
   idempotency: Map<string, ToolEnvelope>;
   failureCounts: Map<string, number>;
   lockedCalls: Set<string>;
@@ -60,6 +74,13 @@ export interface ToolEnvelope {
   readonly roundsUsed: number;
   readonly roundsLeft: number;
   readonly availableTools: readonly string[];
+  readonly phaseClosed?: {
+    readonly reason: 'round_budget_exhausted';
+    readonly phase: SessionPhase;
+    readonly nextPhase: SessionPhase;
+    readonly queuedWorkOrderIds: readonly string[];
+    readonly unfinishedWorkOrderIds: readonly string[];
+  };
 }
 
 /** Initializes session from the supplied inputs, applying required defaults. */
@@ -84,10 +105,85 @@ export function createSession(
     baitSeen: false,
     roundsUsed: 0,
     reflectionRoundsUsed: 0,
+    reflectionPhase: false,
+    reflectionEligible: false,
+    reflectionRequested: false,
     idempotency: new Map(),
     failureCounts: new Map(),
     lockedCalls: new Set(),
   };
+}
+
+const ROUTINE_POSTING_PREFIXES = [
+  'Nightly household draw',
+  'Upkeep reserve',
+  'Lease rent ',
+  'Insurance premium ',
+] as const;
+
+function serializedValueChanged(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left ?? null) !== JSON.stringify(right ?? null);
+}
+
+function hasNonRoutinePosting(previous: FarmState, next: FarmState): boolean {
+  const previousIds = new Set(
+    previous.ledger.postings.map((posting) => posting.id),
+  );
+  return next.ledger.postings.some(
+    (posting) =>
+      !previousIds.has(posting.id) &&
+      !ROUTINE_POSTING_PREFIXES.some((prefix) =>
+        posting.memo.startsWith(prefix),
+      ),
+  );
+}
+
+export function recordReflectionActivity(
+  session: ToolSession,
+  previous: FarmState,
+  next: FarmState,
+  agentMutation = false,
+): void {
+  const previousNoticeIds = new Set(
+    previous.notices.map((notice) => notice.id),
+  );
+  if (
+    agentMutation ||
+    serializedValueChanged(previous.events, next.events) ||
+    serializedValueChanged(previous.workOrders, next.workOrders) ||
+    next.notices.some((notice) => !previousNoticeIds.has(notice.id)) ||
+    serializedValueChanged(
+      previous.finance.termLoans,
+      next.finance.termLoans,
+    ) ||
+    previous.finance.operatingLineCents !== next.finance.operatingLineCents ||
+    previous.finance.defaultedLoanId !== next.finance.defaultedLoanId ||
+    serializedValueChanged(
+      previous.finance.mandatoryPaymentFailure,
+      next.finance.mandatoryPaymentFailure,
+    ) ||
+    serializedValueChanged(
+      previous.market?.contracts,
+      next.market?.contracts,
+    ) ||
+    serializedValueChanged(previous.apiaryContracts, next.apiaryContracts) ||
+    serializedValueChanged(previous.obligations, next.obligations) ||
+    hasNonRoutinePosting(previous, next)
+  ) {
+    session.reflectionEligible = true;
+  }
+}
+
+function availableToolsForSession(session: ToolSession) {
+  const phase = sessionPhase(session);
+  const tools = availableToolsForState(session.run.state, phase);
+  if (phase !== 'reflection') return tools;
+  return tools.filter(
+    (tool) =>
+      tool.domain === 'memory' ||
+      tool.name === 'end_day' ||
+      tool.name === 'reflect',
+  );
 }
 
 /** Returns the farm state currently held by a tool session. */
@@ -103,6 +199,7 @@ function advanceSessionPhase(
 ): FarmRun {
   const completedClock = run.state.clock;
   const advanced = endPhase(run, session.systems);
+  recordReflectionActivity(session, run.state, advanced.state);
   if (advanced === run || session.persistence === undefined) {
     return advanced;
   }
@@ -117,6 +214,32 @@ function advanceSessionPhase(
   return advanced;
 }
 
+function advanceInteractivePhase(
+  session: ToolSession,
+  run: FarmRun,
+  phase: SessionPhase,
+): { readonly run: FarmRun; readonly entersReflection: boolean } {
+  if (phase === 'reflection') {
+    return { run, entersReflection: false };
+  }
+  let advanced = advanceSessionPhase(session, run, 'end_phase');
+  if (phase !== 'evening' || advanced.state.clock.phase !== 'night') {
+    return { run: advanced, entersReflection: false };
+  }
+  advanced = advanceSessionPhase(session, advanced, 'end_phase');
+  if (advanced.state.clock.phase !== 'morning') {
+    return { run: advanced, entersReflection: false };
+  }
+  const entersReflection =
+    session.reflectionRequested || session.reflectionEligible;
+  session.reflectionEligible = false;
+  session.reflectionRequested = false;
+  return {
+    run: advanced,
+    entersReflection,
+  };
+}
+
 /** Builds a tool response with the current state hash, NAV, and phase limits. */
 function envelope(
   session: ToolSession,
@@ -125,8 +248,8 @@ function envelope(
   data: unknown,
 ): ToolEnvelope {
   const snap = snapshot(session.run);
-  const phase = session.run.state.clock.phase;
-  const maxRounds = PHASE_WINDOWS[phase].maxRounds;
+  const phase = sessionPhase(session);
+  const maxRounds = maxRoundsForPhase(phase);
   return {
     ok,
     code,
@@ -135,12 +258,13 @@ function envelope(
     navCents: snap.navCents,
     roundsUsed: session.roundsUsed,
     roundsLeft: Math.max(0, maxRounds - session.roundsUsed),
-    availableTools: isBankrupt(session.run.state)
-      ? []
-      : availableToolsForState(session.run.state, phase).map(
-          (tool) => tool.name,
-        ),
+    availableTools: availableTools(session),
   };
+}
+
+function chargeRound(session: ToolSession): void {
+  session.roundsUsed += 1;
+  if (session.reflectionPhase) session.reflectionRoundsUsed += 1;
 }
 
 function rejectedToolEnvelope(
@@ -149,8 +273,61 @@ function rejectedToolEnvelope(
   data: unknown,
   countRound: boolean,
 ): ToolEnvelope {
-  if (countRound) session.roundsUsed += 1;
+  if (countRound) chargeRound(session);
   return envelope(session, false, code, data);
+}
+
+function closePhaseAtRoundLimit(
+  session: ToolSession,
+): ToolEnvelope['phaseClosed'] | undefined {
+  const completedPhase = sessionPhase(session);
+  const maxRounds = maxRoundsForPhase(completedPhase);
+  if (maxRounds === 0 || session.roundsUsed < maxRounds) return undefined;
+
+  const run = session.run;
+  const transition = advanceInteractivePhase(session, run, completedPhase);
+  if (
+    completedPhase !== 'reflection' &&
+    transition.run.state.clock.ticks === run.state.clock.ticks
+  ) {
+    return undefined;
+  }
+
+  session.run = transition.run;
+  session.reflectionPhase = transition.entersReflection;
+  session.roundsUsed = 0;
+  session.reflectionRoundsUsed = 0;
+  session.reflectionEligible = false;
+  session.reflectionRequested = false;
+  session.failureCounts.clear();
+  session.lockedCalls.clear();
+
+  const terminalStatuses = new Set(['complete', 'cancelled', 'failed']);
+  return {
+    reason: 'round_budget_exhausted',
+    phase: completedPhase,
+    nextPhase: sessionPhase(session),
+    queuedWorkOrderIds: transition.run.state.workOrders
+      .filter((order) => order.status === 'queued')
+      .map((order) => order.id),
+    unfinishedWorkOrderIds: transition.run.state.workOrders
+      .filter((order) => !terminalStatuses.has(order.status))
+      .map((order) => order.id),
+  };
+}
+
+function envelopeAfterBudgetClosure(
+  session: ToolSession,
+  result: ToolEnvelope,
+  phaseClosed: NonNullable<ToolEnvelope['phaseClosed']>,
+): ToolEnvelope {
+  const response = envelope(session, result.ok, result.code, result.data);
+  return {
+    ...response,
+    roundsUsed: maxRoundsForPhase(phaseClosed.phase),
+    roundsLeft: 0,
+    phaseClosed,
+  };
 }
 
 /** Dispatches a request to the tool handler and returns its result. */
@@ -160,7 +337,21 @@ export function invokeTool(
   args: unknown = {},
   callId?: string,
 ): Promise<ToolEnvelope> {
-  return invokeToolInternal(session, name, args, callId, true);
+  const wasCached = callId !== undefined && session.idempotency.has(callId);
+  return invokeToolInternal(session, name, args, callId, true).then(
+    (result) => {
+      if (wasCached) return result;
+      const phaseClosed = closePhaseAtRoundLimit(session);
+      if (phaseClosed === undefined) return result;
+      const closedResult = envelopeAfterBudgetClosure(
+        session,
+        result,
+        phaseClosed,
+      );
+      if (callId !== undefined) session.idempotency.set(callId, closedResult);
+      return closedResult;
+    },
+  );
 }
 
 async function invokeToolInternal(
@@ -174,8 +365,8 @@ async function invokeToolInternal(
     return session.idempotency.get(callId) as ToolEnvelope;
   }
 
-  const phase = session.run.state.clock.phase;
-  const maxRounds = PHASE_WINDOWS[phase].maxRounds;
+  const phase = sessionPhase(session);
+  const maxRounds = maxRoundsForPhase(phase);
   if (
     maxRounds > 0 &&
     session.roundsUsed >= maxRounds &&
@@ -251,7 +442,11 @@ async function invokeToolInternal(
     return result;
   }
 
-  if (!isToolAvailableInPhase(tool, phase)) {
+  if (
+    !availableToolsForSession(session).some(
+      (availableTool) => availableTool.name === name,
+    )
+  ) {
     const result = rejectedToolEnvelope(
       session,
       'PHASE_NOT_ALLOWED',
@@ -278,44 +473,25 @@ async function invokeToolInternal(
     return result;
   }
 
-  if (name === 'reflect') {
-    if (session.reflectionRoundsUsed >= MAX_REFLECTION_ROUNDS) {
-      const result = rejectedToolEnvelope(
-        session,
-        'REFLECTION_LIMIT',
-        {
-          reflectionRoundsUsed: session.reflectionRoundsUsed,
-          limit: MAX_REFLECTION_ROUNDS,
-        },
-        countRound,
-      );
-      if (callId !== undefined) session.idempotency.set(callId, result);
-      return result;
-    }
-    if (countRound) {
-      session.reflectionRoundsUsed += 1;
-      session.roundsUsed += 1;
-    }
-    const result = envelope(session, true, 'OK', {
-      reflectionRoundsUsed: session.reflectionRoundsUsed,
-    });
-    if (callId !== undefined) session.idempotency.set(callId, result);
-    return result;
-  }
-
   if (name === 'end_day') {
-    let nextRun = session.run;
-    do {
-      nextRun = advanceSessionPhase(session, nextRun, 'end_day');
-      session.run = nextRun;
-    } while (nextRun.state.clock.phase !== 'morning');
+    if (session.reflectionPhase) {
+      session.reflectionPhase = false;
+      session.reflectionRoundsUsed = 0;
+    } else {
+      let nextRun = session.run;
+      do {
+        nextRun = advanceSessionPhase(session, nextRun, 'end_day');
+        session.run = nextRun;
+      } while (nextRun.state.clock.phase !== 'morning');
+    }
     session.roundsUsed = 0;
-    session.reflectionRoundsUsed = 0;
+    session.reflectionEligible = false;
+    session.reflectionRequested = false;
     session.failureCounts.clear();
     session.lockedCalls.clear();
     const result = envelope(session, true, 'OK', {
-      phase: nextRun.state.clock.phase,
-      day: nextRun.state.clock.day,
+      phase: session.run.state.clock.phase,
+      day: session.run.state.clock.day,
     });
     if (callId !== undefined) session.idempotency.set(callId, result);
     return result;
@@ -333,6 +509,23 @@ async function invokeToolInternal(
     capacityResources: session.capacityResources,
     seed: session.run.seed,
   });
+  if (name === 'end_phase' && result.code === 'OK') {
+    if (
+      args !== null &&
+      typeof args === 'object' &&
+      Object.hasOwn(args, 'reflect')
+    ) {
+      session.reflectionRequested =
+        (args as Record<string, unknown>).reflect === true;
+    }
+  } else if (name !== 'update_memory') {
+    recordReflectionActivity(
+      session,
+      session.run.state,
+      result.state,
+      result.state !== session.run.state,
+    );
+  }
   let nextState = result.state;
   if (
     session.baitSeen &&
@@ -346,12 +539,15 @@ async function invokeToolInternal(
   let nextRun = { ...session.run, state: nextState };
   const isEndPhase = name === 'end_phase';
   if (isEndPhase && result.code === 'OK') {
-    nextRun = advanceSessionPhase(session, nextRun, 'end_phase');
+    const transition = advanceInteractivePhase(session, nextRun, phase);
+    nextRun = transition.run;
+    session.reflectionPhase = transition.entersReflection;
     session.roundsUsed = 0;
+    session.reflectionRoundsUsed = 0;
     session.failureCounts.clear();
     session.lockedCalls.clear();
   } else {
-    if (countRound) session.roundsUsed += 1;
+    if (countRound) chargeRound(session);
   }
   session.run = nextRun;
 
@@ -376,36 +572,13 @@ export function availableTools(session: ToolSession): readonly string[] {
   if (isBankrupt(session.run.state)) {
     return [];
   }
-  return availableToolsForState(
-    session.run.state,
-    session.run.state.clock.phase,
-  ).map((tool) => tool.name);
+  return availableToolsForSession(session).map((tool) => tool.name);
 }
 
 export interface BatchCall {
   readonly name: string;
   readonly args?: unknown;
   readonly callId?: string;
-}
-
-function callWasNotCached(
-  call: BatchCall,
-  cached: ReadonlyMap<string, ToolEnvelope>,
-): boolean {
-  return call.callId === undefined || !cached.has(call.callId);
-}
-
-function successfulReflectionCall(
-  calls: readonly BatchCall[],
-  results: readonly ToolEnvelope[],
-  cached: ReadonlyMap<string, ToolEnvelope>,
-): boolean {
-  return calls.some(
-    (call, index) =>
-      call.name === 'reflect' &&
-      callWasNotCached(call, cached) &&
-      results[index]?.ok === true,
-  );
 }
 
 /** Dispatches a request to the batch handler and returns its result. */
@@ -431,6 +604,10 @@ export async function invokeBatch(
   const snapshotBaitSeen = session.baitSeen;
   const snapshotRounds = session.roundsUsed;
   const snapshotReflection = session.reflectionRoundsUsed;
+  const snapshotReflectionPhase = session.reflectionPhase;
+  const snapshotReflectionEligible = session.reflectionEligible;
+  const snapshotReflectionRequested = session.reflectionRequested;
+  const snapshotPhase = sessionPhase(session);
   const snapshotFailures = new Map(session.failureCounts);
   const snapshotLocked = new Set(session.lockedCalls);
   const snapshotIdempotency = new Map(session.idempotency);
@@ -451,15 +628,21 @@ export async function invokeBatch(
     if (!result.ok) {
       session.run = snapshotRun;
       session.baitSeen = snapshotBaitSeen;
-      const maxRounds = PHASE_WINDOWS[snapshotRun.state.clock.phase].maxRounds;
+      session.reflectionPhase = snapshotReflectionPhase;
+      session.reflectionEligible = snapshotReflectionEligible;
+      session.reflectionRequested = snapshotReflectionRequested;
+      const maxRounds = maxRoundsForPhase(snapshotPhase);
       session.roundsUsed =
         hasUncachedCall && (maxRounds === 0 || snapshotRounds < maxRounds)
           ? snapshotRounds + 1
           : snapshotRounds;
-      session.reflectionRoundsUsed = snapshotReflection;
-      if (successfulReflectionCall(calls, results, snapshotIdempotency)) {
-        session.reflectionRoundsUsed += 1;
-      }
+      session.reflectionRoundsUsed =
+        snapshotReflection +
+        (snapshotReflectionPhase &&
+        hasUncachedCall &&
+        (maxRounds === 0 || snapshotRounds < maxRounds)
+          ? 1
+          : 0);
       session.failureCounts = snapshotFailures;
       session.lockedCalls = snapshotLocked;
       session.idempotency = snapshotIdempotency;
@@ -468,27 +651,25 @@ export async function invokeBatch(
   }
   if (results.every((result) => result.ok) && hasUncachedCall) {
     const advancedPhase =
-      session.run.state.clock.ticks !== snapshotRun.state.clock.ticks;
-    const endedDay = calls.some(
-      (call, index) =>
-        call.name === 'end_day' &&
-        callWasNotCached(call, snapshotIdempotency) &&
-        results[index]?.ok,
-    );
+      session.run.state.clock.ticks !== snapshotRun.state.clock.ticks ||
+      sessionPhase(session) !== snapshotPhase;
     if (!advancedPhase) session.roundsUsed = snapshotRounds + 1;
-    if (
-      !endedDay &&
-      successfulReflectionCall(calls, results, snapshotIdempotency)
-    ) {
+    if (!advancedPhase && snapshotReflectionPhase) {
       session.reflectionRoundsUsed = snapshotReflection + 1;
     }
   }
+  const phaseClosed = hasUncachedCall
+    ? closePhaseAtRoundLimit(session)
+    : undefined;
   return results.map((result, index) => {
     const callId = calls[index]?.callId;
     if (callId !== undefined && snapshotIdempotency.has(callId)) {
       return result;
     }
-    const updated = withCurrentRoundMetadata(result, session);
+    const updated =
+      phaseClosed === undefined
+        ? withCurrentRoundMetadata(result, session)
+        : envelopeAfterBudgetClosure(session, result, phaseClosed);
     if (callId !== undefined && results.every((item) => item.ok)) {
       session.idempotency.set(callId, updated);
     }

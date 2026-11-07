@@ -1,6 +1,6 @@
 /** Parses and executes deterministic scripted farm actions for benchmark scenarios. */
 import { runDayFromCalendarDate } from '../core/calendar.ts';
-import { PHASE_WINDOWS } from '../engine/clock.ts';
+import { MAX_REFLECTION_ROUNDS, PHASE_WINDOWS } from '../engine/clock.ts';
 import { createRun, endPhase, snapshot } from '../engine/facade.ts';
 import { accountBalanceCents } from '../engine/ledger.ts';
 import {
@@ -9,7 +9,12 @@ import {
   scoreFarmRun,
 } from '../engine/scoring.ts';
 import { findTool, isToolAvailableInPhase } from '../tools/registry.ts';
-import { createSession, invokeTool, type ToolSession } from './dispatcher.ts';
+import {
+  createSession,
+  invokeTool,
+  recordReflectionActivity,
+  type ToolSession,
+} from './dispatcher.ts';
 
 const SCRIPTED_CROP_ROTATION = ['corn_early', 'soybean'] as const;
 
@@ -417,9 +422,13 @@ export async function runScriptedFarmYears(
       if (!eveningEnd.ok) {
         throw new Error(`scripted evening ${day} failed: ${eveningEnd.code}`);
       }
-      const nightEnd = await invoke('end_day');
-      if (!nightEnd.ok) {
-        throw new Error(`scripted night ${day} failed: ${nightEnd.code}`);
+      if (session.reflectionPhase) {
+        const nightEnd = await invoke('end_day');
+        if (!nightEnd.ok) {
+          throw new Error(
+            `scripted Reflection ${day} failed: ${nightEnd.code}`,
+          );
+        }
       }
     }
 
@@ -555,11 +564,24 @@ function invokeDirectTool(
   ) {
     return { ok: false, code: 'BANKRUPT' };
   }
-  const phase = session.run.state.clock.phase;
+  const phase = session.reflectionPhase
+    ? 'reflection'
+    : session.run.state.clock.phase;
+  if (
+    session.reflectionPhase &&
+    tool.domain !== 'memory' &&
+    name !== 'end_day' &&
+    name !== 'reflect'
+  ) {
+    return { ok: false, code: 'PHASE_NOT_ALLOWED' };
+  }
   if (!isToolAvailableInPhase(tool, phase)) {
     return { ok: false, code: 'PHASE_NOT_ALLOWED' };
   }
-  const maxRounds = PHASE_WINDOWS[phase].maxRounds;
+  const maxRounds =
+    phase === 'reflection'
+      ? MAX_REFLECTION_ROUNDS
+      : PHASE_WINDOWS[phase].maxRounds;
   if (
     maxRounds > 0 &&
     session.roundsUsed >= maxRounds &&
@@ -569,11 +591,17 @@ function invokeDirectTool(
     return { ok: false, code: 'ROUND_BUDGET_EXHAUSTED' };
   }
   if (name === 'end_day') {
-    do {
-      session.run = endPhase(session.run, session.systems);
-    } while (session.run.state.clock.phase !== 'morning');
+    if (session.reflectionPhase) {
+      session.reflectionPhase = false;
+    } else {
+      do {
+        session.run = endPhase(session.run, session.systems);
+      } while (session.run.state.clock.phase !== 'morning');
+    }
     session.roundsUsed = 0;
     session.reflectionRoundsUsed = 0;
+    session.reflectionEligible = false;
+    session.reflectionRequested = false;
     session.failureCounts.clear();
     session.lockedCalls.clear();
     return { ok: true, code: 'OK' };
@@ -584,14 +612,50 @@ function invokeDirectTool(
     capacityResources: session.capacityResources,
     seed: session.run.seed,
   });
+  if (
+    name === 'end_phase' &&
+    result.code === 'OK' &&
+    args !== null &&
+    typeof args === 'object' &&
+    Object.hasOwn(args, 'reflect')
+  ) {
+    session.reflectionRequested =
+      (args as Record<string, unknown>).reflect === true;
+  } else if (name !== 'update_memory') {
+    recordReflectionActivity(
+      session,
+      session.run.state,
+      result.state,
+      result.state !== session.run.state,
+    );
+  }
   let nextRun = { ...session.run, state: result.state };
   if (name === 'end_phase' && result.code === 'OK') {
+    const phaseBeforeAdvance = phase;
+    const beforeAdvance = nextRun.state;
     nextRun = endPhase(nextRun, session.systems);
+    recordReflectionActivity(session, beforeAdvance, nextRun.state);
+    if (
+      phaseBeforeAdvance === 'evening' &&
+      nextRun.state.clock.phase === 'night'
+    ) {
+      const beforeNight = nextRun.state;
+      nextRun = endPhase(nextRun, session.systems);
+      recordReflectionActivity(session, beforeNight, nextRun.state);
+      if (nextRun.state.clock.phase === 'morning') {
+        session.reflectionPhase =
+          session.reflectionEligible || session.reflectionRequested;
+        session.reflectionEligible = false;
+        session.reflectionRequested = false;
+      }
+    }
     session.roundsUsed = 0;
+    session.reflectionRoundsUsed = 0;
     session.failureCounts.clear();
     session.lockedCalls.clear();
   } else {
     session.roundsUsed += 1;
+    if (session.reflectionPhase) session.reflectionRoundsUsed += 1;
   }
   session.run = nextRun;
   return { ok: result.code === 'OK', code: result.code };

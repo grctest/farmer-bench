@@ -24,11 +24,104 @@ describe('reflection and day end', () => {
   test('reflect is limited to three rounds', async () => {
     const run = await createRun({ seed: 'reflect-test' });
     const session = createSession(run);
+    await invokeTool(session, 'end_phase');
+    await invokeTool(session, 'end_phase');
+    await invokeTool(session, 'end_phase', { reflect: true });
+    expect(session.reflectionPhase).toBe(true);
+
     await invokeTool(session, 'reflect');
     await invokeTool(session, 'reflect');
-    await invokeTool(session, 'reflect');
+    const third = await invokeTool(session, 'reflect');
+    expect(third.phaseClosed).toMatchObject({
+      reason: 'round_budget_exhausted',
+      phase: 'reflection',
+      nextPhase: 'morning',
+    });
     const fourth = await invokeTool(session, 'reflect');
-    expect(fourth.code).toBe('REFLECTION_LIMIT');
+    expect(fourth.code).toBe('PHASE_NOT_ALLOWED');
+  });
+
+  test('Reflection opens after Night with memory tools and closes without another tick', async () => {
+    const run = await createRun({ seed: 'reflection-window-test' });
+    const session = createSession(run);
+    const morningMemory = await invokeTool(session, 'get_memory');
+    expect(morningMemory.availableTools).toContain('update_memory');
+    await invokeTool(session, 'end_phase');
+    await invokeTool(session, 'end_phase');
+    await invokeTool(session, 'end_phase', { reflect: true });
+
+    expect(session.reflectionPhase).toBe(true);
+    expect(session.run.state.clock.phase).toBe('morning');
+    expect(session.run.state.clock.day).toBe(2);
+    const memoryBatch = await invokeBatch(session, [
+      { name: 'get_memory' },
+      { name: 'get_memory' },
+    ]);
+    const memory = memoryBatch[0];
+    if (memory === undefined) {
+      throw new Error('Reflection memory call returned no result');
+    }
+    expect(memory.code).toBe('OK');
+    expect(memory.roundsUsed).toBe(1);
+    expect(memory.roundsLeft).toBe(2);
+    expect(session.reflectionRoundsUsed).toBe(1);
+    expect(memory.availableTools).toContain('update_memory');
+    expect(memory.availableTools).toContain('end_day');
+    expect(memory.availableTools).toContain('reflect');
+    expect(memory.availableTools).not.toContain('get_observation');
+
+    const ticks = session.run.state.clock.ticks;
+    const ended = await invokeTool(session, 'end_day');
+    expect(ended.code).toBe('OK');
+    expect(session.run.state.clock.ticks).toBe(ticks);
+    expect(session.reflectionPhase).toBe(false);
+  });
+
+  test('quiet days skip Reflection unless explicitly requested', async () => {
+    const quietRun = await createRun({ seed: 'quiet-reflection-test' });
+    const quietSession = createSession(quietRun);
+    quietSession.systems = [];
+    const invalidReflect = await invokeTool(quietSession, 'end_phase', {
+      reflect: 'yes',
+    });
+    expect(invalidReflect.code).toBe('VALIDATION_ERROR');
+    await invokeTool(quietSession, 'end_phase');
+    await invokeTool(quietSession, 'end_phase');
+    const quietClose = await invokeTool(quietSession, 'end_phase');
+    expect(quietSession.reflectionPhase).toBe(false);
+    expect(quietClose.availableTools).toContain('update_memory');
+
+    const requestedRun = await createRun({ seed: 'requested-reflection-test' });
+    const requestedSession = createSession(requestedRun);
+    requestedSession.systems = [];
+    await invokeTool(requestedSession, 'end_phase', { reflect: true });
+    await invokeTool(requestedSession, 'end_phase');
+    await invokeTool(requestedSession, 'end_phase');
+    expect(requestedSession.reflectionPhase).toBe(true);
+  });
+
+  test('evening budget exhaustion opens Reflection after Night', async () => {
+    const run = await createRun({ seed: 'evening-budget-test' });
+    const session = createSession(run);
+    await invokeTool(session, 'end_phase');
+    await invokeTool(session, 'end_phase');
+    const proposed = await invokeTool(session, 'start_work_order', {
+      fieldId: 'F-001',
+      operation: 'till',
+    });
+    expect(proposed.code).toBe('OK');
+    for (let round = 0; round < 2; round += 1) {
+      await invokeTool(session, 'get_observation');
+    }
+
+    const exhausted = await invokeTool(session, 'get_observation');
+    expect(exhausted.phaseClosed).toMatchObject({
+      phase: 'evening',
+      nextPhase: 'reflection',
+    });
+    expect(session.reflectionPhase).toBe(true);
+    expect(session.run.state.clock.phase).toBe('morning');
+    expect(session.run.state.clock.day).toBe(2);
   });
 
   test('end_day advances to next morning', async () => {
@@ -40,7 +133,7 @@ describe('reflection and day end', () => {
     expect(session.run.state.clock.day).toBe(2);
   });
 
-  test('phase budget counts a tool batch as one round and allows phase closure', async () => {
+  test('phase budget counts a tool batch as one round and closes on exhaustion', async () => {
     const run = await createRun({ seed: 'round-budget-test' });
     const session = createSession(run);
     for (let round = 0; round < 4; round += 1) {
@@ -56,11 +149,38 @@ describe('reflection and day end', () => {
     expect(batch.every((result) => result.code === 'OK')).toBe(true);
     expect(batch[0]?.roundsUsed).toBe(5);
     expect(batch[0]?.roundsLeft).toBe(0);
-    expect(session.roundsUsed).toBe(5);
-    expect((await invokeTool(session, 'get_observation')).code).toBe(
-      'ROUND_BUDGET_EXHAUSTED',
-    );
-    expect((await invokeTool(session, 'end_phase')).code).toBe('OK');
+    expect(batch[0]?.phaseClosed).toMatchObject({
+      reason: 'round_budget_exhausted',
+      phase: 'morning',
+      nextPhase: 'afternoon',
+      queuedWorkOrderIds: [],
+    });
+    expect(session.run.state.clock.phase).toBe('afternoon');
+    expect(session.roundsUsed).toBe(0);
+    expect((await invokeTool(session, 'get_observation')).code).toBe('OK');
+  });
+
+  test('a rejected final-round call closes the phase and reports unfinished work', async () => {
+    const run = await createRun({ seed: 'round-budget-failure-test' });
+    const session = createSession(run);
+    const proposed = await invokeTool(session, 'start_work_order', {
+      fieldId: 'F-001',
+      operation: 'till',
+    });
+    expect(proposed.code).toBe('OK');
+    for (let round = 0; round < 3; round += 1) {
+      await invokeTool(session, 'get_observation');
+    }
+
+    const result = await invokeTool(session, 'does_not_exist');
+
+    expect(result.code).toBe('UNKNOWN_TOOL');
+    expect(result.phaseClosed).toMatchObject({
+      reason: 'round_budget_exhausted',
+      phase: 'morning',
+      nextPhase: 'afternoon',
+    });
+    expect(result.phaseClosed?.unfinishedWorkOrderIds).toContain('WO-001');
     expect(session.run.state.clock.phase).toBe('afternoon');
     expect(session.roundsUsed).toBe(0);
   });

@@ -9,12 +9,29 @@ export const clockToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'clock',
       action: 'end_phase',
       phase: '*',
-      description: 'End the current phase and advance the simulation clock.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: { phase: state.clock.phase, day: state.clock.day },
-      }),
+      description:
+        'End the current phase and advance the simulation clock; reflect=true requests a Reflection window.',
+      invoke: (state, args) => {
+        const input =
+          args !== null && typeof args === 'object'
+            ? (args as Record<string, unknown>)
+            : {};
+        if (
+          Object.hasOwn(input, 'reflect') &&
+          typeof input.reflect !== 'boolean'
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'reflect', expected: 'boolean' },
+          };
+        }
+        return {
+          state,
+          code: 'OK',
+          data: { phase: state.clock.phase, day: state.clock.day },
+        };
+      },
     },
   },
   {
@@ -38,7 +55,7 @@ export const clockToolEntries: readonly OrderedToolDefinition[] = [
       name: 'reflect',
       domain: 'clock',
       action: 'reflect',
-      phase: '*',
+      phase: 'R',
       description: 'Consume one reflection round.',
       invoke: (state) => ({ state, code: 'OK', data: { reflection: true } }),
     },

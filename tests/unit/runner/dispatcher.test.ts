@@ -186,9 +186,8 @@ describe('tool dispatcher', () => {
       spillId: spill.id,
     });
     expect(contained.code).toBe('OK');
-    expect(session.run.state.m7?.waste?.spills?.[0]?.containedAt).toEqual(
-      session.run.state.clock,
-    );
+    const containedAt = session.run.state.m7?.waste?.spills?.[0]?.containedAt;
+    expect(containedAt).toEqual(session.run.state.clock);
 
     const duplicate = await invokeTool(session, 'contain_spill', {
       spillId: spill.id,
@@ -200,7 +199,7 @@ describe('tool dispatcher', () => {
     });
     expect(collection.code).toBe('OK');
     expect(session.run.state.m7?.waste?.spills?.[0]?.containedAt).toEqual(
-      session.run.state.clock,
+      containedAt,
     );
   });
 
@@ -1139,7 +1138,8 @@ describe('tool dispatcher', () => {
 
     const ended = await invokeTool(session, 'end_phase');
     expect(ended.code).toBe('OK');
-    expect(session.run.state.clock.phase).toBe('night');
+    expect(session.run.state.clock.phase).toBe('morning');
+    expect(session.reflectionPhase).toBe(true);
     expect(
       session.run.state.machinery.machines.find(
         (candidate) => candidate.machineId === machine.machineId,

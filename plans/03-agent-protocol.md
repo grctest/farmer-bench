@@ -82,7 +82,7 @@ System prompt + compact current-state briefing + relevant alerts/recent changes
 ```
 
 - Every phase skippable (`end_phase` first call); a fully quiet day costs ≈ 2–3 rounds (§2.1–2.2). Round caps and their rationale are in §5.
-- **Phase-locked tools** are rare (memory writes = Reflection only; memory reads are available in any interactive phase; `sell_spot` executes at the Evening close — placement allowed only in Evening to keep one settlement event per day). Everything else is condition-gated, not calendar-gated.
+- **Phase-locked tools** are rare. Memory reads and `update_memory` are available in every interactive phase (§2.2); the post-Night Reflection window exposes only memory tools, `reflect`, and `end_day`. `sell_spot` executes at the Evening close — placement is allowed only in Evening to keep one settlement event per day. Everything else is condition-gated, not calendar-gated.
 - **Inference response and interruption policy.** FarmBench sets no fixed wall-clock deadline and does not automatically retry inference. A valid `end_phase`/`end_day` call is the explicit wait/pass signal; natural-language text is not interpreted as one.
   - A response with no usable tool call or end-of-phase signal (including an empty or text-only response) is logged as `no_action_response`. If rounds remain, the phase closes with no further agent actions: existing orders stand, the world ticks, and the next phase proceeds. This is a phase-level failure, not an automatic run-ending timeout.
   - If the round budget is exhausted, the phase closes normally; the runner does not issue another request to solicit an empty final turn.
