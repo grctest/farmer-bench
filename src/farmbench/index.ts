@@ -397,6 +397,7 @@ export {
 export type { MemoryPage, MemoryPatch, MemoryState } from './engine/memory.ts';
 export {
   applyMemoryPatch,
+  clearScratchpad,
   emptyMemory,
   paginateMemory,
 } from './engine/memory.ts';

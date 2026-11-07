@@ -34,6 +34,13 @@ export function emptyMemory(): MemoryState {
   return { sections: {}, scratchpad: '' };
 }
 
+/** Clears within-day notes while retaining cross-day memory sections. */
+export function clearScratchpad(memory: MemoryState): MemoryState {
+  return memory.scratchpad.length === 0
+    ? memory
+    : { ...memory, scratchpad: '' };
+}
+
 export interface MemoryPage {
   readonly items: readonly { readonly key: string; readonly value: string }[];
   readonly nextCursor: number | null;

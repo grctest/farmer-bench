@@ -76,6 +76,13 @@ export interface DayResultObservation {
   readonly revenueCents: number;
   readonly expensesCents: number;
   readonly netCents: number;
+  readonly events: readonly DayEventObservation[];
+  readonly completedWorkOrders: readonly {
+    readonly id: string;
+    readonly operation: WorkOrderState['operation'];
+    readonly fieldId: string;
+    readonly acres: number;
+  }[];
 }
 
 export interface Observation {
@@ -392,6 +399,40 @@ function previousDayResult(state: FarmState): DayResultObservation | undefined {
       postingClock.day === previousDate.day
     );
   });
+  const events = state.events
+    .filter(
+      (event) =>
+        event.yearIndex === previousDate.yearIndex &&
+        event.day === previousDate.day,
+    )
+    .map(
+      (event): DayEventObservation => ({
+        id: event.id,
+        eventId: event.eventId,
+        name: event.name,
+        phase: event.phase,
+        severity: event.severity,
+      }),
+    )
+    .sort(byId);
+  const completedWorkOrders = state.workOrders
+    .filter((order) => {
+      if (order.status !== 'complete' || order.lastProgressTick === null) {
+        return false;
+      }
+      const completedClock = clockAtTick(order.lastProgressTick);
+      return (
+        completedClock.yearIndex === previousDate.yearIndex &&
+        completedClock.day === previousDate.day
+      );
+    })
+    .map((order) => ({
+      id: order.id,
+      operation: order.operation,
+      fieldId: order.fieldId,
+      acres: order.acres,
+    }))
+    .sort(byId);
   const financials = buildFinancialReport(state, {
     fromAbsoluteDay: previousAbsoluteDay,
     toAbsoluteDay: previousAbsoluteDay,
@@ -402,6 +443,8 @@ function previousDayResult(state: FarmState): DayResultObservation | undefined {
     revenueCents: financials.revenueCents,
     expensesCents: financials.expensesCents,
     netCents: financials.netCents,
+    events,
+    completedWorkOrders,
   };
 }
 

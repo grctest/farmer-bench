@@ -9,8 +9,35 @@ import {
   buildObservation,
   observationDelta,
 } from '../../../src/farmbench/engine/observe.ts';
+import { planOperation } from '../../../src/farmbench/engine/physics.ts';
+import {
+  activateWorkOrder,
+  advanceWorkOrder,
+  createWorkOrder,
+  reserveWorkOrder,
+} from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 
 describe('observation leakage', () => {
+  function completedOrder(id: string, tick: number) {
+    const plan = planOperation(
+      { acres: 40, widthM: 200, lengthM: 809 },
+      { implementWidthM: 6, speedKmh: 6, baseEfficiency: 0.8 },
+    );
+    const proposed = createWorkOrder({
+      id,
+      operation: 'plant',
+      fieldId: 'F1',
+      acres: 40,
+      plan,
+      createdTick: 0,
+    });
+    const active = activateWorkOrder(
+      reserveWorkOrder(proposed, `M-${id}`, `W-${id}`),
+      tick,
+    );
+    return advanceWorkOrder(active, 1_000, tick);
+  }
+
   test('observation contains only agent-visible fields', async () => {
     const run = await createRun({ seed: 'leakage-test' });
     const observation = buildObservation(run.state) as unknown as Record<
@@ -94,6 +121,10 @@ describe('observation leakage', () => {
           amountCents: null,
         },
       ],
+      workOrders: [
+        completedOrder('WO-YESTERDAY', 0),
+        completedOrder('WO-TODAY', 4),
+      ],
     };
 
     const observation = buildObservation(state);
@@ -129,6 +160,23 @@ describe('observation leakage', () => {
       revenueCents: 100,
       expensesCents: 0,
       netCents: 100,
+      events: [
+        {
+          id: 'event-expired',
+          eventId: 'hail',
+          name: 'Hail warning',
+          phase: 'morning',
+          severity: 'high',
+        },
+      ],
+      completedWorkOrders: [
+        {
+          id: 'WO-YESTERDAY',
+          operation: 'plant',
+          fieldId: 'F1',
+          acres: 40,
+        },
+      ],
     });
   });
 

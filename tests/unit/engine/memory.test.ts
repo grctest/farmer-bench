@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   applyMemoryPatch,
+  clearScratchpad,
   emptyMemory,
 } from '../../../src/farmbench/engine/memory.ts';
 
@@ -23,5 +24,17 @@ describe('memory patches', () => {
     });
     const next = applyMemoryPatch(memory, { deleteSection: 'plan' });
     expect(next.sections.plan).toBeUndefined();
+  });
+
+  test('clears within-day notes without deleting cross-day sections', () => {
+    expect(
+      clearScratchpad({
+        sections: { plans: 'plant corn' },
+        scratchpad: 'check field moisture',
+      }),
+    ).toEqual({
+      sections: { plans: 'plant corn' },
+      scratchpad: '',
+    });
   });
 });

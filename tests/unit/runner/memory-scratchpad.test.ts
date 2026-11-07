@@ -1,0 +1,115 @@
+import { describe, expect, test } from 'bun:test';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import type { RunStore } from '../../../src/farmbench/persistence/run-store.ts';
+import {
+  createSession,
+  invokeTool,
+  type ToolSession,
+} from '../../../src/farmbench/runner/dispatcher.ts';
+
+async function createMemorySession(
+  seed: string,
+  persistedStates: FarmState[],
+): Promise<ToolSession> {
+  const run = await createRun({ seed });
+  const store: Pick<RunStore, 'commitPhase'> = {
+    commitPhase(_runId, _day, _phase, _tick, _payload, state) {
+      persistedStates.push(state);
+    },
+  };
+  const session = createSession(run, undefined, {
+    runId: `scratchpad-${seed}`,
+    store,
+  });
+  session.systems = [];
+  session.run = {
+    ...session.run,
+    state: {
+      ...session.run.state,
+      memory: {
+        sections: { plans: 'plant corn after the rain' },
+        scratchpad: 'check field moisture before planting',
+      },
+    },
+  };
+  return session;
+}
+
+describe('within-day memory scratchpad', () => {
+  test('clears notes at day close when Reflection is skipped', async () => {
+    const persistedStates: FarmState[] = [];
+    const session = await createMemorySession(
+      'scratchpad-without-reflection',
+      persistedStates,
+    );
+
+    await invokeTool(session, 'end_day');
+
+    expect(session.run.state.clock).toMatchObject({ day: 2, phase: 'morning' });
+    expect(session.run.state.memory).toEqual({
+      sections: { plans: 'plant corn after the rain' },
+      scratchpad: '',
+    });
+    expect(
+      persistedStates[persistedStates.length - 1]?.memory?.scratchpad,
+    ).toBe('');
+  });
+
+  test('keeps notes available in Reflection and clears them when it closes', async () => {
+    const persistedStates: FarmState[] = [];
+    const session = await createMemorySession(
+      'scratchpad-with-reflection',
+      persistedStates,
+    );
+
+    await invokeTool(session, 'end_phase');
+    await invokeTool(session, 'end_phase');
+    await invokeTool(session, 'end_phase', { reflect: true });
+
+    expect(session.reflectionPhase).toBe(true);
+    expect(session.run.state.memory?.scratchpad).toBe(
+      'check field moisture before planting',
+    );
+    expect(await invokeTool(session, 'get_memory')).toMatchObject({
+      data: { scratchpad: 'check field moisture before planting' },
+    });
+
+    await invokeTool(session, 'end_day');
+
+    expect(session.run.state.memory).toEqual({
+      sections: { plans: 'plant corn after the rain' },
+      scratchpad: '',
+    });
+    expect(
+      persistedStates[persistedStates.length - 1]?.memory?.scratchpad,
+    ).toBe('');
+  });
+
+  test('clears notes when Reflection closes at its round limit', async () => {
+    const persistedStates: FarmState[] = [];
+    const session = await createMemorySession(
+      'scratchpad-reflection-budget',
+      persistedStates,
+    );
+
+    await invokeTool(session, 'end_phase');
+    await invokeTool(session, 'end_phase');
+    await invokeTool(session, 'end_phase', { reflect: true });
+    await invokeTool(session, 'get_memory');
+    await invokeTool(session, 'get_memory');
+    const exhausted = await invokeTool(session, 'get_memory');
+
+    expect(exhausted.phaseClosed).toMatchObject({
+      reason: 'round_budget_exhausted',
+      phase: 'reflection',
+    });
+    expect(session.run.state.memory).toEqual({
+      sections: { plans: 'plant corn after the rain' },
+      scratchpad: '',
+    });
+    expect(
+      persistedStates[persistedStates.length - 1]?.memory?.scratchpad,
+    ).toBe('');
+  });
+});

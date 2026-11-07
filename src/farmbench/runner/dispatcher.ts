@@ -6,6 +6,7 @@ import {
 } from '../engine/clock.ts';
 import type { FarmRun } from '../engine/facade.ts';
 import { endPhase, snapshot } from '../engine/facade.ts';
+import { clearScratchpad } from '../engine/memory.ts';
 import {
   type CapacityResources,
   DEFAULT_CAPACITY_RESOURCES,
@@ -37,6 +38,15 @@ const TERMINAL_WORK_ORDER_STATUSES = new Set([
 
 function sessionPhase(session: ToolSession): SessionPhase {
   return session.reflectionPhase ? 'reflection' : session.run.state.clock.phase;
+}
+
+function clearRunScratchpad(run: FarmRun): FarmRun {
+  const memory = run.state.memory;
+  if (memory === undefined || memory.scratchpad.length === 0) return run;
+  return {
+    ...run,
+    state: { ...run.state, memory: clearScratchpad(memory) },
+  };
 }
 
 function maxRoundsForPhase(phase: SessionPhase): number {
@@ -290,8 +300,19 @@ function advanceSessionPhase(
   budgetDiagnostic?: RoundBudgetDiagnostic,
 ): FarmRun {
   const completedClock = run.state.clock;
-  const advanced = endPhase(run, session.systems);
+  let advanced = endPhase(run, session.systems);
   recordReflectionActivity(session, run.state, advanced.state);
+  const dayChanged =
+    advanced.state.clock.yearIndex !== completedClock.yearIndex ||
+    advanced.state.clock.day !== completedClock.day;
+  const closesWithoutReflection =
+    triggerTool === 'end_day' ||
+    (completedClock.phase === 'night' &&
+      !session.reflectionRequested &&
+      !session.reflectionEligible);
+  if (dayChanged && closesWithoutReflection) {
+    advanced = clearRunScratchpad(advanced);
+  }
   if (advanced === run || session.persistence === undefined) {
     return advanced;
   }
@@ -342,6 +363,7 @@ function persistReflectionResolution(
   triggerTool: 'end_phase' | 'end_day',
   budgetDiagnostic?: RoundBudgetDiagnostic,
 ): void {
+  session.run = clearRunScratchpad(session.run);
   if (
     session.persistence === undefined ||
     session.reflectionDay === null ||
@@ -491,12 +513,15 @@ function closePhaseAtRoundLimit(
   ) {
     return undefined;
   }
+  let transitionedRun = transition.run;
   if (completedPhase === 'reflection') {
+    session.run = transitionedRun;
     rememberReflectionResolution(session);
     persistReflectionResolution(session, 'end_day', budgetDiagnostic);
+    transitionedRun = session.run;
   }
 
-  session.run = transition.run;
+  session.run = transitionedRun;
   session.reflectionPhase = transition.entersReflection;
   session.roundsUsed = 0;
   session.reflectionRoundsUsed = 0;
@@ -505,7 +530,7 @@ function closePhaseAtRoundLimit(
   session.failureCounts.clear();
   session.lockedCalls.clear();
 
-  const workOrders = workOrderDiagnostics(transition.run.state);
+  const workOrders = workOrderDiagnostics(transitionedRun.state);
   return {
     reason: 'round_budget_exhausted',
     phase: completedPhase,
