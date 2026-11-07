@@ -1,6 +1,10 @@
 /** Defines agent tools for reading and updating the run's bounded memory store. */
 
-import type { MemorySection, MemoryState } from '../../engine/memory.ts';
+import type {
+  MemoryEntryPatch,
+  MemorySection,
+  MemoryState,
+} from '../../engine/memory.ts';
 import {
   applyMemoryPatch,
   emptyMemory,
@@ -11,7 +15,88 @@ import {
   paginateMemoryEntries,
   parseMemoryPatch,
 } from '../../engine/memory.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
+
+interface MemoryReferenceIndex {
+  readonly knownIds: ReadonlySet<string>;
+  readonly openIds: ReadonlySet<string>;
+}
+
+function memoryReferenceIndex(state: FarmState): MemoryReferenceIndex {
+  const knownIds = new Set<string>();
+  const openIds = new Set<string>();
+  const add = (id: string | undefined, isOpen = true) => {
+    if (id !== undefined && id.length > 0) {
+      knownIds.add(id);
+      if (isOpen) {
+        openIds.add(id);
+      }
+    }
+  };
+
+  for (const field of state.fields) add(field.id);
+  for (const workOrder of state.workOrders) {
+    add(
+      workOrder.id,
+      workOrder.status !== 'complete' && workOrder.status !== 'cancelled',
+    );
+  }
+  for (const contract of state.market?.contracts ?? []) {
+    add(
+      contract.id,
+      contract.status === 'open' || contract.status === 'pending_payment',
+    );
+  }
+  for (const contract of state.apiaryContracts ?? []) {
+    add(contract.id, contract.status === 'accepted');
+  }
+  for (const agreement of state.leases?.agreements ?? []) {
+    add(agreement.leaseId, !agreement.terminated);
+  }
+  for (const policy of state.insurance?.policies ?? []) {
+    add(policy.policyId);
+  }
+  for (const parcel of state.land.parcels) add(parcel.parcelId);
+  for (const machine of state.machinery.machines) {
+    add(machine.machineId);
+    add(machine.equipmentId);
+  }
+  for (const structure of state.structures) add(structure.id);
+  for (const lot of state.inventory) add(lot.id);
+  for (const herd of state.livestock) add(herd.id);
+  for (const colony of state.apiary) add(colony.colony.id);
+
+  return { knownIds, openIds };
+}
+
+function unknownMemoryReferences(
+  entries: MemoryEntryPatch,
+  knownIds: ReadonlySet<string>,
+): readonly {
+  readonly section: MemorySection;
+  readonly entryId: string;
+  readonly id: string;
+}[] {
+  const unknown: Array<{
+    section: MemorySection;
+    entryId: string;
+    id: string;
+  }> = [];
+  for (const section of MEMORY_SECTIONS) {
+    for (const [entryId, entry] of Object.entries(entries[section] ?? {})) {
+      if (entry === null || !Array.isArray(entry.refs)) {
+        continue;
+      }
+      for (const id of entry.refs) {
+        if (typeof id === 'string' && !knownIds.has(id)) {
+          unknown.push({ section, entryId, id });
+        }
+      }
+    }
+  }
+  return unknown;
+}
 
 type MemoryReadQuery =
   | {
@@ -247,6 +332,18 @@ export const memoryToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const memory = state.memory ?? emptyMemory();
+        const referenceIndex = memoryReferenceIndex(state);
+        const unknownReferences = unknownMemoryReferences(
+          parsed.patch.entries ?? {},
+          referenceIndex.knownIds,
+        );
+        if (unknownReferences.length > 0) {
+          return {
+            state,
+            code: 'UNKNOWN_ID',
+            data: { refs: unknownReferences },
+          };
+        }
         const deletions = MEMORY_SECTIONS.flatMap((section) =>
           Object.entries(parsed.patch.entries?.[section] ?? {})
             .filter(
@@ -256,11 +353,24 @@ export const memoryToolEntries: readonly OrderedToolDefinition[] = [
             )
             .map(([entryId]) => ({ section, entryId })),
         );
-        if (deletions.length > 3 && !parsed.patch.confirmDelete) {
+        const referencedDeletions = deletions.filter(({ section, entryId }) => {
+          const entry = memory.entries?.[section]?.[entryId];
+          return (
+            entry !== undefined &&
+            Array.isArray(entry.refs) &&
+            entry.refs.some(
+              (id) => typeof id === 'string' && referenceIndex.openIds.has(id),
+            )
+          );
+        });
+        if (
+          (deletions.length > 3 || referencedDeletions.length > 0) &&
+          !parsed.patch.confirmDelete
+        ) {
           return {
             state,
             code: 'CONFIRM_REQUIRED',
-            data: { deletions },
+            data: { deletions, referencedDeletions },
           };
         }
         const nextMemory = applyMemoryPatch(memory, parsed.patch, {

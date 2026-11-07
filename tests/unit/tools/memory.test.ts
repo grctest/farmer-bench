@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { createWorkOrder } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
 describe('update_memory tool', () => {
@@ -198,6 +199,29 @@ describe('update_memory tool', () => {
     });
   });
 
+  test('rejects references that are not public engine ids', async () => {
+    const run = await createRun({ seed: 'unknown-memory-reference' });
+    const tool = findTool('update_memory');
+    if (tool === undefined) {
+      throw new TypeError('update_memory tool is not registered');
+    }
+
+    const result = tool.invoke(run.state, {
+      patch: {
+        plans: { spring: { text: 'plant corn', refs: ['F-404'] } },
+      },
+    });
+
+    expect(result).toMatchObject({
+      code: 'UNKNOWN_ID',
+      data: {
+        refs: [{ section: 'plans', entryId: 'spring', id: 'F-404' }],
+      },
+    });
+    expect(result.state).toBe(run.state);
+    expect(result.state.memory).toBeUndefined();
+  });
+
   test('requires confirmation before deleting more than three entries', async () => {
     const run = await createRun({ seed: 'confirm-memory-delete' });
     const state = {
@@ -246,6 +270,91 @@ describe('update_memory tool', () => {
       state: { memory: { entries: { plans: {} } } },
     });
     expect(confirmed.state.memory?.archive).toHaveLength(4);
+  });
+
+  test('requires confirmation before deleting an entry with an open reference', async () => {
+    const run = await createRun({ seed: 'confirm-referenced-memory-delete' });
+    const state = {
+      ...run.state,
+      memory: {
+        sections: {},
+        entries: {
+          plans: {
+            spring: { text: 'plant corn', refs: ['F-001'] },
+          },
+        },
+        scratchpad: '',
+      },
+    };
+    const tool = findTool('update_memory');
+    if (tool === undefined) {
+      throw new TypeError('update_memory tool is not registered');
+    }
+
+    const deletion = { patch: { plans: { spring: null } } };
+    const rejected = tool.invoke(state, deletion);
+    const confirmed = tool.invoke(state, {
+      ...deletion,
+      confirm_delete: true,
+    });
+
+    expect(rejected).toMatchObject({
+      code: 'CONFIRM_REQUIRED',
+      data: {
+        deletions: [{ section: 'plans', entryId: 'spring' }],
+        referencedDeletions: [{ section: 'plans', entryId: 'spring' }],
+      },
+    });
+    expect(rejected.state).toBe(state);
+    expect(confirmed).toMatchObject({
+      code: 'OK',
+      state: { memory: { entries: { plans: {} } } },
+    });
+  });
+
+  test('does not require confirmation for references to completed work orders', async () => {
+    const run = await createRun({ seed: 'completed-memory-reference' });
+    const workOrder = createWorkOrder({
+      id: 'WO-CLOSED',
+      operation: 'till',
+      fieldId: 'F-001',
+      acres: 1,
+      plan: {
+        passes: 1,
+        distanceKm: 1,
+        fieldEfficiency: 1,
+        areaRateHaH: 1,
+        areaRateAcH: 1,
+        timeHours: 1,
+      },
+      createdTick: 0,
+    });
+    const state = {
+      ...run.state,
+      workOrders: [{ ...workOrder, status: 'complete' as const }],
+      memory: {
+        sections: {},
+        entries: {
+          plans: {
+            spring: { text: 'plant corn', refs: ['WO-CLOSED'] },
+          },
+        },
+        scratchpad: '',
+      },
+    };
+    const tool = findTool('update_memory');
+    if (tool === undefined) {
+      throw new TypeError('update_memory tool is not registered');
+    }
+
+    const result = tool.invoke(state, {
+      patch: { plans: { spring: null } },
+    });
+
+    expect(result).toMatchObject({
+      code: 'OK',
+      state: { memory: { entries: { plans: {} } } },
+    });
   });
 
   test('allows deleting exactly three entries without confirmation', async () => {
