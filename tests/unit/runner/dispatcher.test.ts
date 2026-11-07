@@ -10,6 +10,11 @@ import {
   post,
 } from '../../../src/farmbench/engine/ledger.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
+import { planOperation } from '../../../src/farmbench/engine/physics.ts';
+import {
+  createWorkOrder,
+  reserveWorkOrder,
+} from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import {
   applyNutrientFlux,
   applyNutrients,
@@ -1005,6 +1010,38 @@ describe('tool dispatcher', () => {
       2_800_000,
     );
 
+    const field = session.run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const plan = planOperation(
+      { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const reserved = reserveWorkOrder(
+      createWorkOrder({
+        id: 'WO-MACHINE-SALE',
+        operation: 'till',
+        fieldId: field.id,
+        acres: field.acres,
+        plan,
+        createdTick: session.run.state.clock.ticks,
+      }),
+      'M-PRICE-TEST',
+      'W-001',
+    );
+    session.run = {
+      ...session.run,
+      state: { ...session.run.state, workOrders: [reserved] },
+    };
+
+    const blockedSale = await invokeTool(session, 'sell_machine', {
+      machineId: 'M-PRICE-TEST',
+    });
+    expect(blockedSale.code).toBe('MACHINE_IN_USE');
+
+    session.run = {
+      ...session.run,
+      state: { ...session.run.state, workOrders: [] },
+    };
     const sold = await invokeTool(session, 'sell_machine', {
       machineId: 'M-PRICE-TEST',
       proceedsCents: 900_000_000,
@@ -1019,6 +1056,49 @@ describe('tool dispatcher', () => {
       initialCash - 2_800_000 + 1_102_500,
     );
     assertLedgerBalanced(session.run.state.ledger);
+  });
+
+  test('schedules machine maintenance for Night and exposes service status', async () => {
+    const run = await createRun({ seed: 'machine-maintenance-tool' });
+    const session = createSession(run);
+    const machine = session.run.state.machinery.machines[0];
+    if (machine === undefined) throw new Error('missing starting machine');
+
+    session.run = endPhase(session.run);
+    session.run = endPhase(session.run);
+    expect(session.run.state.clock.phase).toBe('evening');
+
+    const scheduled = await invokeTool(session, 'schedule_maintenance', {
+      machineId: machine.machineId,
+    });
+    expect(scheduled.code).toBe('OK');
+    expect(scheduled.data).toMatchObject({
+      machineId: machine.machineId,
+      costCents: expect.any(Number),
+      scheduledFor: 'night',
+    });
+
+    const status = await invokeTool(session, 'get_machinery_status');
+    expect(status.data).toMatchObject({
+      machines: expect.arrayContaining([
+        expect.objectContaining({
+          machineId: machine.machineId,
+          maintenanceScheduled: true,
+        }),
+      ]),
+    });
+
+    const ended = await invokeTool(session, 'end_phase');
+    expect(ended.code).toBe('OK');
+    expect(session.run.state.clock.phase).toBe('night');
+    expect(
+      session.run.state.machinery.machines.find(
+        (candidate) => candidate.machineId === machine.machineId,
+      ),
+    ).toMatchObject({
+      condition: 100,
+      maintenanceScheduled: false,
+    });
   });
 
   test('equipment financing creates a capped, dated term loan', async () => {
@@ -1069,6 +1149,9 @@ describe('tool dispatcher', () => {
     });
     expect(repaired.code).toBe('OK');
     expect(session.run.state.machinery.machines[0]?.condition).toBe(100);
+    expect(session.run.state.machinery.machines[0]?.resaleValueCents).toBe(
+      Math.round(machine.resaleValueCents * (100 / machine.condition)),
+    );
     expect(accountBalanceCents(session.run.state.ledger, 'repairs')).toBe(
       Math.round((machine.resaleValueCents * (100 - machine.condition)) / 100),
     );

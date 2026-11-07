@@ -227,4 +227,97 @@ describe('M4 scripted capacity gate', () => {
     });
     expect(result.progressed).toHaveLength(0);
   });
+
+  test('active work pauses when its assigned machine is no longer available', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const plan = planOperation(
+      { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const active = activateWorkOrder(
+      reserveWorkOrder(
+        createWorkOrder({
+          id: 'WO-SOLD-MACHINE',
+          operation: 'till',
+          fieldId: field.id,
+          acres: field.acres,
+          plan,
+          createdTick: 0,
+        }),
+        'M-SOLD',
+        'W-001',
+      ),
+      0,
+    );
+
+    const result = runScheduler(
+      { ...state, workOrders: [active] },
+      2,
+      state.clock,
+      { crew: 1, machines: 1, trucks: 0 },
+    );
+
+    expect(result.progressed).toHaveLength(0);
+    expect(result.state.workOrders[0]).toMatchObject({
+      status: 'paused_operator',
+      pausedReason: 'assigned machine unavailable',
+    });
+  });
+
+  test('worn machines progress more slowly without reducing operating hours', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const machine = state.machinery.machines[0];
+    if (field === undefined || machine === undefined) {
+      throw new Error('starting farm is missing scheduler fixtures');
+    }
+    const plan = planOperation(
+      { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const active = activateWorkOrder(
+      reserveWorkOrder(
+        createWorkOrder({
+          id: 'WO-WORN-MACHINE',
+          operation: 'till',
+          fieldId: field.id,
+          acres: field.acres,
+          plan,
+          createdTick: 0,
+        }),
+        machine.machineId,
+        'W-001',
+      ),
+      0,
+    );
+    const resources = { crew: 1, machines: 1, trucks: 0 };
+    const runAtCondition = (condition: number) =>
+      runScheduler(
+        {
+          ...state,
+          machinery: {
+            machines: state.machinery.machines.map((candidate) =>
+              candidate.machineId === machine.machineId
+                ? { ...candidate, condition }
+                : candidate,
+            ),
+          },
+          workOrders: [active],
+        },
+        2,
+        state.clock,
+        resources,
+      );
+
+    const normal = runAtCondition(70);
+    const worn = runAtCondition(40);
+
+    expect(worn.progressed[0]?.order.progressPct).toBeLessThan(
+      normal.progressed[0]?.order.progressPct ?? 0,
+    );
+    expect(worn.progressed[0]?.hours).toBe(2);
+    expect(worn.progressed[0]?.order.lastProgressHours).toBe(2);
+  });
 });

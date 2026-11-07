@@ -72,16 +72,32 @@ export function fuelLitres(
   fuelLitresPerHour: number,
   loadFactor = 1,
 ): number {
-  if (fuelLitresPerHour < 0 || loadFactor < 0) {
-    throw new RangeError('fuel rate and load factor must be non-negative');
+  if (
+    !Number.isFinite(plan.timeHours) ||
+    plan.timeHours < 0 ||
+    !Number.isFinite(fuelLitresPerHour) ||
+    fuelLitresPerHour < 0 ||
+    !Number.isFinite(loadFactor) ||
+    loadFactor < 0
+  ) {
+    throw new RangeError(
+      'fuel time, rate, and load factor must be non-negative finite numbers',
+    );
   }
   return plan.timeHours * fuelLitresPerHour * loadFactor;
 }
 
 /** Computes engine wear hours from time and a wear factor. */
 export function wearHours(plan: OperationPlan, wearFactor = 1): number {
-  if (wearFactor < 0) {
-    throw new RangeError('wear factor must be non-negative');
+  if (
+    !Number.isFinite(plan.timeHours) ||
+    plan.timeHours < 0 ||
+    !Number.isFinite(wearFactor) ||
+    wearFactor < 0
+  ) {
+    throw new RangeError(
+      'time and wear factor must be non-negative finite numbers',
+    );
   }
   return plan.timeHours * wearFactor;
 }

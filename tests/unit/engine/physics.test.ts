@@ -66,4 +66,27 @@ describe('field-operation physics', () => {
       6,
     );
   });
+
+  test('rejects non-finite or negative fuel and wear inputs', () => {
+    const plan = planOperation(field, {
+      implementWidthM: 12,
+      speedKmh: 8,
+      baseEfficiency: 0.75,
+    });
+
+    expect(() => fuelLitres(plan, Number.NaN)).toThrow(
+      'fuel time, rate, and load factor must be non-negative finite numbers',
+    );
+    expect(() =>
+      fuelLitres({ ...plan, timeHours: Number.POSITIVE_INFINITY }, 20),
+    ).toThrow(
+      'fuel time, rate, and load factor must be non-negative finite numbers',
+    );
+    expect(() => wearHours(plan, Number.NaN)).toThrow(
+      'time and wear factor must be non-negative finite numbers',
+    );
+    expect(() => wearHours({ ...plan, timeHours: -1 })).toThrow(
+      'time and wear factor must be non-negative finite numbers',
+    );
+  });
 });

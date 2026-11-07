@@ -5,6 +5,7 @@ import type { SimClock } from '../clock.ts';
 import { applyCropWorkOrderCompletion } from '../crop-operations.ts';
 import { applyEffects, type Effect } from '../effects.ts';
 import { workerAvailable } from '../labor.ts';
+import { applyMachineWear, machineWorkRateFactor } from '../machinery.ts';
 import {
   activateWorkOrder,
   advanceWorkOrder,
@@ -24,6 +25,7 @@ export interface SchedulerResult {
   readonly progressed: readonly {
     readonly order: WorkOrderState;
     readonly hours: number;
+    readonly machineId: string | null;
   }[];
   readonly completedMachineIds: readonly string[];
 }
@@ -59,7 +61,11 @@ export function runScheduler(
     orders.filter((order) => order.status === 'active'),
   );
   const paused: string[] = [];
-  const progressed: { order: WorkOrderState; hours: number }[] = [];
+  const progressed: {
+    order: WorkOrderState;
+    hours: number;
+    machineId: string | null;
+  }[] = [];
   const completedMachineIds: string[] = [];
   const nonActiveOrders = orders.filter((order) => order.status !== 'active');
   let availableSlots = Math.max(
@@ -95,11 +101,13 @@ export function runScheduler(
     const machine = state.machinery.machines.find(
       (candidate) => candidate.machineId === order.machineId,
     );
-    if (machine !== undefined && machine.condition <= 0) {
+    if (machine === undefined || machine.condition <= 0) {
       const pausedOrder = pauseWorkOrder(
         order,
         'operator',
-        'machine breakdown',
+        machine === undefined
+          ? 'assigned machine unavailable'
+          : 'machine breakdown',
         completedClock.day,
       );
       byId.set(order.id, pausedOrder);
@@ -110,9 +118,13 @@ export function runScheduler(
     if (hours === 0) {
       continue;
     }
-    const advanced = advanceWorkOrder(order, hours, completedClock.ticks);
+    const productiveHours = hours * machineWorkRateFactor(machine.condition);
+    const advanced = {
+      ...advanceWorkOrder(order, productiveHours, completedClock.ticks),
+      lastProgressHours: hours,
+    };
     byId.set(order.id, advanced);
-    progressed.push({ order: advanced, hours });
+    progressed.push({ order: advanced, hours, machineId: order.machineId });
     if (advanced.status === 'complete' && order.machineId !== null) {
       completedMachineIds.push(order.machineId);
     }
@@ -365,16 +377,21 @@ export function createSchedulerSystem(
         const machine = next.machinery.machines.find(
           (candidate) => candidate.machineId === machineId,
         );
-        if (machine !== undefined) {
-          const wearPoints = Math.min(5, Math.max(1, 1));
-          const newCondition = Math.max(0, machine.condition - wearPoints);
+        const completedProgress = result.progressed.find(
+          (progress) =>
+            progress.machineId === machineId &&
+            progress.order.status === 'complete',
+        );
+        if (machine !== undefined && completedProgress !== undefined) {
+          const wornMachine = applyMachineWear(machine, {
+            hours: completedProgress.hours,
+            wearFactor: 0.5,
+          });
           next = {
             ...next,
             machinery: {
               machines: next.machinery.machines.map((m) =>
-                m.machineId === machineId
-                  ? { ...m, condition: newCondition }
-                  : m,
+                m.machineId === machineId ? wornMachine : m,
               ),
             },
           };

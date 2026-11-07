@@ -6,6 +6,7 @@ import {
 import {
   applyMachineWear,
   breakdownHazard,
+  machineWorkRateFactor,
   refuelTank,
   repairMachine,
   rollBreakdown,
@@ -50,6 +51,39 @@ describe('machinery', () => {
     };
     expect(breakdownHazard(worn, 5)).toBeGreaterThan(
       breakdownHazard({ ...worn, condition: 90 }, 5),
+    );
+  });
+
+  test('machine work rate slows by condition band', () => {
+    expect(machineWorkRateFactor(100)).toBe(1);
+    expect(machineWorkRateFactor(70)).toBe(1);
+    expect(machineWorkRateFactor(55)).toBeCloseTo(0.85, 12);
+    expect(machineWorkRateFactor(40)).toBe(0.8);
+    expect(machineWorkRateFactor(20)).toBe(0.8);
+  });
+
+  test('zero operating hours have no breakdown risk', () => {
+    const machine = {
+      machineId: 'M-1',
+      condition: 40,
+      engineHours: 10,
+      resaleValueCents: 1000,
+    };
+    expect(breakdownHazard(machine, 0)).toBe(0);
+  });
+
+  test('rejects invalid operating hours', () => {
+    const machine = {
+      machineId: 'M-1',
+      condition: 40,
+      engineHours: 10,
+      resaleValueCents: 1000,
+    };
+    expect(() => breakdownHazard(machine, -1)).toThrow(
+      'operating hours must be a non-negative finite number',
+    );
+    expect(() => breakdownHazard(machine, Number.NaN)).toThrow(
+      'operating hours must be a non-negative finite number',
     );
   });
 

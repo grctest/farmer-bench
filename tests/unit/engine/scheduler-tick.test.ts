@@ -23,7 +23,12 @@ describe('scheduler wired into tick', () => {
   test('advances a work order and posts costs on completion', () => {
     const state = buildStartingState(catalog);
     const field = state.fields[0];
-    if (field === undefined) throw new Error('missing field');
+    const machine = state.machinery.machines.find(
+      (candidate) => candidate.machineId === 'chisel_plow_12ft',
+    );
+    if (field === undefined || machine === undefined) {
+      throw new Error('missing field or machine');
+    }
     const plan = planOperation(
       { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
       { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
@@ -62,6 +67,11 @@ describe('scheduler wired into tick', () => {
     expect(current.notices.some((n) => n.code === 'WORK_ORDER_COMPLETE')).toBe(
       true,
     );
+    expect(
+      current.machinery.machines.find(
+        (candidate) => candidate.machineId === machine.machineId,
+      )?.engineHours,
+    ).toBeGreaterThan(machine.engineHours ?? 0);
   });
 
   test('night tick with no field hours does not charge work-order costs', () => {

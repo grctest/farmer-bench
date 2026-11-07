@@ -160,6 +160,8 @@ export function buildStartingState(catalog: LoadedCatalogBundle): FarmState {
       machineId: machine.machine_id,
       condition: machine.condition,
       engineHours: machine.engine_hours,
+      lastServiceEngineHours: machine.engine_hours ?? 0,
+      maintenanceScheduled: false,
       resaleValueCents: machine.resale_value_cents,
     }),
   );

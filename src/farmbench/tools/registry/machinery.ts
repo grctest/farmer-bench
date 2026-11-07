@@ -3,6 +3,12 @@ import { applyEffects } from '../../engine/effects.ts';
 import { issueTermLoan } from '../../engine/finance.ts';
 import { accountBalanceCents, post } from '../../engine/ledger.ts';
 import {
+  machineHoursUntilService,
+  machineMaintenanceCostCents,
+  repairMachine,
+} from '../../engine/machinery.ts';
+import { boundMachineIds } from '../../engine/scheduler/work-orders.ts';
+import {
   asRecord,
   numberArg,
   type OrderedToolDefinition,
@@ -13,6 +19,31 @@ const PROVISIONAL_EQUIPMENT_LOAN_RATE_BPS = 800;
 const PROVISIONAL_EQUIPMENT_LOAN_TERM_DAYS = 365;
 
 export const machineryToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 43,
+    tool: {
+      name: 'get_machinery_status',
+      domain: 'machinery',
+      action: 'status',
+      phase: '*',
+      description:
+        'Return machine condition, engine hours, maintenance status, and hours until routine service is due.',
+      invoke: (state) => ({
+        state,
+        code: 'OK',
+        data: {
+          machines: state.machinery.machines.map((machine) => ({
+            machineId: machine.machineId,
+            equipmentId: machine.equipmentId ?? null,
+            condition: machine.condition,
+            engineHours: machine.engineHours,
+            hoursUntilService: machineHoursUntilService(machine),
+            maintenanceScheduled: machine.maintenanceScheduled === true,
+          })),
+        },
+      }),
+    },
+  },
   {
     order: 44,
     tool: {
@@ -120,6 +151,8 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           purchaseCostCents: costCents,
           condition: 100,
           engineHours: 0,
+          lastServiceEngineHours: 0,
+          maintenanceScheduled: false,
           resaleValueCents: equipment.used_price_cents ?? 0,
         };
         const posted = applyEffects(fundedState, [
@@ -173,6 +206,13 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         );
         if (machine === undefined) {
           return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
+        }
+        if (boundMachineIds(state.workOrders).includes(machineId)) {
+          return {
+            state,
+            code: 'MACHINE_IN_USE',
+            data: { machineId },
+          };
         }
         const proceeds = Math.round(
           machine.resaleValueCents * (machine.condition / 100) * 0.75,
@@ -294,10 +334,11 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         if (costCents > state.finance.cashCents) {
           return { state, code: 'INSUFFICIENT_CASH', data: { costCents } };
         }
-        const repaired = {
-          ...machine,
-          condition: repairedCondition,
-        };
+        const repaired = repairMachine(
+          machine,
+          conditionGainApplied,
+          costCents,
+        ).machine;
         const machines = [...state.machinery.machines];
         machines[index] = repaired;
         const posted = applyEffects(state, [
@@ -325,6 +366,49 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           },
           code: 'OK',
           data: repaired,
+        };
+      },
+    },
+  },
+  {
+    order: 47,
+    tool: {
+      name: 'schedule_maintenance',
+      domain: 'machinery',
+      action: 'schedule_maintenance',
+      phase: 'E',
+      description:
+        'Schedule routine machine service for the upcoming Night tick.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const machineId = stringArg(input, 'machineId');
+        const index = state.machinery.machines.findIndex(
+          (machine) => machine.machineId === machineId,
+        );
+        if (index < 0) {
+          return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
+        }
+        const machine = state.machinery.machines[index];
+        if (machine === undefined) {
+          return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
+        }
+        if (machine.maintenanceScheduled === true) {
+          return {
+            state,
+            code: 'MAINTENANCE_ALREADY_SCHEDULED',
+            data: { machineId },
+          };
+        }
+        const machines = [...state.machinery.machines];
+        machines[index] = { ...machine, maintenanceScheduled: true };
+        return {
+          state: { ...state, machinery: { machines } },
+          code: 'OK',
+          data: {
+            machineId,
+            costCents: machineMaintenanceCostCents(machine),
+            scheduledFor: 'night',
+          },
         };
       },
     },

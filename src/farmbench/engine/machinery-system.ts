@@ -1,10 +1,14 @@
 /** Applies recurring machinery wear, maintenance, and operating costs during ticks. */
+import { applyEffects } from './effects.ts';
 import {
   applyMachineWear,
   breakdownHazard,
+  machineMaintenanceCostCents,
+  repairMachine,
   rollBreakdown,
 } from './machinery.ts';
 import { pauseWorkOrder } from './scheduler/work-orders.ts';
+import type { FarmState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
 
 /** Creates the system that applies machine wear and breakdowns to active work. */
@@ -15,17 +19,17 @@ export function createMachinerySystem(): TickSystem {
       const clock = context.completedClock;
       const seed =
         typeof context.seed === 'string' ? context.seed : 'farmbench';
-      const _machineIds = new Set(
-        state.machinery.machines.map((m) => m.machineId),
-      );
       const broken = new Set<string>();
       const nextMachines = state.machinery.machines.map((machine) => {
-        const active = state.workOrders.some(
+        const operatingOrder = state.workOrders.find(
           (order) =>
-            order.machineId === machine.machineId && order.status === 'active',
+            order.machineId === machine.machineId &&
+            order.status === 'active' &&
+            order.lastProgressTick === clock.ticks,
         );
-        if (!active) return machine;
-        const probability = breakdownHazard(machine, 1);
+        const hours = operatingOrder?.lastProgressHours ?? 0;
+        if (hours <= 0) return machine;
+        const probability = breakdownHazard(machine, hours);
         if (
           rollBreakdown(
             seed,
@@ -37,9 +41,9 @@ export function createMachinerySystem(): TickSystem {
           )
         ) {
           broken.add(machine.machineId);
-          return applyMachineWear(machine, { hours: 1, wearFactor: 2 });
+          return applyMachineWear(machine, { hours, wearFactor: 2 });
         }
-        return applyMachineWear(machine, { hours: 1, wearFactor: 0.5 });
+        return applyMachineWear(machine, { hours, wearFactor: 0.5 });
       });
 
       const nextWorkOrders = state.workOrders.map((order) => {
@@ -63,6 +67,9 @@ export function createMachinerySystem(): TickSystem {
         machinery: { machines: nextMachines },
         workOrders: nextWorkOrders,
       };
+      if (next.clock.phase === 'night') {
+        next = runScheduledMaintenance(next);
+      }
       if (clock.phase === 'night' && (state.safety?.incidents ?? 0) > 0) {
         next = {
           ...next,
@@ -112,4 +119,86 @@ export function createMachinerySystem(): TickSystem {
       return next;
     },
   };
+}
+
+function runScheduledMaintenance(state: FarmState): FarmState {
+  let next = state;
+  const scheduledMachineIds = next.machinery.machines
+    .filter((machine) => machine.maintenanceScheduled === true)
+    .map((machine) => machine.machineId);
+
+  for (const machineId of scheduledMachineIds) {
+    const machine = next.machinery.machines.find(
+      (candidate) => candidate.machineId === machineId,
+    );
+    if (machine === undefined) continue;
+
+    const costCents = machineMaintenanceCostCents(machine);
+    if (costCents > next.finance.cashCents) {
+      next = {
+        ...next,
+        machinery: {
+          machines: next.machinery.machines.map((candidate) =>
+            candidate.machineId === machineId
+              ? { ...candidate, maintenanceScheduled: false }
+              : candidate,
+          ),
+        },
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-MAINTENANCE-DEFERRED-${next.clock.yearIndex}-${next.clock.day}-${machineId}`,
+            day: next.clock.day,
+            phase: next.clock.phase,
+            code: 'MAINTENANCE_DEFERRED',
+            message: `Maintenance for ${machineId} could not run because cash was insufficient`,
+          },
+        ],
+      };
+      continue;
+    }
+
+    const serviced = {
+      ...repairMachine(machine, 100 - machine.condition, 0).machine,
+      lastServiceEngineHours: machine.engineHours ?? 0,
+      maintenanceScheduled: false,
+    };
+    const posted = applyEffects(next, [
+      {
+        type: 'post',
+        memo: `Scheduled equipment maintenance ${machineId}`,
+        entries: [
+          {
+            accountId: 'repairs',
+            direction: 'debit',
+            amountCents: costCents,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: costCents,
+          },
+        ],
+      },
+    ]);
+    next = {
+      ...posted,
+      machinery: {
+        machines: posted.machinery.machines.map((candidate) =>
+          candidate.machineId === machineId ? serviced : candidate,
+        ),
+      },
+      notices: [
+        ...posted.notices,
+        {
+          id: `NOTICE-MAINTENANCE-COMPLETED-${posted.clock.yearIndex}-${posted.clock.day}-${machineId}`,
+          day: posted.clock.day,
+          phase: posted.clock.phase,
+          code: 'MAINTENANCE_COMPLETED',
+          message: `Scheduled maintenance completed for ${machineId}`,
+        },
+      ],
+    };
+  }
+  return next;
 }

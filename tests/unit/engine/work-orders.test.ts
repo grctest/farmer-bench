@@ -62,9 +62,10 @@ describe('work orders', () => {
   });
 
   test('weather pause keeps the machine but releases the operator', () => {
-    const active = activateWorkOrder(
-      reserveWorkOrder(newOrder(), 'M-001', 'W-001'),
-      1,
+    const active = advanceWorkOrder(
+      activateWorkOrder(reserveWorkOrder(newOrder(), 'M-001', 'W-001'), 1),
+      2,
+      2,
     );
     const paused = pauseWorkOrder(active, 'weather', 'rain', 2);
     expect(paused.status).toBe('paused_weather');
@@ -78,6 +79,7 @@ describe('work orders', () => {
     expect(resumed.status).toBe('active');
     expect(resumed.operatorId).toBe('W-002');
     expect(resumed.pausedReason).toBeNull();
+    expect(resumed.lastProgressHours).toBe(0);
   });
 
   test('operator pause keeps both bindings', () => {

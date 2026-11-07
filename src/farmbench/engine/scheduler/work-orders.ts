@@ -1,6 +1,7 @@
 /** Defines work-order lifecycle state and operations for queueing and execution. */
-import type { OperationPlan } from '../physics.ts';
+
 import type { FertilizerProductId } from '../fertilizer.ts';
+import type { OperationPlan } from '../physics.ts';
 
 export const WORK_ORDER_OPERATIONS = [
   'till',
@@ -69,6 +70,7 @@ export interface WorkOrderState {
   readonly areaRateAcH: number;
   readonly startedTick: number | null;
   readonly lastProgressTick: number | null;
+  readonly lastProgressHours?: number;
   readonly pausedReason: string | null;
   readonly pausedDay: number | null;
   readonly effectData?: WorkOrderEffectData;
@@ -130,6 +132,7 @@ export function createWorkOrder(input: CreateWorkOrderInput): WorkOrderState {
     areaRateAcH: input.plan.areaRateAcH,
     startedTick: null,
     lastProgressTick: null,
+    lastProgressHours: 0,
     pausedReason: null,
     pausedDay: null,
     ...(input.effectData === undefined ? {} : { effectData: input.effectData }),
@@ -165,6 +168,7 @@ export function activateWorkOrder(
     status: 'active',
     startedTick: order.startedTick ?? tick,
     lastProgressTick: tick,
+    lastProgressHours: 0,
     pausedReason: null,
     pausedDay: null,
   };
@@ -220,6 +224,7 @@ export function resumeWorkOrder(
     status: 'active',
     operatorId,
     lastProgressTick: tick,
+    lastProgressHours: 0,
     pausedReason: null,
     pausedDay: null,
   };
@@ -281,6 +286,7 @@ export function advanceWorkOrder(
     progressPct,
     remainingDistanceKm,
     lastProgressTick: tick,
+    lastProgressHours: hours,
   };
   return progressPct >= 100 ? completeWorkOrder(next) : next;
 }

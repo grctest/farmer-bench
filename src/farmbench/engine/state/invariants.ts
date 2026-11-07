@@ -306,6 +306,12 @@ function assertWorkOrders(state: FarmState): void {
     if (!WORK_ORDER_STATUSES.includes(order.status)) {
       throw new TypeError(`work order ${order.id} has an invalid status`);
     }
+    if (
+      order.lastProgressHours !== undefined &&
+      (!Number.isFinite(order.lastProgressHours) || order.lastProgressHours < 0)
+    ) {
+      throw new TypeError(`work order ${order.id} has invalid progress hours`);
+    }
     if (order.progressPct < 0 || order.progressPct > 100) {
       throw new TypeError(`work order ${order.id} progress must be 0..100`);
     }
@@ -1255,6 +1261,21 @@ function assertScheduledItems(state: FarmState): void {
 
 /** Checks persisted condition values for valid ranges. */
 function assertConditions(state: FarmState): void {
+  for (const machine of state.machinery.machines) {
+    if (
+      (machine.maintenanceScheduled !== undefined &&
+        typeof machine.maintenanceScheduled !== 'boolean') ||
+      (machine.lastServiceEngineHours !== undefined &&
+        (!Number.isFinite(machine.lastServiceEngineHours) ||
+          machine.lastServiceEngineHours < 0 ||
+          (machine.engineHours !== null &&
+            machine.lastServiceEngineHours > machine.engineHours)))
+    ) {
+      throw new TypeError(
+        `machine ${machine.machineId} has invalid maintenance state`,
+      );
+    }
+  }
   const conditions = [
     ...state.machinery.machines.map((machine) => machine.condition),
     ...state.structures.map((structure) => structure.condition),
