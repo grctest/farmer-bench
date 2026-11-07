@@ -9,13 +9,13 @@ import {
   inputAvailability,
 } from '../../engine/input-market.ts';
 import { contractorRate } from '../../engine/m7-helpers.ts';
-import { transactionRoundTripLossCents } from '../../engine/m7-remaining.ts';
 import { signForwardContract } from '../../engine/marketing-contracts.ts';
 import {
   createMarketState,
   marketPrice,
   sellSpot,
 } from '../../engine/markets.ts';
+import { transactionRoundTripLossCents } from '../../engine/operational-rule-helpers.ts';
 import {
   contaminationDowngrade,
   contractSettlementCents,

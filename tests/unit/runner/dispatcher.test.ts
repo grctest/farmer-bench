@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
 import {
   accountBalanceCents,
@@ -30,6 +31,238 @@ describe('tool dispatcher', () => {
     const phase = await invokeTool(session, 'end_phase');
     expect(phase.code).toBe('OK');
     expect(session.run.state.clock.phase).toBe('afternoon');
+  });
+
+  test('does not record waste collection when none occurred', async () => {
+    const run = await createRun({ seed: 'dispatcher-waste-not-collected' });
+    const session = createSession(run);
+
+    const result = await invokeTool(session, 'collect_waste', {
+      collected: false,
+    });
+
+    expect(result.code).toBe('NOT_COLLECTED');
+    expect(session.run.state.m7?.waste).toBeUndefined();
+  });
+
+  test('waste status reflects collection completed on its scheduled day', async () => {
+    const run = await createRun({ seed: 'dispatcher-waste-completed' });
+    const session = createSession(run);
+    const collectionDay = session.run.state.clock.day;
+    const yearIndex = session.run.state.clock.yearIndex;
+
+    const due = await invokeTool(session, 'get_waste_status', {
+      collectionDay,
+    });
+    expect(due.data).toMatchObject({
+      due: true,
+      collectedThisYearAfterScheduledDay: false,
+    });
+
+    const collection = await invokeTool(session, 'collect_waste', {
+      collected: true,
+    });
+    expect(collection.code).toBe('OK');
+    expect(session.run.state.m7?.waste).toEqual({
+      lastCollectionDay: collectionDay,
+      lastCollectionYearIndex: yearIndex,
+    });
+
+    const status = await invokeTool(session, 'get_waste_status', {
+      collectionDay,
+    });
+    expect(status.data).toMatchObject({
+      due: false,
+      collectedThisYearAfterScheduledDay: true,
+      lastCollectionDay: collectionDay,
+      lastCollectionYearIndex: yearIndex,
+    });
+
+    const nextYearSession = createSession({
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: clockAtTick((yearIndex + 1) * 365 * 4),
+      },
+    });
+    const nextYearStatus = await invokeTool(
+      nextYearSession,
+      'get_waste_status',
+      { collectionDay },
+    );
+    expect(nextYearStatus.data).toMatchObject({
+      due: true,
+      collectedThisYearAfterScheduledDay: false,
+      lastCollectionDay: collectionDay,
+      lastCollectionYearIndex: yearIndex,
+    });
+  });
+
+  test('keeps a missed waste pickup due until collection is recorded', async () => {
+    const run = await createRun({ seed: 'dispatcher-waste-overdue' });
+    const overdueSession = createSession({
+      ...run,
+      state: {
+        ...run.state,
+        clock: clockAtTick(4),
+      },
+    });
+
+    const overdue = await invokeTool(overdueSession, 'get_waste_status', {
+      collectionDay: 1,
+    });
+    expect(overdue.data).toMatchObject({
+      due: true,
+      day: 2,
+      collectedThisYearAfterScheduledDay: false,
+    });
+
+    const collection = await invokeTool(overdueSession, 'collect_waste', {
+      collected: true,
+    });
+    expect(collection.code).toBe('OK');
+
+    const collected = await invokeTool(overdueSession, 'get_waste_status', {
+      collectionDay: 1,
+    });
+    expect(collected.data).toMatchObject({
+      due: false,
+      collectedThisYearAfterScheduledDay: true,
+      lastCollectionDay: 2,
+    });
+  });
+
+  test('records and contains spills while leaving reporting thresholds unconfigured', async () => {
+    const run = await createRun({ seed: 'dispatcher-spill-lifecycle' });
+    const session = createSession(run);
+    const invalidSession = createSession(
+      await createRun({ seed: 'dispatcher-spill-invalid' }),
+    );
+    const fieldId = session.run.state.fields[0]?.id;
+    if (fieldId === undefined) {
+      throw new Error('test run has no fields');
+    }
+    const cashBefore = session.run.state.finance.cashCents;
+
+    const invalid = await invokeTool(invalidSession, 'record_spill', {
+      material: 'pesticide_rinsate',
+      quantity: 0,
+      unit: 'L',
+      fieldId,
+    });
+    expect(invalid.code).toBe('VALIDATION_ERROR');
+    expect(invalidSession.run.state.m7?.waste?.spills).toBeUndefined();
+
+    const recorded = await invokeTool(session, 'record_spill', {
+      material: 'pesticide_rinsate',
+      quantity: 1.5,
+      unit: 'L',
+      fieldId,
+    });
+    expect(recorded.code).toBe('OK');
+    const spill = session.run.state.m7?.waste?.spills?.[0];
+    if (spill === undefined) {
+      throw new Error('spill was not recorded');
+    }
+    expect(spill).toMatchObject({
+      material: 'pesticide_rinsate',
+      quantity: 1.5,
+      unit: 'L',
+      fieldId,
+      reportingThresholdStatus: 'unconfigured',
+      recordedAt: session.run.state.clock,
+    });
+    expect(session.run.state.finance.cashCents).toBe(cashBefore);
+
+    const status = await invokeTool(session, 'get_spill_status');
+    expect(status.data).toMatchObject({ spills: [spill] });
+
+    const contained = await invokeTool(session, 'contain_spill', {
+      spillId: spill.id,
+    });
+    expect(contained.code).toBe('OK');
+    expect(session.run.state.m7?.waste?.spills?.[0]?.containedAt).toEqual(
+      session.run.state.clock,
+    );
+
+    const duplicate = await invokeTool(session, 'contain_spill', {
+      spillId: spill.id,
+    });
+    expect(duplicate.code).toBe('ALREADY_CONTAINED');
+
+    const collection = await invokeTool(session, 'collect_waste', {
+      collected: true,
+    });
+    expect(collection.code).toBe('OK');
+    expect(session.run.state.m7?.waste?.spills?.[0]?.containedAt).toEqual(
+      session.run.state.clock,
+    );
+  });
+
+  test('uses the farm day and validates scheduled waste collection day', async () => {
+    const run = await createRun({ seed: 'dispatcher-waste-status' });
+    const session = createSession(run);
+
+    const forgedDay = await invokeTool(session, 'get_waste_status', {
+      day: 2,
+      collectionDay: 1,
+    });
+    expect(forgedDay.code).toBe('VALIDATION_ERROR');
+
+    const status = await invokeTool(session, 'get_waste_status', {
+      collectionDay: 1,
+    });
+    expect(status.code).toBe('OK');
+    expect(status.data).toMatchObject({
+      due: true,
+      day: session.run.state.clock.day,
+      collectionDay: 1,
+    });
+
+    const invalid = await invokeTool(session, 'get_waste_status', {
+      collectionDay: 0,
+    });
+    expect(invalid.code).toBe('VALIDATION_ERROR');
+  });
+
+  test('does not create an unconfigured spray work order', async () => {
+    const run = await createRun({ seed: 'dispatcher-spray-unconfigured' });
+    const session = createSession(run);
+    const initialWorkOrders = session.run.state.workOrders;
+    const fieldId = session.run.state.fields[0]?.id;
+    if (fieldId === undefined) {
+      throw new Error('test run has no fields');
+    }
+
+    const result = await invokeTool(session, 'spray_field', {
+      fieldId,
+    });
+
+    expect(result.code).toBe('UNSUPPORTED');
+    expect(session.run.state.workOrders).toBe(initialWorkOrders);
+  });
+
+  test('validates waste collection result and records completed collection', async () => {
+    const run = await createRun({ seed: 'dispatcher-waste-collected' });
+    const session = createSession(run);
+
+    const missing = await invokeTool(session, 'collect_waste', {});
+    expect(missing.code).toBe('VALIDATION_ERROR');
+    expect(session.run.state.m7?.waste).toBeUndefined();
+
+    const invalid = await invokeTool(session, 'collect_waste', {
+      collected: 'true',
+    });
+    expect(invalid.code).toBe('VALIDATION_ERROR');
+    expect(session.run.state.m7?.waste).toBeUndefined();
+
+    const collected = await invokeTool(session, 'collect_waste', {
+      collected: true,
+    });
+    expect(collected.code).toBe('OK');
+    expect(session.run.state.m7?.waste?.lastCollectionDay).toBe(
+      session.run.state.clock.day,
+    );
   });
 
   test('persists every phase resolved by end_phase and end_day', async () => {

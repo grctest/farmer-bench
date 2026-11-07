@@ -6,9 +6,9 @@ import {
   transactionRoundTripLossCents,
   wasteCollectionDue,
   workOrderResumePriority,
-} from '../../../src/farmbench/engine/m7-remaining.ts';
+} from '../../../src/farmbench/engine/operational-rule-helpers.ts';
 
-describe('m7 remaining', () => {
+describe('operational rule helpers', () => {
   test('helpers', () => {
     expect(workOrderResumePriority([1, 3, 2])).toBe(3);
     expect(autoResumeAllowed('weather', true)).toBe(true);
@@ -17,6 +17,8 @@ describe('m7 remaining', () => {
     expect(forceMajeureGranted(5, 5, true)).toBe(true);
     expect(forceMajeureGranted(5, 5, false)).toBe(false);
     expect(forcedTreatmentCondemnsLot(true)).toBe(true);
+    expect(wasteCollectionDue(2, 3)).toBe(false);
     expect(wasteCollectionDue(3, 3)).toBe(true);
+    expect(wasteCollectionDue(4, 3)).toBe(true);
   });
 });

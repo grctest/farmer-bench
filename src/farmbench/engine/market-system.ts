@@ -5,13 +5,13 @@ import { isEventActive } from './events.ts';
 import { deliverDueInputOrders } from './input-market.ts';
 import { post } from './ledger.ts';
 import { binSpoilage } from './m7-helpers.ts';
-import { forceMajeureGranted } from './m7-remaining.ts';
 import { settleDueForwardContracts } from './marketing-contracts.ts';
 import {
   applyStorageShrink,
   createMarketState,
   stepMarketPrices,
 } from './markets.ts';
+import { forceMajeureGranted } from './operational-rule-helpers.ts';
 import type { FarmState } from './state/types.ts';
 import { advanceWetHoldingClocks } from './storage-logistics.ts';
 import type { TickSystem } from './tick.ts';

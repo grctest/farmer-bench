@@ -4,7 +4,7 @@ export function wasteCollectionDue(
   day: number,
   collectionDay: number,
 ): boolean {
-  return day === collectionDay;
+  return day >= collectionDay;
 }
 
 /** Calculates the penalty charged for a reportable spill. */

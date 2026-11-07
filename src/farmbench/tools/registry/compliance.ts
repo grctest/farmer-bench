@@ -7,12 +7,12 @@ import {
   SYNTHETIC_NMP_FILING_FEE_CENTS,
 } from '../../engine/compliance.ts';
 import { post } from '../../engine/ledger.ts';
-import { forceMajeureGranted } from '../../engine/m7-remaining.ts';
 import {
   calendarMonthForCropYearDay,
   MMP_INITIAL_FILING_FEE_CENTS,
   manureManagementStatus,
 } from '../../engine/manure-management.ts';
+import { forceMajeureGranted } from '../../engine/operational-rule-helpers.ts';
 import type {
   AnnualNitrogenApplicationRecordFiling,
   FarmState,

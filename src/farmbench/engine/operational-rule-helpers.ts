@@ -1,4 +1,6 @@
-/** Implements shared rule calculations for work-order recovery and exceptional cases. */
+/** Provides shared helpers for operational rules and recovery calculations. */
+export { wasteCollectionDue } from './waste-system.ts';
+
 /** Ranks paused work orders for automatic resumption. */
 export function workOrderResumePriority(priorities: readonly number[]): number {
   return Math.max(...priorities, 0);
@@ -33,12 +35,4 @@ export function forceMajeureGranted(
 /** Checks whether a mandatory treatment makes a stored lot unsaleable. */
 export function forcedTreatmentCondemnsLot(supersOn: boolean): boolean {
   return supersOn;
-}
-
-/** Checks whether accumulated waste is due for collection. */
-export function wasteCollectionDue(
-  day: number,
-  collectionDay: number,
-): boolean {
-  return day === collectionDay;
 }

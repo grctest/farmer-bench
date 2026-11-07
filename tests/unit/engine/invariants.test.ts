@@ -63,4 +63,60 @@ describe('state invariants', () => {
       /grain_bin_hopper exceeds its bu capacity/,
     );
   });
+
+  test('passing fixture: contained spill has valid provenance and timing', () => {
+    const state = buildStartingState(catalog);
+    const clock = state.clock;
+    const fieldId = state.fields[0]?.id;
+    if (fieldId === undefined) {
+      throw new Error('test state has no fields');
+    }
+    const valid = {
+      ...state,
+      m7: {
+        ...state.m7,
+        waste: {
+          spills: [
+            {
+              id: 'SP-0001',
+              material: 'pesticide_rinsate',
+              quantity: 1.5,
+              unit: 'L',
+              fieldId,
+              recordedAt: clock,
+              containedAt: clock,
+              reportingThresholdStatus: 'unconfigured' as const,
+            },
+          ],
+        },
+      },
+    };
+    expect(() => assertStateInvariants(valid)).not.toThrow();
+  });
+
+  test('violating fixture: spill has invalid quantity or location', () => {
+    const state = buildStartingState(catalog);
+    const bad = {
+      ...state,
+      m7: {
+        ...state.m7,
+        waste: {
+          spills: [
+            {
+              id: 'SP-0001',
+              material: 'pesticide_rinsate',
+              quantity: Number.NaN,
+              unit: 'L',
+              fieldId: 'missing-field',
+              recordedAt: state.clock,
+              reportingThresholdStatus: 'unconfigured' as const,
+            },
+          ],
+        },
+      },
+    };
+    expect(() => assertStateInvariants(bad)).toThrow(
+      /waste spill record SP-0001 is invalid/,
+    );
+  });
 });

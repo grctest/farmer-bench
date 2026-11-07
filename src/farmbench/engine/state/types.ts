@@ -262,7 +262,11 @@ export interface M7IntegrationState {
     readonly healthPct: number;
   };
   readonly wellbeing?: { readonly fatigue: number; readonly stress: number };
-  readonly waste?: { readonly lastCollectionDay: number };
+  readonly waste?: {
+    readonly lastCollectionDay?: number;
+    readonly lastCollectionYearIndex?: number;
+    readonly spills?: readonly WasteSpillRecordState[];
+  };
   readonly ancillary?: { readonly incomeCents: number };
   readonly infoNetwork?: { readonly rumours: number };
   readonly coop?: { readonly equityCents: number };
@@ -291,6 +295,17 @@ export interface M7IntegrationState {
   readonly transactionFriction?: { readonly enabled: boolean };
   readonly autoResume?: { readonly enabled: boolean };
   readonly dryingBin?: { readonly bins: number };
+}
+
+export interface WasteSpillRecordState {
+  readonly id: string;
+  readonly material: string;
+  readonly quantity: number;
+  readonly unit: string;
+  readonly fieldId?: string;
+  readonly recordedAt: import('../clock.ts').SimClock;
+  readonly containedAt?: import('../clock.ts').SimClock;
+  readonly reportingThresholdStatus: 'unconfigured';
 }
 
 export interface FarmState {

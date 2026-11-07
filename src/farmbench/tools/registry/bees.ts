@@ -1,5 +1,5 @@
 /** Defines agent tools for bee-colony care, pollination, and honey-related actions. */
-import { forcedTreatmentCondemnsLot } from '../../engine/m7-remaining.ts';
+import { forcedTreatmentCondemnsLot } from '../../engine/operational-rule-helpers.ts';
 import { asRecord, type OrderedToolDefinition } from '../registry-types.ts';
 
 export const beesToolEntries: readonly OrderedToolDefinition[] = [

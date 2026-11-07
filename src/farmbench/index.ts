@@ -353,14 +353,6 @@ export {
   resaleHaircutCents,
   upkeepReserveCents,
 } from './engine/m7-helpers.ts';
-export {
-  autoResumeAllowed,
-  forcedTreatmentCondemnsLot,
-  forceMajeureGranted,
-  transactionRoundTripLossCents,
-  wasteCollectionDue,
-  workOrderResumePriority,
-} from './engine/m7-remaining.ts';
 export type { MachineWearInput } from './engine/machinery.ts';
 export {
   applyMachineWear,
@@ -407,6 +399,14 @@ export {
 } from './engine/non-crop-insurance.ts';
 export type { Observation } from './engine/observe.ts';
 export { buildObservation, observationDelta } from './engine/observe.ts';
+export {
+  autoResumeAllowed,
+  forcedTreatmentCondemnsLot,
+  forceMajeureGranted,
+  transactionRoundTripLossCents,
+  wasteCollectionDue,
+  workOrderResumePriority,
+} from './engine/operational-rule-helpers.ts';
 export type { PestPressure, PestUpdate } from './engine/pests.ts';
 export { advancePestPressure, pestQuality } from './engine/pests.ts';
 export type {

@@ -43,6 +43,16 @@ export function createOperationWorkOrder(
   if (!WORK_ORDER_OPERATIONS.includes(operation as never)) {
     return { state, code: 'VALIDATION_ERROR', data: { operation } };
   }
+  if (operation === 'spray') {
+    return {
+      state,
+      code: 'UNSUPPORTED',
+      data: {
+        reason:
+          'spray work requires product-specific treatment, label, and field-buffer data that are not configured',
+      },
+    };
+  }
   if (
     (operation === 'plant' || operation === 'harvest') &&
     effectData === undefined
