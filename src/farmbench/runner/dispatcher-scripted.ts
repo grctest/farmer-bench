@@ -27,11 +27,14 @@ export async function runDispatcherNoopYears(
   const run = await createRun({ seed });
   const session = createSession(run);
   const initialTicks = session.run.state.clock.ticks;
-  for (let i = 0; i < requestedSteps; i += 1) {
+  while (session.run.state.clock.ticks - initialTicks < requestedSteps) {
     if (bankruptcyReason(session.run.state) !== null) {
       break;
     }
-    const result = await invokeTool(session, 'end_phase');
+    const result = await invokeTool(
+      session,
+      session.reflectionPhase ? 'end_day' : 'end_phase',
+    );
     if (!result.ok) {
       throw new Error(`dispatcher step failed: ${result.code}`);
     }

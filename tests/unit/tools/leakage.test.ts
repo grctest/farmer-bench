@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
-import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
+import { post } from '../../../src/farmbench/engine/ledger.ts';
+import {
+  buildObservation,
+  observationDelta,
+} from '../../../src/farmbench/engine/observe.ts';
 
 describe('observation leakage', () => {
   test('observation contains only agent-visible fields', async () => {
@@ -12,5 +17,168 @@ describe('observation leakage', () => {
     expect(Object.keys(observation)).not.toContain('rngState');
     expect(Object.keys(observation)).not.toContain('futureWeather');
     expect(Object.keys(observation)).not.toContain('rawSeed');
+    expect(Object.keys(observation)).not.toContain('memory');
+    expect(Object.keys(observation)).not.toContain('m7');
+    expect(Object.keys(observation)).not.toContain('evidence');
+    expect(Object.keys(observation)).not.toContain('noticeCodes');
+  });
+
+  test('summarizes current-day activity, active alerts, and near-term deadlines', async () => {
+    const run = await createRun({ seed: 'observation-summary-test' });
+    const priorPosting = post(
+      run.state.ledger,
+      clockAtTick(0),
+      'Prior-day posting',
+      [
+        { accountId: 'cash', direction: 'debit', amountCents: 100 },
+        { accountId: 'other_income', direction: 'credit', amountCents: 100 },
+      ],
+    );
+    const todayLedger = post(
+      priorPosting,
+      clockAtTick(4),
+      'Current-day posting',
+      [
+        { accountId: 'cash', direction: 'debit', amountCents: 200 },
+        { accountId: 'other_income', direction: 'credit', amountCents: 200 },
+      ],
+    );
+    const activeEvent = {
+      id: 'event-active',
+      eventId: 'hail',
+      name: 'Hail warning',
+      day: 2,
+      yearIndex: 0,
+      phase: 'morning' as const,
+      startTick: 4,
+      expiresAtTick: 6,
+      severity: 'high' as const,
+      affectedSystems: ['crops'],
+    };
+    const expiredEvent = {
+      ...activeEvent,
+      id: 'event-expired',
+      day: 1,
+      startTick: 0,
+      expiresAtTick: 3,
+    };
+    const state = {
+      ...run.state,
+      clock: clockAtTick(4),
+      ledger: todayLedger,
+      events: [activeEvent, expiredEvent],
+      obligations: [
+        {
+          id: 'rent-due',
+          kind: 'lease_rent' as const,
+          dueDay: 4,
+          amountCents: 5000,
+        },
+      ],
+      scheduled: [
+        {
+          id: 'loan-due',
+          kind: 'loan',
+          dueYearIndex: 0,
+          dueDay: 2,
+          amountCents: 1000,
+        },
+        {
+          id: 'later',
+          kind: 'appointment',
+          dueYearIndex: 0,
+          dueDay: 10,
+          amountCents: null,
+        },
+      ],
+    };
+
+    const observation = buildObservation(state);
+
+    expect(observation).toMatchObject({
+      yearIndex: 0,
+      day: 2,
+      phase: 'morning',
+      finance: {
+        cashCents: run.state.finance.cashCents,
+      },
+    });
+    expect(observation.alerts.map((alert) => alert.id)).toContain(
+      'event:event-active',
+    );
+    expect(observation.alerts.map((alert) => alert.id)).not.toContain(
+      'event:event-expired',
+    );
+    expect(observation.deadlines.map((deadline) => deadline.id)).toEqual([
+      'scheduled:loan-due',
+      'obligation:rent-due',
+    ]);
+    expect(
+      observation.activity.postings.map((posting) => posting.memo),
+    ).toEqual(['Current-day posting']);
+    expect(observation.activity.events.map((event) => event.id)).toEqual([
+      'event-active',
+    ]);
+  });
+
+  test('phase deltas include changed records and omit unchanged history', async () => {
+    const run = await createRun({ seed: 'observation-delta-test' });
+    const previous = buildObservation(run.state);
+    const current = buildObservation({
+      ...run.state,
+      finance: {
+        ...run.state.finance,
+        cashCents: run.state.finance.cashCents + 100,
+      },
+      events: [
+        {
+          id: 'event-new',
+          eventId: 'rain',
+          name: 'Rain started',
+          day: run.state.clock.day,
+          yearIndex: run.state.clock.yearIndex,
+          phase: run.state.clock.phase,
+          startTick: run.state.clock.ticks,
+          expiresAtTick: run.state.clock.ticks + 1,
+          severity: 'medium',
+          affectedSystems: ['weather'],
+        },
+      ],
+    });
+
+    const delta = observationDelta(previous, current);
+    if (!('changes' in delta)) throw new Error('phase delta missing changes');
+    expect(delta.financeDelta).toEqual({ cashCents: 100 });
+    expect(delta.changes).toMatchObject({
+      alerts: {
+        added: [{ id: 'event:event-new' }],
+      },
+      events: {
+        added: [{ id: 'event-new' }],
+      },
+    });
+    expect(delta.changes).not.toHaveProperty('fields');
+    expect(observationDelta(current, current)).not.toHaveProperty('changes');
+  });
+
+  test('does not silently truncate active events', async () => {
+    const run = await createRun({ seed: 'observation-no-truncation-test' });
+    const events = Array.from({ length: 20 }, (_, index) => ({
+      id: `event-${String(index).padStart(2, '0')}`,
+      eventId: 'rain',
+      name: `Rain event ${index}`,
+      day: run.state.clock.day,
+      yearIndex: run.state.clock.yearIndex,
+      phase: run.state.clock.phase,
+      startTick: run.state.clock.ticks,
+      expiresAtTick: run.state.clock.ticks + 1,
+      severity: 'low' as const,
+      affectedSystems: ['weather'],
+    }));
+
+    const observation = buildObservation({ ...run.state, events });
+
+    expect(observation.alerts).toHaveLength(20);
+    expect(observation.activity.events).toHaveLength(20);
   });
 });

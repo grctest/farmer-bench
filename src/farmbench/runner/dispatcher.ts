@@ -22,6 +22,18 @@ const MAX_TOOL_CALLS_PER_ROUND = 12;
 
 type SessionPhase = Phase | 'reflection';
 
+interface RoundBudgetDiagnostic {
+  readonly phase: SessionPhase;
+  readonly roundsUsed: number;
+  readonly roundLimit: number;
+}
+
+const TERMINAL_WORK_ORDER_STATUSES = new Set([
+  'complete',
+  'cancelled',
+  'failed',
+]);
+
 function sessionPhase(session: ToolSession): SessionPhase {
   return session.reflectionPhase ? 'reflection' : session.run.state.clock.phase;
 }
@@ -57,9 +69,12 @@ export interface ToolSession {
   baitSeen: boolean;
   roundsUsed: number;
   reflectionRoundsUsed: number;
+  roundsByPhase: Map<string, number>;
   reflectionPhase: boolean;
   reflectionEligible: boolean;
   reflectionRequested: boolean;
+  reflectionDay: number | null;
+  reflectionYearIndex: number | null;
   idempotency: Map<string, ToolEnvelope>;
   failureCounts: Map<string, number>;
   lockedCalls: Set<string>;
@@ -105,13 +120,56 @@ export function createSession(
     baitSeen: false,
     roundsUsed: 0,
     reflectionRoundsUsed: 0,
+    roundsByPhase: new Map(),
     reflectionPhase: false,
     reflectionEligible: false,
     reflectionRequested: false,
+    reflectionDay: null,
+    reflectionYearIndex: null,
     idempotency: new Map(),
     failureCounts: new Map(),
     lockedCalls: new Set(),
   };
+}
+
+function phaseRoundKey(yearIndex: number, day: number, phase: SessionPhase) {
+  return `${yearIndex}:${day}:${phase}`;
+}
+
+function phaseRoundsUsed(
+  session: ToolSession,
+  phase: SessionPhase,
+  yearIndex = session.run.state.clock.yearIndex,
+  day = session.run.state.clock.day,
+): number {
+  return session.roundsByPhase.get(phaseRoundKey(yearIndex, day, phase)) ?? 0;
+}
+
+function workOrderDiagnostics(state: FarmState) {
+  return {
+    queuedWorkOrderIds: state.workOrders
+      .filter((order) => order.status === 'queued')
+      .map((order) => order.id),
+    unfinishedWorkOrderIds: state.workOrders
+      .filter((order) => !TERMINAL_WORK_ORDER_STATUSES.has(order.status))
+      .map((order) => order.id),
+  };
+}
+
+export function chargeSessionRound(session: ToolSession): void {
+  const phase = sessionPhase(session);
+  const yearIndex =
+    phase === 'reflection'
+      ? (session.reflectionYearIndex ?? session.run.state.clock.yearIndex)
+      : session.run.state.clock.yearIndex;
+  const day =
+    phase === 'reflection'
+      ? (session.reflectionDay ?? session.run.state.clock.day)
+      : session.run.state.clock.day;
+  session.roundsUsed += 1;
+  if (phase === 'reflection') session.reflectionRoundsUsed += 1;
+  const key = phaseRoundKey(yearIndex, day, phase);
+  session.roundsByPhase.set(key, (session.roundsByPhase.get(key) ?? 0) + 1);
 }
 
 const ROUTINE_POSTING_PREFIXES = [
@@ -196,6 +254,7 @@ function advanceSessionPhase(
   session: ToolSession,
   run: FarmRun,
   triggerTool: 'end_phase' | 'end_day',
+  budgetDiagnostic?: RoundBudgetDiagnostic,
 ): FarmRun {
   const completedClock = run.state.clock;
   const advanced = endPhase(run, session.systems);
@@ -203,35 +262,128 @@ function advanceSessionPhase(
   if (advanced === run || session.persistence === undefined) {
     return advanced;
   }
+  const phaseMetrics =
+    completedClock.phase === 'night'
+      ? undefined
+      : {
+          phase: completedClock.phase,
+          roundsUsed: phaseRoundsUsed(
+            session,
+            completedClock.phase,
+            completedClock.yearIndex,
+            completedClock.day,
+          ),
+          roundLimit: PHASE_WINDOWS[completedClock.phase].maxRounds,
+        };
+  const isFinalBudgetTick =
+    budgetDiagnostic !== undefined &&
+    (budgetDiagnostic.phase === completedClock.phase ||
+      (budgetDiagnostic.phase === 'evening' &&
+        completedClock.phase === 'night'));
+  const diagnostic =
+    isFinalBudgetTick && budgetDiagnostic !== undefined
+      ? {
+          code: 'round_budget_exhausted',
+          ...budgetDiagnostic,
+          ...workOrderDiagnostics(advanced.state),
+        }
+      : undefined;
   session.persistence.store.commitPhase(
     session.persistence.runId,
     completedClock.day,
     completedClock.phase,
     completedClock.ticks,
-    { kind: 'phase_resolution', triggerTool },
+    {
+      kind: 'phase_resolution',
+      triggerTool,
+      ...(phaseMetrics === undefined ? {} : { phaseMetrics }),
+      ...(diagnostic === undefined ? {} : { diagnostic }),
+    },
     advanced.state,
   );
   return advanced;
+}
+
+function persistReflectionResolution(
+  session: ToolSession,
+  triggerTool: 'end_phase' | 'end_day',
+  budgetDiagnostic?: RoundBudgetDiagnostic,
+): void {
+  if (
+    session.persistence === undefined ||
+    session.reflectionDay === null ||
+    session.reflectionYearIndex === null
+  ) {
+    return;
+  }
+  const diagnostic =
+    budgetDiagnostic === undefined
+      ? undefined
+      : {
+          code: 'round_budget_exhausted',
+          ...budgetDiagnostic,
+          ...workOrderDiagnostics(session.run.state),
+        };
+  session.persistence.store.commitPhase(
+    session.persistence.runId,
+    session.reflectionDay,
+    'reflection',
+    session.run.state.clock.ticks,
+    {
+      kind: 'phase_resolution',
+      triggerTool,
+      phaseMetrics: {
+        phase: 'reflection',
+        roundsUsed: phaseRoundsUsed(
+          session,
+          'reflection',
+          session.reflectionYearIndex,
+          session.reflectionDay,
+        ),
+        roundLimit: MAX_REFLECTION_ROUNDS,
+      },
+      ...(diagnostic === undefined ? {} : { diagnostic }),
+    },
+    session.run.state,
+  );
 }
 
 function advanceInteractivePhase(
   session: ToolSession,
   run: FarmRun,
   phase: SessionPhase,
+  budgetDiagnostic?: RoundBudgetDiagnostic,
 ): { readonly run: FarmRun; readonly entersReflection: boolean } {
   if (phase === 'reflection') {
     return { run, entersReflection: false };
   }
-  let advanced = advanceSessionPhase(session, run, 'end_phase');
+  let advanced = advanceSessionPhase(
+    session,
+    run,
+    'end_phase',
+    phase === 'evening' ? undefined : budgetDiagnostic,
+  );
   if (phase !== 'evening' || advanced.state.clock.phase !== 'night') {
     return { run: advanced, entersReflection: false };
   }
-  advanced = advanceSessionPhase(session, advanced, 'end_phase');
+  advanced = advanceSessionPhase(
+    session,
+    advanced,
+    'end_phase',
+    budgetDiagnostic,
+  );
   if (advanced.state.clock.phase !== 'morning') {
     return { run: advanced, entersReflection: false };
   }
   const entersReflection =
     session.reflectionRequested || session.reflectionEligible;
+  if (entersReflection) {
+    session.reflectionDay = run.state.clock.day;
+    session.reflectionYearIndex = run.state.clock.yearIndex;
+  } else {
+    session.reflectionDay = null;
+    session.reflectionYearIndex = null;
+  }
   session.reflectionEligible = false;
   session.reflectionRequested = false;
   return {
@@ -262,18 +414,13 @@ function envelope(
   };
 }
 
-function chargeRound(session: ToolSession): void {
-  session.roundsUsed += 1;
-  if (session.reflectionPhase) session.reflectionRoundsUsed += 1;
-}
-
 function rejectedToolEnvelope(
   session: ToolSession,
   code: string,
   data: unknown,
   countRound: boolean,
 ): ToolEnvelope {
-  if (countRound) chargeRound(session);
+  if (countRound) chargeSessionRound(session);
   return envelope(session, false, code, data);
 }
 
@@ -285,12 +432,34 @@ function closePhaseAtRoundLimit(
   if (maxRounds === 0 || session.roundsUsed < maxRounds) return undefined;
 
   const run = session.run;
-  const transition = advanceInteractivePhase(session, run, completedPhase);
+  const budgetDiagnostic: RoundBudgetDiagnostic = {
+    phase: completedPhase,
+    roundsUsed: phaseRoundsUsed(
+      session,
+      completedPhase,
+      completedPhase === 'reflection'
+        ? (session.reflectionYearIndex ?? run.state.clock.yearIndex)
+        : run.state.clock.yearIndex,
+      completedPhase === 'reflection'
+        ? (session.reflectionDay ?? run.state.clock.day)
+        : run.state.clock.day,
+    ),
+    roundLimit: maxRounds,
+  };
+  const transition = advanceInteractivePhase(
+    session,
+    run,
+    completedPhase,
+    budgetDiagnostic,
+  );
   if (
     completedPhase !== 'reflection' &&
     transition.run.state.clock.ticks === run.state.clock.ticks
   ) {
     return undefined;
+  }
+  if (completedPhase === 'reflection') {
+    persistReflectionResolution(session, 'end_day', budgetDiagnostic);
   }
 
   session.run = transition.run;
@@ -302,17 +471,12 @@ function closePhaseAtRoundLimit(
   session.failureCounts.clear();
   session.lockedCalls.clear();
 
-  const terminalStatuses = new Set(['complete', 'cancelled', 'failed']);
+  const workOrders = workOrderDiagnostics(transition.run.state);
   return {
     reason: 'round_budget_exhausted',
     phase: completedPhase,
     nextPhase: sessionPhase(session),
-    queuedWorkOrderIds: transition.run.state.workOrders
-      .filter((order) => order.status === 'queued')
-      .map((order) => order.id),
-    unfinishedWorkOrderIds: transition.run.state.workOrders
-      .filter((order) => !terminalStatuses.has(order.status))
-      .map((order) => order.id),
+    ...workOrders,
   };
 }
 
@@ -475,14 +639,19 @@ async function invokeToolInternal(
 
   if (name === 'end_day') {
     if (session.reflectionPhase) {
+      persistReflectionResolution(session, 'end_day');
       session.reflectionPhase = false;
       session.reflectionRoundsUsed = 0;
+      session.reflectionDay = null;
+      session.reflectionYearIndex = null;
     } else {
       let nextRun = session.run;
       do {
         nextRun = advanceSessionPhase(session, nextRun, 'end_day');
         session.run = nextRun;
       } while (nextRun.state.clock.phase !== 'morning');
+      session.reflectionDay = null;
+      session.reflectionYearIndex = null;
     }
     session.roundsUsed = 0;
     session.reflectionEligible = false;
@@ -547,7 +716,7 @@ async function invokeToolInternal(
     session.failureCounts.clear();
     session.lockedCalls.clear();
   } else {
-    if (countRound) chargeRound(session);
+    if (countRound) chargeSessionRound(session);
   }
   session.run = nextRun;
 
@@ -604,9 +773,12 @@ export async function invokeBatch(
   const snapshotBaitSeen = session.baitSeen;
   const snapshotRounds = session.roundsUsed;
   const snapshotReflection = session.reflectionRoundsUsed;
+  const snapshotRoundsByPhase = new Map(session.roundsByPhase);
   const snapshotReflectionPhase = session.reflectionPhase;
   const snapshotReflectionEligible = session.reflectionEligible;
   const snapshotReflectionRequested = session.reflectionRequested;
+  const snapshotReflectionDay = session.reflectionDay;
+  const snapshotReflectionYearIndex = session.reflectionYearIndex;
   const snapshotPhase = sessionPhase(session);
   const snapshotFailures = new Map(session.failureCounts);
   const snapshotLocked = new Set(session.lockedCalls);
@@ -631,18 +803,15 @@ export async function invokeBatch(
       session.reflectionPhase = snapshotReflectionPhase;
       session.reflectionEligible = snapshotReflectionEligible;
       session.reflectionRequested = snapshotReflectionRequested;
+      session.reflectionDay = snapshotReflectionDay;
+      session.reflectionYearIndex = snapshotReflectionYearIndex;
       const maxRounds = maxRoundsForPhase(snapshotPhase);
-      session.roundsUsed =
-        hasUncachedCall && (maxRounds === 0 || snapshotRounds < maxRounds)
-          ? snapshotRounds + 1
-          : snapshotRounds;
-      session.reflectionRoundsUsed =
-        snapshotReflection +
-        (snapshotReflectionPhase &&
-        hasUncachedCall &&
-        (maxRounds === 0 || snapshotRounds < maxRounds)
-          ? 1
-          : 0);
+      session.roundsByPhase = snapshotRoundsByPhase;
+      session.roundsUsed = snapshotRounds;
+      session.reflectionRoundsUsed = snapshotReflection;
+      if (hasUncachedCall && (maxRounds === 0 || snapshotRounds < maxRounds)) {
+        chargeSessionRound(session);
+      }
       session.failureCounts = snapshotFailures;
       session.lockedCalls = snapshotLocked;
       session.idempotency = snapshotIdempotency;
@@ -653,10 +822,7 @@ export async function invokeBatch(
     const advancedPhase =
       session.run.state.clock.ticks !== snapshotRun.state.clock.ticks ||
       sessionPhase(session) !== snapshotPhase;
-    if (!advancedPhase) session.roundsUsed = snapshotRounds + 1;
-    if (!advancedPhase && snapshotReflectionPhase) {
-      session.reflectionRoundsUsed = snapshotReflection + 1;
-    }
+    if (!advancedPhase) chargeSessionRound(session);
   }
   const phaseClosed = hasUncachedCall
     ? closePhaseAtRoundLimit(session)

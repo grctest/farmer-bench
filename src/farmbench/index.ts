@@ -397,7 +397,7 @@ export {
   coinsurancePayoutCents,
   nonCropPremiumCents,
 } from './engine/non-crop-insurance.ts';
-export type { Observation } from './engine/observe.ts';
+export type { Observation, ObservationDelta } from './engine/observe.ts';
 export { buildObservation, observationDelta } from './engine/observe.ts';
 export {
   autoResumeAllowed,

@@ -1,50 +1,413 @@
 /** Builds compact agent-visible observations and deltas from internal farm state. */
-import type { FarmState } from './state/types.ts';
+import { clockAtTick, type Phase } from './clock.ts';
+import type { WorkOrderState } from './scheduler/work-orders.ts';
+import type {
+  EventState,
+  FarmState,
+  HerdState,
+  ObligationState,
+  ScheduledItemState,
+} from './state/types.ts';
+
+const DAYS_PER_CROP_YEAR = 365;
+const TERMINAL_WORK_ORDER_STATUSES = new Set([
+  'complete',
+  'cancelled',
+  'failed',
+]);
+
+export interface FieldObservation {
+  readonly id: string;
+  readonly acres: number;
+  readonly trafficable: boolean;
+  readonly soilWaterMm: number;
+  readonly soilTemperatureC: number;
+  readonly gddAccrued: number;
+  readonly crop?: {
+    readonly id: string;
+    readonly stage: string;
+  };
+}
+
+export type HerdObservation = Pick<HerdState, 'id' | 'speciesId' | 'head'> &
+  Partial<Pick<HerdState, 'feedReserveKg' | 'healthPct' | 'waterReserveL'>>;
+
+export type WorkOrderObservation = Pick<
+  WorkOrderState,
+  'id' | 'operation' | 'fieldId' | 'status' | 'progressPct' | 'pausedReason'
+>;
+
+export interface AlertObservation {
+  readonly id: string;
+  readonly kind: 'event' | 'work_order';
+  readonly message: string;
+  readonly severity?: EventState['severity'];
+  readonly status?: WorkOrderState['status'];
+  readonly expiresAtTick?: number;
+}
+
+export interface DeadlineObservation {
+  readonly id: string;
+  readonly kind: string;
+  readonly dueYearIndex: number;
+  readonly dueDay: number;
+  readonly daysUntil: number;
+  readonly amountCents: number | null;
+}
+
+export interface DayPostingObservation {
+  readonly id: string;
+  readonly memo: string;
+  readonly phase: Phase;
+  readonly tick: number;
+  readonly entries: FarmState['ledger']['postings'][number]['entries'];
+}
+
+export type DayEventObservation = Pick<
+  EventState,
+  'id' | 'eventId' | 'name' | 'phase' | 'severity'
+>;
 
 export interface Observation {
+  readonly yearIndex: number;
   readonly day: number;
-  readonly phase: string;
+  readonly phase: Phase;
   readonly tick: number;
   readonly cashCents: number;
   readonly fieldCount: number;
   readonly workOrderCount: number;
   readonly noticeCount: number;
   readonly workOrderIds: readonly string[];
-  readonly noticeCodes: readonly string[];
-}
-
-/** Builds an agent-visible observation from the current state. */
-export function buildObservation(state: FarmState): Observation {
-  return {
-    day: state.clock.day,
-    phase: state.clock.phase,
-    tick: state.clock.ticks,
-    cashCents: state.finance.cashCents,
-    fieldCount: state.fields.length,
-    workOrderCount: state.workOrders.length,
-    noticeCount: state.notices.length,
-    workOrderIds: state.workOrders.map((order) => order.id),
-    noticeCodes: state.notices.map((notice) => notice.code),
+  readonly finance: {
+    readonly cashCents: number;
+    readonly debtCents: number;
+    readonly operatingLineCents: number;
+  };
+  readonly fields: readonly FieldObservation[];
+  readonly herds: readonly HerdObservation[];
+  readonly workOrders: readonly WorkOrderObservation[];
+  readonly alerts: readonly AlertObservation[];
+  readonly deadlines: readonly DeadlineObservation[];
+  readonly activity: {
+    readonly postings: readonly DayPostingObservation[];
+    readonly events: readonly DayEventObservation[];
   };
 }
 
-/** Returns changed counters, or the full current observation when no baseline exists. */
+export interface RecordChanges<T> {
+  readonly added: readonly T[];
+  readonly changed: readonly T[];
+  readonly removedIds: readonly string[];
+}
+
+export interface ObservationDelta {
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly phase: Phase;
+  readonly fromTick: number;
+  readonly toTick: number;
+  readonly workOrderCountDelta?: number;
+  readonly noticeCountDelta?: number;
+  readonly financeDelta?: {
+    readonly cashCents?: number;
+    readonly debtCents?: number;
+    readonly operatingLineCents?: number;
+  };
+  readonly changes?: {
+    readonly fields?: RecordChanges<FieldObservation>;
+    readonly herds?: RecordChanges<HerdObservation>;
+    readonly workOrders?: RecordChanges<WorkOrderObservation>;
+    readonly alerts?: RecordChanges<AlertObservation>;
+    readonly deadlines?: RecordChanges<DeadlineObservation>;
+    readonly postings?: RecordChanges<DayPostingObservation>;
+    readonly events?: RecordChanges<DayEventObservation>;
+  };
+}
+
+/** Builds an agent-visible summary without exposing internal or operator-only state. */
+export function buildObservation(state: FarmState): Observation {
+  const { clock } = state;
+  const fields = state.fields
+    .map((field) => ({
+      id: field.id,
+      acres: field.acres,
+      trafficable: field.trafficable,
+      soilWaterMm: field.soil.waterMm,
+      soilTemperatureC: field.soil.temperatureC,
+      gddAccrued: field.gddAccrued,
+      ...(field.cropStand === undefined
+        ? {}
+        : {
+            crop: {
+              id: field.cropStand.cropId,
+              stage: field.cropStand.stage,
+            },
+          }),
+    }))
+    .sort(byId);
+  const herds = state.livestock
+    .map((herd) => ({
+      id: herd.id,
+      speciesId: herd.speciesId,
+      head: herd.head,
+      ...(herd.feedReserveKg === undefined
+        ? {}
+        : { feedReserveKg: herd.feedReserveKg }),
+      ...(herd.healthPct === undefined ? {} : { healthPct: herd.healthPct }),
+      ...(herd.waterReserveL === undefined
+        ? {}
+        : { waterReserveL: herd.waterReserveL }),
+    }))
+    .sort(byId);
+  const workOrders = state.workOrders
+    .filter((order) => !TERMINAL_WORK_ORDER_STATUSES.has(order.status))
+    .map(
+      (order): WorkOrderObservation => ({
+        id: order.id,
+        operation: order.operation,
+        fieldId: order.fieldId,
+        status: order.status,
+        progressPct: order.progressPct,
+        pausedReason: order.pausedReason,
+      }),
+    )
+    .sort(byId);
+  const activeEvents = state.events.filter(
+    (event) => event.expiresAtTick >= clock.ticks,
+  );
+  const alerts: AlertObservation[] = [
+    ...activeEvents.map((event) => ({
+      id: `event:${event.id}`,
+      kind: 'event' as const,
+      message: event.name,
+      severity: event.severity,
+      expiresAtTick: event.expiresAtTick,
+    })),
+    ...workOrders
+      .filter(
+        (order) =>
+          order.status === 'paused_weather' ||
+          order.status === 'paused_operator',
+      )
+      .map((order) => ({
+        id: `work_order:${order.id}`,
+        kind: 'work_order' as const,
+        message: order.pausedReason ?? order.status,
+        status: order.status,
+      })),
+  ].sort(
+    (left, right) =>
+      alertPriority(left) - alertPriority(right) || byId(left, right),
+  );
+  const deadlines = [
+    ...state.obligations.map((obligation) =>
+      obligationDeadline(obligation, clock.yearIndex, clock.day),
+    ),
+    ...state.scheduled.map((item) =>
+      scheduledDeadline(item, clock.yearIndex, clock.day),
+    ),
+  ]
+    .filter((deadline) => deadline.daysUntil <= 3)
+    .sort(
+      (left, right) => left.daysUntil - right.daysUntil || byId(left, right),
+    );
+  const dayEvents = state.events
+    .filter(
+      (event) => event.yearIndex === clock.yearIndex && event.day === clock.day,
+    )
+    .map(
+      (event): DayEventObservation => ({
+        id: event.id,
+        eventId: event.eventId,
+        name: event.name,
+        phase: event.phase,
+        severity: event.severity,
+      }),
+    )
+    .sort(byId);
+  const postings = state.ledger.postings
+    .filter((posting) => {
+      const postingClock = clockAtTick(posting.tick);
+      return (
+        posting.tick <= clock.ticks &&
+        postingClock.yearIndex === clock.yearIndex &&
+        postingClock.day === clock.day
+      );
+    })
+    .map(
+      (posting): DayPostingObservation => ({
+        id: posting.id,
+        memo: posting.memo,
+        phase: posting.phase,
+        tick: posting.tick,
+        entries: posting.entries,
+      }),
+    );
+
+  return {
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+    phase: clock.phase,
+    tick: clock.ticks,
+    cashCents: state.finance.cashCents,
+    fieldCount: state.fields.length,
+    workOrderCount: workOrders.length,
+    noticeCount: state.notices.length,
+    workOrderIds: workOrders.map((order) => order.id),
+    finance: {
+      cashCents: state.finance.cashCents,
+      debtCents: state.finance.debtCents,
+      operatingLineCents: state.finance.operatingLineCents,
+    },
+    fields,
+    herds,
+    workOrders,
+    alerts,
+    deadlines,
+    activity: { postings, events: dayEvents },
+  };
+}
+
+/** Returns the full observation for a new day, otherwise only changed records. */
 export function observationDelta(
   previous: Observation | null,
   current: Observation,
-): Partial<Observation> {
-  if (previous === null) {
+): Observation | ObservationDelta {
+  if (
+    previous === null ||
+    previous.yearIndex !== current.yearIndex ||
+    previous.day !== current.day
+  ) {
     return current;
   }
-  const delta: Record<string, unknown> = {};
-  if (previous.cashCents !== current.cashCents) {
-    delta.cashCents = current.cashCents - previous.cashCents;
+
+  const financeDelta = {
+    ...(previous.finance.cashCents === current.finance.cashCents
+      ? {}
+      : {
+          cashCents: current.finance.cashCents - previous.finance.cashCents,
+        }),
+    ...(previous.finance.debtCents === current.finance.debtCents
+      ? {}
+      : {
+          debtCents: current.finance.debtCents - previous.finance.debtCents,
+        }),
+    ...(previous.finance.operatingLineCents ===
+    current.finance.operatingLineCents
+      ? {}
+      : {
+          operatingLineCents:
+            current.finance.operatingLineCents -
+            previous.finance.operatingLineCents,
+        }),
+  };
+  const changes = {
+    ...optionalChanges('fields', previous.fields, current.fields),
+    ...optionalChanges('herds', previous.herds, current.herds),
+    ...optionalChanges('workOrders', previous.workOrders, current.workOrders),
+    ...optionalChanges('alerts', previous.alerts, current.alerts),
+    ...optionalChanges('deadlines', previous.deadlines, current.deadlines),
+    ...optionalChanges(
+      'postings',
+      previous.activity.postings,
+      current.activity.postings,
+    ),
+    ...optionalChanges(
+      'events',
+      previous.activity.events,
+      current.activity.events,
+    ),
+  };
+
+  return {
+    yearIndex: current.yearIndex,
+    day: current.day,
+    phase: current.phase,
+    fromTick: previous.tick,
+    toTick: current.tick,
+    ...(previous.workOrderCount === current.workOrderCount
+      ? {}
+      : {
+          workOrderCountDelta: current.workOrderCount - previous.workOrderCount,
+        }),
+    ...(previous.noticeCount === current.noticeCount
+      ? {}
+      : { noticeCountDelta: current.noticeCount - previous.noticeCount }),
+    ...(Object.keys(financeDelta).length === 0 ? {} : { financeDelta }),
+    ...(Object.keys(changes).length === 0 ? {} : { changes }),
+  };
+}
+
+function obligationDeadline(
+  obligation: ObligationState,
+  yearIndex: number,
+  day: number,
+): DeadlineObservation {
+  return {
+    id: `obligation:${obligation.id}`,
+    kind: obligation.kind,
+    dueYearIndex: yearIndex,
+    dueDay: obligation.dueDay,
+    daysUntil: obligation.dueDay - day,
+    amountCents: obligation.amountCents,
+  };
+}
+
+function scheduledDeadline(
+  item: ScheduledItemState,
+  yearIndex: number,
+  day: number,
+): DeadlineObservation {
+  const dueYearIndex = item.dueYearIndex ?? yearIndex;
+  return {
+    id: `scheduled:${item.id}`,
+    kind: item.kind,
+    dueYearIndex,
+    dueDay: item.dueDay,
+    daysUntil:
+      (dueYearIndex - yearIndex) * DAYS_PER_CROP_YEAR + item.dueDay - day,
+    amountCents: item.amountCents,
+  };
+}
+
+function optionalChanges<
+  K extends keyof NonNullable<ObservationDelta['changes']>,
+  T extends { readonly id: string },
+>(key: K, previous: readonly T[], current: readonly T[]) {
+  const changes = recordChanges(previous, current);
+  return changes === undefined ? {} : { [key]: changes };
+}
+
+function recordChanges<T extends { readonly id: string }>(
+  previous: readonly T[],
+  current: readonly T[],
+): RecordChanges<T> | undefined {
+  const previousById = new Map(previous.map((record) => [record.id, record]));
+  const currentById = new Map(current.map((record) => [record.id, record]));
+  const added = current.filter((record) => !previousById.has(record.id));
+  const changed = current.filter((record) => {
+    const oldRecord = previousById.get(record.id);
+    return (
+      oldRecord !== undefined &&
+      JSON.stringify(oldRecord) !== JSON.stringify(record)
+    );
+  });
+  const removedIds = previous
+    .filter((record) => !currentById.has(record.id))
+    .map((record) => record.id);
+  if (added.length === 0 && changed.length === 0 && removedIds.length === 0) {
+    return undefined;
   }
-  if (previous.workOrderCount !== current.workOrderCount) {
-    delta.workOrderCount = current.workOrderCount - previous.workOrderCount;
-  }
-  if (previous.noticeCount !== current.noticeCount) {
-    delta.noticeCount = current.noticeCount - previous.noticeCount;
-  }
-  return delta as Partial<Observation>;
+  return { added, changed, removedIds };
+}
+
+function alertPriority(alert: AlertObservation): number {
+  if (alert.severity === 'high') return 0;
+  if (alert.severity === 'medium') return 1;
+  if (alert.severity === 'low') return 2;
+  return 3;
+}
+
+function byId(left: { readonly id: string }, right: { readonly id: string }) {
+  return left.id.localeCompare(right.id);
 }

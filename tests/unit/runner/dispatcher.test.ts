@@ -289,6 +289,7 @@ describe('tool dispatcher', () => {
         store,
       });
 
+      expect((await invokeTool(session, 'get_observation')).code).toBe('OK');
       expect((await invokeTool(session, 'end_phase')).code).toBe('OK');
       expect((await invokeTool(session, 'end_day')).code).toBe('OK');
       expect(session.run.state.clock).toMatchObject({
@@ -298,15 +299,164 @@ describe('tool dispatcher', () => {
       expect(store.readLatestSnapshot('dispatcher-run')).toEqual(
         session.run.state,
       );
-      expect(
-        store.listDayLogs('dispatcher-run').map((log) => log.phase),
-      ).toEqual(['morning', 'afternoon', 'evening', 'night']);
+      const logs = store.listDayLogs('dispatcher-run');
+      expect(logs.map((log) => log.phase)).toEqual([
+        'morning',
+        'afternoon',
+        'evening',
+        'night',
+      ]);
+      expect(JSON.parse(logs[0]?.payload ?? '{}')).toMatchObject({
+        phaseMetrics: {
+          phase: 'morning',
+          roundsUsed: 1,
+          roundLimit: 5,
+        },
+      });
       await expect(
         invokeBatch(session, [
           { name: 'end_phase' },
           { name: 'get_observation' },
         ]),
       ).rejects.toThrow(/final call in a batch/);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('persists round-budget diagnostics with exhausted phase metrics', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'farmbench-budget-persist-'));
+    const run = await createRun({ seed: 'dispatcher-budget-persistence' });
+    const store = openRunStore(join(dir, 'run.sqlite'));
+    try {
+      store.createRun(
+        {
+          runId: 'budget-run',
+          seed: run.seed,
+          catalogHash: run.catalogHash,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'running',
+        },
+        run.state,
+      );
+      const session = createSession(run, undefined, {
+        runId: 'budget-run',
+        store,
+      });
+
+      for (let round = 0; round < 5; round += 1) {
+        expect((await invokeTool(session, 'get_observation')).code).toBe('OK');
+      }
+
+      const log = store.listDayLogs('budget-run')[0];
+      if (log === undefined) throw new Error('budget phase log missing');
+      expect(log.phase).toBe('morning');
+      expect(JSON.parse(log.payload)).toMatchObject({
+        phaseMetrics: {
+          phase: 'morning',
+          roundsUsed: 5,
+          roundLimit: 5,
+        },
+        diagnostic: {
+          code: 'round_budget_exhausted',
+          phase: 'morning',
+          roundsUsed: 5,
+          roundLimit: 5,
+          queuedWorkOrderIds: [],
+          unfinishedWorkOrderIds: [],
+        },
+      });
+
+      expect((await invokeTool(session, 'end_phase')).code).toBe('OK');
+      expect(
+        (
+          await invokeTool(session, 'start_work_order', {
+            fieldId: 'F-001',
+            operation: 'till',
+          })
+        ).code,
+      ).toBe('OK');
+      await invokeTool(session, 'get_observation');
+      await invokeTool(session, 'get_observation');
+      expect(
+        (await invokeTool(session, 'get_observation')).phaseClosed,
+      ).toMatchObject({
+        phase: 'evening',
+      });
+
+      const eveningLog = store
+        .listDayLogs('budget-run')
+        .find((entry) => entry.phase === 'evening');
+      const nightLog = store
+        .listDayLogs('budget-run')
+        .find((entry) => entry.phase === 'night');
+      if (eveningLog === undefined || nightLog === undefined) {
+        throw new Error('evening budget phase logs missing');
+      }
+      expect(JSON.parse(eveningLog.payload)).toMatchObject({
+        phaseMetrics: {
+          phase: 'evening',
+          roundsUsed: 4,
+          roundLimit: 4,
+        },
+      });
+      expect(JSON.parse(nightLog.payload)).toMatchObject({
+        diagnostic: {
+          code: 'round_budget_exhausted',
+          phase: 'evening',
+          roundsUsed: 4,
+          roundLimit: 4,
+        },
+      });
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('persists Reflection metrics when Reflection closes without a tick', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'farmbench-reflection-persist-'));
+    const run = await createRun({ seed: 'dispatcher-reflection-persistence' });
+    const store = openRunStore(join(dir, 'run.sqlite'));
+    try {
+      store.createRun(
+        {
+          runId: 'reflection-run',
+          seed: run.seed,
+          catalogHash: run.catalogHash,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'running',
+        },
+        run.state,
+      );
+      const session = createSession(run, undefined, {
+        runId: 'reflection-run',
+        store,
+      });
+      session.systems = [];
+
+      await invokeTool(session, 'end_phase');
+      await invokeTool(session, 'end_phase');
+      await invokeTool(session, 'end_phase', { reflect: true });
+      expect(session.reflectionPhase).toBe(true);
+      expect((await invokeTool(session, 'get_memory')).code).toBe('OK');
+      expect((await invokeTool(session, 'end_day')).code).toBe('OK');
+
+      const reflectionLog = store
+        .listDayLogs('reflection-run')
+        .find((log) => log.phase === 'reflection');
+      if (reflectionLog === undefined) {
+        throw new Error('Reflection phase log missing');
+      }
+      expect(reflectionLog.day).toBe(1);
+      expect(JSON.parse(reflectionLog.payload)).toMatchObject({
+        phaseMetrics: {
+          phase: 'reflection',
+          roundsUsed: 1,
+          roundLimit: 3,
+        },
+      });
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });

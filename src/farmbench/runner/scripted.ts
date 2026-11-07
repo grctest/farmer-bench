@@ -10,6 +10,7 @@ import {
 } from '../engine/scoring.ts';
 import { findTool, isToolAvailableInPhase } from '../tools/registry.ts';
 import {
+  chargeSessionRound,
   createSession,
   invokeTool,
   recordReflectionActivity,
@@ -593,6 +594,8 @@ function invokeDirectTool(
   if (name === 'end_day') {
     if (session.reflectionPhase) {
       session.reflectionPhase = false;
+      session.reflectionDay = null;
+      session.reflectionYearIndex = null;
     } else {
       do {
         session.run = endPhase(session.run, session.systems);
@@ -632,6 +635,8 @@ function invokeDirectTool(
   let nextRun = { ...session.run, state: result.state };
   if (name === 'end_phase' && result.code === 'OK') {
     const phaseBeforeAdvance = phase;
+    const phaseDay = nextRun.state.clock.day;
+    const phaseYearIndex = nextRun.state.clock.yearIndex;
     const beforeAdvance = nextRun.state;
     nextRun = endPhase(nextRun, session.systems);
     recordReflectionActivity(session, beforeAdvance, nextRun.state);
@@ -645,6 +650,10 @@ function invokeDirectTool(
       if (nextRun.state.clock.phase === 'morning') {
         session.reflectionPhase =
           session.reflectionEligible || session.reflectionRequested;
+        session.reflectionDay = session.reflectionPhase ? phaseDay : null;
+        session.reflectionYearIndex = session.reflectionPhase
+          ? phaseYearIndex
+          : null;
         session.reflectionEligible = false;
         session.reflectionRequested = false;
       }
@@ -654,8 +663,7 @@ function invokeDirectTool(
     session.failureCounts.clear();
     session.lockedCalls.clear();
   } else {
-    session.roundsUsed += 1;
-    if (session.reflectionPhase) session.reflectionRoundsUsed += 1;
+    chargeSessionRound(session);
   }
   session.run = nextRun;
   return { ok: result.code === 'OK', code: result.code };
