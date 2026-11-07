@@ -13,7 +13,8 @@ import {
   verifyRunManifest,
   writeRunManifest,
 } from './persistence/run-manifest.ts';
-import { exportLeaderboard } from './runner/results.ts';
+import { buildRunReport, exportLeaderboard } from './runner/results.ts';
+import { buildRunTimeline } from './runner/timeline.ts';
 import {
   type FarmBenchEnvironment,
   type FarmBenchSettings,
@@ -34,6 +35,8 @@ Usage:
   farmbench export-run <dir> <bundle.tar.gz>
   farmbench import-run <bundle.tar.gz> <destination>
   farmbench replay <dir>
+  farmbench report <dir>
+  farmbench timeline <dir>
   farmbench verify-run <dir>
 
 Commands:
@@ -45,6 +48,8 @@ Commands:
   export-run      Export a checksum-verified run as a gzip-compressed tar bundle
   import-run      Verify and import a run bundle into a new directory
   replay          Display saved run metadata, score, and chronological day logs
+  timeline        Regenerate a chronological timeline from saved day logs and events
+  report          Regenerate a minimal report from a saved run score
   verify-run      Verify the state manifest and archive file checksums
 `;
 
@@ -103,6 +108,22 @@ export async function runCli(
       return 2;
     }
     return runReplay(dir, writeOutput, writeError);
+  }
+  if (args[0] === 'timeline') {
+    const dir = args[1];
+    if (dir === undefined || args.length !== 2) {
+      writeError('timeline requires exactly one run directory');
+      return 2;
+    }
+    return runTimeline(dir, writeOutput, writeError);
+  }
+  if (args[0] === 'report') {
+    const dir = args[1];
+    if (dir === undefined || args.length !== 2) {
+      writeError('report requires exactly one run directory');
+      return 2;
+    }
+    return runReport(dir, writeOutput, writeError);
   }
   if (args[0] === 'archive-run') {
     const dir = args[1];
@@ -532,6 +553,105 @@ async function runImportRun(
 }
 
 /** Replays a saved run and checks the regenerated state against its recorded result. */
+async function runTimeline(
+  dir: string,
+  writeOutput: (text: string) => void,
+  writeError: (text: string) => void,
+): Promise<number> {
+  const { openRunStore } = await import('./persistence/run-store.ts');
+  const store = openRunStore(`${dir}/run.sqlite`, { readonly: true });
+  let closed = false;
+  try {
+    const runIds = store.listRunIds();
+    if (runIds.length !== 1) {
+      writeError(
+        runIds.length === 0
+          ? 'No run found.'
+          : 'timeline expects a directory containing exactly one run.',
+      );
+      return 1;
+    }
+    const runId = runIds[0];
+    if (runId === undefined) {
+      throw new Error('run ID listing returned an invalid empty result');
+    }
+    const run = store.readRun(runId);
+    const dayLogs = store.listDayLogs(runId).map((entry) => ({
+      day: entry.day,
+      phase: entry.phase,
+      tick: entry.tick,
+      payload: JSON.parse(entry.payload),
+    }));
+    store.close();
+    closed = true;
+    const timeline = buildRunTimeline(dayLogs, run?.state.events ?? []);
+    writeOutput(
+      JSON.stringify(
+        { kind: 'run_timeline', schemaVersion: 1, runId, timeline },
+        null,
+        2,
+      ),
+    );
+    return 0;
+  } catch (error) {
+    writeError(error instanceof Error ? error.message : 'Run timeline failed.');
+    return 1;
+  } finally {
+    if (!closed) store.close();
+  }
+}
+
+async function runReport(
+  dir: string,
+  writeOutput: (text: string) => void,
+  writeError: (text: string) => void,
+): Promise<number> {
+  const { openRunStore } = await import('./persistence/run-store.ts');
+  const store = openRunStore(`${dir}/run.sqlite`, { readonly: true });
+  let closed = false;
+  try {
+    const runIds = store.listRunIds();
+    if (runIds.length !== 1) {
+      writeError(
+        runIds.length === 0
+          ? 'No run found.'
+          : 'report expects a directory containing exactly one run.',
+      );
+      return 1;
+    }
+    const runId = runIds[0];
+    if (runId === undefined) {
+      throw new Error('run ID listing returned an invalid empty result');
+    }
+    const score = store.readRunScore(runId);
+    store.close();
+    closed = true;
+    if (score === null) {
+      writeError('Run has no readable score.');
+      return 1;
+    }
+    const archivePath = `${dir}/archive.json`;
+    const report = buildRunReport(
+      {
+        schemaVersion: 1,
+        seasonId: 'local',
+        runId,
+        provider: 'local',
+        modelKey: 'local',
+        score,
+      },
+      { archivePath },
+    );
+    writeOutput(JSON.stringify(report, null, 2));
+    return 0;
+  } catch (error) {
+    writeError(error instanceof Error ? error.message : 'Run report failed.');
+    return 1;
+  } finally {
+    if (!closed) store.close();
+  }
+}
+
 async function runReplay(
   dir: string,
   writeOutput: (text: string) => void,

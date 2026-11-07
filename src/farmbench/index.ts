@@ -232,6 +232,15 @@ export type {
   CommandResult,
 } from './engine/commands.ts';
 export { executeCommand } from './engine/commands.ts';
+export {
+  binSpoilage,
+  canResumePausedOrder,
+  contractorRate,
+  dryerCostCents,
+  gradePrice,
+  resaleHaircutCents,
+  upkeepReserveCents,
+} from './engine/commercial-helpers.ts';
 export { filingPenaltyCents } from './engine/compliance.ts';
 export { coopEquityValueCents } from './engine/coop.ts';
 export { creditDecision } from './engine/credit.ts';
@@ -240,7 +249,11 @@ export type { DryingEstimate } from './engine/drying.ts';
 export {
   dryingCostCents,
   estimateDrying,
+  openAirExposureLossBu,
+  openAirLossBu,
+  openAirSpoilageBu,
   safeStorageMoisture,
+  storageDecayBu,
   wetBinSpoilageBu,
 } from './engine/drying.ts';
 export type {
@@ -267,7 +280,13 @@ export {
   gradeDiscountCents,
 } from './engine/elevator.ts';
 export type { GameEvent } from './engine/events.ts';
-export { rollEvents } from './engine/events.ts';
+export {
+  buildEventSummaries,
+  buildEventSummary,
+  rollEvents,
+  summarizeEvents,
+  summarizeRecordedEvents,
+} from './engine/events.ts';
 export type {
   CreateRunOptions,
   FarmRun,
@@ -324,6 +343,8 @@ export { createLaborSystem } from './engine/labor-system.ts';
 export {
   createLeaseAgreement,
   cropShareSettlement,
+  leaseAutoRenews,
+  leaseRenewsAutomatically,
   leaseTerminatedByNotice,
 } from './engine/lease-engine.ts';
 export {
@@ -351,15 +372,6 @@ export {
 export { borrowingBaseCents, covenantBreached } from './engine/lender.ts';
 export type { LivestockGroup, LivestockUpdate } from './engine/livestock.ts';
 export { productionEstimate, updateLivestock } from './engine/livestock.ts';
-export {
-  binSpoilage,
-  canResumePausedOrder,
-  contractorRate,
-  dryerCostCents,
-  gradePrice,
-  resaleHaircutCents,
-  upkeepReserveCents,
-} from './engine/m7-helpers.ts';
 export type { MachineWearInput } from './engine/machinery.ts';
 export {
   applyMachineWear,
@@ -467,7 +479,12 @@ export {
   progressAcres,
   wearHours,
 } from './engine/physics.ts';
-export { fundsExhausted, programApproved } from './engine/programs.ts';
+export {
+  forceMajeureEligible,
+  fundsExhausted,
+  isForceMajeureEligible,
+  programApproved,
+} from './engine/programs.ts';
 export { roadRestricted, safetyHazardRate } from './engine/safety.ts';
 export { buildStartingState } from './engine/scenario.ts';
 export type {
@@ -649,6 +666,11 @@ export {
 export { MockProvider } from './providers/mock.ts';
 export { OllamaProvider } from './providers/ollama.ts';
 export { OpenRouterProvider } from './providers/openrouter.ts';
+export {
+  checkProvider,
+  preflightProvider,
+  providerPreflight,
+} from './providers/preflight.ts';
 export type {
   ProviderAdapter,
   ProviderRequest,

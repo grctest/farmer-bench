@@ -45,7 +45,13 @@ function clearRunScratchpad(run: FarmRun): FarmRun {
   if (memory === undefined || memory.scratchpad.length === 0) return run;
   return {
     ...run,
-    state: { ...run.state, memory: clearScratchpad(memory) },
+    state: {
+      ...run.state,
+      memory: clearScratchpad(memory, {
+        yearIndex: run.state.clock.yearIndex,
+        day: run.state.clock.day,
+      }),
+    },
   };
 }
 

@@ -1,7 +1,7 @@
 # Document Catalog
 
-| File | Purpose |
-| --- | --- |
+| File                               | Purpose                                                                                           |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------- |
 | [documents.json](./documents.json) | Defines document records and templates used for farm evidence, filings, and compliance workflows. |
 
 The catalog loader validates document IDs and schema shape; document tools and compliance rules consume the records. The presence of a template does not by itself mean the associated legal or regulatory behavior is fully implemented.

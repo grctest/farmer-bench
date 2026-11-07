@@ -46,3 +46,10 @@ export function cropShareSettlement(
   const tenantCents = grainRevenueCents - landlordCents - inputCostCents;
   return { landlordCents, tenantCents };
 }
+
+/** Reports whether a lease renews because no timely termination notice was given. */
+export function leaseRenewsAutomatically(noticeDay: number | null): boolean {
+  return noticeDay === null || noticeDay > 185;
+}
+
+export const leaseAutoRenews = leaseRenewsAutomatically;

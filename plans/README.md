@@ -53,6 +53,7 @@ Design and implementation documentation for a farming benchmark for AI agents: a
 | 19 | [farming-realities-register.md](19-farming-realities-register.md) | Register of farming realities by domain with fidelity levels F0–F3, challenge classes, status codes, calibration sources and bands, realism review protocol, exclusions, plus generated evidence matrix and machine-readable mappings |
 | 24 | [canonical-spec.md](24-canonical-spec.md) | **Gate 0/1 authority:** units and numerics, tick order/events/finance cadence, RNG streams, IDs, starting farm and opening NAV, NAV/bankruptcy, work-order physics, yield integral/pollination, nutrient mass balance, insurance, markets/logistics, full dairy subsystem, driver taxonomy/calibration bands, `standard` scenario, P0/P1/P2 closure matrix, acceptance tests |
 | 25 | [implementation-coverage-audit.md](25-implementation-coverage-audit.md) | Internal scope-to-evidence baseline for crops, livestock, bees, equipment, workflows, calibration, and downstream evaluation; manual audit with generated initial evidence mapping, not domain sign-off |
+| 26 | [new-info-implementation-crosswalk.md](26-new-info-implementation-crosswalk.md) | Claim-family crosswalk for `plans/new_info.md` Priority 1–7 data: implementation status, source/version gaps, ambiguities, and repeated claims; no packet value is promoted to calibrated truth |
 
 ## Reading Order
 

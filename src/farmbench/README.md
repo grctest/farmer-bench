@@ -4,25 +4,25 @@ This directory contains the shipped TypeScript runtime for FarmBench: a local Bu
 
 ## Files
 
-| File | Purpose |
-| --- | --- |
-| [cli.ts](./cli.ts) | Parses and executes operator commands for catalog checks, smoke runs, benchmark runs, archives, reports, and related workflows. |
-| [index.ts](./index.ts) | Re-exports the supported programmatic API for consumers. |
-| [logging.ts](./logging.ts) | Emits structured application logs under configured levels and redaction rules. |
-| [settings.ts](./settings.ts) | Resolves and validates environment-backed runtime settings. |
-| [version.ts](./version.ts) | Supplies the package version used by runtime metadata and the CLI. |
+| File                         | Purpose                                                                                                                         |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| [cli.ts](./cli.ts)           | Parses and executes operator commands for catalog checks, smoke runs, benchmark runs, archives, reports, and related workflows. |
+| [index.ts](./index.ts)       | Re-exports the supported programmatic API for consumers.                                                                        |
+| [logging.ts](./logging.ts)   | Emits structured application logs under configured levels and redaction rules.                                                  |
+| [settings.ts](./settings.ts) | Resolves and validates environment-backed runtime settings.                                                                     |
+| [version.ts](./version.ts)   | Supplies the package version used by runtime metadata and the CLI.                                                              |
 
 ## Modules
 
-| Folder | Responsibility |
-| --- | --- |
-| [catalog/](./catalog/README.md) | Runtime schemas, loaders, cross-catalog validation, and shipped reference data. |
-| [core/](./core/README.md) | Deterministic IDs, numbers, units, errors, calendar, hashing, and RNG primitives. |
-| [engine/](./engine/README.md) | Farm state, domain rules, deterministic ticks, scheduling, and scoring. |
-| [persistence/](./persistence/README.md) | SQLite run records, managed run directories, manifests, and portable archives. |
-| [providers/](./providers/README.md) | Provider-neutral request types and mock, Ollama, and OpenRouter adapters. |
-| [runner/](./runner/README.md) | Tool/provider dispatch, scripted execution, and result records. |
-| [tools/](./tools/README.md) | Canonical agent-facing tool registry and domain handlers. |
+| Folder                                  | Responsibility                                                                    |
+| --------------------------------------- | --------------------------------------------------------------------------------- |
+| [catalog/](./catalog/README.md)         | Runtime schemas, loaders, cross-catalog validation, and shipped reference data.   |
+| [core/](./core/README.md)               | Deterministic IDs, numbers, units, errors, calendar, hashing, and RNG primitives. |
+| [engine/](./engine/README.md)           | Farm state, domain rules, deterministic ticks, scheduling, and scoring.           |
+| [persistence/](./persistence/README.md) | SQLite run records, managed run directories, manifests, and portable archives.    |
+| [providers/](./providers/README.md)     | Provider-neutral request types and mock, Ollama, and OpenRouter adapters.         |
+| [runner/](./runner/README.md)           | Tool/provider dispatch, scripted execution, and result records.                   |
+| [tools/](./tools/README.md)             | Canonical agent-facing tool registry and domain handlers.                         |
 
 ## Implementation status and plan alignment
 

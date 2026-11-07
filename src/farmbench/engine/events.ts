@@ -145,3 +145,37 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
     },
   };
 }
+
+/** Objective, non-causal summary of recorded event facts. */
+export interface EventSummary {
+  readonly eventId: string;
+  readonly name: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly phase: EventState['phase'];
+  readonly severity: EventState['severity'];
+  readonly affectedSystems: readonly string[];
+  readonly linkedEventId: string;
+  readonly statement: string;
+}
+
+/** Summarizes recorded events without estimating causal impact or mistakes. */
+export function summarizeRecordedEvents(
+  events: readonly EventState[],
+): readonly EventSummary[] {
+  return events.map((event) => ({
+    eventId: event.eventId,
+    name: event.name,
+    yearIndex: event.yearIndex,
+    day: event.day,
+    phase: event.phase,
+    severity: event.severity,
+    affectedSystems: event.affectedSystems,
+    linkedEventId: event.id,
+    statement: `${event.name} (${event.eventId}) was recorded on year ${event.yearIndex}, day ${event.day}, phase ${event.phase}; severity ${event.severity}; affected systems: ${event.affectedSystems.join(', ')}.`,
+  }));
+}
+
+export const summarizeEvents = summarizeRecordedEvents;
+export const buildEventSummary = summarizeRecordedEvents;
+export const buildEventSummaries = summarizeRecordedEvents;

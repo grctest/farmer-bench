@@ -1,7 +1,7 @@
 # Labour Catalog
 
-| File | Purpose |
-| --- | --- |
+| File                         | Purpose                                                                                   |
+| ---------------------------- | ----------------------------------------------------------------------------------------- |
 | [labour.json](./labour.json) | Defines labor-market and workforce parameters used to configure hiring and work capacity. |
 
 `catalog/labour.ts` validates the file; labor state and recurring work/pay behavior live in `engine/labor.ts`, `engine/labour-management.ts`, and `engine/labor-system.ts`.

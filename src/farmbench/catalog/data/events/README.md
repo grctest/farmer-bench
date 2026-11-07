@@ -1,7 +1,7 @@
 # Event Catalog
 
-| File | Purpose |
-| --- | --- |
+| File                         | Purpose                                                                                    |
+| ---------------------------- | ------------------------------------------------------------------------------------------ |
 | [events.json](./events.json) | Defines event kinds and the parameters used for deterministic event selection and effects. |
 
 `catalog/events.ts` validates the entries; `engine/events.ts` applies the event lifecycle using the seeded event stream.

@@ -1,11 +1,11 @@
 # Provider Adapters
 
-| File | Implemented feature |
-| --- | --- |
-| [types.ts](./types.ts) | Provider-neutral request, response, tool-call, and capability contracts. |
-| [mock.ts](./mock.ts) | Deterministic mock provider for local and test workflows. |
-| [ollama.ts](./ollama.ts) | Adapter for local Ollama chat inference. |
-| [openrouter.ts](./openrouter.ts) | Adapter for OpenRouter chat inference and provider responses. |
+| File                             | Implemented feature                                                      |
+| -------------------------------- | ------------------------------------------------------------------------ |
+| [types.ts](./types.ts)           | Provider-neutral request, response, tool-call, and capability contracts. |
+| [mock.ts](./mock.ts)             | Deterministic mock provider for local and test workflows.                |
+| [ollama.ts](./ollama.ts)         | Adapter for local Ollama chat inference.                                 |
+| [openrouter.ts](./openrouter.ts) | Adapter for OpenRouter chat inference and provider responses.            |
 
 Adapters normalize provider-specific interactions at the boundary; they do not own farm state or simulation rules. Provider integration is not yet a complete end-to-end N×M evaluation workflow.
 

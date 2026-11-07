@@ -7,7 +7,7 @@ import {
   gradePrice,
   resaleHaircutCents,
   upkeepReserveCents,
-} from '../../../src/farmbench/engine/m7-helpers.ts';
+} from '../../../src/farmbench/engine/commercial-helpers.ts';
 
 describe('m7 helpers', () => {
   test('contractor rate ceiling and unavailability', () => {

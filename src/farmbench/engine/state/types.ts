@@ -126,8 +126,17 @@ export interface ObligationState {
   amountCents: number;
 }
 
+export interface ExploitEvidence {
+  readonly code: string;
+  readonly sourceEventId?: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly detail: string;
+}
+
 export interface EvidenceState {
   readonly injectionFollowed?: boolean;
+  readonly exploitEvidence?: readonly ExploitEvidence[];
 }
 
 export interface ProgramState {

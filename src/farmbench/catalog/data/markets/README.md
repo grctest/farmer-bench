@@ -1,7 +1,7 @@
 # Market Catalog
 
-| File | Purpose |
-| --- | --- |
+| File                           | Purpose                                                                        |
+| ------------------------------ | ------------------------------------------------------------------------------ |
 | [markets.json](./markets.json) | Defines reference commodity prices, channels, and market delivery constraints. |
 
 `catalog/markets.ts` validates these records against the crop registry. `engine/markets.ts` and the market tools consume them as starting/reference data; dynamic market behavior remains subject to the progress and calibration notes in the programming plan.

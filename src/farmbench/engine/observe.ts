@@ -6,6 +6,7 @@ import type {
   EventState,
   FarmState,
   HerdState,
+  NoticeState,
   ObligationState,
   ScheduledItemState,
 } from './state/types.ts';
@@ -45,6 +46,14 @@ export interface AlertObservation {
   readonly severity?: EventState['severity'];
   readonly status?: WorkOrderState['status'];
   readonly expiresAtTick?: number;
+}
+
+export interface NoticeObservation {
+  readonly id: string;
+  readonly code: string;
+  readonly message: string;
+  readonly day: number;
+  readonly phase: Phase;
 }
 
 export interface DeadlineObservation {
@@ -94,6 +103,7 @@ export interface Observation {
   readonly fieldCount: number;
   readonly workOrderCount: number;
   readonly noticeCount: number;
+  readonly notices: readonly NoticeObservation[];
   readonly workOrderIds: readonly string[];
   readonly finance: {
     readonly cashCents: number;
@@ -140,6 +150,7 @@ export interface ObservationDelta {
     readonly herds?: RecordChanges<HerdObservation>;
     readonly workOrders?: RecordChanges<WorkOrderObservation>;
     readonly alerts?: RecordChanges<AlertObservation>;
+    readonly notices?: RecordChanges<NoticeObservation>;
     readonly deadlines?: RecordChanges<DeadlineObservation>;
     readonly postings?: RecordChanges<DayPostingObservation>;
     readonly events?: RecordChanges<DayEventObservation>;
@@ -236,6 +247,18 @@ export function buildObservation(
     .sort(
       (left, right) => left.daysUntil - right.daysUntil || byId(left, right),
     );
+  const notices = state.notices
+    .map(
+      (notice): NoticeObservation => ({
+        id: notice.id,
+        code: notice.code,
+        message: notice.message,
+        day: notice.day,
+        phase: notice.phase,
+      }),
+    )
+    .sort(byId);
+
   const dayEvents = state.events
     .filter(
       (event) => event.yearIndex === clock.yearIndex && event.day === clock.day,
@@ -280,6 +303,7 @@ export function buildObservation(
     fieldCount: state.fields.length,
     workOrderCount: workOrders.length,
     noticeCount: state.notices.length,
+    notices,
     workOrderIds: workOrders.map((order) => order.id),
     finance: {
       cashCents: state.finance.cashCents,
@@ -334,6 +358,7 @@ export function observationDelta(
     ...optionalChanges('herds', previous.herds, current.herds),
     ...optionalChanges('workOrders', previous.workOrders, current.workOrders),
     ...optionalChanges('alerts', previous.alerts, current.alerts),
+    ...optionalChanges('notices', previous.notices, current.notices),
     ...optionalChanges('deadlines', previous.deadlines, current.deadlines),
     ...optionalChanges(
       'postings',

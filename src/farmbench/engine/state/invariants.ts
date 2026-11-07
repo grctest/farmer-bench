@@ -16,6 +16,7 @@ import {
 } from '../scheduler/work-orders.ts';
 import { assertSoilState } from '../soil.ts';
 import { assertSoilTestRecord } from '../soil-test.ts';
+import { assertConditions, assertScheduledItems } from './invariants-extra.ts';
 import {
   assertManureApplicationRecords,
   assertManureManagementPlanState,
@@ -1229,60 +1230,3 @@ function assertMarket(state: FarmState): void {
 }
 
 /** Ensures scheduled items have valid dates and references. */
-function assertScheduledItems(state: FarmState): void {
-  for (const item of state.scheduled) {
-    if (item.kind !== 'input_delivery') {
-      continue;
-    }
-    if (
-      !Number.isSafeInteger(item.dueYearIndex) ||
-      (item.dueYearIndex ?? -1) < 0 ||
-      !Number.isSafeInteger(item.dueDay) ||
-      item.dueDay < 1 ||
-      item.dueDay > 365 ||
-      item.amountCents === null ||
-      !Number.isSafeInteger(item.amountCents) ||
-      item.amountCents <= 0 ||
-      item.productId === undefined ||
-      item.productId.length === 0 ||
-      item.inventoryLotId === undefined ||
-      item.inventoryLotId.length === 0 ||
-      item.supplierId === undefined ||
-      item.supplierId.length === 0 ||
-      item.unit === undefined ||
-      item.unit.length === 0 ||
-      !Number.isSafeInteger(item.quantity) ||
-      (item.quantity ?? 0) <= 0
-    ) {
-      throw new TypeError(`scheduled input delivery ${item.id} is invalid`);
-    }
-  }
-}
-
-/** Checks persisted condition values for valid ranges. */
-function assertConditions(state: FarmState): void {
-  for (const machine of state.machinery.machines) {
-    if (
-      (machine.outOfService !== undefined &&
-        typeof machine.outOfService !== 'boolean') ||
-      (machine.maintenanceScheduled !== undefined &&
-        typeof machine.maintenanceScheduled !== 'boolean') ||
-      (machine.lastServiceEngineHours !== undefined &&
-        (!Number.isFinite(machine.lastServiceEngineHours) ||
-          machine.lastServiceEngineHours < 0 ||
-          (machine.engineHours !== null &&
-            machine.lastServiceEngineHours > machine.engineHours)))
-    ) {
-      throw new TypeError(
-        `machine ${machine.machineId} has invalid maintenance state`,
-      );
-    }
-  }
-  const conditions = [
-    ...state.machinery.machines.map((machine) => machine.condition),
-    ...state.structures.map((structure) => structure.condition),
-  ];
-  if (conditions.some((condition) => condition < 0 || condition > 100)) {
-    throw new TypeError('state condition must be between 0 and 100');
-  }
-}

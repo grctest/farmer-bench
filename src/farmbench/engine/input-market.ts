@@ -156,12 +156,27 @@ export function placeInputOrder(
     code: 'OK',
     data: {
       ...scheduled,
+      etaTick: dueYearIndex * 1460 + (dueDay - 1) * 4,
       costCents,
       grossCostCents,
       discountCents,
       unitPriceCents: product.base_price.amount_cents,
     },
   };
+}
+
+/** Returns the morning tick at which a scheduled input delivery arrives. */
+export function inputDeliveryEtaTick(
+  dueYearIndex: number,
+  dueDay: number,
+): number {
+  if (!Number.isSafeInteger(dueYearIndex) || dueYearIndex < 0) {
+    throw new RangeError('due year index must be a non-negative safe integer');
+  }
+  if (!Number.isSafeInteger(dueDay) || dueDay < 1 || dueDay > 365) {
+    throw new RangeError('due day must be between 1 and 365');
+  }
+  return dueYearIndex * 1460 + (dueDay - 1) * 4;
 }
 
 /** Delivers input orders whose scheduled arrival date has been reached. */

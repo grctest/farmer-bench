@@ -2,13 +2,13 @@
 
 This folder owns durable run records and filesystem artifacts. SQLite is the authoritative per-run store; manifests and archives provide versioned metadata, integrity checks, and portable transfer without re-running a simulation.
 
-| File | Implemented feature |
-| --- | --- |
-| [archive.ts](./archive.ts) | Creates and validates portable archives with path and content integrity checks. |
-| [run-directory.ts](./run-directory.ts) | Resolves managed run paths, creates directories, and manages writer locks. |
-| [run-manager.ts](./run-manager.ts) | Coordinates run creation, inspection, finalization, and archive lifecycle. |
-| [run-manifest.ts](./run-manifest.ts) | Reads and writes versioned manifests for run metadata and artifacts. |
-| [run-store.ts](./run-store.ts) | Stores run state and history in SQLite and applies forward schema migrations. |
+| File                                   | Implemented feature                                                             |
+| -------------------------------------- | ------------------------------------------------------------------------------- |
+| [archive.ts](./archive.ts)             | Creates and validates portable archives with path and content integrity checks. |
+| [run-directory.ts](./run-directory.ts) | Resolves managed run paths, creates directories, and manages writer locks.      |
+| [run-manager.ts](./run-manager.ts)     | Coordinates run creation, inspection, finalization, and archive lifecycle.      |
+| [run-manifest.ts](./run-manifest.ts)   | Reads and writes versioned manifests for run metadata and artifacts.            |
+| [run-store.ts](./run-store.ts)         | Stores run state and history in SQLite and applies forward schema migrations.   |
 
 ## Plan alignment and progress
 

@@ -1,10 +1,10 @@
 /** Advances market conditions and applies recurring market-side settlement effects. */
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import { phaseWindow } from './clock.ts';
+import { binSpoilage } from './commercial-helpers.ts';
 import { isEventActive } from './events.ts';
 import { deliverDueInputOrders } from './input-market.ts';
 import { post } from './ledger.ts';
-import { binSpoilage } from './m7-helpers.ts';
 import { settleDueForwardContracts } from './marketing-contracts.ts';
 import {
   applyStorageShrink,

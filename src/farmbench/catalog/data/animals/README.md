@@ -1,7 +1,7 @@
 # Animal Catalog
 
-| File | Purpose |
-| --- | --- |
+| File                           | Purpose                                                                            |
+| ------------------------------ | ---------------------------------------------------------------------------------- |
 | [animals.json](./animals.json) | Defines livestock types and their production, care, and starting-state parameters. |
 
 `catalog/animals.ts` validates this file before livestock state is initialized. The profiles are consumed by the livestock engine; they do not imply that every husbandry parameter is calibrated.

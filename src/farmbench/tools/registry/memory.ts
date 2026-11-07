@@ -9,6 +9,7 @@ import {
   applyMemoryPatch,
   emptyMemory,
   isMemorySection,
+  MEMORY_SECTION_ENTRY_LIMIT,
   MEMORY_SECTIONS,
   paginateMemory,
   paginateMemoryArchive,
@@ -344,6 +345,34 @@ export const memoryToolEntries: readonly OrderedToolDefinition[] = [
             data: { refs: unknownReferences },
           };
         }
+        const capacityFailure = MEMORY_SECTIONS.map((section) => {
+          const updates = parsed.patch.entries?.[section];
+          if (updates === undefined) {
+            return undefined;
+          }
+          const existing = Object.keys(memory.entries?.[section] ?? {});
+          const existingSet = new Set(existing);
+          const added = Object.keys(updates).filter(
+            (entryId) => !existingSet.has(entryId) && updates[entryId] !== null,
+          );
+          if (existing.length + added.length <= MEMORY_SECTION_ENTRY_LIMIT) {
+            return undefined;
+          }
+          return {
+            section,
+            currentCount: existing.length,
+            limit: MEMORY_SECTION_ENTRY_LIMIT,
+            entryIds: existing,
+          };
+        }).find((failure) => failure !== undefined);
+        if (capacityFailure !== undefined) {
+          return {
+            state,
+            code: 'MEMORY_SECTION_FULL',
+            data: capacityFailure,
+          };
+        }
+
         const deletions = MEMORY_SECTIONS.flatMap((section) =>
           Object.entries(parsed.patch.entries?.[section] ?? {})
             .filter(

@@ -123,6 +123,36 @@ export function wetBinSpoilageBu(
   return Math.max(0, spoiled);
 }
 
+/** Estimates grain lost to open-air exposure while awaiting handling or transport. */
+export function openAirExposureLossBu(
+  quantityBu: number,
+  days: number,
+  lossRatePerDay: number,
+): number {
+  if (!Number.isFinite(quantityBu) || quantityBu < 0) {
+    throw new RangeError('grain quantity must be finite and non-negative');
+  }
+  if (!Number.isFinite(days) || days < 0) {
+    throw new RangeError('exposure days must be finite and non-negative');
+  }
+  if (
+    !Number.isFinite(lossRatePerDay) ||
+    lossRatePerDay < 0 ||
+    lossRatePerDay > 1
+  ) {
+    throw new RangeError('exposure loss rate must be between 0 and 1');
+  }
+  const lost = Math.round(quantityBu * (1 - (1 - lossRatePerDay) ** days));
+  if (!Number.isSafeInteger(lost)) {
+    throw new RangeError('exposure loss exceeds the safe integer range');
+  }
+  return Math.max(0, lost);
+}
+
+export const openAirSpoilageBu = openAirExposureLossBu;
+export const openAirLossBu = openAirExposureLossBu;
+export const storageDecayBu = openAirExposureLossBu;
+
 /** Rejects percentage values outside the supported range. */
 function assertPercentage(value: number, label: string): void {
   if (!Number.isFinite(value) || value < 0 || value > 100) {

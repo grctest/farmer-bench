@@ -525,3 +525,41 @@ async function readRunResultFile(path: string): Promise<RunResultRecord> {
   }
   return validateRunResultRecord(parsed);
 }
+
+/** Links to immutable evidence artifacts associated with a run. */
+export interface RunReportLinks {
+  readonly archivePath?: string;
+  readonly transcriptPath?: string;
+}
+
+/** Minimal operator report regenerated from a persisted score record. */
+export interface RunReport {
+  readonly runId: string;
+  readonly outcome: RunResultRecord['score']['outcome'];
+  readonly profitCents: number;
+  readonly terminalNavCents: number;
+  readonly terminal: RunResultRecord['score']['terminal'];
+  readonly links: RunReportLinks;
+}
+
+/** Builds a minimal report from a validated run result record. */
+export function buildRunReport(
+  record: RunResultRecord,
+  links: RunReportLinks = {},
+): RunReport {
+  return {
+    runId: record.runId,
+    outcome: record.score.outcome,
+    profitCents: record.score.profitCents,
+    terminalNavCents: record.score.terminal.total,
+    terminal: record.score.terminal,
+    links: {
+      ...(links.archivePath === undefined
+        ? {}
+        : { archivePath: links.archivePath }),
+      ...(links.transcriptPath === undefined
+        ? {}
+        : { transcriptPath: links.transcriptPath }),
+    },
+  };
+}

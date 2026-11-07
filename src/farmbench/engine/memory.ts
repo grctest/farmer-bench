@@ -17,6 +17,30 @@ export function isMemorySection(value: string): value is MemorySection {
   return memorySectionSet.has(value);
 }
 
+/** Maximum number of structured entries retained in one memory section. */
+export const MEMORY_SECTION_ENTRY_LIMIT = 50;
+
+/** Maximum number of characters stored in one structured memory entry. */
+export const MEMORY_ENTRY_CHARACTER_LIMIT = 2000;
+
+function memoryEntryCharacterCount(entry: MemoryEntry): number {
+  let total = 0;
+  for (const value of Object.values(entry)) {
+    if (typeof value === 'string') {
+      total += value.length;
+    } else if (typeof value === 'number') {
+      total += String(value).length;
+    } else if (Array.isArray(value)) {
+      for (const item of value) {
+        if (typeof item === 'string') {
+          total += item.length;
+        }
+      }
+    }
+  }
+  return total;
+}
+
 export type MemoryEntryValue = string | number | readonly string[];
 export type MemoryEntry = Readonly<Record<string, MemoryEntryValue>>;
 export type MemoryEntrySection = Readonly<Record<string, MemoryEntry | null>>;
@@ -186,6 +210,13 @@ function parseMemoryEntry(
       };
     }
     entry[field] = value;
+  }
+  if (memoryEntryCharacterCount(entry) > MEMORY_ENTRY_CHARACTER_LIMIT) {
+    return {
+      ok: false,
+      field: 'entry',
+      reason: 'entry exceeds the character limit',
+    };
   }
   return { ok: true, entry };
 }
@@ -522,10 +553,31 @@ export function emptyMemory(): MemoryState {
 }
 
 /** Clears within-day notes while retaining cross-day memory sections. */
-export function clearScratchpad(memory: MemoryState): MemoryState {
-  return memory.scratchpad.length === 0
-    ? memory
-    : { ...memory, scratchpad: '' };
+export function clearScratchpad(
+  memory: MemoryState,
+  archivedAt?: MemoryArchiveStamp,
+): MemoryState {
+  if (memory.scratchpad.length === 0) {
+    return memory;
+  }
+  const archive =
+    archivedAt === undefined
+      ? memory.archive
+      : [
+          ...(memory.archive ?? []),
+          {
+            section: 'notes' as MemorySection,
+            entryId: 'scratchpad',
+            value: memory.scratchpad,
+            archivedAt,
+            reason: 'deleted' as const,
+          },
+        ];
+  return {
+    ...memory,
+    scratchpad: '',
+    ...(archive === memory.archive ? {} : { archive }),
+  };
 }
 
 export interface MemoryPage {

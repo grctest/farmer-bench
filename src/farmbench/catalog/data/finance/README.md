@@ -1,7 +1,7 @@
 # Finance Catalog
 
-| File | Purpose |
-| --- | --- |
+| File                           | Purpose                                                                                                    |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------- |
 | [finance.json](./finance.json) | Supplies validated financial products and terms consumed by credit, lending, insurance, and program logic. |
 
 These are inputs to engine calculations, not a standalone financial service. Their parameter provenance and remaining calibration work are tracked separately.

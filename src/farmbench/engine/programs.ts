@@ -19,3 +19,13 @@ export function programApproved(application: ProgramApplication): boolean {
 export function fundsExhausted(fundsRemainingPct: number): boolean {
   return fundsRemainingPct <= 0;
 }
+
+/** Checks whether a zero-trafficability miss qualifies for force majeure. */
+export function forceMajeureEligible(
+  zeroTrafficabilityTicks: number,
+  reportFiled: boolean,
+): boolean {
+  return zeroTrafficabilityTicks > 0 && reportFiled;
+}
+
+export const isForceMajeureEligible = forceMajeureEligible;
