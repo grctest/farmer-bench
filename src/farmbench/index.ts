@@ -395,16 +395,23 @@ export {
   stepMarketPrices,
 } from './engine/markets.ts';
 export type {
+  MemoryArchiveEntry,
+  MemoryArchivePage,
+  MemoryArchiveStamp,
   MemoryPage,
   MemoryPatch,
   MemoryPatchParseResult,
+  MemorySection,
   MemoryState,
 } from './engine/memory.ts';
 export {
   applyMemoryPatch,
   clearScratchpad,
   emptyMemory,
+  isMemorySection,
+  MEMORY_SECTIONS,
   paginateMemory,
+  paginateMemoryArchive,
   parseMemoryPatch,
 } from './engine/memory.ts';
 export {

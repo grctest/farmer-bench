@@ -385,8 +385,16 @@ describe('run store persistence', () => {
           }),
         ],
         memory: {
-          sections: { plan: 'rotate crops' },
+          sections: { plans: 'rotate crops' },
           scratchpad: 'phase note',
+          archive: [
+            {
+              section: 'plans' as const,
+              value: 'prior rotation',
+              archivedAt: { yearIndex: 0, day: 1 },
+              reason: 'overwritten' as const,
+            },
+          ],
         },
       };
 

@@ -361,7 +361,7 @@ Cross-day memory is the typed **memory state** (§6.5), read and changed only th
 | # | Tool | Purpose | Params |
 |---|---|---|---|
 | 51 | `update_memory` | Apply a validated delta patch to the memory state: add or change entries, or delete them with `null`. Atomic (all or nothing); returns the applied diff, new `version` and per-section size use | `patch{section→{entry_id→entry\|null}}`, `confirm_delete?` |
-| 52 | `get_memory` | Read the memory state (whole, or one `section`/`entry_id`), or the `archive` of entries deleted earlier; paginated | `section?`, `entry_id?`, `archive?`, `cursor?`, `limit?` |
+| 52 | `get_memory` | Read all memory, a section-filtered cursor page, or paginated archived values | `section?`, `archive?`, `cursor?`, `limit?` |
 | 53 | `write_scratchpad` | Within-day free-text working notes (arithmetic, drafts, reminders to self for later phases today); cleared at session close and archived in the run bundle only | `text`, `mode` (append/replace/replace_marker) |
 | 54 | `read_scratchpad` | Read today's scratchpad; filter and paginate | `marker?`, `cursor?`, `limit?` |
 | 55 | `end_day` | Close reflection | — |
