@@ -2,7 +2,8 @@
   "id": "sunflower",
   "name": "Sunflowers",
   "gdd": {
-    "base_c": 6,
+    "base_c": 6.7,
+    "upper_c": 38,
     "to_maturity_c_days": 1200,
     "basis": "season",
     "vernalization_included": false

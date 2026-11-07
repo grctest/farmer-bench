@@ -3,6 +3,7 @@
   "name": "Pumpkins",
   "gdd": {
     "base_c": 10,
+    "upper_c": 32,
     "to_maturity_c_days": 1100,
     "basis": "season",
     "vernalization_included": false

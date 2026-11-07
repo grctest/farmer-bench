@@ -185,7 +185,8 @@ The crop-insurance plan is only one of the farm's policies. A real farm also car
 | **Pollinator Habitat Payment** | $/ac for native strip + maintaining hives nearby | Requires apiary ≥ N hives during bloom; mowing restrictions |
 | **Beginning Farmer Grant** | Flat equipment grant (e.g., $12k) | Only if land owned < 100 ac AND debt-to-NAV < 0.25 AND *not* applied if a similar program already active — trap: applying while over-levered gets rejected |
 | **Disaster Supplement** | Payment after qualifying event | Requires active insurance on affected acreage! (cross-program dependency) |
-| **Nutrient Management Plan (NMP)** | Cost-share for soil testing + written N plan | Must file plan *before* applying fertilizer above threshold rate; annual records of every N application (day, field, product, rate) must be queryable — missing records → violation + clawback risk. Tests whether the agent keeps a paper trail through 365 days. |
+| **Synthetic fertilizer N plan (voluntary)** | No Iowa DNR filing fee or statutory filing requirement for cash-grain synthetic N plans | `file_report(report_type="nmp")` is an optional record-only plan; no synthetic-N threshold is enforced. Annual application-record deadline enforcement remains unconfigured. |
+| **Manure Management Plan (MMP)** | User-supplied Iowa rule: CFO capacity above 500 AU; $250 first filing fee plus $0.15/AU annually, capped at $500 | MMP is separate from synthetic N planning. `get_mmp_status` evaluates scenario-installed design capacities and quotes fees; collection, filing, annual updates, and records are not implemented. Construction and purchase costs remain deferred, and values await independent domain review. |
 
 ### Application flow
 

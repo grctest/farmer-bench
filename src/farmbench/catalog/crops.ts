@@ -60,6 +60,11 @@ export function parseCropCatalog(value: unknown): CropCatalog {
       throw new TypeError(`Duplicate crop ID: ${crop.id}`);
     }
     ids.add(crop.id);
+    if (crop.gdd.upper_c <= crop.gdd.base_c) {
+      throw new RangeError(
+        `Invalid GDD temperature bounds for ${crop.id}: upper temperature must exceed base temperature`,
+      );
+    }
     validateDateWindow(crop.id, 'planting', crop.planting.window);
     if (crop.planting.optimal_window !== null) {
       validateDateWindow(

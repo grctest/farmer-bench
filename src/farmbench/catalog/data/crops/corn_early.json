@@ -3,6 +3,7 @@
   "name": "Corn (early hybrid)",
   "gdd": {
     "base_c": 10,
+    "upper_c": 30,
     "to_maturity_c_days": 1250,
     "basis": "season",
     "vernalization_included": false

@@ -8,6 +8,7 @@ import {
 import { applyCropNutrientUptake } from './crop-nutrients.ts';
 import { advanceFieldCrop } from './crop-operations.ts';
 import { isEventActive } from './events.ts';
+import { gddForDay } from './phenology.ts';
 import { isTrafficable, updateSoil, waterStress } from './soil.ts';
 import type { TickSystem } from './tick.ts';
 import { dailyWeather, fieldWeather } from './weather.ts';
@@ -51,9 +52,15 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
           et0Mm: (localWeather.et0Mm * (drought ? 1.5 : 1)) / 4,
           airTempC: fieldAirTemp,
         });
-        const cropGdd = field.cropStand
-          ? Math.max(0, fieldAirTemp - field.cropStand.baseTempC) / 4
-          : 0;
+        const cropGdd =
+          field.cropStand === undefined || frost
+            ? 0
+            : gddForDay(
+                field.cropStand.baseTempC,
+                localWeather.tMinC,
+                localWeather.tMaxC,
+                field.cropStand.upperTempC,
+              ) / 4;
         const pollination =
           field.cropStand?.stage === 'flowering'
             ? pollinationFactor({
@@ -87,7 +94,10 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
                   potassiumKgHa: 0,
                 },
               };
-        const gdd = Math.max(0, fieldAirTemp - baseTempC) / 4;
+        const gdd =
+          field.cropStand === undefined
+            ? Math.max(0, fieldAirTemp - baseTempC) / 4
+            : cropGdd;
         const updated = {
           ...field,
           soil: cropNutrients.soil,
@@ -98,7 +108,7 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
           day: context.completedClock.day,
           yearIndex: context.completedClock.yearIndex,
           phase: context.completedClock.phase,
-          airTempC: fieldAirTemp,
+          gdd: cropGdd,
           waterQuality: 1 - waterStress(cropNutrients.soil),
           nutrientQuality: cropNutrients.nutrientQuality,
           pollinationFactor: pollination,

@@ -1,0 +1,183 @@
+/** Defines manure application using retained farm manure and provisional profiles. */
+import {
+  calculateManureNutrients,
+  isManureApplicationMethod,
+} from '../../engine/manure-application.ts';
+import { applyNutrients } from '../../engine/soil.ts';
+import type {
+  FarmState,
+  ManureApplicationRecord,
+} from '../../engine/state/types.ts';
+import {
+  asRecord,
+  type OrderedToolDefinition,
+  stringArgAny,
+} from '../registry-types.ts';
+
+/** Applies a positive amount of an existing herd's manure to a field. */
+function applyManure(state: FarmState, args: unknown) {
+  const input = asRecord(args);
+  const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+  const fieldIndex = state.fields.findIndex((field) => field.id === fieldId);
+  if (fieldIndex < 0) {
+    return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+  }
+
+  const herdId = stringArgAny(input, 'herdId', 'herd_id');
+  const herdIndex = state.livestock.findIndex((herd) => herd.id === herdId);
+  if (herdIndex < 0) {
+    return { state, code: 'UNKNOWN_ID', data: { herdId } };
+  }
+
+  const herd = state.livestock[herdIndex];
+  const field = state.fields[fieldIndex];
+  if (herd === undefined || field === undefined) {
+    throw new TypeError('manure application lookup returned an invalid index');
+  }
+
+  const manureKg = input.manureKg ?? input.manure_kg;
+  if (
+    typeof manureKg !== 'number' ||
+    !Number.isFinite(manureKg) ||
+    manureKg <= 0
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'manure_kg',
+        reason: 'manure amount must be a finite positive number',
+      },
+    };
+  }
+  const availableManureKg = herd.manureKg ?? 0;
+  if (manureKg > availableManureKg + 1e-9) {
+    return {
+      state,
+      code: 'INSUFFICIENT_INVENTORY',
+      data: { herdId, manureKg, availableManureKg },
+    };
+  }
+
+  const requestedAcres = input.acres;
+  const acres = requestedAcres === undefined ? field.acres : requestedAcres;
+  if (
+    typeof acres !== 'number' ||
+    !Number.isFinite(acres) ||
+    acres <= 0 ||
+    acres > field.acres
+  ) {
+    return {
+      state,
+      code: 'CAPACITY_EXCEEDED',
+      data: { acres, fieldAcres: field.acres },
+    };
+  }
+
+  const applicationMethod = input.applicationMethod ?? input.application_method;
+  if (!isManureApplicationMethod(applicationMethod)) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'application_method',
+        supported: [
+          'immediate_incorporation',
+          'incorporated_within_1_to_4_days',
+          'surface_broadcast',
+        ],
+      },
+    };
+  }
+
+  const calculation = calculateManureNutrients({
+    speciesId: herd.speciesId,
+    manureKg,
+    acres,
+    fieldAcres: field.acres,
+    applicationMethod,
+  });
+  if (calculation === null) {
+    return {
+      state,
+      code: 'UNSUPPORTED',
+      data: {
+        speciesId: herd.speciesId,
+        reason: 'no provisional manure nutrient profile is available',
+      },
+    };
+  }
+
+  const compliance = state.m7?.compliance;
+  const priorRecords = compliance?.manureApplicationRecords ?? [];
+  const record: ManureApplicationRecord = {
+    id: `MANURE-${String(priorRecords.length + 1).padStart(5, '0')}`,
+    appliedAt: { ...state.clock },
+    herdId,
+    speciesId: herd.speciesId,
+    fieldId,
+    manureProfileId: calculation.profileId,
+    manureKg,
+    acres,
+    applicationMethod,
+    totalNitrogenLb: calculation.totalNitrogenLb,
+    yearOneAvailableNitrogenLb: calculation.yearOneAvailableNitrogenLb,
+    volatilizedNitrogenLb: calculation.volatilizedNitrogenLb,
+    appliedNitrogenLb: calculation.appliedNitrogenLb,
+    phosphorusP2o5Lb: calculation.phosphorusP2o5Lb,
+    potassiumK2oLb: calculation.potassiumK2oLb,
+    appliedNitrogenLbPerAcre: calculation.appliedNitrogenLbPerAcre,
+    phosphorusP2o5LbPerAcre: calculation.phosphorusP2o5LbPerAcre,
+    potassiumK2oLbPerAcre: calculation.potassiumK2oLbPerAcre,
+    evidenceStatus: 'provisional',
+  };
+  const fields = [...state.fields];
+  fields[fieldIndex] = {
+    ...field,
+    soil: applyNutrients(field.soil, calculation.soilApplication),
+  };
+  const livestock = [...state.livestock];
+  livestock[herdIndex] = {
+    ...herd,
+    manureKg: Math.max(0, availableManureKg - manureKg),
+  };
+
+  return {
+    state: {
+      ...state,
+      fields,
+      livestock,
+      m7: {
+        ...state.m7,
+        compliance: {
+          ...compliance,
+          filings: compliance?.filings ?? 0,
+          manureApplicationRecords: [...priorRecords, record],
+        },
+      },
+    },
+    code: 'OK',
+    data: {
+      record,
+      remainingManureKg: Math.max(0, availableManureKg - manureKg),
+      futureOrganicNitrogenRelease: 'not_modeled',
+      laborMachineryAndSpreadingCost: 'not_modeled',
+      evidenceStatus: 'provisional',
+    },
+  };
+}
+
+export const manureToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 19,
+    tool: {
+      name: 'apply_manure',
+      domain: 'field_work',
+      action: 'apply_manure',
+      phase: '*',
+      description:
+        'Apply manure already accumulated by a supported herd, update field N/P/K, and retain a record. Requires herd_id, field_id, manure_kg, and application_method (immediate_incorporation, incorporated_within_1_to_4_days, or surface_broadcast). Profiles are provisional; application labor, machinery, and cost are not modeled.',
+      invoke: (state, args) => applyManure(state, args),
+    },
+  },
+];

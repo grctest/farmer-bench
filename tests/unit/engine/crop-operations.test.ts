@@ -15,6 +15,8 @@ import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/wor
 import {
   applyNutrientFlux,
   applyNutrients,
+  createSoil,
+  updateSoilWithFlux,
 } from '../../../src/farmbench/engine/soil.ts';
 
 describe('perennial crop lifecycle', () => {
@@ -302,7 +304,7 @@ describe('perennial crop lifecycle', () => {
         day: 365,
         yearIndex: 3,
         phase: 'night',
-        airTempC: 20,
+        gdd: 0,
         waterQuality: 1,
       },
     );
@@ -310,11 +312,16 @@ describe('perennial crop lifecycle', () => {
     expect(retired).not.toHaveProperty('cropStand');
   });
 
-  test('applies partial-area fertilizer and expenses consumed inventory', async () => {
+  test('applies partial-area fertilizer, expenses inventory, and exposes wet-soil N loss', async () => {
     const catalog = await loadCatalogBundle();
     const run = await createRun({ seed: 'fertilizer-work-order' });
-    const field = run.state.fields[0];
-    if (field === undefined) throw new Error('missing starting field');
+    const openingField = run.state.fields[0];
+    if (openingField === undefined) throw new Error('missing starting field');
+    const field = {
+      ...openingField,
+      soilClass: 'clay',
+      soil: createSoil('clay'),
+    };
     const inventoryValueCents = 5_500;
     const ledger = post(
       run.state.ledger,
@@ -335,6 +342,9 @@ describe('perennial crop lifecycle', () => {
     );
     const state = {
       ...run.state,
+      fields: run.state.fields.map((candidate) =>
+        candidate.id === field.id ? field : candidate,
+      ),
       inventory: [
         ...run.state.inventory,
         {
@@ -384,6 +394,26 @@ describe('perennial crop lifecycle', () => {
     expect(
       applied.inventory.some((lot) => lot.id === 'L-FERTILIZER-SEED'),
     ).toBe(false);
+    const appliedField = applied.fields[0];
+    if (appliedField === undefined) throw new Error('missing applied field');
+    const wetUpdate = { precipMm: 100, et0Mm: 0, airTempC: 20 };
+    const untreatedWetSoil = updateSoilWithFlux(
+      { ...field.soil, waterMm: field.soil.fieldCapacityMm },
+      wetUpdate,
+    );
+    const treatedWetSoil = updateSoilWithFlux(
+      {
+        ...appliedField.soil,
+        waterMm: appliedField.soil.fieldCapacityMm,
+      },
+      wetUpdate,
+    );
+    expect(
+      treatedWetSoil.nitrogenProcessFlux.denitrificationKgHa,
+    ).toBeGreaterThan(untreatedWetSoil.nitrogenProcessFlux.denitrificationKgHa);
+    expect(treatedWetSoil.nitrogenProcessFlux.leachingKgHa).toBeGreaterThan(
+      untreatedWetSoil.nitrogenProcessFlux.leachingKgHa,
+    );
     const fertilizerPosting = applied.ledger.postings.at(-1);
     expect(fertilizerPosting?.entries).toEqual([
       {

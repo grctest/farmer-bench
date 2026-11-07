@@ -15,6 +15,7 @@ import { leasesToolEntries } from './registry/leases.ts';
 import { livestockToolEntries } from './registry/livestock.ts';
 import { logisticsToolEntries } from './registry/logistics.ts';
 import { machineryToolEntries } from './registry/machinery.ts';
+import { manureToolEntries } from './registry/manure.ts';
 import { marketsToolEntries } from './registry/markets.ts';
 import { memoryToolEntries } from './registry/memory.ts';
 import { observeToolEntries } from './registry/observe.ts';
@@ -42,6 +43,7 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...documentsToolEntries,
   ...schedulerToolEntries,
   ...fieldWorkToolEntries,
+  ...manureToolEntries,
   ...logisticsToolEntries,
   ...financeToolEntries,
   ...marketsToolEntries,

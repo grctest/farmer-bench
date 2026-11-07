@@ -147,6 +147,7 @@ export const CropDefinitionSchema = Type.Object(
     gdd: Type.Object(
       {
         base_c: Type.Number(),
+        upper_c: Type.Number(),
         to_maturity_c_days: Type.Number({ exclusiveMinimum: 0 }),
         basis: Type.Union([Type.Literal('season'), Type.Literal('per_cut')]),
         vernalization_included: Type.Boolean(),
@@ -244,6 +245,19 @@ export type CropDefinition = Static<typeof CropDefinitionSchema>;
 
 const AnimalSourceSchema = ProvenanceSchema;
 
+export const ManureFacilityDefinitionSchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1 }),
+    species_id: Type.String({ minLength: 1 }),
+    stage: Type.String({ minLength: 1 }),
+    is_cfo: Type.Boolean(),
+    design_head_capacity: Type.Integer({ minimum: 0 }),
+    au_factor: Type.Number({ minimum: 0 }),
+    provenance: AnimalSourceSchema,
+  },
+  { additionalProperties: false },
+);
+
 export const AnimalDefinitionSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -266,12 +280,16 @@ export const AnimalCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
     animals: Type.Array(AnimalDefinitionSchema, { minItems: 1 }),
+    manure_facilities: Type.Array(ManureFacilityDefinitionSchema),
   },
   { additionalProperties: false },
 );
 
 export type AnimalCatalog = Static<typeof AnimalCatalogSchema>;
 export type AnimalDefinition = Static<typeof AnimalDefinitionSchema>;
+export type ManureFacilityDefinition = Static<
+  typeof ManureFacilityDefinitionSchema
+>;
 
 export const MarketChannelSchema = Type.Object(
   {

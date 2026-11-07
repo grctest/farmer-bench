@@ -182,7 +182,7 @@ Information tools used every day (`get_briefing`, `get_weather`, `get_market_off
 
 The per-action `Phase` column in the tables is unchanged. The `action`-taking tools with different phase rules (for example `market.sell_spot` Evening-only, `livestock.feed` any phase) are gated per action and return `WRONG_PHASE` for that item only.
 
-**Provisional count: ~108 rows (~103 unique tool names after collapsing bundled variants)** — Information 26 (incl. 16a–16j) · Field & Operations 29 (17–23, 21a, 23a–23d, 24–30, 25a, 30a–30i) · Livestock 18 (31–38, 31a, 38a–38i) · Markets & Logistics 11 (39–44, 44a–44d) · Finance & Land 7 (45–49, 49a–49b) · Labor 8 (50a–50h) · Equipment & Asset Market 3 (56–58) · Memory 5 (51–55) · Control 2 (end_phase, end_day). The implementation registry (`src/farmbench/tools/registry.ts`) is the single authority; every tool referenced by 05/07/08/14 must resolve there (24 §3.5). Tool names and schemas remain design-level until aligned with that registry.
+**Provisional count: ~109 rows (~104 unique tool names after collapsing bundled variants)** — Information 27 (incl. 16a–16j) · Field & Operations 29 (17–23, 21a, 23a–23d, 24–30, 25a, 30a–30i) · Livestock 18 (31–38, 31a, 38a–38i) · Markets & Logistics 11 (39–44, 44a–44d) · Finance & Land 7 (45–49, 49a–49b) · Labor 8 (50a–50h) · Equipment & Asset Market 3 (56–58) · Memory 5 (51–55) · Control 2 (end_phase, end_day). The implementation registry (`src/farmbench/tools/registry.ts`) is the single authority; every tool referenced by 05/07/08/14 must resolve there (24 §3.5). Tool names and schemas remain design-level until aligned with that registry.
 
 > **Gap-closure pass:** the original catalog had no verbs for buying inputs, buying/selling machines or livestock, selling non-grain products, refuelling, moving machines, unloading a combine, soil testing, or checking obligations — all of which are referenced in the system docs. Rows 16a–16b, 30a–30g, 38a–38d, 44a–44b, 50e and 56–58 close those gaps. This is the intended action coverage; reconcile it with the farming-year checklist in 14 §6 and the generated implementation registry before treating the catalog as final.
 
@@ -206,6 +206,7 @@ Eligibility is a deterministic function of public run state and published prereq
 | 4 | `get_weather_forecast` | Daily forecast with approximate confidence bands, within the current crop year | `days` (1–7) |
 | 5 | `get_field_status` | Stage, moisture, trafficable, pest/weed/disease (last-scouted + age), work orders on field | `field_id?` |
 | 6 | `get_soil_report` | N-P-K, pH, OM, erosion, compaction, seedbank | `field_id` |
+| 6a | `get_soybean_nitrogen_guidance` | Plan 04 §2 provisional no-routine-N guidance; exceptional N cases and other nutrient recommendations are not modeled | — |
 | 7 | `get_crop_guide` | Reference bulletin: stages, GDD, water sensitivity, planting windows, replacement rates | `crop` |
 | 8 | `get_herd_status` | Head, weights, hunger, health, feed reserve **in ticks**, productivity, gestation timers | `species?` |
 | 9 | `get_inventory` | Supplies + finished goods, qty, shelf life | `category?` |
@@ -318,8 +319,10 @@ Eligibility is a deterministic function of public run state and published prereq
 | 47 | `sell_or_return_land` | E | Exit lease / sell | `parcel_id` |
 | 48 | `take_loan` | M/E | Draw credit tier | `tier`, `amount` |
 | 49 | `enroll_insurance` / `apply_grant` | M/E | Insurance (deadline-gated); grant application parsed from `read_document` | `program_id`, `fields[]` / `answers{}` |
-| 49a | `file_report` | \* | File a compliance/insurance report before its deadline: acreage report, production report, prevented-planting notice, application/NMP records, movement records, `lender_package`, `audit_response`, `waiver_request`, `force_majeure` (08 §5), `dispute` (07, frivolous disputes cost standing; 20 §2 row 9) (08 §6, §9) | `report_type`, `fields[]?`, `answers{}` |
+| 49a | `file_report` | \* | File a compliance/insurance report before its deadline: acreage report, production report, prevented-planting notice, application/NMP records, movement records, `lender_package`, `audit_response`, `waiver_request`, `force_majeure` (08 §5), `dispute` (07, frivolous disputes cost standing; 20 §2 row 9) (08 §6, §9). `report_type=nmp` voluntarily records planned N rates for every farm field without a fee or synthetic-N threshold enforcement; `report_type=application_records` snapshots completed nitrogen applications by crop year and supports revisions. `report_type=mmp` remains unavailable until manure application records and filing documents are modeled. | `report_type`, `fields[]?`, `answers{}`, `year_index?` |
 | 49b | `manage_business` | E | Business actions (08 §9): change entity, retirement contribution, offer/withdraw a personal guarantee, buy/redeem co-op equity, request appraisal, choose policy renewal terms | `action`, `params{}` |
+| 49c | `get_nmp_status` | \* | Read voluntary synthetic N-plan status and annual nitrogen-record filing status/freshness; use `get_mmp_status` for manure-plan applicability | `year_index?` |
+| 49d | `get_mmp_status` | \* | Calculate MMP applicability from scenario-installed CFO design capacity, quote initial/annual fee amounts, and report deferred filing/collection workflows | — |
 
 ### 👷 Labor (7) — \* unless noted
 

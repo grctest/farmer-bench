@@ -230,8 +230,10 @@ All figures are _starting points for the balance harness_ (14 §6) and are seede
 | Ground pile loss                        | 0.5%/day                                                                                                 | 07 §3       |
 | Truck capacity                          | 25 short tons ≈ 893 bu corn / 833 bu soy (24 §1.3)                                                       | 07 §4       |
 | Contractor cancellation                 | 25% of quoted fee if unused                                                                              | 09 §2       |
-| Soil test (per field)                   | $15                                                                                                      | 08 §5 (NMP) |
-| NMP filing fee                          | $80                                                                                                      | 08 §5       |
+| Soil test (per composite)               | $15 per composite; standard sampling uses one 15-core composite per 20 acres or fraction thereof         | 08 §5 (NMP); user-supplied protocol, provisional |
+| Synthetic fertilizer NMP filing fee     | $0; voluntary record only                                                                               | 08 §5       |
+| Manure MMP initial filing fee           | $250 quote when scenario CFO capacity exceeds 500 AU; no filing/charge workflow                         | Iowa Code § 459; IAC 567 Ch. 65 |
+| Manure MMP annual fee                   | $0.15/AU quote, capped at $500; no annual collection workflow                                           | Iowa Code § 459; IAC 567 Ch. 65 |
 | Insurance gross base rate (by coverage) | 50%=4.0%, 65%=4.8%, 75%=5.8%, 85%=10.5% of liability; farmer pays after subsidy (24 §9.1)                | 08 §4       |
 | Loan rates                              | prime 7.5% + spread by tier/rating                                                                       | 08 §3       |
 | Interest accrual                        | daily, posted Night                                                                                      | 08 §3       |

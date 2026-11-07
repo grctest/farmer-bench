@@ -3,6 +3,7 @@
   "name": "Alfalfa (perennial forage)",
   "gdd": {
     "base_c": 5,
+    "upper_c": 30,
     "to_maturity_c_days": 1000,
     "basis": "per_cut",
     "vernalization_included": false

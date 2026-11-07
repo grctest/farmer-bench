@@ -18,6 +18,14 @@ export function isFertilizerProductId(
   return Object.hasOwn(FERTILIZER_PRODUCTS, productId);
 }
 
+/** Identifies fertilizer products whose catalogued nutrient basis is nitrogen. */
+export function isNitrogenFertilizerProductId(productId: string): boolean {
+  return (
+    isFertilizerProductId(productId) &&
+    FERTILIZER_PRODUCTS[productId] === 'nitrogen'
+  );
+}
+
 /** Converts a nutrient-basis rate into a field-average soil application. */
 export function fertilizerNutrientApplication(
   productId: FertilizerProductId,

@@ -3,6 +3,7 @@
   "name": "Winter wheat",
   "gdd": {
     "base_c": 0,
+    "upper_c": 25,
     "to_maturity_c_days": 1650,
     "basis": "season",
     "vernalization_included": true

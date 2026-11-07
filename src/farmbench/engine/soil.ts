@@ -414,7 +414,7 @@ export function nutrientSufficiency(
   return demand === 0 ? 1 : Math.min(1, actual / demand);
 }
 
-/** Converts soil-test concentration to analyte mass for the sampled soil layer. */
+/** Converts ppm to kg/ha as ppm * depth_cm * density_kg_m3 / 10,000. */
 export function soilTestPpmToKgHa(
   concentrationPpm: number,
   sampleDepthCm: number,

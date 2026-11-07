@@ -20,6 +20,11 @@ describe('phenology', () => {
     expect(gddForDay(10, 5, 8)).toBe(0);
   });
 
+  test('caps maximum temperature at the crop upper threshold', () => {
+    expect(gddForDay(10, 20, 40, 30)).toBe(15);
+    expect(() => gddForDay(10, 20, 40, 10)).toThrow(RangeError);
+  });
+
   test('stage progresses with gdd', () => {
     expect(stageForGdd(0, 1000)).toBe('planted');
     expect(stageForGdd(200, 1000)).toBe('vegetative');
@@ -72,6 +77,9 @@ describe('phenology', () => {
     expect(() => createCropStand({ ...standInput, gddTarget: 0 })).toThrow(
       RangeError,
     );
+    expect(() =>
+      createCropStand({ ...standInput, upperTempC: standInput.baseTempC }),
+    ).toThrow(RangeError);
     expect(() =>
       advanceCropStandTick(stand, {
         day: 366,

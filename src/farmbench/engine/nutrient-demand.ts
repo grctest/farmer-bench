@@ -238,7 +238,7 @@ const NUTRIENT_REMOVALS: Readonly<Record<string, NutrientRemovalBaseline>> = {
   },
   soybean: {
     yieldUnit: 'bu',
-    nitrogenLbPerUnit: 0.52,
+    nitrogenLbPerUnit: 0.5,
     phosphorusP2O5LbPerUnit: 0.8,
     potassiumK2OLbPerUnit: 1.3,
   },

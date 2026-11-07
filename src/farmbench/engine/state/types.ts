@@ -9,6 +9,7 @@ import type { MarketState } from '../markets.ts';
 import type { MemoryState } from '../memory.ts';
 import type { CropStand } from '../phenology.ts';
 import type { WorkOrderState } from '../scheduler/work-orders.ts';
+import type { SoilTestRecord } from '../soil-test.ts';
 
 export type Tenure = 'leased' | 'owned';
 
@@ -65,6 +66,7 @@ export interface FieldState {
   readonly trafficable: boolean;
   readonly gddAccrued: number;
   readonly soil: import('../soil.ts').SoilState;
+  readonly soilTests?: readonly SoilTestRecord[];
   readonly cropStand?: CropStand;
 }
 
@@ -165,6 +167,80 @@ export interface EventState {
   readonly targetMachineId?: string;
 }
 
+export interface NutrientManagementFieldPlan {
+  readonly fieldId: string;
+  readonly plannedNitrogenRateLbAc: number;
+}
+
+export interface NutrientManagementPlanFiling {
+  readonly id: string;
+  readonly cropYearIndex: number;
+  readonly filedAt: SimClock;
+  readonly fieldPlans: readonly NutrientManagementFieldPlan[];
+  readonly feeCents: number;
+  readonly thresholdEnforcement: 'disabled' | 'unconfigured';
+  readonly annualRecordDeadlineEnforcement: 'unconfigured';
+}
+
+export interface FertilizerApplicationRecord {
+  readonly workOrderId: string;
+  readonly completedTick: number;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly phase: SimClock['phase'];
+  readonly fieldId: string;
+  readonly productId: string;
+  readonly rateLbPerAcre: number;
+  readonly acres: number;
+  readonly quantityLb: number;
+}
+
+export interface AnnualNitrogenApplicationRecordFiling {
+  readonly id: string;
+  readonly cropYearIndex: number;
+  readonly revision: number;
+  readonly filedAt: SimClock;
+  readonly applications: readonly FertilizerApplicationRecord[];
+  readonly annualRecordDeadlineEnforcement: 'unconfigured';
+}
+
+export interface ManureApplicationRecord {
+  readonly id: string;
+  readonly appliedAt: SimClock;
+  readonly herdId: string;
+  readonly speciesId: string;
+  readonly fieldId: string;
+  readonly manureProfileId: string;
+  readonly manureKg: number;
+  readonly acres: number;
+  readonly applicationMethod:
+    | 'immediate_incorporation'
+    | 'incorporated_within_1_to_4_days'
+    | 'surface_broadcast';
+  readonly totalNitrogenLb: number;
+  readonly yearOneAvailableNitrogenLb: number;
+  readonly volatilizedNitrogenLb: number;
+  readonly appliedNitrogenLb: number;
+  readonly phosphorusP2o5Lb: number;
+  readonly potassiumK2oLb: number;
+  readonly appliedNitrogenLbPerAcre: number;
+  readonly phosphorusP2o5LbPerAcre: number;
+  readonly potassiumK2oLbPerAcre: number;
+  readonly evidenceStatus: 'provisional';
+}
+
+export interface ManureFacilityInstanceState {
+  readonly instanceId: string;
+  readonly facilityId: string;
+}
+
+export interface ManureManagementPlanState {
+  readonly initialFiledAt?: SimClock;
+  readonly initialFeePaid: boolean;
+  readonly anniversaryMonth: number | null;
+  readonly lastAnnualFeePaidYearIndex?: number;
+}
+
 export interface M7IntegrationState {
   readonly household?: {
     readonly drawCentsPerMonth: number;
@@ -177,7 +253,14 @@ export interface M7IntegrationState {
   readonly coop?: { readonly equityCents: number };
   readonly nonCropInsurance?: { readonly policies: number };
   readonly specialtyContracts?: { readonly contracts: number };
-  readonly compliance?: { readonly filings: number };
+  readonly compliance?: {
+    readonly filings: number;
+    readonly nutrientManagementPlans?: readonly NutrientManagementPlanFiling[];
+    readonly annualNitrogenApplicationRecords?: readonly AnnualNitrogenApplicationRecordFiling[];
+    readonly manureApplicationRecords?: readonly ManureApplicationRecord[];
+    readonly manureFacilities?: readonly ManureFacilityInstanceState[];
+    readonly manureManagementPlan?: ManureManagementPlanState;
+  };
   readonly fsa?: { readonly payments: number };
   readonly tax?: { readonly estimatedPayments: number };
   readonly calibration?: { readonly machines: number };

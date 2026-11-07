@@ -1,0 +1,52 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  calculateManureNutrients,
+  isManureApplicationMethod,
+  manureProfileIdForSpecies,
+} from '../../../src/farmbench/engine/manure-application.ts';
+
+describe('manure application nutrient profiles', () => {
+  test('converts provisional liquid-manure units and accounts for first-year N loss', () => {
+    const calculation = calculateManureNutrients({
+      speciesId: 'swine',
+      manureKg: 3_785.411784,
+      acres: 1,
+      fieldAcres: 2,
+      applicationMethod: 'surface_broadcast',
+    });
+
+    expect(calculation).not.toBeNull();
+    expect(calculation).toMatchObject({
+      profileId: 'swine_liquid_pit',
+      totalNitrogenLb: 50,
+      yearOneAvailableNitrogenLb: 47.5,
+      volatilizedNitrogenLb: 19,
+      appliedNitrogenLb: 28.5,
+      phosphorusP2o5Lb: 35,
+      potassiumK2oLb: 30,
+      appliedNitrogenLbPerAcre: 28.5,
+    });
+    expect(calculation?.soilApplication.nitrogenKgHa).toBeGreaterThan(0);
+    expect(calculation?.soilApplication.phosphorusKgHa).toBeGreaterThan(0);
+    expect(calculation?.soilApplication.potassiumKgHa).toBeGreaterThan(0);
+  });
+
+  test('keeps unsupported species explicit and rejects invalid application areas', () => {
+    expect(manureProfileIdForSpecies('sheep')).toBeNull();
+    expect(() =>
+      calculateManureNutrients({
+        speciesId: 'layer',
+        manureKg: 100,
+        acres: 2,
+        fieldAcres: 1,
+        applicationMethod: 'immediate_incorporation',
+      }),
+    ).toThrow(RangeError);
+  });
+
+  test('validates application method input', () => {
+    expect(isManureApplicationMethod('immediate_incorporation')).toBe(true);
+    expect(isManureApplicationMethod('surface_broadcast')).toBe(true);
+    expect(isManureApplicationMethod('unknown')).toBe(false);
+  });
+});

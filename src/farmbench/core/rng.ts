@@ -6,6 +6,7 @@ export const RNG_STREAMS = [
   'events',
   'markets',
   'agronomy.pest',
+  'agronomy.soil_test',
   'agronomy.yield_noise',
   'livestock',
   'dairy',

@@ -3,6 +3,7 @@
   "name": "Sorghum (millet)",
   "gdd": {
     "base_c": 10,
+    "upper_c": 38,
     "to_maturity_c_days": 1300,
     "basis": "season",
     "vernalization_included": false

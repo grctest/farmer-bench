@@ -2,7 +2,8 @@
   "id": "cover_mix",
   "name": "Cover crop mixes (crimson clover / rye / radish)",
   "gdd": {
-    "base_c": 5,
+    "base_c": 0,
+    "upper_c": 25,
     "to_maturity_c_days": 750,
     "basis": "season",
     "vernalization_included": false

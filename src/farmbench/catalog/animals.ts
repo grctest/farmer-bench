@@ -37,5 +37,19 @@ export function parseAnimalCatalog(value: unknown): AnimalCatalog {
     }
     ids.add(animal.id);
   }
+
+  const speciesIds = new Set(catalog.animals.map((animal) => animal.id));
+  const facilityIds = new Set<string>();
+  for (const facility of catalog.manure_facilities) {
+    if (facilityIds.has(facility.id)) {
+      throw new TypeError(`Duplicate manure facility ID: ${facility.id}`);
+    }
+    if (!speciesIds.has(facility.species_id)) {
+      throw new TypeError(
+        `Manure facility ${facility.id} references unknown species ${facility.species_id}`,
+      );
+    }
+    facilityIds.add(facility.id);
+  }
   return catalog;
 }

@@ -291,6 +291,7 @@ export function applyCropWorkOrderCompletion(
     const cropStand = createCropStand({
       cropId: crop.id,
       baseTempC: crop.gdd.base_c,
+      upperTempC: crop.gdd.upper_c,
       gddTarget: crop.gdd.to_maturity_c_days,
       plantingDay: completedClock.day,
       plantingYear: completedClock.yearIndex,
@@ -400,14 +401,14 @@ export function applyCropWorkOrderCompletion(
   return { ...state, fields, inventory };
 }
 
-/** Advances an established crop by one phase using the current field conditions. */
+/** Advances an established crop by one phase using its computed thermal time. */
 export function advanceFieldCrop(
   field: FarmState['fields'][number],
   input: {
     readonly day: number;
     readonly yearIndex: number;
     readonly phase: SimClock['phase'];
-    readonly airTempC: number;
+    readonly gdd: number;
     readonly waterQuality: number;
     readonly nutrientQuality?: number;
     readonly pollinationFactor?: number;
@@ -427,12 +428,11 @@ export function advanceFieldCrop(
     const { cropStand: _cropStand, ...expiredField } = field;
     return expiredField;
   }
-  const gdd = Math.max(0, input.airTempC - stand.baseTempC) / 4;
   const advancedStand = advanceCropStandTick(stand, {
     day: input.day,
     yearIndex: input.yearIndex,
     phase: input.phase,
-    gdd,
+    gdd: input.gdd,
     quality: {
       waterQuality: input.waterQuality,
       nutrientQuality: input.nutrientQuality ?? 1,

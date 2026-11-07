@@ -28,6 +28,9 @@ describe('crop catalog', () => {
       'winter_wheat',
     ]);
     expect(
+      catalog.crops.every((crop) => crop.gdd.upper_c > crop.gdd.base_c),
+    ).toBe(true);
+    expect(
       catalog.crops.find((crop) => crop.id === 'winter_wheat')?.harvest,
     ).toEqual({
       kind: 'date_range',
@@ -129,6 +132,20 @@ describe('crop catalog', () => {
     };
     expect(() => parseCropCatalog(reversedHarvest)).toThrow(
       /Invalid harvest window/,
+    );
+
+    const invalidGddBounds = structuredClone(
+      parseCropCatalog(cropCatalogInput),
+    );
+    const invalidGddCorn = invalidGddBounds.crops.find(
+      (crop) => crop.id === 'corn',
+    );
+    if (invalidGddCorn === undefined) {
+      throw new Error('Crop catalog is missing field corn');
+    }
+    invalidGddCorn.gdd.upper_c = invalidGddCorn.gdd.base_c;
+    expect(() => parseCropCatalog(invalidGddBounds)).toThrow(
+      /upper temperature must exceed base temperature/,
     );
   });
 });

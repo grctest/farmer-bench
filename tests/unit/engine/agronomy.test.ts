@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createAgronomySystem } from '../../../src/farmbench/engine/agronomy.ts';
-import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
+import {
+  createCropStand,
+  gddForDay,
+} from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { applyNutrients } from '../../../src/farmbench/engine/soil.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
@@ -95,6 +99,83 @@ describe('agronomy system', () => {
     }
     expect(current.clock.day).toBe(2);
     expect(current.fields[0]?.gddAccrued).toBe(expectedGdd);
+  });
+
+  test('caps crop thermal time at its profile upper temperature', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing starting field');
+
+    let hotSeed: string | undefined;
+    let hotDay: number | undefined;
+    let hotWeather: ReturnType<typeof fieldWeather> | undefined;
+    for (
+      let seedIndex = 0;
+      seedIndex < 100 && hotSeed === undefined;
+      seedIndex += 1
+    ) {
+      const seed = `upper-gdd-${seedIndex}`;
+      for (let day = 180; day <= 250; day += 1) {
+        const weather = fieldWeather(
+          dailyWeather(seed, day),
+          seed,
+          field.id,
+          day,
+        );
+        if (weather.tMaxC > 30) {
+          hotSeed = seed;
+          hotDay = day;
+          hotWeather = weather;
+          break;
+        }
+      }
+    }
+    if (
+      hotSeed === undefined ||
+      hotDay === undefined ||
+      hotWeather === undefined
+    ) {
+      throw new Error('could not find hot weather for the GDD cap test');
+    }
+
+    const clock = clockAtTick((hotDay - 1) * 4);
+    const cropStand = createCropStand({
+      cropId: 'corn',
+      baseTempC: 10,
+      upperTempC: 30,
+      gddTarget: 1_000,
+      plantingDay: hotDay,
+      plantingYear: clock.yearIndex,
+      populationFactor: 1,
+      seedQuality: 1,
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      yieldPotentialPerAcre: 200,
+      yieldUnit: 'bu',
+      valuation: {
+        kind: 'annual',
+        referencePriceCentsPerUnit: 500,
+        harvestCostCentsPerUnit: 100,
+        expectedCutsPerYear: 1,
+        standLifeYears: 1,
+        establishmentCostCentsPerAcre: 0,
+      },
+    });
+    const fields = state.fields.map((candidate, index) =>
+      index === 0 ? { ...candidate, cropStand } : candidate,
+    );
+    const next = runTick(
+      { ...state, clock, fields },
+      [createAgronomySystem(10)],
+      { seed: hotSeed },
+    );
+    const expectedGdd =
+      gddForDay(10, hotWeather.tMinC, hotWeather.tMaxC, 30) / 4;
+    expect(expectedGdd).toBeLessThan(
+      Math.max(0, (hotWeather.tMinC + hotWeather.tMaxC) / 2 - 10) / 4,
+    );
+    expect(next.fields[0]?.cropStand?.gddAccrued).toBeCloseTo(expectedGdd);
+    expect(next.fields[0]?.gddAccrued).toBeCloseTo(expectedGdd);
   });
 
   test('soil nutrient supply changes crop uptake and nutrient stress', () => {

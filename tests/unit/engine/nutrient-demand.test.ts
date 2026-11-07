@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { poundsPerAcreToKilogramsPerHectare } from '../../../src/farmbench/core/units.ts';
 import {
   betaUptakePeak,
+  cropNutrientRemovalKgHa,
   cropPotentialNutrientUptakeKgHa,
   cropUptakeBaseline,
   cropUptakeShapes,
@@ -72,6 +74,19 @@ describe('nutrient demand curves', () => {
     expect(
       cropPotentialNutrientUptakeKgHa('corn', 'potassium', 0.5),
     ).toBeCloseTo(224 * 0.8302 * 0.5, 10);
+  });
+
+  test('matches canonical soybean nitrogen removal at harvested yield', () => {
+    const removal = cropNutrientRemovalKgHa({
+      cropId: 'soybean',
+      harvestedYieldPerAcre: 60,
+      yieldUnit: 'bu',
+    });
+
+    expect(removal?.nitrogenKgHa).toBeCloseTo(
+      poundsPerAcreToKilogramsPerHectare(60 * 0.5),
+      10,
+    );
   });
 
   test('rejects invalid beta parameters, intervals, and seasonal uptake', () => {

@@ -22,4 +22,6 @@ Each JSON file is a separately validated crop definition. Profiles carry identit
 
 The filenames are required to match the profile IDs. `catalog/crops.ts` validates each profile and its planting/harvest dates. Values with estimate or low-confidence provenance are explicitly provisional.
 
+Each GDD profile includes base and upper temperatures in °C. These values came from the user-supplied `plans/new_info.md` packet and remain low-confidence because it does not provide direct source URLs. The packet's maturity target ranges are not copied: their degree-day scale is unspecified relative to the catalog's `to_maturity_c_days`.
+
 **Plan fit:** crop registry and lifecycle scope: [Plan 24 §§3.2–3.3 and 13](../../../../../plans/24-canonical-spec.md), Plan 04, and [Plan 17 §5](../../../../../plans/17-implementation-spec.md). Calibration gaps are tracked in [Plan 18](../../../../../plans/18-programming-todo-plan.md) and the realities register, Plan 19.

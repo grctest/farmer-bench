@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   advancePhase,
+  clockAtTick,
   initialClock,
   isInteractivePhase,
   MAX_REFLECTION_ROUNDS,
@@ -43,6 +44,24 @@ describe('simulation clock', () => {
       phase: 'morning',
       ticks: 1460,
     });
+  });
+
+  test('maps ticks to calendar dates across crop-year boundaries', () => {
+    expect(clockAtTick(0)).toEqual(initialClock());
+    expect(clockAtTick(1459)).toEqual({
+      yearIndex: 0,
+      day: 365,
+      phase: 'night',
+      ticks: 1459,
+    });
+    expect(clockAtTick(1460)).toEqual({
+      yearIndex: 1,
+      day: 1,
+      phase: 'morning',
+      ticks: 1460,
+    });
+    expect(() => clockAtTick(-1)).toThrow(RangeError);
+    expect(() => clockAtTick(Number.MAX_SAFE_INTEGER + 1)).toThrow(RangeError);
   });
 
   test('publishes phase windows and action budgets', () => {

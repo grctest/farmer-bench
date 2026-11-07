@@ -22,6 +22,7 @@ export interface CropStandValuation {
 export interface CropStand {
   readonly cropId: string;
   readonly baseTempC: number;
+  readonly upperTempC?: number;
   readonly gddTarget: number;
   readonly plantingDay: number;
   readonly plantingYear: number;
@@ -83,6 +84,7 @@ export interface DailyQualityRecord {
 export interface CropStandInput {
   readonly cropId: string;
   readonly baseTempC: number;
+  readonly upperTempC?: number;
   readonly gddTarget: number;
   readonly plantingDay: number;
   readonly plantingYear: number;
@@ -119,6 +121,12 @@ export function createCropStand(input: CropStandInput): CropStand {
   if (!Number.isFinite(input.baseTempC)) {
     throw new RangeError('crop base temperature must be finite');
   }
+  if (
+    input.upperTempC !== undefined &&
+    (!Number.isFinite(input.upperTempC) || input.upperTempC <= input.baseTempC)
+  ) {
+    throw new RangeError('crop upper temperature must exceed its base');
+  }
   if (!Number.isFinite(input.gddTarget) || input.gddTarget <= 0) {
     throw new RangeError('crop GDD target must be finite and positive');
   }
@@ -154,17 +162,22 @@ export function gddForDay(
   baseTempC: number,
   tMinC: number,
   tMaxC: number,
+  upperTempC = Number.POSITIVE_INFINITY,
 ): number {
   if (
     !Number.isFinite(baseTempC) ||
     !Number.isFinite(tMinC) ||
     !Number.isFinite(tMaxC) ||
-    tMinC > tMaxC
+    tMinC > tMaxC ||
+    (upperTempC !== Number.POSITIVE_INFINITY &&
+      (!Number.isFinite(upperTempC) || upperTempC <= baseTempC))
   ) {
     throw new RangeError('GDD temperatures must be finite and ordered');
   }
-  const mean = (tMinC + tMaxC) / 2;
-  return Math.max(0, mean - baseTempC);
+  return Math.max(
+    0,
+    (Math.min(tMaxC, upperTempC) + Math.max(tMinC, baseTempC)) / 2 - baseTempC,
+  );
 }
 
 /** Returns the phenological stage for accumulated GDD. */
@@ -191,7 +204,7 @@ export function advanceStandDay(
   tMaxC: number,
   quality: DailyQualityInputs,
 ): CropStand {
-  const gdd = gddForDay(stand.baseTempC, tMinC, tMaxC);
+  const gdd = gddForDay(stand.baseTempC, tMinC, tMaxC, stand.upperTempC);
   const previous = stand.qualityHistory.at(-1);
   const day =
     previous === undefined ? stand.plantingDay : (previous.day % 365) + 1;

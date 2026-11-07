@@ -1,5 +1,6 @@
 /** Defines simulation phases, their interaction windows, and crop-year clock advancement. */
 export const PHASES = ['morning', 'afternoon', 'evening', 'night'] as const;
+const DAYS_PER_CROP_YEAR = 365;
 
 export type Phase = (typeof PHASES)[number];
 
@@ -65,6 +66,24 @@ export function initialClock(): SimClock {
   return { yearIndex: 0, day: 1, phase: 'morning', ticks: 0 };
 }
 
+/** Reconstructs the calendar clock for a tick counted from year zero. */
+export function clockAtTick(tick: number): SimClock {
+  if (!Number.isSafeInteger(tick) || tick < 0) {
+    throw new RangeError('tick must be a non-negative safe integer');
+  }
+  const daysElapsed = Math.floor(tick / PHASES.length);
+  const phase = PHASES[tick % PHASES.length];
+  if (phase === undefined) {
+    throw new RangeError('tick does not map to a simulation phase');
+  }
+  return {
+    yearIndex: Math.floor(daysElapsed / DAYS_PER_CROP_YEAR),
+    day: (daysElapsed % DAYS_PER_CROP_YEAR) + 1,
+    phase,
+    ticks: tick,
+  };
+}
+
 /** Advances one phase-end tick and rolls the fixed 365-day crop calendar forward. */
 export function advancePhase(clock: SimClock): SimClock {
   if (
@@ -72,7 +91,7 @@ export function advancePhase(clock: SimClock): SimClock {
     clock.yearIndex < 0 ||
     !Number.isSafeInteger(clock.day) ||
     clock.day < 1 ||
-    clock.day > 365 ||
+    clock.day > DAYS_PER_CROP_YEAR ||
     !Number.isSafeInteger(clock.ticks) ||
     clock.ticks < 0
   ) {
@@ -88,7 +107,7 @@ export function advancePhase(clock: SimClock): SimClock {
   if (phaseIndex < PHASES.length - 1) {
     return { ...clock, phase: NEXT_PHASE[clock.phase], ticks };
   }
-  if (clock.day < 365) {
+  if (clock.day < DAYS_PER_CROP_YEAR) {
     return { ...clock, day: clock.day + 1, phase: 'morning', ticks };
   }
   return {

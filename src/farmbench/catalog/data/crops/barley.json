@@ -2,7 +2,8 @@
   "id": "barley",
   "name": "Barley (spring type)",
   "gdd": {
-    "base_c": 5,
+    "base_c": 4,
+    "upper_c": 28,
     "to_maturity_c_days": 1100,
     "basis": "season",
     "vernalization_included": false

@@ -1,4 +1,6 @@
 /** Defines agent tools for observing farm state, reports, and operational notices. */
+
+import { completedFertilizerApplications } from '../../engine/compliance.ts';
 import { householdDrawCentsPerDay } from '../../engine/household-system.ts';
 import { forwardOfferPriceCents } from '../../engine/marketing-contracts.ts';
 import {
@@ -6,14 +8,32 @@ import {
   marketCrop,
   marketPrice,
 } from '../../engine/markets.ts';
+import {
+  cornMRTNNitrogenBand,
+  soybeanNitrogenGuidance,
+} from '../../engine/nutrient-recommendations.ts';
 import { buildObservation } from '../../engine/observe.ts';
+import {
+  createSoilClassCoarseEstimate,
+  interpolateSoilTestIdw,
+  SOIL_TEST_IDW_COLUMNS,
+  SOIL_TEST_IDW_ROWS,
+  SOIL_TEST_METHODS,
+  soilTestAgeDays,
+  soilTestErrorModelForVersion,
+  soilTestNitrateCredit,
+  soilTestResultAvailable,
+} from '../../engine/soil-test.ts';
 import { estimatedTaxDue, taxableIncome } from '../../engine/tax.ts';
 import { forecastWeatherWithConfidence } from '../../engine/weather.ts';
 import {
   asRecord,
   numberArg,
   type OrderedToolDefinition,
+  stringArgAny,
 } from '../registry-types.ts';
+
+const KG_HA_TO_LB_ACRE = 0.892179;
 
 export const observeToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -35,25 +55,35 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_fields',
       phase: '*',
       description:
-        'Return field state, soil, trafficability, GDD, and visible crop stage.',
+        'Return field state, operational soil moisture and temperature, trafficability, GDD, and visible crop stage; fertility test results are available through get_soil_report.',
       invoke: (state) => ({
         state,
         code: 'OK',
         data: state.fields.map((field) => {
-          const stand = field.cropStand;
-          if (stand === undefined) {
-            return field;
-          }
-          const { cropStand: _hiddenStand, ...publicField } = field;
+          const {
+            cropStand,
+            soil,
+            soilTests: _hiddenSoilTests,
+            ...publicField
+          } = field;
           return {
             ...publicField,
-            cropStand: {
-              cropId: stand.cropId,
-              plantingDay: stand.plantingDay,
-              plantingYear: stand.plantingYear,
-              stage: stand.stage,
-              gddAccrued: stand.gddAccrued,
+            soil: {
+              texture: soil.texture,
+              waterMm: soil.waterMm,
+              temperatureC: soil.temperatureC,
             },
+            ...(cropStand === undefined
+              ? {}
+              : {
+                  cropStand: {
+                    cropId: cropStand.cropId,
+                    plantingDay: cropStand.plantingDay,
+                    plantingYear: cropStand.plantingYear,
+                    stage: cropStand.stage,
+                    gddAccrued: cropStand.gddAccrued,
+                  },
+                }),
           };
         }),
       }),
@@ -160,6 +190,178 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
+    order: 17,
+    tool: {
+      name: 'get_fertilizer_applications',
+      domain: 'observe',
+      action: 'get_fertilizer_applications',
+      phase: '*',
+      description:
+        'Return completed fertilizer applications with year, day, field, product, rate, and treated acres; optionally filter by year_index.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const requestedYear =
+          input.yearIndex !== undefined ? input.yearIndex : input.year_index;
+        if (
+          requestedYear !== undefined &&
+          (typeof requestedYear !== 'number' ||
+            !Number.isSafeInteger(requestedYear) ||
+            requestedYear < 0)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'year_index',
+              reason: 'year index must be a non-negative safe integer',
+            },
+          };
+        }
+        const yearIndex =
+          typeof requestedYear === 'number' ? requestedYear : undefined;
+        const applications = completedFertilizerApplications(state).filter(
+          (application) =>
+            yearIndex === undefined || application.yearIndex === yearIndex,
+        );
+        return { state, code: 'OK', data: applications };
+      },
+    },
+  },
+  {
+    order: 18,
+    tool: {
+      name: 'get_corn_mrtn_n_rate_band',
+      domain: 'observe',
+      action: 'get_nutrient_advice',
+      phase: '*',
+      description:
+        'Return a provisional corn nitrogen MRTN band for corn after soybean or corn. Optional field_id applies the latest valid nitrate-N soil-test credit; recorded manure, organic-matter, and legume credits are not applied to recommendations.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const previousCropId = stringArgAny(
+          input,
+          'previousCropId',
+          'previous_crop',
+        );
+        if (previousCropId === '') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'previous_crop',
+              reason: 'previous crop is required',
+            },
+          };
+        }
+        const band = cornMRTNNitrogenBand(previousCropId);
+        if (band === null) {
+          return {
+            state,
+            code: 'UNSUPPORTED',
+            data: {
+              previousCropId,
+              supportedPreviousCrops: ['corn', 'soybean'],
+            },
+          };
+        }
+        const requestedField =
+          input.fieldId !== undefined ? input.fieldId : input.field_id;
+        if (
+          requestedField !== undefined &&
+          (typeof requestedField !== 'string' || requestedField.length === 0)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'field_id',
+              reason: 'field id must be a non-empty string',
+            },
+          };
+        }
+        const field =
+          typeof requestedField === 'string'
+            ? state.fields.find((candidate) => candidate.id === requestedField)
+            : undefined;
+        if (typeof requestedField === 'string' && field === undefined) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'field_id',
+              reason: 'field does not exist',
+            },
+          };
+        }
+        const latestCompletedTest = field?.soilTests
+          ?.filter((test) => soilTestResultAvailable(test, state.clock))
+          .slice()
+          .sort(
+            (left, right) =>
+              right.sampledAt.yearIndex * 365 +
+              right.sampledAt.day -
+              (left.sampledAt.yearIndex * 365 + left.sampledAt.day),
+          )[0];
+        const nitrateCredit =
+          latestCompletedTest === undefined || field === undefined
+            ? null
+            : soilTestNitrateCredit(
+                latestCompletedTest,
+                state.clock,
+                field.cropStand !== undefined,
+              );
+        const nitrateCreditLbAc =
+          (nitrateCredit?.creditedKgHa ?? 0) * KG_HA_TO_LB_ACRE;
+        const adjustedMinimumRateLbNPerAcre = Math.max(
+          0,
+          band.minimumRateLbNPerAcre - nitrateCreditLbAc,
+        );
+        const adjustedMaximumRateLbNPerAcre = Math.max(
+          0,
+          band.maximumRateLbNPerAcre - nitrateCreditLbAc,
+        );
+        return {
+          state,
+          code: 'OK',
+          data: {
+            ...band,
+            baseMinimumRateLbNPerAcre: band.minimumRateLbNPerAcre,
+            baseMaximumRateLbNPerAcre: band.maximumRateLbNPerAcre,
+            ...(field === undefined ? {} : { fieldId: field.id }),
+            minimumRateLbNPerAcre: adjustedMinimumRateLbNPerAcre,
+            maximumRateLbNPerAcre: adjustedMaximumRateLbNPerAcre,
+            ...(nitrateCredit === null
+              ? {
+                  nitrateCredit: {
+                    available: false,
+                    reason:
+                      field === undefined
+                        ? 'field_id_not_supplied'
+                        : 'no_valid_completed_nitrate_test',
+                  },
+                }
+              : {
+                  nitrateCredit: {
+                    available: true,
+                    ...nitrateCredit,
+                    lbPerAcre: nitrateCreditLbAc,
+                    activeGrowingConditions: field?.cropStand !== undefined,
+                  },
+                }),
+            basis:
+              'MRTN band at the published price ratios stated in Plan 04 §2',
+            adjustmentsApplied:
+              nitrateCredit === null || nitrateCreditLbAc === 0
+                ? []
+                : ['soil_test_nitrate'],
+            limitation:
+              'This provisional band applies only the latest valid nitrate-N test when field_id is supplied. Recorded manure, organic-matter, and legume credits are not applied; the crop-specific target remains uncalibrated.',
+          },
+        };
+      },
+    },
+  },
+  {
     order: 19,
     tool: {
       name: 'get_market_prices',
@@ -172,6 +374,249 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
         code: 'OK',
         data: state.market ?? createMarketState(),
       }),
+    },
+  },
+  {
+    order: 20,
+    tool: {
+      name: 'get_soil_report',
+      domain: 'observe',
+      action: 'get_soil_report',
+      phase: '*',
+      description:
+        'Return soil-test history, completed results, and a low-confidence texture prior until a lab result is available.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const requestedField =
+          input.fieldId !== undefined ? input.fieldId : input.field_id;
+        if (
+          requestedField !== undefined &&
+          (typeof requestedField !== 'string' || requestedField.length === 0)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'field_id',
+              reason: 'field id must be a non-empty string',
+            },
+          };
+        }
+        const fields =
+          typeof requestedField === 'string'
+            ? state.fields.filter((field) => field.id === requestedField)
+            : state.fields;
+        if (fields.length === 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'field_id',
+              reason: 'field does not exist',
+            },
+          };
+        }
+        return {
+          state,
+          code: 'OK',
+          data: fields.map((field) => {
+            const tests = (field.soilTests ?? []).map((test) => {
+              const resultAvailable = soilTestResultAvailable(
+                test,
+                state.clock,
+              );
+              const invalidatedAnalytes = test.invalidatedAnalytes ?? [];
+              const nitrateCredit = resultAvailable
+                ? soilTestNitrateCredit(
+                    test,
+                    state.clock,
+                    field.cropStand !== undefined,
+                  )
+                : null;
+              const idwSurface =
+                resultAvailable && test.samplingMode === 'precision_grid'
+                  ? {
+                      method: 'inverse_distance_weighting',
+                      power: 2,
+                      rows: SOIL_TEST_IDW_ROWS,
+                      columns: SOIL_TEST_IDW_COLUMNS,
+                      fieldGeometry: 'rectangular',
+                      calibrationStatus: 'provisional',
+                      points: interpolateSoilTestIdw(
+                        test.composites,
+                        field.widthM,
+                        field.lengthM,
+                        SOIL_TEST_IDW_ROWS,
+                        SOIL_TEST_IDW_COLUMNS,
+                        invalidatedAnalytes,
+                      ),
+                    }
+                  : undefined;
+              return {
+                testId: test.id,
+                status: resultAvailable ? 'complete' : 'pending',
+                modelVersion: test.modelVersion,
+                decisionValidity: invalidatedAnalytes.includes('all')
+                  ? 'invalid'
+                  : invalidatedAnalytes.length > 0
+                    ? 'partial'
+                    : 'usable',
+                sampledAt: { ...test.sampledAt },
+                availableAt: { ...test.availableAt },
+                ageDays: soilTestAgeDays(test, state.clock),
+                compositeCount: test.composites.length,
+                compositeAreasAcres: test.composites.map(
+                  (composite) => composite.areaAcres,
+                ),
+                samplingMode: test.samplingMode ?? 'standard',
+                coresPerComposite: test.coresPerComposite,
+                sampleDepthCm: test.sampleDepthCm,
+                bulkDensityGcm3: test.bulkDensityGcm3,
+                costCents: test.costCents,
+                turnaroundBusinessDays: test.turnaroundBusinessDays,
+                methods: { ...SOIL_TEST_METHODS },
+                methodLimitations:
+                  'Modeled Mehlich-3 and 2M KCl results are provisional. Buffer pH, calcium, magnesium, sodium, CEC, and calcareous-soil extractant selection are not implemented.',
+                nitrogenLimitations:
+                  'Nitrate and ammonium are sampled from single modeled 0-15 cm pools; split 0-12/12-24 cm profiles and Darcy layer-to-layer nitrate movement are not represented.',
+                samplingGuidance:
+                  'Sample consistently pre-plant or post-harvest. Sampling within 28 days of a broadcast fertilizer or manure application invalidates the test; waterlogging or more than 50 mm of rain in the prior 7 days invalidates nitrate results.',
+                samplingLimitations:
+                  test.samplingMode === 'precision_grid'
+                    ? 'Grid cells are rectangular-field sample points; the 5x5 IDW raster is provisional and does not model kriging or field polygons.'
+                    : 'Standard sampling uses one 15-core composite per 20 acres; precision-grid sampling uses 7 cores per 2.5-acre cell.',
+                errorModel: soilTestErrorModelForVersion(test.modelVersion),
+                uncertaintyMultiplier: test.uncertaintyMultiplier ?? 1,
+                warnings: (test.warnings ?? []).map((warning) => ({
+                  ...warning,
+                  invalidatedAnalytes: [...warning.invalidatedAnalytes],
+                })),
+                invalidatedAnalytes: [...invalidatedAnalytes],
+                samplingConditions:
+                  test.samplingConditions === undefined
+                    ? undefined
+                    : { ...test.samplingConditions },
+                conditionMonitoringLimitations:
+                  'Fertilizer work orders are treated as broadcast applications; manure applications are retained separately, and fertilizer placement is not modeled.',
+                validityWindowDays: {
+                  minimum: 365 * 2,
+                  maximum: 365 * 4,
+                  status:
+                    'provisional guidance; age is reported without expiry enforcement',
+                },
+                ...(resultAvailable
+                  ? {
+                      composites: test.composites.map((composite) => ({
+                        compositeIndex: composite.compositeIndex,
+                        areaAcres: composite.areaAcres,
+                        analytes: { ...composite.analytes },
+                        ...(composite.location === undefined
+                          ? {}
+                          : { location: { ...composite.location } }),
+                      })),
+                      ...(nitrateCredit === null
+                        ? {
+                            nitrateCredit: {
+                              available: false,
+                              reason:
+                                invalidatedAnalytes.includes('all') ||
+                                invalidatedAnalytes.includes(
+                                  'nitrateNitrogenPpm',
+                                )
+                                  ? 'sampling_conditions_invalidated_nitrate'
+                                  : 'nitrate_not_measured_or_unavailable',
+                            },
+                          }
+                        : {
+                            nitrateCredit: {
+                              available: true,
+                              ...nitrateCredit,
+                              activeGrowingConditions:
+                                field.cropStand !== undefined,
+                            },
+                          }),
+                      ...(idwSurface === undefined ? {} : { idwSurface }),
+                    }
+                  : {}),
+                notMeasured: [
+                  'buffer pH',
+                  'calcium',
+                  'magnesium',
+                  'sodium',
+                  'CEC',
+                ],
+                turnaroundLimitations:
+                  'Turnaround starts on the sample date; shipping, receipt cutoffs, lab holidays, and seasonal closures are not modeled.',
+              };
+            });
+            const hasCompletedTest = tests.some(
+              (test) => test.status === 'complete',
+            );
+            const coarseEstimate = hasCompletedTest
+              ? null
+              : createSoilClassCoarseEstimate(field.soil.texture, state.clock);
+            return {
+              fieldId: field.id,
+              status:
+                tests.length === 0
+                  ? 'untested'
+                  : tests[tests.length - 1]?.status,
+              coarseEstimate,
+              ...(coarseEstimate === null
+                ? {}
+                : {
+                    limitation:
+                      'This low-confidence texture prior is not a lab result; nitrate and ammonium are omitted, and the prior has no calibrated confidence interval.',
+                  }),
+              tests,
+            };
+          }),
+        };
+      },
+    },
+  },
+  {
+    order: 21,
+    tool: {
+      name: 'get_manure_applications',
+      domain: 'observe',
+      action: 'get_manure_applications',
+      phase: '*',
+      description:
+        'Return retained manure application records; optionally filter by year_index.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const requestedYear =
+          input.yearIndex !== undefined ? input.yearIndex : input.year_index;
+        if (
+          requestedYear !== undefined &&
+          (typeof requestedYear !== 'number' ||
+            !Number.isSafeInteger(requestedYear) ||
+            requestedYear < 0)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'year_index',
+              reason: 'year index must be a non-negative safe integer',
+            },
+          };
+        }
+        const applications =
+          state.m7?.compliance?.manureApplicationRecords ?? [];
+        return {
+          state,
+          code: 'OK',
+          data:
+            typeof requestedYear === 'number'
+              ? applications.filter(
+                  (application) =>
+                    application.appliedAt.yearIndex === requestedYear,
+                )
+              : applications,
+        };
+      },
     },
   },
   {
@@ -304,6 +749,22 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
         state,
         code: 'OK',
         data: { equityCents: 0 },
+      }),
+    },
+  },
+  {
+    order: 65,
+    tool: {
+      name: 'get_soybean_nitrogen_guidance',
+      domain: 'observe',
+      action: 'get_soybean_nitrogen_guidance',
+      phase: '*',
+      description:
+        'Return provisional Plan 04 guidance that soybeans normally need no N; exceptional needs and other nutrient recommendations are not modeled.',
+      invoke: (state) => ({
+        state,
+        code: 'OK',
+        data: soybeanNitrogenGuidance(),
       }),
     },
   },

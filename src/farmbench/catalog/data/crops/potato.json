@@ -2,7 +2,8 @@
   "id": "potato",
   "name": "Potatoes",
   "gdd": {
-    "base_c": 7,
+    "base_c": 7.2,
+    "upper_c": 29,
     "to_maturity_c_days": 1350,
     "basis": "season",
     "vernalization_included": false

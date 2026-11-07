@@ -1,6 +1,13 @@
 /** Validates structural and domain invariants that every persisted farm state must satisfy. */
-import { PHASES } from '../clock.ts';
-import { isFertilizerProductId } from '../fertilizer.ts';
+import { clockAtTick, PHASES } from '../clock.ts';
+import {
+  LEGACY_NMP_FILING_FEE_CENTS,
+  SYNTHETIC_NMP_FILING_FEE_CENTS,
+} from '../compliance.ts';
+import {
+  isFertilizerProductId,
+  isNitrogenFertilizerProductId,
+} from '../fertilizer.ts';
 import { accountBalanceCents, assertLedgerBalanced } from '../ledger.ts';
 import {
   boundMachineIds,
@@ -8,6 +15,8 @@ import {
   WORK_ORDER_STATUSES,
 } from '../scheduler/work-orders.ts';
 import { assertSoilState } from '../soil.ts';
+import { assertSoilTestRecord } from '../soil-test.ts';
+import { assertManureApplicationRecords } from './manure-invariants.ts';
 import type { FarmState } from './types.ts';
 
 /** Rejects state that violates the cheap invariants checked at every phase boundary. */
@@ -27,16 +36,213 @@ export function assertStateInvariants(state: FarmState): void {
   assertMarket(state);
   assertStorageAssignments(state);
   assertLedger(state);
+  assertComplianceState(state);
   assertScheduledItems(state);
   assertWorkOrders(state);
   assertSoils(state);
   assertCropStands(state);
 }
 
+function assertComplianceState(state: FarmState): void {
+  const compliance = state.m7?.compliance;
+  if (compliance === undefined) return;
+  if (!Number.isSafeInteger(compliance.filings) || compliance.filings < 0) {
+    throw new TypeError(
+      'compliance filing count must be a non-negative integer',
+    );
+  }
+  const filings = compliance.nutrientManagementPlans ?? [];
+  if (!Array.isArray(filings)) {
+    throw new TypeError('nutrient management plan filings must be an array');
+  }
+
+  const filingIds = new Set<string>();
+  const cropYears = new Set<number>();
+  for (const filing of filings) {
+    if (
+      typeof filing.id !== 'string' ||
+      filing.id.length === 0 ||
+      filingIds.has(filing.id) ||
+      !Number.isSafeInteger(filing.cropYearIndex) ||
+      filing.cropYearIndex < 0 ||
+      filing.cropYearIndex > state.clock.yearIndex ||
+      cropYears.has(filing.cropYearIndex) ||
+      filing.filedAt.yearIndex !== filing.cropYearIndex ||
+      filing.filedAt.day < 1 ||
+      filing.filedAt.day > 365 ||
+      !PHASES.includes(filing.filedAt.phase) ||
+      !Number.isSafeInteger(filing.filedAt.ticks) ||
+      filing.filedAt.ticks < 0 ||
+      (filing.feeCents !== SYNTHETIC_NMP_FILING_FEE_CENTS &&
+        filing.feeCents !== LEGACY_NMP_FILING_FEE_CENTS) ||
+      (filing.thresholdEnforcement !== 'disabled' &&
+        filing.thresholdEnforcement !== 'unconfigured') ||
+      filing.annualRecordDeadlineEnforcement !== 'unconfigured' ||
+      !Array.isArray(filing.fieldPlans) ||
+      filing.fieldPlans.length === 0
+    ) {
+      throw new TypeError('nutrient management plan filing is invalid');
+    }
+
+    filingIds.add(filing.id);
+    cropYears.add(filing.cropYearIndex);
+    const plannedFields = new Set<string>();
+    for (const fieldPlan of filing.fieldPlans) {
+      if (
+        typeof fieldPlan.fieldId !== 'string' ||
+        fieldPlan.fieldId.length === 0 ||
+        plannedFields.has(fieldPlan.fieldId) ||
+        !Number.isFinite(fieldPlan.plannedNitrogenRateLbAc) ||
+        fieldPlan.plannedNitrogenRateLbAc < 0
+      ) {
+        throw new TypeError(
+          `nutrient management plan ${filing.id} has an invalid field plan`,
+        );
+      }
+      plannedFields.add(fieldPlan.fieldId);
+    }
+  }
+
+  const applicationFilings = compliance.annualNitrogenApplicationRecords ?? [];
+  if (!Array.isArray(applicationFilings)) {
+    throw new TypeError(
+      'annual nitrogen application-record filings must be an array',
+    );
+  }
+  const applicationFilingIds = new Set<string>();
+  const applicationRevisions = new Set<string>();
+  for (const filing of applicationFilings) {
+    const revisionKey = `${filing.cropYearIndex}:${filing.revision}`;
+    if (
+      typeof filing.id !== 'string' ||
+      filing.id.length === 0 ||
+      applicationFilingIds.has(filing.id) ||
+      !Number.isSafeInteger(filing.cropYearIndex) ||
+      filing.cropYearIndex < 0 ||
+      filing.cropYearIndex > state.clock.yearIndex ||
+      !Number.isSafeInteger(filing.revision) ||
+      filing.revision < 1 ||
+      applicationRevisions.has(revisionKey) ||
+      filing.filedAt.yearIndex < filing.cropYearIndex ||
+      filing.filedAt.yearIndex > state.clock.yearIndex ||
+      filing.filedAt.day < 1 ||
+      filing.filedAt.day > 365 ||
+      !PHASES.includes(filing.filedAt.phase) ||
+      !Number.isSafeInteger(filing.filedAt.ticks) ||
+      filing.filedAt.ticks < 0 ||
+      filing.filedAt.ticks > state.clock.ticks ||
+      filing.annualRecordDeadlineEnforcement !== 'unconfigured' ||
+      !Array.isArray(filing.applications)
+    ) {
+      throw new TypeError(
+        'annual nitrogen application-record filing is invalid',
+      );
+    }
+
+    applicationFilingIds.add(filing.id);
+    applicationRevisions.add(revisionKey);
+    const applicationIds = new Set<string>();
+    for (const application of filing.applications) {
+      if (
+        typeof application.workOrderId !== 'string' ||
+        application.workOrderId.length === 0 ||
+        applicationIds.has(application.workOrderId) ||
+        !Number.isSafeInteger(application.completedTick) ||
+        application.completedTick < 0 ||
+        application.completedTick > filing.filedAt.ticks ||
+        application.yearIndex !== filing.cropYearIndex ||
+        application.day < 1 ||
+        application.day > 365 ||
+        !PHASES.includes(application.phase) ||
+        typeof application.fieldId !== 'string' ||
+        application.fieldId.length === 0 ||
+        !isNitrogenFertilizerProductId(application.productId) ||
+        !Number.isFinite(application.rateLbPerAcre) ||
+        application.rateLbPerAcre <= 0 ||
+        !Number.isFinite(application.acres) ||
+        application.acres <= 0 ||
+        !Number.isFinite(application.quantityLb) ||
+        application.quantityLb !== application.acres * application.rateLbPerAcre
+      ) {
+        throw new TypeError(
+          `annual application-record filing ${filing.id} has an invalid application`,
+        );
+      }
+      const completedAt = clockAtTick(application.completedTick);
+      if (
+        completedAt.yearIndex !== application.yearIndex ||
+        completedAt.day !== application.day ||
+        completedAt.phase !== application.phase
+      ) {
+        throw new TypeError(
+          `annual application-record filing ${filing.id} has an inconsistent application date`,
+        );
+      }
+      applicationIds.add(application.workOrderId);
+    }
+  }
+
+  assertManureApplicationRecords(
+    compliance.manureApplicationRecords,
+    state.clock,
+  );
+
+  const manureFacilities = compliance.manureFacilities ?? [];
+  if (!Array.isArray(manureFacilities)) {
+    throw new TypeError('manure facility instances must be an array');
+  }
+  const facilityInstanceIds = new Set<string>();
+  for (const facility of manureFacilities) {
+    if (
+      typeof facility.instanceId !== 'string' ||
+      facility.instanceId.length === 0 ||
+      facilityInstanceIds.has(facility.instanceId) ||
+      typeof facility.facilityId !== 'string' ||
+      facility.facilityId.length === 0
+    ) {
+      throw new TypeError('manure facility instance is invalid');
+    }
+    facilityInstanceIds.add(facility.instanceId);
+  }
+
+  const manurePlan = compliance.manureManagementPlan;
+  if (
+    manurePlan !== undefined &&
+    (typeof manurePlan.initialFeePaid !== 'boolean' ||
+      (manurePlan.anniversaryMonth !== null &&
+        (!Number.isSafeInteger(manurePlan.anniversaryMonth) ||
+          manurePlan.anniversaryMonth < 1 ||
+          manurePlan.anniversaryMonth > 12)) ||
+      (manurePlan.initialFiledAt !== undefined &&
+        (manurePlan.initialFiledAt.yearIndex > state.clock.yearIndex ||
+          manurePlan.initialFiledAt.day < 1 ||
+          manurePlan.initialFiledAt.day > 365 ||
+          !PHASES.includes(manurePlan.initialFiledAt.phase) ||
+          !Number.isSafeInteger(manurePlan.initialFiledAt.ticks) ||
+          manurePlan.initialFiledAt.ticks < 0 ||
+          manurePlan.initialFiledAt.ticks > state.clock.ticks)) ||
+      (manurePlan.lastAnnualFeePaidYearIndex !== undefined &&
+        (!Number.isSafeInteger(manurePlan.lastAnnualFeePaidYearIndex) ||
+          manurePlan.lastAnnualFeePaidYearIndex < 0 ||
+          manurePlan.lastAnnualFeePaidYearIndex > state.clock.yearIndex)))
+  ) {
+    throw new TypeError('manure management plan state is invalid');
+  }
+}
+
 /** Checks soil state for valid nutrient and water values. */
 function assertSoils(state: FarmState): void {
   for (const field of state.fields) {
     assertSoilState(field.soil);
+    const soilTests = field.soilTests ?? [];
+    const ids = new Set<string>();
+    for (const test of soilTests) {
+      if (ids.has(test.id)) {
+        throw new TypeError(`field ${field.id} has duplicate soil-test ids`);
+      }
+      ids.add(test.id);
+      assertSoilTestRecord(test, field.acres, state.clock);
+    }
   }
 }
 
@@ -166,6 +372,17 @@ function assertWorkOrders(state: FarmState): void {
         `work order ${order.id} has invalid fertilizer application data`,
       );
     }
+    if (
+      order.effectData?.kind === 'fertilize_soil' &&
+      order.status === 'complete' &&
+      (order.lastProgressTick === null ||
+        !Number.isSafeInteger(order.lastProgressTick) ||
+        order.lastProgressTick < 0)
+    ) {
+      throw new TypeError(
+        `completed fertilizer work order ${order.id} has no valid application tick`,
+      );
+    }
   }
 
   const reservedFertilizer = new Map<string, number>();
@@ -211,6 +428,9 @@ function assertCropStands(state: FarmState): void {
       !Number.isSafeInteger(stand.plantingYear) ||
       stand.plantingYear < 0 ||
       !Number.isFinite(stand.baseTempC) ||
+      (stand.upperTempC !== undefined &&
+        (!Number.isFinite(stand.upperTempC) ||
+          stand.upperTempC <= stand.baseTempC)) ||
       !Number.isFinite(stand.gddTarget) ||
       stand.gddTarget <= 0 ||
       !Number.isFinite(stand.gddAccrued) ||

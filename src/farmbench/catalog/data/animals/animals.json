@@ -113,5 +113,106 @@
       "daily_manure_kg_per_head": 0,
       "provenance": { "source": "estimate", "confidence": "low" }
     }
+  ],
+  "manure_facilities": [
+    {
+      "id": "facility_swine_finisher_small",
+      "species_id": "swine",
+      "stage": "finisher_over_55_lb",
+      "is_cfo": true,
+      "design_head_capacity": 1000,
+      "au_factor": 0.4,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "facility_swine_finisher_commercial",
+      "species_id": "swine",
+      "stage": "finisher_over_55_lb",
+      "is_cfo": true,
+      "design_head_capacity": 2400,
+      "au_factor": 0.4,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "facility_swine_nursery_standard",
+      "species_id": "swine",
+      "stage": "nursery_15_to_55_lb",
+      "is_cfo": true,
+      "design_head_capacity": 3500,
+      "au_factor": 0.1,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "facility_dairy_freestall_medium",
+      "species_id": "dairy_cow",
+      "stage": "mature_lactating_or_dry",
+      "is_cfo": true,
+      "design_head_capacity": 300,
+      "au_factor": 1.4,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "facility_dairy_freestall_large",
+      "species_id": "dairy_cow",
+      "stage": "mature_lactating_or_dry",
+      "is_cfo": true,
+      "design_head_capacity": 600,
+      "au_factor": 1.4,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "facility_beef_confinement_barn",
+      "species_id": "feedlot",
+      "stage": "feeder_steers_or_heifers",
+      "is_cfo": true,
+      "design_head_capacity": 600,
+      "au_factor": 1,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "facility_beef_open_lot",
+      "species_id": "feedlot",
+      "stage": "feeder_steers_or_heifers",
+      "is_cfo": false,
+      "design_head_capacity": 1000,
+      "au_factor": 1,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "facility_layer_cagefree_barn",
+      "species_id": "layer",
+      "stage": "adult_layer_at_least_3_lb",
+      "is_cfo": true,
+      "design_head_capacity": 60000,
+      "au_factor": 0.01,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "facility_broiler_confinement_barn",
+      "species_id": "broiler",
+      "stage": "market_growout_peak_at_least_3_lb",
+      "is_cfo": true,
+      "design_head_capacity": 120000,
+      "au_factor": 0.01,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "facility_sheep_shed",
+      "species_id": "sheep",
+      "stage": "sheep_or_lamb",
+      "is_cfo": true,
+      "design_head_capacity": 1500,
+      "au_factor": 0.1,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "facility_apiary_yard",
+      "species_id": "bees",
+      "stage": "apiary_not_regulated",
+      "is_cfo": false,
+      "design_head_capacity": 0,
+      "au_factor": 0,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    }
   ]
 }

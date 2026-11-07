@@ -47,7 +47,7 @@ describe('crop nutrient lifecycle', () => {
         harvestedYieldPerAcre: 60,
         yieldUnit: 'bu',
       })?.nitrogenKgHa,
-    ).toBeCloseTo(0.52 * 60 * 1.120851156, 6);
+    ).toBeCloseTo(0.5 * 60 * 1.120851156, 6);
   });
 
   test('uses BNF supply for soybean and soil pools for corn', () => {

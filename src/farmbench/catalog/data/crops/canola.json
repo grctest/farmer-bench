@@ -3,6 +3,7 @@
   "name": "Canola/rapeseed (spring type)",
   "gdd": {
     "base_c": 5,
+    "upper_c": 30,
     "to_maturity_c_days": 1100,
     "basis": "season",
     "vernalization_included": false

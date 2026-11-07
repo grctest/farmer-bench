@@ -167,6 +167,7 @@ describe('soil model', () => {
     expect(p2o5KgHaToElementalPKgHa(100)).toBeCloseTo(43.64, 10);
     expect(k2oKgHaToElementalKKgHa(100)).toBeCloseTo(83.02, 10);
     expect(soilTestPpmToKgHa(1, 15, 1300)).toBeCloseTo(1.95, 10);
+    expect(soilTestPpmToKgHa(1, 30, 1300)).toBeCloseTo(3.9, 10);
     expect(() => p2o5KgHaToElementalPKgHa(-1)).toThrow(RangeError);
     expect(() => soilTestPpmToKgHa(1, 0, 1300)).toThrow(RangeError);
   });

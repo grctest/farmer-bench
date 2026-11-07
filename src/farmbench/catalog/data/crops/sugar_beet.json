@@ -2,7 +2,8 @@
   "id": "sugar_beet",
   "name": "Sugar beets",
   "gdd": {
-    "base_c": 5,
+    "base_c": 4.4,
+    "upper_c": 30,
     "to_maturity_c_days": 1550,
     "basis": "season",
     "vernalization_included": false
