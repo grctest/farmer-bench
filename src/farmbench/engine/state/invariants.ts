@@ -16,7 +16,10 @@ import {
 } from '../scheduler/work-orders.ts';
 import { assertSoilState } from '../soil.ts';
 import { assertSoilTestRecord } from '../soil-test.ts';
-import { assertManureApplicationRecords } from './manure-invariants.ts';
+import {
+  assertManureApplicationRecords,
+  assertManureManagementPlanState,
+} from './manure-invariants.ts';
 import type { FarmState } from './types.ts';
 
 /** Rejects state that violates the cheap invariants checked at every phase boundary. */
@@ -205,29 +208,11 @@ function assertComplianceState(state: FarmState): void {
     facilityInstanceIds.add(facility.instanceId);
   }
 
-  const manurePlan = compliance.manureManagementPlan;
-  if (
-    manurePlan !== undefined &&
-    (typeof manurePlan.initialFeePaid !== 'boolean' ||
-      (manurePlan.anniversaryMonth !== null &&
-        (!Number.isSafeInteger(manurePlan.anniversaryMonth) ||
-          manurePlan.anniversaryMonth < 1 ||
-          manurePlan.anniversaryMonth > 12)) ||
-      (manurePlan.initialFiledAt !== undefined &&
-        (manurePlan.initialFiledAt.yearIndex > state.clock.yearIndex ||
-          manurePlan.initialFiledAt.day < 1 ||
-          manurePlan.initialFiledAt.day > 365 ||
-          !PHASES.includes(manurePlan.initialFiledAt.phase) ||
-          !Number.isSafeInteger(manurePlan.initialFiledAt.ticks) ||
-          manurePlan.initialFiledAt.ticks < 0 ||
-          manurePlan.initialFiledAt.ticks > state.clock.ticks)) ||
-      (manurePlan.lastAnnualFeePaidYearIndex !== undefined &&
-        (!Number.isSafeInteger(manurePlan.lastAnnualFeePaidYearIndex) ||
-          manurePlan.lastAnnualFeePaidYearIndex < 0 ||
-          manurePlan.lastAnnualFeePaidYearIndex > state.clock.yearIndex)))
-  ) {
-    throw new TypeError('manure management plan state is invalid');
-  }
+  assertManureManagementPlanState(
+    compliance.manureManagementPlan,
+    compliance.manureApplicationRecords,
+    state.clock,
+  );
 }
 
 /** Checks soil state for valid nutrient and water values. */

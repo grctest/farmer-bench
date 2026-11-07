@@ -234,11 +234,26 @@ export interface ManureFacilityInstanceState {
   readonly facilityId: string;
 }
 
+export interface ManureManagementPlanFiling {
+  readonly id: string;
+  readonly kind: 'initial' | 'annual_update';
+  readonly filedAt: SimClock;
+  readonly coveredCropYearIndices: readonly number[];
+  readonly animalUnitCapacity: number;
+  readonly facilityInstanceIds: readonly string[];
+  readonly manureApplicationRecordIds: readonly string[];
+  readonly feeCents: number;
+  readonly recordsRetainedThroughYearIndex: number;
+  readonly submissionStatus: 'simulation_recorded_unverified';
+}
+
 export interface ManureManagementPlanState {
   readonly initialFiledAt?: SimClock;
   readonly initialFeePaid: boolean;
   readonly anniversaryMonth: number | null;
+  readonly anniversaryDayOfCropYear?: number;
   readonly lastAnnualFeePaidYearIndex?: number;
+  readonly filings?: readonly ManureManagementPlanFiling[];
 }
 
 export interface M7IntegrationState {

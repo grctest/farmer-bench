@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
-import { assertLedgerBalanced } from '../../../src/farmbench/engine/ledger.ts';
+import {
+  assertLedgerBalanced,
+  post,
+} from '../../../src/farmbench/engine/ledger.ts';
+import { manureManagementAnnualFeeCents } from '../../../src/farmbench/engine/manure-management.ts';
 import {
   createSession,
   invokeTool,
@@ -214,19 +218,121 @@ describe('nutrient management plan compliance', () => {
         initialFilingFeeQuoteCents: 25_000,
         annualFeeQuoteCents: 12_000,
         anniversaryMonth: 1,
-        feeCollection: 'not_implemented',
-        filingWorkflow: 'not_implemented_mmp_filing',
+        annualFeeDueCents: 0,
+        annualFeeDueYearIndices: [],
+        annualUpdateStatus: 'initial_filing_required',
+        feeCollection: 'implemented_provisional_simulation_only',
+        filingWorkflow: 'simulation_recorded_unverified',
+        externalSubmission: 'not_performed',
       });
       expect(session.run.state.finance.cashCents).toBe(initialCash);
 
-      const filing = await invokeTool(session, 'file_report', {
+      const herd = session.run.state.livestock.find(
+        (candidate) => candidate.speciesId === 'layer',
+      );
+      if (herd === undefined) throw new Error('missing starting layer herd');
+      session.run = {
+        ...session.run,
+        state: {
+          ...session.run.state,
+          livestock: session.run.state.livestock.map((candidate) =>
+            candidate.id === herd.id
+              ? { ...candidate, manureKg: 1_000 }
+              : candidate,
+          ),
+        },
+      };
+      const manure = await invokeTool(session, 'apply_manure', {
+        herd_id: herd.id,
+        field_id: 'F-001',
+        manure_kg: 100,
+        acres: 1,
+        application_method: 'surface_broadcast',
+      });
+      expect(manure.code).toBe('OK');
+      const manureRecordId =
+        session.run.state.m7?.compliance?.manureApplicationRecords?.[0]?.id;
+      if (manureRecordId === undefined) {
+        throw new Error('missing retained manure application record');
+      }
+
+      const initialPostingCount = session.run.state.ledger.postings.length;
+      const initialFiling = await invokeTool(session, 'file_report', {
         report_type: 'mmp',
       });
-      expect(filing.code).toBe('PREREQUISITE');
-      expect(filing.data).toMatchObject({
-        statusTool: 'get_mmp_status',
+      expect(initialFiling.code).toBe('OK');
+      expect(initialFiling.data).toMatchObject({
+        feeCents: 25_000,
+        externalSubmission: 'not_performed',
+        filing: {
+          kind: 'initial',
+          animalUnitCapacity: 800,
+          coveredCropYearIndices: [0],
+          facilityInstanceIds: ['MF-001', 'MF-002'],
+          manureApplicationRecordIds: [manureRecordId],
+          feeCents: 25_000,
+          recordsRetainedThroughYearIndex: 5,
+          submissionStatus: 'simulation_recorded_unverified',
+        },
       });
-      expect(session.run.state.finance.cashCents).toBe(initialCash);
+      expect(session.run.state.finance.cashCents).toBe(initialCash - 25_000);
+      expect(session.run.state.ledger.postings).toHaveLength(
+        initialPostingCount + 1,
+      );
+      expect(
+        session.run.state.m7?.compliance?.manureManagementPlan,
+      ).toMatchObject({
+        initialFeePaid: true,
+        anniversaryDayOfCropYear: 1,
+        anniversaryMonth: 3,
+      });
+      assertLedgerBalanced(session.run.state.ledger);
+
+      const annualSession = createSession({
+        ...session.run,
+        state: {
+          ...session.run.state,
+          clock: clockAtTick(1_460),
+        },
+      });
+      const annualStatus = await invokeTool(
+        annualSession,
+        'get_mmp_status',
+        {},
+      );
+      expect(annualStatus.data).toMatchObject({
+        annualFeeDueCents: 12_000,
+        annualFeeDueYearIndices: [1],
+        annualUpdateStatus: 'due',
+      });
+      const annualFiling = await invokeTool(annualSession, 'file_report', {
+        report_type: 'mmp',
+      });
+      expect(annualFiling.code).toBe('OK');
+      expect(annualFiling.data).toMatchObject({
+        feeCents: 12_000,
+        filing: {
+          kind: 'annual_update',
+          coveredCropYearIndices: [1],
+          manureApplicationRecordIds: [],
+          feeCents: 12_000,
+          recordsRetainedThroughYearIndex: 6,
+        },
+      });
+      expect(annualSession.run.state.finance.cashCents).toBe(
+        initialCash - 37_000,
+      );
+      expect(
+        annualSession.run.state.m7?.compliance?.manureManagementPlan,
+      ).toMatchObject({ lastAnnualFeePaidYearIndex: 1 });
+      assertLedgerBalanced(annualSession.run.state.ledger);
+
+      const beforeDuplicate = annualSession.run.state;
+      const duplicateAnnual = await invokeTool(annualSession, 'file_report', {
+        report_type: 'mmp_annual_update',
+      });
+      expect(duplicateAnnual.code).toBe('PREREQUISITE');
+      expect(annualSession.run.state).toBe(beforeDuplicate);
     });
 
     test('excludes open lots and caps annual MMP fee quotes', async () => {
@@ -305,6 +411,112 @@ describe('nutrient management plan compliance', () => {
         mmpRequired: true,
         annualFeeQuoteCents: 50_000,
       });
+      expect(manureManagementAnnualFeeCents(1)).toBe(1_500);
+    });
+
+    test('rejects annual updates without a known anniversary date', async () => {
+      const run = await createRun({ seed: 'mmp-legacy-anniversary-test' });
+      const session = createSession(run);
+      const baseState = session.run.state;
+      session.run = {
+        ...session.run,
+        state: {
+          ...baseState,
+          m7: {
+            ...baseState.m7,
+            compliance: {
+              filings: 1,
+              manureFacilities: [
+                {
+                  instanceId: 'MF-001',
+                  facilityId: 'facility_swine_finisher_small',
+                },
+                {
+                  instanceId: 'MF-002',
+                  facilityId: 'facility_swine_finisher_small',
+                },
+              ],
+              manureManagementPlan: {
+                initialFiledAt: clockAtTick(0),
+                initialFeePaid: true,
+                anniversaryMonth: 3,
+              },
+            },
+          },
+        },
+      };
+      const initialCash = session.run.state.finance.cashCents;
+      const initialPostings = session.run.state.ledger.postings.length;
+      const status = await invokeTool(session, 'get_mmp_status', {});
+      expect(status.data).toMatchObject({
+        annualUpdateStatus: 'date_unavailable',
+        annualFeeDueYearIndices: [],
+      });
+
+      const update = await invokeTool(session, 'file_report', {
+        report_type: 'mmp_annual_update',
+      });
+
+      expect(update.code).toBe('PREREQUISITE');
+      expect(update.data).toMatchObject({
+        reason: 'annual MMP fee due date is unavailable for this legacy filing',
+      });
+      expect(session.run.state.finance.cashCents).toBe(initialCash);
+      expect(session.run.state.ledger.postings).toHaveLength(initialPostings);
+    });
+
+    test('does not record or charge an initial filing without sufficient cash', async () => {
+      const run = await createRun({ seed: 'mmp-insufficient-cash-test' });
+      const cashCents = run.state.finance.cashCents;
+      const ledger = post(run.state.ledger, run.state.clock, 'Test cash use', [
+        {
+          accountId: 'professional_fees',
+          direction: 'debit',
+          amountCents: cashCents,
+        },
+        { accountId: 'cash', direction: 'credit', amountCents: cashCents },
+      ]);
+      const session = createSession({
+        ...run,
+        state: {
+          ...run.state,
+          finance: { ...run.state.finance, cashCents: 0 },
+          ledger,
+          m7: {
+            ...run.state.m7,
+            compliance: {
+              filings: 0,
+              manureFacilities: [
+                {
+                  instanceId: 'MF-001',
+                  facilityId: 'facility_swine_finisher_small',
+                },
+                {
+                  instanceId: 'MF-002',
+                  facilityId: 'facility_swine_finisher_small',
+                },
+              ],
+            },
+          },
+        },
+      });
+      const initialState = session.run.state;
+
+      const filing = await invokeTool(session, 'file_report', {
+        report_type: 'mmp',
+      });
+
+      expect(filing.code).toBe('INSUFFICIENT_FUNDS');
+      expect(filing.data).toMatchObject({
+        requiredCents: 25_000,
+        cashCents: 0,
+        filingKind: 'initial',
+      });
+      expect(session.run.state).toBe(initialState);
+      expect(
+        session.run.state.m7?.compliance?.manureManagementPlan,
+      ).toBeUndefined();
+      assertLedgerBalanced(session.run.state.ledger);
     });
   });
 });

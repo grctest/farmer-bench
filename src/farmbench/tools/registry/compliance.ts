@@ -6,11 +6,17 @@ import {
   nitrogenApplicationsForYear,
   SYNTHETIC_NMP_FILING_FEE_CENTS,
 } from '../../engine/compliance.ts';
+import { post } from '../../engine/ledger.ts';
 import { forceMajeureGranted } from '../../engine/m7-remaining.ts';
-import { manureManagementStatus } from '../../engine/manure-management.ts';
+import {
+  calendarMonthForCropYearDay,
+  MMP_INITIAL_FILING_FEE_CENTS,
+  manureManagementStatus,
+} from '../../engine/manure-management.ts';
 import type {
   AnnualNitrogenApplicationRecordFiling,
   FarmState,
+  ManureManagementPlanFiling,
   NutrientManagementPlanFiling,
 } from '../../engine/state/types.ts';
 import {
@@ -18,8 +24,197 @@ import {
   numberArg,
   type OrderedToolDefinition,
   stringArgAny,
+  type ToolInvocationContext,
   type ToolInvocationResult,
 } from '../registry-types.ts';
+
+function fileManureManagementPlan(
+  state: FarmState,
+  kind: 'auto' | ManureManagementPlanFiling['kind'],
+  context?: ToolInvocationContext,
+): ToolInvocationResult {
+  const animalCatalog = context?.catalog?.animals;
+  if (animalCatalog === undefined) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { reason: 'animal facility catalog is unavailable' },
+    };
+  }
+  const status = manureManagementStatus(state, animalCatalog);
+  if (!status.mmpRequired) {
+    return {
+      state,
+      code: 'PREREQUISITE',
+      data: {
+        reason:
+          'MMP filing is not applicable below the provisional AU threshold',
+        statusTool: 'get_mmp_status',
+      },
+    };
+  }
+
+  const compliance = state.m7?.compliance;
+  const currentPlan = compliance?.manureManagementPlan;
+  const isInitial = currentPlan?.initialFiledAt === undefined;
+  if (isInitial && kind === 'annual_update') {
+    return {
+      state,
+      code: 'PREREQUISITE',
+      data: {
+        reason: 'an initial MMP filing is required before an annual update',
+        statusTool: 'get_mmp_status',
+      },
+    };
+  }
+  if (!isInitial && kind === 'initial') {
+    return {
+      state,
+      code: 'ALREADY_FILED',
+      data: {
+        reason: 'an initial MMP filing has already been recorded',
+        statusTool: 'get_mmp_status',
+      },
+    };
+  }
+
+  const filingKind: ManureManagementPlanFiling['kind'] = isInitial
+    ? 'initial'
+    : 'annual_update';
+  const dueYearIndices = status.annualFeeDueYearIndices;
+  if (filingKind === 'annual_update' && dueYearIndices.length === 0) {
+    return {
+      state,
+      code: 'PREREQUISITE',
+      data: {
+        reason:
+          currentPlan?.anniversaryDayOfCropYear === undefined
+            ? 'annual MMP fee due date is unavailable for this legacy filing'
+            : 'no annual MMP fee is currently due',
+        statusTool: 'get_mmp_status',
+      },
+    };
+  }
+
+  const feeCents = isInitial
+    ? MMP_INITIAL_FILING_FEE_CENTS
+    : status.annualFeeDueCents;
+  if (!Number.isSafeInteger(feeCents) || feeCents <= 0) {
+    throw new RangeError('MMP filing fee must be a positive safe integer');
+  }
+  if (state.finance.cashCents < feeCents) {
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: {
+        requiredCents: feeCents,
+        cashCents: state.finance.cashCents,
+        filingKind,
+      },
+    };
+  }
+  const recordsRetainedThroughYearIndex = state.clock.yearIndex + 5;
+  if (!Number.isSafeInteger(recordsRetainedThroughYearIndex)) {
+    throw new RangeError(
+      'MMP record-retention year exceeds safe integer bounds',
+    );
+  }
+
+  const manureApplications = compliance?.manureApplicationRecords ?? [];
+  const coveredCropYearIndices = isInitial
+    ? [
+        ...new Set([
+          state.clock.yearIndex,
+          ...manureApplications.map(
+            (application) => application.appliedAt.yearIndex,
+          ),
+        ]),
+      ].sort((left, right) => left - right)
+    : dueYearIndices;
+  const coveredYears = new Set(coveredCropYearIndices);
+  const filingIndex = (currentPlan?.filings ?? []).length + 1;
+  const filing: ManureManagementPlanFiling = {
+    id: `MMP-${filingKind === 'initial' ? 'INITIAL' : 'ANNUAL'}-${state.clock.yearIndex}-${filingIndex}`,
+    kind: filingKind,
+    filedAt: { ...state.clock },
+    coveredCropYearIndices,
+    animalUnitCapacity: status.animalUnitCapacity,
+    facilityInstanceIds: status.facilities.map(
+      (facility) => facility.instanceId,
+    ),
+    manureApplicationRecordIds: manureApplications
+      .filter((application) =>
+        coveredYears.has(application.appliedAt.yearIndex),
+      )
+      .map((application) => application.id),
+    feeCents,
+    recordsRetainedThroughYearIndex,
+    submissionStatus: 'simulation_recorded_unverified',
+  };
+  const ledger = post(state.ledger, state.clock, 'MMP filing fee', [
+    {
+      accountId: 'professional_fees',
+      direction: 'debit',
+      amountCents: feeCents,
+    },
+    { accountId: 'cash', direction: 'credit', amountCents: feeCents },
+  ]);
+  const manureManagementPlan: NonNullable<
+    typeof compliance
+  >['manureManagementPlan'] = {
+    ...(currentPlan?.initialFiledAt === undefined
+      ? {}
+      : { initialFiledAt: currentPlan.initialFiledAt }),
+    initialFeePaid: isInitial ? true : (currentPlan?.initialFeePaid ?? false),
+    anniversaryMonth: isInitial
+      ? calendarMonthForCropYearDay(state.clock.day)
+      : (currentPlan?.anniversaryMonth ?? null),
+    filings: [...(currentPlan?.filings ?? []), filing],
+    ...(isInitial
+      ? {
+          initialFiledAt: { ...state.clock },
+          anniversaryDayOfCropYear: state.clock.day,
+        }
+      : currentPlan?.anniversaryDayOfCropYear === undefined
+        ? {}
+        : { anniversaryDayOfCropYear: currentPlan.anniversaryDayOfCropYear }),
+    ...(filingKind === 'annual_update'
+      ? { lastAnnualFeePaidYearIndex: Math.max(...dueYearIndices) }
+      : currentPlan?.lastAnnualFeePaidYearIndex === undefined
+        ? {}
+        : {
+            lastAnnualFeePaidYearIndex: currentPlan.lastAnnualFeePaidYearIndex,
+          }),
+  };
+
+  return {
+    state: {
+      ...state,
+      finance: {
+        ...state.finance,
+        cashCents: state.finance.cashCents - feeCents,
+      },
+      ledger,
+      m7: {
+        ...state.m7,
+        compliance: {
+          ...compliance,
+          filings: (compliance?.filings ?? 0) + 1,
+          manureManagementPlan,
+        },
+      },
+    },
+    code: 'OK',
+    data: {
+      filing,
+      feeCents,
+      feeAssessment: 'provisional_unverified',
+      externalSubmission: 'not_performed',
+      annualUpdateEnforcement: 'unconfigured',
+      statusTool: 'get_mmp_status',
+    },
+  };
+}
 
 function fileNutrientManagementPlan(
   state: FarmState,
@@ -222,8 +417,8 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'file_report',
       phase: 'M/A/E',
       description:
-        'File a report and return any penalty. For report_type nmp, optionally record planned nitrogen rates for every farm field; this synthetic plan is voluntary and has no fee or threshold enforcement. For application_records, submit a versioned snapshot of completed nitrogen-fertilizer applications by crop year. MMP filing remains unavailable until filing documents and fee collection are modeled; query get_manure_applications for manure history and get_mmp_status for capacity and fee estimates.',
-      invoke: (state, args) => {
+        'File a report and return any penalty. For report_type nmp, optionally record planned nitrogen rates for every farm field; this synthetic plan is voluntary and has no fee or threshold enforcement. For application_records, submit a versioned snapshot of completed nitrogen-fertilizer applications by crop year. For report_type mmp, record a provisional simulation-only initial filing or due annual update and collect its modeled fee; this does not submit anything externally. Query get_mmp_status for applicability and fee status.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const reportType = stringArgAny(input, 'report_type', 'reportType')
           .trim()
@@ -238,15 +433,13 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
           return fileAnnualNitrogenApplicationRecords(state, input);
         }
         if (reportType === 'mmp' || reportType === 'manure_management_plan') {
-          return {
-            state,
-            code: 'PREREQUISITE',
-            data: {
-              reason:
-                'MMP filing and fee collection are not yet modeled; inspect manure history with get_manure_applications',
-              statusTool: 'get_mmp_status',
-            },
-          };
+          return fileManureManagementPlan(state, 'auto', context);
+        }
+        if (reportType === 'mmp_annual_update') {
+          return fileManureManagementPlan(state, 'annual_update', context);
+        }
+        if (reportType === 'mmp_initial') {
+          return fileManureManagementPlan(state, 'initial', context);
         }
         const penalty = filingPenaltyCents(
           numberArg(input, 'daysLate', 0),

@@ -7,7 +7,7 @@ This folder contains ordered tool-definition fragments grouped by agent-facing d
 | [apiary.ts](./apiary.ts)         | Colony inspection and apiary management actions.                                                                                                              |
 | [bees.ts](./bees.ts)             | Bee care, pollination, and honey-related actions.                                                                                                             |
 | [clock.ts](./clock.ts)           | Phase advancement and reflection.                                                                                                                             |
-| [compliance.ts](./compliance.ts) | Voluntary synthetic N-plan and annual-application records, MMP applicability/fee status, and regulatory reports. MMP filing/collection remains unimplemented. |
+| [compliance.ts](./compliance.ts) | Voluntary synthetic N-plan and annual-application records, provisional simulation-only MMP filings and fee collection, MMP status, and regulatory reports. |
 | [documents.ts](./documents.ts)   | Farm document creation, filing, and review.                                                                                                                   |
 | [events.ts](./events.ts)         | Event inspection and event-related responses.                                                                                                                 |
 | [field-work.ts](./field-work.ts) | Crop operations, stocked fertilizer applications, and paid standard or precision-grid soil-test submissions with sampling-condition warnings.                 |
