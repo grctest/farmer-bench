@@ -2,6 +2,7 @@
 
 import type { FertilizerProductId } from '../fertilizer.ts';
 import type { OperationPlan } from '../physics.ts';
+import type { ResumeConditions } from './carry-over.ts';
 
 export const WORK_ORDER_OPERATIONS = [
   'till',
@@ -73,6 +74,10 @@ export interface WorkOrderState {
   readonly lastProgressHours?: number;
   readonly pausedReason: string | null;
   readonly pausedDay: number | null;
+  /** Published resume gates; absent when the order carries none (09 §2 rule 5). */
+  readonly resumeConditions?: ResumeConditions;
+  /** Set once the machine hold expired and the binding was released. */
+  readonly stale?: boolean;
   readonly effectData?: WorkOrderEffectData;
 }
 

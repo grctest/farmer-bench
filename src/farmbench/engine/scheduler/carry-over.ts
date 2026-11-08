@@ -1,0 +1,382 @@
+/**
+ * Paused-order carry-over across ticks and days (09 §2).
+ *
+ * A paused order is persistent state, not a daily plan: nothing is cleared at
+ * the start of planning, the machine stays committed to it (for a limited
+ * hold), the operator goes home each night, and every resume is re-validated
+ * against the agronomic window and the order's own `resume_conditions`. Orders
+ * that sit too long are released, and orders whose window has closed are
+ * auto-cancelled with `WEATHER_WINDOW_CLOSED` so a paused order can never
+ * execute a stale instruction.
+ */
+import type { WorkOrderState } from './work-orders.ts';
+import { sortWorkOrders } from './work-orders.ts';
+
+/** Days a machine stays committed to a paused order before it goes stale. */
+export const MACHINE_HOLD_DAYS = 5;
+
+/** Hard cap: a order paused longer than this is auto-cancelled. */
+export const AUTO_CANCEL_PAUSED_DAYS = 21;
+
+/**
+ * The published, closed set of resume gates an order may carry.
+ *
+ * Keys are snake_case exactly as published in 09 §2 rule 5; anything outside
+ * this set is rejected rather than silently ignored.
+ */
+export interface ResumeConditions {
+  readonly min_soil_temp?: number;
+  readonly max_soil_moisture?: number;
+  readonly wind_below?: number;
+  readonly no_rain_next_ticks?: number;
+}
+
+/** Observed field conditions checked against an order's resume gates. */
+export interface ObservedConditions {
+  readonly soilTempC: number;
+  readonly soilMoistureMm: number;
+  readonly windMps: number;
+  readonly rainNextTicks: number;
+}
+
+const RESUME_CONDITION_KEYS = [
+  'min_soil_temp',
+  'max_soil_moisture',
+  'wind_below',
+  'no_rain_next_ticks',
+] as const;
+
+/** Validates and normalises a resume-conditions object from tool input. */
+export function parseResumeConditions(input: unknown): ResumeConditions {
+  if (input === null || typeof input !== 'object' || Array.isArray(input)) {
+    throw new TypeError('resume conditions must be an object');
+  }
+  const record = input as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (!(RESUME_CONDITION_KEYS as readonly string[]).includes(key)) {
+      throw new RangeError(`unsupported resume condition: ${key}`);
+    }
+  }
+  const parsed: Record<string, number> = {};
+  for (const key of RESUME_CONDITION_KEYS) {
+    const value = record[key];
+    if (value === undefined) continue;
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      throw new RangeError(`resume condition ${key} must be a finite number`);
+    }
+    parsed[key] = value;
+  }
+  return parsed as ResumeConditions;
+}
+
+/** Attaches resume gates to a work order, replacing any previous gates. */
+export function setResumeConditions(
+  order: WorkOrderState,
+  input: unknown,
+): WorkOrderState {
+  return { ...order, resumeConditions: parseResumeConditions(input) };
+}
+
+/** Removes resume gates from a work order. */
+export function clearResumeConditions(order: WorkOrderState): WorkOrderState {
+  if (order.resumeConditions === undefined) return order;
+  const next = { ...order };
+  delete (next as { resumeConditions?: ResumeConditions }).resumeConditions;
+  return next;
+}
+
+/**
+ * Reports whether every attached resume gate is satisfied.
+ *
+ * An order without gates is only limited by its window and bindings, so it
+ * always passes.
+ */
+export function resumeConditionsMet(
+  order: WorkOrderState,
+  observed: ObservedConditions,
+): boolean {
+  const conditions = order.resumeConditions;
+  if (conditions === undefined) return true;
+  requireObserved(observed);
+  if (
+    conditions.min_soil_temp !== undefined &&
+    observed.soilTempC < conditions.min_soil_temp
+  ) {
+    return false;
+  }
+  if (
+    conditions.max_soil_moisture !== undefined &&
+    observed.soilMoistureMm > conditions.max_soil_moisture
+  ) {
+    return false;
+  }
+  if (
+    conditions.wind_below !== undefined &&
+    observed.windMps >= conditions.wind_below
+  ) {
+    return false;
+  }
+  if (
+    conditions.no_rain_next_ticks !== undefined &&
+    observed.rainNextTicks > conditions.no_rain_next_ticks
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/** Returns how many days an order has been paused (0 when not paused). */
+export function pausedDays(order: WorkOrderState, currentDay: number): number {
+  if (!Number.isSafeInteger(currentDay) || currentDay < 0) {
+    throw new RangeError('current day must be a non-negative safe integer');
+  }
+  if (order.pausedDay === null) return 0;
+  return Math.max(0, currentDay - order.pausedDay);
+}
+
+/** Reports whether a paused order has passed the machine-hold window. */
+export function isStale(order: WorkOrderState, currentDay: number): boolean {
+  if (order.status !== 'paused_weather' && order.status !== 'paused_operator') {
+    return false;
+  }
+  return pausedDays(order, currentDay) > MACHINE_HOLD_DAYS;
+}
+
+/**
+ * Releases the machine of an order whose hold has expired.
+ *
+ * The order stays paused (it is still the agent's to resume) but loses its
+ * machine binding, so resuming it requires a compatible free machine again.
+ */
+export function releaseStaleMachine(
+  order: WorkOrderState,
+  currentDay: number,
+): WorkOrderState {
+  if (!isStale(order, currentDay) || order.machineId === null) return order;
+  return { ...order, machineId: null, stale: true };
+}
+
+/**
+ * Releases the operator of a paused order at day close.
+ *
+ * People go home: a weather pause never keeps an operator bound overnight,
+ * while machine bindings persist until the hold expires.
+ */
+export function nightlyOperatorRelease(order: WorkOrderState): WorkOrderState {
+  if (order.status !== 'paused_weather' && order.status !== 'paused_operator') {
+    return order;
+  }
+  if (order.operatorId === null) return order;
+  return { ...order, operatorId: null };
+}
+
+/** Sets an explicit priority; resume order follows priority, age, then id. */
+export function reorderWorkOrder(
+  order: WorkOrderState,
+  priority: number,
+): WorkOrderState {
+  if (!Number.isSafeInteger(priority)) {
+    throw new RangeError('priority must be a safe integer');
+  }
+  if (priority === order.priority) return order;
+  return { ...order, priority };
+}
+
+/** Ranks paused orders for automatic resumption: priority, age, then id. */
+export function sortPausedOrdersForResume(
+  orders: readonly WorkOrderState[],
+): WorkOrderState[] {
+  return sortWorkOrders(
+    orders.filter(
+      (order) =>
+        order.status === 'paused_weather' || order.status === 'paused_operator',
+    ),
+  );
+}
+
+/**
+ * Returns the first forecast tick at which the order's gates are satisfied.
+ *
+ * `null` means the supplied forecast never clears the order, which is what the
+ * briefing reports as "no predicted clear tick".
+ */
+export function predictedClearTick(
+  order: WorkOrderState,
+  forecast: readonly {
+    readonly tick: number;
+    readonly observed: ObservedConditions;
+  }[],
+): number | null {
+  const ordered = [...forecast].sort((left, right) => left.tick - right.tick);
+  for (const entry of ordered) {
+    if (!Number.isSafeInteger(entry.tick) || entry.tick < 0) {
+      throw new RangeError('forecast ticks must be non-negative safe integers');
+    }
+    if (resumeConditionsMet(order, entry.observed)) return entry.tick;
+  }
+  return null;
+}
+
+/** Outcome of re-validating a paused order before it may resume. */
+export type ResumeDecision =
+  | { readonly action: 'resume' }
+  | {
+      readonly action: 'hold';
+      readonly code:
+        | 'WORK_ORDER_PAUSED'
+        | 'NO_OPERATOR'
+        | 'FIELD_NOT_TRAFFICABLE';
+      readonly reason: string;
+    }
+  | {
+      readonly action: 'cancel';
+      readonly code: 'WEATHER_WINDOW_CLOSED';
+      readonly reason: string;
+      /** Cost already spent on the order, booked on cancellation. */
+      readonly sunkCostCents: number;
+    };
+
+/** Everything re-validation needs to decide whether a paused order may resume. */
+export interface ResumeDecisionContext {
+  readonly currentDay: number;
+  /** Whether the agronomic window is still open. */
+  readonly windowOpen: boolean;
+  readonly operatorAvailable: boolean;
+  /** Field conditions, checked only when the order carries gates. */
+  readonly observed?: ObservedConditions;
+  /** Unit cost of the work already committed, used for the sunk-cost booking. */
+  readonly sunkCostPerAcre?: number;
+}
+
+/**
+ * Re-validates a paused order before any automatic or agent resume.
+ *
+ * Order matters: the 21-day cap and a closed window cancel the order (booking
+ * the sunk cost), an operator pause is never auto-resumed, unmet gates and a
+ * missing operator hold it, and only then does it resume.
+ */
+export function autoResumeDecision(
+  order: WorkOrderState,
+  context: ResumeDecisionContext,
+): ResumeDecision {
+  if (order.status !== 'paused_weather' && order.status !== 'paused_operator') {
+    throw new TypeError(`cannot re-validate a ${order.status} work order`);
+  }
+  const sunkCostCents = Math.max(
+    0,
+    Math.round(order.acres * (context.sunkCostPerAcre ?? 0)),
+  );
+  const daysPaused = pausedDays(order, context.currentDay);
+
+  if (daysPaused > AUTO_CANCEL_PAUSED_DAYS) {
+    return {
+      action: 'cancel',
+      code: 'WEATHER_WINDOW_CLOSED',
+      reason: `paused ${daysPaused} days, past the ${AUTO_CANCEL_PAUSED_DAYS}-day cap`,
+      sunkCostCents,
+    };
+  }
+  if (!context.windowOpen) {
+    return {
+      action: 'cancel',
+      code: 'WEATHER_WINDOW_CLOSED',
+      reason: 'agronomic window closed while the order was paused',
+      sunkCostCents,
+    };
+  }
+  if (order.status === 'paused_operator') {
+    return {
+      action: 'hold',
+      code: 'WORK_ORDER_PAUSED',
+      reason: 'operator pauses are never resumed automatically',
+    };
+  }
+  if (
+    context.observed !== undefined &&
+    !resumeConditionsMet(order, context.observed)
+  ) {
+    return {
+      action: 'hold',
+      code: 'FIELD_NOT_TRAFFICABLE',
+      reason: 'resume conditions are not met',
+    };
+  }
+  if (!context.operatorAvailable) {
+    return {
+      action: 'hold',
+      code: 'NO_OPERATOR',
+      reason: 'no certified operator is free',
+    };
+  }
+  return { action: 'resume' };
+}
+
+/** Resumes every eligible order in the published resume order. */
+export function autoResumePlan(
+  orders: readonly WorkOrderState[],
+  contextFor: (order: WorkOrderState) => ResumeDecisionContext,
+): { readonly order: WorkOrderState; readonly decision: ResumeDecision }[] {
+  return sortPausedOrdersForResume(orders).map((order) => ({
+    order,
+    decision: autoResumeDecision(order, contextFor(order)),
+  }));
+}
+
+/** Telemetry the Morning briefing logs for paused-order management. */
+export interface ResumeTelemetry {
+  readonly resumeCount: number;
+  readonly idleWhilePausedHours: number;
+  readonly priorityOverrides: number;
+}
+
+/** Starts an empty telemetry accumulator. */
+export function createResumeTelemetry(): ResumeTelemetry {
+  return { resumeCount: 0, idleWhilePausedHours: 0, priorityOverrides: 0 };
+}
+
+/** Records a completed automatic or agent resume. */
+export function recordResume(
+  telemetry: ResumeTelemetry,
+  order: WorkOrderState,
+): ResumeTelemetry {
+  if (order.status !== 'active') {
+    throw new TypeError('only an active order counts as a resume');
+  }
+  return { ...telemetry, resumeCount: telemetry.resumeCount + 1 };
+}
+
+/** Records hours an order spent paused while its machine stayed bound. */
+export function recordIdlePausedHours(
+  telemetry: ResumeTelemetry,
+  hours: number,
+): ResumeTelemetry {
+  if (!Number.isFinite(hours) || hours < 0) {
+    throw new RangeError('idle hours must be finite and non-negative');
+  }
+  return {
+    ...telemetry,
+    idleWhilePausedHours: telemetry.idleWhilePausedHours + hours,
+  };
+}
+
+/** Records an explicit priority override made by the agent. */
+export function recordPriorityOverride(
+  telemetry: ResumeTelemetry,
+  order: WorkOrderState,
+  previousPriority: number,
+): ResumeTelemetry {
+  if (order.priority === previousPriority) return telemetry;
+  return { ...telemetry, priorityOverrides: telemetry.priorityOverrides + 1 };
+}
+
+function requireObserved(observed: ObservedConditions): void {
+  const values = [
+    observed.soilTempC,
+    observed.soilMoistureMm,
+    observed.windMps,
+    observed.rainNextTicks,
+  ];
+  if (values.some((value) => !Number.isFinite(value))) {
+    throw new RangeError('observed conditions must be finite');
+  }
+}

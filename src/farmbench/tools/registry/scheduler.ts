@@ -2,11 +2,16 @@
 import { autoResumeAllowed } from '../../engine/operational-rule-helpers.ts';
 import { DEFAULT_CAPACITY_RESOURCES } from '../../engine/scheduler/capacity.ts';
 import {
+  reorderWorkOrder,
+  sortPausedOrdersForResume,
+} from '../../engine/scheduler/carry-over.ts';
+import {
   cancelWorkOrder,
   pauseWorkOrder,
 } from '../../engine/scheduler/work-orders.ts';
 import {
   asRecord,
+  numberArg,
   type OrderedToolDefinition,
   stringArg,
 } from '../registry-types.ts';
@@ -124,6 +129,50 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         const workOrders = [...state.workOrders];
         workOrders[index] = cancelled;
         return { state: { ...state, workOrders }, code: 'OK', data: cancelled };
+      },
+    },
+  },
+  {
+    order: 15,
+    tool: {
+      name: 'reorder_work_order',
+      domain: 'scheduler',
+      action: 'reorder',
+      phase: 'M/A/E',
+      description:
+        'Set a work order priority. Paused orders resume by priority, then age, then id.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const id = stringArg(input, 'id');
+        const priority = numberArg(input, 'priority', Number.NaN);
+        if (!Number.isSafeInteger(priority)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'priority', detail: 'priority must be an integer' },
+          };
+        }
+        const index = state.workOrders.findIndex((order) => order.id === id);
+        if (index < 0) {
+          return { state, code: 'UNKNOWN_WORK_ORDER', data: { id } };
+        }
+        const order = state.workOrders[index];
+        if (order === undefined) {
+          return { state, code: 'UNKNOWN_WORK_ORDER', data: { id } };
+        }
+        const reordered = reorderWorkOrder(order, priority);
+        const workOrders = [...state.workOrders];
+        workOrders[index] = reordered;
+        return {
+          state: { ...state, workOrders },
+          code: 'OK',
+          data: {
+            ...reordered,
+            resumeOrder: sortPausedOrdersForResume(workOrders).map(
+              (entry) => entry.id,
+            ),
+          },
+        };
       },
     },
   },

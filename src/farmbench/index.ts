@@ -210,6 +210,20 @@ export {
   usGallonsToLitres,
 } from './core/units.ts';
 export { createAgronomySystem } from './engine/agronomy.ts';
+export type { AncillaryPhase } from './engine/ancillary-income.ts';
+export {
+  ancillaryDominanceGuard,
+  ancillaryIncomeCents,
+  cappedAncillaryIncomeCents,
+  customWorkCostCents,
+  customWorkLateLiabilityCents,
+  customWorkMarginCents,
+  customWorkRevenueCents,
+  customWorkStandingHit,
+  offFarmWageCents,
+  ownerHourConflict,
+  phaseAncillaryCapCents,
+} from './engine/ancillary-income.ts';
 export type { ColonyState } from './engine/bees.ts';
 export { pollinationContribution, updateColony } from './engine/bees.ts';
 export type { Phase, PhaseWindow, SimClock } from './engine/clock.ts';
@@ -549,6 +563,34 @@ export {
   phaseCapacity,
 } from './engine/scheduler/capacity.ts';
 export type {
+  ObservedConditions,
+  ResumeConditions,
+  ResumeDecision,
+  ResumeDecisionContext,
+  ResumeTelemetry,
+} from './engine/scheduler/carry-over.ts';
+export {
+  AUTO_CANCEL_PAUSED_DAYS,
+  autoResumeDecision,
+  autoResumePlan,
+  clearResumeConditions,
+  createResumeTelemetry,
+  isStale,
+  MACHINE_HOLD_DAYS,
+  nightlyOperatorRelease,
+  parseResumeConditions,
+  pausedDays,
+  predictedClearTick,
+  recordIdlePausedHours,
+  recordPriorityOverride,
+  recordResume,
+  releaseStaleMachine,
+  reorderWorkOrder,
+  resumeConditionsMet,
+  setResumeConditions,
+  sortPausedOrdersForResume,
+} from './engine/scheduler/carry-over.ts';
+export type {
   SchedulerResult,
   SchedulerSystemOptions,
 } from './engine/scheduler/index.ts';
@@ -693,6 +735,28 @@ export {
   transactionFeeCents,
 } from './engine/transaction-friction.ts';
 export { upkeepReserve } from './engine/upkeep.ts';
+export type { WasteDutyKind } from './engine/waste-system.ts';
+export {
+  collectionMissed,
+  DEAD_STOCK_DEADLINE_MAX_HOURS,
+  DEAD_STOCK_DEADLINE_MIN_HOURS,
+  deadStockCompliance,
+  deadStockDeadlineHours,
+  expiredProductApplied,
+  manureStorageSafe,
+  NOTICE_TO_COMPLY_DAYS,
+  nextCollectionDay,
+  noticeFineCents,
+  noticeToComplyDeadline,
+  noticeToComplyPassed,
+  SPILL_RESPONSE_HOURS,
+  spillPenaltyCents,
+  spillReportable,
+  spillResponseMet,
+  wasteDutyCostCents,
+  wasteDutyTotalCents,
+  wasteStandingHit,
+} from './engine/waste-system.ts';
 export type { DailyWeather } from './engine/weather.ts';
 export { dailyWeather, weatherYear } from './engine/weather.ts';
 export type {
