@@ -104,13 +104,27 @@ export function availableToolsForState(
 /** Emits a JSON Schema-like descriptor for every registered tool. */
 export function exportToolSchemas(): readonly {
   readonly name: string;
+  readonly description: string;
+  readonly domain: string;
+  readonly action: string;
+  readonly phase: string;
   readonly inputSchema: Record<string, unknown>;
   readonly outputSchema: Record<string, unknown>;
 }[] {
   return TOOL_REGISTRY.map((tool) => ({
     name: tool.name,
-    inputSchema: { type: 'object', additionalProperties: true },
+    description: tool.description,
+    domain: tool.domain,
+    action: tool.action,
+    phase: tool.phase,
+    inputSchema: {
+      title: `${tool.name}Input`,
+      description: tool.description,
+      type: 'object',
+      additionalProperties: true,
+    },
     outputSchema: {
+      title: `${tool.name}Output`,
       type: 'object',
       properties: {
         ok: { type: 'boolean' },

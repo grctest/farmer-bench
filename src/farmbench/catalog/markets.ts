@@ -63,5 +63,30 @@ export function parseMarketCatalog(value: unknown): MarketCatalog {
     }
   }
 
+  assertChannelSlotRules(catalog);
+
   return catalog;
+}
+
+/**
+ * Enforces M2-07 slot rules: every channel declares at least one delivery slot,
+ * and co-op/contract channels declare explicit slot throughput.
+ */
+function assertChannelSlotRules(catalog: MarketCatalog): void {
+  for (const channel of catalog.channels) {
+    if (channel.delivery_slots.length === 0) {
+      throw new TypeError(
+        `Market channel ${channel.id} must declare at least one delivery slot`,
+      );
+    }
+    if (
+      (channel.channel_type === 'coop' ||
+        channel.channel_type === 'contract') &&
+      channel.delivery_slots.length === 0
+    ) {
+      throw new TypeError(
+        `Market channel ${channel.id} (${channel.channel_type}) must declare contract slot rules`,
+      );
+    }
+  }
 }

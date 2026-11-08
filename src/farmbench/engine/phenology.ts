@@ -536,3 +536,102 @@ export function photoperiodFactor(
 
 export const vernalizationFraction = vernalizationProgress;
 export const daylightResponseFactor = photoperiodFactor;
+
+export interface VernalizationInput {
+  readonly chillingHours: number;
+  readonly requiredChillingHours: number;
+}
+
+export interface PhotoperiodInput {
+  readonly dayLengthHours: number;
+  readonly criticalDayLengthHours: number;
+  readonly sensitivity?: number;
+}
+
+/**
+ * Effective daily GDD after vernalization and photoperiod gating: winter
+ * crops accumulate only the vernalized share, and short days scale
+ * development by the photoperiod response. Non-vernal crops pass through
+ * plain thermal GDD.
+ */
+export function effectiveGddForDay(
+  thermalGdd: number,
+  vernalization?: VernalizationInput,
+  photoperiod?: PhotoperiodInput,
+): number {
+  if (!Number.isFinite(thermalGdd) || thermalGdd < 0) {
+    throw new RangeError('thermal GDD must be finite and non-negative');
+  }
+  const vernalized =
+    vernalization === undefined
+      ? 1
+      : vernalizationProgress(
+          vernalization.chillingHours,
+          vernalization.requiredChillingHours,
+        );
+  const dayFactor =
+    photoperiod === undefined
+      ? 1
+      : Math.min(
+          1,
+          photoperiodFactor(
+            photoperiod.dayLengthHours,
+            photoperiod.criticalDayLengthHours,
+            photoperiod.sensitivity ?? 1,
+          ),
+        );
+  return thermalGdd * vernalized * dayFactor;
+}
+
+/** Advances a crop stand by one day with vernalization/photoperiod integration. */
+export function advanceStandDayWithClimate(
+  stand: CropStand,
+  tMinC: number,
+  tMaxC: number,
+  quality: DailyQualityInputs,
+  climate?: {
+    readonly chillingHours?: number;
+    readonly requiredChillingHours?: number;
+    readonly dayLengthHours?: number;
+    readonly criticalDayLengthHours?: number;
+    readonly photoperiodSensitivity?: number;
+  },
+): CropStand {
+  const thermal = gddForDay(stand.baseTempC, tMinC, tMaxC, stand.upperTempC);
+  const photoperiodInput =
+    climate?.dayLengthHours !== undefined &&
+    climate.criticalDayLengthHours !== undefined
+      ? {
+          dayLengthHours: climate.dayLengthHours,
+          criticalDayLengthHours: climate.criticalDayLengthHours,
+          ...(climate.photoperiodSensitivity !== undefined
+            ? { sensitivity: climate.photoperiodSensitivity }
+            : {}),
+        }
+      : undefined;
+  const gdd = effectiveGddForDay(
+    thermal,
+    climate?.chillingHours !== undefined &&
+      climate.requiredChillingHours !== undefined
+      ? {
+          chillingHours: climate.chillingHours,
+          requiredChillingHours: climate.requiredChillingHours,
+        }
+      : undefined,
+    photoperiodInput,
+  );
+  const previous = stand.qualityHistory.at(-1);
+  const day =
+    previous === undefined ? stand.plantingDay : (previous.day % 365) + 1;
+  const yearIndex =
+    previous === undefined
+      ? stand.plantingYear
+      : previous.yearIndex + (previous.day === 365 ? 1 : 0);
+  return advanceCropStandTick(stand, {
+    day,
+    yearIndex,
+    phase: 'night',
+    gdd,
+    quality,
+  });
+}

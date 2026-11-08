@@ -1,11 +1,18 @@
 [
   {
     "name": "haul_load",
+    "description": "Create a hauling work order.",
+    "domain": "logistics",
+    "action": "haul",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "haul_loadInput",
+      "description": "Create a hauling work order.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "haul_loadOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -30,40 +37,18 @@
   },
   {
     "name": "schedule_delivery",
+    "description": "Schedule a delivery.",
+    "domain": "logistics",
+    "action": "schedule_delivery",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "schedule_deliveryInput",
+      "description": "Schedule a delivery.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "schedule_delivery",
-    "inputSchema": {
-      "type": "object",
-      "additionalProperties": true
-    },
-    "outputSchema": {
+      "title": "schedule_deliveryOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -73,3 +73,120 @@ function validateMoistureInput(input: FieldHarvestMoistureInput): void {
     }
   }
 }
+
+/** Saturation vapor pressure in kPa via the Magnus approximation. */
+export function saturationVaporPressureKpa(meanTempC: number): number {
+  if (!Number.isFinite(meanTempC) || meanTempC < -40 || meanTempC > 60) {
+    throw new RangeError('mean temperature must be between -40 and 60 C');
+  }
+  return 0.6108 * Math.exp((17.27 * meanTempC) / (meanTempC + 237.3));
+}
+
+/** Vapor-pressure deficit in kPa from mean temperature and relative humidity. */
+export function vaporPressureDeficitKpa(
+  meanTempC: number,
+  relativeHumidityPct: number,
+): number {
+  if (
+    !Number.isFinite(relativeHumidityPct) ||
+    relativeHumidityPct < 0 ||
+    relativeHumidityPct > 100
+  ) {
+    throw new RangeError('relative humidity must be between 0 and 100');
+  }
+  const saturation = saturationVaporPressureKpa(meanTempC);
+  return Math.max(0, saturation * (1 - relativeHumidityPct / 100));
+}
+
+export interface HumidHarvestMoistureInput extends FieldHarvestMoistureInput {
+  readonly relativeHumidityPct: readonly number[];
+}
+
+/**
+ * Standing-crop moisture with humidity-driven drydown: each day's VPD scales
+ * the drydown rate, replacing the neutral-VPD assumption. Rain still pauses
+ * drying and rewets toward the field ceiling.
+ */
+export function estimateFieldHarvestMoistureWithHumidityPct(
+  input: HumidHarvestMoistureInput,
+): number {
+  validateMoistureInput(input);
+  if (input.relativeHumidityPct.length !== input.weatherDays.length) {
+    throw new RangeError(
+      'relative humidity series must match the weather-day series',
+    );
+  }
+  let moisturePct = input.maturityMoisturePct;
+  for (const [index, weather] of input.weatherDays.entries()) {
+    const humidity = input.relativeHumidityPct[index];
+    if (humidity === undefined) {
+      throw new RangeError(`relative humidity is missing for day ${index}`);
+    }
+    const meanTemperatureC = (weather.tMinC + weather.tMaxC) / 2;
+    const temperatureFactor = Math.max(
+      0,
+      (meanTemperatureC - input.baseTemperatureC) /
+        (20 - input.baseTemperatureC),
+    );
+    const vpdFactor =
+      weather.precipMm > 0
+        ? 0
+        : Math.min(
+            1.5,
+            vaporPressureDeficitKpa(meanTemperatureC, humidity) / 1.5,
+          );
+    const drydownPct =
+      input.drydownRatePctPerDay * temperatureFactor * vpdFactor;
+    const rewettingRoomPct = Math.max(0, FIELD_REWET_CEILING_PCT - moisturePct);
+    const rewetPct = Math.min(
+      rewettingRoomPct,
+      weather.precipMm * input.rewetPctPerMm,
+    );
+    moisturePct = Math.max(0, moisturePct - drydownPct + rewetPct);
+  }
+  return Math.round(moisturePct * 10) / 10;
+}
+
+export interface MoistureHarvestLossInput {
+  readonly moisturePct: number;
+  readonly safeMoisturePct: number;
+  readonly dryShatterMoisturePct: number;
+  readonly daysDelayed: number;
+  readonly baseLossPct: number;
+}
+
+/**
+ * Harvest loss following moisture and timing: wet grain above the safe
+ * threshold adds handling loss, over-dry grain shatters, and delay compounds
+ * both. Returns lost percentage points of standing yield.
+ */
+export function moistureCoupledHarvestLossPct(
+  input: MoistureHarvestLossInput,
+): number {
+  for (const [label, value] of [
+    ['moisture', input.moisturePct],
+    ['safe moisture', input.safeMoisturePct],
+    ['dry-shatter moisture', input.dryShatterMoisturePct],
+  ] as const) {
+    if (!Number.isFinite(value) || value < 0 || value > 100) {
+      throw new RangeError(`${label} must be between 0 and 100`);
+    }
+  }
+  if (
+    !Number.isFinite(input.daysDelayed) ||
+    input.daysDelayed < 0 ||
+    !Number.isFinite(input.baseLossPct) ||
+    input.baseLossPct < 0
+  ) {
+    throw new RangeError('delay and base loss must be finite and non-negative');
+  }
+  const wetPenalty =
+    Math.max(0, input.moisturePct - input.safeMoisturePct) * 0.4;
+  const dryPenalty =
+    Math.max(0, input.dryShatterMoisturePct - input.moisturePct) * 0.5;
+  const delayPenalty = input.daysDelayed * 0.3;
+  return Math.max(
+    0,
+    Math.min(100, input.baseLossPct + wetPenalty + dryPenalty + delayPenalty),
+  );
+}

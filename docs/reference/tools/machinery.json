@@ -1,11 +1,18 @@
 [
   {
     "name": "get_machinery_status",
+    "description": "Return machine condition, engine hours, out-of-service status, maintenance status, and hours until routine service is due.",
+    "domain": "machinery",
+    "action": "status",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_machinery_statusInput",
+      "description": "Return machine condition, engine hours, out-of-service status, maintenance status, and hours until routine service is due.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_machinery_statusOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -30,11 +37,18 @@
   },
   {
     "name": "buy_machine",
+    "description": "Buy catalog-listed equipment, optionally with term financing.",
+    "domain": "machinery",
+    "action": "buy",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "buy_machineInput",
+      "description": "Buy catalog-listed equipment, optionally with term financing.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "buy_machineOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -59,11 +73,18 @@
   },
   {
     "name": "sell_machine",
+    "description": "Sell a machine at its engine-calculated resale quote.",
+    "domain": "machinery",
+    "action": "sell",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "sell_machineInput",
+      "description": "Sell a machine at its engine-calculated resale quote.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "sell_machineOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -88,11 +109,18 @@
   },
   {
     "name": "repair_machine",
+    "description": "Repair a machine at its engine-calculated cost.",
+    "domain": "machinery",
+    "action": "repair",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "repair_machineInput",
+      "description": "Repair a machine at its engine-calculated cost.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "repair_machineOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -117,11 +145,18 @@
   },
   {
     "name": "schedule_maintenance",
+    "description": "Schedule routine machine service for the upcoming Night tick.",
+    "domain": "machinery",
+    "action": "schedule_maintenance",
+    "phase": "E",
     "inputSchema": {
+      "title": "schedule_maintenanceInput",
+      "description": "Schedule routine machine service for the upcoming Night tick.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "schedule_maintenanceOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -146,11 +181,18 @@
   },
   {
     "name": "lease_machine",
+    "description": "Leasing is unavailable until recurring lease terms are modeled.",
+    "domain": "machinery",
+    "action": "lease",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "lease_machineInput",
+      "description": "Leasing is unavailable until recurring lease terms are modeled.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "lease_machineOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -175,11 +217,18 @@
   },
   {
     "name": "calibrate_equipment",
+    "description": "Calibrate equipment.",
+    "domain": "machinery",
+    "action": "calibrate",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "calibrate_equipmentInput",
+      "description": "Calibrate equipment.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "calibrate_equipmentOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -204,11 +253,18 @@
   },
   {
     "name": "hire_contractor",
+    "description": "Hire a contractor.",
+    "domain": "machinery",
+    "action": "hire_contractor",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "hire_contractorInput",
+      "description": "Hire a contractor.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "hire_contractorOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -233,11 +289,18 @@
   },
   {
     "name": "refuel",
+    "description": "Refuel a machine.",
+    "domain": "machinery",
+    "action": "refuel",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "refuelInput",
+      "description": "Refuel a machine.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "refuelOutput",
       "type": "object",
       "properties": {
         "ok": {

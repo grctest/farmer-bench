@@ -167,6 +167,30 @@ Status is evidence-based: **complete** means the task's acceptance criteria pass
 
 | 2026-11-07 | M13-09 | Partial  | Added deterministic V1-V9 release evaluators and `bun run validity:gates -- <evidence.json> [--pretty]`; every gate reports pass/fail evidence, missing evidence fails closed, and the command exits nonzero unless publication is allowed. | Automated evidence collection from season archives, exploit/dominance sweeps, and calibration runs remains. |
 
+
+
+| 2026-11-08 | M13-05                                           | Partial  | Added a shared-seed season manager with committed set fingerprinting, stable model/seed expansion, forward-only attempt lifecycle, archived harness-failure replacement, and reseeding/resume guards. | Manager integration with run creation, operator archive execution, and closed-season reporting remain. |
+
+| 2026-11-08 | M13-12                                           | Partial  | Added a schema-versioned sealed run-result record carrying rules, catalog, scoring, engine-build, CLI-runner, provider/model/settings, 365-day horizon, season-commitment, and bundle-hash provenance. | Provenance population from operator archives/runs and sealed-record storage remain. |
+
+| 2026-11-08 | M13-04                                           | Partial  | Added bundle-only `verify-bundle`/`verify_bundle` verification from saved checksums without extraction or engine re-execution, separate from run-directory verification. | Run-directory import/export commands and automated archive checks across every season run remain. |
+
+
+
+| 2026-11-08 | M7-10 | Partial | Added a published compliance filing schedule, static and application-relative due dates, missed/late evaluation, daily capped penalties, and cumulative reputation deltas. | Filing-tool inspection wiring, audits, and counterparty-score integration remain. |
+
+| 2026-11-08 | M7-20 | Partial | Added certification, width, frost-law, and weight safety gates returning explicit OK, LABEL_VIOLATION, REGULATORY_BLOCK, or ROAD_RESTRICTED outcomes. | Tool-handler wiring, incident plumbing, and inspection scheduling remain. |
+
+| 2026-11-08 | M9-01 | Partial | Added canonical opening/terminal NAV assessment and explicit forced-liquidation terminal wrapper using identical score components. | Opening balance audits, archival NAV exports, and report breakdown wiring remain. |
+
+
+
+| 2026-11-08 | M7-39 | Partial | Added multi-year lease rights windows, recurring notice schedule, rent-due lookup, and current-contract remaining-rent valuation that excludes automatic future renewals. | Tool scheduling/notice wiring and ledger-level lease accruals remain. |
+
+| 2026-11-08 | M7-08 | Partial | Added supplier disruption quantity caps, indexed and shock-adjusted quote pricing, and cash-on-delivery enforcement at the published rating floor. | Order-level stockouts, revised ETA paths, and tool error wiring remain. |
+
+| 2026-11-08 | M7-04 | Partial | Added explicit zero-cost owner-labour accounting with a no-death, no-retirement outcome while leaving household injury handling to the household model. | Injury-driven schedule enforcement and labour-system owner integration remain. |
+
 These entries track changes made during implementation; they do not claim the surrounding milestone is complete. Add a row when new task-level acceptance evidence is produced.
 
 ## Current verification status (audit, 2026-11-07)

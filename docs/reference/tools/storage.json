@@ -1,11 +1,18 @@
 [
   {
     "name": "manage_storage",
+    "description": "Estimate grain drying and storage; report crop profiles or refuse unsupported grain calculations.",
+    "domain": "storage",
+    "action": "manage",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "manage_storageInput",
+      "description": "Estimate grain drying and storage; report crop profiles or refuse unsupported grain calculations.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "manage_storageOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -30,11 +37,18 @@
   },
   {
     "name": "store_grain",
+    "description": "Assign a grain or oilseed inventory lot to an installed bushel-capacity structure.",
+    "domain": "storage",
+    "action": "store",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "store_grainInput",
+      "description": "Assign a grain or oilseed inventory lot to an installed bushel-capacity structure.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "store_grainOutput",
       "type": "object",
       "properties": {
         "ok": {

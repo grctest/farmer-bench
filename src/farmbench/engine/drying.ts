@@ -378,3 +378,127 @@ export function binEntryAllowed(
   if (!standbyObserver) reasons.push('standby observer required');
   return { allowed: reasons.length === 0, reasons };
 }
+
+export interface HeatDamageInput {
+  readonly dryingTempC: number;
+  readonly moisturePct: number;
+  readonly exposureHours: number;
+}
+
+/**
+ * Heat-damage realization: high dryer temperatures on wet grain produce
+ * stress cracks and quality discounts. Returns the damaged share in [0, 1].
+ */
+export function heatDamageShare(input: HeatDamageInput): number {
+  assertPercentage(input.moisturePct, 'grain moisture');
+  if (!Number.isFinite(input.dryingTempC)) {
+    throw new RangeError('drying temperature must be finite');
+  }
+  if (!Number.isFinite(input.exposureHours) || input.exposureHours < 0) {
+    throw new RangeError('exposure hours must be finite and non-negative');
+  }
+  if (input.dryingTempC <= 60 || input.exposureHours === 0) return 0;
+  const heat = (input.dryingTempC - 60) / 40;
+  const wetness = Math.max(0, input.moisturePct - 15) / 10 + 0.5;
+  return Math.max(0, Math.min(1, heat * wetness * input.exposureHours * 0.05));
+}
+
+export interface CommercialDryingSchedule {
+  readonly baseCentsPerBu: number;
+  readonly perPointCentsPerBu: number;
+  readonly handlingCentsPerBu: number;
+}
+
+/**
+ * Commercial elevator drying fee from a published-style schedule: base plus
+ * per-point-of-moisture-removed plus handling, all per bushel.
+ */
+export function commercialDryingFeeCents(
+  quantityBu: number,
+  moisturePointsRemoved: number,
+  schedule: CommercialDryingSchedule,
+): number {
+  if (!Number.isFinite(quantityBu) || quantityBu < 0) {
+    throw new RangeError('grain quantity must be finite and non-negative');
+  }
+  if (!Number.isFinite(moisturePointsRemoved) || moisturePointsRemoved < 0) {
+    throw new RangeError('moisture points must be finite and non-negative');
+  }
+  for (const [label, value] of [
+    ['base rate', schedule.baseCentsPerBu],
+    ['per-point rate', schedule.perPointCentsPerBu],
+    ['handling rate', schedule.handlingCentsPerBu],
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(`${label} must be non-negative whole cents`);
+    }
+  }
+  const perBu =
+    schedule.baseCentsPerBu +
+    schedule.perPointCentsPerBu * moisturePointsRemoved +
+    schedule.handlingCentsPerBu;
+  return Math.round(quantityBu * perBu);
+}
+
+export interface StorageValuationInput {
+  readonly quantityBu: number;
+  readonly priceCentsPerBu: number;
+  readonly moisturePct: number;
+  readonly targetMoisturePct: number;
+  readonly storageCostCentsPerBu: number;
+  readonly damageShare?: number;
+}
+
+/**
+ * Stored-grain value net of moisture shrink, heat damage, and storage cost.
+ * Returns gross, deductions, and net value in cents.
+ */
+export function storageValueCents(input: StorageValuationInput): {
+  readonly grossCents: number;
+  readonly shrinkCents: number;
+  readonly damageCents: number;
+  readonly storageCostCents: number;
+  readonly netCents: number;
+} {
+  if (!Number.isFinite(input.quantityBu) || input.quantityBu < 0) {
+    throw new RangeError('grain quantity must be finite and non-negative');
+  }
+  if (
+    !Number.isSafeInteger(input.priceCentsPerBu) ||
+    input.priceCentsPerBu < 0
+  ) {
+    throw new RangeError('grain price must be non-negative whole cents');
+  }
+  assertPercentage(input.moisturePct, 'grain moisture');
+  assertPercentage(input.targetMoisturePct, 'target moisture');
+  if (
+    !Number.isSafeInteger(input.storageCostCentsPerBu) ||
+    input.storageCostCentsPerBu < 0
+  ) {
+    throw new RangeError('storage cost must be non-negative whole cents');
+  }
+  const damage = input.damageShare ?? 0;
+  if (!Number.isFinite(damage) || damage < 0 || damage > 1) {
+    throw new RangeError('damage share must be between 0 and 1');
+  }
+  const gross = Math.round(input.quantityBu * input.priceCentsPerBu);
+  const shrunkBu =
+    input.moisturePct > input.targetMoisturePct
+      ? (input.quantityBu * (100 - input.moisturePct)) /
+        (100 - input.targetMoisturePct)
+      : input.quantityBu;
+  const shrinkCents = Math.round(
+    (input.quantityBu - shrunkBu) * input.priceCentsPerBu,
+  );
+  const damageCents = Math.round(shrunkBu * input.priceCentsPerBu * damage);
+  const storageCostCents = Math.round(
+    input.quantityBu * input.storageCostCentsPerBu,
+  );
+  return {
+    grossCents: gross,
+    shrinkCents,
+    damageCents,
+    storageCostCents,
+    netCents: gross - shrinkCents - damageCents - storageCostCents,
+  };
+}

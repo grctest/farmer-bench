@@ -78,6 +78,40 @@ export const RunResultRecordSchema = Type.Object(
 
 export type RunResultRecord = Static<typeof RunResultRecordSchema>;
 
+export const ResultProvenanceSchema = Type.Object(
+  {
+    rulesHash: Type.String({ minLength: 1 }),
+    catalogHash: Type.String({ minLength: 1 }),
+    scoringHash: Type.String({ minLength: 1 }),
+    engineBuildHash: Type.String({ minLength: 1 }),
+    cliRunnerIdentity: Type.String({ minLength: 1 }),
+    provider: Type.String({ minLength: 1 }),
+    modelKey: Type.String({ minLength: 1 }),
+    modelSettingsJson: Type.String({ minLength: 2 }),
+    horizonDays: Type.Literal(365),
+    seasonCommitment: Type.String({ minLength: 1 }),
+    bundleHash: Type.String({ minLength: 1 }),
+  },
+  { additionalProperties: false },
+);
+
+export type ResultProvenance = Static<typeof ResultProvenanceSchema>;
+
+export const SealedRunResultRecordSchema = Type.Object(
+  {
+    schemaVersion: Type.Literal(2),
+    seasonId: Type.String({ minLength: 1 }),
+    runId: Type.String({ minLength: 1 }),
+    provider: Type.String({ minLength: 1 }),
+    modelKey: Type.String({ minLength: 1 }),
+    score: FarmScoreBreakdownSchema,
+    provenance: ResultProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export type SealedRunResultRecord = Static<typeof SealedRunResultRecordSchema>;
+
 const RunSummarySchema = Type.Object(
   {
     runId: Type.String({ minLength: 1 }),
@@ -121,6 +155,14 @@ const validateLeaderboardSchema = new Ajv({
   allErrors: true,
   strict: true,
 }).compile<Leaderboard>(LeaderboardSchema);
+const validateResultProvenanceSchema = new Ajv({
+  allErrors: true,
+  strict: true,
+}).compile<ResultProvenance>(ResultProvenanceSchema);
+const validateSealedRunResultSchema = new Ajv({
+  allErrors: true,
+  strict: true,
+}).compile<SealedRunResultRecord>(SealedRunResultRecordSchema);
 
 export interface RunResultIdentity extends RunIdentity {
   readonly seasonId: string;
@@ -160,6 +202,55 @@ export function validateRunResultRecord(value: unknown): RunResultRecord {
     );
   }
   return record;
+}
+
+/** Validates the provenance metadata required before a result can be sealed. */
+export function validateResultProvenance(value: unknown): ResultProvenance {
+  if (!validateResultProvenanceSchema(value)) {
+    throw new TypeError(
+      `Invalid run result provenance: ${formatErrors(validateResultProvenanceSchema.errors)}`,
+    );
+  }
+  return value;
+}
+
+/** Produces the canonical JSON text for opaque model settings. */
+export function canonicalModelSettingsJson(
+  settings: Record<string, unknown>,
+): string {
+  return canonicalStringify(settings);
+}
+
+/** Seals a validated v1 score card with required publication provenance. */
+export function createSealedRunResultRecord(
+  record: RunResultRecord,
+  provenance: unknown,
+): SealedRunResultRecord {
+  const validatedProvenance = validateResultProvenance(provenance);
+  if (
+    validatedProvenance.provider !== record.provider ||
+    validatedProvenance.modelKey !== record.modelKey
+  ) {
+    throw new TypeError(
+      'Invalid sealed run result: provenance does not belong to this run',
+    );
+  }
+  const sealed = {
+    schemaVersion: 2,
+    seasonId: record.seasonId,
+    runId: record.runId,
+    provider: record.provider,
+    modelKey: record.modelKey,
+    score: record.score,
+    provenance: validatedProvenance,
+  };
+  if (!validateSealedRunResultSchema(sealed)) {
+    throw new TypeError(
+      `Invalid sealed run result: ${formatErrors(validateSealedRunResultSchema.errors)}`,
+    );
+  }
+  validateRunResultRecord(record);
+  return sealed;
 }
 
 /** Writes a validated run score card once under results/{provider}/{model}/{run}.json. */

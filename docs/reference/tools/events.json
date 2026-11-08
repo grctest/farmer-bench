@@ -1,11 +1,18 @@
 [
   {
     "name": "get_events",
+    "description": "Return revealed event records and their affected systems.",
+    "domain": "events",
+    "action": "get_events",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_eventsInput",
+      "description": "Return revealed event records and their affected systems.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_eventsOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -61,3 +61,34 @@ export function workerAvailable(worker: WorkerState, hours: number): boolean {
     worker.employed && worker.fatigue < 90 && hours <= worker.shiftHours * 1.5
   );
 }
+
+/** Owner labour is unpriced: every owner hour costs exactly zero ledger cents. */
+export const OWNER_LABOR_COST_CENTS_PER_HOUR = 0;
+
+export interface OwnerWorkOutcome {
+  readonly hoursWorked: number;
+  readonly costCents: number;
+  readonly retired: false;
+  readonly deceased: false;
+}
+
+/** Accounts owner labour separately from wages; injury or death handling stays outside. */
+export function ownerLaborCostCents(hoursWorked: number): number {
+  if (!Number.isFinite(hoursWorked) || hoursWorked < 0) {
+    throw new RangeError('owner hours must be finite and non-negative');
+  }
+  return 0;
+}
+
+/** Records unpriced owner work while preserving the no-death, no-retirement rule. */
+export function ownerWorkOutcome(hoursWorked: number): OwnerWorkOutcome {
+  if (!Number.isFinite(hoursWorked) || hoursWorked < 0) {
+    throw new RangeError('owner hours must be finite and non-negative');
+  }
+  return {
+    hoursWorked,
+    costCents: 0,
+    retired: false,
+    deceased: false,
+  };
+}

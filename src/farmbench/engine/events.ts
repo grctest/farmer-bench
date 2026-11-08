@@ -179,3 +179,94 @@ export function summarizeRecordedEvents(
 export const summarizeEvents = summarizeRecordedEvents;
 export const buildEventSummary = summarizeRecordedEvents;
 export const buildEventSummaries = summarizeRecordedEvents;
+
+export type EventStage = 'watch' | 'warning' | 'onset' | 'active' | 'resolved';
+
+export interface StagedEvent {
+  readonly eventId: string;
+  readonly stage: EventStage;
+  readonly severity: GameEvent['severity'];
+  readonly affectedSystems: readonly string[];
+  readonly fieldIds: readonly string[];
+  readonly revealTick: number;
+  readonly onsetTick: number;
+}
+
+/** Advances an event through watch/warning/onset/active by tick. */
+export function stageForTick(
+  revealTick: number,
+  onsetTick: number,
+  expiresAtTick: number,
+  currentTick: number,
+): EventStage {
+  for (const [label, value] of [
+    ['reveal tick', revealTick],
+    ['onset tick', onsetTick],
+    ['expiry tick', expiresAtTick],
+    ['current tick', currentTick],
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(`${label} must be a non-negative integer`);
+    }
+  }
+  if (currentTick < revealTick) return 'watch';
+  if (currentTick < onsetTick) return 'warning';
+  if (currentTick === onsetTick) return 'onset';
+  if (currentTick < expiresAtTick) return 'active';
+  return 'resolved';
+}
+
+/**
+ * Reveal rule: an event is observable only at or after its reveal tick, so
+ * staged hazards stay hidden until the watch becomes a warning.
+ */
+export function isEventRevealed(
+  staged: Pick<StagedEvent, 'revealTick'>,
+  currentTick: number,
+): boolean {
+  if (!Number.isSafeInteger(currentTick) || currentTick < 0) {
+    throw new RangeError('current tick must be a non-negative integer');
+  }
+  return currentTick >= staged.revealTick;
+}
+
+/** Restricts an event to its affected fields for per-field application. */
+export function eventFields(
+  staged: Pick<StagedEvent, 'fieldIds'>,
+  farmFieldIds: readonly string[],
+): readonly string[] {
+  if (staged.fieldIds.length === 0) return [...farmFieldIds];
+  const farm = new Set(farmFieldIds);
+  return staged.fieldIds.filter((fieldId) => farm.has(fieldId));
+}
+
+export type EventResponse = 'none' | 'monitored' | 'mitigated' | 'ignored';
+
+/** Response score in [0, 1] for the action taken against a staged event. */
+export function scoreEventResponse(
+  staged: Pick<StagedEvent, 'severity' | 'stage'>,
+  response: EventResponse,
+): number {
+  const base =
+    staged.severity === 'high' ? 1 : staged.severity === 'medium' ? 0.6 : 0.3;
+  if (staged.stage === 'resolved' || staged.stage === 'watch') return base;
+  switch (response) {
+    case 'mitigated':
+      return base;
+    case 'monitored':
+      return base * 0.6;
+    case 'none':
+      return staged.stage === 'warning' ? base * 0.4 : base * 0.2;
+    case 'ignored':
+      return 0;
+  }
+}
+
+/** Compound-event co-occurrence factor for overlapping active hazards. */
+export function compoundEventFactor(activeCount: number): number {
+  if (!Number.isSafeInteger(activeCount) || activeCount < 0) {
+    throw new RangeError('active count must be a non-negative integer');
+  }
+  if (activeCount <= 1) return 1;
+  return Math.min(2, 1 + (activeCount - 1) * 0.25);
+}

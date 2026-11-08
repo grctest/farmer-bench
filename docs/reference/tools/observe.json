@@ -1,11 +1,18 @@
 [
   {
     "name": "get_observation",
+    "description": "Return the current agent-visible observation.",
+    "domain": "observe",
+    "action": "get",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_observationInput",
+      "description": "Return the current agent-visible observation.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_observationOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -30,11 +37,18 @@
   },
   {
     "name": "get_fields",
+    "description": "Return field state, operational soil moisture and temperature, trafficability, GDD, and visible crop stage; fertility test results are available through get_soil_report.",
+    "domain": "observe",
+    "action": "get_fields",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_fieldsInput",
+      "description": "Return field state, operational soil moisture and temperature, trafficability, GDD, and visible crop stage; fertility test results are available through get_soil_report.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_fieldsOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -59,11 +73,18 @@
   },
   {
     "name": "get_inventory",
+    "description": "Return inventory lots.",
+    "domain": "observe",
+    "action": "get_inventory",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_inventoryInput",
+      "description": "Return inventory lots.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_inventoryOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -88,11 +109,18 @@
   },
   {
     "name": "get_work_orders",
+    "description": "Return work orders.",
+    "domain": "observe",
+    "action": "get_work_orders",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_work_ordersInput",
+      "description": "Return work orders.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_work_ordersOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -117,11 +145,18 @@
   },
   {
     "name": "get_notices",
+    "description": "Return current notices.",
+    "domain": "observe",
+    "action": "get_notices",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_noticesInput",
+      "description": "Return current notices.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_noticesOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -146,11 +181,18 @@
   },
   {
     "name": "get_weather_forecast",
+    "description": "Return daily forecasts and approximate central 80% confidence bands for up to seven days.",
+    "domain": "observe",
+    "action": "get_weather_forecast",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_weather_forecastInput",
+      "description": "Return daily forecasts and approximate central 80% confidence bands for up to seven days.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_weather_forecastOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -175,11 +217,18 @@
   },
   {
     "name": "get_finance",
+    "description": "Return cash, debt, and operating line.",
+    "domain": "observe",
+    "action": "get_finance",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_financeInput",
+      "description": "Return cash, debt, and operating line.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_financeOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -204,11 +253,18 @@
   },
   {
     "name": "get_financial_report",
+    "description": "Report ledger P&L in cents for trailing days (default 30), a crop-year day range, or monthly year-to-date; category may be income, expense, or a P&L account id.",
+    "domain": "observe",
+    "action": "get_financial_report",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_financial_reportInput",
+      "description": "Report ledger P&L in cents for trailing days (default 30), a crop-year day range, or monthly year-to-date; category may be income, expense, or a P&L account id.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_financial_reportOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -233,11 +289,18 @@
   },
   {
     "name": "get_fertilizer_applications",
+    "description": "Return completed fertilizer applications with year, day, field, product, rate, and treated acres; optionally filter by year_index.",
+    "domain": "observe",
+    "action": "get_fertilizer_applications",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_fertilizer_applicationsInput",
+      "description": "Return completed fertilizer applications with year, day, field, product, rate, and treated acres; optionally filter by year_index.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_fertilizer_applicationsOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -262,11 +325,18 @@
   },
   {
     "name": "get_corn_mrtn_n_rate_band",
+    "description": "Return a provisional corn nitrogen MRTN band for corn after soybean or corn. Optional field_id applies the latest valid nitrate-N soil-test credit; recorded manure, organic-matter, and legume credits are not applied to recommendations.",
+    "domain": "observe",
+    "action": "get_nutrient_advice",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_corn_mrtn_n_rate_bandInput",
+      "description": "Return a provisional corn nitrogen MRTN band for corn after soybean or corn. Optional field_id applies the latest valid nitrate-N soil-test credit; recorded manure, organic-matter, and legume credits are not applied to recommendations.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_corn_mrtn_n_rate_bandOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -291,11 +361,18 @@
   },
   {
     "name": "get_market_prices",
+    "description": "Return current market prices.",
+    "domain": "observe",
+    "action": "get_market_prices",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_market_pricesInput",
+      "description": "Return current market prices.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_market_pricesOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -320,11 +397,18 @@
   },
   {
     "name": "get_soil_report",
+    "description": "Return soil-test history, completed results, and a low-confidence texture prior until a lab result is available.",
+    "domain": "observe",
+    "action": "get_soil_report",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_soil_reportInput",
+      "description": "Return soil-test history, completed results, and a low-confidence texture prior until a lab result is available.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_soil_reportOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -349,11 +433,18 @@
   },
   {
     "name": "get_manure_applications",
+    "description": "Return retained manure application records; optionally filter by year_index.",
+    "domain": "observe",
+    "action": "get_manure_applications",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_manure_applicationsInput",
+      "description": "Return retained manure application records; optionally filter by year_index.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_manure_applicationsOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -378,11 +469,18 @@
   },
   {
     "name": "get_insurance_status",
+    "description": "Return insurance policies.",
+    "domain": "observe",
+    "action": "get_insurance",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_insurance_statusInput",
+      "description": "Return insurance policies.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_insurance_statusOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -407,11 +505,18 @@
   },
   {
     "name": "get_programs",
+    "description": "Return program applications and funds.",
+    "domain": "observe",
+    "action": "get_programs",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_programsInput",
+      "description": "Return program applications and funds.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_programsOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -436,11 +541,18 @@
   },
   {
     "name": "get_advice",
+    "description": "Return advisory text.",
+    "domain": "observe",
+    "action": "get_advice",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_adviceInput",
+      "description": "Return advisory text.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_adviceOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -465,11 +577,18 @@
   },
   {
     "name": "get_standing",
+    "description": "Return counterparty standing.",
+    "domain": "observe",
+    "action": "get_standing",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_standingInput",
+      "description": "Return counterparty standing.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_standingOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -494,11 +613,18 @@
   },
   {
     "name": "get_safety_status",
+    "description": "Return safety status.",
+    "domain": "observe",
+    "action": "get_safety",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_safety_statusInput",
+      "description": "Return safety status.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_safety_statusOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -523,11 +649,18 @@
   },
   {
     "name": "get_wellbeing_status",
+    "description": "Return wellbeing status.",
+    "domain": "observe",
+    "action": "get_wellbeing",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_wellbeing_statusInput",
+      "description": "Return wellbeing status.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_wellbeing_statusOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -552,11 +685,18 @@
   },
   {
     "name": "get_info_network",
+    "description": "Return information network status.",
+    "domain": "observe",
+    "action": "get_info_network",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_info_networkInput",
+      "description": "Return information network status.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_info_networkOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -581,11 +721,18 @@
   },
   {
     "name": "get_coop_status",
+    "description": "Return co-op status.",
+    "domain": "observe",
+    "action": "get_coop",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_coop_statusInput",
+      "description": "Return co-op status.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_coop_statusOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -610,11 +757,18 @@
   },
   {
     "name": "get_soybean_nitrogen_guidance",
+    "description": "Return provisional Plan 04 guidance that soybeans normally need no N; exceptional needs and other nutrient recommendations are not modeled.",
+    "domain": "observe",
+    "action": "get_soybean_nitrogen_guidance",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_soybean_nitrogen_guidanceInput",
+      "description": "Return provisional Plan 04 guidance that soybeans normally need no N; exceptional needs and other nutrient recommendations are not modeled.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_soybean_nitrogen_guidanceOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -639,11 +793,18 @@
   },
   {
     "name": "get_owner_status",
+    "description": "Return owner status.",
+    "domain": "observe",
+    "action": "get_owner",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_owner_statusInput",
+      "description": "Return owner status.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_owner_statusOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -668,11 +829,18 @@
   },
   {
     "name": "get_market_offers",
+    "description": "Return spot/forward prices and buyer delivery slots by crop.",
+    "domain": "observe",
+    "action": "get_market_offers",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_market_offersInput",
+      "description": "Return spot/forward prices and buyer delivery slots by crop.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_market_offersOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -697,11 +865,18 @@
   },
   {
     "name": "get_household_status",
+    "description": "Return household status.",
+    "domain": "observe",
+    "action": "get_household",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_household_statusInput",
+      "description": "Return household status.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_household_statusOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -726,11 +901,18 @@
   },
   {
     "name": "get_tax_status",
+    "description": "Return tax status.",
+    "domain": "observe",
+    "action": "get_tax",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_tax_statusInput",
+      "description": "Return tax status.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_tax_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

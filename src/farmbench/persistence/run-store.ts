@@ -41,6 +41,12 @@ export interface RunStore {
   ): void;
   writeSnapshot(runId: string, state: FarmState): void;
   readLatestSnapshot(runId: string): FarmState | null;
+  readSnapshotStates(runId: string): {
+    tick: number;
+    clock: FarmState['clock'];
+    stateHash: string;
+    state: FarmState;
+  }[];
   listSnapshots(runId: string): {
     tick: number;
     clock: FarmState['clock'];
@@ -81,6 +87,7 @@ export type RunStoreReader = Pick<
   | 'readRun'
   | 'readRunScore'
   | 'readLatestSnapshot'
+  | 'readSnapshotStates'
   | 'listSnapshots'
   | 'listIncompleteInferenceRequests'
   | 'listDayLogs'
@@ -370,6 +377,27 @@ export function openRunStore(
     /** Returns the latest persisted state snapshot for a run. */
     readLatestSnapshot(runId) {
       return readLatestSnapshotImpl(db, runId);
+    },
+    /** Returns every persisted snapshot state in commit order for replay. */
+    readSnapshotStates(runId) {
+      const statement = db.prepare(
+        'SELECT tick, state_json FROM state_snapshot WHERE run_id = ? ORDER BY id',
+      );
+      let rows: { tick: number; state_json: string }[];
+      try {
+        rows = statement.all(runId) as typeof rows;
+      } finally {
+        statement.finalize();
+      }
+      return rows.map((row) => {
+        const state = JSON.parse(row.state_json) as FarmState;
+        return {
+          tick: row.tick,
+          clock: state.clock,
+          stateHash: canonicalHash(state),
+          state,
+        };
+      });
     },
     /** Lists saved snapshot clocks and hashes in commit order. */
     listSnapshots(runId) {

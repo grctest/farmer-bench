@@ -1,0 +1,96 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  supplierConstrainedQuantity,
+  supplierQuotedUnitPriceCents,
+  supplierRequiresCashOnDelivery,
+} from '../../../src/farmbench/engine/input-market.ts';
+import {
+  OWNER_LABOR_COST_CENTS_PER_HOUR,
+  ownerLaborCostCents,
+  ownerWorkOutcome,
+} from '../../../src/farmbench/engine/labor.ts';
+import {
+  createLeaseAgreement,
+  LEASE_TERM_END_DAY,
+  LEASE_TERM_START_DAY,
+  leaseNoticeSchedule,
+  leaseRentDueToday,
+  leaseRightsForTerm,
+  remainingContractedLeaseRentCents,
+} from '../../../src/farmbench/engine/lease-engine.ts';
+
+describe('M7-39 recurring lease rights and contracted rent', () => {
+  test('timely notice ends continuation without removing contracted rights', () => {
+    const lease = createLeaseAgreement({
+      leaseId: 'L-1',
+      acres: 40,
+      annualRentCentsPerAcre: 22500,
+    });
+    const timely = leaseRightsForTerm(lease, 0, 180);
+    expect(timely).toMatchObject({
+      yearIndex: 0,
+      startDay: LEASE_TERM_START_DAY,
+      endDay: LEASE_TERM_END_DAY,
+      possessionThroughTerm: true,
+      continuesNextTerm: false,
+    });
+    const missed = leaseRightsForTerm(lease, 1, null);
+    expect(missed.continuesNextTerm).toBe(true);
+    expect(leaseNoticeSchedule(3)).toEqual([185, 185, 185]);
+  });
+
+  test('rent due and remaining balances stay within the current contract', () => {
+    const lease = createLeaseAgreement({
+      leaseId: 'L-1',
+      acres: 40,
+      annualRentCentsPerAcre: 22500,
+    });
+    expect(leaseRentDueToday(lease, 1)).toBe(450000);
+    expect(leaseRentDueToday(lease, 215)).toBe(450000);
+    expect(leaseRentDueToday(lease, 100)).toBe(0);
+    expect(remainingContractedLeaseRentCents(lease, 100, [false, false])).toBe(
+      900000,
+    );
+    expect(remainingContractedLeaseRentCents(lease, 220, [true, false])).toBe(
+      450000,
+    );
+  });
+});
+
+describe('M7-08 supplier disruption and payment terms', () => {
+  test('quotes combine index and shock multipliers', () => {
+    expect(supplierQuotedUnitPriceCents(1000, 110, false, 0)).toBe(1100);
+    expect(supplierQuotedUnitPriceCents(1000, 110, true, 10)).toBe(1210);
+    expect(() => supplierQuotedUnitPriceCents(1000, 0, false, 0)).toThrow(
+      RangeError,
+    );
+  });
+
+  test('disruption reduces fulfilled quantity below physical stock', () => {
+    expect(supplierConstrainedQuantity(10, 12, 100)).toBe(10);
+    expect(supplierConstrainedQuantity(10, 12, 50)).toBe(5);
+    expect(supplierConstrainedQuantity(0, 4, 100)).toBe(0);
+  });
+
+  test('cash-on-delivery follows the published rating floor', () => {
+    expect(supplierRequiresCashOnDelivery('A', 'C')).toBe(false);
+    expect(supplierRequiresCashOnDelivery('B', 'C')).toBe(false);
+    expect(supplierRequiresCashOnDelivery('C', 'C')).toBe(true);
+    expect(supplierRequiresCashOnDelivery('D', 'C')).toBe(true);
+    expect(supplierRequiresCashOnDelivery('D', null)).toBe(false);
+  });
+});
+
+describe('M7-04 owner labour remains unpriced', () => {
+  test('owner hours post no ledger cost and never terminate the owner', () => {
+    expect(OWNER_LABOR_COST_CENTS_PER_HOUR).toBe(0);
+    expect(ownerLaborCostCents(12)).toBe(0);
+    expect(ownerWorkOutcome(12)).toEqual({
+      hoursWorked: 12,
+      costCents: 0,
+      retired: false,
+      deceased: false,
+    });
+    expect(() => ownerLaborCostCents(-1)).toThrow(RangeError);
+  });
+});

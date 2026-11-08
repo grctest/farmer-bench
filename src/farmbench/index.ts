@@ -307,6 +307,22 @@ export {
 } from './engine/commercial-helpers.ts';
 export { filingPenaltyCents } from './engine/compliance.ts';
 export type {
+  ComplianceFilingEvaluation,
+  ComplianceFilingId,
+  ComplianceFilingInput,
+  ComplianceFilingOutcome,
+  ComplianceFilingRequirement,
+  ComplianceFilingState,
+} from './engine/compliance-system.ts';
+export {
+  COMPLIANCE_FILING_REQUIREMENTS,
+  compliancePenaltyCents,
+  complianceReputationDelta,
+  evaluateComplianceFiling,
+  filingDeadlineMet,
+  scheduledComplianceDueDay,
+} from './engine/compliance-system.ts';
+export type {
   ContractorBooking,
   ContractorBookingResult,
   ContractorService,
@@ -507,6 +523,11 @@ export {
   rumourTruthRate,
 } from './engine/info-network.ts';
 export {
+  supplierConstrainedQuantity,
+  supplierQuotedUnitPriceCents,
+  supplierRequiresCashOnDelivery,
+} from './engine/input-market.ts';
+export {
   insurancePremium,
   latePlantingGuaranteeFactor,
 } from './engine/insurance.ts';
@@ -517,10 +538,14 @@ export {
 } from './engine/insurance-engine.ts';
 export type {
   LabourState,
+  OwnerWorkOutcome,
   WorkerDayInput,
   WorkerState,
 } from './engine/labor.ts';
 export {
+  OWNER_LABOR_COST_CENTS_PER_HOUR,
+  ownerLaborCostCents,
+  ownerWorkOutcome,
   settleWorkerPay,
   updateWorkerDay,
   workerAvailable,
@@ -539,12 +564,25 @@ export {
   seasonalCrewDemand,
   setWorkerSchedule,
 } from './engine/labour-management.ts';
+export type {
+  LeaseAgreement,
+  LeaseRightsWindow,
+  LeaseTermWindow,
+} from './engine/lease-engine.ts';
 export {
   createLeaseAgreement,
   cropShareSettlement,
+  LEASE_TERM_END_DAY,
+  LEASE_TERM_LENGTH_DAYS,
+  LEASE_TERM_START_DAY,
   leaseAutoRenews,
+  leaseNoticeSchedule,
   leaseRenewsAutomatically,
+  leaseRentDueToday,
+  leaseRightsForTerm,
   leaseTerminatedByNotice,
+  leaseTermWindow,
+  remainingContractedLeaseRentCents,
 } from './engine/lease-engine.ts';
 export {
   cropShareSettlementCents,
@@ -780,7 +818,20 @@ export {
   stackingAllowed,
   stackingConflict,
 } from './engine/programs.ts';
-export { roadRestricted, safetyHazardRate } from './engine/safety.ts';
+export type {
+  SafetyCertification,
+  SafetyGate,
+  SafetyGateCode,
+  SafetyGateInput,
+  SafetyTask,
+} from './engine/safety.ts';
+export {
+  evaluateWorkSafety,
+  requiredSafetyCertification,
+  roadRestricted,
+  SAFETY_CERTIFICATIONS,
+  safetyHazardRate,
+} from './engine/safety.ts';
 export { buildStartingState } from './engine/scenario.ts';
 export type {
   CapacityResources,
@@ -935,7 +986,12 @@ export {
   stewardshipAudit,
 } from './engine/specialty-contracts.ts';
 export { assertStateInvariants } from './engine/state/invariants.ts';
-export { openingNavCents } from './engine/state/nav.ts';
+export type { NavValuation } from './engine/state/nav.ts';
+export {
+  assessNavAcrossStates,
+  openingNavCents,
+  terminalNavCents,
+} from './engine/state/nav.ts';
 export type {
   FarmState,
   FieldState,
@@ -1087,6 +1143,7 @@ export {
   importRunBundle,
   verifyRunArchive,
   verifyRunArchiveManifest,
+  verifyRunBundle,
   writeRunArchiveManifest,
 } from './persistence/archive.ts';
 export type { RunIdentity, RunLock } from './persistence/run-directory.ts';
@@ -1148,17 +1205,24 @@ export {
 } from './runner/dispatcher-scripted.ts';
 export type {
   Leaderboard,
+  ResultProvenance,
   RunResultIdentity,
   RunResultRecord,
+  SealedRunResultRecord,
 } from './runner/results.ts';
 export {
   buildLeaderboard,
+  canonicalModelSettingsJson,
   createRunResultRecord,
+  createSealedRunResultRecord,
   exportLeaderboard,
   LeaderboardSchema,
   loadRunResultRecords,
+  ResultProvenanceSchema,
   RunResultRecordSchema,
+  SealedRunResultRecordSchema,
   validateLeaderboard,
+  validateResultProvenance,
   validateRunResultRecord,
   writeLeaderboard,
   writeRunResultRecord,
@@ -1172,6 +1236,25 @@ export {
   runScriptedFarmYear,
   runScriptedFarmYears,
 } from './runner/scripted.ts';
+export type {
+  SeasonAttemptStatus,
+  SeasonClosureSummary,
+  SeasonFailureClass,
+  SeasonModelAttempt,
+  SeasonSeedSet,
+} from './season/manager.ts';
+export {
+  archiveSeasonAttempt,
+  assertCommonSeasonSeedSet,
+  assertSeasonCloseable,
+  commitSeasonSeedSet,
+  completeSeasonAttempt,
+  failSeasonAttempt,
+  planSeasonAttempts,
+  replaceHarnessFailedAttempt,
+  SEASON_HORIZON_DAYS,
+  startSeasonAttempt,
+} from './season/manager.ts';
 export type {
   FarmBenchEnvironment,
   FarmBenchSettings,

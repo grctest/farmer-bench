@@ -1,11 +1,18 @@
 [
   {
     "name": "end_phase",
+    "description": "End the current phase and advance the simulation clock; reflect=true requests a Reflection window.",
+    "domain": "clock",
+    "action": "end_phase",
+    "phase": "*",
     "inputSchema": {
+      "title": "end_phaseInput",
+      "description": "End the current phase and advance the simulation clock; reflect=true requests a Reflection window.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "end_phaseOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -30,11 +37,18 @@
   },
   {
     "name": "end_day",
+    "description": "Advance the simulation until the next morning.",
+    "domain": "clock",
+    "action": "end_day",
+    "phase": "*",
     "inputSchema": {
+      "title": "end_dayInput",
+      "description": "Advance the simulation until the next morning.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "end_dayOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -59,11 +73,18 @@
   },
   {
     "name": "reflect",
+    "description": "Consume one reflection round.",
+    "domain": "clock",
+    "action": "reflect",
+    "phase": "R",
     "inputSchema": {
+      "title": "reflectInput",
+      "description": "Consume one reflection round.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "reflectOutput",
       "type": "object",
       "properties": {
         "ok": {

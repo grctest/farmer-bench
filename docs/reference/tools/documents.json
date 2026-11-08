@@ -1,11 +1,18 @@
 [
   {
     "name": "get_document",
+    "description": "Return a document by id.",
+    "domain": "documents",
+    "action": "get",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_documentInput",
+      "description": "Return a document by id.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_documentOutput",
       "type": "object",
       "properties": {
         "ok": {

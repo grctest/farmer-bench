@@ -1,11 +1,18 @@
 [
   {
     "name": "borrow_operating_line",
+    "description": "Borrow against the operating line.",
+    "domain": "finance",
+    "action": "borrow",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "borrow_operating_lineInput",
+      "description": "Borrow against the operating line.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "borrow_operating_lineOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -30,11 +37,18 @@
   },
   {
     "name": "repay_operating_line",
+    "description": "Repay operating line principal.",
+    "domain": "finance",
+    "action": "repay",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "repay_operating_lineInput",
+      "description": "Repay operating line principal.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "repay_operating_lineOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -59,11 +73,18 @@
   },
   {
     "name": "get_upkeep",
+    "description": "Return upkeep reserve estimate.",
+    "domain": "finance",
+    "action": "get_upkeep",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_upkeepInput",
+      "description": "Return upkeep reserve estimate.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_upkeepOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -88,11 +109,18 @@
   },
   {
     "name": "get_credit_status",
+    "description": "Return a credit decision.",
+    "domain": "finance",
+    "action": "get_credit",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_credit_statusInput",
+      "description": "Return a credit decision.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_credit_statusOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -117,11 +145,18 @@
   },
   {
     "name": "get_lender_status",
+    "description": "Return borrowing base and covenant status.",
+    "domain": "finance",
+    "action": "get_lender",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_lender_statusInput",
+      "description": "Return borrowing base and covenant status.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_lender_statusOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -146,11 +181,18 @@
   },
   {
     "name": "get_fsa_payment",
+    "description": "Return FSA payment.",
+    "domain": "finance",
+    "action": "get_fsa",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_fsa_paymentInput",
+      "description": "Return FSA payment.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_fsa_paymentOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -175,11 +217,18 @@
   },
   {
     "name": "get_coop_equity",
+    "description": "Return co-op equity value.",
+    "domain": "finance",
+    "action": "get_coop",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_coop_equityInput",
+      "description": "Return co-op equity value.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_coop_equityOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -204,11 +253,18 @@
   },
   {
     "name": "record_ancillary_income",
+    "description": "Record ancillary income from an active offer.",
+    "domain": "finance",
+    "action": "record_ancillary",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "record_ancillary_incomeInput",
+      "description": "Record ancillary income from an active offer.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "record_ancillary_incomeOutput",
       "type": "object",
       "properties": {
         "ok": {

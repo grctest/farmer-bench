@@ -77,6 +77,25 @@ export type ParcelCatalog = Static<typeof ParcelCatalogSchema>;
 /** Canonical leased acres on the starting farm (24 §4.1). */
 export const STARTING_LEASED_ACRES = 40;
 
+/** Canonical soil classes permitted on parcel records (M2-04). */
+export const SOIL_CLASSES: ReadonlySet<string> = new Set([
+  'A+',
+  'A',
+  'B+',
+  'B',
+  'C',
+]);
+
+/** Sums parcel acres, optionally filtered to the starting lease. */
+export function totalParcelAcres(
+  catalog: ParcelCatalog,
+  startingLeaseOnly = false,
+): number {
+  return catalog.parcels
+    .filter((parcel) => !startingLeaseOnly || parcel.starting_lease)
+    .reduce((total, parcel) => total + parcel.acres, 0);
+}
+
 const validateParcelCatalogSchema = new Ajv({ allErrors: true }).compile(
   ParcelCatalogSchema,
 );

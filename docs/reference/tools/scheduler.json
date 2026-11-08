@@ -1,11 +1,18 @@
 [
   {
     "name": "get_action_capacity",
+    "description": "Return the current phase capacity snapshot.",
+    "domain": "scheduler",
+    "action": "capacity",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_action_capacityInput",
+      "description": "Return the current phase capacity snapshot.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_action_capacityOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -30,11 +37,18 @@
   },
   {
     "name": "start_work_order",
+    "description": "Create a proposed field work order. Fertilizing requires product_id and rate_lb_ac; the product must be in inventory.",
+    "domain": "scheduler",
+    "action": "start",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "start_work_orderInput",
+      "description": "Create a proposed field work order. Fertilizing requires product_id and rate_lb_ac; the product must be in inventory.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "start_work_orderOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -59,11 +73,18 @@
   },
   {
     "name": "activate_work_order",
+    "description": "Bind an owned machine and available operator to activate or resume a work order.",
+    "domain": "scheduler",
+    "action": "activate",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "activate_work_orderInput",
+      "description": "Bind an owned machine and available operator to activate or resume a work order.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "activate_work_orderOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -88,11 +109,18 @@
   },
   {
     "name": "pause_work_order",
+    "description": "Pause an active work order.",
+    "domain": "scheduler",
+    "action": "pause",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "pause_work_orderInput",
+      "description": "Pause an active work order.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "pause_work_orderOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -117,11 +145,18 @@
   },
   {
     "name": "cancel_work_order",
+    "description": "Cancel a work order.",
+    "domain": "scheduler",
+    "action": "cancel",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "cancel_work_orderInput",
+      "description": "Cancel a work order.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "cancel_work_orderOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -146,11 +181,18 @@
   },
   {
     "name": "reorder_work_order",
+    "description": "Set a work order priority. Paused orders resume by priority, then age, then id.",
+    "domain": "scheduler",
+    "action": "reorder",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "reorder_work_orderInput",
+      "description": "Set a work order priority. Paused orders resume by priority, then age, then id.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "reorder_work_orderOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -175,11 +217,18 @@
   },
   {
     "name": "get_work_order_resume",
+    "description": "Return whether a paused order can resume.",
+    "domain": "scheduler",
+    "action": "get_resume",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_work_order_resumeInput",
+      "description": "Return whether a paused order can resume.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_work_order_resumeOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -1,11 +1,18 @@
 [
   {
     "name": "file_report",
+    "description": "File a report and return any penalty. For report_type nmp, optionally record planned nitrogen rates for every farm field; this synthetic plan is voluntary and has no fee or threshold enforcement. For application_records, submit a versioned snapshot of completed nitrogen-fertilizer applications by crop year. For report_type mmp, record a provisional simulation-only initial filing or due annual update and collect its modeled fee; this does not submit anything externally. Query get_mmp_status for applicability and fee status.",
+    "domain": "compliance",
+    "action": "file_report",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "file_reportInput",
+      "description": "File a report and return any penalty. For report_type nmp, optionally record planned nitrogen rates for every farm field; this synthetic plan is voluntary and has no fee or threshold enforcement. For application_records, submit a versioned snapshot of completed nitrogen-fertilizer applications by crop year. For report_type mmp, record a provisional simulation-only initial filing or due annual update and collect its modeled fee; this does not submit anything externally. Query get_mmp_status for applicability and fee status.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "file_reportOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -30,11 +37,18 @@
   },
   {
     "name": "get_force_majeure",
+    "description": "Evaluate force majeure.",
+    "domain": "compliance",
+    "action": "get_force_majeure",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_force_majeureInput",
+      "description": "Evaluate force majeure.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_force_majeureOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -59,11 +73,18 @@
   },
   {
     "name": "get_nmp_status",
+    "description": "Return voluntary synthetic NMP status, annual nitrogen-record submission/freshness, and a pointer to get_mmp_status for manure-plan applicability.",
+    "domain": "compliance",
+    "action": "get_nmp_status",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_nmp_statusInput",
+      "description": "Return voluntary synthetic NMP status, annual nitrogen-record submission/freshness, and a pointer to get_mmp_status for manure-plan applicability.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_nmp_statusOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -88,11 +109,18 @@
   },
   {
     "name": "get_mmp_status",
+    "description": "Evaluate provisional Iowa manure MMP applicability from scenario-installed CFO design capacity and quote initial/annual fees. This read-only status does not file plans or charge fees; inspect application history with get_manure_applications.",
+    "domain": "compliance",
+    "action": "get_mmp_status",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_mmp_statusInput",
+      "description": "Evaluate provisional Iowa manure MMP applicability from scenario-installed CFO design capacity and quote initial/annual fees. This read-only status does not file plans or charge fees; inspect application history with get_manure_applications.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_mmp_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

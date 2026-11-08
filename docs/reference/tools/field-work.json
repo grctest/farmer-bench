@@ -1,11 +1,18 @@
 [
   {
     "name": "plant_field",
+    "description": "Create a full-field planting work order. seed_units is total seed in the first catalog rate unit; machine_id and operator may activate it immediately.",
+    "domain": "field_work",
+    "action": "plant",
+    "phase": "*",
     "inputSchema": {
+      "title": "plant_fieldInput",
+      "description": "Create a full-field planting work order. seed_units is total seed in the first catalog rate unit; machine_id and operator may activate it immediately.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "plant_fieldOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -30,11 +37,18 @@
   },
   {
     "name": "spray_field",
+    "description": "Create a spraying work order.",
+    "domain": "field_work",
+    "action": "spray",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "spray_fieldInput",
+      "description": "Create a spraying work order.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "spray_fieldOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -59,11 +73,18 @@
   },
   {
     "name": "fertilise_field",
+    "description": "Create a fertilizer work order using product_id and rate_lb_ac. Product must already be in inventory; acres defaults to the whole field. Fertilizer catalog units are on the named nutrient basis (N, P2O5, or K2O).",
+    "domain": "field_work",
+    "action": "fertilize",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "fertilise_fieldInput",
+      "description": "Create a fertilizer work order using product_id and rate_lb_ac. Product must already be in inventory; acres defaults to the whole field. Fertilizer catalog units are on the named nutrient basis (N, P2O5, or K2O).",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "fertilise_fieldOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -88,11 +109,18 @@
   },
   {
     "name": "harvest_field",
+    "description": "Create a full-field harvest work order for a mature crop.",
+    "domain": "field_work",
+    "action": "harvest",
+    "phase": "*",
     "inputSchema": {
+      "title": "harvest_fieldInput",
+      "description": "Create a full-field harvest work order for a mature crop.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "harvest_fieldOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -117,11 +145,18 @@
   },
   {
     "name": "soil_test",
+    "description": "Submit a routine soil test (pH, P/K, nitrate-N, ammonium-N, and organic matter). sampling_mode may be standard or precision_grid (2.5-acre cells); each composite costs $15 and returns seeded results after 1-3 business days.",
+    "domain": "field_work",
+    "action": "soil_test",
+    "phase": "*",
     "inputSchema": {
+      "title": "soil_testInput",
+      "description": "Submit a routine soil test (pH, P/K, nitrate-N, ammonium-N, and organic matter). sampling_mode may be standard or precision_grid (2.5-acre cells); each composite costs $15 and returns seeded results after 1-3 business days.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "soil_testOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -146,11 +181,18 @@
   },
   {
     "name": "apply_manure",
+    "description": "Apply manure already accumulated by a supported herd, update field N/P/K, and retain a record. Requires herd_id, field_id, manure_kg, and application_method (immediate_incorporation, incorporated_within_1_to_4_days, or surface_broadcast). A provisional December 21-April 1 calendar restriction blocks applications; frozen/snow cover and waterway setbacks are not modeled. Profiles are provisional; application labor, machinery, and cost are not modeled.",
+    "domain": "field_work",
+    "action": "apply_manure",
+    "phase": "*",
     "inputSchema": {
+      "title": "apply_manureInput",
+      "description": "Apply manure already accumulated by a supported herd, update field N/P/K, and retain a record. Requires herd_id, field_id, manure_kg, and application_method (immediate_incorporation, incorporated_within_1_to_4_days, or surface_broadcast). A provisional December 21-April 1 calendar restriction blocks applications; frozen/snow cover and waterway setbacks are not modeled. Profiles are provisional; application labor, machinery, and cost are not modeled.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "apply_manureOutput",
       "type": "object",
       "properties": {
         "ok": {

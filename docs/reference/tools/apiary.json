@@ -1,11 +1,18 @@
 [
   {
     "name": "manage_bees",
+    "description": "Inspect or establish colonies, place, split, feed, treat, requeen, harvest honey, or list and accept seasonal pollination offers.",
+    "domain": "apiary",
+    "action": "manage",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "manage_beesInput",
+      "description": "Inspect or establish colonies, place, split, feed, treat, requeen, harvest honey, or list and accept seasonal pollination offers.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "manage_beesOutput",
       "type": "object",
       "properties": {
         "ok": {

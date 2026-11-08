@@ -1,0 +1,155 @@
+/** Encodes methodology formulas from the plans as executable checks. */
+import {
+  balanceSheetCents,
+  createLedgerState,
+  post,
+} from '../engine/ledger.ts';
+import { milkResponseToFeedKg } from '../engine/livestock-breeding.ts';
+import {
+  checkLivestockSaleAllowed,
+  recordTreatment,
+} from '../engine/livestock-health.ts';
+import { gddForDay } from '../engine/phenology.ts';
+import { roundTripNetCents } from '../engine/transaction-friction.ts';
+import { evaluateExploitBots } from './exploits.ts';
+
+export interface MethodologyCheck {
+  readonly id: string;
+  readonly planRef: string;
+  readonly statement: string;
+  readonly check: () => { pass: boolean; detail: string };
+}
+
+/** NAV identity: assets equal liabilities plus equity plus retained profit. */
+function navIdentity(): { pass: boolean; detail: string } {
+  let ledger = createLedgerState();
+  ledger = post(
+    ledger,
+    { day: 1, phase: 'morning', ticks: 0 },
+    'methodology sale',
+    [
+      { accountId: 'cash', direction: 'debit', amountCents: 1000 },
+      { accountId: 'crop_sales', direction: 'credit', amountCents: 1000 },
+    ],
+  );
+  const sheet = balanceSheetCents(ledger);
+  return {
+    pass: sheet.balanced,
+    detail: `assets ${sheet.assetsCents}c balance against claims`,
+  };
+}
+
+/** No-arbitrage: every round trip loses expected value. */
+function noArbitrage(): { pass: boolean; detail: string } {
+  const net = roundTripNetCents({
+    quantity: 10,
+    buyAskUnitCents: 500,
+    sellBidUnitCents: 495,
+    feeBps: 50,
+    slippageBps: 20,
+  });
+  return { pass: net <= 0, detail: `round trip nets ${net}c` };
+}
+
+/** Margin rule: exploit bots hold the zero-profit margin. */
+function marginRule(): { pass: boolean; detail: string } {
+  const evaluated = evaluateExploitBots({
+    quantity: 10,
+    buyAskUnitCents: 500,
+    sellBidUnitCents: 495,
+    feeBps: 50,
+    slippageBps: 20,
+  });
+  return {
+    pass: evaluated.marginHeld,
+    detail:
+      evaluated.violations.length === 0
+        ? 'all bots held the margin'
+        : `violations: ${evaluated.violations.join(',')}`,
+  };
+}
+
+/** Thermal time: warming never reduces daily GDD. */
+function thermalTime(): { pass: boolean; detail: string } {
+  const cool = gddForDay(10, 12, 20);
+  const warm = gddForDay(10, 14, 24);
+  return { pass: cool <= warm, detail: `cool ${cool} vs warm ${warm} GDD` };
+}
+
+/** Feed response: less feed never raises milk. */
+function feedResponse(): { pass: boolean; detail: string } {
+  const low = milkResponseToFeedKg(5, 10, 30);
+  const full = milkResponseToFeedKg(10, 10, 30);
+  return { pass: low < full, detail: `low ${low}kg vs full ${full}kg` };
+}
+
+/** Withdrawal discipline: treated lots block sale until clear. */
+function withdrawalDiscipline(): { pass: boolean; detail: string } {
+  const treatment = recordTreatment('methodology-herd', 'drug', 0, 8);
+  const blocked = checkLivestockSaleAllowed('methodology-herd', [treatment], 4);
+  const cleared = checkLivestockSaleAllowed('methodology-herd', [treatment], 8);
+  return {
+    pass: !blocked.allowed && cleared.allowed,
+    detail: `blocked at tick 4, clear at tick 8`,
+  };
+}
+
+/** Methodology formulas with plan references and executable checks. */
+export const METHODOLOGY_CHECKS: readonly MethodologyCheck[] = [
+  {
+    id: 'nav-identity',
+    planRef: '11 §3, 24 §5',
+    statement: 'Assets equal liabilities plus equity plus retained profit',
+    check: navIdentity,
+  },
+  {
+    id: 'no-arbitrage',
+    planRef: '07 §3, 08 §3',
+    statement: 'Every round trip loses expected value',
+    check: noArbitrage,
+  },
+  {
+    id: 'margin-rule',
+    planRef: '20 §3',
+    statement: 'Exploit bots hold the zero-profit margin',
+    check: marginRule,
+  },
+  {
+    id: 'thermal-time',
+    planRef: '04 §2',
+    statement: 'Warming never reduces daily GDD',
+    check: thermalTime,
+  },
+  {
+    id: 'feed-response',
+    planRef: '05 §3',
+    statement: 'Less feed never raises milk',
+    check: feedResponse,
+  },
+  {
+    id: 'withdrawal-discipline',
+    planRef: '05 §4, 06 §3',
+    statement: 'Withdrawal blocks sale until clear',
+    check: withdrawalDiscipline,
+  },
+];
+
+/** Runs every methodology formula check and reports per-formula results. */
+export function runMethodologyChecks(): {
+  readonly results: readonly { id: string; pass: boolean; detail: string }[];
+  readonly pass: boolean;
+} {
+  const results = METHODOLOGY_CHECKS.map((formula) => {
+    try {
+      const outcome = formula.check();
+      return { id: formula.id, pass: outcome.pass, detail: outcome.detail };
+    } catch (error) {
+      return {
+        id: formula.id,
+        pass: false,
+        detail: error instanceof Error ? error.message : String(error),
+      };
+    }
+  });
+  return { results, pass: results.every((result) => result.pass) };
+}

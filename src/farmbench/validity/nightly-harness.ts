@@ -1,0 +1,204 @@
+/** Runs deterministic randomized examples and driver samples with a blocking report. */
+import { canonicalHash } from '../core/canonical.ts';
+import { createRun, snapshot } from '../engine/facade.ts';
+import { moistureCoupledHarvestLossPct } from '../engine/harvest-moisture.ts';
+import { wetSpringRetention } from '../engine/nutrient-timing.ts';
+import { frostKillFactor } from '../engine/timing-curves.ts';
+import { roundTripNetCents } from '../engine/transaction-friction.ts';
+import {
+  driverWithinBand,
+  LIFECYCLE_DRIVERS,
+  runLifecycleDriver,
+} from '../runner/lifecycle-drivers.ts';
+
+export interface HarnessFailure {
+  readonly sample: string;
+  readonly check: string;
+  readonly detail: string;
+}
+
+export interface DriverSample {
+  readonly driverId: string;
+  readonly seed: string;
+  readonly deterministic: boolean;
+  readonly inBand: boolean;
+  readonly navCents: number;
+}
+
+export interface BlockingReport {
+  readonly examples: number;
+  readonly exampleFailures: readonly HarnessFailure[];
+  readonly driverSamples: readonly DriverSample[];
+  readonly blocked: boolean;
+}
+
+export interface NightlyHarnessOptions {
+  readonly masterSeed?: string;
+  readonly examples?: number;
+  readonly driverSamples?: number;
+  readonly days?: number;
+  readonly includeYearDrivers?: boolean;
+}
+
+/** Deterministic 32-bit PRNG for seeded example generation. */
+function mulberry32(state: number): () => number {
+  let cursor = state;
+  return () => {
+    cursor |= 0;
+    cursor = (cursor + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(cursor ^ (cursor >>> 15), 1 | cursor);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Derives a deterministic seed stream from one master seed. */
+export function generateHarnessSeeds(
+  masterSeed: string,
+  count: number,
+): string[] {
+  if (!Number.isSafeInteger(count) || count < 0) {
+    throw new RangeError('harness seed count must be a non-negative integer');
+  }
+  const digest = canonicalHash({ masterSeed });
+  const base = Number.parseInt(digest.slice(0, 8), 16);
+  const random = mulberry32(base);
+  return Array.from({ length: count }, () => {
+    const words = Array.from({ length: 3 }, () =>
+      Math.floor(random() * 0xffffffff).toString(16),
+    );
+    return `harness-${words.join('-')}`;
+  });
+}
+
+/** One randomized invariant example; rotates four probe families. */
+function checkRandomizedExample(seed: string, index: number): string | null {
+  const digest = canonicalHash({ seed, index });
+  const random = mulberry32(Number.parseInt(digest.slice(0, 8), 16));
+  switch (index % 4) {
+    case 0: {
+      const ask = 100 + Math.floor(random() * 2000);
+      const bid = Math.max(1, ask - Math.floor(random() * 50));
+      const net = roundTripNetCents({
+        quantity: 1 + Math.floor(random() * 100),
+        buyAskUnitCents: ask,
+        sellBidUnitCents: bid,
+        feeBps: Math.floor(random() * 200),
+        slippageBps: Math.floor(random() * 100),
+      });
+      return net <= 0 ? null : `round trip nets ${net}c`;
+    }
+    case 1: {
+      const cold = -20 + random() * 10;
+      const mild = cold + random() * 8;
+      return frostKillFactor(cold, -5, true) <= frostKillFactor(mild, -5, true)
+        ? null
+        : 'frost ordering violated';
+    }
+    case 2: {
+      const application = {
+        form: 'anhydrous' as const,
+        rateLbNPerAcre: 150 + Math.floor(random() * 100),
+        applicationDay: 280 + Math.floor(random() * 60),
+        soilTempC: 4 + random() * 5,
+        inhibitorUsed: random() < 0.5,
+      };
+      const dry = random() * 120;
+      const wet = 200 + random() * 250;
+      return wetSpringRetention(application, wet) <=
+        wetSpringRetention(application, dry)
+        ? null
+        : 'wet-spring retention ordering violated';
+    }
+    default: {
+      const moisture = 12 + random() * 15;
+      const early = moistureCoupledHarvestLossPct({
+        moisturePct: moisture,
+        safeMoisturePct: 15,
+        dryShatterMoisturePct: 12,
+        daysDelayed: 0,
+        baseLossPct: 2,
+      });
+      const late = moistureCoupledHarvestLossPct({
+        moisturePct: moisture,
+        safeMoisturePct: 15,
+        dryShatterMoisturePct: 12,
+        daysDelayed: 1 + Math.floor(random() * 10),
+        baseLossPct: 2,
+      });
+      return early <= late ? null : 'harvest-loss delay ordering violated';
+    }
+  }
+}
+
+/** Runs randomized invariant examples over a deterministic seed stream. */
+export function runRandomizedExamples(
+  masterSeed: string,
+  examples: number,
+): readonly HarnessFailure[] {
+  const seeds = generateHarnessSeeds(masterSeed, examples);
+  const failures: HarnessFailure[] = [];
+  for (const [index, seed] of seeds.entries()) {
+    const detail = checkRandomizedExample(seed, index);
+    if (detail !== null) {
+      failures.push({
+        sample: seed,
+        check: CHECK_NAMES[index % CHECK_NAMES.length] as string,
+        detail,
+      });
+    }
+  }
+  return failures;
+}
+
+const CHECK_NAMES = ['roundtrip', 'frost', 'retention', 'shatter'] as const;
+
+/**
+ * Nightly harness: randomized invariant examples plus sample x driver
+ * balance checks (determinism via double-run hash equality and band
+ * membership), returned as a blocking report.
+ */
+export async function runNightlyHarness(
+  options: NightlyHarnessOptions = {},
+): Promise<BlockingReport> {
+  const masterSeed = options.masterSeed ?? 'nightly';
+  const examples = options.examples ?? 20_000;
+  const driverSamples = options.driverSamples ?? 2;
+  const days = options.days ?? 1;
+  if (!Number.isSafeInteger(examples) || examples < 0) {
+    throw new RangeError('harness examples must be a non-negative integer');
+  }
+  if (!Number.isSafeInteger(driverSamples) || driverSamples < 0) {
+    throw new RangeError('driver samples must be a non-negative integer');
+  }
+  const exampleFailures = runRandomizedExamples(masterSeed, examples);
+  const seeds = generateHarnessSeeds(`${masterSeed}:drivers`, driverSamples);
+  const drivers = LIFECYCLE_DRIVERS.filter(
+    (driver) =>
+      options.includeYearDrivers === true || driver.granularity === 'day',
+  );
+  const driverSamplesOut: DriverSample[] = [];
+  for (const seed of seeds) {
+    for (const driver of drivers) {
+      const first = await runLifecycleDriver(driver.id, seed, days);
+      const second = await runLifecycleDriver(driver.id, seed, days);
+      const opening = snapshot(await createRun({ seed })).navCents;
+      driverSamplesOut.push({
+        driverId: driver.id,
+        seed,
+        deterministic: first.finalHash === second.finalHash,
+        inBand: driverWithinBand(driver.id, opening, first.navCents),
+        navCents: first.navCents,
+      });
+    }
+  }
+  const blocked =
+    exampleFailures.length > 0 ||
+    driverSamplesOut.some((sample) => !sample.deterministic || !sample.inBand);
+  return {
+    examples,
+    exampleFailures,
+    driverSamples: driverSamplesOut,
+    blocked,
+  };
+}

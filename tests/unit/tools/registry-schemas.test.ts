@@ -1,0 +1,52 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  exportToolSchemas,
+  listTools,
+} from '../../../src/farmbench/tools/registry.ts';
+
+/** M6-01 acceptance: registry emits JSON Schema for all registered tools. */
+describe('tool registry schema export', () => {
+  test('emits one valid JSON-Schema descriptor per tool with stable identity', () => {
+    const tools = listTools();
+    const schemas = exportToolSchemas();
+    expect(tools.length).toBeGreaterThan(0);
+    expect(schemas).toHaveLength(tools.length);
+
+    const names = schemas.map((schema) => schema.name);
+    expect(new Set(names).size).toBe(names.length);
+    expect([...names].sort()).toEqual(tools.map((tool) => tool.name).sort());
+
+    for (const [index, schema] of schemas.entries()) {
+      const tool = tools[index];
+      if (tool === undefined) throw new Error('Tool registry index gap');
+      expect(schema.name).toBe(tool.name);
+      expect(schema.description).toBe(tool.description);
+      expect(schema.domain).toBe(tool.domain);
+      expect(schema.action).toBe(tool.action);
+      expect(schema.phase).toBe(tool.phase);
+      expect(schema.inputSchema).toMatchObject({
+        title: `${tool.name}Input`,
+        type: 'object',
+      });
+      expect(schema.outputSchema).toMatchObject({
+        title: `${tool.name}Output`,
+        type: 'object',
+      });
+      const output = schema.outputSchema as {
+        required?: readonly string[];
+        properties?: Record<string, unknown>;
+      };
+      expect(output.required).toContain('ok');
+      expect(output.required).toContain('code');
+      expect(Object.keys(output.properties ?? {})).toEqual(
+        expect.arrayContaining(['ok', 'code', 'stateHash', 'navCents']),
+      );
+    }
+  });
+
+  test('schema export is deterministic across calls', () => {
+    expect(JSON.stringify(exportToolSchemas())).toBe(
+      JSON.stringify(exportToolSchemas()),
+    );
+  });
+});

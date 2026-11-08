@@ -1,0 +1,183 @@
+/** Models housing capacity, pasture growth, stocking density, and forage chains. */
+
+export interface PastureState {
+  readonly acres: number;
+  readonly forageKgHa: number;
+  readonly growthStage: 'dormant' | 'early' | 'peak' | 'late';
+}
+
+export interface GrazingHerd {
+  readonly head: number;
+  readonly animalUnitPerHead: number;
+  readonly dailyForageKgPerAu: number;
+}
+
+/** Average animal-unit equivalents by species class. */
+export const ANIMAL_UNITS: Readonly<Record<string, number>> = {
+  cow_calf: 1.0,
+  stocker: 0.6,
+  ewe: 0.2,
+  doe: 0.15,
+  sow: 0.4,
+  layer_flock_100: 0.05,
+};
+
+/** Daily pasture regrowth in kg/ha from rain and nitrogen. */
+export function pastureGrowthKgHa(
+  rainMm: number,
+  nitrogenKgHa: number,
+  stage: PastureState['growthStage'],
+): number {
+  if (!Number.isFinite(rainMm) || rainMm < 0) {
+    throw new RangeError('rain must be finite and non-negative');
+  }
+  if (!Number.isFinite(nitrogenKgHa) || nitrogenKgHa < 0) {
+    throw new RangeError('nitrogen must be finite and non-negative');
+  }
+  const stageFactor =
+    stage === 'peak' ? 1 : stage === 'early' ? 0.6 : stage === 'late' ? 0.4 : 0;
+  const water = Math.min(1, rainMm / 25);
+  const nitrogen = Math.min(1, 0.4 + nitrogenKgHa / 100);
+  return 45 * stageFactor * Math.min(water, nitrogen);
+}
+
+/** Grazing days available before the standing forage is exhausted. */
+export function grazingDaysAvailable(
+  pasture: PastureState,
+  herd: GrazingHerd,
+  utilizationPct = 50,
+): number {
+  assertPasture(pasture);
+  assertHerd(herd);
+  if (
+    !Number.isFinite(utilizationPct) ||
+    utilizationPct <= 0 ||
+    utilizationPct > 100
+  ) {
+    throw new RangeError('utilization must be within 0-100');
+  }
+  const usableKg = pasture.acres * pasture.forageKgHa * (utilizationPct / 100);
+  const dailyNeedKg =
+    herd.head * herd.animalUnitPerHead * herd.dailyForageKgPerAu;
+  if (dailyNeedKg <= 0) return Number.POSITIVE_INFINITY;
+  return usableKg / dailyNeedKg;
+}
+
+/** Stocking density in animal units per hectare. */
+export function stockingDensityAuHa(
+  herd: GrazingHerd,
+  pastureAcres: number,
+): number {
+  assertHerd(herd);
+  if (!Number.isFinite(pastureAcres) || pastureAcres <= 0) {
+    throw new RangeError('pasture acres must be finite and positive');
+  }
+  return (herd.head * herd.animalUnitPerHead) / (pastureAcres * 0.404686);
+}
+
+/**
+ * Overstocking penalty in condition-score points: zero at or below the
+ * sustainable density, rising linearly to 2 points at double stocking.
+ */
+export function overstockingConditionPenalty(
+  densityAuHa: number,
+  sustainableAuHa: number,
+): number {
+  if (
+    !Number.isFinite(densityAuHa) ||
+    densityAuHa < 0 ||
+    !Number.isFinite(sustainableAuHa) ||
+    sustainableAuHa <= 0
+  ) {
+    throw new RangeError('stocking densities must be finite and positive');
+  }
+  if (densityAuHa <= sustainableAuHa) return 0;
+  return Math.min(2, ((densityAuHa - sustainableAuHa) / sustainableAuHa) * 2);
+}
+
+/** Additional daily mortality probability under sustained overstocking. */
+export function overstockingMortalityUplift(
+  densityAuHa: number,
+  sustainableAuHa: number,
+): number {
+  const penalty = overstockingConditionPenalty(densityAuHa, sustainableAuHa);
+  return Math.min(0.05, penalty * 0.01);
+}
+
+/** Hay yield in kg from rainfall and nitrogen over the cutting acres. */
+export function hayYieldKg(
+  rainMm: number,
+  nitrogenKgHa: number,
+  acres: number,
+): number {
+  if (!Number.isFinite(rainMm) || rainMm < 0) {
+    throw new RangeError('rain must be finite and non-negative');
+  }
+  if (!Number.isFinite(nitrogenKgHa) || nitrogenKgHa < 0) {
+    throw new RangeError('nitrogen must be finite and non-negative');
+  }
+  if (!Number.isFinite(acres) || acres <= 0) {
+    throw new RangeError('hay acres must be finite and positive');
+  }
+  const water = Math.min(1, rainMm / 300);
+  const nitrogen = Math.min(1, 0.5 + nitrogenKgHa / 120);
+  return acres * 0.404686 * 4000 * Math.min(water, nitrogen);
+}
+
+/** Silage quality score 0–100 from harvest moisture and fermentation days. */
+export function silageQualityScore(
+  moisturePct: number,
+  fermentationDays: number,
+): number {
+  if (
+    !Number.isFinite(moisturePct) ||
+    moisturePct < 0 ||
+    moisturePct > 100 ||
+    !Number.isFinite(fermentationDays) ||
+    fermentationDays < 0
+  ) {
+    throw new RangeError('silage inputs are out of range');
+  }
+  const moistureScore =
+    moisturePct >= 60 && moisturePct <= 70
+      ? 100
+      : Math.max(0, 100 - Math.abs(moisturePct - 65) * 6);
+  const fermentScore = Math.min(100, fermentationDays * 5);
+  return Math.round(moistureScore * 0.7 + fermentScore * 0.3);
+}
+
+/** Daily bedding requirement in kg for housed animals. */
+export function dailyBeddingKg(head: number, kgPerHead = 0.5): number {
+  if (!Number.isSafeInteger(head) || head < 0) {
+    throw new RangeError('head must be a non-negative safe integer');
+  }
+  if (!Number.isFinite(kgPerHead) || kgPerHead < 0) {
+    throw new RangeError('bedding rate must be finite and non-negative');
+  }
+  return head * kgPerHead;
+}
+
+/** Rejects pasture records with impossible areas or forage. */
+function assertPasture(pasture: PastureState): void {
+  if (!Number.isFinite(pasture.acres) || pasture.acres <= 0) {
+    throw new RangeError('pasture acres must be finite and positive');
+  }
+  if (!Number.isFinite(pasture.forageKgHa) || pasture.forageKgHa < 0) {
+    throw new RangeError('standing forage must be finite and non-negative');
+  }
+}
+
+/** Rejects herd records with impossible head counts or intake. */
+function assertHerd(herd: GrazingHerd): void {
+  if (!Number.isSafeInteger(herd.head) || herd.head < 0) {
+    throw new RangeError('herd head must be a non-negative safe integer');
+  }
+  if (
+    !Number.isFinite(herd.animalUnitPerHead) ||
+    herd.animalUnitPerHead <= 0 ||
+    !Number.isFinite(herd.dailyForageKgPerAu) ||
+    herd.dailyForageKgPerAu < 0
+  ) {
+    throw new RangeError('herd intake parameters are out of range');
+  }
+}

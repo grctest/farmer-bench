@@ -1,11 +1,18 @@
 [
   {
     "name": "apply_grant",
+    "description": "Apply for a program grant.",
+    "domain": "programs",
+    "action": "apply",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "apply_grantInput",
+      "description": "Apply for a program grant.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "apply_grantOutput",
       "type": "object",
       "properties": {
         "ok": {

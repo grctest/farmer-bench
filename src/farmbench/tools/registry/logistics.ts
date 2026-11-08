@@ -42,28 +42,4 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
       },
     },
   },
-  {
-    order: 67,
-    tool: {
-      name: 'schedule_delivery',
-      domain: 'logistics',
-      action: 'schedule_delivery',
-      phase: 'M/A/E',
-      description: 'Schedule a delivery.',
-      invoke: (state, args) => {
-        const input = asRecord(args);
-        const item = {
-          id: `DELIVERY-${state.scheduled.length + 1}`,
-          dueDay: numberArg(input, 'deliveryDay', state.clock.day),
-          kind: 'delivery',
-          amountCents: null,
-        };
-        return {
-          state: { ...state, scheduled: [...state.scheduled, item] },
-          code: 'OK',
-          data: item,
-        };
-      },
-    },
-  },
 ];

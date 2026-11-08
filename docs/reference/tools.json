@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "toolCount": 100,
+  "toolCount": 98,
   "files": [
     "tools/observe.json",
     "tools/events.json",
@@ -351,20 +351,12 @@
       "index": 9
     },
     {
-      "file": "tools/markets.json",
-      "index": 10
-    },
-    {
       "file": "tools/observe.json",
       "index": 21
     },
     {
       "file": "tools/markets.json",
-      "index": 11
-    },
-    {
-      "file": "tools/logistics.json",
-      "index": 2
+      "index": 10
     },
     {
       "file": "tools/machinery.json",
@@ -392,7 +384,7 @@
     },
     {
       "file": "tools/markets.json",
-      "index": 12
+      "index": 11
     },
     {
       "file": "tools/observe.json",

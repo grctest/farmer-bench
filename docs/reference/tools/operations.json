@@ -1,11 +1,18 @@
 [
   {
     "name": "get_waste_status",
+    "description": "Return whether the scheduled waste pickup is due on the current farm day. collectionDay is a day of year from 1 to 365.",
+    "domain": "operations",
+    "action": "get_waste",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_waste_statusInput",
+      "description": "Return whether the scheduled waste pickup is due on the current farm day. collectionDay is a day of year from 1 to 365.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_waste_statusOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -30,11 +37,18 @@
   },
   {
     "name": "get_spill_status",
+    "description": "Return recorded spill and rinsate events, including containment and reporting-configuration status.",
+    "domain": "operations",
+    "action": "get_spill_status",
+    "phase": "*",
     "inputSchema": {
+      "title": "get_spill_statusInput",
+      "description": "Return recorded spill and rinsate events, including containment and reporting-configuration status.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "get_spill_statusOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -59,11 +73,18 @@
   },
   {
     "name": "collect_waste",
+    "description": "Record a completed waste collection.",
+    "domain": "operations",
+    "action": "collect_waste",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "collect_wasteInput",
+      "description": "Record a completed waste collection.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "collect_wasteOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -88,11 +109,18 @@
   },
   {
     "name": "record_spill",
+    "description": "Record a spill or rinsate event. Reporting thresholds and penalties are unconfigured.",
+    "domain": "operations",
+    "action": "record_spill",
+    "phase": "*",
     "inputSchema": {
+      "title": "record_spillInput",
+      "description": "Record a spill or rinsate event. Reporting thresholds and penalties are unconfigured.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "record_spillOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -117,11 +145,18 @@
   },
   {
     "name": "contain_spill",
+    "description": "Record containment of a previously recorded spill or rinsate event.",
+    "domain": "operations",
+    "action": "contain_spill",
+    "phase": "*",
     "inputSchema": {
+      "title": "contain_spillInput",
+      "description": "Record containment of a previously recorded spill or rinsate event.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "contain_spillOutput",
       "type": "object",
       "properties": {
         "ok": {

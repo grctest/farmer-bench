@@ -1,5 +1,6 @@
 /** Models input availability, supplier pricing, and purchases for farm supplies. */
 import type { InputProduct, InputSupplierPolicy } from '../catalog/products.ts';
+import type { CreditRating } from './credit.ts';
 import { accountBalanceCents, post } from './ledger.ts';
 import type { FarmState, ScheduledItemState } from './state/types.ts';
 
@@ -11,6 +12,77 @@ export function inputAvailability(
 ): number {
   const available = Math.min(stock, requested);
   return Math.max(0, Math.round(available * (0.8 + 0.2 * reputation)));
+}
+
+/** Reduces a requested quantity by published stock-out and disruption effects. */
+export function supplierConstrainedQuantity(
+  stock: number,
+  requested: number,
+  availabilityPct: number,
+): number {
+  requireNonNegativeAmount(stock, 'supplier stock');
+  requireNonNegativeAmount(requested, 'requested quantity');
+  if (
+    !Number.isFinite(availabilityPct) ||
+    availabilityPct < 0 ||
+    availabilityPct > 100
+  ) {
+    throw new RangeError(
+      'supplier availability must be a percentage from 0 to 100',
+    );
+  }
+  return Math.max(
+    0,
+    Math.floor(Math.min(stock, requested) * (availabilityPct / 100)),
+  );
+}
+
+/** Quotes a supplier unit price after the published index and shock effects. */
+export function supplierQuotedUnitPriceCents(
+  baseUnitPriceCents: number,
+  priceIndexPct: number,
+  priceShockActive: boolean,
+  priceShockPct: number,
+): number {
+  requireSafeCents(baseUnitPriceCents, 'base unit price');
+  if (!Number.isFinite(priceIndexPct) || priceIndexPct <= 0) {
+    throw new RangeError('price index must be a finite positive percentage');
+  }
+  if (!Number.isFinite(priceShockPct) || priceShockPct < 0) {
+    throw new RangeError('price shock must be finite and non-negative');
+  }
+  const quoted = Math.round(
+    baseUnitPriceCents *
+      (priceIndexPct / 100) *
+      (priceShockActive ? 1 + priceShockPct / 100 : 1),
+  );
+  if (!Number.isSafeInteger(quoted) || quoted < 0) {
+    throw new RangeError('quoted unit price exceeds the safe integer range');
+  }
+  return quoted;
+}
+
+/** Requires cash on delivery once a supplier's published rating floor is reached. */
+export function supplierRequiresCashOnDelivery(
+  rating: CreditRating,
+  cashOnDeliveryBelowRating: 'C' | null,
+): boolean {
+  if (cashOnDeliveryBelowRating === null) {
+    return false;
+  }
+  return rating === 'C' || rating === 'D';
+}
+
+function requireNonNegativeAmount(value: number, label: string): void {
+  if (!Number.isFinite(value) || value < 0) {
+    throw new RangeError(`${label} must be finite and non-negative`);
+  }
+}
+
+function requireSafeCents(value: number, label: string): void {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError(`${label} must be non-negative whole cents`);
+  }
 }
 
 /** Calculates the discount applied to a qualifying bulk input order. */

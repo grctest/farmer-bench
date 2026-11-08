@@ -22,5 +22,47 @@ export function parseFinanceCatalog(value: unknown): FinanceCatalog {
         .join('; ') ?? 'unknown schema validation error';
     throw new TypeError(`Invalid finance catalog: ${details}`);
   }
-  return value as FinanceCatalog;
+  const catalog = value as FinanceCatalog;
+  assertFinanceReferences(catalog);
+  return catalog;
+}
+
+const DAYS_PER_YEAR = 365;
+
+/** Enforces unique IDs and that filing deadlines fall within the calendar (M2-09). */
+function assertFinanceReferences(catalog: FinanceCatalog): void {
+  assertUniqueIds(
+    catalog.loans.map((loan) => loan.id),
+    'finance.loans',
+  );
+  assertUniqueIds(
+    catalog.insurance.map((policy) => policy.id),
+    'finance.insurance',
+  );
+  assertUniqueIds(
+    catalog.programs.map((program) => program.id),
+    'finance.programs',
+  );
+  for (const [index, program] of catalog.programs.entries()) {
+    if (
+      !Number.isInteger(program.deadline_day) ||
+      program.deadline_day < 1 ||
+      program.deadline_day > DAYS_PER_YEAR
+    ) {
+      throw new TypeError(
+        `finance.programs[${index}].deadline_day must fall within the 1-${DAYS_PER_YEAR} calendar, received ${program.deadline_day} for "${program.id}"`,
+      );
+    }
+  }
+}
+
+/** Rejects duplicate IDs with a precise catalog path. */
+function assertUniqueIds(ids: readonly string[], path: string): void {
+  const seen = new Set<string>();
+  for (const id of ids) {
+    if (seen.has(id)) {
+      throw new TypeError(`${path} duplicates id "${id}"`);
+    }
+    seen.add(id);
+  }
 }

@@ -228,6 +228,126 @@ export function profitAndLossCents(ledger: LedgerState): number {
   }, 0);
 }
 
+/** Per-account trial balance used by period-close and report reconciliation. */
+export function trialBalanceCents(
+  ledger: LedgerState,
+): readonly { accountId: string; type: AccountType; balanceCents: number }[] {
+  return CHART_OF_ACCOUNTS.map((account) => ({
+    accountId: account.id,
+    type: account.type,
+    balanceCents: accountBalanceCents(ledger, account.id),
+  }));
+}
+
+export interface BalanceSheetCents {
+  readonly assetsCents: number;
+  readonly liabilitiesCents: number;
+  readonly equityCents: number;
+  readonly retainedProfitCents: number;
+  readonly balanced: boolean;
+}
+
+/** Balance-sheet totals with an accounting-equation reconciliation flag. */
+export function balanceSheetCents(ledger: LedgerState): BalanceSheetCents {
+  let assets = 0;
+  let liabilities = 0;
+  let equity = 0;
+  for (const account of CHART_OF_ACCOUNTS) {
+    const balance = accountBalanceCents(ledger, account.id);
+    if (account.type === 'asset') assets += balance;
+    else if (account.type === 'liability') liabilities += balance;
+    else if (account.type === 'equity') equity += balance;
+  }
+  const retainedProfit = profitAndLossCents(ledger);
+  return {
+    assetsCents: assets,
+    liabilitiesCents: liabilities,
+    equityCents: equity,
+    retainedProfitCents: retainedProfit,
+    balanced: assets === liabilities + equity + retainedProfit,
+  };
+}
+
+export interface CashFlowCents {
+  readonly cashInCents: number;
+  readonly cashOutCents: number;
+  readonly netCents: number;
+  readonly postingCount: number;
+}
+
+/** Cash-flow totals over an optional tick window for report reconciliation. */
+export function cashFlowCents(
+  ledger: LedgerState,
+  fromTick?: number,
+  toTick?: number,
+): CashFlowCents {
+  let cashIn = 0;
+  let cashOut = 0;
+  let count = 0;
+  for (const posting of ledger.postings) {
+    if (fromTick !== undefined && posting.tick < fromTick) continue;
+    if (toTick !== undefined && posting.tick > toTick) continue;
+    const cash = posting.entries.find((entry) => entry.accountId === 'cash');
+    if (cash === undefined) continue;
+    count += 1;
+    if (cash.direction === 'debit') cashIn += cash.amountCents;
+    else cashOut += cash.amountCents;
+  }
+  return {
+    cashInCents: cashIn,
+    cashOutCents: cashOut,
+    netCents: cashIn - cashOut,
+    postingCount: count,
+  };
+}
+
+/**
+ * Closes income and expense balances into retained earnings with one balanced
+ * posting, returning the next ledger for period-close reconciliation.
+ */
+export function closePeriod(
+  ledger: LedgerState,
+  clock: { day: number; phase: Phase; ticks: number },
+  memo: string,
+): LedgerState {
+  const entries: LedgerEntry[] = [];
+  let closeTotal = 0;
+  for (const account of CHART_OF_ACCOUNTS) {
+    const balance = accountBalanceCents(ledger, account.id);
+    if (balance === 0) continue;
+    if (account.type === 'income') {
+      entries.push({
+        accountId: account.id,
+        direction: 'debit',
+        amountCents: balance,
+      });
+      closeTotal += balance;
+    } else if (account.type === 'expense') {
+      entries.push({
+        accountId: account.id,
+        direction: 'credit',
+        amountCents: balance,
+      });
+      closeTotal -= balance;
+    }
+  }
+  if (entries.length === 0) return ledger;
+  if (closeTotal >= 0) {
+    entries.push({
+      accountId: 'retained_earnings',
+      direction: 'credit',
+      amountCents: closeTotal,
+    });
+  } else {
+    entries.push({
+      accountId: 'retained_earnings',
+      direction: 'debit',
+      amountCents: -closeTotal,
+    });
+  }
+  return post(ledger, clock, memo, entries);
+}
+
 /** Checks ledger entries for valid amounts, references, and accounting consistency. */
 function validateEntries(entries: readonly LedgerEntry[]): void {
   if (entries.length < 2) {

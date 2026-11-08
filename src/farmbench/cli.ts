@@ -7,6 +7,7 @@ import {
   exportRunBundle,
   importRunBundle,
   verifyRunArchiveManifest,
+  verifyRunBundle,
   writeRunArchiveManifest,
 } from './persistence/archive.ts';
 import {
@@ -38,6 +39,7 @@ Usage:
   farmbench report <dir>
   farmbench timeline <dir>
   farmbench verify-run <dir>
+  farmbench verify-bundle <bundle.tar.gz>
 
 Commands:
   smoke           Run a deterministic one-day clock/CLI smoke test (not a scored simulation)
@@ -51,6 +53,7 @@ Commands:
   timeline        Regenerate a chronological timeline from saved day logs and events
   report          Regenerate a minimal report from a saved run score
   verify-run      Verify the state manifest and archive file checksums
+  verify-bundle   Verify a portable run bundle without extracting it
 `;
 
 /** Routes supported CLI commands while keeping output and errors injectable for tests. */
@@ -78,6 +81,14 @@ export async function runCli(
       return 2;
     }
     return runVerifyRun(dir, writeOutput, writeError);
+  }
+  if (args[0] === 'verify-bundle' || args[0] === 'verify_bundle') {
+    const bundlePath = args[1];
+    if (bundlePath === undefined || args.length !== 2) {
+      writeError('verify-bundle requires exactly one bundle path');
+      return 2;
+    }
+    return runVerifyBundle(bundlePath, writeOutput, writeError);
   }
   if (args[0] === 'export-run') {
     const dir = args[1];
@@ -407,6 +418,36 @@ async function runVerifyRun(
     return 0;
   } finally {
     if (!closed) store.close();
+  }
+}
+
+/** Verifies a portable run bundle from saved checksums without extracting it. */
+async function runVerifyBundle(
+  bundlePath: string,
+  writeOutput: (text: string) => void,
+  writeError: (text: string) => void,
+): Promise<number> {
+  try {
+    const archive = await verifyRunBundle(bundlePath);
+    writeOutput(
+      JSON.stringify(
+        {
+          kind: 'verify_bundle',
+          ok: true,
+          runId: archive.runId,
+          files: archive.entries.length,
+          rootHash: archive.rootHash,
+        },
+        null,
+        2,
+      ),
+    );
+    return 0;
+  } catch (error) {
+    writeError(
+      error instanceof Error ? error.message : 'Bundle verification failed.',
+    );
+    return 1;
   }
 }
 

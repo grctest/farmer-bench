@@ -1,0 +1,375 @@
+/** Plans and closes shared-seed model seasons without reseeding failed attempts. */
+import { canonicalHash } from '../core/canonical.ts';
+
+export const SEASON_HORIZON_DAYS = 365;
+
+/** Declared attempts only move forward; finished attempts are never restarted. */
+export type SeasonAttemptStatus =
+  | 'declared'
+  | 'started'
+  | 'completed'
+  | 'failed';
+
+export type SeasonFailureClass =
+  | 'provider_failure'
+  | 'interrupted'
+  | 'agent_failure'
+  | 'harness_error';
+
+export interface SeasonSeedSet {
+  readonly seasonId: string;
+  readonly seeds: readonly string[];
+  readonly committedAtIso: string;
+  readonly fingerprint: string;
+}
+
+export interface SeasonModelAttempt {
+  readonly runId: string;
+  readonly seasonId: string;
+  readonly modelKey: string;
+  readonly seed: string;
+  readonly seedIndex: number;
+  readonly runNumber: number;
+  readonly status: SeasonAttemptStatus;
+  readonly failureClass?: SeasonFailureClass;
+  readonly archivePath?: string;
+  readonly replacementOfRunId?: string;
+  readonly replacedByRunId?: string;
+}
+
+export interface SeasonClosureSummary {
+  readonly completed: number;
+  readonly failed: number;
+  readonly replaced: number;
+  readonly archived: number;
+}
+
+/** Freezes a season seed set and produces its content fingerprint. */
+export function commitSeasonSeedSet(input: {
+  readonly seasonId: string;
+  readonly seeds: readonly string[];
+  readonly committedAtIso: string;
+}): SeasonSeedSet {
+  assertNonBlankText(input.seasonId, 'season ID');
+  assertNonBlankText(input.committedAtIso, 'commitment timestamp');
+  const seeds = validateSeedSet(input.seeds);
+  return {
+    seasonId: input.seasonId,
+    seeds,
+    committedAtIso: input.committedAtIso,
+    fingerprint: canonicalHash({ seasonId: input.seasonId, seeds }),
+  };
+}
+
+/** Expands every model over every committed seed in a stable, declared order. */
+export function planSeasonAttempts(input: {
+  readonly seasonId: string;
+  readonly seeds: readonly string[];
+  readonly modelKeys: readonly string[];
+  readonly runCount: number;
+}): readonly SeasonModelAttempt[] {
+  assertNonBlankText(input.seasonId, 'season ID');
+  const seeds = validateSeedSet(input.seeds);
+  const modelKeys = validateModelKeys(input.modelKeys);
+  if (
+    !Number.isSafeInteger(input.runCount) ||
+    input.runCount < 1 ||
+    input.runCount > 101
+  ) {
+    throw new RangeError('season run count must be an integer from 1 to 101');
+  }
+  const attempts: SeasonModelAttempt[] = [];
+  for (const modelKey of modelKeys) {
+    seeds.forEach((seed, seedIndex) => {
+      for (let runNumber = 1; runNumber <= input.runCount; runNumber += 1) {
+        attempts.push({
+          runId: `${input.seasonId}:${modelKey}:${seed}:${runNumber}`,
+          seasonId: input.seasonId,
+          modelKey,
+          seed,
+          seedIndex,
+          runNumber,
+          status: 'declared',
+        });
+      }
+    });
+  }
+  return attempts;
+}
+
+/** Confirms that runners cannot reseed or reroll a committed attempt set. */
+export function assertCommonSeasonSeedSet(
+  previousSeeds: readonly string[],
+  nextSeeds: readonly string[],
+): void {
+  if (
+    previousSeeds.length !== nextSeeds.length ||
+    previousSeeds.some((seed, index) => {
+      const next = nextSeeds[index];
+      return next === undefined || seed !== next;
+    })
+  ) {
+    throw new Error(
+      'Season attempts cannot reseed, reroll, or reorder a committed seed set.',
+    );
+  }
+}
+
+/** Starts one declared attempt; started, finished, and unknown attempts fail. */
+export function startSeasonAttempt(
+  attempts: readonly SeasonModelAttempt[],
+  runId: string,
+): readonly SeasonModelAttempt[] {
+  return updateAttempt(attempts, runId, (attempt) => {
+    if (attempt.status !== 'declared') {
+      throw new Error(
+        `Season attempt ${runId} cannot start from status ${attempt.status}.`,
+      );
+    }
+    return { ...attempt, status: 'started' };
+  });
+}
+
+/** Attaches an archive path without implying that the attempt was rerun. */
+export function archiveSeasonAttempt(
+  attempts: readonly SeasonModelAttempt[],
+  runId: string,
+  archivePath: string,
+): readonly SeasonModelAttempt[] {
+  assertNonBlankText(archivePath, 'archive path');
+  return updateAttempt(attempts, runId, (attempt) => {
+    if (
+      attempt.archivePath !== undefined &&
+      attempt.archivePath !== archivePath
+    ) {
+      throw new Error(`Season attempt ${runId} already has an archive.`);
+    }
+    return { ...attempt, archivePath };
+  });
+}
+
+/** Completes one started attempt after its archive path has been retained. */
+export function completeSeasonAttempt(
+  attempts: readonly SeasonModelAttempt[],
+  runId: string,
+  archivePath: string,
+): readonly SeasonModelAttempt[] {
+  assertNonBlankText(archivePath, 'archive path');
+  return updateAttempt(attempts, runId, (attempt) => {
+    if (attempt.status !== 'started') {
+      throw new Error(
+        `Season attempt ${runId} cannot complete from status ${attempt.status}.`,
+      );
+    }
+    if (attempt.failureClass !== undefined) {
+      throw new Error(`Season attempt ${runId} already recorded a failure.`);
+    }
+    if (
+      attempt.archivePath !== undefined &&
+      attempt.archivePath !== archivePath
+    ) {
+      throw new Error(`Season attempt ${runId} already has an archive.`);
+    }
+    return { ...attempt, status: 'completed', archivePath };
+  });
+}
+
+/** Records a stop-point failure; provider and model failures are never resumed. */
+export function failSeasonAttempt(
+  attempts: readonly SeasonModelAttempt[],
+  runId: string,
+  failureClass: SeasonFailureClass,
+  archivePath: string,
+): readonly SeasonModelAttempt[] {
+  assertNonBlankText(archivePath, 'archive path');
+  return updateAttempt(attempts, runId, (attempt) => {
+    if (attempt.status !== 'started') {
+      throw new Error(
+        `Season attempt ${runId} cannot fail from status ${attempt.status}.`,
+      );
+    }
+    if (
+      attempt.archivePath !== undefined &&
+      attempt.archivePath !== archivePath
+    ) {
+      throw new Error(`Season attempt ${runId} already has an archive.`);
+    }
+    return {
+      ...attempt,
+      status: 'failed',
+      failureClass,
+      archivePath,
+    };
+  });
+}
+
+/**
+ * Declares the same-seed replacement for one archived harness failure.
+ * Only harness errors are replaceable, and the original seed is preserved.
+ */
+export function replaceHarnessFailedAttempt(
+  attempts: readonly SeasonModelAttempt[],
+  failedRunId: string,
+  replacementRunId: string,
+): readonly SeasonModelAttempt[] {
+  assertNonBlankText(replacementRunId, 'replacement run ID');
+  let replacement: SeasonModelAttempt | undefined;
+  const updated = updateAttempt(attempts, failedRunId, (attempt) => {
+    if (
+      attempt.status !== 'failed' ||
+      attempt.failureClass !== 'harness_error'
+    ) {
+      throw new Error(
+        `Only an archived harness_error attempt can be replaced: ${failedRunId}.`,
+      );
+    }
+    if (attempt.archivePath === undefined) {
+      throw new Error(
+        `A harness failure cannot be replaced before its transcript is archived: ${failedRunId}.`,
+      );
+    }
+    if (attempt.replacedByRunId !== undefined) {
+      throw new Error(`Season attempt ${failedRunId} was already replaced.`);
+    }
+    if (
+      attempts.some(
+        (candidate) =>
+          candidate.runId === replacementRunId ||
+          candidate.replacementOfRunId === failedRunId,
+      )
+    ) {
+      throw new Error(
+        `Replacement run ${replacementRunId} already exists for ${failedRunId}.`,
+      );
+    }
+    return { ...attempt, replacedByRunId: replacementRunId };
+  });
+  for (const attempt of updated) {
+    if (attempt.runId === failedRunId) {
+      replacement = {
+        runId: replacementRunId,
+        seasonId: attempt.seasonId,
+        modelKey: attempt.modelKey,
+        seed: attempt.seed,
+        seedIndex: attempt.seedIndex,
+        runNumber: attempt.runNumber,
+        status: 'declared',
+        replacementOfRunId: failedRunId,
+      };
+    }
+  }
+  if (replacement === undefined) {
+    throw new Error(`Season attempt ${failedRunId} was not found.`);
+  }
+  return [...updated, replacement];
+}
+
+/** Validates season closure without permitting hidden reseeds or resumes. */
+export function assertSeasonCloseable(
+  attempts: readonly SeasonModelAttempt[],
+): SeasonClosureSummary {
+  const summary: {
+    completed: number;
+    failed: number;
+    replaced: number;
+    archived: number;
+  } = { completed: 0, failed: 0, replaced: 0, archived: 0 };
+  const byRunId = new Map(attempts.map((attempt) => [attempt.runId, attempt]));
+  for (const attempt of attempts) {
+    if (attempt.archivePath !== undefined) summary.archived += 1;
+    if (attempt.status === 'completed') {
+      if (attempt.archivePath === undefined) {
+        throw new Error(
+          `Season attempt ${attempt.runId} cannot close without an archive.`,
+        );
+      }
+      summary.completed += 1;
+    } else if (attempt.status === 'failed') {
+      if (
+        attempt.failureClass === undefined ||
+        attempt.archivePath === undefined
+      ) {
+        throw new Error(
+          `Season attempt ${attempt.runId} cannot close without a classified archived failure.`,
+        );
+      }
+      summary.failed += 1;
+      if (attempt.failureClass === 'harness_error') {
+        const replacementRunId = attempt.replacedByRunId;
+        const replacement =
+          replacementRunId === undefined
+            ? undefined
+            : byRunId.get(replacementRunId);
+        if (
+          replacement === undefined ||
+          replacement.modelKey !== attempt.modelKey ||
+          replacement.seed !== attempt.seed ||
+          replacement.replacementOfRunId !== attempt.runId ||
+          replacement.status === 'declared'
+        ) {
+          throw new Error(
+            `Harness failure ${attempt.runId} requires a started or finished same-seed replacement.`,
+          );
+        }
+        summary.replaced += 1;
+      }
+    } else {
+      throw new Error(
+        `Season attempt ${attempt.runId} cannot close from status ${attempt.status}.`,
+      );
+    }
+  }
+  return summary;
+}
+
+function updateAttempt(
+  attempts: readonly SeasonModelAttempt[],
+  runId: string,
+  update: (attempt: SeasonModelAttempt) => SeasonModelAttempt,
+): readonly SeasonModelAttempt[] {
+  assertNonBlankText(runId, 'run ID');
+  const index = attempts.findIndex((attempt) => attempt.runId === runId);
+  const attempt = attempts[index];
+  if (attempt === undefined || index < 0) {
+    throw new Error(`Season attempt ${runId} is not declared.`);
+  }
+  return attempts.map((candidate, candidateIndex) =>
+    candidateIndex === index ? update(candidate) : candidate,
+  );
+}
+
+function validateSeedSet(seeds: readonly string[]): string[] {
+  if (seeds.length === 0) {
+    throw new RangeError('a season requires at least one seed');
+  }
+  const unique = new Set<string>();
+  for (const seed of seeds) {
+    assertNonBlankText(seed, 'seed');
+    if (unique.has(seed)) {
+      throw new Error(`Season seed set contains duplicate seed ${seed}.`);
+    }
+    unique.add(seed);
+  }
+  return [...unique];
+}
+
+function validateModelKeys(modelKeys: readonly string[]): string[] {
+  if (modelKeys.length === 0) {
+    throw new RangeError('a season requires at least one model');
+  }
+  const unique = new Set<string>();
+  for (const modelKey of modelKeys) {
+    assertNonBlankText(modelKey, 'model key');
+    if (unique.has(modelKey)) {
+      throw new Error(`Season models contain duplicate key ${modelKey}.`);
+    }
+    unique.add(modelKey);
+  }
+  return [...unique];
+}
+
+function assertNonBlankText(value: string, label: string): void {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new RangeError(`${label} must be a non-empty string`);
+  }
+}

@@ -458,30 +458,6 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
-    order: 62,
-    tool: {
-      name: 'place_limit_order',
-      domain: 'markets',
-      action: 'place_limit',
-      phase: 'M/A/E',
-      description: 'Place a limit order.',
-      invoke: (state, args) => {
-        const input = asRecord(args);
-        const item = {
-          id: `LIMIT-${state.scheduled.length + 1}`,
-          dueDay: numberArg(input, 'expiresDay', state.clock.day),
-          kind: 'limit_order',
-          amountCents: numberArg(input, 'priceCents', 0),
-        };
-        return {
-          state: { ...state, scheduled: [...state.scheduled, item] },
-          code: 'OK',
-          data: item,
-        };
-      },
-    },
-  },
-  {
     order: 63,
     tool: {
       name: 'buy_futures',

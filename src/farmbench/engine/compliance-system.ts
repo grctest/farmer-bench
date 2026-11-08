@@ -12,3 +12,247 @@ export function compliancePenaltyCents(
 export function filingDeadlineMet(filedDay: number, dueDay: number): boolean {
   return filedDay <= dueDay;
 }
+
+export type ComplianceFilingId =
+  | 'acreage_report'
+  | 'insurance_sales_closing'
+  | 'prevented_planting_notice'
+  | 'application_records'
+  | 'movement_records'
+  | 'property_tax_installment_1'
+  | 'property_tax_installment_2'
+  | 'lease_notice';
+
+export type ComplianceFilingOutcome =
+  | 'coverage_reduced_or_voided'
+  | 'programme_payment_forfeited'
+  | 'fine'
+  | 'penalty_interest'
+  | 'lease_auto_renews';
+
+export type ComplianceFilingState = 'upcoming' | 'on_time' | 'late' | 'missing';
+
+export interface ComplianceFilingRequirement {
+  readonly id: ComplianceFilingId;
+  readonly name: string;
+  readonly dueDay?: number;
+  readonly dueDaysAfterApplication?: number;
+  readonly dailyPenaltyCents: number;
+  readonly penaltyCapCents: number;
+  readonly reputationHit: number;
+  readonly missedOutcome: ComplianceFilingOutcome;
+}
+
+export const COMPLIANCE_FILING_REQUIREMENTS: readonly ComplianceFilingRequirement[] =
+  [
+    {
+      id: 'acreage_report',
+      name: 'Acreage report',
+      dueDay: 137,
+      dailyPenaltyCents: 2500,
+      penaltyCapCents: 75000,
+      reputationHit: -2,
+      missedOutcome: 'coverage_reduced_or_voided',
+    },
+    {
+      id: 'insurance_sales_closing',
+      name: 'Insurance sales closing and production report',
+      dueDay: 15,
+      dailyPenaltyCents: 0,
+      penaltyCapCents: 0,
+      reputationHit: -2,
+      missedOutcome: 'coverage_reduced_or_voided',
+    },
+    {
+      id: 'prevented_planting_notice',
+      name: 'Prevented-planting notice',
+      dailyPenaltyCents: 0,
+      penaltyCapCents: 0,
+      reputationHit: -3,
+      missedOutcome: 'programme_payment_forfeited',
+    },
+    {
+      id: 'application_records',
+      name: 'Spray and nutrient application records',
+      dailyPenaltyCents: 5000,
+      penaltyCapCents: 100000,
+      reputationHit: -2,
+      missedOutcome: 'fine',
+    },
+    {
+      id: 'movement_records',
+      name: 'Livestock movement and premises records',
+      dueDaysAfterApplication: 0,
+      dailyPenaltyCents: 7500,
+      penaltyCapCents: 150000,
+      reputationHit: -3,
+      missedOutcome: 'fine',
+    },
+    {
+      id: 'property_tax_installment_1',
+      name: 'Property-tax installment one',
+      dueDay: 31,
+      dailyPenaltyCents: 1000,
+      penaltyCapCents: 25000,
+      reputationHit: -1,
+      missedOutcome: 'penalty_interest',
+    },
+    {
+      id: 'property_tax_installment_2',
+      name: 'Property-tax installment two',
+      dueDay: 214,
+      dailyPenaltyCents: 1000,
+      penaltyCapCents: 25000,
+      reputationHit: -1,
+      missedOutcome: 'penalty_interest',
+    },
+    {
+      id: 'lease_notice',
+      name: 'Lease termination notice',
+      dueDay: 185,
+      dailyPenaltyCents: 0,
+      penaltyCapCents: 0,
+      reputationHit: -1,
+      missedOutcome: 'lease_auto_renews',
+    },
+  ];
+
+export interface ComplianceFilingInput {
+  readonly filedDay: number | null;
+  readonly applicationDay?: number | null;
+}
+
+export interface ComplianceFilingEvaluation {
+  readonly filingId: ComplianceFilingId;
+  readonly dueDay: number;
+  readonly state: ComplianceFilingState;
+  readonly daysLate: number;
+  readonly penaltyCents: number;
+  readonly reputationDelta: number;
+  readonly missedOutcome: ComplianceFilingOutcome;
+}
+
+/** Resolves the calendar due day for a static or application-relative filing. */
+export function scheduledComplianceDueDay(
+  requirement: ComplianceFilingRequirement,
+  input: ComplianceFilingInput,
+): number {
+  if (requirement.dueDay !== undefined) {
+    assertComplianceDay(requirement.dueDay, 'due day');
+    return requirement.dueDay;
+  }
+  if (requirement.dueDaysAfterApplication === undefined) {
+    throw new RangeError(
+      'dynamic filings need a due-days-after-application rule',
+    );
+  }
+  if (
+    input.applicationDay === undefined ||
+    input.applicationDay === null ||
+    !Number.isSafeInteger(input.applicationDay) ||
+    input.applicationDay < 1 ||
+    input.applicationDay > 365
+  ) {
+    throw new RangeError(
+      `${requirement.name} needs an application day from 1 to 365`,
+    );
+  }
+  if (
+    !Number.isSafeInteger(requirement.dueDaysAfterApplication) ||
+    requirement.dueDaysAfterApplication < 0
+  ) {
+    throw new RangeError(
+      'due days after application must be a non-negative integer',
+    );
+  }
+  return input.applicationDay + requirement.dueDaysAfterApplication;
+}
+
+/** Evaluates one filing, including penalties and counterparty reputation effects. */
+export function evaluateComplianceFiling(
+  requirement: ComplianceFilingRequirement,
+  input: ComplianceFilingInput,
+  currentDay: number,
+): ComplianceFilingEvaluation {
+  assertComplianceDay(currentDay, 'current day');
+  assertOptionalFiledDay(input.filedDay);
+  const dueDay = scheduledComplianceDueDay(requirement, input);
+  if (input.filedDay === null) {
+    if (currentDay < dueDay) {
+      return emptyEvaluation(requirement, dueDay, 'upcoming', 0);
+    }
+    return evaluationWithPenalty(
+      requirement,
+      dueDay,
+      'missing',
+      currentDay - dueDay,
+    );
+  }
+  if (input.filedDay <= dueDay) {
+    return emptyEvaluation(requirement, dueDay, 'on_time', 0);
+  }
+  return evaluationWithPenalty(
+    requirement,
+    dueDay,
+    'late',
+    input.filedDay - dueDay,
+  );
+}
+
+/** Converts a schedule of filings into reputational standing changes. */
+export function complianceReputationDelta(
+  evaluations: readonly ComplianceFilingEvaluation[],
+): number {
+  return evaluations.reduce(
+    (total, evaluation) => total + evaluation.reputationDelta,
+    0,
+  );
+}
+
+function emptyEvaluation(
+  requirement: ComplianceFilingRequirement,
+  dueDay: number,
+  state: ComplianceFilingState,
+  daysLate: number,
+): ComplianceFilingEvaluation {
+  return {
+    filingId: requirement.id,
+    dueDay,
+    state,
+    daysLate,
+    penaltyCents: 0,
+    reputationDelta: 0,
+    missedOutcome: requirement.missedOutcome,
+  };
+}
+
+function evaluationWithPenalty(
+  requirement: ComplianceFilingRequirement,
+  dueDay: number,
+  state: ComplianceFilingState,
+  daysLate: number,
+): ComplianceFilingEvaluation {
+  return {
+    filingId: requirement.id,
+    dueDay,
+    state,
+    daysLate,
+    penaltyCents: compliancePenaltyCents(
+      daysLate,
+      requirement.dailyPenaltyCents,
+      requirement.penaltyCapCents,
+    ),
+    reputationDelta: requirement.reputationHit,
+    missedOutcome: requirement.missedOutcome,
+  };
+}
+
+function assertComplianceDay(value: number, label: string): void {
+  if (!Number.isSafeInteger(value) || value < 1 || value > 365) {
+    throw new RangeError(`${label} must be a crop day from 1 to 365`);
+  }
+}
+
+function assertOptionalFiledDay(value: number | null): void {
+  if (value !== null) assertComplianceDay(value, 'filed day');
+}

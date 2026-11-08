@@ -1,11 +1,18 @@
 [
   {
     "name": "create_lease",
+    "description": "Create a lease agreement.",
+    "domain": "leases",
+    "action": "create",
+    "phase": "M/A/E",
     "inputSchema": {
+      "title": "create_leaseInput",
+      "description": "Create a lease agreement.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
+      "title": "create_leaseOutput",
       "type": "object",
       "properties": {
         "ok": {

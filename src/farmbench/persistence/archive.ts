@@ -170,6 +170,23 @@ export async function exportRunBundle(
   return archive;
 }
 
+/** Verifies a portable bundle from saved checksums without extracting it. */
+export async function verifyRunBundle(bundlePath: string): Promise<RunArchive> {
+  const bundle = await readFile(resolve(bundlePath));
+  const tar = new Bun.Archive(bundle);
+  const files = await tar.files();
+  const manifestFile = files.get(ARCHIVE_FILENAME);
+  if (manifestFile === undefined) {
+    throw new Error('Run bundle does not contain archive.json.');
+  }
+  const parsed: unknown = JSON.parse(await manifestFile.text());
+  if (!isRunArchive(parsed) || !hasValidRootHash(parsed)) {
+    throw new Error('Run bundle contains an invalid archive manifest.');
+  }
+  await verifyBundledFiles(files, parsed);
+  return parsed;
+}
+
 /** Imports a bundle into a new directory only after validating all saved checksums. */
 export async function importRunBundle(
   bundlePath: string,
