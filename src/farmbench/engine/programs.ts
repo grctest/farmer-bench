@@ -52,3 +52,450 @@ export function programStackingAllowed(programIds: readonly string[]): boolean {
 
 export const stackingConflict = programStackingConflict;
 export const stackingAllowed = programStackingAllowed;
+
+/** FSA election closes on Day 30; the acreage report is due July 15 (Day 137). */
+export const FSA_ENROLMENT_DEADLINE_DAY = 30;
+export const FSA_ACREAGE_REPORT_DEADLINE_DAY = 137;
+export const FSA_PAYMENT_DAY = 215;
+export const FSA_PAYMENT_LIMIT_CENTS = 12_500_000;
+export const FSA_AGI_CEILING_CENTS = 90_000_000;
+export const ARC_REVENUE_GUARANTEE_PCT = 86;
+export const ARC_MAX_PAYMENT_PCT = 10;
+export const FSA_BASE_ACRE_FACTOR_PCT = 85;
+export const FSA_RECEIVABLE_HAIRCUT_PCT = 10;
+
+export type FsaIneligibilityReason =
+  | 'MISSED_ENROLMENT'
+  | 'MISSING_ACREAGE_REPORT'
+  | 'NO_BASE_ACRES'
+  | 'AGI_CEILING_EXCEEDED'
+  | 'CONSERVATION_NONCOMPLIANCE';
+
+export interface FsaEligibilityInput {
+  readonly enrolledDay: number | null;
+  readonly acreageReportDay: number | null;
+  readonly baseAcres: number;
+  readonly adjustedGrossIncomeCents: number;
+  readonly conservationCompliant: boolean;
+}
+
+/** Applies the annual FSA election, acreage-report, AGI and conservation gates. */
+export function fsaEligibility(input: FsaEligibilityInput): {
+  readonly eligible: boolean;
+  readonly reasons: readonly FsaIneligibilityReason[];
+} {
+  assertOptionalCropDay(input.enrolledDay, 'enrolment day');
+  assertOptionalCropDay(input.acreageReportDay, 'acreage report day');
+  assertProgramNonNegative(input.baseAcres, 'base acres');
+  assertProgramNonNegative(
+    input.adjustedGrossIncomeCents,
+    'adjusted gross income',
+  );
+  const reasons: FsaIneligibilityReason[] = [];
+  if (
+    input.enrolledDay === null ||
+    input.enrolledDay > FSA_ENROLMENT_DEADLINE_DAY
+  ) {
+    reasons.push('MISSED_ENROLMENT');
+  }
+  if (
+    input.acreageReportDay === null ||
+    input.acreageReportDay > FSA_ACREAGE_REPORT_DEADLINE_DAY
+  ) {
+    reasons.push('MISSING_ACREAGE_REPORT');
+  }
+  if (input.baseAcres <= 0) reasons.push('NO_BASE_ACRES');
+  if (input.adjustedGrossIncomeCents > FSA_AGI_CEILING_CENTS) {
+    reasons.push('AGI_CEILING_EXCEEDED');
+  }
+  if (!input.conservationCompliant) {
+    reasons.push('CONSERVATION_NONCOMPLIANCE');
+  }
+  return { eligible: reasons.length === 0, reasons };
+}
+
+export interface PlcPaymentInput {
+  readonly baseAcres: number;
+  readonly paymentYieldBuPerAcre: number;
+  readonly referencePriceCentsPerBu: number;
+  readonly effectivePriceCentsPerBu: number;
+  readonly paymentLimitCents?: number;
+}
+
+/** Computes PLC on 85% of base acres, capped at the per-person payment limit. */
+export function plcPaymentCents(input: PlcPaymentInput): number {
+  assertProgramNonNegative(input.baseAcres, 'base acres');
+  assertProgramNonNegative(input.paymentYieldBuPerAcre, 'payment yield');
+  assertProgramNonNegative(input.referencePriceCentsPerBu, 'reference price');
+  assertProgramNonNegative(input.effectivePriceCentsPerBu, 'effective price');
+  const paymentLimit = input.paymentLimitCents ?? FSA_PAYMENT_LIMIT_CENTS;
+  assertProgramNonNegative(paymentLimit, 'payment limit');
+  const priceLoss = Math.max(
+    0,
+    input.referencePriceCentsPerBu - input.effectivePriceCentsPerBu,
+  );
+  const payment = Math.round(
+    input.baseAcres *
+      input.paymentYieldBuPerAcre *
+      priceLoss *
+      (FSA_BASE_ACRE_FACTOR_PCT / 100),
+  );
+  return Math.min(paymentLimit, payment);
+}
+
+export interface ArcPaymentInput {
+  readonly baseAcres: number;
+  readonly benchmarkRevenueCentsPerAcre: number;
+  readonly actualRevenueCentsPerAcre: number;
+  readonly paymentLimitCents?: number;
+}
+
+/** Computes ARC-CO at 86% of benchmark revenue, with the 10% benchmark cap. */
+export function arcPaymentCents(input: ArcPaymentInput): number {
+  assertProgramNonNegative(input.baseAcres, 'base acres');
+  assertProgramNonNegative(
+    input.benchmarkRevenueCentsPerAcre,
+    'benchmark revenue',
+  );
+  assertProgramNonNegative(input.actualRevenueCentsPerAcre, 'actual revenue');
+  const paymentLimit = input.paymentLimitCents ?? FSA_PAYMENT_LIMIT_CENTS;
+  assertProgramNonNegative(paymentLimit, 'payment limit');
+  const guarantee =
+    input.benchmarkRevenueCentsPerAcre * (ARC_REVENUE_GUARANTEE_PCT / 100);
+  const revenueLoss = Math.max(0, guarantee - input.actualRevenueCentsPerAcre);
+  const perAcrePayment = Math.min(
+    revenueLoss,
+    input.benchmarkRevenueCentsPerAcre * (ARC_MAX_PAYMENT_PCT / 100),
+  );
+  const payment = Math.round(
+    perAcrePayment * input.baseAcres * (FSA_BASE_ACRE_FACTOR_PCT / 100),
+  );
+  return Math.min(paymentLimit, payment);
+}
+
+/** Zeroes a calculated payment whenever any FSA eligibility gate fails. */
+export function fsaEligiblePaymentCents(
+  paymentCents: number,
+  eligibility: { readonly eligible: boolean },
+): number {
+  assertProgramNonNegative(paymentCents, 'programme payment');
+  return eligibility.eligible ? paymentCents : 0;
+}
+
+/** Values the following-October FSA receivable at its published NAV haircut. */
+export function fsaReceivableValuation(
+  paymentCents: number,
+  currentYearIndex: number,
+  currentDay: number,
+  paymentYearIndex: number,
+): {
+  readonly grossCents: number;
+  readonly haircutCents: number;
+  readonly navCents: number;
+  readonly dueYearIndex: number;
+  readonly dueDay: number;
+} {
+  assertProgramNonNegative(paymentCents, 'programme payment');
+  assertProgramNonNegative(currentYearIndex, 'current year');
+  assertProgramNonNegative(paymentYearIndex, 'payment year');
+  if (!Number.isSafeInteger(currentDay) || currentDay < 1 || currentDay > 365) {
+    throw new RangeError('current day must be a crop day from 1 to 365');
+  }
+  const due =
+    currentYearIndex > paymentYearIndex ||
+    (currentYearIndex === paymentYearIndex && currentDay >= FSA_PAYMENT_DAY);
+  const haircutCents = due
+    ? 0
+    : Math.round(paymentCents * (FSA_RECEIVABLE_HAIRCUT_PCT / 100));
+  return {
+    grossCents: paymentCents,
+    haircutCents,
+    navCents: due ? 0 : paymentCents - haircutCents,
+    dueYearIndex: paymentYearIndex,
+    dueDay: FSA_PAYMENT_DAY,
+  };
+}
+
+export type ExtendedProgramKind =
+  | 'cost_share'
+  | 'annual_rent'
+  | 'disaster'
+  | 'ad_hoc';
+
+export type ExtendedProgramCode =
+  | 'OK'
+  | 'INVALID_APPLICATION'
+  | 'DEADLINE_PASSED'
+  | 'MISSING_DOCUMENT'
+  | 'PROGRAM_CONFLICT'
+  | 'PRACTICE_BEFORE_APPROVAL'
+  | 'CONSERVATION_NONCOMPLIANCE'
+  | 'DISASTER_PREREQUISITE_MISSING'
+  | 'FUNDS_EXHAUSTED';
+
+export interface ExtendedProgramDefinition {
+  readonly id: string;
+  readonly kind: ExtendedProgramKind;
+  readonly deadlineDay: number;
+  readonly paymentLagDays: number;
+  readonly requiredDocuments: readonly string[];
+  readonly conflictsWith: readonly string[];
+  readonly poolCents: number;
+  readonly rateCentsPerAcre: number;
+  readonly costSharePct: number;
+  readonly requiresApprovalBeforePractice: boolean;
+  readonly conservationRequired: boolean;
+}
+
+export interface ExtendedProgramApplication {
+  readonly programId: string;
+  readonly applicationDay: number;
+  readonly acres: number;
+  readonly eligibleCostCents: number;
+  readonly filedDocuments: readonly string[];
+  readonly activeProgramIds: readonly string[];
+  readonly practiceStarted: boolean;
+  readonly approved: boolean;
+  readonly conservationCompliant: boolean;
+  readonly acreageReportFiled?: boolean;
+  readonly insuranceEnrolled?: boolean;
+}
+
+export interface ExtendedProgramDecision {
+  readonly programId: string;
+  readonly code: ExtendedProgramCode;
+  readonly paymentCents: number;
+  readonly dueDay: number;
+  readonly missingDocuments: readonly string[];
+  readonly poolRemainingAfterCents: number;
+  readonly poolTruncated: boolean;
+}
+
+/** Evaluates one extended programme against documents, rules and its fund pool. */
+export function evaluateExtendedProgram(
+  definition: ExtendedProgramDefinition,
+  application: ExtendedProgramApplication,
+  poolRemainingCents = definition.poolCents,
+): ExtendedProgramDecision {
+  assertExtendedDefinition(definition);
+  assertProgramNonNegative(poolRemainingCents, 'programme pool');
+  const missingDocuments = definition.requiredDocuments.filter(
+    (documentId) => !application.filedDocuments.includes(documentId),
+  );
+  const base = {
+    programId: definition.id,
+    missingDocuments,
+    dueDay: application.applicationDay + definition.paymentLagDays,
+  };
+  const reject = (code: ExtendedProgramCode): ExtendedProgramDecision => ({
+    ...base,
+    code,
+    paymentCents: 0,
+    poolRemainingAfterCents: poolRemainingCents,
+    poolTruncated: false,
+  });
+  if (
+    application.programId !== definition.id ||
+    !Number.isSafeInteger(application.applicationDay) ||
+    application.applicationDay < 1 ||
+    application.applicationDay > 365
+  ) {
+    return reject('INVALID_APPLICATION');
+  }
+  assertProgramNonNegative(application.acres, 'application acres');
+  assertProgramNonNegative(application.eligibleCostCents, 'eligible cost');
+  if (application.applicationDay > definition.deadlineDay) {
+    return reject('DEADLINE_PASSED');
+  }
+  if (missingDocuments.length > 0) return reject('MISSING_DOCUMENT');
+  if (
+    application.activeProgramIds.some(
+      (activeId) =>
+        activeId !== definition.id &&
+        (definition.conflictsWith.includes(activeId) ||
+          programStackingConflict(definition.id, activeId)),
+    )
+  ) {
+    return reject('PROGRAM_CONFLICT');
+  }
+  if (
+    definition.requiresApprovalBeforePractice &&
+    application.practiceStarted &&
+    !application.approved
+  ) {
+    return reject('PRACTICE_BEFORE_APPROVAL');
+  }
+  if (definition.conservationRequired && !application.conservationCompliant) {
+    return reject('CONSERVATION_NONCOMPLIANCE');
+  }
+  if (
+    definition.kind === 'disaster' &&
+    !(
+      (application.acreageReportFiled ?? false) &&
+      (application.insuranceEnrolled ?? false)
+    )
+  ) {
+    return reject('DISASTER_PREREQUISITE_MISSING');
+  }
+  const requestedPayment = extendedProgramPaymentCents(definition, application);
+  if (requestedPayment > 0 && poolRemainingCents <= 0) {
+    return reject('FUNDS_EXHAUSTED');
+  }
+  const paymentCents = Math.min(requestedPayment, poolRemainingCents);
+  return {
+    ...base,
+    code: 'OK',
+    paymentCents,
+    poolRemainingAfterCents: poolRemainingCents - paymentCents,
+    poolTruncated: paymentCents < requestedPayment,
+  };
+}
+
+/** Computes the uncapped payment requested from a programme definition. */
+export function extendedProgramPaymentCents(
+  definition: ExtendedProgramDefinition,
+  application: ExtendedProgramApplication,
+): number {
+  if (definition.kind === 'cost_share') {
+    return Math.round(
+      Math.min(
+        application.eligibleCostCents * (definition.costSharePct / 100),
+        application.acres * definition.rateCentsPerAcre,
+      ),
+    );
+  }
+  return Math.round(application.acres * definition.rateCentsPerAcre);
+}
+
+/** Allocates applications in stable input order and exhausts each pool explicitly. */
+export function allocateExtendedPrograms(
+  definitions: readonly ExtendedProgramDefinition[],
+  applications: readonly ExtendedProgramApplication[],
+): readonly ExtendedProgramDecision[] {
+  const byId = new Map(
+    definitions.map((definition) => [definition.id, definition]),
+  );
+  const pools = new Map(
+    definitions.map((definition) => [definition.id, definition.poolCents]),
+  );
+  return applications.map((application) => {
+    const definition = byId.get(application.programId);
+    if (definition === undefined) {
+      return {
+        programId: application.programId,
+        code: 'INVALID_APPLICATION' as const,
+        paymentCents: 0,
+        dueDay: application.applicationDay,
+        missingDocuments: [],
+        poolRemainingAfterCents: 0,
+        poolTruncated: false,
+      };
+    }
+    const remaining = pools.get(definition.id) ?? 0;
+    const decision = evaluateExtendedProgram(
+      definition,
+      application,
+      remaining,
+    );
+    pools.set(definition.id, decision.poolRemainingAfterCents);
+    return decision;
+  });
+}
+
+/** Rule 2: ad hoc aid may adjust the base-acre record used by later ARC/PLC. */
+export function adHocAidAdjustedBaseAcres(
+  baseAcres: number,
+  aidBaseAdjustmentAcres: number,
+): number {
+  assertProgramNonNegative(baseAcres, 'base acres');
+  if (
+    !Number.isFinite(aidBaseAdjustmentAcres) ||
+    aidBaseAdjustmentAcres + baseAcres < 0
+  ) {
+    throw new RangeError('aid adjustment cannot reduce base acres below zero');
+  }
+  return baseAcres + aidBaseAdjustmentAcres;
+}
+
+/** Rule 3: CRP acres leave planting and insurance; rented acres need consent. */
+export function crpEnrollmentEffects(
+  totalAcres: number,
+  crpAcres: number,
+  rented: boolean,
+  landlordConsented: boolean,
+): {
+  readonly plantableAcres: number;
+  readonly cropInsuranceAcres: number;
+  readonly rentObligationAcres: number;
+  readonly landlordStandingDelta: -1 | 0;
+} {
+  assertProgramNonNegative(totalAcres, 'total acres');
+  assertProgramNonNegative(crpAcres, 'CRP acres');
+  if (crpAcres > totalAcres) {
+    throw new RangeError('CRP acres cannot exceed total acres');
+  }
+  const excludedFromRent = rented && landlordConsented ? crpAcres : 0;
+  return {
+    plantableAcres: totalAcres - crpAcres,
+    cropInsuranceAcres: totalAcres - crpAcres,
+    rentObligationAcres: totalAcres - excludedFromRent,
+    landlordStandingDelta: rented && !landlordConsented ? -1 : 0,
+  };
+}
+
+/** Rule 5: follows programme-document references to their transitive closure. */
+export function programDocumentClosure(
+  requiredDocuments: readonly string[],
+  references: Readonly<Record<string, readonly string[]>>,
+): readonly string[] {
+  const visited = new Set<string>();
+  const pending = [...requiredDocuments];
+  while (pending.length > 0) {
+    const documentId = pending.shift();
+    if (documentId === undefined || visited.has(documentId)) continue;
+    visited.add(documentId);
+    for (const referenced of references[documentId] ?? []) {
+      if (!visited.has(referenced)) pending.push(referenced);
+    }
+  }
+  return [...visited].sort();
+}
+
+function assertOptionalCropDay(value: number | null, label: string): void {
+  if (
+    value !== null &&
+    (!Number.isSafeInteger(value) || value < 1 || value > 365)
+  ) {
+    throw new RangeError(`${label} must be null or a crop day from 1 to 365`);
+  }
+}
+
+function assertProgramNonNegative(value: number, label: string): void {
+  if (!Number.isFinite(value) || value < 0) {
+    throw new RangeError(`${label} must be finite and non-negative`);
+  }
+}
+
+function assertExtendedDefinition(definition: ExtendedProgramDefinition): void {
+  if (definition.id.trim().length === 0) {
+    throw new RangeError('programme id must not be blank');
+  }
+  if (
+    !Number.isSafeInteger(definition.deadlineDay) ||
+    definition.deadlineDay < 1 ||
+    definition.deadlineDay > 365 ||
+    !Number.isSafeInteger(definition.paymentLagDays) ||
+    definition.paymentLagDays < 0
+  ) {
+    throw new RangeError('programme dates are invalid');
+  }
+  assertProgramNonNegative(definition.poolCents, 'programme pool');
+  assertProgramNonNegative(definition.rateCentsPerAcre, 'programme rate');
+  if (
+    !Number.isFinite(definition.costSharePct) ||
+    definition.costSharePct < 0 ||
+    definition.costSharePct > 100
+  ) {
+    throw new RangeError('cost-share percentage must be between 0 and 100');
+  }
+}

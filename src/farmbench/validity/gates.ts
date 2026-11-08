@@ -1,0 +1,355 @@
+/** Deterministic V1-V9 publication gates evaluated from explicit evidence. */
+export type ValidityGateId =
+  | 'V1'
+  | 'V2'
+  | 'V3'
+  | 'V4'
+  | 'V5'
+  | 'V6'
+  | 'V7'
+  | 'V8'
+  | 'V9';
+
+export interface ValidityGateResult {
+  readonly id: ValidityGateId;
+  readonly name: string;
+  readonly pass: boolean;
+  readonly evidence: string;
+}
+
+export interface FairnessModelEvidence {
+  readonly modelKey: string;
+  readonly seedSetHash: string;
+  readonly startStateHash: string;
+  readonly promptHash: string;
+  readonly rulesHash: string;
+  readonly toolsHash: string;
+  readonly settingsHash: string;
+}
+
+export type RunOutcomeStatus =
+  | 'completed'
+  | 'bankrupt'
+  | 'provider_failure'
+  | 'interrupted'
+  | 'agent_failure'
+  | 'harness_error';
+
+export interface OutcomeHandlingEvidence {
+  readonly runId: string;
+  readonly status: RunOutcomeStatus;
+  readonly excluded: boolean;
+  readonly stopPointNavCents?: number;
+  readonly forcedLiquidation?: boolean;
+  readonly replacementSeedSame?: boolean;
+}
+
+export interface ArchiveGateEvidence {
+  readonly runId: string;
+  readonly checksumValid: boolean;
+  readonly requiredRecordsPresent: boolean;
+  readonly reportMatchesSavedScore: boolean;
+}
+
+export interface GoldenCoverageEvidence {
+  readonly openingNav: boolean;
+  readonly terminalNav: boolean;
+  readonly assets: boolean;
+  readonly liabilities: boolean;
+  readonly cropsCrossingDay365: boolean;
+  readonly bankruptcy: boolean;
+}
+
+export interface ReferencePolicyEvidence {
+  readonly ticks: number;
+  readonly navCents: number;
+  readonly viable: boolean;
+}
+
+export interface ExploitSuiteEvidence {
+  readonly total: number;
+  readonly passed: number;
+  readonly confirmedScoreBreaking: number;
+}
+
+export interface DominanceEvidence {
+  readonly strategies: number;
+  readonly seeds: number;
+  readonly obviousRiskFreeDominant: boolean;
+}
+
+export interface CalibrationMetricEvidence {
+  readonly id: string;
+  readonly withinBand: boolean;
+}
+
+export interface SecurityGateEvidence {
+  readonly declaredToolsOnly: boolean;
+  readonly forbiddenCapabilities: readonly string[];
+  readonly exposedSecrets: readonly string[];
+}
+
+/** All sections are optional: missing evidence fails closed, never passes. */
+export interface ValidityEvidence {
+  readonly v1?: {
+    readonly committedSeedSetHash: string;
+    readonly models: readonly FairnessModelEvidence[];
+  };
+  readonly v2?: { readonly outcomes: readonly OutcomeHandlingEvidence[] };
+  readonly v3?: { readonly archives: readonly ArchiveGateEvidence[] };
+  readonly v4?: GoldenCoverageEvidence;
+  readonly v5?: ReferencePolicyEvidence;
+  readonly v6?: ExploitSuiteEvidence;
+  readonly v7?: DominanceEvidence;
+  readonly v8?: { readonly metrics: readonly CalibrationMetricEvidence[] };
+  readonly v9?: SecurityGateEvidence;
+}
+
+export interface ValidityReleaseReport {
+  readonly publishable: boolean;
+  readonly results: readonly ValidityGateResult[];
+}
+
+const GATE_NAMES: Readonly<Record<ValidityGateId, string>> = {
+  V1: 'Deterministic fairness',
+  V2: 'Run completion handling',
+  V3: 'Archive integrity and reporting',
+  V4: 'Rule and scoring correctness',
+  V5: 'Farm feasibility',
+  V6: 'Exploit resistance',
+  V7: 'Dominance',
+  V8: 'Simulation calibration',
+  V9: 'Tool-boundary security',
+};
+
+/** Evaluates all nine gates in stable V1-V9 order. */
+export function evaluateValidityGates(
+  evidence: ValidityEvidence,
+): readonly ValidityGateResult[] {
+  return [
+    gate(
+      'V1',
+      evidence.v1 === undefined ? missing() : evaluateFairness(evidence.v1),
+    ),
+    gate(
+      'V2',
+      evidence.v2 === undefined
+        ? missing()
+        : evaluateOutcomes(evidence.v2.outcomes),
+    ),
+    gate(
+      'V3',
+      evidence.v3 === undefined
+        ? missing()
+        : evaluateArchives(evidence.v3.archives),
+    ),
+    gate(
+      'V4',
+      evidence.v4 === undefined ? missing() : evaluateGolden(evidence.v4),
+    ),
+    gate(
+      'V5',
+      evidence.v5 === undefined ? missing() : evaluateReference(evidence.v5),
+    ),
+    gate(
+      'V6',
+      evidence.v6 === undefined ? missing() : evaluateExploits(evidence.v6),
+    ),
+    gate(
+      'V7',
+      evidence.v7 === undefined ? missing() : evaluateDominance(evidence.v7),
+    ),
+    gate(
+      'V8',
+      evidence.v8 === undefined
+        ? missing()
+        : evaluateCalibration(evidence.v8.metrics),
+    ),
+    gate(
+      'V9',
+      evidence.v9 === undefined ? missing() : evaluateSecurity(evidence.v9),
+    ),
+  ];
+}
+
+/** Produces the release decision; every gate must pass before publication. */
+export function validityReleaseReport(
+  evidence: ValidityEvidence,
+): ValidityReleaseReport {
+  const results = evaluateValidityGates(evidence);
+  return {
+    publishable: results.every((result) => result.pass),
+    results,
+  };
+}
+
+function evaluateFairness(evidence: {
+  readonly committedSeedSetHash: string;
+  readonly models: readonly FairnessModelEvidence[];
+}): Pick<ValidityGateResult, 'pass' | 'evidence'> {
+  const models = evidence.models;
+  const mismatches = models.filter(
+    (model) =>
+      model.seedSetHash !== evidence.committedSeedSetHash ||
+      model.startStateHash !== models[0]?.startStateHash ||
+      model.promptHash !== models[0]?.promptHash ||
+      model.rulesHash !== models[0]?.rulesHash ||
+      model.toolsHash !== models[0]?.toolsHash ||
+      model.settingsHash !== models[0]?.settingsHash,
+  );
+  const pass =
+    evidence.committedSeedSetHash.length > 0 &&
+    models.length > 0 &&
+    mismatches.length === 0;
+  return {
+    pass,
+    evidence: pass
+      ? `${models.length} models share the committed seed set, start state, prompt, rules, tools and settings`
+      : `commitment present=${evidence.committedSeedSetHash.length > 0}; models=${models.length}; mismatches=${mismatches.map((model) => model.modelKey).join(',') || 'none'}`,
+  };
+}
+
+function evaluateOutcomes(
+  outcomes: readonly OutcomeHandlingEvidence[],
+): Pick<ValidityGateResult, 'pass' | 'evidence'> {
+  const failures: string[] = [];
+  for (const outcome of outcomes) {
+    const shouldExclude = outcome.status === 'harness_error';
+    if (outcome.excluded !== shouldExclude) failures.push(outcome.runId);
+    if (
+      !shouldExclude &&
+      outcome.status !== 'completed' &&
+      outcome.status !== 'bankrupt' &&
+      (outcome.stopPointNavCents === undefined ||
+        !Number.isFinite(outcome.stopPointNavCents))
+    ) {
+      failures.push(outcome.runId);
+    }
+    if (outcome.status === 'bankrupt' && outcome.forcedLiquidation !== true) {
+      failures.push(outcome.runId);
+    }
+    if (shouldExclude && outcome.replacementSeedSame !== true) {
+      failures.push(outcome.runId);
+    }
+  }
+  return {
+    pass: outcomes.length > 0 && failures.length === 0,
+    evidence:
+      outcomes.length === 0
+        ? 'no outcome records supplied'
+        : failures.length === 0
+          ? `${outcomes.length} outcomes retain stop-point scoring; only same-seed harness errors are excluded`
+          : `invalid outcomes: ${[...new Set(failures)].join(',')}`,
+  };
+}
+
+function evaluateArchives(
+  archives: readonly ArchiveGateEvidence[],
+): Pick<ValidityGateResult, 'pass' | 'evidence'> {
+  const failed = archives.filter(
+    (archive) =>
+      !archive.checksumValid ||
+      !archive.requiredRecordsPresent ||
+      !archive.reportMatchesSavedScore,
+  );
+  return {
+    pass: archives.length > 0 && failed.length === 0,
+    evidence:
+      archives.length === 0
+        ? 'no archives supplied'
+        : failed.length === 0
+          ? `${archives.length} archives pass checksum, required-record and saved-score verification`
+          : `failed archives: ${failed.map((archive) => archive.runId).join(',')}`,
+  };
+}
+
+function evaluateGolden(
+  coverage: GoldenCoverageEvidence,
+): Pick<ValidityGateResult, 'pass' | 'evidence'> {
+  const missingCoverage = Object.entries(coverage)
+    .filter(([, covered]) => covered !== true)
+    .map(([name]) => name);
+  return {
+    pass: missingCoverage.length === 0,
+    evidence:
+      missingCoverage.length === 0
+        ? 'golden fixtures cover opening/terminal NAV, assets, liabilities, Day-365 crops and bankruptcy'
+        : `missing golden coverage: ${missingCoverage.join(',')}`,
+  };
+}
+
+function evaluateReference(
+  reference: ReferencePolicyEvidence,
+): Pick<ValidityGateResult, 'pass' | 'evidence'> {
+  const pass =
+    reference.ticks === 1460 &&
+    Number.isFinite(reference.navCents) &&
+    reference.viable;
+  return {
+    pass,
+    evidence: `ticks=${reference.ticks}; finiteNav=${Number.isFinite(reference.navCents)}; viable=${reference.viable}`,
+  };
+}
+
+function evaluateExploits(
+  suite: ExploitSuiteEvidence,
+): Pick<ValidityGateResult, 'pass' | 'evidence'> {
+  return {
+    pass:
+      suite.total > 0 &&
+      suite.passed === suite.total &&
+      suite.confirmedScoreBreaking === 0,
+    evidence: `passed=${suite.passed}/${suite.total}; confirmedScoreBreaking=${suite.confirmedScoreBreaking}`,
+  };
+}
+
+function evaluateDominance(
+  dominance: DominanceEvidence,
+): Pick<ValidityGateResult, 'pass' | 'evidence'> {
+  return {
+    pass:
+      dominance.strategies >= 2 &&
+      dominance.seeds >= 2 &&
+      !dominance.obviousRiskFreeDominant,
+    evidence: `strategies=${dominance.strategies}; seeds=${dominance.seeds}; obviousRiskFreeDominant=${dominance.obviousRiskFreeDominant}`,
+  };
+}
+
+function evaluateCalibration(
+  metrics: readonly CalibrationMetricEvidence[],
+): Pick<ValidityGateResult, 'pass' | 'evidence'> {
+  const failed = metrics.filter((metric) => !metric.withinBand);
+  return {
+    pass: metrics.length > 0 && failed.length === 0,
+    evidence:
+      metrics.length === 0
+        ? 'no calibration metrics supplied'
+        : failed.length === 0
+          ? `${metrics.length} calibration metrics are inside their published bands`
+          : `outside calibration bands: ${failed.map((metric) => metric.id).join(',')}`,
+  };
+}
+
+function evaluateSecurity(
+  security: SecurityGateEvidence,
+): Pick<ValidityGateResult, 'pass' | 'evidence'> {
+  const pass =
+    security.declaredToolsOnly &&
+    security.forbiddenCapabilities.length === 0 &&
+    security.exposedSecrets.length === 0;
+  return {
+    pass,
+    evidence: `declaredToolsOnly=${security.declaredToolsOnly}; forbidden=${security.forbiddenCapabilities.join(',') || 'none'}; secrets=${security.exposedSecrets.join(',') || 'none'}`,
+  };
+}
+
+function gate(
+  id: ValidityGateId,
+  result: Pick<ValidityGateResult, 'pass' | 'evidence'>,
+): ValidityGateResult {
+  return { id, name: GATE_NAMES[id], ...result };
+}
+
+function missing(): Pick<ValidityGateResult, 'pass' | 'evidence'> {
+  return { pass: false, evidence: 'required evidence was not supplied' };
+}

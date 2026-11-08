@@ -28,7 +28,8 @@
     "realities:matrix": "bun run scripts/realities_matrix.ts",
     "realities:check": "bun run scripts/realities_matrix.ts --check",
     "run-smoke": "bun run farmbench smoke --seed 1",
-    "security": "bun run scripts/check-security.ts"
+    "security": "bun run scripts/check-security.ts",
+    "validity:gates": "bun run scripts/validity-gates.ts"
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",

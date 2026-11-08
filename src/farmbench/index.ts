@@ -739,11 +739,46 @@ export {
   progressAcres,
   wearHours,
 } from './engine/physics.ts';
+export type {
+  ArcPaymentInput,
+  ExtendedProgramApplication,
+  ExtendedProgramCode,
+  ExtendedProgramDecision,
+  ExtendedProgramDefinition,
+  ExtendedProgramKind,
+  FsaEligibilityInput,
+  FsaIneligibilityReason,
+  PlcPaymentInput,
+} from './engine/programs.ts';
 export {
+  ARC_MAX_PAYMENT_PCT,
+  ARC_REVENUE_GUARANTEE_PCT,
+  adHocAidAdjustedBaseAcres,
+  allocateExtendedPrograms,
+  arcPaymentCents,
+  crpEnrollmentEffects,
+  evaluateExtendedProgram,
+  extendedProgramPaymentCents,
+  FSA_ACREAGE_REPORT_DEADLINE_DAY,
+  FSA_AGI_CEILING_CENTS,
+  FSA_BASE_ACRE_FACTOR_PCT,
+  FSA_ENROLMENT_DEADLINE_DAY,
+  FSA_PAYMENT_DAY,
+  FSA_PAYMENT_LIMIT_CENTS,
+  FSA_RECEIVABLE_HAIRCUT_PCT,
   forceMajeureEligible,
+  fsaEligibility,
+  fsaEligiblePaymentCents,
+  fsaReceivableValuation,
   fundsExhausted,
   isForceMajeureEligible,
+  plcPaymentCents,
   programApproved,
+  programDocumentClosure,
+  programStackingAllowed,
+  programStackingConflict,
+  stackingAllowed,
+  stackingConflict,
 } from './engine/programs.ts';
 export { roadRestricted, safetyHazardRate } from './engine/safety.ts';
 export { buildStartingState } from './engine/scenario.ts';
@@ -1151,4 +1186,24 @@ export {
 } from './tools/dry-run.ts';
 export type { ToolDefinition } from './tools/registry.ts';
 export { findTool, listTools, TOOL_REGISTRY } from './tools/registry.ts';
+export type {
+  ArchiveGateEvidence,
+  CalibrationMetricEvidence,
+  DominanceEvidence,
+  ExploitSuiteEvidence,
+  FairnessModelEvidence,
+  GoldenCoverageEvidence,
+  OutcomeHandlingEvidence,
+  ReferencePolicyEvidence,
+  RunOutcomeStatus,
+  SecurityGateEvidence,
+  ValidityEvidence,
+  ValidityGateId,
+  ValidityGateResult,
+  ValidityReleaseReport,
+} from './validity/gates.ts';
+export {
+  evaluateValidityGates,
+  validityReleaseReport,
+} from './validity/gates.ts';
 export { ENGINE_VERSION, SCHEMA_VERSION, VERSION } from './version.ts';

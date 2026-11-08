@@ -159,6 +159,14 @@ Status is evidence-based: **complete** means the task's acceptance criteria pass
 
 | 2026-11-07 | M7-12 | Partial  | Added shared `dry_run` preview support that invokes tools against cloned state and reports the preview state without mutating the caller state; enabled the machinery, labour, market, and finance domains at the central registry while preserving normal calls. | Per-tool happy/queued/rejected doc-drift tests and explicit dry-run argument schemas remain. |
 
+
+
+| 2026-11-07 | M7-17 | Partial  | Added FSA election and July-15 acreage-report eligibility gates, conservation/AGI/payment-limit checks, PLC and ARC-CO payment formulas, and following-October receivable valuation with a published NAV haircut. | Catalog-sourced programme rates, per-crop base history, and tool/ledger wiring remain. |
+
+| 2026-11-07 | M7-23 | Partial  | Added extended programme definitions and applications with windows, required-document closure, approval-before-practice, conservation and disaster prerequisites, deterministic pool allocation/truncation, stacking conflicts, ad hoc base-acre adjustment, and CRP planting/insurance/rent interaction effects. | Catalogue documents, ranking/tie-breaking, standing integration, and per-programme tool handlers remain. |
+
+| 2026-11-07 | M13-09 | Partial  | Added deterministic V1-V9 release evaluators and `bun run validity:gates -- <evidence.json> [--pretty]`; every gate reports pass/fail evidence, missing evidence fails closed, and the command exits nonzero unless publication is allowed. | Automated evidence collection from season archives, exploit/dominance sweeps, and calibration runs remains. |
+
 These entries track changes made during implementation; they do not claim the surrounding milestone is complete. Add a row when new task-level acceptance evidence is produced.
 
 ## Current verification status (audit, 2026-11-07)
