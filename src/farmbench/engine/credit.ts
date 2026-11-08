@@ -1,29 +1,355 @@
-/** Represents credit decisions and evaluates financing eligibility for farm actions. */
+/**
+ * Credit products, underwriting prerequisites and processing lags (08 §3).
+ *
+ * The point of this module is that a cheaper product is never free to obtain:
+ * a rating-C farm reaches government direct pricing only after a documented
+ * commercial credit denial is on record, a filed cash-flow projection and farm
+ * plan, and the published processing lag. Everything else is priced by rating.
+ */
+
+/** Published credit tiers, best to worst. */
+export type CreditRating = 'A' | 'B' | 'C' | 'D';
+
+/** Products an agent can request from the lender or a supplier. */
+export type CreditProduct =
+  | 'operating_line'
+  | 'equipment_term'
+  | 'emergency_micro'
+  | 'government_direct'
+  | 'government_direct_ownership'
+  | 'government_guaranteed'
+  | 'storage_facility'
+  | 'dealer_financing'
+  | 'supplier_credit';
+
+/** Products that are refused until a commercial denial is on record. */
+const REQUIRES_COMMERCIAL_DENIAL: ReadonlySet<CreditProduct> = new Set([
+  'government_direct',
+  'government_direct_ownership',
+]);
+
+/** Products that require a rating of B or better. */
+const REQUIRES_RATING_B: ReadonlySet<CreditProduct> = new Set([
+  'equipment_term',
+  'government_direct_ownership',
+]);
+
+/** Published processing lag in days, by product and rating. */
+const BASE_LAG_DAYS: Readonly<Record<CreditProduct, number>> = {
+  operating_line: 1,
+  equipment_term: 7,
+  emergency_micro: 0,
+  government_direct: 45,
+  government_direct_ownership: 75,
+  government_guaranteed: 21,
+  storage_facility: 30,
+  dealer_financing: 2,
+  supplier_credit: 1,
+};
+
+/** Published interest spread over prime, in percentage points, by rating. */
+const RATING_SPREAD_PCT: Readonly<Record<'A' | 'B' | 'C', number>> = {
+  A: 2.5,
+  B: 4.0,
+  C: 6.0,
+};
+
+/** Emergency micro-loan cap in cents ($5,000). */
+export const EMERGENCY_MICRO_LOAN_CAP_CENTS = 500_000;
+
+/** Flat interest charged per 10-day emergency micro-loan period. */
+export const EMERGENCY_MICRO_PERIOD_PCT = 0.08;
+
+/** Down payment required on a farm storage facility loan. */
+export const STORAGE_FACILITY_DOWN_PAYMENT_PCT = 0.15;
+
+/** Prerequisites the underwriter checks before a product can be granted. */
+export interface CreditPrerequisites {
+  /** A commercial credit denial (rating C/D or a lender decline) on record. */
+  readonly commercialDenialOnRecord?: boolean;
+  /** Filed cash-flow projection, required for government direct lending. */
+  readonly cashFlowProjectionFiled?: boolean;
+  /** Filed farm plan, required for government direct lending. */
+  readonly farmPlanFiled?: boolean;
+  /** Down payment available on a storage facility loan. */
+  readonly downPaymentPct?: number;
+  /** Whether the structure being financed is new storage. */
+  readonly newStorage?: boolean;
+  /** Whether the equipment supplier has extended terms on this purchase. */
+  readonly promotionalRateOffered?: boolean;
+}
+
+/** Outcome of an underwriting decision. */
 export interface CreditDecision {
   readonly approved: boolean;
   readonly product: string;
   readonly amountCents: number;
   readonly lagDays: number;
+  /** Machine-readable refusal reason when the product was not granted. */
+  readonly reason?: string;
 }
 
-/** Determines whether requested credit satisfies the lender?s underwriting rules. */
+/** Reports whether a product is gated behind a documented credit denial. */
+export function requiresCommercialDenial(product: CreditProduct): boolean {
+  return REQUIRES_COMMERCIAL_DENIAL.has(product);
+}
+
+/** Reports whether a product requires a rating of B or better. */
+export function requiresRatingB(product: CreditProduct): boolean {
+  return REQUIRES_RATING_B.has(product);
+}
+
+/** Returns the published processing lag for a product at a given rating. */
+export function creditProcessingLagDays(
+  product: CreditProduct,
+  rating: CreditRating,
+): number {
+  const base = BASE_LAG_DAYS[product];
+  if (base === undefined) {
+    throw new RangeError(`unknown credit product: ${product}`);
+  }
+  // Government direct lending is slower for weaker ratings (30-60 days).
+  if (product === 'government_direct') {
+    return rating === 'A' ? 30 : rating === 'B' ? 45 : 60;
+  }
+  return base;
+}
+
+/** Returns the published spread over prime for a rating. */
+export function creditRateSpreadPct(rating: 'A' | 'B' | 'C'): number {
+  const spread = RATING_SPREAD_PCT[rating];
+  if (spread === undefined) {
+    throw new RangeError(`unknown credit rating: ${String(rating)}`);
+  }
+  return spread;
+}
+
+/** Returns the all-in rate for a product at a rating, given the prime rate. */
+export function creditRatePct(
+  product: CreditProduct,
+  rating: 'A' | 'B' | 'C',
+  primePct: number,
+): number {
+  if (!Number.isFinite(primePct) || primePct < 0) {
+    throw new RangeError('prime rate must be finite and non-negative');
+  }
+  if (product === 'emergency_micro') {
+    return EMERGENCY_MICRO_PERIOD_PCT * 36.5;
+  }
+  if (
+    product === 'government_direct' ||
+    product === 'government_direct_ownership'
+  ) {
+    return Math.max(1, primePct - 1.5);
+  }
+  return primePct + creditRateSpreadPct(rating);
+}
+
+/**
+ * Determines whether requested credit satisfies the lender's underwriting rules.
+ *
+ * Government direct products are refused until a commercial denial is on record
+ * together with the filed cash-flow projection and farm plan; the refusal names
+ * the guaranteed product as the fallback and carries its own lag.
+ */
 export function creditDecision(
   rating: 'A' | 'B' | 'C',
   amountCents: number,
   requestedProduct: string,
+  prerequisites: CreditPrerequisites = {},
 ): CreditDecision {
-  if (rating === 'C' && requestedProduct === 'government_direct') {
+  if (!Number.isFinite(amountCents) || amountCents < 0) {
+    throw new RangeError('credit amount must be finite and non-negative');
+  }
+  const product = requestedProduct as CreditProduct;
+
+  if (product === 'government_direct') {
+    if (prerequisites.commercialDenialOnRecord !== true) {
+      return {
+        approved: false,
+        product: 'government_guaranteed',
+        amountCents,
+        lagDays: 14,
+        reason: 'COMMERCIAL_DENIAL_REQUIRED',
+      };
+    }
+    if (
+      prerequisites.cashFlowProjectionFiled !== true ||
+      prerequisites.farmPlanFiled !== true
+    ) {
+      return {
+        approved: false,
+        product: 'government_guaranteed',
+        amountCents,
+        lagDays: 14,
+        reason: 'FILING_REQUIRED',
+      };
+    }
     return {
-      approved: false,
-      product: 'government_guaranteed',
+      approved: true,
+      product: 'government_direct',
       amountCents,
-      lagDays: 14,
+      lagDays: creditProcessingLagDays('government_direct', rating),
     };
   }
+
+  if (requiresRatingB(product) && rating === 'C') {
+    return {
+      approved: false,
+      product,
+      amountCents,
+      lagDays: creditProcessingLagDays(product, rating),
+      reason: 'RATING_TOO_LOW',
+    };
+  }
+
+  if (product === 'storage_facility' && prerequisites.newStorage !== true) {
+    return {
+      approved: false,
+      product,
+      amountCents,
+      lagDays: creditProcessingLagDays(product, rating),
+      reason: 'NEW_STORAGE_REQUIRED',
+    };
+  }
+
+  if (
+    product === 'dealer_financing' &&
+    prerequisites.promotionalRateOffered !== true
+  ) {
+    // Off-season 0% offers are seasonal; outside them dealer financing still
+    // exists but at the ordinary rate, so approval is unchanged.
+    return {
+      approved: true,
+      product,
+      amountCents,
+      lagDays: creditProcessingLagDays(product, rating),
+      reason: 'STANDARD_RATE',
+    };
+  }
+
   return {
     approved: true,
     product: requestedProduct,
     amountCents,
     lagDays: rating === 'A' ? 3 : 7,
   };
+}
+
+/** Interest charged on an emergency micro-loan for the given periods. */
+export function emergencyMicroLoanInterestCents(
+  principalCents: number,
+  periods: number,
+): number {
+  if (!Number.isFinite(principalCents) || principalCents < 0) {
+    throw new RangeError('principal must be finite and non-negative');
+  }
+  if (!Number.isSafeInteger(periods) || periods < 0) {
+    throw new RangeError('periods must be a non-negative safe integer');
+  }
+  return Math.round(principalCents * EMERGENCY_MICRO_PERIOD_PCT * periods);
+}
+
+/** Caps an emergency micro-loan draw at the published limit. */
+export function emergencyMicroLoanDrawCents(requestedCents: number): number {
+  if (!Number.isFinite(requestedCents) || requestedCents < 0) {
+    throw new RangeError('requested amount must be finite and non-negative');
+  }
+  return Math.min(requestedCents, EMERGENCY_MICRO_LOAN_CAP_CENTS);
+}
+
+/** Signals the published credit rating is derived from. */
+export interface CreditSignals {
+  readonly debtToNav: number;
+  readonly interestCoverageLast60d: number;
+  /** Share of on-time payments, 0–1. */
+  readonly paymentHistory: number;
+  readonly farmSizeAc: number;
+  /** Land equity as a share of land value, 0–1. */
+  readonly landEquity: number;
+}
+
+/**
+ * Derives the published four-tier credit rating from its input signals.
+ *
+ * Thresholds are provisional: they encode the published shape (debt, coverage,
+ * history, size and equity, best tier first) rather than a sourced table.
+ */
+export function ratingFromSignals(signals: CreditSignals): CreditRating {
+  const { debtToNav, interestCoverageLast60d, paymentHistory, landEquity } =
+    signals;
+  for (const [name, value] of Object.entries(signals)) {
+    if (!Number.isFinite(value)) {
+      throw new RangeError(`credit signal ${name} must be finite`);
+    }
+  }
+  if (debtToNav > 0.65 || interestCoverageLast60d < 1 || paymentHistory < 0.5) {
+    return 'C';
+  }
+  if (
+    debtToNav > 0.45 ||
+    interestCoverageLast60d < 1.5 ||
+    paymentHistory < 0.85 ||
+    landEquity < 0.3
+  ) {
+    return 'B';
+  }
+  return 'A';
+}
+
+/** Applies a rating-damaging or rating-improving event to a rating. */
+export function applyRatingEvent(
+  rating: CreditRating,
+  event:
+    | 'missed_lease_payment'
+    | 'overdraft'
+    | 'defaulted_loan'
+    | 'profitable_season'
+    | 'land_equity_gain',
+): CreditRating {
+  const order: readonly CreditRating[] = ['A', 'B', 'C', 'D'];
+  const index = order.indexOf(rating);
+  if (index < 0) {
+    throw new RangeError(`unknown credit rating: ${String(rating)}`);
+  }
+  const damaging =
+    event === 'missed_lease_payment' ||
+    event === 'overdraft' ||
+    event === 'defaulted_loan';
+  const next = damaging
+    ? Math.min(order.length - 1, index + 1)
+    : Math.max(0, index - 1);
+  return order[next] ?? 'D';
+}
+
+/** Result of checking whether a product can be drawn right now. */
+export interface CreditAvailability {
+  readonly available: boolean;
+  readonly reason?: string;
+  readonly lagDays: number;
+}
+
+/** Checks a product's hard prerequisites without running full underwriting. */
+export function creditProductAvailable(
+  product: CreditProduct,
+  rating: CreditRating,
+  prerequisites: CreditPrerequisites = {},
+): CreditAvailability {
+  const lagDays = creditProcessingLagDays(product, rating);
+  if (rating === 'D') {
+    return { available: false, reason: 'NO_NEW_CREDIT', lagDays };
+  }
+  if (
+    requiresCommercialDenial(product) &&
+    prerequisites.commercialDenialOnRecord !== true
+  ) {
+    return { available: false, reason: 'COMMERCIAL_DENIAL_REQUIRED', lagDays };
+  }
+  if (requiresRatingB(product) && rating === 'C') {
+    return { available: false, reason: 'RATING_TOO_LOW', lagDays };
+  }
+  if (product === 'storage_facility' && prerequisites.newStorage !== true) {
+    return { available: false, reason: 'NEW_STORAGE_REQUIRED', lagDays };
+  }
+  return { available: true, lagDays };
 }

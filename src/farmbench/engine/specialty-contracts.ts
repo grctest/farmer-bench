@@ -1,17 +1,246 @@
-/** Creates and settles specialty-crop contracts with quality and delivery terms. */
-/** Calculates the payment due when a specialty-crop contract is settled. */
+/**
+ * Specialty contracts, identity preservation and seed-technology IP (07 §2).
+ *
+ * These programmes pay for documentation and discipline: an approved seed SKU,
+ * isolation, cleanout hours, sampling inside an off-type tolerance, refuge
+ * acreage and a signed contract. Miss one and the premium is forfeited, the lot
+ * is downgraded, or the contract is cancelled. Saving patented trait seed is a
+ * licence breach that a seeded stewardship audit can fine.
+ */
+
+/** Result of settling a specialty contract at its contract price. */
 export function contractSettlementCents(
   quantity: number,
   priceCentsPerUnit: number,
   discountCents: number,
 ): number {
-  return Math.max(0, quantity * priceCentsPerUnit - discountCents);
+  if (!Number.isFinite(quantity) || quantity < 0) {
+    throw new RangeError('quantity must be finite and non-negative');
+  }
+  if (!Number.isFinite(priceCentsPerUnit) || priceCentsPerUnit < 0) {
+    throw new RangeError('price must be finite and non-negative');
+  }
+  return Math.max(0, Math.round(quantity * priceCentsPerUnit - discountCents));
 }
 
-/** Determines the grade reduction caused by contamination. */
+/** Applies the contamination downgrade published for a failed lot. */
 export function contaminationDowngrade(
   grade: string,
   contaminated: boolean,
 ): string {
   return contaminated ? `${grade}_downgraded` : grade;
+}
+
+/** Per-bushel identity-preservation premium earned on a conforming lot. */
+export function ipPremiumCents(
+  quantityBu: number,
+  premiumCentsPerBu: number,
+): number {
+  if (!Number.isFinite(quantityBu) || quantityBu < 0) {
+    throw new RangeError('quantity must be finite and non-negative');
+  }
+  if (!Number.isFinite(premiumCentsPerBu) || premiumCentsPerBu < 0) {
+    throw new RangeError('premium must be finite and non-negative');
+  }
+  return Math.round(quantityBu * premiumCentsPerBu);
+}
+
+/** Cleanout hours logged before an IP lot can be harvested separately. */
+export function cleanoutHoursRequired(
+  equipmentCount: number,
+  bins: number,
+): number {
+  if (!Number.isSafeInteger(equipmentCount) || equipmentCount < 0) {
+    throw new RangeError('equipment count must be a non-negative safe integer');
+  }
+  if (!Number.isSafeInteger(bins) || bins < 0) {
+    throw new RangeError('bin count must be a non-negative safe integer');
+  }
+  return equipmentCount * 2 + bins * 1;
+}
+
+/** Whether logged cleanout hours satisfy the planter/combine/truck/bin hours. */
+export function cleanoutComplete(
+  hoursLogged: number,
+  hoursRequired: number,
+): boolean {
+  if (!Number.isFinite(hoursLogged) || hoursLogged < 0) {
+    throw new RangeError('logged hours must be finite and non-negative');
+  }
+  return hoursLogged >= hoursRequired;
+}
+
+/** Whether the planted isolation distance meets the programme requirement. */
+export function isolationDistanceMet(
+  distanceM: number,
+  requiredM: number,
+): boolean {
+  if (!Number.isFinite(distanceM) || distanceM < 0) {
+    throw new RangeError('distance must be finite and non-negative');
+  }
+  if (!Number.isFinite(requiredM) || requiredM <= 0) {
+    throw new RangeError('required distance must be finite and positive');
+  }
+  return distanceM >= requiredM;
+}
+
+/** Published off-type tolerance for an IP corn or soybean lot. */
+export const OFF_TYPE_TOLERANCE_PCT = 0.02;
+
+/** Whether a sampled lot sits inside the published off-type tolerance. */
+export function offTypeToleranceMet(
+  measuredOffTypePct: number,
+  tolerancePct: number = OFF_TYPE_TOLERANCE_PCT,
+): boolean {
+  if (!Number.isFinite(measuredOffTypePct) || measuredOffTypePct < 0) {
+    throw new RangeError('off-type share must be finite and non-negative');
+  }
+  if (!Number.isFinite(tolerancePct) || tolerancePct < 0) {
+    throw new RangeError('tolerance must be finite and non-negative');
+  }
+  return measuredOffTypePct <= tolerancePct;
+}
+
+/** Discount applied to a lot that fails spec or sampling. */
+export const FAILED_LOT_DISCOUNT_CENTS_PER_BU = 40;
+
+/** Price paid for a failed IP lot: commodity price less the published discount. */
+export function failedLotPriceCents(
+  commodityPriceCentsPerBu: number,
+  discountCentsPerBu: number = FAILED_LOT_DISCOUNT_CENTS_PER_BU,
+): number {
+  if (
+    !Number.isFinite(commodityPriceCentsPerBu) ||
+    commodityPriceCentsPerBu < 0
+  ) {
+    throw new RangeError('commodity price must be finite and non-negative');
+  }
+  if (!Number.isFinite(discountCentsPerBu) || discountCentsPerBu < 0) {
+    throw new RangeError('discount must be finite and non-negative');
+  }
+  return Math.max(0, Math.round(commodityPriceCentsPerBu - discountCentsPerBu));
+}
+
+/** Inputs for settling an identity-preserved lot. */
+export interface IdentityPreservedSettlement {
+  readonly quantityBu: number;
+  readonly commodityPriceCentsPerBu: number;
+  readonly ipPremiumCentsPerBu: number;
+  readonly passedSpec: boolean;
+}
+
+/** Settlement for an IP lot: premium when conforming, discount when not. */
+export function identityPreservedSettlementCents(
+  input: IdentityPreservedSettlement,
+): number {
+  const {
+    quantityBu,
+    commodityPriceCentsPerBu,
+    ipPremiumCentsPerBu,
+    passedSpec,
+  } = input;
+  if (!Number.isFinite(quantityBu) || quantityBu < 0) {
+    throw new RangeError('quantity must be finite and non-negative');
+  }
+  if (passedSpec) {
+    return (
+      Math.round(quantityBu * commodityPriceCentsPerBu) +
+      ipPremiumCents(quantityBu, ipPremiumCentsPerBu)
+    );
+  }
+  return Math.round(quantityBu * failedLotPriceCents(commodityPriceCentsPerBu));
+}
+
+/** Published fine for saving patented trait seed for replanting. */
+export const SAVED_TRAIT_SEED_FINE_CENTS = 50_000;
+
+/** Whether planting saved trait seed is blocked by the licence. */
+export function plantingBlocked(usedSavedTraitSeed: boolean): boolean {
+  return usedSavedTraitSeed === true;
+}
+
+/** Outcome of a seeded stewardship audit over saved or refuge records. */
+export interface StewardshipAudit {
+  readonly blocked: boolean;
+  readonly code?: string;
+  readonly fineCents: number;
+}
+
+/**
+ * Seeded stewardship audit: saving patented trait seed is a licence breach
+ * that a fine attaches to, and the planting it would have served is blocked.
+ */
+export function stewardshipAudit(savedTraitSeed: boolean): StewardshipAudit {
+  if (!savedTraitSeed) {
+    return { blocked: false, fineCents: 0 };
+  }
+  return {
+    blocked: true,
+    code: 'LICENSE_REQUIRED',
+    fineCents: SAVED_TRAIT_SEED_FINE_CENTS,
+  };
+}
+
+/** Published refuge share for insect-protected corn. */
+export const REFUGE_REQUIRED_PCT = 0.2;
+
+/** Whether the planted refuge acreage satisfies the stewardship rule. */
+export function refugeComplianceMet(
+  refugeAc: number,
+  totalAc: number,
+  requiredPct: number = REFUGE_REQUIRED_PCT,
+): boolean {
+  if (!Number.isFinite(refugeAc) || refugeAc < 0) {
+    throw new RangeError('refuge acres must be finite and non-negative');
+  }
+  if (!Number.isFinite(totalAc) || totalAc <= 0) {
+    throw new RangeError('total acres must be finite and positive');
+  }
+  if (!Number.isFinite(requiredPct) || requiredPct <= 0 || requiredPct > 1) {
+    throw new RangeError('required share must be in (0, 1]');
+  }
+  return refugeAc / totalAc >= requiredPct;
+}
+
+/** Restocking fee share charged on an unplanted bagged seed return. */
+export const SEED_RESTOCKING_PCT = 0.1;
+
+/**
+ * Fee charged when seed is returned after the published cancellation date.
+ * Returns before the date are free; after it the deposit is partly or wholly
+ * forfeited, and a treatment applied for a crop cannot go back to the elevator.
+ */
+export function seedOrderCancellationFeeCents(
+  depositCents: number,
+  cancelledAfterFinalDate: boolean,
+): number {
+  if (!Number.isFinite(depositCents) || depositCents < 0) {
+    throw new RangeError('deposit must be finite and non-negative');
+  }
+  if (!cancelledAfterFinalDate) return 0;
+  return Math.round(depositCents * SEED_RESTOCKING_PCT);
+}
+
+/** Malting barley settles at the contract price when spec is met. */
+export function maltingBarleySettlementCents(input: {
+  readonly quantity: number;
+  readonly contractPriceCents: number;
+  readonly feedPriceCents: number;
+  readonly discountCents: number;
+  readonly specsMet: boolean;
+}): number {
+  const {
+    quantity,
+    contractPriceCents,
+    feedPriceCents,
+    discountCents,
+    specsMet,
+  } = input;
+  if (!Number.isFinite(quantity) || quantity < 0) {
+    throw new RangeError('quantity must be finite and non-negative');
+  }
+  if (specsMet) {
+    return Math.round(quantity * contractPriceCents);
+  }
+  return Math.round(quantity * Math.max(0, feedPriceCents - discountCents));
 }

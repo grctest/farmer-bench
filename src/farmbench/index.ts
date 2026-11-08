@@ -277,7 +277,27 @@ export {
   regionalContractorIndex,
 } from './engine/contractor-capacity.ts';
 export { coopEquityValueCents } from './engine/coop.ts';
-export { creditDecision } from './engine/credit.ts';
+export {
+  applyRatingEvent,
+  type CreditAvailability,
+  type CreditDecision,
+  type CreditPrerequisites,
+  type CreditRating,
+  type CreditSignals,
+  creditDecision,
+  creditProcessingLagDays,
+  creditProductAvailable,
+  creditRatePct,
+  creditRateSpreadPct,
+  EMERGENCY_MICRO_LOAN_CAP_CENTS,
+  EMERGENCY_MICRO_PERIOD_PCT,
+  emergencyMicroLoanDrawCents,
+  emergencyMicroLoanInterestCents,
+  ratingFromSignals,
+  requiresCommercialDenial,
+  requiresRatingB,
+  STORAGE_FACILITY_DOWN_PAYMENT_PCT,
+} from './engine/credit.ts';
 export { applyCropWorkOrderCompletion } from './engine/crop-operations.ts';
 export type { DryingEstimate } from './engine/drying.ts';
 export {
@@ -495,8 +515,23 @@ export {
   parseMemoryPatch,
 } from './engine/memory.ts';
 export {
+  assetCovered,
+  CLAIM_NOTICE_DAYS,
+  CLAIM_PREMIUM_UPLIFT_PCT,
+  COINSURANCE_REQUIRED_PCT,
+  claimNoticeMet,
+  claimPayoutCents,
   coinsurancePayoutCents,
+  coinsurancePenaltyFactor,
+  deductiblePayoutCents,
+  type NonCropPolicyStatus,
+  nonCropPolicyStatus,
   nonCropPremiumCents,
+  PREMIUM_UPLIFT_CAP_PCT,
+  policyActive,
+  renewalPremiumCents,
+  type UnderwriterInspection,
+  underwriterInspection,
 } from './engine/non-crop-insurance.ts';
 export type {
   DayResultObservation,
@@ -677,8 +712,27 @@ export {
   soilTestTurnaroundDays,
 } from './engine/soil-test.ts';
 export {
+  cleanoutComplete,
+  cleanoutHoursRequired,
   contaminationDowngrade,
   contractSettlementCents,
+  FAILED_LOT_DISCOUNT_CENTS_PER_BU,
+  failedLotPriceCents,
+  type IdentityPreservedSettlement,
+  identityPreservedSettlementCents,
+  ipPremiumCents,
+  isolationDistanceMet,
+  maltingBarleySettlementCents,
+  OFF_TYPE_TOLERANCE_PCT,
+  offTypeToleranceMet,
+  plantingBlocked,
+  REFUGE_REQUIRED_PCT,
+  refugeComplianceMet,
+  SAVED_TRAIT_SEED_FINE_CENTS,
+  SEED_RESTOCKING_PCT,
+  type StewardshipAudit,
+  seedOrderCancellationFeeCents,
+  stewardshipAudit,
 } from './engine/specialty-contracts.ts';
 export { assertStateInvariants } from './engine/state/invariants.ts';
 export { openingNavCents } from './engine/state/nav.ts';

@@ -1,8 +1,12 @@
 /** Defines agent tools for creating and managing crop and asset insurance. */
 import { createInsurancePolicy } from '../../engine/insurance-engine.ts';
 import {
+  claimNoticeMet,
+  claimPayoutCents,
   coinsurancePayoutCents,
   nonCropPremiumCents,
+  policyActive,
+  renewalPremiumCents,
 } from '../../engine/non-crop-insurance.ts';
 import {
   asRecord,
@@ -57,19 +61,55 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
       description: 'Return non-crop insurance premium and payout.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const premium = nonCropPremiumCents(
-          numberArg(input, 'sumInsuredCents', 0),
-          numberArg(input, 'rate', 0.05),
+        const sumInsuredCents = numberArg(input, 'sumInsuredCents', 0);
+        const rate = numberArg(input, 'rate', 0.05);
+        const lossCents = numberArg(input, 'lossCents', 0);
+        const carriedCents = numberArg(input, 'carriedCents', 0);
+        const requiredCents = numberArg(input, 'requiredCents', 0);
+        const deductibleCents = numberArg(input, 'deductibleCents', 0);
+        const lossDay = Math.round(numberArg(input, 'lossDay', 0));
+        const reportedDay = Math.round(
+          numberArg(input, 'reportedDay', lossDay),
         );
-        const payout = coinsurancePayoutCents(
-          numberArg(input, 'lossCents', 0),
-          numberArg(input, 'carriedCents', 0),
-          numberArg(input, 'requiredCents', 0),
+        const currentDay = Math.round(numberArg(input, 'currentDay', 1));
+        const renewalDay = Math.round(numberArg(input, 'renewalDay', 365));
+        const reEnrolledRaw = Math.round(numberArg(input, 'reEnrolledDay', 0));
+        const claimCount = Math.max(
+          0,
+          Math.round(numberArg(input, 'claimCount', 0)),
+        );
+        const active = policyActive(
+          renewalDay,
+          currentDay,
+          reEnrolledRaw > 0 ? reEnrolledRaw : undefined,
+        );
+        const noticeMet = claimNoticeMet(lossDay, reportedDay);
+        const payout = claimPayoutCents(lossCents, {
+          noticeMet,
+          policyActive: active,
+          carriedCents,
+          requiredCents,
+          deductibleCents,
+        });
+        const premium = renewalPremiumCents(
+          nonCropPremiumCents(sumInsuredCents, rate),
+          claimCount,
         );
         return {
           state,
           code: 'OK',
-          data: { premiumCents: premium, payoutCents: payout },
+          data: {
+            premiumCents: premium,
+            payoutCents: payout,
+            noticeMet,
+            policyActive: active,
+            // Kept for callers that only ask about the raw coinsurance split.
+            coinsurancePayoutCents: coinsurancePayoutCents(
+              lossCents,
+              carriedCents,
+              requiredCents,
+            ),
+          },
         };
       },
     },

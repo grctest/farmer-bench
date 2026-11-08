@@ -106,10 +106,18 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const rating = (stringArg(input, 'rating') || 'B') as 'A' | 'B' | 'C';
         const amount = numberArg(input, 'amountCents', 0);
         const product = stringArg(input, 'product') || 'government_direct';
+        const decision = creditDecision(rating, amount, product, {
+          commercialDenialOnRecord: input.commercialDenialOnRecord === true,
+          cashFlowProjectionFiled: input.cashFlowProjectionFiled === true,
+          farmPlanFiled: input.farmPlanFiled === true,
+          downPaymentPct: numberArg(input, 'downPaymentPct', 0),
+          newStorage: input.newStorage === true,
+          promotionalRateOffered: input.promotionalRateOffered === true,
+        });
         return {
           state,
           code: 'OK',
-          data: creditDecision(rating, amount, product),
+          data: decision,
         };
       },
     },

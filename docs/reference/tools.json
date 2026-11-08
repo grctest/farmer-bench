@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "toolCount": 99,
+  "toolCount": 100,
   "files": [
     "tools/observe.json",
     "tools/events.json",
@@ -93,6 +93,10 @@
     {
       "file": "tools/scheduler.json",
       "index": 4
+    },
+    {
+      "file": "tools/scheduler.json",
+      "index": 5
     },
     {
       "file": "tools/field-work.json",
@@ -248,7 +252,7 @@
     },
     {
       "file": "tools/scheduler.json",
-      "index": 5
+      "index": 6
     },
     {
       "file": "tools/machinery.json",
