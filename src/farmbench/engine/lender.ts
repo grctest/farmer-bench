@@ -1,14 +1,193 @@
-/** Calculates lender exposure, collateral limits, and available borrowing capacity. */
-/** Calculates the collateral-backed amount available for borrowing. */
+/**
+ * Lender relationship: review packages, borrowing base, covenants, liens and
+ * rollover (08 §9.1).
+ *
+ * Credit here is a relationship with duties, not only a rate table. The lender
+ * opens a review window, asks for a package, re-prices the line when the
+ * package is thin, re-checks published covenants at the review dates, and can
+ * refuse to roll the operating line over at Day 275.
+ */
+
+/** Day the annual operating-loan review window opens. */
+export const REVIEW_WINDOW_OPEN_DAY = 1;
+
+/** Day the first review window closes. */
+export const REVIEW_WINDOW_CLOSE_DAY = 30;
+
+/** Day the operating line comes due and the second review window opens. */
+export const OPERATING_LINE_DUE_DAY = 275;
+
+/** Advance rate applied to eligible collateral in the borrowing base. */
+export const ADVANCE_RATE_PCT = 0.7;
+
+/** Line-limit haircut applied when the review package is incomplete. */
+export const INCOMPLETE_PACKAGE_LIMIT_PCT = 0.8;
+
+/** Spread penalty, in percentage points, for an incomplete package. */
+export const INCOMPLETE_PACKAGE_SPREAD_PTS = 1;
+
+/** Fee charged when a covenant breach must be waived. */
+export const WAIVER_REQUEST_FEE_CENTS = 25_000;
+
+/** Rate step-up, in percentage points, applied after a covenant breach. */
+export const BREACH_RATE_STEP_UP_PTS = 1;
+
+/** Documents the lender asks for in the annual operating-loan review. */
+export const LENDER_PACKAGE_DOCUMENTS = [
+  'balance_sheet',
+  'cash_flow_projection',
+  'prior_year_tax_return',
+  'insurance_proof',
+  'lease_copies',
+  'crop_plan',
+] as const;
+
+/** One document the lender can ask for. */
+export type LenderPackageDocument = (typeof LENDER_PACKAGE_DOCUMENTS)[number];
+
+/** Covenants checked at the review dates and at Day 306. */
+export const LENDER_COVENANTS = [
+  'min_working_capital',
+  'max_debt_to_nav',
+  'min_current_ratio',
+  'capex_cap',
+  'no_new_debt',
+  'insurance_maintained',
+  'no_collateral_sale_without_consent',
+] as const;
+
+/** One covenant name. */
+export type LenderCovenant = (typeof LENDER_COVENANTS)[number];
+
+/** Published covenant thresholds; provisional but fixed for a run. */
+export const COVENANT_THRESHOLDS = {
+  minWorkingCapitalCents: 500_000,
+  maxDebtToNav: 0.6,
+  minCurrentRatio: 1.2,
+  capexCapCents: 200_000,
+} as const;
+
+/** Day covenants are re-checked after the review windows. */
+export const COVENANT_CHECK_DAY = 306;
+
+/** Reported completeness of a filed lender package. */
+export interface LenderPackageStatus {
+  readonly complete: boolean;
+  readonly missing: readonly LenderPackageDocument[];
+}
+
+/** Checks a filed package against the documents the lender asks for. */
+export function lenderPackageStatus(
+  filed: readonly string[],
+): LenderPackageStatus {
+  const provided = new Set(filed);
+  const missing = LENDER_PACKAGE_DOCUMENTS.filter(
+    (document) => !provided.has(document),
+  );
+  return { complete: missing.length === 0, missing };
+}
+
+/** Whether the annual operating-loan review window is open on a given day. */
+export function lenderReviewWindowOpen(day: number): boolean {
+  if (!Number.isSafeInteger(day)) {
+    throw new RangeError('day must be a safe integer');
+  }
+  return (
+    (day >= REVIEW_WINDOW_OPEN_DAY && day <= REVIEW_WINDOW_CLOSE_DAY) ||
+    day >= OPERATING_LINE_DUE_DAY
+  );
+}
+
+/** Collateral the lender will advance against, before the advance rate. */
+export interface EligibleCollateral {
+  /** Stored grain supported by warehouse receipts. */
+  readonly grainWithReceiptsCents: number;
+  /** Livestock with identification records. */
+  readonly livestockWithIdCents: number;
+  /** Prepaid inputs held in inventory. */
+  readonly prepaidInputsCents: number;
+  /** Insured growing crops. */
+  readonly insuredGrowingCropCents: number;
+  /** Unsold grain with failed quality — ineligible. */
+  readonly failedQualityGrainCents?: number;
+  /** Grain in an unapproved bin — ineligible. */
+  readonly unapprovedBinGrainCents?: number;
+  /** Machinery near the end of its life — ineligible. */
+  readonly endOfLifeMachineryCents?: number;
+  /** Acres without insurance — ineligible. */
+  readonly uninsuredCropCents?: number;
+}
+
+/** Published share of eligible collateral the lender advances. */
+export function eligibleCollateralCents(
+  collateral: EligibleCollateral,
+): number {
+  const eligible =
+    collateral.grainWithReceiptsCents +
+    collateral.livestockWithIdCents +
+    collateral.prepaidInputsCents +
+    collateral.insuredGrowingCropCents;
+  if (!Number.isFinite(eligible) || eligible < 0) {
+    throw new RangeError('collateral amounts must be finite and non-negative');
+  }
+  return Math.round(eligible);
+}
+
+/**
+ * The borrowing base: an advance rate on eligible inventory plus insured
+ * growing crops. Ineligible categories never enter the base, so the available
+ * credit can shrink exactly when cash is tight.
+ */
+export function collateralAdvanceCents(collateral: EligibleCollateral): number {
+  return Math.round(eligibleCollateralCents(collateral) * ADVANCE_RATE_PCT);
+}
+
+/** Collateral-backed amount available for borrowing (legacy two-input form). */
 export function borrowingBaseCents(
   eligibleReceivablesCents: number,
   inventoryCents: number,
   haircutPct: number,
 ): number {
+  if (!Number.isFinite(haircutPct) || haircutPct < 0 || haircutPct >= 1) {
+    throw new RangeError('haircut must be in [0, 1)');
+  }
   return Math.max(
     0,
     Math.round((eligibleReceivablesCents + inventoryCents) * (1 - haircutPct)),
   );
+}
+
+/** Result of pricing the operating line for a review. */
+export interface LineLimit {
+  readonly limitCents: number;
+  readonly spreadPts: number;
+  readonly packageComplete: boolean;
+}
+
+/**
+ * The operating-line limit is the lesser of the tier cap and the borrowing
+ * base; an incomplete package shrinks the limit and widens the spread.
+ */
+export function operatingLineLimit(
+  tierCapCents: number,
+  borrowingBase: number,
+  packageStatus: LenderPackageStatus,
+): LineLimit {
+  if (!Number.isFinite(tierCapCents) || tierCapCents < 0) {
+    throw new RangeError('tier cap must be finite and non-negative');
+  }
+  if (!Number.isFinite(borrowingBase) || borrowingBase < 0) {
+    throw new RangeError('borrowing base must be finite and non-negative');
+  }
+  const base = Math.min(tierCapCents, borrowingBase);
+  const limitCents = packageStatus.complete
+    ? Math.round(base)
+    : Math.round(base * INCOMPLETE_PACKAGE_LIMIT_PCT);
+  return {
+    limitCents,
+    spreadPts: packageStatus.complete ? 0 : INCOMPLETE_PACKAGE_SPREAD_PTS,
+    packageComplete: packageStatus.complete,
+  };
 }
 
 /** Checks whether current farm finances violate a lender covenant. */
@@ -19,4 +198,183 @@ export function covenantBreached(
 ): boolean {
   if (ebitdaCents <= 0) return debtCents > 0;
   return debtCents / ebitdaCents > maxRatio;
+}
+
+/** Inputs the published covenant set is checked against. */
+export interface CovenantInputs {
+  readonly workingCapitalCents: number;
+  readonly debtCents: number;
+  readonly navCents: number;
+  readonly currentAssetsCents: number;
+  readonly currentLiabilitiesCents: number;
+  readonly capexCents: number;
+  readonly newDebtWithoutConsent: boolean;
+  readonly insuranceMaintained: boolean;
+  readonly collateralSoldWithoutConsent: boolean;
+}
+
+/** A single covenant evaluation. */
+export interface CovenantResult {
+  readonly covenant: LenderCovenant;
+  readonly breached: boolean;
+  readonly observed: number;
+  readonly threshold: number;
+}
+
+/** Evaluates every published covenant and reports the breaches. */
+export function covenantResults(
+  inputs: CovenantInputs,
+): readonly CovenantResult[] {
+  const currentRatio =
+    inputs.currentLiabilitiesCents <= 0
+      ? Number.POSITIVE_INFINITY
+      : inputs.currentAssetsCents / inputs.currentLiabilitiesCents;
+  const debtToNav =
+    inputs.navCents <= 0
+      ? Number.POSITIVE_INFINITY
+      : inputs.debtCents / inputs.navCents;
+  const results: CovenantResult[] = [
+    {
+      covenant: 'min_working_capital',
+      breached:
+        inputs.workingCapitalCents < COVENANT_THRESHOLDS.minWorkingCapitalCents,
+      observed: inputs.workingCapitalCents,
+      threshold: COVENANT_THRESHOLDS.minWorkingCapitalCents,
+    },
+    {
+      covenant: 'max_debt_to_nav',
+      breached: debtToNav > COVENANT_THRESHOLDS.maxDebtToNav,
+      observed: debtToNav,
+      threshold: COVENANT_THRESHOLDS.maxDebtToNav,
+    },
+    {
+      covenant: 'min_current_ratio',
+      breached: currentRatio < COVENANT_THRESHOLDS.minCurrentRatio,
+      observed: currentRatio,
+      threshold: COVENANT_THRESHOLDS.minCurrentRatio,
+    },
+    {
+      covenant: 'capex_cap',
+      breached: inputs.capexCents > COVENANT_THRESHOLDS.capexCapCents,
+      observed: inputs.capexCents,
+      threshold: COVENANT_THRESHOLDS.capexCapCents,
+    },
+    {
+      covenant: 'no_new_debt',
+      breached: inputs.newDebtWithoutConsent,
+      observed: inputs.newDebtWithoutConsent ? 1 : 0,
+      threshold: 0,
+    },
+    {
+      covenant: 'insurance_maintained',
+      breached: !inputs.insuranceMaintained,
+      observed: inputs.insuranceMaintained ? 1 : 0,
+      threshold: 1,
+    },
+    {
+      covenant: 'no_collateral_sale_without_consent',
+      breached: inputs.collateralSoldWithoutConsent,
+      observed: inputs.collateralSoldWithoutConsent ? 1 : 0,
+      threshold: 0,
+    },
+  ];
+  return results;
+}
+
+/** Remedy the lender applies when a covenant is breached. */
+export interface CovenantRemedy {
+  readonly breached: boolean;
+  readonly waiverFeeCents: number;
+  readonly rateStepUpPts: number;
+  readonly cureByDay: number;
+}
+
+/**
+ * A breach produces a waiver request (a document and a fee), a rate step-up,
+ * or a demand to cure by a published date.
+ */
+export function covenantRemedy(breachCount: number): CovenantRemedy {
+  if (!Number.isSafeInteger(breachCount) || breachCount < 0) {
+    throw new RangeError('breach count must be a non-negative safe integer');
+  }
+  if (breachCount === 0) {
+    return {
+      breached: false,
+      waiverFeeCents: 0,
+      rateStepUpPts: 0,
+      cureByDay: 0,
+    };
+  }
+  return {
+    breached: true,
+    waiverFeeCents: WAIVER_REQUEST_FEE_CENTS * breachCount,
+    rateStepUpPts: BREACH_RATE_STEP_UP_PTS,
+    cureByDay: COVENANT_CHECK_DAY,
+  };
+}
+
+/** Result of a sale of pledged collateral. */
+export interface PledgedSaleCheck {
+  readonly allowed: boolean;
+  readonly code?: 'SALE_REQUIRES_LIEN_RELEASE';
+  readonly reason?: string;
+}
+
+/** Selling pledged equipment or grain without consent is a covenant breach. */
+export function pledgedSaleAllowed(
+  pledged: boolean,
+  lenderConsent: boolean,
+): PledgedSaleCheck {
+  if (!pledged || lenderConsent) {
+    return { allowed: true };
+  }
+  return {
+    allowed: false,
+    code: 'SALE_REQUIRES_LIEN_RELEASE',
+    reason: 'lender is co-payee on pledged proceeds',
+  };
+}
+
+/** Whether the operating line can roll forward at its due date. */
+export interface RolloverDecision {
+  readonly rollsForward: boolean;
+  readonly reason?: string;
+  readonly dueDay: number;
+}
+
+/**
+ * At Day 275 the operating line is due. Rolling over requires a filed package
+ * and a clean covenant record; otherwise the farm repays from grain sales or
+ * moves to government credit.
+ */
+export function operatingLineRollover(input: {
+  readonly day: number;
+  readonly packageStatus: LenderPackageStatus;
+  readonly openBreaches: number;
+}): RolloverDecision {
+  if (!Number.isSafeInteger(input.day)) {
+    throw new RangeError('day must be a safe integer');
+  }
+  if (input.day < OPERATING_LINE_DUE_DAY) {
+    return {
+      rollsForward: false,
+      reason: 'NOT_YET_DUE',
+      dueDay: OPERATING_LINE_DUE_DAY,
+    };
+  }
+  if (!input.packageStatus.complete) {
+    return {
+      rollsForward: false,
+      reason: 'PACKAGE_INCOMPLETE',
+      dueDay: OPERATING_LINE_DUE_DAY,
+    };
+  }
+  if (input.openBreaches > 0) {
+    return {
+      rollsForward: false,
+      reason: 'COVENANT_BREACH',
+      dueDay: OPERATING_LINE_DUE_DAY,
+    };
+  }
+  return { rollsForward: true, dueDay: OPERATING_LINE_DUE_DAY };
 }

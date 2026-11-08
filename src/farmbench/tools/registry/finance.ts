@@ -1,12 +1,22 @@
 /** Defines agent tools for financial decisions, cooperative equity, and lending. */
-import { coopEquityValueCents } from '../../engine/coop.ts';
+import {
+  COOP_EQUITY_HAIRCUT_PCT,
+  coopEquityValueCents,
+} from '../../engine/coop.ts';
 import { creditDecision } from '../../engine/credit.ts';
 import {
   borrowOperatingLine,
   repayOperatingLine,
 } from '../../engine/finance.ts';
 import { fsaPaymentCents } from '../../engine/fsa.ts';
-import { borrowingBaseCents, covenantBreached } from '../../engine/lender.ts';
+import {
+  borrowingBaseCents,
+  covenantBreached,
+  lenderPackageStatus,
+  lenderReviewWindowOpen,
+  operatingLineLimit,
+  operatingLineRollover,
+} from '../../engine/lender.ts';
 import { upkeepReserve } from '../../engine/upkeep.ts';
 import {
   asRecord,
@@ -142,10 +152,37 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           numberArg(input, 'ebitdaCents', 0),
           numberArg(input, 'maxRatio', 8),
         );
+        const day = Math.round(numberArg(input, 'day', 1));
+        const filed = Array.isArray(input.filedDocuments)
+          ? input.filedDocuments.filter(
+              (item): item is string => typeof item === 'string',
+            )
+          : [];
+        const packageStatus = lenderPackageStatus(filed);
+        const lineLimit = operatingLineLimit(
+          numberArg(input, 'tierCapCents', base),
+          base,
+          packageStatus,
+        );
+        const rollover = operatingLineRollover({
+          day,
+          packageStatus,
+          openBreaches: Math.max(
+            0,
+            Math.round(numberArg(input, 'openBreaches', 0)),
+          ),
+        });
         return {
           state,
           code: 'OK',
-          data: { borrowingBaseCents: base, covenantBreached: breached },
+          data: {
+            borrowingBaseCents: base,
+            covenantBreached: breached,
+            reviewWindowOpen: lenderReviewWindowOpen(day),
+            package: packageStatus,
+            lineLimit,
+            rollover,
+          },
         };
       },
     },
@@ -179,11 +216,20 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       description: 'Return co-op equity value.',
       invoke: (state, args) => {
         const input = asRecord(args);
+        const haircutPct = numberArg(
+          input,
+          'haircutPct',
+          COOP_EQUITY_HAIRCUT_PCT,
+        );
         const value = coopEquityValueCents(
           numberArg(input, 'equityCents', 0),
-          numberArg(input, 'haircutPct', 0.2),
+          haircutPct,
         );
-        return { state, code: 'OK', data: { valueCents: value } };
+        return {
+          state,
+          code: 'OK',
+          data: { valueCents: value, haircutPct },
+        };
       },
     },
   },

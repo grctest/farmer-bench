@@ -224,6 +224,35 @@ export {
   ownerHourConflict,
   phaseAncillaryCapCents,
 } from './engine/ancillary-income.ts';
+export type {
+  ApplicationConditions,
+  LabelCheck,
+  LabelViolationReason,
+  ProductLabel,
+} from './engine/application-constraints.ts';
+export {
+  annualRateWithinLabel,
+  appliedRateLbPerAcre,
+  bufferMet,
+  checkApplicationLabel,
+  complaintLikely,
+  DRIFT_MIN_WIND_MPH,
+  driftOffTarget,
+  harvestAllowed,
+  LABEL_VIOLATION_CODE,
+  phiUntilDay,
+  plantBackMet,
+  pollinatorAllowed,
+  RESISTANCE_PENALTY_PCT,
+  RESISTANCE_ROTATION_USES,
+  rainfastMet,
+  rateWithinLabel,
+  reentryAllowed,
+  resistancePenaltyPct,
+  rupPermitted,
+  stageAllowed,
+  windWithinLimit,
+} from './engine/application-constraints.ts';
 export type { ColonyState } from './engine/bees.ts';
 export { pollinationContribution, updateColony } from './engine/bees.ts';
 export type { Phase, PhaseWindow, SimClock } from './engine/clock.ts';
@@ -276,7 +305,22 @@ export {
   nextWeekWithCapacity,
   regionalContractorIndex,
 } from './engine/contractor-capacity.ts';
-export { coopEquityValueCents } from './engine/coop.ts';
+export {
+  COOP_EQUITY_HAIRCUT_PCT,
+  COOP_MEMBERSHIP_SHARE_CENTS,
+  type CoopDeparture,
+  type CoopFailureExposure,
+  capitalCallCents,
+  coopDeparture,
+  coopEquityValueCents,
+  coopFailureExposure,
+  membershipShareCents,
+  PATRONAGE_CASH_PCT,
+  type PatronageSplit,
+  patronageCents,
+  patronageSplitCents,
+  retainedMarginCents,
+} from './engine/coop.ts';
 export {
   applyRatingEvent,
   type CreditAvailability,
@@ -452,7 +496,41 @@ export {
   post,
   profitAndLossCents,
 } from './engine/ledger.ts';
-export { borrowingBaseCents, covenantBreached } from './engine/lender.ts';
+export {
+  ADVANCE_RATE_PCT,
+  BREACH_RATE_STEP_UP_PTS,
+  borrowingBaseCents,
+  COVENANT_CHECK_DAY,
+  COVENANT_THRESHOLDS,
+  type CovenantInputs,
+  type CovenantRemedy,
+  type CovenantResult,
+  collateralAdvanceCents,
+  covenantBreached,
+  covenantRemedy,
+  covenantResults,
+  type EligibleCollateral,
+  eligibleCollateralCents,
+  INCOMPLETE_PACKAGE_LIMIT_PCT,
+  INCOMPLETE_PACKAGE_SPREAD_PTS,
+  LENDER_COVENANTS,
+  LENDER_PACKAGE_DOCUMENTS,
+  type LenderCovenant,
+  type LenderPackageDocument,
+  type LenderPackageStatus,
+  type LineLimit,
+  lenderPackageStatus,
+  lenderReviewWindowOpen,
+  OPERATING_LINE_DUE_DAY,
+  operatingLineLimit,
+  operatingLineRollover,
+  type PledgedSaleCheck,
+  pledgedSaleAllowed,
+  REVIEW_WINDOW_CLOSE_DAY,
+  REVIEW_WINDOW_OPEN_DAY,
+  type RolloverDecision,
+  WAIVER_REQUEST_FEE_CENTS,
+} from './engine/lender.ts';
 export type { LivestockGroup, LivestockUpdate } from './engine/livestock.ts';
 export { productionEstimate, updateLivestock } from './engine/livestock.ts';
 export type { MachineWearInput } from './engine/machinery.ts';
