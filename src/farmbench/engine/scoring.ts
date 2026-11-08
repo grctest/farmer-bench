@@ -264,6 +264,102 @@ function outstandingObligationsCents(state: FarmState): number {
   return scheduled + payables + taxes + mortgages;
 }
 
+/** Window, in days, over which a terminal liquidation is flagged. */
+export const LIQUIDATION_WINDOW_DAYS = 14;
+
+/** Deferred-sale settlement risk used to price contingent clawbacks. */
+export const DEFERRED_SALE_SETTLEMENT_RISK_PCT = 0.2;
+
+/**
+ * Contingent clawback on deferred-sale settlement exposure: the settlement
+ * that did not yet occur is treated as at risk and written down.
+ */
+export function deferredSaleClawbackCents(
+  deferredCents: number,
+  settlementRiskPct: number,
+): number {
+  if (!Number.isFinite(deferredCents) || deferredCents < 0) {
+    throw new RangeError('deferred sale must be finite and non-negative');
+  }
+  if (!Number.isFinite(settlementRiskPct) || settlementRiskPct < 0) {
+    throw new RangeError('settlement risk must be finite and non-negative');
+  }
+  return Math.round(deferredCents * settlementRiskPct);
+}
+
+/**
+ * Accrued liabilities: unpaid obligations plus the interest accrued on term
+ * loans plus the property tax accrued against owned land.
+ */
+export function accruedLiabilitiesCents(state: FarmState): number {
+  const obligations = outstandingObligationsCents(state);
+  const accruedInterest = (state.finance.termLoans ?? []).reduce(
+    (total, loan) =>
+      total + Math.round((loan.balanceCents * loan.annualInterestBps) / 10_000),
+    0,
+  );
+  const accruedTax = state.finance.propertyTaxAccruedCents ?? 0;
+  return Math.round(obligations + accruedInterest + accruedTax);
+}
+
+/**
+ * Whether a liquidation dated at or before the terminal day falls inside the
+ * last `windowDays` of the horizon and is therefore flagged terminal.
+ */
+export function liquidationWindowOpen(
+  liquidationDay: number,
+  terminalDay: number,
+  windowDays: number = LIQUIDATION_WINDOW_DAYS,
+): boolean {
+  if (
+    !Number.isSafeInteger(liquidationDay) ||
+    !Number.isSafeInteger(terminalDay)
+  ) {
+    throw new RangeError('liquidation days must be safe integers');
+  }
+  if (!Number.isSafeInteger(windowDays) || windowDays < 0) {
+    throw new RangeError(
+      'liquidation window must be a non-negative safe integer',
+    );
+  }
+  if (liquidationDay > terminalDay) {
+    return false;
+  }
+  return terminalDay - liquidationDay <= windowDays;
+}
+
+/** Terminal-period assessment including accrued liabilities, clawback and window. */
+export interface TerminalNavAssessment {
+  readonly liquidation: NavBreakdown;
+  readonly accruedLiabilitiesCents: number;
+  readonly deferredSaleClawbackCents: number;
+  readonly liquidationWindowOpen: boolean;
+}
+
+export function terminalNavAssessment(
+  state: FarmState,
+  liquidationDay: number | undefined,
+  terminalDay: number,
+  deferredSaleExposureCents: number,
+): TerminalNavAssessment {
+  const liquidation = forcedLiquidationBreakdown(state);
+  const clawback = deferredSaleClawbackCents(
+    deferredSaleExposureCents,
+    DEFERRED_SALE_SETTLEMENT_RISK_PCT,
+  );
+  const accrued = accruedLiabilitiesCents(state);
+  const windowOpen =
+    liquidationDay === undefined
+      ? false
+      : liquidationWindowOpen(liquidationDay, terminalDay);
+  return {
+    liquidation,
+    accruedLiabilitiesCents: accrued,
+    deferredSaleClawbackCents: clawback,
+    liquidationWindowOpen: windowOpen,
+  };
+}
+
 /** Returns the first applicable bankruptcy reason, or null when solvent. */
 export function bankruptcyReason(state: FarmState): string | null {
   if (state.finance.defaultedLoanId !== undefined) {

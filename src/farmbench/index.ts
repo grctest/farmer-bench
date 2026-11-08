@@ -209,6 +209,15 @@ export {
   toScaledInteger,
   usGallonsToLitres,
 } from './core/units.ts';
+export type {
+  AdvisorReport,
+  StandingBand,
+  StandingReport,
+} from './engine/advisories.ts';
+export {
+  advisorAdvice,
+  standingRating,
+} from './engine/advisories.ts';
 export { createAgronomySystem } from './engine/agronomy.ts';
 export type { AncillaryPhase } from './engine/ancillary-income.ts';
 export {
@@ -255,6 +264,18 @@ export {
 } from './engine/application-constraints.ts';
 export type { ColonyState } from './engine/bees.ts';
 export { pollinationContribution, updateColony } from './engine/bees.ts';
+export {
+  CALIBRATION_INTERVAL_DAYS,
+  CALIBRATION_KINDS,
+  CALIBRATION_WORKER_HOURS,
+  calibrationDue,
+  gpsOverlapReductionPct,
+  partsLeadDays,
+  seedRateErrorPct,
+  sprayerAppliedRateErrorPct,
+  unevenEmergencePenaltyPct,
+  winterisationDue,
+} from './engine/calibration.ts';
 export type { Phase, PhaseWindow, SimClock } from './engine/clock.ts';
 export {
   advancePhase,
@@ -424,6 +445,16 @@ export type {
   InventoryLot,
 } from './engine/harvest.ts';
 export { harvestToInventory } from './engine/harvest.ts';
+export type { DisabilityCoverInput } from './engine/household-system.ts';
+export {
+  disabilityCoverPays,
+  familyObligationOwnerHours,
+  householdDrawCentsPerDay,
+  householdDrawShortfallCents,
+  householdHealthAfterIllness,
+  householdHealthAfterInjury,
+  ownerOffFarmIncomeCents,
+} from './engine/household-system.ts';
 export type {
   AdviceObservation,
   AdviceSource,
@@ -467,6 +498,19 @@ export {
   workerAvailable,
 } from './engine/labor.ts';
 export { createLaborSystem } from './engine/labor-system.ts';
+export {
+  hireWorker,
+  jobSatisfaction,
+  ONBOARDING_PEAK_PHASES,
+  ONBOARDING_RAMP_DAYS,
+  ONBOARDING_RAMP_PEAK_EXTRA_DAYS,
+  onboardingRampDays,
+  payrollDepositCents,
+  resignationRisk,
+  retentionOfferCents,
+  seasonalCrewDemand,
+  setWorkerSchedule,
+} from './engine/labour-management.ts';
 export {
   createLeaseAgreement,
   cropShareSettlement,
@@ -740,13 +784,20 @@ export type {
   FarmOutcome,
   FarmScoreBreakdown,
   NavBreakdown,
+  TerminalNavAssessment,
 } from './engine/scoring.ts';
 export {
+  accruedLiabilitiesCents,
   bankruptcyReason,
   computeNav,
+  DEFERRED_SALE_SETTLEMENT_RISK_PCT,
+  deferredSaleClawbackCents,
   forcedLiquidationNav,
   isBankrupt,
+  LIQUIDATION_WINDOW_DAYS,
+  liquidationWindowOpen,
   scoreFarmRun,
+  terminalNavAssessment,
 } from './engine/scoring.ts';
 export type { SoilState, SoilUpdate } from './engine/soil.ts';
 export {
@@ -866,7 +917,35 @@ export {
   slippageCents,
   transactionFeeCents,
 } from './engine/transaction-friction.ts';
-export { upkeepReserve } from './engine/upkeep.ts';
+export type { NeglectConsequence } from './engine/upkeep.ts';
+export {
+  ASSET_DEBT_HAIRCUT_PER_DEBT_POINT,
+  assetDebtHaircutPct,
+  completeUpkeepItem,
+  type DeferralTradeoff,
+  deferralTradeoff,
+  deferredDebtPoints,
+  deferUpkeepItem,
+  dueWindowOpen,
+  fieldHoursAvailable,
+  neglectUpliftPct,
+  OVERHEAD_BASE_HOURS_PER_WORKER,
+  OVERHEAD_HOURS_PER_ASSET,
+  OVERHEAD_HOURS_PER_HEAD,
+  type OverheadReserveInput,
+  overheadReserveHours,
+  PEAK_PHASE_MULTIPLIER,
+  PEAK_UPKEEP_PHASES,
+  reserveAccountingOk,
+  type UpkeepCategory,
+  type UpkeepDebtLevel,
+  type UpkeepItem,
+  type UpkeepStatus,
+  upkeepDebtByCategory,
+  upkeepDebtLevel,
+  upkeepDebtLevels,
+  upkeepReserve,
+} from './engine/upkeep.ts';
 export type { WasteDutyKind } from './engine/waste-system.ts';
 export {
   collectionMissed,

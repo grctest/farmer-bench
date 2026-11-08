@@ -1,5 +1,6 @@
 /** Defines agent tools for observing farm state, reports, and operational notices. */
 
+import { advisorAdvice, standingRating } from '../../engine/advisories.ts';
 import { completedFertilizerApplications } from '../../engine/compliance.ts';
 import { buildFinancialReport } from '../../engine/financial-report.ts';
 import { householdDrawCentsPerDay } from '../../engine/household-system.ts';
@@ -815,14 +816,23 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_standing',
       phase: '*',
       description: 'Return counterparty standing.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: {
-          standing: state.finance.cashCents >= 0 ? 'good' : 'watch',
+      invoke: (state) => {
+        const standing = standingRating({
           cashCents: state.finance.cashCents,
-        },
-      }),
+          debtCents: state.finance.debtCents,
+          operatingLineCents: state.finance.operatingLineCents,
+        });
+        return {
+          state,
+          code: 'OK',
+          data: {
+            standing: standing.standing,
+            cashCents: standing.cashCents,
+            debtCents: standing.debtCents,
+            operatingLineCents: standing.operatingLineCents,
+          },
+        };
+      },
     },
   },
   {
