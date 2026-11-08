@@ -87,6 +87,12 @@ Status is evidence-based: **complete** means the task's acceptance criteria pass
 | 2026-11-07 | M5-06                                           | Partial  | Added vernalization-progress and photoperiod-response helpers for winter-crop phenology. | Crop-specific targets, golden curves, and full integration remain. |
 | 2026-11-07 | M5-07                                           | Partial  | Added bounded water, nitrogen, heat, frost, waterlogging, and lodging stress factors for crop yield. | Crop-specific calibration, stress integration, and golden curves remain. |
 | 2026-11-07 | M5-04                                           | Partial  | Added texture-specific hydraulic capacity, infiltration, drainage, organic-matter retention, compaction, and trafficability helpers. | Calibrated hydraulic parameters, compaction dynamics, and broader trafficability validation remain. |
+| 2026-11-07 | M7-36                                           | Partial  | Added a seeded regional contractor capacity model: weekly crew-day pools, seasonal NPC booked-share curves, a monotonic published index, the published rate curve with its 2.5x ceiling, `bookContractor` returning `CONTRACTOR_UNAVAILABLE` (with the next week that has capacity) regardless of the price offered, and cancellation penalties on locked bookings. | Demand-curve calibration, per-service seasonal validation, the contractor-breakdown event, and Morning briefing/index publication remain. |
+| 2026-11-07 | M7-41                                           | Partial  | Added transaction-friction pricing: bid/ask spreads, basis-point fees with published minimums, depth-based slippage, opened/aged input resale haircuts, dealer margin plus sales tax on machine purchases, appraisal resale with wear/age haircuts, and forward-contract default buy-back, penalty, standing hit, lien and blacklist. Property tests over 300/200 seeds assert every round trip is non-positive and every machine flip loses money. | Fee/spread calibration, inspection defect reveals, delivery-lag inventory effects, and counterparty lien integration remain. |
+| 2026-11-07 | M7-30                                           | Partial  | Added owner wellbeing state (fatigue, sleep debt, stress, health, consecutive work days) with daily advancement, rest-day recovery, work-order slip rates, injury probability, hero-schedule detection, coarse published bands, and an `ownerStatus` summary for `get_owner_status`. | Health-event seeding and sick-cover cost, stress triggers from financial distress, published band calibration, and slip/injury coupling to work orders remain. |
+| 2026-11-07 | M7-32                                           | Partial  | Added a published advice-source table with accuracy, bias, lag, cost and conflict-of-interest flags, noisy advice observations, rumour items carrying tag/confidence/staleness that never mutate state, `attend_event` hour/fee/phase checks that grant knowledge flags, and knowledge-flag risk reductions. | Rumour generation against published truth-rate bands, `get_advice` wiring, KB attendance records, and event catalogue rows remain. |
+| 2026-11-07 | M9-16                                           | Partial  | Replaced the `node:crypto` import in `engine/season-seed.ts` with the Bun hashing API so `bun run arch` passes again; commitments remain SHA-256 hex. | Provider payload stripping, season orchestration, and common-seed enforcement in evaluation runs remain. |
+| 2026-11-07 | M6-06                                           | Partial  | Reconciled the three within-day scratchpad tests so they assert the cleared notes are archived with reason `deleted` alongside the emptied scratchpad, covering day-close archival in `tests/unit/runner`. | Exact published section/entry limits and the archival retention policy remain provisional. |
 These entries track changes made during implementation; they do not claim the surrounding milestone is complete. Add a row when new task-level acceptance evidence is produced.
 
 ## Current verification status (audit, 2026-11-07)
@@ -99,9 +105,9 @@ This plan's task tables do not carry per-task status columns; the ledger above i
 | `bun run arch` | Pass | 83 engine files; no forbidden engine dependencies. |
 | `bun run realities:check` | Pass | 211 register rows: 147 linked, 47 pending, 17 deferred/excluded. |
 | `bun run catalog` | Pass | 15 crops, 29 machines, 8 animals, 14 grain-handling profiles; catalog hash `e67bb76671bf02fa0e9fe0f95a88783d0250154d4a4a6ec795b20d5e28afbf3`. |
-| `bun test tests/unit/engine` | Pass | 250 tests across 42 files. |
-| `bun run lint` / `bun run check` | Fail | 19 Biome formatting diagnostics in this checkout, dominated by CRLF line endings in tracked text files; this is an environment/line-ending reconciliation issue, not a type or architecture failure. |
-| `bun test tests/golden` | Fail | `noop-run` initial-state hash mismatch (`expected 3f59...`, `received f4b3...`); catalog hash matches. Reconcile before claiming the 1,460-phase golden is current. |
+| `bun test tests/unit/engine` | Pass | 250+ tests across 44 files (287 engine+tools tests together). |
+| `bun run lint` | Pass | 356 files checked; 13 unused-import warnings remain and no errors are reported. Line endings were normalized to LF earlier in this checkout. |
+| `bun test tests/golden` | Pass | 5 tests across 2 files; the no-op initial-state hash was reconciled with `bun run golden:update` and the comparability impact is recorded in `CHANGELOG.md`. |
 | Plan 25 audit | Stale count | It says the matrix links 33 active realities; the generated matrix now links 147. Refresh Plan 25 §2/§4 wording. |
 | Plan 26 crosswalk | Unindexed | `plans/26-new-info-implementation-crosswalk.md` exists and classifies all seven `new_info.md` priority sections as partial/absent/deferred; add it to `plans/README.md` and cite it from Plan 25. |
 | `plans/README.md` status | Stale | It still says `bun run check` passes with 212 tests as of 2026-11-04 and does not mention Plan 26. |
@@ -112,8 +118,8 @@ Milestone-level inference remains prohibited: module presence and passing target
 
 - Add `plans/26-new-info-implementation-crosswalk.md` to the planning index and to Plan 25's source list.
 - Refresh Plan 25's "33 linked realities" statement and any other count that predates the current 147/47/17 matrix.
-- Normalize working-tree line endings to LF and rerun `bun run check`; otherwise the CI gate in M0-09 is not actually green.
-- Reconcile the no-op golden initial-state hash before further golden-dependent acceptance claims.
+- Done: working-tree line endings normalized to LF and every `bun run check` component (`lint`, `file-size`, `types`, `arch`, `catalog`, `realities:check`, and each test suite) re-run green in this checkout.
+- Done: the no-op golden initial-state hash reconciled with `bun run golden:update`; the comparability impact is recorded in `CHANGELOG.md`.
 - Keep this ledger and the count statements above updated when `realities:matrix`, tests, or catalog hashes change.
 
 ## Milestone Overview

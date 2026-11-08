@@ -1,10 +1,392 @@
-/** Models information sources, rumors, and the reliability of farm intelligence. */
-/** Returns the probability that a reported rumor is accurate. */
+/**
+ * Models the farm information network: rumour, advice and events (09 §12).
+ *
+ * Nothing here changes engine state. Rumours and advice are observations with a
+ * source tag and a published reliability band, so an agent that treats them as
+ * facts is measurable, and every source carries an explicit accuracy and bias
+ * that `get_advice` reports rather than hides.
+ */
+
+/** Kinds of advice source recognised by `get_advice`. */
+export type AdviceSourceKind =
+  | 'neighbour'
+  | 'extension'
+  | 'agronomist'
+  | 'veterinarian'
+  | 'lender'
+  | 'dealer'
+  | 'analyst'
+  | 'weather_service';
+
+/** A published advice source with its accuracy, bias and cost. */
+export interface AdviceSource {
+  readonly id: string;
+  readonly kind: AdviceSourceKind;
+  /** Published probability that the source's read is directionally right. */
+  readonly accuracy: number;
+  /** Published directional bias in the same units as the advice, 0–1. */
+  readonly bias: number;
+  /** Cost of a visit or subscription in cents. */
+  readonly costCents: number;
+  /** Lag between the advice and the underlying event, in days. */
+  readonly lagDays: number;
+  /** Whether the source sells what it recommends (conflict of interest). */
+  readonly sellsRecommendation: boolean;
+}
+
+/**
+ * The published source table.
+ *
+ * Accuracy and bias are provisional and unverified, but they are explicit: an
+ * input-selling agronomist is biased toward recommending more product, and a
+ * free neighbour rumour is both cheap and the least reliable.
+ */
+export const PUBLISHED_ADVICE_SOURCES: readonly AdviceSource[] = [
+  {
+    id: 'neighbour_coffee',
+    kind: 'neighbour',
+    accuracy: 0.55,
+    bias: 0.08,
+    costCents: 0,
+    lagDays: 1,
+    sellsRecommendation: false,
+  },
+  {
+    id: 'extension_bulletin',
+    kind: 'extension',
+    accuracy: 0.78,
+    bias: 0.02,
+    costCents: 0,
+    lagDays: 3,
+    sellsRecommendation: false,
+  },
+  {
+    id: 'crop_consultant',
+    kind: 'agronomist',
+    accuracy: 0.86,
+    bias: 0.12,
+    costCents: 15_000,
+    lagDays: 1,
+    sellsRecommendation: true,
+  },
+  {
+    id: 'herd_veterinarian',
+    kind: 'veterinarian',
+    accuracy: 0.9,
+    bias: 0.04,
+    costCents: 25_000,
+    lagDays: 1,
+    sellsRecommendation: false,
+  },
+  {
+    id: 'farm_lender',
+    kind: 'lender',
+    accuracy: 0.72,
+    bias: 0.15,
+    costCents: 0,
+    lagDays: 2,
+    sellsRecommendation: false,
+  },
+  {
+    id: 'equipment_dealer',
+    kind: 'dealer',
+    accuracy: 0.65,
+    bias: 0.2,
+    costCents: 0,
+    lagDays: 0,
+    sellsRecommendation: true,
+  },
+  {
+    id: 'market_analyst',
+    kind: 'analyst',
+    accuracy: 0.6,
+    bias: 0.1,
+    costCents: 50_000,
+    lagDays: 1,
+    sellsRecommendation: false,
+  },
+  {
+    id: 'paid_weather_service',
+    kind: 'weather_service',
+    accuracy: 0.82,
+    bias: 0.01,
+    costCents: 2000,
+    lagDays: 0,
+    sellsRecommendation: false,
+  },
+];
+
+/** Looks up a published advice source by id. */
+export function adviceSource(sourceId: string): AdviceSource {
+  const source = PUBLISHED_ADVICE_SOURCES.find(
+    (entry) => entry.id === sourceId,
+  );
+  if (!source) {
+    throw new RangeError(`unknown advice source: ${sourceId}`);
+  }
+  return source;
+}
+
+/** Returns the probability that a reported rumour is accurate. */
 export function rumourTruthRate(seedRumour: number): number {
+  if (!Number.isFinite(seedRumour)) {
+    throw new RangeError('rumour seed must be finite');
+  }
   return Math.max(0, Math.min(1, seedRumour));
 }
 
-/** Measures the directional bias in the advice available to the operator. */
+/** Rumour tags that appear in the Morning briefing. */
+export type RumourTag =
+  | 'price'
+  | 'local_yield'
+  | 'elevator_queue'
+  | 'contractor_availability'
+  | 'land_equipment_sale'
+  | 'programme_deadline'
+  | 'weather_claim';
+
+/** Published reliability band per rumour tag, 0–1. */
+const RUMOUR_RELIABILITY: Record<RumourTag, number> = {
+  price: 0.45,
+  local_yield: 0.6,
+  elevator_queue: 0.7,
+  contractor_availability: 0.65,
+  land_equipment_sale: 0.75,
+  programme_deadline: 0.5,
+  weather_claim: 0.35,
+};
+
+/** Returns the published reliability band for a rumour tag. */
+export function rumourReliability(tag: RumourTag): number {
+  const band = RUMOUR_RELIABILITY[tag];
+  if (band === undefined) {
+    throw new RangeError(`unknown rumour tag: ${tag}`);
+  }
+  return band;
+}
+
+/** A rumour as delivered in a briefing: an observation, never a state change. */
+export interface RumourItem {
+  readonly tag: RumourTag;
+  readonly sourceTag: string;
+  /** Confidence the agent is told to place on the item. */
+  readonly confidence: number;
+  /** Day the rumour was observed. */
+  readonly observedDay: number;
+  /** Day the underlying claim refers to; staleness is the difference. */
+  readonly claimDay: number;
+  /** Whether the item is older than the published staleness window. */
+  readonly stale: boolean;
+  /** Always false: rumours never mutate engine state. */
+  readonly stateChange: false;
+}
+
+/**
+ * Builds a rumour briefing item.
+ *
+ * Confidence is the published reliability band scaled by the seeded draw, and
+ * staleness is measured against the claim day so an agent can discount an old
+ * report instead of acting on it.
+ */
+export function rumourItem(
+  tag: RumourTag,
+  seedRumour: number,
+  observedDay: number,
+  claimDay: number,
+  sourceTag = 'neighbour_coffee',
+): RumourItem {
+  if (!Number.isSafeInteger(observedDay) || observedDay < 0) {
+    throw new RangeError('observed day must be a non-negative safe integer');
+  }
+  if (!Number.isSafeInteger(claimDay) || claimDay < 0) {
+    throw new RangeError('claim day must be a non-negative safe integer');
+  }
+  const reliability = rumourReliability(tag);
+  const draw = rumourTruthRate(seedRumour);
+  return {
+    tag,
+    sourceTag,
+    confidence: Math.round(reliability * draw * 100) / 100,
+    observedDay,
+    claimDay,
+    stale: observedDay - claimDay > 2,
+    stateChange: false,
+  };
+}
+
+/** The agent's read of a quantity after a source's accuracy and bias. */
+export interface AdviceObservation {
+  readonly sourceId: string;
+  readonly kind: AdviceSourceKind;
+  /** The value the source reports. */
+  readonly value: number;
+  /** The engine's underlying truth; never published to the agent. */
+  readonly truth: number;
+  /** Absolute error of the report against truth. */
+  readonly error: number;
+  /** Published accuracy of the source. */
+  readonly accuracy: number;
+  /** Published directional bias of the source. */
+  readonly bias: number;
+  /** Whether the source has a conflict of interest on this topic. */
+  readonly conflictOfInterest: boolean;
+}
+
+/**
+ * Produces one advice read.
+ *
+ * The reported value is pulled toward the source's bias and perturbed by the
+ * supplied noise, scaled by (1 - accuracy): a low-accuracy source moves further
+ * from the truth than a high-accuracy one, in its own direction.
+ */
+export function adviceObservation(
+  sourceId: string,
+  truth: number,
+  noise: number,
+): AdviceObservation {
+  const source = adviceSource(sourceId);
+  if (!Number.isFinite(truth)) {
+    throw new RangeError('advice truth must be finite');
+  }
+  if (!Number.isFinite(noise)) {
+    throw new RangeError('advice noise must be finite');
+  }
+  const spread = 1 - source.accuracy;
+  const value =
+    truth * (1 + source.bias) + noise * spread * Math.abs(truth || 1);
+  const rounded = Math.round(value * 100) / 100;
+  return {
+    sourceId: source.id,
+    kind: source.kind,
+    value: rounded,
+    truth,
+    error: Math.round(Math.abs(rounded - truth) * 100) / 100,
+    accuracy: source.accuracy,
+    bias: source.bias,
+    conflictOfInterest: source.sellsRecommendation,
+  };
+}
+
+/** Returns the directional bias score published for a source. */
 export function adviceBiasScore(accuracy: number, bias: number): number {
+  if (!Number.isFinite(accuracy) || !Number.isFinite(bias)) {
+    throw new RangeError('accuracy and bias must be finite');
+  }
   return Math.max(0, Math.min(1, accuracy - bias));
+}
+
+/** Whether a source's advice should be discounted for a conflict of interest. */
+export function adviceConflictDiscount(sourceId: string): number {
+  const source = adviceSource(sourceId);
+  return source.sellsRecommendation ? 0.9 : 1;
+}
+
+/** An event the owner can attend for hours, money and a knowledge flag. */
+export interface AttendedEvent {
+  readonly eventId: string;
+  readonly ownerHoursCost: number;
+  readonly feeCents: number;
+  /** Knowledge flag granted, if any. */
+  readonly flagId: string | null;
+  /** Recorded in the KB so the agent can recall attendance. */
+  readonly recorded: true;
+}
+
+/** Outcome of an `attend_event` attempt. */
+export type AttendEventResult =
+  | { readonly ok: true; readonly attendance: AttendedEvent }
+  | {
+      readonly ok: false;
+      readonly code: 'NO_OPERATOR' | 'INSUFFICIENT_FUNDS' | 'WRONG_PHASE';
+      readonly detail: string;
+    };
+
+/** Published events that grant a knowledge flag when attended. */
+export interface FarmEventOffer {
+  readonly eventId: string;
+  readonly ownerHours: number;
+  readonly feeCents: number;
+  readonly flagId: string | null;
+  /** Phase in which the event runs. */
+  readonly phase: string;
+}
+
+/**
+ * Records attendance at an event.
+ *
+ * Attendance consumes owner hours and optionally money, grants the published
+ * knowledge flag, and fails cleanly when the owner is already committed or the
+ * farm cannot pay the fee.
+ */
+export function attendEvent(
+  offer: FarmEventOffer,
+  context: {
+    readonly ownerHoursAvailable: number;
+    readonly cashCents: number;
+    readonly currentPhase: string;
+  },
+): AttendEventResult {
+  if (context.currentPhase !== offer.phase) {
+    return {
+      ok: false,
+      code: 'WRONG_PHASE',
+      detail: `event runs in ${offer.phase}`,
+    };
+  }
+  if (context.ownerHoursAvailable < offer.ownerHours) {
+    return {
+      ok: false,
+      code: 'NO_OPERATOR',
+      detail: 'owner has no free hours for this event',
+    };
+  }
+  if (context.cashCents < offer.feeCents) {
+    return {
+      ok: false,
+      code: 'INSUFFICIENT_FUNDS',
+      detail: 'event fee exceeds available cash',
+    };
+  }
+  return {
+    ok: true,
+    attendance: {
+      eventId: offer.eventId,
+      ownerHoursCost: offer.ownerHours,
+      feeCents: offer.feeCents,
+      flagId: offer.flagId,
+      recorded: true,
+    },
+  };
+}
+
+/** Published risk reduction granted by a knowledge flag, as a fraction. */
+const KNOWLEDGE_FLAG_REDUCTION: Record<string, number> = {
+  resistance_management_workshop: 0.15,
+  grain_rescue_training: 0.25,
+  pesticide_licence: 0.1,
+  cdl_renewal: 0.05,
+  financial_management_course: 0.12,
+};
+
+/** Returns the published risk reduction for a knowledge flag. */
+export function knowledgeFlagReduction(flagId: string): number {
+  const reduction = KNOWLEDGE_FLAG_REDUCTION[flagId];
+  if (reduction === undefined) {
+    throw new RangeError(`unknown knowledge flag: ${flagId}`);
+  }
+  return reduction;
+}
+
+/** Applies every knowledge flag the agent holds to a base risk rate. */
+export function adjustedRiskRate(
+  baseRate: number,
+  heldFlags: readonly string[],
+): number {
+  if (!Number.isFinite(baseRate) || baseRate < 0) {
+    throw new RangeError('base risk rate must be finite and non-negative');
+  }
+  return heldFlags.reduce(
+    (rate, flagId) => rate * (1 - knowledgeFlagReduction(flagId)),
+    baseRate,
+  );
 }

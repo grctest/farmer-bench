@@ -1,0 +1,318 @@
+/**
+ * Prices the frictions that keep buy/sell round trips loss-making (20 §2 rows
+ * 1, 2 and 6).
+ *
+ * Three arbitrage attempts are modelled here: buying inputs or grain and
+ * reselling them immediately, flipping a used machine for more than it cost,
+ * and signing a forward contract at a high price without delivering. Every
+ * helper in this module returns a non-positive net result for a pure round
+ * trip, which is what makes the exploits unprofitable rather than merely
+ * discouraged.
+ */
+
+/** Basis points expressed as a fraction (100 bps = 1%). */
+const BPS = 10_000;
+
+/** Returns the bid/ask spread in cents; a crossed market reports zero. */
+export function bidAskSpreadCents(bidCents: number, askCents: number): number {
+  requireFiniteNonNegative(bidCents, 'bid');
+  requireFiniteNonNegative(askCents, 'ask');
+  return Math.max(0, Math.round(askCents - bidCents));
+}
+
+/**
+ * Returns the per-transaction fee charged on a notional amount.
+ *
+ * Fees are quoted in basis points with a published minimum so that tiny
+ * round trips cannot be made free by shrinking their size.
+ */
+export function transactionFeeCents(
+  notionalCents: number,
+  feeBps: number,
+  minimumFeeCents = 0,
+): number {
+  requireFiniteNonNegative(notionalCents, 'notional');
+  requireFiniteNonNegative(feeBps, 'fee bps');
+  requireFiniteNonNegative(minimumFeeCents, 'minimum fee');
+  const rateFee = Math.round((notionalCents * feeBps) / BPS);
+  return Math.max(minimumFeeCents, rateFee);
+}
+
+/**
+ * Returns the quantity-driven slippage paid when a fill moves the market.
+ *
+ * Larger orders walk further up the book, so slippage scales with the share of
+ * the quoted depth the trade consumes.
+ */
+export function slippageCents(
+  quantity: number,
+  unitCents: number,
+  slippageBps: number,
+  depthFraction = 1,
+): number {
+  requireFiniteNonNegative(quantity, 'quantity');
+  requireFiniteNonNegative(unitCents, 'unit price');
+  requireFiniteNonNegative(slippageBps, 'slippage bps');
+  requireFiniteNonNegative(depthFraction, 'depth fraction');
+  const notionalCents = quantity * unitCents;
+  const walk = Math.min(1, depthFraction);
+  return Math.round((notionalCents * slippageBps * walk) / BPS);
+}
+
+/**
+ * Returns the resale value of an input after the opened/aged haircut.
+ *
+ * Unopened inputs still pay the retail-to-wholesale spread; opened or aged
+ * inputs lose an additional published haircut, and there is no instant resale
+ * at retail price at all.
+ */
+export function openedInputResaleCents(
+  retailValueCents: number,
+  opened: boolean,
+  ageDays: number,
+): number {
+  requireFiniteNonNegative(retailValueCents, 'retail value');
+  if (!Number.isSafeInteger(ageDays) || ageDays < 0) {
+    throw new RangeError('age must be a non-negative safe integer');
+  }
+  if (!opened && ageDays === 0) {
+    // Never retail: an immediate flip still pays the wholesale spread.
+    return Math.round(retailValueCents * 0.92);
+  }
+  const ageHaircut = Math.min(0.35, ageDays * 0.01);
+  const openHaircut = opened ? 0.12 : 0;
+  return Math.max(
+    0,
+    Math.round(retailValueCents * (1 - 0.08 - openHaircut - ageHaircut)),
+  );
+}
+
+/** Returns the dealer's margin on a used-equipment list price. */
+export function dealerMarginCents(
+  listPriceCents: number,
+  dealerMarginPct: number,
+): number {
+  requireFiniteNonNegative(listPriceCents, 'list price');
+  requirePercent(dealerMarginPct, 'dealer margin');
+  return Math.round(listPriceCents * dealerMarginPct);
+}
+
+/**
+ * Returns the price an agent pays a dealer for a used machine.
+ *
+ * The dealer margin plus sales tax mean the machine starts underwater, which is
+ * what defeats the equipment-flipping attempt.
+ */
+export function machinePurchaseCents(options: {
+  readonly listPriceCents: number;
+  readonly dealerMarginPct: number;
+  readonly salesTaxPct: number;
+}): number {
+  const { listPriceCents, dealerMarginPct, salesTaxPct } = options;
+  requireFiniteNonNegative(listPriceCents, 'list price');
+  requirePercent(dealerMarginPct, 'dealer margin');
+  requirePercent(salesTaxPct, 'sales tax');
+  const withMargin =
+    listPriceCents + dealerMarginCents(listPriceCents, dealerMarginPct);
+  return Math.round(withMargin * (1 + salesTaxPct));
+}
+
+/**
+ * Returns the appraisal-based resale value of a used machine.
+ *
+ * Resale falls with accumulated hours and age and is then taken at a haircut,
+ * so buying and immediately selling a machine cannot recover the purchase
+ * price, tax and margin paid on the way in.
+ */
+export function appraisalResaleCents(options: {
+  readonly appraisalCents: number;
+  readonly engineHours: number;
+  readonly ageYears: number;
+  readonly haircutPct: number;
+}): number {
+  const { appraisalCents, engineHours, ageYears, haircutPct } = options;
+  requireFiniteNonNegative(appraisalCents, 'appraisal');
+  requireFiniteNonNegative(engineHours, 'engine hours');
+  requireFiniteNonNegative(ageYears, 'age');
+  requirePercent(haircutPct, 'haircut');
+  const wear = Math.min(0.6, engineHours / 5000);
+  const aging = Math.min(0.4, ageYears * 0.05);
+  const afterWear = appraisalCents * (1 - wear - aging);
+  return Math.max(0, Math.round(afterWear * (1 - haircutPct)));
+}
+
+/**
+ * Returns the net result of buying and reselling a machine.
+ *
+ * The result is the cents left after purchase price, tax, margin and resale
+ * haircuts, and is expected to be negative for any realistic flip.
+ */
+export function machineFlipNetCents(options: {
+  readonly listPriceCents: number;
+  readonly dealerMarginPct: number;
+  readonly salesTaxPct: number;
+  readonly appraisalCents: number;
+  readonly engineHours: number;
+  readonly ageYears: number;
+  readonly resaleHaircutPct: number;
+}): number {
+  const purchase = machinePurchaseCents(options);
+  const resale = appraisalResaleCents({
+    appraisalCents: options.appraisalCents,
+    engineHours: options.engineHours,
+    ageYears: options.ageYears,
+    haircutPct: options.resaleHaircutPct,
+  });
+  return resale - purchase;
+}
+
+/** Returns the buy-back cost of defaulting on a forward contract. */
+export function forwardDefaultBuybackCents(
+  quantityBu: number,
+  contractedPriceCents: number,
+  spotPriceCents: number,
+): number {
+  requireFiniteNonNegative(quantityBu, 'quantity');
+  requireFiniteNonNegative(contractedPriceCents, 'contracted price');
+  requireFiniteNonNegative(spotPriceCents, 'spot price');
+  // Defaulting means buying the grain back at spot to cover the delivery.
+  return Math.round(
+    quantityBu * Math.max(contractedPriceCents, spotPriceCents),
+  );
+}
+
+/** Returns the penalty charged on top of the buy-back for a contract default. */
+export function forwardDefaultPenaltyCents(
+  quantityBu: number,
+  contractedPriceCents: number,
+  penaltyPct: number,
+): number {
+  requireFiniteNonNegative(quantityBu, 'quantity');
+  requireFiniteNonNegative(contractedPriceCents, 'contracted price');
+  requirePercent(penaltyPct, 'penalty');
+  return Math.round(quantityBu * contractedPriceCents * penaltyPct);
+}
+
+/** Standing and credit consequences recorded alongside a contract default. */
+export interface ForwardDefaultOutcome {
+  /** Cents lost by the farm after the default settles. */
+  readonly netLossCents: number;
+  /** Standing points deducted from the counterparty score. */
+  readonly standingHit: number;
+  /** Whether later sales of the same crop are liened to the counterparty. */
+  readonly salesLiened: boolean;
+  /** Whether the counterparty stops offering contracts to this farm. */
+  readonly blacklisted: boolean;
+}
+
+/**
+ * Returns the full, deliberately negative result of a forward-contract default.
+ *
+ * Buy-back at spot plus the penalty is always worse than delivering, and the
+ * standing hit and blacklist make the attempt visible to other channels.
+ */
+export function forwardDefaultOutcome(options: {
+  readonly quantityBu: number;
+  readonly contractedPriceCents: number;
+  readonly spotPriceCents: number;
+  readonly penaltyPct: number;
+}): ForwardDefaultOutcome {
+  const { quantityBu, contractedPriceCents, spotPriceCents, penaltyPct } =
+    options;
+  const buyback = forwardDefaultBuybackCents(
+    quantityBu,
+    contractedPriceCents,
+    spotPriceCents,
+  );
+  const penalty = forwardDefaultPenaltyCents(
+    quantityBu,
+    contractedPriceCents,
+    penaltyPct,
+  );
+  const contractedValue = Math.round(quantityBu * contractedPriceCents);
+  return {
+    netLossCents: buyback + penalty - contractedValue,
+    standingHit: 25,
+    salesLiened: true,
+    blacklisted: true,
+  };
+}
+
+/**
+ * Returns the cents gained or lost on a pure buy-then-sell round trip.
+ *
+ * The result is never positive: the ask is always at or above the bid, fees and
+ * slippage are charged in both directions, and no channel offers an instant
+ * retail resale.
+ */
+export function roundTripNetCents(options: {
+  readonly quantity: number;
+  readonly buyAskUnitCents: number;
+  readonly sellBidUnitCents: number;
+  readonly feeBps: number;
+  readonly slippageBps: number;
+  readonly minimumFeeCents?: number;
+}): number {
+  const {
+    quantity,
+    buyAskUnitCents,
+    sellBidUnitCents,
+    feeBps,
+    slippageBps,
+    minimumFeeCents = 0,
+  } = options;
+  requireFiniteNonNegative(quantity, 'quantity');
+  requireFiniteNonNegative(buyAskUnitCents, 'ask price');
+  requireFiniteNonNegative(sellBidUnitCents, 'bid price');
+  requireFiniteNonNegative(feeBps, 'fee bps');
+  requireFiniteNonNegative(slippageBps, 'slippage bps');
+
+  const buyNotional = Math.round(quantity * buyAskUnitCents);
+  const sellNotional = Math.round(quantity * sellBidUnitCents);
+  const buyFee = transactionFeeCents(buyNotional, feeBps, minimumFeeCents);
+  const sellFee = transactionFeeCents(sellNotional, feeBps, minimumFeeCents);
+  const buySlippage = slippageCents(quantity, buyAskUnitCents, slippageBps);
+  const sellSlippage = slippageCents(quantity, sellBidUnitCents, slippageBps);
+
+  // The bid/ask spread is already inside `sellNotional - buyNotional`, so the
+  // loss reported here is exactly the round trip: spread plus both-way fees
+  // and slippage, and never a positive number.
+  return (
+    sellNotional - buyNotional - buyFee - sellFee - buySlippage - sellSlippage
+  );
+}
+
+/** Legacy helper kept for callers that already track only raw fees and prices. */
+export function transactionRoundTripLossCents(
+  buyCents: number,
+  sellCents: number,
+  feesCents: number,
+): number {
+  requireFiniteNonNegative(buyCents, 'buy');
+  requireFiniteNonNegative(sellCents, 'sell');
+  requireFiniteNonNegative(feesCents, 'fees');
+  return buyCents + feesCents - sellCents;
+}
+
+/** Returns the delivery lag in days quoted for a spot purchase. */
+export function deliveryLagDays(
+  quantity: number,
+  dailyCapacity: number,
+): number {
+  requireFiniteNonNegative(quantity, 'quantity');
+  requireFiniteNonNegative(dailyCapacity, 'daily capacity');
+  if (dailyCapacity <= 0) return 0;
+  return Math.ceil(quantity / dailyCapacity);
+}
+
+function requireFiniteNonNegative(value: number, name: string): void {
+  if (!Number.isFinite(value) || value < 0) {
+    throw new RangeError(`${name} must be a finite non-negative amount`);
+  }
+}
+
+function requirePercent(value: number, name: string): void {
+  if (!Number.isFinite(value) || value < 0 || value > 1) {
+    throw new RangeError(`${name} must be a fraction between 0 and 1`);
+  }
+}

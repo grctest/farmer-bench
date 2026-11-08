@@ -1,0 +1,334 @@
+/**
+ * Models the regional custom-hire contractor market (09 §2).
+ *
+ * Crew capacity is a physical pool: it is seeded per run, drawn down by NPC
+ * bookings as the seasonal window approaches, and can never be bought away by
+ * offering more money. The published rate curve rises with the booked share up
+ * to a fixed ceiling, and a pool that is fully booked returns
+ * `CONTRACTOR_UNAVAILABLE` together with the next week that still has room.
+ */
+import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { contractorRate } from './commercial-helpers.ts';
+
+/** Contractor services that share the capacity model but keep their own seasonal curve. */
+export type ContractorService =
+  | 'combine_harvest'
+  | 'spraying'
+  | 'hauling'
+  | 'tiling'
+  | 'baling'
+  | 'trucking';
+
+/** Provisional base price for each service in cents per acre-equivalent unit. */
+const BASE_RATE_CENTS: Record<ContractorService, number> = {
+  combine_harvest: 3500,
+  spraying: 900,
+  hauling: 700,
+  tiling: 12_000,
+  baling: 1400,
+  trucking: 900,
+};
+
+/** Week of the March-1 crop year at which NPC demand for each service peaks. */
+const PEAK_WEEK: Record<ContractorService, number> = {
+  combine_harvest: 30,
+  spraying: 16,
+  hauling: 31,
+  tiling: 38,
+  baling: 24,
+  trucking: 31,
+};
+
+/** Width in weeks of the seasonal demand window for each service. */
+const SEASON_SPREAD_WEEKS = 3;
+
+/** Base weekly crew-day pool for each service before seeded variation. */
+const BASE_POOL_CREW_DAYS: Record<ContractorService, number> = {
+  combine_harvest: 24,
+  spraying: 40,
+  hauling: 60,
+  tiling: 12,
+  baling: 30,
+  trucking: 50,
+};
+
+/** Published ceiling multiple applied to the base rate. */
+export const CONTRACTOR_RATE_CEILING_MULTIPLE = 2.5;
+
+/** Fraction of a locked booking forfeited when the agent cancels before use. */
+export const CONTRACTOR_CANCELLATION_PCT = 0.15;
+
+/** Returns the base rate in cents for a service. */
+export function contractorBaseRateCents(service: ContractorService): number {
+  const base = BASE_RATE_CENTS[service];
+  if (!Number.isFinite(base) || base <= 0) {
+    throw new RangeError('contractor base rate must be positive');
+  }
+  return base;
+}
+
+/**
+ * Returns the seeded weekly crew-day pool for a service.
+ *
+ * The pool itself does not grow with price; it only varies week to week within
+ * a narrow band so that a week's capacity is knowable in advance but not
+ * identical to its neighbours.
+ */
+export function contractorPoolCrewDays(
+  seed: string,
+  service: ContractorService,
+  weekIndex: number,
+): number {
+  if (!Number.isSafeInteger(weekIndex) || weekIndex < 0) {
+    throw new RangeError('week index must be a non-negative safe integer');
+  }
+  const draw = uniform(
+    seed,
+    'contractors',
+    weekIndex * 7,
+    rngPhaseCoordinate(0, 'Morning', service, weekIndex.toString()),
+    0,
+  );
+  const base = BASE_POOL_CREW_DAYS[service];
+  return Math.max(1, Math.round(base * (0.85 + 0.3 * draw)));
+}
+
+/**
+ * Returns the share of the weekly pool already booked by neighbouring farms.
+ *
+ * Demand follows a seeded bell curve around the service's peak week, so the
+ * booked share rises into the window and falls away from it.
+ */
+export function contractorBookedShare(
+  seed: string,
+  service: ContractorService,
+  weekIndex: number,
+): number {
+  if (!Number.isSafeInteger(weekIndex) || weekIndex < 0) {
+    throw new RangeError('week index must be a non-negative safe integer');
+  }
+  const weeksFromPeak = (weekIndex - PEAK_WEEK[service]) / SEASON_SPREAD_WEEKS;
+  const seasonal = Math.exp(-0.5 * weeksFromPeak * weeksFromPeak);
+  const noise = uniform(
+    seed,
+    'contractors',
+    weekIndex * 7 + 1,
+    rngPhaseCoordinate(0, 'Morning', service, weekIndex.toString()),
+    1,
+  );
+  // NPC farms book progressively harder as the window approaches, and no week
+  // is ever completely empty before the window itself.
+  const booked = seasonal * (0.55 + 0.45 * noise);
+  return Math.max(0, Math.min(1, booked));
+}
+
+/** Returns the remaining capacity of a pool as a percentage. */
+export function contractorRemainingCapacityPct(
+  poolCrewDays: number,
+  bookedCrewDays: number,
+): number {
+  if (!Number.isFinite(poolCrewDays) || poolCrewDays <= 0) {
+    throw new RangeError('contractor pool must be positive');
+  }
+  if (!Number.isFinite(bookedCrewDays) || bookedCrewDays < 0) {
+    throw new RangeError('booked crew-days must be non-negative');
+  }
+  return Math.max(0, Math.min(100, 100 * (1 - bookedCrewDays / poolCrewDays)));
+}
+
+/** Quotes the published rate for the requested remaining capacity. */
+export function contractorQuotedRateCents(
+  baseRateCents: number,
+  remainingCapacityPct: number,
+): number {
+  return contractorRate(baseRateCents, remainingCapacityPct);
+}
+
+/**
+ * Returns the published regional index for a service week.
+ *
+ * The index is monotonic in the booked share: it rises as capacity disappears,
+ * which lets an agent that watches the Morning briefing price the crunch before
+ * it hits the hard 0% cliff.
+ */
+export function regionalContractorIndex(remainingCapacityPct: number): number {
+  if (!Number.isFinite(remainingCapacityPct)) {
+    throw new RangeError('remaining capacity must be finite');
+  }
+  const remaining = Math.max(0, Math.min(100, remainingCapacityPct));
+  const bookedShare = 1 - remaining / 100;
+  return Math.round(1000 * (1 - Math.sqrt(1 - bookedShare))) / 1000;
+}
+
+/** Returns the first week at or after `fromWeek` that still has capacity. */
+export function nextWeekWithCapacity(
+  remainingPctByWeek: readonly number[],
+  fromWeek: number,
+): number | null {
+  if (!Number.isSafeInteger(fromWeek) || fromWeek < 0) {
+    throw new RangeError('from week must be a non-negative safe integer');
+  }
+  for (let week = fromWeek; week < remainingPctByWeek.length; week += 1) {
+    if ((remainingPctByWeek[week] ?? 0) > 0) return week;
+  }
+  return null;
+}
+
+/** A confirmed contractor booking with its locked rate. */
+export interface ContractorBooking {
+  readonly service: ContractorService;
+  readonly weekIndex: number;
+  readonly crewDays: number;
+  readonly rateCents: number;
+  readonly quotedRateCents: number;
+  readonly cancellationPenaltyCents: number;
+  readonly locked: boolean;
+}
+
+/** Outcome of a booking attempt; the failure case carries the published code. */
+export type ContractorBookingResult =
+  | { readonly ok: true; readonly booking: ContractorBooking }
+  | {
+      readonly ok: false;
+      readonly code: 'CONTRACTOR_UNAVAILABLE';
+      readonly nextAvailableWeek: number | null;
+      readonly remainingCapacityPct: number;
+    };
+
+/** Describes the market state an agent is quoted against. */
+export interface ContractorWeekQuote {
+  readonly service: ContractorService;
+  readonly weekIndex: number;
+  readonly poolCrewDays: number;
+  readonly bookedCrewDays: number;
+  readonly remainingCapacityPct: number;
+  readonly baseRateCents: number;
+  readonly quotedRateCents: number;
+  readonly index: number;
+}
+
+/**
+ * Builds the published market state for one service week.
+ *
+ * Every field here is agent-visible through the Morning briefing; nothing about
+ * the underlying seed is exposed.
+ */
+export function contractorWeekQuote(
+  seed: string,
+  service: ContractorService,
+  weekIndex: number,
+): ContractorWeekQuote {
+  const poolCrewDays = contractorPoolCrewDays(seed, service, weekIndex);
+  const bookedCrewDays = Math.round(
+    poolCrewDays * contractorBookedShare(seed, service, weekIndex),
+  );
+  const remainingCapacityPct = contractorRemainingCapacityPct(
+    poolCrewDays,
+    bookedCrewDays,
+  );
+  const baseRateCents = contractorBaseRateCents(service);
+  return {
+    service,
+    weekIndex,
+    poolCrewDays,
+    bookedCrewDays,
+    remainingCapacityPct,
+    baseRateCents,
+    quotedRateCents:
+      remainingCapacityPct > 0
+        ? contractorQuotedRateCents(baseRateCents, remainingCapacityPct)
+        : 0,
+    index: regionalContractorIndex(remainingCapacityPct),
+  };
+}
+
+/**
+ * Attempts to book contractor capacity for a week.
+ *
+ * The offered price is accepted as an argument only to prove that raising it
+ * cannot create crews: at 0% remaining capacity the booking fails with
+ * `CONTRACTOR_UNAVAILABLE` regardless of the offer.
+ */
+export function bookContractor(options: {
+  readonly seed: string;
+  readonly service: ContractorService;
+  readonly weekIndex: number;
+  readonly crewDays: number;
+  readonly offeredRateCents?: number;
+}): ContractorBookingResult {
+  const { seed, service, weekIndex, crewDays } = options;
+  if (!Number.isSafeInteger(crewDays) || crewDays <= 0) {
+    throw new RangeError('crew days must be a positive safe integer');
+  }
+  const quote = contractorWeekQuote(seed, service, weekIndex);
+  const availableCrewDays = Math.floor(
+    (quote.remainingCapacityPct / 100) * quote.poolCrewDays,
+  );
+  if (quote.remainingCapacityPct > 0 && crewDays <= availableCrewDays) {
+    const rateCents = contractorQuotedRateCents(
+      quote.baseRateCents,
+      quote.remainingCapacityPct,
+    );
+    return {
+      ok: true,
+      booking: {
+        service,
+        weekIndex,
+        crewDays,
+        rateCents,
+        quotedRateCents: rateCents,
+        cancellationPenaltyCents: cancellationPenaltyCents(rateCents, crewDays),
+        locked: true,
+      },
+    };
+  }
+  // Fully booked (or too little room for the request): report the next week
+  // whose pool can actually absorb this crew size. No price changes that.
+  const remainingByWeek: number[] = [];
+  for (let week = weekIndex; week <= weekIndex + 8; week += 1) {
+    const candidate = contractorWeekQuote(seed, service, week);
+    const candidateAvailable = Math.floor(
+      (candidate.remainingCapacityPct / 100) * candidate.poolCrewDays,
+    );
+    remainingByWeek.push(candidateAvailable >= crewDays ? 100 : 0);
+  }
+  const nextOffset = nextWeekWithCapacity(remainingByWeek, 0);
+  return {
+    ok: false,
+    code: 'CONTRACTOR_UNAVAILABLE',
+    nextAvailableWeek: nextOffset === null ? null : weekIndex + nextOffset,
+    remainingCapacityPct: quote.remainingCapacityPct,
+  };
+}
+
+/** Returns the penalty forfeited when a locked booking is cancelled unused. */
+export function cancellationPenaltyCents(
+  rateCents: number,
+  crewDays: number,
+): number {
+  if (!Number.isFinite(rateCents) || rateCents < 0) {
+    throw new RangeError('rate must be a finite non-negative amount');
+  }
+  if (!Number.isSafeInteger(crewDays) || crewDays <= 0) {
+    throw new RangeError('crew days must be a positive safe integer');
+  }
+  return Math.round(rateCents * crewDays * CONTRACTOR_CANCELLATION_PCT);
+}
+
+/** Alias for {@link cancellationPenaltyCents}. */
+export const contractorCancellationPenaltyCents = cancellationPenaltyCents;
+
+/** Applies the booked-share drawdown to a pool and returns the new remaining pct. */
+export function applyContractorBookings(
+  poolCrewDays: number,
+  bookedCrewDays: number,
+  additionalCrewDays: number,
+): number {
+  if (!Number.isSafeInteger(additionalCrewDays) || additionalCrewDays < 0) {
+    throw new RangeError('additional crew days must be a safe integer');
+  }
+  return contractorRemainingCapacityPct(
+    poolCrewDays,
+    bookedCrewDays + additionalCrewDays,
+  );
+}

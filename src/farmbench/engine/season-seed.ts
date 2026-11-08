@@ -1,12 +1,24 @@
 /** Handles operator-only season seeds and their public commitments. */
-import { createHash } from 'node:crypto';
+
+/**
+ * Hashes a string with SHA-256 and returns lowercase hex.
+ *
+ * Engine code may not import `node:` builtins, so this uses the same Bun
+ * hashing API the canonical encoder already relies on instead of pulling a
+ * second hashing dependency into the engine layer.
+ */
+function sha256Hex(value: string): string {
+  const hasher = new Bun.CryptoHasher('sha256');
+  hasher.update(value);
+  return hasher.digest('hex');
+}
 
 /** Creates a public commitment for an operator-held season seed. */
 export function commitSeasonSeed(seed: string, salt = ''): string {
   if (typeof seed !== 'string' || seed.length === 0) {
     throw new RangeError('season seed must be a non-empty string');
   }
-  return createHash('sha256').update(`${salt}\u0000${seed}`).digest('hex');
+  return sha256Hex(`${salt}\u0000${seed}`);
 }
 
 /** Verifies an operator-held seed against its public commitment. */

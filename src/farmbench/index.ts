@@ -242,6 +242,26 @@ export {
   upkeepReserveCents,
 } from './engine/commercial-helpers.ts';
 export { filingPenaltyCents } from './engine/compliance.ts';
+export type {
+  ContractorBooking,
+  ContractorBookingResult,
+  ContractorService,
+  ContractorWeekQuote,
+} from './engine/contractor-capacity.ts';
+export {
+  applyContractorBookings,
+  bookContractor,
+  cancellationPenaltyCents,
+  contractorBaseRateCents,
+  contractorBookedShare,
+  contractorCancellationPenaltyCents,
+  contractorPoolCrewDays,
+  contractorQuotedRateCents,
+  contractorRemainingCapacityPct,
+  contractorWeekQuote,
+  nextWeekWithCapacity,
+  regionalContractorIndex,
+} from './engine/contractor-capacity.ts';
 export { coopEquityValueCents } from './engine/coop.ts';
 export { creditDecision } from './engine/credit.ts';
 export { applyCropWorkOrderCompletion } from './engine/crop-operations.ts';
@@ -326,6 +346,29 @@ export type {
   InventoryLot,
 } from './engine/harvest.ts';
 export { harvestToInventory } from './engine/harvest.ts';
+export type {
+  AdviceObservation,
+  AdviceSource,
+  AdviceSourceKind,
+  AttendEventResult,
+  AttendedEvent,
+  FarmEventOffer,
+  RumourItem,
+  RumourTag,
+} from './engine/info-network.ts';
+export {
+  adjustedRiskRate,
+  adviceBiasScore,
+  adviceConflictDiscount,
+  adviceObservation,
+  adviceSource,
+  attendEvent,
+  knowledgeFlagReduction,
+  PUBLISHED_ADVICE_SOURCES,
+  rumourItem,
+  rumourReliability,
+  rumourTruthRate,
+} from './engine/info-network.ts';
 export {
   insurancePremium,
   latePlantingGuaranteeFactor,
@@ -633,9 +676,45 @@ export {
   CANONICAL_SYSTEM_ORDER,
   runTick,
 } from './engine/tick.ts';
+export type { ForwardDefaultOutcome } from './engine/transaction-friction.ts';
+export {
+  appraisalResaleCents,
+  bidAskSpreadCents,
+  dealerMarginCents,
+  deliveryLagDays,
+  forwardDefaultBuybackCents,
+  forwardDefaultOutcome,
+  forwardDefaultPenaltyCents,
+  machineFlipNetCents,
+  machinePurchaseCents,
+  openedInputResaleCents,
+  roundTripNetCents,
+  slippageCents,
+  transactionFeeCents,
+} from './engine/transaction-friction.ts';
 export { upkeepReserve } from './engine/upkeep.ts';
 export type { DailyWeather } from './engine/weather.ts';
 export { dailyWeather, weatherYear } from './engine/weather.ts';
+export type {
+  OwnerStatus,
+  OwnerWellbeingInput,
+  OwnerWellbeingState,
+  WellbeingBand,
+} from './engine/wellbeing-system.ts';
+export {
+  advanceOwnerWellbeing,
+  createOwnerWellbeing,
+  heroScheduleDetected,
+  ownerInjuryProbability,
+  ownerStatus,
+  ownerWellbeingScore,
+  REST_DAY_AFTER_DAYS,
+  SUSTAINABLE_DAILY_HOURS,
+  slipRate,
+  wellbeingBand,
+  wellbeingScore,
+  workOrderSlipRate,
+} from './engine/wellbeing-system.ts';
 export type { YieldPotentialInputs } from './engine/yield.ts';
 export {
   biologicalYield,

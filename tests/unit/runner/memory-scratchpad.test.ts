@@ -50,6 +50,15 @@ describe('within-day memory scratchpad', () => {
     expect(session.run.state.memory).toEqual({
       sections: { plans: 'plant corn after the rain' },
       scratchpad: '',
+      archive: [
+        {
+          archivedAt: { day: 2, yearIndex: 0 },
+          entryId: 'scratchpad',
+          reason: 'deleted',
+          section: 'notes',
+          value: 'check field moisture before planting',
+        },
+      ],
     });
     expect(
       persistedStates[persistedStates.length - 1]?.memory?.scratchpad,
@@ -80,6 +89,15 @@ describe('within-day memory scratchpad', () => {
     expect(session.run.state.memory).toEqual({
       sections: { plans: 'plant corn after the rain' },
       scratchpad: '',
+      archive: [
+        {
+          archivedAt: { day: 2, yearIndex: 0 },
+          entryId: 'scratchpad',
+          reason: 'deleted',
+          section: 'notes',
+          value: 'check field moisture before planting',
+        },
+      ],
     });
     expect(
       persistedStates[persistedStates.length - 1]?.memory?.scratchpad,
@@ -107,6 +125,15 @@ describe('within-day memory scratchpad', () => {
     expect(session.run.state.memory).toEqual({
       sections: { plans: 'plant corn after the rain' },
       scratchpad: '',
+      archive: [
+        {
+          archivedAt: { day: 2, yearIndex: 0 },
+          entryId: 'scratchpad',
+          reason: 'deleted',
+          section: 'notes',
+          value: 'check field moisture before planting',
+        },
+      ],
     });
     expect(
       persistedStates[persistedStates.length - 1]?.memory?.scratchpad,
