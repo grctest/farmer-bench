@@ -9,6 +9,7 @@ export interface ColonyState {
   readonly population: number;
   readonly honeyKg: number;
   readonly miteLevel: number;
+  waterL?: number;
   readonly chemicalResidueViolation?: boolean;
 }
 

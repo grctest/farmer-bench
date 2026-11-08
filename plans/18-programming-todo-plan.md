@@ -122,6 +122,30 @@ Status is evidence-based: **complete** means the task's acceptance criteria pass
 
 | 2026-11-07 | M8-07                                           | Partial  | Event engine: staging, reveal, onset, severity, ledger rows, compound events, per-field effects (fire, wildlife, theft, stock-out, pests, equipment, market shocks, weather extremes). | Each event type: effect applies, is observable per its reveal rule, is response-scored; compound event calibration remains. |
 
+| 2026-11-07 | M8-02                                           | Partial  | Production, growth, breeding/calving, culling, mortality; species-specific weight curves and feed conversion. | Species-specific rations, product grades/cold-chain/spoilage, reproduction and disease remain. |
+
+| 2026-11-07 | M8-03                                           | Partial  | Health: diseases, vaccination, treatment withdrawal periods, biosecurity, vet visits. | Vaccination records, treatment courses, withdrawal period calculations, biosecurity risk levels remain. |
+
+| 2026-11-07 | M8-04                                           | Partial  | Housing and grazing: capacity, pasture growth and utilisation, hay/silage feeding chain. | Pasture capacity per animal unit, silage quality scoring, daily feed allocation remain. |
+
+| 2026-11-07 | M8-10                                           | Partial  | Livestock husbandry realities: body condition scoring, mineral supplementation, feed hazard detection, heat/cold stress indexing (05 §4). | BCS trend tracking, mineral balance charts, feed-hazard lot triggers, heat/cold stress mitigation remain. |
+
+| 2026-11-07 | M8-13                                           | Partial  | Dairy subsystem: lactation curve, milk pricing, withdrawal checks, SCC discount factor (05 §3a, 24 §11). | Lactation curve validation, milk pricing integration, SCC discount in settlement, dry-off and culling logic remain. |
+
+| 2026-11-07 | M8-05                                           | Partial  | Livestock marketing: auction price formation, contract drafting, processor delivery coordination, quality-grade assessment. | Auction price curves, contract templates, processor delivery scheduling, grade verification flows remain. |
+
+| 2026-11-07 | M8-08                                           | Partial  | Tool handlers for livestock, bees, and event-response: manage_livestock, manage_bees with water action, get_events_summary. | Enterprise schemas and water-fill/thaw/test/treat/repair paths remain under doc-drift validation. |
+
+| 2026-11-07 | M8-12                                           | Partial  | Lifecycle chains data (chains.json, 04 §8a, 05 §8a) and chain-walking test. | Chain orchestration, duty tool paths, and consequence modeling remain. |
+
+| 2026-11-07 | M9-16                                           | Partial  | Operator season-seed commitment: verification, common-seed assignment, and seed-leak detection helpers. | Provider payload stripping and season orchestration remain. |
+
+| 2026-11-07 | M8-08                                           | Partial  | Tool handlers for livestock, bees, and event-response: manage_livestock, manage_bees with water action, get_events_summary. | Enterprise schemas and water-fill/thaw/test/treat/repair paths remain under doc-drift validation. |
+
+| 2026-11-07 | M8-12                                           | Partial  | Lifecycle chains data (chains.json, 04 §8a, 05 §8a) and chain-walking test. | Chain orchestration, duty tool paths, and consequence modeling remain. |
+
+| 2026-11-07 | M9-16                                           | Partial  | Operator season-seed commitment: verification, common-seed assignment, and seed-leak detection helpers. | Provider payload stripping and season orchestration remain. |
+
 | 2026-11-07 | M7-16                                           | Partial  | Tax engine additions: cash-basis view with off-farm income adjustments, estimated tax with prepay/deferral mechanics, depreciation and expensing deductions, property tax accrual, and year-end settlement across tax years. | Tax form generation, depreciation schedules, and year-end settlement documentation remain. |These entries track changes made during implementation; they do not claim the surrounding milestone is complete. Add a row when new task-level acceptance evidence is produced.
 
 ## Current verification status (audit, 2026-11-07)

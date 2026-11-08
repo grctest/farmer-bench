@@ -593,6 +593,31 @@ export function manageBees(
       },
     };
   }
+  if (action === 'water') {
+    const colonyId = stringArg(input, 'colonyId');
+    const quantityL = numberArg(input, 'quantityL', 0);
+    const colonyIndex = state.apiary.findIndex(
+      (entry) => entry.colony.id === colonyId,
+    );
+    const colony = state.apiary[colonyIndex];
+    if (colony === undefined) {
+      return { state, code: 'UNKNOWN_ID', data: { colonyId } };
+    }
+    if (colony.colony.population <= 0) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { colonyId, reason: 'cannot water an inactive colony' },
+      };
+    }
+    const newWater = Math.min(300, (colony.colony.waterL ?? 0) + quantityL);
+    colony.colony.waterL = newWater;
+    return {
+      state,
+      code: 'OK',
+      data: { colonyId, newWaterL: newWater },
+    };
+  }
   if (action === 'treat') {
     const colonyId = stringArg(input, 'colonyId');
     const inventoryLotId = stringArg(input, 'inventoryLotId');
