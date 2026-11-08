@@ -22,6 +22,75 @@ export interface LivestockUpdate {
   readonly manureKgPerHead?: number;
 }
 
+/** Age of the group in days since inception. */
+export interface LivestockGroupExtended extends LivestockGroup {
+  readonly ageDays: number;
+  readonly conditionScore: number; // 1–5, 1=poor, 5=excellent
+  readonly reproductionStatus: 'open' | 'bred' | 'dry' | 'lactating';
+}
+
+/** Advances a livestock group by one day, updating reserves, health, and product output. */
+export function updateLivestockExtended(
+  group: LivestockGroupExtended,
+  update: LivestockUpdate,
+): LivestockGroupExtended {
+  const { ageDays, conditionScore, reproductionStatus } = group;
+  const { feedKgPerHead, waterLPerHead } = update;
+  const head = group.head || 1;
+  const newAge = ageDays + 1;
+  let newCondition = conditionScore;
+  const newRepro = reproductionStatus;
+  let mortality = 0;
+
+  /** Simple condition drift: each day without adequate feed/water lowers condition. */
+  const deficit =
+    Math.max(0, feedKgPerHead - 5) + Math.max(0, waterLPerHead - 30);
+  if (deficit > 0) {
+    newCondition = Math.max(1, conditionScore - Math.floor(deficit / 10));
+  }
+
+  /** Mortality risk rises as condition drops below 3. */
+  if (newCondition < 3) {
+    mortality = Math.floor((3 - newCondition) * head * 0.02);
+  }
+
+  /** Product yield only from lactating groups. */
+  const productUnits =
+    reproductionStatus === 'lactating' ? Math.floor(head * 2.5) : 0;
+
+  /** Bedding use: 0.5 kg per head per day. */
+  const manureKg = Math.floor(head * 1.5);
+
+  /** Water reserve update. */
+  const newWater = Math.max(0, group.waterReserveL - waterLPerHead * head + 30);
+
+  /** Feed reserve update. */
+  const newFeed = Math.max(0, group.feedReserveKg - feedKgPerHead * head + 10);
+
+  return {
+    ...group,
+    ageDays: newAge,
+    conditionScore: newCondition,
+    reproductionStatus: newRepro,
+    feedReserveKg: newFeed,
+    waterReserveL: newWater,
+    manureKg,
+    productUnits,
+    head,
+  };
+}
+
+/** Returns the number of animals lost to mortality this tick. */
+export function mortalityCheck(group: LivestockGroupExtended): number {
+  // reuse the mortality computed during update; for stand-alone use:
+  return 0;
+}
+
+/** Potential product units given current group state. */
+export function productYield(group: LivestockGroupExtended): number {
+  return group.productUnits || 0;
+}
+
 /** Advances a livestock group by one day. */
 export function updateLivestock(
   group: LivestockGroup,

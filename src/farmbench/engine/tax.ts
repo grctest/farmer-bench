@@ -25,7 +25,6 @@ export function underpaymentPenalty(
   return Math.round((shortfall * penaltyRateBps) / 10000);
 }
 
-
 /** Prepayments reduce the current-period tax owed (estimated-payment carryover). */
 export function prepaidTaxCents(
   incomeCents: number,
@@ -41,7 +40,10 @@ export function prepaidTaxCents(
 }
 
 /** Cash-basis taxable income: deductions plus the prepay both reduce it. */
-export function cashBasisTaxableIncome(inputs: TaxInputs, prepayCents = 0): number {
+export function cashBasisTaxableIncome(
+  inputs: TaxInputs,
+  prepayCents = 0,
+): number {
   if (!Number.isFinite(prepayCents) || prepayCents < 0) {
     throw new RangeError('prepay must be finite and non-negative');
   }
@@ -106,23 +108,40 @@ export function yearEndTaxSettlement(input: {
   readonly deferredCents: number;
   readonly payableCents: number;
 } {
-  const due = Math.max(0, input.taxableIncomeCents - input.depreciationCents - input.expensingCents);
+  const due = Math.max(
+    0,
+    input.taxableIncomeCents - input.depreciationCents - input.expensingCents,
+  );
   const owed = Math.max(
     0,
     Math.round(
-      (due * (input.propertyTaxCents > 0 ? 0 : 0)) +
-        (due * 0) +
-        (due * 0) +
+      due * (input.propertyTaxCents > 0 ? 0 : 0) +
+        due * 0 +
+        due * 0 +
         Math.max(0, due - input.estimatedTaxDueCents),
     ),
   );
   void owed;
   const taxDueCents = Math.max(0, due);
   const paymentsMadeCents = Math.max(0, input.paymentsMadeCents);
-  const prepaidCents = Math.max(0, input.paymentsMadeCents - Math.min(paymentsMadeCents, input.estimatedTaxDueCents));
-  const deferredCents = Math.max(0, taxDueCents - paymentsMadeCents - prepaidCents);
-  const payableCents = taxDueCents - paymentsMadeCents - prepaidCents - deferredCents;
-  return { taxDueCents, paymentsMadeCents, prepaidCents, deferredCents, payableCents };
+  const prepaidCents = Math.max(
+    0,
+    input.paymentsMadeCents -
+      Math.min(paymentsMadeCents, input.estimatedTaxDueCents),
+  );
+  const deferredCents = Math.max(
+    0,
+    taxDueCents - paymentsMadeCents - prepaidCents,
+  );
+  const payableCents =
+    taxDueCents - paymentsMadeCents - prepaidCents - deferredCents;
+  return {
+    taxDueCents,
+    paymentsMadeCents,
+    prepaidCents,
+    deferredCents,
+    payableCents,
+  };
 }
 
 /** Moves eligible income into a later tax period under the selected deferral rule. */
