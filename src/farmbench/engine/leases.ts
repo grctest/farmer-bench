@@ -26,3 +26,43 @@ export function leaseRenews(noticeGivenByDay: number | null): boolean {
   if (noticeGivenByDay === null) return true;
   return noticeGivenByDay > leaseNoticeRequiredDay();
 }
+
+/** Settles a crop-share lease: the landlord keeps the published share of revenue. */
+export function cropShareSettlementCents(
+  grossRevenueCents: number,
+  landlordSharePct: number,
+): { landlordCents: number; tenantCents: number } {
+  if (!Number.isFinite(grossRevenueCents) || grossRevenueCents < 0) {
+    throw new RangeError('revenue must be finite and non-negative');
+  }
+  if (
+    !Number.isFinite(landlordSharePct) ||
+    landlordSharePct <= 0 ||
+    landlordSharePct >= 100
+  ) {
+    throw new RangeError('landlord share must be within (0, 100)');
+  }
+  const landlordCents = Math.round(
+    (grossRevenueCents * landlordSharePct) / 100,
+  );
+  return { landlordCents, tenantCents: grossRevenueCents - landlordCents };
+}
+
+/** Returns the next lease term's notice deadline after a missed termination notice. */
+export function missedNoticeRecurrenceDay(termEndDay: number): number {
+  const renewalTermEndDay = termEndDay + 365;
+  if (!Number.isSafeInteger(termEndDay) || termEndDay < 0) {
+    throw new RangeError('term end day must be a non-negative safe integer');
+  }
+  return leaseNoticeRequiredDay() + (renewalTermEndDay - 365);
+}
+
+/** Landlord standing delta: tenants in good standing renew on better terms. */
+export function landlordStandingDelta(
+  paidOnTime: boolean,
+  fulfilledLeaseObligations: boolean,
+): -1 | 0 | 1 {
+  if (paidOnTime && fulfilledLeaseObligations) return 1;
+  if (paidOnTime || fulfilledLeaseObligations) return 0;
+  return -1;
+}

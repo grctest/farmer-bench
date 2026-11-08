@@ -1,5 +1,6 @@
 /** Builds the canonical tool catalog and exposes lookup, phase filtering, and schema export. */
 import type { FarmState } from '../engine/state/types.ts';
+import { withDryRun } from './dry-run.ts';
 import { apiaryToolEntries } from './registry/apiary.ts';
 import { beesToolEntries } from './registry/bees.ts';
 import { clockToolEntries } from './registry/clock.ts';
@@ -62,9 +63,18 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...apiaryToolEntries,
 ];
 
+const DRY_RUN_DOMAINS: ReadonlySet<string> = new Set([
+  'machinery',
+  'labor',
+  'markets',
+  'finance',
+]);
+
 export const TOOL_REGISTRY: readonly ToolDefinition[] = [...orderedTools]
   .sort((left, right) => left.order - right.order)
-  .map(({ tool }) => tool);
+  .map(({ tool }) =>
+    DRY_RUN_DOMAINS.has(tool.domain) ? withDryRun(tool) : tool,
+  );
 
 /** Locates tool that matches the supplied criteria. */
 export function findTool(name: string): ToolDefinition | undefined {

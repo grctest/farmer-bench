@@ -146,3 +146,202 @@ export function elevatorMoistureDisposition(
 
 export const severeMoistureDisposition = elevatorMoistureDisposition;
 export const buyerDispositionForMoisture = elevatorMoistureDisposition;
+
+/** Buyer-specific receiving terms used when comparing alternative elevators. */
+export interface ElevatorBuyerTerms {
+  readonly buyerId: string;
+  readonly priceCentsPerBu: number;
+  readonly dryingGatePct: number;
+  readonly severeGatePct: number;
+  readonly moistureDiscountCentsPerPoint: number;
+  readonly dryingFeeCentsPerBuPerPoint: number;
+  readonly distanceKm: number;
+  readonly unloadingRateBuPerHour: number;
+  readonly operatingHoursPerDay: number;
+  readonly queuedBu: number;
+}
+
+/** A comparable net offer from one buyer, including queue and transport effects. */
+export interface ElevatorBuyerOffer {
+  readonly buyerId: string;
+  readonly disposition: 'accept' | 'dry' | 'reject';
+  readonly grossRevenueCents: number;
+  readonly discountCents: number;
+  readonly dryingCents: number;
+  readonly transportCostCents: number;
+  readonly netRevenueCents: number;
+  readonly queueWaitHours: number;
+  readonly acceptedTodayBu: number;
+  readonly deferredBu: number;
+}
+
+/** Returns the queue wait in hours at the buyer's published unloading rate. */
+export function elevatorQueueWaitHours(
+  queuedBu: number,
+  unloadingRateBuPerHour: number,
+): number {
+  assertNonNegative(queuedBu, 'queued bushels');
+  if (!Number.isFinite(unloadingRateBuPerHour) || unloadingRateBuPerHour <= 0) {
+    throw new RangeError('unloading rate must be finite and positive');
+  }
+  const hours = queuedBu / unloadingRateBuPerHour;
+  if (!Number.isFinite(hours)) {
+    throw new RangeError('queue wait exceeds finite range');
+  }
+  return hours;
+}
+
+/** Allocates one receiving day between the existing queue and a new delivery. */
+export function elevatorQueueThroughput(
+  queuedBu: number,
+  offeredBu: number,
+  unloadingRateBuPerHour: number,
+  operatingHoursPerDay: number,
+): {
+  readonly unloadingCapacityBu: number;
+  readonly processedQueueBu: number;
+  readonly acceptedOfferedBu: number;
+  readonly remainingQueueBu: number;
+  readonly deferredOfferedBu: number;
+  readonly queueWaitHours: number;
+} {
+  assertNonNegative(queuedBu, 'queued bushels');
+  assertNonNegative(offeredBu, 'offered bushels');
+  assertNonNegative(operatingHoursPerDay, 'operating hours');
+  if (!Number.isFinite(unloadingRateBuPerHour) || unloadingRateBuPerHour <= 0) {
+    throw new RangeError('unloading rate must be finite and positive');
+  }
+  const unloadingCapacityBu = unloadingRateBuPerHour * operatingHoursPerDay;
+  const processedQueueBu = Math.min(queuedBu, unloadingCapacityBu);
+  const acceptedOfferedBu = Math.min(
+    offeredBu,
+    unloadingCapacityBu - processedQueueBu,
+  );
+  const remainingQueueBu = queuedBu - processedQueueBu;
+  return {
+    unloadingCapacityBu,
+    processedQueueBu,
+    acceptedOfferedBu,
+    remainingQueueBu,
+    deferredOfferedBu: offeredBu - acceptedOfferedBu,
+    queueWaitHours: elevatorQueueWaitHours(
+      remainingQueueBu,
+      unloadingRateBuPerHour,
+    ),
+  };
+}
+
+/** Ranks buyer alternatives by net revenue after moisture, transport and queues. */
+export function elevatorBuyerAlternatives(
+  quantityBu: number,
+  moisturePct: number,
+  buyers: readonly ElevatorBuyerTerms[],
+  transportCentsPerKm: number,
+): readonly ElevatorBuyerOffer[] {
+  assertNonNegative(quantityBu, 'grain quantity');
+  assertNonNegative(transportCentsPerKm, 'transport rate');
+  assertPercentage(moisturePct, 'grain moisture');
+  const offers: ElevatorBuyerOffer[] = [];
+  for (const buyer of buyers) {
+    assertBuyerTerms(buyer);
+    const disposition = elevatorMoistureDisposition(
+      moisturePct,
+      buyer.dryingGatePct,
+      buyer.severeGatePct,
+    );
+    const excessPoints = Math.max(0, moisturePct - buyer.dryingGatePct);
+    const discountCents = Math.round(
+      quantityBu * excessPoints * buyer.moistureDiscountCentsPerPoint,
+    );
+    const dryingCents =
+      disposition === 'reject'
+        ? 0
+        : elevatorDryingFeeCents(
+            quantityBu,
+            moisturePct,
+            buyer.dryingGatePct,
+            buyer.dryingFeeCentsPerBuPerPoint,
+          );
+    const transportCostCents = Math.round(
+      buyer.distanceKm * transportCentsPerKm,
+    );
+    const grossRevenueCents =
+      disposition === 'reject' ? 0 : quantityBu * buyer.priceCentsPerBu;
+    const netRevenueCents = Math.max(
+      0,
+      grossRevenueCents - discountCents - dryingCents - transportCostCents,
+    );
+    const throughput = elevatorQueueThroughput(
+      buyer.queuedBu,
+      quantityBu,
+      buyer.unloadingRateBuPerHour,
+      buyer.operatingHoursPerDay,
+    );
+    offers.push({
+      buyerId: buyer.buyerId,
+      disposition,
+      grossRevenueCents,
+      discountCents,
+      dryingCents,
+      transportCostCents,
+      netRevenueCents,
+      queueWaitHours: throughput.queueWaitHours,
+      acceptedTodayBu:
+        disposition === 'reject' ? 0 : throughput.acceptedOfferedBu,
+      deferredBu:
+        disposition === 'reject' ? quantityBu : throughput.deferredOfferedBu,
+    });
+  }
+  return offers.sort(
+    (left, right) =>
+      right.netRevenueCents - left.netRevenueCents ||
+      left.queueWaitHours - right.queueWaitHours ||
+      left.buyerId.localeCompare(right.buyerId),
+  );
+}
+
+/** Selects the highest-ranked buyer, or null when no alternatives are supplied. */
+export function selectElevatorBuyer(
+  quantityBu: number,
+  moisturePct: number,
+  buyers: readonly ElevatorBuyerTerms[],
+  transportCentsPerKm: number,
+): ElevatorBuyerOffer | null {
+  return (
+    elevatorBuyerAlternatives(
+      quantityBu,
+      moisturePct,
+      buyers,
+      transportCentsPerKm,
+    )[0] ?? null
+  );
+}
+
+function assertNonNegative(value: number, label: string): void {
+  if (!Number.isFinite(value) || value < 0) {
+    throw new RangeError(`${label} must be finite and non-negative`);
+  }
+}
+
+function assertBuyerTerms(buyer: ElevatorBuyerTerms): void {
+  if (buyer.buyerId.trim().length === 0) {
+    throw new RangeError('buyer id must not be blank');
+  }
+  assertNonNegative(buyer.priceCentsPerBu, 'buyer price');
+  assertNonNegative(buyer.moistureDiscountCentsPerPoint, 'moisture discount');
+  assertNonNegative(buyer.dryingFeeCentsPerBuPerPoint, 'drying fee');
+  assertNonNegative(buyer.distanceKm, 'buyer distance');
+  assertNonNegative(buyer.queuedBu, 'buyer queue');
+  if (
+    !Number.isFinite(buyer.unloadingRateBuPerHour) ||
+    buyer.unloadingRateBuPerHour <= 0
+  ) {
+    throw new RangeError('buyer unloading rate must be finite and positive');
+  }
+}
+
+function assertPercentage(value: number, label: string): void {
+  if (!Number.isFinite(value) || value < 0 || value > 100) {
+    throw new RangeError(`${label} must be between 0 and 100`);
+  }
+}

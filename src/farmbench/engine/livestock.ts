@@ -427,3 +427,68 @@ export function sccDiscountFactor(scc: number): number {
   if (scc <= 1000) return Math.max(0, 1 - (scc - 400) / 2000);
   return 0;
 }
+
+/** Auction price formation: expected price given bid distribution and reserve. */
+export function auctionPriceCents(
+  bidsCents: readonly number[],
+  reserveCents: number,
+  feeBps: number = 100,
+): {
+  winningBidCents: number;
+  sellerCents: number;
+  buyerCents: number;
+  feeCents: number;
+} {
+  if (bidsCents.length === 0) {
+    return {
+      winningBidCents: reserveCents,
+      sellerCents: reserveCents,
+      buyerCents: reserveCents,
+      feeCents: 0,
+    };
+  }
+  const sorted = [...bidsCents].sort((a, b) => b - a);
+  const winningBid = sorted[0]!;
+  const feeCents = Math.round((winningBid * feeBps) / 10000);
+  const netWinning = winningBid - feeCents;
+  const sellerCents = Math.max(reserveCents, netWinning);
+  const buyerCents = winningBid;
+  return { winningBidCents: winningBid, sellerCents, buyerCents, feeCents };
+}
+
+/** Contract quality grade from BCS and production metrics. */
+export function contractQualityGrade(
+  bodyConditionScore: number,
+  milkKg: number,
+  daysInLactation: number,
+): 'prime' | 'choice' | 'standard' | 'utility' {
+  const lactationFactor = Math.max(0, 1 - daysInLactation / 305);
+  const bcsScore = bodyConditionScore / 5;
+  const productionScore = Math.min(1, milkKg / 2500);
+  const composite =
+    bcsScore * 0.5 + lactationFactor * 0.3 + productionScore * 0.2;
+  if (composite >= 0.8) return 'prime';
+  if (composite >= 0.6) return 'choice';
+  if (composite >= 0.4) return 'standard';
+  return 'utility';
+}
+
+/** Processor delivery acceptance: true when cargo meets specifications. */
+export function processorDeliveryAccepted(
+  deliveredKg: number,
+  minKg: number,
+  maxKg: number,
+  scc: number,
+  sccLimit: number = 500,
+): { accepted: boolean; sccPct: number; note: string } {
+  const sccPct = Math.min(100, (scc / sccLimit) * 100);
+  const withinRange = deliveredKg >= minKg && deliveredKg <= maxKg;
+  const sccOk = scc <= sccLimit;
+  const accepted = withinRange && sccOk;
+  const note = accepted
+    ? 'Delivery within specs'
+    : sccOk
+      ? 'Weight out of range'
+      : 'SCC above limit';
+  return { accepted, sccPct, note };
+}

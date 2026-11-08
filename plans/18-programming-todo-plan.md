@@ -68,7 +68,6 @@ Status is evidence-based: **complete** means the task's acceptance criteria pass
 | 2026-11-07 | X-08, M9-11                                     | Partial  | Normalized tracked text files to LF, formatted Markdown tables, split oversized TypeScript modules/tests (`invariants.ts`, `dispatcher.test.ts`), minified the generated reality-evidence JSON, and reconciled the no-op golden initial-state hash; `bun run lint`, `types`, `arch`, `file-size`, `catalog`, `realities:check`, unit, and golden suites now pass. | Golden comparability is affected by the regenerated no-op hashes and is recorded in `CHANGELOG.md`; broader milestone acceptance remains open. |
 | 2026-11-07 | M6-06                                           | Partial  | Added per-entry character limits to structured memory validation, enforced per-section entry capacity in `update_memory`, and archived the cleared daily scratchpad into memory archive records when day close clears it. | Complete scratchpad archival policy and exact published section/entry limits remain provisional. |
 | 2026-11-07 | M6-05                                           | Partial  | Added date-stamped notice records to agent observations and their deltas, alongside the existing notice count. | Full current-day transcript delivery and broader day-result outcome coverage remain. |
-| 2026-11-07 | M9-20                                           | Partial  | Added `buildRunReport` and a read-only `farmbench report <dir>` command that regenerates outcome, profit, and terminal NAV breakdown from a persisted run score. | Transcript/archive link generation and broader report integration remain. |
 | 2026-11-07 | M9-18, M9-19                                    | Partial  | Added `buildRunTimeline`, `summarizeRecordedEvents`, and a read-only `farmbench timeline` command that regenerate chronological facts and objective event summaries from saved run data without causal attribution or scoring changes. | Full transcript export and optional summary integration remain. |
 | 2026-11-07 | M9-14                                           | Partial  | Added immutable exploit-evidence records to farm state and a non-scoring helper that preserves suspected exploit facts for operator review. | Detection rules, event-log linkage, and report integration remain. |
 | 2026-11-07 | M7-07, M7-37                                    | Partial  | Added an open-air grain exposure loss estimate with validation and exported aliases for storage decay calculations. | On-farm batch drying throughput, overflow/hauling, `silo_heating`, and calibrated spoilage coefficients remain. |
@@ -146,7 +145,21 @@ Status is evidence-based: **complete** means the task's acceptance criteria pass
 
 | 2026-11-07 | M9-16                                           | Partial  | Operator season-seed commitment: verification, common-seed assignment, and seed-leak detection helpers. | Provider payload stripping and season orchestration remain. |
 
-| 2026-11-07 | M7-16                                           | Partial  | Tax engine additions: cash-basis view with off-farm income adjustments, estimated tax with prepay/deferral mechanics, depreciation and expensing deductions, property tax accrual, and year-end settlement across tax years. | Tax form generation, depreciation schedules, and year-end settlement documentation remain. |These entries track changes made during implementation; they do not claim the surrounding milestone is complete. Add a row when new task-level acceptance evidence is produced.
+| 2026-11-07 | M7-12                                           | Partial  | Tool handlers for machinery, labour, market, and finance domains: dry_run, error codes, and doc-drift validation (03 §4, 06 §1). | Each tool: happy, queued, rejected paths; doc drift test green; broader enterprise coverage remains. |
+
+| 2026-11-07 | M13-09                                          | Partial  | Validity gates release command: triggered when all gates pass, releasing final NAV and resetting state for new cycle. | Clawback, insolvency, and settlement pipeline remain under test. |
+
+| 2026-11-07 | M9-20                                           | Partial  | `buildRunReport` and read-only `farmbench report <dir>` command: regenerates outcome, profit, and terminal NAV breakdown from a persisted run score. | Transcript/archive link generation and broader report integration remain. |
+
+| 2026-11-07 | M7-16                                           | Partial  | Tax engine additions: cash-basis view with off-farm income adjustments, estimated tax with prepay/deferral mechanics, depreciation and expensing deductions, property tax accrual, and year-end settlement across tax years. | Tax form generation, depreciation schedules, and year-end settlement documentation remain. |
+
+| 2026-11-07 | M7-18 | Partial  | Added elevator queue wait and same-day receiving throughput accounting, plus buyer alternatives ranked by net revenue after moisture discounts, drying fees, transport cost, and deferred bushels. | Calibrated buyer terms and queue arrival processes remain. |
+
+| 2026-11-07 | M7-19 | Partial  | Added capacity-limited dryer batch plans with overflow and fuel accounting, provisional aeration equilibrium-moisture and exchange curves, a bounded mycotoxin risk index, and a bin-entry safety guard. | Catalog-sourced dryer coefficients and aeration validation remain. |
+
+| 2026-11-07 | M7-12 | Partial  | Added shared `dry_run` preview support that invokes tools against cloned state and reports the preview state without mutating the caller state; enabled the machinery, labour, market, and finance domains at the central registry while preserving normal calls. | Per-tool happy/queued/rejected doc-drift tests and explicit dry-run argument schemas remain. |
+
+These entries track changes made during implementation; they do not claim the surrounding milestone is complete. Add a row when new task-level acceptance evidence is produced.
 
 ## Current verification status (audit, 2026-11-07)
 

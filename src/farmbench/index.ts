@@ -364,16 +364,25 @@ export {
   STORAGE_FACILITY_DOWN_PAYMENT_PCT,
 } from './engine/credit.ts';
 export { applyCropWorkOrderCompletion } from './engine/crop-operations.ts';
-export type { DryingEstimate } from './engine/drying.ts';
+export type {
+  DryerBatchPlan,
+  DryerState,
+  DryingEstimate,
+} from './engine/drying.ts';
 export {
+  aeratedMoisturePct,
+  aerationEquilibriumMoisturePct,
+  binEntryAllowed,
   dryBatch,
   dryGrainBatch,
   dryGrainLot,
   dryingCostCents,
   estimateDrying,
+  mycotoxinRiskIndex,
   openAirExposureLossBu,
   openAirLossBu,
   openAirSpoilageBu,
+  planDryerBatch,
   safeStorageMoisture,
   storageDecayBu,
   wetBinSpoilageBu,
@@ -395,13 +404,21 @@ export {
   canonicalEffects,
   hashEffects,
 } from './engine/effects.ts';
+export type {
+  ElevatorBuyerOffer,
+  ElevatorBuyerTerms,
+} from './engine/elevator.ts';
 export {
   buyerDispositionForMoisture,
+  elevatorBuyerAlternatives,
   elevatorDryingFeeCents,
   elevatorMoistureDisposition,
+  elevatorQueueThroughput,
+  elevatorQueueWaitHours,
   elevatorScaleShrink,
   elevatorSettlementCents,
   gradeDiscountCents,
+  selectElevatorBuyer,
   severeMoistureDisposition,
 } from './engine/elevator.ts';
 export type { GameEvent } from './engine/events.ts';
@@ -412,6 +429,17 @@ export {
   summarizeEvents,
   summarizeRecordedEvents,
 } from './engine/events.ts';
+export type {
+  DetectionStateView,
+  ExploitDetectionRule,
+  ExploitEvidenceInput,
+} from './engine/evidence.ts';
+export {
+  detectExploitPatterns,
+  EXPLOIT_DETECTION_RULES,
+  recordDetectedExploits,
+  recordExploitEvidence,
+} from './engine/evidence.ts';
 export type {
   CreateRunOptions,
   FarmRun,
@@ -519,9 +547,12 @@ export {
   leaseTerminatedByNotice,
 } from './engine/lease-engine.ts';
 export {
+  cropShareSettlementCents,
+  landlordStandingDelta,
   leaseInstallments,
   leaseNoticeRequiredDay,
   leaseRenews,
+  missedNoticeRecurrenceDay,
 } from './engine/leases.ts';
 export type {
   AccountDefinition,
@@ -664,7 +695,12 @@ export type {
 export { buildObservation, observationDelta } from './engine/observe.ts';
 export {
   autoResumeAllowed,
+  beeFeedOrderEtaTicks,
+  beeFeedTicksRemaining,
+  FORCED_TREATMENT_STANDING_HIT,
+  forcedTreatmentCondemnedKg,
   forcedTreatmentCondemnsLot,
+  forcedTreatmentStandingHit,
   forceMajeureGranted,
   transactionRoundTripLossCents,
   wasteCollectionDue,
@@ -1107,6 +1143,12 @@ export type {
   LogLevel,
 } from './settings.ts';
 export { loadSettings } from './settings.ts';
+export type { DryRunPreview } from './tools/dry-run.ts';
+export {
+  invokeDryRun,
+  withDryRun,
+  withDryRunEntries,
+} from './tools/dry-run.ts';
 export type { ToolDefinition } from './tools/registry.ts';
 export { findTool, listTools, TOOL_REGISTRY } from './tools/registry.ts';
 export { ENGINE_VERSION, SCHEMA_VERSION, VERSION } from './version.ts';

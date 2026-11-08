@@ -248,3 +248,133 @@ function assertDryingRate(rateCentsPerBu: number): void {
     throw new RangeError('drying rate must be non-negative whole cents');
   }
 }
+
+/** A capacity-limited batch plan for one dryer operating window. */
+export interface DryerBatchPlan {
+  readonly requestedBu: number;
+  readonly acceptedBu: number;
+  readonly overflowBu: number;
+  readonly dryingHours: number;
+  readonly fuelLitres: number;
+}
+
+/** Plans a batch against dryer throughput and available operating hours. */
+export function planDryerBatch(
+  quantityBu: number,
+  moisturePct: number,
+  targetMoisturePct: number,
+  dryer: DryerState,
+  availableHours: number,
+): DryerBatchPlan {
+  assertPercentage(moisturePct, 'initial moisture');
+  assertPercentage(targetMoisturePct, 'target moisture');
+  if (!Number.isFinite(availableHours) || availableHours < 0) {
+    throw new RangeError(
+      'available dryer hours must be finite and non-negative',
+    );
+  }
+  if (
+    !Number.isFinite(dryer.capacityBuPerHour) ||
+    dryer.capacityBuPerHour <= 0
+  ) {
+    throw new RangeError('dryer capacity must be finite and positive');
+  }
+  if (!Number.isFinite(dryer.fuelLitresPerBu) || dryer.fuelLitresPerBu < 0) {
+    throw new RangeError('dryer fuel rate must be finite and non-negative');
+  }
+  if (!Number.isFinite(quantityBu) || quantityBu < 0) {
+    throw new RangeError('grain quantity must be finite and non-negative');
+  }
+  const acceptedBu = Math.min(
+    quantityBu,
+    dryer.capacityBuPerHour * availableHours,
+  );
+  const pointsRemoved = Math.max(0, moisturePct - targetMoisturePct);
+  return {
+    requestedBu: quantityBu,
+    acceptedBu,
+    overflowBu: quantityBu - acceptedBu,
+    dryingHours: acceptedBu / dryer.capacityBuPerHour,
+    fuelLitres: acceptedBu * pointsRemoved * dryer.fuelLitresPerBu,
+  };
+}
+
+/** Provisional equilibrium moisture content for aeration air. */
+export function aerationEquilibriumMoisturePct(
+  airTemperatureC: number,
+  relativeHumidityPct: number,
+): number {
+  if (
+    !Number.isFinite(airTemperatureC) ||
+    airTemperatureC < -40 ||
+    airTemperatureC > 60
+  ) {
+    throw new RangeError('air temperature must be between -40 and 60 C');
+  }
+  assertPercentage(relativeHumidityPct, 'relative humidity');
+  const estimate =
+    4 + relativeHumidityPct * 0.18 + (20 - airTemperatureC) * 0.02;
+  return Math.min(35, Math.max(4, estimate));
+}
+
+/** Approaches equilibrium moisture exponentially during aeration. */
+export function aeratedMoisturePct(
+  currentMoisturePct: number,
+  equilibriumMoisturePct: number,
+  airflowHours: number,
+  exchangeRatePerHour: number,
+): number {
+  assertPercentage(currentMoisturePct, 'current moisture');
+  assertPercentage(equilibriumMoisturePct, 'equilibrium moisture');
+  if (!Number.isFinite(airflowHours) || airflowHours < 0) {
+    throw new RangeError('airflow hours must be finite and non-negative');
+  }
+  if (!Number.isFinite(exchangeRatePerHour) || exchangeRatePerHour < 0) {
+    throw new RangeError('exchange rate must be finite and non-negative');
+  }
+  return (
+    equilibriumMoisturePct +
+    (currentMoisturePct - equilibriumMoisturePct) *
+      Math.exp(-exchangeRatePerHour * airflowHours)
+  );
+}
+
+/** Returns a bounded 0-100 mold/mycotoxin risk index for warm wet storage. */
+export function mycotoxinRiskIndex(
+  moisturePct: number,
+  grainTemperatureC: number,
+  storageHours: number,
+): number {
+  assertPercentage(moisturePct, 'grain moisture');
+  if (
+    !Number.isFinite(grainTemperatureC) ||
+    grainTemperatureC < -40 ||
+    grainTemperatureC > 70
+  ) {
+    throw new RangeError('grain temperature must be between -40 and 70 C');
+  }
+  if (!Number.isFinite(storageHours) || storageHours < 0) {
+    throw new RangeError('storage hours must be finite and non-negative');
+  }
+  const wetness = Math.max(0, moisturePct - 14);
+  const warmth = Math.max(0, grainTemperatureC - 10);
+  const index = wetness * warmth * storageHours * 0.002;
+  return Math.min(100, Math.max(0, index));
+}
+
+/** Bin-entry guard: oxygen, crusting and standby support are all required. */
+export function binEntryAllowed(
+  oxygenPct: number,
+  crustedGrain: boolean,
+  harnessUsed: boolean,
+  standbyObserver: boolean,
+): { readonly allowed: boolean; readonly reasons: readonly string[] } {
+  assertPercentage(oxygenPct, 'oxygen level');
+  const reasons: string[] = [];
+  if (oxygenPct < 19.5) reasons.push('oxygen below 19.5%');
+  if (crustedGrain)
+    reasons.push('crusted or bridged grain must be broken externally');
+  if (!harnessUsed) reasons.push('safety harness required');
+  if (!standbyObserver) reasons.push('standby observer required');
+  return { allowed: reasons.length === 0, reasons };
+}

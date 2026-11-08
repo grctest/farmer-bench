@@ -1,0 +1,61 @@
+/** Supports non-mutating dry-run previews for public agent tools. */
+import type { FarmState } from '../engine/state/types.ts';
+import {
+  asRecord,
+  type OrderedToolDefinition,
+  type ToolDefinition,
+  type ToolInvocationContext,
+  type ToolInvocationResult,
+} from './registry-types.ts';
+
+/** The result of invoking a tool against an isolated preview state. */
+export interface DryRunPreview {
+  readonly dryRun: true;
+  readonly tool: string;
+  readonly code: string;
+  readonly data: unknown;
+  readonly stateChanged: boolean;
+  readonly previewState: FarmState;
+}
+
+/** Executes a tool against cloned state and leaves the supplied state untouched. */
+export function invokeDryRun(
+  tool: ToolDefinition,
+  state: FarmState,
+  args: unknown,
+  context?: ToolInvocationContext,
+): ToolInvocationResult {
+  const previewState = structuredClone(state) as FarmState;
+  const previewArgs = structuredClone(args) as unknown;
+  const result = tool.invoke(previewState, previewArgs, context);
+  const preview: DryRunPreview = {
+    dryRun: true,
+    tool: tool.name,
+    code: result.code,
+    data: result.data,
+    stateChanged: JSON.stringify(state) !== JSON.stringify(result.state),
+    previewState: result.state,
+  };
+  return { state, code: result.code, data: preview };
+}
+
+/** Adds the public `dry_run: true` argument without changing existing behavior. */
+export function withDryRun(tool: ToolDefinition): ToolDefinition {
+  return {
+    ...tool,
+    invoke: (state, args, context) =>
+      asRecord(args).dry_run === true
+        ? invokeDryRun(tool, state, args, context)
+        : tool.invoke(state, args, context),
+  };
+}
+
+/** Wraps every entry in a registry with dry-run preview support. */
+export function withDryRunEntries(
+  entries: readonly OrderedToolDefinition[],
+): readonly OrderedToolDefinition[] {
+  return entries.map((entry) => ({
+    ...entry,
+    tool: withDryRun(entry.tool),
+  }));
+}
