@@ -54,7 +54,7 @@ export function onboardingRampDays(worker: WorkerState, phase: string): number {
 
 /** Job satisfaction from fatigue and stress, bounded to [0, 1]. */
 export function jobSatisfaction(
-  worker: WorkerState,
+  _worker: WorkerState,
   wellbeing: { readonly fatigue: number; readonly stress: number },
 ): number {
   const fatigue = wellbeing.fatigue;
@@ -104,4 +104,55 @@ export function seasonalCrewDemand(phase: string, baseDemand: number): number {
   }
   const multiplier = ONBOARDING_PEAK_PHASES.includes(phase) ? 1.25 : 1;
   return Math.round(baseDemand * multiplier * 1000) / 1000;
+}
+
+/** Published cost of one training session, in cents. */
+export const TRAINING_COST_CENTS = 12_500;
+
+/** Skill gain applied by one completed training session. */
+export const TRAINING_SKILL_GAIN = 0.1;
+
+/** Hard ceiling on worker skill. */
+export const MAX_WORKER_SKILL = 2;
+
+/** Morale band surfaced to the agent. */
+export type MoraleBand = 'engaged' | 'steady' | 'strained' | 'quit-risk';
+
+/** Maps a 0..100 morale score to its published band. */
+export function moraleBand(morale: number): MoraleBand {
+  if (morale >= 70) return 'engaged';
+  if (morale >= 45) return 'steady';
+  if (morale >= 20) return 'strained';
+  return 'quit-risk';
+}
+
+/** Charges one training session and returns the improved worker. */
+export function trainWorker(
+  worker: WorkerState,
+  options: {
+    readonly certification?: string;
+    readonly yearIndex: number;
+    readonly day: number;
+  },
+): WorkerState {
+  const skill = Math.min(
+    MAX_WORKER_SKILL,
+    Math.round((worker.skill + TRAINING_SKILL_GAIN) * 100) / 100,
+  );
+  const certifications =
+    options.certification === undefined ||
+    (worker.certifications ?? []).includes(options.certification)
+      ? worker.certifications
+      : [...(worker.certifications ?? []), options.certification];
+  const daysCompleted = (worker.training?.daysCompleted ?? 0) + 1;
+  return {
+    ...worker,
+    skill,
+    ...(certifications === undefined ? {} : { certifications }),
+    training: {
+      daysCompleted,
+      lastTrainingYearIndex: options.yearIndex,
+      lastTrainingDay: options.day,
+    },
+  };
 }

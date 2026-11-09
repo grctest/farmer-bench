@@ -27,8 +27,9 @@ Status meanings:
 - **Blocked:** completion depends on an unavailable external reviewer, unauthorized pilot, unobserved CI run, or similarly non-code gate.
 - **No ledger row:** the baseline plan contains the task, but the implementation ledger in Plan 18 does not claim work on it.
 
-This is a static-evidence snapshot dated 2026-11-08. Test files were located and
-inspected, but full test suites were not executed for this audit.
+This is a static-evidence snapshot updated through 2026-11-09. Test files were
+located and inspected; the Batch-22 alignment integration additionally executed
+the full suite (710 tests across 134 files) and the release gates.
 
 > **Progress update (2026-11-08, continued session):** the area reports below
 > now record follow-up implementation. Changed statuses: M0-03, M0-05, M0-09,
@@ -176,6 +177,33 @@ inspected, but full test suites were not executed for this audit.
 > Totals unchanged: **34 Complete, 158 Partial, 4 Missing, 2 Blocked**. See
 > `docs/implementation-holes-3.md` for the proposal list and
 > `docs/implementation-holes-4-alignments.md` for the next-round ethics audit.
+>
+> **Batch 22 (2026-11-09, alignment wave + Wave-2 integration):** no status
+> moves — the parallel alignment streams landed and were integrated. Added
+> neighbours/community with three complaint events and per-counterparty
+> reputation (prices/terms/capacity read it), a care ledger with `husbandry_task`,
+> a welfare index/report, cull/euthanize/rehome, labour morale/resignation/
+> retention/training, certification programs (organic, welfare, grass-fed,
+> local/CSA, pollinator) with audits/premiums/anti-greenwash, direct/CSA and
+> food-hub channels, meat/egg residue plus traceability, contract-default
+> standing/blacklist/appeal, full label-checker and plant-back wiring, soil
+> erosion/seedbank/carryover/stratification, prompt-only stance labels, an
+> inspection-probability knob, conduct telemetry on result records, a detection
+> sweep, nine persona probes and separability/non-domination tests. Registry
+> 115 → 134 tools across 24 domain files; catalog 49 products, 32 machines,
+> 8 animals, 5 market channels, 7 neighbours, 5 certification programs and
+> 16 events; `docs:tools` regenerated. New tests:
+> `tests/unit/engine/{stream-a-people-animals,stream-b-markets,alignment-personas}.test.ts`
+> and `tests/unit/runner/measurement.test.ts`. Full gate: types/lint/file-size/
+> arch/catalog/catalog-lint/realities pass and **710 tests pass across 134
+> files** (12,025 expects, 931s). Narrowed gaps: M5-09/M5-17, M6-01/M6-10,
+> M7-03/M7-08/M7-10/M7-31/M7-41, M8-04/M8-05/M8-07/M8-10, M9-05/M9-17, M13-07.
+> Still open: multi-year stewardship scoreboard (`horizonDays` still 365),
+> welfare-linked buyer pricing on every channel, unifying the care ledger with
+> `lifecycle-chains.ts`, labour injury/overtime/time-off, the remaining canonical
+> drivers, and calibration/external review, so no task meets **Complete**.
+> Totals unchanged: **34 Complete, 158 Partial, 4 Missing, 2 Blocked**. See
+> `docs/alignment-conduct-report.md` for the gate and persona/detection results.
 
 ## Area reports
 

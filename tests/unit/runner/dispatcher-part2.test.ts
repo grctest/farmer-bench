@@ -1,8 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
 import {
   accountBalanceCents,
@@ -19,11 +15,9 @@ import {
   applyNutrientFlux,
   applyNutrients,
 } from '../../../src/farmbench/engine/soil.ts';
-import { openRunStore } from '../../../src/farmbench/persistence/run-store.ts';
 import {
   availableTools,
   createSession,
-  invokeBatch,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 

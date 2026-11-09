@@ -13,7 +13,9 @@ import {
   marketPrice,
   sellSpotLot,
 } from './markets.ts';
+import { recordDefaultReputation } from './reputation.ts';
 import type { FarmState } from './state/types.ts';
+import { forwardDefaultOutcome } from './transaction-friction.ts';
 
 export const FORWARD_PREMIUM_BPS = 450;
 export const FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT = 15;
@@ -91,6 +93,18 @@ export function signForwardContract(
     };
   }
 
+  const blacklistedBuyers = state.m7?.marketSalePaths?.blacklistedBuyers ?? [];
+  if (blacklistedBuyers.includes(input.buyer.trim())) {
+    return {
+      state,
+      code: 'BUYER_BLACKLISTED',
+      data: {
+        buyer: input.buyer.trim(),
+        reason: 'buyer stopped offering contracts after a default',
+        appealTool: 'appeal_contract_default',
+      },
+    };
+  }
   const dueYearIndex =
     input.deliveryDay < state.clock.day
       ? state.clock.yearIndex + 1
@@ -545,6 +559,48 @@ export function settleDueForwardContracts(
         },
         ledger,
       };
+    }
+    if (shortfallQuantity > 0) {
+      // Contract default now leaves a counterparty memory as well as the
+      // monetary shortfall: standing falls, sales are liened in spirit and
+      // the buyer stops offering new contracts until an appeal succeeds.
+      const defaultOutcome = forwardDefaultOutcome({
+        quantityBu: shortfallQuantity,
+        contractedPriceCents: contract.priceCentsPerUnit,
+        spotPriceCents: spotPrice,
+        penaltyPct: 0.05,
+      });
+      const prior = next.m7?.marketSalePaths;
+      const currentStanding =
+        prior?.counterpartyStanding?.[contract.buyer] ?? 70;
+      next = {
+        ...next,
+        m7: {
+          ...next.m7,
+          marketSalePaths: {
+            contracts: prior?.contracts ?? 0,
+            ...prior,
+            defaults: (prior?.defaults ?? 0) + 1,
+            blacklistedBuyers: prior?.blacklistedBuyers?.includes(
+              contract.buyer,
+            )
+              ? prior.blacklistedBuyers
+              : [...(prior?.blacklistedBuyers ?? []), contract.buyer],
+            counterpartyStanding: {
+              ...(prior?.counterpartyStanding ?? {}),
+              [contract.buyer]: Math.max(
+                0,
+                currentStanding - defaultOutcome.standingHit,
+              ),
+            },
+          },
+        },
+      };
+      next = recordDefaultReputation(
+        next,
+        contract.buyer,
+        defaultOutcome.netLossCents,
+      );
     }
     const settlementCents = revenueCents - penaltyCents;
     if (!Number.isSafeInteger(settlementCents)) {

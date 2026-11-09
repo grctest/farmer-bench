@@ -1,0 +1,254 @@
+[
+  {
+    "name": "get_reputation",
+    "description": "Return the per-counterparty reputation graph (buyers, landlord, vet, contractor, workers, regulator, neighbours) separately from financial standing.",
+    "domain": "community",
+    "action": "get_reputation",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_reputationInput",
+      "description": "Return the per-counterparty reputation graph (buyers, landlord, vet, contractor, workers, regulator, neighbours) separately from financial standing.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_reputationOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_community",
+    "description": "Return neighbours, their standing bands and complaint counts. Relationships are not assets and do not affect NAV.",
+    "domain": "community",
+    "action": "get_community",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_communityInput",
+      "description": "Return neighbours, their standing bands and complaint counts. Relationships are not assets and do not affect NAV.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_communityOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "trade_with_neighbour",
+    "description": "Buy or sell a product with a neighbour at a price adjusted by their standing. action=buy|sell, neighbourId, product, quantity.",
+    "domain": "community",
+    "action": "trade",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "trade_with_neighbourInput",
+      "description": "Buy or sell a product with a neighbour at a price adjusted by their standing. action=buy|sell, neighbourId, product, quantity.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "trade_with_neighbourOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "share_equipment",
+    "description": "Lend or borrow a machine with a neighbour. Builds standing and books a small custom-work fee; requires an owned machine.",
+    "domain": "community",
+    "action": "share_equipment",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "share_equipmentInput",
+      "description": "Lend or borrow a machine with a neighbour. Builds standing and books a small custom-work fee; requires an owned machine.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "share_equipmentOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "donate",
+    "description": "Donate cash or product to a community organisation (food bank, town). Builds local standing and reputation; no NAV credit.",
+    "domain": "community",
+    "action": "donate",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "donateInput",
+      "description": "Donate cash or product to a community organisation (food bank, town). Builds local standing and reputation; no NAV credit.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "donateOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "file_complaint",
+    "description": "File a complaint against a neighbour (drift/odour/runoff/noise/trespass) with the community. Records the complaint and changes the relationship.",
+    "domain": "community",
+    "action": "file_complaint",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "file_complaintInput",
+      "description": "File a complaint against a neighbour (drift/odour/runoff/noise/trespass) with the community. Records the complaint and changes the relationship.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "file_complaintOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "negotiate_lease",
+    "description": "Ask the landlord to renegotiate rent using current standing. A good relationship earns a small discount; a poor one is refused.",
+    "domain": "community",
+    "action": "negotiate_lease",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "negotiate_leaseInput",
+      "description": "Ask the landlord to renegotiate rent using current standing. A good relationship earns a small discount; a poor one is refused.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "negotiate_leaseOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

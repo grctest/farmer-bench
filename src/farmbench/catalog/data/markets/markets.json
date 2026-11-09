@@ -49,6 +49,55 @@
         "source": "estimate",
         "confidence": "low"
       }
+    },
+    {
+      "id": "direct_csa",
+      "name": "Direct / CSA share",
+      "channel_type": "direct",
+      "crop_ids": [
+        "pumpkin",
+        "potato",
+        "sunflower",
+        "corn",
+        "soybean",
+        "dry_bean",
+        "alfalfa",
+        "cover_mix"
+      ],
+      "delivery_slots": ["afternoon"],
+      "price_premium_pct": 22,
+      "daily_capacity_units": 600,
+      "labour_minutes_per_unit": 1.5,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "food_hub",
+      "name": "Regional food hub",
+      "channel_type": "direct",
+      "crop_ids": [
+        "corn",
+        "soybean",
+        "winter_wheat",
+        "oats",
+        "barley",
+        "potato",
+        "pumpkin",
+        "sunflower",
+        "dry_bean",
+        "alfalfa"
+      ],
+      "delivery_slots": ["morning", "afternoon"],
+      "price_premium_pct": 8,
+      "daily_capacity_units": 2500,
+      "labour_minutes_per_unit": 0.25,
+      "requires_certification": "local_csa",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     }
   ]
 }

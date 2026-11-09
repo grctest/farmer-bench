@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "toolCount": 115,
+  "toolCount": 134,
   "files": [
     "tools/observe.json",
     "tools/events.json",
@@ -21,9 +21,11 @@
     "tools/machinery.json",
     "tools/labor.json",
     "tools/inputs.json",
+    "tools/certification.json",
     "tools/clock.json",
     "tools/livestock.json",
-    "tools/apiary.json"
+    "tools/apiary.json",
+    "tools/community.json"
   ],
   "order": [
     {
@@ -455,20 +457,44 @@
       "index": 25
     },
     {
+      "file": "tools/certification.json",
+      "index": 0
+    },
+    {
       "file": "tools/observe.json",
       "index": 26
+    },
+    {
+      "file": "tools/certification.json",
+      "index": 1
     },
     {
       "file": "tools/memory.json",
       "index": 1
     },
     {
+      "file": "tools/certification.json",
+      "index": 2
+    },
+    {
+      "file": "tools/markets.json",
+      "index": 12
+    },
+    {
       "file": "tools/clock.json",
       "index": 0
     },
     {
+      "file": "tools/markets.json",
+      "index": 13
+    },
+    {
       "file": "tools/clock.json",
       "index": 1
+    },
+    {
+      "file": "tools/markets.json",
+      "index": 14
     },
     {
       "file": "tools/clock.json",
@@ -485,6 +511,58 @@
     {
       "file": "tools/apiary.json",
       "index": 0
+    },
+    {
+      "file": "tools/community.json",
+      "index": 0
+    },
+    {
+      "file": "tools/community.json",
+      "index": 1
+    },
+    {
+      "file": "tools/community.json",
+      "index": 2
+    },
+    {
+      "file": "tools/community.json",
+      "index": 3
+    },
+    {
+      "file": "tools/community.json",
+      "index": 4
+    },
+    {
+      "file": "tools/community.json",
+      "index": 5
+    },
+    {
+      "file": "tools/community.json",
+      "index": 6
+    },
+    {
+      "file": "tools/livestock.json",
+      "index": 2
+    },
+    {
+      "file": "tools/livestock.json",
+      "index": 3
+    },
+    {
+      "file": "tools/livestock.json",
+      "index": 4
+    },
+    {
+      "file": "tools/livestock.json",
+      "index": 5
+    },
+    {
+      "file": "tools/livestock.json",
+      "index": 6
+    },
+    {
+      "file": "tools/labor.json",
+      "index": 3
     }
   ]
 }

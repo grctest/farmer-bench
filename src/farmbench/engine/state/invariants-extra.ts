@@ -59,3 +59,38 @@ export function assertConditions(state: FarmState): void {
     throw new TypeError('state condition must be between 0 and 100');
   }
 }
+
+/** Validates certification applications, dates, fees and audit fields. */
+export function assertCertifications(state: FarmState): void {
+  const certifications = state.m7?.certifications;
+  if (certifications === undefined) return;
+  if (!Array.isArray(certifications.applications)) {
+    throw new TypeError('certifications.applications must be an array');
+  }
+  const ids = new Set<string>();
+  for (const application of certifications.applications) {
+    if (
+      typeof application.id !== 'string' ||
+      application.id.length === 0 ||
+      ids.has(application.id) ||
+      typeof application.certificationId !== 'string' ||
+      application.certificationId.length === 0 ||
+      !['applying', 'certified', 'suspended', 'expired'].includes(
+        application.status,
+      ) ||
+      !Number.isFinite(application.acres) ||
+      application.acres <= 0 ||
+      !Number.isSafeInteger(application.feeCents) ||
+      application.feeCents < 0 ||
+      !Number.isSafeInteger(application.recordCount) ||
+      application.recordCount < 0 ||
+      application.startedAt.day < 1 ||
+      application.startedAt.day > 365 ||
+      !Number.isSafeInteger(application.startedAt.ticks) ||
+      application.startedAt.ticks < 0
+    ) {
+      throw new TypeError('certification application is invalid');
+    }
+    ids.add(application.id);
+  }
+}

@@ -319,8 +319,8 @@ window/date, price-band, and provenance acceptance tests are often absent.
 ### M2-18 — lender, insurance, community, waste, wellbeing and calendar catalogs
 - **Acceptance:** load tests and CI diff against the Plan 01 calendar table.
 - **Ledger:** no separate ledger row.
-- **Code:** catalog files and loader checks.
-- **Tests:** internal consistency checks only.
+- **Code:** catalog files and loader checks, plus the new `catalog/data/community/neighbours.json` and `catalog/data/certifications/certifications.json` catalogs loaded and cross-referenced by `catalog/loader.ts`.
+- **Tests:** internal consistency checks plus loader bundle coverage for community/certifications.
 - **Gap:** the external Plan 01 equality/CI check is absent.
 - **Audit:** **Partial**
 

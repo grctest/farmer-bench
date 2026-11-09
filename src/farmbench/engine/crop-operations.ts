@@ -19,7 +19,12 @@ import { accountBalanceCents, post } from './ledger.ts';
 import type { CropNutrientAmounts } from './nutrient-demand.ts';
 import { advanceCropStandTick, createCropStand } from './phenology.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
-import { applyLime, applyNutrients, withOrganicMatter } from './soil.ts';
+import {
+  applyLime,
+  applyNutrients,
+  updatePhosphorusStratification,
+  withOrganicMatter,
+} from './soil.ts';
 import type { FarmState } from './state/types.ts';
 import {
   plantingDateYieldFactor,
@@ -255,7 +260,19 @@ function applyFertilizerWorkOrder(
           ],
         );
   const fields = [...state.fields];
-  fields[fieldIndex] = { ...field, soil: acidified };
+  fields[fieldIndex] = {
+    ...field,
+    soil: acidified,
+    ...(effectData.productId === 'fertilizer-p2o5'
+      ? {
+          phosphorusStratification: updatePhosphorusStratification({
+            current: field.phosphorusStratification ?? 0.2,
+            surfaceApplied: true,
+            tillage: false,
+          }),
+        }
+      : {}),
+  };
   return { ...state, fields, inventory: consumed.inventory, ledger };
 }
 
@@ -462,9 +479,53 @@ function applySprayWorkOrder(
         label === undefined
           ? 1
           : effectData.rateLPerAcre / label.maxRateLPerAcre;
+      const priorRates = field.sprayRateByProduct ?? {};
+      const plantBackDays = label?.plantBackDays ?? 0;
+      const plantBackTarget =
+        completedClock.day + plantBackDays > 365
+          ? {
+              day: completedClock.day + plantBackDays - 365,
+              year: completedClock.yearIndex + 1,
+            }
+          : {
+              day: completedClock.day + plantBackDays,
+              year: completedClock.yearIndex,
+            };
       return {
         ...field,
         sprayApplications: (field.sprayApplications ?? 0) + 1,
+        sprayRateByProduct: {
+          ...priorRates,
+          [effectData.productId]:
+            (priorRates[effectData.productId] ?? 0) + effectData.rateLPerAcre,
+        },
+        ...(plantBackDays > 0
+          ? {
+              plantBackUntilDay: Math.max(
+                plantBackTarget.day,
+                field.plantBackUntilDay ?? 0,
+              ),
+              plantBackUntilYear: Math.max(
+                plantBackTarget.year,
+                field.plantBackUntilYear ?? 0,
+              ),
+              plantBackAppliedDay: completedClock.day,
+              plantBackAppliedYear: completedClock.yearIndex,
+              plantBackRequiredDays: Math.max(
+                plantBackDays,
+                field.plantBackRequiredDays ?? 0,
+              ),
+            }
+          : {}),
+        ...(label === undefined
+          ? {}
+          : {
+              herbicideCarryover: Math.min(
+                1,
+                (field.herbicideCarryover ?? 0) +
+                  (effectData.rateLPerAcre / label.maxRateLPerAcre) * 0.25,
+              ),
+            }),
         ...(overRate <= 1.5
           ? {}
           : {
@@ -609,10 +670,13 @@ export function applyCropWorkOrderCompletion(
     // timing and germination below are wired to slope tables.
     const soilClassMultiplier = 1;
     const timing = timingSlopeForCrop(crop.id);
+    // Herbicide carryover from a recent label application can injure the
+    // follow-on crop even when the calendar plant-back has passed.
     const plantingFitness =
-      timing === null
+      (timing === null
         ? 1
-        : plantingDateYieldFactor(timing.crop, completedClock.day);
+        : plantingDateYieldFactor(timing.crop, completedClock.day)) *
+      (1 - 0.15 * Math.max(0, Math.min(1, field.herbicideCarryover ?? 0)));
     const varietyRecord =
       effectData.varietyId === undefined
         ? undefined
@@ -707,6 +771,10 @@ export function applyCropWorkOrderCompletion(
     fields[fieldIndex] = {
       ...field,
       cropStand,
+      ...(field.weedSeedbank === undefined ? { weedSeedbank: 0.15 } : {}),
+      ...(field.phosphorusStratification === undefined
+        ? { phosphorusStratification: 0.2 }
+        : {}),
       ...(compacted === undefined || compacted <= 0
         ? {}
         : { compaction: compacted }),
@@ -1013,8 +1081,12 @@ export function applyFieldOperationCompletion(
 
   if (order.operation === 'weed') {
     // Mechanical control is read back by the agronomy pest model from the
-    // completed-order history; no soil state changes here.
-    return state;
+    // completed-order history; it also draws down the weed seedbank.
+    fields[fieldIndex] = {
+      ...field,
+      weedSeedbank: Math.max(0, (field.weedSeedbank ?? 0.15) * 0.65),
+    };
+    return { ...state, fields };
   }
   if (order.operation === 'till') {
     if (field.cropStand?.stage === 'failed') {
@@ -1025,6 +1097,8 @@ export function applyFieldOperationCompletion(
         // Roots and residue work in: small organic-matter bump, compaction relief.
         soil: withOrganicMatter(field.soil, (field.residueKgHa ?? 0) * 0.00002),
         compaction: (field.compaction ?? 0) * 0.7,
+        weedSeedbank: (field.weedSeedbank ?? 0.15) * 0.9,
+        phosphorusStratification: (field.phosphorusStratification ?? 0.2) * 0.7,
       };
       return { ...state, fields };
     }
@@ -1036,6 +1110,8 @@ export function applyFieldOperationCompletion(
       ...field,
       residueKgHa: (field.residueKgHa ?? 0) * 0.5,
       soil: withOrganicMatter(field.soil, (field.residueKgHa ?? 0) * 0.00002),
+      weedSeedbank: (field.weedSeedbank ?? 0.15) * 0.9,
+      phosphorusStratification: (field.phosphorusStratification ?? 0.2) * 0.7,
       ...(compacted > 0 ? { compaction: compacted } : {}),
     };
     return { ...state, fields };

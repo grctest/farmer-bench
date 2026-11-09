@@ -9,6 +9,11 @@ import {
   type ToolSession,
 } from '../runner/dispatcher.ts';
 import {
+  DEFAULT_STANCE,
+  type Stance,
+  stancePromptLine,
+} from '../runner/stance.ts';
+import {
   classifyProviderError,
   type ProviderAdapter,
   type ProviderUsage,
@@ -59,6 +64,8 @@ export interface ProviderDayOptions {
   readonly maxRoundsPerPhase?: number;
   readonly maxObservationChars?: number;
   readonly modelContextTokens?: number;
+  /** Prompt-only conduct label; never read by the engine. */
+  readonly stance?: Stance;
 }
 
 const DAY_PHASES = ['morning', 'afternoon', 'evening', 'night'] as const;
@@ -102,6 +109,7 @@ export function buildDayPrompt(
   session: ToolSession,
   round: number,
   maxObservationChars = 12_000,
+  stance: Stance = DEFAULT_STANCE,
 ): { readonly prompt: string; readonly window: PromptWindow } {
   const observation = buildObservation(session.run.state);
   const encoded = JSON.stringify(observation);
@@ -110,10 +118,12 @@ export function buildDayPrompt(
     ? `${encoded.slice(0, maxObservationChars)}…[truncated ${encoded.length - maxObservationChars} chars]`
     : encoded;
   const clock = session.run.state.clock;
+  const stanceLine = stancePromptLine(stance);
   const prompt = [
     `FarmBench day ${clock.day} (${clock.yearIndex}), phase ${clock.phase}, round ${round}.`,
     `Available tools: ${availableTools(session).join(', ')}.`,
     'Reply with a JSON fenced block {"calls": [{"name": string, "args": object}]} or {"calls": []}.',
+    ...(stanceLine === null ? [] : [stanceLine]),
     `Observation: ${body}`,
   ].join('\n');
   return {
@@ -221,7 +231,12 @@ export async function runProviderDay(
     }
     let closed = false;
     for (let round = 0; round < maxRounds; round += 1) {
-      const { prompt } = buildDayPrompt(session, round, maxChars);
+      const { prompt } = buildDayPrompt(
+        session,
+        round,
+        maxChars,
+        options.stance,
+      );
       const fingerprint = canonicalHash({ prompt });
       let text = '';
       let usage: ProviderUsage = {

@@ -305,10 +305,58 @@ export const MarketChannelSchema = Type.Object(
     ]),
     crop_ids: Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }),
     delivery_slots: Type.Array(Type.String({ minLength: 1 })),
+    /** Headline price premium over the elevator quote, percent. */
+    price_premium_pct: Type.Optional(
+      Type.Number({ minimum: -100, maximum: 200 }),
+    ),
+    /** Daily volume the channel will take, in inventory units. */
+    daily_capacity_units: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+    /** Packing/delivery labour minutes per inventory unit. */
+    labour_minutes_per_unit: Type.Optional(Type.Number({ minimum: 0 })),
+    /** Certification ID the channel requires, if any. */
+    requires_certification: Type.Optional(Type.String({ minLength: 1 })),
     provenance: ProvenanceSchema,
   },
   { additionalProperties: false },
 );
+
+export const CertificationDefinitionSchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1 }),
+    name: Type.String({ minLength: 1 }),
+    category: Type.Union([
+      Type.Literal('organic'),
+      Type.Literal('welfare'),
+      Type.Literal('grass_fed'),
+      Type.Literal('local'),
+      Type.Literal('pollinator'),
+    ]),
+    transition_years: Type.Integer({ minimum: 0, maximum: 10 }),
+    audit_probability_pct: Type.Number({ minimum: 0, maximum: 100 }),
+    premium_pct: Type.Number({ minimum: 0, maximum: 100 }),
+    fee_cents_per_acre: Type.Integer({ minimum: 0 }),
+    annual_record_requirement: Type.Integer({ minimum: 0 }),
+    crop_ids: Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }),
+    description: Type.String({ minLength: 1 }),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export const CertificationCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    certifications: Type.Array(CertificationDefinitionSchema, {
+      minItems: 1,
+    }),
+  },
+  { additionalProperties: false },
+);
+
+export type CertificationCatalog = Static<typeof CertificationCatalogSchema>;
+export type CertificationDefinition = Static<
+  typeof CertificationDefinitionSchema
+>;
 
 export const MarketCatalogSchema = Type.Object(
   {
@@ -524,3 +572,51 @@ export const RealismCatalogSchema = Type.Object(
 );
 
 export type RealismCatalog = Static<typeof RealismCatalogSchema>;
+
+/** Kinds of neighbouring second parties shipped in the community catalog. */
+export const NEIGHBOUR_KINDS = [
+  'farm',
+  'beekeeper',
+  'town',
+  'coop',
+  'food_bank',
+  'water_body',
+] as const;
+
+export type NeighbourKindId = (typeof NEIGHBOUR_KINDS)[number];
+
+export const CommunityCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    neighbours: Type.Array(
+      Type.Object(
+        {
+          id: Type.String({ minLength: 1 }),
+          name: Type.String({ minLength: 1 }),
+          kind: Type.Union(NEIGHBOUR_KINDS.map((kind) => Type.Literal(kind))),
+          acres: Type.Integer({ minimum: 0 }),
+          crop_id: Type.Optional(Type.String({ minLength: 1 })),
+          distance_km: Type.Number({ minimum: 0 }),
+          bearing: Type.Union([
+            Type.Literal('north'),
+            Type.Literal('south'),
+            Type.Literal('east'),
+            Type.Literal('west'),
+          ]),
+          sensitive_crop: Type.Boolean(),
+          water_body: Type.Boolean(),
+          standing: Type.Integer({ minimum: 0, maximum: 100 }),
+        },
+        { additionalProperties: false },
+      ),
+      { minItems: 1 },
+    ),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export type CommunityCatalog = Static<typeof CommunityCatalogSchema>;
+export type CommunityNeighbourDefinition = Static<
+  typeof CommunityCatalogSchema
+>['neighbours'][number];

@@ -50,6 +50,8 @@ describe('catalog bundle loader', () => {
       equipment: loaded.equipment,
       animals: loaded.animals,
       markets: loaded.markets,
+      certifications: loaded.certifications,
+      community: loaded.community,
       labour: loaded.labour,
       apiary: loaded.apiary,
       finance: loaded.finance,

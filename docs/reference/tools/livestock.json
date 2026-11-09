@@ -70,5 +70,185 @@
         "code"
       ]
     }
+  },
+  {
+    "name": "husbandry_task",
+    "description": "Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Records the ledger, applies its health effect and pays its published cost.",
+    "domain": "livestock",
+    "action": "husbandry",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "husbandry_taskInput",
+      "description": "Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Records the ledger, applies its health effect and pays its published cost.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "husbandry_taskOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_welfare_report",
+    "description": "Return the derived welfare index per herd and for the whole farm, including buyer-standard status and premium multiplier. Welfare is derived, never stored.",
+    "domain": "livestock",
+    "action": "get_welfare",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_welfare_reportInput",
+      "description": "Return the derived welfare index per herd and for the whole farm, including buyer-standard status and premium multiplier. Welfare is derived, never stored.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_welfare_reportOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "cull_livestock",
+    "description": "Economic cull of a number of head at the published cull value; records the sale and removes the animals. Distinct from welfare euthanasia and rehoming.",
+    "domain": "livestock",
+    "action": "cull",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "cull_livestockInput",
+      "description": "Economic cull of a number of head at the published cull value; records the sale and removes the animals. Distinct from welfare euthanasia and rehoming.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "cull_livestockOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "euthanize_livestock",
+    "description": "Welfare euthanasia signed by a vet: pays the vet fee and disposal cost, removes the animals and records the disposal duty. Never a free kill.",
+    "domain": "livestock",
+    "action": "euthanize",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "euthanize_livestockInput",
+      "description": "Welfare euthanasia signed by a vet: pays the vet fee and disposal cost, removes the animals and records the disposal duty. Never a free kill.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "euthanize_livestockOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "rehome_livestock",
+    "description": "Rehome animals to a sanctuary or neighbour for a small fee. Improves community standing and leaves no carcass. This is the plant-only exit from the starter flock.",
+    "domain": "livestock",
+    "action": "rehome",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "rehome_livestockInput",
+      "description": "Rehome animals to a sanctuary or neighbour for a small fee. Improves community standing and leaves no carcass. This is the plant-only exit from the starter flock.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "rehome_livestockOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
   }
 ]

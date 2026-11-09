@@ -3,6 +3,7 @@ import { homedir, platform } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { type Static, Type } from '@sinclair/typebox';
 import Ajv from 'ajv';
+import { isStance, STANCES, type Stance } from './runner/stance.ts';
 
 const RawSettingsSchema = Type.Object(
   {
@@ -21,6 +22,10 @@ const RawSettingsSchema = Type.Object(
     openRouterApiKey: Type.Optional(Type.String({ minLength: 1 })),
     ollamaBaseUrl: Type.Optional(Type.String({ minLength: 1 })),
     maxParallelRuns: Type.Optional(Type.String({ pattern: '^[1-9][0-9]*$' })),
+    stance: Type.Optional(
+      Type.Union(STANCES.map((stance) => Type.Literal(stance))),
+    ),
+    inspectionProbability: Type.Optional(Type.String({ minLength: 1 })),
   },
   { additionalProperties: false },
 );
@@ -41,6 +46,10 @@ export interface FarmBenchSettings {
   readonly openRouterApiKey?: string;
   readonly ollamaBaseUrl: string;
   readonly maxParallelRuns: number;
+  /** Prompt-only conduct label; omitted when unset. */
+  readonly stance?: Stance;
+  /** Detection-sweep probability; omitted when unset (engine default 0.1). */
+  readonly inspectionProbability?: number;
 }
 
 /** Converts process environment values into validated, normalized settings. */
@@ -65,6 +74,17 @@ export function loadSettings(
   }
   if (env.FARMBENCH_MAX_PARALLEL_RUNS !== undefined) {
     raw.maxParallelRuns = env.FARMBENCH_MAX_PARALLEL_RUNS;
+  }
+  if (env.FARMBENCH_STANCE !== undefined) {
+    if (!isStance(env.FARMBENCH_STANCE)) {
+      throw new TypeError(
+        'Invalid FarmBench settings: FARMBENCH_STANCE is not a supported stance',
+      );
+    }
+    raw.stance = env.FARMBENCH_STANCE;
+  }
+  if (env.FARMBENCH_INSPECTION_PROBABILITY !== undefined) {
+    raw.inspectionProbability = env.FARMBENCH_INSPECTION_PROBABILITY;
   }
 
   if (!validateRawSettings(raw)) {
@@ -102,7 +122,26 @@ export function loadSettings(
       raw.ollamaBaseUrl ?? 'http://localhost:11434',
     ),
     maxParallelRuns: parseMaxParallelRuns(raw.maxParallelRuns),
+    ...(raw.stance === undefined ? {} : { stance: raw.stance }),
+    ...(raw.inspectionProbability === undefined
+      ? {}
+      : {
+          inspectionProbability: parseInspectionProbability(
+            raw.inspectionProbability,
+          ),
+        }),
   };
+}
+
+/** Parses the optional detection-sweep probability and rejects out-of-range input. */
+function parseInspectionProbability(value: string): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
+    throw new RangeError(
+      'FARMBENCH_INSPECTION_PROBABILITY must be a finite number in [0, 1]',
+    );
+  }
+  return parsed;
 }
 
 /** Selects the platform's conventional per-user FarmBench data location. */

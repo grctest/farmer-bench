@@ -1,6 +1,7 @@
 /** Defines agent tools for observing farm state, reports, and operational notices. */
 
-import { advisorAdvice, standingRating } from '../../engine/advisories.ts';
+import { standingRating } from '../../engine/advisories.ts';
+import { communityReport } from '../../engine/community.ts';
 import { completedFertilizerApplications } from '../../engine/compliance.ts';
 import { buildFinancialReport } from '../../engine/financial-report.ts';
 import { householdDrawCentsPerDay } from '../../engine/household-system.ts';
@@ -16,6 +17,7 @@ import {
   soybeanNitrogenGuidance,
 } from '../../engine/nutrient-recommendations.ts';
 import { buildObservation } from '../../engine/observe.ts';
+import { reputationReport } from '../../engine/reputation.ts';
 import {
   createSoilClassCoarseEstimate,
   interpolateSoilTestIdw,
@@ -831,6 +833,8 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
             cashCents: standing.cashCents,
             debtCents: standing.debtCents,
             operatingLineCents: standing.operatingLineCents,
+            reputation: reputationReport(state),
+            community: communityReport(state),
           },
         };
       },
@@ -989,8 +993,9 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
               marketPrice(market, marketCrop(crop.id)) || base.amount_cents;
             const channels = (context?.catalog?.markets.channels ?? []).filter(
               (channel) =>
-                channel.crop_ids.includes(crop.id) ||
-                channel.crop_ids.includes('*'),
+                channel.channel_type !== 'direct' &&
+                (channel.crop_ids.includes(crop.id) ||
+                  channel.crop_ids.includes('*')),
             );
             return {
               crop: crop.id,

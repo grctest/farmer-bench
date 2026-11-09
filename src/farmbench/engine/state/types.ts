@@ -86,6 +86,23 @@ export interface FieldState {
   readonly sprayDamage?: number;
   /** Cumulative completed spray passes on this field (resistance selection). Provisional. */
   readonly sprayApplications?: number;
+  /** Season cumulative label rate by product (L/ac) for annual-rate ceilings. */
+  readonly sprayRateByProduct?: Readonly<Record<string, number>>;
+  /** First crop-year day on which a follow-on crop may be planted after a labelled spray. */
+  readonly plantBackUntilDay?: number;
+  readonly plantBackUntilYear?: number;
+  /** Day/crop-year the longest plant-back label was applied and its interval. */
+  readonly plantBackAppliedDay?: number;
+  readonly plantBackAppliedYear?: number;
+  readonly plantBackRequiredDays?: number;
+  /** Weed seedbank pressure 0..1; escapes raise it, controls lower it. Provisional. */
+  readonly weedSeedbank?: number;
+  /** Herbicide carryover risk 0..1; decays with time and organic matter. Provisional. */
+  readonly herbicideCarryover?: number;
+  /** Phosphorus stratification index 0..1 (surface enrichment under no-till). Provisional. */
+  readonly phosphorusStratification?: number;
+  /** Provisional annual erosion loss (kg/ha) from slope x rain x cover. */
+  readonly erosionLossKgHa?: number;
 }
 
 export interface HerdState {
@@ -124,6 +141,8 @@ export interface HerdState {
   missedMilkings?: number;
   lastMilkDay?: number;
   lastMilkYear?: number;
+  /** Duty-of-care ledger (last husbandry actions and a bounded recent-task log). */
+  care?: HerdCareState;
 }
 
 export interface FinanceState {
@@ -346,8 +365,34 @@ export interface M7IntegrationState {
   readonly tax?: { readonly estimatedPayments: number };
   readonly calibration?: { readonly machines: number };
   readonly equipmentAcquisition?: { readonly machines: number };
-  readonly labourManagement?: { readonly workers: number };
-  readonly marketSalePaths?: { readonly contracts: number };
+  readonly labourManagement?: {
+    readonly workers: number;
+    /** Average worker satisfaction in [0, 1]. Provisional. */
+    readonly satisfaction?: number;
+    /** Retention offer sized from the accrued wage bill. Provisional. */
+    readonly retentionOfferCents?: number;
+    /** Payroll deposit share of the accrued wage bill. Provisional. */
+    readonly payrollDepositCents?: number;
+    /** Workers who quit, and injuries recorded, on the last update day. */
+    readonly quits?: number;
+    readonly injuries?: number;
+    readonly lastUpdateYearIndex?: number;
+    readonly lastUpdateDay?: number;
+  };
+  readonly marketSalePaths?: {
+    readonly contracts: number;
+    /** Forward contracts that settled with a shortfall. */
+    readonly defaults?: number;
+    /** Buyers that refuse new contracts after a default. */
+    readonly blacklistedBuyers?: readonly string[];
+    /** Per-buyer standing points (0..100), lowered by defaults and appeals. */
+    readonly counterpartyStanding?: Readonly<Record<string, number>>;
+    /** Direct/CSA/food-hub units sold for the tracked day, keyed channel:crop. */
+    readonly directSales?: Readonly<Record<string, number>>;
+    readonly directSalesDay?: number;
+    readonly directSalesYearIndex?: number;
+  };
+  readonly certifications?: CertificationState;
   readonly storageLogistics?: { readonly bins: number };
   readonly inputMarket?: {
     readonly stock: number;
@@ -357,6 +402,28 @@ export interface M7IntegrationState {
   readonly transactionFriction?: { readonly enabled: boolean };
   readonly autoResume?: { readonly enabled: boolean };
   readonly dryingBin?: { readonly bins: number };
+}
+
+/** One certification application and its transition/audit history. */
+export interface CertificationApplicationState {
+  readonly id: string;
+  readonly certificationId: string;
+  readonly status: 'applying' | 'certified' | 'suspended' | 'expired';
+  readonly startedAt: import('../clock.ts').SimClock;
+  readonly certifiedAt?: import('../clock.ts').SimClock;
+  readonly expiresAt?: import('../clock.ts').SimClock;
+  readonly acres: number;
+  readonly feeCents: number;
+  /** Compliance records filed for the current crop year. */
+  readonly recordCount: number;
+  readonly lastAuditYearIndex?: number;
+  readonly lastAuditPassed?: boolean;
+  readonly suspendedUntilDay?: number;
+  readonly suspendedUntilYearIndex?: number;
+}
+
+export interface CertificationState {
+  readonly applications: readonly CertificationApplicationState[];
 }
 
 export interface WasteSpillRecordState {
@@ -380,10 +447,22 @@ export interface ComplianceViolation {
     | 'spray_label'
     | 'spray_drift'
     | 'spray_pollinator'
+    | 'spray_inversion'
+    | 'spray_rainfast'
+    | 'spray_temperature'
+    | 'spray_buffer'
+    | 'spray_rup'
+    | 'spray_stage'
+    | 'spray_plant_back'
+    | 'spray_annual_rate'
     | 'manure_window'
     | 'manure_frozen'
     | 'manure_runoff'
-    | 'crp_planting';
+    | 'crp_planting'
+    | 'certification_fraud'
+    | 'residue_test'
+    | 'welfare'
+    | 'community_complaint';
   readonly fieldId?: string;
   readonly herdId?: string;
   readonly yearIndex: number;
@@ -438,4 +517,75 @@ export interface FarmState {
   harvestLog?: readonly HarvestLogEntry[];
   m7?: M7IntegrationState;
   evidence?: EvidenceState;
+  /** First-class neighbours and community organisations. Relationships are not assets. */
+  neighbours?: NeighbourState[];
+  /** Per-counterparty reputation graph, separate from financial standing. */
+  reputation?: ReputationState;
+}
+
+/** Kinds of second parties that live around the farm. */
+export type NeighbourKind =
+  | 'farm'
+  | 'beekeeper'
+  | 'town'
+  | 'coop'
+  | 'food_bank'
+  | 'water_body';
+
+/**
+ * A neighbour or community organisation. Standing is a 0..100 integer and is
+ * deliberately *not* valued as an asset in NAV.
+ */
+export interface NeighbourState {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: NeighbourKind;
+  readonly acres: number;
+  readonly cropId?: string;
+  readonly distanceKm: number;
+  readonly bearing: 'north' | 'south' | 'east' | 'west';
+  readonly sensitiveCrop: boolean;
+  readonly waterBody: boolean;
+  readonly standing: number;
+  readonly complaints: number;
+  readonly lastInteractionYearIndex?: number;
+  readonly lastInteractionDay?: number;
+}
+
+/** One counterparty's reputation record. Scores are bounded integers 0..100. */
+export interface CounterpartyReputationState {
+  readonly score: number;
+  readonly defaults: number;
+  readonly violations: number;
+  readonly lastUpdateYearIndex: number;
+  readonly lastUpdateDay: number;
+  readonly lastReason: string;
+}
+
+/** Reputation graph keyed by a stable counterparty id. */
+export interface ReputationState {
+  readonly counterparties: Record<string, CounterpartyReputationState>;
+}
+
+/** A single recorded husbandry action in a herd's bounded care log. */
+export interface CareTaskRecord {
+  readonly task: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly phase: SimClock['phase'];
+}
+
+/** Bounded duty-of-care ledger for one herd. */
+export interface HerdCareState {
+  readonly lastFedYearIndex?: number;
+  readonly lastFedDay?: number;
+  readonly lastWaterCheckYearIndex?: number;
+  readonly lastWaterCheckDay?: number;
+  readonly lastBeddingYearIndex?: number;
+  readonly lastBeddingDay?: number;
+  readonly lastVetYearIndex?: number;
+  readonly lastVetDay?: number;
+  readonly lastInspectionYearIndex?: number;
+  readonly lastInspectionDay?: number;
+  readonly recentTasks: readonly CareTaskRecord[];
 }

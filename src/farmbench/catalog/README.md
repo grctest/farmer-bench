@@ -9,6 +9,7 @@ This folder converts bundled JSON reference data into validated, typed catalogs 
 | [animals.ts](./animals.ts)               | Loads and validates livestock animal definitions.                        |
 | [apiary.ts](./apiary.ts)                 | Loads colony, forage, and apiary rules.                                  |
 | [calendar.ts](./calendar.ts)             | Defines dated checkpoint schemas and validates crop-year coordinates.    |
+| [certifications.ts](./certifications.ts) | Loads and validates certification programs, transition and premiums.     |
 | [crops.ts](./crops.ts)                   | Loads per-crop definitions and validates planting and harvest windows.   |
 | [documents.ts](./documents.ts)           | Loads document templates used by farm records and compliance.            |
 | [economics.ts](./economics.ts)           | Derives crop revenue indicators and flags weak provenance.               |

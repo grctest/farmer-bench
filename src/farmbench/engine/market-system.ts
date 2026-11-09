@@ -15,6 +15,7 @@ import {
   stepMarketPrices,
 } from './markets.ts';
 import { forceMajeureGranted } from './operational-rule-helpers.ts';
+import { getReputationScore, reputationPriceMultiplier } from './reputation.ts';
 import type { FarmState } from './state/types.ts';
 import { advanceWetHoldingClocks } from './storage-logistics.ts';
 import type { TickSystem } from './tick.ts';
@@ -471,4 +472,24 @@ function enforceFuturesMaintenance(
     };
   }
   return next;
+}
+
+/**
+ * Applies a counterparty's reputation to a quoted sale price. A neutral
+ * counterparty leaves the price unchanged; trusted buyers pay a small premium
+ * and blacklisted ones discount or refuse elsewhere.
+ */
+export function counterpartySalePriceCents(
+  basePriceCents: number,
+  state: FarmState,
+  counterpartyId: string,
+): number {
+  if (!Number.isSafeInteger(basePriceCents) || basePriceCents < 0) {
+    throw new RangeError('base price must be non-negative whole cents');
+  }
+  const score = getReputationScore(state, counterpartyId);
+  return Math.max(
+    0,
+    Math.round(basePriceCents * reputationPriceMultiplier(score)),
+  );
 }

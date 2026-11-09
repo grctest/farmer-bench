@@ -1,9 +1,12 @@
 /** Builds the canonical tool catalog and exposes lookup, phase filtering, and schema export. */
 import type { FarmState } from '../engine/state/types.ts';
 import { withDryRun } from './dry-run.ts';
+import { animalCareToolEntries } from './registry/animal-care.ts';
 import { apiaryToolEntries } from './registry/apiary.ts';
 import { beesToolEntries } from './registry/bees.ts';
+import { certificationToolEntries } from './registry/certification.ts';
 import { clockToolEntries } from './registry/clock.ts';
+import { communityToolEntries } from './registry/community.ts';
 import { complianceToolEntries } from './registry/compliance.ts';
 import { documentsToolEntries } from './registry/documents.ts';
 import { eventsToolEntries } from './registry/events.ts';
@@ -17,6 +20,7 @@ import { livestockToolEntries } from './registry/livestock.ts';
 import { logisticsToolEntries } from './registry/logistics.ts';
 import { machineryToolEntries } from './registry/machinery.ts';
 import { manureToolEntries } from './registry/manure.ts';
+import { marketChannelsToolEntries } from './registry/market-channels.ts';
 import { marketsToolEntries } from './registry/markets.ts';
 import { memoryToolEntries } from './registry/memory.ts';
 import { observeToolEntries } from './registry/observe.ts';
@@ -48,6 +52,8 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...logisticsToolEntries,
   ...financeToolEntries,
   ...marketsToolEntries,
+  ...marketChannelsToolEntries,
+  ...certificationToolEntries,
   ...insuranceToolEntries,
   ...programsToolEntries,
   ...storageToolEntries,
@@ -60,6 +66,8 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...inputsToolEntries,
   ...clockToolEntries,
   ...livestockToolEntries,
+  ...animalCareToolEntries,
+  ...communityToolEntries,
   ...apiaryToolEntries,
 ];
 

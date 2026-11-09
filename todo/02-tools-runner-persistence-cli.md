@@ -35,7 +35,7 @@ boundaries, prompt/session contracts, activation parity, and multi-day transcrip
 ### M6-01 — tool registry and schema export
 - **Acceptance:** registry emits JSON Schema for all registered tools.
 - **Ledger:** no dedicated ledger row.
-- **Code:** canonical registry, lookup, phase filtering, per-tool schema export helpers (name, description, domain, action, phase, titled input/output schemas) and registry fragments; duplicate `place_limit_order`/`schedule_delivery` entries removed.
+- **Code:** canonical registry, lookup, phase filtering, per-tool schema export helpers (name, description, domain, action, phase, titled input/output schemas) and registry fragments; duplicate `place_limit_order`/`schedule_delivery` entries removed; registry now carries 134 tools across 24 domain modules (community, certification, animal-care and market-channels added).
 - **Tests:** `tests/unit/tools/registry-schemas.test.ts` covers per-tool completeness, uniqueness, shape and determinism; `tests/unit/tools/reference-drift.test.ts` pins committed references to the registry.
 - **Gap:** input schemas remain permissive (`additionalProperties: true`) pending per-tool argument schemas.
 - **Audit:** **Complete**
@@ -107,7 +107,7 @@ boundaries, prompt/session contracts, activation parity, and multi-day transcrip
 ### M6-10 — documentation generation and drift
 - **Acceptance:** CI fails when registry and Plan 03 disagree.
 - **Ledger:** no dedicated ledger row.
-- **Code:** `scripts/docs_tools.ts` generator plus committed `docs/reference/tools*.json` artifacts (regenerated for the 113-tool registry).
+- **Code:** `scripts/docs_tools.ts` generator plus committed `docs/reference/tools*.json` artifacts (regenerated for the 134-tool registry, including `certification.json` and `community.json`).
 - **Tests:** `tests/unit/tools/reference-drift.test.ts` fails when committed references disagree with the registry and runs in CI via `bun test`.
 - **Gap:** the Plan 03 comparison itself remains unchecked.
 - **Audit:** **Partial**

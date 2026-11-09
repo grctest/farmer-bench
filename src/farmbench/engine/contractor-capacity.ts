@@ -332,3 +332,25 @@ export function applyContractorBookings(
     bookedCrewDays + additionalCrewDays,
   );
 }
+
+/**
+ * Adjusts the share of a regional contractor pool available to this farm from
+ * its contractor reputation. Neutral (50) is unchanged; a blacklisted farm sees
+ * less capacity and a trusted one sees slightly more.
+ */
+export function reputationAdjustedContractorCapacityPct(
+  remainingCapacityPct: number,
+  contractorScore: number,
+): number {
+  if (!Number.isFinite(remainingCapacityPct)) {
+    throw new RangeError('remaining capacity must be finite');
+  }
+  const score = Number.isFinite(contractorScore)
+    ? Math.max(0, Math.min(100, contractorScore))
+    : 50;
+  const factor = 0.8 + score / 250;
+  return Math.max(
+    0,
+    Math.min(100, Math.round(remainingCapacityPct * factor * 100) / 100),
+  );
+}

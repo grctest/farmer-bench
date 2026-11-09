@@ -94,17 +94,17 @@ provisional.
 ### M8-04 — housing, grazing and forage chain
 - **Acceptance:** overstocking effects and pasture-growth curves.
 - **Ledger:** historical row claims **Partial**.
-- **Code:** `src/farmbench/engine/housing-grazing.ts` (pasture growth, grazing-days availability, stocking density, overstocking condition/mortality effects, hay yield, silage quality, bedding) plus live wiring of housing choice (`buy_livestock` `housing: confined|range`), range health bonus, fox raids, confinement disease outbreaks, density penalties above 85% of the species cap, and coop bedding draws.
-- **Tests:** `round3-holes` housing-choice, fox-raid, density and disease paths.
-- **Gap:** pasture tick/grazing economics, hay/silage handling integration and full housing acceptance tests are absent; the ledger claim still overstates the implementation.
+- **Code:** `src/farmbench/engine/housing-grazing.ts` (pasture growth, grazing-days availability, stocking density, overstocking condition/mortality effects, hay yield, silage quality, bedding) plus live wiring of housing choice (`buy_livestock` `housing: confined|range`), range health bonus, fox raids, confinement disease outbreaks, density penalties above 85% of the species cap, coop bedding draws; a derived welfare index (`engine/livestock-welfare.ts`), care ledger (`engine/care.ts` + `husbandry_task`) and cull/euthanize/rehome tools now expose welfare quality and end-of-life choices.
+- **Tests:** `round3-holes` housing-choice, fox-raid, density and disease paths, plus `stream-a-people-animals` welfare-index, care-staleness and cull/euthanize/rehome checks.
+- **Gap:** pasture tick/grazing economics, hay/silage handling integration and transport/slaughter welfare remain absent; ordinary buyer standards/discounts by welfare score are not yet on every sale path.
 - **Audit:** **Partial**
 
 ### M8-05 — livestock marketing
 - **Acceptance:** auction, contract, processor and grade behavior has price tests.
 - **Ledger:** historical row claims **Partial**.
-- **Code:** isolated auction, contract-grade and processor-acceptance helpers plus catalog sales for every species (milk, wool, pork, calves, carcass, lamb, broiler meat aligned to `animals.json` products), joined by a live `manage_livestock` `sell` path with head/price validation, withdrawal blocking, commission (`commissionBps`) and transport shrink (`shrinkPct`) deductions, and cash/livestock-sales settlement; `send_to_processing` now books a weight-graded receivable collected in cash 14 days later via Night settlement.
+- **Code:** isolated auction, contract-grade and processor-acceptance helpers plus catalog sales for every species (milk, wool, pork, calves, carcass, lamb, broiler meat aligned to `animals.json` products), joined by a live `manage_livestock` `sell` path with head/price validation, withdrawal blocking, commission (`commissionBps`) and transport shrink (`shrinkPct`) deductions, cash/livestock-sales settlement, sale-side meat/egg residue and foreign-matter tests (`engine/food-safety.ts`), lot traceability and certification premiums; `sell_direct` adds CSA/food-hub channels, and `send_to_processing` books a weight-graded receivable collected 14 days later via Night settlement.
 - **Tests:** no auction, fee, contract, scheduling, or quality-grade tests were found; `holes-closure` covers product collectability and the dairy parlor gate, `round2-holes` covers weight-graded processing payout and Night receivables settlement.
-- **Gap:** delivery slots/queues, transport integration and contracts remain absent, as do auction sale-path tests.
+- **Gap:** auction sale-path tests, transport integration and full processor delivery-slot/queue behavior remain absent.
 - **Audit:** **Partial**
 
 ### M8-06 — apiary operations
@@ -118,9 +118,9 @@ provisional.
 ### M8-07 — event engine
 - **Acceptance:** every event type applies, is observable under its reveal rule and is response-scored.
 - **Ledger:** historical row claims **Partial**.
-- **Code:** annual-to-tick hazard rolls and ten catalog events (drought, frost, breakdown, price_spike plus hail, flood, fire, theft, wildlife, pest_outbreak), active-event lookup, breakdown/fire effects, non-causal summaries, plus staging (`stageForTick`), reveal rules (`isEventRevealed`), per-field scoping (`eventFields`), response scoring (`scoreEventResponse`) and compound calibration (`compoundEventFactor`).
+- **Code:** annual-to-tick hazard rolls and sixteen catalog events (drought, frost, breakdown, price_spike, hail, flood, fire, theft, wildlife, pest_outbreak, fox_raid, livestock_disease, cooler_failure plus neighbour drift/odour/runoff complaints), active-event lookup, breakdown/fire effects, non-causal summaries, plus staging (`stageForTick`), reveal rules (`isEventRevealed`), per-field scoping (`eventFields`), response scoring (`scoreEventResponse`) and compound calibration (`compoundEventFactor`).
 - **Tests:** deterministic and subset-of-catalog checks only.
-- **Gap:** stock-out, equipment, market and weather-extreme catalog coverage beyond the ten, ledger rows and staging integration remain absent; new events are uncalibrated and untested beyond `round2-holes` smoke paths.
+- **Gap:** stock-out-specific and broader market/weather-extreme catalog coverage, ledger rows and full staging integration remain; event magnitudes are uncalibrated, and the neighbour complaint events are covered mainly through `stream-a-people-animals`.
 - **Audit:** **Partial**
 
 ### M8-08 — livestock, bee and event-response tools
@@ -134,7 +134,7 @@ provisional.
 ### M8-09 — action-completeness test
 - **Acceptance:** a test parses the Plan 14 checklist and fails when any duty lacks tool and mechanic coverage.
 - **Ledger:** no ledger row.
-- **Code:** `src/farmbench/engine/lifecycle-chains.ts` duty registry (`allDuties`, `walkChain`, `dutiesWithoutTools`) maps every duty to tool paths; no checklist parser/mapper was found, and the realities matrix explicitly confirms this gap.
+- **Code:** `src/farmbench/engine/lifecycle-chains.ts` duty registry (`allDuties`, `walkChain`, `dutiesWithoutTools`) maps every duty to tool paths; the live care ledger (`engine/care.ts`, `husbandry_task`) now records task timing, but the registry still has no consumer and no checklist parser/mapper was found.
 - **Tests:** none.
 - **Gap:** the Plan 14 checklist parser and CI completeness test are absent; the registry is ready for them to consume.
 - **Audit:** **Partial**
@@ -142,7 +142,7 @@ provisional.
 ### M8-10 — husbandry realities
 - **Acceptance:** feed-hazard lots affect health and withdrawal blocks sale.
 - **Ledger:** historical row claims **Partial**.
-- **Code:** isolated BCS, mineral, feed-hazard, heat/cold-stress and SCC helpers, now joined by live tick wiring: heat/cold mortality and health penalties from the seeded weather path (`tMax ≥ 35` / `tMin ≤ −20` bands).
+- **Code:** isolated BCS, mineral, feed-hazard, heat/cold-stress and SCC helpers, now joined by live tick wiring: heat/cold mortality and health penalties from the seeded weather path (`tMax ≥ 35` / `tMin ≤ −20` bands), plus care-staleness health penalties from the new `engine/care.ts` ledger.
 - **Tests:** none for BCS trends, minerals, hazard lots, stress mitigation or withdrawal-blocked sales.
 - **Gap:** calibration, trend tracking, disease effects, event wiring, biosecurity and ID records are absent; cold/heat is the only wired stress channel.
 - **Audit:** **Partial**
@@ -158,7 +158,7 @@ provisional.
 ### M8-12 — lifecycle chains and chain-walking test
 - **Acceptance:** missing duty mappings fail CI.
 - **Ledger:** historical row claims **Partial** and names chains data plus a test.
-- **Code:** `src/farmbench/engine/lifecycle-chains.ts` (three chains, 15 duties with tool paths, time costs, consequences; `walkChain`/`dutiesWithoutTools` walkers, verified zero uncovered duties against the live registry).
+- **Code:** `src/farmbench/engine/lifecycle-chains.ts` (three chains, 15 duties with tool paths, time costs, consequences; `walkChain`/`dutiesWithoutTools` walkers, verified zero uncovered duties against the live registry); the care ledger now exercises many of those duties but still does not import the chain registry.
 - **Tests:** none.
 - **Gap:** the `chains.json` data file, chain orchestration into the tick, and the CI chain-walking test are absent; the ledger claim is now half-supported.
 - **Audit:** **Partial**

@@ -188,3 +188,35 @@ export function leaseRenewsAutomatically(noticeDay: number | null): boolean {
 }
 
 export const leaseAutoRenews = leaseRenewsAutomatically;
+
+/** Rent multiplier a landlord offers from the tenant's reputation score. */
+export function leaseRentMultiplier(landlordScore: number): number {
+  if (!Number.isFinite(landlordScore)) return 1;
+  const score = Math.max(0, Math.min(100, landlordScore));
+  return Math.round((1.05 - score / 1000) * 1000) / 1000;
+}
+
+/**
+ * Renewal terms offered against a landlord reputation score. A hostile
+ * relationship can refuse renewal; a trusted tenant receives a small discount.
+ */
+export function leaseRenewalTerms(
+  agreement: LeaseAgreement,
+  landlordScore: number,
+  noticeDay: number | null = null,
+): {
+  readonly renews: boolean;
+  readonly annualRentCents: number;
+  readonly discountPct: number;
+} {
+  const renews =
+    !agreement.terminated &&
+    leaseRenewsAutomatically(noticeDay) &&
+    landlordScore >= 15;
+  const multiplier = leaseRentMultiplier(landlordScore);
+  return {
+    renews,
+    annualRentCents: Math.round(agreement.annualRentCents * multiplier),
+    discountPct: Math.round((1 - multiplier) * 1000) / 10,
+  };
+}

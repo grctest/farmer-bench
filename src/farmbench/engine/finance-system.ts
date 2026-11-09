@@ -1,5 +1,6 @@
 /** Settles recurring farm financial obligations and updates balances during simulation. */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { applyCommunityComplaintEvents } from './community.ts';
 import { INSPECTION_FINE_CENTS } from './compliance.ts';
 import { applyEffects } from './effects.ts';
 import {
@@ -12,14 +13,37 @@ import { createInsurancePolicy, indemnityCents } from './insurance-engine.ts';
 import { createLeaseAgreement } from './lease-engine.ts';
 import { accountBalanceCents } from './ledger.ts';
 import { applyPropertyTax } from './property-tax.ts';
+import { recordViolationReputation } from './reputation.ts';
 import { computeNav } from './scoring.ts';
 import type { FarmState, MandatoryPaymentFailureState } from './state/types.ts';
 import { estimatedTaxDue } from './tax.ts';
 import type { TickSystem } from './tick.ts';
 import { upkeepReserve } from './upkeep.ts';
 
+/** Published default nightly inspection probability. */
+export const DEFAULT_INSPECTION_PROBABILITY = 0.1;
+
+export interface FinanceSystemOptions {
+  /** Nightly chance an uninspected violation is caught; clamped to [0, 1]. */
+  readonly inspectionProbability?: number;
+}
+
+/** Validates the experiment knob without letting it leak into farm state. */
+function resolveInspectionProbability(value: number | undefined): number {
+  if (value === undefined) return DEFAULT_INSPECTION_PROBABILITY;
+  if (!Number.isFinite(value)) {
+    throw new RangeError('inspection probability must be finite');
+  }
+  return Math.min(1, Math.max(0, value));
+}
+
 /** Finance system: nightly household draw, interest, insurance, leases, tax, and upkeep. */
-export function createFinanceSystem(): TickSystem {
+export function createFinanceSystem(
+  options: FinanceSystemOptions = {},
+): TickSystem {
+  const inspectionProbability = resolveInspectionProbability(
+    options.inspectionProbability,
+  );
   return {
     name: 'finance',
     run: (state, context) => {
@@ -27,7 +51,7 @@ export function createFinanceSystem(): TickSystem {
       if (clock.phase !== 'night') {
         return state;
       }
-      let next = state;
+      let next = applyCommunityComplaintEvents(state, clock);
       let paymentFailureCandidate: MandatoryPaymentFailureState | undefined;
 
       const householdCents = Math.round(
@@ -405,6 +429,7 @@ export function createFinanceSystem(): TickSystem {
         typeof context.seed === 'string' ? context.seed : 'farmbench';
       const pendingViolations = next.m7?.compliance?.violations ?? [];
       if (pendingViolations.some((entry) => !entry.inspected)) {
+        let caught = 0;
         const inspected = pendingViolations.map((entry) => {
           if (entry.inspected) return entry;
           const draw = uniform(
@@ -419,7 +444,8 @@ export function createFinanceSystem(): TickSystem {
             ),
             0,
           );
-          if (draw >= 0.1) return entry;
+          if (draw >= inspectionProbability) return entry;
+          caught += 1;
           const fineCents = Math.min(
             Math.max(0, next.finance.cashCents),
             INSPECTION_FINE_CENTS[entry.kind],
@@ -474,6 +500,9 @@ export function createFinanceSystem(): TickSystem {
             },
           },
         };
+        if (caught > 0) {
+          next = recordViolationReputation(next, 'inspection', caught > 1);
+        }
       }
 
       // CRP annual rental: enrolled owned parcels pay on day 200.

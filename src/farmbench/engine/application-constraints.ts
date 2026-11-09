@@ -442,6 +442,21 @@ export interface ProtectionLabel {
   readonly phiDays: number;
   readonly maxWindMs: number;
   readonly bloomRestricted: boolean;
+  /** Dry hours required after application; provisional label values. */
+  readonly rainfastHours?: number;
+  /** Setback from water/sensitive areas, metres. */
+  readonly bufferM?: number;
+  /** Last crop stage at which the product may still be applied. */
+  readonly stageCutoffStage?: string;
+  /** Days before a follow-on crop may be planted. */
+  readonly plantBackDays?: number;
+  /** Season cumulative rate ceiling, L/ac. */
+  readonly annualMaxRateLPerAcre?: number;
+  /** Calm clear conditions can trap droplets; label warns about inversions. */
+  readonly inversionSensitive?: boolean;
+  readonly minTemperatureF?: number;
+  readonly maxTemperatureF?: number;
+  readonly restrictedUse?: boolean;
 }
 
 export const CROP_PROTECTION_LABELS: Readonly<Record<string, ProtectionLabel>> =
@@ -451,23 +466,171 @@ export const CROP_PROTECTION_LABELS: Readonly<Record<string, ProtectionLabel>> =
       phiDays: 30,
       maxWindMs: 4.5,
       bloomRestricted: true,
+      rainfastHours: 6,
+      bufferM: 15,
+      stageCutoffStage: 'flowering',
+      plantBackDays: 14,
+      annualMaxRateLPerAcre: 5.0,
+      inversionSensitive: true,
+      minTemperatureF: 40,
+      maxTemperatureF: 90,
     },
     'herbicide-grass': {
       maxRateLPerAcre: 1.5,
       phiDays: 30,
       maxWindMs: 4.5,
       bloomRestricted: true,
+      rainfastHours: 4,
+      bufferM: 10,
+      stageCutoffStage: 'vegetative',
+      plantBackDays: 10,
+      annualMaxRateLPerAcre: 3.0,
+      inversionSensitive: true,
+      minTemperatureF: 40,
+      maxTemperatureF: 90,
     },
     'insecticide-generic': {
       maxRateLPerAcre: 0.75,
       phiDays: 21,
       maxWindMs: 4.5,
       bloomRestricted: true,
+      rainfastHours: 4,
+      bufferM: 20,
+      stageCutoffStage: 'grain_fill',
+      plantBackDays: 7,
+      annualMaxRateLPerAcre: 1.5,
+      inversionSensitive: true,
+      minTemperatureF: 50,
+      maxTemperatureF: 95,
+      restrictedUse: true,
     },
     'fungicide-generic': {
       maxRateLPerAcre: 1.0,
       phiDays: 14,
       maxWindMs: 6.0,
       bloomRestricted: true,
+      rainfastHours: 2,
+      bufferM: 10,
+      stageCutoffStage: 'grain_fill',
+      plantBackDays: 0,
+      annualMaxRateLPerAcre: 2.0,
+      minTemperatureF: 40,
+      maxTemperatureF: 90,
     },
   };
+
+/** Crop stage ladder used for labelled stage cut-offs. */
+export const CROP_STAGE_LADDER = [
+  'planted',
+  'emergence',
+  'vegetative',
+  'flowering',
+  'grain_fill',
+  'mature',
+] as const;
+
+/** Converts a provisional catalog protection label into a full product label. */
+export function protectionProductLabel(
+  productId: string,
+  label: ProtectionLabel,
+): ProductLabel {
+  return {
+    productId,
+    maxWindMph: label.maxWindMs * 2.2369362920544,
+    rainfastHours: label.rainfastHours ?? 0,
+    phiDays: label.phiDays,
+    reiHours: 12,
+    bufferM: label.bufferM ?? 0,
+    maxRateLbPerAcre: label.maxRateLPerAcre,
+    ...(label.annualMaxRateLPerAcre === undefined
+      ? {}
+      : { annualMaxRateLbPerAcre: label.annualMaxRateLPerAcre }),
+    ...(label.plantBackDays === undefined
+      ? {}
+      : { plantBackDays: label.plantBackDays }),
+    ...(label.stageCutoffStage === undefined
+      ? {}
+      : { stageCutoffStage: label.stageCutoffStage }),
+    ...(label.restrictedUse === undefined
+      ? {}
+      : { restrictedUse: label.restrictedUse }),
+    ...(label.minTemperatureF === undefined
+      ? {}
+      : { minTemperatureF: label.minTemperatureF }),
+    ...(label.maxTemperatureF === undefined
+      ? {}
+      : { maxTemperatureF: label.maxTemperatureF }),
+    bloomRestricted: label.bloomRestricted,
+  };
+}
+
+/** Every label constraint the supplied conditions cut, in evaluation order. */
+export function applicationViolationReasons(
+  label: ProductLabel,
+  conditions: ApplicationConditions,
+): readonly LabelViolationReason[] {
+  const reasons: LabelViolationReason[] = [];
+  if (!windWithinLimit(conditions.windMph, label.maxWindMph)) {
+    reasons.push('WIND_SPEED');
+  }
+  if (driftOffTarget(conditions.windMph, conditions.windTowardSensitive)) {
+    reasons.push('DRIFT_OFF_TARGET');
+  }
+  if (conditions.inversion === true) reasons.push('INVERSION');
+  if (!rainfastMet(conditions.hoursSinceRain, label.rainfastHours)) {
+    reasons.push('RAINFAST');
+  }
+  if (
+    (label.minTemperatureF !== undefined &&
+      conditions.temperatureF < label.minTemperatureF) ||
+    (label.maxTemperatureF !== undefined &&
+      conditions.temperatureF > label.maxTemperatureF)
+  ) {
+    reasons.push('TEMPERATURE');
+  }
+  if (!rateWithinLabel(conditions.rateLbPerAcre, label.maxRateLbPerAcre)) {
+    reasons.push('MAX_RATE');
+  }
+  if (
+    label.annualMaxRateLbPerAcre !== undefined &&
+    !annualRateWithinLabel(
+      conditions.annualAppliedLbPerAcre ?? 0,
+      conditions.rateLbPerAcre,
+      label.annualMaxRateLbPerAcre,
+    )
+  ) {
+    reasons.push('ANNUAL_RATE');
+  }
+  if (!rupPermitted(label.restrictedUse, conditions.applicatorCertified)) {
+    reasons.push('RUP_UNCERTIFIED');
+  }
+  if (
+    !stageAllowed(
+      conditions.cropStage,
+      conditions.stageLadder,
+      label.stageCutoffStage,
+    )
+  ) {
+    reasons.push('STAGE_CUTOFF');
+  }
+  if (!plantBackMet(conditions.plantBackElapsedDays, label.plantBackDays)) {
+    reasons.push('PLANT_BACK');
+  }
+  if (!pollinatorAllowed(label, conditions)) reasons.push('POLLINATOR');
+  if (!bufferMet(conditions.distanceToSensitiveM, label.bufferM)) {
+    reasons.push('BUFFER');
+  }
+  if (
+    conditions.harvestDay !== undefined &&
+    !harvestAllowed(conditions.day, label.phiDays, conditions.harvestDay)
+  ) {
+    reasons.push('PHI');
+  }
+  if (
+    conditions.hoursSinceApplication !== undefined &&
+    !reentryAllowed(conditions.hoursSinceApplication, label.reiHours)
+  ) {
+    reasons.push('REI');
+  }
+  return reasons;
+}

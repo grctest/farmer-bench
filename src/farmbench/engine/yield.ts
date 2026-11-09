@@ -104,3 +104,27 @@ export const heatStress = heatStressFactor;
 export const frostStress = frostStressFactor;
 export const waterloggingStress = waterloggingStressFactor;
 export const lodgingStress = lodgingStressFactor;
+
+/** Inputs for the multi-year soil-memory yield factor. */
+export interface SoilMemoryYieldInputs {
+  readonly weedSeedbank?: number;
+  readonly herbicideCarryover?: number;
+  readonly phosphorusStratification?: number;
+  readonly erosionLossKgHa?: number;
+}
+
+/**
+ * Combined yield factor from multi-year soil memory. Weeds and carryover are
+ * priced immediately; severe phosphorus stratification and erosion compound
+ * slowly. Each term is bounded so no single legacy effect zeroes a crop.
+ */
+export function soilMemoryYieldFactor(inputs: SoilMemoryYieldInputs): number {
+  const clamp01 = (value: number | undefined): number =>
+    value === undefined ? 0 : Math.max(0, Math.min(1, value));
+  const weed = 1 - 0.15 * clamp01(inputs.weedSeedbank);
+  const carryover = 1 - 0.1 * clamp01(inputs.herbicideCarryover);
+  const stratification = clamp01(inputs.phosphorusStratification);
+  const phosphorus = 1 - Math.max(0, stratification - 0.5) * 0.16;
+  const erosion = 1 - Math.min(0.15, (inputs.erosionLossKgHa ?? 0) / 20_000);
+  return Math.max(0, Math.min(1, weed * carryover * phosphorus * erosion));
+}

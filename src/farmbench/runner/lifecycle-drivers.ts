@@ -120,6 +120,11 @@ export function driverWithinBand(
   return ratio >= band.minTerminalNavRatio && ratio <= band.maxTerminalNavRatio;
 }
 
+export interface LifecycleDriverOptions {
+  /** Nightly inspection probability threaded to the finance system. */
+  readonly inspectionProbability?: number;
+}
+
 /**
  * Runs one canonical driver for a day count through public dispatcher tools.
  * Year-granularity drivers convert days to whole crop years.
@@ -128,21 +133,30 @@ export async function runLifecycleDriver(
   driverId: LifecycleDriverId,
   seed: string,
   days: number,
+  options: LifecycleDriverOptions = {},
 ): Promise<DriverResult> {
   if (!Number.isSafeInteger(days) || days < 1) {
     throw new RangeError('driver days must be a positive safe integer');
   }
   switch (driverId) {
     case 'noop_loop':
-      return runPhaseLoop(driverId, seed, days, []);
+      return runPhaseLoop(driverId, seed, days, [], options);
     case 'dairy_day_loop':
-      return runPhaseLoop(driverId, seed, days, [
-        { name: 'manage_livestock', args: { action: 'inspect' } },
-      ]);
+      return runPhaseLoop(
+        driverId,
+        seed,
+        days,
+        [{ name: 'manage_livestock', args: { action: 'inspect' } }],
+        options,
+      );
     case 'apiary_season_loop':
-      return runPhaseLoop(driverId, seed, days, [
-        { name: 'manage_bees', args: { action: 'inspect' } },
-      ]);
+      return runPhaseLoop(
+        driverId,
+        seed,
+        days,
+        [{ name: 'manage_bees', args: { action: 'inspect' } }],
+        options,
+      );
     case 'scripted_farm_year': {
       const years = Math.max(1, Math.ceil(days / 365));
       const scripted = await runScriptedFarmYears(seed, years, 'dispatcher');
@@ -167,10 +181,14 @@ async function runPhaseLoop(
   seed: string,
   days: number,
   chores: readonly { readonly name: string; readonly args: unknown }[],
+  options: LifecycleDriverOptions = {},
 ): Promise<DriverResult> {
   const run = await createRun({ seed });
-  const opening = snapshot(run);
-  const session = createSession(run);
+  const session = createSession(run, undefined, undefined, {
+    ...(options.inspectionProbability === undefined
+      ? {}
+      : { inspectionProbability: options.inspectionProbability }),
+  });
   let choresOk = 0;
   let choresRejected = 0;
   for (let day = 0; day < days; day += 1) {

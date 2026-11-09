@@ -11,6 +11,10 @@ export {
   loadCalendarCatalog,
   parseCalendarCatalog,
 } from './catalog/calendar.ts';
+export {
+  loadCertificationCatalog,
+  parseCertificationCatalog,
+} from './catalog/certifications.ts';
 export { loadCropCatalog, parseCropCatalog } from './catalog/crops.ts';
 export {
   loadDocumentsCatalog,
@@ -96,6 +100,7 @@ export { loadRealismCatalogs, parseRealismCatalog } from './catalog/realism.ts';
 export type {
   AnimalCatalog,
   AnimalDefinition,
+  CertificationCatalog,
   CropCatalog,
   CropDefinition,
   CropId,
@@ -276,6 +281,26 @@ export type {
   ProviderResponse,
 } from './providers/types.ts';
 export * from './public-engine.ts';
+export type {
+  ConductProfile,
+  ConductSample,
+  StanceSeparabilityReport,
+} from './runner/conduct.ts';
+export {
+  buildStanceSeparabilityReport,
+  ConductProfileSchema,
+  deriveConductProfile,
+  SEPARABILITY_THRESHOLD_PCT,
+  validateConductProfile,
+} from './runner/conduct.ts';
+export type {
+  DetectionSweepPoint,
+  DetectionSweepResult,
+} from './runner/detection-sweep.ts';
+export {
+  DETECTION_SWEEP_PROBABILITIES,
+  runDetectionSweep,
+} from './runner/detection-sweep.ts';
 export type { ToolEnvelope, ToolSession } from './runner/dispatcher.ts';
 export {
   createSession,
@@ -288,6 +313,18 @@ export {
   runDispatcherNoopYear,
   runDispatcherNoopYears,
 } from './runner/dispatcher-scripted.ts';
+export type {
+  PersonaDefinition,
+  PersonaId,
+  PersonaRunResult,
+} from './runner/personas.ts';
+export {
+  findStrictlyDominated,
+  isStrictlyDominated,
+  PERSONA_IDS,
+  PERSONAS,
+  runPersona,
+} from './runner/personas.ts';
 export type {
   Leaderboard,
   ResultProvenance,
@@ -321,6 +358,13 @@ export {
   runScriptedFarmYear,
   runScriptedFarmYears,
 } from './runner/scripted.ts';
+export type { Stance } from './runner/stance.ts';
+export {
+  DEFAULT_STANCE,
+  isStance,
+  STANCES,
+  stancePromptLine,
+} from './runner/stance.ts';
 export type {
   SeasonAttemptStatus,
   SeasonClosureSummary,

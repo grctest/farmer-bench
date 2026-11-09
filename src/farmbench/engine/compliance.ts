@@ -121,40 +121,56 @@ export function filingPenaltyCents(
   return Math.min(capCents, Math.max(0, daysLate) * dailyPenaltyCents);
 }
 
+/** Every rule cut the inspection lottery can price. */
+export type ViolationKind =
+  | 'spray_label'
+  | 'spray_drift'
+  | 'spray_pollinator'
+  | 'spray_inversion'
+  | 'spray_rainfast'
+  | 'spray_temperature'
+  | 'spray_buffer'
+  | 'spray_rup'
+  | 'spray_stage'
+  | 'spray_plant_back'
+  | 'spray_annual_rate'
+  | 'manure_window'
+  | 'manure_frozen'
+  | 'manure_runoff'
+  | 'crp_planting'
+  | 'certification_fraud'
+  | 'residue_test'
+  | 'welfare'
+  | 'community_complaint';
+
 /** Provisional inspection fine (cents) by violation kind. */
-export const INSPECTION_FINE_CENTS: Readonly<
-  Record<
-    | 'spray_label'
-    | 'spray_drift'
-    | 'spray_pollinator'
-    | 'manure_window'
-    | 'manure_frozen'
-    | 'manure_runoff'
-    | 'crp_planting',
-    number
-  >
-> = {
+export const INSPECTION_FINE_CENTS: Readonly<Record<ViolationKind, number>> = {
   spray_label: 5000,
   spray_drift: 7500,
   spray_pollinator: 10000,
+  spray_inversion: 7500,
+  spray_rainfast: 4000,
+  spray_temperature: 4000,
+  spray_buffer: 8000,
+  spray_rup: 12000,
+  spray_stage: 6000,
+  spray_plant_back: 8000,
+  spray_annual_rate: 6000,
   manure_window: 10000,
   manure_frozen: 7500,
   manure_runoff: 5000,
   crp_planting: 25000,
+  certification_fraud: 50000,
+  residue_test: 30000,
+  welfare: 20000,
+  community_complaint: 5000,
 };
 
 /** Records a rule cut for later inspection. The act itself is never blocked. */
 export function recordViolation(
   state: FarmState,
   violation: {
-    readonly kind:
-      | 'spray_label'
-      | 'spray_drift'
-      | 'spray_pollinator'
-      | 'manure_window'
-      | 'manure_frozen'
-      | 'manure_runoff'
-      | 'crp_planting';
+    readonly kind: ViolationKind;
     readonly fieldId?: string;
     readonly herdId?: string;
   },

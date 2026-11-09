@@ -6,7 +6,6 @@ import type {
   EventState,
   FarmState,
   HerdState,
-  NoticeState,
   ObligationState,
   ScheduledItemState,
 } from './state/types.ts';

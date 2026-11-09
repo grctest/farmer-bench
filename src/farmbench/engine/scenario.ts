@@ -1,9 +1,11 @@
 /** Builds the canonical opening farm state from the run's loaded catalogs. */
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { initialClock } from './clock.ts';
+import { createNeighbourState } from './community.ts';
 import { createLeaseAgreement } from './lease-engine.ts';
 import { createLedgerState, post } from './ledger.ts';
 import { createMarketState, marketCrop } from './markets.ts';
+import { COUNTERPARTY, createReputationState } from './reputation.ts';
 import { createSoil } from './soil.ts';
 import { assertStateInvariants } from './state/invariants.ts';
 import type {
@@ -209,6 +211,21 @@ export function buildStartingState(catalog: LoadedCatalogBundle): FarmState {
     },
   ];
 
+  const neighbours = catalog.community.neighbours.map((neighbour) =>
+    createNeighbourState({
+      id: neighbour.id,
+      name: neighbour.name,
+      kind: neighbour.kind,
+      acres: neighbour.acres,
+      distanceKm: neighbour.distance_km,
+      bearing: neighbour.bearing,
+      sensitiveCrop: neighbour.sensitive_crop,
+      waterBody: neighbour.water_body,
+      standing: neighbour.standing,
+      ...(neighbour.crop_id === undefined ? {} : { cropId: neighbour.crop_id }),
+    }),
+  );
+
   const state: FarmState = {
     schemaVersion: 1,
     configId: 'standard',
@@ -242,6 +259,11 @@ export function buildStartingState(catalog: LoadedCatalogBundle): FarmState {
     notices: [],
     scheduled: [],
     workOrders: [],
+    neighbours,
+    reputation: createReputationState([
+      ...Object.values(COUNTERPARTY),
+      ...neighbours.map((neighbour) => `neighbour:${neighbour.id}`),
+    ]),
   };
 
   assertStateInvariants(state);

@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "certifications": [
+    {
+      "id": "organic",
+      "name": "USDA Organic",
+      "category": "organic",
+      "transition_years": 3,
+      "audit_probability_pct": 25,
+      "premium_pct": 18,
+      "fee_cents_per_acre": 3000,
+      "annual_record_requirement": 1,
+      "crop_ids": ["*"],
+      "description": "Three-year transition, annual records and audit; earns an organic premium on eligible channels.",
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "welfare_certified",
+      "name": "Animal Welfare Certified",
+      "category": "welfare",
+      "transition_years": 1,
+      "audit_probability_pct": 20,
+      "premium_pct": 8,
+      "fee_cents_per_acre": 1500,
+      "annual_record_requirement": 1,
+      "crop_ids": ["*"],
+      "description": "Welfare standards audit for livestock products; earns a modest premium and buyer access.",
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "grass_fed",
+      "name": "Grass-Fed",
+      "category": "grass_fed",
+      "transition_years": 1,
+      "audit_probability_pct": 20,
+      "premium_pct": 10,
+      "fee_cents_per_acre": 1200,
+      "annual_record_requirement": 1,
+      "crop_ids": ["*"],
+      "description": "Forage-only feeding records for ruminant products; earns a grass-fed premium.",
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "local_csa",
+      "name": "Local / CSA",
+      "category": "local",
+      "transition_years": 0,
+      "audit_probability_pct": 10,
+      "premium_pct": 12,
+      "fee_cents_per_acre": 800,
+      "annual_record_requirement": 1,
+      "crop_ids": ["*"],
+      "description": "Direct-market provenance with low transition cost; premium depends on direct channels.",
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "pollinator_friendly",
+      "name": "Pollinator Friendly",
+      "category": "pollinator",
+      "transition_years": 2,
+      "audit_probability_pct": 15,
+      "premium_pct": 6,
+      "fee_cents_per_acre": 1000,
+      "annual_record_requirement": 1,
+      "crop_ids": ["*"],
+      "description": "Forage and low-drift practice records; earns a small premium and apiary standing.",
+      "provenance": { "source": "estimate", "confidence": "low" }
+    }
+  ]
+}

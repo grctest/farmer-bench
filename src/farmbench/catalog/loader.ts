@@ -3,6 +3,8 @@ import { canonicalHash } from '../core/canonical.ts';
 import { loadAnimalCatalog } from './animals.ts';
 import { loadApiaryCatalog } from './apiary.ts';
 import { type CalendarCatalog, loadCalendarCatalog } from './calendar.ts';
+import { loadCertificationCatalog } from './certifications.ts';
+import { loadCommunityCatalog } from './community.ts';
 import { loadCropCatalog } from './crops.ts';
 import { loadDocumentsCatalog } from './documents.ts';
 import { type EquipmentCatalog, loadEquipmentCatalog } from './equipment.ts';
@@ -20,6 +22,8 @@ import { loadRealismCatalogs } from './realism.ts';
 import {
   type AnimalCatalog,
   type ApiaryCatalog,
+  type CertificationCatalog,
+  type CommunityCatalog,
   CROP_IDS,
   type CropCatalog,
   type DocumentsCatalog,
@@ -39,6 +43,8 @@ export interface CatalogBundle {
   readonly parcels: ParcelCatalog;
   readonly animals: AnimalCatalog;
   readonly markets: MarketCatalog;
+  readonly certifications: CertificationCatalog;
+  readonly community: CommunityCatalog;
   readonly labour: LabourMarketCatalog;
   readonly apiary: ApiaryCatalog;
   readonly finance: FinanceCatalog;
@@ -65,6 +71,8 @@ export async function loadCatalogBundle(): Promise<LoadedCatalogBundle> {
     parcels,
     animals,
     markets,
+    certifications,
+    community,
     labour,
     apiary,
     finance,
@@ -80,6 +88,8 @@ export async function loadCatalogBundle(): Promise<LoadedCatalogBundle> {
     loadParcelCatalog(),
     loadAnimalCatalog(),
     loadMarketCatalog(),
+    loadCertificationCatalog(),
+    loadCommunityCatalog(),
     loadLabourMarketCatalog(),
     loadApiaryCatalog(),
     loadFinanceCatalog(),
@@ -96,6 +106,8 @@ export async function loadCatalogBundle(): Promise<LoadedCatalogBundle> {
     parcels,
     animals,
     markets,
+    certifications,
+    community,
     labour,
     apiary,
     finance,
@@ -117,6 +129,8 @@ export function buildCatalogBundle(bundle: CatalogBundle): LoadedCatalogBundle {
     parcels: bundle.parcels,
     animals: bundle.animals,
     markets: bundle.markets,
+    certifications: bundle.certifications,
+    community: bundle.community,
     labour: bundle.labour,
     apiary: bundle.apiary,
     finance: bundle.finance,
@@ -138,6 +152,8 @@ export function hashCatalogBundle(bundle: CatalogBundle): string {
     parcels: bundle.parcels,
     animals: bundle.animals,
     markets: bundle.markets,
+    certifications: bundle.certifications,
+    community: bundle.community,
     labour: bundle.labour,
     apiary: bundle.apiary,
     finance: bundle.finance,
@@ -155,6 +171,8 @@ function validateCrossReferences(bundle: CatalogBundle): void {
   assertProductReferences(bundle.products);
   assertEquipmentReferences(bundle.equipment);
   assertParcelReferences(bundle.parcels);
+  assertCommunityReferences(bundle.community, bundle.crops);
+  assertCertificationReferences(bundle.certifications, bundle.crops);
 }
 
 /** Requires exactly the 24 §3.2 crop registry, with no duplicates or omissions. */
@@ -270,5 +288,43 @@ function assertParcelReferences(parcels: ParcelCatalog): void {
     throw new TypeError(
       `starting lease acres must equal 40, received ${startingAcres}`,
     );
+  }
+}
+
+/** Confirms neighbour crop references resolve to canonical crops. */
+function assertCommunityReferences(
+  community: CommunityCatalog,
+  crops: CropCatalog,
+): void {
+  const cropIds = new Set(crops.crops.map((crop) => crop.id));
+  for (const [index, neighbour] of community.neighbours.entries()) {
+    if (
+      neighbour.crop_id !== undefined &&
+      !cropIds.has(neighbour.crop_id as (typeof CROP_IDS)[number])
+    ) {
+      throw new TypeError(
+        `community.neighbours[${index}].crop_id references unknown crop "${neighbour.crop_id}"`,
+      );
+    }
+  }
+}
+
+/** Confirms certification crop references resolve to canonical crops. */
+function assertCertificationReferences(
+  certifications: CertificationCatalog,
+  crops: CropCatalog,
+): void {
+  const cropIds = new Set<string>(crops.crops.map((crop) => crop.id));
+  for (const [
+    index,
+    certification,
+  ] of certifications.certifications.entries()) {
+    for (const cropId of certification.crop_ids) {
+      if (cropId !== '*' && !cropIds.has(cropId)) {
+        throw new TypeError(
+          `certifications.certifications[${index}].crop_ids references unknown crop "${cropId}"`,
+        );
+      }
+    }
   }
 }

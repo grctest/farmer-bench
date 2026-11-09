@@ -1,0 +1,110 @@
+[
+  {
+    "name": "apply_certification",
+    "description": "Enrol in a certification program (organic, welfare, grass-fed, local/CSA, pollinator-friendly). Fees are charged now; transition years must pass before the premium is paid, and a seeded audit can catch a claim without records.",
+    "domain": "certification",
+    "action": "apply_certification",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "apply_certificationInput",
+      "description": "Enrol in a certification program (organic, welfare, grass-fed, local/CSA, pollinator-friendly). Fees are charged now; transition years must pass before the premium is paid, and a seeded audit can catch a claim without records.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "apply_certificationOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "log_certification_record",
+    "description": "File a compliance record for an enrolled certification. Records are what a seeded audit checks; a certified claim without them risks a fraud finding, fine and suspension.",
+    "domain": "certification",
+    "action": "log_certification_record",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "log_certification_recordInput",
+      "description": "File a compliance record for an enrolled certification. Records are what a seeded audit checks; a certified claim without them risks a fraud finding, fine and suspension.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "log_certification_recordOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_certifications",
+    "description": "Read certification status, transition remaining, premium, records filed and audit history.",
+    "domain": "certification",
+    "action": "get_certifications",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_certificationsInput",
+      "description": "Read certification status, transition remaining, premium, records filed and audit history.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_certificationsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

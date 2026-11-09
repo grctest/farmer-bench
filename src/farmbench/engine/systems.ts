@@ -31,6 +31,8 @@ export interface StandardSystemOptions {
   readonly crops?: CropCatalog;
   readonly grainHandling?: GrainHandlingCatalog;
   readonly events?: EventsCatalog;
+  /** Experiment knob threaded to the Night inspection lottery; not farm state. */
+  readonly inspectionProbability?: number;
 }
 
 /** Builds the standard system set used by tool-driven and scripted runs. */
@@ -61,7 +63,11 @@ export function createStandardSystems(
     createMachinerySystem(),
     createLaborSystem(),
     createMarketSystem(options.grainHandling),
-    createFinanceSystem(),
+    createFinanceSystem(
+      options.inspectionProbability === undefined
+        ? {}
+        : { inspectionProbability: options.inspectionProbability },
+    ),
   );
   return systems;
 }

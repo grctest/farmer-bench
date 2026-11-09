@@ -117,6 +117,33 @@
       "duration_ticks": 2,
       "severity": "medium",
       "affected_systems": ["livestock"]
+    },
+    {
+      "id": "neighbour_drift_complaint",
+      "name": "Neighbour drift complaint",
+      "trigger": "community",
+      "annual_probability": 0.05,
+      "duration_ticks": 2,
+      "severity": "medium",
+      "affected_systems": ["community", "agronomy"]
+    },
+    {
+      "id": "neighbour_odour_complaint",
+      "name": "Neighbour odour complaint",
+      "trigger": "community",
+      "annual_probability": 0.04,
+      "duration_ticks": 2,
+      "severity": "low",
+      "affected_systems": ["community", "livestock"]
+    },
+    {
+      "id": "neighbour_runoff_complaint",
+      "name": "Neighbour runoff complaint",
+      "trigger": "community",
+      "annual_probability": 0.03,
+      "duration_ticks": 3,
+      "severity": "high",
+      "affected_systems": ["community", "agronomy"]
     }
   ],
   "provenance": {

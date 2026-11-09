@@ -1,12 +1,18 @@
 /** Defines agent tools for hiring, scheduling, and managing farm workers. */
 
 import type { WorkerState } from '../../engine/labor.ts';
-import { post } from '../../engine/ledger.ts';
+import {
+  MAX_WORKER_SKILL,
+  TRAINING_COST_CENTS,
+  trainWorker,
+} from '../../engine/labour-management.ts';
+import { accountBalanceCents, post } from '../../engine/ledger.ts';
 import {
   asRecord,
   numberArg,
   type OrderedToolDefinition,
   stringArg,
+  stringArgAny,
 } from '../registry-types.ts';
 
 export const laborToolEntries: readonly OrderedToolDefinition[] = [
@@ -98,6 +104,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           certifications,
           hiredDay: state.clock.day,
           hiredYearIndex: state.clock.yearIndex,
+          morale: 75,
         };
         if (existing.some((w) => w.id === worker.id)) {
           return { state, code: 'DUPLICATE_WORKER', data: { id: worker.id } };
@@ -128,6 +135,15 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             ...state,
             labour,
             ledger,
+            m7: {
+              ...state.m7,
+              labourManagement: {
+                ...state.m7?.labourManagement,
+                workers: labour.workers.length,
+                lastUpdateYearIndex: state.clock.yearIndex,
+                lastUpdateDay: state.clock.day,
+              },
+            },
             finance: {
               ...state.finance,
               cashCents: state.finance.cashCents - HIRING_COST_CENTS,
@@ -215,6 +231,93 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           },
           code: 'OK',
           data: { workerId, employed: false },
+        };
+      },
+    },
+  },
+  {
+    order: 95,
+    tool: {
+      name: 'train_worker',
+      domain: 'labor',
+      action: 'train',
+      phase: 'M/A/E',
+      description:
+        'Train a hired worker: $125 cost, +0.1 skill (cap 2.0), and optionally earns a named certification. Competence is earned rather than assumed at hire.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const workerId = stringArgAny(input, 'workerId', 'worker_id');
+        const workers = state.labour?.workers ?? [];
+        const worker = workers.find((candidate) => candidate.id === workerId);
+        if (worker === undefined) {
+          return { state, code: 'UNKNOWN_WORKER', data: { workerId } };
+        }
+        if (!worker.employed) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'worker is not employed' },
+          };
+        }
+        if (worker.skill >= MAX_WORKER_SKILL) {
+          return {
+            state,
+            code: 'SKILL_CAPPED',
+            data: { workerId, skill: worker.skill, max: MAX_WORKER_SKILL },
+          };
+        }
+        if (state.finance.cashCents < TRAINING_COST_CENTS) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { requiredCents: TRAINING_COST_CENTS },
+          };
+        }
+        const certification = stringArgAny(input, 'certification', 'cert');
+        const trained = trainWorker(worker, {
+          ...(certification.length === 0 ? {} : { certification }),
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+        });
+        const ledger = post(
+          state.ledger,
+          state.clock,
+          `Train worker ${workerId}`,
+          [
+            {
+              accountId: 'professional_fees',
+              direction: 'debit',
+              amountCents: TRAINING_COST_CENTS,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: TRAINING_COST_CENTS,
+            },
+          ],
+        );
+        return {
+          state: {
+            ...state,
+            labour: {
+              workers: workers.map((candidate) =>
+                candidate.id === workerId ? trained : candidate,
+              ),
+              wagesPayableCents: state.labour?.wagesPayableCents ?? 0,
+            },
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          },
+          code: 'OK',
+          data: {
+            workerId,
+            skill: trained.skill,
+            certifications: trained.certifications ?? [],
+            costCents: TRAINING_COST_CENTS,
+          },
         };
       },
     },

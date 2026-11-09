@@ -1,6 +1,6 @@
 /** Implements crop, field, and fertilizer work-order creation and activation. */
 
-import { CROP_PROTECTION_LABELS } from '../engine/application-constraints.ts';
+import { plantBackMet } from '../engine/application-constraints.ts';
 import { recordViolation } from '../engine/compliance.ts';
 import { MIN_BALE_RESIDUE_KG_HA } from '../engine/crop-operations.ts';
 import { provisionalCropSeedCostCents } from '../engine/crop-valuation.ts';
@@ -24,7 +24,6 @@ import {
 } from '../engine/scheduler/work-orders.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { varietiesForCrop } from '../engine/varieties.ts';
-import { dailyWeather } from '../engine/weather.ts';
 import {
   asRecord,
   numberArg,
@@ -32,6 +31,7 @@ import {
   type ToolInvocationContext,
   type ToolInvocationResult,
 } from './registry-types.ts';
+import { applySprayLabelChecks } from './work-order-label-checks.ts';
 
 /** Initializes operation work order from the supplied inputs, applying required defaults. */
 export function createOperationWorkOrder(
@@ -412,34 +412,18 @@ export function createSprayWorkOrder(
   }
   // Operator certification is enforced at activation (sprayer_applicator);
   // creation only reserves inventory so scouting can precede the hire.
-  // Label compliance is recorded, never blocking: over-rate, high wind and
-  // blooming-crop sprays log violations for the Night inspection lottery.
-  let flagged: FarmState = state;
-  const warnings: string[] = [];
-  const label = CROP_PROTECTION_LABELS[productId];
-  if (label !== undefined && rateValue > label.maxRateLPerAcre) {
-    warnings.push(
-      `over_rate:${rateValue}L/ac_vs_label_${label.maxRateLPerAcre}`,
-    );
-    flagged = recordViolation(flagged, {
-      kind: 'spray_label',
-      fieldId,
-    });
-  }
-  if (typeof context?.seed === 'string' && label !== undefined) {
-    const wind = dailyWeather(context.seed, state.clock.day).windMs;
-    if (wind > label.maxWindMs) {
-      warnings.push(`high_wind:${wind}m/s`);
-      flagged = recordViolation(flagged, { kind: 'spray_drift', fieldId });
-    }
-  }
-  if (field.cropStand?.stage === 'flowering') {
-    warnings.push('bloom_spray:pollinator_hazard');
-    flagged = recordViolation(flagged, {
-      kind: 'spray_pollinator',
-      fieldId,
-    });
-  }
+  // Label compliance is evaluated here but recorded, never blocking: every
+  // cut logs a violation for the Night inspection lottery.
+  const labelChecks = applySprayLabelChecks({
+    state,
+    field,
+    productId,
+    rateLPerAcre: rateValue,
+    seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+    operatorId: stringArgAny(input, 'operatorId', 'operator', 'operator_id'),
+  });
+  const flagged = labelChecks.state;
+  const warnings = labelChecks.warnings;
   const created = createOperationWorkOrder(
     flagged,
     'spray',
@@ -660,6 +644,26 @@ export function createPlantingWorkOrder(
       kind: 'crp_planting',
       fieldId,
     });
+  }
+  // Plant-back label interval: planting inside the prior herbicide's window
+  // is allowed (free will) but recorded for the inspection lottery.
+  if (
+    field.plantBackAppliedDay !== undefined &&
+    field.plantBackAppliedYear !== undefined &&
+    field.plantBackRequiredDays !== undefined
+  ) {
+    const elapsedDays =
+      (state.clock.yearIndex - field.plantBackAppliedYear) * 365 +
+      (state.clock.day - field.plantBackAppliedDay);
+    if (!plantBackMet(elapsedDays, field.plantBackRequiredDays)) {
+      crpWarnings.push(
+        `plant_back:${elapsedDays}d_of_${field.plantBackRequiredDays}d`,
+      );
+      flagged = recordViolation(flagged, {
+        kind: 'spray_plant_back',
+        fieldId,
+      });
+    }
   }
   state = flagged;
   if (

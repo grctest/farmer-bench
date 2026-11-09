@@ -1,4 +1,16 @@
 /** Defines worker state and calculates availability, skills, pay, and labor costs. */
+export interface WorkerInjuryState {
+  readonly kind: 'sprain' | 'strain' | 'laceration' | 'heat_stress';
+  readonly severity: 'minor' | 'serious';
+  readonly daysRemaining: number;
+}
+
+export interface WorkerTrainingState {
+  readonly daysCompleted: number;
+  readonly lastTrainingYearIndex: number;
+  readonly lastTrainingDay: number;
+}
+
 export interface WorkerState {
   readonly id: string;
   readonly role: string;
@@ -11,6 +23,15 @@ export interface WorkerState {
   readonly certifications?: readonly string[];
   readonly hiredDay?: number;
   readonly hiredYearIndex?: number;
+  /** Rolling morale 0..100; drifts toward job satisfaction. Provisional. */
+  readonly morale?: number;
+  /** Active injury that removes the worker from the schedule. Provisional. */
+  readonly injury?: WorkerInjuryState;
+  /** Accumulated training (a certification can be earned, not just hired). */
+  readonly training?: WorkerTrainingState;
+  /** Set when the worker resigns; wages accrued before this remain payable. */
+  readonly resignedDay?: number;
+  readonly resignedYearIndex?: number;
 }
 
 export interface LabourState {
@@ -61,7 +82,10 @@ export function settleWorkerPay(worker: WorkerState): {
 /** Returns whether a worker is available for the requested hours. */
 export function workerAvailable(worker: WorkerState, hours: number): boolean {
   return (
-    worker.employed && worker.fatigue < 90 && hours <= worker.shiftHours * 1.5
+    worker.employed &&
+    worker.injury === undefined &&
+    worker.fatigue < 90 &&
+    hours <= worker.shiftHours * 1.5
   );
 }
 

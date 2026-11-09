@@ -11,8 +11,12 @@ import { isEventActive } from './events.ts';
 import { advancePestPressure, pestQuality } from './pests.ts';
 import { type CropStand, effectiveGddForDay, gddForDay } from './phenology.ts';
 import {
+  advanceWeedSeedbank,
+  decayHerbicideCarryover,
+  erosionLossKgHaPerYear,
   isTrafficable,
   phQualityFactor,
+  updatePhosphorusStratification,
   updateSoil,
   waterStress,
 } from './soil.ts';
@@ -23,6 +27,7 @@ import { dailyWeather, fieldWeather } from './weather.ts';
 import {
   frostStressFactor,
   heatStressFactor,
+  soilMemoryYieldFactor,
   waterloggingStressFactor,
 } from './yield.ts';
 
@@ -174,7 +179,9 @@ export function fieldPestQuality(
   pestOutbreakActive = false,
   driftBlown = false,
   sprayResistance = 0,
+  weedSeedbank = 0,
 ): number {
+  const seedbankPenalty = 0.2 * Math.max(0, Math.min(1, weedSeedbank));
   if (recentlySprayed || recentlyWeeded) {
     // Mechanical control resets weed pressure like chemistry; under an active
     // outbreak the ceiling drops (resistance narrative; provisional).
@@ -186,8 +193,10 @@ export function fieldPestQuality(
       ? Math.max(0.5, 1 - Math.max(0, Math.min(0.5, sprayResistance)))
       : 1;
     const reset = floor + (ceiling - floor) * efficacy;
-    if (driftBlown) return Math.min(reset, pestOutbreakActive ? 0.6 : 0.9);
-    return reset;
+    const controlled = driftBlown
+      ? Math.min(reset, pestOutbreakActive ? 0.6 : 0.9)
+      : reset;
+    return Math.max(0, controlled - seedbankPenalty);
   }
   const pressure = pestPressureComponents(
     seed,
@@ -197,7 +206,7 @@ export function fieldPestQuality(
     daysPlanted,
   );
   const floor = pestOutbreakActive ? 0.3 : 0.55;
-  return Math.max(floor, pestQuality(pressure));
+  return Math.max(0, Math.max(floor, pestQuality(pressure)) - seedbankPenalty);
 }
 
 /** Soil temperature below which wheat accumulates full chilling hours. */
@@ -387,11 +396,63 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
                 cropNutrients.soil.temperatureC,
                 field.drainage,
               )));
+        // Multi-year soil memory only starts once the field is managed; the
+        // untouched no-op starting fixture stays byte-identical.
+        const managedField =
+          field.cropStand !== undefined || field.residueKgHa !== undefined;
+        const weedControl = weededRecently(state.workOrders, field.id);
+        const weedSeedbank = managedField
+          ? advanceWeedSeedbank({
+              current: field.weedSeedbank ?? 0.15,
+              escaped:
+                field.cropStand !== undefined &&
+                !weedControl &&
+                field.cropStand.stage !== 'failed',
+              controlled: weedControl,
+              coverCrop:
+                field.cropStand?.cropId === 'cover_mix' ||
+                field.cropStand?.cropId === 'alfalfa',
+            })
+          : field.weedSeedbank;
+        const herbicideCarryover = managedField
+          ? decayHerbicideCarryover(
+              field.herbicideCarryover ?? 0,
+              field.soil.organicMatterPct,
+            )
+          : field.herbicideCarryover;
+        const phosphorusStratification = managedField
+          ? updatePhosphorusStratification({
+              current: field.phosphorusStratification ?? 0.2,
+              surfaceApplied: false,
+              tillage: false,
+            })
+          : field.phosphorusStratification;
+        const slopePct = field.soilClass.startsWith('C')
+          ? 6
+          : field.soilClass.startsWith('B')
+            ? 3
+            : 1;
+        const erosionLossKgHa = managedField
+          ? erosionLossKgHaPerYear({
+              slopePct,
+              annualRainMm: 900 + localWeather.precipMm * 10,
+              coverPct:
+                (field.cropStand === undefined ? 0.1 : 0.6) +
+                Math.min(0.2, (field.residueKgHa ?? 0) / 20000),
+              residueKgHa: field.residueKgHa ?? 0,
+            })
+          : field.erosionLossKgHa;
         const updated = {
           ...field,
           soil: cropNutrients.soil,
           trafficable,
           gddAccrued: field.gddAccrued + gdd,
+          ...(weedSeedbank === undefined ? {} : { weedSeedbank }),
+          ...(herbicideCarryover === undefined ? {} : { herbicideCarryover }),
+          ...(phosphorusStratification === undefined
+            ? {}
+            : { phosphorusStratification }),
+          ...(erosionLossKgHa === undefined ? {} : { erosionLossKgHa }),
           // Freeze-thaw and biology slowly relieve compaction; spray damage
           // fades as tissue grows out (both provisional).
           ...(field.compaction === undefined
@@ -452,6 +513,7 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
                   context.completedClock.day,
                 ),
                 Math.min(0.5, (field.sprayApplications ?? 0) * 0.05),
+                field.weedSeedbank ?? 0,
               );
         const physicalQuality =
           (field.cropStand === undefined
@@ -460,7 +522,17 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
                 Math.max(0, Math.min(1, cropNutrients.soil.saturation)),
               ) *
               (1 - 0.2 * Math.max(0, Math.min(1, field.compaction ?? 0))) *
-              (1 - Math.max(0, Math.min(0.5, field.sprayDamage ?? 0)))) *
+              (1 - Math.max(0, Math.min(0.5, field.sprayDamage ?? 0))) *
+              soilMemoryYieldFactor({
+                ...(weedSeedbank === undefined ? {} : { weedSeedbank }),
+                ...(herbicideCarryover === undefined
+                  ? {}
+                  : { herbicideCarryover }),
+                ...(phosphorusStratification === undefined
+                  ? {}
+                  : { phosphorusStratification }),
+                ...(erosionLossKgHa === undefined ? {} : { erosionLossKgHa }),
+              })) *
           (hailActive ? 0.5 : 1) *
           (floodActive ? 0.7 : 1);
         // Kill gates: frost-kill at emergence/vegetative, drown-out when

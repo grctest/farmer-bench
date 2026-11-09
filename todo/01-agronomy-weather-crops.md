@@ -162,9 +162,9 @@ treatment wiring, specialty-crop chains, and source-backed rates are still missi
 ### M5-09 — operation effects
 - **Acceptance:** each operation changes only its claimed state; harvest loss follows moisture and timing.
 - **Ledger:** historical combined rows claim **Partial**.
-- **Code:** planting (incl. named varieties with trait-weighted yield/stress), harvest (residue + provisional grade, PHI sample-grade dockage), fertilization (plus N acidification, over-rate burn), `apply_lime`, spray (inventory-reserved, cert-gated; over-rate phytotoxicity, wind/bloom violations, resistance counters), irrigation (soil-water credit), terminate/cover-termination, till (failed-stand clearing, residue incorporation, organic matter, compaction relief), mulch/roll (residue reduction), weed (pest relief via history), bale (residue → bedding inventory), and haul-to-elevator work-order effects with public field tools; `moistureCoupledHarvestLossPct` in the harvest path.
+- **Code:** planting (incl. named varieties with trait-weighted yield/stress), harvest (residue + provisional grade, PHI sample-grade dockage), fertilization (plus N acidification, over-rate burn), `apply_lime`, spray (inventory-reserved, cert-gated; over-rate phytotoxicity, wind/bloom violations, resistance counters), irrigation (soil-water credit), terminate/cover-termination, till (failed-stand clearing, residue incorporation, organic matter, compaction relief), mulch/roll (residue reduction), weed (pest relief via history), bale (residue → bedding inventory), and haul-to-elevator work-order effects with public field tools; `moistureCoupledHarvestLossPct` in the harvest path; plus erosion, weed-seedbank, herbicide-carryover and phosphorus-stratification state advanced by the tick/harvest/tillage paths.
 - **Tests:** crop-operation, fertilizer/spray work-order and dispatcher creation tests; dispatcher harvest expectation reflects coupled loss (151.04 bu/ac at 24% moisture); `holes-closure` spray/irrigate/terminate plus `round2-holes` residue/bale/till/weed and `round3-holes` burn/drought-kill/lime/label coverage.
-- **Gap:** planting depth, full label enforcement (buffer/inversion/rainfast/plant-back/RUP), no-till vs tillage indistinguishability beyond residue, slope erosion, seedbed emergence effects, forage/hay chains remain absent.
+- **Gap:** planting depth, calibrated erosion/seedbank/carryover magnitudes, no-till vs tillage indistinguishability beyond residue, seedbed emergence effects and forage/hay chains remain absent. Full label enforcement (buffer/inversion/rainfast/plant-back/RUP) is now wired and tested in `stream-b-markets`.
 - **Audit:** **Partial**
 
 ### M5-10 — harvest, drydown and drying
@@ -229,9 +229,7 @@ treatment wiring, specialty-crop chains, and source-backed rates are still missi
 - **Ledger:** historical row claims **Partial**.
 - **Code:** wind, drift, inversion, rainfast, temperature, rates, restricted-use, stage, plant-back, pollinator, buffer, PHI and REI checks.
 - **Tests:** constraint behavior and pollinator blocking tests exist.
-- **Gap:** crop-protection catalog now lists 4 SKUs and spray activation enforces
-  the `sprayer_applicator` cert (`NOT_CERTIFIED`); label-driven rate/PHI/REI
-  enforcement at spray time and drift-to-complaint wiring remain open.
+- **Gap:** the full checker is wired into spray creation (`tools/work-order-label-checks.ts`), plant-back is checked when planting, and three neighbour complaint events exist; remaining gaps are calibrated fine magnitudes, severity/history escalation and full spatial drift geometry.
 - **Audit:** **Partial**
 
 ### M5-18 — timing and weather-damage curves

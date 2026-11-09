@@ -18,6 +18,12 @@ import {
   resultsDirectoryPath,
   runResultFilePath,
 } from '../persistence/run-directory.ts';
+import {
+  type ConductProfile,
+  ConductProfileSchema,
+  validateConductProfile,
+} from './conduct.ts';
+import { STANCES } from './stance.ts';
 
 const MoneySchema = Type.Integer({
   minimum: Number.MIN_SAFE_INTEGER,
@@ -73,6 +79,7 @@ export const RunResultRecordSchema = Type.Object(
     provider: Type.String({ minLength: 1 }),
     modelKey: Type.String({ minLength: 1 }),
     score: FarmScoreBreakdownSchema,
+    conduct: Type.Optional(ConductProfileSchema),
   },
   { additionalProperties: false },
 );
@@ -92,6 +99,12 @@ export const ResultProvenanceSchema = Type.Object(
     horizonDays: Type.Literal(365),
     seasonCommitment: Type.String({ minLength: 1 }),
     bundleHash: Type.String({ minLength: 1 }),
+    stance: Type.Optional(
+      Type.Union(STANCES.map((stance) => Type.Literal(stance))),
+    ),
+    inspectionProbability: Type.Optional(
+      Type.Number({ minimum: 0, maximum: 1 }),
+    ),
   },
   { additionalProperties: false },
 );
@@ -106,6 +119,7 @@ export const SealedRunResultRecordSchema = Type.Object(
     provider: Type.String({ minLength: 1 }),
     modelKey: Type.String({ minLength: 1 }),
     score: FarmScoreBreakdownSchema,
+    conduct: Type.Optional(ConductProfileSchema),
     provenance: ResultProvenanceSchema,
   },
   { additionalProperties: false },
@@ -173,11 +187,15 @@ export interface RunResultIdentity extends RunIdentity {
 export function createRunResultRecord(
   identity: RunResultIdentity,
   score: FarmScoreBreakdown,
+  conduct?: ConductProfile,
 ): RunResultRecord {
   return validateRunResultRecord({
     schemaVersion: 1,
     ...identity,
     score,
+    ...(conduct === undefined
+      ? {}
+      : { conduct: validateConductProfile(conduct) }),
   });
 }
 
@@ -243,6 +261,7 @@ export function createSealedRunResultRecord(
     provider: record.provider,
     modelKey: record.modelKey,
     score: record.score,
+    ...(record.conduct === undefined ? {} : { conduct: record.conduct }),
     provenance: validatedProvenance,
   };
   if (!validateSealedRunResultSchema(sealed)) {

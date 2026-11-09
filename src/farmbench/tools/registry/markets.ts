@@ -1,6 +1,11 @@
 /** Defines agent tools for commodity sales, market information, and contracts. */
 
+import {
+  type CertificationDefinition,
+  resolveCertificationSale,
+} from '../../engine/certifications.ts';
 import { contractorRate } from '../../engine/commercial-helpers.ts';
+import { recordViolation } from '../../engine/compliance.ts';
 import { mycotoxinRiskIndex } from '../../engine/drying.ts';
 import {
   elevatorDryingFeeCents,
@@ -24,6 +29,7 @@ import {
   sellSpot,
 } from '../../engine/markets.ts';
 import { transactionRoundTripLossCents } from '../../engine/operational-rule-helpers.ts';
+import { recordSaleReputation } from '../../engine/reputation.ts';
 import {
   cleanoutComplete,
   contaminationDowngrade,
@@ -85,6 +91,18 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             data: { crop, reason: 'no current spot quote is available' },
           };
         }
+        const certificationDefinitions: readonly CertificationDefinition[] =
+          context?.catalog?.certifications.certifications ?? [];
+        const certificationOutcome = resolveCertificationSale({
+          state,
+          definitions: certificationDefinitions,
+          cropId: marketCrop,
+          seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+          clock: state.clock,
+          recordViolation,
+        });
+        state = certificationOutcome.state;
+        const certificationPremiumPct = certificationOutcome.premiumPct;
         try {
           const lot = state.inventory.find(
             (candidate) =>
@@ -181,9 +199,9 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           const effectiveGrade = mycotoxinSuspect
             ? 'sample'
             : (lot?.grade ?? 'US No. 1');
-          const effectivePrice = qualityAdjustedPriceCents(
-            price,
-            effectiveGrade,
+          const qualityPrice = qualityAdjustedPriceCents(price, effectiveGrade);
+          const effectivePrice = Math.round(
+            qualityPrice * (1 + certificationPremiumPct / 100),
           );
           const result = sellSpot(
             state,
@@ -195,12 +213,22 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             scaleSettlement.paidQuantityBu,
           );
           return {
-            state: result.state,
+            state: recordSaleReputation(
+              result.state,
+              'elevator',
+              result.revenueCents,
+            ),
             code: 'OK',
             data: {
               priceCentsPerUnit: price,
               effectivePriceCentsPerUnit: effectivePrice,
               grade: effectiveGrade,
+              ...(certificationPremiumPct > 0
+                ? { certificationPremiumPct }
+                : {}),
+              ...(certificationOutcome.fraudCaught
+                ? { certificationFraudCaught: true }
+                : {}),
               mycotoxinRisk: Math.round(mycotoxinRisk),
               mycotoxinSuspect,
               grossQuantity: quantity,
@@ -503,7 +531,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Open a futures hedge (default long; side=short locks today\u2019s price for future delivery). Posts an 8% initial margin deposit; 4% maintenance with forced Night liquidation.',
-      invoke: (state, args, context) => {
+      invoke: (state, args, _context) => {
         const input = asRecord(args);
         const crop = stringArg(input, 'crop');
         const marketCrop = crop === 'corn_early' ? 'corn' : crop;
@@ -762,11 +790,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           payoutBasis = 'broiler meat at 72% dressing';
         } else {
           const perHead =
-            species === 'sheep'
-              ? 20000
-              : priceFor('cull-cow') > 0
-                ? priceFor('cull-cow')
-                : 0;
+            species === 'sheep' ? 20000 : Math.max(priceFor('cull-cow'), 0);
           payoutCents = perHead * headCount;
           payoutBasis = 'cull value per head';
         }

@@ -430,5 +430,113 @@
         "code"
       ]
     }
+  },
+  {
+    "name": "sell_direct",
+    "description": "Sell to a direct/CSA or food-hub channel. Pays a standing-scaled premium over spot but has daily volume limits, packing labour and optional certification requirements; a failed delivery costs standing.",
+    "domain": "markets",
+    "action": "sell_direct",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "sell_directInput",
+      "description": "Sell to a direct/CSA or food-hub channel. Pays a standing-scaled premium over spot but has daily volume limits, packing labour and optional certification requirements; a failed delivery costs standing.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "sell_directOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "appeal_contract_default",
+    "description": "Appeal a blacklist after a forward-contract default. Costs a filing fee; a seeded review may restore the buyer relationship, otherwise standing falls further.",
+    "domain": "markets",
+    "action": "appeal_default",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "appeal_contract_defaultInput",
+      "description": "Appeal a blacklist after a forward-contract default. Costs a filing fee; a seeded review may restore the buyer relationship, otherwise standing falls further.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "appeal_contract_defaultOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_market_standing",
+    "description": "Read per-buyer contract standing, blacklist and direct-channel sales.",
+    "domain": "markets",
+    "action": "get_market_standing",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_market_standingInput",
+      "description": "Read per-buyer contract standing, blacklist and direct-channel sales.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_market_standingOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
   }
 ]

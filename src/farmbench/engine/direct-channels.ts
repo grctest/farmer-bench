@@ -1,0 +1,93 @@
+/**
+ * Direct, CSA and food-hub sale channels (backlog item 10, Stream B).
+ *
+ * These channels trade price for effort, volume and reliability. A direct
+ * buyer pays a premium over the elevator, but has a daily capacity, needs
+ * labour, may require a certification, and remembers whether the farm showed
+ * up. The helpers are pure so the sale tool and tests share one model.
+ */
+
+/** Published provisional hourly cost of direct-market labour. */
+export const DIRECT_LABOUR_CENTS_PER_HOUR = 1_800;
+
+/** Clamps a percentage-like value into 0..200. */
+function clampPct(value: number): number {
+  if (!Number.isFinite(value)) {
+    throw new RangeError('channel percentage must be finite');
+  }
+  return Math.max(0, Math.min(200, value));
+}
+
+/** A channel's headline premium scaled by standing (0..100). */
+export function directPremiumPct(
+  headlinePremiumPct: number,
+  standing: number,
+): number {
+  const reliability = Math.max(0, Math.min(100, standing)) / 100;
+  return headlinePremiumPct * reliability;
+}
+
+/** The cash price a direct channel pays for one unit. */
+export function directSalePriceCents(
+  basePriceCents: number,
+  headlinePremiumPct: number,
+  standing: number,
+): number {
+  if (!Number.isSafeInteger(basePriceCents) || basePriceCents <= 0) {
+    throw new RangeError('base price must be positive whole cents');
+  }
+  return Math.round(
+    basePriceCents * (1 + directPremiumPct(headlinePremiumPct, standing) / 100),
+  );
+}
+
+/** Capacity left after today's direct sales. */
+export function directCapacityRemaining(
+  dailyCapacityUnits: number,
+  soldToday: number,
+): number {
+  if (!Number.isFinite(dailyCapacityUnits) || dailyCapacityUnits <= 0) {
+    throw new RangeError('daily capacity must be finite and positive');
+  }
+  if (!Number.isFinite(soldToday) || soldToday < 0) {
+    throw new RangeError('sold quantity must be finite and non-negative');
+  }
+  return Math.max(0, dailyCapacityUnits - soldToday);
+}
+
+/** Labour cost in cents for packing/ delivering a direct order. */
+export function directLabourCostCents(
+  minutesPerUnit: number,
+  quantity: number,
+  hourlyCents: number = DIRECT_LABOUR_CENTS_PER_HOUR,
+): number {
+  if (!Number.isFinite(minutesPerUnit) || minutesPerUnit < 0) {
+    throw new RangeError('labour minutes must be finite and non-negative');
+  }
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    throw new RangeError('quantity must be finite and positive');
+  }
+  if (!Number.isFinite(hourlyCents) || hourlyCents < 0) {
+    throw new RangeError('hourly cost must be finite and non-negative');
+  }
+  return Math.round((minutesPerUnit * quantity * hourlyCents) / 60);
+}
+
+/** Standing change for a completed or missed direct order. */
+export function directStandingDelta(
+  fulfilled: boolean,
+  deliveredOnTime: boolean,
+): number {
+  if (!fulfilled) return -8;
+  return deliveredOnTime ? 2 : -2;
+}
+
+/** Clamps standing into its published 0..100 band. */
+export function clampStanding(standing: number): number {
+  return Math.max(0, Math.min(100, Math.round(standing)));
+}
+
+/** Normalizes a percent field from a catalog channel. */
+export function channelPremiumPct(value: number | undefined): number {
+  return value === undefined ? 0 : clampPct(value);
+}

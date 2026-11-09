@@ -3,7 +3,6 @@ import {
   asRecord,
   type OrderedToolDefinition,
   stringArg,
-  stringArgAny,
 } from '../registry-types.ts';
 
 /** Provisional PLC reference prices (cents/unit) by crop. */

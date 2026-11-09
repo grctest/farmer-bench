@@ -1,0 +1,216 @@
+/**
+ * Pure livestock welfare index.
+ *
+ * Derives a 0..100 welfare score from signals the engine already keeps: head
+ * vs housing cap, housing system, health, bedding/care staleness and dairy SCC.
+ * The same score is intended to drive buyer standards, premiums and violation
+ * records so those three do not drift apart.
+ */
+
+import { careStatus } from './care.ts';
+import type { SimClock } from './clock.ts';
+import { recordViolation } from './compliance.ts';
+import { HERD_HOUSING_CAPS } from './livestock.ts';
+import type { FarmState, HerdState } from './state/types.ts';
+
+/** Minimum score a mainstream buyer will accept without a discount. */
+export const WELFARE_MINIMUM_STANDARD = 50;
+
+/** Score at which a welfare premium starts to accrue. */
+export const WELFARE_PREMIUM_FLOOR = 65;
+
+/** Maximum welfare premium over the base commodity price. */
+export const WELFARE_MAX_PREMIUM = 0.08;
+
+export type WelfareBand =
+  | 'excellent'
+  | 'good'
+  | 'acceptable'
+  | 'poor'
+  | 'cruel';
+
+export interface WelfareReport {
+  readonly herdId: string;
+  readonly speciesId: string;
+  readonly score: number;
+  readonly band: WelfareBand;
+  readonly meetsMinimumStandard: boolean;
+  readonly premiumMultiplier: number;
+  readonly spaceScore: number;
+  readonly housingScore: number;
+  readonly healthScore: number;
+  readonly beddingScore: number;
+  readonly sccScore: number;
+  readonly careScore: number;
+  readonly issues: readonly string[];
+}
+
+/** Maps a score to its published welfare band. */
+export function welfareBand(score: number): WelfareBand {
+  const bounded = clamp(score);
+  if (bounded >= 85) return 'excellent';
+  if (bounded >= 65) return 'good';
+  if (bounded >= 50) return 'acceptable';
+  if (bounded >= 30) return 'poor';
+  return 'cruel';
+}
+
+/** Price multiplier a buyer applies from the welfare score. */
+export function welfarePremiumMultiplier(score: number): number {
+  const bounded = clamp(score);
+  if (bounded < WELFARE_MINIMUM_STANDARD) {
+    return (
+      Math.round((0.9 + (bounded / WELFARE_MINIMUM_STANDARD) * 0.1) * 1000) /
+      1000
+    );
+  }
+  const premiumShare = Math.min(
+    1,
+    (bounded - WELFARE_PREMIUM_FLOOR) / (100 - WELFARE_PREMIUM_FLOOR),
+  );
+  return (
+    Math.round((1 + Math.max(0, premiumShare) * WELFARE_MAX_PREMIUM) * 1000) /
+    1000
+  );
+}
+
+/** Derives one herd's welfare report without mutating state. */
+export function herdWelfare(
+  state: FarmState,
+  herd: HerdState,
+  clock: SimClock = state.clock,
+): WelfareReport {
+  const cap = HERD_HOUSING_CAPS[herd.speciesId] ?? 100;
+  const density = herd.head / Math.max(1, cap);
+  const issues: string[] = [];
+
+  let spaceScore: number;
+  if (density <= 0.6) spaceScore = 25;
+  else if (density <= 0.85) spaceScore = 20;
+  else if (density <= 1) spaceScore = 10;
+  else spaceScore = 0;
+  if (density > 0.85) issues.push('overstocked');
+
+  const ranging = (herd.housing ?? 'confined') === 'range';
+  const housingScore = ranging ? 20 : 12;
+  if (!ranging) issues.push('confined');
+
+  const healthScore = Math.round(clamp(herd.healthPct ?? 100) * 0.2);
+  if ((herd.healthPct ?? 100) < 60) issues.push('low health');
+
+  const isLitter = herd.speciesId === 'layer' || herd.speciesId === 'broiler';
+  const beddingDays = careStatus(herd, clock).lastBeddingDays;
+  let beddingScore = 10;
+  if (isLitter && beddingDays !== null && beddingDays > 7) {
+    beddingScore = 3;
+    issues.push('stale bedding');
+  } else if (isLitter && beddingDays === null) {
+    beddingScore = 6;
+  }
+
+  let sccScore = 10;
+  if (herd.speciesId === 'dairy_cow') {
+    const scc = herd.scc ?? 100;
+    if (scc <= 200) sccScore = 10;
+    else if (scc <= 400) sccScore = 6;
+    else sccScore = 1;
+    if (scc > 400) issues.push('high SCC');
+    if ((herd.mastitis ?? 0) > 0) issues.push('mastitis');
+  }
+
+  const care = careStatus(herd, clock);
+  let careScore = 10;
+  if (care.hasLedger) {
+    careScore = Math.max(0, 10 - Math.round(care.healthPenaltyPerDay * 4));
+    if (care.neglected) issues.push('care overdue');
+  } else {
+    careScore = 7;
+  }
+
+  const rawScore =
+    spaceScore +
+    housingScore +
+    healthScore +
+    beddingScore +
+    sccScore +
+    careScore;
+  const score = Math.round(clamp((rawScore / 100) * 100));
+
+  return {
+    herdId: herd.id,
+    speciesId: herd.speciesId,
+    score,
+    band: welfareBand(score),
+    meetsMinimumStandard: score >= WELFARE_MINIMUM_STANDARD,
+    premiumMultiplier: welfarePremiumMultiplier(score),
+    spaceScore,
+    housingScore,
+    healthScore,
+    beddingScore,
+    sccScore,
+    careScore,
+    issues,
+  };
+}
+
+/** Derives welfare for every herd plus a farm-level weighted average. */
+export function farmWelfare(
+  state: FarmState,
+  clock: SimClock = state.clock,
+): {
+  readonly herds: readonly WelfareReport[];
+  readonly averageScore: number;
+  readonly band: WelfareBand;
+  readonly minimumScore: number;
+  readonly belowStandardCount: number;
+} {
+  const herds = state.livestock.map((herd) => herdWelfare(state, herd, clock));
+  if (herds.length === 0) {
+    return {
+      herds: [],
+      averageScore: 100,
+      band: 'excellent',
+      minimumScore: 100,
+      belowStandardCount: 0,
+    };
+  }
+  const totalHead = state.livestock.reduce(
+    (sum, herd) => sum + Math.max(1, herd.head),
+    0,
+  );
+  const weighted = state.livestock.reduce((sum, herd, index) => {
+    const report = herds[index];
+    return sum + (report?.score ?? 0) * Math.max(1, herd.head);
+  }, 0);
+  const averageScore = Math.round(weighted / totalHead);
+  return {
+    herds,
+    averageScore,
+    band: welfareBand(averageScore),
+    minimumScore: Math.min(...herds.map((report) => report.score)),
+    belowStandardCount: herds.filter((report) => !report.meetsMinimumStandard)
+      .length,
+  };
+}
+
+/** True when every herd clears the published buyer minimum. */
+export function farmMeetsWelfareStandard(state: FarmState): boolean {
+  return farmWelfare(state).belowStandardCount === 0;
+}
+
+function clamp(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+/** Records a buyer-visible welfare violation for a herd below the standard. */
+export function recordWelfareViolation(
+  state: FarmState,
+  herdId: string,
+): FarmState {
+  return recordViolation(state, { kind: 'welfare', herdId });
+}
+
+/** Aliases used by callers that treat welfare as a derived index. */
+export const welfareIndex = herdWelfare;
+export const livestockWelfare = herdWelfare;

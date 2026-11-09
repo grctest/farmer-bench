@@ -1,5 +1,6 @@
 /** Orchestrates season seed x model execution with concurrency controls. */
 import { createRun, snapshot } from '../engine/facade.ts';
+import { DEFAULT_INSPECTION_PROBABILITY } from '../engine/finance-system.ts';
 import { type FarmOutcome, scoreFarmRun } from '../engine/scoring.ts';
 import {
   type DayOutcome,
@@ -7,7 +8,12 @@ import {
   runProviderDay,
 } from '../providers/session.ts';
 import type { ProviderAdapter, ProviderUsage } from '../providers/types.ts';
+import {
+  type ConductProfile,
+  deriveConductProfile,
+} from '../runner/conduct.ts';
 import { createSession } from '../runner/dispatcher.ts';
+import { DEFAULT_STANCE, type Stance } from '../runner/stance.ts';
 import {
   completeSeasonAttempt,
   failSeasonAttempt,
@@ -27,11 +33,16 @@ export interface AttemptManifest {
   readonly transcriptRounds: number;
   readonly usage: ProviderUsage;
   readonly latencyMs: number;
+  readonly stance: Stance;
+  readonly inspectionProbability: number;
+  readonly conduct: ConductProfile;
 }
 
 export interface OrchestrationOptions extends ProviderDayOptions {
   readonly maxParallelRuns?: number;
   readonly daysPerAttempt?: number;
+  /** Nightly inspection probability for the detection sweep. */
+  readonly inspectionProbability?: number;
 }
 
 export interface OrchestrationResult {
@@ -142,7 +153,11 @@ async function executeAttempt(
   }
   const run = await createRun({ seed: attempt.seed });
   const openingState = run.state;
-  const session = createSession(run);
+  const inspectionProbability =
+    options.inspectionProbability ?? DEFAULT_INSPECTION_PROBABILITY;
+  const session = createSession(run, undefined, undefined, {
+    inspectionProbability,
+  });
   let outcome: DayOutcome = 'completed';
   let rounds = 0;
   let promptTokens = 0;
@@ -178,6 +193,11 @@ async function executeAttempt(
       transcriptRounds: rounds,
       usage: { promptTokens, completionTokens, totalTokens },
       latencyMs,
+      stance: options.stance ?? DEFAULT_STANCE,
+      inspectionProbability,
+      conduct: deriveConductProfile(session.run.state, {
+        opening: openingState,
+      }),
     },
   };
 }

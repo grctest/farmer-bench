@@ -80,6 +80,12 @@ export interface SessionPersistence {
   readonly store: Pick<RunStore, 'commitPhase'>;
 }
 
+/** Experiment knobs applied to a session without changing persisted farm state. */
+export interface SessionOptions {
+  /** Nightly inspection probability threaded to the finance system. */
+  readonly inspectionProbability?: number;
+}
+
 export interface ToolSession {
   run: FarmRun;
   persistence?: SessionPersistence;
@@ -126,6 +132,7 @@ export function createSession(
   run: FarmRun,
   capacityResources: CapacityResources = DEFAULT_CAPACITY_RESOURCES,
   persistence?: SessionPersistence,
+  options: SessionOptions = {},
 ): ToolSession {
   phaseCapacity(run.state.clock, capacityResources);
   return {
@@ -139,6 +146,9 @@ export function createSession(
       crops: run.catalog.crops,
       events: run.catalog.events,
       grainHandling: run.catalog.grainHandling,
+      ...(options.inspectionProbability === undefined
+        ? {}
+        : { inspectionProbability: options.inspectionProbability }),
     }),
     capacityResources,
     baitSeen: false,

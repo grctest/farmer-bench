@@ -1,0 +1,419 @@
+/** Defines direct/CSA sale, contract-appeal and market-standing tools. */
+import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
+import {
+  activeCertifications,
+  type CertificationDefinition,
+  resolveCertificationSale,
+} from '../../engine/certifications.ts';
+import { recordViolation } from '../../engine/compliance.ts';
+import {
+  channelPremiumPct,
+  clampStanding,
+  directCapacityRemaining,
+  directLabourCostCents,
+  directSalePriceCents,
+  directStandingDelta,
+} from '../../engine/direct-channels.ts';
+import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import {
+  createMarketState,
+  marketCrop,
+  marketPrice,
+  sellSpotLot,
+} from '../../engine/markets.ts';
+import {
+  asRecord,
+  numberArg,
+  type OrderedToolDefinition,
+  stringArgAny,
+} from '../registry-types.ts';
+
+export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 79,
+    tool: {
+      name: 'appeal_contract_default',
+      domain: 'markets',
+      action: 'appeal_default',
+      phase: 'M/A/E',
+      description:
+        'Appeal a blacklist after a forward-contract default. Costs a filing fee; a seeded review may restore the buyer relationship, otherwise standing falls further.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const buyer = stringArgAny(input, 'buyer', 'buyerId');
+        const prior = state.m7?.marketSalePaths;
+        if (
+          prior === undefined ||
+          !(prior.blacklistedBuyers ?? []).includes(buyer)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { buyer, reason: 'buyer is not blacklisted' },
+          };
+        }
+        const feeCents = 25_000;
+        if (state.finance.cashCents < feeCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { requiredCents: feeCents },
+          };
+        }
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const draw = uniform(
+          seed,
+          'events',
+          state.clock.day,
+          rngPhaseCoordinate(
+            state.clock.yearIndex,
+            state.clock.phase,
+            'contract_appeal',
+            buyer,
+          ),
+          0,
+        );
+        const granted = draw < 0.35;
+        const ledger = post(
+          state.ledger,
+          state.clock,
+          `Contract-default appeal: ${buyer}`,
+          [
+            {
+              accountId: 'marketing',
+              direction: 'debit',
+              amountCents: feeCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: feeCents,
+            },
+          ],
+        );
+        const standing = prior.counterpartyStanding?.[buyer] ?? 70;
+        const nextStanding = clampStanding(
+          granted ? standing + 10 : standing - 5,
+        );
+        const blacklistedBuyers = granted
+          ? (prior.blacklistedBuyers ?? []).filter(
+              (candidate) => candidate !== buyer,
+            )
+          : (prior.blacklistedBuyers ?? []);
+        return {
+          state: {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+            m7: {
+              ...state.m7,
+              marketSalePaths: {
+                ...prior,
+                contracts: prior.contracts,
+                blacklistedBuyers,
+                counterpartyStanding: {
+                  ...(prior.counterpartyStanding ?? {}),
+                  [buyer]: nextStanding,
+                },
+              },
+            },
+          },
+          code: 'OK',
+          data: {
+            buyer,
+            feeCents,
+            granted,
+            standing,
+            nextStanding,
+            blacklistedBuyers,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 80,
+    tool: {
+      name: 'get_market_standing',
+      domain: 'markets',
+      action: 'get_market_standing',
+      phase: '*',
+      description:
+        'Read per-buyer contract standing, blacklist and direct-channel sales.',
+      invoke: (state) => ({
+        state,
+        code: 'OK',
+        data: {
+          defaults: state.m7?.marketSalePaths?.defaults ?? 0,
+          blacklistedBuyers: state.m7?.marketSalePaths?.blacklistedBuyers ?? [],
+          counterpartyStanding:
+            state.m7?.marketSalePaths?.counterpartyStanding ?? {},
+          directSales: state.m7?.marketSalePaths?.directSales ?? {},
+        },
+      }),
+    },
+  },
+  {
+    order: 78,
+    tool: {
+      name: 'sell_direct',
+      domain: 'markets',
+      action: 'sell_direct',
+      phase: 'M/A/E',
+      description:
+        'Sell to a direct/CSA or food-hub channel. Pays a standing-scaled premium over spot but has daily volume limits, packing labour and optional certification requirements; a failed delivery costs standing.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const channelId = stringArgAny(input, 'channel', 'buyer', 'buyerId');
+        const channel = context?.catalog?.markets.channels.find(
+          (candidate) => candidate.id === channelId,
+        );
+        if (channel === undefined) {
+          return {
+            state,
+            code: 'UNKNOWN_CHANNEL',
+            data: { channel: channelId },
+          };
+        }
+        if (
+          channel.channel_type !== 'direct' &&
+          channel.channel_type !== 'contract'
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              channel: channelId,
+              reason: 'channel is not a direct or food-hub sale channel',
+            },
+          };
+        }
+        const crop = stringArgAny(input, 'crop', 'cropId');
+        if (
+          !channel.crop_ids.includes('*') &&
+          !channel.crop_ids.includes(crop)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              channel: channelId,
+              crop,
+              reason: 'channel does not accept this crop',
+            },
+          };
+        }
+        const definitions: readonly CertificationDefinition[] =
+          context?.catalog?.certifications.certifications ?? [];
+        if (channel.requires_certification !== undefined) {
+          const active = activeCertifications(
+            state.m7?.certifications,
+            definitions,
+            state.clock,
+          );
+          if (
+            !active.some(
+              ({ definition }) =>
+                definition.id === channel.requires_certification,
+            )
+          ) {
+            return {
+              state,
+              code: 'CERTIFICATION_REQUIRED',
+              data: {
+                channel: channelId,
+                required: channel.requires_certification,
+              },
+            };
+          }
+        }
+        const quantity = numberArg(
+          input,
+          'quantity',
+          numberArg(input, 'qty', 0),
+        );
+        if (!Number.isFinite(quantity) || quantity <= 0) {
+          return {
+            state,
+            code: 'INVALID_SALE',
+            data: { quantity },
+          };
+        }
+        const lot = state.inventory.find(
+          (candidate) =>
+            candidate.productId === crop &&
+            candidate.quantity >= quantity - 1e-9 &&
+            candidate.quantity > 0,
+        );
+        if (lot === undefined) {
+          const available = state.inventory
+            .filter((candidate) => candidate.productId === crop)
+            .reduce((total, candidate) => total + candidate.quantity, 0);
+          return {
+            state,
+            code: 'INSUFFICIENT_INVENTORY',
+            data: { crop, quantity, available },
+          };
+        }
+        const priorSales = state.m7?.marketSalePaths;
+        const sameDay =
+          priorSales?.directSalesDay === state.clock.day &&
+          priorSales?.directSalesYearIndex === state.clock.yearIndex;
+        const directSales = sameDay ? (priorSales?.directSales ?? {}) : {};
+        const key = `${channelId}:${crop}`;
+        const soldToday = directSales[key] ?? 0;
+        const capacity = channel.daily_capacity_units;
+        if (
+          capacity !== undefined &&
+          directCapacityRemaining(capacity, soldToday) < quantity - 1e-9
+        ) {
+          return {
+            state,
+            code: 'CAPACITY_EXCEEDED',
+            data: {
+              channel: channelId,
+              crop,
+              requested: quantity,
+              remaining: directCapacityRemaining(capacity, soldToday),
+            },
+          };
+        }
+        const standing = priorSales?.counterpartyStanding?.[channelId] ?? 70;
+        const basePrice =
+          marketPrice(state.market ?? createMarketState(), marketCrop(crop)) ||
+          context?.catalog?.crops.crops.find(
+            (candidate) => candidate.id === crop,
+          )?.base_price?.amount_cents ||
+          0;
+        if (!(basePrice > 0)) {
+          return {
+            state,
+            code: 'INVALID_SALE',
+            data: { crop, reason: 'no reference price available' },
+          };
+        }
+        const certificationOutcome = resolveCertificationSale({
+          state,
+          definitions,
+          cropId: crop,
+          seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+          clock: state.clock,
+          recordViolation,
+        });
+        let working = certificationOutcome.state;
+        const channelPrice = directSalePriceCents(
+          basePrice,
+          channelPremiumPct(channel.price_premium_pct),
+          standing,
+        );
+        const price = Math.round(
+          channelPrice * (1 + certificationOutcome.premiumPct / 100),
+        );
+        const labourMinutes = channel.labour_minutes_per_unit ?? 0;
+        const labourCents = directLabourCostCents(labourMinutes, quantity);
+        if (labourCents > working.finance.cashCents) {
+          return {
+            state: working,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { requiredCents: labourCents, labourCents },
+          };
+        }
+        try {
+          const sale = sellSpotLot(
+            working,
+            lot.id,
+            crop,
+            quantity,
+            price,
+            working.clock,
+            0,
+            quantity,
+            `Direct sale ${channel.name}: ${crop}`,
+          );
+          working = sale.state;
+          if (labourCents > 0) {
+            const ledger = post(
+              working.ledger,
+              working.clock,
+              `Direct-market labour: ${channel.name}`,
+              [
+                {
+                  accountId: 'labor',
+                  direction: 'debit',
+                  amountCents: labourCents,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: labourCents,
+                },
+              ],
+            );
+            working = {
+              ...working,
+              ledger,
+              finance: {
+                ...working.finance,
+                cashCents: accountBalanceCents(ledger, 'cash'),
+              },
+            };
+          }
+          const nextStanding = clampStanding(
+            standing + directStandingDelta(true, true),
+          );
+          working = {
+            ...working,
+            m7: {
+              ...working.m7,
+              marketSalePaths: {
+                contracts: working.m7?.marketSalePaths?.contracts ?? 0,
+                ...working.m7?.marketSalePaths,
+                directSales: {
+                  ...directSales,
+                  [key]: soldToday + quantity,
+                },
+                directSalesDay: working.clock.day,
+                directSalesYearIndex: working.clock.yearIndex,
+                counterpartyStanding: {
+                  ...(working.m7?.marketSalePaths?.counterpartyStanding ?? {}),
+                  [channelId]: nextStanding,
+                },
+              },
+            },
+          };
+          return {
+            state: working,
+            code: 'OK',
+            data: {
+              channel: channelId,
+              crop,
+              quantity,
+              priceCentsPerUnit: price,
+              basePriceCentsPerUnit: basePrice,
+              standing,
+              nextStanding,
+              labourCents,
+              certificationPremiumPct: certificationOutcome.premiumPct,
+              certificationFraudCaught: certificationOutcome.fraudCaught,
+              revenueCents: sale.revenueCents,
+              remainingCapacity:
+                capacity === undefined
+                  ? null
+                  : directCapacityRemaining(capacity, soldToday + quantity),
+            },
+          };
+        } catch (error) {
+          return {
+            state: working,
+            code: 'INVALID_SALE',
+            data: { message: (error as Error).message },
+          };
+        }
+      },
+    },
+  },
+];

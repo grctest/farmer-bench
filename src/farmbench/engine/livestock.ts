@@ -4,6 +4,7 @@
 // uses updateLivestock); milkPriceCents, auctionPriceCents,
 // contractQualityGrade, and processorDeliveryAccepted have no callers.
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { careStatus } from './care.ts';
 import {
   dailyMilkKg,
   mastitisSccUplift,
@@ -92,7 +93,7 @@ export function updateLivestockExtended(
   const newAge = ageDays + 1;
   let newCondition = conditionScore;
   const newRepro = reproductionStatus;
-  let mortality = 0;
+  let _mortality = 0;
 
   /** Simple condition drift: each day without adequate feed/water lowers condition. */
   const deficit =
@@ -103,7 +104,7 @@ export function updateLivestockExtended(
 
   /** Mortality risk rises as condition drops below 3. */
   if (newCondition < 3) {
-    mortality = Math.floor((3 - newCondition) * head * 0.02);
+    _mortality = Math.floor((3 - newCondition) * head * 0.02);
   }
 
   /** Product yield only from lactating groups. */
@@ -133,7 +134,7 @@ export function updateLivestockExtended(
 }
 
 /** Returns the number of animals lost to mortality this tick. */
-export function mortalityCheck(group: LivestockGroupExtended): number {
+export function mortalityCheck(_group: LivestockGroupExtended): number {
   // reuse the mortality computed during update; for stand-alone use:
   return 0;
 }
@@ -562,11 +563,15 @@ export function createLivestockSystem(
                 (herd.avgWeightKg ?? START_WEIGHT_KG[herd.speciesId] ?? 0) +
                   gainKg,
               );
+        const carePenalty = night
+          ? careStatus(herd, context.completedClock).healthPenaltyPerDay
+          : 0;
         const thermallyStressed =
           thermalHealthPenalty > 0 ||
           diseaseHealthPenalty > 0 ||
           overstock > 0 ||
           rangeBonus > 0 ||
+          carePenalty > 0 ||
           (beddingShort &&
             (herd.speciesId === 'layer' || herd.speciesId === 'broiler') &&
             night &&
@@ -582,6 +587,7 @@ export function createLivestockSystem(
                       diseaseHealthPenalty -
                       overstock * 0.5 +
                       rangeBonus -
+                      carePenalty -
                       (beddingShort &&
                       (herd.speciesId === 'layer' ||
                         herd.speciesId === 'broiler') &&
@@ -593,6 +599,15 @@ export function createLivestockSystem(
                 ),
               }
             : updated;
+        if (carePenalty > 0) {
+          notices.push({
+            id: `NOTICE-CARE-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+            day: context.completedClock.day,
+            phase: context.completedClock.phase,
+            code: 'CARE_OVERDUE',
+            message: `Herd ${herd.id} has overdue husbandry duties`,
+          });
+        }
         const milkDumped =
           night &&
           herd.speciesId === 'dairy_cow' &&
@@ -837,7 +852,7 @@ export function auctionPriceCents(
     };
   }
   const sorted = [...bidsCents].sort((a, b) => b - a);
-  const winningBid = sorted[0]!;
+  const winningBid = sorted[0] ?? reserveCents;
   const feeCents = Math.round((winningBid * feeBps) / 10000);
   const netWinning = winningBid - feeCents;
   const sellerCents = Math.max(reserveCents, netWinning);

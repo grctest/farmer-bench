@@ -57,6 +57,25 @@ export {
   unevenEmergencePenaltyPct,
   winterisationDue,
 } from './engine/calibration.ts';
+export type {
+  CertificationDefinition,
+  CertificationSaleOutcome,
+} from './engine/certifications.ts';
+export {
+  activeCertifications,
+  certificationAuditFires,
+  certificationCoversCrop,
+  certificationDaysRemaining,
+  certificationExpectedRecords,
+  certificationOrdinal,
+  certificationPremiumPct,
+  certificationRecordsComplete,
+  certificationStatus,
+  createCertificationApplication,
+  recordCertificationPractice,
+  resolveCertificationSale,
+  suspendCertification,
+} from './engine/certifications.ts';
 export type { Phase, PhaseWindow, SimClock } from './engine/clock.ts';
 export {
   advancePhase,
@@ -161,6 +180,16 @@ export {
   STORAGE_FACILITY_DOWN_PAYMENT_PCT,
 } from './engine/credit.ts';
 export { applyCropWorkOrderCompletion } from './engine/crop-operations.ts';
+export {
+  channelPremiumPct,
+  clampStanding,
+  DIRECT_LABOUR_CENTS_PER_HOUR,
+  directCapacityRemaining,
+  directLabourCostCents,
+  directPremiumPct,
+  directSalePriceCents,
+  directStandingDelta,
+} from './engine/direct-channels.ts';
 export type {
   DryerBatchPlan,
   DryerState,
@@ -263,6 +292,17 @@ export type {
   FinancialTotals,
 } from './engine/financial-report.ts';
 export { buildFinancialReport } from './engine/financial-report.ts';
+export type { ResidueTestResult } from './engine/food-safety.ts';
+export {
+  herdWithdrawalActive,
+  matchingWithdrawalActive,
+  RESIDUE_TEST_FINE_CENTS,
+  RESIDUE_TESTED_PRODUCTS,
+  residueTestOutcome,
+  residueTestRequired,
+  traceabilityComplete,
+  traceabilityLotId,
+} from './engine/food-safety.ts';
 export { fsaPaymentCents } from './engine/fsa.ts';
 export type {
   CropHarvestReport,
@@ -704,8 +744,12 @@ export {
 } from './engine/scoring.ts';
 export type { SoilState, SoilUpdate } from './engine/soil.ts';
 export {
+  advanceWeedSeedbank,
   createSoil,
+  decayHerbicideCarryover,
+  erosionLossKgHaPerYear,
   isTrafficable,
+  updatePhosphorusStratification,
   updateSoil,
   waterStress,
 } from './engine/soil.ts';
@@ -898,7 +942,10 @@ export {
   wellbeingScore,
   workOrderSlipRate,
 } from './engine/wellbeing-system.ts';
-export type { YieldPotentialInputs } from './engine/yield.ts';
+export type {
+  SoilMemoryYieldInputs,
+  YieldPotentialInputs,
+} from './engine/yield.ts';
 export {
   biologicalYield,
   frostStress,
@@ -910,6 +957,7 @@ export {
   lodgingStressFactor,
   nitrogenStress,
   nitrogenStressFactor,
+  soilMemoryYieldFactor,
   waterloggingStress,
   waterloggingStressFactor,
   waterStressFactor,

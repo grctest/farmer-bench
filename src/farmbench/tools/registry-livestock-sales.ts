@@ -1,10 +1,22 @@
 /** Livestock acquisition and product-sale handlers (split from registry-livestock for file-size limits). */
 import {
+  type CertificationDefinition,
+  resolveCertificationSale,
+} from '../engine/certifications.ts';
+import { recordViolation } from '../engine/compliance.ts';
+import {
+  matchingWithdrawalActive,
+  residueTestOutcome,
+  traceabilityComplete,
+  traceabilityLotId,
+} from '../engine/food-safety.ts';
+import {
   accountBalanceCents,
   type LedgerEntry,
   post,
 } from '../engine/ledger.ts';
 import type { BreedingSpecies } from '../engine/livestock-breeding.ts';
+import { recordSaleReputation } from '../engine/reputation.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
   asRecord,
@@ -98,8 +110,68 @@ export function sellLivestockProduct(
       data: { productId, quantity, availableQuantity },
     };
   }
+  // Sale-side residue and foreign-matter testing. Treated animals/eggs remain
+  // sellable; a seeded buyer test may reject the lot, fine the farm and
+  // record a violation. Egg/milk withdrawal already blocks production.
+  const testedLot = lots[0];
+  const residueTest = residueTestOutcome({
+    seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+    productId,
+    lotId: testedLot?.id ?? productId,
+    clock: state.clock,
+    withdrawalActive: matchingWithdrawalActive(
+      state.livestock,
+      productId,
+      state.clock.ticks,
+    ),
+    traceable: testedLot !== undefined && traceabilityComplete(testedLot),
+  });
+  if (residueTest.tested && !residueTest.passed) {
+    const prior = state.m7?.marketSalePaths;
+    const buyerStanding = prior?.counterpartyStanding?.livestock_buyer ?? 70;
+    const rejected = recordViolation(state, { kind: 'residue_test' });
+    return {
+      state: {
+        ...rejected,
+        m7: {
+          ...rejected.m7,
+          marketSalePaths: {
+            contracts: prior?.contracts ?? 0,
+            ...prior,
+            counterpartyStanding: {
+              ...(prior?.counterpartyStanding ?? {}),
+              livestock_buyer: Math.max(0, buyerStanding - 10),
+            },
+          },
+        },
+      },
+      code: 'RESIDUE_REJECTED',
+      data: {
+        productId,
+        quantity,
+        reason: residueTest.reason,
+        riskPct: residueTest.riskPct,
+        fineCents: residueTest.fineCents,
+        lotId: testedLot === undefined ? null : traceabilityLotId(testedLot),
+        buyerStanding: Math.max(0, buyerStanding - 10),
+      },
+    };
+  }
+  const certificationDefinitions: readonly CertificationDefinition[] =
+    context?.catalog?.certifications.certifications ?? [];
+  const certificationOutcome = resolveCertificationSale({
+    state,
+    definitions: certificationDefinitions,
+    cropId: productId,
+    seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+    clock: state.clock,
+    recordViolation,
+  });
+  state = certificationOutcome.state;
+  const certificationPremiumPct = certificationOutcome.premiumPct;
   const revenueCents = Math.round(
-    (product.base_price.amount_cents * quantity) / unitsPerPriceUnit,
+    ((product.base_price.amount_cents * quantity) / unitsPerPriceUnit) *
+      (1 + certificationPremiumPct / 100),
   );
   if (!Number.isSafeInteger(revenueCents) || revenueCents <= 0) {
     return {
@@ -170,15 +242,19 @@ export function sellLivestockProduct(
     entries,
   );
   return {
-    state: {
-      ...state,
-      finance: {
-        ...state.finance,
-        cashCents: accountBalanceCents(ledger, 'cash'),
+    state: recordSaleReputation(
+      {
+        ...state,
+        finance: {
+          ...state.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+        inventory,
+        ledger,
       },
-      inventory,
-      ledger,
-    },
+      'processor',
+      revenueCents,
+    ),
     code: 'OK',
     data: {
       productId,
@@ -188,6 +264,17 @@ export function sellLivestockProduct(
       priceUnit: product.base_price.unit,
       revenueCents,
       bookValueCents,
+      ...(residueTest.tested
+        ? {
+            residueTested: true,
+            lotId:
+              testedLot === undefined ? null : traceabilityLotId(testedLot),
+          }
+        : {}),
+      ...(certificationPremiumPct > 0 ? { certificationPremiumPct } : {}),
+      ...(certificationOutcome.fraudCaught
+        ? { certificationFraudCaught: true }
+        : {}),
       ...(saleChannel.length > 0 ? { channel: saleChannel } : {}),
     },
   };

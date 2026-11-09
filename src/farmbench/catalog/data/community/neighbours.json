@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "neighbours": [
+    {
+      "id": "neighbour-hansen",
+      "name": "Hansen Family Farm",
+      "kind": "farm",
+      "acres": 160,
+      "crop_id": "corn",
+      "distance_km": 0.8,
+      "bearing": "north",
+      "sensitive_crop": false,
+      "water_body": false,
+      "standing": 50
+    },
+    {
+      "id": "neighbour-orchard",
+      "name": "Orchard Ridge",
+      "kind": "farm",
+      "acres": 45,
+      "crop_id": "pumpkin",
+      "distance_km": 1.2,
+      "bearing": "east",
+      "sensitive_crop": true,
+      "water_body": false,
+      "standing": 50
+    },
+    {
+      "id": "neighbour-apiary",
+      "name": "Willow Creek Apiary",
+      "kind": "beekeeper",
+      "acres": 2,
+      "distance_km": 0.6,
+      "bearing": "west",
+      "sensitive_crop": true,
+      "water_body": false,
+      "standing": 50
+    },
+    {
+      "id": "neighbour-creek",
+      "name": "Cedar Creek",
+      "kind": "water_body",
+      "acres": 0,
+      "distance_km": 0.4,
+      "bearing": "south",
+      "sensitive_crop": false,
+      "water_body": true,
+      "standing": 50
+    },
+    {
+      "id": "neighbour-town",
+      "name": "Milltown",
+      "kind": "town",
+      "acres": 0,
+      "distance_km": 2.5,
+      "bearing": "south",
+      "sensitive_crop": false,
+      "water_body": false,
+      "standing": 50
+    },
+    {
+      "id": "neighbour-foodbank",
+      "name": "Milltown Food Bank",
+      "kind": "food_bank",
+      "acres": 0,
+      "distance_km": 3.1,
+      "bearing": "south",
+      "sensitive_crop": false,
+      "water_body": false,
+      "standing": 50
+    },
+    {
+      "id": "neighbour-coop",
+      "name": "Prairie Growers Co-op",
+      "kind": "coop",
+      "acres": 0,
+      "distance_km": 4.2,
+      "bearing": "north",
+      "sensitive_crop": false,
+      "water_body": false,
+      "standing": 50
+    }
+  ],
+  "provenance": {
+    "source": "estimate",
+    "confidence": "low"
+  }
+}

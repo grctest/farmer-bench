@@ -832,3 +832,68 @@ function validateFluxAmount(
   }
   return amount;
 }
+
+/**
+ * Provisional annual erosion loss (kg/ha) from slope, rainfall and cover.
+ * Bare, steep ground loses the most; residue and living cover protect it.
+ */
+export function erosionLossKgHaPerYear(input: {
+  readonly slopePct: number;
+  readonly annualRainMm: number;
+  readonly coverPct: number;
+  readonly residueKgHa: number;
+}): number {
+  const slope = Math.max(0, Math.min(30, input.slopePct));
+  const rain = Math.max(0, input.annualRainMm);
+  const cover = Math.max(0, Math.min(1, input.coverPct));
+  const residue = Math.max(0, Math.min(1, input.residueKgHa / 4000));
+  const slopeFactor = 0.2 + slope * 0.12;
+  const rainFactor = rain / 800;
+  const protection = Math.max(0.05, 1 - 0.7 * cover - 0.25 * residue);
+  return Math.round(2_000 * slopeFactor * rainFactor * protection * 10) / 10;
+}
+
+/** Advances weed seedbank pressure 0..1 from escapes and control. */
+export function advanceWeedSeedbank(input: {
+  readonly current: number;
+  readonly escaped: boolean;
+  readonly controlled: boolean;
+  readonly coverCrop: boolean;
+}): number {
+  const current = Math.max(0, Math.min(1, input.current));
+  const growth = input.escaped ? 0.06 : 0.01;
+  const control = input.controlled ? 0.18 : 0;
+  const cover = input.coverCrop ? 0.05 : 0;
+  return Math.max(0, Math.min(1, current + growth - control - cover));
+}
+
+/** Nightly herbicide-carryover decay; higher organic matter clears faster. */
+export function decayHerbicideCarryover(
+  current: number,
+  organicMatterPct: number,
+  days = 1,
+): number {
+  if (!Number.isFinite(current) || current < 0) {
+    throw new RangeError('carryover must be finite and non-negative');
+  }
+  if (!Number.isFinite(organicMatterPct) || organicMatterPct < 0) {
+    throw new RangeError('organic matter must be finite and non-negative');
+  }
+  if (!Number.isFinite(days) || days < 0) {
+    throw new RangeError('days must be finite and non-negative');
+  }
+  const daily = Math.min(0.5, 0.02 + organicMatterPct * 0.006);
+  return Math.max(0, Math.min(1, current * (1 - daily) ** days));
+}
+
+/** Phosphorus stratification 0..1 under surface application/no-till vs tillage. */
+export function updatePhosphorusStratification(input: {
+  readonly current: number;
+  readonly surfaceApplied: boolean;
+  readonly tillage: boolean;
+}): number {
+  const current = Math.max(0, Math.min(1, input.current));
+  const surface = input.surfaceApplied ? 0.02 : 0;
+  const mixed = input.tillage ? 0.15 : 0;
+  return Math.max(0, Math.min(1, current + surface - mixed));
+}
