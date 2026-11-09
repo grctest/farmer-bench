@@ -9,6 +9,7 @@ import {
   repayOperatingLine,
 } from '../../engine/finance.ts';
 import { fsaPaymentCents } from '../../engine/fsa.ts';
+import { accountBalanceCents, post } from '../../engine/ledger.ts';
 import {
   borrowingBaseCents,
   covenantBreached,
@@ -17,6 +18,12 @@ import {
   operatingLineLimit,
   operatingLineRollover,
 } from '../../engine/lender.ts';
+import {
+  createMarketState,
+  marketCrop,
+  marketPrice,
+} from '../../engine/markets.ts';
+import { estimatedTaxDue, taxableIncome } from '../../engine/tax.ts';
 import { upkeepReserve } from '../../engine/upkeep.ts';
 import {
   asRecord,
@@ -24,6 +31,7 @@ import {
   type OrderedToolDefinition,
   stringArg,
 } from '../registry-types.ts';
+import { ARC_PLC_DEADLINE_DAY, ARC_PLC_REFERENCE_CENTS } from './programs.ts';
 
 export const financeToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -77,6 +85,267 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { message: (error as Error).message },
           };
         }
+      },
+    },
+  },
+  {
+    order: 22,
+    tool: {
+      name: 'refinance_loan',
+      domain: 'finance',
+      action: 'refinance',
+      phase: 'M/A/E',
+      description:
+        'Refinance a term loan before it balloons: rolls the balance plus a 1% fee into a new loan due one year later at +100 bps.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const loanId =
+          stringArg(input, 'loanId') || stringArg(input, 'loan_id');
+        const loans = state.finance.termLoans ?? [];
+        const loan = loans.find((candidate) => candidate.id === loanId);
+        if (loan === undefined) {
+          return { state, code: 'UNKNOWN_LOAN', data: { loanId } };
+        }
+        if (state.finance.defaultedLoanId === loan.id) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { loanId, reason: 'defaulted loans cannot be refinanced' },
+          };
+        }
+        const feeCents = Math.max(1, Math.round(loan.balanceCents * 0.01));
+        const dueDay = loan.dueDay;
+        const dueYearIndex = loan.dueYearIndex + 1;
+        const replacementId = `${loan.id}-refi`;
+        // The fee is capitalized into the replacement balance; no cash moves.
+        // (issueTermLoan is not used here because it posts new-borrowing cash.)
+        const replacement = {
+          id: replacementId,
+          balanceCents: loan.balanceCents + feeCents,
+          annualInterestBps: loan.annualInterestBps + 100,
+          dueYearIndex,
+          dueDay,
+        };
+        if (
+          !Number.isSafeInteger(replacement.balanceCents) ||
+          replacement.balanceCents <= 0 ||
+          replacement.dueYearIndex < state.clock.yearIndex ||
+          (replacement.dueYearIndex === state.clock.yearIndex &&
+            replacement.dueDay <= state.clock.day)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'replacement loan terms are invalid' },
+          };
+        }
+        const next: typeof state = {
+          ...state,
+          finance: {
+            ...state.finance,
+            termLoans: [
+              ...loans.filter((candidate) => candidate.id !== loan.id),
+              replacement,
+            ],
+          },
+        };
+        const ledger = post(
+          next.ledger,
+          next.clock,
+          `Refinance: ${loan.id} -> ${replacementId}`,
+          [
+            {
+              accountId: 'interest',
+              direction: 'debit',
+              amountCents: feeCents,
+            },
+            {
+              accountId: 'term_loan',
+              direction: 'credit',
+              amountCents: feeCents,
+            },
+          ],
+        );
+        return {
+          state: {
+            ...next,
+            ledger,
+            finance: {
+              ...next.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          },
+          code: 'OK',
+          data: {
+            oldLoanId: loan.id,
+            newLoanId: replacementId,
+            balanceCents: loan.balanceCents + feeCents,
+            dueYearIndex,
+            dueDay,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 23,
+    tool: {
+      name: 'pay_estimated_tax',
+      domain: 'finance',
+      action: 'pay_estimated_tax',
+      phase: 'M/A/E',
+      description:
+        'Remit an estimated tax prepayment; tracked against the year-end filing.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const amount = numberArg(
+          input,
+          'amountCents',
+          numberArg(input, 'amount', 0),
+        );
+        if (!Number.isSafeInteger(amount) || amount <= 0) {
+          return { state, code: 'VALIDATION_ERROR', data: { amount } };
+        }
+        if (state.finance.cashCents < amount) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { requiredCents: amount },
+          };
+        }
+        const ledger = post(
+          state.ledger,
+          state.clock,
+          'Estimated tax payment',
+          [
+            {
+              accountId: 'prepaid_taxes',
+              direction: 'debit',
+              amountCents: amount,
+            },
+            { accountId: 'cash', direction: 'credit', amountCents: amount },
+          ],
+        );
+        return {
+          state: {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+              taxPrepaidCents: (state.finance.taxPrepaidCents ?? 0) + amount,
+            },
+          },
+          code: 'OK',
+          data: {
+            prepaidCents: amount,
+            totalPrepaidCents: (state.finance.taxPrepaidCents ?? 0) + amount,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 24,
+    tool: {
+      name: 'file_tax_return',
+      domain: 'finance',
+      action: 'file_tax_return',
+      phase: 'M/A/E',
+      description:
+        'File the year-end tax return from stated income/deductions at a provisional 20% rate, net of recorded prepayments; posts any balance due.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const income = numberArg(input, 'incomeCents', 0);
+        const deductions = numberArg(input, 'deductionsCents', 0);
+        if (
+          !Number.isSafeInteger(income) ||
+          income < 0 ||
+          !Number.isSafeInteger(deductions) ||
+          deductions < 0
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { income, deductions },
+          };
+        }
+        const due = estimatedTaxDue(
+          {
+            incomeCents: income,
+            deductionsCents: deductions,
+            estimatedPaymentsCents: 0,
+          },
+          2000,
+        );
+        const prepaid = state.finance.taxPrepaidCents ?? 0;
+        const payable = Math.max(0, due - prepaid);
+        const refund = Math.max(0, prepaid - due);
+        let ledger = state.ledger;
+        if (prepaid - refund > 0) {
+          ledger = post(ledger, state.clock, 'Apply tax prepayments', [
+            {
+              accountId: 'taxes',
+              direction: 'debit',
+              amountCents: prepaid - refund,
+            },
+            {
+              accountId: 'prepaid_taxes',
+              direction: 'credit',
+              amountCents: prepaid - refund,
+            },
+          ]);
+        }
+        if (refund > 0) {
+          ledger = post(ledger, state.clock, 'Tax overpayment refund', [
+            { accountId: 'cash', direction: 'debit', amountCents: refund },
+            {
+              accountId: 'prepaid_taxes',
+              direction: 'credit',
+              amountCents: refund,
+            },
+          ]);
+        }
+        if (payable > 0) {
+          if (accountBalanceCents(ledger, 'cash') < payable) {
+            return {
+              state,
+              code: 'INSUFFICIENT_FUNDS',
+              data: { requiredCents: payable },
+            };
+          }
+          ledger = post(ledger, state.clock, 'Year-end tax payment', [
+            {
+              accountId: 'taxes',
+              direction: 'debit',
+              amountCents: payable,
+            },
+            { accountId: 'cash', direction: 'credit', amountCents: payable },
+          ]);
+        }
+        return {
+          state: {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+              taxPrepaidCents: 0,
+            },
+          },
+          code: 'OK',
+          data: {
+            taxableIncomeCents: taxableIncome({
+              incomeCents: income,
+              deductionsCents: deductions,
+              estimatedPaymentsCents: 0,
+            }),
+            taxDueCents: due,
+            prepaidCents: prepaid,
+            payableCents: payable,
+            refundCents: refund,
+          },
+        };
       },
     },
   },
@@ -182,21 +451,84 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             package: packageStatus,
             lineLimit,
             rollover,
+            termLoans: (state.finance?.termLoans ?? []).map((loan) => ({
+              id: loan.id,
+              balanceCents: loan.balanceCents,
+              annualInterestBps: loan.annualInterestBps,
+              dueYearIndex: loan.dueYearIndex,
+              dueDay: loan.dueDay,
+            })),
+            defaultedLoanId: state.finance?.defaultedLoanId ?? null,
           },
         };
       },
     },
   },
   {
-    order: 35,
+    order: 37,
     tool: {
       name: 'get_fsa_payment',
       domain: 'finance',
       action: 'get_fsa',
       phase: '*',
-      description: 'Return FSA payment.',
+      description:
+        'Return FSA payment. Calculator mode (baseAcres/rate/enrolled) or ARC/PLC mode (programId arc_plc + crop: uses the recorded election, base acres, APH yield, and the market-vs-reference shortfall).',
       invoke: (state, args) => {
         const input = asRecord(args);
+        if (
+          stringArg(input, 'programId') === 'arc_plc' ||
+          stringArg(input, 'program') === 'arc_plc'
+        ) {
+          const crop = stringArg(input, 'crop');
+          const electionEntry = (state.programsState?.applications ?? []).find(
+            (candidate) =>
+              candidate === `arc_plc:ARC:${crop}` ||
+              candidate === `arc_plc:PLC:${crop}`,
+          );
+          const baseAcres = state.programs.baseAcres[crop] ?? 0;
+          const aphYield = state.programs.aph[crop] ?? 0;
+          const referenceCents = ARC_PLC_REFERENCE_CENTS[crop] ?? 0;
+          const enrolled =
+            electionEntry !== undefined &&
+            state.clock.day <= ARC_PLC_DEADLINE_DAY;
+          if (!enrolled || referenceCents <= 0 || baseAcres <= 0) {
+            return {
+              state,
+              code: 'OK',
+              data: {
+                programId: 'arc_plc',
+                crop,
+                paymentCents: 0,
+                enrolled,
+              },
+            };
+          }
+          const spot =
+            marketPrice(
+              state.market ?? createMarketState(),
+              marketCrop(crop),
+            ) ?? 0;
+          // Provisional PLC-style deficiency: shortfall vs reference, paid on
+          // 85% of base acres times APH program yield.
+          const shortfall = Math.max(0, referenceCents - spot);
+          const paymentCents = Math.round(
+            shortfall * baseAcres * 0.85 * aphYield,
+          );
+          return {
+            state,
+            code: 'OK',
+            data: {
+              programId: 'arc_plc',
+              crop,
+              election: electionEntry?.split(':')[1],
+              baseAcres,
+              referenceCentsPerUnit: referenceCents,
+              spotCentsPerUnit: spot,
+              paymentCents,
+              enrolled,
+            },
+          };
+        }
         const payment = fsaPaymentCents(
           numberArg(input, 'baseAcres', 0),
           numberArg(input, 'paymentRateCentsPerAcre', 0),

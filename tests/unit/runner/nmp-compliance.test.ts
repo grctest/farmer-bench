@@ -94,13 +94,20 @@ describe('nutrient management plan compliance', () => {
         clock: clockAtTick(1_460),
       },
     };
+    // Tolling the clock to the year boundary may run Night systems (e.g. coop
+    // bedding); the filing itself must add no postings.
+    const nonBeddingPostings = () =>
+      session.run.state.ledger.postings.filter(
+        (posting) => !posting.memo.startsWith('Coop bedding'),
+      ).length;
+    const beforeSecondFiling = nonBeddingPostings();
     const nextCropYear = await invokeTool(session, 'file_report', {
       report_type: 'nmp',
       answers: { planned_nitrogen_rates_lb_ac: rates },
     });
     expect(nextCropYear.code).toBe('OK');
     expect(session.run.state.finance.cashCents).toBe(initialCash);
-    expect(session.run.state.ledger.postings).toHaveLength(initialPostingCount);
+    expect(nonBeddingPostings()).toBe(beforeSecondFiling);
     expect(
       session.run.state.m7?.compliance?.nutrientManagementPlans,
     ).toHaveLength(2);

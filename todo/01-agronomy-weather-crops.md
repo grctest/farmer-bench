@@ -69,6 +69,17 @@ treatment wiring, specialty-crop chains, and source-backed rates are still missi
 > installation and tick relief are live (`install_tile`, drainage state,
 > saturated-field reopening; registry now 99 tools with regenerated
 > references). Full suite: 636 green.
+>
+> **Progress update (2026-11-09, Batch 19, day-to-day-farming closure):** no
+> status moves. Thermal/pest/physical/management channels are now wired into the
+> live tick (heat/frost stress, 21-day spray-history pest quality, waterlogging;
+> `failed` stands with zero NAV and `CROP_FAILED` harvest blocking),
+> `spray_field` unblocked with inventory + `sprayer_applicator` cert gating, new
+> `irrigate_field`/`terminate_crop` tools, cover-mix plant/terminate with N
+> credit, pumpkin repriced per lb and plantable, seed-SKU shop with
+> inventory-consuming planting. Still open: per-crop curves and calibration,
+> scouting/thresholds/resistance, tillage/residue/erosion consequences,
+> forage/hay chain, irrigation equipment/energy gating.
 
 ## Tasks
 
@@ -125,23 +136,32 @@ treatment wiring, specialty-crop chains, and source-backed rates are still missi
 - **Ledger:** historical row claims **Partial**.
 - **Code:** bounded water, nitrogen, heat, frost, waterlogging and lodging helpers, plus live planting wiring (`crop-operations.ts`: `plantingFitness` from timing slopes with `corn_early` fallback, `seedQuality` from germination vs soil temperature; soil-class multiplier stays neutral pending calibration).
 - **Tests:** quality bounds and validator checks.
-- **Gap:** the active harvest path remains water-driven; production population, seed/trait and economics integration, calibration and golden crops are absent.
+- **Gap:** the active harvest path is now multi-channel (water, nutrient,
+  thermal, pest, physical, pollination); production population, seed/trait
+  choice beyond the single-SKU shop and germination, per-crop economics
+  integration, calibration and golden crops remain absent.
 - **Audit:** **Partial**
 
 ### M5-08 — weeds, pests and disease
 - **Acceptance:** untreated versus treated scenarios produce expected loss bands.
 - **Ledger:** no ledger claim under M5-08; related rows describe only the neutral yield path.
-- **Code:** generic pest pressure and efficacy helpers plus a stub realism catalog.
-- **Tests:** generic accumulator math only.
-- **Gap:** per-crop pressure, scouting noise, thresholds, resistance, seed-bank dynamics, treatment economics and bee hazards are absent.
+- **Code:** pest pressure/efficacy helpers plus a 21-day spray-history quality
+  term wired into the agronomy tick (unsprayed floor 0.55, sprayed 1.0).
+- **Tests:** accumulator math plus `holes-closure` spray end-to-end.
+- **Gap:** per-crop drivers, scouting noise, thresholds, resistance, seed-bank
+  dynamics, treatment economics and bee hazards are absent.
 - **Audit:** **Partial**
 
 ### M5-09 — operation effects
 - **Acceptance:** each operation changes only its claimed state; harvest loss follows moisture and timing.
 - **Ledger:** historical combined rows claim **Partial**.
-- **Code:** planting, harvest, fertilization, work-order effects, public field tools, `moistureCoupledHarvestLossPct`, now wired into the harvest work-order path (`crop-operations.ts` replaces neutral `(1, 1)` factors with moisture/safe-max/delay loss; null-moisture classes bypass).
-- **Tests:** crop-operation, fertilizer work-order and dispatcher creation tests; dispatcher harvest expectation reflects coupled loss (151.04 bu/ac at 24% moisture).
-- **Gap:** tillage, planting depth/date/population, spray timing/drift/wind and irrigation remain fixed, neutral or absent.
+- **Code:** planting, harvest, fertilization, spray (inventory-reserved, cert-gated),
+  irrigation (soil-water credit) and terminate/cover-termination work-order effects,
+  public field tools, `moistureCoupledHarvestLossPct` in the harvest path.
+- **Tests:** crop-operation, fertilizer/spray work-order and dispatcher creation tests; dispatcher harvest expectation reflects coupled loss (151.04 bu/ac at 24% moisture); `holes-closure` spray/irrigate/terminate coverage.
+- **Gap:** tillage, planting depth/date/population, spray timing/drift/wind and
+  operation consequences beyond the six effect kinds (till/weed/roll/mulch/bale/
+  haul complete with fuel/wear only) remain absent or neutral.
 - **Audit:** **Partial**
 
 ### M5-10 — harvest, drydown and drying
@@ -163,15 +183,16 @@ treatment wiring, specialty-crop chains, and source-backed rates are still missi
 ### M5-12 — cover crops and rotations
 - **Acceptance:** rotation metamorphic tests, especially soybean after different preceding crops.
 - **Ledger:** no ledger row.
-- **Code:** cover-mix nutrient shape and a termination credit helper/flag.
-- **Tests:** shape/flag-presence tests only.
-- **Gap:** termination/N-credit wiring, rotation disease/yield effects and the required metamorphic tests are absent.
+- **Code:** cover-mix plantable as a soil-service cover (terminate grants the
+  catalog N credit in kg/ha, no harvest lot) plus nutrient shape helpers.
+- **Tests:** shape/flag-presence tests plus `holes-closure` cover plant/terminate.
+- **Gap:** rotation disease/yield effects and the required metamorphic tests are absent.
 - **Audit:** **Partial**
 
 ### M5-13 — scripted crops-only driver
 - **Acceptance:** annual cycle, multi-year state preservation and deterministic annual results.
 - **Ledger:** historical rows claim **Partial**.
-- **Code:** seeded one-field corn/soybean rotation plus layer care, direct-versus-dispatcher parity, CLI scripted-run support.
+- **Code:** seeded one-field corn/soybean rotation plus layer care, direct-versus-dispatcher parity, CLI scripted-run support; driver now orders real seed SKUs in Evening and plants from inventory (provisional fallback preserved).
 - **Tests:** one-to-two-year rotation, rent/flock behavior and hash parity.
 - **Gap:** this is not a strictly crops-only or canonical `survivalist` driver; multi-field/crop calendars, broader sales and whole-farm acceptance remain open.
 - **Audit:** **Partial**
@@ -205,7 +226,9 @@ treatment wiring, specialty-crop chains, and source-backed rates are still missi
 - **Ledger:** historical row claims **Partial**.
 - **Code:** wind, drift, inversion, rainfast, temperature, rates, restricted-use, stage, plant-back, pollinator, buffer, PHI and REI checks.
 - **Tests:** constraint behavior and pollinator blocking tests exist.
-- **Gap:** crop-protection products and labels are stubbed; spray-field enforcement and drift-to-complaint wiring remain open.
+- **Gap:** crop-protection catalog now lists 4 SKUs and spray activation enforces
+  the `sprayer_applicator` cert (`NOT_CERTIFIED`); label-driven rate/PHI/REI
+  enforcement at spray time and drift-to-complaint wiring remain open.
 - **Audit:** **Partial**
 
 ### M5-18 — timing and weather-damage curves

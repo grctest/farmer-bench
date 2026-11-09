@@ -47,6 +47,9 @@ export type WorkOrderEffectData =
       readonly seedUnits: number;
       readonly seedUnit: string;
       readonly populationFactor: number;
+      readonly varietyId?: string;
+      readonly varietyYieldFactor?: number;
+      readonly varietyGddTarget?: number;
     }
   | {
       readonly kind: 'fertilize_soil';
@@ -60,7 +63,13 @@ export type WorkOrderEffectData =
       readonly rateLPerAcre: number;
     }
   | { readonly kind: 'irrigate_field'; readonly mm: number }
-  | { readonly kind: 'terminate_crop' };
+  | { readonly kind: 'terminate_crop' }
+  | {
+      readonly kind: 'haul_grain';
+      readonly lotId: string;
+      readonly bushels: number;
+      readonly dest: string;
+    };
 
 export interface WorkOrderState {
   readonly id: string;

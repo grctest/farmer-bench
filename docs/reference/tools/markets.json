@@ -72,19 +72,19 @@
     }
   },
   {
-    "name": "settle_elevator",
-    "description": "Settle an elevator ticket.",
+    "name": "sign_marketing_contract",
+    "description": "Sign an engine-priced crop contract: forward, deferred_pay, hta (price later at delivery or via price_hta), basis (needs basisCentsPerUnit over the delivery reference), or min_price (floor plus provisional fee).",
     "domain": "markets",
-    "action": "settle_elevator",
+    "action": "sign_contract",
     "phase": "M/A/E",
     "inputSchema": {
-      "title": "settle_elevatorInput",
-      "description": "Settle an elevator ticket.",
+      "title": "sign_marketing_contractInput",
+      "description": "Sign an engine-priced crop contract: forward, deferred_pay, hta (price later at delivery or via price_hta), basis (needs basisCentsPerUnit over the delivery reference), or min_price (floor plus provisional fee).",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
-      "title": "settle_elevatorOutput",
+      "title": "sign_marketing_contractOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -121,6 +121,42 @@
     },
     "outputSchema": {
       "title": "get_contractor_rateOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "price_hta",
+    "description": "Lock the delivery reference price on an open HTA contract. Unpriced HTAs settle at the delivery-day spot.",
+    "domain": "markets",
+    "action": "price_hta",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "price_htaInput",
+      "description": "Lock the delivery reference price on an open HTA contract. Unpriced HTAs settle at the delivery-day spot.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "price_htaOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -216,42 +252,6 @@
     }
   },
   {
-    "name": "sign_marketing_contract",
-    "description": "Sign an engine-priced crop contract with the selected buyer delivery slot.",
-    "domain": "markets",
-    "action": "sign_contract",
-    "phase": "M/A/E",
-    "inputSchema": {
-      "title": "sign_marketing_contractInput",
-      "description": "Sign an engine-priced crop contract with the selected buyer delivery slot.",
-      "type": "object",
-      "additionalProperties": true
-    },
-    "outputSchema": {
-      "title": "sign_marketing_contractOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
     "name": "sell_product",
     "description": "Sell livestock products at catalog prices; extracted honey can use a seasonal auction channel.",
     "domain": "markets",
@@ -289,13 +289,13 @@
   },
   {
     "name": "buy_futures",
-    "description": "Open a futures position.",
+    "description": "Open a futures hedge (default long; side=short locks today’s price for future delivery). Posts an 8% initial margin deposit; 4% maintenance with forced Night liquidation.",
     "domain": "markets",
     "action": "buy_futures",
     "phase": "M/A/E",
     "inputSchema": {
       "title": "buy_futuresInput",
-      "description": "Open a futures position.",
+      "description": "Open a futures hedge (default long; side=short locks today’s price for future delivery). Posts an 8% initial margin deposit; 4% maintenance with forced Night liquidation.",
       "type": "object",
       "additionalProperties": true
     },
@@ -325,13 +325,13 @@
   },
   {
     "name": "close_position",
-    "description": "Close a futures position.",
+    "description": "Close a futures position at the current quote, settling P&L and releasing margin.",
     "domain": "markets",
     "action": "close_position",
     "phase": "M/A/E",
     "inputSchema": {
       "title": "close_positionInput",
-      "description": "Close a futures position.",
+      "description": "Close a futures position at the current quote, settling P&L and releasing margin.",
       "type": "object",
       "additionalProperties": true
     },
@@ -361,13 +361,13 @@
   },
   {
     "name": "send_to_processing",
-    "description": "Send livestock to processing.",
+    "description": "Send livestock to processing. Books a carcass/cull receivable (weight-graded for fed species) collected in cash 14 days later.",
     "domain": "markets",
     "action": "process",
     "phase": "M/A/E",
     "inputSchema": {
       "title": "send_to_processingInput",
-      "description": "Send livestock to processing.",
+      "description": "Send livestock to processing. Books a carcass/cull receivable (weight-graded for fed species) collected in cash 14 days later.",
       "type": "object",
       "additionalProperties": true
     },

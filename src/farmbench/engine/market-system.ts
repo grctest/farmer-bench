@@ -1,14 +1,17 @@
 /** Advances market conditions and applies recurring market-side settlement effects. */
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
+import type { SimClock } from './clock.ts';
 import { phaseWindow } from './clock.ts';
 import { binSpoilage } from './commercial-helpers.ts';
 import { isEventActive } from './events.ts';
 import { deliverDueInputOrders } from './input-market.ts';
-import { post } from './ledger.ts';
+import { accountBalanceCents, post } from './ledger.ts';
 import { settleDueForwardContracts } from './marketing-contracts.ts';
 import {
   applyStorageShrink,
   createMarketState,
+  FUTURES_MAINTENANCE_MARGIN_RATE,
+  marketPrice,
   stepMarketPrices,
 } from './markets.ts';
 import { forceMajeureGranted } from './operational-rule-helpers.ts';
@@ -82,6 +85,8 @@ export function createMarketSystem(
       }
       next = settleDueForwardContracts(next, clock, grainHandling);
       if (clock.phase === 'night') {
+        next = settleDueProcessing(next, clock);
+        next = enforceFuturesMaintenance(next, clock);
         let shrinkageCents = 0;
         const inventory = next.inventory.map((lot) => {
           if (lot.storageStructureId === undefined || lot.unit !== 'bu') {
@@ -314,4 +319,156 @@ export function createMarketSystem(
       return deliverDueInputOrders(next);
     },
   };
+}
+
+/**
+ * Settles due livestock-processing receivables into cash. `send_to_processing`
+ * used to remove head and leave a dead-letter schedule entry with no payout;
+ * the receivable is now recognized at send and collected here.
+ */
+function settleDueProcessing(state: FarmState, clock: SimClock): FarmState {
+  const due = state.scheduled.filter(
+    (item) =>
+      item.kind === 'processing' &&
+      (item.dueYearIndex ?? 0) < clock.yearIndex &&
+      (item.dueYearIndex ?? 0) * 365 + (item.dueDay ?? 0) <=
+        clock.yearIndex * 365 + clock.day,
+  );
+  if (due.length === 0) {
+    // Same-year items become due by day as well.
+    const dueSameYear = state.scheduled.filter(
+      (item) =>
+        item.kind === 'processing' &&
+        (item.dueYearIndex ?? clock.yearIndex) === clock.yearIndex &&
+        (item.dueDay ?? 0) <= clock.day,
+    );
+    if (dueSameYear.length === 0) return state;
+    return settleProcessingItems(state, clock, dueSameYear);
+  }
+  return settleProcessingItems(state, clock, due);
+}
+
+function settleProcessingItems(
+  state: FarmState,
+  clock: SimClock,
+  due: FarmState['scheduled'],
+): FarmState {
+  let next = state;
+  for (const item of due) {
+    const amount = item.amountCents ?? 0;
+    if (amount > 0) {
+      const ledger = post(next.ledger, clock, `Processor payment: ${item.id}`, [
+        { accountId: 'cash', direction: 'debit', amountCents: amount },
+        {
+          accountId: 'receivables',
+          direction: 'credit',
+          amountCents: amount,
+        },
+      ]);
+      next = {
+        ...next,
+        ledger,
+        finance: {
+          ...next.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+      };
+    }
+    next = {
+      ...next,
+      scheduled: next.scheduled.filter((entry) => entry.id !== item.id),
+    };
+  }
+  return next;
+}
+
+/**
+ * Enforces futures maintenance margin at Night. Positions whose equity falls
+ * below 4% of notional are force-liquidated at the mark with a notice; the
+ * 8% initial deposit was taken at `buy_futures`.
+ */
+function enforceFuturesMaintenance(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const positions = state.market?.positions ?? [];
+  if (positions.length === 0) return state;
+  let next = state;
+  for (const position of positions) {
+    const mark =
+      marketPrice(next.market ?? createMarketState(), position.crop) ??
+      position.entryPriceCents;
+    const direction = position.side === 'long' ? 1 : -1;
+    const unrealized = Math.round(
+      (mark - position.entryPriceCents) * position.quantityBu * direction,
+    );
+    const notional = Math.round(mark * position.quantityBu);
+    const equity = position.marginCents + unrealized;
+    const floor = Math.round(notional * FUTURES_MAINTENANCE_MARGIN_RATE);
+    if (equity >= floor) continue;
+    // Forced liquidation: release margin, realize the loss, notify.
+    const loss = Math.max(0, position.marginCents + Math.min(0, unrealized));
+    const gain = Math.max(0, unrealized);
+    const cashBack = position.marginCents - loss + gain;
+    const entries = [
+      ...(cashBack > 0
+        ? [
+            {
+              accountId: 'cash',
+              direction: 'debit' as const,
+              amountCents: cashBack,
+            },
+          ]
+        : []),
+      {
+        accountId: 'margin',
+        direction: 'credit' as const,
+        amountCents: position.marginCents,
+      },
+    ];
+    if (unrealized < 0) {
+      entries.push({
+        accountId: 'marketing',
+        direction: 'debit' as const,
+        amountCents: -unrealized,
+      });
+    } else if (unrealized > 0) {
+      entries.push({
+        accountId: 'other_income',
+        direction: 'credit' as const,
+        amountCents: unrealized,
+      });
+    }
+    const ledger = post(
+      next.ledger,
+      clock,
+      `Futures liquidated: ${position.id}`,
+      entries,
+    );
+    next = {
+      ...next,
+      ledger,
+      finance: {
+        ...next.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      market: {
+        ...(next.market ?? createMarketState()),
+        positions: (next.market?.positions ?? []).filter(
+          (candidate) => candidate.id !== position.id,
+        ),
+      },
+      notices: [
+        ...next.notices,
+        {
+          id: `NOTICE-MARGIN-${position.id}`,
+          day: clock.day,
+          phase: clock.phase,
+          code: 'MARGIN_LIQUIDATION',
+          message: `Futures position ${position.id} liquidated below maintenance margin`,
+        },
+      ],
+    };
+  }
+  return next;
 }

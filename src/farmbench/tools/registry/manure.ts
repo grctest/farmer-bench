@@ -9,14 +9,20 @@ import type {
   FarmState,
   ManureApplicationRecord,
 } from '../../engine/state/types.ts';
+import { dailyWeather } from '../../engine/weather.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
   stringArgAny,
+  type ToolInvocationContext,
 } from '../registry-types.ts';
 
 /** Applies a positive amount of an existing herd's manure to a field. */
-function applyManure(state: FarmState, args: unknown) {
+function applyManure(
+  state: FarmState,
+  args: unknown,
+  context?: ToolInvocationContext,
+) {
   const input = asRecord(args);
   const fieldId = stringArgAny(input, 'fieldId', 'field_id');
   const fieldIndex = state.fields.findIndex((field) => field.id === fieldId);
@@ -116,9 +122,35 @@ function applyManure(state: FarmState, args: unknown) {
         reason:
           'manure application is blocked by the provisional December 21-April 1 winter restriction',
         restrictionBasis: 'unverified_user_supplied_packet',
-        frozenGroundAndSnowCoverChecks: 'not_modeled',
+        frozenGroundAndSnowCoverChecks: 'modeled',
       },
     };
+  }
+  if (field.soil.temperatureC <= 0) {
+    return {
+      state,
+      code: 'FROZEN_GROUND',
+      data: {
+        fieldId,
+        soilTempC: field.soil.temperatureC,
+        reason: 'frozen ground cannot receive manure (runoff risk)',
+      },
+    };
+  }
+  if (typeof context?.seed === 'string') {
+    const todayRainMm = dailyWeather(context.seed, state.clock.day).precipMm;
+    if (todayRainMm > 25) {
+      return {
+        state,
+        code: 'RUNOFF_RISK',
+        data: {
+          fieldId,
+          precipMm: todayRainMm,
+          reason:
+            'heavy rain today (>25 mm): surface application would run off',
+        },
+      };
+    }
   }
 
   const compliance = state.m7?.compliance;
@@ -175,7 +207,7 @@ function applyManure(state: FarmState, args: unknown) {
       remainingManureKg: Math.max(0, availableManureKg - manureKg),
       futureOrganicNitrogenRelease: 'not_modeled',
       laborMachineryAndSpreadingCost: 'not_modeled',
-      frozenGroundAndSnowCoverChecks: 'not_modeled',
+      frozenGroundAndSnowCoverChecks: 'modeled',
       evidenceStatus: 'provisional',
     },
   };
@@ -190,8 +222,8 @@ export const manureToolEntries: readonly OrderedToolDefinition[] = [
       action: 'apply_manure',
       phase: '*',
       description:
-        'Apply manure already accumulated by a supported herd, update field N/P/K, and retain a record. Requires herd_id, field_id, manure_kg, and application_method (immediate_incorporation, incorporated_within_1_to_4_days, or surface_broadcast). A provisional December 21-April 1 calendar restriction blocks applications; frozen/snow cover and waterway setbacks are not modeled. Profiles are provisional; application labor, machinery, and cost are not modeled.',
-      invoke: (state, args) => applyManure(state, args),
+        'Apply manure already accumulated by a supported herd, update field N/P/K, and retain a record. Requires herd_id, field_id, manure_kg, and application_method (immediate_incorporation, incorporated_within_1_to_4_days, or surface_broadcast). Blocked on frozen ground (soil ≤ 0 °C), heavy rain days (>25 mm), and the provisional December 21-April 1 calendar restriction. Profiles are provisional; application labor, machinery, and cost are not modeled.',
+      invoke: (state, args, context) => applyManure(state, args, context),
     },
   },
 ];

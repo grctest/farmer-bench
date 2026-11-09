@@ -1,7 +1,16 @@
 /** Simulates animal health, feeding, reproduction, and livestock product output. */
+// NOTE (audit 2026-11-09): believed-unused dead code, kept intentionally.
+// updateLivestockExtended/mortalityCheck are superseded stubs (the live tick
+// uses updateLivestock); milkPriceCents, auctionPriceCents,
+// contractQualityGrade, and processorDeliveryAccepted have no callers.
+import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { dailyMilkKg, mastitisSccUplift } from './dairy-operations.ts';
 import { isEventActive } from './events.ts';
 import { post } from './ledger.ts';
-import { BREEDING_WINDOWS } from './livestock-breeding.ts';
+import {
+  BREEDING_WINDOWS,
+  feedConversionGainKg,
+} from './livestock-breeding.ts';
 import type { HerdState } from './state/types.ts';
 import { dailyWeather } from './weather.ts';
 
@@ -232,13 +241,138 @@ export function createLivestockSystem(
         'drought',
         context.completedClock.ticks,
       );
+      const wildlife = isEventActive(
+        state.events,
+        'wildlife',
+        context.completedClock.ticks,
+      );
       const seed =
         typeof context.seed === 'string' ? context.seed : 'farmbench';
+      const night = context.completedClock.phase === 'night';
       let ledger = state.ledger;
+      // Coop bedding draw for litter species (provisional 0.5 kg/head/day).
+      // Lots are consumed farm-wide once per tick; a nightly shortfall costs
+      // health and raises a notice instead of blocking.
+      const BEDDING_KG_PER_HEAD_DAY = 0.5;
+      const beddingNeedKg = state.livestock
+        .filter(
+          (herd) => herd.speciesId === 'layer' || herd.speciesId === 'broiler',
+        )
+        .reduce(
+          (total, herd) =>
+            total + Math.ceil((herd.head * BEDDING_KG_PER_HEAD_DAY) / 4),
+          0,
+        );
+      let beddingShort = false;
+      let inventory = state.inventory;
+      if (beddingNeedKg > 0) {
+        let remaining = beddingNeedKg;
+        let valueTaken = 0;
+        inventory = state.inventory.map((lot) => {
+          if (
+            lot.productId !== 'straw-bedding' ||
+            remaining <= 1e-9 ||
+            lot.quantity <= 1e-9
+          ) {
+            return lot;
+          }
+          const take = Math.min(lot.quantity, remaining);
+          remaining -= take;
+          valueTaken +=
+            lot.quantity <= take + 1e-9
+              ? lot.valueCents
+              : Math.round((lot.valueCents * take) / lot.quantity);
+          return {
+            ...lot,
+            quantity: lot.quantity - take,
+            valueCents:
+              lot.valueCents -
+              (lot.quantity <= take + 1e-9
+                ? lot.valueCents
+                : Math.round((lot.valueCents * take) / lot.quantity)),
+          };
+        });
+        if (remaining > 1e-9) beddingShort = true;
+        if (valueTaken > 0) {
+          ledger = post(ledger, context.completedClock, 'Coop bedding', [
+            {
+              accountId: 'bedding',
+              direction: 'debit',
+              amountCents: valueTaken,
+            },
+            {
+              accountId: 'inventory',
+              direction: 'credit',
+              amountCents: valueTaken,
+            },
+          ]);
+        }
+      }
+      const notices = [...state.notices];
+      if (beddingShort && night) {
+        notices.push({
+          id: `NOTICE-BEDDING-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+          day: context.completedClock.day,
+          phase: context.completedClock.phase,
+          code: 'BEDDING_SHORT',
+          message: 'Coop bedding ran short; flock health is slipping',
+        });
+      }
+      const GROWTH_RATIO: Readonly<Record<string, number>> = {
+        feedlot: 7.0,
+        swine: 3.2,
+        broiler: 1.9,
+      };
+      const START_WEIGHT_KG: Readonly<Record<string, number>> = {
+        feedlot: 380,
+        swine: 60,
+        broiler: 0.05,
+      };
+      const CAP_WEIGHT_KG: Readonly<Record<string, number>> = {
+        feedlot: 650,
+        swine: 140,
+        broiler: 3.5,
+      };
       const livestock = state.livestock.map((herd) => {
         const animal = animalById.get(herd.speciesId);
         if (animal === undefined) {
           throw new TypeError(`unknown livestock species: ${herd.speciesId}`);
+        }
+        const gestation = advanceHerdGestation(
+          herd,
+          context.completedClock.phase,
+        );
+        const calved = gestation.head !== undefined;
+        // Dairy lactation clock resets at calving; mastitis incidence and SCC
+        // decay run at Night (provisional seeded rates).
+        let lactationDay = herd.lactationDay ?? 0;
+        let scc = herd.scc ?? 100;
+        let mastitis = herd.mastitis ?? 0;
+        if (herd.speciesId === 'dairy_cow') {
+          if (calved) {
+            lactationDay = 0;
+            mastitis = 0;
+            scc = 80;
+          } else if (night) {
+            lactationDay += 1;
+            scc = Math.max(80, Math.round(scc * (mastitis > 0 ? 1 : 0.75)));
+            const draw = uniform(
+              seed,
+              'livestock',
+              context.completedClock.day,
+              rngPhaseCoordinate(
+                context.completedClock.yearIndex,
+                context.completedClock.phase,
+                'health',
+                herd.id,
+              ),
+              0,
+            );
+            if (draw < 0.004) {
+              mastitis += 1;
+              scc = mastitisSccUplift(scc, 1);
+            }
+          }
         }
         // Heat/cold stress from the day's weather path (provisional bands).
         let thermalMortality = 0;
@@ -275,21 +409,72 @@ export function createLivestockSystem(
             waterLPerHead:
               (animal.daily_water_l_per_head / 4) * (drought ? 1.5 : 1),
             mortalityRate:
-              (context.completedClock.phase === 'night' ? 0.05 / 365 : 0) +
-              (context.completedClock.phase === 'night'
-                ? thermalMortality / 4
-                : 0),
-            productUnitsPerHead: animal.daily_product_units_per_head / 4,
+              (night ? 0.05 / 365 : 0) + (night ? thermalMortality / 4 : 0),
+            productUnitsPerHead:
+              herd.speciesId === 'dairy_cow'
+                ? (dailyMilkKg(
+                    {
+                      id: herd.id,
+                      daysInMilk: lactationDay,
+                      peakYieldKg: 27,
+                      somaticCellCount: scc,
+                      mastitisCases: mastitis,
+                    },
+                    2,
+                  ) *
+                    2.20462 *
+                    (herd.fedTMRUntilYear !== undefined &&
+                    (herd.fedTMRUntilYear > context.completedClock.yearIndex ||
+                      (herd.fedTMRUntilYear ===
+                        context.completedClock.yearIndex &&
+                        (herd.fedTMRUntilDay ?? 0) >=
+                          context.completedClock.day))
+                      ? 1.1
+                      : 1) *
+                    Math.max(0.4, 1 - 0.2 * mastitis) *
+                    (wildlife ? 0.9 : 1)) /
+                  4
+                : (animal.daily_product_units_per_head * (wildlife ? 0.9 : 1)) /
+                  4,
             manureKgPerHead: animal.daily_manure_kg_per_head / 4,
           },
         );
+        // Growth-species gain from today's consumed feed (provisional FCR).
+        const feedConsumedKg =
+          (herd.feedReserveKg ?? 0) - updated.feedReserveKg;
+        const ratio = GROWTH_RATIO[herd.speciesId];
+        const cap = CAP_WEIGHT_KG[herd.speciesId];
+        const gainKg =
+          ratio === undefined || herd.head <= 0
+            ? 0
+            : feedConversionGainKg(feedConsumedKg / herd.head, ratio);
+        const avgWeightKg =
+          ratio === undefined
+            ? herd.avgWeightKg
+            : Math.min(
+                cap ?? Number.POSITIVE_INFINITY,
+                (herd.avgWeightKg ?? START_WEIGHT_KG[herd.speciesId] ?? 0) +
+                  gainKg,
+              );
         const thermallyStressed =
-          thermalHealthPenalty > 0
+          thermalHealthPenalty > 0 ||
+          (beddingShort &&
+            (herd.speciesId === 'layer' || herd.speciesId === 'broiler') &&
+            night &&
+            updated.healthPct < 100)
             ? {
                 ...updated,
                 healthPct: Math.max(
                   0,
-                  updated.healthPct - thermalHealthPenalty,
+                  updated.healthPct -
+                    thermalHealthPenalty -
+                    (beddingShort &&
+                    (herd.speciesId === 'layer' ||
+                      herd.speciesId === 'broiler') &&
+                    night &&
+                    updated.healthPct < 100
+                      ? 0.25
+                      : 0),
                 ),
               }
             : updated;
@@ -318,12 +503,18 @@ export function createLivestockSystem(
         return {
           ...herd,
           ...thermallyStressed,
-          ...advanceHerdGestation(herd, context.completedClock.phase),
+          ...(avgWeightKg === undefined ? {} : { avgWeightKg }),
+          ...(herd.speciesId === 'dairy_cow'
+            ? { lactationDay, scc: Math.round(scc), mastitis }
+            : {}),
+          ...gestation,
         };
       });
       return {
         ...state,
         ledger,
+        inventory,
+        notices,
         livestock,
       };
     },

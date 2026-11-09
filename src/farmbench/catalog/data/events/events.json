@@ -8,7 +8,10 @@
       "annual_probability": 0.12,
       "duration_ticks": 28,
       "severity": "high",
-      "affected_systems": ["agronomy", "livestock"]
+      "affected_systems": [
+        "agronomy",
+        "livestock"
+      ]
     },
     {
       "id": "frost",
@@ -17,7 +20,9 @@
       "annual_probability": 0.18,
       "duration_ticks": 4,
       "severity": "medium",
-      "affected_systems": ["agronomy"]
+      "affected_systems": [
+        "agronomy"
+      ]
     },
     {
       "id": "breakdown",
@@ -26,7 +31,10 @@
       "annual_probability": 0.25,
       "duration_ticks": 1,
       "severity": "medium",
-      "affected_systems": ["machinery", "scheduler"]
+      "affected_systems": [
+        "machinery",
+        "scheduler"
+      ]
     },
     {
       "id": "price_spike",
@@ -35,8 +43,81 @@
       "annual_probability": 0.2,
       "duration_ticks": 1,
       "severity": "low",
-      "affected_systems": ["markets"]
+      "affected_systems": [
+        "markets"
+      ]
+    },
+    {
+      "id": "hail",
+      "name": "Hailstorm",
+      "trigger": "weather",
+      "annual_probability": 0.08,
+      "duration_ticks": 2,
+      "severity": "medium",
+      "affected_systems": [
+        "agronomy"
+      ]
+    },
+    {
+      "id": "flood",
+      "name": "Flash flood",
+      "trigger": "weather",
+      "annual_probability": 0.05,
+      "duration_ticks": 12,
+      "severity": "high",
+      "affected_systems": [
+        "agronomy",
+        "scheduler"
+      ]
+    },
+    {
+      "id": "fire",
+      "name": "Structure fire",
+      "trigger": "accident",
+      "annual_probability": 0.03,
+      "duration_ticks": 1,
+      "severity": "high",
+      "affected_systems": [
+        "structures",
+        "finance"
+      ]
+    },
+    {
+      "id": "theft",
+      "name": "Fuel and supply theft",
+      "trigger": "crime",
+      "annual_probability": 0.05,
+      "duration_ticks": 1,
+      "severity": "low",
+      "affected_systems": [
+        "finance"
+      ]
+    },
+    {
+      "id": "wildlife",
+      "name": "Wildlife pressure",
+      "trigger": "wildlife",
+      "annual_probability": 0.12,
+      "duration_ticks": 20,
+      "severity": "low",
+      "affected_systems": [
+        "livestock"
+      ]
+    },
+    {
+      "id": "pest_outbreak",
+      "name": "Pest outbreak",
+      "trigger": "pest",
+      "annual_probability": 0.1,
+      "duration_ticks": 40,
+      "severity": "medium",
+      "affected_systems": [
+        "agronomy"
+      ]
     }
   ],
-  "provenance": { "source": "estimate", "confidence": "low" }
+  "provenance": {
+    "source": "estimate",
+    "confidence": "low"
+  }
 }

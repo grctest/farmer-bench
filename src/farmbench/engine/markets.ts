@@ -19,9 +19,37 @@ export interface MarketState {
   readonly priceProfiles?: Readonly<Record<string, MarketPriceProfile>>;
   readonly lastClose?: MarketClose;
   readonly contracts?: readonly ForwardMarketingContract[];
+  readonly positions?: readonly FuturesPosition[];
 }
 
-export type ForwardMarketingContractType = 'forward' | 'deferred_pay';
+/**
+ * Exchange-style hedge position. Futures are the agent's pre-harvest price lock:
+ * a short locks today's price for future delivery, a long speculates on rises.
+ * Provisional margin model: 8% initial, 4% maintenance with forced liquidation.
+ */
+export interface FuturesPosition {
+  readonly id: string;
+  readonly crop: string;
+  readonly expiryDay: number;
+  readonly expiryYearIndex: number;
+  readonly quantityBu: number;
+  readonly side: 'long' | 'short';
+  readonly entryPriceCents: number;
+  readonly marginCents: number;
+}
+
+/** Initial margin as a share of position notional. Provisional (24 §10.2). */
+export const FUTURES_INITIAL_MARGIN_RATE = 0.08;
+
+/** Maintenance margin share; breaching it forces liquidation. Provisional. */
+export const FUTURES_MAINTENANCE_MARGIN_RATE = 0.04;
+
+export type ForwardMarketingContractType =
+  | 'forward'
+  | 'deferred_pay'
+  | 'hta'
+  | 'basis'
+  | 'min_price';
 export type ContractDeliverySlot = 'morning' | 'afternoon' | 'evening';
 export type ForwardMarketingContractStatus =
   | 'open'
@@ -50,6 +78,10 @@ export interface ForwardMarketingContract {
   readonly receivableCents?: number;
   readonly shortfallQuantity: number;
   readonly settlementCents: number | null;
+  /** Agreed basis (cents/unit over the delivery-day futures reference) for `basis` contracts. */
+  readonly basisCentsPerUnit?: number;
+  /** True once an HTA contract has been priced via `price_hta`. */
+  readonly htaPriced?: boolean;
 }
 
 const BASE_PRICES_CENTS: Readonly<Record<string, number>> = {

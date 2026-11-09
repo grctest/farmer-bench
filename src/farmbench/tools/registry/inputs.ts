@@ -38,7 +38,154 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
         if (supplier === undefined) {
           return { state, code: 'UNKNOWN_ID', data: { supplierId } };
         }
-        return placeInputOrder(state, product, supplier, quantity);
+        const deliveryDayValue =
+          input.deliveryDay ?? input.delivery_day ?? input.deliverDay;
+        return placeInputOrder(state, product, supplier, quantity, {
+          ...(typeof deliveryDayValue === 'number'
+            ? { deliveryDay: Math.trunc(deliveryDayValue) }
+            : {}),
+        });
+      },
+    },
+  },
+  {
+    order: 51.1,
+    tool: {
+      name: 'mix_tmr',
+      domain: 'inputs',
+      action: 'mix_tmr',
+      phase: 'M/A/E',
+      description:
+        'Mix a total mixed ration from grain + protein + mineral lots into tmr-ration (dairy top-dress: +10% milk for 7 days when fed).',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const components: { lotId: string; quantityKg: number }[] = [];
+        for (const [lotKey, qtyKey] of [
+          ['grainLotId', 'grainKg'],
+          ['proteinLotId', 'proteinKg'],
+          ['mineralLotId', 'mineralKg'],
+        ] as const) {
+          const lotId = stringArgAny(input, lotKey, lotKey.toLowerCase());
+          const qty = numberArg(
+            input,
+            qtyKey,
+            numberArg(input, qtyKey.toLowerCase(), 0),
+          );
+          if (lotId.length > 0 && qty > 0) {
+            components.push({ lotId, quantityKg: qty });
+          }
+        }
+        if (components.length < 2) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'mix_tmr needs at least grain and protein lots' },
+          };
+        }
+        const products = context?.catalog?.products.products ?? [];
+        let totalKg = 0;
+        let grainKg = 0;
+        let totalValueCents = 0;
+        for (const component of components) {
+          const lot = state.inventory.find(
+            (candidate) => candidate.id === component.lotId,
+          );
+          const product = products.find(
+            (candidate) => candidate.id === lot?.productId,
+          );
+          if (
+            lot === undefined ||
+            product === undefined ||
+            product.category !== 'feed' ||
+            lot.unit !== 'kg' ||
+            !Number.isSafeInteger(component.quantityKg) ||
+            component.quantityKg <= 0 ||
+            component.quantityKg > lot.quantity + 1e-9
+          ) {
+            return {
+              state,
+              code: 'INSUFFICIENT_INVENTORY',
+              data: { lotId: component.lotId },
+            };
+          }
+          totalKg += component.quantityKg;
+          if (
+            lot.productId === 'cattle-grain' ||
+            lot.productId === 'layer-ration'
+          ) {
+            grainKg += component.quantityKg;
+          }
+          totalValueCents +=
+            lot.quantity <= component.quantityKg + 1e-9
+              ? lot.valueCents
+              : Math.round(
+                  (lot.valueCents * component.quantityKg) / lot.quantity,
+                );
+        }
+        if (totalKg <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'mix quantities must be positive' },
+          };
+        }
+        const grainShare = grainKg / totalKg;
+        if (grainShare < 0.4 || grainShare > 0.85) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              grainShare,
+              reason: 'grain must be 40-85% of the mix by weight',
+            },
+          };
+        }
+        const takeByLot = new Map<string, number>();
+        for (const component of components) {
+          takeByLot.set(
+            component.lotId,
+            (takeByLot.get(component.lotId) ?? 0) + component.quantityKg,
+          );
+        }
+        const inventory = state.inventory
+          .map((lot) => {
+            const take = takeByLot.get(lot.id) ?? 0;
+            if (take <= 1e-9) return lot;
+            const valueTaken =
+              lot.quantity <= take + 1e-9
+                ? lot.valueCents
+                : Math.round((lot.valueCents * take) / lot.quantity);
+            return {
+              ...lot,
+              quantity: lot.quantity - take,
+              valueCents: lot.valueCents - valueTaken,
+            };
+          })
+          .filter((lot) => lot.quantity > 1e-9);
+        const lotId = `TMR-${state.clock.yearIndex}-${state.clock.day}-${state.ledger.postings.length + 1}`;
+        return {
+          state: {
+            ...state,
+            inventory: [
+              ...inventory,
+              {
+                id: lotId,
+                productId: 'tmr-ration',
+                quantity: Math.round(totalKg),
+                unit: 'kg',
+                valueCents: totalValueCents,
+              },
+            ],
+          },
+          code: 'OK',
+          data: {
+            lotId,
+            productId: 'tmr-ration',
+            quantityKg: Math.round(totalKg),
+            grainShare,
+            valueCents: totalValueCents,
+          },
+        };
       },
     },
   },

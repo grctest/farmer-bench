@@ -96,6 +96,15 @@ export interface CropStandInput {
   readonly yieldPotentialPerAcre: number;
   readonly yieldUnit: string;
   readonly valuation?: CropStandValuation;
+  /** Optional per-stand sensitivity weights (must sum to 1); defaults to uniform. */
+  readonly sensitivities?: readonly [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
 }
 
 export interface DailyQualityInputs {
@@ -154,7 +163,14 @@ export function createCropStand(input: CropStandInput): CropStand {
     },
     qualityAccumulator: null,
     qualityHistory: [],
-    sensitivities: [1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6],
+    sensitivities: input.sensitivities ?? [
+      1 / 6,
+      1 / 6,
+      1 / 6,
+      1 / 6,
+      1 / 6,
+      1 / 6,
+    ],
   };
 }
 

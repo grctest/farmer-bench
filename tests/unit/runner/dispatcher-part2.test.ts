@@ -210,6 +210,10 @@ describe('tool dispatcher', () => {
     expect(sold.code).toBe('OK');
     expect(sold.data).toEqual({
       priceCentsPerUnit: 725,
+      effectivePriceCentsPerUnit: 725,
+      grade: 'US No. 1',
+      mycotoxinRisk: 0,
+      mycotoxinSuspect: false,
       grossQuantity: 4,
       paidQuantity: 4,
       scaleShrinkQuantity: 0,
@@ -259,6 +263,10 @@ describe('tool dispatcher', () => {
     expect(sold.code).toBe('OK');
     expect(sold.data).toEqual({
       priceCentsPerUnit: 725,
+      effectivePriceCentsPerUnit: 725,
+      grade: 'US No. 1',
+      mycotoxinRisk: 0,
+      mycotoxinSuspect: false,
       grossQuantity: 4,
       paidQuantity: 3.73,
       scaleShrinkQuantity: 0.27,

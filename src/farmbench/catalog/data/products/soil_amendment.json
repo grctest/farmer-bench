@@ -6,12 +6,15 @@
       "id": "lime",
       "name": "Agricultural lime",
       "category": "soil_amendment",
-      "base_price": { "amount_cents": 3500, "unit": "t" },
+      "base_price": {
+        "amount_cents": 3500,
+        "unit": "t"
+      },
       "price_index": null,
-      "supplier_id": null,
+      "supplier_id": "coop_standard",
       "notes": "The source writes t; its intended ton conversion is unresolved.",
       "provenance": {
-        "source": "13 §3 additional operational anchors",
+        "source": "13 \u00a73 additional operational anchors",
         "confidence": "low"
       }
     }

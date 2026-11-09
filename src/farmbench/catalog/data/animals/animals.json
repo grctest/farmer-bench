@@ -148,7 +148,8 @@
       "units": "6-40",
       "housing": "freestall/parlor + bulk tank",
       "feed": [
-        "layer-ration"
+        "layer-ration",
+        "tmr-ration"
       ],
       "cycle": "283 d gestation, 305 d lactation, 60 d dry",
       "products": [

@@ -242,7 +242,7 @@ describe('tool dispatcher', () => {
       fieldId,
     });
 
-    expect(result.code).toBe('UNSUPPORTED');
+    expect(result.code).toBe('UNKNOWN_ID');
     expect(session.run.state.workOrders).toBe(initialWorkOrders);
   });
 

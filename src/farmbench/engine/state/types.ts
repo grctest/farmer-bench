@@ -78,6 +78,8 @@ export interface FieldState {
   readonly soilTests?: readonly SoilTestRecord[];
   readonly cropStand?: CropStand;
   readonly drainage?: FieldDrainage;
+  /** Surface residue carried after harvest (kg/ha); consumed by baling/mulch/till. Provisional. */
+  readonly residueKgHa?: number;
 }
 
 export interface HerdState {
@@ -97,6 +99,17 @@ export interface HerdState {
     readonly daysBred: number;
     readonly species: BreedingSpecies;
   };
+  /** Dairy lactation clock (days in milk); resets at calving. Provisional. */
+  lactationDay?: number;
+  /** Somatic cell count (cells/mL) for dairy; rises with mastitis, decays after treatment. Provisional. */
+  scc?: number;
+  /** Active mastitis cases in a dairy herd. Provisional. */
+  mastitis?: number;
+  /** Average live weight (kg/head) tracked for growth-species herds. Provisional. */
+  avgWeightKg?: number;
+  /** TMR top-dress window: milk bonus applies while clock is at or before this day. Provisional. */
+  fedTMRUntilDay?: number;
+  fedTMRUntilYear?: number;
 }
 
 export interface FinanceState {
@@ -105,6 +118,7 @@ export interface FinanceState {
   operatingLineCents: number;
   householdDrawCentsPerMonth: number;
   termLoans?: TermLoanState[];
+  taxPrepaidCents?: number;
   negativeCashDays?: number;
   insolventDays?: number;
   defaultedLoanId?: string;

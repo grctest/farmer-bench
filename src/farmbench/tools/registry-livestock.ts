@@ -1,20 +1,17 @@
 /** Implements the livestock action handlers exposed through the agent tool registry. */
 import {
-  isApiaryPlacement,
-  isColonyReservedForPollination,
-} from '../engine/bees.ts';
-import {
   accountBalanceCents,
   type LedgerEntry,
   post,
 } from '../engine/ledger.ts';
+import { sccDiscountFactor } from '../engine/livestock.ts';
 import type { BreedingSpecies } from '../engine/livestock-breeding.ts';
+import { BREEDING_WINDOWS } from '../engine/livestock-breeding.ts';
 import {
   checkLivestockSaleAllowed,
   recordTreatment,
 } from '../engine/livestock-health.ts';
 import type { FarmState } from '../engine/state/types.ts';
-import { harvestApiaryHoney } from './registry-apiary-harvest.ts';
 import { breedingSpeciesForHerd } from './registry-livestock-sales.ts';
 import {
   asRecord,
@@ -95,10 +92,23 @@ export function manageLivestock(
       valueCents: lot.valueCents - valueCents,
     };
     const livestock = [...state.livestock];
+    // TMR top-dress: feeding a mixed ration lifts dairy yield for 7 days.
+    const fedTMR =
+      herd.speciesId === 'dairy_cow' && lot.productId === 'tmr-ration';
+    const untilDay = state.clock.day + 7;
     livestock[index] = {
       ...herd,
       feedReserveKg: (herd.feedReserveKg ?? 0) + quantityKg,
       feedReserveValueCents: (herd.feedReserveValueCents ?? 0) + valueCents,
+      ...(fedTMR
+        ? {
+            fedTMRUntilDay: untilDay > 365 ? untilDay - 365 : untilDay,
+            fedTMRUntilYear:
+              untilDay > 365
+                ? state.clock.yearIndex + 1
+                : state.clock.yearIndex,
+          }
+        : {}),
     };
     const next = { ...state, inventory, livestock };
     return { state: next, code: 'OK', data: livestock[index] };
@@ -159,8 +169,48 @@ export function manageLivestock(
       product.id === 'eggs' && product.base_price.unit === 'dozen' ? 12 : 1;
     const inventoryUnit =
       unitsPerPriceUnit === 12 ? 'egg' : product.base_price.unit;
-    const valueCents = Math.round(
-      (product.base_price.amount_cents * stockUnits) / unitsPerPriceUnit,
+    // Milk quality: withdrawal-active or high-SCC milk is dumped, not stored.
+    // SCC discounts apply below the dump threshold (provisional tiers).
+    let sccApplied: number | undefined;
+    let sccDiscountFactorApplied = 1;
+    if (herd.speciesId === 'dairy_cow' && productId === 'milk') {
+      const eligibility = checkLivestockSaleAllowed(
+        herd.id,
+        herd.treatments ?? [],
+        state.clock.ticks,
+      );
+      if (!eligibility.allowed) {
+        return {
+          state,
+          code: 'WITHDRAWAL_BLOCKED',
+          data: {
+            herdId,
+            withdrawalTicksRemaining: eligibility.withdrawalTicksRemaining,
+            blockingTreatmentId: eligibility.blockingTreatmentId,
+          },
+        };
+      }
+      sccApplied = herd.scc ?? 100;
+      if (sccApplied > 400) {
+        return {
+          state,
+          code: 'SALE_BLOCKED',
+          data: {
+            herdId,
+            productId,
+            reason: 'SCC above 400: milk dumped, treat mastitis',
+            scc: sccApplied,
+          },
+        };
+      }
+      sccDiscountFactorApplied = sccDiscountFactor(sccApplied);
+    }
+    const valueCents = Math.max(
+      0,
+      Math.round(
+        ((product.base_price.amount_cents * stockUnits) / unitsPerPriceUnit) *
+          sccDiscountFactorApplied,
+      ),
     );
     if (!Number.isSafeInteger(valueCents) || valueCents <= 0) {
       return {
@@ -206,6 +256,9 @@ export function manageLivestock(
         quantity: stockUnits,
         unit: inventoryUnit,
         valueCents,
+        ...(sccApplied === undefined
+          ? {}
+          : { scc: sccApplied, sccDiscountFactor: sccDiscountFactorApplied }),
       },
     };
   }
@@ -303,6 +356,163 @@ export function manageLivestock(
     };
   }
 
+  if (action === 'pregnancy_check') {
+    // Palpation/ultrasound readout: flat $15 veterinary fee.
+    const FEE_CENTS = 1500;
+    if (state.finance.cashCents < FEE_CENTS) {
+      return {
+        state,
+        code: 'INSUFFICIENT_FUNDS',
+        data: { requiredCents: FEE_CENTS },
+      };
+    }
+    const breeding = herd.breeding;
+    const window =
+      breeding?.status === 'bred'
+        ? BREEDING_WINDOWS[breeding.species]
+        : undefined;
+    const ledger = post(
+      state.ledger,
+      state.clock,
+      `Pregnancy check: ${herd.id}`,
+      [
+        { accountId: 'veterinary', direction: 'debit', amountCents: FEE_CENTS },
+        { accountId: 'cash', direction: 'credit', amountCents: FEE_CENTS },
+      ],
+    );
+    return {
+      state: {
+        ...state,
+        ledger,
+        finance: {
+          ...state.finance,
+          cashCents: accountBalanceCents(state.ledger, 'cash'),
+        },
+      },
+      code: 'OK',
+      data: {
+        herdId,
+        bred: breeding?.status === 'bred',
+        daysBred: breeding?.status === 'bred' ? breeding.daysBred : 0,
+        ...(window === undefined
+          ? {}
+          : {
+              gestationDays: window.gestationDays,
+              dueInDays: window.gestationDays - (breeding?.daysBred ?? 0),
+            }),
+      },
+    };
+  }
+
+  if (action === 'assist_birth') {
+    // Attended delivery within the last week of gestation: immediate calving
+    // plus a $30 fee. Earlier attempts are refused (nothing to deliver).
+    const breeding = herd.breeding;
+    const window =
+      breeding?.status === 'bred'
+        ? BREEDING_WINDOWS[breeding.species]
+        : undefined;
+    if (
+      breeding?.status !== 'bred' ||
+      window === undefined ||
+      breeding.daysBred < window.gestationDays - 7
+    ) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          herdId,
+          reason: 'no birth is due within the assist window',
+          daysBred: breeding?.daysBred ?? 0,
+        },
+      };
+    }
+    const FEE_CENTS = 3000;
+    if (state.finance.cashCents < FEE_CENTS) {
+      return {
+        state,
+        code: 'INSUFFICIENT_FUNDS',
+        data: { requiredCents: FEE_CENTS },
+      };
+    }
+    const ledger = post(
+      state.ledger,
+      state.clock,
+      `Assisted birth: ${herd.id}`,
+      [
+        { accountId: 'veterinary', direction: 'debit', amountCents: FEE_CENTS },
+        { accountId: 'cash', direction: 'credit', amountCents: FEE_CENTS },
+      ],
+    );
+    const livestock = [...state.livestock];
+    livestock[index] = {
+      ...herd,
+      head: herd.head + 1,
+      breeding: {
+        status: 'open' as const,
+        daysBred: 0,
+        species: breeding.species,
+      },
+      ...(herd.speciesId === 'dairy_cow'
+        ? { lactationDay: 0, mastitis: 0, scc: 80 }
+        : {}),
+    };
+    return {
+      state: {
+        ...state,
+        ledger,
+        finance: {
+          ...state.finance,
+          cashCents: accountBalanceCents(state.ledger, 'cash'),
+        },
+        livestock,
+      },
+      code: 'OK',
+      data: { herdId, calved: true, feeCents: FEE_CENTS },
+    };
+  }
+
+  if (action === 'call_vet') {
+    // Farm visit: +10 health (capped at 100) for a flat $80 fee.
+    if ((herd.healthPct ?? 100) >= 100) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { herdId, reason: 'herd is already at full health' },
+      };
+    }
+    const FEE_CENTS = 8000;
+    if (state.finance.cashCents < FEE_CENTS) {
+      return {
+        state,
+        code: 'INSUFFICIENT_FUNDS',
+        data: { requiredCents: FEE_CENTS },
+      };
+    }
+    const ledger = post(state.ledger, state.clock, `Vet visit: ${herd.id}`, [
+      { accountId: 'veterinary', direction: 'debit', amountCents: FEE_CENTS },
+      { accountId: 'cash', direction: 'credit', amountCents: FEE_CENTS },
+    ]);
+    const livestock = [...state.livestock];
+    livestock[index] = {
+      ...herd,
+      healthPct: Math.min(100, (herd.healthPct ?? 0) + 10),
+    };
+    return {
+      state: {
+        ...state,
+        ledger,
+        finance: {
+          ...state.finance,
+          cashCents: accountBalanceCents(state.ledger, 'cash'),
+        },
+        livestock,
+      },
+      code: 'OK',
+      data: { herdId, feeCents: FEE_CENTS },
+    };
+  }
+
   if (action === 'treat') {
     const product = stringArg(input, 'product');
     const withdrawalTicks = numberArg(input, 'withdrawalTicks', -1);
@@ -319,14 +529,23 @@ export function manageLivestock(
       withdrawalTicks,
     );
     const livestock = [...state.livestock];
+    // Mastitis treatment clears active cases (withdrawal still applies).
+    const clearsMastitis =
+      /mastitis/i.test(product) && (herd.mastitis ?? 0) > 0;
     livestock[index] = {
       ...herd,
       treatments: [...(herd.treatments ?? []), record],
+      ...(clearsMastitis ? { mastitis: 0 } : {}),
     };
     return {
       state: { ...state, livestock },
       code: 'OK',
-      data: { herdId, treatmentId: record.id, withdrawalTicks },
+      data: {
+        herdId,
+        treatmentId: record.id,
+        withdrawalTicks,
+        ...(clearsMastitis ? { mastitisCleared: true } : {}),
+      },
     };
   }
 
@@ -415,802 +634,10 @@ export function manageLivestock(
   return { state, code: 'VALIDATION_ERROR', data: { action } };
 }
 
+export { manageBees } from './registry-livestock-bees.ts';
 export {
   breedingSpeciesForHerd,
   buyLivestock,
   HERD_CAPACITY_CAPS,
   sellLivestockProduct,
 } from './registry-livestock-sales.ts';
-
-/** Applies the requested changes to bees and reports the resulting state. */
-export function manageBees(
-  state: FarmState,
-  args: unknown,
-  context?: ToolInvocationContext,
-): ToolInvocationResult {
-  const input = asRecord(args);
-  const action = stringArg(input, 'action') || 'inspect';
-  if (action === 'inspect') {
-    return { state, code: 'OK', data: state.apiary };
-  }
-  if (action === 'place') {
-    const colonyId = stringArg(input, 'colonyId');
-    const site = stringArg(input, 'site');
-    const colonyIndex = state.apiary.findIndex(
-      (entry) => entry.colony.id === colonyId,
-    );
-    const colony = state.apiary[colonyIndex];
-    if (colony === undefined) {
-      return { state, code: 'UNKNOWN_ID', data: { colonyId } };
-    }
-    if (colony.placementConfigured === true) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { colonyId, reason: 'colony placement is already configured' },
-      };
-    }
-    if (!isApiaryPlacement(site)) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: {
-          site,
-          allowedSites: ['yard', 'near_bloom', 'spray_adjacent'],
-        },
-      };
-    }
-    const placementFactor =
-      site === 'near_bloom'
-        ? context?.catalog?.apiary.colony.near_bloom_placement_factor
-        : 1;
-    if (placementFactor === undefined) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { reason: 'apiary placement catalog is unavailable' },
-      };
-    }
-    const apiary = [...state.apiary];
-    apiary[colonyIndex] = {
-      ...colony,
-      placement: site,
-      placementFactor,
-      placementConfigured: true,
-    };
-    return {
-      state: { ...state, apiary },
-      code: 'OK',
-      data: { colonyId, site, placementFactor },
-    };
-  }
-  if (action === 'feed') {
-    const colonyId = stringArg(input, 'colonyId');
-    const inventoryLotId = stringArg(input, 'inventoryLotId');
-    const quantityKg = numberArg(input, 'quantityKg', 0);
-    const colonyIndex = state.apiary.findIndex(
-      (entry) => entry.colony.id === colonyId,
-    );
-    const lotIndex = state.inventory.findIndex(
-      (lot) => lot.id === inventoryLotId,
-    );
-    const colony = state.apiary[colonyIndex];
-    const lot = state.inventory[lotIndex];
-    const syrup = context?.catalog?.products.products.find(
-      (candidate) => candidate.id === 'sugar-syrup',
-    );
-    if (
-      syrup === undefined ||
-      syrup.category !== 'bee_supply' ||
-      syrup.base_price.unit !== 'kg'
-    ) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { reason: 'sugar syrup product catalog is unavailable' },
-      };
-    }
-    if (colony === undefined) {
-      return { state, code: 'UNKNOWN_ID', data: { colonyId } };
-    }
-    if (colony.colony.population <= 0) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { colonyId, reason: 'cannot feed an inactive colony' },
-      };
-    }
-    if (
-      lot === undefined ||
-      lot.productId !== syrup.id ||
-      lot.unit !== syrup.base_price.unit
-    ) {
-      return {
-        state,
-        code: 'INSUFFICIENT_INVENTORY',
-        data: { inventoryLotId, productId: syrup.id },
-      };
-    }
-    if (
-      !Number.isSafeInteger(quantityKg) ||
-      quantityKg <= 0 ||
-      quantityKg > lot.quantity
-    ) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { quantityKg, availableKg: lot.quantity },
-      };
-    }
-    const valueCents =
-      quantityKg === lot.quantity
-        ? lot.valueCents
-        : Math.round((lot.valueCents * quantityKg) / lot.quantity);
-    if (!Number.isSafeInteger(valueCents) || valueCents <= 0) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { quantityKg, valueCents },
-      };
-    }
-    const inventory = [...state.inventory];
-    inventory[lotIndex] = {
-      ...lot,
-      quantity: lot.quantity - quantityKg,
-      valueCents: lot.valueCents - valueCents,
-    };
-    const apiary = [...state.apiary];
-    apiary[colonyIndex] = {
-      ...colony,
-      syrupReserveKg: (colony.syrupReserveKg ?? 0) + quantityKg,
-      syrupReserveValueCents: (colony.syrupReserveValueCents ?? 0) + valueCents,
-      valueCents: colony.valueCents + valueCents,
-    };
-    const ledger = post(
-      state.ledger,
-      state.clock,
-      `Feed colony ${colonyId} sugar syrup`,
-      [
-        { accountId: 'apiary', direction: 'debit', amountCents: valueCents },
-        {
-          accountId: 'inventory',
-          direction: 'credit',
-          amountCents: valueCents,
-        },
-      ],
-    );
-    return {
-      state: { ...state, apiary, inventory, ledger },
-      code: 'OK',
-      data: {
-        colonyId,
-        inventoryLotId,
-        quantityKg,
-        syrupReserveKg: apiary[colonyIndex]?.syrupReserveKg,
-        valueCents,
-      },
-    };
-  }
-  if (action === 'water') {
-    const colonyId = stringArg(input, 'colonyId');
-    const quantityL = numberArg(input, 'quantityL', 0);
-    const colonyIndex = state.apiary.findIndex(
-      (entry) => entry.colony.id === colonyId,
-    );
-    const colony = state.apiary[colonyIndex];
-    if (colony === undefined) {
-      return { state, code: 'UNKNOWN_ID', data: { colonyId } };
-    }
-    if (colony.colony.population <= 0) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { colonyId, reason: 'cannot water an inactive colony' },
-      };
-    }
-    const newWater = Math.min(300, (colony.colony.waterL ?? 0) + quantityL);
-    colony.colony.waterL = newWater;
-    return {
-      state,
-      code: 'OK',
-      data: { colonyId, newWaterL: newWater },
-    };
-  }
-  if (action === 'treat') {
-    const colonyId = stringArg(input, 'colonyId');
-    const inventoryLotId = stringArg(input, 'inventoryLotId');
-    const force = input.force === true;
-    const colonyIndex = state.apiary.findIndex(
-      (entry) => entry.colony.id === colonyId,
-    );
-    const apiaryEntry = state.apiary[colonyIndex];
-    if (apiaryEntry === undefined) {
-      return { state, code: 'UNKNOWN_ID', data: { colonyId } };
-    }
-    if (apiaryEntry.colony.population <= 0) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { colonyId, reason: 'cannot treat an inactive colony' },
-      };
-    }
-    if (
-      apiaryEntry.miteTreatment !== undefined ||
-      (apiaryEntry.honeyWithdrawalUntilTick ?? 0) > state.clock.ticks
-    ) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { colonyId, reason: 'treatment or withdrawal is already active' },
-      };
-    }
-    if (apiaryEntry.colony.honeyKg > 0 && !force) {
-      return {
-        state,
-        code: 'LABEL_VIOLATION',
-        data: {
-          colonyId,
-          honeyKg: apiaryEntry.colony.honeyKg,
-          withdrawalDays:
-            (context?.catalog?.apiary.colony.mite_treatment_days ?? 0) +
-            (context?.catalog?.apiary.colony
-              .mite_post_treatment_withdrawal_days ?? 0),
-          reason: 'remove or harvest honey supers before treatment',
-        },
-      };
-    }
-    const rules = context?.catalog?.apiary.colony;
-    const product = context?.catalog?.products.products.find(
-      (candidate) => candidate.id === 'mite-treatment',
-    );
-    if (
-      rules === undefined ||
-      product === undefined ||
-      product.category !== 'bee_supply' ||
-      product.base_price.unit !== 'colony-treatment'
-    ) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { reason: 'mite treatment catalog is unavailable' },
-      };
-    }
-    const lotIndex = state.inventory.findIndex(
-      (lot) => lot.id === inventoryLotId,
-    );
-    const lot = state.inventory[lotIndex];
-    if (
-      lot === undefined ||
-      lot.productId !== product.id ||
-      lot.unit !== product.base_price.unit
-    ) {
-      return {
-        state,
-        code: 'INSUFFICIENT_INVENTORY',
-        data: { inventoryLotId, productId: product.id },
-      };
-    }
-    if (!Number.isSafeInteger(lot.quantity) || lot.quantity < 1) {
-      return {
-        state,
-        code: 'INSUFFICIENT_INVENTORY',
-        data: { inventoryLotId, availableDoses: lot.quantity },
-      };
-    }
-    const treatmentCostCents =
-      lot.quantity === 1
-        ? lot.valueCents
-        : Math.round(lot.valueCents / lot.quantity);
-    if (
-      !Number.isSafeInteger(treatmentCostCents) ||
-      treatmentCostCents <= 0 ||
-      treatmentCostCents > lot.valueCents
-    ) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { inventoryLotId, treatmentCostCents },
-      };
-    }
-    const treatmentDays = rules.mite_treatment_days;
-    const withdrawalTicks =
-      (treatmentDays + rules.mite_post_treatment_withdrawal_days) * 4;
-    const honeyWithdrawalUntilTick = state.clock.ticks + withdrawalTicks;
-    if (!Number.isSafeInteger(honeyWithdrawalUntilTick)) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { reason: 'treatment withdrawal exceeds the simulation clock' },
-      };
-    }
-    const inventory = [...state.inventory];
-    inventory[lotIndex] = {
-      ...lot,
-      quantity: lot.quantity - 1,
-      valueCents: lot.valueCents - treatmentCostCents,
-    };
-    const apiary = [...state.apiary];
-    apiary[colonyIndex] = {
-      ...apiaryEntry,
-      colony: {
-        ...apiaryEntry.colony,
-        honeyKg: force ? 0 : apiaryEntry.colony.honeyKg,
-        chemicalResidueViolation:
-          apiaryEntry.colony.chemicalResidueViolation === true ||
-          (force && apiaryEntry.colony.honeyKg > 0),
-      },
-      miteTreatment: {
-        startedAtTick: state.clock.ticks,
-        startingMiteLevel: apiaryEntry.colony.miteLevel,
-        accumulatedMiteGrowth: 0,
-        immediateKnockdownApplied: false,
-      },
-      honeyWithdrawalUntilTick,
-    };
-    const ledger = post(
-      state.ledger,
-      state.clock,
-      `Treat bee colony ${colonyId}`,
-      [
-        {
-          accountId: 'chemical',
-          direction: 'debit',
-          amountCents: treatmentCostCents,
-        },
-        {
-          accountId: 'inventory',
-          direction: 'credit',
-          amountCents: treatmentCostCents,
-        },
-      ],
-    );
-    return {
-      state: { ...state, apiary, inventory, ledger },
-      code: 'OK',
-      data: {
-        colonyId,
-        treatmentCostCents,
-        treatmentDays,
-        withdrawalDays:
-          treatmentDays + rules.mite_post_treatment_withdrawal_days,
-        miteLevel: apiaryEntry.colony.miteLevel,
-        discardedHoneyKg: force ? apiaryEntry.colony.honeyKg : 0,
-        chemicalResidueViolation:
-          apiary[colonyIndex]?.colony.chemicalResidueViolation === true,
-      },
-    };
-  }
-  if (action === 'requeen') {
-    const colonyId = stringArg(input, 'colonyId');
-    const inventoryLotId = stringArg(input, 'inventoryLotId');
-    const colonyIndex = state.apiary.findIndex(
-      (entry) => entry.colony.id === colonyId,
-    );
-    const apiaryEntry = state.apiary[colonyIndex];
-    if (apiaryEntry === undefined) {
-      return { state, code: 'UNKNOWN_ID', data: { colonyId } };
-    }
-    if (
-      apiaryEntry.colony.population <= 0 ||
-      apiaryEntry.queenStatus !== 'queenless'
-    ) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: {
-          colonyId,
-          queenStatus: apiaryEntry.queenStatus ?? 'queenright',
-          reason: 'only an active queenless colony can be requeened',
-        },
-      };
-    }
-    const rules = context?.catalog?.apiary.colony;
-    const product = context?.catalog?.products.products.find(
-      (candidate) => candidate.id === 'requeening',
-    );
-    if (
-      rules === undefined ||
-      product === undefined ||
-      product.category !== 'bee_supply' ||
-      product.base_price.unit !== 'colony'
-    ) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { reason: 'requeening catalog is unavailable' },
-      };
-    }
-    const lotIndex = state.inventory.findIndex(
-      (lot) => lot.id === inventoryLotId,
-    );
-    const lot = state.inventory[lotIndex];
-    if (
-      lot === undefined ||
-      lot.productId !== product.id ||
-      lot.unit !== product.base_price.unit
-    ) {
-      return {
-        state,
-        code: 'INSUFFICIENT_INVENTORY',
-        data: { inventoryLotId, productId: product.id },
-      };
-    }
-    if (!Number.isSafeInteger(lot.quantity) || lot.quantity < 1) {
-      return {
-        state,
-        code: 'INSUFFICIENT_INVENTORY',
-        data: { inventoryLotId, availableQueens: lot.quantity },
-      };
-    }
-    const requeeningCostCents =
-      lot.quantity === 1
-        ? lot.valueCents
-        : Math.round(lot.valueCents / lot.quantity);
-    if (
-      !Number.isSafeInteger(requeeningCostCents) ||
-      requeeningCostCents <= 0 ||
-      requeeningCostCents > lot.valueCents
-    ) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { inventoryLotId, requeeningCostCents },
-      };
-    }
-    const requeenUntilTick =
-      state.clock.ticks + rules.requeening_recovery_days * 4;
-    if (!Number.isSafeInteger(requeenUntilTick)) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { reason: 'requeening recovery exceeds the simulation clock' },
-      };
-    }
-    const inventory = [...state.inventory];
-    inventory[lotIndex] = {
-      ...lot,
-      quantity: lot.quantity - 1,
-      valueCents: lot.valueCents - requeeningCostCents,
-    };
-    const apiary = [...state.apiary];
-    apiary[colonyIndex] = {
-      ...apiaryEntry,
-      queenStatus: 'recovering',
-      requeenUntilTick,
-      queenPopulationRecoveryCap: rules.starting_population,
-    };
-    const ledger = post(
-      state.ledger,
-      state.clock,
-      `Requeen bee colony ${colonyId}`,
-      [
-        {
-          accountId: 'veterinary',
-          direction: 'debit',
-          amountCents: requeeningCostCents,
-        },
-        {
-          accountId: 'inventory',
-          direction: 'credit',
-          amountCents: requeeningCostCents,
-        },
-      ],
-    );
-    return {
-      state: { ...state, apiary, inventory, ledger },
-      code: 'OK',
-      data: {
-        colonyId,
-        requeeningCostCents,
-        recoveryDays: rules.requeening_recovery_days,
-        queenStatus: 'recovering',
-        requeenUntilTick,
-      },
-    };
-  }
-  if (action === 'split') {
-    const colonyId = stringArg(input, 'colonyId');
-    const inventoryLotId = stringArg(input, 'inventoryLotId');
-    const colonyIndex = state.apiary.findIndex(
-      (entry) => entry.colony.id === colonyId,
-    );
-    const source = state.apiary[colonyIndex];
-    if (source === undefined) {
-      return { state, code: 'UNKNOWN_ID', data: { colonyId } };
-    }
-    if (isColonyReservedForPollination(state.apiaryContracts, colonyId)) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: {
-          colonyId,
-          reason: 'colony is reserved for an accepted pollination contract',
-        },
-      };
-    }
-    if (
-      source.colony.population < 1 ||
-      (source.queenStatus ?? 'queenright') !== 'queenright'
-    ) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: {
-          colonyId,
-          queenStatus: source.queenStatus ?? 'queenright',
-          reason: 'only an active queenright colony can be split',
-        },
-      };
-    }
-    const rules = context?.catalog?.apiary.colony;
-    const product = context?.catalog?.products.products.find(
-      (candidate) => candidate.id === 'colony-split',
-    );
-    if (
-      rules === undefined ||
-      product === undefined ||
-      product.category !== 'bee_supply' ||
-      product.base_price.unit !== 'colony'
-    ) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { reason: 'colony-split catalog is unavailable' },
-      };
-    }
-    if (source.colony.population < rules.starting_population) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: {
-          colonyId,
-          population: source.colony.population,
-          minimumPopulation: rules.starting_population,
-          reason: 'parent colony is below minimum split strength',
-        },
-      };
-    }
-    if (state.apiary.length >= rules.max_colonies) {
-      return {
-        state,
-        code: 'CAPACITY_EXCEEDED',
-        data: { maxColonies: rules.max_colonies },
-      };
-    }
-    if (
-      source.miteTreatment !== undefined ||
-      (source.honeyWithdrawalUntilTick ?? 0) > state.clock.ticks
-    ) {
-      return {
-        state,
-        code: 'LABEL_VIOLATION',
-        data: {
-          colonyId,
-          reason: 'cannot split a colony during mite treatment or withdrawal',
-        },
-      };
-    }
-    const lotIndex = state.inventory.findIndex(
-      (lot) => lot.id === inventoryLotId,
-    );
-    const lot = state.inventory[lotIndex];
-    if (
-      lot === undefined ||
-      lot.productId !== product.id ||
-      lot.unit !== product.base_price.unit
-    ) {
-      return {
-        state,
-        code: 'INSUFFICIENT_INVENTORY',
-        data: { inventoryLotId, productId: product.id },
-      };
-    }
-    if (!Number.isSafeInteger(lot.quantity) || lot.quantity < 1) {
-      return {
-        state,
-        code: 'INSUFFICIENT_INVENTORY',
-        data: { inventoryLotId, availableSplits: lot.quantity },
-      };
-    }
-    const splitCostCents =
-      lot.quantity === 1
-        ? lot.valueCents
-        : Math.round(lot.valueCents / lot.quantity);
-    if (
-      !Number.isSafeInteger(splitCostCents) ||
-      splitCostCents <= 0 ||
-      splitCostCents > lot.valueCents
-    ) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { inventoryLotId, splitCostCents },
-      };
-    }
-    const daughterId = `B-${String(state.apiary.length + 1).padStart(3, '0')}`;
-    if (state.apiary.some((entry) => entry.colony.id === daughterId)) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: {
-          daughterId,
-          reason: 'next colony identifier is already in use',
-        },
-      };
-    }
-    const daughterPopulation = Math.floor(source.colony.population / 2);
-    const parentPopulation = source.colony.population - daughterPopulation;
-    if (daughterPopulation <= 0 || parentPopulation <= 0) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: {
-          colonyId,
-          population: source.colony.population,
-          reason: 'colony split must leave both colonies with workers',
-        },
-      };
-    }
-    const daughterHoneyKg = source.colony.honeyKg / 2;
-    const parentHoneyKg = source.colony.honeyKg - daughterHoneyKg;
-    const daughterSyrupReserveKg = (source.syrupReserveKg ?? 0) / 2;
-    const parentSyrupReserveKg =
-      (source.syrupReserveKg ?? 0) - daughterSyrupReserveKg;
-    const daughterSyrupReserveValueCents = Math.floor(
-      (source.syrupReserveValueCents ?? 0) / 2,
-    );
-    const parentSyrupReserveValueCents =
-      (source.syrupReserveValueCents ?? 0) - daughterSyrupReserveValueCents;
-    const daughterWinterFeedDeficitKg = (source.winterFeedDeficitKg ?? 0) / 2;
-    const parentWinterFeedDeficitKg =
-      (source.winterFeedDeficitKg ?? 0) - daughterWinterFeedDeficitKg;
-    const daughterValueCents = Math.floor(
-      (source.valueCents * daughterPopulation) / source.colony.population,
-    );
-    const parentValueCents = source.valueCents - daughterValueCents;
-    const inventory = [...state.inventory];
-    inventory[lotIndex] = {
-      ...lot,
-      quantity: lot.quantity - 1,
-      valueCents: lot.valueCents - splitCostCents,
-    };
-    const apiary = [...state.apiary];
-    apiary[colonyIndex] = {
-      ...source,
-      colony: {
-        ...source.colony,
-        population: parentPopulation,
-        honeyKg: parentHoneyKg,
-      },
-      syrupReserveKg: parentSyrupReserveKg,
-      syrupReserveValueCents: parentSyrupReserveValueCents,
-      winterFeedDeficitKg: parentWinterFeedDeficitKg,
-      valueCents: parentValueCents,
-    };
-    apiary.push({
-      colony: {
-        ...source.colony,
-        id: daughterId,
-        population: daughterPopulation,
-        honeyKg: daughterHoneyKg,
-      },
-      placement: source.placement ?? 'yard',
-      placementFactor: source.placementFactor ?? 1,
-      placementConfigured: source.placementConfigured ?? false,
-      ...(source.lastDriftExposureOrdinal === undefined
-        ? {}
-        : { lastDriftExposureOrdinal: source.lastDriftExposureOrdinal }),
-      queenStatus: 'queenless',
-      syrupReserveKg: daughterSyrupReserveKg,
-      syrupReserveValueCents: daughterSyrupReserveValueCents,
-      winterFeedDeficitKg: daughterWinterFeedDeficitKg,
-      valueCents: daughterValueCents,
-    });
-    const ledger = post(
-      state.ledger,
-      state.clock,
-      `Split bee colony ${colonyId} into ${daughterId}`,
-      [
-        {
-          accountId: 'veterinary',
-          direction: 'debit',
-          amountCents: splitCostCents,
-        },
-        {
-          accountId: 'inventory',
-          direction: 'credit',
-          amountCents: splitCostCents,
-        },
-      ],
-    );
-    return {
-      state: { ...state, apiary, inventory, ledger },
-      code: 'OK',
-      data: {
-        parentColonyId: colonyId,
-        daughterColonyId: daughterId,
-        parentPopulation,
-        daughterPopulation,
-        daughterHoneyKg,
-        splitCostCents,
-        daughterQueenStatus: 'queenless',
-      },
-    };
-  }
-  if (action === 'harvest') return harvestApiaryHoney(state, context);
-  if (action !== 'establish') {
-    return { state, code: 'VALIDATION_ERROR', data: { action } };
-  }
-
-  const rules = context?.catalog?.apiary.colony;
-  if (rules === undefined) {
-    return {
-      state,
-      code: 'VALIDATION_ERROR',
-      data: { reason: 'apiary catalog is unavailable' },
-    };
-  }
-  if (state.apiary.length >= rules.max_colonies) {
-    return {
-      state,
-      code: 'CAPACITY_EXCEEDED',
-      data: { maxColonies: rules.max_colonies },
-    };
-  }
-  if (state.finance.cashCents < rules.hive_value_cents) {
-    return {
-      state,
-      code: 'INSUFFICIENT_FUNDS',
-      data: { requiredCents: rules.hive_value_cents },
-    };
-  }
-
-  const colonyId = `B-${String(state.apiary.length + 1).padStart(3, '0')}`;
-  const colony = {
-    id: colonyId,
-    healthPct: rules.starting_health_pct,
-    population: rules.starting_population,
-    honeyKg: 0,
-    miteLevel: rules.starting_mite_level,
-  };
-  const apiary = {
-    colony,
-    queenStatus: 'queenright' as const,
-    placement: 'yard' as const,
-    placementFactor: 1,
-    placementConfigured: false,
-    valueCents: Math.round(
-      rules.hive_value_cents * (rules.starting_health_pct / 100),
-    ),
-  };
-  const ledger = post(
-    state.ledger,
-    state.clock,
-    `Establish apiary colony ${colonyId}`,
-    [
-      {
-        accountId: 'apiary',
-        direction: 'debit',
-        amountCents: rules.hive_value_cents,
-      },
-      {
-        accountId: 'cash',
-        direction: 'credit',
-        amountCents: rules.hive_value_cents,
-      },
-    ],
-  );
-  return {
-    state: {
-      ...state,
-      apiary: [...state.apiary, apiary],
-      finance: {
-        ...state.finance,
-        cashCents: state.finance.cashCents - rules.hive_value_cents,
-      },
-      ledger,
-    },
-    code: 'OK',
-    data: apiary,
-  };
-}

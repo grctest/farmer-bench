@@ -1,4 +1,8 @@
 /** Models breeding readiness, gestation, calving, culling, and feed conversion. */
+// NOTE (audit 2026-11-09): believed-unused dead code in this file, kept
+// intentionally. breedingReady, advanceGestation, and cullValueCents have no
+// engine/tool callers (the live tick advances gestation via
+// advanceHerdGestation in livestock.ts, and sales take caller-set prices).
 
 export type BreedingStatus = 'open' | 'bred' | 'dry' | 'lactating';
 

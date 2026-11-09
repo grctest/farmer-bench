@@ -1,4 +1,6 @@
 /** Implements crop, field, and fertilizer work-order creation and activation. */
+
+import { MIN_BALE_RESIDUE_KG_HA } from '../engine/crop-operations.ts';
 import { provisionalCropSeedCostCents } from '../engine/crop-valuation.ts';
 import { applyEffects } from '../engine/effects.ts';
 import { isFertilizerProductId } from '../engine/fertilizer.ts';
@@ -19,6 +21,7 @@ import {
   type WorkOrderEffectData,
 } from '../engine/scheduler/work-orders.ts';
 import type { FarmState } from '../engine/state/types.ts';
+import { varietiesForCrop } from '../engine/varieties.ts';
 import {
   asRecord,
   numberArg,
@@ -72,6 +75,22 @@ export function createOperationWorkOrder(
       code: 'VALIDATION_ERROR',
       data: { reason: 'fertilize requires a fertilizer application plan' },
     };
+  }
+  if (operation === 'bale_straw' && effectData?.kind !== 'haul_grain') {
+    // Baling needs balable surface residue; the completion handler converts
+    // residue mass into straw-bedding inventory.
+    const residueKgHa = field.residueKgHa ?? 0;
+    if (residueKgHa < MIN_BALE_RESIDUE_KG_HA) {
+      return {
+        state,
+        code: 'NO_RESIDUE',
+        data: {
+          fieldId,
+          residueKgHa,
+          minimumKgHa: MIN_BALE_RESIDUE_KG_HA,
+        },
+      };
+    }
   }
   const acres = numberArg(input, 'acres', field.acres);
   if (acres <= 0 || acres > field.acres) {
@@ -477,8 +496,41 @@ export function createPlantingWorkOrder(
       data: { fieldId, cropId: field.cropStand.cropId },
     };
   }
+  // Named varieties trade maturity, tolerance, and yield (varieties.ts).
+  // Unspecified plantings keep catalog behavior; unknown names are rejected
+  // with the registered options for the crop.
+  const varietyId = stringArgAny(input, 'variety', 'varietyId', 'variety_id');
+  const registeredVarieties = varietiesForCrop(crop.id);
+  const variety =
+    varietyId.length === 0
+      ? undefined
+      : registeredVarieties.find((candidate) => candidate.id === varietyId);
+  if (varietyId.length > 0 && variety === undefined) {
+    return {
+      state,
+      code: 'UNKNOWN_VARIETY',
+      data: {
+        cropId,
+        varietyId,
+        available: registeredVarieties.map((candidate) => candidate.id),
+      },
+    };
+  }
   if (!field.trafficable) {
     return { state, code: 'FIELD_NOT_TRAFFICABLE', data: { fieldId } };
+  }
+  if (
+    (state.programsState?.applications ?? []).includes(`crp:${field.parcelId}`)
+  ) {
+    return {
+      state,
+      code: 'CRP_ENROLLED',
+      data: {
+        fieldId,
+        parcelId: field.parcelId,
+        reason: 'CRP cover cannot be planted to cash crops while enrolled',
+      },
+    };
   }
   if (
     state.workOrders.some(
@@ -560,10 +612,14 @@ export function createPlantingWorkOrder(
     acres: field.acres,
     populationFactor,
   });
+  const varietyFlatCost =
+    variety === undefined
+      ? null
+      : Math.round(variety.seedCostCentsPerAcre * field.acres);
   const seedCostCents =
     seedInventoryConsumed !== null
       ? seedInventoryConsumed.valueCents
-      : provisionalSeedCost;
+      : (varietyFlatCost ?? provisionalSeedCost);
   if (
     seedCostCents > state.finance.cashCents &&
     seedInventoryConsumed === null
@@ -580,6 +636,13 @@ export function createPlantingWorkOrder(
     seedUnits,
     seedUnit: seedRate.unit,
     populationFactor,
+    ...(variety === undefined
+      ? {}
+      : {
+          varietyId: variety.id,
+          varietyYieldFactor: variety.yieldPotentialFactor,
+          varietyGddTarget: variety.gddToMaturity,
+        }),
   };
   const soilTempC = field.soil.temperatureC;
   const warnings: string[] = [];

@@ -144,6 +144,42 @@
     }
   },
   {
+    "name": "repair_structure",
+    "description": "Repair a farm structure (barn, shed, bin, fence, water system) toward full condition at resale-proportional cost.",
+    "domain": "machinery",
+    "action": "repair_structure",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "repair_structureInput",
+      "description": "Repair a farm structure (barn, shed, bin, fence, water system) toward full condition at resale-proportional cost.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "repair_structureOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "schedule_maintenance",
     "description": "Schedule routine machine service for the upcoming Night tick.",
     "domain": "machinery",

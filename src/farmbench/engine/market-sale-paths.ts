@@ -1,4 +1,7 @@
 /** Classifies sale routes and their settlement behavior for farm products. */
+// NOTE (audit 2026-11-09): salePathSettlementCents is believed-unused dead
+// code, kept intentionally (settlement sites use qualityAdjustedPriceCents and
+// sellSpotLot directly).
 export type SalePath =
   | 'spot'
   | 'limit'

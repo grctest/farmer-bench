@@ -118,6 +118,23 @@ inspected, but full test suites were not executed for this audit.
 > plus per-model cost/token/latency reports wired into orchestration
 > (M10-08); enterprise activation surveyed but already mechanical. Totals
 > unchanged: **34 Complete, 158 Partial, 4 Missing, 2 Blocked**.
+>
+> **Batch 19 (2026-11-09, day-to-day-farming closure):** no status moves — the
+> Round-1 holes pass is committed (seed/chemistry shop with inventory-consuming
+> planting, `cover_mix`/pumpkin plantability, `spray_field` unblocked plus new
+> `irrigate_field`/`terminate_crop` tools, `buy_livestock` with housing caps and
+> species-correct breeding, `lease_machine` with scheduled Night payments,
+> contractor capacity booking with real harvest/spray effects, financed-buy
+> cash-neutrality fix, hire validation + `fire_worker` + fatigue/cert/crew
+> enforcement, six-channel stress wiring with `failed` stands, livestock
+> heat/cold mortality; registry 99 → 103 tools, catalog 15 → 45 products and
+> 29 → 32 machines, new `tests/unit/engine/holes-closure.test.ts` with 10
+> passing tests, golden hashes regenerated). Narrowed gaps only: M5-07/M5-08/
+> M5-09/M5-12/M5-17, M6-03/M6-10/M6-12, M7-02/M7-03/M7-08/M7-12, M8-02/M8-05/
+> M8-08/M8-10/M8-13, M9-05. Calibration, per-crop curves, and external review
+> remain open, so no task meets **Complete**. Totals unchanged: **34 Complete,
+> 158 Partial, 4 Missing, 2 Blocked**. See `docs/implementation-holes-2.md`
+> for the next-round gaps found while verifying this pass.
 
 ## Area reports
 

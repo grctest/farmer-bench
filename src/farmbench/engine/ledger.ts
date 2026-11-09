@@ -45,6 +45,7 @@ export interface LedgerState {
 
 export const CHART_OF_ACCOUNTS: readonly AccountDefinition[] = [
   { id: 'cash', name: 'Cash', type: 'asset' },
+  { id: 'margin', name: 'Futures margin', type: 'asset' },
   { id: 'receivables', name: 'Receivables', type: 'asset' },
   { id: 'inventory', name: 'Inventory', type: 'asset' },
   { id: 'prepaid_expenses', name: 'Prepaid expenses', type: 'asset' },
@@ -58,6 +59,7 @@ export const CHART_OF_ACCOUNTS: readonly AccountDefinition[] = [
   { id: 'term_loan', name: 'Term loan', type: 'liability' },
   { id: 'accrued_interest', name: 'Accrued interest', type: 'liability' },
   { id: 'taxes_payable', name: 'Taxes payable', type: 'liability' },
+  { id: 'prepaid_taxes', name: 'Prepaid taxes', type: 'asset' },
   { id: 'owner_equity', name: 'Owner equity', type: 'equity' },
   { id: 'retained_earnings', name: 'Retained earnings', type: 'equity' },
   { id: 'crop_sales', name: 'Crop sales', type: 'income' },
@@ -83,9 +85,11 @@ export const CHART_OF_ACCOUNTS: readonly AccountDefinition[] = [
   { id: 'interest', name: 'Interest', type: 'expense' },
   { id: 'insurance', name: 'Insurance', type: 'expense' },
   { id: 'taxes', name: 'Taxes', type: 'expense' },
+  { id: 'losses', name: 'Uninsured losses', type: 'expense' },
   { id: 'utilities', name: 'Utilities', type: 'expense' },
   { id: 'veterinary', name: 'Veterinary', type: 'expense' },
   { id: 'feed', name: 'Feed', type: 'expense' },
+  { id: 'bedding', name: 'Bedding', type: 'expense' },
   { id: 'marketing', name: 'Marketing', type: 'expense' },
   { id: 'storage', name: 'Storage', type: 'expense' },
   { id: 'professional_fees', name: 'Professional fees', type: 'expense' },

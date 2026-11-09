@@ -16,28 +16,40 @@
     {
       "id": "fertilizer",
       "market_stream": "market",
-      "correlated_with": ["energy", "commodity"],
+      "correlated_with": [
+        "energy",
+        "commodity"
+      ],
       "relationship": "correlated",
       "qualitative_note": "A corn rally can raise next-spring fertilizer quotes."
     },
     {
       "id": "chemical",
       "market_stream": "market",
-      "correlated_with": ["energy", "commodity"],
+      "correlated_with": [
+        "energy",
+        "commodity"
+      ],
       "relationship": "correlated",
       "qualitative_note": "Input prices co-move with the energy and commodity indices; coefficients are not yet specified."
     },
     {
       "id": "diesel",
       "market_stream": "market",
-      "correlated_with": ["energy", "commodity"],
+      "correlated_with": [
+        "energy",
+        "commodity"
+      ],
       "relationship": "correlated",
       "qualitative_note": "Diesel has its own ticker and may receive shock events."
     },
     {
       "id": "feed",
       "market_stream": "market",
-      "correlated_with": ["energy", "commodity"],
+      "correlated_with": [
+        "energy",
+        "commodity"
+      ],
       "relationship": "correlated",
       "qualitative_note": "Feed input prices co-move with the energy and commodity indices."
     }
@@ -45,13 +57,30 @@
   "supplier_policies": [
     {
       "id": "coop_standard",
-      "product_categories": ["seed", "fertilizer", "crop_protection", "feed", "bee_supply", "bedding"],
+      "product_categories": [
+        "seed",
+        "fertilizer",
+        "crop_protection",
+        "feed",
+        "bee_supply",
+        "bedding",
+        "soil_amendment"
+      ],
       "delivery": "next_morning",
       "pricing_mode": "daily_reference",
       "bulk_discounts": [
-        { "minimum_units": 10, "discount_basis_points": 400 },
-        { "minimum_units": 25, "discount_basis_points": 700 },
-        { "minimum_units": 50, "discount_basis_points": 1000 }
+        {
+          "minimum_units": 10,
+          "discount_basis_points": 400
+        },
+        {
+          "minimum_units": 25,
+          "discount_basis_points": 700
+        },
+        {
+          "minimum_units": 50,
+          "discount_basis_points": 1000
+        }
       ],
       "strike_exposure": null,
       "cash_on_delivery_below_rating": null,
@@ -59,7 +88,9 @@
     },
     {
       "id": "chemical_dealer",
-      "product_categories": ["crop_protection"],
+      "product_categories": [
+        "crop_protection"
+      ],
       "delivery": "next_morning",
       "pricing_mode": "daily_reference",
       "bulk_discounts": [],
@@ -69,7 +100,9 @@
     },
     {
       "id": "feed_mill",
-      "product_categories": ["feed"],
+      "product_categories": [
+        "feed"
+      ],
       "delivery": "next_morning",
       "pricing_mode": "daily_reference",
       "bulk_discounts": [],
@@ -79,7 +112,9 @@
     },
     {
       "id": "fuel_terminal",
-      "product_categories": ["fuel"],
+      "product_categories": [
+        "fuel"
+      ],
       "delivery": "next_morning",
       "pricing_mode": "daily_reference",
       "bulk_discounts": [],
@@ -89,7 +124,9 @@
     },
     {
       "id": "hatchery",
-      "product_categories": ["livestock"],
+      "product_categories": [
+        "livestock"
+      ],
       "delivery": "next_morning",
       "pricing_mode": "fixed_published",
       "bulk_discounts": [],
@@ -99,7 +136,9 @@
     },
     {
       "id": "breeding_stock",
-      "product_categories": ["livestock"],
+      "product_categories": [
+        "livestock"
+      ],
       "delivery": "next_morning",
       "pricing_mode": "fixed_published",
       "bulk_discounts": [],
@@ -113,37 +152,37 @@
       "id": "seed-sku-calibration",
       "category": "seed",
       "reason": "Seed SKUs are now listed with provisional per-unit prices; dealer quotes, trait premiums, and treatment differentials still need external calibration.",
-      "source": "13 §2c; 13 §2 dated rules"
+      "source": "13 \u00a72c; 13 \u00a72 dated rules"
     },
     {
       "id": "daily-price-variation",
       "category": "market_dynamics",
       "reason": "Daily reference prices have small seeded variation, but the distribution and magnitude are not specified.",
-      "source": "07 §6"
+      "source": "07 \u00a76"
     },
     {
       "id": "crop-protection-calibration",
       "category": "crop_protection",
       "reason": "Crop-protection SKUs are now listed with provisional prices; label rates, buffers, and efficacy still need external calibration.",
-      "source": "04; 13 §2 dated rules"
+      "source": "04; 13 \u00a72 dated rules"
     },
     {
       "id": "feed-sku-prices",
       "category": "feed",
-      "reason": "The layer-ration price is a provisional anchor derived from the canonical opening inventory; species-specific feed prices and daily variation remain unspecified.",
-      "source": "05 §3; 13 §3"
+      "reason": "Provisional anchors added for cattle-grain, soy-meal, and mineral-mix; species-specific daily variation and full ration pricing remain unspecified.",
+      "source": "05 \u00a73; 13 \u00a73"
     },
     {
       "id": "bedding-calibration",
       "category": "bedding",
       "reason": "Straw bedding is now listed at the opening-inventory anchor price; baled vs bulk differentials still need calibration.",
-      "source": "05 §3; 13 §3"
+      "source": "05 \u00a73; 13 \u00a73"
     },
     {
       "id": "input-index-coefficients",
       "category": "market_dynamics",
       "reason": "The plans specify qualitative correlations and a fertilizer lag, but no numerical index coefficients, volatility, or shock distributions.",
-      "source": "07 §6; 08 macro environment"
+      "source": "07 \u00a76; 08 macro environment"
     }
   ]
 }

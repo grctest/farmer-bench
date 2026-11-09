@@ -1,4 +1,10 @@
 /** Models housing capacity, pasture growth, stocking density, and forage chains. */
+// NOTE (audit 2026-11-09): believed-unused dead code, kept intentionally.
+// pastureGrowthKgHa, grazingDaysAvailable, stockingDensityAuHa,
+// overstockingConditionPenalty, overstockingMortalityUplift, hayYieldKg, and
+// silageQualityScore have no tick/tool callers: no parcel carries pasture
+// acres, so grazing, stocking enforcement, and hay/silage chains are unmodeled.
+// Only dailyBeddingKg is wired (coop bedding draws in the livestock tick).
 
 export interface PastureState {
   readonly acres: number;

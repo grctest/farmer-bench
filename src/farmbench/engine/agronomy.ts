@@ -73,16 +73,39 @@ function sprayedRecently(
   );
 }
 
+/** True when a mechanical weed-control pass completed on this field. */
+function weededRecently(
+  workOrders: readonly {
+    readonly fieldId: string;
+    readonly operation: string;
+    readonly status: string;
+  }[],
+  fieldId: string,
+): boolean {
+  return workOrders.some(
+    (order) =>
+      order.fieldId === fieldId &&
+      order.operation === 'weed' &&
+      order.status === 'complete',
+  );
+}
+
 /** Pest quality from seeded pressure, reduced to ~0.55 without spray, 1.0 within 21d of spray. */
-function fieldPestQuality(
+export function fieldPestQuality(
   seed: string,
   day: number,
   fieldId: string,
   cropId: string,
   daysPlanted: number,
   recentlySprayed: boolean,
+  recentlyWeeded = false,
+  pestOutbreakActive = false,
 ): number {
-  if (recentlySprayed) return 1;
+  if (recentlySprayed || recentlyWeeded) {
+    // Mechanical control resets weed pressure like chemistry; under an active
+    // outbreak the ceiling drops (resistance/pressure narrative, provisional).
+    return pestOutbreakActive ? 0.85 : 1;
+  }
   // Seeded daily pressure: use a deterministic hash-free drift from day + field.
   let hash = 0;
   const key = `${seed}:${fieldId}:${cropId}`;
@@ -112,7 +135,8 @@ function fieldPestQuality(
       fungicideEfficacy: 0,
     },
   );
-  return Math.max(0.55, pestQuality(pressure));
+  const floor = pestOutbreakActive ? 0.3 : 0.55;
+  return Math.max(floor, pestQuality(pressure));
 }
 
 /** Soil temperature below which wheat accumulates full chilling hours. */
@@ -281,16 +305,27 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
           field.cropStand === undefined
             ? Math.max(0, fieldAirTemp - baseTempC) / 4
             : cropGdd;
+        const floodActive = isEventActive(
+          state.events,
+          'flood',
+          context.completedClock.ticks,
+        );
+        const hailActive = isEventActive(
+          state.events,
+          'hail',
+          context.completedClock.ticks,
+        );
         const trafficable =
-          isTrafficable(cropNutrients.soil) ||
-          (field.drainage !== undefined &&
-            tileReopensField(
-              cropNutrients.soil.waterMm,
-              cropNutrients.soil.wiltingPointMm,
-              cropNutrients.soil.fieldCapacityMm,
-              cropNutrients.soil.temperatureC,
-              field.drainage,
-            ));
+          !floodActive &&
+          (isTrafficable(cropNutrients.soil) ||
+            (field.drainage !== undefined &&
+              tileReopensField(
+                cropNutrients.soil.waterMm,
+                cropNutrients.soil.wiltingPointMm,
+                cropNutrients.soil.fieldCapacityMm,
+                cropNutrients.soil.temperatureC,
+                field.drainage,
+              )));
         const updated = {
           ...field,
           soil: cropNutrients.soil,
@@ -325,13 +360,21 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
                 field.cropStand.cropId,
                 plantedDays,
                 sprayedRecently(state.workOrders, field.id),
+                weededRecently(state.workOrders, field.id),
+                isEventActive(
+                  state.events,
+                  'pest_outbreak',
+                  context.completedClock.ticks,
+                ),
               );
         const physicalQuality =
           field.cropStand === undefined
             ? 1
             : waterloggingStressFactor(
                 Math.max(0, Math.min(1, cropNutrients.soil.saturation)),
-              );
+              ) *
+              (hailActive ? 0.5 : 1) *
+              (floodActive ? 0.7 : 1);
         // Kill gates: frost-kill at emergence/vegetative, drown-out when
         // saturated, winter-kill for wheat in hard frost. Dead stands keep
         // their history for audit but stop accruing and value ~0.
@@ -350,10 +393,17 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
           if (killFactor <= 0) {
             failedStand = true;
           } else if (
-            cropNutrients.soil.saturation >= 0.99 &&
+            (cropNutrients.soil.saturation >= 0.99 || floodActive) &&
             (field.cropStand.stage === 'emergence' ||
               field.cropStand.stage === 'vegetative')
           ) {
+            failedStand = true;
+          } else if (
+            hailActive &&
+            (field.cropStand.stage === 'emergence' ||
+              field.cropStand.stage === 'vegetative')
+          ) {
+            // Hail shreds young tissue; older stands take quality damage only.
             failedStand = true;
           }
         }
@@ -376,7 +426,8 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
           yearIndex: context.completedClock.yearIndex,
           phase: context.completedClock.phase,
           gdd: cropGdd,
-          waterQuality: 1 - waterStress(cropNutrients.soil),
+          waterQuality:
+            (1 - waterStress(cropNutrients.soil)) * (floodActive ? 0.5 : 1),
           nutrientQuality: cropNutrients.nutrientQuality,
           thermalQuality,
           pestQuality: pestQ,

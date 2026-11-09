@@ -1,13 +1,13 @@
 [
   {
     "name": "apply_grant",
-    "description": "Apply for a program grant.",
+    "description": "Apply for a program grant. program_id arc_plc records an ARC/PLC election (answers.election ARC|PLC, answers.crop); other ids are recorded as submitted.",
     "domain": "programs",
     "action": "apply",
     "phase": "M/A/E",
     "inputSchema": {
       "title": "apply_grantInput",
-      "description": "Apply for a program grant.",
+      "description": "Apply for a program grant. program_id arc_plc records an ARC/PLC election (answers.election ARC|PLC, answers.crop); other ids are recorded as submitted.",
       "type": "object",
       "additionalProperties": true
     },

@@ -142,6 +142,83 @@ export function createFinanceSystem(): TickSystem {
         }
       }
 
+      // Theft losses: one-time debit when a theft event triggers.
+      for (const event of next.events) {
+        if (event.eventId !== 'theft' || event.startTick !== clock.ticks) {
+          continue;
+        }
+        const lossBySeverity =
+          event.severity === 'high'
+            ? 25000
+            : event.severity === 'medium'
+              ? 10000
+              : 2500;
+        const lossCents = Math.min(next.finance.cashCents, lossBySeverity);
+        if (lossCents <= 0) continue;
+        next = applyEffects(
+          next,
+          [
+            {
+              type: 'post',
+              memo: `Theft loss: ${event.id}`,
+              entries: [
+                {
+                  accountId: 'losses',
+                  direction: 'debit',
+                  amountCents: lossCents,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: lossCents,
+                },
+              ],
+            },
+          ],
+          clock,
+        );
+      }
+
+      // CRP annual rental: enrolled owned parcels pay on day 200.
+      // Provisional $150/acre; mirrors the enroll_crp tool quote.
+      if (clock.day === 200) {
+        const enrolled = (next.programsState?.applications ?? []).filter(
+          (application) => application.startsWith('crp:'),
+        );
+        for (const key of enrolled) {
+          const parcelId = key.slice('crp:'.length);
+          const parcel = next.land.parcels.find(
+            (candidate) =>
+              candidate.parcelId === parcelId && candidate.tenure === 'owned',
+          );
+          if (parcel === undefined) continue;
+          const amount = parcel.acres * 15000;
+          if (amount <= 0) continue;
+          next = applyEffects(
+            next,
+            [
+              {
+                type: 'post',
+                memo: `CRP rental ${parcelId}`,
+                entries: [
+                  {
+                    accountId: 'cash',
+                    direction: 'debit',
+                    amountCents: amount,
+                  },
+                  {
+                    accountId: 'gov_payments',
+                    direction: 'credit',
+                    amountCents: amount,
+                  },
+                ],
+              },
+            ],
+            clock,
+          );
+        }
+      }
+
       // Machinery lease payments due today (kind 'lease_payment').
       const dueLease = next.scheduled.filter(
         (item) =>

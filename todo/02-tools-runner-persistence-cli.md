@@ -51,8 +51,8 @@ boundaries, prompt/session contracts, activation parity, and multi-day transcrip
 ### M6-03 — field-work tools
 - **Acceptance:** happy, queued and every error path is covered.
 - **Ledger:** historical rows claim **Partial**.
-- **Code:** plant, spray, fertilize, harvest, soil-test and work-order handlers.
-- **Tests:** activation, progress, broken-machine rejection, weather-pause resume and harvest rotation.
+- **Code:** plant, spray, fertilize, harvest, irrigate, terminate, soil-test and work-order handlers.
+- **Tests:** activation, progress, broken-machine rejection, weather-pause resume and harvest rotation, plus `holes-closure` spray/irrigate/terminate happy paths.
 - **Gap:** only sampled paths and errors are covered; there is no systematic per-tool/per-error matrix for tillage, planting, spraying, fertilizing, harvest, hauling, cancellation or reorder.
 - **Audit:** **Partial**
 
@@ -107,7 +107,7 @@ boundaries, prompt/session contracts, activation parity, and multi-day transcrip
 ### M6-10 — documentation generation and drift
 - **Acceptance:** CI fails when registry and Plan 03 disagree.
 - **Ledger:** no dedicated ledger row.
-- **Code:** `scripts/docs_tools.ts` generator plus committed `docs/reference/tools*.json` artifacts.
+- **Code:** `scripts/docs_tools.ts` generator plus committed `docs/reference/tools*.json` artifacts (regenerated for the 103-tool registry: `buy_livestock`, `fire_worker`, `irrigate_field`, `terminate_crop`).
 - **Tests:** `tests/unit/tools/reference-drift.test.ts` fails when committed references disagree with the registry and runs in CI via `bun test`.
 - **Gap:** the Plan 03 comparison itself remains unchecked.
 - **Audit:** **Partial**
@@ -124,7 +124,7 @@ boundaries, prompt/session contracts, activation parity, and multi-day transcrip
 - **Acceptance:** crops-only driver produces identical hashes through both execution paths.
 - **Ledger:** historical rows claim **Partial**.
 - **Code:** scripted farm-year runner and dispatcher-scripted parity path.
-- **Tests:** determinism, two-year rotation, rent/flock and direct-versus-dispatcher parity.
+- **Tests:** determinism, two-year rotation, rent/flock and direct-versus-dispatcher parity, plus real-SKU seed ordering with inventory-consuming planting.
 - **Gap:** tested driver is a single-field two-crop rotation plus layers, not the canonical crops-only or survivalist driver; multi-field/crop and whole-farm behavior remain open.
 - **Audit:** **Partial**
 

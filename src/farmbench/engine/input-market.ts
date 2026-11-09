@@ -96,12 +96,31 @@ export function bulkDiscountCents(
   return Math.round(unitPriceCents * quantity * discountRate);
 }
 
+/**
+ * Provisional per-product availability caps (sale units) for supplier
+ * stock-outs. Caps sit far above routine orders so only bulk forward buys can
+ * trigger a seeded partial fill; calibration is open.
+ */
+export const INPUT_STOCK_CAPS: Readonly<Record<string, number>> = {
+  seed: 20_000_000,
+  fertilizer: 1_000_000,
+  crop_protection: 50_000,
+  feed: 500_000,
+  fuel: 50_000,
+  bee_supply: 10_000,
+  bedding: 100_000,
+  soil_amendment: 500,
+  livestock: 10_000,
+  utility: 1_000_000,
+};
+
 /** Records an input purchase request for later delivery. */
 export function placeInputOrder(
   state: FarmState,
   product: InputProduct,
   supplier: InputSupplierPolicy,
   quantity: number,
+  options?: { readonly deliveryDay?: number },
 ): {
   readonly state: FarmState;
   readonly code: string;
@@ -132,8 +151,8 @@ export function placeInputOrder(
         ? 7
         : 3;
 
-  const grossCostCents = product.base_price.amount_cents * quantity;
-  if (!Number.isSafeInteger(grossCostCents) || grossCostCents <= 0) {
+  const provisionalGross = product.base_price.amount_cents * quantity;
+  if (!Number.isSafeInteger(provisionalGross) || provisionalGross <= 0) {
     return {
       state,
       code: 'VALIDATION_ERROR',
@@ -143,15 +162,36 @@ export function placeInputOrder(
   const tier = [...supplier.bulk_discounts]
     .reverse()
     .find((discount) => quantity >= discount.minimum_units);
+  // Seeded stock-out: orders above the provisional cap are partially filled.
+  const cap = INPUT_STOCK_CAPS[product.category] ?? Number.MAX_SAFE_INTEGER;
+  const fulfillable = Math.min(quantity, inputAvailability(cap, quantity, 1));
+  if (fulfillable <= 0) {
+    return {
+      state,
+      code: 'STOCK_OUT',
+      data: {
+        productId: product.id,
+        reason: 'supplier reports no available stock',
+      },
+    };
+  }
   const discountCents =
-    tier === undefined
+    tier === undefined || fulfillable < tier.minimum_units
       ? 0
       : bulkDiscountCents(
           product.base_price.amount_cents,
-          quantity,
+          fulfillable,
           tier.minimum_units,
           tier.discount_basis_points / 10_000,
         );
+  const grossCostCents = product.base_price.amount_cents * fulfillable;
+  if (!Number.isSafeInteger(grossCostCents) || grossCostCents <= 0) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { quantity, unitPriceCents: product.base_price.amount_cents },
+    };
+  }
   const costCents = grossCostCents - discountCents;
   if (!Number.isSafeInteger(costCents) || costCents <= 0) {
     return {
@@ -173,13 +213,32 @@ export function placeInputOrder(
 
   const orderId = `PO-${String(state.ledger.postings.length + 1).padStart(6, '0')}`;
   const inventoryLotId = `L-${orderId}`;
+  // Forward-buy: an explicit future delivery day schedules the lot then.
+  // Otherwise the supplier lead time applies from today.
   let dueYearIndex = state.clock.yearIndex;
   let dueDay = state.clock.day;
-  for (let i = 0; i < leadDays; i += 1) {
-    dueDay += 1;
-    if (dueDay > 365) {
-      dueDay = 1;
-      dueYearIndex += 1;
+  const forwardDay = options?.deliveryDay;
+  if (forwardDay !== undefined) {
+    if (!Number.isInteger(forwardDay) || forwardDay < 1 || forwardDay > 365) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { deliveryDay: forwardDay },
+      };
+    }
+    // Forward dates must land in the future: same or earlier days roll over.
+    dueDay = forwardDay;
+    dueYearIndex =
+      forwardDay > state.clock.day
+        ? state.clock.yearIndex
+        : state.clock.yearIndex + 1;
+  } else {
+    for (let i = 0; i < leadDays; i += 1) {
+      dueDay += 1;
+      if (dueDay > 365) {
+        dueDay = 1;
+        dueYearIndex += 1;
+      }
     }
   }
   const scheduled: ScheduledItemState = {
@@ -189,7 +248,7 @@ export function placeInputOrder(
     kind: 'input_delivery',
     amountCents: costCents,
     productId: product.id,
-    quantity,
+    quantity: fulfillable,
     unit: product.base_price.unit,
     inventoryLotId,
     supplierId: supplier.id,
@@ -212,7 +271,7 @@ export function placeInputOrder(
       ledger,
       scheduled: [...state.scheduled, scheduled],
     },
-    code: 'OK',
+    code: fulfillable < quantity ? 'PARTIAL_FILL' : 'OK',
     data: {
       ...scheduled,
       etaTick: dueYearIndex * 1460 + (dueDay - 1) * 4,
@@ -220,6 +279,8 @@ export function placeInputOrder(
       grossCostCents,
       discountCents,
       unitPriceCents: product.base_price.amount_cents,
+      requestedQuantity: quantity,
+      fulfilledQuantity: fulfillable,
     },
   };
 }

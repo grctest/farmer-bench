@@ -38,6 +38,7 @@ export const KNOWN_EVENT_SYSTEMS: ReadonlySet<string> = new Set([
   'labour',
   'apiary',
   'weather',
+  'structures',
 ]);
 
 /**

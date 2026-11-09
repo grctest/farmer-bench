@@ -29,6 +29,7 @@ import {
 } from '../../engine/soil-test.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { estimatedTaxDue, taxableIncome } from '../../engine/tax.ts';
+import { rankVarieties } from '../../engine/varieties.ts';
 import { forecastWeatherWithConfidence } from '../../engine/weather.ts';
 import {
   asRecord,
@@ -913,6 +914,43 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
   },
   {
     order: 70,
+    tool: {
+      name: 'get_variety_ranking',
+      domain: 'observe',
+      action: 'get_variety_ranking',
+      phase: '*',
+      description:
+        'Rank registered seed varieties for a crop by expected yield after discounting maturity shortfall and cold risk (varieties.ts tradeoff; provisional ratings).',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const cropId = stringArgAny(input, 'crop', 'cropId', 'crop_id');
+        const remainingGdd = numberArg(input, 'remainingGdd', NaN);
+        const frostRisk = numberArg(input, 'frostRisk', NaN);
+        if (cropId.length === 0) {
+          return { state, code: 'VALIDATION_ERROR', data: { cropId } };
+        }
+        try {
+          const ranking = rankVarieties(cropId, remainingGdd, frostRisk);
+          if (ranking.length === 0) {
+            return {
+              state,
+              code: 'UNKNOWN_CROP',
+              data: { cropId, reason: 'no registered varieties' },
+            };
+          }
+          return { state, code: 'OK', data: { cropId, ranking } };
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { message: (error as Error).message },
+          };
+        }
+      },
+    },
+  },
+  {
+    order: 71,
     tool: {
       name: 'get_owner_status',
       domain: 'observe',

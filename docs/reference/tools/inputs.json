@@ -34,5 +34,41 @@
         "code"
       ]
     }
+  },
+  {
+    "name": "mix_tmr",
+    "description": "Mix a total mixed ration from grain + protein + mineral lots into tmr-ration (dairy top-dress: +10% milk for 7 days when fed).",
+    "domain": "inputs",
+    "action": "mix_tmr",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "mix_tmrInput",
+      "description": "Mix a total mixed ration from grain + protein + mineral lots into tmr-ration (dairy top-dress: +10% milk for 7 days when fed).",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "mix_tmrOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
   }
 ]

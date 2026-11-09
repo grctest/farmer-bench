@@ -93,6 +93,10 @@ export function propertyTaxLiabilityCents(
 }
 
 /** Year-end tax settlement across owed, paid, prepaid and deferred amounts. */
+// NOTE (audit 2026-11-09): believed-unused dead code, kept intentionally. No
+// engine/tool caller uses this settlement (filing goes through
+// file_tax_return, which settles from estimatedTaxDue/cashBasisTaxableIncome
+// plus ledger-recorded prepayments). Its payable arithmetic is not wired.
 export function yearEndTaxSettlement(input: {
   readonly taxableIncomeCents: number;
   readonly estimatedTaxDueCents: number;

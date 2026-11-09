@@ -382,6 +382,87 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
+    order: 46.5,
+    tool: {
+      name: 'repair_structure',
+      domain: 'machinery',
+      action: 'repair_structure',
+      phase: 'M/A/E',
+      description:
+        'Repair a farm structure (barn, shed, bin, fence, water system) toward full condition at resale-proportional cost.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const structureId =
+          stringArg(input, 'structureId') || stringArg(input, 'structure_id');
+        const index = state.structures.findIndex(
+          (item) => item.id === structureId,
+        );
+        if (index < 0) {
+          return { state, code: 'UNKNOWN_STRUCTURE', data: { structureId } };
+        }
+        const structure = state.structures[index];
+        if (structure === undefined) {
+          return { state, code: 'UNKNOWN_STRUCTURE', data: { structureId } };
+        }
+        const conditionGain = numberArg(input, 'conditionGain', 20);
+        if (!Number.isFinite(conditionGain) || conditionGain <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'conditionGain' },
+          };
+        }
+        const repairedCondition = Math.min(
+          100,
+          structure.condition + conditionGain,
+        );
+        const gainApplied = repairedCondition - structure.condition;
+        if (gainApplied <= 0) {
+          return {
+            state,
+            code: 'STRUCTURE_AT_FULL_CONDITION',
+            data: { structureId },
+          };
+        }
+        const costCents = Math.max(
+          1,
+          Math.round((structure.resaleValueCents * gainApplied) / 100),
+        );
+        if (costCents > state.finance.cashCents) {
+          return { state, code: 'INSUFFICIENT_CASH', data: { costCents } };
+        }
+        const structures = [...state.structures];
+        structures[index] = {
+          ...structure,
+          condition: repairedCondition,
+        };
+        const posted = applyEffects(state, [
+          {
+            type: 'post',
+            memo: `Structure repair ${structureId}`,
+            entries: [
+              {
+                accountId: 'repairs',
+                direction: 'debit',
+                amountCents: costCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: costCents,
+              },
+            ],
+          },
+        ]);
+        return {
+          state: { ...posted, structures },
+          code: 'OK',
+          data: { structureId, condition: repairedCondition, costCents },
+        };
+      },
+    },
+  },
+  {
     order: 47,
     tool: {
       name: 'schedule_maintenance',

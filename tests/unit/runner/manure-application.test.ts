@@ -172,7 +172,7 @@ describe('manure application tools', () => {
       expect(result.code).toBe('PREREQUISITE');
       expect(result.data).toMatchObject({
         restrictionBasis: 'unverified_user_supplied_packet',
-        frozenGroundAndSnowCoverChecks: 'not_modeled',
+        frozenGroundAndSnowCoverChecks: 'modeled',
       });
       expect(session.run.state).toBe(initialState);
     }
@@ -187,7 +187,7 @@ describe('manure application tools', () => {
       });
       expect(result.code).toBe('OK');
       expect(result.data).toMatchObject({
-        frozenGroundAndSnowCoverChecks: 'not_modeled',
+        frozenGroundAndSnowCoverChecks: 'modeled',
       });
     }
   });

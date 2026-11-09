@@ -18,6 +18,9 @@ import type { FarmState } from './state/types.ts';
 export const FORWARD_PREMIUM_BPS = 450;
 export const FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT = 15;
 
+/** Fee for a minimum-price contract floor, in basis points of notional. Provisional. */
+export const MIN_PRICE_FEE_BPS = 150;
+
 export interface SignForwardContractInput {
   readonly cropId: string;
   readonly buyer: string;
@@ -28,6 +31,10 @@ export interface SignForwardContractInput {
   readonly deliverySlot?: ContractDeliverySlot;
   readonly type?: ForwardMarketingContractType;
   readonly paymentDay?: number;
+  /** Agreed basis (cents/unit over the delivery-day reference) for `basis`. */
+  readonly basisCentsPerUnit?: number;
+  /** Floor price (cents/unit) for `min_price`; defaults to the forward offer. */
+  readonly floorPriceCentsPerUnit?: number;
 }
 
 /** Calculates the offered price for a forward crop contract. */
@@ -70,7 +77,7 @@ export function signForwardContract(
     input.deliveryDay > 365 ||
     (input.deliverySlot !== undefined &&
       !['morning', 'afternoon', 'evening'].includes(input.deliverySlot)) ||
-    !['forward', 'deferred_pay'].includes(type) ||
+    !['forward', 'deferred_pay', 'hta', 'basis', 'min_price'].includes(type) ||
     (type === 'deferred_pay' &&
       (!Number.isSafeInteger(input.paymentDay) ||
         (input.paymentDay ?? 0) < 1 ||
@@ -122,10 +129,27 @@ export function signForwardContract(
   const marketCropId = marketCrop(input.cropId);
   const spotPrice =
     marketPrice(market, marketCropId) || input.basePriceCentsPerUnit;
+  if (
+    type === 'basis' &&
+    (input.basisCentsPerUnit === undefined ||
+      !Number.isSafeInteger(input.basisCentsPerUnit))
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { reason: 'basis contracts require integer basisCentsPerUnit' },
+    };
+  }
   let priceCentsPerUnit: number;
   try {
     priceCentsPerUnit =
-      type === 'forward' ? forwardOfferPriceCents(spotPrice) : spotPrice;
+      type === 'forward'
+        ? forwardOfferPriceCents(spotPrice)
+        : type === 'min_price' && input.floorPriceCentsPerUnit !== undefined
+          ? input.floorPriceCentsPerUnit
+          : type === 'min_price'
+            ? forwardOfferPriceCents(spotPrice)
+            : spotPrice;
   } catch (error) {
     return {
       state,
@@ -134,6 +158,8 @@ export function signForwardContract(
     };
   }
   if (
+    !Number.isSafeInteger(priceCentsPerUnit) ||
+    priceCentsPerUnit <= 0 ||
     !Number.isSafeInteger(Math.round(input.quantity * priceCentsPerUnit)) ||
     Math.round(input.quantity * priceCentsPerUnit) <= 0
   ) {
@@ -141,6 +167,35 @@ export function signForwardContract(
       state,
       code: 'VALIDATION_ERROR',
       data: { reason: 'forward contract notional must be positive safe cents' },
+    };
+  }
+  let next = state;
+  if (type === 'min_price') {
+    // Floor premium due at signing; the floor itself settles at delivery.
+    const feeCents = Math.max(
+      1,
+      Math.round(
+        (input.quantity * priceCentsPerUnit * MIN_PRICE_FEE_BPS) / 10_000,
+      ),
+    );
+    if (next.finance.cashCents < feeCents) {
+      return {
+        state,
+        code: 'INSUFFICIENT_FUNDS',
+        data: { requiredCents: feeCents },
+      };
+    }
+    const ledger = post(next.ledger, next.clock, `Min-price floor fee`, [
+      { accountId: 'marketing', direction: 'debit', amountCents: feeCents },
+      { accountId: 'cash', direction: 'credit', amountCents: feeCents },
+    ]);
+    next = {
+      ...next,
+      ledger,
+      finance: {
+        ...next.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
     };
   }
 
@@ -160,6 +215,9 @@ export function signForwardContract(
     ...(input.deliverySlot === undefined
       ? {}
       : { deliverySlot: input.deliverySlot }),
+    ...(type === 'basis' && input.basisCentsPerUnit !== undefined
+      ? { basisCentsPerUnit: input.basisCentsPerUnit }
+      : {}),
     ...(type === 'deferred_pay'
       ? {
           paymentYearIndex,
@@ -177,9 +235,66 @@ export function signForwardContract(
   };
   const contracts = [...(market.contracts ?? []), contract];
   return {
-    state: { ...state, market: { ...market, contracts } },
+    state: { ...next, market: { ...market, contracts } },
     code: 'OK',
     data: contract,
+  };
+}
+
+/**
+ * Locks the delivery-day reference price on an HTA contract. Unpriced HTAs
+ * settle at the delivery-day spot; pricing early removes the upside.
+ */
+export function priceHtaContract(
+  state: FarmState,
+  contractId: string,
+): {
+  readonly state: FarmState;
+  readonly code: string;
+  readonly data: unknown;
+} {
+  const market = state.market ?? createMarketState();
+  const index = (market.contracts ?? []).findIndex(
+    (candidate) => candidate.id === contractId,
+  );
+  const contract = (market.contracts ?? [])[index];
+  if (contract === undefined || contract.type !== 'hta') {
+    return { state, code: 'UNKNOWN_CONTRACT', data: { contractId } };
+  }
+  if (contract.status !== 'open') {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { contractId, status: contract.status },
+    };
+  }
+  const spot =
+    marketPrice(market, marketCrop(contract.cropId)) ??
+    contract.priceCentsPerUnit;
+  if (!(spot > 0)) {
+    return {
+      state,
+      code: 'INVALID_PRICE',
+      data: { contractId, reason: 'no reference price available' },
+    };
+  }
+  const priced: ForwardMarketingContract = {
+    ...contract,
+    priceCentsPerUnit: spot,
+    htaPriced: true,
+  };
+  return {
+    state: {
+      ...state,
+      market: {
+        ...market,
+        contracts: (market.contracts ?? []).map((candidate, candidateIndex) =>
+          candidateIndex === index ? priced : candidate,
+        ),
+      },
+    },
+    code: 'OK',
+    data: priced,
   };
 }
 
@@ -261,6 +376,23 @@ export function settleDueForwardContracts(
 
   const updates = new Map<string, ForwardMarketingContract>();
   for (const contract of dueContracts) {
+    // HTA/basis/min-price settle against the delivery-day reference: unpriced
+    // HTA floats with spot, basis adds the agreed spread, min-price takes the
+    // better of its floor and spot. Priced HTAs keep their locked price.
+    const deliverySpot =
+      marketPrice(
+        next.market ?? createMarketState(),
+        marketCrop(contract.cropId),
+      ) || contract.priceCentsPerUnit;
+    const effectiveType = contract.type ?? 'forward';
+    const effectiveBasePrice =
+      effectiveType === 'hta' && !contract.htaPriced
+        ? deliverySpot
+        : effectiveType === 'basis'
+          ? deliverySpot + (contract.basisCentsPerUnit ?? 0)
+          : effectiveType === 'min_price'
+            ? Math.max(contract.priceCentsPerUnit, deliverySpot)
+            : contract.priceCentsPerUnit;
     let remaining = contract.quantity;
     let deliveredQuantity = 0;
     let grossDeliveredQuantity = 0;
@@ -344,7 +476,7 @@ export function settleDueForwardContracts(
             )
           : 0;
       const priceCentsPerUnit = qualityAdjustedPriceCents(
-        contract.priceCentsPerUnit,
+        effectiveBasePrice,
         lot.grade ?? 'US No. 1',
       );
       const sale = sellSpotLot(

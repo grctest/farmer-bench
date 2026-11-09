@@ -6,11 +6,78 @@
       "id": "layer-ration",
       "name": "Layer ration",
       "category": "feed",
-      "base_price": { "amount_cents": 38, "unit": "kg" },
+      "base_price": {
+        "amount_cents": 38,
+        "unit": "kg"
+      },
       "price_index": "feed",
       "supplier_id": "coop_standard",
       "provenance": {
-        "source": "24 §4 opening inventory L-002 ($760/2,000 kg); 13 §3b feed-cost cross-check",
+        "source": "24 \u00a74 opening inventory L-002 ($760/2,000 kg); 13 \u00a73b feed-cost cross-check",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "cattle-grain",
+      "name": "Cattle grain mix",
+      "category": "feed",
+      "base_price": {
+        "amount_cents": 30,
+        "unit": "kg"
+      },
+      "price_index": "feed",
+      "supplier_id": "coop_standard",
+      "notes": "Provisional energy grain for ruminants.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "soy-meal",
+      "name": "Soybean meal",
+      "category": "feed",
+      "base_price": {
+        "amount_cents": 55,
+        "unit": "kg"
+      },
+      "price_index": "feed",
+      "supplier_id": "coop_standard",
+      "notes": "Provisional protein supplement.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "mineral-mix",
+      "name": "Livestock mineral mix",
+      "category": "feed",
+      "base_price": {
+        "amount_cents": 200,
+        "unit": "kg"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Provisional mineral supplement.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "tmr-ration",
+      "name": "Mixed TMR ration",
+      "category": "feed",
+      "base_price": {
+        "amount_cents": 45,
+        "unit": "kg"
+      },
+      "price_index": null,
+      "supplier_id": null,
+      "notes": "Made on-farm with mix_tmr; top-dresses dairy yield for 7 days.",
+      "provenance": {
+        "source": "estimate",
         "confidence": "low"
       }
     }

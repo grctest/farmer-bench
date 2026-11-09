@@ -121,6 +121,19 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
           .map((event) => event.targetMachineId)
           .filter((machineId): machineId is string => machineId !== undefined),
       );
+      // Structure fire damages one deterministic structure per event.
+      const burnedStructures = new Map<string, number>();
+      for (const event of triggered) {
+        if (event.eventId !== 'fire') continue;
+        const candidates = state.structures;
+        if (candidates.length === 0) continue;
+        const target = candidates[clock.day % candidates.length];
+        if (target === undefined) continue;
+        burnedStructures.set(
+          target.id,
+          Math.min(100, (burnedStructures.get(target.id) ?? 0) + 25),
+        );
+      }
       return {
         ...state,
         events: [...state.events, ...triggered],
@@ -131,6 +144,15 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
               : machine,
           ),
         },
+        structures: state.structures.map((structure) => {
+          const damage = burnedStructures.get(structure.id) ?? 0;
+          return damage > 0
+            ? {
+                ...structure,
+                condition: Math.max(0, structure.condition - damage),
+              }
+            : structure;
+        }),
         notices: [
           ...state.notices,
           ...triggered.map((event) => ({

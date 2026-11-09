@@ -5,12 +5,12 @@ import type { SimClock } from './clock.ts';
 import { settleCropNutrientsAtHarvest } from './crop-nutrients.ts';
 import { PROVISIONAL_HARVEST_COST_RATE } from './crop-valuation.ts';
 import { fertilizerNutrientApplication } from './fertilizer.ts';
-import { harvestToInventory } from './harvest.ts';
+import { harvestGrade, harvestToInventory } from './harvest.ts';
 import {
   estimateFieldHarvestMoisturePct,
   moistureCoupledHarvestLossPct,
 } from './harvest-moisture.ts';
-import { post } from './ledger.ts';
+import { accountBalanceCents, post } from './ledger.ts';
 import type { CropNutrientAmounts } from './nutrient-demand.ts';
 import { advanceCropStandTick, createCropStand } from './phenology.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
@@ -20,7 +20,7 @@ import {
   plantingDateYieldFactor,
   timingSlopeForCrop,
 } from './timing-curves.ts';
-import { germinationFactor } from './varieties.ts';
+import { germinationFactor, varietiesForCrop } from './varieties.ts';
 import { dailyWeather } from './weather.ts';
 import { biologicalYield, harvestedYield, yieldPotential } from './yield.ts';
 
@@ -38,6 +38,67 @@ const DRY_SHATTER_MOISTURE_PCT = 12;
 
 /** Safe-moisture fallback when no handling profile publishes one. */
 const FALLBACK_SAFE_MOISTURE_PCT = 15;
+
+/**
+ * Provisional surface-residue factors (residue kg per harvested kg) by crop.
+ * Straw crops leave balable residue; stover is coarser and less recoverable.
+ */
+const RESIDUE_FACTOR_BY_CROP: Readonly<Record<string, number>> = {
+  winter_wheat: 0.9,
+  oats: 0.9,
+  barley: 0.9,
+  corn: 1.0,
+  corn_early: 1.0,
+  sorghum: 1.0,
+  soybean: 0.6,
+  canola: 0.6,
+  sunflower: 0.5,
+  potato: 0.2,
+  sugar_beet: 0.3,
+  alfalfa: 0.1,
+  pumpkin: 0.3,
+  dry_bean: 0.5,
+  cover_mix: 0.4,
+};
+
+/** Provisional straw-bedding price (cents/kg); mirrors products/bedding.json. */
+const STRAW_BEDDING_CENTS_PER_KG = 12;
+
+/** Minimum field residue (kg/ha) required to run the baler. Provisional. */
+export const MIN_BALE_RESIDUE_KG_HA = 300;
+
+/** Bushel weights (lb/bu) for residue mass conversion (24 §1.3). */
+const BUSHEL_LB: Readonly<Record<string, number>> = {
+  corn: 56,
+  corn_early: 56,
+  sorghum: 56,
+  soybean: 60,
+  winter_wheat: 60,
+  oats: 32,
+  barley: 48,
+  canola: 50,
+};
+
+/** Estimates surface residue (kg/ha) left by a harvest. Provisional factors. */
+export function residueKgHaForHarvest(
+  cropId: string,
+  harvestedYieldPerAcre: number,
+  yieldUnit: string,
+): number {
+  const factor = RESIDUE_FACTOR_BY_CROP[cropId] ?? 0.6;
+  let harvestedKgHa: number;
+  if (yieldUnit === 'bu') {
+    harvestedKgHa =
+      ((harvestedYieldPerAcre * (BUSHEL_LB[cropId] ?? 56)) / 2.20462) * 2.47105;
+  } else if (yieldUnit === 'lb') {
+    harvestedKgHa = (harvestedYieldPerAcre / 2.20462) * 2.47105;
+  } else if (yieldUnit === 'cwt') {
+    harvestedKgHa = ((harvestedYieldPerAcre * 100) / 2.20462) * 2.47105;
+  } else {
+    harvestedKgHa = harvestedYieldPerAcre * 907.18474 * 2.47105;
+  }
+  return Math.max(0, harvestedKgHa * factor);
+}
 
 /** Harvest delay in days since the stand reached maturity. */
 function harvestDelayDays(
@@ -367,6 +428,14 @@ export function applyCropWorkOrderCompletion(
       `crop work order ${order.id} references an unknown field`,
     );
   }
+  if (effectData.kind === 'haul_grain') {
+    return applyHaulWorkOrder(state, order, effectData, completedClock);
+  }
+  if (!('cropId' in effectData) || typeof effectData.cropId !== 'string') {
+    throw new TypeError(
+      `crop work order ${order.id} carries no crop reference`,
+    );
+  }
   const crop = crops.crops.find(
     (candidate) => candidate.id === effectData.cropId,
   );
@@ -422,12 +491,18 @@ export function applyCropWorkOrderCompletion(
       timing === null
         ? 1
         : plantingDateYieldFactor(timing.crop, completedClock.day);
+    const varietyRecord =
+      effectData.varietyId === undefined
+        ? undefined
+        : varietiesForCrop(crop.id).find(
+            (candidate) => candidate.id === effectData.varietyId,
+          );
     const seedQuality =
       timing === null
         ? 1
         : germinationFactor(
             field.soil.temperatureC,
-            timing.slope.minSoilTempC,
+            timing.slope.minSoilTempC - (varietyRecord?.coldTolerance ?? 0) * 4,
             1,
           );
     const annualYieldPotentialPerAcre = isCoverCrop
@@ -438,7 +513,23 @@ export function applyCropWorkOrderCompletion(
           plantingFitness,
           seedQuality,
           populationFactor: effectData.populationFactor,
-        });
+        }) * (effectData.varietyYieldFactor ?? 1);
+    // Named varieties reweight stress sensitivity: drought tolerance dulls
+    // water stress, disease resistance dulls pest stress. Provisional.
+    const waterWeight = 1 - 0.3 * (varietyRecord?.droughtTolerance ?? 0);
+    const pestWeight = 1 - 0.3 * (varietyRecord?.diseaseResistance ?? 0);
+    const weightTotal = waterWeight + pestWeight + 4;
+    const varietySensitivities =
+      varietyRecord === undefined
+        ? undefined
+        : ([
+            waterWeight / weightTotal,
+            1 / weightTotal,
+            1 / weightTotal,
+            pestWeight / weightTotal,
+            1 / weightTotal,
+            1 / weightTotal,
+          ] as const);
     const perennial = crop.gdd.basis === 'per_cut';
     const expectedCutsPerYear =
       perennial && crop.harvest.kind === 'months'
@@ -452,7 +543,7 @@ export function applyCropWorkOrderCompletion(
       cropId: crop.id,
       baseTempC: crop.gdd.base_c,
       upperTempC: crop.gdd.upper_c,
-      gddTarget: crop.gdd.to_maturity_c_days,
+      gddTarget: effectData.varietyGddTarget ?? crop.gdd.to_maturity_c_days,
       plantingDay: completedClock.day,
       plantingYear: completedClock.yearIndex,
       populationFactor: effectData.populationFactor,
@@ -460,6 +551,9 @@ export function applyCropWorkOrderCompletion(
       soilClassMultiplier,
       plantingFitness,
       yieldPotentialPerAcre,
+      ...(varietySensitivities === undefined
+        ? {}
+        : { sensitivities: varietySensitivities }),
       yieldUnit:
         crop.yield_ceiling?.unit.split('/')[0] ??
         crop.yield_ceiling?.unit ??
@@ -569,6 +663,15 @@ export function applyCropWorkOrderCompletion(
     harvestedQuantity: harvestedYieldPerAcre * field.acres,
     unit: stand.yieldUnit,
     moisturePct: harvestMoisturePct,
+    // Provisional test weight from stand quality; drives grade-linked payout.
+    // Calibrated per-crop test-weight curves are open (M5-20).
+    grade:
+      harvestMoisturePct === null
+        ? null
+        : harvestGrade(
+            harvestMoisturePct,
+            54 + 6 * Math.max(0, Math.min(1, stand.cumulativeQuality)),
+          ),
     valueCentsPerUnit: crop.base_price.amount_cents,
     harvestReport: {
       yieldPotentialPerAcre: stand.yieldPotentialPerAcre,
@@ -578,11 +681,19 @@ export function applyCropWorkOrderCompletion(
       qualityHistory: stand.qualityHistory,
     },
   });
+  const harvestResidueKgHa = residueKgHaForHarvest(
+    crop.id,
+    harvestedYieldPerAcre,
+    stand.yieldUnit,
+  );
+  const carriedResidueKgHa =
+    (field.residueKgHa ?? 0) * 0.2 + harvestResidueKgHa;
   const fields = [...state.fields];
   if (stand.valuation?.kind === 'perennial') {
     fields[fieldIndex] = {
       ...field,
       soil: nutrientSettlement.soil,
+      residueKgHa: carriedResidueKgHa,
       cropStand: {
         ...stand,
         stage: 'planted',
@@ -597,7 +708,11 @@ export function applyCropWorkOrderCompletion(
     };
   } else {
     const { cropStand: _cropStand, ...harvestedField } = field;
-    fields[fieldIndex] = { ...harvestedField, soil: nutrientSettlement.soil };
+    fields[fieldIndex] = {
+      ...harvestedField,
+      soil: nutrientSettlement.soil,
+      residueKgHa: carriedResidueKgHa,
+    };
   }
   const inventory = [...state.inventory, lot];
   return { ...state, fields, inventory };
@@ -663,4 +778,182 @@ export function advanceFieldCrop(
     },
   };
   return { ...field, cropStand };
+}
+
+/** Provisional elevator handling fee (cents/bu) for hauled grain. */
+const ELEVATOR_HANDLING_CENTS_PER_BU = 3;
+
+/**
+ * Applies non-crop work-order consequences when tillage, residue, weed, or
+ * hauling orders complete. Previously these operations burned fuel and wear
+ * with zero field effect; they now move residue mass, clear failed stands,
+ * and relocate grain to elevator storage.
+ */
+export function applyFieldOperationCompletion(
+  state: FarmState,
+  order: WorkOrderState,
+  completedClock: SimClock,
+): FarmState {
+  const effectData = order.effectData;
+  if (effectData?.kind === 'haul_grain') {
+    return applyHaulWorkOrder(state, order, effectData, completedClock);
+  }
+  if (
+    order.operation !== 'till' &&
+    order.operation !== 'mulch' &&
+    order.operation !== 'roll' &&
+    order.operation !== 'weed' &&
+    order.operation !== 'bale_straw'
+  ) {
+    return state;
+  }
+  const fieldIndex = state.fields.findIndex(
+    (field) => field.id === order.fieldId,
+  );
+  const field = state.fields[fieldIndex];
+  if (field === undefined) return state;
+  const fields = [...state.fields];
+
+  if (order.operation === 'weed') {
+    // Mechanical control is read back by the agronomy pest model from the
+    // completed-order history; no soil state changes here.
+    return state;
+  }
+  if (order.operation === 'till') {
+    if (field.cropStand?.stage === 'failed') {
+      const { cropStand: _removed, ...cleared } = field;
+      fields[fieldIndex] = {
+        ...cleared,
+        residueKgHa: (field.residueKgHa ?? 0) * 0.3,
+      };
+      return { ...state, fields };
+    }
+    fields[fieldIndex] = {
+      ...field,
+      residueKgHa: (field.residueKgHa ?? 0) * 0.5,
+    };
+    return { ...state, fields };
+  }
+  if (order.operation === 'mulch') {
+    fields[fieldIndex] = {
+      ...field,
+      residueKgHa: (field.residueKgHa ?? 0) * 0.6,
+    };
+    return { ...state, fields };
+  }
+  if (order.operation === 'roll') {
+    fields[fieldIndex] = {
+      ...field,
+      residueKgHa: (field.residueKgHa ?? 0) * 0.9,
+    };
+    return { ...state, fields };
+  }
+  // bale_straw: convert field residue into straw-bedding inventory.
+  const residueKgHa = field.residueKgHa ?? 0;
+  if (residueKgHa < MIN_BALE_RESIDUE_KG_HA) return state;
+  const baledKg = Math.floor(residueKgHa * field.acres * 2.47105 * 0.85);
+  if (baledKg <= 0) return state;
+  const valueCents = baledKg * STRAW_BEDDING_CENTS_PER_KG;
+  const ledger = post(
+    state.ledger,
+    completedClock,
+    `Bale straw (${order.id})`,
+    [
+      {
+        accountId: 'inventory',
+        direction: 'debit',
+        amountCents: valueCents,
+      },
+      {
+        accountId: 'other_income',
+        direction: 'credit',
+        amountCents: valueCents,
+      },
+    ],
+  );
+  fields[fieldIndex] = { ...field, residueKgHa: 0 };
+  return {
+    ...state,
+    fields,
+    ledger,
+    inventory: [
+      ...state.inventory,
+      {
+        id: `L-${order.id}-STRAW`,
+        productId: 'straw-bedding',
+        quantity: baledKg,
+        unit: 'kg',
+        valueCents,
+      },
+    ],
+  };
+}
+
+/** Moves a grain lot into elevator storage, posting the handling fee. */
+function applyHaulWorkOrder(
+  state: FarmState,
+  order: WorkOrderState,
+  effectData: Extract<
+    NonNullable<WorkOrderState['effectData']>,
+    { readonly kind: 'haul_grain' }
+  >,
+  completedClock: SimClock,
+): FarmState {
+  const lotIndex = state.inventory.findIndex(
+    (lot) => lot.id === effectData.lotId,
+  );
+  const lot = state.inventory[lotIndex];
+  if (lot === undefined || lot.quantity < effectData.bushels - 1e-9) {
+    throw new TypeError(
+      `haul work order ${order.id} references unavailable grain`,
+    );
+  }
+  const feeCents = Math.round(
+    effectData.bushels * ELEVATOR_HANDLING_CENTS_PER_BU,
+  );
+  const ledger = post(
+    state.ledger,
+    completedClock,
+    `Haul grain (${order.id})`,
+    [
+      { accountId: 'storage', direction: 'debit', amountCents: feeCents },
+      { accountId: 'cash', direction: 'credit', amountCents: feeCents },
+    ],
+  );
+  const takeRatio =
+    lot.quantity <= 1e-9 ? 0 : effectData.bushels / lot.quantity;
+  const takeValue = Math.round(lot.valueCents * takeRatio);
+  const inventory = state.inventory.map((candidate, index) =>
+    index === lotIndex
+      ? {
+          ...candidate,
+          quantity: candidate.quantity - effectData.bushels,
+          valueCents: candidate.valueCents - takeValue,
+        }
+      : candidate,
+  );
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+    inventory: [
+      ...inventory.filter((candidate) => candidate.quantity > 1e-9),
+      {
+        id: `L-${order.id}-ELEV`,
+        productId: lot.productId,
+        quantity: effectData.bushels,
+        unit: lot.unit,
+        valueCents: takeValue,
+        storageStructureId: 'elevator',
+        ...(lot.moisturePct === undefined
+          ? {}
+          : { moisturePct: lot.moisturePct }),
+        ...(lot.testWeight === undefined ? {} : { testWeight: lot.testWeight }),
+        ...(lot.grade === undefined ? {} : { grade: lot.grade }),
+      },
+    ],
+  };
 }

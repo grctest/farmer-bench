@@ -1,18 +1,25 @@
 /** Defines agent tools for commodity sales, market information, and contracts. */
 
 import { contractorRate } from '../../engine/commercial-helpers.ts';
+import { mycotoxinRiskIndex } from '../../engine/drying.ts';
 import {
   elevatorDryingFeeCents,
   elevatorScaleShrink,
-  elevatorSettlementCents,
 } from '../../engine/elevator.ts';
 import {
   bulkDiscountCents,
   inputAvailability,
 } from '../../engine/input-market.ts';
-import { signForwardContract } from '../../engine/marketing-contracts.ts';
+import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import { qualityAdjustedPriceCents } from '../../engine/market-sale-paths.ts';
+import {
+  priceHtaContract,
+  signForwardContract,
+} from '../../engine/marketing-contracts.ts';
 import {
   createMarketState,
+  FUTURES_INITIAL_MARGIN_RATE,
+  type FuturesPosition,
   marketPrice,
   sellSpot,
 } from '../../engine/markets.ts';
@@ -162,11 +169,27 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
                   shrinkQuantityBu: 0,
                   shrinkPct: 0,
                 };
+          // Grade-linked payout plus mycotoxin dockage: wet or long-stored
+          // grain is discounted; dry No. 1 lots are unaffected. Grain
+          // temperature is provisional (20 C ambient) pending bin sensing.
+          const mycotoxinRisk = mycotoxinRiskIndex(
+            typeof lot?.moisturePct === 'number' ? lot.moisturePct : 14,
+            20,
+            lot?.wetHoldingHours ?? 0,
+          );
+          const mycotoxinSuspect = mycotoxinRisk >= 50;
+          const effectiveGrade = mycotoxinSuspect
+            ? 'sample'
+            : (lot?.grade ?? 'US No. 1');
+          const effectivePrice = qualityAdjustedPriceCents(
+            price,
+            effectiveGrade,
+          );
           const result = sellSpot(
             state,
             crop,
             quantity,
-            price,
+            effectivePrice,
             state.clock,
             dryingFeeCents,
             scaleSettlement.paidQuantityBu,
@@ -176,6 +199,10 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             code: 'OK',
             data: {
               priceCentsPerUnit: price,
+              effectivePriceCentsPerUnit: effectivePrice,
+              grade: effectiveGrade,
+              mycotoxinRisk: Math.round(mycotoxinRisk),
+              mycotoxinSuspect,
               grossQuantity: quantity,
               paidQuantity: result.paidQuantity,
               scaleShrinkQuantity: result.scaleShrinkQuantity,
@@ -241,26 +268,6 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             offTypeMet,
           },
         };
-      },
-    },
-  },
-  {
-    order: 37,
-    tool: {
-      name: 'settle_elevator',
-      domain: 'markets',
-      action: 'settle_elevator',
-      phase: 'M/A/E',
-      description: 'Settle an elevator ticket.',
-      invoke: (state, args) => {
-        const input = asRecord(args);
-        const amount = elevatorSettlementCents(
-          numberArg(input, 'quantityBu', 0),
-          numberArg(input, 'priceCentsPerBu', 0),
-          numberArg(input, 'discountCents', 0),
-          numberArg(input, 'dryingCents', 0),
-        );
-        return { state, code: 'OK', data: { settlementCents: amount } };
       },
     },
   },
@@ -334,14 +341,14 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
-    order: 50,
+    order: 37,
     tool: {
       name: 'sign_marketing_contract',
       domain: 'markets',
       action: 'sign_contract',
       phase: 'M/A/E',
       description:
-        'Sign an engine-priced crop contract with the selected buyer delivery slot.',
+        'Sign an engine-priced crop contract: forward, deferred_pay, hta (price later at delivery or via price_hta), basis (needs basisCentsPerUnit over the delivery reference), or min_price (floor plus provisional fee).',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const cropId = stringArg(input, 'crop');
@@ -405,7 +412,11 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         }
         const type = input.type ?? 'forward';
         if (
-          (type !== 'forward' && type !== 'deferred_pay') ||
+          (type !== 'forward' &&
+            type !== 'deferred_pay' &&
+            type !== 'hta' &&
+            type !== 'basis' &&
+            type !== 'min_price') ||
           input.price !== undefined ||
           input.priceCents !== undefined
         ) {
@@ -414,10 +425,12 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             code: 'VALIDATION_ERROR',
             data: {
               reason:
-                'contract type must be forward or deferred_pay; prices are engine-set',
+                'contract type must be forward, deferred_pay, hta, basis or min_price; prices are engine-set',
             },
           };
         }
+        const basisValue = input.basisCentsPerUnit ?? input.basis;
+        const floorValue = input.floorPriceCentsPerUnit ?? input.floor;
         return signForwardContract(state, {
           type,
           cropId,
@@ -440,7 +453,31 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
                 ),
               }
             : {}),
+          ...(type === 'basis' && typeof basisValue === 'number'
+            ? { basisCentsPerUnit: Math.trunc(basisValue) }
+            : {}),
+          ...(type === 'min_price' && typeof floorValue === 'number'
+            ? { floorPriceCentsPerUnit: Math.trunc(floorValue) }
+            : {}),
         });
+      },
+    },
+  },
+  {
+    order: 38,
+    tool: {
+      name: 'price_hta',
+      domain: 'markets',
+      action: 'price_hta',
+      phase: 'M/A/E',
+      description:
+        'Lock the delivery reference price on an open HTA contract. Unpriced HTAs settle at the delivery-day spot.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        return priceHtaContract(
+          state,
+          stringArgAny(input, 'contractId', 'contract'),
+        );
       },
     },
   },
@@ -464,19 +501,104 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'markets',
       action: 'buy_futures',
       phase: 'M/A/E',
-      description: 'Open a futures position.',
-      invoke: (state, args) => {
+      description:
+        'Open a futures hedge (default long; side=short locks today\u2019s price for future delivery). Posts an 8% initial margin deposit; 4% maintenance with forced Night liquidation.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
-        const item = {
-          id: `FUTURES-${state.scheduled.length + 1}`,
-          dueDay: numberArg(input, 'deliveryDay', state.clock.day),
-          kind: 'futures',
-          amountCents: numberArg(input, 'qty', 0),
+        const crop = stringArg(input, 'crop');
+        const marketCrop = crop === 'corn_early' ? 'corn' : crop;
+        const market = state.market ?? createMarketState();
+        const entryPrice = marketPrice(market, marketCrop);
+        if (!(entryPrice > 0)) {
+          return {
+            state,
+            code: 'INVALID_HEDGE',
+            data: { crop, reason: 'no futures quote available' },
+          };
+        }
+        const quantityBu = numberArg(
+          input,
+          'qty',
+          numberArg(input, 'quantityBu', 0),
+        );
+        if (!Number.isFinite(quantityBu) || quantityBu <= 0) {
+          return { state, code: 'INVALID_HEDGE', data: { quantityBu } };
+        }
+        const sideValue = stringArg(input, 'side') || 'long';
+        if (sideValue !== 'long' && sideValue !== 'short') {
+          return { state, code: 'INVALID_HEDGE', data: { side: sideValue } };
+        }
+        const side = sideValue as 'long' | 'short';
+        const notional = Math.round(quantityBu * entryPrice);
+        const marginCents = Math.max(
+          1,
+          Math.round(notional * FUTURES_INITIAL_MARGIN_RATE),
+        );
+        if (state.finance.cashCents < marginCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { requiredCents: marginCents },
+          };
+        }
+        const deliveryDay = numberArg(input, 'deliveryDay', state.clock.day);
+        if (
+          !Number.isInteger(deliveryDay) ||
+          deliveryDay < 1 ||
+          deliveryDay > 365
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { deliveryDay },
+          };
+        }
+        const id = `FUT-${state.clock.yearIndex}-${state.clock.day}-${String((market.positions?.length ?? 0) + 1).padStart(3, '0')}`;
+        const position: FuturesPosition = {
+          id,
+          crop: marketCrop,
+          expiryDay: deliveryDay,
+          expiryYearIndex:
+            deliveryDay < state.clock.day
+              ? state.clock.yearIndex + 1
+              : state.clock.yearIndex,
+          quantityBu,
+          side,
+          entryPriceCents: entryPrice,
+          marginCents,
         };
+        const ledger = post(
+          state.ledger,
+          state.clock,
+          `Futures margin: ${id}`,
+          [
+            {
+              accountId: 'margin',
+              direction: 'debit',
+              amountCents: marginCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: marginCents,
+            },
+          ],
+        );
         return {
-          state: { ...state, scheduled: [...state.scheduled, item] },
+          state: {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+            market: {
+              ...market,
+              positions: [...(market.positions ?? []), position],
+            },
+          },
           code: 'OK',
-          data: item,
+          data: { ...position, notionalCents: notional },
         };
       },
     },
@@ -488,13 +610,85 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'markets',
       action: 'close_position',
       phase: 'M/A/E',
-      description: 'Close a futures position.',
-      invoke: (state, args) => {
+      description:
+        'Close a futures position at the current quote, settling P&L and releasing margin.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
+        const positionId =
+          stringArg(input, 'positionId') || stringArg(input, 'position');
+        const market = state.market ?? createMarketState();
+        const index = (market.positions ?? []).findIndex(
+          (position) => position.id === positionId,
+        );
+        if (index < 0) {
+          return { state, code: 'UNKNOWN_POSITION', data: { positionId } };
+        }
+        const position = (market.positions ?? [])[index];
+        if (position === undefined) {
+          return { state, code: 'UNKNOWN_POSITION', data: { positionId } };
+        }
+        const exitPrice =
+          marketPrice(market, position.crop) ?? position.entryPriceCents;
+        const direction = position.side === 'long' ? 1 : -1;
+        const pnlCents = Math.round(
+          (exitPrice - position.entryPriceCents) *
+            position.quantityBu *
+            direction,
+        );
+        const entries = [
+          {
+            accountId: 'cash',
+            direction: 'debit' as const,
+            amountCents: position.marginCents + Math.max(0, pnlCents),
+          },
+          {
+            accountId: 'margin',
+            direction: 'credit' as const,
+            amountCents: position.marginCents,
+          },
+        ];
+        if (pnlCents > 0) {
+          entries.push({
+            accountId: 'other_income',
+            direction: 'credit' as const,
+            amountCents: pnlCents,
+          });
+        } else if (pnlCents < 0) {
+          entries.push({
+            accountId: 'marketing',
+            direction: 'debit' as const,
+            amountCents: -pnlCents,
+          });
+        }
+        const ledger = post(
+          state.ledger,
+          state.clock,
+          `Close futures: ${position.id}`,
+          entries,
+        );
+        void context;
         return {
-          state,
+          state: {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+            market: {
+              ...market,
+              positions: (market.positions ?? []).filter(
+                (_, candidate) => candidate !== index,
+              ),
+            },
+          },
           code: 'OK',
-          data: { positionId: stringArg(input, 'positionId') },
+          data: {
+            positionId: position.id,
+            exitPriceCents: exitPrice,
+            pnlCents,
+            marginReleasedCents: position.marginCents,
+          },
         };
       },
     },
@@ -506,8 +700,9 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'markets',
       action: 'process',
       phase: 'M/A/E',
-      description: 'Send livestock to processing.',
-      invoke: (state, args) => {
+      description:
+        'Send livestock to processing. Books a carcass/cull receivable (weight-graded for fed species) collected in cash 14 days later.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const species = stringArg(input, 'species');
         const headCount = numberArg(input, 'headCount', 0);
@@ -536,6 +731,52 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             data: { species, headCount },
           };
         }
+        const products = context?.catalog?.products.products ?? [];
+        const priceFor = (id: string): number =>
+          products.find((candidate) => candidate.id === id)?.base_price
+            .amount_cents ?? 0;
+        // Weight-graded payout for fed species, per-head cull value otherwise.
+        // Provisional dressing shares and default weights; calibration open.
+        const avgWeightKg =
+          herd.avgWeightKg ??
+          (species === 'feedlot'
+            ? 500
+            : species === 'swine'
+              ? 100
+              : species === 'broiler'
+                ? 2
+                : 0);
+        const weightLb = avgWeightKg * 2.20462;
+        let payoutCents: number;
+        let payoutBasis: string;
+        if (species === 'feedlot') {
+          payoutCents = Math.round(
+            weightLb * 0.62 * priceFor('graded-carcass'),
+          );
+          payoutBasis = 'graded carcass at 62% dressing';
+        } else if (species === 'swine') {
+          payoutCents = Math.round(weightLb * 0.74 * priceFor('pork'));
+          payoutBasis = 'pork at 74% dressing';
+        } else if (species === 'broiler') {
+          payoutCents = Math.round(weightLb * 0.72 * priceFor('meat-chicken'));
+          payoutBasis = 'broiler meat at 72% dressing';
+        } else {
+          const perHead =
+            species === 'sheep'
+              ? 20000
+              : priceFor('cull-cow') > 0
+                ? priceFor('cull-cow')
+                : 0;
+          payoutCents = perHead * headCount;
+          payoutBasis = 'cull value per head';
+        }
+        if (!Number.isSafeInteger(payoutCents) || payoutCents <= 0) {
+          return {
+            state,
+            code: 'INVALID_SALE',
+            data: { species, headCount, payoutCents },
+          };
+        }
         const livestock = [...state.livestock];
         const remainingHead = herd.head - headCount;
         if (remainingHead <= 0) {
@@ -543,24 +784,50 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         } else {
           livestock[herdIndex] = { ...herd, head: remainingHead };
         }
+        const dueDay = state.clock.day + 14;
         const item = {
           id: `PROC-${state.clock.yearIndex}-${state.clock.day}-${state.scheduled.length + 1}`,
-          dueDay: state.clock.day + 14,
+          dueDay: dueDay > 365 ? dueDay - 365 : dueDay,
           kind: 'processing',
-          amountCents: null,
-          dueYearIndex: state.clock.yearIndex,
+          amountCents: payoutCents,
+          dueYearIndex:
+            dueDay > 365 ? state.clock.yearIndex + 1 : state.clock.yearIndex,
           productId: species,
           quantity: headCount,
           unit: 'head',
         };
+        const ledger = post(
+          state.ledger,
+          state.clock,
+          `Processor delivery: ${species} x${headCount}`,
+          [
+            {
+              accountId: 'receivables',
+              direction: 'debit',
+              amountCents: payoutCents,
+            },
+            {
+              accountId: 'livestock_sales',
+              direction: 'credit',
+              amountCents: payoutCents,
+            },
+          ],
+        );
         return {
           state: {
             ...state,
             livestock,
+            ledger,
             scheduled: [...state.scheduled, item],
           },
           code: 'OK',
-          data: { species, headCount, scheduledId: item.id },
+          data: {
+            species,
+            headCount,
+            scheduledId: item.id,
+            payoutCents,
+            payoutBasis,
+          },
         };
       },
     },

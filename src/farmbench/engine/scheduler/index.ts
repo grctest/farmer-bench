@@ -2,7 +2,10 @@
 import type { GrainHandlingCatalog } from '../../catalog/grain-handling.ts';
 import type { CropCatalog } from '../../catalog/schemas.ts';
 import type { SimClock } from '../clock.ts';
-import { applyCropWorkOrderCompletion } from '../crop-operations.ts';
+import {
+  applyCropWorkOrderCompletion,
+  applyFieldOperationCompletion,
+} from '../crop-operations.ts';
 import { applyEffects, type Effect } from '../effects.ts';
 import { workerAvailable } from '../labor.ts';
 import { applyMachineWear, machineWorkRateFactor } from '../machinery.ts';
@@ -408,6 +411,13 @@ export function createSchedulerSystem(
         }
       }
       for (const progressed of result.progressed) {
+        if (progressed.order.status === 'complete') {
+          next = applyFieldOperationCompletion(
+            next,
+            progressed.order,
+            completedClock,
+          );
+        }
         if (
           progressed.order.status === 'complete' &&
           progressed.order.effectData !== undefined

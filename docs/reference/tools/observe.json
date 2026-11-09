@@ -792,6 +792,42 @@
     }
   },
   {
+    "name": "get_variety_ranking",
+    "description": "Rank registered seed varieties for a crop by expected yield after discounting maturity shortfall and cold risk (varieties.ts tradeoff; provisional ratings).",
+    "domain": "observe",
+    "action": "get_variety_ranking",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_variety_rankingInput",
+      "description": "Rank registered seed varieties for a crop by expected yield after discounting maturity shortfall and cold risk (varieties.ts tradeoff; provisional ratings).",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_variety_rankingOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "get_owner_status",
     "description": "Return owner status.",
     "domain": "observe",
