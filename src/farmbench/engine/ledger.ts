@@ -68,7 +68,10 @@ export const CHART_OF_ACCOUNTS: readonly AccountDefinition[] = [
   { id: 'seed', name: 'Seed', type: 'expense' },
   { id: 'fertilizer', name: 'Fertilizer', type: 'expense' },
   { id: 'chemical', name: 'Chemical', type: 'expense' },
+  { id: 'crop_protection', name: 'Crop protection', type: 'expense' },
+  { id: 'contractor_expense', name: 'Contractor expense', type: 'expense' },
   { id: 'fuel', name: 'Fuel', type: 'expense' },
+  { id: 'fuel_expense', name: 'Fuel expense', type: 'expense' },
   { id: 'repairs', name: 'Repairs', type: 'expense' },
   {
     id: 'equipment_disposal_loss',

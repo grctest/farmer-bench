@@ -62,6 +62,7 @@ function nav(total: number) {
     land: 0,
     receivables: 0,
     prepaidExpenses: 0,
+    coopEquity: 0,
     termLoanDebt: 0,
     debt: 0,
     obligations: 0,

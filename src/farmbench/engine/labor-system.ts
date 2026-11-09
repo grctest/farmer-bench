@@ -13,10 +13,28 @@ export function createLaborSystem(): TickSystem {
       const clock = context.completedClock;
       const isNight = clock.phase === 'night';
       let wagesPayable = state.labour.wagesPayableCents;
+      // Fatigue couples to real field hours: each active/paused order bound to
+      // the operator counts ~2h per phase tick (provisional).
+      const hoursByOperator = new Map<string, number>();
+      for (const order of state.workOrders) {
+        if (
+          (order.status === 'active' ||
+            order.status === 'paused_weather' ||
+            order.status === 'paused_operator') &&
+          order.operatorId !== null &&
+          order.operatorId !== 'CONTRACTOR'
+        ) {
+          hoursByOperator.set(
+            order.operatorId,
+            (hoursByOperator.get(order.operatorId) ?? 0) + 2,
+          );
+        }
+      }
       const workers = state.labour.workers.map((worker) => {
+        const hoursWorked = isNight ? 0 : (hoursByOperator.get(worker.id) ?? 1);
         const updated = updateWorkerDay(worker, {
-          hoursWorked: isNight ? 0 : 1,
-          overtimeAllowed: false,
+          hoursWorked,
+          overtimeAllowed: hoursWorked > worker.shiftHours,
           overtimeMultiplier: 1.5,
         });
         if (!isNight) {

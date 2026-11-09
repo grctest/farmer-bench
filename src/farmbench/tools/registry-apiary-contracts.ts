@@ -1,4 +1,6 @@
 /** Implements tool actions for inspecting and accepting apiary pollination contracts. */
+
+import { uniform } from '../core/rng.ts';
 import type { ApiaryPollinationContract } from '../engine/bees.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
@@ -54,12 +56,21 @@ function nextPollinationOffer(
       !reserved.has(entry.colony.id),
   ).length;
   if (maxHives === 0) return undefined;
+  const bidSeed =
+    typeof context?.seed === 'string' && context.seed.length > 0
+      ? context.seed
+      : 'farmbench';
+  const bidFactor =
+    0.9 + uniform(bidSeed, 'apiary', yearIndex, 'pollination-bid', 0) * 0.2;
   return {
     offerId: `POLL-${yearIndex}-${rules.nectar_season_start_day}-${rules.nectar_season_end_day}`,
     yearIndex,
     startDay: rules.nectar_season_start_day,
     endDay: rules.nectar_season_end_day,
-    feeCentsPerHive: rules.pollination_fee_cents_per_colony,
+    feeCentsPerHive: Math.max(
+      1,
+      Math.round(rules.pollination_fee_cents_per_colony * bidFactor),
+    ),
     maxHives,
   };
 }

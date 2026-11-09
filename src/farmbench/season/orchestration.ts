@@ -6,7 +6,7 @@ import {
   type ProviderDayOptions,
   runProviderDay,
 } from '../providers/session.ts';
-import type { ProviderAdapter } from '../providers/types.ts';
+import type { ProviderAdapter, ProviderUsage } from '../providers/types.ts';
 import { createSession } from '../runner/dispatcher.ts';
 import {
   completeSeasonAttempt,
@@ -25,6 +25,8 @@ export interface AttemptManifest {
   readonly navCents: number;
   readonly stateHash: string;
   readonly transcriptRounds: number;
+  readonly usage: ProviderUsage;
+  readonly latencyMs: number;
 }
 
 export interface OrchestrationOptions extends ProviderDayOptions {
@@ -143,9 +145,19 @@ async function executeAttempt(
   const session = createSession(run);
   let outcome: DayOutcome = 'completed';
   let rounds = 0;
+  let promptTokens = 0;
+  let completionTokens = 0;
+  let totalTokens = 0;
+  let latencyMs = 0;
   for (let day = 0; day < days; day += 1) {
     const result = await runProviderDay(session, adapter, options);
     rounds += result.transcript.length;
+    promptTokens += result.totalUsage.promptTokens;
+    completionTokens += result.totalUsage.completionTokens;
+    totalTokens += result.totalUsage.totalTokens;
+    for (const entry of result.transcript) {
+      latencyMs += entry.latencyMs;
+    }
     outcome = result.outcome;
     if (outcome !== 'completed') break;
   }
@@ -164,6 +176,8 @@ async function executeAttempt(
       navCents: snap.navCents,
       stateHash: snap.stateHash,
       transcriptRounds: rounds,
+      usage: { promptTokens, completionTokens, totalTokens },
+      latencyMs,
     },
   };
 }
@@ -190,4 +204,67 @@ function medianNavByModel(
           );
   }
   return medians;
+}
+
+export interface ModelCostReport {
+  readonly modelKey: string;
+  readonly runCount: number;
+  readonly promptTokens: number;
+  readonly completionTokens: number;
+  readonly totalTokens: number;
+  readonly latencyMs: number;
+  readonly transcriptRounds: number;
+  readonly estimatedCostCents: number | null;
+  readonly medianNavCents: number;
+}
+
+/**
+ * Per-model cost, token, latency, and runtime report from executed
+ * manifests. Cost needs an explicit per-token rate and stays null without
+ * one; tokens, latency, and rounds are always reported.
+ */
+export function buildModelCostReports(
+  manifests: readonly AttemptManifest[],
+  priceCentsPerToken?: number,
+): readonly ModelCostReport[] {
+  if (
+    priceCentsPerToken !== undefined &&
+    (!Number.isFinite(priceCentsPerToken) || priceCentsPerToken < 0)
+  ) {
+    throw new RangeError('token price must be finite and non-negative');
+  }
+  const medians = medianNavByModel(manifests);
+  const byModel = new Map<string, AttemptManifest[]>();
+  for (const manifest of manifests) {
+    const group = byModel.get(manifest.modelKey) ?? [];
+    group.push(manifest);
+    byModel.set(manifest.modelKey, group);
+  }
+  return [...byModel.entries()]
+    .map(([modelKey, group]) => {
+      const sum = (select: (manifest: AttemptManifest) => number): number =>
+        group.reduce((total, manifest) => total + select(manifest), 0);
+      const totalTokens = sum((manifest) => manifest.usage.totalTokens);
+      return {
+        modelKey,
+        runCount: group.length,
+        promptTokens: sum((manifest) => manifest.usage.promptTokens),
+        completionTokens: sum((manifest) => manifest.usage.completionTokens),
+        totalTokens,
+        latencyMs: sum((manifest) => manifest.latencyMs),
+        transcriptRounds: sum((manifest) => manifest.transcriptRounds),
+        estimatedCostCents:
+          priceCentsPerToken === undefined
+            ? null
+            : Math.round(totalTokens * priceCentsPerToken),
+        medianNavCents: medians[modelKey] ?? 0,
+      };
+    })
+    .sort((left, right) =>
+      left.modelKey < right.modelKey
+        ? -1
+        : left.modelKey > right.modelKey
+          ? 1
+          : 0,
+    );
 }

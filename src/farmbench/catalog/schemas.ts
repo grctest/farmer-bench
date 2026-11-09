@@ -272,6 +272,7 @@ export const AnimalDefinitionSchema = Type.Object(
     daily_product_units_per_head: Type.Number({ minimum: 0 }),
     daily_manure_kg_per_head: Type.Number({ minimum: 0 }),
     provenance: AnimalSourceSchema,
+    purchase_price_cents_per_head: Type.Optional(Type.Integer({ minimum: 1 })),
   },
   { additionalProperties: false },
 );

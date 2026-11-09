@@ -30,6 +30,8 @@ export interface PromptWindow {
 
 export interface TranscriptEntry {
   readonly day: number;
+  readonly yearIndex: number;
+  readonly tick: number;
   readonly phase: string;
   readonly round: number;
   readonly promptFingerprint: string;
@@ -56,9 +58,44 @@ export interface ProviderDayOptions {
   readonly timeoutMs?: number;
   readonly maxRoundsPerPhase?: number;
   readonly maxObservationChars?: number;
+  readonly modelContextTokens?: number;
 }
 
 const DAY_PHASES = ['morning', 'afternoon', 'evening', 'night'] as const;
+
+/** Rough characters-per-token rate used to fit observations into context. */
+export const CHARS_PER_TOKEN = 4;
+
+/**
+ * Discovers the observation window for a model: explicit callers win, then
+ * the adapter's listed context budget, then the fixed default.
+ */
+export async function discoverObservationChars(
+  adapter: ProviderAdapter,
+  model: string,
+  explicitMaxChars?: number,
+): Promise<{ readonly maxChars: number; readonly source: string }> {
+  if (explicitMaxChars !== undefined) {
+    return { maxChars: explicitMaxChars, source: 'explicit' };
+  }
+  try {
+    const models = await adapter.listModels?.();
+    const match = models?.find((candidate) => candidate.id === model);
+    if (
+      match !== undefined &&
+      Number.isFinite(match.contextTokens) &&
+      match.contextTokens > 0
+    ) {
+      return {
+        maxChars: Math.floor(match.contextTokens / CHARS_PER_TOKEN),
+        source: `model-context:${match.contextTokens}`,
+      };
+    }
+  } catch {
+    // Undiscoverable budgets fall through to the default window.
+  }
+  return { maxChars: 12_000, source: 'default' };
+}
 
 /** Builds fresh daily context for one phase with an explicit window record. */
 export function buildDayPrompt(
@@ -150,7 +187,15 @@ export async function runProviderDay(
   options: ProviderDayOptions,
 ): Promise<ProviderDayResult> {
   const maxRounds = options.maxRoundsPerPhase ?? 5;
-  const maxChars = options.maxObservationChars ?? 12_000;
+  const discovered = await discoverObservationChars(
+    adapter,
+    options.model,
+    options.maxObservationChars ??
+      (options.modelContextTokens !== undefined
+        ? Math.floor(options.modelContextTokens / CHARS_PER_TOKEN)
+        : undefined),
+  );
+  const maxChars = discovered.maxChars;
   const transcript: TranscriptEntry[] = [];
   const phasesCompleted: string[] = [];
   let promptTokens = 0;
@@ -206,6 +251,8 @@ export async function runProviderDay(
         const classified = classifyProviderError(adapter.name, error);
         transcript.push({
           day: session.run.state.clock.day,
+          yearIndex: session.run.state.clock.yearIndex,
+          tick: session.run.state.clock.ticks,
           phase: session.run.state.clock.phase,
           round,
           promptFingerprint: fingerprint,
@@ -234,6 +281,8 @@ export async function runProviderDay(
           : await invokeBatch(session, parsed.calls);
       transcript.push({
         day: session.run.state.clock.day,
+        yearIndex: session.run.state.clock.yearIndex,
+        tick: session.run.state.clock.ticks,
         phase: expected,
         round,
         promptFingerprint: fingerprint,

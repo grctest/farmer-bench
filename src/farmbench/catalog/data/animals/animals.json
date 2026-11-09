@@ -6,112 +6,189 @@
       "name": "Laying hen",
       "units": "60 starter, cap 1,500",
       "housing": "coop + range",
-      "feed": ["layer-ration"],
+      "feed": [
+        "layer-ration"
+      ],
       "cycle": "~18 mo lay",
-      "products": ["eggs", "spent hens", "manure"],
+      "products": [
+        "eggs",
+        "spent-hens",
+        "manure"
+      ],
       "daily_feed_kg_per_head": 0.11,
       "daily_water_l_per_head": 0.25,
       "daily_product_units_per_head": 0.85,
       "daily_manure_kg_per_head": 0.025,
-      "provenance": { "source": "estimate", "confidence": "low" }
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      },
+      "purchase_price_cents_per_head": 350
     },
     {
       "id": "broiler",
       "name": "Broiler",
       "units": "300-2,500/batch",
       "housing": "brooder/pen",
-      "feed": ["layer-ration"],
+      "feed": [
+        "layer-ration"
+      ],
       "cycle": "~9 wk",
-      "products": ["meat", "litter"],
+      "products": [
+        "meat-chicken",
+        "manure"
+      ],
       "daily_feed_kg_per_head": 0.11,
       "daily_water_l_per_head": 0.22,
       "daily_product_units_per_head": 0,
       "daily_manure_kg_per_head": 0.03,
-      "provenance": { "source": "estimate", "confidence": "low" }
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      },
+      "purchase_price_cents_per_head": 400
     },
     {
       "id": "beef_cow_calf",
       "name": "Beef cow-calf",
       "units": "6-40",
       "housing": "pasture + hay barn",
-      "feed": ["layer-ration"],
+      "feed": [
+        "layer-ration"
+      ],
       "cycle": "283 d gestation",
-      "products": ["calves", "cull cows", "manure"],
+      "products": [
+        "beef-calf",
+        "cull-cow",
+        "manure"
+      ],
       "daily_feed_kg_per_head": 12,
       "daily_water_l_per_head": 50,
       "daily_product_units_per_head": 0,
       "daily_manure_kg_per_head": 25,
-      "provenance": { "source": "estimate", "confidence": "low" }
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      },
+      "purchase_price_cents_per_head": 150000
     },
     {
       "id": "feedlot",
       "name": "Feedlot",
       "units": "0-60",
       "housing": "pen",
-      "feed": ["layer-ration"],
+      "feed": [
+        "layer-ration"
+      ],
       "cycle": "4-6 mo",
-      "products": ["graded carcass", "manure"],
+      "products": [
+        "graded-carcass",
+        "manure"
+      ],
       "daily_feed_kg_per_head": 10,
       "daily_water_l_per_head": 40,
       "daily_product_units_per_head": 0,
       "daily_manure_kg_per_head": 20,
-      "provenance": { "source": "estimate", "confidence": "low" }
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      },
+      "purchase_price_cents_per_head": 120000
     },
     {
       "id": "sheep",
       "name": "Sheep",
       "units": "8-80",
       "housing": "pasture",
-      "feed": ["layer-ration"],
+      "feed": [
+        "layer-ration"
+      ],
       "cycle": "150 d gestation",
-      "products": ["lambs", "wool", "manure"],
+      "products": [
+        "lamb",
+        "wool",
+        "manure"
+      ],
       "daily_feed_kg_per_head": 2,
       "daily_water_l_per_head": 5,
       "daily_product_units_per_head": 0,
       "daily_manure_kg_per_head": 1,
-      "provenance": { "source": "estimate", "confidence": "low" }
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      },
+      "purchase_price_cents_per_head": 25000
     },
     {
       "id": "swine",
       "name": "Swine",
       "units": "0-100 (0-8 sows)",
       "housing": "confinement",
-      "feed": ["layer-ration"],
+      "feed": [
+        "layer-ration"
+      ],
       "cycle": "115 d gestation",
-      "products": ["pork", "manure/slurry"],
+      "products": [
+        "pork",
+        "manure"
+      ],
       "daily_feed_kg_per_head": 2.5,
       "daily_water_l_per_head": 8,
       "daily_product_units_per_head": 0,
       "daily_manure_kg_per_head": 1.5,
-      "provenance": { "source": "estimate", "confidence": "low" }
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      },
+      "purchase_price_cents_per_head": 30000
     },
     {
       "id": "dairy_cow",
       "name": "Dairy cow",
       "units": "6-40",
       "housing": "freestall/parlor + bulk tank",
-      "feed": ["layer-ration"],
+      "feed": [
+        "layer-ration"
+      ],
       "cycle": "283 d gestation, 305 d lactation, 60 d dry",
-      "products": ["milk", "calves", "cull cows", "slurry"],
+      "products": [
+        "milk",
+        "beef-calf",
+        "cull-cow",
+        "manure"
+      ],
       "daily_feed_kg_per_head": 22,
       "daily_water_l_per_head": 80,
       "daily_product_units_per_head": 25,
       "daily_manure_kg_per_head": 25,
-      "provenance": { "source": "estimate", "confidence": "low" }
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      },
+      "purchase_price_cents_per_head": 200000
     },
     {
       "id": "bees",
       "name": "Bees",
       "units": "<=30 colonies",
       "housing": "apiary",
-      "feed": ["sugar-syrup"],
+      "feed": [
+        "sugar-syrup"
+      ],
       "cycle": "seasonal",
-      "products": ["honey_extracted", "pollination"],
+      "products": [
+        "honey_extracted",
+        "pollination"
+      ],
       "daily_feed_kg_per_head": 0,
       "daily_water_l_per_head": 0,
       "daily_product_units_per_head": 0,
       "daily_manure_kg_per_head": 0,
-      "provenance": { "source": "estimate", "confidence": "low" }
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      },
+      "purchase_price_cents_per_head": 25000
     }
   ],
   "manure_facilities": [
@@ -122,7 +199,10 @@
       "is_cfo": true,
       "design_head_capacity": 1000,
       "au_factor": 0.4,
-      "provenance": { "source": "estimate", "confidence": "low" }
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     },
     {
       "id": "facility_swine_finisher_commercial",
@@ -131,7 +211,10 @@
       "is_cfo": true,
       "design_head_capacity": 2400,
       "au_factor": 0.4,
-      "provenance": { "source": "estimate", "confidence": "low" }
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     },
     {
       "id": "facility_swine_nursery_standard",
@@ -140,7 +223,10 @@
       "is_cfo": true,
       "design_head_capacity": 3500,
       "au_factor": 0.1,
-      "provenance": { "source": "estimate", "confidence": "low" }
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     },
     {
       "id": "facility_dairy_freestall_medium",
@@ -149,7 +235,10 @@
       "is_cfo": true,
       "design_head_capacity": 300,
       "au_factor": 1.4,
-      "provenance": { "source": "estimate", "confidence": "low" }
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     },
     {
       "id": "facility_dairy_freestall_large",
@@ -158,7 +247,10 @@
       "is_cfo": true,
       "design_head_capacity": 600,
       "au_factor": 1.4,
-      "provenance": { "source": "estimate", "confidence": "low" }
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     },
     {
       "id": "facility_beef_confinement_barn",
@@ -167,7 +259,10 @@
       "is_cfo": true,
       "design_head_capacity": 600,
       "au_factor": 1,
-      "provenance": { "source": "estimate", "confidence": "low" }
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     },
     {
       "id": "facility_beef_open_lot",
@@ -176,7 +271,10 @@
       "is_cfo": false,
       "design_head_capacity": 1000,
       "au_factor": 1,
-      "provenance": { "source": "estimate", "confidence": "low" }
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     },
     {
       "id": "facility_layer_cagefree_barn",
@@ -185,7 +283,10 @@
       "is_cfo": true,
       "design_head_capacity": 60000,
       "au_factor": 0.01,
-      "provenance": { "source": "estimate", "confidence": "low" }
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     },
     {
       "id": "facility_broiler_confinement_barn",
@@ -194,7 +295,10 @@
       "is_cfo": true,
       "design_head_capacity": 120000,
       "au_factor": 0.01,
-      "provenance": { "source": "estimate", "confidence": "low" }
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     },
     {
       "id": "facility_sheep_shed",
@@ -203,7 +307,10 @@
       "is_cfo": true,
       "design_head_capacity": 1500,
       "au_factor": 0.1,
-      "provenance": { "source": "estimate", "confidence": "low" }
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     },
     {
       "id": "facility_apiary_yard",
@@ -212,7 +319,10 @@
       "is_cfo": false,
       "design_head_capacity": 0,
       "au_factor": 0,
-      "provenance": { "source": "estimate", "confidence": "low" }
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     }
   ]
 }

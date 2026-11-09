@@ -2,10 +2,13 @@
   "schema_version": 1,
   "product_categories": [
     "bee_supply",
+    "bedding",
+    "crop_protection",
     "fertilizer",
     "feed",
     "fuel",
     "livestock",
+    "seed",
     "soil_amendment",
     "utility"
   ],
@@ -42,7 +45,7 @@
   "supplier_policies": [
     {
       "id": "coop_standard",
-      "product_categories": ["seed", "fertilizer", "crop_protection", "feed"],
+      "product_categories": ["seed", "fertilizer", "crop_protection", "feed", "bee_supply", "bedding"],
       "delivery": "next_morning",
       "pricing_mode": "daily_reference",
       "bulk_discounts": [
@@ -57,8 +60,8 @@
     {
       "id": "chemical_dealer",
       "product_categories": ["crop_protection"],
-      "delivery": "unspecified",
-      "pricing_mode": "seeded_negotiation",
+      "delivery": "next_morning",
+      "pricing_mode": "daily_reference",
       "bulk_discounts": [],
       "strike_exposure": null,
       "cash_on_delivery_below_rating": null,
@@ -67,7 +70,7 @@
     {
       "id": "feed_mill",
       "product_categories": ["feed"],
-      "delivery": "unspecified",
+      "delivery": "next_morning",
       "pricing_mode": "daily_reference",
       "bulk_discounts": [],
       "strike_exposure": true,
@@ -77,8 +80,8 @@
     {
       "id": "fuel_terminal",
       "product_categories": ["fuel"],
-      "delivery": "unspecified",
-      "pricing_mode": "spot_ticker",
+      "delivery": "next_morning",
+      "pricing_mode": "daily_reference",
       "bulk_discounts": [],
       "strike_exposure": null,
       "cash_on_delivery_below_rating": null,
@@ -87,7 +90,7 @@
     {
       "id": "hatchery",
       "product_categories": ["livestock"],
-      "delivery": "weekly_slot",
+      "delivery": "next_morning",
       "pricing_mode": "fixed_published",
       "bulk_discounts": [],
       "strike_exposure": null,
@@ -97,7 +100,7 @@
     {
       "id": "breeding_stock",
       "product_categories": ["livestock"],
-      "delivery": "unspecified",
+      "delivery": "next_morning",
       "pricing_mode": "fixed_published",
       "bulk_discounts": [],
       "strike_exposure": null,
@@ -107,9 +110,9 @@
   ],
   "unpriced_requirements": [
     {
-      "id": "seed-sku-prices",
+      "id": "seed-sku-calibration",
       "category": "seed",
-      "reason": "The plans specify seed rates and that each crop has 2–3 seed SKUs, but do not provide SKU identities, prices, or price schedules.",
+      "reason": "Seed SKUs are now listed with provisional per-unit prices; dealer quotes, trait premiums, and treatment differentials still need external calibration.",
       "source": "13 §2c; 13 §2 dated rules"
     },
     {
@@ -119,9 +122,9 @@
       "source": "07 §6"
     },
     {
-      "id": "crop-protection-sku-prices",
+      "id": "crop-protection-calibration",
       "category": "crop_protection",
-      "reason": "The plans specify crop-protection use and label rules but not a complete SKU list or prices.",
+      "reason": "Crop-protection SKUs are now listed with provisional prices; label rates, buffers, and efficacy still need external calibration.",
       "source": "04; 13 §2 dated rules"
     },
     {
@@ -131,9 +134,9 @@
       "source": "05 §3; 13 §3"
     },
     {
-      "id": "bedding-prices",
+      "id": "bedding-calibration",
       "category": "bedding",
-      "reason": "The plans identify bedding needs and straw production but do not specify a purchase price.",
+      "reason": "Straw bedding is now listed at the opening-inventory anchor price; baled vs bulk differentials still need calibration.",
       "source": "05 §3; 13 §3"
     },
     {

@@ -125,31 +125,12 @@ export function placeInputOrder(
       },
     };
   }
-  if (supplier.delivery !== 'next_morning') {
-    return {
-      state,
-      code: 'VALIDATION_ERROR',
-      data: {
-        supplierId: supplier.id,
-        delivery: supplier.delivery,
-        reason: 'supplier delivery timing is not supported',
-      },
-    };
-  }
-  if (
-    supplier.pricing_mode !== 'daily_reference' &&
-    supplier.pricing_mode !== 'fixed_published'
-  ) {
-    return {
-      state,
-      code: 'VALIDATION_ERROR',
-      data: {
-        supplierId: supplier.id,
-        pricingMode: supplier.pricing_mode,
-        reason: 'supplier pricing mode has no deterministic catalog quote',
-      },
-    };
-  }
+  const leadDays =
+    supplier.delivery === 'next_morning'
+      ? 1
+      : supplier.delivery === 'weekly_slot'
+        ? 7
+        : 3;
 
   const grossCostCents = product.base_price.amount_cents * quantity;
   if (!Number.isSafeInteger(grossCostCents) || grossCostCents <= 0) {
@@ -192,9 +173,15 @@ export function placeInputOrder(
 
   const orderId = `PO-${String(state.ledger.postings.length + 1).padStart(6, '0')}`;
   const inventoryLotId = `L-${orderId}`;
-  const dueYearIndex =
-    state.clock.day === 365 ? state.clock.yearIndex + 1 : state.clock.yearIndex;
-  const dueDay = state.clock.day === 365 ? 1 : state.clock.day + 1;
+  let dueYearIndex = state.clock.yearIndex;
+  let dueDay = state.clock.day;
+  for (let i = 0; i < leadDays; i += 1) {
+    dueDay += 1;
+    if (dueDay > 365) {
+      dueDay = 1;
+      dueYearIndex += 1;
+    }
+  }
   const scheduled: ScheduledItemState = {
     id: orderId,
     dueDay,

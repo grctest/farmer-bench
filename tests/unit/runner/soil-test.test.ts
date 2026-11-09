@@ -19,6 +19,7 @@ function completedFertilizerOrder(): WorkOrderState {
     operatorId: null,
     priority: 0,
     createdTick: 0,
+    dueDay: null,
     status: 'complete',
     progressPct: 100,
     totalDistanceKm: 0,

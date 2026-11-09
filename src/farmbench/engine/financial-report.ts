@@ -3,7 +3,9 @@ import { assertSafeInteger } from '../core/money.ts';
 import { clockAtTick } from './clock.ts';
 import {
   type AccountDefinition,
+  balanceSheetCents,
   CHART_OF_ACCOUNTS,
+  cashFlowCents,
   type LedgerState,
 } from './ledger.ts';
 import { calendarMonthForCropYearDay } from './manure-management.ts';
@@ -227,4 +229,35 @@ function cropYearDate(absoluteDay: number) {
     yearIndex: Math.floor(absoluteDay / DAYS_PER_CROP_YEAR),
     day: (absoluteDay % DAYS_PER_CROP_YEAR) + 1,
   };
+}
+
+export interface BalanceSheetReport {
+  readonly assetsCents: number;
+  readonly liabilitiesCents: number;
+  readonly equityCents: number;
+  readonly retainedProfitCents: number;
+  readonly balanced: boolean;
+}
+
+/** Builds the balance-sheet reconciliation from cumulative ledger balances. */
+export function buildBalanceSheetReport(
+  ledger: LedgerState,
+): BalanceSheetReport {
+  return balanceSheetCents(ledger);
+}
+
+export interface CashFlowReport {
+  readonly cashInCents: number;
+  readonly cashOutCents: number;
+  readonly netCents: number;
+  readonly postingCount: number;
+}
+
+/** Builds the cash-flow reconciliation over an optional tick window. */
+export function buildCashFlowReport(
+  ledger: LedgerState,
+  fromTick?: number,
+  toTick?: number,
+): CashFlowReport {
+  return cashFlowCents(ledger, fromTick, toTick);
 }

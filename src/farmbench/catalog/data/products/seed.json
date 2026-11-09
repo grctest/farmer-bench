@@ -1,0 +1,246 @@
+{
+  "schema_version": 1,
+  "category": "seed",
+  "products": [
+    {
+      "id": "seed-corn",
+      "name": "Corn seed (field hybrid)",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 1,
+        "unit": "seeds"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Provisional $0.01/seed floor (integer-cents ledger); bulk bag pricing needs calibration. Provisional per-seed price; 33,500 seeds/ac reference rate.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "seed-corn_early",
+      "name": "Corn seed (early RM)",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 1,
+        "unit": "seeds"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Provisional $0.01/seed floor (integer-cents ledger); bulk bag pricing needs calibration. Provisional per-seed price; shares corn timing slope.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "seed-soybean",
+      "name": "Soybean seed",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 1,
+        "unit": "seeds"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Provisional $0.01/seed floor (integer-cents ledger); bulk bag pricing needs calibration. Provisional per-seed price; 140,000 seeds/ac reference rate.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "seed-winter_wheat",
+      "name": "Winter wheat seed",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 1,
+        "unit": "seeds"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Provisional $0.01/seed floor (integer-cents ledger); bulk bag pricing needs calibration. Provisional per-seed price.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "seed-oats",
+      "name": "Oats seed",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 45,
+        "unit": "bu"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Provisional; 2.5 bu/ac reference rate.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "seed-sorghum",
+      "name": "Sorghum seed",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 1,
+        "unit": "seeds"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Provisional $0.01/seed floor (integer-cents ledger); bulk bag pricing needs calibration. Provisional per-seed price.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "seed-sunflower",
+      "name": "Sunflower seed",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 1,
+        "unit": "seeds"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Provisional $0.01/seed floor (integer-cents ledger); bulk bag pricing needs calibration. Provisional per-seed price.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "seed-canola",
+      "name": "Canola seed",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 850,
+        "unit": "lb"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Provisional; 5.5 lb/ac reference rate.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "seed-pumpkin",
+      "name": "Pumpkin seed",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 4200,
+        "unit": "lb"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Provisional; 1.5 lb/ac reference rate.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "seed-dry_bean",
+      "name": "Dry bean seed",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 1,
+        "unit": "seeds"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Provisional $0.01/seed floor (integer-cents ledger); bulk bag pricing needs calibration. Provisional per-seed price.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "seed-barley",
+      "name": "Barley seed",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 50,
+        "unit": "lb"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Provisional; 90 lb/ac reference rate.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "seed-potato",
+      "name": "Potato seed pieces",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 28,
+        "unit": "lb"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Provisional; 2200 lb/ac reference rate.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "seed-sugar_beet",
+      "name": "Sugar beet seed",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 1,
+        "unit": "seeds"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Provisional $0.01/seed floor (integer-cents ledger); bulk bag pricing needs calibration. Provisional per-seed price.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "seed-alfalfa",
+      "name": "Alfalfa seed",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 520,
+        "unit": "lb"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Provisional; 17.5 lb/ac reference rate.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "seed-cover_mix",
+      "name": "Cover mix seed (rye/clover/radish)",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 95,
+        "unit": "lb"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Provisional blended price per lb of mix.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    }
+  ]
+}

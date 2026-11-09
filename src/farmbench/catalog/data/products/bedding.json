@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "category": "bedding",
+  "products": [
+    {
+      "id": "straw-bedding",
+      "name": "Straw bedding",
+      "category": "bedding",
+      "base_price": { "amount_cents": 12, "unit": "kg" },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Anchored to opening inventory L-003 ($120/1,000 kg).",
+      "provenance": {
+        "source": "24 §4 starting inventory",
+        "confidence": "low"
+      }
+    }
+  ]
+}

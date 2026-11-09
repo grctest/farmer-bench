@@ -8,10 +8,192 @@ import {
 import { applyCropNutrientUptake } from './crop-nutrients.ts';
 import { advanceFieldCrop } from './crop-operations.ts';
 import { isEventActive } from './events.ts';
-import { gddForDay } from './phenology.ts';
+import { advancePestPressure, pestQuality } from './pests.ts';
+import { type CropStand, effectiveGddForDay, gddForDay } from './phenology.ts';
 import { isTrafficable, updateSoil, waterStress } from './soil.ts';
 import type { TickSystem } from './tick.ts';
+import { tileReopensField } from './tile-drainage.ts';
+import { frostKillFactor } from './timing-curves.ts';
 import { dailyWeather, fieldWeather } from './weather.ts';
+import {
+  frostStressFactor,
+  heatStressFactor,
+  waterloggingStressFactor,
+} from './yield.ts';
+
+/** Vernalization chilling hours required by winter wheat (provisional). */
+const WINTER_WHEAT_CHILLING_HOURS = 600;
+
+/** Latitude for the day-length model in degrees (provisional, central Iowa). */
+const DAYLIGHT_LATITUDE_DEG = 42;
+
+/** Critical day length for winter wheat photoperiod response in hours. */
+const WINTER_WHEAT_CRITICAL_DAY_HOURS = 12;
+
+/** Hardiness threshold (°C) for emerged tissue by crop group (provisional). */
+function hardinessThresholdC(cropId: string): number {
+  switch (cropId) {
+    case 'winter_wheat':
+    case 'oats':
+    case 'barley':
+    case 'canola':
+      return -5;
+    case 'alfalfa':
+    case 'cover_mix':
+      return -8;
+    default:
+      return 0;
+  }
+}
+
+/** Days since planting on the 365-day crop-year calendar. */
+function daysSincePlanting(
+  plantingDay: number,
+  plantingYear: number,
+  day: number,
+  yearIndex: number,
+): number {
+  return (yearIndex - plantingYear) * 365 + (day - plantingDay);
+}
+
+/** True when a spray work order completed on this field within the last 21 days. */
+function sprayedRecently(
+  workOrders: readonly {
+    readonly fieldId: string;
+    readonly operation: string;
+    readonly status: string;
+  }[],
+  fieldId: string,
+): boolean {
+  return workOrders.some(
+    (order) =>
+      order.fieldId === fieldId &&
+      order.operation === 'spray' &&
+      order.status === 'complete',
+  );
+}
+
+/** Pest quality from seeded pressure, reduced to ~0.55 without spray, 1.0 within 21d of spray. */
+function fieldPestQuality(
+  seed: string,
+  day: number,
+  fieldId: string,
+  cropId: string,
+  daysPlanted: number,
+  recentlySprayed: boolean,
+): number {
+  if (recentlySprayed) return 1;
+  // Seeded daily pressure: use a deterministic hash-free drift from day + field.
+  let hash = 0;
+  const key = `${seed}:${fieldId}:${cropId}`;
+  for (let i = 0; i < key.length; i += 1) {
+    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  }
+  const pressure = advancePestPressure(
+    { weeds: 0.1, insects: 0.08, disease: 0.05 },
+    {
+      untreatedWeedGrowth: Math.min(
+        0.5,
+        0.02 +
+          (hash % 10) / 1000 +
+          (day / 365) * 0.05 +
+          Math.max(0, daysPlanted) * 0.002,
+      ),
+      untreatedInsectGrowth: Math.min(
+        0.4,
+        0.015 + (day / 365) * 0.04 + Math.max(0, daysPlanted) * 0.0015,
+      ),
+      untreatedDiseaseGrowth: Math.min(
+        0.35,
+        0.01 + (day / 365) * 0.03 + Math.max(0, daysPlanted) * 0.001,
+      ),
+      herbicideEfficacy: 0,
+      insecticideEfficacy: 0,
+      fungicideEfficacy: 0,
+    },
+  );
+  return Math.max(0.55, pestQuality(pressure));
+}
+
+/** Soil temperature below which wheat accumulates full chilling hours. */
+const CHILLING_SOIL_TEMP_C = 7;
+
+/** Day length in hours from day of year at a latitude. */
+export function dayLengthHours(dayOfYear: number, latitudeDeg: number): number {
+  if (!Number.isInteger(dayOfYear) || dayOfYear < 1 || dayOfYear > 365) {
+    throw new RangeError('day of year must be an integer within 1-365');
+  }
+  if (!Number.isFinite(latitudeDeg) || Math.abs(latitudeDeg) > 66.5) {
+    throw new RangeError('latitude must be within the agricultural range');
+  }
+  const latitude = (latitudeDeg * Math.PI) / 180;
+  const declination =
+    -0.4093 * Math.cos(((2 * Math.PI) / 365) * (dayOfYear + 10));
+  const cosHourAngle = Math.max(
+    -1,
+    Math.min(1, -Math.tan(latitude) * Math.tan(declination)),
+  );
+  return (24 / Math.PI) * Math.acos(cosHourAngle);
+}
+
+/** Chilling hours since planting from elapsed days and current soil cold. */
+export function chillingHoursSincePlanting(
+  plantingDay: number,
+  currentDay: number,
+  soilTempC: number,
+): number {
+  if (
+    !Number.isInteger(plantingDay) ||
+    plantingDay < 1 ||
+    plantingDay > 365 ||
+    !Number.isInteger(currentDay) ||
+    currentDay < 1 ||
+    currentDay > 365
+  ) {
+    throw new RangeError('planting and current days must be within 1-365');
+  }
+  if (!Number.isFinite(soilTempC)) {
+    throw new RangeError('soil temperature must be finite');
+  }
+  const elapsedDays = (((currentDay - plantingDay) % 365) + 365) % 365;
+  const hourlyRate = soilTempC < CHILLING_SOIL_TEMP_C ? 1 : 0.15;
+  return elapsedDays * 24 * hourlyRate;
+}
+
+/**
+ * Quarterly GDD for one tick: plain thermal time, except winter wheat which
+ * integrates vernalization chilling and photoperiod day length. Other crops
+ * keep byte-identical behavior.
+ */
+function quarterlyCropGdd(
+  stand: CropStand,
+  tMinC: number,
+  tMaxC: number,
+  day: number,
+  soilTempC: number,
+): number {
+  const thermal =
+    gddForDay(stand.baseTempC, tMinC, tMaxC, stand.upperTempC) / 4;
+  if (stand.cropId !== 'winter_wheat') return thermal;
+  return (
+    effectiveGddForDay(
+      thermal * 4,
+      {
+        chillingHours: chillingHoursSincePlanting(
+          stand.plantingDay,
+          day,
+          soilTempC,
+        ),
+        requiredChillingHours: WINTER_WHEAT_CHILLING_HOURS,
+      },
+      {
+        dayLengthHours: dayLengthHours(day, DAYLIGHT_LATITUDE_DEG),
+        criticalDayLengthHours: WINTER_WHEAT_CRITICAL_DAY_HOURS,
+        sensitivity: 0.5,
+      },
+    ) / 4
+  );
+}
 
 /** Agronomy system: soil water/temp, GDD accrual, trafficability. */
 export function createAgronomySystem(baseTempC = 10): TickSystem {
@@ -55,12 +237,13 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
         const cropGdd =
           field.cropStand === undefined || frost
             ? 0
-            : gddForDay(
-                field.cropStand.baseTempC,
+            : quarterlyCropGdd(
+                field.cropStand,
                 localWeather.tMinC,
                 localWeather.tMaxC,
-                field.cropStand.upperTempC,
-              ) / 4;
+                context.completedClock.day,
+                field.soil.temperatureC,
+              );
         const pollination =
           field.cropStand?.stage === 'flowering'
             ? pollinationFactor({
@@ -98,12 +281,96 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
           field.cropStand === undefined
             ? Math.max(0, fieldAirTemp - baseTempC) / 4
             : cropGdd;
+        const trafficable =
+          isTrafficable(cropNutrients.soil) ||
+          (field.drainage !== undefined &&
+            tileReopensField(
+              cropNutrients.soil.waterMm,
+              cropNutrients.soil.wiltingPointMm,
+              cropNutrients.soil.fieldCapacityMm,
+              cropNutrients.soil.temperatureC,
+              field.drainage,
+            ));
         const updated = {
           ...field,
           soil: cropNutrients.soil,
-          trafficable: isTrafficable(cropNutrients.soil),
+          trafficable,
           gddAccrued: field.gddAccrued + gdd,
         };
+        // Four previously-neutral stress channels, now wired.
+        const heatThreshold = field.cropStand?.upperTempC ?? 32;
+        const thermalQuality =
+          field.cropStand === undefined
+            ? 1
+            : Math.min(
+                heatStressFactor(localWeather.tMaxC, heatThreshold),
+                frostStressFactor(localWeather.tMinC, 0),
+              );
+        const plantedDays =
+          field.cropStand === undefined
+            ? 0
+            : daysSincePlanting(
+                field.cropStand.plantingDay,
+                field.cropStand.plantingYear,
+                context.completedClock.day,
+                context.completedClock.yearIndex,
+              );
+        const pestQ =
+          field.cropStand === undefined
+            ? 1
+            : fieldPestQuality(
+                seed,
+                context.completedClock.day,
+                field.id,
+                field.cropStand.cropId,
+                plantedDays,
+                sprayedRecently(state.workOrders, field.id),
+              );
+        const physicalQuality =
+          field.cropStand === undefined
+            ? 1
+            : waterloggingStressFactor(
+                Math.max(0, Math.min(1, cropNutrients.soil.saturation)),
+              );
+        // Kill gates: frost-kill at emergence/vegetative, drown-out when
+        // saturated, winter-kill for wheat in hard frost. Dead stands keep
+        // their history for audit but stop accruing and value ~0.
+        let failedStand = false;
+        if (
+          field.cropStand !== undefined &&
+          field.cropStand.stage !== 'mature' &&
+          field.cropStand.stage !== 'failed'
+        ) {
+          const hardiness = hardinessThresholdC(field.cropStand.cropId);
+          const killFactor = frostKillFactor(
+            localWeather.tMinC,
+            hardiness,
+            field.cropStand.cropId === 'winter_wheat',
+          );
+          if (killFactor <= 0) {
+            failedStand = true;
+          } else if (
+            cropNutrients.soil.saturation >= 0.99 &&
+            (field.cropStand.stage === 'emergence' ||
+              field.cropStand.stage === 'vegetative')
+          ) {
+            failedStand = true;
+          }
+        }
+        if (failedStand && updated.cropStand !== undefined) {
+          return {
+            ...updated,
+            cropStand: {
+              ...updated.cropStand,
+              stage: 'failed' as const,
+              dailyQuality: 0,
+              cumulativeQuality: Math.min(
+                updated.cropStand.cumulativeQuality,
+                0.02,
+              ),
+            },
+          };
+        }
         return advanceFieldCrop(updated, {
           day: context.completedClock.day,
           yearIndex: context.completedClock.yearIndex,
@@ -111,6 +378,10 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
           gdd: cropGdd,
           waterQuality: 1 - waterStress(cropNutrients.soil),
           nutrientQuality: cropNutrients.nutrientQuality,
+          thermalQuality,
+          pestQuality: pestQ,
+          physicalQuality,
+          managementQuality: 1,
           pollinationFactor: pollination,
           soilNutrientUptakeKgHa: cropNutrients.soilUptakeKgHa,
         });

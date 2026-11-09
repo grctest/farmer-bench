@@ -91,6 +91,29 @@ export function plantingDateYieldFactor(
   return Math.max(0, 1 - offset * perDay);
 }
 
+/** Early-rotation aliases that share a timing-crop slope table. */
+const TIMING_CROP_ALIASES: Readonly<Record<string, TimingCropId>> = {
+  corn_early: 'corn',
+};
+
+/**
+ * Timing slope for any crop id, following rotation aliases. Returns null
+ * when the crop has no slope table so callers keep neutral factors.
+ */
+export function timingSlopeForCrop(
+  cropId: string,
+): { readonly crop: TimingCropId; readonly slope: PlantingSlope } | null {
+  const direct = (PLANTING_SLOPES as Readonly<Record<string, PlantingSlope>>)[
+    cropId
+  ];
+  if (direct !== undefined) {
+    return { crop: cropId as TimingCropId, slope: direct };
+  }
+  const alias = TIMING_CROP_ALIASES[cropId];
+  if (alias === undefined) return null;
+  return { crop: alias, slope: PLANTING_SLOPES[alias] };
+}
+
 /** True when the seedbed is warm enough to plant the given crop. */
 export function soilTemperatureGate(
   cropId: TimingCropId,

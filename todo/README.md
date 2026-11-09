@@ -67,6 +67,57 @@ inspected, but full test suites were not executed for this audit.
 > **Missing** to **Partial** (methodology checks, release check, play
 > routes, replay cursor). Updated totals: **34 Complete, 158 Partial,
 > 4 Missing, 2 Blocked**.
+>
+> **Batch 10 (2026-11-08, core wiring):** no status moves — M5-06/M5-09
+> mechanics wired into the live tick and harvest path, M4-02 report
+> builders added, full suite 636 green. Totals unchanged: **34 Complete,
+> 158 Partial, 4 Missing, 2 Blocked**.
+>
+> **Batch 11 (2026-11-08, core wiring):** no status moves — planting
+> fitness/quality wired (M5-07/M5-15), livestock treat/sell with withdrawal
+> enforcement wired (M8-03), full suite 636 green. Totals unchanged:
+> **34 Complete, 158 Partial, 4 Missing, 2 Blocked**.
+>
+> **Batch 12 (2026-11-08, core wiring):** no status moves — tile install
+> tool, drainage state and tick relief wired (M5-14), sale
+> commission/shrink wired (M8-05), full suite 636 green. Totals unchanged:
+> **34 Complete, 158 Partial, 4 Missing, 2 Blocked**.
+>
+> **Batch 13 (2026-11-08, core wiring):** no status moves — co-op haircut
+> equity wired into both NAV builders with schema/validator compat (M7-34),
+> report regeneration from stored scores wired (M9-20), full suite 636
+> green. Totals unchanged: **34 Complete, 158 Partial, 4 Missing,
+> 2 Blocked**.
+>
+> **Batch 14 (2026-11-08, core wiring):** no status moves — scheduler
+> deadlines, preemption and fairness selectors wired (M4-06), transcript
+> tick stamps plus timeline export wired (M9-18). Per user direction, full
+> suite runs are suspended; verification is types/lint/arch plus targeted
+> smoke. Totals unchanged: **34 Complete, 158 Partial, 4 Missing,
+> 2 Blocked**.
+>
+> **Batch 15 (2026-11-08, core wiring):** no status moves — nightly
+> carry-over release wired into the scheduler tick (M7-35), herd breeding
+> state plus night-tick gestation/calving wired (M8-02). Totals unchanged:
+> **34 Complete, 158 Partial, 4 Missing, 2 Blocked**.
+>
+> **Batch 16 (2026-11-08, core wiring):** no status moves — late-filing
+> penalty posts to the ledger through `file_report` (M7-10); lease
+> settlement and reputation wiring surveyed but deferred (no settlement
+> flow state, no reputation home). Totals unchanged: **34 Complete,
+> 158 Partial, 4 Missing, 2 Blocked**.
+>
+> **Batch 17 (2026-11-08, core wiring):** no status moves — apiary offer
+> bid variation wired (M8-06), exploit-bot-to-evidence bridge wired
+> (M9-14); slip coupling and lease settlement surveyed but deferred (no
+> fatigue source in state, no settlement flow). Totals unchanged:
+> **34 Complete, 158 Partial, 4 Missing, 2 Blocked**.
+>
+> **Batch 18 (2026-11-08, core wiring):** no status moves — model-context
+> window discovery wired into the provider day loop (M10-05), usage capture
+> plus per-model cost/token/latency reports wired into orchestration
+> (M10-08); enterprise activation surveyed but already mechanical. Totals
+> unchanged: **34 Complete, 158 Partial, 4 Missing, 2 Blocked**.
 
 ## Area reports
 

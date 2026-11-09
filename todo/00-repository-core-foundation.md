@@ -426,7 +426,7 @@ window/date, price-band, and provenance acceptance tests are often absent.
 ### M4-02 — double-entry ledger and reports
 - **Acceptance:** all postings balance; reports reconcile exactly.
 - **Ledger:** no direct ledger row.
-- **Code:** chart of accounts, posting logic, P&L and balance helpers, plus `trialBalanceCents`, `balanceSheetCents`, `cashFlowCents` and `closePeriod`.
+- **Code:** chart of accounts, posting logic, P&L and balance helpers, `trialBalanceCents`, `balanceSheetCents`, `cashFlowCents`, `closePeriod`, plus report builders `buildBalanceSheetReport`/`buildCashFlowReport` in `financial-report.ts` (existing report output unchanged).
 - **Tests:** balanced, rejected unbalanced/unknown/repeated/non-positive posting tests exist.
 - **Gap:** no posting-stream property test and no period-close/cash-flow/balance-sheet reconciliation tests were found.
 - **Audit:** **Partial**
@@ -458,9 +458,9 @@ window/date, price-band, and provenance acceptance tests are often absent.
 ### M4-06 — queue priority, deadlines, preemption and fairness
 - **Acceptance:** ordering, reorder and cancel behavior.
 - **Ledger:** historical row claims **Partial**.
-- **Code:** priority/age/ID sorting, capacity queuing, reorder tools, weather-pause resume.
+- **Code:** priority/age/ID sorting, capacity queuing, reorder tools, weather-pause resume, `dueDay` deadlines (`isOverdue`, deadline-aware `sortWorkOrders` with unchanged undated order), `preemptForHigherPriority` (pause, release machine, stale-mark for the free-machine path; operator pauses never auto-resume) and fairness selectors (`queueWaitTicks`, `longestWaitingQueued`).
 - **Tests:** ordering and cancel tests exist.
-- **Gap:** deadlines, preemption and fairness rules are absent.
+- **Gap:** deadline/preemption/fairness acceptance tests and nightly engine wiring remain absent.
 - **Audit:** **Partial**
 
 ### M4-07 — command pipeline and dry runs

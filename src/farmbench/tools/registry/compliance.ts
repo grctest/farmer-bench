@@ -446,7 +446,39 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
           numberArg(input, 'dailyPenaltyCents', 0),
           numberArg(input, 'capCents', 0),
         );
-        return { state, code: 'OK', data: { penaltyCents: penalty } };
+        if (penalty === 0) {
+          return { state, code: 'OK', data: { penaltyCents: 0 } };
+        }
+        if (state.finance.cashCents < penalty) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: {
+              requiredCents: penalty,
+              cashCents: state.finance.cashCents,
+            },
+          };
+        }
+        const ledger = post(state.ledger, state.clock, 'Compliance penalty', [
+          {
+            accountId: 'professional_fees',
+            direction: 'debit',
+            amountCents: penalty,
+          },
+          { accountId: 'cash', direction: 'credit', amountCents: penalty },
+        ]);
+        return {
+          state: {
+            ...state,
+            finance: {
+              ...state.finance,
+              cashCents: state.finance.cashCents - penalty,
+            },
+            ledger,
+          },
+          code: 'OK',
+          data: { penaltyCents: penalty },
+        };
       },
     },
   },

@@ -45,6 +45,7 @@ const NavBreakdownSchema = Type.Object(
     land: MoneySchema,
     receivables: MoneySchema,
     prepaidExpenses: MoneySchema,
+    coopEquity: Type.Optional(MoneySchema),
     termLoanDebt: MoneySchema,
     debt: MoneySchema,
     obligations: MoneySchema,
@@ -553,7 +554,12 @@ export async function writeLeaderboard(
 }
 
 /** Rejects invalid navigation breakdown values before downstream processing. */
-function validateNavBreakdown(breakdown: NavBreakdown, path: string): void {
+function validateNavBreakdown(
+  breakdown: Omit<NavBreakdown, 'coopEquity'> & {
+    readonly coopEquity?: number;
+  },
+  path: string,
+): void {
   const expectedTotal =
     breakdown.cash +
     breakdown.inventory +
@@ -565,7 +571,8 @@ function validateNavBreakdown(breakdown: NavBreakdown, path: string): void {
     breakdown.perennialStands +
     breakdown.land +
     breakdown.receivables +
-    breakdown.prepaidExpenses -
+    breakdown.prepaidExpenses +
+    (breakdown.coopEquity ?? 0) -
     breakdown.debt -
     breakdown.obligations;
   if (
@@ -644,6 +651,36 @@ export function buildRunReport(
     profitCents: record.score.profitCents,
     terminalNavCents: record.score.terminal.total,
     terminal: record.score.terminal,
+    links: {
+      ...(links.archivePath === undefined
+        ? {}
+        : { archivePath: links.archivePath }),
+      ...(links.transcriptPath === undefined
+        ? {}
+        : { transcriptPath: links.transcriptPath }),
+    },
+  };
+}
+
+/**
+ * Regenerates a minimal report from a persisted score record (for example
+ * `readRunScore` output) without re-executing the engine or inventing
+ * identity: only the stored run id, score, and links enter the report.
+ */
+export function rebuildReportFromStoredScore(
+  runId: string,
+  score: FarmScoreBreakdown,
+  links: RunReportLinks = {},
+): RunReport {
+  if (runId.length === 0) {
+    throw new TypeError('stored report run id must be non-empty');
+  }
+  return {
+    runId,
+    outcome: score.outcome,
+    profitCents: score.profitCents,
+    terminalNavCents: score.terminal.total,
+    terminal: score.terminal,
     links: {
       ...(links.archivePath === undefined
         ? {}

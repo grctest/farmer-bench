@@ -636,11 +636,14 @@ describe('tool dispatcher', () => {
 
     const machineCount = session.run.state.machinery.machines.length;
     const leased = await invokeTool(session, 'lease_machine', {
-      machineId: 'M-FREE',
-      resaleValueCents: 900_000_000,
+      equipmentId: 'planter_8row',
+      machineId: 'M-LEASED',
     });
-    expect(leased.code).toBe('UNSUPPORTED');
-    expect(session.run.state.machinery.machines).toHaveLength(machineCount);
+    expect(leased.code).toBe('OK');
+    expect(session.run.state.machinery.machines).toHaveLength(machineCount + 1);
+    expect(
+      session.run.state.scheduled.filter((s) => s.kind === 'lease_payment'),
+    ).toHaveLength(11);
   });
 
   test('input orders are prepaid and delivered next morning across year rollover', async () => {
@@ -710,10 +713,12 @@ describe('tool dispatcher', () => {
     const run = await createRun({ seed: 'tool-input-order-validation-test' });
     const session = createSession(run);
 
+    // feed_mill now offers next-morning delivery, so a category mismatch
+    // (hatchery does not sell feed) is the unsupported-supplier case.
     const unsupported = await invokeTool(session, 'order_input', {
       product: 'layer-ration',
       quantity: 500,
-      supplier: 'feed_mill',
+      supplier: 'hatchery',
     });
     expect(unsupported.code).toBe('VALIDATION_ERROR');
 
@@ -950,14 +955,16 @@ describe('tool dispatcher', () => {
     expect(session.run.state.inventory.at(-1)).toMatchObject({
       id: 'L-WO-001',
       productId: 'corn',
-      quantity: 6_400,
+      // M5-09 moisture coupling: 24% moisture vs 15% safe gives
+      // 2 + 9 * 0.4 = 5.6 points of harvest loss (160 -> 151.04 bu/ac).
+      quantity: 6_042,
       unit: 'bu',
       moisturePct: 24,
-      valueCents: 2_944_000,
+      valueCents: 2_779_320,
       harvestReport: {
         yieldPotentialPerAcre: 200,
         biologicalYieldPerAcre: 160,
-        harvestedYieldPerAcre: 160,
+        harvestedYieldPerAcre: 151.04,
         cumulativeDailyQuality: 0.8,
       },
     });

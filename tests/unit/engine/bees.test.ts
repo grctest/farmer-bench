@@ -407,6 +407,7 @@ describe('pollination', () => {
       operatorId: 'operator',
       priority: 0,
       createdTick: 0,
+      dueDay: null,
       status: 'active',
       progressPct: 50,
       totalDistanceKm: 1,

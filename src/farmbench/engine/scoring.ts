@@ -1,4 +1,6 @@
 /** Computes benchmark outcomes and farm viability measures from settled state. */
+
+import { coopEquityValueCents } from './coop.ts';
 import {
   growingCropValueCents,
   perennialStandValueCents,
@@ -18,6 +20,7 @@ export interface NavBreakdown {
   readonly land: number;
   readonly receivables: number;
   readonly prepaidExpenses: number;
+  readonly coopEquity: number;
   readonly termLoanDebt: number;
   readonly debt: number;
   readonly obligations: number;
@@ -65,6 +68,7 @@ export function computeNav(state: FarmState): NavBreakdown {
   const land = landMarketValueCents(state);
   const receivables = accountBalanceCents(state.ledger, 'receivables');
   const prepaidExpenses = accountBalanceCents(state.ledger, 'prepaid_expenses');
+  const coopEquity = coopEquityValueCents(state.m7?.coop?.equityCents ?? 0);
   const termLoanDebt = (state.finance.termLoans ?? []).reduce(
     (total, loan) => total + loan.balanceCents,
     0,
@@ -82,7 +86,8 @@ export function computeNav(state: FarmState): NavBreakdown {
     crops.perennial +
     land +
     receivables +
-    prepaidExpenses -
+    prepaidExpenses +
+    coopEquity -
     debt -
     obligations;
   return {
@@ -97,6 +102,7 @@ export function computeNav(state: FarmState): NavBreakdown {
     land,
     receivables,
     prepaidExpenses,
+    coopEquity,
     termLoanDebt,
     debt,
     obligations,
@@ -171,6 +177,7 @@ function forcedLiquidationBreakdown(state: FarmState): NavBreakdown {
   const land = Math.round(landMarketValueCents(state) * 0.9);
   const receivables = accountBalanceCents(state.ledger, 'receivables');
   const prepaidExpenses = accountBalanceCents(state.ledger, 'prepaid_expenses');
+  const coopEquity = coopEquityValueCents(state.m7?.coop?.equityCents ?? 0);
   const termLoanDebt = (state.finance.termLoans ?? []).reduce(
     (total, loan) => total + loan.balanceCents,
     0,
@@ -188,7 +195,8 @@ function forcedLiquidationBreakdown(state: FarmState): NavBreakdown {
     crops.perennial +
     land +
     receivables +
-    prepaidExpenses -
+    prepaidExpenses +
+    coopEquity -
     debt -
     obligations;
   return {
@@ -203,6 +211,7 @@ function forcedLiquidationBreakdown(state: FarmState): NavBreakdown {
     land,
     receivables,
     prepaidExpenses,
+    coopEquity,
     termLoanDebt,
     debt,
     obligations,

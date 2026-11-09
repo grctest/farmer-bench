@@ -53,7 +53,14 @@ export type WorkOrderEffectData =
       readonly productId: FertilizerProductId;
       readonly rateLbPerAcre: number;
     }
-  | { readonly kind: 'harvest_crop'; readonly cropId: string };
+  | { readonly kind: 'harvest_crop'; readonly cropId: string }
+  | {
+      readonly kind: 'spray_field';
+      readonly productId: string;
+      readonly rateLPerAcre: number;
+    }
+  | { readonly kind: 'irrigate_field'; readonly mm: number }
+  | { readonly kind: 'terminate_crop' };
 
 export interface WorkOrderState {
   readonly id: string;
@@ -64,6 +71,8 @@ export interface WorkOrderState {
   readonly operatorId: string | null;
   readonly priority: number;
   readonly createdTick: number;
+  /** Absolute crop-year day the order is due; absent when undated. */
+  readonly dueDay: number | null;
   readonly status: WorkOrderStatus;
   readonly progressPct: number;
   readonly totalDistanceKm: number;
@@ -88,6 +97,7 @@ export interface CreateWorkOrderInput {
   readonly acres: number;
   readonly plan: OperationPlan;
   readonly priority?: number;
+  readonly dueDay?: number | null;
   readonly createdTick: number;
   readonly machineId?: string | null;
   readonly operatorId?: string | null;
@@ -121,6 +131,13 @@ export function createWorkOrder(input: CreateWorkOrderInput): WorkOrderState {
   if (!Number.isSafeInteger(input.createdTick) || input.createdTick < 0) {
     throw new RangeError('work order creation tick must be non-negative');
   }
+  if (
+    input.dueDay !== undefined &&
+    input.dueDay !== null &&
+    (!Number.isSafeInteger(input.dueDay) || input.dueDay < 1)
+  ) {
+    throw new RangeError('work order due day must be a positive day or null');
+  }
   return {
     id: input.id,
     operation: input.operation,
@@ -129,6 +146,7 @@ export function createWorkOrder(input: CreateWorkOrderInput): WorkOrderState {
     machineId: input.machineId ?? null,
     operatorId: input.operatorId ?? null,
     priority: input.priority ?? 0,
+    dueDay: input.dueDay ?? null,
     createdTick: input.createdTick,
     status: 'proposed',
     progressPct: 0,
@@ -311,7 +329,7 @@ export function completeWorkOrder(order: WorkOrderState): WorkOrderState {
   };
 }
 
-/** Orders eligible work deterministically: priority, creation tick, then id. */
+/** Orders eligible work deterministically: priority, due day, creation tick, then id. */
 export function sortWorkOrders(
   orders: readonly WorkOrderState[],
 ): WorkOrderState[] {
@@ -319,11 +337,108 @@ export function sortWorkOrders(
     if (left.priority !== right.priority) {
       return right.priority - left.priority;
     }
+    const leftDue = left.dueDay ?? Number.POSITIVE_INFINITY;
+    const rightDue = right.dueDay ?? Number.POSITIVE_INFINITY;
+    if (leftDue !== rightDue) {
+      return leftDue - rightDue;
+    }
     if (left.createdTick !== right.createdTick) {
       return left.createdTick - right.createdTick;
     }
     return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
   });
+}
+
+const TERMINAL_ORDER_STATUSES: ReadonlySet<WorkOrderStatus> = new Set([
+  'complete',
+  'cancelled',
+  'failed',
+]);
+
+/** True when a dated order is past due and still unfinished. */
+export function isOverdue(order: WorkOrderState, currentDay: number): boolean {
+  if (!Number.isSafeInteger(currentDay) || currentDay < 1) {
+    throw new RangeError('current day must be a positive safe integer');
+  }
+  return (
+    order.dueDay !== null &&
+    currentDay > order.dueDay &&
+    !TERMINAL_ORDER_STATUSES.has(order.status)
+  );
+}
+
+/**
+ * Preempts lower-priority active orders holding the incoming order's
+ * machine: preempted orders pause with the machine released for immediate
+ * reassignment and are marked stale, so resuming them follows the same
+ * free-machine path as hold expiry. Operator pauses never auto-resume.
+ */
+export function preemptForHigherPriority(
+  orders: readonly WorkOrderState[],
+  incoming: Pick<WorkOrderState, 'id' | 'priority' | 'machineId'>,
+  currentDay: number,
+): { readonly orders: WorkOrderState[]; readonly preemptedIds: string[] } {
+  if (!Number.isSafeInteger(currentDay) || currentDay < 1) {
+    throw new RangeError('current day must be a positive safe integer');
+  }
+  if (incoming.machineId === null) {
+    return { orders: [...orders], preemptedIds: [] };
+  }
+  const preemptedIds: string[] = [];
+  const next = orders.map((order) => {
+    if (
+      order.status !== 'active' ||
+      order.machineId === null ||
+      order.machineId !== incoming.machineId ||
+      order.priority >= incoming.priority ||
+      order.id === incoming.id
+    ) {
+      return order;
+    }
+    preemptedIds.push(order.id);
+    return {
+      ...order,
+      status: 'paused_operator' as const,
+      pausedReason: `preempted by higher-priority order ${incoming.id}`,
+      pausedDay: currentDay,
+      machineId: null,
+      operatorId: null,
+      stale: true,
+    };
+  });
+  return { orders: next, preemptedIds };
+}
+
+/** Ticks a queued order has waited since creation (fairness queue age). */
+export function queueWaitTicks(
+  order: WorkOrderState,
+  currentTick: number,
+): number {
+  if (!Number.isSafeInteger(currentTick) || currentTick < 0) {
+    throw new RangeError('current tick must be a non-negative integer');
+  }
+  return Math.max(0, currentTick - order.createdTick);
+}
+
+/** Longest-waiting queued order for fairness rotation, if any. */
+export function longestWaitingQueued(
+  orders: readonly WorkOrderState[],
+  currentTick: number,
+): WorkOrderState | null {
+  let longest: WorkOrderState | null = null;
+  let longestWait = -1;
+  for (const order of orders) {
+    if (order.status !== 'queued') continue;
+    const wait = queueWaitTicks(order, currentTick);
+    if (
+      wait > longestWait ||
+      (wait === longestWait && longest !== null && order.id < longest.id)
+    ) {
+      longest = order;
+      longestWait = wait;
+    }
+  }
+  return longest;
 }
 
 /** Returns IDs of machines committed by active, reserved, or paused orders. */

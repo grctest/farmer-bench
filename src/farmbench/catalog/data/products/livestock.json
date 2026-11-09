@@ -6,11 +6,14 @@
       "id": "eggs",
       "name": "Eggs",
       "category": "livestock",
-      "base_price": { "amount_cents": 320, "unit": "dozen" },
+      "base_price": {
+        "amount_cents": 320,
+        "unit": "dozen"
+      },
       "price_index": null,
       "supplier_id": null,
       "provenance": {
-        "source": "13 §3b layer baseline and 24 §11 egg price anchor",
+        "source": "13 \u00a73b layer baseline and 24 \u00a711 egg price anchor",
         "confidence": "low"
       }
     },
@@ -18,7 +21,10 @@
       "id": "honey_extracted",
       "name": "Raw Extracted Honey",
       "category": "livestock",
-      "base_price": { "amount_cents": 500, "unit": "lb" },
+      "base_price": {
+        "amount_cents": 500,
+        "unit": "lb"
+      },
       "price_index": null,
       "supplier_id": null,
       "notes": "Storable at ambient temperature when kept dry; no grade degradation is modeled.",
@@ -31,11 +37,14 @@
       "id": "hatchery-chick",
       "name": "Hatchery chick",
       "category": "livestock",
-      "base_price": { "amount_cents": 350, "unit": "chick" },
+      "base_price": {
+        "amount_cents": 350,
+        "unit": "chick"
+      },
       "price_index": null,
       "supplier_id": "hatchery",
       "provenance": {
-        "source": "13 §3 additional operational anchors",
+        "source": "13 \u00a73 additional operational anchors",
         "confidence": "low"
       }
     },
@@ -43,11 +52,174 @@
       "id": "semen-straw",
       "name": "Semen straw",
       "category": "livestock",
-      "base_price": { "amount_cents": 2500, "unit": "straw" },
+      "base_price": {
+        "amount_cents": 2500,
+        "unit": "straw"
+      },
       "price_index": null,
       "supplier_id": "breeding_stock",
       "provenance": {
-        "source": "13 §3 additional operational anchors",
+        "source": "13 \u00a73 additional operational anchors",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "milk",
+      "name": "Milk",
+      "category": "livestock",
+      "base_price": {
+        "amount_cents": 42,
+        "unit": "lb"
+      },
+      "price_index": null,
+      "supplier_id": null,
+      "notes": "$19/cwt anchor ~42c/lb.",
+      "provenance": {
+        "source": "24 \u00a711 dairy economics",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "wool",
+      "name": "Wool",
+      "category": "livestock",
+      "base_price": {
+        "amount_cents": 113,
+        "unit": "lb"
+      },
+      "price_index": null,
+      "supplier_id": null,
+      "notes": "$2.50/kg clean \u2248 $1.13/lb.",
+      "provenance": {
+        "source": "24 \u00a710 product prices",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "pork",
+      "name": "Pork (live)",
+      "category": "livestock",
+      "base_price": {
+        "amount_cents": 75,
+        "unit": "lb"
+      },
+      "price_index": null,
+      "supplier_id": null,
+      "notes": "Provisional live-hog anchor.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "beef-calf",
+      "name": "Beef calf",
+      "category": "livestock",
+      "base_price": {
+        "amount_cents": 150000,
+        "unit": "head"
+      },
+      "price_index": null,
+      "supplier_id": "breeding_stock",
+      "notes": "Provisional feeder calf.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "cull-cow",
+      "name": "Cull cow",
+      "category": "livestock",
+      "base_price": {
+        "amount_cents": 140000,
+        "unit": "head"
+      },
+      "price_index": null,
+      "supplier_id": null,
+      "notes": "Provisional $1,200-1,600 cull range mid-low.",
+      "provenance": {
+        "source": "24 \u00a711",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "graded-carcass",
+      "name": "Graded carcass",
+      "category": "livestock",
+      "base_price": {
+        "amount_cents": 210,
+        "unit": "lb"
+      },
+      "price_index": null,
+      "supplier_id": null,
+      "notes": "Provisional carcass anchor.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "spent-hens",
+      "name": "Spent hens",
+      "category": "livestock",
+      "base_price": {
+        "amount_cents": 150,
+        "unit": "head"
+      },
+      "price_index": null,
+      "supplier_id": null,
+      "notes": "Provisional salvage.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "manure",
+      "name": "Manure",
+      "category": "livestock",
+      "base_price": {
+        "amount_cents": 2,
+        "unit": "kg"
+      },
+      "price_index": null,
+      "supplier_id": null,
+      "notes": "Provisional nutrient value.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "lamb",
+      "name": "Lamb",
+      "category": "livestock",
+      "base_price": {
+        "amount_cents": 180,
+        "unit": "lb"
+      },
+      "price_index": null,
+      "supplier_id": null,
+      "notes": "Provisional lamb anchor.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "meat-chicken",
+      "name": "Broiler meat",
+      "category": "livestock",
+      "base_price": {
+        "amount_cents": 130,
+        "unit": "lb"
+      },
+      "price_index": null,
+      "supplier_id": null,
+      "notes": "Provisional broiler anchor.",
+      "provenance": {
+        "source": "estimate",
         "confidence": "low"
       }
     }

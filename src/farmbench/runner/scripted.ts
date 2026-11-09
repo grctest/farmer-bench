@@ -343,17 +343,39 @@ export async function runScriptedFarmYears(
         day <= lastPlantDay &&
         currentField.trafficable
       ) {
-        const result = await invoke('plant_field', {
-          field_id: field.id,
-          crop: crop.id,
-          seed_units: seedRate.quantity * field.acres,
-          machine_id: machine.machineId,
-          operator: 'W-owner',
-        });
-        if (!result.ok) {
-          throw new Error(`scripted planting failed: ${result.code}`);
+        // Seed was ordered in the Evening block with normalized units; plant
+        // from inventory when available, otherwise use the provisional path.
+        // Wait one day for seed delivery if we hold nothing and one is pending.
+        const seedProductId = `seed-${crop.id}`;
+        const norm = (u: string): string => u.replace(/\/ac$/, '');
+        const needUnits = seedRate.quantity * field.acres;
+        const haveNow = session.run.state.inventory
+          .filter(
+            (lot) =>
+              lot.productId === seedProductId &&
+              norm(lot.unit) === norm(seedRate.unit),
+          )
+          .reduce((total, lot) => total + lot.quantity, 0);
+        const pendingNow = session.run.state.scheduled.some(
+          (item) =>
+            item.kind === 'input_delivery' &&
+            item.productId === seedProductId,
+        );
+        if (haveNow < needUnits - 1e-9 && pendingNow) {
+          // Skip planting today; delivery arrives next morning.
+        } else {
+          const result = await invoke('plant_field', {
+            field_id: field.id,
+            crop: crop.id,
+            seed_units: seedRate.quantity * field.acres,
+            machine_id: machine.machineId,
+            operator: 'W-owner',
+          });
+          if (!result.ok) {
+            throw new Error(`scripted planting failed: ${result.code}`);
+          }
+          planted = true;
         }
-        planted = true;
       }
 
       if (
@@ -416,6 +438,36 @@ export async function runScriptedFarmYears(
         });
         if (!sale.ok) {
           throw new Error(`scripted egg sale failed: ${sale.code}`);
+        }
+      }
+
+      // Evening: order next-year-window seed one day ahead (Evening budget
+      // has room; Morning is capped at 5 rounds). Normalized units so the
+      // delivery is recognized the next morning.
+      if (!planted && day + 1 >= firstPlantDay && day + 1 <= lastPlantDay) {
+        const seedProductId = `seed-${crop.id}`;
+        const norm = (u: string): string => u.replace(/\/ac$/, '');
+        const needUnits = seedRate.quantity * field.acres;
+        const haveUnits = session.run.state.inventory
+          .filter(
+            (lot) =>
+              lot.productId === seedProductId &&
+              norm(lot.unit) === norm(seedRate.unit),
+          )
+          .reduce((total, lot) => total + lot.quantity, 0);
+        const pendingSeed = session.run.state.scheduled.some(
+          (item) =>
+            item.kind === 'input_delivery' &&
+            item.productId === seedProductId,
+        );
+        if (haveUnits < needUnits - 1e-9 && !pendingSeed) {
+          const seedOrder = await invoke('order_input', {
+            product: seedProductId,
+            quantity: Math.ceil(needUnits - haveUnits),
+          });
+          if (!seedOrder.ok && seedOrder.code !== 'PHASE_NOT_ALLOWED') {
+            // Provisional path: Morning planting pays the estimated expense.
+          }
         }
       }
 

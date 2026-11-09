@@ -70,6 +70,9 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           state,
           args,
           context?.capacityResources ?? DEFAULT_CAPACITY_RESOURCES,
+          context?.catalog?.equipment
+            ? { equipment: context.catalog.equipment }
+            : undefined,
         ),
     },
   },

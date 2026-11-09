@@ -6,13 +6,21 @@ import { settleCropNutrientsAtHarvest } from './crop-nutrients.ts';
 import { PROVISIONAL_HARVEST_COST_RATE } from './crop-valuation.ts';
 import { fertilizerNutrientApplication } from './fertilizer.ts';
 import { harvestToInventory } from './harvest.ts';
-import { estimateFieldHarvestMoisturePct } from './harvest-moisture.ts';
+import {
+  estimateFieldHarvestMoisturePct,
+  moistureCoupledHarvestLossPct,
+} from './harvest-moisture.ts';
 import { post } from './ledger.ts';
 import type { CropNutrientAmounts } from './nutrient-demand.ts';
 import { advanceCropStandTick, createCropStand } from './phenology.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import { applyNutrients } from './soil.ts';
 import type { FarmState } from './state/types.ts';
+import {
+  plantingDateYieldFactor,
+  timingSlopeForCrop,
+} from './timing-curves.ts';
+import { germinationFactor } from './varieties.ts';
 import { dailyWeather } from './weather.ts';
 import { biologicalYield, harvestedYield, yieldPotential } from './yield.ts';
 
@@ -21,6 +29,26 @@ const ZERO_NUTRIENT_UPTAKE: CropNutrientAmounts = {
   phosphorusKgHa: 0,
   potassiumKgHa: 0,
 };
+
+/** Base harvest loss in percentage points before moisture/timing coupling. */
+const HARVEST_BASE_LOSS_PCT = 2;
+
+/** Moisture below which dry shatter loss accrues. */
+const DRY_SHATTER_MOISTURE_PCT = 12;
+
+/** Safe-moisture fallback when no handling profile publishes one. */
+const FALLBACK_SAFE_MOISTURE_PCT = 15;
+
+/** Harvest delay in days since the stand reached maturity. */
+function harvestDelayDays(
+  stand: NonNullable<FarmState['fields'][number]['cropStand']>,
+  completedClock: SimClock,
+): number {
+  const maturityOrdinal = findMaturityOrdinal(stand);
+  if (maturityOrdinal === null) return 0;
+  const harvestOrdinal = completedClock.yearIndex * 365 + completedClock.day;
+  return Math.max(0, harvestOrdinal - maturityOrdinal);
+}
 
 /** Estimates crop moisture at harvest from crop and weather conditions. */
 function estimateHarvestMoisture(
@@ -204,6 +232,100 @@ function consumeFertilizerInventory(
   return { inventory, valueCents: consumedValueCents };
 }
 
+/** Consumes spray inventory when a spray order completes; efficacy is read from completed orders by agronomy. */
+function applySprayWorkOrder(
+  state: FarmState,
+  order: WorkOrderState,
+  effectData: Extract<
+    NonNullable<WorkOrderState['effectData']>,
+    { readonly kind: 'spray_field' }
+  >,
+  completedClock: SimClock,
+): FarmState {
+  const fieldIndex = state.fields.findIndex((f) => f.id === order.fieldId);
+  if (fieldIndex < 0) return state;
+  const quantityL = effectData.rateLPerAcre * order.acres;
+  let remaining = quantityL;
+  let valueTaken = 0;
+  const inventory: FarmState['inventory'] = [];
+  for (const lot of state.inventory) {
+    if (
+      lot.productId !== effectData.productId ||
+      lot.unit !== 'L' ||
+      remaining <= 1e-9
+    ) {
+      inventory.push(lot);
+      continue;
+    }
+    const take = Math.min(lot.quantity, remaining);
+    remaining -= take;
+    valueTaken +=
+      lot.quantity <= 1e-9
+        ? 0
+        : lot.quantity <= take + 1e-9
+          ? lot.valueCents
+          : Math.round((lot.valueCents * take) / lot.quantity);
+    if (lot.quantity - take > 1e-9) {
+      inventory.push({
+        ...lot,
+        quantity: lot.quantity - take,
+        valueCents:
+          lot.valueCents -
+          (lot.quantity <= take + 1e-9
+            ? lot.valueCents
+            : Math.round((lot.valueCents * take) / lot.quantity)),
+      });
+    }
+  }
+  const ledger =
+    valueTaken === 0
+      ? state.ledger
+      : post(
+          state.ledger,
+          completedClock,
+          `Spray ${effectData.productId} (${order.id})`,
+          [
+            {
+              accountId: 'crop_protection',
+              direction: 'debit',
+              amountCents: valueTaken,
+            },
+            {
+              accountId: 'inventory',
+              direction: 'credit',
+              amountCents: valueTaken,
+            },
+          ],
+        );
+  return { ...state, inventory, ledger };
+}
+
+/** Adds irrigation water to soil when an irrigation order completes (25 mm cap per day enforced at creation). */
+function applyIrrigateWorkOrder(
+  state: FarmState,
+  order: WorkOrderState,
+  effectData: Extract<
+    NonNullable<WorkOrderState['effectData']>,
+    { readonly kind: 'irrigate_field' }
+  >,
+): FarmState {
+  const fieldIndex = state.fields.findIndex((f) => f.id === order.fieldId);
+  const field = state.fields[fieldIndex];
+  if (field === undefined) return state;
+  const fields = [...state.fields];
+  fields[fieldIndex] = {
+    ...field,
+    soil: {
+      ...field.soil,
+      waterMm: Math.min(
+        field.soil.fieldCapacityMm * 1.1,
+        field.soil.waterMm + effectData.mm,
+      ),
+    },
+  };
+  return { ...state, fields };
+}
+
 /** Applies crop-specific consequences when a planting or harvest order completes. */
 export function applyCropWorkOrderCompletion(
   state: FarmState,
@@ -219,6 +341,22 @@ export function applyCropWorkOrderCompletion(
   }
   if (effectData.kind === 'fertilize_soil') {
     return applyFertilizerWorkOrder(state, order, effectData, completedClock);
+  }
+  if (effectData.kind === 'spray_field') {
+    return applySprayWorkOrder(state, order, effectData, completedClock);
+  }
+  if (effectData.kind === 'irrigate_field') {
+    return applyIrrigateWorkOrder(state, order, effectData);
+  }
+  if (effectData.kind === 'terminate_crop') {
+    const tFieldIndex = state.fields.findIndex((f) => f.id === order.fieldId);
+    const tField = state.fields[tFieldIndex];
+    if (tField === undefined) return state;
+    if (tField.cropStand === undefined) return state;
+    const fields = [...state.fields];
+    const { cropStand: _removed, ...cleared } = tField;
+    fields[tFieldIndex] = cleared;
+    return { ...state, fields };
   }
   const fieldIndex = state.fields.findIndex(
     (field) => field.id === order.fieldId,
@@ -247,7 +385,11 @@ export function applyCropWorkOrderCompletion(
       throw new TypeError(`planting work order ${order.id} cannot be applied`);
     }
     const seedRate = crop.planting.seed_rates[0];
-    if (seedRate === undefined || crop.yield_ceiling === null) {
+    const isCoverCrop = crop.yield_ceiling === null && crop.base_price === null;
+    if (
+      seedRate === undefined ||
+      (crop.yield_ceiling === null && !isCoverCrop)
+    ) {
       throw new TypeError(
         `crop ${crop.id} lacks a supported planting yield rate`,
       );
@@ -265,21 +407,38 @@ export function applyCropWorkOrderCompletion(
       );
     }
     if (
-      crop.base_price === null ||
-      crop.base_price.unit !== crop.yield_ceiling.unit.split('/')[0]
+      !isCoverCrop &&
+      (crop.base_price === null ||
+        crop.yield_ceiling === null ||
+        crop.base_price.unit !== crop.yield_ceiling.unit.split('/')[0])
     ) {
       throw new TypeError(`crop ${crop.id} has no compatible reference price`);
     }
+    // Soil-class yield scaling stays neutral pending calibration (M9-09);
+    // timing and germination below are wired to slope tables.
     const soilClassMultiplier = 1;
-    const plantingFitness = 1;
-    const seedQuality = 1;
-    const annualYieldPotentialPerAcre = yieldPotential({
-      catalogMaxYield: crop.yield_ceiling.quantity,
-      soilClassMultiplier,
-      plantingFitness,
-      seedQuality,
-      populationFactor: effectData.populationFactor,
-    });
+    const timing = timingSlopeForCrop(crop.id);
+    const plantingFitness =
+      timing === null
+        ? 1
+        : plantingDateYieldFactor(timing.crop, completedClock.day);
+    const seedQuality =
+      timing === null
+        ? 1
+        : germinationFactor(
+            field.soil.temperatureC,
+            timing.slope.minSoilTempC,
+            1,
+          );
+    const annualYieldPotentialPerAcre = isCoverCrop
+      ? 0
+      : yieldPotential({
+          catalogMaxYield: crop.yield_ceiling?.quantity ?? 0,
+          soilClassMultiplier,
+          plantingFitness,
+          seedQuality,
+          populationFactor: effectData.populationFactor,
+        });
     const perennial = crop.gdd.basis === 'per_cut';
     const expectedCutsPerYear =
       perennial && crop.harvest.kind === 'months'
@@ -287,7 +446,8 @@ export function applyCropWorkOrderCompletion(
         : 1;
     const yieldPotentialPerAcre =
       annualYieldPotentialPerAcre / expectedCutsPerYear;
-    const referencePriceCentsPerUnit = crop.base_price.amount_cents;
+    const referencePriceCentsPerUnit = crop.base_price?.amount_cents ?? 0;
+    const soilCredit = crop.soil_service_credit_cents_ac ?? 0;
     const cropStand = createCropStand({
       cropId: crop.id,
       baseTempC: crop.gdd.base_c,
@@ -301,7 +461,9 @@ export function applyCropWorkOrderCompletion(
       plantingFitness,
       yieldPotentialPerAcre,
       yieldUnit:
-        crop.yield_ceiling.unit.split('/')[0] ?? crop.yield_ceiling.unit,
+        crop.yield_ceiling?.unit.split('/')[0] ??
+        crop.yield_ceiling?.unit ??
+        'lb',
       valuation: {
         kind: perennial ? 'perennial' : 'annual',
         referencePriceCentsPerUnit,
@@ -310,13 +472,16 @@ export function applyCropWorkOrderCompletion(
         ),
         expectedCutsPerYear,
         standLifeYears: perennial ? 4 : 1,
-        establishmentCostCentsPerAcre: perennial
-          ? Math.round(
-              annualYieldPotentialPerAcre * referencePriceCentsPerUnit * 0.5,
-            )
-          : 0,
+        establishmentCostCentsPerAcre: isCoverCrop
+          ? 0
+          : perennial
+            ? Math.round(
+                annualYieldPotentialPerAcre * referencePriceCentsPerUnit * 0.5,
+              )
+            : 0,
       },
     });
+    void soilCredit;
     const fields = [...state.fields];
     fields[fieldIndex] = { ...field, cropStand };
     return { ...state, fields };
@@ -330,6 +495,27 @@ export function applyCropWorkOrderCompletion(
     throw new TypeError(`harvest work order ${order.id} cannot be applied`);
   }
   const stand = field.cropStand;
+  const isCoverTermination =
+    crop.id === 'cover_mix' ||
+    (crop.yield_ceiling === null && crop.base_price === null);
+  if (isCoverTermination) {
+    // Cover crops are terminated, not harvested: clear the stand and credit
+    // soil nitrogen from the catalog N credit (lb/ac -> kg/ha).
+    const creditLbAc = crop.nitrogen_credit_lb_ac ?? 0;
+    const creditKgHa = creditLbAc * 1.12085;
+    const fields = [...state.fields];
+    const { cropStand: _removed, ...cleared } = field;
+    fields[fieldIndex] = {
+      ...cleared,
+      soil: {
+        ...field.soil,
+        nitrogenKgHa: field.soil.nitrogenKgHa + creditKgHa,
+        nitrateNitrogenKgHa:
+          (field.soil.nitrateNitrogenKgHa ?? 0) + creditKgHa * 0.5,
+      },
+    };
+    return { ...state, fields };
+  }
   if (stand.stage !== 'mature') {
     throw new TypeError(
       `harvest work order ${order.id} completed before maturity`,
@@ -342,14 +528,6 @@ export function applyCropWorkOrderCompletion(
   const biologicalYieldPerAcre =
     stand.biologicalYieldPerAcre ??
     biologicalYield(stand.yieldPotentialPerAcre, stand.cumulativeQuality);
-  const harvestedYieldPerAcre = harvestedYield(biologicalYieldPerAcre, 1, 1);
-  const nutrientSettlement = settleCropNutrientsAtHarvest({
-    soil: field.soil,
-    cropId: crop.id,
-    soilUptakeKgHa: stand.soilNutrientUptakeKgHa ?? ZERO_NUTRIENT_UPTAKE,
-    harvestedYieldPerAcre,
-    yieldUnit: stand.yieldUnit,
-  });
   const handlingProfile = grainHandling?.profiles.find(
     (profile) =>
       profile.crop_id === crop.id ||
@@ -361,6 +539,30 @@ export function applyCropWorkOrderCompletion(
     completedClock,
     seed,
   );
+  const harvestLossPct =
+    harvestMoisturePct === null
+      ? 0
+      : moistureCoupledHarvestLossPct({
+          moisturePct: harvestMoisturePct,
+          safeMoisturePct:
+            handlingProfile?.safe_storage_moisture_pct?.max ??
+            FALLBACK_SAFE_MOISTURE_PCT,
+          dryShatterMoisturePct: DRY_SHATTER_MOISTURE_PCT,
+          daysDelayed: harvestDelayDays(stand, completedClock),
+          baseLossPct: HARVEST_BASE_LOSS_PCT,
+        });
+  const harvestedYieldPerAcre = harvestedYield(
+    biologicalYieldPerAcre,
+    1 - harvestLossPct / 100,
+    1,
+  );
+  const nutrientSettlement = settleCropNutrientsAtHarvest({
+    soil: field.soil,
+    cropId: crop.id,
+    soilUptakeKgHa: stand.soilNutrientUptakeKgHa ?? ZERO_NUTRIENT_UPTAKE,
+    harvestedYieldPerAcre,
+    yieldUnit: stand.yieldUnit,
+  });
   const lot = harvestToInventory({
     id: `L-${order.id}`,
     cropId: crop.id,
@@ -411,6 +613,10 @@ export function advanceFieldCrop(
     readonly gdd: number;
     readonly waterQuality: number;
     readonly nutrientQuality?: number;
+    readonly thermalQuality?: number;
+    readonly pestQuality?: number;
+    readonly physicalQuality?: number;
+    readonly managementQuality?: number;
     readonly pollinationFactor?: number;
     readonly soilNutrientUptakeKgHa?: CropNutrientAmounts;
   },
@@ -436,10 +642,10 @@ export function advanceFieldCrop(
     quality: {
       waterQuality: input.waterQuality,
       nutrientQuality: input.nutrientQuality ?? 1,
-      thermalQuality: 1,
-      pestQuality: 1,
-      physicalQuality: 1,
-      managementQuality: 1,
+      thermalQuality: input.thermalQuality ?? 1,
+      pestQuality: input.pestQuality ?? 1,
+      physicalQuality: input.physicalQuality ?? 1,
+      managementQuality: input.managementQuality ?? 1,
       ...(input.pollinationFactor === undefined
         ? {}
         : { pollinationFactor: input.pollinationFactor }),

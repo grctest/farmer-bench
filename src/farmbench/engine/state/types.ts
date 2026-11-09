@@ -5,11 +5,14 @@ import type { InsurancePolicy } from '../insurance-engine.ts';
 import type { LabourState } from '../labor.ts';
 import type { LeaseAgreement } from '../lease-engine.ts';
 import type { LedgerState } from '../ledger.ts';
+import type { BreedingSpecies } from '../livestock-breeding.ts';
+import type { TreatmentRecord } from '../livestock-health.ts';
 import type { MarketState } from '../markets.ts';
 import type { MemoryState } from '../memory.ts';
 import type { CropStand } from '../phenology.ts';
 import type { WorkOrderState } from '../scheduler/work-orders.ts';
 import type { SoilTestRecord } from '../soil-test.ts';
+import type { FieldDrainage } from '../tile-drainage.ts';
 
 export type Tenure = 'leased' | 'owned';
 
@@ -33,6 +36,9 @@ export interface MachineState {
   lastServiceEngineHours?: number;
   maintenanceScheduled?: boolean;
   resaleValueCents: number;
+  leased?: boolean;
+  leaseExpiryYearIndex?: number;
+  leaseExpiryDay?: number;
 }
 
 export interface StructureState {
@@ -71,6 +77,7 @@ export interface FieldState {
   readonly soil: import('../soil.ts').SoilState;
   readonly soilTests?: readonly SoilTestRecord[];
   readonly cropStand?: CropStand;
+  readonly drainage?: FieldDrainage;
 }
 
 export interface HerdState {
@@ -84,6 +91,12 @@ export interface HerdState {
   healthPct?: number;
   productUnits?: number;
   manureKg?: number;
+  treatments?: TreatmentRecord[];
+  breeding?: {
+    readonly status: 'bred' | 'open';
+    readonly daysBred: number;
+    readonly species: BreedingSpecies;
+  };
 }
 
 export interface FinanceState {

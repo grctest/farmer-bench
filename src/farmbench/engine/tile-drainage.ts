@@ -146,6 +146,40 @@ export function drainageTrafficabilityGain(field: FieldDrainage): number {
   return 0.25;
 }
 
+/**
+ * True when tile clears today's saturation excess: water above the 0.95
+ * trafficability threshold drains within one design-coefficient day. Frozen
+ * soils never reopen, tiled or not.
+ */
+export function tileReopensField(
+  waterMm: number,
+  wiltingPointMm: number,
+  fieldCapacityMm: number,
+  soilTempC: number,
+  field: FieldDrainage,
+): boolean {
+  assertFieldDrainage(field);
+  for (const [label, value] of [
+    ['water', waterMm],
+    ['wilting point', wiltingPointMm],
+    ['field capacity', fieldCapacityMm],
+  ] as const) {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new RangeError(`${label} must be finite and non-negative`);
+    }
+  }
+  if (!Number.isFinite(soilTempC)) {
+    throw new RangeError('soil temperature must be finite');
+  }
+  if (!field.tileInstalled || field.tile === null) return false;
+  if (soilTempC < 2) return false;
+  const span = fieldCapacityMm - wiltingPointMm;
+  if (span <= 0) return false;
+  const excessMm = waterMm - (wiltingPointMm + 0.95 * span);
+  if (excessMm <= 0) return true;
+  return excessMm <= field.tile.drainageCoefficientMmPerDay;
+}
+
 /** Rejects drainage records with impossible areas or fractions. */
 function assertFieldDrainage(field: FieldDrainage): void {
   if (!Number.isFinite(field.acres) || field.acres <= 0) {

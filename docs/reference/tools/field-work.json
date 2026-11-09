@@ -37,18 +37,90 @@
   },
   {
     "name": "spray_field",
-    "description": "Create a spraying work order.",
+    "description": "Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac; operator needs sprayer_applicator cert at activation.",
     "domain": "field_work",
     "action": "spray",
     "phase": "M/A/E",
     "inputSchema": {
       "title": "spray_fieldInput",
-      "description": "Create a spraying work order.",
+      "description": "Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac; operator needs sprayer_applicator cert at activation.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
       "title": "spray_fieldOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "irrigate_field",
+    "description": "Create an irrigation work order applying mm of water (max 100 mm per order).",
+    "domain": "field_work",
+    "action": "irrigate",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "irrigate_fieldInput",
+      "description": "Create an irrigation work order applying mm of water (max 100 mm per order).",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "irrigate_fieldOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "terminate_crop",
+    "description": "Terminate the standing crop/cover on a field (e.g. failed stand or cover mix) so it can be replanted.",
+    "domain": "field_work",
+    "action": "terminate",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "terminate_cropInput",
+      "description": "Terminate the standing crop/cover on a field (e.g. failed stand or cover mix) so it can be replanted.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "terminate_cropOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -157,6 +229,42 @@
     },
     "outputSchema": {
       "title": "soil_testOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "install_tile",
+    "description": "Install subsurface tile drainage on a field at catalog cost; drained fields reopen sooner when saturated.",
+    "domain": "field_work",
+    "action": "install_tile",
+    "phase": "*",
+    "inputSchema": {
+      "title": "install_tileInput",
+      "description": "Install subsurface tile drainage on a field at catalog cost; drained fields reopen sooner when saturated.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "install_tileOutput",
       "type": "object",
       "properties": {
         "ok": {

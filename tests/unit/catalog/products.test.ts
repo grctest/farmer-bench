@@ -16,7 +16,7 @@ describe('input product catalog', () => {
       'diesel',
       'feed',
     ]);
-    expect(catalog.products).toHaveLength(15);
+    expect(catalog.products).toHaveLength(45);
     expect(
       catalog.products.find((product) => product.id === 'honey_extracted'),
     ).toMatchObject({
@@ -26,11 +26,14 @@ describe('input product catalog', () => {
     expect(
       [...new Set(catalog.products.map((product) => product.category))].sort(),
     ).toEqual([
+      'bedding',
       'bee_supply',
+      'crop_protection',
       'feed',
       'fertilizer',
       'fuel',
       'livestock',
+      'seed',
       'soil_amendment',
       'utility',
     ]);
@@ -83,11 +86,11 @@ describe('input product catalog', () => {
     expect(
       catalog.unpriced_requirements.map((requirement) => requirement.id),
     ).toEqual([
-      'seed-sku-prices',
+      'seed-sku-calibration',
       'daily-price-variation',
-      'crop-protection-sku-prices',
+      'crop-protection-calibration',
       'feed-sku-prices',
-      'bedding-prices',
+      'bedding-calibration',
       'input-index-coefficients',
     ]);
   });

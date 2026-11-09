@@ -1,6 +1,30 @@
 /** Simulates animal health, feeding, reproduction, and livestock product output. */
 import { isEventActive } from './events.ts';
 import { post } from './ledger.ts';
+import { BREEDING_WINDOWS } from './livestock-breeding.ts';
+import type { HerdState } from './state/types.ts';
+import { dailyWeather } from './weather.ts';
+
+/**
+ * Advances one bred herd by a day at the night tick; calving adds one head
+ * and reopens the group. Day-only herds and open groups pass through.
+ */
+function advanceHerdGestation(
+  herd: HerdState,
+  phase: string,
+): Partial<Pick<HerdState, 'breeding' | 'head'>> {
+  if (phase !== 'night' || herd.breeding?.status !== 'bred') return {};
+  const window = BREEDING_WINDOWS[herd.breeding.species];
+  if (window === undefined) return {};
+  const daysBred = herd.breeding.daysBred + 1;
+  if (daysBred < window.gestationDays) {
+    return { breeding: { ...herd.breeding, daysBred } };
+  }
+  return {
+    breeding: { status: 'open', daysBred: 0, species: herd.breeding.species },
+    head: herd.head + 1,
+  };
+}
 
 export interface LivestockGroup {
   readonly id: string;
@@ -208,11 +232,33 @@ export function createLivestockSystem(
         'drought',
         context.completedClock.ticks,
       );
+      const seed =
+        typeof context.seed === 'string' ? context.seed : 'farmbench';
       let ledger = state.ledger;
       const livestock = state.livestock.map((herd) => {
         const animal = animalById.get(herd.speciesId);
         if (animal === undefined) {
           throw new TypeError(`unknown livestock species: ${herd.speciesId}`);
+        }
+        // Heat/cold stress from the day's weather path (provisional bands).
+        let thermalMortality = 0;
+        let thermalHealthPenalty = 0;
+        try {
+          const wx = dailyWeather(seed, context.completedClock.day);
+          if (wx.tMaxC >= 35) {
+            thermalMortality += 0.02 / 365;
+            thermalHealthPenalty += 1;
+          } else if (wx.tMaxC >= 32) {
+            thermalHealthPenalty += 0.5;
+          }
+          if (wx.tMinC <= -20) {
+            thermalMortality += 0.03 / 365;
+            thermalHealthPenalty += 1.5;
+          } else if (wx.tMinC <= -15) {
+            thermalHealthPenalty += 0.5;
+          }
+        } catch {
+          // weather unavailable in unit tests without seed; skip thermal stress
         }
         const updated = updateLivestock(
           {
@@ -229,11 +275,24 @@ export function createLivestockSystem(
             waterLPerHead:
               (animal.daily_water_l_per_head / 4) * (drought ? 1.5 : 1),
             mortalityRate:
-              context.completedClock.phase === 'night' ? 0.05 / 365 : 0,
+              (context.completedClock.phase === 'night' ? 0.05 / 365 : 0) +
+              (context.completedClock.phase === 'night'
+                ? thermalMortality / 4
+                : 0),
             productUnitsPerHead: animal.daily_product_units_per_head / 4,
             manureKgPerHead: animal.daily_manure_kg_per_head / 4,
           },
         );
+        const thermallyStressed =
+          thermalHealthPenalty > 0
+            ? {
+                ...updated,
+                healthPct: Math.max(
+                  0,
+                  updated.healthPct - thermalHealthPenalty,
+                ),
+              }
+            : updated;
         const feedConsumedCents =
           (herd.feedReserveValueCents ?? 0) -
           (updated.feedReserveValueCents ?? 0);
@@ -256,7 +315,11 @@ export function createLivestockSystem(
             ],
           );
         }
-        return { ...herd, ...updated };
+        return {
+          ...herd,
+          ...thermallyStressed,
+          ...advanceHerdGestation(herd, context.completedClock.phase),
+        };
       });
       return {
         ...state,

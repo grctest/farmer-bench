@@ -181,13 +181,13 @@
   },
   {
     "name": "lease_machine",
-    "description": "Leasing is unavailable until recurring lease terms are modeled.",
+    "description": "Lease catalog equipment for 12 months: first month due now, machine injected immediately, 11 monthly payments scheduled.",
     "domain": "machinery",
     "action": "lease",
     "phase": "M/A/E",
     "inputSchema": {
       "title": "lease_machineInput",
-      "description": "Leasing is unavailable until recurring lease terms are modeled.",
+      "description": "Lease catalog equipment for 12 months: first month due now, machine injected immediately, 11 monthly payments scheduled.",
       "type": "object",
       "additionalProperties": true
     },
@@ -253,13 +253,13 @@
   },
   {
     "name": "hire_contractor",
-    "description": "Hire a contractor.",
+    "description": "Book regional contractor capacity (combine_harvest/spraying/hauling/tiling/baling/trucking) for a field; capacity-checked via the contractor market, work recorded as a completed contractor order with real field effect for harvest/spray.",
     "domain": "machinery",
     "action": "hire_contractor",
     "phase": "M/A/E",
     "inputSchema": {
       "title": "hire_contractorInput",
-      "description": "Hire a contractor.",
+      "description": "Book regional contractor capacity (combine_harvest/spraying/hauling/tiling/baling/trucking) for a field; capacity-checked via the contractor market, work recorded as a completed contractor order with real field effect for harvest/spray.",
       "type": "object",
       "additionalProperties": true
     },

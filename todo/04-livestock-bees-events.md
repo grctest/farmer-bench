@@ -50,6 +50,21 @@ provisional.
 > `walkChain`/`dutiesWithoutTools` coverage walkers — all 15 duties resolve
 > against the live registry; the `chains.json` data file and the CI
 > checklist-parser test are still absent).
+>
+> **Progress update (2026-11-08, batch 11, core wiring):** M8-03 treatment
+> and sale enforcement are now live (`treat`/`sell` actions with ledger
+> settlement, verified through the dispatcher); only acceptance tests and
+> vet/biosecurity remain.
+>
+> **Progress update (2026-11-08, batch 12, core wiring):** M8-05 sale path
+> gains commission and shrink deductions with settlement. Full suite:
+> 636 green.
+>
+> **Progress update (2026-11-08, batch 15, core wiring):** M8-02 breeding
+> fires in the tick (breed action → night gestation → calving +1 head;
+> verified over a 114-day sow cycle). Full-suite runs suspended per
+> operator direction — verification is types/lint/arch plus targeted
+> smoke.
 
 ## Tasks
 
@@ -64,17 +79,17 @@ provisional.
 ### M8-02 — production, breeding, culling and mortality
 - **Acceptance:** less feed never raises milk or gain; full breeding/calving flow works.
 - **Ledger:** historical row claims **Partial**.
-- **Code:** generic production estimates, extended group age/condition fields, plus `src/farmbench/engine/livestock-breeding.ts` (breeding windows/readiness, gestation/calving transitions, cull valuation, monotone feed-conversion and milk-response helpers).
+- **Code:** generic production estimates, extended group age/condition fields, `src/farmbench/engine/livestock-breeding.ts` (windows/readiness/gestation/calving/cull/feed-conversion/milk monotonicity), now wired: `HerdState.breeding` state, `manage_livestock` `breed` sets bred groups, and the livestock night tick advances gestation to calving (+1 head, reopen).
 - **Tests:** only generic feed-sufficiency-to-output checks.
-- **Gap:** no breeding/calving firing in the tick, species curves or reproduction-transition integration.
+- **Gap:** no breeding/calving acceptance tests, species curves or reproduction-transition integration beyond the herd loop.
 - **Audit:** **Partial**
 
 ### M8-03 — health, treatment and withdrawal
 - **Acceptance:** withdrawal blocks sale.
 - **Ledger:** historical row claims **Partial**.
-- **Code:** `withdrawalComplete` plus `src/farmbench/engine/livestock-health.ts` (`recordTreatment`, `withdrawalTicksRemaining`, `checkLivestockSaleAllowed` returning `WITHDRAWAL_BLOCKED`, `feedHazardHealthFactor`).
+- **Code:** `withdrawalComplete` plus `src/farmbench/engine/livestock-health.ts`, now wired: `HerdState.treatments` history, `manage_livestock` `treat` (records product + withdrawal ticks) and `sell` (head/price validation, `WITHDRAWAL_BLOCKED` enforcement, ledger settlement) actions — verified live through the dispatcher.
 - **Tests:** none for livestock withdrawal or sale blocking; only apiary honey-withdrawal blocking is tested.
-- **Gap:** vaccination records, biosecurity, veterinary visits and sale enforcement through tools remain absent.
+- **Gap:** withdrawal/sale acceptance tests, vaccination records, biosecurity and veterinary visits remain absent.
 - **Audit:** **Partial**
 
 ### M8-04 — housing, grazing and forage chain
@@ -88,17 +103,17 @@ provisional.
 ### M8-05 — livestock marketing
 - **Acceptance:** auction, contract, processor and grade behavior has price tests.
 - **Ledger:** historical row claims **Partial**.
-- **Code:** isolated auction, contract-grade and processor-acceptance helpers plus fixed catalog sales.
+- **Code:** isolated auction, contract-grade and processor-acceptance helpers plus fixed catalog sales, now joined by a live `manage_livestock` `sell` path with head/price validation, withdrawal blocking, commission (`commissionBps`) and transport shrink (`shrinkPct`) deductions, and cash/livestock-sales settlement.
 - **Tests:** no auction, fee, contract, scheduling, quality-grade or processor tests were found.
-- **Gap:** delivery slots/queues, commissions, shrink, transport, contracts and grade pricing remain absent.
+- **Gap:** delivery slots/queues, transport integration, contracts and grade pricing remain absent, as do sale-path tests.
 - **Audit:** **Partial**
 
 ### M8-06 — apiary operations
 - **Acceptance:** bounded pollination yield effects for listed crops.
 - **Ledger:** historical row claims **Partial**.
-- **Code:** colony state and ticks, mite/withdrawal/queen/split/placement/drift, seasonal contracts and nectar-season honey sales.
+- **Code:** colony state and ticks, mite/withdrawal/queen/split/placement/drift, seasonal contracts and nectar-season honey sales, plus deterministic per-season bid variation (±10% seeded offer fees).
 - **Tests:** coverage/sensitivity bounds, winter feeding, treatments, queen, split, placement and contract/tool behavior.
-- **Gap:** bid variation/fees, grades, labor, dry storage, repositioning, calibrated forage, buyer standing, geography and lifecycle coverage remain open.
+- **Gap:** grades, labor, dry storage, repositioning, calibrated forage, buyer standing, geography and lifecycle coverage remain open.
 - **Audit:** **Partial**
 
 ### M8-07 — event engine

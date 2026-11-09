@@ -22,7 +22,8 @@ describe('catalog economics', () => {
   });
 
   test('uses per-acre contract prices directly', () => {
-    expect(grossRevenueCentsPerAcre(cropById('pumpkin'))).toBe(60000);
+    // Pumpkin is priced per lb (25,000 lb/ac x 4c); cover_mix has no market revenue.
+    expect(grossRevenueCentsPerAcre(cropById('pumpkin'))).toBe(25000 * 4);
   });
 
   test('returns null when the crop has no market revenue', () => {

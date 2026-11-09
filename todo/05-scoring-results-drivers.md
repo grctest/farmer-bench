@@ -40,13 +40,13 @@ adverse-scenario, driver, report and telemetry coverage.
 | M9-11 | Unflagged golden changes fail PR CI | Checker, trailers, changelog rule and local/git-history tests | Flagged/unflagged commit fixtures | GitHub execution has not been observed in this snapshot | **Partial** |
 | M9-12 | Operator-only baselines beatable by heuristic | `validity/baselines.ts` operator baseline runs plus heuristic beatability comparison | None | No CLI surfacing and no release-gate wiring | **Partial** |
 | M9-13 | Exploit-bot suite and margin rule | `validity/exploits.ts` round-trip-flip, machine-flip and spread-scalp bots with zero-profit margin rule and `evaluateExploitBots` | Negativity and detection spot checks | No per-bot acceptance assertions or margin enforcement in CI | **Partial** |
-| M9-14 | Exploit evidence preserved without score effects | Immutable evidence, pattern detection and chain-recording helpers | Empty, duplicate and non-scoring checks | Generic rules only; no event-link, report or planted-exploit coverage | **Partial** |
+| M9-14 | Exploit evidence preserved without score effects | Immutable evidence, pattern detection, chain-recording helpers, plus `marginViolationsAsEvidence` bot-to-evidence bridge | Empty, duplicate and non-scoring checks | No report integration or planted-exploit coverage | **Partial** |
 | M9-15 | Final-week liquidation cannot beat holding after haircuts | Clawback, accrued liabilities, window and terminal assessment | Clawback/accrual/window math | No ledger/settlement wiring or unbeaten-holding proof | **Partial** |
 | M9-16 | Operator-held seed and common assignment | Commitment, verification and assignment helpers | None found | No payload stripping, orchestration or disclosure enforcement | **Partial** |
 | M9-17 | Schema, loader, 200-seed bands and rule immutability | `runner/scenario-library.ts` 4-scenario library with loader and validation | Determinism checks only | No 200-seed bands and no rule-immutability gate | **Partial** |
-| M9-18 | Chronological timeline and transcript without future data | Timeline builder and read-only CLI | None found | No tests, transcript export or integration | **Partial** |
+| M9-18 | Chronological timeline and transcript without future data | Timeline builder, `transcriptToTimeline` export with tick/year stamps, and read-only CLI | None found | No transcript/timeline acceptance tests or archive/report integration | **Partial** |
 | M9-19 | Objective evidence-linked summaries | Non-causal recorded-event summaries | None found | No linkage, non-scoring or report integration proof | **Partial** |
-| M9-20 | Minimal regenerated report from saved records | Report constructor and read-only CLI | None found | No regeneration test or transcript/archive-link integration | **Partial** |
+| M9-20 | Minimal regenerated report from saved records | Report constructor, read-only CLI, plus `rebuildReportFromStoredScore` (regenerates from persisted scores without re-execution) | None found | No regeneration test or transcript/archive-link integration | **Partial** |
 
 ## Area verdict
 

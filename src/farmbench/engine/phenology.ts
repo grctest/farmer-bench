@@ -8,7 +8,8 @@ export type CropStage =
   | 'vegetative'
   | 'flowering'
   | 'grain_fill'
-  | 'mature';
+  | 'mature'
+  | 'failed';
 
 export interface CropStandValuation {
   readonly kind: 'annual' | 'perennial';
@@ -244,6 +245,9 @@ export function advanceCropStandTick(
   }
   if (!Number.isFinite(input.gdd) || input.gdd < 0) {
     throw new RangeError('crop tick GDD must be non-negative');
+  }
+  if (stand.stage === 'failed') {
+    return stand;
   }
   const prior = stand.qualityAccumulator;
   if (

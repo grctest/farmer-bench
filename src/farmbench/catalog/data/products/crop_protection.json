@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "category": "crop_protection",
+  "products": [
+    {
+      "id": "herbicide-broadleaf",
+      "name": "Broadleaf herbicide",
+      "category": "crop_protection",
+      "base_price": { "amount_cents": 1850, "unit": "L" },
+      "price_index": "chemical",
+      "supplier_id": "chemical_dealer",
+      "notes": "Provisional; label rate 1.5 L/ac. Requires sprayer_applicator cert and 12h REI.",
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "herbicide-grass",
+      "name": "Grass herbicide",
+      "category": "crop_protection",
+      "base_price": { "amount_cents": 2200, "unit": "L" },
+      "price_index": "chemical",
+      "supplier_id": "chemical_dealer",
+      "notes": "Provisional; label rate 1.0 L/ac.",
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "insecticide-generic",
+      "name": "General insecticide",
+      "category": "crop_protection",
+      "base_price": { "amount_cents": 3400, "unit": "L" },
+      "price_index": "chemical",
+      "supplier_id": "chemical_dealer",
+      "notes": "Provisional; label rate 0.5 L/ac.",
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "fungicide-generic",
+      "name": "General fungicide",
+      "category": "crop_protection",
+      "base_price": { "amount_cents": 4100, "unit": "L" },
+      "price_index": "chemical",
+      "supplier_id": "chemical_dealer",
+      "notes": "Provisional; label rate 0.75 L/ac.",
+      "provenance": { "source": "estimate", "confidence": "low" }
+    }
+  ]
+}

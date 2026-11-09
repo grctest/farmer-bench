@@ -14,6 +14,7 @@ const STAGE_ORDER: Record<CropStage, number> = {
   flowering: 3,
   grain_fill: 4,
   mature: 5,
+  failed: 6,
 };
 
 const qualityValue = fc

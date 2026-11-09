@@ -8,6 +8,9 @@ export interface WorkerState {
   readonly fatigue: number;
   readonly payAccruedCents: number;
   readonly employed: boolean;
+  readonly certifications?: readonly string[];
+  readonly hiredDay?: number;
+  readonly hiredYearIndex?: number;
 }
 
 export interface LabourState {

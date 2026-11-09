@@ -47,6 +47,28 @@ treatment wiring, specialty-crop chains, and source-backed rates are still missi
 > harvest loss), M5-10 (VPD drydown, heat damage, storage value, commercial
 > fees), M5-15 (`varieties.ts`) and M5-19 (`nutrient-timing.ts`) remain
 > **Partial** with narrowed gaps. No M5 task is **Complete** yet.
+>
+> **Progress update (2026-11-08, batch 10, core wiring):** M5-06 is now wired
+> into the live tick (`agronomy.ts` applies vernalization chilling plus
+> photoperiod day length to winter wheat via `effectiveGddForDay`;
+> `dayLengthHours`/`chillingHoursSincePlanting` helpers; other crops keep
+> byte-identical behavior, golden hashes unaffected). M5-09 is now wired
+> into the harvest path (`crop-operations.ts` applies
+> `moistureCoupledHarvestLossPct` from profile moisture, safe-moisture max
+> and maturity delay instead of neutral factors; one dispatcher expectation
+> updated from 160 to 151.04 bu/ac at 24% moisture). Full suite: 636 green.
+> Remaining: per-crop curves, treatment economics, rotation behavior, tile
+> tick wiring, timing calibration, specialty crops.
+>
+> **Progress update (2026-11-08, batch 11, core wiring):** planting neutrals
+> removed (`plantingFitness` from timing slopes, `seedQuality` from
+> germination; soil-class multiplier stays neutral pending calibration).
+> Full suite: 636 green.
+>
+> **Progress update (2026-11-08, batch 12, core wiring):** M5-14 tile
+> installation and tick relief are live (`install_tile`, drainage state,
+> saturated-field reopening; registry now 99 tools with regenerated
+> references). Full suite: 636 green.
 
 ## Tasks
 
@@ -93,7 +115,7 @@ treatment wiring, specialty-crop chains, and source-backed rates are still missi
 ### M5-06 — phenology
 - **Acceptance:** per-crop golden curves and maturity on typical weather.
 - **Ledger:** historical rows claim **Partial**.
-- **Code:** base/upper GDD caps, staging, daily quality accounting, plus `effectiveGddForDay` and `advanceStandDayWithClimate` integrating `vernalizationProgress` and `photoperiodFactor` into agronomy.
+- **Code:** base/upper GDD caps, staging, daily quality accounting, `effectiveGddForDay` and `advanceStandDayWithClimate`, plus live-tick wiring in `agronomy.ts` (winter-wheat vernalization/photoperiod via `chillingHoursSincePlanting`/`dayLengthHours`; other crops unchanged).
 - **Tests:** stage, bounds, warming/GDD and stage monotonicity.
 - **Gap:** maturity scale is unresolved and golden curves are absent.
 - **Audit:** **Partial**
@@ -101,9 +123,9 @@ treatment wiring, specialty-crop chains, and source-backed rates are still missi
 ### M5-07 — stress and yield
 - **Acceptance:** metamorphic relations, catalog-max bounded yield and USDA-like ranges.
 - **Ledger:** historical row claims **Partial**.
-- **Code:** bounded water, nitrogen, heat, frost, waterlogging and lodging helpers.
+- **Code:** bounded water, nitrogen, heat, frost, waterlogging and lodging helpers, plus live planting wiring (`crop-operations.ts`: `plantingFitness` from timing slopes with `corn_early` fallback, `seedQuality` from germination vs soil temperature; soil-class multiplier stays neutral pending calibration).
 - **Tests:** quality bounds and validator checks.
-- **Gap:** the active harvest path remains water-driven with neutral yield factors; production population, seed/trait and economics integration, calibration and golden crops are absent.
+- **Gap:** the active harvest path remains water-driven; production population, seed/trait and economics integration, calibration and golden crops are absent.
 - **Audit:** **Partial**
 
 ### M5-08 — weeds, pests and disease
@@ -117,8 +139,8 @@ treatment wiring, specialty-crop chains, and source-backed rates are still missi
 ### M5-09 — operation effects
 - **Acceptance:** each operation changes only its claimed state; harvest loss follows moisture and timing.
 - **Ledger:** historical combined rows claim **Partial**.
-- **Code:** planting, harvest, fertilization, work-order effects, public field tools, plus `moistureCoupledHarvestLossPct` (wet/dry/delay-coupled loss).
-- **Tests:** crop-operation, fertilizer work-order and dispatcher creation tests.
+- **Code:** planting, harvest, fertilization, work-order effects, public field tools, `moistureCoupledHarvestLossPct`, now wired into the harvest work-order path (`crop-operations.ts` replaces neutral `(1, 1)` factors with moisture/safe-max/delay loss; null-moisture classes bypass).
+- **Tests:** crop-operation, fertilizer work-order and dispatcher creation tests; dispatcher harvest expectation reflects coupled loss (151.04 bu/ac at 24% moisture).
 - **Gap:** tillage, planting depth/date/population, spray timing/drift/wind and irrigation remain fixed, neutral or absent.
 - **Audit:** **Partial**
 
@@ -157,17 +179,17 @@ treatment wiring, specialty-crop chains, and source-backed rates are still missi
 ### M5-14 — tile, wet spots and waterways
 - **Acceptance:** drained-versus-undrained metamorphic test and catalog-cost installation work.
 - **Ledger:** no ledger row.
-- **Code:** `src/farmbench/engine/tile-drainage.ts` (tile design/installation, catalog-cost install, drainage coefficient, drained waterlogging relief, wet-spot ponding, waterway conveyance, trafficability gain).
+- **Code:** `src/farmbench/engine/tile-drainage.ts` (design/installation, catalog-cost install, drainage coefficient, drained waterlogging relief, wet-spot ponding, waterway conveyance, trafficability gain, `tileReopensField`), now wired: `FieldState.drainage`, `install_tile` tool (frozen-ground refusal, reinstall refusal, funds check, structures/cash settlement), and agronomy-tick reopening for saturated tiled fields within one coefficient-day (frozen and over-coefficient stay shut; untiled fields byte-identical).
 - **Tests:** none.
-- **Gap:** tick wiring and the drained-versus-undrained metamorphic test are absent.
+- **Gap:** tile blowout, waterway tick effects and the drained-versus-undrained metamorphic test are absent.
 - **Audit:** **Partial**
 
 ### M5-15 — hybrids and varieties
 - **Acceptance:** full-season versus late/cold-stress tradeoff across relative maturity.
 - **Ledger:** no ledger row.
-- **Code:** `src/farmbench/engine/varieties.ts` (RM/GDD maturities, `rankVarieties` frost-vs-season tradeoff, `germinationFactor`, `maturityDay`) beyond the seed-SKU stub data.
-- **Tests:** none; planting presently uses neutral seed quality.
-- **Gap:** trait ratings, seed treatments, ordering and availability are absent, and the tradeoff has no acceptance test or planting integration.
+- **Code:** `src/farmbench/engine/varieties.ts` (RM/GDD maturities, `rankVarieties` frost-vs-season tradeoff, `germinationFactor`, `maturityDay`) wired into planting (`seedQuality` from germination; `timingSlopeForCrop` alias table) beyond the seed-SKU stub data.
+- **Tests:** none; planting fitness/quality are live but untested.
+- **Gap:** trait ratings, seed treatments, ordering and availability are absent, and the tradeoff has no acceptance test.
 - **Audit:** **Partial**
 
 ### M5-16 — per-crop pest and disease complex

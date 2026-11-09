@@ -5,14 +5,23 @@ import { post } from '../../engine/ledger.ts';
 import type { SoilState } from '../../engine/soil.ts';
 import { createSoilTestRecord } from '../../engine/soil-test.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import {
+  DEFAULT_TILE_SYSTEM,
+  type TileSystem,
+  tileInstallationCostCents,
+  validateTileSystem,
+} from '../../engine/tile-drainage.ts';
 import { dailyWeather, fieldWeather } from '../../engine/weather.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
-import { asRecord, stringArgAny } from '../registry-types.ts';
+import { asRecord, numberArg, stringArgAny } from '../registry-types.ts';
 import {
   createFertilizerWorkOrder,
   createHarvestWorkOrder,
+  createIrrigateWorkOrder,
   createOperationWorkOrder,
   createPlantingWorkOrder,
+  createSprayWorkOrder,
+  createTerminateWorkOrder,
 } from '../registry-work-orders.ts';
 
 export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
@@ -36,8 +45,34 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'field_work',
       action: 'spray',
       phase: 'M/A/E',
-      description: 'Create a spraying work order.',
-      invoke: (state, args) => createOperationWorkOrder(state, 'spray', args),
+      description:
+        'Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac; operator needs sprayer_applicator cert at activation.',
+      invoke: (state, args, context) =>
+        createSprayWorkOrder(state, args, context),
+    },
+  },
+  {
+    order: 15.1,
+    tool: {
+      name: 'irrigate_field',
+      domain: 'field_work',
+      action: 'irrigate',
+      phase: 'M/A/E',
+      description:
+        'Create an irrigation work order applying mm of water (max 100 mm per order).',
+      invoke: (state, args) => createIrrigateWorkOrder(state, args),
+    },
+  },
+  {
+    order: 15.2,
+    tool: {
+      name: 'terminate_crop',
+      domain: 'field_work',
+      action: 'terminate',
+      phase: 'M/A/E',
+      description:
+        'Terminate the standing crop/cover on a field (e.g. failed stand or cover mix) so it can be replanted.',
+      invoke: (state, args) => createTerminateWorkOrder(state, args),
     },
   },
   {
@@ -196,6 +231,132 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               invalidatedAnalytes: [...warning.invalidatedAnalytes],
             })),
           },
+        };
+      },
+    },
+  },
+  {
+    order: 19,
+    tool: {
+      name: 'install_tile',
+      domain: 'field_work',
+      action: 'install_tile',
+      phase: '*',
+      description:
+        'Install subsurface tile drainage on a field at catalog cost; drained fields reopen sooner when saturated.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        if (fieldId === '') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'field_id', reason: 'field id is required' },
+          };
+        }
+        const field = state.fields.find(
+          (candidate) => candidate.id === fieldId,
+        );
+        if (field === undefined) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'field_id', reason: 'field does not exist' },
+          };
+        }
+        if (field.drainage?.tileInstalled === true) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { fieldId, reason: 'field is already tiled' },
+          };
+        }
+        if (field.soil.temperatureC <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { fieldId, reason: 'frozen ground cannot be trenched' },
+          };
+        }
+        const system: TileSystem = {
+          spacingM: numberArg(input, 'spacingM', DEFAULT_TILE_SYSTEM.spacingM),
+          depthM: numberArg(input, 'depthM', DEFAULT_TILE_SYSTEM.depthM),
+          drainageCoefficientMmPerDay: numberArg(
+            input,
+            'drainageCoefficientMmPerDay',
+            DEFAULT_TILE_SYSTEM.drainageCoefficientMmPerDay,
+          ),
+          installCostCentsPerAcre: DEFAULT_TILE_SYSTEM.installCostCentsPerAcre,
+        };
+        try {
+          validateTileSystem(system);
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              reason: error instanceof Error ? error.message : String(error),
+            },
+          };
+        }
+        const wetSpotFraction = numberArg(input, 'wetSpotFraction', 0);
+        const waterwayFraction = numberArg(input, 'waterwayFraction', 0);
+        for (const [label, value] of [
+          ['wetSpotFraction', wetSpotFraction],
+          ['waterwayFraction', waterwayFraction],
+        ] as const) {
+          if (!Number.isFinite(value) || value < 0 || value > 1) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { field: label, reason: 'fraction must be within 0-1' },
+            };
+          }
+        }
+        const costCents = tileInstallationCostCents(field.acres, system);
+        if (state.finance.cashCents < costCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: {
+              requiredCents: costCents,
+              cashCents: state.finance.cashCents,
+            },
+          };
+        }
+        const ledger = post(state.ledger, state.clock, 'Tile installation', [
+          {
+            accountId: 'structures',
+            direction: 'debit',
+            amountCents: costCents,
+          },
+          { accountId: 'cash', direction: 'credit', amountCents: costCents },
+        ]);
+        return {
+          state: {
+            ...state,
+            finance: {
+              ...state.finance,
+              cashCents: state.finance.cashCents - costCents,
+            },
+            ledger,
+            fields: state.fields.map((candidate) =>
+              candidate.id === field.id
+                ? {
+                    ...candidate,
+                    drainage: {
+                      acres: field.acres,
+                      tileInstalled: true,
+                      tile: { ...system },
+                      wetSpotFraction,
+                      waterwayFraction,
+                    },
+                  }
+                : candidate,
+            ),
+          },
+          code: 'OK',
+          data: { fieldId, costCents, system },
         };
       },
     },

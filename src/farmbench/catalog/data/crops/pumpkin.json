@@ -62,14 +62,16 @@
   },
   "nitrogen_credit_lb_ac": null,
   "base_price": {
-    "amount_cents": 60000,
-    "unit": "acre",
-    "basis": "contract_estimate"
+    "amount_cents": 4,
+    "unit": "lb",
+    "basis": "spot_reference"
   },
   "soil_service_credit_cents_ac": null,
   "water_sensitivity_peak": "fruit set",
   "pollination_effect": "strong",
-  "flags": ["pollination_dependent"],
+  "flags": [
+    "pollination_dependent"
+  ],
   "provenance": {
     "calendar": {
       "source": "fs25_reference",

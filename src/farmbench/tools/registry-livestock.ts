@@ -8,8 +8,14 @@ import {
   type LedgerEntry,
   post,
 } from '../engine/ledger.ts';
+import type { BreedingSpecies } from '../engine/livestock-breeding.ts';
+import {
+  checkLivestockSaleAllowed,
+  recordTreatment,
+} from '../engine/livestock-health.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { harvestApiaryHoney } from './registry-apiary-harvest.ts';
+import { breedingSpeciesForHerd } from './registry-livestock-sales.ts';
 import {
   asRecord,
   numberArg,
@@ -127,6 +133,20 @@ export function manageLivestock(
         },
       };
     }
+    // Dairy mechanization gate: milking requires a parlor (canonical §4.3 gap
+    // now blocking instead of unmodeled).
+    if (herd.speciesId === 'dairy_cow' && productId === 'milk') {
+      const hasParlor = state.machinery.machines.some(
+        (m) => m.equipmentId === 'milking_parlor',
+      );
+      if (!hasParlor) {
+        return {
+          state,
+          code: 'PREREQUISITE',
+          data: { prerequisite: 'milking_parlor', herdId },
+        };
+      }
+    }
     const stockUnits = Math.floor(herd.productUnits ?? 0);
     if (stockUnits <= 0) {
       return {
@@ -216,9 +236,40 @@ export function manageLivestock(
   }
 
   if (action === 'breed') {
+    const expected = breedingSpeciesForHerd(herd.speciesId);
+    if (expected === null) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          herdId,
+          speciesId: herd.speciesId,
+          reason:
+            'species does not breed via gestation (layers/broilers use hatchery)',
+        },
+      };
+    }
     const gestationDays = numberArg(input, 'gestationDays', 150);
     if (!Number.isSafeInteger(gestationDays) || gestationDays <= 0) {
       return { state, code: 'VALIDATION_ERROR', data: { gestationDays } };
+    }
+    const breedingSpecies = stringArg(input, 'breedingSpecies');
+    // When the caller supplies a tag it must match the herd species; otherwise
+    // the herd's canonical tag is used so layers can never be "bred as cow".
+    const breeding: BreedingSpecies = expected;
+    if (breedingSpecies !== '' && breedingSpecies !== expected) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { breedingSpecies, expected, herdId },
+      };
+    }
+    if (herd.breeding?.status === 'bred') {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { herdId, reason: 'herd is already bred' },
+      };
     }
     const item = {
       id: `BREED-${herd.id}-${state.clock.yearIndex}-${state.clock.day}`,
@@ -230,14 +281,133 @@ export function manageLivestock(
       quantity: 1,
       unit: 'head',
     };
+    const livestock = [...state.livestock];
+    livestock[index] = {
+      ...herd,
+      breeding: { status: 'bred' as const, daysBred: 0, species: breeding },
+    };
     return {
-      state: { ...state, scheduled: [...state.scheduled, item] },
+      state: {
+        ...state,
+        livestock,
+        scheduled: [...state.scheduled, item],
+      },
       code: 'OK',
       data: {
         herdId,
         speciesId: herd.speciesId,
         gestationDays,
         scheduledId: item.id,
+        breedingSpecies: breeding,
+      },
+    };
+  }
+
+  if (action === 'treat') {
+    const product = stringArg(input, 'product');
+    const withdrawalTicks = numberArg(input, 'withdrawalTicks', -1);
+    if (product.length === 0) {
+      return { state, code: 'VALIDATION_ERROR', data: { product } };
+    }
+    if (!Number.isSafeInteger(withdrawalTicks) || withdrawalTicks < 0) {
+      return { state, code: 'VALIDATION_ERROR', data: { withdrawalTicks } };
+    }
+    const record = recordTreatment(
+      herd.id,
+      product,
+      state.clock.ticks,
+      withdrawalTicks,
+    );
+    const livestock = [...state.livestock];
+    livestock[index] = {
+      ...herd,
+      treatments: [...(herd.treatments ?? []), record],
+    };
+    return {
+      state: { ...state, livestock },
+      code: 'OK',
+      data: { herdId, treatmentId: record.id, withdrawalTicks },
+    };
+  }
+
+  if (action === 'sell') {
+    const head = numberArg(input, 'head', 0);
+    const priceCentsPerHead = numberArg(input, 'priceCentsPerHead', -1);
+    const commissionBps = numberArg(input, 'commissionBps', 0);
+    const shrinkPct = numberArg(input, 'shrinkPct', 0);
+    if (!Number.isSafeInteger(head) || head <= 0 || head > herd.head) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { head, headCount: herd.head },
+      };
+    }
+    if (!Number.isSafeInteger(priceCentsPerHead) || priceCentsPerHead < 0) {
+      return { state, code: 'VALIDATION_ERROR', data: { priceCentsPerHead } };
+    }
+    if (
+      !Number.isSafeInteger(commissionBps) ||
+      commissionBps < 0 ||
+      commissionBps > 10_000
+    ) {
+      return { state, code: 'VALIDATION_ERROR', data: { commissionBps } };
+    }
+    if (!Number.isFinite(shrinkPct) || shrinkPct < 0 || shrinkPct > 100) {
+      return { state, code: 'VALIDATION_ERROR', data: { shrinkPct } };
+    }
+    const eligibility = checkLivestockSaleAllowed(
+      herd.id,
+      herd.treatments ?? [],
+      state.clock.ticks,
+    );
+    if (!eligibility.allowed) {
+      return {
+        state,
+        code: 'WITHDRAWAL_BLOCKED',
+        data: {
+          herdId,
+          withdrawalTicksRemaining: eligibility.withdrawalTicksRemaining,
+          blockingTreatmentId: eligibility.blockingTreatmentId,
+        },
+      };
+    }
+    const revenueCents = head * priceCentsPerHead;
+    if (!Number.isSafeInteger(revenueCents)) {
+      return { state, code: 'VALIDATION_ERROR', data: { revenueCents } };
+    }
+    const shrinkCents = Math.round((revenueCents * shrinkPct) / 100);
+    const commissionCents = Math.round((revenueCents * commissionBps) / 10_000);
+    const netRevenueCents = revenueCents - shrinkCents - commissionCents;
+    if (!Number.isSafeInteger(netRevenueCents) || netRevenueCents < 0) {
+      return { state, code: 'VALIDATION_ERROR', data: { netRevenueCents } };
+    }
+    const ledger =
+      netRevenueCents === 0
+        ? state.ledger
+        : post(state.ledger, state.clock, `Sell ${head} ${herd.speciesId}`, [
+            {
+              accountId: 'cash',
+              direction: 'debit',
+              amountCents: netRevenueCents,
+            },
+            {
+              accountId: 'livestock_sales',
+              direction: 'credit',
+              amountCents: netRevenueCents,
+            },
+          ]);
+    const livestock = [...state.livestock];
+    livestock[index] = { ...herd, head: herd.head - head };
+    return {
+      state: { ...state, ledger, livestock },
+      code: 'OK',
+      data: {
+        herdId,
+        head,
+        revenueCents,
+        shrinkCents,
+        commissionCents,
+        netRevenueCents,
       },
     };
   }
@@ -245,184 +415,12 @@ export function manageLivestock(
   return { state, code: 'VALIDATION_ERROR', data: { action } };
 }
 
-/** Sells a livestock product and records the resulting inventory and revenue changes. */
-export function sellLivestockProduct(
-  state: FarmState,
-  args: unknown,
-  context?: ToolInvocationContext,
-): ToolInvocationResult {
-  const input = asRecord(args);
-  const productId = stringArg(input, 'product');
-  if (input.priceCents !== undefined) {
-    return {
-      state,
-      code: 'INVALID_SALE',
-      data: {
-        field: 'priceCents',
-        reason: 'product price is catalog-controlled',
-      },
-    };
-  }
-  const product = context?.catalog?.products.products.find(
-    (candidate) => candidate.id === productId,
-  );
-  if (product === undefined || product.category !== 'livestock') {
-    return { state, code: 'UNKNOWN_ID', data: { productId } };
-  }
-  const channel = stringArg(input, 'channel');
-  if (product.id === 'honey_extracted' && channel.length > 0) {
-    if (channel !== 'spot' && channel !== 'auction') {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { channel, allowedChannels: ['spot', 'auction'] },
-      };
-    }
-    if (channel === 'auction') {
-      const rules = context?.catalog?.apiary.colony;
-      if (
-        rules === undefined ||
-        rules.nectar_season_start_day > rules.nectar_season_end_day
-      ) {
-        return {
-          state,
-          code: 'VALIDATION_ERROR',
-          data: { reason: 'apiary nectar-season catalog is unavailable' },
-        };
-      }
-      if (
-        state.clock.day < rules.nectar_season_start_day ||
-        state.clock.day > rules.nectar_season_end_day
-      ) {
-        return {
-          state,
-          code: 'VALIDATION_ERROR',
-          data: {
-            channel,
-            seasonStartDay: rules.nectar_season_start_day,
-            seasonEndDay: rules.nectar_season_end_day,
-          },
-        };
-      }
-    }
-  }
-  const saleChannel = product.id === 'honey_extracted' ? channel : '';
-  const unitsPerPriceUnit =
-    product.id === 'eggs' && product.base_price.unit === 'dozen' ? 12 : 1;
-  const inventoryUnit =
-    unitsPerPriceUnit === 12 ? 'egg' : product.base_price.unit;
-  const lots = state.inventory.filter(
-    (lot) => lot.productId === productId && lot.unit === inventoryUnit,
-  );
-  const availableQuantity = lots.reduce(
-    (total, lot) => total + lot.quantity,
-    0,
-  );
-  const quantity = numberArg(input, 'qty', numberArg(input, 'quantity', 0));
-  if (!Number.isSafeInteger(quantity) || quantity <= 0) {
-    return { state, code: 'INVALID_SALE', data: { quantity } };
-  }
-  if (quantity > availableQuantity) {
-    return {
-      state,
-      code: 'INSUFFICIENT_INVENTORY',
-      data: { productId, quantity, availableQuantity },
-    };
-  }
-  const revenueCents = Math.round(
-    (product.base_price.amount_cents * quantity) / unitsPerPriceUnit,
-  );
-  if (!Number.isSafeInteger(revenueCents) || revenueCents <= 0) {
-    return {
-      state,
-      code: 'INVALID_SALE',
-      data: { productId, quantity, revenueCents },
-    };
-  }
-
-  let remaining = quantity;
-  let bookValueCents = 0;
-  const inventory = state.inventory.map((lot) => {
-    if (
-      lot.productId !== productId ||
-      lot.unit !== inventoryUnit ||
-      remaining === 0
-    ) {
-      return lot;
-    }
-    const sold = Math.min(lot.quantity, remaining);
-    const valueRemoved =
-      sold === lot.quantity
-        ? lot.valueCents
-        : Math.round((lot.valueCents * sold) / lot.quantity);
-    remaining -= sold;
-    bookValueCents += valueRemoved;
-    return {
-      ...lot,
-      quantity: lot.quantity - sold,
-      valueCents: lot.valueCents - valueRemoved,
-    };
-  });
-  if (remaining !== 0 || !Number.isSafeInteger(bookValueCents)) {
-    return {
-      state,
-      code: 'INSUFFICIENT_INVENTORY',
-      data: { productId, quantity, availableQuantity },
-    };
-  }
-
-  const entries: LedgerEntry[] = [
-    { accountId: 'cash', direction: 'debit', amountCents: revenueCents },
-  ];
-  if (bookValueCents > 0) {
-    entries.push({
-      accountId: 'inventory',
-      direction: 'credit',
-      amountCents: bookValueCents,
-    });
-  }
-  if (revenueCents > bookValueCents) {
-    entries.push({
-      accountId: 'livestock_sales',
-      direction: 'credit',
-      amountCents: revenueCents - bookValueCents,
-    });
-  } else if (bookValueCents > revenueCents) {
-    entries.push({
-      accountId: 'livestock_sales',
-      direction: 'debit',
-      amountCents: bookValueCents - revenueCents,
-    });
-  }
-  const ledger = post(
-    state.ledger,
-    state.clock,
-    `Sell livestock product ${productId}${saleChannel ? ` via ${saleChannel}` : ''}`,
-    entries,
-  );
-  return {
-    state: {
-      ...state,
-      finance: {
-        ...state.finance,
-        cashCents: accountBalanceCents(ledger, 'cash'),
-      },
-      inventory,
-      ledger,
-    },
-    code: 'OK',
-    data: {
-      productId,
-      quantitySold: quantity,
-      inventoryUnit,
-      priceCentsPerUnit: product.base_price.amount_cents,
-      priceUnit: product.base_price.unit,
-      revenueCents,
-      bookValueCents,
-      ...(saleChannel.length > 0 ? { channel: saleChannel } : {}),
-    },
-  };
-}
+export {
+  breedingSpeciesForHerd,
+  buyLivestock,
+  HERD_CAPACITY_CAPS,
+  sellLivestockProduct,
+} from './registry-livestock-sales.ts';
 
 /** Applies the requested changes to bees and reports the resulting state. */
 export function manageBees(

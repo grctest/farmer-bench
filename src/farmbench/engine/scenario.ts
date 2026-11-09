@@ -158,6 +158,7 @@ export function buildStartingState(catalog: LoadedCatalogBundle): FarmState {
   const machines: MachineState[] = catalog.equipment.starting_fleet.map(
     (machine) => ({
       machineId: machine.machine_id,
+      equipmentId: machine.machine_id,
       condition: machine.condition,
       engineHours: machine.engine_hours,
       lastServiceEngineHours: machine.engine_hours ?? 0,

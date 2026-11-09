@@ -27,6 +27,7 @@ export function provisionalCropSeedCostCents(input: {
 
 /** Estimates the current asset value of planted crops that have not yet been harvested. */
 export function growingCropValueCents(stand: CropStand, acres: number): number {
+  if (stand.stage === 'failed') return 0;
   const terms = requireValuation(stand);
   if (terms.kind !== 'annual') {
     return 0;

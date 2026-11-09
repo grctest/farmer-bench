@@ -2,6 +2,9 @@
 
 export type BreedingStatus = 'open' | 'bred' | 'dry' | 'lactating';
 
+/** Species with modeled breeding windows. */
+export type BreedingSpecies = 'cow' | 'ewe' | 'doe' | 'sow';
+
 export interface BreedingFemale {
   readonly id: string;
   readonly ageDays: number;

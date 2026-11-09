@@ -34,5 +34,41 @@
         "code"
       ]
     }
+  },
+  {
+    "name": "buy_livestock",
+    "description": "Buy livestock head for a species (layer/broiler/beef_cow_calf/feedlot/sheep/swine/dairy_cow) within housing caps; price from animal catalog.",
+    "domain": "livestock",
+    "action": "buy",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "buy_livestockInput",
+      "description": "Buy livestock head for a species (layer/broiler/beef_cow_calf/feedlot/sheep/swine/dairy_cow) within housing caps; price from animal catalog.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "buy_livestockOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
   }
 ]

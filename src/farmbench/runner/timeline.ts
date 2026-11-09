@@ -14,7 +14,7 @@ export interface RunTimelineEntry {
   readonly yearIndex: number;
   readonly day: number;
   readonly phase: string;
-  readonly kind: 'day_log' | 'event';
+  readonly kind: 'day_log' | 'event' | 'transcript';
   readonly id: string;
   readonly summary: string;
   readonly linkedIds: readonly string[];
@@ -86,4 +86,36 @@ export function buildRunTimeline(
     if (left.kind !== right.kind) return left.kind < right.kind ? -1 : 1;
     return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
   });
+}
+
+export interface TranscriptTimelineEntry {
+  readonly tick: number;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly phase: string;
+  readonly round: number;
+  readonly promptFingerprint: string;
+  readonly toolCalls: readonly string[];
+  readonly errorCode: string | null;
+}
+
+/**
+ * Exports provider-day transcript rounds into the chronological timeline
+ * without future data: entries carry only their recorded tick and calls.
+ */
+export function transcriptToTimeline(
+  transcript: readonly TranscriptTimelineEntry[],
+): readonly RunTimelineEntry[] {
+  return transcript.map((entry) => ({
+    tick: entry.tick,
+    yearIndex: entry.yearIndex,
+    day: entry.day,
+    phase: entry.phase,
+    kind: 'transcript' as const,
+    id: `transcript:${entry.yearIndex}:${entry.day}:${entry.phase}:${entry.round}:${entry.tick}`,
+    summary:
+      `Round ${entry.round} used ${entry.toolCalls.length} tool call(s)` +
+      (entry.errorCode === null ? '.' : ` with error ${entry.errorCode}.`),
+    linkedIds: [entry.promptFingerprint, ...entry.toolCalls],
+  }));
 }

@@ -1,5 +1,5 @@
 /** Defines agent tools for inspecting and managing livestock herds. */
-import { manageLivestock } from '../registry-livestock.ts';
+import { buyLivestock, manageLivestock } from '../registry-livestock.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 
 export const livestockToolEntries: readonly OrderedToolDefinition[] = [
@@ -14,6 +14,18 @@ export const livestockToolEntries: readonly OrderedToolDefinition[] = [
         'Livestock enterprise management; requires livestock ownership.',
       prerequisite: 'livestock',
       invoke: (state, args, context) => manageLivestock(state, args, context),
+    },
+  },
+  {
+    order: 81.1,
+    tool: {
+      name: 'buy_livestock',
+      domain: 'livestock',
+      action: 'buy',
+      phase: 'M/A/E',
+      description:
+        'Buy livestock head for a species (layer/broiler/beef_cow_calf/feedlot/sheep/swine/dairy_cow) within housing caps; price from animal catalog.',
+      invoke: (state, args, context) => buyLivestock(state, args, context),
     },
   },
 ];

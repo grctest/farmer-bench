@@ -26,6 +26,7 @@ function fertilizerOrder(
     operatorId: null,
     priority: 0,
     createdTick: startedTick ?? 0,
+    dueDay: null,
     status,
     progressPct: status === 'complete' ? 100 : 0,
     totalDistanceKm: 0,

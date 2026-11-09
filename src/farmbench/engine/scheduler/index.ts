@@ -18,6 +18,7 @@ import {
 } from '../scheduler/work-orders.ts';
 import { assertStateInvariants } from '../state/invariants.ts';
 import type { FarmState } from '../state/types.ts';
+import { nightlyOperatorRelease, releaseStaleMachine } from './carry-over.ts';
 
 export interface SchedulerResult {
   readonly state: FarmState;
@@ -349,14 +350,16 @@ export function createSchedulerSystem(
         working = {
           ...state,
           workOrders: state.workOrders.map((order) => {
+            let carried = order;
             if (
-              order.status === 'paused_operator' &&
-              order.pausedDay !== null &&
-              completedClock.day - order.pausedDay >= 21
+              carried.status === 'paused_operator' &&
+              carried.pausedDay !== null &&
+              completedClock.day - carried.pausedDay >= 21
             ) {
-              return cancelWorkOrder(order, 'stale_paused_order');
+              carried = cancelWorkOrder(carried, 'stale_paused_order');
             }
-            return order;
+            carried = nightlyOperatorRelease(carried);
+            return releaseStaleMachine(carried, completedClock.day);
           }),
         };
       }

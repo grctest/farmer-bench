@@ -142,6 +142,46 @@ export function createFinanceSystem(): TickSystem {
         }
       }
 
+      // Machinery lease payments due today (kind 'lease_payment').
+      const dueLease = next.scheduled.filter(
+        (item) =>
+          item.kind === 'lease_payment' &&
+          item.dueYearIndex === clock.yearIndex &&
+          item.dueDay === clock.day &&
+          item.amountCents !== null,
+      );
+      for (const item of dueLease) {
+        const amount = item.amountCents ?? 0;
+        if (amount > 0) {
+          next = applyEffects(
+            next,
+            [
+              {
+                type: 'post',
+                memo: `Equipment lease ${item.productId ?? ''} (${item.id})`,
+                entries: [
+                  {
+                    accountId: 'rent',
+                    direction: 'debit',
+                    amountCents: amount,
+                  },
+                  {
+                    accountId: 'cash',
+                    direction: 'credit',
+                    amountCents: amount,
+                  },
+                ],
+              },
+            ],
+            clock,
+          );
+        }
+        next = {
+          ...next,
+          scheduled: next.scheduled.filter((s) => s.id !== item.id),
+        };
+      }
+
       const propertyTax = applyPropertyTax(next, clock);
       next = propertyTax.state;
       if (propertyTax.accruedCents > 0 || propertyTax.paymentDueCents > 0) {

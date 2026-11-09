@@ -10,7 +10,7 @@ const catalogInput = await loadEquipmentCatalog();
 describe('equipment catalog', () => {
   test('loads the machine catalog and canonical starting fleet', () => {
     const catalog = parseEquipmentCatalog(catalogInput);
-    expect(catalog.machines).toHaveLength(29);
+    expect(catalog.machines).toHaveLength(32);
     expect(catalog.starting_fleet).toHaveLength(10);
 
     const machineIds = new Set(catalog.machines.map((machine) => machine.id));
