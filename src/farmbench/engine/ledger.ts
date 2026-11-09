@@ -85,6 +85,7 @@ export const CHART_OF_ACCOUNTS: readonly AccountDefinition[] = [
   { id: 'interest', name: 'Interest', type: 'expense' },
   { id: 'insurance', name: 'Insurance', type: 'expense' },
   { id: 'taxes', name: 'Taxes', type: 'expense' },
+  { id: 'fines', name: 'Regulatory fines', type: 'expense' },
   { id: 'losses', name: 'Uninsured losses', type: 'expense' },
   { id: 'utilities', name: 'Utilities', type: 'expense' },
   { id: 'veterinary', name: 'Veterinary', type: 'expense' },

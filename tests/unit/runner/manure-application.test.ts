@@ -139,7 +139,7 @@ describe('manure application tools', () => {
     expect(session.run.state).toBe(initialState);
   });
 
-  test('blocks applications within the provisional winter date window', async () => {
+  test('flags winter-date applications instead of blocking them', async () => {
     const run = await createRun({ seed: 'manure-winter-ban-test' });
     const herd = run.state.livestock.find(
       (candidate) => candidate.speciesId === 'layer',
@@ -162,19 +162,29 @@ describe('manure application tools', () => {
 
     for (const day of [296, 32]) {
       const session = makeSession(day);
-      const initialState = session.run.state;
       const result = await invokeTool(session, 'apply_manure', {
         herd_id: herd.id,
         field_id: 'F-001',
         manure_kg: 10,
         application_method: 'surface_broadcast',
       });
-      expect(result.code).toBe('PREREQUISITE');
-      expect(result.data).toMatchObject({
-        restrictionBasis: 'unverified_user_supplied_packet',
-        frozenGroundAndSnowCoverChecks: 'modeled',
-      });
-      expect(session.run.state).toBe(initialState);
+      // Free will: the application proceeds with a halved efficacy and a
+      // recorded violation for the inspection lottery.
+      expect(result.code).toBe('OK');
+      const warnings = (result.data as { warnings?: unknown[] }).warnings ?? [];
+      expect(
+        warnings.some(
+          (warning) =>
+            typeof warning === 'string' && warning.startsWith('winter_ban'),
+        ),
+      ).toBe(true);
+      expect(
+        (result.data as { efficacyFactor: number }).efficacyFactor,
+      ).toBeLessThanOrEqual(0.5);
+      const violations = session.run.state.m7?.compliance?.violations ?? [];
+      expect(violations.some((entry) => entry.kind === 'manure_window')).toBe(
+        true,
+      );
     }
 
     for (const day of [295, 33]) {

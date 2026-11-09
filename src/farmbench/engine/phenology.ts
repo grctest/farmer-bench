@@ -31,6 +31,8 @@ export interface CropStand {
   readonly gddAccrued: number;
   readonly dailyQuality: number;
   readonly cumulativeQuality: number;
+  /** Why a failed stand died (frost/drown/hail/drought/heat); set at kill time. */
+  readonly deathCause?: 'frost' | 'drown' | 'hail' | 'drought' | 'heat';
   readonly biologicalYieldPerAcre?: number;
   readonly soilNutrientUptakeKgHa?: CropNutrientAmounts;
   readonly qualityAccumulator: DailyQualityAccumulator | null;

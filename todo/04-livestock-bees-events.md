@@ -71,41 +71,40 @@ provisional.
 ### M8-01 — livestock groups, feed, water, manure and bedding
 - **Acceptance:** feed/manure/water mass balance; reserve quality and freezing affect animals.
 - **Ledger:** historical row claims **Partial**.
-- **Code:** per-tick feed/water draws, product and manure outputs, mortality, reserve-value handling, provisional manure profiles and winter ban.
-- **Tests:** reserve consumption, starvation, value proration, production sufficiency and winter-ban bounds.
-- **Gap:** no bedding chain, reserve-quality/freezing effects, qualified/calibrated condition drift, equipment/time or setback behavior; mortality helper remains a stub.
+- **Code:** per-tick feed/water draws, product and manure outputs, mortality, reserve-value handling, provisional manure profiles, winter ban plus frozen-ground (>0 °C soil required) and heavy-rain (>25 mm) application refusals, and coop bedding draws for litter species (shortfall slows recovery, never kills outright).
+- **Tests:** reserve consumption, starvation, value proration, production sufficiency, winter-ban bounds, plus `round2-holes` bedding/manure-gate paths.
+- **Gap:** reserve-quality/freezing effects on animals, qualified/calibrated condition drift, equipment/time or setback behavior; mortality helper remains a stub.
 - **Audit:** **Partial**
 
 ### M8-02 — production, breeding, culling and mortality
 - **Acceptance:** less feed never raises milk or gain; full breeding/calving flow works.
 - **Ledger:** historical row claims **Partial**.
 - **Code:** generic production estimates, extended group age/condition fields, `src/farmbench/engine/livestock-breeding.ts` (windows/readiness/gestation/calving/cull/feed-conversion/milk monotonicity), now wired: `HerdState.breeding` state, `manage_livestock` `breed` sets bred groups, and the livestock night tick advances gestation to calving (+1 head, reopen). Round-1 additions: `buy_livestock` with per-species housing caps and catalog purchase prices; `breedingSpeciesForHerd` mapping (beef/feedlot/dairy→cow, sheep→ewe, swine→sow; layers/broilers rejected, caller tag must match).
-- **Tests:** only generic feed-sufficiency-to-output checks, plus `holes-closure` buy/cap/breed-mapping coverage.
-- **Gap:** no breeding/calving acceptance tests, species curves or reproduction-transition integration beyond the herd loop.
+- **Tests:** only generic feed-sufficiency-to-output checks, plus `holes-closure` buy/cap/breed-mapping and `round2-holes` vet/pregnancy/assist/growth coverage.
+- **Gap:** no breeding/calving acceptance tests, species curves or reproduction-transition integration beyond the herd loop; growth uses provisional FCR by species with no age-class structure.
 - **Audit:** **Partial**
 
 ### M8-03 — health, treatment and withdrawal
 - **Acceptance:** withdrawal blocks sale.
 - **Ledger:** historical row claims **Partial**.
-- **Code:** `withdrawalComplete` plus `src/farmbench/engine/livestock-health.ts`, now wired: `HerdState.treatments` history, `manage_livestock` `treat` (records product + withdrawal ticks) and `sell` (head/price validation, `WITHDRAWAL_BLOCKED` enforcement, ledger settlement) actions — verified live through the dispatcher.
-- **Tests:** none for livestock withdrawal or sale blocking; only apiary honey-withdrawal blocking is tested.
-- **Gap:** withdrawal/sale acceptance tests, vaccination records, biosecurity and veterinary visits remain absent.
-- **Audit:** **Partial**
+- **Code:** `withdrawalComplete` plus `src/farmbench/engine/livestock-health.ts`, now wired: `HerdState.treatments` history, `manage_livestock` `treat` (records product + withdrawal ticks; mastitis-named products clear active cases), `pregnancy_check` ($15), `assist_birth` ($30, last-week window), `call_vet` (+10 health, $80), and `sell` (head/price validation, `WITHDRAWAL_BLOCKED` enforcement, ledger settlement) actions.
+- **Tests:** none for livestock withdrawal or sale blocking except `round2-holes` vet/pregnancy/assist paths; only apiary honey-withdrawal blocking is otherwise tested.
+- **Gap:** withdrawal/sale acceptance tests, vaccination records, biosecurity remain absent; vet/pregnancy/assist are flat-fee actions with no failure modes.
 
 ### M8-04 — housing, grazing and forage chain
 - **Acceptance:** overstocking effects and pasture-growth curves.
 - **Ledger:** historical row claims **Partial**.
-- **Code:** `src/farmbench/engine/housing-grazing.ts` (pasture growth, grazing-days availability, stocking density, overstocking condition/mortality effects, hay yield, silage quality, bedding).
-- **Tests:** none.
-- **Gap:** tick/tool wiring, hay/silage handling integration and acceptance tests are absent; the ledger claim still overstates the implementation.
+- **Code:** `src/farmbench/engine/housing-grazing.ts` (pasture growth, grazing-days availability, stocking density, overstocking condition/mortality effects, hay yield, silage quality, bedding) plus live wiring of housing choice (`buy_livestock` `housing: confined|range`), range health bonus, fox raids, confinement disease outbreaks, density penalties above 85% of the species cap, and coop bedding draws.
+- **Tests:** `round3-holes` housing-choice, fox-raid, density and disease paths.
+- **Gap:** pasture tick/grazing economics, hay/silage handling integration and full housing acceptance tests are absent; the ledger claim still overstates the implementation.
 - **Audit:** **Partial**
 
 ### M8-05 — livestock marketing
 - **Acceptance:** auction, contract, processor and grade behavior has price tests.
 - **Ledger:** historical row claims **Partial**.
-- **Code:** isolated auction, contract-grade and processor-acceptance helpers plus catalog sales for every species (milk, wool, pork, calves, carcass, lamb, broiler meat aligned to `animals.json` products), joined by a live `manage_livestock` `sell` path with head/price validation, withdrawal blocking, commission (`commissionBps`) and transport shrink (`shrinkPct`) deductions, and cash/livestock-sales settlement.
-- **Tests:** no auction, fee, contract, scheduling, quality-grade or processor tests were found; `holes-closure` covers product collectability and the dairy parlor gate.
-- **Gap:** delivery slots/queues, transport integration, contracts and grade pricing remain absent, as do sale-path tests.
+- **Code:** isolated auction, contract-grade and processor-acceptance helpers plus catalog sales for every species (milk, wool, pork, calves, carcass, lamb, broiler meat aligned to `animals.json` products), joined by a live `manage_livestock` `sell` path with head/price validation, withdrawal blocking, commission (`commissionBps`) and transport shrink (`shrinkPct`) deductions, and cash/livestock-sales settlement; `send_to_processing` now books a weight-graded receivable collected in cash 14 days later via Night settlement.
+- **Tests:** no auction, fee, contract, scheduling, or quality-grade tests were found; `holes-closure` covers product collectability and the dairy parlor gate, `round2-holes` covers weight-graded processing payout and Night receivables settlement.
+- **Gap:** delivery slots/queues, transport integration and contracts remain absent, as do auction sale-path tests.
 - **Audit:** **Partial**
 
 ### M8-06 — apiary operations
@@ -119,16 +118,16 @@ provisional.
 ### M8-07 — event engine
 - **Acceptance:** every event type applies, is observable under its reveal rule and is response-scored.
 - **Ledger:** historical row claims **Partial**.
-- **Code:** annual-to-tick hazard rolls and four catalog events, active-event lookup, breakdown effects, non-causal summaries, plus staging (`stageForTick`), reveal rules (`isEventRevealed`), per-field scoping (`eventFields`), response scoring (`scoreEventResponse`) and compound calibration (`compoundEventFactor`).
+- **Code:** annual-to-tick hazard rolls and ten catalog events (drought, frost, breakdown, price_spike plus hail, flood, fire, theft, wildlife, pest_outbreak), active-event lookup, breakdown/fire effects, non-causal summaries, plus staging (`stageForTick`), reveal rules (`isEventRevealed`), per-field scoping (`eventFields`), response scoring (`scoreEventResponse`) and compound calibration (`compoundEventFactor`).
 - **Tests:** deterministic and subset-of-catalog checks only.
-- **Gap:** fire, wildlife, theft, stock-out, pest, equipment, market and weather-extreme catalog coverage, ledger rows and staging integration remain absent.
+- **Gap:** stock-out, equipment, market and weather-extreme catalog coverage beyond the ten, ledger rows and staging integration remain absent; new events are uncalibrated and untested beyond `round2-holes` smoke paths.
 - **Audit:** **Partial**
 
 ### M8-08 — livestock, bee and event-response tools
 - **Acceptance:** docs drift green; fill/thaw/test/treat/repair paths and error coverage; schemas refresh after state changes.
 - **Ledger:** historical row claims **Partial** and names `get_events_summary`.
-- **Code:** `manage_livestock`, `buy_livestock`, `fire_worker`-adjacent enterprise hooks, bee actions including a `water` action, apiary harvest/contracts and plain `get_events`.
-- **Tests:** collect, feed, inspect, treat and harvest spot paths, plus `holes-closure` buy/cap coverage.
+- **Code:** `manage_livestock` (incl. `pregnancy_check`, `assist_birth`, `call_vet`), `buy_livestock`, bee actions including a `water` action, apiary harvest/contracts and plain `get_events`.
+- **Tests:** collect, feed, inspect, treat and harvest spot paths, plus `holes-closure` buy/cap and `round2-holes` vet/pregnancy/growth coverage.
 - **Gap:** no `get_events_summary`, no `manage_water` fill/thaw/test/treat/repair paths, and no docs-drift coverage were found.
 - **Audit:** **Partial**
 
@@ -167,9 +166,9 @@ provisional.
 ### M8-13 — dairy subsystem
 - **Acceptance:** withdrawal and temperature block sales; missed milking lowers yield; SCC discounts and dump events fire; 305-day curve matches the fixture.
 - **Ledger:** historical row claims **Partial**.
-- **Code:** isolated lactation, pricing, withdrawal, SCC and processor helpers, plus `src/farmbench/engine/dairy-operations.ts` (305-day curve, milking yield, missed-milking penalty, tank cooling, withdrawal/temperature/SCC sale blocks with dumped kg, mastitis SCC uplift, dry-off) — still unwired (zero importers). Round-1 additions: milk `collect` requires an owned `milking_parlor`; `tmr_mixer`, `milking_parlor`, `bulk_tank` are buyable/leasable but nothing consumes TMR or checks cooling.
-- **Tests:** no lactation validation, pricing integration, SCC settlement, dry-off/cull, withdrawal/temperature sale block, missed-milking or dump-event test was found; `holes-closure` covers the parlor gate only.
-- **Gap:** TMR, reproduction and slurry/events/pricing integration are absent.
+- **Code:** isolated lactation, pricing, withdrawal, SCC and processor helpers, plus `src/farmbench/engine/dairy-operations.ts` (305-day curve, milking yield, missed-milking penalty, tank cooling, withdrawal/temperature/SCC sale blocks with dumped kg, mastitis SCC uplift, dry-off) — now wired: lactation-day clock with calving reset, seeded mastitis incidence with SCC uplift/decay, SCC>400 sale block with SCC-factor discounts, `mix_tmr` with 7-day yield top-dress, mastitis-clearing treatment, `set_milking` 2x/3x choice, missed-milking tracking, dry-cow cut-off, cooler-failure milk dumps, and severe-mastitis mortality.
+- **Tests:** `holes-closure` covers the parlor gate, `round2-holes` the SCC/mastitis/TMR paths, and `round3-holes` milking frequency, missed milkings, dry-cow and cooler-failure paths.
+- **Gap:** rebreeding/dry-off economics, component (fat/protein) pricing, hauler pickup misses and slurry integration remain absent.
 - **Audit:** **Partial**
 
 ## Area verdict

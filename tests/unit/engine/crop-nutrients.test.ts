@@ -77,7 +77,7 @@ describe('crop nutrient lifecycle', () => {
     expect(soybeanUptake.soilUptakeKgHa.nitrogenKgHa).toBe(0);
 
     const cornSoil = applyNutrients(createSoil('loam'), {
-      nitrogenKgHa: 1_000,
+      nitrogenKgHa: 300,
       phosphorusKgHa: 1_000,
       potassiumKgHa: 1_000,
     });
@@ -98,6 +98,30 @@ describe('crop nutrient lifecycle', () => {
     expect(cornUptake.nutrientQuality).toBe(1);
     expect(cornUptake.soilUptakeKgHa.nitrogenKgHa).toBeGreaterThan(0);
     expect(cornUptake.soil.nitrogenKgHa).toBeLessThan(cornSoil.nitrogenKgHa);
+  });
+
+  test('extreme nitrogen burns the crop instead of helping it', () => {
+    const burnedSoil = applyNutrients(createSoil('loam'), {
+      nitrogenKgHa: 1_000,
+      phosphorusKgHa: 1_000,
+      potassiumKgHa: 1_000,
+    });
+    const corn = createCropStand({
+      cropId: 'corn',
+      baseTempC: 10,
+      gddTarget: 1_000,
+      plantingDay: 1,
+      plantingYear: 0,
+      populationFactor: 1,
+      seedQuality: 1,
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      yieldPotentialPerAcre: 200,
+      yieldUnit: 'bu',
+    });
+    const burned = applyCropNutrientUptake(burnedSoil, corn, 500);
+    expect(burned.nutrientQuality).toBeLessThan(1);
+    expect(burned.nutrientQuality).toBeGreaterThanOrEqual(0.3);
   });
 
   test('returns residue and leaves only harvest export in soil', () => {

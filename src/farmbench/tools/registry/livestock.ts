@@ -24,7 +24,7 @@ export const livestockToolEntries: readonly OrderedToolDefinition[] = [
       action: 'buy',
       phase: 'M/A/E',
       description:
-        'Buy livestock head for a species (layer/broiler/beef_cow_calf/feedlot/sheep/swine/dairy_cow) within housing caps; price from animal catalog.',
+        'Buy livestock head for a species (layer/broiler/beef_cow_calf/feedlot/sheep/swine/dairy_cow) within housing caps; price from animal catalog. Optional housing: confined (default) or range (healthier, exposed to fox raids).',
       invoke: (state, args, context) => buyLivestock(state, args, context),
     },
   },

@@ -56,12 +56,13 @@ function nextPollinationOffer(
       !reserved.has(entry.colony.id),
   ).length;
   if (maxHives === 0) return undefined;
-  const bidSeed =
-    typeof context?.seed === 'string' && context.seed.length > 0
-      ? context.seed
-      : 'farmbench';
+  // Without a run seed the offer is the plain catalog price; seeded runs get a
+  // deterministic +/-10% bid around it.
   const bidFactor =
-    0.9 + uniform(bidSeed, 'apiary', yearIndex, 'pollination-bid', 0) * 0.2;
+    typeof context?.seed === 'string' && context.seed.length > 0
+      ? 0.9 +
+        uniform(context.seed, 'apiary', yearIndex, 'pollination-bid', 0) * 0.2
+      : 1;
   return {
     offerId: `POLL-${yearIndex}-${rules.nectar_season_start_day}-${rules.nectar_season_end_day}`,
     yearIndex,

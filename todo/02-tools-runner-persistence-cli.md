@@ -51,8 +51,8 @@ boundaries, prompt/session contracts, activation parity, and multi-day transcrip
 ### M6-03 — field-work tools
 - **Acceptance:** happy, queued and every error path is covered.
 - **Ledger:** historical rows claim **Partial**.
-- **Code:** plant, spray, fertilize, harvest, irrigate, terminate, soil-test and work-order handlers.
-- **Tests:** activation, progress, broken-machine rejection, weather-pause resume and harvest rotation, plus `holes-closure` spray/irrigate/terminate happy paths.
+- **Code:** plant, spray, fertilize, harvest, irrigate, terminate, soil-test, haul-to-elevator, schedule_delivery/settle_elevator, buy_land, enroll/unenroll_crp, variety-aware planting and work-order handlers.
+- **Tests:** activation, progress, broken-machine rejection, weather-pause resume and harvest rotation, plus `holes-closure` spray/irrigate/terminate and `round2-holes` logistics/land/variety happy paths.
 - **Gap:** only sampled paths and errors are covered; there is no systematic per-tool/per-error matrix for tillage, planting, spraying, fertilizing, harvest, hauling, cancellation or reorder.
 - **Audit:** **Partial**
 
@@ -107,7 +107,7 @@ boundaries, prompt/session contracts, activation parity, and multi-day transcrip
 ### M6-10 — documentation generation and drift
 - **Acceptance:** CI fails when registry and Plan 03 disagree.
 - **Ledger:** no dedicated ledger row.
-- **Code:** `scripts/docs_tools.ts` generator plus committed `docs/reference/tools*.json` artifacts (regenerated for the 103-tool registry: `buy_livestock`, `fire_worker`, `irrigate_field`, `terminate_crop`).
+- **Code:** `scripts/docs_tools.ts` generator plus committed `docs/reference/tools*.json` artifacts (regenerated for the 113-tool registry).
 - **Tests:** `tests/unit/tools/reference-drift.test.ts` fails when committed references disagree with the registry and runs in CI via `bun test`.
 - **Gap:** the Plan 03 comparison itself remains unchecked.
 - **Audit:** **Partial**

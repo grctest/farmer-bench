@@ -19,9 +19,7 @@
       "purchase_price_cents": 2800000,
       "used_price_cents": 1470000,
       "lease_cents_per_month": 63000,
-      "capabilities": [
-        "transport_machine"
-      ],
+      "capabilities": ["transport_machine"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -46,9 +44,7 @@
       "purchase_price_cents": 7000000,
       "used_price_cents": 3675000,
       "lease_cents_per_month": 157500,
-      "capabilities": [
-        "transport_machine"
-      ],
+      "capabilities": ["transport_machine"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -73,9 +69,7 @@
       "purchase_price_cents": 16000000,
       "used_price_cents": 8400000,
       "lease_cents_per_month": 360000,
-      "capabilities": [
-        "transport_machine"
-      ],
+      "capabilities": ["transport_machine"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -100,9 +94,7 @@
       "purchase_price_cents": 1800000,
       "used_price_cents": 945000,
       "lease_cents_per_month": 40500,
-      "capabilities": [
-        "plant"
-      ],
+      "capabilities": ["plant"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -127,9 +119,7 @@
       "purchase_price_cents": 6500000,
       "used_price_cents": 3412500,
       "lease_cents_per_month": 146250,
-      "capabilities": [
-        "plant"
-      ],
+      "capabilities": ["plant"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -154,9 +144,7 @@
       "purchase_price_cents": 2200000,
       "used_price_cents": 1155000,
       "lease_cents_per_month": 49500,
-      "capabilities": [
-        "spray"
-      ],
+      "capabilities": ["spray"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -181,10 +169,7 @@
       "purchase_price_cents": 14000000,
       "used_price_cents": 7350000,
       "lease_cents_per_month": 315000,
-      "capabilities": [
-        "spray",
-        "transport_machine"
-      ],
+      "capabilities": ["spray", "transport_machine"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -209,11 +194,7 @@
       "purchase_price_cents": 9500000,
       "used_price_cents": 4987500,
       "lease_cents_per_month": 213750,
-      "capabilities": [
-        "harvest",
-        "unload_grain",
-        "transport_machine"
-      ],
+      "capabilities": ["harvest", "unload_grain", "transport_machine"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -238,11 +219,7 @@
       "purchase_price_cents": 24000000,
       "used_price_cents": 12600000,
       "lease_cents_per_month": 540000,
-      "capabilities": [
-        "harvest",
-        "unload_grain",
-        "transport_machine"
-      ],
+      "capabilities": ["harvest", "unload_grain", "transport_machine"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -267,11 +244,7 @@
       "purchase_price_cents": 4000000,
       "used_price_cents": 2100000,
       "lease_cents_per_month": 90000,
-      "capabilities": [
-        "haul",
-        "unload_grain",
-        "transport_machine"
-      ],
+      "capabilities": ["haul", "unload_grain", "transport_machine"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -296,11 +269,7 @@
       "purchase_price_cents": 4500000,
       "used_price_cents": 2362500,
       "lease_cents_per_month": 101250,
-      "capabilities": [
-        "haul",
-        "unload_grain",
-        "transport_machine"
-      ],
+      "capabilities": ["haul", "unload_grain", "transport_machine"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -325,9 +294,7 @@
       "purchase_price_cents": 1400000,
       "used_price_cents": 735000,
       "lease_cents_per_month": 31500,
-      "capabilities": [
-        "till"
-      ],
+      "capabilities": ["till"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -352,9 +319,7 @@
       "purchase_price_cents": 1200000,
       "used_price_cents": 630000,
       "lease_cents_per_month": 27000,
-      "capabilities": [
-        "till"
-      ],
+      "capabilities": ["till"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -379,9 +344,7 @@
       "purchase_price_cents": 900000,
       "used_price_cents": 472500,
       "lease_cents_per_month": 20250,
-      "capabilities": [
-        "till"
-      ],
+      "capabilities": ["till"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -406,9 +369,7 @@
       "purchase_price_cents": 3500000,
       "used_price_cents": 1837500,
       "lease_cents_per_month": 78750,
-      "capabilities": [
-        "bale_straw"
-      ],
+      "capabilities": ["bale_straw"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -433,9 +394,7 @@
       "purchase_price_cents": 3000000,
       "used_price_cents": 1575000,
       "lease_cents_per_month": 67500,
-      "capabilities": [
-        "construct"
-      ],
+      "capabilities": ["construct"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -460,9 +419,7 @@
       "purchase_price_cents": 12000000,
       "used_price_cents": null,
       "lease_cents_per_month": null,
-      "capabilities": [
-        "irrigate_run"
-      ],
+      "capabilities": ["irrigate_run"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -487,9 +444,7 @@
       "purchase_price_cents": 700000,
       "used_price_cents": 367500,
       "lease_cents_per_month": 15750,
-      "capabilities": [
-        "roll"
-      ],
+      "capabilities": ["roll"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -514,10 +469,7 @@
       "purchase_price_cents": 1200000,
       "used_price_cents": 630000,
       "lease_cents_per_month": 27000,
-      "capabilities": [
-        "mulch",
-        "terminate_cover"
-      ],
+      "capabilities": ["mulch", "terminate_cover"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -542,9 +494,7 @@
       "purchase_price_cents": 1500000,
       "used_price_cents": 787500,
       "lease_cents_per_month": 33750,
-      "capabilities": [
-        "stone_pick"
-      ],
+      "capabilities": ["stone_pick"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -569,9 +519,7 @@
       "purchase_price_cents": 2400000,
       "used_price_cents": 1260000,
       "lease_cents_per_month": 54000,
-      "capabilities": [
-        "fertilize"
-      ],
+      "capabilities": ["fertilize"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -596,9 +544,7 @@
       "purchase_price_cents": 900000,
       "used_price_cents": 472500,
       "lease_cents_per_month": 20250,
-      "capabilities": [
-        "weed"
-      ],
+      "capabilities": ["weed"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -623,9 +569,7 @@
       "purchase_price_cents": 400000,
       "used_price_cents": 210000,
       "lease_cents_per_month": 9000,
-      "capabilities": [
-        "weed"
-      ],
+      "capabilities": ["weed"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -650,14 +594,8 @@
       "purchase_price_cents": 1200000,
       "used_price_cents": 630000,
       "lease_cents_per_month": 27000,
-      "capabilities": [
-        "harvest",
-        "terminate_cover"
-      ],
-      "crop_scope": [
-        "alfalfa",
-        "cover_mix"
-      ],
+      "capabilities": ["harvest", "terminate_cover"],
+      "crop_scope": ["alfalfa", "cover_mix"],
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -681,9 +619,7 @@
       "purchase_price_cents": 2800000,
       "used_price_cents": 1470000,
       "lease_cents_per_month": 63000,
-      "capabilities": [
-        "harvest"
-      ],
+      "capabilities": ["harvest"],
       "crop_scope": [
         "soybean",
         "winter_wheat",
@@ -715,15 +651,8 @@
       "purchase_price_cents": 2200000,
       "used_price_cents": 1155000,
       "lease_cents_per_month": 49500,
-      "capabilities": [
-        "harvest"
-      ],
-      "crop_scope": [
-        "corn",
-        "corn_early",
-        "sorghum",
-        "sunflower"
-      ],
+      "capabilities": ["harvest"],
+      "crop_scope": ["corn", "corn_early", "sorghum", "sunflower"],
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -747,12 +676,8 @@
       "purchase_price_cents": 2600000,
       "used_price_cents": 1365000,
       "lease_cents_per_month": 58500,
-      "capabilities": [
-        "plant"
-      ],
-      "crop_scope": [
-        "potato"
-      ],
+      "capabilities": ["plant"],
+      "crop_scope": ["potato"],
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -776,12 +701,8 @@
       "purchase_price_cents": 6800000,
       "used_price_cents": 3570000,
       "lease_cents_per_month": 153000,
-      "capabilities": [
-        "harvest"
-      ],
-      "crop_scope": [
-        "potato"
-      ],
+      "capabilities": ["harvest"],
+      "crop_scope": ["potato"],
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -805,12 +726,8 @@
       "purchase_price_cents": 8500000,
       "used_price_cents": 4462500,
       "lease_cents_per_month": 191250,
-      "capabilities": [
-        "harvest"
-      ],
-      "crop_scope": [
-        "sugar_beet"
-      ],
+      "capabilities": ["harvest"],
+      "crop_scope": ["sugar_beet"],
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -834,9 +751,7 @@
       "purchase_price_cents": 3500000,
       "used_price_cents": 1800000,
       "lease_cents_per_month": 78000,
-      "capabilities": [
-        "construct"
-      ],
+      "capabilities": ["construct"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -861,9 +776,7 @@
       "purchase_price_cents": 9000000,
       "used_price_cents": 4500000,
       "lease_cents_per_month": 200000,
-      "capabilities": [
-        "construct"
-      ],
+      "capabilities": ["construct"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -888,9 +801,7 @@
       "purchase_price_cents": 2200000,
       "used_price_cents": 1100000,
       "lease_cents_per_month": 50000,
-      "capabilities": [
-        "construct"
-      ],
+      "capabilities": ["construct"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",

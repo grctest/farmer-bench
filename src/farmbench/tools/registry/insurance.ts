@@ -23,13 +23,14 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'insurance',
       action: 'enroll',
       phase: 'M/A/E',
-      description: 'Enroll an insurance policy.',
+      description:
+        'Enroll crop insurance: coverage is honored against harvested bushels at year end (indemnity on shortfall vs APH × coverage); insured acres beyond planted acres trigger a fraud finding at settlement. Optional crop (default corn).',
       invoke: (state, args) => {
         const input = asRecord(args);
         const policy = createInsurancePolicy({
           policyId:
             stringArg(input, 'policyId') ||
-            `POL-${(state.insurance?.policies.length ?? 0) + 1}`,
+            `POL-${(state.insurance?.policies?.length ?? 0) + 1}`,
           coverageLevel: numberArg(input, 'coverageLevel', 0.8),
           unitStructure:
             stringArg(input, 'unitStructure') === 'enterprise'
@@ -41,6 +42,9 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           projectedPriceCents: numberArg(input, 'projectedPriceCents', 0),
           subsidyPct: numberArg(input, 'subsidyPct', 0.48),
           premiumRate: numberArg(input, 'premiumRate', 0.078),
+          ...(stringArg(input, 'crop') === ''
+            ? {}
+            : { cropId: stringArg(input, 'crop') }),
         });
         const policies = [...(state.insurance?.policies ?? []), policy];
         return {

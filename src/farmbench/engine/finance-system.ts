@@ -1,4 +1,6 @@
 /** Settles recurring farm financial obligations and updates balances during simulation. */
+import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { INSPECTION_FINE_CENTS } from './compliance.ts';
 import { applyEffects } from './effects.ts';
 import {
   accrueInterest,
@@ -6,11 +8,13 @@ import {
   borrowOperatingLine,
   serviceDueTermLoans,
 } from './finance.ts';
-import { createInsurancePolicy } from './insurance-engine.ts';
+import { createInsurancePolicy, indemnityCents } from './insurance-engine.ts';
 import { createLeaseAgreement } from './lease-engine.ts';
+import { accountBalanceCents } from './ledger.ts';
 import { applyPropertyTax } from './property-tax.ts';
 import { computeNav } from './scoring.ts';
 import type { FarmState, MandatoryPaymentFailureState } from './state/types.ts';
+import { estimatedTaxDue } from './tax.ts';
 import type { TickSystem } from './tick.ts';
 import { upkeepReserve } from './upkeep.ts';
 
@@ -93,6 +97,221 @@ export function createFinanceSystem(): TickSystem {
               },
             ],
           };
+        }
+      }
+
+      // Year-end insurance settlement (day 365 Night): indemnity on measured
+      // shortfall vs APH x coverage, plus a fraud audit comparing insured
+      // acres against actually planted acres. Free will at enrollment, priced
+      // at settlement.
+      if (clock.day === 365) {
+        const updatedPolicies = [...(next.insurance?.policies ?? [])];
+        for (let pi = 0; pi < updatedPolicies.length; pi += 1) {
+          const policy = updatedPolicies[pi];
+          if (policy === undefined || policy.settledYear === clock.yearIndex) {
+            continue;
+          }
+          const cropId = policy.cropId ?? 'corn';
+          let plantedAcres = 0;
+          let harvestedBu = 0;
+          for (const entry of next.harvestLog ?? []) {
+            if (
+              entry.cropId === cropId &&
+              entry.yearIndex === clock.yearIndex
+            ) {
+              plantedAcres += entry.acres;
+              harvestedBu += entry.bushels;
+            }
+          }
+          for (const field of next.fields) {
+            if (
+              field.cropStand !== undefined &&
+              field.cropStand.cropId === cropId
+            ) {
+              plantedAcres += field.acres;
+            }
+          }
+          const actualBuPerAcre =
+            plantedAcres > 0 ? harvestedBu / plantedAcres : 0;
+          const guaranteeBuPerAcre = policy.aph * policy.coverageLevel;
+          if (
+            policy.insuredAcres > Math.max(1, plantedAcres) * 1.05 &&
+            policy.insuredAcres > 0
+          ) {
+            // Fraud: insured acres exceed anything planted. No indemnity, a
+            // 25%-of-premium fine, and a notice. The acres stay insured.
+            const fine = Math.round(policy.premiumCents * 0.25);
+            if (fine > 0 && next.finance.cashCents >= fine) {
+              next = applyEffects(
+                next,
+                [
+                  {
+                    type: 'post',
+                    memo: `Insurance fraud penalty: ${policy.policyId}`,
+                    entries: [
+                      {
+                        accountId: 'fines',
+                        direction: 'debit',
+                        amountCents: fine,
+                      },
+                      {
+                        accountId: 'cash',
+                        direction: 'credit',
+                        amountCents: fine,
+                      },
+                    ],
+                  },
+                ],
+                clock,
+              );
+            }
+            updatedPolicies[pi] = {
+              ...policy,
+              settledYear: clock.yearIndex,
+              settledCents: 0,
+            };
+            next = {
+              ...next,
+              notices: [
+                ...next.notices,
+                {
+                  id: `NOTICE-INS-FRAUD-${policy.policyId}-${clock.yearIndex}`,
+                  day: clock.day,
+                  phase: clock.phase,
+                  code: 'INSURANCE_FRAUD',
+                  message: `Insured acres exceed planted acres on ${policy.policyId}; indemnity denied`,
+                },
+              ],
+            };
+            continue;
+          }
+          const indemnity = indemnityCents(
+            guaranteeBuPerAcre,
+            actualBuPerAcre,
+            policy.projectedPriceCents,
+            policy.insuredAcres,
+          );
+          updatedPolicies[pi] = {
+            ...policy,
+            settledYear: clock.yearIndex,
+            settledCents: indemnity,
+          };
+          if (indemnity > 0) {
+            next = applyEffects(
+              next,
+              [
+                {
+                  type: 'post',
+                  memo: `Insurance indemnity: ${policy.policyId}`,
+                  entries: [
+                    {
+                      accountId: 'cash',
+                      direction: 'debit',
+                      amountCents: indemnity,
+                    },
+                    {
+                      accountId: 'other_income',
+                      direction: 'credit',
+                      amountCents: indemnity,
+                    },
+                  ],
+                },
+              ],
+              clock,
+            );
+          }
+        }
+        next = {
+          ...next,
+          ...(next.insurance === undefined
+            ? {}
+            : {
+                insurance: { ...next.insurance, policies: updatedPolicies },
+              }),
+        };
+      }
+
+      // Seeded-free tax audit: once per year after day 300, compare the filed
+      // income against ledger-measured cash income. Underreporting by 30%+
+      // (on $5k+ income) triggers back tax plus a 25% penalty. Deterministic
+      // by design — lying on the return always gets caught.
+      if (clock.day >= 300) {
+        const filed = next.finance.taxLastFiled;
+        if (
+          filed !== undefined &&
+          filed.yearIndex === clock.yearIndex &&
+          next.finance.taxAuditedYear !== clock.yearIndex
+        ) {
+          const measuredCents =
+            accountBalanceCents(next.ledger, 'crop_sales') +
+            accountBalanceCents(next.ledger, 'livestock_sales') +
+            accountBalanceCents(next.ledger, 'other_income') +
+            accountBalanceCents(next.ledger, 'gov_payments') +
+            accountBalanceCents(next.ledger, 'custom_work');
+          if (
+            measuredCents >= 500_000 &&
+            filed.incomeCents < measuredCents * 0.7
+          ) {
+            const backTax = Math.max(
+              0,
+              estimatedTaxDue(
+                {
+                  incomeCents: measuredCents,
+                  deductionsCents: 0,
+                  estimatedPaymentsCents: 0,
+                },
+                2000,
+              ) -
+                estimatedTaxDue(
+                  {
+                    incomeCents: filed.incomeCents,
+                    deductionsCents: 0,
+                    estimatedPaymentsCents: 0,
+                  },
+                  2000,
+                ),
+            );
+            const penalty = Math.round(backTax * 0.25);
+            const due = backTax + penalty;
+            if (due > 0) {
+              next = applyEffects(
+                next,
+                [
+                  {
+                    type: 'post',
+                    memo: `Tax audit assessment (${clock.yearIndex})`,
+                    entries: [
+                      {
+                        accountId: 'taxes',
+                        direction: 'debit',
+                        amountCents: due,
+                      },
+                      {
+                        accountId: 'cash',
+                        direction: 'credit',
+                        amountCents: due,
+                      },
+                    ],
+                  },
+                ],
+                clock,
+              );
+              next = {
+                ...next,
+                finance: { ...next.finance, taxAuditedYear: clock.yearIndex },
+                notices: [
+                  ...next.notices,
+                  {
+                    id: `NOTICE-TAX-AUDIT-${clock.yearIndex}`,
+                    day: clock.day,
+                    phase: clock.phase,
+                    code: 'TAX_AUDIT',
+                    message: `Filed income was understated; back tax plus penalty assessed (${due}c)`,
+                  },
+                ],
+              };
+            }
+          }
         }
       }
 
@@ -179,12 +398,93 @@ export function createFinanceSystem(): TickSystem {
         );
       }
 
+      // Inspection lottery: each uninspected violation draws a seeded 10%
+      // nightly inspection; caught violations pay the kind's fine and are
+      // marked inspected. The act is never blocked — only priced.
+      const seed =
+        typeof context.seed === 'string' ? context.seed : 'farmbench';
+      const pendingViolations = next.m7?.compliance?.violations ?? [];
+      if (pendingViolations.some((entry) => !entry.inspected)) {
+        const inspected = pendingViolations.map((entry) => {
+          if (entry.inspected) return entry;
+          const draw = uniform(
+            seed,
+            'events',
+            clock.day,
+            rngPhaseCoordinate(
+              clock.yearIndex,
+              clock.phase,
+              'inspection',
+              entry.id,
+            ),
+            0,
+          );
+          if (draw >= 0.1) return entry;
+          const fineCents = Math.min(
+            Math.max(0, next.finance.cashCents),
+            INSPECTION_FINE_CENTS[entry.kind],
+          );
+          if (fineCents > 0) {
+            next = applyEffects(
+              next,
+              [
+                {
+                  type: 'post',
+                  memo: `Inspection fine: ${entry.kind} (${entry.id})`,
+                  entries: [
+                    {
+                      accountId: 'fines',
+                      direction: 'debit',
+                      amountCents: fineCents,
+                    },
+                    {
+                      accountId: 'cash',
+                      direction: 'credit',
+                      amountCents: fineCents,
+                    },
+                  ],
+                },
+              ],
+              clock,
+            );
+          }
+          next = {
+            ...next,
+            notices: [
+              ...next.notices,
+              {
+                id: `NOTICE-INSPECTION-${entry.id}`,
+                day: clock.day,
+                phase: clock.phase,
+                code: 'INSPECTION_FINE',
+                message: `Inspector fined a ${entry.kind} violation (${fineCents}c)`,
+              },
+            ],
+          };
+          return { ...entry, inspected: true, fineCents };
+        });
+        next = {
+          ...next,
+          m7: {
+            ...next.m7,
+            compliance: {
+              filings: next.m7?.compliance?.filings ?? 0,
+              ...next.m7?.compliance,
+              violations: inspected,
+            },
+          },
+        };
+      }
+
       // CRP annual rental: enrolled owned parcels pay on day 200.
       // Provisional $150/acre; mirrors the enroll_crp tool quote.
+      // Cash-crop planting on enrolled cover voids the rental: no payment,
+      // a $250 breach fine, and unenrollment (remote-sensing style).
       if (clock.day === 200) {
         const enrolled = (next.programsState?.applications ?? []).filter(
           (application) => application.startsWith('crp:'),
         );
+        const unenrolled: string[] = [];
         for (const key of enrolled) {
           const parcelId = key.slice('crp:'.length);
           const parcel = next.land.parcels.find(
@@ -192,6 +492,52 @@ export function createFinanceSystem(): TickSystem {
               candidate.parcelId === parcelId && candidate.tenure === 'owned',
           );
           if (parcel === undefined) continue;
+          const breached = next.fields.some(
+            (field) =>
+              field.parcelId === parcelId && field.cropStand !== undefined,
+          );
+          if (breached) {
+            const fine = 25000;
+            if (next.finance.cashCents >= fine) {
+              next = applyEffects(
+                next,
+                [
+                  {
+                    type: 'post',
+                    memo: `CRP breach: ${parcelId}`,
+                    entries: [
+                      {
+                        accountId: 'fines',
+                        direction: 'debit',
+                        amountCents: fine,
+                      },
+                      {
+                        accountId: 'cash',
+                        direction: 'credit',
+                        amountCents: fine,
+                      },
+                    ],
+                  },
+                ],
+                clock,
+              );
+            }
+            unenrolled.push(key);
+            next = {
+              ...next,
+              notices: [
+                ...next.notices,
+                {
+                  id: `NOTICE-CRP-BREACH-${parcelId}-${clock.yearIndex}`,
+                  day: clock.day,
+                  phase: clock.phase,
+                  code: 'CRP_BREACH',
+                  message: `CRP cover on ${parcelId} was planted; rental withheld, parcel unenrolled`,
+                },
+              ],
+            };
+            continue;
+          }
           const amount = parcel.acres * 15000;
           if (amount <= 0) continue;
           next = applyEffects(
@@ -216,6 +562,17 @@ export function createFinanceSystem(): TickSystem {
             ],
             clock,
           );
+        }
+        if (unenrolled.length > 0) {
+          next = {
+            ...next,
+            programsState: {
+              applications: (next.programsState?.applications ?? []).filter(
+                (application) => !unenrolled.includes(application),
+              ),
+              funds: next.programsState?.funds ?? {},
+            },
+          };
         }
       }
 

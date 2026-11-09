@@ -332,13 +332,54 @@ export async function runScriptedFarmYears(
         collectedEggLots += 1;
       }
 
-      const currentField = state.fields.find((item) => item.id === field.id);
+      let currentField = state.fields.find((item) => item.id === field.id);
       if (currentField === undefined) {
         throw new TypeError(`scripted field ${field.id} is missing`);
       }
 
+      // A failed stand (drought/heat/frost/drown/hail) is cleared and replanted
+      // while the catalog planting window is still open. This is the scripted
+      // driver's response to the Round-3 kill gates, not an engine fallback.
+      const pendingTermination = session.run.state.workOrders.some(
+        (order) =>
+          order.fieldId === field.id &&
+          order.operation === 'terminate_cover' &&
+          order.status !== 'complete',
+      );
+      if (
+        !harvestStarted &&
+        currentField.cropStand?.stage === 'failed' &&
+        day <= lastPlantDay &&
+        !pendingTermination
+      ) {
+        const terminated = await invoke('terminate_crop', {
+          field_id: field.id,
+        });
+        if (!terminated.ok) {
+          throw new Error(
+            `scripted failed-stand termination failed: ${terminated.code}`,
+          );
+        }
+        const termination = session.run.state.workOrders.at(-1);
+        if (termination !== undefined) {
+          await invoke('activate_work_order', {
+            id: termination.id,
+            machineId: machine.machineId,
+            operator: 'W-owner',
+          });
+        }
+        planted = false;
+        currentField = session.run.state.fields.find(
+          (item) => item.id === field.id,
+        );
+        if (currentField === undefined) {
+          throw new TypeError(`scripted field ${field.id} is missing`);
+        }
+      }
+
       if (
         !planted &&
+        currentField.cropStand === undefined &&
         day >= firstPlantDay &&
         day <= lastPlantDay &&
         currentField.trafficable
@@ -358,8 +399,7 @@ export async function runScriptedFarmYears(
           .reduce((total, lot) => total + lot.quantity, 0);
         const pendingNow = session.run.state.scheduled.some(
           (item) =>
-            item.kind === 'input_delivery' &&
-            item.productId === seedProductId,
+            item.kind === 'input_delivery' && item.productId === seedProductId,
         );
         if (haveNow < needUnits - 1e-9 && pendingNow) {
           // Skip planting today; delivery arrives next morning.
@@ -457,8 +497,7 @@ export async function runScriptedFarmYears(
           .reduce((total, lot) => total + lot.quantity, 0);
         const pendingSeed = session.run.state.scheduled.some(
           (item) =>
-            item.kind === 'input_delivery' &&
-            item.productId === seedProductId,
+            item.kind === 'input_delivery' && item.productId === seedProductId,
         );
         if (haveUnits < needUnits - 1e-9 && !pendingSeed) {
           const seedOrder = await invoke('order_input', {
@@ -526,6 +565,7 @@ export async function runScriptedFarmYears(
             field: {
               trafficable: finalField?.trafficable,
               cropStage: finalField?.cropStand?.stage,
+              deathCause: finalField?.cropStand?.deathCause,
             },
             cropOrders,
           },

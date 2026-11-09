@@ -1,6 +1,11 @@
 /** Defines agent tools for field operations and crop work-order management. */
 
+import {
+  fieldPestQuality,
+  pestPressureComponents,
+} from '../../engine/agronomy.ts';
 import { clockAtTick } from '../../engine/clock.ts';
+import { isEventActive } from '../../engine/events.ts';
 import { post } from '../../engine/ledger.ts';
 import type { SoilState } from '../../engine/soil.ts';
 import { createSoilTestRecord } from '../../engine/soil-test.ts';
@@ -18,7 +23,7 @@ import {
   createFertilizerWorkOrder,
   createHarvestWorkOrder,
   createIrrigateWorkOrder,
-  createOperationWorkOrder,
+  createLimeWorkOrder,
   createPlantingWorkOrder,
   createSprayWorkOrder,
   createTerminateWorkOrder,
@@ -89,6 +94,19 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
+    order: 16.5,
+    tool: {
+      name: 'apply_lime',
+      domain: 'field_work',
+      action: 'lime',
+      phase: 'M/A/E',
+      description:
+        'Create a lime work order using tonsPerAcre of soil-amendment lime (product_id defaults to lime). Lime must already be in inventory; raises pH toward neutral.',
+      invoke: (state, args, context) =>
+        createLimeWorkOrder(state, args, context),
+    },
+  },
+  {
     order: 17,
     tool: {
       name: 'harvest_field',
@@ -98,6 +116,91 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       description: 'Create a full-field harvest work order for a mature crop.',
       invoke: (state, args, context) =>
         createHarvestWorkOrder(state, args, context),
+    },
+  },
+  {
+    order: 17.5,
+    tool: {
+      name: 'scout_field',
+      domain: 'field_work',
+      action: 'scout',
+      phase: '*',
+      description:
+        'Scout pest pressure (weeds/insects/disease) with a provisional economic threshold: treat when expected yield loss exceeds ~15% and no recent control is active.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const field = state.fields.find((item) => item.id === fieldId);
+        if (field === undefined) {
+          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+        }
+        const stand = field.cropStand;
+        if (stand === undefined) {
+          return {
+            state,
+            code: 'NO_CROP',
+            data: { fieldId, reason: 'nothing to scout on bare ground' },
+          };
+        }
+        const daysPlanted =
+          (state.clock.yearIndex - stand.plantingYear) * 365 +
+          (state.clock.day - stand.plantingDay);
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const treated = state.workOrders.some(
+          (order) =>
+            order.fieldId === fieldId &&
+            (order.operation === 'spray' || order.operation === 'weed') &&
+            order.status === 'complete',
+        );
+        const outbreak = isEventActive(
+          state.events,
+          'pest_outbreak',
+          state.clock.ticks,
+        );
+        const components = pestPressureComponents(
+          seed,
+          state.clock.day,
+          fieldId,
+          stand.cropId,
+          Math.max(0, daysPlanted),
+        );
+        const quality = fieldPestQuality(
+          seed,
+          state.clock.day,
+          fieldId,
+          stand.cropId,
+          Math.max(0, daysPlanted),
+          treated,
+          false,
+          outbreak,
+          false,
+          Math.min(0.5, (field.sprayApplications ?? 0) * 0.05),
+        );
+        const expectedLoss = Math.round((1 - quality) * 100);
+        return {
+          state,
+          code: 'OK',
+          data: {
+            fieldId,
+            cropId: stand.cropId,
+            stage: stand.stage,
+            weeds: Math.round(components.weeds * 100) / 100,
+            insects: Math.round(components.insects * 100) / 100,
+            disease: Math.round(components.disease * 100) / 100,
+            pestQuality: Math.round(quality * 1000) / 1000,
+            expectedLossPct: expectedLoss,
+            recentlyTreated: treated,
+            outbreakActive: outbreak,
+            advice:
+              expectedLoss >= 15 && !treated
+                ? 'above threshold: spray or mechanical weeding pays'
+                : expectedLoss >= 15
+                  ? 'above threshold but recently treated: re-scout before retreating (resistance)'
+                  : 'below threshold: hold and re-scout',
+          },
+        };
+      },
     },
   },
   {

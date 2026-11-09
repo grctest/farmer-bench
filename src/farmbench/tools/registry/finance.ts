@@ -331,6 +331,11 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               ...state.finance,
               cashCents: accountBalanceCents(ledger, 'cash'),
               taxPrepaidCents: 0,
+              taxLastFiled: {
+                incomeCents: income,
+                yearIndex: state.clock.yearIndex,
+                day: state.clock.day,
+              },
             },
           },
           code: 'OK',

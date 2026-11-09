@@ -333,12 +333,15 @@ function assertWorkOrders(state: FarmState): void {
       (order.operation === 'harvest' &&
         order.effectData?.kind !== 'harvest_crop') ||
       (order.operation === 'fertilize' &&
-        order.effectData?.kind !== 'fertilize_soil') ||
+        order.effectData?.kind !== 'fertilize_soil' &&
+        order.effectData?.kind !== 'lime_soil') ||
       (order.effectData?.kind === 'plant_crop' &&
         order.operation !== 'plant') ||
       (order.effectData?.kind === 'harvest_crop' &&
         order.operation !== 'harvest') ||
       (order.effectData?.kind === 'fertilize_soil' &&
+        order.operation !== 'fertilize') ||
+      (order.effectData?.kind === 'lime_soil' &&
         order.operation !== 'fertilize')
     ) {
       throw new TypeError(
@@ -374,6 +377,15 @@ function assertWorkOrders(state: FarmState): void {
     ) {
       throw new TypeError(
         `completed fertilizer work order ${order.id} has no valid application tick`,
+      );
+    }
+    if (
+      order.effectData?.kind === 'lime_soil' &&
+      (!Number.isFinite(order.effectData.tonsPerAcre) ||
+        order.effectData.tonsPerAcre <= 0)
+    ) {
+      throw new TypeError(
+        `work order ${order.id} has invalid lime application data`,
       );
     }
   }

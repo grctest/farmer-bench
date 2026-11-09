@@ -1,9 +1,5 @@
 /** Implements the livestock action handlers exposed through the agent tool registry. */
-import {
-  accountBalanceCents,
-  type LedgerEntry,
-  post,
-} from '../engine/ledger.ts';
+import { accountBalanceCents, post } from '../engine/ledger.ts';
 import { sccDiscountFactor } from '../engine/livestock.ts';
 import type { BreedingSpecies } from '../engine/livestock-breeding.ts';
 import { BREEDING_WINDOWS } from '../engine/livestock-breeding.ts';
@@ -232,6 +228,13 @@ export function manageLivestock(
     livestock[index] = {
       ...herd,
       productUnits: (herd.productUnits ?? 0) - stockUnits,
+      ...(herd.speciesId === 'dairy_cow' && productId === 'milk'
+        ? {
+            lastMilkDay: state.clock.day,
+            lastMilkYear: state.clock.yearIndex,
+            missedMilkings: 0,
+          }
+        : {}),
     };
     return {
       state: {
@@ -510,6 +513,45 @@ export function manageLivestock(
       },
       code: 'OK',
       data: { herdId, feeCents: FEE_CENTS },
+    };
+  }
+
+  if (action === 'set_milking') {
+    if (herd.speciesId !== 'dairy_cow') {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { herdId, reason: 'milking routine applies to dairy cows' },
+      };
+    }
+    const times = numberArg(
+      input,
+      'timesPerDay',
+      numberArg(input, 'times_per_day', 0),
+    );
+    if (times !== 2 && times !== 3) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { timesPerDay: times, allowed: [2, 3] },
+      };
+    }
+    const livestock = [...state.livestock];
+    livestock[index] = {
+      ...herd,
+      milkingsPerDay: times as 2 | 3,
+    };
+    return {
+      state: { ...state, livestock },
+      code: 'OK',
+      data: {
+        herdId,
+        milkingsPerDay: times,
+        note:
+          times === 3
+            ? '3x milking lifts yield ~15% but doubles mastitis pressure'
+            : undefined,
+      },
     };
   }
 

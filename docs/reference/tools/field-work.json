@@ -180,6 +180,42 @@
     }
   },
   {
+    "name": "apply_lime",
+    "description": "Create a lime work order using tonsPerAcre of soil-amendment lime (product_id defaults to lime). Lime must already be in inventory; raises pH toward neutral.",
+    "domain": "field_work",
+    "action": "lime",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "apply_limeInput",
+      "description": "Create a lime work order using tonsPerAcre of soil-amendment lime (product_id defaults to lime). Lime must already be in inventory; raises pH toward neutral.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "apply_limeOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "harvest_field",
     "description": "Create a full-field harvest work order for a mature crop.",
     "domain": "field_work",
@@ -193,6 +229,42 @@
     },
     "outputSchema": {
       "title": "harvest_fieldOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "scout_field",
+    "description": "Scout pest pressure (weeds/insects/disease) with a provisional economic threshold: treat when expected yield loss exceeds ~15% and no recent control is active.",
+    "domain": "field_work",
+    "action": "scout",
+    "phase": "*",
+    "inputSchema": {
+      "title": "scout_fieldInput",
+      "description": "Scout pest pressure (weeds/insects/disease) with a provisional economic threshold: treat when expected yield loss exceeds ~15% and no recent control is active.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "scout_fieldOutput",
       "type": "object",
       "properties": {
         "ok": {

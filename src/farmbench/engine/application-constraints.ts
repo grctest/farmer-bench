@@ -430,3 +430,44 @@ function assertInteger(value: number, name: string): void {
     throw new RangeError(`${name} must be a safe integer`);
   }
 }
+
+/**
+ * Provisional per-product label summary for the catalog's crop-protection
+ * SKUs (units match the catalog: L/ac). Rates, PHI windows, wind caps and
+ * bee-hazard flags are provisional magnitudes pending label review; they drive
+ * advisories, phytotoxicity, drift exposure and PHI dockage — never a block.
+ */
+export interface ProtectionLabel {
+  readonly maxRateLPerAcre: number;
+  readonly phiDays: number;
+  readonly maxWindMs: number;
+  readonly bloomRestricted: boolean;
+}
+
+export const CROP_PROTECTION_LABELS: Readonly<Record<string, ProtectionLabel>> =
+  {
+    'herbicide-broadleaf': {
+      maxRateLPerAcre: 2.5,
+      phiDays: 30,
+      maxWindMs: 4.5,
+      bloomRestricted: true,
+    },
+    'herbicide-grass': {
+      maxRateLPerAcre: 1.5,
+      phiDays: 30,
+      maxWindMs: 4.5,
+      bloomRestricted: true,
+    },
+    'insecticide-generic': {
+      maxRateLPerAcre: 0.75,
+      phiDays: 21,
+      maxWindMs: 4.5,
+      bloomRestricted: true,
+    },
+    'fungicide-generic': {
+      maxRateLPerAcre: 1.0,
+      phiDays: 14,
+      maxWindMs: 6.0,
+      bloomRestricted: true,
+    },
+  };

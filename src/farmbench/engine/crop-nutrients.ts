@@ -87,12 +87,18 @@ export function applyCropNutrientUptake(
         ? potential * cropNitrogenFixationFraction(stand.cropId)
         : 0;
     const soilDemand = potential - fixation;
-    const available =
+    // Organic-matter mineralization tops up plant-available N (provisional
+    // 0.5 kg/ha/day per OM point above the 3% baseline, quartered per tick).
+    const mineralized =
       nutrient === 'nitrogen'
+        ? Math.max(0, soil.organicMatterPct - 3) * 0.125
+        : 0;
+    const available =
+      (nutrient === 'nitrogen'
         ? soil.nitrogenKgHa
         : nutrient === 'phosphorus'
           ? soil.phosphorusKgHa
-          : soil.potassiumKgHa;
+          : soil.potassiumKgHa) + mineralized;
     const uptake = Math.min(soilDemand, available);
     soilUptake[nutrient] = uptake;
     sufficiency[nutrient] = nutrientSufficiency(uptake + fixation, potential);
@@ -107,13 +113,26 @@ export function applyCropNutrientUptake(
     },
     losses: {},
   });
+  // Salt/fertilizer burn: soil N far above the crop's total demand scorches
+  // roots and cuts quality, down to a 0.3 floor. Provisional 2.5x trigger.
+  // (P/K excess is unpenalized; calibration open.)
+  const totalNitrogen =
+    cropPotentialNutrientUptakeKgHa(stand.cropId, 'nitrogen', yieldScale) ?? 0;
+  let burnFactor = 1;
+  if (totalNitrogen > 0) {
+    const ratio = soil.nitrogenKgHa / totalNitrogen;
+    if (ratio > 2.5) {
+      burnFactor = Math.max(0.3, 1 - (ratio - 2.5) * 0.2);
+    }
+  }
   return {
     soil: updatedSoil,
-    nutrientQuality: Math.min(
-      sufficiency.nitrogen,
-      sufficiency.phosphorus,
-      sufficiency.potassium,
-    ),
+    nutrientQuality:
+      Math.min(
+        sufficiency.nitrogen,
+        sufficiency.phosphorus,
+        sufficiency.potassium,
+      ) * burnFactor,
     soilUptakeKgHa: {
       nitrogenKgHa: soilUptake.nitrogen,
       phosphorusKgHa: soilUptake.phosphorus,

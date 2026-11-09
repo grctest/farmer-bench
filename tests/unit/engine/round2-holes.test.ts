@@ -310,7 +310,7 @@ describe('round-2 holes closure', () => {
     expect(mix.code).toBe('INSUFFICIENT_INVENTORY');
   });
 
-  test('manure blocked on frozen ground; processing books receivable', async () => {
+  test('manure is allowed anywhere but flagged on frozen ground or in ban windows', async () => {
     const session = await morningState('round2-manure-test');
     const applied = await invokeTool(session, 'apply_manure', {
       fieldId: 'F-001',
@@ -318,9 +318,7 @@ describe('round-2 holes closure', () => {
       manureKg: 10,
       applicationMethod: 'surface_broadcast',
     });
-    expect(['OK', 'INSUFFICIENT_INVENTORY', 'FROZEN_GROUND']).toContain(
-      applied.code,
-    );
+    expect(['OK', 'INSUFFICIENT_INVENTORY']).toContain(applied.code);
     const sheep = await invokeTool(session, 'buy_livestock', {
       speciesId: 'sheep',
       head: 5,

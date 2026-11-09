@@ -120,3 +120,61 @@ export function filingPenaltyCents(
 ): number {
   return Math.min(capCents, Math.max(0, daysLate) * dailyPenaltyCents);
 }
+
+/** Provisional inspection fine (cents) by violation kind. */
+export const INSPECTION_FINE_CENTS: Readonly<
+  Record<
+    | 'spray_label'
+    | 'spray_drift'
+    | 'spray_pollinator'
+    | 'manure_window'
+    | 'manure_frozen'
+    | 'manure_runoff'
+    | 'crp_planting',
+    number
+  >
+> = {
+  spray_label: 5000,
+  spray_drift: 7500,
+  spray_pollinator: 10000,
+  manure_window: 10000,
+  manure_frozen: 7500,
+  manure_runoff: 5000,
+  crp_planting: 25000,
+};
+
+/** Records a rule cut for later inspection. The act itself is never blocked. */
+export function recordViolation(
+  state: FarmState,
+  violation: {
+    readonly kind:
+      | 'spray_label'
+      | 'spray_drift'
+      | 'spray_pollinator'
+      | 'manure_window'
+      | 'manure_frozen'
+      | 'manure_runoff'
+      | 'crp_planting';
+    readonly fieldId?: string;
+    readonly herdId?: string;
+  },
+): FarmState {
+  const entry = {
+    id: `VIOL-${state.clock.yearIndex}-${state.clock.day}-${(state.m7?.compliance?.violations ?? []).length + 1}`,
+    ...violation,
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+    inspected: false,
+  };
+  return {
+    ...state,
+    m7: {
+      ...state.m7,
+      compliance: {
+        filings: state.m7?.compliance?.filings ?? 0,
+        ...state.m7?.compliance,
+        violations: [...(state.m7?.compliance?.violations ?? []), entry],
+      },
+    },
+  };
+}

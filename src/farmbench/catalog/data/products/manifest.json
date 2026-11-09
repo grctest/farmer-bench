@@ -16,40 +16,28 @@
     {
       "id": "fertilizer",
       "market_stream": "market",
-      "correlated_with": [
-        "energy",
-        "commodity"
-      ],
+      "correlated_with": ["energy", "commodity"],
       "relationship": "correlated",
       "qualitative_note": "A corn rally can raise next-spring fertilizer quotes."
     },
     {
       "id": "chemical",
       "market_stream": "market",
-      "correlated_with": [
-        "energy",
-        "commodity"
-      ],
+      "correlated_with": ["energy", "commodity"],
       "relationship": "correlated",
       "qualitative_note": "Input prices co-move with the energy and commodity indices; coefficients are not yet specified."
     },
     {
       "id": "diesel",
       "market_stream": "market",
-      "correlated_with": [
-        "energy",
-        "commodity"
-      ],
+      "correlated_with": ["energy", "commodity"],
       "relationship": "correlated",
       "qualitative_note": "Diesel has its own ticker and may receive shock events."
     },
     {
       "id": "feed",
       "market_stream": "market",
-      "correlated_with": [
-        "energy",
-        "commodity"
-      ],
+      "correlated_with": ["energy", "commodity"],
       "relationship": "correlated",
       "qualitative_note": "Feed input prices co-move with the energy and commodity indices."
     }
@@ -88,9 +76,7 @@
     },
     {
       "id": "chemical_dealer",
-      "product_categories": [
-        "crop_protection"
-      ],
+      "product_categories": ["crop_protection"],
       "delivery": "next_morning",
       "pricing_mode": "daily_reference",
       "bulk_discounts": [],
@@ -100,9 +86,7 @@
     },
     {
       "id": "feed_mill",
-      "product_categories": [
-        "feed"
-      ],
+      "product_categories": ["feed"],
       "delivery": "next_morning",
       "pricing_mode": "daily_reference",
       "bulk_discounts": [],
@@ -112,9 +96,7 @@
     },
     {
       "id": "fuel_terminal",
-      "product_categories": [
-        "fuel"
-      ],
+      "product_categories": ["fuel"],
       "delivery": "next_morning",
       "pricing_mode": "daily_reference",
       "bulk_discounts": [],
@@ -124,9 +106,7 @@
     },
     {
       "id": "hatchery",
-      "product_categories": [
-        "livestock"
-      ],
+      "product_categories": ["livestock"],
       "delivery": "next_morning",
       "pricing_mode": "fixed_published",
       "bulk_discounts": [],
@@ -136,9 +116,7 @@
     },
     {
       "id": "breeding_stock",
-      "product_categories": [
-        "livestock"
-      ],
+      "product_categories": ["livestock"],
       "delivery": "next_morning",
       "pricing_mode": "fixed_published",
       "bulk_discounts": [],

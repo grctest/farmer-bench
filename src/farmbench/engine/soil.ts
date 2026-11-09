@@ -442,6 +442,55 @@ export function applyNutrients(
   });
 }
 
+/**
+ * Adds organic matter (percentage points, capped at 8%). Residue, manure and
+ * cover terminations accrue slowly; mineralization draws it down elsewhere.
+ * Provisional magnitudes.
+ */
+export function withOrganicMatter(
+  soil: SoilState,
+  deltaPct: number,
+): SoilState {
+  if (!Number.isFinite(deltaPct)) {
+    throw new RangeError('organic matter delta must be finite');
+  }
+  return {
+    ...soil,
+    organicMatterPct: Math.min(
+      8,
+      Math.max(0, soil.organicMatterPct + deltaPct),
+    ),
+  };
+}
+
+/**
+ * Applies agricultural lime (t/acre): pH moves partway toward neutral 6.8.
+ * Provisional rate response; acidifying nitrogen is applied separately.
+ */
+export function applyLime(soil: SoilState, tonsPerAcre: number): SoilState {
+  if (!Number.isFinite(tonsPerAcre) || tonsPerAcre <= 0) {
+    throw new RangeError('lime rate must be finite and positive');
+  }
+  const shift = Math.min(1, tonsPerAcre / 2) * 0.3;
+  return {
+    ...soil,
+    ph: Math.min(8.5, soil.ph + (6.8 - soil.ph) * shift),
+  };
+}
+
+/**
+ * Yield factor from soil pH: 1 inside [6.0, 7.0], falling to 0.7 at pH 5.0
+ * or 8.0 (provisional linear limbs). Neutral soils are unaffected.
+ */
+export function phQualityFactor(ph: number): number {
+  if (!Number.isFinite(ph)) {
+    throw new RangeError('soil pH must be finite');
+  }
+  if (ph >= 6 && ph <= 7) return 1;
+  if (ph < 6) return Math.max(0.7, 1 - ((6 - ph) / 1) * 0.3);
+  return Math.max(0.7, 1 - ((ph - 7) / 1) * 0.3);
+}
+
 /** Applies validated application, uptake, and loss fluxes to the soil pools. */
 export function applyNutrientFlux(
   soil: SoilState,

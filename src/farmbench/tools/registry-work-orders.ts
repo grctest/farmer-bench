@@ -1,5 +1,7 @@
 /** Implements crop, field, and fertilizer work-order creation and activation. */
 
+import { CROP_PROTECTION_LABELS } from '../engine/application-constraints.ts';
+import { recordViolation } from '../engine/compliance.ts';
 import { MIN_BALE_RESIDUE_KG_HA } from '../engine/crop-operations.ts';
 import { provisionalCropSeedCostCents } from '../engine/crop-valuation.ts';
 import { applyEffects } from '../engine/effects.ts';
@@ -22,6 +24,7 @@ import {
 } from '../engine/scheduler/work-orders.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { varietiesForCrop } from '../engine/varieties.ts';
+import { dailyWeather } from '../engine/weather.ts';
 import {
   asRecord,
   numberArg,
@@ -67,13 +70,19 @@ export function createOperationWorkOrder(
     };
   }
   if (
-    (operation === 'fertilize' && effectData?.kind !== 'fertilize_soil') ||
-    (effectData?.kind === 'fertilize_soil' && operation !== 'fertilize')
+    (operation === 'fertilize' &&
+      effectData?.kind !== 'fertilize_soil' &&
+      effectData?.kind !== 'lime_soil') ||
+    ((effectData?.kind === 'fertilize_soil' ||
+      effectData?.kind === 'lime_soil') &&
+      operation !== 'fertilize')
   ) {
     return {
       state,
       code: 'VALIDATION_ERROR',
-      data: { reason: 'fertilize requires a fertilizer application plan' },
+      data: {
+        reason: 'fertilize requires a fertilizer or lime application plan',
+      },
     };
   }
   if (operation === 'bale_straw' && effectData?.kind !== 'haul_grain') {
@@ -248,6 +257,90 @@ export function createFertilizerWorkOrder(
   );
 }
 
+/** Creates a lime work order backed by delivered lime inventory (tons). */
+export function createLimeWorkOrder(
+  state: FarmState,
+  args: unknown,
+  context?: ToolInvocationContext,
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+  const field = state.fields.find((item) => item.id === fieldId);
+  if (field === undefined) {
+    return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+  }
+  const productId =
+    stringArgAny(input, 'productId', 'product_id', 'product') || 'lime';
+  const product = context?.catalog?.products.products.find(
+    (candidate) => candidate.id === productId,
+  );
+  if (
+    product === undefined ||
+    product.category !== 'soil_amendment' ||
+    product.base_price.unit !== 't'
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        productId,
+        reason: 'liming requires a soil-amendment product priced per ton',
+      },
+    };
+  }
+  const rateValue =
+    input.tonsPerAcre ??
+    input.rateTonsPerAcre ??
+    input.rate_t_ac ??
+    input.tons_per_acre;
+  if (
+    typeof rateValue !== 'number' ||
+    !Number.isFinite(rateValue) ||
+    rateValue <= 0 ||
+    rateValue > 10
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'tonsPerAcre',
+        reason: 'rate must be within (0, 10] t/ac',
+      },
+    };
+  }
+  const acresValue = input.acres;
+  const acres = acresValue === undefined ? field.acres : acresValue;
+  if (
+    typeof acres !== 'number' ||
+    !Number.isFinite(acres) ||
+    acres <= 0 ||
+    acres > field.acres
+  ) {
+    return {
+      state,
+      code: 'CAPACITY_EXCEEDED',
+      data: { acres, fieldAcres: field.acres },
+    };
+  }
+  const requestedTons = rateValue * acres;
+  const availableTons = state.inventory
+    .filter((lot) => lot.productId === productId && lot.unit === 't')
+    .reduce((total, lot) => total + lot.quantity, 0);
+  if (requestedTons > availableTons + 1e-9) {
+    return {
+      state,
+      code: 'INSUFFICIENT_INVENTORY',
+      data: { productId, requestedTons, availableTons },
+    };
+  }
+  return createOperationWorkOrder(
+    state,
+    'fertilize',
+    { ...input, acres },
+    { kind: 'lime_soil', tonsPerAcre: rateValue },
+  );
+}
+
 /** Creates a crop-protection spray work order backed by delivered inventory. */
 export function createSprayWorkOrder(
   state: FarmState,
@@ -319,12 +412,48 @@ export function createSprayWorkOrder(
   }
   // Operator certification is enforced at activation (sprayer_applicator);
   // creation only reserves inventory so scouting can precede the hire.
-  return createOperationWorkOrder(
-    state,
+  // Label compliance is recorded, never blocking: over-rate, high wind and
+  // blooming-crop sprays log violations for the Night inspection lottery.
+  let flagged: FarmState = state;
+  const warnings: string[] = [];
+  const label = CROP_PROTECTION_LABELS[productId];
+  if (label !== undefined && rateValue > label.maxRateLPerAcre) {
+    warnings.push(
+      `over_rate:${rateValue}L/ac_vs_label_${label.maxRateLPerAcre}`,
+    );
+    flagged = recordViolation(flagged, {
+      kind: 'spray_label',
+      fieldId,
+    });
+  }
+  if (typeof context?.seed === 'string' && label !== undefined) {
+    const wind = dailyWeather(context.seed, state.clock.day).windMs;
+    if (wind > label.maxWindMs) {
+      warnings.push(`high_wind:${wind}m/s`);
+      flagged = recordViolation(flagged, { kind: 'spray_drift', fieldId });
+    }
+  }
+  if (field.cropStand?.stage === 'flowering') {
+    warnings.push('bloom_spray:pollinator_hazard');
+    flagged = recordViolation(flagged, {
+      kind: 'spray_pollinator',
+      fieldId,
+    });
+  }
+  const created = createOperationWorkOrder(
+    flagged,
     'spray',
     { ...input, acres },
     { kind: 'spray_field', productId, rateLPerAcre: rateValue },
   );
+  if (created.code !== 'OK' && created.code !== 'QUEUED') return created;
+  return {
+    ...created,
+    data: {
+      ...asRecord(created.data),
+      ...(warnings.length > 0 ? { warnings } : {}),
+    },
+  };
 }
 
 /** Creates an irrigation work order that adds soil water on completion. */
@@ -519,19 +648,20 @@ export function createPlantingWorkOrder(
   if (!field.trafficable) {
     return { state, code: 'FIELD_NOT_TRAFFICABLE', data: { fieldId } };
   }
+  // Free will: planting CRP cover is allowed, recorded, and punished — the
+  // day-200 rental skips planted parcels, fines, and unenrolls the parcel.
+  let flagged: FarmState = state;
+  const crpWarnings: string[] = [];
   if (
     (state.programsState?.applications ?? []).includes(`crp:${field.parcelId}`)
   ) {
-    return {
-      state,
-      code: 'CRP_ENROLLED',
-      data: {
-        fieldId,
-        parcelId: field.parcelId,
-        reason: 'CRP cover cannot be planted to cash crops while enrolled',
-      },
-    };
+    crpWarnings.push('crp_breach:planted_enrolled_cover');
+    flagged = recordViolation(flagged, {
+      kind: 'crp_planting',
+      fieldId,
+    });
   }
+  state = flagged;
   if (
     state.workOrders.some(
       (order) =>
@@ -741,6 +871,7 @@ export function createPlantingWorkOrder(
       seedCostCents,
       seedSource: seedInventoryConsumed !== null ? 'inventory' : 'provisional',
       ...(warnings.length > 0 ? { warnings } : {}),
+      ...(crpWarnings.length > 0 ? { crpWarnings } : {}),
     },
   };
 }

@@ -4,7 +4,11 @@
 // uses updateLivestock); milkPriceCents, auctionPriceCents,
 // contractQualityGrade, and processorDeliveryAccepted have no callers.
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
-import { dailyMilkKg, mastitisSccUplift } from './dairy-operations.ts';
+import {
+  dailyMilkKg,
+  mastitisSccUplift,
+  missedMilkingFactor,
+} from './dairy-operations.ts';
 import { isEventActive } from './events.ts';
 import { post } from './ledger.ts';
 import {
@@ -13,6 +17,21 @@ import {
 } from './livestock-breeding.ts';
 import type { HerdState } from './state/types.ts';
 import { dailyWeather } from './weather.ts';
+
+/**
+ * Housing capacity caps per species (head). Mirrors the buy-side caps in
+ * tools/registry-livestock-sales.ts; duplicated (not imported) to keep the
+ * engine/tools architecture boundary.
+ */
+export const HERD_HOUSING_CAPS: Readonly<Record<string, number>> = {
+  layer: 1500,
+  broiler: 2500,
+  beef_cow_calf: 40,
+  feedlot: 60,
+  sheep: 80,
+  swine: 100,
+  dairy_cow: 40,
+};
 
 /**
  * Advances one bred herd by a day at the night tick; calving adds one head
@@ -246,6 +265,21 @@ export function createLivestockSystem(
         'wildlife',
         context.completedClock.ticks,
       );
+      const foxRaid = isEventActive(
+        state.events,
+        'fox_raid',
+        context.completedClock.ticks,
+      );
+      const diseaseOutbreak = isEventActive(
+        state.events,
+        'livestock_disease',
+        context.completedClock.ticks,
+      );
+      const coolerFailure = isEventActive(
+        state.events,
+        'cooler_failure',
+        context.completedClock.ticks,
+      );
       const seed =
         typeof context.seed === 'string' ? context.seed : 'farmbench';
       const night = context.completedClock.phase === 'night';
@@ -338,24 +372,55 @@ export function createLivestockSystem(
         if (animal === undefined) {
           throw new TypeError(`unknown livestock species: ${herd.speciesId}`);
         }
+        // Free-range poultry face fox raids (provisional: 3% of the flock per
+        // Night tick while the event is active). Confined flocks are safe.
+        let headAfterFox = herd.head;
+        if (
+          night &&
+          foxRaid &&
+          (herd.speciesId === 'layer' || herd.speciesId === 'broiler') &&
+          (herd.housing ?? 'confined') === 'range'
+        ) {
+          const taken = Math.max(1, Math.ceil(herd.head * 0.03));
+          headAfterFox = Math.max(0, herd.head - taken);
+          notices.push({
+            id: `NOTICE-FOX-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+            day: context.completedClock.day,
+            phase: context.completedClock.phase,
+            code: 'FOX_RAID',
+            message: `Foxes took ${taken} head from ranging ${herd.id}`,
+          });
+        }
+        const ranging = (herd.housing ?? 'confined') === 'range';
         const gestation = advanceHerdGestation(
           herd,
           context.completedClock.phase,
         );
         const calved = gestation.head !== undefined;
         // Dairy lactation clock resets at calving; mastitis incidence and SCC
-        // decay run at Night (provisional seeded rates).
+        // decay run at Night (provisional seeded rates). Third daily milking
+        // lifts yield but doubles mastitis pressure; missed days cut yield
+        // via the missed-milking factor; past day 365 the cow is dry.
         let lactationDay = herd.lactationDay ?? 0;
         let scc = herd.scc ?? 100;
         let mastitis = herd.mastitis ?? 0;
+        let missed = herd.missedMilkings ?? 0;
+        const milkings = herd.milkingsPerDay ?? 2;
         if (herd.speciesId === 'dairy_cow') {
           if (calved) {
             lactationDay = 0;
             mastitis = 0;
             scc = 80;
+            missed = 0;
           } else if (night) {
             lactationDay += 1;
             scc = Math.max(80, Math.round(scc * (mastitis > 0 ? 1 : 0.75)));
+            const lastMilked =
+              (herd.lastMilkYear ?? -1) * 365 + (herd.lastMilkDay ?? 0);
+            const todayOrd =
+              context.completedClock.yearIndex * 365 +
+              context.completedClock.day;
+            missed = todayOrd - lastMilked > 1 ? Math.min(3, missed + 1) : 0;
             const draw = uniform(
               seed,
               'livestock',
@@ -368,7 +433,7 @@ export function createLivestockSystem(
               ),
               0,
             );
-            if (draw < 0.004) {
+            if (draw < (milkings === 3 ? 0.008 : 0.004)) {
               mastitis += 1;
               scc = mastitisSccUplift(scc, 1);
             }
@@ -394,9 +459,40 @@ export function createLivestockSystem(
         } catch {
           // weather unavailable in unit tests without seed; skip thermal stress
         }
+        // Density pressure: above 85% of the housing cap, crowding costs
+        // condition and lives (provisional; mirrors housing-grazing shapes).
+        // Range flocks gain a small health bonus but face foxes (above).
+        const housingCap = HERD_HOUSING_CAPS[herd.speciesId] ?? 100;
+        const densityRatio = headAfterFox / Math.max(1, housingCap);
+        const overstock =
+          densityRatio > 0.85
+            ? Math.min(2, ((densityRatio - 0.85) / 0.15) * 2)
+            : 0;
+        let diseaseHealthPenalty = 0;
+        let diseaseMortality = 0;
+        if (night && diseaseOutbreak && !ranging) {
+          // Confinement concentrates respiratory disease; range dilutes it.
+          diseaseHealthPenalty = 1;
+          diseaseMortality = 0.02 / 365;
+          notices.push({
+            id: `NOTICE-DISEASE-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+            day: context.completedClock.day,
+            phase: context.completedClock.phase,
+            code: 'DISEASE_OUTBREAK',
+            message: `Respiratory disease hits confined ${herd.id}`,
+          });
+        }
+        let mastitisMortality = 0;
+        if (night && herd.speciesId === 'dairy_cow' && mastitis >= 4) {
+          // Untreated severe mastitis can kill (provisional).
+          mastitisMortality = 0.02 / 365;
+        }
+        const rangeBonus =
+          night && ranging && (herd.healthPct ?? 100) < 100 ? 0.25 : 0;
         const updated = updateLivestock(
           {
             ...herd,
+            head: headAfterFox,
             feedReserveKg: herd.feedReserveKg ?? 0,
             feedReserveValueCents: herd.feedReserveValueCents ?? 0,
             waterReserveL: herd.waterReserveL ?? 0,
@@ -409,33 +505,43 @@ export function createLivestockSystem(
             waterLPerHead:
               (animal.daily_water_l_per_head / 4) * (drought ? 1.5 : 1),
             mortalityRate:
-              (night ? 0.05 / 365 : 0) + (night ? thermalMortality / 4 : 0),
+              (night ? 0.05 / 365 : 0) +
+              (night ? thermalMortality / 4 : 0) +
+              (night ? diseaseMortality + mastitisMortality : 0) +
+              (night ? (overstock * 0.005) / 365 : 0),
             productUnitsPerHead:
-              herd.speciesId === 'dairy_cow'
-                ? (dailyMilkKg(
-                    {
-                      id: herd.id,
-                      daysInMilk: lactationDay,
-                      peakYieldKg: 27,
-                      somaticCellCount: scc,
-                      mastitisCases: mastitis,
-                    },
-                    2,
-                  ) *
-                    2.20462 *
-                    (herd.fedTMRUntilYear !== undefined &&
-                    (herd.fedTMRUntilYear > context.completedClock.yearIndex ||
-                      (herd.fedTMRUntilYear ===
-                        context.completedClock.yearIndex &&
-                        (herd.fedTMRUntilDay ?? 0) >=
-                          context.completedClock.day))
-                      ? 1.1
-                      : 1) *
-                    Math.max(0.4, 1 - 0.2 * mastitis) *
-                    (wildlife ? 0.9 : 1)) /
-                  4
-                : (animal.daily_product_units_per_head * (wildlife ? 0.9 : 1)) /
-                  4,
+              herd.speciesId === 'dairy_cow' && coolerFailure
+                ? 0
+                : herd.speciesId === 'dairy_cow' && lactationDay > 365
+                  ? 0
+                  : herd.speciesId === 'dairy_cow'
+                    ? (dailyMilkKg(
+                        {
+                          id: herd.id,
+                          daysInMilk: lactationDay,
+                          peakYieldKg: 27,
+                          somaticCellCount: scc,
+                          mastitisCases: mastitis,
+                        },
+                        milkings,
+                      ) *
+                        2.20462 *
+                        missedMilkingFactor(Math.min(3, missed)) *
+                        (herd.fedTMRUntilYear !== undefined &&
+                        (herd.fedTMRUntilYear >
+                          context.completedClock.yearIndex ||
+                          (herd.fedTMRUntilYear ===
+                            context.completedClock.yearIndex &&
+                            (herd.fedTMRUntilDay ?? 0) >=
+                              context.completedClock.day))
+                          ? 1.1
+                          : 1) *
+                        Math.max(0.4, 1 - 0.2 * mastitis) *
+                        (wildlife ? 0.9 : 1)) /
+                      4
+                    : (animal.daily_product_units_per_head *
+                        (wildlife ? 0.9 : 1)) /
+                      4,
             manureKgPerHead: animal.daily_manure_kg_per_head / 4,
           },
         );
@@ -458,6 +564,9 @@ export function createLivestockSystem(
               );
         const thermallyStressed =
           thermalHealthPenalty > 0 ||
+          diseaseHealthPenalty > 0 ||
+          overstock > 0 ||
+          rangeBonus > 0 ||
           (beddingShort &&
             (herd.speciesId === 'layer' || herd.speciesId === 'broiler') &&
             night &&
@@ -466,18 +575,38 @@ export function createLivestockSystem(
                 ...updated,
                 healthPct: Math.max(
                   0,
-                  updated.healthPct -
-                    thermalHealthPenalty -
-                    (beddingShort &&
-                    (herd.speciesId === 'layer' ||
-                      herd.speciesId === 'broiler') &&
-                    night &&
-                    updated.healthPct < 100
-                      ? 0.25
-                      : 0),
+                  Math.min(
+                    100,
+                    updated.healthPct -
+                      thermalHealthPenalty -
+                      diseaseHealthPenalty -
+                      overstock * 0.5 +
+                      rangeBonus -
+                      (beddingShort &&
+                      (herd.speciesId === 'layer' ||
+                        herd.speciesId === 'broiler') &&
+                      night &&
+                      updated.healthPct < 100
+                        ? 0.25
+                        : 0),
+                  ),
                 ),
               }
             : updated;
+        const milkDumped =
+          night &&
+          herd.speciesId === 'dairy_cow' &&
+          coolerFailure &&
+          (updated.productUnits ?? 0) > 0;
+        if (milkDumped) {
+          notices.push({
+            id: `NOTICE-COOLER-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+            day: context.completedClock.day,
+            phase: context.completedClock.phase,
+            code: 'COOLER_FAILURE',
+            message: `Bulk tank cooler failed; ${herd.id} milk dumped`,
+          });
+        }
         const feedConsumedCents =
           (herd.feedReserveValueCents ?? 0) -
           (updated.feedReserveValueCents ?? 0);
@@ -505,7 +634,13 @@ export function createLivestockSystem(
           ...thermallyStressed,
           ...(avgWeightKg === undefined ? {} : { avgWeightKg }),
           ...(herd.speciesId === 'dairy_cow'
-            ? { lactationDay, scc: Math.round(scc), mastitis }
+            ? {
+                lactationDay,
+                scc: Math.round(scc),
+                mastitis,
+                missedMilkings: missed,
+                ...(night && coolerFailure ? { productUnits: 0 } : {}),
+              }
             : {}),
           ...gestation,
         };

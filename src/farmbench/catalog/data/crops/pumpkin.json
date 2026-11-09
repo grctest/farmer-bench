@@ -69,9 +69,7 @@
   "soil_service_credit_cents_ac": null,
   "water_sensitivity_peak": "fruit set",
   "pollination_effect": "strong",
-  "flags": [
-    "pollination_dependent"
-  ],
+  "flags": ["pollination_dependent"],
   "provenance": {
     "calendar": {
       "source": "fs25_reference",

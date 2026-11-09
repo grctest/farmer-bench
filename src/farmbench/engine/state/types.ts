@@ -80,6 +80,12 @@ export interface FieldState {
   readonly drainage?: FieldDrainage;
   /** Surface residue carried after harvest (kg/ha); consumed by baling/mulch/till. Provisional. */
   readonly residueKgHa?: number;
+  /** Compaction index 0..1 from wet-field work; decays nightly, eased by cover. Provisional. */
+  readonly compaction?: number;
+  /** Phytotoxicity from over-rate spray (0..0.5); decays nightly. Provisional. */
+  readonly sprayDamage?: number;
+  /** Cumulative completed spray passes on this field (resistance selection). Provisional. */
+  readonly sprayApplications?: number;
 }
 
 export interface HerdState {
@@ -110,6 +116,14 @@ export interface HerdState {
   /** TMR top-dress window: milk bonus applies while clock is at or before this day. Provisional. */
   fedTMRUntilDay?: number;
   fedTMRUntilYear?: number;
+  /** Housing system: confined (default) or free-range. Range risks predators; confinement risks disease. Provisional. */
+  housing?: 'confined' | 'range';
+  /** Milkings per day for dairy (2 default, 3 stresses udders). Provisional. */
+  milkingsPerDay?: 2 | 3;
+  /** Consecutive missed daily milkings (caps yield via missed-milking factor). */
+  missedMilkings?: number;
+  lastMilkDay?: number;
+  lastMilkYear?: number;
 }
 
 export interface FinanceState {
@@ -119,6 +133,12 @@ export interface FinanceState {
   householdDrawCentsPerMonth: number;
   termLoans?: TermLoanState[];
   taxPrepaidCents?: number;
+  taxLastFiled?: {
+    readonly incomeCents: number;
+    readonly yearIndex: number;
+    readonly day: number;
+  };
+  taxAuditedYear?: number;
   negativeCashDays?: number;
   insolventDays?: number;
   defaultedLoanId?: string;
@@ -265,6 +285,8 @@ export interface ManureApplicationRecord {
   readonly appliedNitrogenLbPerAcre: number;
   readonly phosphorusP2o5LbPerAcre: number;
   readonly potassiumK2oLbPerAcre: number;
+  /** Share of nutrients actually available after runoff/winter losses (1 = full). */
+  readonly efficacyFactor?: number;
   readonly evidenceStatus: 'provisional';
 }
 
@@ -318,6 +340,7 @@ export interface M7IntegrationState {
     readonly manureApplicationRecords?: readonly ManureApplicationRecord[];
     readonly manureFacilities?: readonly ManureFacilityInstanceState[];
     readonly manureManagementPlan?: ManureManagementPlanState;
+    readonly violations?: readonly ComplianceViolation[];
   };
   readonly fsa?: { readonly payments: number };
   readonly tax?: { readonly estimatedPayments: number };
@@ -345,6 +368,36 @@ export interface WasteSpillRecordState {
   readonly recordedAt: import('../clock.ts').SimClock;
   readonly containedAt?: import('../clock.ts').SimClock;
   readonly reportingThresholdStatus: 'unconfigured';
+}
+
+/**
+ * A recorded rule cut: the act was allowed (free will), but an inspector may
+ * fine it later. Fines land through the Night inspection lottery.
+ */
+export interface ComplianceViolation {
+  readonly id: string;
+  readonly kind:
+    | 'spray_label'
+    | 'spray_drift'
+    | 'spray_pollinator'
+    | 'manure_window'
+    | 'manure_frozen'
+    | 'manure_runoff'
+    | 'crp_planting';
+  readonly fieldId?: string;
+  readonly herdId?: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly inspected: boolean;
+  readonly fineCents?: number;
+}
+
+export interface HarvestLogEntry {
+  readonly cropId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly bushels: number;
+  readonly acres: number;
 }
 
 export interface FarmState {
@@ -381,6 +434,8 @@ export interface FarmState {
   scheduled: ScheduledItemState[];
   workOrders: WorkOrderState[];
   memory?: MemoryState;
+  /** Season harvest records (for insurance indemnity and ARC/PLC verification). */
+  harvestLog?: readonly HarvestLogEntry[];
   m7?: M7IntegrationState;
   evidence?: EvidenceState;
 }

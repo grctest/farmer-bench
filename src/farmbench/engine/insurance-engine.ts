@@ -12,6 +12,11 @@ export interface InsurancePolicy {
   readonly salesClosingDay: number;
   readonly acreageReportDay: number;
   readonly premiumDueDay: number;
+  /** Insured crop; defaults to corn for legacy policies. */
+  readonly cropId?: string;
+  /** Year-end indemnity already paid on this policy (prevents double pay). */
+  readonly settledYear?: number;
+  readonly settledCents?: number;
 }
 
 /** Creates an insurance policy from the selected coverage and premium terms. */
@@ -25,6 +30,7 @@ export function createInsurancePolicy(input: {
   projectedPriceCents: number;
   subsidyPct: number;
   premiumRate: number;
+  cropId?: string;
 }): InsurancePolicy {
   const liability =
     input.aph *
@@ -45,6 +51,7 @@ export function createInsurancePolicy(input: {
     salesClosingDay: 15,
     acreageReportDay: 137,
     premiumDueDay: 200,
+    ...(input.cropId === undefined ? {} : { cropId: input.cropId }),
   };
 }
 

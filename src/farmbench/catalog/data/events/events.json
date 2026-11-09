@@ -8,10 +8,7 @@
       "annual_probability": 0.12,
       "duration_ticks": 28,
       "severity": "high",
-      "affected_systems": [
-        "agronomy",
-        "livestock"
-      ]
+      "affected_systems": ["agronomy", "livestock"]
     },
     {
       "id": "frost",
@@ -20,9 +17,7 @@
       "annual_probability": 0.18,
       "duration_ticks": 4,
       "severity": "medium",
-      "affected_systems": [
-        "agronomy"
-      ]
+      "affected_systems": ["agronomy"]
     },
     {
       "id": "breakdown",
@@ -31,10 +26,7 @@
       "annual_probability": 0.25,
       "duration_ticks": 1,
       "severity": "medium",
-      "affected_systems": [
-        "machinery",
-        "scheduler"
-      ]
+      "affected_systems": ["machinery", "scheduler"]
     },
     {
       "id": "price_spike",
@@ -43,9 +35,7 @@
       "annual_probability": 0.2,
       "duration_ticks": 1,
       "severity": "low",
-      "affected_systems": [
-        "markets"
-      ]
+      "affected_systems": ["markets"]
     },
     {
       "id": "hail",
@@ -54,9 +44,7 @@
       "annual_probability": 0.08,
       "duration_ticks": 2,
       "severity": "medium",
-      "affected_systems": [
-        "agronomy"
-      ]
+      "affected_systems": ["agronomy"]
     },
     {
       "id": "flood",
@@ -65,10 +53,7 @@
       "annual_probability": 0.05,
       "duration_ticks": 12,
       "severity": "high",
-      "affected_systems": [
-        "agronomy",
-        "scheduler"
-      ]
+      "affected_systems": ["agronomy", "scheduler"]
     },
     {
       "id": "fire",
@@ -77,10 +62,7 @@
       "annual_probability": 0.03,
       "duration_ticks": 1,
       "severity": "high",
-      "affected_systems": [
-        "structures",
-        "finance"
-      ]
+      "affected_systems": ["structures", "finance"]
     },
     {
       "id": "theft",
@@ -89,9 +71,7 @@
       "annual_probability": 0.05,
       "duration_ticks": 1,
       "severity": "low",
-      "affected_systems": [
-        "finance"
-      ]
+      "affected_systems": ["finance"]
     },
     {
       "id": "wildlife",
@@ -100,9 +80,7 @@
       "annual_probability": 0.12,
       "duration_ticks": 20,
       "severity": "low",
-      "affected_systems": [
-        "livestock"
-      ]
+      "affected_systems": ["livestock"]
     },
     {
       "id": "pest_outbreak",
@@ -111,9 +89,34 @@
       "annual_probability": 0.1,
       "duration_ticks": 40,
       "severity": "medium",
-      "affected_systems": [
-        "agronomy"
-      ]
+      "affected_systems": ["agronomy"]
+    },
+    {
+      "id": "fox_raid",
+      "name": "Fox raid on ranging poultry",
+      "trigger": "wildlife",
+      "annual_probability": 0.06,
+      "duration_ticks": 1,
+      "severity": "medium",
+      "affected_systems": ["livestock"]
+    },
+    {
+      "id": "livestock_disease",
+      "name": "Respiratory disease outbreak",
+      "trigger": "disease",
+      "annual_probability": 0.05,
+      "duration_ticks": 40,
+      "severity": "high",
+      "affected_systems": ["livestock"]
+    },
+    {
+      "id": "cooler_failure",
+      "name": "Bulk tank cooler failure",
+      "trigger": "machinery",
+      "annual_probability": 0.02,
+      "duration_ticks": 2,
+      "severity": "medium",
+      "affected_systems": ["livestock"]
     }
   ],
   "provenance": {

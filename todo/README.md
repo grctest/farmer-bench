@@ -135,6 +135,47 @@ inspected, but full test suites were not executed for this audit.
 > remain open, so no task meets **Complete**. Totals unchanged: **34 Complete,
 > 158 Partial, 4 Missing, 2 Blocked**. See `docs/implementation-holes-2.md`
 > for the next-round gaps found while verifying this pass.
+>
+> **Batch 20 (2026-11-09, Round-2 mechanics closure):** no status moves — the
+> Round-2 pass is committed (residue mass flow with baling/till/mulch/roll/weed
+> consequences, haul-to-elevator with slot bookings and ticket settlement, grade
+> at harvest with mycotoxin dockage, lime orderability, forward-buy delivery
+> days with seeded stock-out caps, per-crop varieties with trait-weighted yield/
+> stress plus a ranking tool, futures margin/settlement with Night liquidation,
+> HTA/basis/min-price contracts with `price_hta`, dairy lactation/SCC/mastitis/
+> TMR wiring with vet/pregnancy/assist actions, growth curves with weight-graded
+> processing payout, manure frozen-ground/rain refusals, land purchase with new
+> fields, CRP enroll/payment/planting-block, ARC/PLC election and deficiency
+> payment, six new events with fire/theft/wildlife/pest effects, loan
+> refinance, tax prepay/file, structure repair; registry 103 → 113 tools,
+> catalog 45 → 49 products, new `tests/unit/engine/round2-holes.test.ts` with
+> 13 passing tests, golden hashes regenerated). Narrowed gaps only:
+> M5-07/M5-08/M5-09, M6-03/M6-10, M7-02/M7-06/M7-07/M7-12/M7-14/M7-15/M7-16/
+> M7-24/M7-27, M8-01/M8-02/M8-05/M8-07/M8-08/M8-13. Full calibration, per-crop
+> curves, and external review remain open, so no task meets **Complete**.
+> Totals unchanged: **34 Complete, 158 Partial, 4 Missing, 2 Blocked**. See
+> `docs/implementation-holes-3.md` for the per-crop/per-animal good-vs-bad
+> audit (skill expression, ethics, and irreversibility gaps).
+
+> **Batch 21 (2026-11-09, Round-3 good-vs-bad closure):** no status moves — the
+> Round-3 pass adds fertilizer burn and pH memory (N acidification, `apply_lime`,
+> wet-field compaction, spray phytotoxicity, organic-matter gains), drought and
+> flowering-heat kill gates with recorded `deathCause` and scripted replanting,
+> allow-with-consequence spray label violations (over-rate/wind/bloom/PHI) and a
+> seeded Night inspection lottery, `scout_field` pest pressure with resistance,
+> flagged half-efficacy manure in winter/frozen/rain and CRP planting breaches,
+> poultry housing choice with fox raids/density disease, livestock disease and
+> dairy cooler failures, 2x/3x milking/missed milkings/dry-cow/severe-mastitis
+> mortality, crop-insurance indemnity with fraud checks, and income-tax audits.
+> Registry 113 → 115 tools (`apply_lime`, `scout_field`), new
+> `tests/unit/engine/round3-holes.test.ts` with 15 passing tests, tool references
+> regenerated, and the public engine exports split to keep the file-size gate
+> green. Narrowed gaps only: M5-08/M5-09/M5-12, M6-03, M7-14/M7-16, M8-04/
+> M8-07/M8-13. Calibration, erosion/slope, component pricing, ARC/PLC acreage
+> verification, and external review remain open, so no task meets **Complete**.
+> Totals unchanged: **34 Complete, 158 Partial, 4 Missing, 2 Blocked**. See
+> `docs/implementation-holes-3.md` for the proposal list and
+> `docs/implementation-holes-4-alignments.md` for the next-round ethics audit.
 
 ## Area reports
 

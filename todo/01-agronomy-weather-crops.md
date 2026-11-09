@@ -137,31 +137,34 @@ treatment wiring, specialty-crop chains, and source-backed rates are still missi
 - **Code:** bounded water, nitrogen, heat, frost, waterlogging and lodging helpers, plus live planting wiring (`crop-operations.ts`: `plantingFitness` from timing slopes with `corn_early` fallback, `seedQuality` from germination vs soil temperature; soil-class multiplier stays neutral pending calibration).
 - **Tests:** quality bounds and validator checks.
 - **Gap:** the active harvest path is now multi-channel (water, nutrient,
-  thermal, pest, physical, pollination); production population, seed/trait
-  choice beyond the single-SKU shop and germination, per-crop economics
-  integration, calibration and golden crops remain absent.
+  thermal, pest, physical, pollination); per-crop economics integration,
+  calibration and golden crops remain absent. Named varieties modulate GDD
+  target, yield, germination cold floor, and water/pest sensitivity weights.
 - **Audit:** **Partial**
 
 ### M5-08 — weeds, pests and disease
 - **Acceptance:** untreated versus treated scenarios produce expected loss bands.
 - **Ledger:** no ledger claim under M5-08; related rows describe only the neutral yield path.
-- **Code:** pest pressure/efficacy helpers plus a 21-day spray-history quality
-  term wired into the agronomy tick (unsprayed floor 0.55, sprayed 1.0).
-- **Tests:** accumulator math plus `holes-closure` spray end-to-end.
-- **Gap:** per-crop drivers, scouting noise, thresholds, resistance, seed-bank
-  dynamics, treatment economics and bee hazards are absent.
+- **Code:** pest pressure/efficacy helpers plus spray-history and mechanical-weed
+  quality terms wired into the agronomy tick (unsprayed floor 0.55, sprayed or
+  weeded 1.0, outbreak floor 0.3 with sprayed ceiling 0.85); `scout_field` exposes
+  seeded weed/insect/disease components with a provisional threshold, repeated
+  chemistry reduces spray reset (resistance), and drift-flagged sprays lose
+  deposit efficacy.
+- **Tests:** accumulator math plus `holes-closure` spray end-to-end,
+  `round2-holes` weed/contract paths and `round3-holes` scouting/resistance/
+  label-violation coverage.
+- **Gap:** per-crop drivers, scouting noise and full economic thresholds, seed-bank
+  dynamics, treatment economics and label buffer/inversion/rainfast enforcement
+  remain absent; over-rate damage is now priced but P/K burn is unwired.
 - **Audit:** **Partial**
 
 ### M5-09 — operation effects
 - **Acceptance:** each operation changes only its claimed state; harvest loss follows moisture and timing.
 - **Ledger:** historical combined rows claim **Partial**.
-- **Code:** planting, harvest, fertilization, spray (inventory-reserved, cert-gated),
-  irrigation (soil-water credit) and terminate/cover-termination work-order effects,
-  public field tools, `moistureCoupledHarvestLossPct` in the harvest path.
-- **Tests:** crop-operation, fertilizer/spray work-order and dispatcher creation tests; dispatcher harvest expectation reflects coupled loss (151.04 bu/ac at 24% moisture); `holes-closure` spray/irrigate/terminate coverage.
-- **Gap:** tillage, planting depth/date/population, spray timing/drift/wind and
-  operation consequences beyond the six effect kinds (till/weed/roll/mulch/bale/
-  haul complete with fuel/wear only) remain absent or neutral.
+- **Code:** planting (incl. named varieties with trait-weighted yield/stress), harvest (residue + provisional grade, PHI sample-grade dockage), fertilization (plus N acidification, over-rate burn), `apply_lime`, spray (inventory-reserved, cert-gated; over-rate phytotoxicity, wind/bloom violations, resistance counters), irrigation (soil-water credit), terminate/cover-termination, till (failed-stand clearing, residue incorporation, organic matter, compaction relief), mulch/roll (residue reduction), weed (pest relief via history), bale (residue → bedding inventory), and haul-to-elevator work-order effects with public field tools; `moistureCoupledHarvestLossPct` in the harvest path.
+- **Tests:** crop-operation, fertilizer/spray work-order and dispatcher creation tests; dispatcher harvest expectation reflects coupled loss (151.04 bu/ac at 24% moisture); `holes-closure` spray/irrigate/terminate plus `round2-holes` residue/bale/till/weed and `round3-holes` burn/drought-kill/lime/label coverage.
+- **Gap:** planting depth, full label enforcement (buffer/inversion/rainfast/plant-back/RUP), no-till vs tillage indistinguishability beyond residue, slope erosion, seedbed emergence effects, forage/hay chains remain absent.
 - **Audit:** **Partial**
 
 ### M5-10 — harvest, drydown and drying

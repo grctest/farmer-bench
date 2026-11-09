@@ -10,7 +10,12 @@ import { advanceFieldCrop } from './crop-operations.ts';
 import { isEventActive } from './events.ts';
 import { advancePestPressure, pestQuality } from './pests.ts';
 import { type CropStand, effectiveGddForDay, gddForDay } from './phenology.ts';
-import { isTrafficable, updateSoil, waterStress } from './soil.ts';
+import {
+  isTrafficable,
+  phQualityFactor,
+  updateSoil,
+  waterStress,
+} from './soil.ts';
 import type { TickSystem } from './tick.ts';
 import { tileReopensField } from './tile-drainage.ts';
 import { frostKillFactor } from './timing-curves.ts';
@@ -90,29 +95,49 @@ function weededRecently(
   );
 }
 
-/** Pest quality from seeded pressure, reduced to ~0.55 without spray, 1.0 within 21d of spray. */
-export function fieldPestQuality(
+/** True when a drift-flagged spray went on this field in the last 21 days. */
+function driftRecently(
+  violations:
+    | readonly {
+        readonly kind: string;
+        readonly fieldId?: string;
+        readonly yearIndex: number;
+        readonly day: number;
+      }[]
+    | undefined,
+  fieldId: string,
+  yearIndex: number,
+  day: number,
+): boolean {
+  if (violations === undefined) return false;
+  const now = yearIndex * 365 + day;
+  return violations.some(
+    (entry) =>
+      entry.kind === 'spray_drift' &&
+      entry.fieldId === fieldId &&
+      now - (entry.yearIndex * 365 + entry.day) <= 21,
+  );
+}
+
+/** Seeded per-day pest pressure components (weeds/insects/disease). */
+export function pestPressureComponents(
   seed: string,
   day: number,
   fieldId: string,
   cropId: string,
   daysPlanted: number,
-  recentlySprayed: boolean,
-  recentlyWeeded = false,
-  pestOutbreakActive = false,
-): number {
-  if (recentlySprayed || recentlyWeeded) {
-    // Mechanical control resets weed pressure like chemistry; under an active
-    // outbreak the ceiling drops (resistance/pressure narrative, provisional).
-    return pestOutbreakActive ? 0.85 : 1;
-  }
+): {
+  readonly weeds: number;
+  readonly insects: number;
+  readonly disease: number;
+} {
   // Seeded daily pressure: use a deterministic hash-free drift from day + field.
   let hash = 0;
   const key = `${seed}:${fieldId}:${cropId}`;
   for (let i = 0; i < key.length; i += 1) {
     hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
   }
-  const pressure = advancePestPressure(
+  return advancePestPressure(
     { weeds: 0.1, insects: 0.08, disease: 0.05 },
     {
       untreatedWeedGrowth: Math.min(
@@ -134,6 +159,42 @@ export function fieldPestQuality(
       insecticideEfficacy: 0,
       fungicideEfficacy: 0,
     },
+  );
+}
+
+/** Pest quality from seeded pressure, reduced to ~0.55 without spray, 1.0 within 21d of spray. */
+export function fieldPestQuality(
+  seed: string,
+  day: number,
+  fieldId: string,
+  cropId: string,
+  daysPlanted: number,
+  recentlySprayed: boolean,
+  recentlyWeeded = false,
+  pestOutbreakActive = false,
+  driftBlown = false,
+  sprayResistance = 0,
+): number {
+  if (recentlySprayed || recentlyWeeded) {
+    // Mechanical control resets weed pressure like chemistry; under an active
+    // outbreak the ceiling drops (resistance narrative; provisional).
+    // Drifted sprays lose part of the canopy deposit. Repeated chemistry
+    // selects for resistance, dragging the reset toward the untreated floor.
+    const floor = pestOutbreakActive ? 0.3 : 0.55;
+    const ceiling = pestOutbreakActive ? 0.85 : 1;
+    const efficacy = recentlySprayed
+      ? Math.max(0.5, 1 - Math.max(0, Math.min(0.5, sprayResistance)))
+      : 1;
+    const reset = floor + (ceiling - floor) * efficacy;
+    if (driftBlown) return Math.min(reset, pestOutbreakActive ? 0.6 : 0.9);
+    return reset;
+  }
+  const pressure = pestPressureComponents(
+    seed,
+    day,
+    fieldId,
+    cropId,
+    daysPlanted,
   );
   const floor = pestOutbreakActive ? 0.3 : 0.55;
   return Math.max(floor, pestQuality(pressure));
@@ -331,6 +392,24 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
           soil: cropNutrients.soil,
           trafficable,
           gddAccrued: field.gddAccrued + gdd,
+          // Freeze-thaw and biology slowly relieve compaction; spray damage
+          // fades as tissue grows out (both provisional).
+          ...(field.compaction === undefined
+            ? {}
+            : {
+                compaction:
+                  context.completedClock.phase === 'night'
+                    ? field.compaction * 0.999
+                    : field.compaction,
+              }),
+          ...(field.sprayDamage === undefined
+            ? {}
+            : {
+                sprayDamage:
+                  context.completedClock.phase === 'night'
+                    ? field.sprayDamage * 0.9
+                    : field.sprayDamage,
+              }),
         };
         // Four previously-neutral stress channels, now wired.
         const heatThreshold = field.cropStand?.upperTempC ?? 32;
@@ -366,19 +445,32 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
                   'pest_outbreak',
                   context.completedClock.ticks,
                 ),
+                driftRecently(
+                  state.m7?.compliance?.violations,
+                  field.id,
+                  context.completedClock.yearIndex,
+                  context.completedClock.day,
+                ),
+                Math.min(0.5, (field.sprayApplications ?? 0) * 0.05),
               );
         const physicalQuality =
-          field.cropStand === undefined
+          (field.cropStand === undefined
             ? 1
             : waterloggingStressFactor(
                 Math.max(0, Math.min(1, cropNutrients.soil.saturation)),
               ) *
-              (hailActive ? 0.5 : 1) *
-              (floodActive ? 0.7 : 1);
+              (1 - 0.2 * Math.max(0, Math.min(1, field.compaction ?? 0))) *
+              (1 - Math.max(0, Math.min(0.5, field.sprayDamage ?? 0)))) *
+          (hailActive ? 0.5 : 1) *
+          (floodActive ? 0.7 : 1);
         // Kill gates: frost-kill at emergence/vegetative, drown-out when
-        // saturated, winter-kill for wheat in hard frost. Dead stands keep
+        // saturated, winter-kill for wheat in hard frost, drought-kill of
+        // seedlings after a dry establishment, and heat-kill of flowering
+        // stands past the crop's upper threshold. Dead stands keep
         // their history for audit but stop accruing and value ~0.
         let failedStand = false;
+        let killCause: 'frost' | 'drown' | 'hail' | 'drought' | 'heat' | null =
+          null;
         if (
           field.cropStand !== undefined &&
           field.cropStand.stage !== 'mature' &&
@@ -392,12 +484,14 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
           );
           if (killFactor <= 0) {
             failedStand = true;
+            killCause = 'frost';
           } else if (
             (cropNutrients.soil.saturation >= 0.99 || floodActive) &&
             (field.cropStand.stage === 'emergence' ||
               field.cropStand.stage === 'vegetative')
           ) {
             failedStand = true;
+            killCause = 'drown';
           } else if (
             hailActive &&
             (field.cropStand.stage === 'emergence' ||
@@ -405,6 +499,42 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
           ) {
             // Hail shreds young tissue; older stands take quality damage only.
             failedStand = true;
+            killCause = 'hail';
+          } else if (
+            field.cropStand.stage === 'emergence' &&
+            context.completedClock.day -
+              field.cropStand.plantingDay +
+              (context.completedClock.yearIndex -
+                field.cropStand.plantingYear) *
+                365 >=
+              14 &&
+            isEventActive(
+              state.events,
+              'drought',
+              context.completedClock.ticks,
+            ) &&
+            field.cropStand.qualityHistory.length >= 5 &&
+            field.cropStand.qualityHistory
+              .slice(-5)
+              .every(
+                (record) =>
+                  record.waterQuality !== undefined &&
+                  record.waterQuality < 0.15,
+              )
+          ) {
+            // Seedlings that never establish through a true drought die; replant.
+            // Requires an active drought event plus five consecutive near-zero
+            // water-quality days, so ordinary dry spells only cut yield.
+            failedStand = true;
+            killCause = 'drought';
+          } else if (
+            field.cropStand.stage === 'flowering' &&
+            localWeather.tMaxC >= (field.cropStand.upperTempC ?? 32) + 6 &&
+            (field.cropStand.qualityHistory.at(-1)?.thermalQuality ?? 1) < 0.9
+          ) {
+            // Consecutive extreme heat at anthesis blasts pollination.
+            failedStand = true;
+            killCause = 'heat';
           }
         }
         if (failedStand && updated.cropStand !== undefined) {
@@ -414,6 +544,7 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
               ...updated.cropStand,
               stage: 'failed' as const,
               dailyQuality: 0,
+              ...(killCause === null ? {} : { deathCause: killCause }),
               cumulativeQuality: Math.min(
                 updated.cropStand.cumulativeQuality,
                 0.02,
@@ -428,7 +559,9 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
           gdd: cropGdd,
           waterQuality:
             (1 - waterStress(cropNutrients.soil)) * (floodActive ? 0.5 : 1),
-          nutrientQuality: cropNutrients.nutrientQuality,
+          nutrientQuality:
+            cropNutrients.nutrientQuality *
+            phQualityFactor(cropNutrients.soil.ph),
           thermalQuality,
           pestQuality: pestQ,
           physicalQuality,

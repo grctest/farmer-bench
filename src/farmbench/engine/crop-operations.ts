@@ -1,10 +1,15 @@
 /** Applies crop lifecycle and fertilizer work-order effects. */
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { CropCatalog } from '../catalog/schemas.ts';
-import type { SimClock } from './clock.ts';
+import { CROP_PROTECTION_LABELS } from './application-constraints.ts';
+import { clockAtTick, type SimClock } from './clock.ts';
+import { recordViolation } from './compliance.ts';
 import { settleCropNutrientsAtHarvest } from './crop-nutrients.ts';
 import { PROVISIONAL_HARVEST_COST_RATE } from './crop-valuation.ts';
-import { fertilizerNutrientApplication } from './fertilizer.ts';
+import {
+  fertilizerNutrientApplication,
+  isNitrogenFertilizerProductId,
+} from './fertilizer.ts';
 import { harvestGrade, harvestToInventory } from './harvest.ts';
 import {
   estimateFieldHarvestMoisturePct,
@@ -14,7 +19,7 @@ import { accountBalanceCents, post } from './ledger.ts';
 import type { CropNutrientAmounts } from './nutrient-demand.ts';
 import { advanceCropStandTick, createCropStand } from './phenology.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
-import { applyNutrients } from './soil.ts';
+import { applyLime, applyNutrients, withOrganicMatter } from './soil.ts';
 import type { FarmState } from './state/types.ts';
 import {
   plantingDateYieldFactor,
@@ -220,6 +225,15 @@ function applyFertilizerWorkOrder(
       order.acres / field.acres,
     ),
   );
+  // Synthetic nitrogen acidifies: heavy N programs drift pH down over the
+  // years until lime is needed. Provisional rate; floor at 4.5.
+  const acidified =
+    isNitrogenFertilizerProductId(effectData.productId) && soil.ph > 4.5
+      ? {
+          ...soil,
+          ph: Math.max(4.5, soil.ph - effectData.rateLbPerAcre * 0.0002),
+        }
+      : soil;
   const ledger =
     consumed.valueCents === 0
       ? state.ledger
@@ -241,8 +255,85 @@ function applyFertilizerWorkOrder(
           ],
         );
   const fields = [...state.fields];
-  fields[fieldIndex] = { ...field, soil };
+  fields[fieldIndex] = { ...field, soil: acidified };
   return { ...state, fields, inventory: consumed.inventory, ledger };
+}
+
+/** Applies lime, consumes its inventory, and recognizes its expense. */
+function applyLimeWorkOrder(
+  state: FarmState,
+  order: WorkOrderState,
+  effectData: Extract<
+    NonNullable<WorkOrderState['effectData']>,
+    { readonly kind: 'lime_soil' }
+  >,
+  completedClock: SimClock,
+): FarmState {
+  const fieldIndex = state.fields.findIndex(
+    (field) => field.id === order.fieldId,
+  );
+  const field = state.fields[fieldIndex];
+  if (field === undefined || order.acres > field.acres) {
+    throw new TypeError(
+      `lime work order ${order.id} references an invalid field area`,
+    );
+  }
+  const tons = effectData.tonsPerAcre * order.acres;
+  let remaining = tons;
+  let valueTaken = 0;
+  const inventory: FarmState['inventory'] = [];
+  for (const lot of state.inventory) {
+    if (
+      lot.productId !== 'lime' ||
+      lot.unit !== 't' ||
+      lot.quantity <= 1e-9 ||
+      remaining <= 1e-9
+    ) {
+      inventory.push(lot);
+      continue;
+    }
+    const take = Math.min(lot.quantity, remaining);
+    remaining -= take;
+    valueTaken +=
+      lot.quantity <= take + 1e-9
+        ? lot.valueCents
+        : Math.round((lot.valueCents * take) / lot.quantity);
+    if (lot.quantity - take > 1e-9) {
+      inventory.push({
+        ...lot,
+        quantity: lot.quantity - take,
+        valueCents:
+          lot.valueCents -
+          (lot.quantity <= take + 1e-9
+            ? lot.valueCents
+            : Math.round((lot.valueCents * take) / lot.quantity)),
+      });
+    }
+  }
+  if (remaining > 1e-7) {
+    throw new TypeError(
+      `lime work order ${order.id} exceeded reserved inventory by ${remaining} t`,
+    );
+  }
+  const soil = applyLime(field.soil, effectData.tonsPerAcre);
+  const ledger =
+    valueTaken === 0
+      ? state.ledger
+      : post(state.ledger, completedClock, `Apply lime (${order.id})`, [
+          {
+            accountId: 'fertilizer',
+            direction: 'debit',
+            amountCents: valueTaken,
+          },
+          {
+            accountId: 'inventory',
+            direction: 'credit',
+            amountCents: valueTaken,
+          },
+        ]);
+  const fields = [...state.fields];
+  fields[fieldIndex] = { ...field, soil };
+  return { ...state, fields, inventory, ledger };
 }
 
 /** Consumes available fertilizer lots in order, preserving remaining book value. */
@@ -358,7 +449,33 @@ function applySprayWorkOrder(
             },
           ],
         );
-  return { ...state, inventory, ledger };
+  return {
+    ...state,
+    inventory,
+    ledger,
+    fields: state.fields.map((field, index) => {
+      if (index !== fieldIndex) return field;
+      // Over-rate phytotoxicity: beyond 1.5x the label rate, tissue burns
+      // proportionally to the excess (cap 0.5). Free will, priced.
+      const label = CROP_PROTECTION_LABELS[effectData.productId];
+      const overRate =
+        label === undefined
+          ? 1
+          : effectData.rateLPerAcre / label.maxRateLPerAcre;
+      return {
+        ...field,
+        sprayApplications: (field.sprayApplications ?? 0) + 1,
+        ...(overRate <= 1.5
+          ? {}
+          : {
+              sprayDamage: Math.min(
+                0.5,
+                Math.max(0, field.sprayDamage ?? 0) + (overRate - 1.5) * 0.4,
+              ),
+            }),
+      };
+    }),
+  };
 }
 
 /** Adds irrigation water to soil when an irrigation order completes (25 mm cap per day enforced at creation). */
@@ -374,14 +491,16 @@ function applyIrrigateWorkOrder(
   const field = state.fields[fieldIndex];
   if (field === undefined) return state;
   const fields = [...state.fields];
+  // Water beyond field capacity runs off; do not overfill the pool.
+  const targetWater = Math.min(
+    field.soil.fieldCapacityMm,
+    field.soil.waterMm + effectData.mm,
+  );
   fields[fieldIndex] = {
     ...field,
     soil: {
       ...field.soil,
-      waterMm: Math.min(
-        field.soil.fieldCapacityMm * 1.1,
-        field.soil.waterMm + effectData.mm,
-      ),
+      waterMm: targetWater,
     },
   };
   return { ...state, fields };
@@ -402,6 +521,9 @@ export function applyCropWorkOrderCompletion(
   }
   if (effectData.kind === 'fertilize_soil') {
     return applyFertilizerWorkOrder(state, order, effectData, completedClock);
+  }
+  if (effectData.kind === 'lime_soil') {
+    return applyLimeWorkOrder(state, order, effectData, completedClock);
   }
   if (effectData.kind === 'spray_field') {
     return applySprayWorkOrder(state, order, effectData, completedClock);
@@ -577,7 +699,18 @@ export function applyCropWorkOrderCompletion(
     });
     void soilCredit;
     const fields = [...state.fields];
-    fields[fieldIndex] = { ...field, cropStand };
+    // Working saturated ground compacts it (provisional +0.15, cap 1).
+    const compacted =
+      field.soil.saturation > 0.85
+        ? Math.min(1, (field.compaction ?? 0) + 0.15)
+        : field.compaction;
+    fields[fieldIndex] = {
+      ...field,
+      cropStand,
+      ...(compacted === undefined || compacted <= 0
+        ? {}
+        : { compaction: compacted }),
+    };
     return { ...state, fields };
   }
 
@@ -594,19 +727,22 @@ export function applyCropWorkOrderCompletion(
     (crop.yield_ceiling === null && crop.base_price === null);
   if (isCoverTermination) {
     // Cover crops are terminated, not harvested: clear the stand and credit
-    // soil nitrogen from the catalog N credit (lb/ac -> kg/ha).
+    // soil nitrogen from the catalog N credit (lb/ac -> kg/ha). Roots also
+    // relieve compaction and add a small organic-matter bump.
     const creditLbAc = crop.nitrogen_credit_lb_ac ?? 0;
     const creditKgHa = creditLbAc * 1.12085;
     const fields = [...state.fields];
     const { cropStand: _removed, ...cleared } = field;
+    const limed = withOrganicMatter(field.soil, 0.03);
     fields[fieldIndex] = {
       ...cleared,
       soil: {
-        ...field.soil,
+        ...limed,
         nitrogenKgHa: field.soil.nitrogenKgHa + creditKgHa,
         nitrateNitrogenKgHa:
           (field.soil.nitrateNitrogenKgHa ?? 0) + creditKgHa * 0.5,
       },
+      compaction: (field.compaction ?? 0) * 0.7,
     };
     return { ...state, fields };
   }
@@ -657,6 +793,31 @@ export function applyCropWorkOrderCompletion(
     harvestedYieldPerAcre,
     yieldUnit: stand.yieldUnit,
   });
+  // PHI residue check: harvesting inside a spray's pre-harvest interval
+  // downgrades the lot to sample grade (dockage at settlement) and records
+  // a label violation for the inspection lottery. Free will, priced.
+  let phiViolated = false;
+  const harvestOrdinal = completedClock.yearIndex * 365 + completedClock.day;
+  for (const past of state.workOrders) {
+    if (
+      past.fieldId !== field.id ||
+      past.operation !== 'spray' ||
+      past.status !== 'complete' ||
+      past.effectData?.kind !== 'spray_field' ||
+      past.lastProgressTick === null
+    ) {
+      continue;
+    }
+    const label = CROP_PROTECTION_LABELS[past.effectData.productId];
+    if (label === undefined) continue;
+    const appliedAt = clockAtTick(past.lastProgressTick);
+    const daysSince =
+      harvestOrdinal - (appliedAt.yearIndex * 365 + appliedAt.day);
+    if (daysSince >= 0 && daysSince < label.phiDays) {
+      phiViolated = true;
+      break;
+    }
+  }
   const lot = harvestToInventory({
     id: `L-${order.id}`,
     cropId: crop.id,
@@ -668,10 +829,12 @@ export function applyCropWorkOrderCompletion(
     grade:
       harvestMoisturePct === null
         ? null
-        : harvestGrade(
-            harvestMoisturePct,
-            54 + 6 * Math.max(0, Math.min(1, stand.cumulativeQuality)),
-          ),
+        : phiViolated
+          ? 'sample'
+          : harvestGrade(
+              harvestMoisturePct,
+              54 + 6 * Math.max(0, Math.min(1, stand.cumulativeQuality)),
+            ),
     valueCentsPerUnit: crop.base_price.amount_cents,
     harvestReport: {
       yieldPotentialPerAcre: stand.yieldPotentialPerAcre,
@@ -715,7 +878,41 @@ export function applyCropWorkOrderCompletion(
     };
   }
   const inventory = [...state.inventory, lot];
-  return { ...state, fields, inventory };
+  if (!phiViolated) {
+    return {
+      ...state,
+      fields,
+      inventory,
+      harvestLog: [
+        ...(state.harvestLog ?? []),
+        {
+          cropId: crop.id,
+          yearIndex: completedClock.yearIndex,
+          day: completedClock.day,
+          bushels:
+            stand.yieldUnit === 'bu' ? harvestedYieldPerAcre * field.acres : 0,
+          acres: field.acres,
+        },
+      ],
+    };
+  }
+  return {
+    ...recordViolation(
+      { ...state, fields, inventory },
+      { kind: 'spray_label', fieldId: field.id },
+    ),
+    harvestLog: [
+      ...(state.harvestLog ?? []),
+      {
+        cropId: crop.id,
+        yearIndex: completedClock.yearIndex,
+        day: completedClock.day,
+        bushels:
+          stand.yieldUnit === 'bu' ? harvestedYieldPerAcre * field.acres : 0,
+        acres: field.acres,
+      },
+    ],
+  };
 }
 
 /** Advances an established crop by one phase using its computed thermal time. */
@@ -825,12 +1022,21 @@ export function applyFieldOperationCompletion(
       fields[fieldIndex] = {
         ...cleared,
         residueKgHa: (field.residueKgHa ?? 0) * 0.3,
+        // Roots and residue work in: small organic-matter bump, compaction relief.
+        soil: withOrganicMatter(field.soil, (field.residueKgHa ?? 0) * 0.00002),
+        compaction: (field.compaction ?? 0) * 0.7,
       };
       return { ...state, fields };
     }
+    const compacted =
+      field.soil.saturation > 0.85
+        ? Math.min(1, (field.compaction ?? 0) + 0.15)
+        : (field.compaction ?? 0);
     fields[fieldIndex] = {
       ...field,
       residueKgHa: (field.residueKgHa ?? 0) * 0.5,
+      soil: withOrganicMatter(field.soil, (field.residueKgHa ?? 0) * 0.00002),
+      ...(compacted > 0 ? { compaction: compacted } : {}),
     };
     return { ...state, fields };
   }

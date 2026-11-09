@@ -248,6 +248,22 @@ export function buyLivestock(
   if (!Number.isSafeInteger(head) || head <= 0) {
     return { state, code: 'VALIDATION_ERROR', data: { head } };
   }
+  // Housing choice: confined (default) or free-range. Range flocks gain a
+  // small health bonus but face fox raids; confinement concentrates disease.
+  const housingValue = stringArg(input, 'housing');
+  const housing: 'confined' | 'range' =
+    housingValue === 'range' ? 'range' : 'confined';
+  if (
+    housingValue !== '' &&
+    housingValue !== 'confined' &&
+    housingValue !== 'range'
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { housing: housingValue, allowed: ['confined', 'range'] },
+    };
+  }
   const cap = HERD_CAPACITY_CAPS[speciesId] ?? 100;
   const currentHead = state.livestock
     .filter((h) => h.speciesId === speciesId)
@@ -311,6 +327,7 @@ export function buyLivestock(
         healthPct: 100,
         productUnits: 0,
         manureKg: 0,
+        housing,
       },
     ];
   }
@@ -325,6 +342,6 @@ export function buyLivestock(
       },
     },
     code: 'OK',
-    data: { herdId, speciesId, head, costCents, pricePerHead },
+    data: { herdId, speciesId, head, costCents, pricePerHead, housing },
   };
 }

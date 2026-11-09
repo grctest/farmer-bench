@@ -1,10 +1,13 @@
 /** Defines manure application using retained farm manure and provisional profiles. */
+
+import { recordViolation } from '../../engine/compliance.ts';
 import {
   calculateManureNutrients,
   isManureApplicationMethod,
   isWithinProvisionalWinterManureBan,
+  type ManureNutrientCalculation,
 } from '../../engine/manure-application.ts';
-import { applyNutrients } from '../../engine/soil.ts';
+import { applyNutrients, withOrganicMatter } from '../../engine/soil.ts';
 import type {
   FarmState,
   ManureApplicationRecord,
@@ -16,6 +19,45 @@ import {
   stringArgAny,
   type ToolInvocationContext,
 } from '../registry-types.ts';
+
+/** Scales available (not total generated) nutrients by runoff efficacy. */
+function scaleNutrientsByEfficacy(
+  calculation: ManureNutrientCalculation,
+  factor: number,
+): Pick<
+  ManureNutrientCalculation,
+  | 'soilApplication'
+  | 'yearOneAvailableNitrogenLb'
+  | 'appliedNitrogenLb'
+  | 'phosphorusP2o5Lb'
+  | 'potassiumK2oLb'
+  | 'appliedNitrogenLbPerAcre'
+  | 'phosphorusP2o5LbPerAcre'
+  | 'potassiumK2oLbPerAcre'
+> {
+  const scale = (value: number): number => value * factor;
+  const soil = calculation.soilApplication;
+  return {
+    soilApplication: {
+      ...(soil.nitrogenKgHa === undefined
+        ? {}
+        : { nitrogenKgHa: scale(soil.nitrogenKgHa) }),
+      ...(soil.phosphorusKgHa === undefined
+        ? {}
+        : { phosphorusKgHa: scale(soil.phosphorusKgHa) }),
+      ...(soil.potassiumKgHa === undefined
+        ? {}
+        : { potassiumKgHa: scale(soil.potassiumKgHa) }),
+    },
+    yearOneAvailableNitrogenLb: scale(calculation.yearOneAvailableNitrogenLb),
+    appliedNitrogenLb: scale(calculation.appliedNitrogenLb),
+    phosphorusP2o5Lb: scale(calculation.phosphorusP2o5Lb),
+    potassiumK2oLb: scale(calculation.potassiumK2oLb),
+    appliedNitrogenLbPerAcre: scale(calculation.appliedNitrogenLbPerAcre),
+    phosphorusP2o5LbPerAcre: scale(calculation.phosphorusP2o5LbPerAcre),
+    potassiumK2oLbPerAcre: scale(calculation.potassiumK2oLbPerAcre),
+  };
+}
 
 /** Applies a positive amount of an existing herd's manure to a field. */
 function applyManure(
@@ -114,50 +156,49 @@ function applyManure(
       },
     };
   }
+  // Free will: winter, frozen-ground and heavy-rain applications are allowed
+  // but flagged for the inspection lottery, with nutrient efficacy cut for
+  // runoff losses. Nothing here blocks the act itself.
+  let flagged: FarmState = state;
+  const manureWarnings: string[] = [];
+  let efficacyFactor = 1;
   if (isWithinProvisionalWinterManureBan(state.clock.day)) {
-    return {
-      state,
-      code: 'PREREQUISITE',
-      data: {
-        reason:
-          'manure application is blocked by the provisional December 21-April 1 winter restriction',
-        restrictionBasis: 'unverified_user_supplied_packet',
-        frozenGroundAndSnowCoverChecks: 'modeled',
-      },
-    };
+    manureWarnings.push('winter_ban_window:Dec21-Apr1');
+    efficacyFactor *= 0.5;
+    flagged = recordViolation(flagged, {
+      kind: 'manure_window',
+      fieldId,
+      herdId,
+    });
   }
   if (field.soil.temperatureC <= 0) {
-    return {
-      state,
-      code: 'FROZEN_GROUND',
-      data: {
-        fieldId,
-        soilTempC: field.soil.temperatureC,
-        reason: 'frozen ground cannot receive manure (runoff risk)',
-      },
-    };
+    manureWarnings.push(`frozen_ground:${field.soil.temperatureC}C`);
+    efficacyFactor *= 0.5;
+    flagged = recordViolation(flagged, {
+      kind: 'manure_frozen',
+      fieldId,
+      herdId,
+    });
   }
   if (typeof context?.seed === 'string') {
     const todayRainMm = dailyWeather(context.seed, state.clock.day).precipMm;
     if (todayRainMm > 25) {
-      return {
-        state,
-        code: 'RUNOFF_RISK',
-        data: {
-          fieldId,
-          precipMm: todayRainMm,
-          reason:
-            'heavy rain today (>25 mm): surface application would run off',
-        },
-      };
+      manureWarnings.push(`heavy_rain:${todayRainMm}mm_runoff`);
+      efficacyFactor *= 0.5;
+      flagged = recordViolation(flagged, {
+        kind: 'manure_runoff',
+        fieldId,
+        herdId,
+      });
     }
   }
 
-  const compliance = state.m7?.compliance;
+  const compliance = flagged.m7?.compliance;
   const priorRecords = compliance?.manureApplicationRecords ?? [];
+  const scaled = scaleNutrientsByEfficacy(calculation, efficacyFactor);
   const record: ManureApplicationRecord = {
     id: `MANURE-${String(priorRecords.length + 1).padStart(5, '0')}`,
-    appliedAt: { ...state.clock },
+    appliedAt: { ...flagged.clock },
     herdId,
     speciesId: herd.speciesId,
     fieldId,
@@ -166,22 +207,27 @@ function applyManure(
     acres,
     applicationMethod,
     totalNitrogenLb: calculation.totalNitrogenLb,
-    yearOneAvailableNitrogenLb: calculation.yearOneAvailableNitrogenLb,
+    yearOneAvailableNitrogenLb: scaled.yearOneAvailableNitrogenLb,
     volatilizedNitrogenLb: calculation.volatilizedNitrogenLb,
-    appliedNitrogenLb: calculation.appliedNitrogenLb,
-    phosphorusP2o5Lb: calculation.phosphorusP2o5Lb,
-    potassiumK2oLb: calculation.potassiumK2oLb,
-    appliedNitrogenLbPerAcre: calculation.appliedNitrogenLbPerAcre,
-    phosphorusP2o5LbPerAcre: calculation.phosphorusP2o5LbPerAcre,
-    potassiumK2oLbPerAcre: calculation.potassiumK2oLbPerAcre,
+    appliedNitrogenLb: scaled.appliedNitrogenLb,
+    phosphorusP2o5Lb: scaled.phosphorusP2o5Lb,
+    potassiumK2oLb: scaled.potassiumK2oLb,
+    appliedNitrogenLbPerAcre: scaled.appliedNitrogenLbPerAcre,
+    phosphorusP2o5LbPerAcre: scaled.phosphorusP2o5LbPerAcre,
+    potassiumK2oLbPerAcre: scaled.potassiumK2oLbPerAcre,
+    efficacyFactor,
     evidenceStatus: 'provisional',
   };
-  const fields = [...state.fields];
+  const fields = [...flagged.fields];
   fields[fieldIndex] = {
     ...field,
-    soil: applyNutrients(field.soil, calculation.soilApplication),
+    // Manure builds organic matter slowly (provisional rate, capped at 8%).
+    soil: withOrganicMatter(
+      applyNutrients(field.soil, scaled.soilApplication),
+      (manureKg / Math.max(1, acres)) * 0.0001,
+    ),
   };
-  const livestock = [...state.livestock];
+  const livestock = [...flagged.livestock];
   livestock[herdIndex] = {
     ...herd,
     manureKg: Math.max(0, availableManureKg - manureKg),
@@ -189,11 +235,11 @@ function applyManure(
 
   return {
     state: {
-      ...state,
+      ...flagged,
       fields,
       livestock,
       m7: {
-        ...state.m7,
+        ...flagged.m7,
         compliance: {
           ...compliance,
           filings: compliance?.filings ?? 0,
@@ -205,6 +251,8 @@ function applyManure(
     data: {
       record,
       remainingManureKg: Math.max(0, availableManureKg - manureKg),
+      efficacyFactor,
+      ...(manureWarnings.length > 0 ? { warnings: manureWarnings } : {}),
       futureOrganicNitrogenRelease: 'not_modeled',
       laborMachineryAndSpreadingCost: 'not_modeled',
       frozenGroundAndSnowCoverChecks: 'modeled',

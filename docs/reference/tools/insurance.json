@@ -1,13 +1,13 @@
 [
   {
     "name": "enroll_insurance",
-    "description": "Enroll an insurance policy.",
+    "description": "Enroll crop insurance: coverage is honored against harvested bushels at year end (indemnity on shortfall vs APH × coverage); insured acres beyond planted acres trigger a fraud finding at settlement. Optional crop (default corn).",
     "domain": "insurance",
     "action": "enroll",
     "phase": "M/A/E",
     "inputSchema": {
       "title": "enroll_insuranceInput",
-      "description": "Enroll an insurance policy.",
+      "description": "Enroll crop insurance: coverage is honored against harvested bushels at year end (indemnity on shortfall vs APH × coverage); insured acres beyond planted acres trigger a fraud finding at settlement. Optional crop (default corn).",
       "type": "object",
       "additionalProperties": true
     },

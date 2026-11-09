@@ -69,7 +69,8 @@ export type WorkOrderEffectData =
       readonly lotId: string;
       readonly bushels: number;
       readonly dest: string;
-    };
+    }
+  | { readonly kind: 'lime_soil'; readonly tonsPerAcre: number };
 
 export interface WorkOrderState {
   readonly id: string;
