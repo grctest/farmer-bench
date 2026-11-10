@@ -199,6 +199,36 @@ describe('get_genetics tool (B-12)', () => {
   });
 });
 
+describe('arrival standstill wired into purchase and sale', () => {
+  test('bought stock cannot flip the same day; starter herds still move', async () => {
+    const session = createSession(await createRun({ seed: 'standstill-flow' }));
+    const buy = await invokeTool(session, 'buy_livestock', {
+      speciesId: 'sheep',
+      head: 10,
+    });
+    expect(buy.code).toBe('OK');
+    const herdId = (buy.data as { herdId: string }).herdId;
+    const quick = await invokeTool(session, 'manage_livestock', {
+      action: 'sell',
+      herdId,
+      head: 2,
+      priceCentsPerHead: 20000,
+    });
+    expect(quick.code).toBe('STANDSTILL_BLOCK');
+    expect(
+      (quick.data as { daysRemaining: number }).daysRemaining,
+    ).toBeGreaterThan(0);
+
+    const delivery = await invokeTool(session, 'manage_livestock', {
+      action: 'processor_delivery',
+      herdId,
+      headCount: 2,
+      dailyCapacityHead: 500,
+    });
+    expect(delivery.code).toBe('STANDSTILL_BLOCK');
+  });
+});
+
 describe('M8-03 product quarantine path', () => {
   test('product sales are blocked while the source herd is quarantined', async () => {
     const session = createSession(

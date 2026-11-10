@@ -74,6 +74,14 @@ export function runScheduler(
   }[] = [];
   const completedMachineIds: string[] = [];
   const nonActiveOrders = orders.filter((order) => order.status !== 'active');
+  // Reserve note (10 §B10.2): the overhead reserve is enforced once at booking
+  // time in activate_work_order, which holds a crew slot back so booking at
+  // 100% of nominal queues instead of silently succeeding. This auto-dispatch
+  // path deliberately does not re-apply it: it only advances already-bound
+  // active orders and promotes queued orders into physically free crew/machine
+  // slots. Queued orders exist precisely because activation held them back,
+  // and promotion happens as slots free — re-holding a slot here would strand
+  // capacity without adding discipline.
   let availableSlots = Math.max(
     0,
     Math.min(

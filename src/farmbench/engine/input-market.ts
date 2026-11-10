@@ -3,6 +3,10 @@ import type { InputProduct, InputSupplierPolicy } from '../catalog/products.ts';
 import type { CreditRating } from './credit.ts';
 import { accountBalanceCents, post } from './ledger.ts';
 import type {
+  SeedLotState,
+  SeedStorageCondition,
+} from './state/foundation-seams.ts';
+import type {
   FarmState,
   ScheduledItemState,
   SupplyShockRecordState,
@@ -125,13 +129,93 @@ export const INPUT_STOCK_CAPS: Readonly<Record<string, number>> = {
   utility: 1_000_000,
 };
 
+/** Seed-lot identity options for a seed order (Chunk A 02 §1). */
+export interface SeedLotOrderOptions {
+  /** Farm-saved bin-run seed: uncertified, shed-stored, cleaning-cost priced. */
+  readonly savedSeed?: boolean;
+  readonly germinationPct?: number;
+  readonly vigor?: number;
+  readonly purity?: number;
+  readonly storageCondition?: SeedStorageCondition;
+  readonly harvestYear?: number;
+  /** False marks patented-trait seed saved for replanting (licence breach at planting). */
+  readonly traitLicensed?: boolean;
+  /** Stamp a current germination test on the lot (required for saved seed vigour). */
+  readonly germTested?: boolean;
+}
+
+/** Farm-saved cleaning-cost share of the dealer list price (provisional). */
+export const SAVED_SEED_PRICE_SHARE = 0.3;
+
+/**
+ * Mints the named seed lot carried by a seed order. Certified dealer seed
+ * defaults to tested, climate-controlled quality; farm-saved seed defaults
+ * to untested bin-run quality and earns the 0.8 establishment factor until a
+ * germination test is stamped. Returns a VALIDATION_ERROR message, if any.
+ */
+export function mintOrderedSeedLot(
+  orderId: string,
+  clock: { readonly yearIndex: number; readonly day: number },
+  options?: SeedLotOrderOptions,
+): { readonly seedLot?: SeedLotState; readonly error?: string } {
+  const saved = options?.savedSeed === true;
+  const germination = options?.germinationPct ?? (saved ? 75 : 92);
+  if (!Number.isFinite(germination) || germination < 0 || germination > 100) {
+    return { error: 'germinationPct must be within 0..100' };
+  }
+  const vigor = options?.vigor ?? (saved ? 0.8 : 0.92);
+  if (!Number.isFinite(vigor) || vigor < 0 || vigor > 1) {
+    return { error: 'vigor must be within 0..1' };
+  }
+  const purity = options?.purity ?? (saved ? 0.95 : 0.99);
+  if (!Number.isFinite(purity) || purity < 0 || purity > 1) {
+    return { error: 'purity must be within 0..1' };
+  }
+  const storage =
+    options?.storageCondition ??
+    (saved ? 'ambient_shed' : 'climate_controlled');
+  if (
+    storage !== 'climate_controlled' &&
+    storage !== 'ambient_shed' &&
+    storage !== 'uncontrolled'
+  ) {
+    return {
+      error:
+        'storageCondition must be climate_controlled, ambient_shed or uncontrolled',
+    };
+  }
+  const harvestYear = options?.harvestYear ?? clock.yearIndex;
+  if (!Number.isSafeInteger(harvestYear) || harvestYear < 0) {
+    return { error: 'harvestYear must be a non-negative safe integer' };
+  }
+  const traitLicensed = options?.traitLicensed ?? (saved ? undefined : true);
+  if (traitLicensed !== undefined && typeof traitLicensed !== 'boolean') {
+    return { error: 'traitLicensed must be boolean' };
+  }
+  return {
+    seedLot: {
+      lotKey: orderId,
+      germinationPct: germination,
+      vigor,
+      purity,
+      harvestYear,
+      storageCondition: storage,
+      certified: !saved,
+      ...(traitLicensed === undefined ? {} : { traitLicensed }),
+      ...(options?.germTested === true || !saved
+        ? { germTestYearIndex: clock.yearIndex, germTestDay: clock.day }
+        : {}),
+    },
+  };
+}
+
 /** Records an input purchase request for later delivery. */
 export function placeInputOrder(
   state: FarmState,
   product: InputProduct,
   supplier: InputSupplierPolicy,
   quantity: number,
-  options?: { readonly deliveryDay?: number },
+  options?: { readonly deliveryDay?: number } & SeedLotOrderOptions,
 ): {
   readonly state: FarmState;
   readonly code: string;
@@ -235,7 +319,18 @@ export function placeInputOrder(
       data: { quantity, unitPriceCents },
     };
   }
-  const costCents = grossCostCents - discountCents;
+  // Chunk A (02): farm-saved seed skips the dealer bag and pays a provisional
+  // cleaning-cost share of list instead. The share applies to gross (not the
+  // integer-cents unit floor) so the cheap-seed gamble is real: lower upfront
+  // cost against untested establishment risk at planting.
+  const savedSeedOrder =
+    product.category === 'seed' && options?.savedSeed === true;
+  const savedGrossCents = savedSeedOrder
+    ? Math.max(1, Math.round(grossCostCents * SAVED_SEED_PRICE_SHARE))
+    : grossCostCents;
+  const costCents = savedSeedOrder
+    ? savedGrossCents
+    : grossCostCents - discountCents;
   if (!Number.isSafeInteger(costCents) || costCents <= 0) {
     return {
       state,
@@ -256,6 +351,20 @@ export function placeInputOrder(
 
   const orderId = `PO-${String(state.ledger.postings.length + 1).padStart(6, '0')}`;
   const inventoryLotId = `L-${orderId}`;
+  // Chunk A (02): seed orders mint a named lot (germination/vigor/purity/
+  // storage/age) so bin-run vs certified seed is auditable at planting.
+  let orderedSeedLot: SeedLotState | undefined;
+  if (product.category === 'seed') {
+    const minted = mintOrderedSeedLot(inventoryLotId, state.clock, options);
+    if (minted.error !== undefined) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { reason: minted.error },
+      };
+    }
+    orderedSeedLot = minted.seedLot;
+  }
   // Forward-buy: an explicit future delivery day schedules the lot then.
   // Otherwise the supplier lead time applies from today.
   let dueYearIndex = state.clock.yearIndex;
@@ -295,6 +404,7 @@ export function placeInputOrder(
     unit: product.base_price.unit,
     inventoryLotId,
     supplierId: supplier.id,
+    ...(orderedSeedLot === undefined ? {} : { seedLot: orderedSeedLot }),
   };
   const ledger = post(state.ledger, state.clock, `Order input ${product.id}`, [
     {
@@ -319,8 +429,8 @@ export function placeInputOrder(
       ...scheduled,
       etaTick: dueYearIndex * 1460 + (dueDay - 1) * 4,
       costCents,
-      grossCostCents,
-      discountCents,
+      grossCostCents: savedSeedOrder ? savedGrossCents : grossCostCents,
+      discountCents: savedSeedOrder ? 0 : discountCents,
       unitPriceCents,
       priceMultiplier,
       rationingPct,
@@ -399,6 +509,7 @@ export function deliverDueInputOrders(state: FarmState): FarmState {
           quantity: order.quantity,
           unit: order.unit,
           valueCents: order.amountCents,
+          ...(order.seedLot === undefined ? {} : { seedLot: order.seedLot }),
         },
       ],
       ledger,

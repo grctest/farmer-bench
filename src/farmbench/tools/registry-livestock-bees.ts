@@ -9,6 +9,7 @@ import {
   repositionCost,
 } from '../engine/apiary-quality.ts';
 import {
+  hiveMoveStress,
   isApiaryPlacement,
   isColonyReservedForPollination,
 } from '../engine/bees.ts';
@@ -35,6 +36,12 @@ export function manageBees(
   if (action === 'inspect') {
     return { state, code: 'OK', data: state.apiary };
   }
+  const upkeep = manageApiaryUpkeep(state, args, context);
+  if (upkeep !== null) return upkeep;
+  // Hive-move plans live in the upkeep split (file-size limits): briefing a
+  // move names distance, night timing, forage target and contract terms.
+  const planned = planHiveMove(state, args);
+  if (planned !== null) return planned;
   if (action === 'place') {
     const colonyId = stringArg(input, 'colonyId');
     const site = stringArg(input, 'site');
@@ -73,17 +80,134 @@ export function manageBees(
         data: { reason: 'apiary placement catalog is unavailable' },
       };
     }
+    // Hive-move briefing: field ID, stand plan, numbers, water check and
+    // spray-coordination note. Paid pollination needs the stand plan.
+    const briefing = parseHiveBriefing(input, state);
+    if (briefing.error !== undefined) return briefing.error;
+    if (briefing.seam !== undefined) {
+      const blocked = requireStandPlan(state, colonyId, briefing.seam);
+      if (blocked !== null) return blocked;
+    } else {
+      const blocked = requireStandPlan(state, colonyId, undefined);
+      if (blocked !== null) return blocked;
+    }
+    // Hive-move shape: a briefed plan names distance, timing (night move),
+    // forage target and contract terms. Moves without a plan stress the
+    // colony (logged, health effects via existing bee health).
+    const movePlan = state.hiveMovePlans?.find(
+      (candidate) => candidate.colonyId === colonyId,
+    );
+    const planned = briefing.seam !== undefined || movePlan !== undefined;
+    const stress = hiveMoveStress({
+      planned,
+      nightMove: movePlan?.nightMove,
+      phase: state.clock.phase,
+    });
+    const planDistanceKm = movePlan?.distanceKm ?? 0;
+    const moveCost =
+      planDistanceKm > 0
+        ? repositionCost({
+            colonies: 1,
+            distanceKm: planDistanceKm,
+            labourRateCentsPerHour: numberArg(
+              input,
+              'labourRateCentsPerHour',
+              1800,
+            ),
+          })
+        : null;
+    if (moveCost !== null && state.finance.cashCents < moveCost.costCents) {
+      return {
+        state,
+        code: 'INSUFFICIENT_FUNDS',
+        data: { requiredCents: moveCost.costCents },
+      };
+    }
+    const seamFromPlan =
+      briefing.seam === undefined &&
+      movePlan?.forageTarget !== undefined &&
+      state.fields.some((field) => field.id === movePlan.forageTarget)
+        ? { colonyId, fieldId: movePlan.forageTarget }
+        : undefined;
     const apiary = [...state.apiary];
     apiary[colonyIndex] = {
       ...colony,
+      colony: {
+        ...colony.colony,
+        healthPct: Math.max(0, colony.colony.healthPct - stress.healthLoss),
+      },
       placement: site,
       placementFactor,
       placementConfigured: true,
     };
+    const withSeam =
+      briefing.seam === undefined && seamFromPlan === undefined
+        ? { ...state, apiary }
+        : upsertApiarySeam({ ...state, apiary }, colonyId, {
+            ...(briefing.seam ?? {}),
+            ...(seamFromPlan ?? {}),
+            colonyId,
+          });
+    const withPlanConsumed =
+      movePlan === undefined
+        ? withSeam
+        : {
+            ...withSeam,
+            hiveMovePlans: (withSeam.hiveMovePlans ?? []).filter(
+              (candidate) => candidate.id !== movePlan.id,
+            ),
+          };
+    const ledger =
+      moveCost === null
+        ? withPlanConsumed.ledger
+        : post(
+            withPlanConsumed.ledger,
+            withPlanConsumed.clock,
+            `Move colony ${colonyId} ${planDistanceKm} km`,
+            [
+              {
+                accountId: 'professional_fees',
+                direction: 'debit',
+                amountCents: moveCost.costCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: moveCost.costCents,
+              },
+            ],
+          );
+    const next =
+      moveCost === null && stress.healthLoss === 0
+        ? withPlanConsumed
+        : {
+            ...withPlanConsumed,
+            ledger,
+            finance: {
+              ...withPlanConsumed.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+            notices: withHiveMoveStressNotice(
+              withPlanConsumed.notices,
+              withPlanConsumed.clock,
+              colonyId,
+              stress,
+            ),
+          };
     return {
-      state: { ...state, apiary },
+      state: next,
       code: 'OK',
-      data: { colonyId, site, placementFactor },
+      data: {
+        colonyId,
+        site,
+        placementFactor,
+        ...(briefing.seam === undefined ? {} : { briefing: briefing.seam }),
+        ...(movePlan === undefined ? {} : { movePlanId: movePlan.id }),
+        ...(stress.healthLoss === 0
+          ? {}
+          : { colonyStressHealthLoss: stress.healthLoss }),
+        ...(moveCost === null ? {} : { moveCostCents: moveCost.costCents }),
+      },
     };
   }
   if (action === 'feed') {
@@ -756,13 +880,26 @@ export function manageBees(
         data: { site, allowedSites: ['yard', 'near_bloom', 'spray_adjacent'] },
       };
     }
+    const briefing = parseHiveBriefing(input, state);
+    if (briefing.error !== undefined) return briefing.error;
+    const blocked = requireStandPlan(state, colonyId, briefing.seam);
+    if (blocked !== null) return blocked;
     const factor =
       site === 'near_bloom'
         ? (context?.catalog?.apiary.colony.near_bloom_placement_factor ?? 1.15)
         : 1;
+    const movePlan = state.hiveMovePlans?.find(
+      (candidate) => candidate.colonyId === colonyId,
+    );
+    const planned = briefing.seam !== undefined || movePlan !== undefined;
+    const stress = hiveMoveStress({
+      planned,
+      nightMove: movePlan?.nightMove,
+      phase: state.clock.phase,
+    });
     const cost = repositionCost({
       colonies: 1,
-      distanceKm: numberArg(input, 'distanceKm', 1),
+      distanceKm: movePlan?.distanceKm ?? numberArg(input, 'distanceKm', 1),
       labourRateCentsPerHour: numberArg(input, 'labourRateCentsPerHour', 1800),
     });
     if (state.finance.cashCents < cost.costCents) {
@@ -788,22 +925,66 @@ export function manageBees(
     const apiary = [...state.apiary];
     apiary[colonyIndex] = {
       ...colony,
+      colony: {
+        ...colony.colony,
+        healthPct: Math.max(0, colony.colony.healthPct - stress.healthLoss),
+      },
       placement: site,
       placementFactor: factor,
       placementConfigured: true,
     };
+    const withSeam =
+      briefing.seam === undefined
+        ? {
+            ...state,
+            apiary,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          }
+        : {
+            ...upsertApiarySeam({ ...state, apiary }, colonyId, briefing.seam),
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          };
+    const next =
+      movePlan === undefined && stress.healthLoss === 0
+        ? withSeam
+        : {
+            ...withSeam,
+            ...(movePlan === undefined
+              ? {}
+              : {
+                  hiveMovePlans: (withSeam.hiveMovePlans ?? []).filter(
+                    (candidate) => candidate.id !== movePlan.id,
+                  ),
+                }),
+            notices: withHiveMoveStressNotice(
+              withSeam.notices,
+              withSeam.clock,
+              colonyId,
+              stress,
+            ),
+          };
     return {
-      state: {
-        ...state,
-        apiary,
-        ledger,
-        finance: {
-          ...state.finance,
-          cashCents: accountBalanceCents(ledger, 'cash'),
-        },
-      },
+      state: next,
       code: 'OK',
-      data: { colonyId, site, placementFactor: factor, ...cost },
+      data: {
+        colonyId,
+        site,
+        placementFactor: factor,
+        ...cost,
+        ...(briefing.seam === undefined ? {} : { briefing: briefing.seam }),
+        ...(movePlan === undefined ? {} : { movePlanId: movePlan.id }),
+        ...(stress.healthLoss === 0
+          ? {}
+          : { colonyStressHealthLoss: stress.healthLoss }),
+      },
     };
   }
 
@@ -856,10 +1037,12 @@ export function manageBees(
       humidityPct: numberArg(input, 'humidityPct', 55),
       days: numberArg(input, 'days', 180),
     });
+    // Carryover economics live in the upkeep split (file-size limits).
+    const economics = honeyStorageEconomics(state, input);
     return {
       state,
       code: 'OK',
-      data: { moisturePct, ...suitability },
+      data: { moisturePct, ...suitability, ...economics },
     };
   }
 
@@ -1045,3 +1228,13 @@ export function manageBees(
     data: apiary,
   };
 }
+
+import {
+  honeyStorageEconomics,
+  manageApiaryUpkeep,
+  parseHiveBriefing,
+  planHiveMove,
+  requireStandPlan,
+  upsertApiarySeam,
+  withHiveMoveStressNotice,
+} from './registry-apiary-upkeep.ts';

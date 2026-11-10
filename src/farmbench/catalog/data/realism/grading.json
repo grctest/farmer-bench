@@ -3,9 +3,29 @@
   "domain": "grading",
   "rules": [
     {
-      "id": "grading_rule_1",
-      "description": "Provisional rule for grading",
-      "value": true
+      "id": "soil_class_yield_mult_A_plus",
+      "description": "Provisional soil-class yield ceiling multiplier for A+ ground (reference). Pending external M9-09 yield calibration review.",
+      "value": 1
+    },
+    {
+      "id": "soil_class_yield_mult_A",
+      "description": "Provisional soil-class yield ceiling multiplier for A ground. Pending external M9-09 yield calibration review.",
+      "value": 0.97
+    },
+    {
+      "id": "soil_class_yield_mult_B_plus",
+      "description": "Provisional soil-class yield ceiling multiplier for B+ ground. Pending external M9-09 yield calibration review.",
+      "value": 0.92
+    },
+    {
+      "id": "soil_class_yield_mult_B",
+      "description": "Provisional soil-class yield ceiling multiplier for B ground. Pending external M9-09 yield calibration review.",
+      "value": 0.85
+    },
+    {
+      "id": "soil_class_yield_mult_C",
+      "description": "Provisional soil-class yield ceiling multiplier for C ground (hungry crops priced here). Pending external M9-09 yield calibration review.",
+      "value": 0.72
     }
   ],
   "provenance": { "source": "estimate", "confidence": "low" }

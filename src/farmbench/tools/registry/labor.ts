@@ -1,12 +1,33 @@
 /** Defines agent tools for hiring, scheduling, and managing farm workers. */
 
+import { recordCertificationPractice } from '../../engine/certifications.ts';
 import type { WorkerState } from '../../engine/labor.ts';
 import {
+  applyCertificationInspection,
+  compileInspectionPacket,
   MAX_WORKER_SKILL,
+  NIGHT_EMERGENCY_HOURS,
+  NIGHT_EMERGENCY_KINDS,
+  type NightEmergencyKind,
+  resolveNightEmergency,
+  setLabourReserve,
   TRAINING_COST_CENTS,
   trainWorker,
 } from '../../engine/labour-management.ts';
 import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import {
+  appendInstructionAudit,
+  appendTaskAssignment,
+  bonusEffect,
+  isTaskKind,
+  nextAuditId,
+  nextTaskId,
+  noShowProbFor,
+  planChore,
+  raiseEffect,
+  reliabilityScoreFor,
+  upsertWorkerSeam,
+} from '../../engine/task-assignments.ts';
 import {
   asRecord,
   numberArg,
@@ -14,6 +35,11 @@ import {
   stringArg,
   stringArgAny,
 } from '../registry-types.ts';
+
+/** Clamps a morale value to its published 0..100 band. */
+function clampMorale(morale: number): number {
+  return Math.max(0, Math.min(100, Math.round(morale)));
+}
 
 export const laborToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -84,6 +110,64 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         const certifications: string[] = Array.isArray(rawCerts)
           ? rawCerts.filter((c): c is string => typeof c === 'string')
           : [];
+        // Reliability pricing: cheap-but-unreliable hires name their odds up
+        // front; the seam records them instead of hiding them in morale.
+        const reliabilityScore = numberArg(
+          input,
+          'reliabilityScore',
+          numberArg(input, 'reliability_score', 0.85),
+        );
+        if (
+          !Number.isFinite(reliabilityScore) ||
+          reliabilityScore < 0.6 ||
+          reliabilityScore > 0.98
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reliabilityScore, range: [0.6, 0.98] },
+          };
+        }
+        const noShowRaw =
+          input.noShowProb ?? input.no_show_prob ?? 1 - reliabilityScore;
+        const noShowProb =
+          typeof noShowRaw === 'number' ? noShowRaw : 1 - reliabilityScore;
+        if (
+          !Number.isFinite(noShowProb) ||
+          noShowProb < 0 ||
+          noShowProb > 0.4
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { noShowProb, range: [0, 0.4] },
+          };
+        }
+        const escalationContact =
+          stringArg(input, 'escalationContact') ||
+          stringArg(input, 'escalation_contact');
+        if (escalationContact.length > 64) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'escalationContact', reason: 'max 64 chars' },
+          };
+        }
+        const cdlExemptMiles = numberArg(
+          input,
+          'cdlExemptMiles',
+          numberArg(input, 'cdl_exempt_miles', Number.NaN),
+        );
+        if (
+          Number.isFinite(cdlExemptMiles) &&
+          (cdlExemptMiles < 0 || cdlExemptMiles > 1000)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'cdlExemptMiles' },
+          };
+        }
         const HIRING_COST_CENTS = 5000;
         if (state.finance.cashCents < HIRING_COST_CENTS) {
           return {
@@ -113,6 +197,19 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           workers: [...existing, worker],
           wagesPayableCents: state.labour?.wagesPayableCents ?? 0,
         };
+        const seamState = upsertWorkerSeam(
+          {
+            ...state,
+            labour,
+          },
+          {
+            workerId: worker.id,
+            reliabilityScore,
+            noShowProb,
+            ...(escalationContact.length === 0 ? {} : { escalationContact }),
+            ...(Number.isFinite(cdlExemptMiles) ? { cdlExemptMiles } : {}),
+          },
+        );
         const ledger = post(
           state.ledger,
           state.clock,
@@ -132,8 +229,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         );
         return {
           state: {
-            ...state,
-            labour,
+            ...seamState,
             ledger,
             m7: {
               ...state.m7,
@@ -154,6 +250,9 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             ...worker,
             hiringCostCents: HIRING_COST_CENTS,
             onboardingDays: skill >= 0.8 ? 0 : 14,
+            reliabilityScore,
+            noShowProb,
+            ...(escalationContact.length === 0 ? {} : { escalationContact }),
           },
         };
       },
@@ -166,12 +265,16 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'labor',
       action: 'schedule',
       phase: 'M/A/E',
-      description: 'Set a worker schedule.',
+      description:
+        'Set a worker schedule. Accepts an optional escalationContact (night-stock call number) stored on the worker reliability seam.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const workerId = stringArg(input, 'workerId');
         const timeOff = numberArg(input, 'timeOffDays', 0);
         const housing = stringArg(input, 'housing');
+        const escalationContact =
+          stringArg(input, 'escalationContact') ||
+          stringArg(input, 'escalation_contact');
         if (!Number.isSafeInteger(timeOff) || timeOff < 0 || timeOff > 60) {
           return {
             state,
@@ -186,6 +289,20 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             data: { housing, allowed: ['provided', 'none'] },
           };
         }
+        if (escalationContact.length > 64) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'escalationContact', reason: 'max 64 chars' },
+          };
+        }
+        if (
+          (state.labour?.workers ?? []).every(
+            (worker) => worker.id !== workerId,
+          )
+        ) {
+          return { state, code: 'UNKNOWN_WORKER', data: { workerId } };
+        }
         const workers = (state.labour?.workers ?? []).map((worker) =>
           worker.id === workerId
             ? {
@@ -198,16 +315,32 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
               }
             : worker,
         );
+        const withContact =
+          escalationContact.length === 0
+            ? {
+                ...state,
+                labour: {
+                  workers,
+                  wagesPayableCents: state.labour?.wagesPayableCents ?? 0,
+                },
+              }
+            : upsertWorkerSeam(
+                {
+                  ...state,
+                  labour: {
+                    workers,
+                    wagesPayableCents: state.labour?.wagesPayableCents ?? 0,
+                  },
+                },
+                { workerId, escalationContact },
+              );
         return {
-          state: {
-            ...state,
-            labour: {
-              workers,
-              wagesPayableCents: state.labour?.wagesPayableCents ?? 0,
-            },
-          },
+          state: withContact,
           code: 'OK',
-          data: { workerId },
+          data: {
+            workerId,
+            ...(escalationContact.length === 0 ? {} : { escalationContact }),
+          },
         };
       },
     },
@@ -251,6 +384,715 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           },
           code: 'OK',
           data: { workerId, employed: false },
+        };
+      },
+    },
+  },
+  {
+    order: 48.5,
+    tool: {
+      name: 'assign_task',
+      domain: 'labor',
+      action: 'assign',
+      phase: 'M/A/E',
+      description:
+        'Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray_guard, harvest_support, fence_patrol) with worker, duration, target and stop rule. Binds real hours, fatigue and pay; vague instructions cost 1.5x hours and unsupervised night stock work fails closed.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const kind = stringArg(input, 'kind') || stringArg(input, 'task');
+        if (!isTaskKind(kind)) {
+          return {
+            state,
+            code: 'UNKNOWN_TASK',
+            data: {
+              kind,
+              validKinds: [
+                'night_check',
+                'lambing_watch',
+                'scouting_transect',
+                'water_round',
+                'water_rounds',
+                'records_filing',
+                'parts_run',
+                'forage_cut_check',
+                'feeding_assist',
+                'spray_guard',
+                'harvest_support',
+                'fence_patrol',
+              ],
+            },
+          };
+        }
+        const workerId =
+          stringArg(input, 'workerId') ||
+          stringArg(input, 'worker_id') ||
+          stringArg(input, 'operatorId');
+        const worker = (state.labour?.workers ?? []).find(
+          (candidate) => candidate.id === workerId,
+        );
+        if (worker === undefined) {
+          return { state, code: 'UNKNOWN_WORKER', data: { workerId } };
+        }
+        if (!worker.employed) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { workerId, reason: 'worker is not employed' },
+          };
+        }
+        if (worker.fatigue >= 90) {
+          return {
+            state,
+            code: 'OPERATOR_EXHAUSTED',
+            data: { workerId, fatigue: worker.fatigue },
+          };
+        }
+        if (worker.injury !== undefined) {
+          return {
+            state,
+            code: 'OPERATOR_EXHAUSTED',
+            data: { workerId, reason: 'worker is injured' },
+          };
+        }
+        const planned = planChore({
+          state,
+          worker,
+          kind,
+          hours:
+            typeof input.hours === 'number' ||
+            typeof input.duration === 'number'
+              ? ((input.hours as number) ?? (input.duration as number))
+              : undefined,
+          instructionText:
+            typeof input.instructionText === 'string'
+              ? input.instructionText
+              : typeof input.instruction === 'string'
+                ? input.instruction
+                : '',
+          targetId:
+            stringArg(input, 'targetId') ||
+            stringArg(input, 'target_id') ||
+            stringArg(input, 'herdId') ||
+            stringArg(input, 'fieldId') ||
+            undefined,
+          stopRule:
+            stringArg(input, 'stopRule') ||
+            stringArg(input, 'stop_rule') ||
+            undefined,
+          escalationContact:
+            stringArg(input, 'escalationContact') ||
+            stringArg(input, 'escalation_contact') ||
+            undefined,
+          seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+        });
+        if (!planned.ok) {
+          return { state, code: planned.code, data: planned.data };
+        }
+        const plan = planned.plan;
+        const taskId = nextTaskId(state);
+        const auditId = nextAuditId(state);
+        const instructionText =
+          typeof input.instructionText === 'string'
+            ? input.instructionText.trim().slice(0, 500)
+            : typeof input.instruction === 'string'
+              ? input.instruction.trim().slice(0, 500)
+              : '';
+        const contactArg =
+          stringArg(input, 'escalationContact') ||
+          stringArg(input, 'escalation_contact');
+        // A contact named on the order becomes the recorded escalation
+        // number for the next night round.
+        let next =
+          contactArg.length === 0
+            ? state
+            : upsertWorkerSeam(state, {
+                workerId: worker.id,
+                escalationContact: contactArg.slice(0, 64),
+              });
+        next = appendInstructionAudit(next, {
+          id: auditId,
+          instructionText,
+          taskId,
+          issuedYearIndex: state.clock.yearIndex,
+          issuedDay: state.clock.day,
+          vagueFlag: plan.instructionQuality === 'vague',
+        });
+        next = appendTaskAssignment(next, {
+          id: taskId,
+          kind,
+          workerId: worker.id,
+          ...(typeof plan.requestedHours === 'number' &&
+          plan.attendance !== 'no_show'
+            ? { hours: Math.min(24, plan.effectiveHours) }
+            : {}),
+          ...((stringArg(input, 'targetId') ||
+            stringArg(input, 'target_id') ||
+            stringArg(input, 'herdId') ||
+            stringArg(input, 'fieldId')) === ''
+            ? {}
+            : {
+                targetId:
+                  stringArg(input, 'targetId') ||
+                  stringArg(input, 'target_id') ||
+                  stringArg(input, 'herdId') ||
+                  stringArg(input, 'fieldId'),
+              }),
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+          ...((stringArg(input, 'stopRule') ||
+            stringArg(input, 'stop_rule')) === ''
+            ? {}
+            : {
+                stopRule:
+                  stringArg(input, 'stopRule') || stringArg(input, 'stop_rule'),
+              }),
+          instructionAuditId: auditId,
+        });
+        const updatedWorker: WorkerState = {
+          ...worker,
+          fatigue: Math.min(
+            100,
+            worker.fatigue +
+              plan.fatigueGain +
+              (plan.attendance === 'late' ? 1 : 0),
+          ),
+          payAccruedCents: worker.payAccruedCents + plan.payCents,
+          morale: clampMorale((worker.morale ?? 75) + plan.moraleDelta),
+        };
+        next = {
+          ...next,
+          labour: {
+            workers: (next.labour?.workers ?? []).map((candidate) =>
+              candidate.id === worker.id ? updatedWorker : candidate,
+            ),
+            wagesPayableCents: next.labour?.wagesPayableCents ?? 0,
+          },
+          notices: [
+            ...next.notices,
+            {
+              id: `NOTICE-TASK-${taskId}`,
+              day: next.clock.day,
+              phase: next.clock.phase,
+              code:
+                plan.attendance === 'no_show'
+                  ? 'TASK_NO_SHOW'
+                  : plan.instructionQuality === 'vague'
+                    ? 'TASK_VAGUE'
+                    : 'TASK_ASSIGNED',
+              message: `${kind} ${plan.attendance} for ${worker.id} (${plan.instructionQuality})`,
+            },
+          ],
+        };
+        // Audit linkage: a completed records-filing round files one
+        // compliance record against the named certification application, so
+        // vague-order tracing and the inspection packet share one trail.
+        let filedApplicationId: string | undefined;
+        const filingTarget =
+          stringArg(input, 'targetId') ||
+          stringArg(input, 'target_id') ||
+          stringArg(input, 'herdId') ||
+          stringArg(input, 'fieldId');
+        if (
+          kind === 'records_filing' &&
+          plan.attendance !== 'no_show' &&
+          filingTarget.length > 0 &&
+          (next.m7?.certifications?.applications ?? []).some(
+            (application) => application.id === filingTarget,
+          )
+        ) {
+          try {
+            const certifications = recordCertificationPractice(
+              next.m7?.certifications,
+              filingTarget,
+            );
+            next = { ...next, m7: { ...next.m7, certifications } };
+            filedApplicationId = filingTarget;
+          } catch {
+            filedApplicationId = undefined;
+          }
+        }
+        return {
+          state: next,
+          code: plan.attendance === 'no_show' ? 'NO_SHOW' : 'OK',
+          data: {
+            taskId,
+            kind,
+            workerId: worker.id,
+            attendance: plan.attendance,
+            instructionQuality: plan.instructionQuality,
+            vagueReasons: plan.vagueReasons,
+            requestedHours: plan.requestedHours,
+            effectiveHours: plan.effectiveHours,
+            payCents: plan.payCents,
+            workQuality: plan.workQuality,
+            onboarding: plan.onboarding,
+            auditId,
+            reliabilityScore: reliabilityScoreFor(state, worker.id),
+            noShowProb: noShowProbFor(state, worker.id),
+            ...(filedApplicationId === undefined ? {} : { filedApplicationId }),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 49.6,
+    tool: {
+      name: 'set_labour_reserve',
+      domain: 'labor',
+      action: 'reserve',
+      phase: 'M/A/E',
+      description:
+        'Roster the tick-level on-call reserve and fund its overtime bond. Night calvings, burst pipes and cooler failures draw on this within the tick; the bond must cover the overtime draw and the roster must name a head.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const onCallHead = numberArg(
+          input,
+          'onCallHead',
+          numberArg(input, 'on_call_head', 0),
+        );
+        const bondCents = numberArg(
+          input,
+          'bondCents',
+          numberArg(input, 'bond_cents', 0),
+        );
+        let reserve: { onCallHead?: number; bondCents?: number };
+        try {
+          reserve = setLabourReserve({ onCallHead, bondCents });
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              onCallHead,
+              bondCents,
+              message: (error as Error).message,
+            },
+          };
+        }
+        if (
+          (reserve.bondCents ?? 0) > 0 &&
+          (reserve.bondCents ?? 0) > state.finance.cashCents
+        ) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { requiredCents: reserve.bondCents },
+          };
+        }
+        return {
+          state: {
+            ...state,
+            labourReserve: {
+              ...reserve,
+              lastDrawYearIndex: state.clock.yearIndex,
+              lastDrawDay: state.clock.day,
+            },
+          },
+          code: 'OK',
+          data: { ...reserve },
+        };
+      },
+    },
+  },
+  {
+    order: 49.7,
+    tool: {
+      name: 'resolve_night_emergency',
+      domain: 'labor',
+      action: 'emergency',
+      phase: 'M/A/E',
+      description:
+        'Resolve a night emergency (night_calving, burst_pipe, cooler_failure) against the tick-level reserve. Covered emergencies post overtime from the bond; uncovered ones cost stock, dumped product or a repair bill.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const kind = stringArg(input, 'kind');
+        if (!(NIGHT_EMERGENCY_KINDS as readonly string[]).includes(kind)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { kind, validKinds: [...NIGHT_EMERGENCY_KINDS] },
+          };
+        }
+        const emergency = kind as NightEmergencyKind;
+        const wageCentsPerHour = numberArg(
+          input,
+          'wageCentsPerHour',
+          numberArg(input, 'wage_cents_per_hour', 2000),
+        );
+        if (!Number.isSafeInteger(wageCentsPerHour) || wageCentsPerHour <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { wageCentsPerHour },
+          };
+        }
+        const hoursNeeded = numberArg(
+          input,
+          'hoursNeeded',
+          numberArg(input, 'hours_needed', NIGHT_EMERGENCY_HOURS[emergency]),
+        );
+        if (!Number.isFinite(hoursNeeded) || hoursNeeded <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { hoursNeeded },
+          };
+        }
+        const herdId =
+          stringArg(input, 'herdId') || stringArg(input, 'herd_id');
+        const outcome = resolveNightEmergency({
+          kind: emergency,
+          hoursNeeded,
+          wageCentsPerHour,
+          onCallHead: state.labourReserve?.onCallHead,
+          bondCents: state.labourReserve?.bondCents,
+        });
+        const priorOnCallHead = state.labourReserve?.onCallHead;
+        const reserve = {
+          ...(priorOnCallHead === undefined
+            ? {}
+            : { onCallHead: priorOnCallHead }),
+          bondCents: outcome.bondAfterCents,
+          lastDrawYearIndex: state.clock.yearIndex,
+          lastDrawDay: state.clock.day,
+        };
+        if (outcome.covered) {
+          const ledger = post(
+            state.ledger,
+            state.clock,
+            `Night emergency ${emergency} covered by reserve`,
+            [
+              {
+                accountId: 'labor',
+                direction: 'debit',
+                amountCents: outcome.costCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: outcome.costCents,
+              },
+            ],
+          );
+          return {
+            state: {
+              ...state,
+              labourReserve: reserve,
+              ledger,
+              finance: {
+                ...state.finance,
+                cashCents: accountBalanceCents(ledger, 'cash'),
+              },
+              notices: [
+                ...state.notices,
+                {
+                  id: `NOTICE-EMERGENCY-${state.clock.yearIndex}-${state.clock.day}-${emergency}`,
+                  day: state.clock.day,
+                  phase: state.clock.phase,
+                  code: 'NIGHT_EMERGENCY_COVERED',
+                  message: outcome.note,
+                },
+              ],
+            },
+            code: 'OK',
+            data: {
+              kind: emergency,
+              covered: true,
+              costCents: outcome.costCents,
+              bondAfterCents: outcome.bondAfterCents,
+            },
+          };
+        }
+        // Uncovered: the emergency costs stock or product within the tick.
+        let next = {
+          ...state,
+          labourReserve: reserve,
+          notices: [
+            ...state.notices,
+            {
+              id: `NOTICE-EMERGENCY-${state.clock.yearIndex}-${state.clock.day}-${emergency}`,
+              day: state.clock.day,
+              phase: state.clock.phase,
+              code: 'NIGHT_EMERGENCY_LOSS',
+              message: outcome.note,
+            },
+          ],
+        };
+        if (emergency === 'night_calving' && outcome.stockLostHead > 0) {
+          const target =
+            (herdId.length > 0
+              ? next.livestock.find((herd) => herd.id === herdId)
+              : undefined) ?? next.livestock.find((herd) => herd.head > 0);
+          if (target !== undefined) {
+            const lost = Math.min(outcome.stockLostHead, target.head);
+            next = {
+              ...next,
+              livestock: next.livestock.map((herd) =>
+                herd.id === target.id
+                  ? {
+                      ...herd,
+                      head: herd.head - lost,
+                      valueCents: Math.max(
+                        0,
+                        target.head <= 0
+                          ? herd.valueCents
+                          : Math.round(
+                              (herd.valueCents * (target.head - lost)) /
+                                target.head,
+                            ),
+                      ),
+                    }
+                  : herd,
+              ),
+            };
+          }
+        }
+        if (emergency === 'cooler_failure' && outcome.productLostUnits > 0) {
+          next = {
+            ...next,
+            livestock: next.livestock.map((herd) =>
+              herd.speciesId === 'dairy_cow'
+                ? { ...herd, productUnits: 0 }
+                : herd,
+            ),
+          };
+        }
+        if (emergency === 'burst_pipe' && outcome.repairBillCents > 0) {
+          const ledger = post(
+            next.ledger,
+            next.clock,
+            'Burst pipe repair after uncovered night emergency',
+            [
+              {
+                accountId: 'repairs',
+                direction: 'debit',
+                amountCents: outcome.repairBillCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: outcome.repairBillCents,
+              },
+            ],
+          );
+          next = {
+            ...next,
+            ledger,
+            finance: {
+              ...next.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          };
+        }
+        return {
+          state: next,
+          code: 'NIGHT_EMERGENCY_LOSS',
+          data: {
+            kind: emergency,
+            covered: false,
+            stockLostHead: outcome.stockLostHead,
+            productLostUnits: outcome.productLostUnits,
+            repairBillCents: outcome.repairBillCents,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 49.8,
+    tool: {
+      name: 'compile_audit_packet',
+      domain: 'labor',
+      action: 'audit_packet',
+      phase: 'M/A/E',
+      description:
+        'Compile the inspection-ready packet from records filings and run the deterministic inspection: filed farms keep their certification premium, unfiled claims suspend and lose it.',
+      invoke: (state, args, context) => {
+        const definitions =
+          context?.catalog?.certifications.certifications ?? [];
+        const packet = compileInspectionPacket(state, definitions, state.clock);
+        const input = asRecord(args);
+        const enforce =
+          input.enforceInspection === undefined
+            ? true
+            : input.enforceInspection === true;
+        if (!enforce) {
+          return { state, code: 'OK', data: { ...packet, enforced: false } };
+        }
+        const inspection = applyCertificationInspection(
+          state,
+          definitions,
+          state.clock,
+        );
+        return {
+          state: {
+            ...inspection.state,
+            notices: [
+              ...inspection.state.notices,
+              {
+                id: `NOTICE-AUDIT-${state.clock.yearIndex}-${state.clock.day}`,
+                day: state.clock.day,
+                phase: state.clock.phase,
+                code:
+                  inspection.suspendedApplicationIds.length === 0
+                    ? 'AUDIT_PASSED'
+                    : 'AUDIT_FAILED',
+                message:
+                  inspection.suspendedApplicationIds.length === 0
+                    ? 'inspection passed: filed farm keeps its premium'
+                    : `inspection suspended ${inspection.suspendedApplicationIds.join(', ')}: unfiled claims lose the premium`,
+              },
+            ],
+          },
+          code:
+            inspection.suspendedApplicationIds.length === 0
+              ? 'OK'
+              : 'AUDIT_FAILED',
+          data: {
+            ...packet,
+            enforced: true,
+            passedApplicationIds: inspection.passedApplicationIds,
+            suspendedApplicationIds: inspection.suspendedApplicationIds,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 49.5,
+    tool: {
+      name: 'pay_bonus',
+      domain: 'labor',
+      action: 'bonus',
+      phase: 'M/A/E',
+      description:
+        'Pay a retention bonus and/or grant a raise: cash bonus posts to the ledger now, the raise lifts the wage, and both lift morale so good hands stay through the peak.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const workerId =
+          stringArg(input, 'workerId') || stringArg(input, 'worker_id');
+        const worker = (state.labour?.workers ?? []).find(
+          (candidate) => candidate.id === workerId,
+        );
+        if (worker === undefined) {
+          return { state, code: 'UNKNOWN_WORKER', data: { workerId } };
+        }
+        if (!worker.employed) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { workerId, reason: 'worker is not employed' },
+          };
+        }
+        const bonusCents = numberArg(
+          input,
+          'bonusCents',
+          numberArg(input, 'bonus_cents', 0),
+        );
+        const raisePct = numberArg(
+          input,
+          'raisePct',
+          numberArg(input, 'raise_pct', 0),
+        );
+        if (
+          !Number.isSafeInteger(bonusCents) ||
+          bonusCents < 0 ||
+          !Number.isFinite(raisePct) ||
+          raisePct < 0 ||
+          raisePct > 100
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { bonusCents, raisePct },
+          };
+        }
+        if (bonusCents === 0 && raisePct === 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'bonusCents or raisePct is required' },
+          };
+        }
+        if (bonusCents > state.finance.cashCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { requiredCents: bonusCents },
+          };
+        }
+        let moraleGain = 0;
+        let newWageCents = worker.hourlyWageCents;
+        if (bonusCents > 0) {
+          moraleGain += bonusEffect(worker, bonusCents).moraleGain;
+        }
+        if (raisePct > 0) {
+          const raised = raiseEffect(
+            { ...worker, hourlyWageCents: newWageCents },
+            raisePct,
+          );
+          newWageCents = raised.newWageCents;
+          moraleGain += raised.moraleGain;
+        }
+        const ledger =
+          bonusCents > 0
+            ? post(state.ledger, state.clock, `Retention bonus ${workerId}`, [
+                {
+                  accountId: 'labor',
+                  direction: 'debit',
+                  amountCents: bonusCents,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: bonusCents,
+                },
+              ])
+            : state.ledger;
+        const updatedWorker: WorkerState = {
+          ...worker,
+          hourlyWageCents: newWageCents,
+          morale: clampMorale((worker.morale ?? 75) + moraleGain),
+        };
+        const existing = (state.workerSeams ?? []).find(
+          (entry) => entry.workerId === workerId,
+        );
+        let next: typeof state = {
+          ...state,
+          labour: {
+            workers: (state.labour?.workers ?? []).map((candidate) =>
+              candidate.id === workerId ? updatedWorker : candidate,
+            ),
+            wagesPayableCents: state.labour?.wagesPayableCents ?? 0,
+          },
+          ledger,
+          finance: {
+            ...state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+        };
+        next = upsertWorkerSeam(next, {
+          workerId,
+          ...(bonusCents === 0
+            ? {}
+            : { bonusCents: (existing?.bonusCents ?? 0) + bonusCents }),
+          ...(raisePct === 0
+            ? {}
+            : { raisePct: (existing?.raisePct ?? 0) + raisePct }),
+        });
+        return {
+          state: next,
+          code: 'OK',
+          data: {
+            workerId,
+            bonusCents,
+            raisePct,
+            newWageCents,
+            morale: updatedWorker.morale ?? 75,
+            moraleGain,
+            costCents: bonusCents,
+          },
         };
       },
     },

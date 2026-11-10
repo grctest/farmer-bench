@@ -1,6 +1,8 @@
 /** Defines agent tools for transporting, storing, and moving farm inventory. */
 import { mycotoxinRiskIndex } from '../../engine/drying.ts';
 import {
+  binMixingDockageCents,
+  crackedGrainDockageCents,
   ELEVATOR_OPERATING_HOURS_PER_DAY,
   ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
   type ElevatorBuyerOffer,
@@ -25,6 +27,7 @@ import {
   marketPrice,
   sellSpotLot,
 } from '../../engine/markets.ts';
+import { maltingBarleySettlementCents } from '../../engine/specialty-contracts.ts';
 import {
   asRecord,
   numberArg,
@@ -604,12 +607,65 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           lot.wetHoldingHours ?? 0,
         );
         const suspect = risk >= 50;
-        const effectiveGrade = suspect ? 'sample' : (lot.grade ?? 'US No. 1');
-        const gradeDiscount = gradeDiscountCents(
-          effectiveGrade,
-          price,
+        const crackedPct =
+          typeof lot.harvestReport?.crackedGrainPct === 'number'
+            ? lot.harvestReport.crackedGrainPct
+            : 0;
+        const crackedDockage = crackedGrainDockageCents(
           settlement.paidQuantityBu,
+          price,
+          crackedPct,
         );
+        // Bin-mixing provenance: lots sharing a structure with a moisture
+        // spread above the documented limit rot together; the elevator sees it.
+        let moistureSpread = 0;
+        if (lot.storageStructureId !== undefined) {
+          const mates = state.inventory.filter(
+            (candidate) =>
+              candidate.id !== lot.id &&
+              candidate.storageStructureId === lot.storageStructureId &&
+              typeof candidate.moisturePct === 'number',
+          );
+          for (const mate of mates) {
+            if (
+              typeof moisturePct === 'number' &&
+              typeof mate.moisturePct === 'number'
+            ) {
+              moistureSpread = Math.max(
+                moistureSpread,
+                Math.abs(moisturePct - mate.moisturePct),
+              );
+            }
+          }
+        }
+        const mixingDockage = binMixingDockageCents(
+          settlement.paidQuantityBu,
+          price,
+          Math.round(moistureSpread * 10) / 10,
+        );
+        // Malting settlement wiring: in-spec barley earns the contract price,
+        // failed spec falls back to feed, and the harvest-time grade carries it.
+        let maltingApplied = false;
+        let maltingRevenue: number | null = null;
+        if (
+          cropId === 'barley' &&
+          (lot.grade === 'malting' || lot.grade === 'feed')
+        ) {
+          const specsMet = lot.grade === 'malting';
+          maltingRevenue = maltingBarleySettlementCents({
+            quantity: settlement.paidQuantityBu,
+            contractPriceCents: price + 150,
+            feedPriceCents: price,
+            discountCents: 0,
+            specsMet,
+          });
+          maltingApplied = true;
+        }
+        const effectiveGrade = suspect ? 'sample' : (lot.grade ?? 'US No. 1');
+        const gradeDiscount =
+          gradeDiscountCents(effectiveGrade, price, settlement.paidQuantityBu) +
+          crackedDockage +
+          mixingDockage;
         const sale = sellSpotLot(
           state,
           lot.id,
@@ -656,6 +712,10 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           ]);
           cashCents = accountBalanceCents(ledger, 'cash');
         }
+        const finalRevenue =
+          maltingApplied && maltingRevenue !== null
+            ? Math.max(0, maltingRevenue - dryingFeeCents - gradeDiscount)
+            : discountedRevenue;
         return {
           state: {
             ...sale.state,
@@ -672,13 +732,23 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             shrinkQuantityBu: settlement.shrinkQuantityBu,
             grade: effectiveGrade,
             gradeDiscountCents: gradeDiscount,
+            crackedGrainPct: crackedPct,
+            crackedDockageCents: crackedDockage,
+            moistureSpreadPts: Math.round(moistureSpread * 10) / 10,
+            binMixingDockageCents: mixingDockage,
+            ...(maltingApplied
+              ? {
+                  maltingApplied: true,
+                  maltingRevenueCents: maltingRevenue,
+                }
+              : {}),
             mycotoxinRisk: Math.round(risk),
             mycotoxinSuspect: suspect,
             queuedBu,
             queueWaitHours,
             queueCostCents,
-            revenueCents: discountedRevenue,
-            netRevenueCents: discountedRevenue - queueCostCents,
+            revenueCents: finalRevenue,
+            netRevenueCents: finalRevenue - queueCostCents,
           },
         };
       },

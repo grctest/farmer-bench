@@ -4,6 +4,7 @@ import { runDayFromCalendarDate } from '../core/calendar.ts';
 import { MAX_REFLECTION_ROUNDS, PHASE_WINDOWS } from '../engine/clock.ts';
 import { createRun, endPhase, snapshot } from '../engine/facade.ts';
 import { accountBalanceCents } from '../engine/ledger.ts';
+import { machineGrounded } from '../engine/machinery.ts';
 import {
   bankruptcyReason,
   type FarmScoreBreakdown,
@@ -195,17 +196,32 @@ export async function runScriptedFarmYears(
             `paused crop work order ${order.id} references a missing machine`,
           );
         }
+        // Repairs now take calendar downtime (09): book once per outage and
+        // wait for the ready tick instead of re-booking every day. A pending
+        // readyTick means the shop already owns the machine.
+        const awaitingShop =
+          machineState.outOfService === true &&
+          machineState.readyTick !== undefined;
         if (
-          machineState.condition < 100 ||
-          machineState.outOfService === true
+          !awaitingShop &&
+          (machineState.condition < 100 || machineState.outOfService === true)
         ) {
           const repair = await invoke('repair_machine', {
             machineId: machineState.machineId,
             conditionGain: 20,
           });
-          if (!repair.ok) {
+          if (!repair.ok && repair.code !== 'MACHINE_AT_FULL_CONDITION') {
+            if (repair.code === 'INSUFFICIENT_CASH') {
+              continue;
+            }
             throw new Error(`scripted machine repair failed: ${repair.code}`);
           }
+        }
+        const recoveryMachine = session.run.state.machinery.machines.find(
+          (item) => item.machineId === order.machineId,
+        );
+        if (recoveryMachine?.outOfService === true) {
+          continue;
         }
         const resume = await invoke('activate_work_order', {
           id: order.id,
@@ -224,15 +240,30 @@ export async function runScriptedFarmYears(
       if (activeMachine === undefined) {
         throw new TypeError(`scripted machine ${machine.machineId} is missing`);
       }
-      if (activeMachine.condition <= 0 || activeMachine.outOfService === true) {
-        const repair = await invoke('repair_machine', {
-          machineId: activeMachine.machineId,
-          conditionGain: 20,
-        });
-        if (!repair.ok) {
-          throw new Error(`scripted machine repair failed: ${repair.code}`);
+      if (
+        activeMachine.condition <= 0 ||
+        activeMachine.outOfService === true ||
+        machineGrounded(activeMachine)
+      ) {
+        const awaitingShop =
+          activeMachine.outOfService === true &&
+          activeMachine.readyTick !== undefined;
+        if (!awaitingShop) {
+          const repair = await invoke('repair_machine', {
+            machineId: activeMachine.machineId,
+            conditionGain: 20,
+          });
+          if (!repair.ok) {
+            throw new Error(`scripted machine repair failed: ${repair.code}`);
+          }
         }
       }
+      const dayMachine = session.run.state.machinery.machines.find(
+        (item) => item.machineId === machine.machineId,
+      );
+      const machineDown =
+        dayMachine?.outOfService === true ||
+        (dayMachine !== undefined && machineGrounded(dayMachine));
 
       const latestHarvestOrder = session.run.state.workOrders
         .filter(
@@ -389,6 +420,7 @@ export async function runScriptedFarmYears(
       );
       if (
         !harvestStarted &&
+        !machineDown &&
         currentField.cropStand?.stage === 'failed' &&
         day <= lastPlantDay &&
         !pendingTermination
@@ -420,6 +452,7 @@ export async function runScriptedFarmYears(
 
       if (
         !planted &&
+        !machineDown &&
         currentField.cropStand === undefined &&
         day >= firstPlantDay &&
         day <= lastPlantDay &&
@@ -461,6 +494,7 @@ export async function runScriptedFarmYears(
 
       if (
         planted &&
+        !machineDown &&
         !harvestStarted &&
         currentField.cropStand?.stage === 'mature' &&
         currentField.trafficable
@@ -551,6 +585,27 @@ export async function runScriptedFarmYears(
         }
       }
 
+      const eveningServiceCandidate = session.run.state.machinery.machines.find(
+        (item) => item.machineId === machine.machineId,
+      );
+      if (
+        eveningServiceCandidate !== undefined &&
+        eveningServiceCandidate.outOfService !== true &&
+        eveningServiceCandidate.maintenanceScheduled !== true &&
+        eveningServiceCandidate.condition < 80
+      ) {
+        const scheduled = await invoke('schedule_maintenance', {
+          machineId: eveningServiceCandidate.machineId,
+        });
+        if (
+          !scheduled.ok &&
+          scheduled.code !== 'MAINTENANCE_ALREADY_SCHEDULED'
+        ) {
+          throw new Error(
+            `scripted maintenance scheduling failed: ${scheduled.code}`,
+          );
+        }
+      }
       const eveningEnd = await invoke('end_phase');
       if (!eveningEnd.ok) {
         throw new Error(`scripted evening ${day} failed: ${eveningEnd.code}`);

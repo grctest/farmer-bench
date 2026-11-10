@@ -28,6 +28,7 @@ import { machineryToolEntries } from './registry/machinery.ts';
 import { manureToolEntries } from './registry/manure.ts';
 import { marketChannelsToolEntries } from './registry/market-channels.ts';
 import { marketsToolEntries } from './registry/markets.ts';
+import { specialtyMarketToolEntries } from './registry/markets-specialty.ts';
 import { memoryToolEntries } from './registry/memory.ts';
 import { observeToolEntries } from './registry/observe.ts';
 import { operationsToolEntries } from './registry/operations.ts';
@@ -110,6 +111,7 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...logisticsToolEntries,
   ...financeToolEntries,
   ...marketsToolEntries,
+  ...specialtyMarketToolEntries,
   ...marketChannelsToolEntries,
   ...certificationToolEntries,
   ...insuranceToolEntries,

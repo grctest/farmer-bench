@@ -1,0 +1,421 @@
+/** Machinery configure/attach tool: standalone implement/header planning and binding (09 gaps). */
+import { applyEffects } from '../../engine/effects.ts';
+import {
+  checkMachineConfigure,
+  factoryOptionsAdjustments,
+  headerCoversCrop,
+  resolveFactoryOptions,
+} from '../../engine/machinery.ts';
+import { MACHINE_PHYSICS_BOUNDS } from '../../engine/state/foundation-seams.ts';
+import {
+  asRecord,
+  type OrderedToolDefinition,
+  stringArg,
+  stringArgAny,
+} from '../registry-types.ts';
+
+export const configureMachineToolEntry: OrderedToolDefinition = {
+  order: 47.5,
+  tool: {
+    name: 'configure_machine',
+    domain: 'machinery',
+    action: 'configure',
+    phase: 'M/A/E',
+    description:
+      'Attach an implement or header to a power unit (or preview the pairing): validates power, capability and header crop_scope, raising IMPLEMENT_INCOMPATIBLE on mismatch; stamps the pairing on the machine and charges field-edge switch time to the bound active order when one exists. Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit) add stamped weight for Chunk A compaction plus option price; unknown or capability-mismatched options are refused, not silently fitted. implementWeightKg stamps the Chunk A compaction input directly.',
+    invoke: (state, args, context) => {
+      const input = asRecord(args);
+      const machineId = stringArg(input, 'machineId');
+      const index = state.machinery.machines.findIndex(
+        (machine) => machine.machineId === machineId,
+      );
+      if (index < 0) {
+        return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
+      }
+      const machine = state.machinery.machines[index];
+      if (machine === undefined) {
+        return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
+      }
+      type CatalogMachine = {
+        readonly id: string;
+        readonly capabilities: readonly string[];
+        readonly kind?: string;
+        readonly power_hp?: number | null;
+        readonly required_power_hp?: number | null;
+        readonly working_width_m?: number | null;
+        readonly crop_scope?: readonly string[];
+      };
+      const catalogMachines = (
+        context?.catalog as
+          | {
+              readonly equipment?: {
+                readonly machines?: readonly CatalogMachine[];
+              };
+            }
+          | undefined
+      )?.equipment?.machines;
+      const attachmentArg =
+        stringArgAny(input, 'attachmentId', 'attachment_id') || undefined;
+      const headerArg =
+        stringArgAny(input, 'headerId', 'header_id') || undefined;
+      const cropArg = stringArgAny(input, 'cropId', 'crop_id') || undefined;
+      const operationArg = stringArg(input, 'operation') || undefined;
+
+      let attachmentEquipmentId: string | undefined;
+      let attachmentRec: CatalogMachine | undefined;
+      if (attachmentArg !== undefined) {
+        const fleetMachine = state.machinery.machines.find(
+          (candidate) => candidate.machineId === attachmentArg,
+        );
+        attachmentEquipmentId = fleetMachine?.equipmentId ?? attachmentArg;
+        const found = catalogMachines?.find(
+          (entry) => entry.id === attachmentEquipmentId,
+        );
+        if (catalogMachines !== undefined && found === undefined) {
+          return {
+            state,
+            code: 'IMPLEMENT_INCOMPATIBLE',
+            data: {
+              machineId,
+              attachmentId: attachmentArg,
+              reason: 'unknown implement',
+            },
+          };
+        }
+        attachmentRec = found;
+      }
+
+      let headerRec: CatalogMachine | undefined;
+      if (headerArg !== undefined) {
+        const found = catalogMachines?.find((entry) => entry.id === headerArg);
+        if (catalogMachines !== undefined && found === undefined) {
+          return {
+            state,
+            code: 'IMPLEMENT_INCOMPATIBLE',
+            data: {
+              machineId,
+              headerId: headerArg,
+              reason: 'unknown header',
+            },
+          };
+        }
+        if (
+          found !== undefined &&
+          found.kind !== undefined &&
+          found.kind !== 'header'
+        ) {
+          return {
+            state,
+            code: 'IMPLEMENT_INCOMPATIBLE',
+            data: {
+              machineId,
+              headerId: headerArg,
+              reason: 'not a header',
+            },
+          };
+        }
+        headerRec = found;
+        // Header preview against a named crop: the scope check that activation
+        // runs against the harvest crop, here run up front.
+        if (
+          cropArg !== undefined &&
+          found !== undefined &&
+          !headerCoversCrop(found.crop_scope ?? [], cropArg)
+        ) {
+          return {
+            state,
+            code: 'IMPLEMENT_INCOMPATIBLE',
+            data: {
+              machineId,
+              headerId: found.id,
+              cropId: cropArg,
+              reason: 'header crop scope does not cover this crop',
+            },
+          };
+        }
+      }
+
+      const boundEquip = machine.equipmentId
+        ? catalogMachines?.find((entry) => entry.id === machine.equipmentId)
+        : undefined;
+      const check = checkMachineConfigure({
+        powerHp: boundEquip?.power_hp ?? null,
+        requiredPowerHp: attachmentRec?.required_power_hp ?? null,
+        implementCapabilities: attachmentRec?.capabilities,
+        operation: operationArg,
+        currentAttachmentId:
+          machine.attachmentId ?? machine.configure?.attachmentId,
+        currentHeaderId: machine.headerId ?? machine.configure?.headerId,
+        nextAttachmentId: attachmentEquipmentId,
+        nextHeaderId: headerRec?.id,
+      });
+      if (!check.ok) {
+        return {
+          state,
+          code: check.code,
+          data: { machineId, reason: check.reason },
+        };
+      }
+
+      const seedPlateRaw =
+        stringArgAny(input, 'seedPlateId', 'seed_plate_id') || undefined;
+      if (seedPlateRaw !== undefined && seedPlateRaw.length > 64) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { field: 'seedPlateId', reason: 'max 64 chars' },
+        };
+      }
+      // Factory options (Chunk D 01): validated ids that move capability
+      // (via a required attachment capability), stamped weight (Chunk A
+      // compaction seam) and price (posted now). Unknown ids and options
+      // whose capability the bound attachment lacks are refused.
+      const optionsRaw = input.options ?? input.optionIds ?? input.option_ids;
+      let optionIds: string[] = [];
+      if (optionsRaw !== undefined) {
+        if (
+          !Array.isArray(optionsRaw) ||
+          optionsRaw.some(
+            (entry) => typeof entry !== 'string' || entry.length === 0,
+          ) ||
+          optionsRaw.length > 8
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'options',
+              reason: 'options must be an array of 1..8 option ids',
+            },
+          };
+        }
+        optionIds = [...optionsRaw] as string[];
+        try {
+          resolveFactoryOptions(optionIds);
+        } catch {
+          return {
+            state,
+            code: 'IMPLEMENT_INCOMPATIBLE',
+            data: {
+              machineId,
+              options: optionIds,
+              reason: 'unknown factory option',
+            },
+          };
+        }
+        const stampedAttachmentId =
+          attachmentEquipmentId ??
+          machine.attachmentId ??
+          machine.configure?.attachmentId;
+        const stampedRec =
+          attachmentRec ??
+          (stampedAttachmentId === undefined
+            ? undefined
+            : catalogMachines?.find(
+                (entry) => entry.id === stampedAttachmentId,
+              ));
+        for (const optionId of optionIds) {
+          const option = resolveFactoryOptions([optionId])[0];
+          if (
+            option?.requiresCapability !== undefined &&
+            !(stampedRec?.capabilities ?? []).includes(
+              option.requiresCapability,
+            )
+          ) {
+            return {
+              state,
+              code: 'IMPLEMENT_INCOMPATIBLE',
+              data: {
+                machineId,
+                optionId,
+                requiresCapability: option.requiresCapability,
+                attachmentId: stampedAttachmentId ?? null,
+                reason:
+                  'factory option requires an attachment with that capability',
+              },
+            };
+          }
+        }
+      }
+      const optionsAdjust =
+        optionIds.length > 0
+          ? factoryOptionsAdjustments(optionIds)
+          : { weightKg: 0, priceCents: 0 };
+      // Implement weight stamps the Chunk A compaction input directly
+      // (machinePhysicsForOrder reads configure.implementWeightKg first).
+      const weightRaw = input.implementWeightKg ?? input.implement_weight_kg;
+      if (
+        weightRaw !== undefined &&
+        (typeof weightRaw !== 'number' ||
+          !Number.isFinite(weightRaw) ||
+          weightRaw < MACHINE_PHYSICS_BOUNDS.minImplementWeightKg ||
+          weightRaw > MACHINE_PHYSICS_BOUNDS.maxImplementWeightKg)
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            field: 'implementWeightKg',
+            reason: `implement weight must be within ${MACHINE_PHYSICS_BOUNDS.minImplementWeightKg}..${MACHINE_PHYSICS_BOUNDS.maxImplementWeightKg} kg`,
+          },
+        };
+      }
+      let stampedWeightKg: number | undefined;
+      if (typeof weightRaw === 'number') {
+        stampedWeightKg = weightRaw + optionsAdjust.weightKg;
+      } else if (optionIds.length > 0) {
+        stampedWeightKg = optionsAdjust.weightKg;
+      }
+      if (optionsAdjust.priceCents > state.finance.cashCents) {
+        return {
+          state,
+          code: 'INSUFFICIENT_CASH',
+          data: { costCents: optionsAdjust.priceCents },
+        };
+      }
+      const ballastRaw = input.ballastKg ?? input.ballast_kg;
+      if (
+        ballastRaw !== undefined &&
+        (typeof ballastRaw !== 'number' ||
+          !Number.isFinite(ballastRaw) ||
+          ballastRaw < 0 ||
+          ballastRaw > MACHINE_PHYSICS_BOUNDS.maxImplementWeightKg)
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            field: 'ballastKg',
+            reason: `ballast must be within 0..${MACHINE_PHYSICS_BOUNDS.maxImplementWeightKg} kg`,
+          },
+        };
+      }
+      const tyreRaw = input.tyrePressureKpa ?? input.tyre_pressure_kpa;
+      if (
+        tyreRaw !== undefined &&
+        (typeof tyreRaw !== 'number' ||
+          !Number.isFinite(tyreRaw) ||
+          tyreRaw < MACHINE_PHYSICS_BOUNDS.minTyrePressureKpa ||
+          tyreRaw > MACHINE_PHYSICS_BOUNDS.maxTyrePressureKpa)
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            field: 'tyrePressureKpa',
+            reason: `tyre pressure must be within ${MACHINE_PHYSICS_BOUNDS.minTyrePressureKpa}..${MACHINE_PHYSICS_BOUNDS.maxTyrePressureKpa} kPa`,
+          },
+        };
+      }
+
+      const stamped = {
+        ...machine,
+        ...(attachmentEquipmentId !== undefined
+          ? { attachmentId: attachmentEquipmentId }
+          : {}),
+        ...(headerRec?.id !== undefined ? { headerId: headerRec.id } : {}),
+        configure: {
+          ...(machine.configure ?? {}),
+          ...(attachmentEquipmentId !== undefined
+            ? { attachmentId: attachmentEquipmentId }
+            : {}),
+          ...(headerRec?.id !== undefined ? { headerId: headerRec.id } : {}),
+          ...(seedPlateRaw !== undefined ? { seedPlateId: seedPlateRaw } : {}),
+          ...(typeof ballastRaw === 'number' ? { ballastKg: ballastRaw } : {}),
+          ...(typeof tyreRaw === 'number' ? { tyrePressureKpa: tyreRaw } : {}),
+          ...(stampedWeightKg !== undefined
+            ? { implementWeightKg: stampedWeightKg }
+            : {}),
+        },
+      };
+      const machines = [...state.machinery.machines];
+      machines[index] = stamped;
+      // Option price posts now through the existing ledger (equipment /
+      // cash); the weight is already stamped above for Chunk A.
+      let priced: typeof state = state;
+      if (optionsAdjust.priceCents > 0) {
+        priced = applyEffects(state, [
+          {
+            type: 'post',
+            memo: `Factory options for ${machineId} (${optionIds.join(', ')})`,
+            entries: [
+              {
+                accountId: 'equipment',
+                direction: 'debit',
+                amountCents: optionsAdjust.priceCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: optionsAdjust.priceCents,
+              },
+            ],
+          },
+        ]);
+      }
+
+      // Field-edge time: a machine already bound to live work charges the
+      // switch trip to that order; otherwise the pairing is a yard preview
+      // and the time is reported for planning.
+      let affectedOrderId: string | null = null;
+      let workOrders = state.workOrders;
+      if (check.switchKm > 0) {
+        const boundOrderIndex = workOrders.findIndex(
+          (order) =>
+            order.machineId === machineId &&
+            (order.status === 'active' ||
+              order.status === 'reserved' ||
+              order.status === 'paused_weather' ||
+              order.status === 'paused_operator'),
+        );
+        if (boundOrderIndex >= 0) {
+          const boundOrder = workOrders[boundOrderIndex];
+          if (boundOrder !== undefined) {
+            affectedOrderId = boundOrder.id;
+            workOrders = workOrders.map((order, orderIndex) =>
+              orderIndex === boundOrderIndex
+                ? {
+                    ...order,
+                    totalDistanceKm: order.totalDistanceKm + check.switchKm,
+                    remainingDistanceKm:
+                      order.remainingDistanceKm + check.switchKm,
+                  }
+                : order,
+            );
+          }
+        }
+      }
+      return {
+        state: { ...priced, machinery: { machines }, workOrders },
+        code: 'OK',
+        data: {
+          machineId,
+          ...(attachmentEquipmentId !== undefined
+            ? { attachmentId: attachmentEquipmentId }
+            : {}),
+          ...(headerRec?.id !== undefined ? { headerId: headerRec.id } : {}),
+          ...(cropArg !== undefined
+            ? { cropId: cropArg, headerCoversCrop: true }
+            : {}),
+          ...(optionIds.length > 0
+            ? {
+                optionsApplied: optionIds,
+                optionsWeightKg: optionsAdjust.weightKg,
+                optionsPriceCents: optionsAdjust.priceCents,
+              }
+            : {}),
+          ...(stampedWeightKg !== undefined
+            ? { implementWeightKg: stampedWeightKg }
+            : {}),
+          attachChanged: check.attachChanged,
+          headerChanged: check.headerChanged,
+          switchHours: check.switchHours,
+          switchKm: check.switchKm,
+          ...(affectedOrderId === null
+            ? { plannedOnly: true }
+            : { affectedOrderId }),
+        },
+      };
+    },
+  },
+};

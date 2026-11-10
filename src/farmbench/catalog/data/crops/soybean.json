@@ -60,7 +60,7 @@
     "quantity": 70,
     "unit": "bu/ac"
   },
-  "nitrogen_credit_lb_ac": null,
+  "nitrogen_credit_lb_ac": 23,
   "base_price": {
     "amount_cents": 1150,
     "unit": "bu",

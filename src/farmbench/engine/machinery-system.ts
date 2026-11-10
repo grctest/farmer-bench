@@ -1,9 +1,30 @@
 /** Applies recurring machinery wear, maintenance, and operating costs during ticks. */
+import {
+  type CalibrationKind,
+  calibrationFuelUpliftPct,
+  calibrationOverdue,
+  overlapWastePct,
+  planterSeedErrorPct,
+  sprayerOverapplyPct,
+  unevenEmergencePenaltyPct,
+} from './calibration.ts';
+import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
 import {
   applyMachineWear,
   breakdownHazard,
+  COMBINE_ROTOR_LOSS_BASE_PCT,
+  combineRotorLossPct,
+  crackedGrainDockPct,
+  dayOrdinal,
+  defaultFuelCapacityL,
+  isFreezingSeason,
+  machineAvailableOrdinal,
+  machineFuelBurnL,
   machineMaintenanceCostCents,
+  machineryNeglectUpliftPct,
+  machineWeightFuelUpliftPct,
+  readyTickAfterDays,
   repairMachine,
   rollBreakdown,
 } from './machinery.ts';
@@ -11,17 +32,50 @@ import { pauseWorkOrder } from './scheduler/work-orders.ts';
 import type { FarmState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
 
+/** Catalog view the machinery system needs for fuel rates. */
+export interface MachineryEquipmentView {
+  readonly machines: readonly {
+    readonly id: string;
+    readonly kind: string;
+    readonly tier: string;
+    readonly fuel_l_per_hour: number | null;
+    readonly fuel_capacity_l: number | null;
+  }[];
+}
+
+export interface MachinerySystemOptions {
+  readonly equipment?: MachineryEquipmentView;
+}
+
+/** Fallback burn rates (L/h) by equipment kind when the catalog is silent. */
+const FALLBACK_BURN_L_PER_H: Readonly<Record<string, number>> = {
+  tractor: 14,
+  combine: 32,
+  sprayer: 12,
+  truck: 10,
+  loader: 5,
+};
+
+/** Extra breakdown probability while running summer fuel in freezing weather. */
+const COLD_START_UPSET_PCT = 0.05;
+
 /** Creates the system that applies machine wear and breakdowns to active work. */
-export function createMachinerySystem(): TickSystem {
+export function createMachinerySystem(
+  options: MachinerySystemOptions = {},
+): TickSystem {
   return {
     name: 'machinery',
     run: (state, context) => {
       const clock = context.completedClock;
       const seed =
         typeof context.seed === 'string' ? context.seed : 'farmbench';
+      let next: FarmState = state;
+      next = deliverDueFuel(next);
+      next = completeReadyRepairs(next, clock);
       const broken = new Set<string>();
-      const nextMachines = state.machinery.machines.map((machine) => {
-        const operatingOrder = state.workOrders.find(
+      const dry = new Set<string>();
+      const nextMachines = next.machinery.machines.map((machine) => {
+        const operatingOrder = next.workOrders.find(
           (order) =>
             order.machineId === machine.machineId &&
             order.status === 'active' &&
@@ -29,7 +83,37 @@ export function createMachinerySystem(): TickSystem {
         );
         const hours = operatingOrder?.lastProgressHours ?? 0;
         if (hours <= 0 || machine.outOfService === true) return machine;
-        const probability = breakdownHazard(machine, hours);
+        const inRegime =
+          machine.fuelTankL !== undefined ||
+          machine.calibrationDays !== undefined;
+        // Fuel draw for machines that entered the fuel regime via refuel.
+        let burnL = 0;
+        let fuelUplift = 0;
+        if (machine.fuelTankL !== undefined && operatingOrder !== undefined) {
+          fuelUplift = regimeFuelUplift(
+            machine,
+            operatingOrder.operation,
+            clock,
+          );
+          burnL = machineFuelBurnL(
+            hours,
+            fuelRateLPerHour(machine, options.equipment),
+            fuelUplift,
+          );
+        }
+        let probability = breakdownHazard(machine, hours);
+        if (inRegime) {
+          probability += machineryNeglectUpliftPct(machine);
+          if (
+            machine.fuelTankL !== undefined &&
+            machine.fuelTankL > 0 &&
+            machine.winterDiesel !== true &&
+            isFreezingSeason(clock.day)
+          ) {
+            probability += COLD_START_UPSET_PCT;
+          }
+          probability = Math.min(0.6, probability);
+        }
         if (
           rollBreakdown(
             seed,
@@ -41,15 +125,38 @@ export function createMachinerySystem(): TickSystem {
           )
         ) {
           broken.add(machine.machineId);
+          const tankBefore = machine.fuelTankL ?? 0;
           return {
             ...applyMachineWear(machine, { hours, wearFactor: 2 }),
             outOfService: true,
+            readyTick: readyTickAfterDays(
+              clock.ticks,
+              machine.condition < 20 ? 5 : 2,
+            ),
+            partsStatus: hasSpareParts(next) ? 'in_stock' : 'ordered',
+            workshopJobId: `WS-${machine.machineId}-${clock.ticks}`,
+            ...(burnL > 0
+              ? { fuelTankL: Math.max(0, tankBefore - burnL) }
+              : {}),
           };
         }
-        return applyMachineWear(machine, { hours, wearFactor: 0.5 });
+        let worn = applyMachineWear(machine, { hours, wearFactor: 0.5 });
+        if (machine.fuelTankL !== undefined) {
+          const tankBefore = machine.fuelTankL;
+          if (tankBefore < burnL) {
+            dry.add(machine.machineId);
+            worn = { ...worn, fuelTankL: 0 };
+          } else {
+            worn = {
+              ...worn,
+              fuelTankL: Math.round((tankBefore - burnL) * 100) / 100,
+            };
+          }
+        }
+        return worn;
       });
 
-      const nextWorkOrders = state.workOrders.map((order) => {
+      const nextWorkOrders = next.workOrders.map((order) => {
         if (
           order.machineId !== null &&
           broken.has(order.machineId) &&
@@ -62,18 +169,38 @@ export function createMachinerySystem(): TickSystem {
             clock.day,
           );
         }
+        if (
+          order.machineId !== null &&
+          dry.has(order.machineId) &&
+          order.status === 'active'
+        ) {
+          return pauseWorkOrder(
+            order,
+            'operator',
+            'machine refuel — tank dry',
+            clock.day,
+          );
+        }
         return order;
       });
 
-      let next = {
-        ...state,
+      next = {
+        ...next,
         machinery: { machines: nextMachines },
         workOrders: nextWorkOrders,
       };
+      next = applyCalibrationConsequences(next, clock, seed);
+      next = applyCombineLoss(next, clock);
+      next = applyFuelColdNotice(next, clock);
       if (next.clock.phase === 'night') {
         next = runScheduledMaintenance(next);
       }
-      if (clock.phase === 'night' && (state.safety?.incidents ?? 0) > 0) {
+      // Delivery arrivals key off the completed tick (the Night tick that
+      // just elapsed), not the persisted clock.
+      if (clock.phase === 'night') {
+        next = applyDeliveryNotices(next, clock);
+      }
+      if (clock.phase === 'night' && (next.safety?.incidents ?? 0) > 0) {
         next = {
           ...next,
           notices: [
@@ -122,6 +249,477 @@ export function createMachinerySystem(): TickSystem {
       return next;
     },
   };
+}
+
+/** Burn rate for a machine: catalog L/h, else a provisional kind fallback. */
+function fuelRateLPerHour(
+  machine: FarmState['machinery']['machines'][number],
+  equipment: MachinerySystemOptions['equipment'],
+): number {
+  const catalog = equipment?.machines.find(
+    (item) => item.id === machine.equipmentId,
+  );
+  if (
+    catalog?.fuel_l_per_hour !== undefined &&
+    catalog.fuel_l_per_hour !== null
+  ) {
+    return catalog.fuel_l_per_hour;
+  }
+  if (catalog?.kind !== undefined) {
+    return FALLBACK_BURN_L_PER_H[catalog.kind] ?? 12;
+  }
+  // No catalog view (or unknown equipment): provisional field-work rate that
+  // matches the scheduler's posted fuel cost basis of 12 L per field hour.
+  return 12;
+}
+
+/** Capacity for a machine tank: catalog litres, else a kind fallback. */
+export function fuelCapacityFor(
+  equipmentId: string | undefined,
+  equipment: MachineryEquipmentView | undefined,
+): number | null {
+  const catalog = equipment?.machines.find((item) => item.id === equipmentId);
+  if (catalog !== undefined) {
+    if (
+      catalog.fuel_capacity_l !== undefined &&
+      catalog.fuel_capacity_l !== null
+    ) {
+      return catalog.fuel_capacity_l;
+    }
+    if (catalog.kind === 'header' || catalog.kind === 'tillage') return null;
+    return defaultFuelCapacityL(catalog.kind);
+  }
+  return null;
+}
+
+/** Whether the farm holds a spare-parts lot for the dealer queue. */
+function hasSpareParts(state: FarmState): boolean {
+  return state.inventory.some(
+    (lot) => lot.productId === 'spare-parts' && lot.quantity >= 1,
+  );
+}
+
+/** Combined calibration fuel uplift for an active order's operation. */
+function regimeFuelUplift(
+  machine: FarmState['machinery']['machines'][number],
+  operation: string,
+  clock: SimClock,
+): number {
+  const now = dayOrdinal(clock.yearIndex, clock.day);
+  const overdue = (kind: CalibrationKind): boolean =>
+    calibrationOverdue(kind, machine.calibrationDays?.[kind], now);
+  const calibration = calibrationFuelUpliftPct({
+    planterOverdue: operation === 'plant' && overdue('planter'),
+    sprayerOverdue: operation === 'spray' && overdue('sprayer'),
+    combineOverdue: operation === 'harvest' && overdue('combine'),
+    tyresOverdue: overdue('tyres'),
+  });
+  // Configured weight pulls harder: option/ballast mass moves fuel burn
+  // through the same draw (Chunk A compaction shape reused, not forked).
+  const weight = machineWeightFuelUpliftPct({
+    ...(machine.configure?.implementWeightKg !== undefined
+      ? { implementWeightKg: machine.configure.implementWeightKg }
+      : {}),
+    ...(machine.configure?.ballastKg !== undefined
+      ? { ballastKg: machine.configure.ballastKg }
+      : {}),
+  });
+  return Math.round(Math.min(1, calibration + weight) * 10_000) / 10_000;
+}
+
+/** Returns machines whose repair downtime elapsed back to service. */
+function completeReadyRepairs(state: FarmState, clock: SimClock): FarmState {
+  let changed = false;
+  const machines = state.machinery.machines.map((machine) => {
+    if (
+      machine.outOfService !== true ||
+      machine.readyTick === undefined ||
+      machine.readyTick > clock.ticks
+    ) {
+      return machine;
+    }
+    changed = true;
+    const {
+      readyTick: _ready,
+      partsStatus: _parts,
+      workshopJobId: _job,
+      expressRequested: _express,
+      ...rest
+    } = machine;
+    return { ...rest, outOfService: false };
+  });
+  if (!changed) return state;
+  return {
+    ...state,
+    machinery: { machines },
+    notices: [
+      ...state.notices,
+      {
+        id: `NOTICE-REPAIR-COMPLETED-${clock.yearIndex}-${clock.day}`,
+        day: clock.day,
+        phase: state.clock.phase,
+        code: 'REPAIR_COMPLETED',
+        message:
+          'Scheduled repair downtime elapsed; machines returned to service',
+      },
+    ],
+  };
+}
+
+/** Delivers due yard fuel orders on the morning they arrive. */
+function deliverDueFuel(state: FarmState): FarmState {
+  const clock = state.clock;
+  if (clock.phase !== 'morning') return state;
+  const today = dayOrdinal(clock.yearIndex, clock.day);
+  const due = state.scheduled.filter(
+    (item) =>
+      item.kind === 'fuel_delivery' &&
+      item.id.startsWith('FUEL-') &&
+      item.dueYearIndex !== undefined &&
+      dayOrdinal(item.dueYearIndex, item.dueDay) <= today,
+  );
+  if (due.length === 0) return state;
+  let next = state;
+  for (const order of due) {
+    if (
+      order.productId === undefined ||
+      order.quantity === undefined ||
+      order.unit === undefined ||
+      order.inventoryLotId === undefined ||
+      order.amountCents === undefined ||
+      order.amountCents === null
+    ) {
+      continue;
+    }
+    if (next.inventory.some((lot) => lot.id === order.inventoryLotId)) {
+      next = {
+        ...next,
+        scheduled: next.scheduled.filter((item) => item.id !== order.id),
+      };
+      continue;
+    }
+    const ledger = applyEffects(next, [
+      {
+        type: 'post',
+        memo: `Receive fuel delivery ${order.id}`,
+        entries: [
+          {
+            accountId: 'inventory',
+            direction: 'debit',
+            amountCents: order.amountCents,
+          },
+          {
+            accountId: 'prepaid_expenses',
+            direction: 'credit',
+            amountCents: order.amountCents,
+          },
+        ],
+      },
+    ]);
+    next = {
+      ...ledger,
+      inventory: [
+        ...ledger.inventory,
+        {
+          id: order.inventoryLotId,
+          productId: order.productId,
+          quantity: order.quantity,
+          unit: order.unit,
+          valueCents: order.amountCents,
+        },
+      ],
+      scheduled: ledger.scheduled.filter((item) => item.id !== order.id),
+      notices: [
+        ...ledger.notices,
+        {
+          id: `NOTICE-FUEL-DELIVERED-${order.id}`,
+          day: clock.day,
+          phase: ledger.clock.phase,
+          code: 'FUEL_DELIVERED',
+          message: `Yard diesel delivery arrived (${order.quantity} L)`,
+        },
+      ],
+    };
+  }
+  return next;
+}
+
+/**
+ * Calibration consequences for active regime work: uncalibrated sprayers
+ * over-apply chemical (cash waste + drift notice citing the error share),
+ * uncalibrated planters seed with population error (notice + emergence
+ * penalty), and soft tyres raise burn (applied in the fuel draw above).
+ */
+function applyCalibrationConsequences(
+  state: FarmState,
+  clock: SimClock,
+  seed: string,
+): FarmState {
+  void seed;
+  const now = dayOrdinal(clock.yearIndex, clock.day);
+  let next = state;
+  for (const order of next.workOrders) {
+    if (
+      order.status !== 'active' ||
+      order.lastProgressTick !== clock.ticks ||
+      order.machineId === null ||
+      (order.lastProgressHours ?? 0) <= 0
+    ) {
+      continue;
+    }
+    const machine = next.machinery.machines.find(
+      (candidate) => candidate.machineId === order.machineId,
+    );
+    if (machine === undefined || machine.calibrationDays === undefined) {
+      continue;
+    }
+    const overdue = (kind: CalibrationKind): boolean =>
+      calibrationOverdue(kind, machine.calibrationDays?.[kind], now);
+    if (
+      order.operation === 'spray' &&
+      order.effectData?.kind === 'spray_field' &&
+      overdue('sprayer')
+    ) {
+      const errorPct = sprayerOverapplyPct(true);
+      const overlap = overlapWastePct(true);
+      const extraL =
+        (order.lastProgressHours ?? 0) *
+        order.areaRateAcH *
+        order.effectData.rateLPerAcre *
+        (errorPct + overlap);
+      const unitCents = unitValueCents(next, order.effectData.productId, 'L');
+      if (extraL > 0 && unitCents !== null) {
+        const wasteCents = Math.max(1, Math.round(extraL * unitCents));
+        next = applyEffects(next, [
+          {
+            type: 'post',
+            memo: `Sprayer over-application waste (${order.id})`,
+            entries: [
+              {
+                accountId: 'crop_protection',
+                direction: 'debit',
+                amountCents: wasteCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: wasteCents,
+              },
+            ],
+          },
+        ]);
+      }
+      next = addNoticeOnce(next, {
+        id: `NOTICE-SPRAY-CALIBRATION-${clock.yearIndex}-${clock.day}-${order.id}`,
+        day: clock.day,
+        phase: clock.phase,
+        code: 'SPRAYER_UNCALIBRATED',
+        message:
+          `Uncalibrated sprayer over-applies by ${(errorPct * 100).toFixed(0)}% ` +
+          `with ${(overlap * 100).toFixed(1)}% overlap waste (09 §B9.3)`,
+      });
+    }
+    if (order.operation === 'plant' && overdue('planter')) {
+      const errorPct = planterSeedErrorPct(true);
+      next = addNoticeOnce(next, {
+        id: `NOTICE-PLANTER-CALIBRATION-${clock.yearIndex}-${clock.day}-${order.id}`,
+        day: clock.day,
+        phase: clock.phase,
+        code: 'PLANTER_UNCALIBRATED',
+        message:
+          `Uncalibrated planter seeds with ${(errorPct * 100).toFixed(0)}% population ` +
+          `error; uneven-emergence penalty ${(unevenEmergencePenaltyPct(errorPct) * 100).toFixed(2)}% (09 §B9.3)`,
+      });
+    }
+    if (overdue('tyres')) {
+      next = addNoticeOnce(next, {
+        id: `NOTICE-TYRE-CALIBRATION-${clock.yearIndex}-${clock.day}-${machine.machineId}`,
+        day: clock.day,
+        phase: clock.phase,
+        code: 'TYRES_UNCALIBRATED',
+        message:
+          'Soft/wrong-pressure tyres raise fuel burn and compaction risk (09 §B9.3)',
+      });
+    }
+  }
+  return next;
+}
+
+/** Unit value (cents) of an inventory lot for waste pricing, read-only. */
+function unitValueCents(
+  state: FarmState,
+  productId: string,
+  unit: string,
+): number | null {
+  const lot = state.inventory.find(
+    (candidate) => candidate.productId === productId && candidate.unit === unit,
+  );
+  if (lot === undefined || lot.quantity <= 0) return null;
+  return lot.valueCents / lot.quantity;
+}
+
+/**
+ * Combine settings that bite at the settlement path: a harvest lot created
+ * this tick by a regime combine loses the rotor-loss share, and cracked
+ * grain takes a dockage haircut on the lot value.
+ */
+function applyCombineLoss(state: FarmState, clock: SimClock): FarmState {
+  const now = dayOrdinal(clock.yearIndex, clock.day);
+  let next = state;
+  for (const order of next.workOrders) {
+    if (
+      order.operation !== 'harvest' ||
+      order.status !== 'complete' ||
+      order.lastProgressTick !== clock.ticks ||
+      order.machineId === null
+    ) {
+      continue;
+    }
+    const machine = next.machinery.machines.find(
+      (candidate) => candidate.machineId === order.machineId,
+    );
+    if (
+      machine === undefined ||
+      (machine.calibrationDays === undefined &&
+        machine.combineSettings === undefined)
+    ) {
+      continue;
+    }
+    const settings = {
+      ...(machine.combineSettings ?? {}),
+      ...(order.effectData?.kind === 'harvest_crop'
+        ? {
+            cylinderConcaveMm:
+              order.effectData.cylinderConcaveMm ??
+              machine.combineSettings?.cylinderConcaveMm,
+            fanRpm: order.effectData.fanRpm ?? machine.combineSettings?.fanRpm,
+            groundSpeedKph:
+              order.effectData.groundSpeedKph ??
+              machine.combineSettings?.groundSpeedKph,
+            rotorSpeedRpm:
+              order.effectData.rotorSpeedRpm ??
+              machine.combineSettings?.rotorSpeedRpm,
+            sieveOpeningMm:
+              order.effectData.sieveOpeningMm ??
+              machine.combineSettings?.sieveOpeningMm,
+          }
+        : {}),
+    };
+    const combineOverdue = calibrationOverdue(
+      'combine',
+      machine.calibrationDays?.combine,
+      now,
+    );
+    // A calibrated combine with in-window settings loses nothing; an overdue
+    // debit costs the base rotor loss, and out-of-window settings add more.
+    const rawLoss = combineRotorLossPct(settings);
+    const lossPct = combineOverdue
+      ? rawLoss
+      : Math.max(0, rawLoss - COMBINE_ROTOR_LOSS_BASE_PCT / 100);
+    const dockPct = crackedGrainDockPct(settings);
+    if (lossPct <= 0 && dockPct <= 0) continue;
+    const lotIndex = next.inventory.findIndex(
+      (lot) => lot.id === `L-${order.id}`,
+    );
+    if (lotIndex < 0) continue;
+    const lot = next.inventory[lotIndex];
+    if (lot === undefined) continue;
+    const keptQty = Math.max(0, Math.floor(lot.quantity * (1 - lossPct)));
+    const keptValue = Math.max(
+      0,
+      Math.round(lot.valueCents * (1 - lossPct) * (1 - dockPct)),
+    );
+    const inventory = [...next.inventory];
+    inventory[lotIndex] = { ...lot, quantity: keptQty, valueCents: keptValue };
+    next = addNoticeOnce(
+      { ...next, inventory },
+      {
+        id: `NOTICE-COMBINE-LOSS-${clock.yearIndex}-${clock.day}-${order.id}`,
+        day: clock.day,
+        phase: clock.phase,
+        code: 'COMBINE_SETTINGS_LOSS',
+        message:
+          `Combine settings cost ${(lossPct * 100).toFixed(1)}% rotor loss and ` +
+          `${(dockPct * 100).toFixed(1)}% cracked-grain dockage (09 §B9.3)`,
+      },
+    );
+  }
+  return next;
+}
+
+/** Appends a notice unless the same id is already present. */
+function addNoticeOnce(
+  state: FarmState,
+  notice: FarmState['notices'][number],
+): FarmState {
+  if (state.notices.some((candidate) => candidate.id === notice.id)) {
+    return state;
+  }
+  return { ...state, notices: [...state.notices, notice] };
+}
+
+/**
+ * Night-tick delivery arrivals (Chunk D 02): lead-time machines whose
+ * available ordinal is today surface a MACHINE_DELIVERED notice on the
+ * Night tick. Arrival itself stays predicate-based (`machineDelivered`
+ * gates activation); the Night tick is where the yard learns about it.
+ */
+function applyDeliveryNotices(state: FarmState, clock: SimClock): FarmState {
+  const today = dayOrdinal(clock.yearIndex, clock.day);
+  let next = state;
+  for (const machine of next.machinery.machines) {
+    if (machineAvailableOrdinal(machine) !== today) continue;
+    next = addNoticeOnce(next, {
+      id: `NOTICE-MACHINE-DELIVERED-${machine.machineId}`,
+      day: clock.day,
+      phase: clock.phase,
+      code: 'MACHINE_DELIVERED',
+      message:
+        `Ordered machine ${machine.machineId} arrived on the Night tick ` +
+        `(lead ${machine.leadTimeDays ?? 0} days) and may be bound to work`,
+    });
+  }
+  return next;
+}
+
+/**
+ * Cold-snap gelling note (Chunk D 05): summer-grade fuel working a freezing
+ * day flags FUEL_GELLING_RISK. Winter grade clears it; the breakdown uplift
+ * for the same condition is applied in the fuel draw above.
+ */
+function applyFuelColdNotice(state: FarmState, clock: SimClock): FarmState {
+  if (!isFreezingSeason(clock.day)) return state;
+  let next = state;
+  for (const order of next.workOrders) {
+    if (
+      order.status !== 'active' ||
+      order.lastProgressTick !== clock.ticks ||
+      order.machineId === null ||
+      (order.lastProgressHours ?? 0) <= 0
+    ) {
+      continue;
+    }
+    const machine = next.machinery.machines.find(
+      (candidate) => candidate.machineId === order.machineId,
+    );
+    if (
+      machine === undefined ||
+      machine.fuelTankL === undefined ||
+      machine.winterDiesel === true
+    ) {
+      continue;
+    }
+    next = addNoticeOnce(next, {
+      id: `NOTICE-FUEL-GELLING-${clock.yearIndex}-${clock.day}-${machine.machineId}`,
+      day: clock.day,
+      phase: clock.phase,
+      code: 'FUEL_GELLING_RISK',
+      message:
+        `Summer-grade diesel in ${machine.machineId} risks gelling on a ` +
+        `freezing day (09 §6); winter grade protects cold starts`,
+    });
+  }
+  return next;
 }
 
 function runScheduledMaintenance(state: FarmState): FarmState {

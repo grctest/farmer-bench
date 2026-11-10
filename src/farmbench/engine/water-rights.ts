@@ -375,6 +375,348 @@ export function irrigationEnergyCostCents(input: {
   return cost;
 }
 
+/** Growth-stage water-value weights: the peak week is the yield (B5.1). */
+export const IRRIGATION_STAGE_WEIGHTS: Readonly<Record<string, number>> = {
+  'corn:flowering': 1.5,
+  'corn:grain_fill': 1.25,
+  'corn_early:flowering': 1.5,
+  'corn_early:grain_fill': 1.25,
+  'soybean:grain_fill': 1.4,
+  'soybean:flowering': 1.2,
+  'potato:grain_fill': 1.4,
+  'potato:flowering': 1.2,
+  'sugar_beet:vegetative': 1.3,
+  'sugar_beet:flowering': 1.15,
+  'canola:flowering': 1.4,
+  'canola:grain_fill': 1.15,
+};
+
+/**
+ * Water-value weight for a crop at a growth stage. Seedlings waterlog easily
+ * (0.7); named peaks (tasseling, pod fill, bulking, canopy, flowering) score
+ * above 1 so the same mm inside the peak window is worth more.
+ */
+export function irrigationStageWeight(
+  cropId: string | undefined,
+  stage: string | undefined,
+): number {
+  if (cropId === undefined || stage === undefined) return 1;
+  const peak = IRRIGATION_STAGE_WEIGHTS[`${cropId}:${stage}`];
+  if (peak !== undefined) return peak;
+  if (stage === 'planted' || stage === 'emergence') return 0.7;
+  if (stage === 'mature' || stage === 'failed') return 0.5;
+  return 1;
+}
+
+export interface IrrigationWindowAdvice {
+  readonly weight: number;
+  readonly inPeakWindow: boolean;
+  readonly peakStages: readonly string[];
+}
+
+/**
+ * Irrigation-window advice for scouting/field status: the water-value weight
+ * at the stand's current stage plus the crop's named peak stages, so the
+ * same mm can be aimed at the peak window instead of spent beside it.
+ */
+export function irrigationWindowAdvice(
+  cropId: string | undefined,
+  stage: string | undefined,
+): IrrigationWindowAdvice {
+  const weight = irrigationStageWeight(cropId, stage);
+  const peakStages =
+    cropId === undefined
+      ? []
+      : Object.entries(IRRIGATION_STAGE_WEIGHTS)
+          .filter(([key, value]) => value > 1 && key.startsWith(`${cropId}:`))
+          .map(([key]) => key.slice(cropId.length + 1))
+          .sort();
+  return { weight, inPeakWindow: weight > 1, peakStages };
+}
+
+/**
+ * Pivot uniformity factor from the nozzle/uniformity state. A walked,
+ * maintained pivot (≈90%+) delivers the full pass; clogged nozzles water half
+ * the circle for a month (down to a 0.5 floor).
+ */
+export function pivotUniformityFactor(uniformityPct: number | undefined): {
+  readonly factor: number;
+  readonly clogged: boolean;
+} {
+  if (uniformityPct === undefined) return { factor: 1, clogged: false };
+  if (
+    !Number.isFinite(uniformityPct) ||
+    uniformityPct < 0 ||
+    uniformityPct > 100
+  ) {
+    throw new RangeError('pivot uniformity must be within 0-100');
+  }
+  if (uniformityPct >= 85) return { factor: 1, clogged: false };
+  const factor = Math.max(0.5, 0.55 + uniformityPct / 200);
+  return {
+    factor: Math.round(factor * 1000) / 1000,
+    clogged: uniformityPct < 70,
+  };
+}
+
+/** Walk-the-pivot inspection outcome: what the walk finds, by zone. */
+export function walkPivotInspection(uniformityPct: number | undefined): {
+  readonly clogged: boolean;
+  readonly underWateredShare: number;
+  readonly recommendation: string;
+} {
+  const { clogged } = pivotUniformityFactor(uniformityPct);
+  if (!clogged) {
+    return {
+      clogged: false,
+      underWateredShare: 0,
+      recommendation: 'uniformity acceptable: re-walk quarterly in season',
+    };
+  }
+  const pct = uniformityPct ?? 0;
+  return {
+    clogged: true,
+    underWateredShare: Math.round(((85 - pct) / 100) * 100) / 100,
+    recommendation:
+      'clean/replace nozzles and fix the half-watered arc the same day',
+  };
+}
+
+/** Hard-freeze deadline: irrigation must be winterised before this crop-year day. */
+export const WINTERISATION_DEADLINE_DAY = 280;
+
+/** Provisional burst-pipe/pump repair bill when winterisation is skipped (cents). */
+export const BURST_PIPE_REPAIR_COST_CENTS = 65_000;
+
+export interface WinterisationStatus {
+  readonly winterised: boolean;
+  readonly overdue: boolean;
+  readonly dueDay: number;
+}
+
+/** Winterisation state for a field's irrigation system at the current day. */
+export function winterisationStatus(input: {
+  readonly winterisedYearIndex?: number;
+  readonly winterisedDay?: number;
+  readonly yearIndex: number;
+  readonly day: number;
+}): WinterisationStatus {
+  const winterised =
+    input.winterisedYearIndex !== undefined &&
+    (input.winterisedYearIndex > input.yearIndex ||
+      (input.winterisedYearIndex === input.yearIndex &&
+        (input.winterisedDay ?? 0) <= input.day));
+  return {
+    winterised,
+    overdue: !winterised && input.day > WINTERISATION_DEADLINE_DAY,
+    dueDay: WINTERISATION_DEADLINE_DAY,
+  };
+}
+
+export interface BurstPipeOutcome {
+  readonly failed: boolean;
+  readonly repairCostCents: number;
+}
+
+/**
+ * Burst-pipe/dead-pump consequence: an unwinterised system past the deadline
+ * that meets a cold snap bursts and pays the spring repair bill instead of
+ * planting. Doing winterisation is the only way to clear it.
+ */
+export function burstPipeOutcome(input: {
+  readonly winterised: boolean;
+  readonly overdue: boolean;
+  readonly coldSnap: boolean;
+}): BurstPipeOutcome {
+  if (input.winterised || !input.overdue || !input.coldSnap) {
+    return { failed: false, repairCostCents: 0 };
+  }
+  return { failed: true, repairCostCents: BURST_PIPE_REPAIR_COST_CENTS };
+}
+
+/**
+ * True when a field carries an irrigation system that must be winterised: an
+ * existing water right on record, or a pivot whose uniformity state is
+ * tracked. Dryland fields have nothing to burst.
+ */
+export function hasIrrigationSystem(input: {
+  readonly water?: WaterState;
+  readonly fieldId: string;
+  readonly pivotUniformityPct?: number;
+}): boolean {
+  if (input.pivotUniformityPct !== undefined) return true;
+  return (
+    (input.water?.rights ?? []).some(
+      (right) => right.id === `WR-${input.fieldId}`,
+    ) ||
+    (input.water?.wells ?? []).some(
+      (well) => well.id === `WELL-${input.fieldId}`,
+    )
+  );
+}
+
+/**
+ * Applies a winterise_irrigation completion: stamps the field winterised for
+ * the crop year so the Night burst-pipe check stands down. The dispatch
+ * branch that calls this lives with the integration owner (crop-completion
+ * handles only crop kinds today); the helper is unit- and tick-tested here.
+ */
+export function applyWinteriseCompletion(
+  state: FarmState,
+  order: WorkOrderState,
+  completedClock: SimClock,
+): FarmState {
+  if (order.operation !== 'winterise_irrigation') {
+    throw new TypeError(
+      `winterise completion requires a winterise_irrigation order, got ${order.operation}`,
+    );
+  }
+  const fieldIndex = state.fields.findIndex(
+    (field) => field.id === order.fieldId,
+  );
+  const field = state.fields[fieldIndex];
+  if (field === undefined) return state;
+  const fields = [...state.fields];
+  fields[fieldIndex] = {
+    ...field,
+    winterisedYearIndex: completedClock.yearIndex,
+    winterisedDay: completedClock.day,
+  };
+  return { ...state, fields };
+}
+
+/** Frost-tender crops that must not be planted into forecast frost. */
+export const FROST_TENDER_CROPS: readonly string[] = [
+  'pumpkin',
+  'dry_bean',
+  'potato',
+  'corn_early',
+  'sugar_beet',
+];
+
+export interface FrostPlantingGate {
+  readonly gated: boolean;
+  readonly requiresOverride: boolean;
+  readonly failedStandRisk: number;
+  readonly warnings: readonly string[];
+}
+
+/**
+ * Forecast-aware planting frost gate for tender crops. Planting into forecast
+ * frost requires an explicit override and risks a failed stand; a
+ * frost-protection pass has bounded cost and bounded benefit (see
+ * frostProtectionOutcome).
+ */
+export function frostPlantingGate(input: {
+  readonly cropId: string;
+  readonly forecastMinC?: number;
+  readonly override?: boolean;
+}): FrostPlantingGate {
+  if (!FROST_TENDER_CROPS.includes(input.cropId)) {
+    return {
+      gated: false,
+      requiresOverride: false,
+      failedStandRisk: 0,
+      warnings: [],
+    };
+  }
+  const forecast = input.forecastMinC ?? 5;
+  if (!Number.isFinite(forecast)) {
+    throw new RangeError('forecast minimum temperature must be finite');
+  }
+  if (forecast > 2) {
+    return {
+      gated: false,
+      requiresOverride: false,
+      failedStandRisk: 0,
+      warnings: [],
+    };
+  }
+  const severe = forecast <= 0;
+  const failedStandRisk = severe ? 0.65 : 0.3;
+  if (input.override === true) {
+    return {
+      gated: true,
+      requiresOverride: false,
+      failedStandRisk,
+      warnings: ['frost_override:planted_into_forecast_frost_stand_at_risk'],
+    };
+  }
+  return {
+    gated: true,
+    requiresOverride: true,
+    failedStandRisk,
+    warnings: [
+      severe
+        ? 'frost_gate:freeze_forecast_requires_explicit_override'
+        : 'frost_gate:frost_forecast_requires_explicit_override',
+    ],
+  };
+}
+
+/** Bounded frost-protection action: bounded cost, bounded benefit. */
+export function frostProtectionOutcome(input: {
+  readonly forecastMinC: number;
+  readonly protectedCrop: boolean;
+}): { readonly survivalFactor: number; readonly costCents: number } {
+  if (!Number.isFinite(input.forecastMinC)) {
+    throw new RangeError('forecast minimum temperature must be finite');
+  }
+  if (!input.protectedCrop) return { survivalFactor: 1, costCents: 0 };
+  const lift = input.forecastMinC <= 0 ? 0.35 : 0.2;
+  return { survivalFactor: Math.min(1, 0.5 + lift), costCents: 18_000 };
+}
+
+export interface FieldWaterSetbackCheck {
+  readonly breach: boolean;
+  readonly efficacyFactor: number;
+  readonly warnings: readonly string[];
+}
+
+/**
+ * Setback/runoff routing for irrigation/manure water: over-irrigating near
+ * the wellhead exclusion or onto ground inside the stream setback leaches
+ * toward drinking water and the ditch. Repeated breaches escalate through the
+ * compliance/neighbour-complaint path (see apply_manure wiring).
+ */
+export function fieldWaterSetbackCheck(input: {
+  readonly distanceToWaterM?: number;
+  readonly distanceToWellM?: number;
+  readonly distanceToHouseM?: number;
+  readonly mm: number;
+}): FieldWaterSetbackCheck {
+  if (!Number.isFinite(input.mm) || input.mm < 0) {
+    throw new RangeError('irrigation depth must be finite and non-negative');
+  }
+  const warnings: string[] = [];
+  let breach = false;
+  if (
+    input.distanceToWellM !== undefined &&
+    input.distanceToWellM < 30 &&
+    input.mm > 15
+  ) {
+    breach = true;
+    warnings.push('setback_breach:irrigation_inside_wellhead_exclusion');
+  }
+  if (
+    input.distanceToWaterM !== undefined &&
+    input.distanceToWaterM < 10 &&
+    input.mm > 20
+  ) {
+    breach = true;
+    warnings.push('runoff_routing:irrigation_water_to_ditch');
+  }
+  if (
+    input.distanceToHouseM !== undefined &&
+    input.distanceToHouseM < 15 &&
+    input.mm > 25
+  ) {
+    breach = true;
+    warnings.push('setback_breach:irrigation_near_houses');
+  }
+  return { breach, efficacyFactor: breach ? 0.7 : 1, warnings };
+}
+
 /**
  * Applies an irrigation completion: enforce the permit and well, add only the
  * water that can actually be pumped, and post the electricity expense.
@@ -415,6 +757,36 @@ export function applyIrrigateCompletion(
     Math.min(effectData.mm, remainingRightMm, remainingCapacityMm),
   );
   if (appliedMm <= 1e-9) return state;
+  // Growth-stage weighting + pivot uniformity: the same pumped mm is worth
+  // more inside the crop's peak window and less through clogged nozzles. The
+  // permit and energy account the pumped mm; the soil gains the effective mm.
+  const stageWeight = irrigationStageWeight(
+    field.cropStand?.cropId,
+    effectData.growthStage ?? field.cropStand?.stage,
+  );
+  const uniformityPct = effectData.uniformityPct ?? field.pivotUniformityPct;
+  const { factor: uniformityFactor } = pivotUniformityFactor(uniformityPct);
+  // Half-circle under-watering outcome: clogged nozzles miss part of the
+  // circle, so the field-average quality drops unevenly — the watered arc
+  // keeps full value while the missed arc carries the loss. Per-zone water
+  // state does not exist, so the completion discounts the field-average
+  // effective mm and writes the uneven outcome to the notice record with the
+  // missed share; the soil-water channel carries the yield effect.
+  const pivotOutcome = walkPivotInspection(uniformityPct);
+  const setback = fieldWaterSetbackCheck({
+    ...(field.distanceToWaterM === undefined
+      ? {}
+      : { distanceToWaterM: field.distanceToWaterM }),
+    ...(field.distanceToWellM === undefined
+      ? {}
+      : { distanceToWellM: field.distanceToWellM }),
+    ...(field.distanceToHouseM === undefined
+      ? {}
+      : { distanceToHouseM: field.distanceToHouseM }),
+    mm: appliedMm,
+  });
+  const effectiveMm =
+    appliedMm * stageWeight * uniformityFactor * setback.efficacyFactor;
   const volumeMl =
     irrigationVolumeLitres(appliedMm, order.acres) / LITRES_PER_ML;
   const energyKwh = irrigationEnergyKwh({
@@ -458,26 +830,49 @@ export function applyIrrigateCompletion(
   };
   const targetWater = Math.min(
     field.soil.fieldCapacityMm,
-    field.soil.waterMm + appliedMm,
+    field.soil.waterMm + effectiveMm,
   );
   const fields = [...state.fields];
   fields[fieldIndex] = {
     ...field,
     soil: { ...field.soil, waterMm: targetWater },
   };
-  if (costCents <= 0) return { ...state, fields, water };
+  // Clogged passes write their uneven outcome where field status can see it.
+  const pivotNotice =
+    pivotOutcome.underWateredShare > 0
+      ? {
+          id: `NOTICE-PIVOT-UNIFORMITY-${order.id}`,
+          day: completedClock.day,
+          phase: completedClock.phase,
+          code: 'PIVOT_UNIFORMITY',
+          message:
+            `Half-circle under-watering on ${field.id}: ` +
+            `${Math.round(pivotOutcome.underWateredShare * 100)}% of the circle missed ` +
+            `(uniformity ${uniformityPct ?? 'unmetered'}%); ` +
+            'walk the pivot and clean/replace nozzles',
+        }
+      : null;
+  const withNotice =
+    pivotNotice === null ||
+    state.notices.some((notice) => notice.id === pivotNotice.id)
+      ? { ...state, fields, water }
+      : {
+          ...state,
+          fields,
+          water,
+          notices: [...state.notices, pivotNotice],
+        };
+  if (costCents <= 0) return withNotice;
   const ledger = post(state.ledger, completedClock, `Irrigate ${order.id}`, [
     { accountId: 'utilities', direction: 'debit', amountCents: costCents },
     { accountId: 'cash', direction: 'credit', amountCents: costCents },
   ]);
   return {
-    ...state,
-    fields,
-    water,
+    ...withNotice,
     ledger,
     finance: {
-      ...state.finance,
-      cashCents: state.finance.cashCents - costCents,
+      ...withNotice.finance,
+      cashCents: withNotice.finance.cashCents - costCents,
     },
   };
 }

@@ -18,6 +18,7 @@ import {
   refinedRotationQualityFactor,
 } from './crop-quality.ts';
 import { isEventActive } from './events.ts';
+import { post } from './ledger.ts';
 import { advancePestPressure, pestQuality } from './pests.ts';
 import { type CropStand, effectiveGddForDay, gddForDay } from './phenology.ts';
 import { planOperation } from './physics.ts';
@@ -46,6 +47,12 @@ import {
   tileReopensField,
 } from './tile-drainage.ts';
 import { frostKillFactor } from './timing-curves.ts';
+import {
+  BURST_PIPE_REPAIR_COST_CENTS,
+  burstPipeOutcome,
+  hasIrrigationSystem,
+  winterisationStatus,
+} from './water-rights.ts';
 import {
   advanceClimateState,
   applyClimateRegime,
@@ -361,6 +368,7 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
       const effectiveHiveCount = effectiveHives(state.apiary, rentedColonyIds);
       const repairOrders: WorkOrderState[] = [];
       const notices: NoticeState[] = [];
+      const burstRepairs: { readonly fieldId: string }[] = [];
       let nextWorkOrderNumber = state.workOrders.length + 1;
       const fields = state.fields.map((field) => {
         const localWeather = fieldWeather(
@@ -453,6 +461,51 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
                 }),
               );
             }
+          }
+        }
+        // Burst-pipe Night check (05): an overdue, unwinterised irrigation
+        // system that meets a cold snap bursts once per crop year. The
+        // emergency repair posts at Night through this same tick; the
+        // winterise work is the only way to stand the check down.
+        if (
+          context.completedClock.phase === 'night' &&
+          hasIrrigationSystem({
+            ...(state.water === undefined ? {} : { water: state.water }),
+            fieldId: field.id,
+            ...(field.pivotUniformityPct === undefined
+              ? {}
+              : { pivotUniformityPct: field.pivotUniformityPct }),
+          })
+        ) {
+          const winterStatus = winterisationStatus({
+            ...(field.winterisedYearIndex === undefined
+              ? {}
+              : { winterisedYearIndex: field.winterisedYearIndex }),
+            ...(field.winterisedDay === undefined
+              ? {}
+              : { winterisedDay: field.winterisedDay }),
+            yearIndex: context.completedClock.yearIndex,
+            day: context.completedClock.day,
+          });
+          const burst = burstPipeOutcome({
+            winterised: winterStatus.winterised,
+            overdue: winterStatus.overdue,
+            coldSnap: frost || localWeather.tMinC < 0,
+          });
+          const noticeId = `NOTICE-BURST-PIPE-${field.id}-${context.completedClock.yearIndex}`;
+          if (
+            burst.failed &&
+            !state.notices.some((notice) => notice.id === noticeId) &&
+            !notices.some((notice) => notice.id === noticeId)
+          ) {
+            burstRepairs.push({ fieldId: field.id });
+            notices.push({
+              id: noticeId,
+              day: context.completedClock.day,
+              phase: context.completedClock.phase,
+              code: 'BURST_PIPE',
+              message: `Unwinterised irrigation on ${field.id} burst in the freeze; emergency repair posted`,
+            });
           }
         }
         const coverPct =
@@ -848,9 +901,40 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
         context.completedClock.phase === 'night'
           ? advanceStoredCropQuality(state.inventory, context.completedClock)
           : state.inventory;
+      // Burst-pipe emergency repairs post at Night: one balanced entry per
+      // burst field, bounded to one burst per field-year by the notice above.
+      const burstCostCents = burstRepairs.length * BURST_PIPE_REPAIR_COST_CENTS;
+      const ledger =
+        burstRepairs.length === 0
+          ? state.ledger
+          : post(
+              state.ledger,
+              context.completedClock,
+              `Burst irrigation pipe repair (${burstRepairs.map((repair) => repair.fieldId).join(', ')})`,
+              [
+                {
+                  accountId: 'repairs',
+                  direction: 'debit',
+                  amountCents: burstCostCents,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: burstCostCents,
+                },
+              ],
+            );
       const wired: FarmState = {
         ...state,
         fields,
+        ledger,
+        finance:
+          burstRepairs.length === 0
+            ? state.finance
+            : {
+                ...state.finance,
+                cashCents: state.finance.cashCents - burstCostCents,
+              },
         ...(climate === undefined || climate === state.climate
           ? {}
           : { climate }),

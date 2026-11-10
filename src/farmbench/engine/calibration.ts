@@ -163,3 +163,106 @@ export function winterisationDue(
   if (!coldSnap) return false;
   return !winterised;
 }
+
+/* ------------------------------------------------------------------ */
+/* 09 machinery gaps: calibration debits that bite through field work. */
+/*                                                                     */
+/* Never-calibrated (or lapsed) kit changes seeding error, applied     */
+/* rate, overlap and fuel burn. Each applier maps an overdue debit to  */
+/* a bounded multiplier or error share; the machinery tick applies     */
+/* them to active work, and calibrate_equipment clears them by kind.    */
+/* ------------------------------------------------------------------ */
+
+/** Seeding population error when the planter debit is overdue (12%). */
+export const UNCALIBRATED_SEED_ERROR_PCT = 0.12;
+
+/** Chemical over-application when the sprayer debit is overdue (15%). */
+export const UNCALIBRATED_SPRAY_OVERAPPLY_PCT = 0.15;
+
+/** Input overlap waste when guidance/RTK has lapsed (7.5%, within 5–10%). */
+export const LAPSED_OVERLAP_WASTE_PCT = 0.075;
+
+/** Fuel-burn uplift from soft/wrong-pressure tyres (8%). */
+export const SOFT_TYRE_FUEL_UPLIFT_PCT = 0.08;
+
+/** Fuel-burn uplift while the combine settings debit is overdue (5%). */
+export const UNCALIBRATED_COMBINE_FUEL_UPLIFT_PCT = 0.05;
+
+/** Draft uplift while the planter debit is overdue (heavier pull, 8%). */
+export const UNCALIBRATED_PLANTER_FUEL_UPLIFT_PCT = 0.08;
+
+/** Pressure-loss uplift while the sprayer debit is overdue (5%). */
+export const UNCALIBRATED_SPRAYER_FUEL_UPLIFT_PCT = 0.05;
+
+/**
+ * Whether a calibration kind is overdue. A machine with no record for the
+ * kind is treated as never calibrated, so the debit bites from the first day.
+ */
+export function calibrationOverdue(
+  kind: CalibrationKind,
+  lastCalibratedOrdinal: number | null | undefined,
+  currentOrdinal: number,
+): boolean {
+  if (!CALIBRATION_KINDS.includes(kind)) {
+    throw new RangeError(`unknown calibration kind: ${kind}`);
+  }
+  if (!Number.isSafeInteger(currentOrdinal) || currentOrdinal < 0) {
+    throw new RangeError(
+      'current day ordinal must be a non-negative safe integer',
+    );
+  }
+  if (lastCalibratedOrdinal === null || lastCalibratedOrdinal === undefined) {
+    return true;
+  }
+  if (
+    !Number.isSafeInteger(lastCalibratedOrdinal) ||
+    lastCalibratedOrdinal < 0 ||
+    lastCalibratedOrdinal > currentOrdinal
+  ) {
+    throw new RangeError(
+      'last calibrated ordinal must not exceed the current day',
+    );
+  }
+  return (
+    currentOrdinal - lastCalibratedOrdinal >= CALIBRATION_INTERVAL_DAYS[kind]
+  );
+}
+
+/** Seeding population error share (0..1) from the planter debit. */
+export function planterSeedErrorPct(planterOverdue: boolean): number {
+  return planterOverdue ? UNCALIBRATED_SEED_ERROR_PCT : 0;
+}
+
+/** Chemical over-application share (0..1) from the sprayer debit. */
+export function sprayerOverapplyPct(sprayerOverdue: boolean): number {
+  return sprayerOverdue ? UNCALIBRATED_SPRAY_OVERAPPLY_PCT : 0;
+}
+
+/** Input overlap waste share (0..1) when RTK guidance has lapsed. */
+export function overlapWastePct(rtkLapsed: boolean): number {
+  return rtkLapsed ? LAPSED_OVERLAP_WASTE_PCT : 0;
+}
+
+/** Fuel-burn uplift share (0..1) from the tyres debit. */
+export function tyreFuelUpliftPct(tyresOverdue: boolean): number {
+  return tyresOverdue ? SOFT_TYRE_FUEL_UPLIFT_PCT : 0;
+}
+
+/**
+ * Combined fuel-burn uplift (0..1) for an active order from every overdue
+ * machinery debit that touches draft and burn: planter, sprayer, combine and
+ * tyres. Bounded so stacked neglect cannot more than double consumption.
+ */
+export function calibrationFuelUpliftPct(input: {
+  readonly planterOverdue: boolean;
+  readonly sprayerOverdue: boolean;
+  readonly combineOverdue: boolean;
+  readonly tyresOverdue: boolean;
+}): number {
+  const uplift =
+    (input.planterOverdue ? UNCALIBRATED_PLANTER_FUEL_UPLIFT_PCT : 0) +
+    (input.sprayerOverdue ? UNCALIBRATED_SPRAYER_FUEL_UPLIFT_PCT : 0) +
+    (input.combineOverdue ? UNCALIBRATED_COMBINE_FUEL_UPLIFT_PCT : 0) +
+    (input.tyresOverdue ? SOFT_TYRE_FUEL_UPLIFT_PCT : 0);
+  return Math.round(Math.min(1, uplift) * 10_000) / 10_000;
+}

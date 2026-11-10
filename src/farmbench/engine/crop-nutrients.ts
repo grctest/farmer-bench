@@ -35,6 +35,95 @@ const NUTRIENTS: readonly CropNutrient[] = [
   'potassium',
 ];
 
+/**
+ * Vegetative-vs-fruit-set coupling for pumpkins/dry beans: excess N grows
+ * vine/vegetation instead of fruit/pod set. Returns a 0..1 fruit-set factor
+ * (1 = no penalty) from soil N supply against the crop's total N demand.
+ */
+export function nitrogenFruitSetFactor(
+  cropId: string,
+  soilNitrogenKgHa: number,
+  totalNitrogenDemandKgHa: number,
+): number {
+  if (!Number.isFinite(soilNitrogenKgHa) || soilNitrogenKgHa < 0) {
+    throw new RangeError('soil nitrogen must be finite and non-negative');
+  }
+  if (
+    !Number.isFinite(totalNitrogenDemandKgHa) ||
+    totalNitrogenDemandKgHa < 0
+  ) {
+    throw new RangeError('nitrogen demand must be finite and non-negative');
+  }
+  if (cropId !== 'pumpkin' && cropId !== 'dry_bean') return 1;
+  if (totalNitrogenDemandKgHa <= 0) return 1;
+  const ratio = soilNitrogenKgHa / totalNitrogenDemandKgHa;
+  if (ratio <= 1.25) return 1;
+  return Math.max(0.5, 1 - (ratio - 1.25) * 0.35);
+}
+
+/**
+ * Malting-barley grain protein from the N program: rate, timing and soil
+ * supply. Late/top-dress N pushes protein harder than base N. Provisional
+ * response surface feeding maltingBarleyQuality's 9-12.5% acceptance band.
+ */
+export function barleyProteinPctFromNitrogen(input: {
+  readonly nitrogenRateLbAc: number;
+  readonly nitrogenTiming?: 'pre_plant' | 'side_dress' | 'top_dress';
+  readonly soilNSupplyLbAc?: number;
+}): number {
+  if (!Number.isFinite(input.nitrogenRateLbAc) || input.nitrogenRateLbAc < 0) {
+    throw new RangeError('nitrogen rate must be finite and non-negative');
+  }
+  const supply = Math.max(0, input.soilNSupplyLbAc ?? 20);
+  const timingUplift =
+    input.nitrogenTiming === 'top_dress'
+      ? 1.6
+      : input.nitrogenTiming === 'side_dress'
+        ? 1.2
+        : 1;
+  const effectiveN = supply + input.nitrogenRateLbAc * timingUplift;
+  const protein = 9.5 + (effectiveN - 60) * 0.022;
+  return Math.round(Math.max(7, Math.min(16, protein)) * 100) / 100;
+}
+
+/**
+ * Chunk B (03): P/K response and MRTN band calibration hooks. The Liebig
+ * P/K sufficiency response and the corn MRTN bands are live in settlement
+ * and recommendations, but every magnitude stays provisional pending the
+ * external M9-09 review — no calibrated rate table is implied.
+ */
+export function nutrientCalibrationHooks(): {
+  readonly phosphorusResponse: {
+    readonly mechanism: 'liebig_sufficiency';
+    readonly evidenceStatus: 'provisional';
+  };
+  readonly potassiumResponse: {
+    readonly mechanism: 'liebig_sufficiency';
+    readonly evidenceStatus: 'provisional';
+  };
+  readonly mrtnBand: {
+    readonly mechanism: 'price_ratio_band';
+    readonly evidenceStatus: 'provisional';
+    readonly review: 'M9-09';
+  };
+} {
+  return {
+    phosphorusResponse: {
+      mechanism: 'liebig_sufficiency',
+      evidenceStatus: 'provisional',
+    },
+    potassiumResponse: {
+      mechanism: 'liebig_sufficiency',
+      evidenceStatus: 'provisional',
+    },
+    mrtnBand: {
+      mechanism: 'price_ratio_band',
+      evidenceStatus: 'provisional',
+      review: 'M9-09',
+    },
+  };
+}
+
 /** Applies GDD-distributed crop demand and returns Liebig nutrient sufficiency. */
 export function applyCropNutrientUptake(
   soil: SoilState,
@@ -154,7 +243,8 @@ export function applyCropNutrientUptake(
       ) *
       burnFactor *
       phosphorusBurn *
-      potassiumBurn,
+      potassiumBurn *
+      nitrogenFruitSetFactor(stand.cropId, soil.nitrogenKgHa, totalNitrogen),
     soilUptakeKgHa: {
       nitrogenKgHa: soilUptake.nitrogen,
       phosphorusKgHa: soilUptake.phosphorus,

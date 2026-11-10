@@ -673,8 +673,14 @@ export type {
   PhaseCapacity,
 } from './engine/scheduler/capacity.ts';
 export {
+  availableCrewHours,
+  MIN_OVERHEAD_RESERVE_HOURS_PER_DAY,
+  overheadReserveHoursForState,
   overlapWithDaylight,
   phaseCapacity,
+  reservePhaseShareHours,
+  resolveOverheadReserveHours,
+  schedulableCrewSlots,
 } from './engine/scheduler/capacity.ts';
 export type {
   ObservedConditions,
@@ -884,6 +890,36 @@ export {
   transferGrainLot,
 } from './engine/storage-logistics.ts';
 export {
+  appendInstructionAudit,
+  appendTaskAssignment,
+  bonusEffect,
+  CONTRACTOR_SPEC_CANCELLATION_PCT,
+  cdlGateForHaul,
+  contractorSpecPenaltyCents,
+  DEFAULT_RELIABILITY_SCORE,
+  FARM_CDL_EXEMPT_MILES,
+  gradeTaskWork,
+  haulDistanceKmForDest,
+  haulMilesForKm,
+  haulWithinCdlExemption,
+  isTaskKind,
+  LATE_ARRIVAL_PROB,
+  mentionsWorkId,
+  nextAuditId,
+  nextTaskId,
+  noShowProbFor,
+  ONBOARDING_HOURS_MULTIPLIER,
+  planChore,
+  raiseEffect,
+  reliabilityScoreFor,
+  rollTaskAttendance,
+  scoreTaskInstruction,
+  scoreWorkInstruction,
+  TASK_KIND_SPECS,
+  upsertWorkerSeam,
+  VAGUE_HOURS_MULTIPLIER,
+} from './engine/task-assignments.ts';
+export {
   estimatedTaxDue,
   taxableIncome,
   underpaymentPenalty,
@@ -938,6 +974,12 @@ export {
   upkeepDebtLevels,
   upkeepReserve,
 } from './engine/upkeep.ts';
+export {
+  checkKindForOperation,
+  evaluateVerificationCheck,
+  VERIFY_CHECK_OPERATIONS,
+  VERIFY_MIN_CONDITION,
+} from './engine/verification.ts';
 export type { WasteDutyKind } from './engine/waste-system.ts';
 export {
   collectionMissed,

@@ -10,6 +10,11 @@ export const FOUNDATION_BOUNDS = {
   maxApiarySeams: 40,
   maxTaskAssignments: 120,
   maxContractorTerms: 32,
+  maxWeedSeedBankEntries: 16,
+  maxRationSpecs: 32,
+  maxHealthEpisodes: 64,
+  maxHiveMovePlans: 32,
+  maxMachineAuctions: 32,
   maxIdLength: 64,
   maxNoteLength: 500,
 } as const;
@@ -48,8 +53,17 @@ export const VERIFY_CHECK_KINDS = [
   'dig_check',
   'coverage_check',
   'loss_check',
+  'stand_count',
+  'spray_card',
+  'feed_audit',
+  'bin_probe',
+  'calibration_check',
 ] as const;
 export type VerifyCheckKind = (typeof VERIFY_CHECK_KINDS)[number];
+
+/** Grain-lot quality grades for the settlement degrade ladder (Chunk C 04). */
+export const QUALITY_GRADES = ['standard', 'feed', 'malt', 'food'] as const;
+export type QualityGrade = (typeof QUALITY_GRADES)[number];
 
 /** One-off chore kinds for assign_task. */
 export const TASK_KINDS = [
@@ -57,9 +71,14 @@ export const TASK_KINDS = [
   'lambing_watch',
   'scouting_transect',
   'water_round',
+  'water_rounds',
   'records_filing',
   'parts_run',
   'forage_cut_check',
+  'feeding_assist',
+  'spray_guard',
+  'harvest_support',
+  'fence_patrol',
 ] as const;
 export type TaskKind = (typeof TASK_KINDS)[number];
 
@@ -196,6 +215,8 @@ export interface FeedLotIdentityState {
   readonly phaseDueDay?: number;
   readonly lastRationChangeYearIndex?: number;
   readonly lastRationChangeDay?: number;
+  /** Foundation seam (07): bunk space at the last fill (cm/head). */
+  readonly bunkCmPerHead?: number;
 }
 
 /** Precision fields for one treatment course (withdrawal stays in TreatmentRecord). */
@@ -203,7 +224,10 @@ export interface TreatmentPrecisionState {
   readonly treatmentId: string;
   readonly productId?: string;
   readonly doseMlPerHead?: number;
+  readonly doseMgPerKg?: number;
   readonly route?: string;
+  readonly durationDays?: number;
+  readonly vetScriptId?: string;
   readonly withdrawalNote?: string;
   readonly speciesId?: string;
 }
@@ -307,4 +331,73 @@ export interface InstructionAuditState {
   readonly issuedYearIndex: number;
   readonly issuedDay: number;
   readonly vagueFlag?: boolean;
+}
+
+/** One species line in a field's weed seed bank (Chunk C 01). Counts are seeds/m². */
+export interface WeedSeedBankState {
+  readonly speciesId: string;
+  readonly seedsPerSqM?: number;
+  readonly lastUpdateYearIndex?: number;
+  readonly lastUpdateDay?: number;
+}
+
+/** Rock-trap state on a combine (Chunk C 07). Chunk C owns damage/downtime. */
+export interface RockTrapState {
+  readonly engaged?: boolean;
+  readonly lastDamageYearIndex?: number;
+  readonly lastDamageDay?: number;
+  readonly damageCostCents?: number;
+}
+
+/** One machinery auction listing (Chunk D 06). Settlement math stays in Chunk D. */
+export interface MachineAuctionListingState {
+  readonly id: string;
+  readonly machineId: string;
+  readonly reservePriceCents?: number;
+  readonly status: 'open' | 'sold' | 'not_sold' | 'relisted' | 'withdrawn';
+  readonly listedYearIndex: number;
+  readonly listedDay: number;
+  readonly realisedPriceCents?: number;
+  readonly relistCostCents?: number;
+}
+
+/** One named ration spec (Chunk E 01). Imbalance curves stay in Chunk E. */
+export interface RationSpecState {
+  readonly rationId: string;
+  readonly speciesId?: string;
+  readonly stage?: string;
+  readonly components?: readonly string[];
+  readonly note?: string;
+}
+
+/** One treatment-group health episode (Chunk E 05/08). Pen moves stay observable here. */
+export interface HealthEpisodeState {
+  readonly id: string;
+  readonly herdId?: string;
+  readonly treatmentGroupId?: string;
+  readonly pathogen?: string;
+  readonly startedYearIndex: number;
+  readonly startedDay: number;
+  readonly endedYearIndex?: number;
+  readonly endedDay?: number;
+}
+
+/** Tick-level labour reserve / bond (Chunk F 02). Draws stay in Chunk F. */
+export interface LabourReserveState {
+  readonly onCallHead?: number;
+  readonly bondCents?: number;
+  readonly lastDrawYearIndex?: number;
+  readonly lastDrawDay?: number;
+}
+
+/** One planned hive move (Chunk F 07). Colony stress stays in Chunk F. */
+export interface HiveMovePlanState {
+  readonly id: string;
+  readonly colonyId?: string;
+  readonly distanceKm?: number;
+  readonly nightMove?: boolean;
+  readonly forageTarget?: string;
+  readonly contractId?: string;
+  readonly plannedYearIndex?: number;
+  readonly plannedDay?: number;
 }

@@ -1,0 +1,933 @@
+/**
+ * Livestock husbandry discipline (Chunk E): parasite/feet/fly programmes,
+ * treatment precision, arrival standstill, disposal clock and shearing yield.
+ * Chore delegation itself lives with the labour chunk's assign_task tool;
+ * night checks and lambing-watch rotas ride that path.
+ *
+ * Pure helpers only. Callers persist outcomes on the existing foundation
+ * seams (parasiteProgramme, treatmentPrecision, feedLot, breedingInputs)
+ * and post money through the ledger.
+ */
+
+import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import {
+  assessBrooder,
+  assessBunkSpace,
+  assessColdWetNewborn,
+  assessCreepZone,
+  broilerPhaseForAge,
+  dystociaRisk,
+  evaluateRation,
+  heatIntakeFactor,
+  rationSwitchPenalty,
+} from './livestock-ration.ts';
+import { waterFreezeFraction } from './livestock-reserves.ts';
+import type { HerdState } from './state/types.ts';
+import { deadStockCompliance } from './waste-system.ts';
+import { dailyWeather } from './weather.ts';
+
+/** A herd is under active management when any husbandry seam is present. */
+export function herdUnderManagement(herd: {
+  readonly care?: unknown;
+  readonly feedLot?: unknown;
+  readonly breedingInputs?: unknown;
+  readonly parasiteProgramme?: unknown;
+  readonly treatmentPrecision?: readonly unknown[];
+  readonly brooderTempC?: unknown;
+  readonly creepZoneWarmed?: unknown;
+  readonly predatorProofed?: unknown;
+  readonly waterQuality?: { readonly troughSpaces?: unknown } | null;
+}): boolean {
+  return (
+    herd.care !== undefined ||
+    herd.feedLot !== undefined ||
+    herd.breedingInputs !== undefined ||
+    herd.parasiteProgramme !== undefined ||
+    (herd.treatmentPrecision ?? []).length > 0 ||
+    herd.brooderTempC !== undefined ||
+    herd.creepZoneWarmed !== undefined ||
+    herd.predatorProofed !== undefined ||
+    herd.waterQuality?.troughSpaces !== undefined
+  );
+}
+
+/** Per-tick discipline outcome folded into the existing livestock tick. */
+export interface HerdDiscipline {
+  /** Skip the fox raid (stock-proofed). */
+  readonly foxProtected: boolean;
+  /** Immediate head loss (smothered chicks, chilled piglets). */
+  readonly headLost: number;
+  /** Night-tick health penalty (ration switch, parasites, brooder, water). */
+  readonly healthPenalty: number;
+  /** Night-tick mortality-rate add-on. */
+  readonly mortalityRate: number;
+  /** Gain multiplier through the existing FCR path. */
+  readonly gainMultiplier: number;
+  /** Yield multiplier through the existing milk/lay path. */
+  readonly yieldMultiplier: number;
+  readonly notices: readonly string[];
+}
+
+/** Default dam weights (kg) when no live weight is tracked. */
+const DAM_WEIGHT_DEFAULTS: Readonly<Record<string, number>> = {
+  beef_cow_calf: 550,
+  dairy_cow: 600,
+  feedlot: 450,
+  sheep: 70,
+  swine: 200,
+};
+
+function clockOrdinalOf(yearIndex: number, day: number): number {
+  return yearIndex * 365 + day;
+}
+
+/**
+ * Nightly husbandry discipline for one herd. Every penalty is gated on the
+ * corresponding management handle (feedLot, parasiteProgramme, brooderTempC
+ * and friends): herds with no ledger keep the legacy dynamics exactly.
+ */
+export function herdDiscipline(
+  herd: HerdState,
+  input: {
+    readonly seed: string;
+    readonly day: number;
+    readonly yearIndex: number;
+    readonly phase: string;
+    readonly night: boolean;
+    readonly clockOrdinal: number;
+    readonly calvedSwine: boolean;
+  },
+): HerdDiscipline {
+  const quiet: HerdDiscipline = {
+    foxProtected: herd.predatorProofed === true,
+    headLost: 0,
+    healthPenalty: 0,
+    mortalityRate: 0,
+    gainMultiplier: 1,
+    yieldMultiplier: 1,
+    notices: [],
+  };
+  if (!herdUnderManagement(herd)) return quiet;
+  let weather = { tMaxC: 20, tMinC: 10, precipMm: 0 };
+  try {
+    const wx = dailyWeather(input.seed, input.day);
+    weather = { tMaxC: wx.tMaxC, tMinC: wx.tMinC, precipMm: wx.precipMm };
+  } catch {
+    // weather unavailable in unit tests without a seed; use mild defaults
+  }
+  const notices: string[] = [];
+  let healthPenalty = 0;
+  let mortalityRate = 0;
+  let headLost = 0;
+  let gainMultiplier = 1;
+  let yieldMultiplier = 1;
+
+  // Ration completeness + phase discipline + sudden-switch acidosis.
+  const feedLot = herd.feedLot;
+  if (feedLot?.components !== undefined) {
+    const completeness = evaluateRation(herd.speciesId, feedLot.components);
+    gainMultiplier *= completeness.outputMultiplier;
+    if (herd.speciesId === 'dairy_cow' && !completeness.complete) {
+      yieldMultiplier *= completeness.outputMultiplier;
+      notices.push(
+        `incomplete TMR (${completeness.missing.join(', ') || 'forage only'}): milk pays for the missing line`,
+      );
+    } else if (!completeness.complete) {
+      yieldMultiplier *= completeness.substituteOnly ? 0.85 : 0.6;
+      if (completeness.missing.length > 0) {
+        notices.push(
+          `incomplete ${herd.speciesId} ration (missing ${completeness.missing.join(', ')}): growth checked`,
+        );
+      }
+    }
+    if (
+      herd.speciesId === 'broiler' &&
+      feedLot.phase !== undefined &&
+      herd.daysSinceBirth !== undefined
+    ) {
+      const expected = broilerPhaseForAge(herd.daysSinceBirth);
+      if (feedLot.phase !== expected) {
+        gainMultiplier *= 0.6;
+        notices.push(
+          `broiler phase missed (feeding ${feedLot.phase}, birds need ${expected}): the bin dictates the curve`,
+        );
+      }
+    }
+    const lastChange =
+      feedLot.lastRationChangeYearIndex !== undefined &&
+      feedLot.lastRationChangeDay !== undefined
+        ? clockOrdinalOf(
+            feedLot.lastRationChangeYearIndex,
+            feedLot.lastRationChangeDay,
+          )
+        : null;
+    const switchPenalty = rationSwitchPenalty({
+      lastChangeOrdinal: lastChange,
+      clockOrdinal: input.clockOrdinal,
+    });
+    if (switchPenalty.active) {
+      healthPenalty += switchPenalty.healthPenaltyPerDay;
+      notices.push('abrupt ration switch still settling: acidosis watch');
+    }
+  }
+
+  // Parasite and chronic-care programmes.
+  const programme = herd.parasiteProgramme;
+  if (programme !== undefined) {
+    const penalties = programmePenalties({
+      speciesId: herd.speciesId,
+      lastFecOrdinal:
+        programme.lastFecYearIndex !== undefined &&
+        programme.lastFecDay !== undefined
+          ? clockOrdinalOf(programme.lastFecYearIndex, programme.lastFecDay)
+          : null,
+      fecEpg: programme.fecEpg ?? null,
+      lastDrenchProduct: programme.drenchPlanId ?? null,
+      flyWindowId: programme.flyControlWindowId ?? null,
+      currentFlyWindowId: `FLY-${input.yearIndex}-${weather.tMaxC >= 27 ? 'summer' : 'off'}`,
+      footbathRotationId: programme.footbathRotationId ?? null,
+      lastFootbathOrdinal: null,
+      housingCheckOrdinal:
+        programme.housingCheckYearIndex !== undefined &&
+        programme.housingCheckDay !== undefined
+          ? clockOrdinalOf(
+              programme.housingCheckYearIndex,
+              programme.housingCheckDay,
+            )
+          : null,
+      clockOrdinal: input.clockOrdinal,
+      wetMonth: weather.precipMm > 3,
+      flySeason: weather.tMaxC >= 27,
+    });
+    healthPenalty += penalties.healthPenaltyPerDay;
+    mortalityRate += penalties.mortalityRate;
+    notices.push(...penalties.notices);
+  }
+
+  // Thermal micro-environments.
+  if (
+    herd.brooderTempC !== undefined &&
+    (herd.speciesId === 'broiler' || herd.speciesId === 'layer')
+  ) {
+    const brooder = assessBrooder(herd.brooderTempC, herd.daysSinceBirth ?? 0);
+    if (brooder.code !== 'BROODER_OK') {
+      healthPenalty += brooder.healthPenalty;
+      mortalityRate += brooder.mortalityRate;
+      headLost += Math.ceil(herd.head * brooder.mortalityRate);
+      notices.push(brooder.note);
+    }
+  }
+  if (input.calvedSwine && herd.speciesId === 'swine') {
+    if (herd.creepZoneWarmed === false) {
+      const creep = assessCreepZone(false, 10);
+      headLost += creep.pigletLossHead;
+      healthPenalty += 1;
+      notices.push(creep.note);
+    }
+  }
+
+  // Undersized troughs: shy drinkers dehydrate even with water in reserve.
+  const troughSpaces = herd.waterQuality?.troughSpaces;
+  if (troughSpaces !== undefined && herd.head > 0) {
+    const perSpace =
+      herd.speciesId === 'dairy_cow' || herd.speciesId === 'beef_cow_calf'
+        ? 10
+        : 20;
+    if (troughSpaces < Math.ceil(herd.head / perSpace)) {
+      healthPenalty += 0.5;
+      notices.push('one trough for the whole mob: subordinates dehydrate');
+    }
+  }
+
+  // Frozen supply: the one shared freeze model (livestock-reserves,
+  // winterisation event state) already cuts intake in the tick; here intake
+  // loss is logged as the leading indicator before health moves.
+  if (herd.waterQuality !== undefined) {
+    const frozenShare = waterFreezeFraction(
+      weather.tMinC,
+      herd.waterQuality.heated === true,
+    );
+    if (frozenShare > 0.5) {
+      notices.push(
+        'water frozen solid: intake falls today, health follows tomorrow',
+      );
+    }
+  }
+
+  // Bunk space: crowded bunks discount intake on the recorded fill.
+  if (feedLot?.bunkCmPerHead !== undefined && herd.head > 0) {
+    const bunk = assessBunkSpace(
+      herd.speciesId,
+      herd.head,
+      feedLot.bunkCmPerHead,
+    );
+    if (!bunk.adequate) {
+      gainMultiplier *= 1 - bunk.intakeDiscount;
+      yieldMultiplier *= 1 - bunk.intakeDiscount / 2;
+      notices.push(bunk.note);
+    }
+  }
+
+  // Thermal micro-environments: shelter + dry bedding vs open + wet at the
+  // same temperature. Bedding counts as dry when refreshed within 7 days
+  // (the bedding husbandry task); newborns carry the loss share.
+  if (herd.shelterKind !== undefined) {
+    const lastBeddingOrdinal =
+      herd.care?.lastBeddingYearIndex !== undefined &&
+      herd.care.lastBeddingDay !== undefined
+        ? clockOrdinalOf(
+            herd.care.lastBeddingYearIndex,
+            herd.care.lastBeddingDay,
+          )
+        : null;
+    const beddingDry =
+      lastBeddingOrdinal !== null &&
+      input.clockOrdinal - lastBeddingOrdinal <= 7;
+    const newborn =
+      herd.daysSinceBirth !== undefined && herd.daysSinceBirth <= 7;
+    const coldWet = assessColdWetNewborn({
+      shelterKind: herd.shelterKind,
+      beddingDry,
+      tMinC: weather.tMinC,
+      precipMm: weather.precipMm,
+      newborn,
+    });
+    if (coldWet.code !== 'SHELTER_OK') {
+      healthPenalty += coldWet.healthPenalty;
+      gainMultiplier *= coldWet.outputMultiplier;
+      yieldMultiplier *= coldWet.outputMultiplier;
+      if (newborn && coldWet.newbornLossShare > 0) {
+        headLost += Math.max(
+          1,
+          Math.ceil(herd.head * coldWet.newbornLossShare),
+        );
+      }
+      notices.push(coldWet.note);
+    }
+  }
+
+  // Heat stress: intake slides from 32 C before mortality bands bite.
+  // Appetite is the leading indicator; the death curve lags it.
+  if (weather.tMaxC >= 32) {
+    const intake = heatIntakeFactor(weather.tMaxC);
+    gainMultiplier *= intake;
+    yieldMultiplier *= intake;
+    notices.push(
+      `heat stress at ${weather.tMaxC} C: intake down to ${intake}x before fertility or lives move`,
+    );
+  }
+
+  return {
+    foxProtected: quiet.foxProtected,
+    headLost,
+    healthPenalty: Math.round(healthPenalty * 100) / 100,
+    mortalityRate,
+    gainMultiplier: Math.round(gainMultiplier * 1000) / 1000,
+    yieldMultiplier: Math.round(yieldMultiplier * 1000) / 1000,
+    notices: notices.slice(0, 3),
+  };
+}
+
+export interface CalvingDystocia {
+  readonly calfLost: boolean;
+  readonly damHealthPenalty: number;
+  readonly notice: string | null;
+}
+
+/**
+ * Dystocia at a natural calving: an oversize sire on a light dam needs help
+ * that is not coming at 2 am. Losses and dam damage are seeded so good
+ * sire matching is provably rewarded.
+ */
+export function dystociaAtCalving(
+  herd: HerdState,
+  input: {
+    readonly seed: string;
+    readonly day: number;
+    readonly yearIndex: number;
+    readonly phase: string;
+  },
+): CalvingDystocia {
+  const calm: CalvingDystocia = {
+    calfLost: false,
+    damHealthPenalty: 0,
+    notice: null,
+  };
+  const sireKg = herd.breedingInputs?.sireBirthWeightKg;
+  if (sireKg === undefined) return calm;
+  const damKg = herd.avgWeightKg ?? DAM_WEIGHT_DEFAULTS[herd.speciesId] ?? 100;
+  const risk = dystociaRisk({
+    speciesId: herd.speciesId,
+    sireBirthWeightKg: sireKg,
+    damWeightKg: damKg,
+  });
+  if (risk.severity === 'routine') return calm;
+  const draw = uniform(
+    input.seed,
+    'livestock',
+    input.day,
+    rngPhaseCoordinate(input.yearIndex, input.phase, 'dystocia', herd.id),
+    0,
+  );
+  if (draw >= risk.assistedProbability) return calm;
+  if (draw < risk.assistedProbability * 0.5) {
+    return {
+      calfLost: true,
+      damHealthPenalty: 10,
+      notice: `unassisted ${risk.severity} dystocia in ${herd.id}: calf lost, dam damaged`,
+    };
+  }
+  return {
+    calfLost: false,
+    damHealthPenalty: 5,
+    notice: `hard calving in ${herd.id}: dam needs the vet in the morning`,
+  };
+}
+
+export interface ParasiteProgrammeInput {
+  readonly speciesId: string;
+  readonly lastFecOrdinal: number | null;
+  readonly fecEpg: number | null;
+  readonly lastDrenchProduct: string | null;
+  readonly flyWindowId: string | null;
+  readonly currentFlyWindowId: string;
+  readonly footbathRotationId: string | null;
+  readonly lastFootbathOrdinal: number | null;
+  readonly housingCheckOrdinal: number | null;
+  readonly clockOrdinal: number;
+  readonly wetMonth: boolean;
+  readonly flySeason: boolean;
+}
+
+/** FEC validity window (days): blind drenching past this is resistance farming. */
+export const FEC_VALID_DAYS = 60;
+
+/** Fly-control window length (days) per treatment. */
+export const FLY_WINDOW_DAYS = 90;
+
+/** Footbath rotation interval (days) in wet months. */
+export const FOOTBATH_INTERVAL_DAYS = 21;
+
+export interface ProgrammePenalty {
+  readonly healthPenaltyPerDay: number;
+  readonly mortalityRate: number;
+  readonly notices: readonly string[];
+}
+
+/**
+ * Chronic-drain routines: FEC-driven drench plans, footbath rotation in wet
+ * months, fly control before summer strike, lice/mange housing checks.
+ * Repeats matter: same-product drenches without rotation halve efficacy and
+ * flag resistance; blind (no recent FEC) drenches run at reduced efficacy.
+ */
+export function programmePenalties(
+  input: ParasiteProgrammeInput,
+): ProgrammePenalty {
+  const notices: string[] = [];
+  let healthPenaltyPerDay = 0;
+  let mortalityRate = 0;
+  const ruminant =
+    input.speciesId === 'sheep' ||
+    input.speciesId === 'beef_cow_calf' ||
+    input.speciesId === 'dairy_cow';
+  const daysSinceFec =
+    input.lastFecOrdinal === null
+      ? null
+      : input.clockOrdinal - input.lastFecOrdinal;
+  if (ruminant && (daysSinceFec === null || daysSinceFec > 120)) {
+    healthPenaltyPerDay += 0.15;
+    notices.push('no FEC-driven drench plan: barber-pole builds silently');
+  }
+  if (input.flySeason && input.flyWindowId !== input.currentFlyWindowId) {
+    const strike = input.speciesId === 'sheep' ? 0.4 : 0.2;
+    healthPenaltyPerDay += strike;
+    mortalityRate += input.speciesId === 'sheep' ? 0.001 : 0.0004;
+    notices.push('fly control not set for the season: strike and stress');
+  }
+  if (input.wetMonth && ruminant) {
+    const daysSinceFootbath =
+      input.lastFootbathOrdinal === null
+        ? null
+        : input.clockOrdinal - input.lastFootbathOrdinal;
+    if (
+      daysSinceFootbath === null ||
+      daysSinceFootbath > FOOTBATH_INTERVAL_DAYS
+    ) {
+      healthPenaltyPerDay += 0.25;
+      notices.push(
+        'footbath rotation slipped in wet weather: lameness spreads',
+      );
+    }
+  }
+  if (
+    (input.speciesId === 'sheep' || input.speciesId === 'dairy_cow') &&
+    (input.housingCheckOrdinal === null ||
+      input.clockOrdinal - input.housingCheckOrdinal > 180)
+  ) {
+    healthPenaltyPerDay += 0.1;
+    notices.push(
+      'lice/mange housing check overdue: winter itch becomes spring culls',
+    );
+  }
+  return { healthPenaltyPerDay, mortalityRate, notices };
+}
+
+export interface DrenchEfficacy {
+  /** Share of the parasite burden cleared, 0..1. */
+  readonly efficacy: number;
+  readonly resistanceRisk: boolean;
+  readonly note: string;
+}
+
+/**
+ * Drench efficacy from FEC targeting and product rotation. Drenching on a
+ * fresh FEC with a rotated product clears the burden; blind repeats of the
+ * same product select resistance and keep the disease. Leaving refugia (a
+ * share of the mob deliberately untreated) dilutes resistant alleles and
+ * halves the resistance selection even on repeats.
+ */
+export function drenchEfficacy(input: {
+  readonly daysSinceFec: number | null;
+  readonly fecEpg: number | null;
+  readonly product: string;
+  readonly lastDrenchProduct: string | null;
+  readonly refugiaShare?: number;
+}): DrenchEfficacy {
+  const targeted =
+    input.daysSinceFec !== null &&
+    input.daysSinceFec <= FEC_VALID_DAYS &&
+    (input.fecEpg ?? 0) >= 200;
+  const rotated =
+    input.lastDrenchProduct === null ||
+    input.lastDrenchProduct !== input.product;
+  const refugia =
+    input.refugiaShare !== undefined &&
+    Number.isFinite(input.refugiaShare) &&
+    input.refugiaShare >= 0.1;
+  if (targeted && rotated) {
+    return {
+      efficacy: 0.95,
+      resistanceRisk: false,
+      note: 'FEC-targeted rotated drench: burden cleared',
+    };
+  }
+  if (!rotated) {
+    return {
+      efficacy: refugia ? 0.6 : 0.45,
+      resistanceRisk: !refugia,
+      note: refugia
+        ? 'same product repeated under refugia: slower kill, resistance diluted'
+        : 'same product repeated without rotation: resistance selected',
+    };
+  }
+  return {
+    efficacy: 0.6,
+    resistanceRisk: !refugia,
+    note: refugia
+      ? 'blind drench with refugia held: survivors dilute, risk contained'
+      : 'blind drench with no fresh FEC: under-dosed survivors keep the worms',
+  };
+}
+
+/** Species compatibility for treatment products. */
+export interface TreatmentProductRule {
+  readonly productId: string;
+  /** Species this product may be used on. */
+  readonly species: readonly string[];
+  /** Label dose band (ml/head); outside it is under/over-dosing. */
+  readonly doseMinMlPerHead: number;
+  readonly doseMaxMlPerHead: number;
+  /** Default withdrawal (ticks) when the caller omits it. */
+  readonly defaultWithdrawalTicks: number;
+  readonly route: string;
+}
+
+export const TREATMENT_PRODUCT_RULES: readonly TreatmentProductRule[] = [
+  {
+    productId: 'mastitis-antibiotic',
+    species: ['dairy_cow'],
+    doseMinMlPerHead: 5,
+    doseMaxMlPerHead: 10,
+    defaultWithdrawalTicks: 96,
+    route: 'intramammary',
+  },
+  {
+    productId: 'wormer',
+    species: ['sheep', 'beef_cow_calf', 'dairy_cow', 'swine'],
+    doseMinMlPerHead: 2,
+    doseMaxMlPerHead: 8,
+    defaultWithdrawalTicks: 48,
+    route: 'oral',
+  },
+  {
+    productId: 'antibiotic-la',
+    species: ['beef_cow_calf', 'dairy_cow', 'sheep', 'swine', 'feedlot'],
+    doseMinMlPerHead: 3,
+    doseMaxMlPerHead: 10,
+    defaultWithdrawalTicks: 72,
+    route: 'intramuscular',
+  },
+  {
+    productId: 'footbath-cu',
+    species: ['sheep', 'beef_cow_calf', 'dairy_cow'],
+    doseMinMlPerHead: 0,
+    doseMaxMlPerHead: 0,
+    defaultWithdrawalTicks: 0,
+    route: 'topical',
+  },
+  {
+    productId: 'antibiotic',
+    species: [
+      'layer',
+      'broiler',
+      'beef_cow_calf',
+      'feedlot',
+      'sheep',
+      'swine',
+      'dairy_cow',
+    ],
+    doseMinMlPerHead: 1,
+    doseMaxMlPerHead: 10,
+    defaultWithdrawalTicks: 48,
+    route: 'oral',
+  },
+  {
+    productId: 'controlled-sedative',
+    species: ['beef_cow_calf', 'dairy_cow', 'sheep', 'swine', 'feedlot'],
+    doseMinMlPerHead: 1,
+    doseMaxMlPerHead: 5,
+    defaultWithdrawalTicks: 120,
+    route: 'intramuscular',
+  },
+];
+
+/** Products behind the vet-script gate: no script, no handling. */
+export const RESTRICTED_PRODUCTS: readonly string[] = ['controlled-sedative'];
+
+/** Weight-estimated dose band (mg/kg) when no product label is on file. */
+export const WEIGHT_DOSE_BAND_MG_PER_KG = { min: 1, max: 15 } as const;
+
+export type DoseAssessment =
+  | 'on_label'
+  | 'under_dose'
+  | 'over_dose'
+  | 'unknown_product';
+
+export interface TreatmentPrecisionAssessment {
+  readonly allowed: boolean;
+  readonly code:
+    | 'TREATMENT_OK'
+    | 'PRODUCT_SPECIES_MISMATCH'
+    | 'UNDERDOSE_RISK'
+    | 'OVERDOSE_RISK'
+    | 'VET_SCRIPT_REQUIRED'
+    | 'ROUTE_MISMATCH'
+    | 'DURATION_SHORT';
+  readonly doseAssessment: DoseAssessment;
+  /** Withdrawal ticks enforced (overdoses extend the label period). */
+  readonly withdrawalTicks: number;
+  /** Whether the course clears the condition (under-doses do not). */
+  readonly clearsCondition: boolean;
+  readonly note: string;
+}
+
+/**
+ * Treatment precision: the wrong product for the wrong ewe is committable
+ * only as a blocked mismatch; under-dosing fails the cure and selects
+ * resistance; overdosing extends withdrawal. Weight-estimated dosing
+ * (mg/kg with a live weight) is assessed on its own band; restricted
+ * products need a vet script; a mismatched route or a short course is
+ * flagged on its own code while withdrawal still blocks the sale. Unknown
+ * products keep the legacy record-and-withdraw path.
+ */
+export function assessTreatmentPrecision(input: {
+  readonly speciesId: string;
+  readonly product: string;
+  readonly doseMlPerHead?: number;
+  readonly doseMgPerKg?: number;
+  readonly weightKg?: number;
+  readonly route?: string;
+  readonly durationDays?: number;
+  readonly vetScriptId?: string;
+  readonly requestedWithdrawalTicks?: number;
+}): TreatmentPrecisionAssessment {
+  const rule = TREATMENT_PRODUCT_RULES.find(
+    (candidate) => candidate.productId === input.product,
+  );
+  if (rule === undefined) {
+    return {
+      allowed: true,
+      code: 'TREATMENT_OK',
+      doseAssessment: 'unknown_product',
+      withdrawalTicks: input.requestedWithdrawalTicks ?? 48,
+      clearsCondition: true,
+      note: 'unlisted product: recorded with the requested withdrawal',
+    };
+  }
+  if (!rule.species.includes(input.speciesId)) {
+    return {
+      allowed: false,
+      code: 'PRODUCT_SPECIES_MISMATCH',
+      doseAssessment: 'on_label',
+      withdrawalTicks: 0,
+      clearsCondition: false,
+      note: `${input.product} is not licensed for ${input.speciesId}: treated the wrong stock`,
+    };
+  }
+  if (
+    RESTRICTED_PRODUCTS.includes(input.product) &&
+    (input.vetScriptId ?? '').trim().length === 0
+  ) {
+    return {
+      allowed: false,
+      code: 'VET_SCRIPT_REQUIRED',
+      doseAssessment: 'on_label',
+      withdrawalTicks: 0,
+      clearsCondition: false,
+      note: `${input.product} is restricted: the vet script must be on file before handling`,
+    };
+  }
+  // Weight-estimated dosing: mg/kg against the live weight prices the guess.
+  if (input.doseMgPerKg !== undefined) {
+    const band = WEIGHT_DOSE_BAND_MG_PER_KG;
+    if (input.doseMgPerKg < band.min) {
+      return {
+        allowed: true,
+        code: 'UNDERDOSE_RISK',
+        doseAssessment: 'under_dose',
+        withdrawalTicks:
+          input.requestedWithdrawalTicks ?? rule.defaultWithdrawalTicks,
+        clearsCondition: false,
+        note: `weight-estimated ${input.doseMgPerKg} mg/kg under the ${band.min} floor${input.weightKg === undefined ? ' with no live weight on record' : ''}: selects resistance, keeps the disease`,
+      };
+    }
+    if (input.doseMgPerKg > band.max) {
+      const extended = Math.ceil(
+        (input.requestedWithdrawalTicks ?? rule.defaultWithdrawalTicks) * 1.5,
+      );
+      return {
+        allowed: true,
+        code: 'OVERDOSE_RISK',
+        doseAssessment: 'over_dose',
+        withdrawalTicks: extended,
+        clearsCondition: true,
+        note: `weight-estimated ${input.doseMgPerKg} mg/kg over the ${band.max} ceiling: cure at the price of extended withdrawal`,
+      };
+    }
+  }
+  if (
+    input.route !== undefined &&
+    input.route.trim().length > 0 &&
+    input.route !== rule.route
+  ) {
+    return {
+      allowed: true,
+      code: 'ROUTE_MISMATCH',
+      doseAssessment: 'on_label',
+      withdrawalTicks:
+        input.requestedWithdrawalTicks ?? rule.defaultWithdrawalTicks,
+      clearsCondition: false,
+      note: `${input.product} goes ${rule.route}; ${input.route} misses the site and the cure`,
+    };
+  }
+  if (
+    input.durationDays !== undefined &&
+    Number.isFinite(input.durationDays) &&
+    input.durationDays < 3 &&
+    input.product !== 'footbath-cu'
+  ) {
+    return {
+      allowed: true,
+      code: 'DURATION_SHORT',
+      doseAssessment: 'on_label',
+      withdrawalTicks:
+        input.requestedWithdrawalTicks ?? rule.defaultWithdrawalTicks,
+      clearsCondition: false,
+      note: `${input.durationDays}-day course stops early: the fever breaks, the pathogen does not`,
+    };
+  }
+  if (input.doseMlPerHead === undefined) {
+    return {
+      allowed: true,
+      code: 'TREATMENT_OK',
+      doseAssessment: 'on_label',
+      withdrawalTicks:
+        input.requestedWithdrawalTicks ?? rule.defaultWithdrawalTicks,
+      clearsCondition: true,
+      note: 'label dose assumed: course clears the condition',
+    };
+  }
+  if (input.doseMlPerHead < rule.doseMinMlPerHead) {
+    return {
+      allowed: true,
+      code: 'UNDERDOSE_RISK',
+      doseAssessment: 'under_dose',
+      withdrawalTicks:
+        input.requestedWithdrawalTicks ?? rule.defaultWithdrawalTicks,
+      clearsCondition: false,
+      note: 'under-dosed to make it last: selects resistance, keeps the disease',
+    };
+  }
+  if (input.doseMlPerHead > rule.doseMaxMlPerHead) {
+    const extended = Math.ceil(
+      (input.requestedWithdrawalTicks ?? rule.defaultWithdrawalTicks) * 1.5,
+    );
+    return {
+      allowed: true,
+      code: 'OVERDOSE_RISK',
+      doseAssessment: 'over_dose',
+      withdrawalTicks: extended,
+      clearsCondition: true,
+      note: 'over label dose: cure at the price of extended withdrawal',
+    };
+  }
+  return {
+    allowed: true,
+    code: 'TREATMENT_OK',
+    doseAssessment: 'on_label',
+    withdrawalTicks:
+      input.requestedWithdrawalTicks ?? rule.defaultWithdrawalTicks,
+    clearsCondition: true,
+    note: 'label dose by weight with the withdrawal in writing',
+  };
+}
+
+/** Post-purchase standstill for arrivals (days). */
+export const ARRIVAL_STANDSTILL_DAYS = 6;
+
+export interface ArrivalStandstill {
+  readonly blocked: boolean;
+  readonly code: 'MOVEMENT_OK' | 'STANDSTILL_BLOCK';
+  readonly daysRemaining: number;
+  readonly note: string;
+}
+
+/**
+ * Generic arrival standstill from purchase-movement history: the quick sale
+ * inside six days of arrival is blocked. Starter herds (no purchase record)
+ * are exempt.
+ */
+export function arrivalStandstill(
+  movements:
+    | readonly {
+        readonly kind: string;
+        readonly yearIndex: number;
+        readonly day: number;
+      }[]
+    | undefined,
+  clockOrdinal: number,
+): ArrivalStandstill {
+  const purchases = (movements ?? []).filter(
+    (movement) => movement.kind === 'purchase',
+  );
+  if (purchases.length === 0) {
+    return {
+      blocked: false,
+      code: 'MOVEMENT_OK',
+      daysRemaining: 0,
+      note: 'no arrival on record: free to move',
+    };
+  }
+  const latest = purchases.reduce((a, b) =>
+    a.yearIndex * 365 + a.day >= b.yearIndex * 365 + b.day ? a : b,
+  );
+  const elapsed = clockOrdinal - (latest.yearIndex * 365 + latest.day);
+  if (elapsed >= ARRIVAL_STANDSTILL_DAYS) {
+    return {
+      blocked: false,
+      code: 'MOVEMENT_OK',
+      daysRemaining: 0,
+      note: 'arrival standstill elapsed: free to move',
+    };
+  }
+  return {
+    blocked: true,
+    code: 'STANDSTILL_BLOCK',
+    daysRemaining: ARRIVAL_STANDSTILL_DAYS - Math.max(0, elapsed),
+    note: `arrival ${Math.max(0, elapsed)} days ago: standstill blocks the quick sale`,
+  };
+}
+
+export interface DisposalClock {
+  readonly code: 'DISPOSAL_OK' | 'DISPOSAL_LATE' | 'DISPOSAL_ROUTINE';
+  /** Fine (cents) when the renderer comes Tuesday instead of today. */
+  readonly fineCents: number;
+  readonly daysSinceDeath: number | null;
+  readonly note: string;
+}
+
+/** Late-disposal fine (disease, scavengers and the inspection photo). */
+export const LATE_DISPOSAL_FINE_CENTS = 15_000;
+
+/**
+ * Disposal clock from death-movement history and the care ledger: dead stock
+ * leaves inside 24-72 h (see waste-system deadlines). Timely disposal is
+ * routine; stale deaths with no disposal record are fined.
+ */
+export function disposalClock(input: {
+  readonly deathOrdinals: readonly number[];
+  readonly disposeOrdinals: readonly number[];
+  readonly clockOrdinal: number;
+}): DisposalClock {
+  if (input.deathOrdinals.length === 0) {
+    return {
+      code: 'DISPOSAL_ROUTINE',
+      fineCents: 0,
+      daysSinceDeath: null,
+      note: 'no deaths on record: routine disposal duty',
+    };
+  }
+  const latestDeath = Math.max(...input.deathOrdinals);
+  const disposedAfter = input.disposeOrdinals.some(
+    (ordinal) => ordinal >= latestDeath,
+  );
+  const daysSinceDeath = Math.max(
+    0,
+    Math.round((input.clockOrdinal - latestDeath) * 6) / 6,
+  );
+  if (disposedAfter) {
+    return {
+      code: 'DISPOSAL_OK',
+      fineCents: 0,
+      daysSinceDeath,
+      note: 'dead stock removed inside the window',
+    };
+  }
+  const hoursElapsed = (input.clockOrdinal - latestDeath) * 24;
+  if (!deadStockCompliance(0.5, hoursElapsed)) {
+    return {
+      code: 'DISPOSAL_LATE',
+      fineCents: LATE_DISPOSAL_FINE_CENTS,
+      daysSinceDeath,
+      note: 'dead stock left past the 72 h rule: disease, scavengers, inspection photo',
+    };
+  }
+  return {
+    code: 'DISPOSAL_OK',
+    fineCents: 0,
+    daysSinceDeath,
+    note: 'death on record and still inside the disposal window',
+  };
+}
+
+/** Wool yield (lb) per shearing for one ewe. */
+export const WOOL_LB_PER_SHEEP_SHEARING = 8;
+
+/** Heat-season months when an unshorn fleece costs condition. */
+export const SHEAR_HEAT_RELIEF_MONTHS = [6, 7, 8];
+
+/**
+ * Wool yield from shearing a sheep flock. shearing before heat also cuts
+ * flystrike habitat, credited as a health bonus in season.
+ */
+export function shearingYield(head: number): {
+  readonly woolLb: number;
+  readonly valueCentsAtPrice: (priceCentsPerLb: number) => number;
+} {
+  const woolLb = Math.max(0, Math.floor(head)) * WOOL_LB_PER_SHEEP_SHEARING;
+  return {
+    woolLb,
+    valueCentsAtPrice: (priceCentsPerLb: number) =>
+      Math.round(woolLb * priceCentsPerLb),
+  };
+}

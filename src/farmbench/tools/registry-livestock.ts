@@ -1,26 +1,23 @@
 /** Implements the livestock action handlers exposed through the agent tool registry. */
 
 import {
-  dailyMilkKg,
   deriveMilkComponents,
-  dryOffEconomics,
   milkComponentPricing,
-  rebreedingStatus,
 } from '../engine/dairy-operations.ts';
 import { accountBalanceCents, post } from '../engine/ledger.ts';
-import type { BreedingSpecies } from '../engine/livestock-breeding.ts';
-import { BREEDING_WINDOWS } from '../engine/livestock-breeding.ts';
-import {
-  clearHerdDisease,
-  herdQuarantined,
-} from '../engine/livestock-disease.ts';
-import {
-  checkLivestockSaleAllowed,
-  cohortStatus,
-  recordTreatment,
-} from '../engine/livestock-health.ts';
+import { herdQuarantined } from '../engine/livestock-disease.ts';
+import { checkLivestockSaleAllowed } from '../engine/livestock-health.ts';
+import { arrivalStandstill } from '../engine/livestock-husbandry.ts';
 import { appendHerdMovement } from '../engine/livestock-movements.ts';
-import { recordHerdBirth } from '../engine/livestock-nutrition.ts';
+import {
+  assessBunkSpace,
+  assessFeedHazard,
+  cullPriceCurve,
+  evaluateRation,
+  isRationProduct,
+  sizeWater,
+  sortingWastePct,
+} from '../engine/livestock-ration.ts';
 import {
   feedQualityFromValue,
   waterFreezeFraction,
@@ -38,7 +35,7 @@ import {
   manageProcessorQueue,
 } from './registry-livestock-depth.ts';
 import { manageLivestockFollowups } from './registry-livestock-followups.ts';
-import { breedingSpeciesForHerd } from './registry-livestock-sales.ts';
+import { manageLivestockHusbandry } from './registry-livestock-husbandry.ts';
 import {
   asRecord,
   numberArg,
@@ -88,11 +85,12 @@ export function manageLivestock(
         data: { reason: 'livestock catalog is unavailable' },
       };
     }
-    if (
-      lot === undefined ||
-      lot.unit !== 'kg' ||
-      !animal.feed.includes(lot.productId)
-    ) {
+    // Ration-card feeding: a lot is loadable when the catalog feed list or
+    // the documented species ration names it. Unknown SKUs stay rejected.
+    const rationAllowed =
+      lot !== undefined &&
+      (animal.feed.includes(lot.productId) || isRationProduct(lot.productId));
+    if (lot === undefined || lot.unit !== 'kg' || !rationAllowed) {
       return {
         state,
         code: 'INSUFFICIENT_INVENTORY',
@@ -110,10 +108,90 @@ export function manageLivestock(
         data: { quantityKg, availableKg: lot.quantity },
       };
     }
-    const valueCents =
-      quantityKg === lot.quantity
-        ? lot.valueCents
-        : Math.round((lot.valueCents * quantityKg) / lot.quantity);
+    // Multi-input ration completeness: callers pass the full component
+    // list; otherwise the single lot stands in for the whole card.
+    const rawComponents = Array.isArray(input.components)
+      ? input.components.filter(
+          (component): component is string => typeof component === 'string',
+        )
+      : [lot.productId];
+    const components = Array.from(new Set([lot.productId, ...rawComponents]))
+      .filter((component) => component.length > 0 && component.length <= 64)
+      .slice(0, 8);
+    const completeness = evaluateRation(herd.speciesId, components);
+    const requestedRationId = stringArg(input, 'rationId');
+    const priorLot = herd.feedLot;
+    const rationChanged =
+      priorLot !== undefined &&
+      priorLot.components !== undefined &&
+      (requestedRationId !== '' &&
+      requestedRationId !== (priorLot.rationId ?? '')
+        ? true
+        : components.some(
+            (component) => !priorLot.components?.includes(component),
+          ) ||
+          (priorLot.components ?? []).some(
+            (component) => !components.includes(component),
+          ));
+    const transitionDays = numberArg(
+      input,
+      'transitionDays',
+      numberArg(input, 'transition_days', 0),
+    );
+    // Abrupt switches stamp the acidosis clock; transitions over the full
+    // 7-day window settle without a penalty.
+    const abrupt = rationChanged && transitionDays < 7;
+    const hazard = assessFeedHazard({
+      speciesId: herd.speciesId,
+      productId: lot.productId,
+      moldRisk:
+        input.moldRisk === 'moldy' || input.moldRisk === 'suspect'
+          ? input.moldRisk
+          : 'none',
+      abruptSwitch: abrupt,
+    });
+    const requestedPhase = stringArg(input, 'phase');
+    const phase =
+      requestedPhase === 'starter' ||
+      requestedPhase === 'grower' ||
+      requestedPhase === 'finisher'
+        ? requestedPhase
+        : priorLot?.phase;
+    // Bunk space per head rides the fill: crowded bunks discount intake on
+    // the nightly curve (see herdDiscipline), recorded on the feed seam.
+    const bunkCmPerHead = numberArg(
+      input,
+      'bunkCmPerHead',
+      numberArg(input, 'bunk_cm_per_head', Number.NaN),
+    );
+    const bunk =
+      Number.isFinite(bunkCmPerHead) && bunkCmPerHead > 0
+        ? assessBunkSpace(herd.speciesId, herd.head, bunkCmPerHead)
+        : null;
+    // Sorting/waste at high grain inclusion: cattle sort the fibre out and
+    // tread the fines, so only part of a grain-heavy mix is eaten.
+    const grainComponents = components.filter(
+      (component) =>
+        component === 'cattle-grain' ||
+        component === 'tmr-ration' ||
+        component === 'soy-meal',
+    ).length;
+    const grainInclusionPct =
+      components.length > 0 ? (grainComponents / components.length) * 100 : 0;
+    const sortingWaste = sortingWastePct(grainInclusionPct);
+    const creditedKg = Math.max(
+      0,
+      Math.round(quantityKg * (1 - sortingWaste) * 100) / 100,
+    );
+    const valueCents = Math.max(
+      0,
+      Math.round(
+        (quantityKg === lot.quantity
+          ? lot.valueCents
+          : Math.round((lot.valueCents * quantityKg) / lot.quantity)) *
+          hazard.valueFactor,
+      ),
+    );
     const inventory = [...state.inventory];
     inventory[lotIndex] = {
       ...lot,
@@ -125,13 +203,19 @@ export function manageLivestock(
     const fedTMR =
       herd.speciesId === 'dairy_cow' && lot.productId === 'tmr-ration';
     const untilDay = state.clock.day + 7;
-    const feedReserveKg = (herd.feedReserveKg ?? 0) + quantityKg;
+    const feedReserveKg = (herd.feedReserveKg ?? 0) + creditedKg;
     const feedReserveValueCents =
       (herd.feedReserveValueCents ?? 0) + valueCents;
+    const nowHazardHealth = herd.healthPct ?? 100;
     livestock[index] = {
       ...herd,
       feedReserveKg,
       feedReserveValueCents,
+      healthPct: Math.max(0, nowHazardHealth - hazard.healthPenalty),
+      productUnits:
+        hazard.code === 'MYCOTOXIN_RISK' && herd.speciesId === 'dairy_cow'
+          ? 0
+          : (herd.productUnits ?? 0),
       feedQuality: {
         qualityScore: feedQualityFromValue(
           feedReserveValueCents / Math.max(1, feedReserveKg),
@@ -139,6 +223,22 @@ export function manageLivestock(
         sourceId: lot.id,
         testedYearIndex: state.clock.yearIndex,
         testedDay: state.clock.day,
+      },
+      feedLot: {
+        ...(priorLot ?? {}),
+        ...(requestedRationId === '' ? {} : { rationId: requestedRationId }),
+        feedLotId: lot.id,
+        components,
+        ...(phase === undefined ? {} : { phase }),
+        ...(bunk === null || !Number.isFinite(bunkCmPerHead)
+          ? {}
+          : { bunkCmPerHead }),
+        ...(abrupt
+          ? {
+              lastRationChangeYearIndex: state.clock.yearIndex,
+              lastRationChangeDay: state.clock.day,
+            }
+          : {}),
       },
       ...(fedTMR
         ? {
@@ -151,7 +251,39 @@ export function manageLivestock(
         : {}),
     };
     const next = { ...state, inventory, livestock };
-    return { state: next, code: 'OK', data: livestock[index] };
+    const feedCode =
+      hazard.code === null
+        ? bunk !== null && !bunk.adequate
+          ? bunk.code
+          : 'OK'
+        : hazard.code;
+    return {
+      state: next,
+      code: feedCode,
+      data: {
+        ...(livestock[index] as object),
+        rationComplete: completeness.complete,
+        rationCompleteness: completeness.completeness,
+        missingComponents: completeness.missing,
+        outputMultiplier: completeness.outputMultiplier,
+        hazard: hazard.code,
+        hazardNote: hazard.note,
+        ...(bunk === null
+          ? {}
+          : {
+              bunkCode: bunk.code,
+              bunkNote: bunk.note,
+              intakeDiscount: bunk.intakeDiscount,
+            }),
+        ...(sortingWaste > 0
+          ? {
+              sortingWastePct: sortingWaste,
+              creditedKg,
+              sortingNote: `${grainInclusionPct}% grain inclusion: ${sortingWaste * 100}% sorted and wasted`,
+            }
+          : {}),
+      },
+    };
   }
 
   if (action === 'collect') {
@@ -559,464 +691,94 @@ export function manageLivestock(
     if (!Number.isSafeInteger(quantityL) || quantityL <= 0) {
       return { state, code: 'VALIDATION_ERROR', data: { quantityL } };
     }
+    // Trough/flow sizing: precise sizing is rewarded with full production;
+    // one trough for the whole mob discounts drinkability for shy drinkers.
+    const troughSpaces = numberArg(
+      input,
+      'troughSpaces',
+      numberArg(input, 'trough_spaces', -1),
+    );
+    const flowLpm = numberArg(
+      input,
+      'flowLpm',
+      numberArg(input, 'flow_lpm', -1),
+    );
+    const sizing =
+      troughSpaces >= 0 && flowLpm >= 0
+        ? sizeWater(herd.speciesId, herd.head, troughSpaces, flowLpm)
+        : null;
+    const priorQuality = herd.waterQuality;
     const livestock = [...state.livestock];
     livestock[index] = {
       ...herd,
       waterReserveL: (herd.waterReserveL ?? 0) + quantityL,
+      ...(sizing === null && priorQuality === undefined
+        ? {}
+        : {
+            waterQuality: {
+              qualityScore:
+                sizing !== null && !sizing.adequate
+                  ? Math.min(priorQuality?.qualityScore ?? 1, 0.7)
+                  : (priorQuality?.qualityScore ?? 1),
+              frozenFraction: priorQuality?.frozenFraction ?? 0,
+              ...(priorQuality?.nitratePpm === undefined
+                ? {}
+                : { nitratePpm: priorQuality.nitratePpm }),
+              ...(priorQuality?.salinityPpt === undefined
+                ? {}
+                : { salinityPpt: priorQuality.salinityPpt }),
+              ...(input.heated === true
+                ? { heated: true as const }
+                : priorQuality?.heated === undefined
+                  ? {}
+                  : { heated: priorQuality.heated }),
+              ...(sizing === null
+                ? {}
+                : {
+                    troughSpaces: Math.floor(troughSpaces),
+                    flowLpm,
+                  }),
+              ...(priorQuality?.testedYearIndex === undefined ||
+              priorQuality.testedDay === undefined
+                ? {
+                    testedYearIndex: state.clock.yearIndex,
+                    testedDay: state.clock.day,
+                  }
+                : {
+                    testedYearIndex: priorQuality.testedYearIndex,
+                    testedDay: priorQuality.testedDay,
+                  }),
+            },
+          }),
     };
     const next = { ...state, livestock };
-    return { state: next, code: 'OK', data: livestock[index] };
-  }
-
-  if (action === 'dry_off') {
-    if (herd.speciesId !== 'dairy_cow') {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { herdId, reason: 'dry-off applies to dairy cows' },
-      };
-    }
-    const daysInMilk = herd.lactationDay ?? 0;
-    if (daysInMilk >= 305) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { herdId, reason: 'cow is already dry' },
-      };
-    }
-    const animal = context?.catalog?.animals.animals.find(
-      (candidate) => candidate.id === herd.speciesId,
-    );
-    const feedKgPerHead = animal?.daily_feed_kg_per_head ?? 22;
-    const feedValueCentsPerKg =
-      (herd.feedReserveKg ?? 0) > 0
-        ? Math.round(
-            (herd.feedReserveValueCents ?? 0) / (herd.feedReserveKg ?? 1),
-          )
-        : 30;
-    const economics = dryOffEconomics({
-      daysInMilk,
-      milkKgPerDay: dailyMilkKg(
-        {
-          id: herd.id,
-          daysInMilk,
-          peakYieldKg: 27,
-          somaticCellCount: herd.scc ?? 100,
-          mastitisCases: herd.mastitis ?? 0,
-        },
-        herd.milkingsPerDay ?? 2,
-      ),
-      feedKgPerHead,
-      head: herd.head,
-      feedValueCentsPerKg,
-    });
-    if (!economics.eligible) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: {
-          herdId,
-          reason: 'dry-off before 200 days in milk is not economical',
-          daysInMilk,
-        },
-      };
-    }
-    const livestock = [...state.livestock];
-    livestock[index] = {
-      ...herd,
-      lactationDay: 305,
-      productUnits: 0,
-      mastitis: Math.max(0, (herd.mastitis ?? 0) - 1),
-      scc: Math.min(herd.scc ?? 100, 300),
-    };
     return {
-      state: { ...state, livestock },
-      code: 'OK',
+      state: next,
+      code: sizing === null || sizing.adequate ? 'OK' : sizing.code,
       data: {
-        herdId,
-        daysInMilk,
-        milkForgoneKgPerDay: economics.milkForgoneKgPerDay,
-        feedSavedKgPerDay: economics.feedSavedKgPerDay,
-        feedSavedCentsPerDay: economics.feedSavedCentsPerDay,
-        dryPeriodDays: 60,
-      },
-    };
-  }
-
-  if (action === 'cohort' || action === 'batch_status') {
-    const status = cohortStatus(herd);
-    if (status === null) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: {
-          herdId,
-          speciesId: herd.speciesId,
-          reason: 'cohort status applies to broiler/feedlot/swine batches',
-        },
-      };
-    }
-    return { state, code: 'OK', data: status };
-  }
-
-  if (action === 'breed') {
-    const expected = breedingSpeciesForHerd(herd.speciesId);
-    if (expected === null) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: {
-          herdId,
-          speciesId: herd.speciesId,
-          reason:
-            'species does not breed via gestation (layers/broilers use hatchery)',
-        },
-      };
-    }
-    const gestationDays = numberArg(input, 'gestationDays', 150);
-    if (!Number.isSafeInteger(gestationDays) || gestationDays <= 0) {
-      return { state, code: 'VALIDATION_ERROR', data: { gestationDays } };
-    }
-    const breedingSpecies = stringArg(input, 'breedingSpecies');
-    // When the caller supplies a tag it must match the herd species; otherwise
-    // the herd's canonical tag is used so layers can never be "bred as cow".
-    const breeding: BreedingSpecies = expected;
-    if (breedingSpecies !== '' && breedingSpecies !== expected) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { breedingSpecies, expected, herdId },
-      };
-    }
-    if (herd.breeding?.status === 'bred') {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { herdId, reason: 'herd is already bred' },
-      };
-    }
-    const rebreeding = rebreedingStatus({
-      species: expected,
-      daysSinceBirth: herd.daysSinceBirth ?? 9_999,
-      gestationDays: BREEDING_WINDOWS[expected]?.gestationDays ?? gestationDays,
-    });
-    if (herd.daysSinceBirth !== undefined && !rebreeding.eligible) {
-      return {
-        state,
-        code: 'REBREEDING_TOO_SOON',
-        data: {
-          herdId,
-          speciesId: herd.speciesId,
-          daysSinceBirth: herd.daysSinceBirth,
-          voluntaryWaitDays: rebreeding.voluntaryWaitDays,
-          daysUntilEligible: Math.max(
-            0,
-            rebreeding.voluntaryWaitDays - herd.daysSinceBirth,
-          ),
-        },
-      };
-    }
-    const item = {
-      id: `BREED-${herd.id}-${state.clock.yearIndex}-${state.clock.day}`,
-      dueDay: state.clock.day + gestationDays,
-      kind: 'parturition',
-      amountCents: null,
-      dueYearIndex: state.clock.yearIndex,
-      productId: herd.speciesId,
-      quantity: 1,
-      unit: 'head',
-    };
-    const livestock = [...state.livestock];
-    livestock[index] = {
-      ...herd,
-      breeding: { status: 'bred' as const, daysBred: 0, species: breeding },
-    };
-    return {
-      state: {
-        ...state,
-        livestock,
-        scheduled: [...state.scheduled, item],
-      },
-      code: 'OK',
-      data: {
-        herdId,
-        speciesId: herd.speciesId,
-        gestationDays,
-        scheduledId: item.id,
-        breedingSpecies: breeding,
-        rebreeding,
-      },
-    };
-  }
-
-  if (action === 'pregnancy_check') {
-    // Palpation/ultrasound readout: flat $15 veterinary fee.
-    const FEE_CENTS = 1500;
-    if (state.finance.cashCents < FEE_CENTS) {
-      return {
-        state,
-        code: 'INSUFFICIENT_FUNDS',
-        data: { requiredCents: FEE_CENTS },
-      };
-    }
-    const breeding = herd.breeding;
-    const window =
-      breeding?.status === 'bred'
-        ? BREEDING_WINDOWS[breeding.species]
-        : undefined;
-    const breedingTag = breedingSpeciesForHerd(herd.speciesId);
-    const rebreeding =
-      breedingTag === null
-        ? undefined
-        : rebreedingStatus({
-            species: breedingTag,
-            daysSinceBirth: herd.daysSinceBirth ?? 0,
-            gestationDays:
-              window?.gestationDays ??
-              BREEDING_WINDOWS[breedingTag]?.gestationDays ??
-              283,
-            bred: breeding?.status === 'bred',
-          });
-    const ledger = post(
-      state.ledger,
-      state.clock,
-      `Pregnancy check: ${herd.id}`,
-      [
-        { accountId: 'veterinary', direction: 'debit', amountCents: FEE_CENTS },
-        { accountId: 'cash', direction: 'credit', amountCents: FEE_CENTS },
-      ],
-    );
-    return {
-      state: {
-        ...state,
-        ledger,
-        finance: {
-          ...state.finance,
-          cashCents: accountBalanceCents(state.ledger, 'cash'),
-        },
-      },
-      code: 'OK',
-      data: {
-        herdId,
-        bred: breeding?.status === 'bred',
-        daysBred: breeding?.status === 'bred' ? breeding.daysBred : 0,
-        ...(window === undefined
-          ? {}
-          : {
-              gestationDays: window.gestationDays,
-              dueInDays: window.gestationDays - (breeding?.daysBred ?? 0),
-            }),
-        ...(rebreeding === undefined ? {} : { rebreeding }),
-      },
-    };
-  }
-
-  if (action === 'assist_birth') {
-    // Attended delivery within the last week of gestation: immediate calving
-    // plus a $30 fee. Earlier attempts are refused (nothing to deliver).
-    const breeding = herd.breeding;
-    const window =
-      breeding?.status === 'bred'
-        ? BREEDING_WINDOWS[breeding.species]
-        : undefined;
-    if (
-      breeding?.status !== 'bred' ||
-      window === undefined ||
-      breeding.daysBred < window.gestationDays - 7
-    ) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: {
-          herdId,
-          reason: 'no birth is due within the assist window',
-          daysBred: breeding?.daysBred ?? 0,
-        },
-      };
-    }
-    const FEE_CENTS = 3000;
-    if (state.finance.cashCents < FEE_CENTS) {
-      return {
-        state,
-        code: 'INSUFFICIENT_FUNDS',
-        data: { requiredCents: FEE_CENTS },
-      };
-    }
-    const ledger = post(
-      state.ledger,
-      state.clock,
-      `Assisted birth: ${herd.id}`,
-      [
-        { accountId: 'veterinary', direction: 'debit', amountCents: FEE_CENTS },
-        { accountId: 'cash', direction: 'credit', amountCents: FEE_CENTS },
-      ],
-    );
-    const livestock = [...state.livestock];
-    const birthed = recordHerdBirth(
-      {
-        ...herd,
-        head: herd.head + 1,
-        daysSinceBirth: 0,
-        breeding: {
-          status: 'open' as const,
-          daysBred: 0,
-          species: breeding.species,
-        },
-        ...(herd.speciesId === 'dairy_cow'
-          ? { lactationDay: 0, mastitis: 0, scc: 80, missedMilkings: 0 }
-          : {}),
-      },
-      state.clock,
-    );
-    livestock[index] = appendHerdMovement(birthed, {
-      kind: 'birth',
-      head: 1,
-      yearIndex: state.clock.yearIndex,
-      day: state.clock.day,
-      premisesId: birthed.premisesId ?? `PREM-${herd.id}`,
-      note: 'assisted birth',
-    });
-    return {
-      state: {
-        ...state,
-        ledger,
-        finance: {
-          ...state.finance,
-          cashCents: accountBalanceCents(state.ledger, 'cash'),
-        },
-        livestock,
-      },
-      code: 'OK',
-      data: { herdId, calved: true, feeCents: FEE_CENTS },
-    };
-  }
-
-  if (action === 'call_vet') {
-    // Farm visit: +10 health (capped at 100) for a flat $80 fee. A visit also
-    // clears an active disease/quarantine (the test-and-treat path).
-    if ((herd.healthPct ?? 100) >= 100 && herd.disease === undefined) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { herdId, reason: 'herd is already at full health' },
-      };
-    }
-    const FEE_CENTS = 8000;
-    if (state.finance.cashCents < FEE_CENTS) {
-      return {
-        state,
-        code: 'INSUFFICIENT_FUNDS',
-        data: { requiredCents: FEE_CENTS },
-      };
-    }
-    const ledger = post(state.ledger, state.clock, `Vet visit: ${herd.id}`, [
-      { accountId: 'veterinary', direction: 'debit', amountCents: FEE_CENTS },
-      { accountId: 'cash', direction: 'credit', amountCents: FEE_CENTS },
-    ]);
-    const livestock = [...state.livestock];
-    livestock[index] = {
-      ...clearHerdDisease(herd),
-      healthPct: Math.min(100, (herd.healthPct ?? 0) + 10),
-    };
-    return {
-      state: {
-        ...state,
-        ledger,
-        finance: {
-          ...state.finance,
-          cashCents: accountBalanceCents(state.ledger, 'cash'),
-        },
-        livestock,
-      },
-      code: 'OK',
-      data: {
-        herdId,
-        feeCents: FEE_CENTS,
-        ...(herd.disease === undefined
-          ? {}
-          : { clearedDisease: herd.disease.pathogen }),
-      },
-    };
-  }
-
-  if (action === 'set_milking') {
-    if (herd.speciesId !== 'dairy_cow') {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { herdId, reason: 'milking routine applies to dairy cows' },
-      };
-    }
-    const times = numberArg(
-      input,
-      'timesPerDay',
-      numberArg(input, 'times_per_day', 0),
-    );
-    if (times !== 2 && times !== 3) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { timesPerDay: times, allowed: [2, 3] },
-      };
-    }
-    const livestock = [...state.livestock];
-    livestock[index] = {
-      ...herd,
-      milkingsPerDay: times as 2 | 3,
-    };
-    return {
-      state: { ...state, livestock },
-      code: 'OK',
-      data: {
-        herdId,
-        milkingsPerDay: times,
-        note:
-          times === 3
-            ? '3x milking lifts yield ~15% but doubles mastitis pressure'
-            : undefined,
-      },
-    };
-  }
-
-  if (action === 'treat') {
-    const product = stringArg(input, 'product');
-    const withdrawalTicks = numberArg(input, 'withdrawalTicks', -1);
-    if (product.length === 0) {
-      return { state, code: 'VALIDATION_ERROR', data: { product } };
-    }
-    if (!Number.isSafeInteger(withdrawalTicks) || withdrawalTicks < 0) {
-      return { state, code: 'VALIDATION_ERROR', data: { withdrawalTicks } };
-    }
-    const record = recordTreatment(
-      herd.id,
-      product,
-      state.clock.ticks,
-      withdrawalTicks,
-    );
-    const livestock = [...state.livestock];
-    // Mastitis treatment clears active cases (withdrawal still applies).
-    const clearsMastitis =
-      /mastitis/i.test(product) && (herd.mastitis ?? 0) > 0;
-    livestock[index] = {
-      ...herd,
-      treatments: [...(herd.treatments ?? []), record],
-      ...(clearsMastitis ? { mastitis: 0 } : {}),
-    };
-    return {
-      state: { ...state, livestock },
-      code: 'OK',
-      data: {
-        herdId,
-        treatmentId: record.id,
-        withdrawalTicks,
-        ...(clearsMastitis ? { mastitisCleared: true } : {}),
+        ...(livestock[index] as object),
+        ...(sizing === null ? {} : { waterSizing: sizing }),
       },
     };
   }
 
   if (action === 'sell') {
     const head = numberArg(input, 'head', 0);
-    const priceCentsPerHead = numberArg(input, 'priceCentsPerHead', -1);
+    const listedPriceCentsPerHead = numberArg(input, 'priceCentsPerHead', -1);
+    const cullClass = stringArg(input, 'cullClass') || 'prime';
+    const monthsLate = numberArg(input, 'monthsLate', 0);
+    // Cull timing as an economics decision: open cows, spent hens and lame
+    // ewes settle on the price curve, and every month held past the signal
+    // slides the price. Prime stock settles at the listed schedule.
+    const curve = cullPriceCurve({
+      cullClass,
+      basePriceCentsPerHead: Math.max(0, listedPriceCentsPerHead),
+      monthsLate,
+    });
+    const priceCentsPerHead =
+      curve.cullClass === 'prime'
+        ? listedPriceCentsPerHead
+        : curve.priceCentsPerHead;
     const commissionBps = numberArg(input, 'commissionBps', 0);
     const shrinkPct = numberArg(input, 'shrinkPct', 0);
     if (!Number.isSafeInteger(head) || head <= 0 || head > herd.head) {
@@ -1038,6 +800,23 @@ export function manageLivestock(
     }
     if (!Number.isFinite(shrinkPct) || shrinkPct < 0 || shrinkPct > 100) {
       return { state, code: 'VALIDATION_ERROR', data: { shrinkPct } };
+    }
+    // Arrival standstill: the quick sale inside six days of arrival is
+    // blocked. Starter herds (no purchase record) are exempt.
+    const arrival = arrivalStandstill(
+      herd.movements,
+      state.clock.yearIndex * 365 + state.clock.day,
+    );
+    if (arrival.blocked) {
+      return {
+        state,
+        code: arrival.code,
+        data: {
+          herdId,
+          daysRemaining: arrival.daysRemaining,
+          reason: arrival.note,
+        },
+      };
     }
     if (herdQuarantined(herd)) {
       return {
@@ -1156,6 +935,9 @@ export function manageLivestock(
         shrinkCents,
         commissionCents,
         netRevenueCents,
+        cullClass: curve.cullClass,
+        cullMultiplier: curve.multiplier,
+        cullNote: curve.note,
         transportCondition: transport.condition,
         transportHours: transport.hours,
         transportScore: transport.transportScore,
@@ -1169,6 +951,9 @@ export function manageLivestock(
 
   const followup = manageLivestockFollowups(state, args, herd, index);
   if (followup !== null) return followup;
+
+  const husbandry = manageLivestockHusbandry(state, args, herd, index, context);
+  if (husbandry !== null) return husbandry;
 
   const depth = manageLivestockDepth(state, args, herd, index, context);
   if (depth !== null) return depth;

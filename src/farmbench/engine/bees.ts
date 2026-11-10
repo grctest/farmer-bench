@@ -1,5 +1,10 @@
 /** Models colony health, forage, pollination services, honey production, and contracts. */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import {
+  assessHiveSiting,
+  beekeeperFallout,
+  bloomBonusForField,
+} from './apiary-quality.ts';
 import { accountBalanceCents, post } from './ledger.ts';
 import { dailyWeather } from './weather.ts';
 
@@ -129,6 +134,132 @@ export function updateColony(
 /** Returns pollination contribution score. */
 export function pollinationContribution(colony: ColonyState): number {
   return colony.healthPct * colony.population;
+}
+
+/**
+ * Bumper-flow oversupply (Chunk F 08). Honey the buyer channel cannot take
+ * in the week either waits in booked dry storage (carryover cost per
+ * lb-week) or sells late at an oversupply discount. A bumper flow above
+ * buyer capacity without storage planning discounts the crop.
+ */
+
+/** Carryover dry-storage cost per lb per week (provisional). */
+export const HONEY_CARRYOVER_STORAGE_CENTS_PER_LB_WEEK = 3;
+
+/** Late-sale discount share on honey the channel and store cannot take. */
+export const HONEY_OVERSUPPLY_DISCOUNT_SHARE = 0.25;
+
+/** Colony health lost to an unplanned hive move (logged stress). */
+export const UNPLANNED_HIVE_MOVE_HEALTH_LOSS = 3;
+
+/** Colony health lost to a planned night move worked in daylight. */
+export const DAYLIGHT_NIGHT_MOVE_HEALTH_LOSS = 1;
+
+/** Netback of one honey lot against the weekly buyer channel and store. */
+export interface HoneyOversupplyOutcome {
+  /** Pounds the channel clears this week at full price. */
+  readonly withinCapLb: number;
+  /** Excess pounds waiting in booked storage (carryover cost applies). */
+  readonly storedLb: number;
+  /** Excess pounds with nowhere to go (oversupply discount applies). */
+  readonly discountedLb: number;
+  readonly storageCostCents: number;
+  readonly discountCents: number;
+  readonly grossCents: number;
+  readonly netCents: number;
+  readonly note: string;
+}
+
+/**
+ * Prices a bumper honey flow against buyer capacity. The channel clears up
+ * to its weekly cap at full price; booked storage carries the rest at a
+ * weekly cost; honey with nowhere to go discounts. Storage planning is
+ * what keeps a bumper flow whole.
+ */
+export function resolveHoneyOversupply(input: {
+  readonly harvestedLb: number;
+  readonly channelCapLb: number;
+  readonly priceCentsPerLb: number;
+  readonly storageBookedLb?: number | undefined;
+  readonly weeksCarried?: number | undefined;
+}): HoneyOversupplyOutcome {
+  for (const [label, value] of [
+    ['harvested pounds', input.harvestedLb],
+    ['channel cap pounds', input.channelCapLb],
+    ['price cents per lb', input.priceCentsPerLb],
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(`${label} must be a non-negative safe integer`);
+    }
+  }
+  const storageBookedLb = input.storageBookedLb ?? 0;
+  const weeksCarried = input.weeksCarried ?? 1;
+  if (!Number.isSafeInteger(storageBookedLb) || storageBookedLb < 0) {
+    throw new RangeError('booked storage must be a non-negative safe integer');
+  }
+  if (!Number.isSafeInteger(weeksCarried) || weeksCarried < 0) {
+    throw new RangeError('weeks carried must be a non-negative safe integer');
+  }
+  const withinCapLb = Math.min(input.harvestedLb, input.channelCapLb);
+  const excessLb = input.harvestedLb - withinCapLb;
+  const storedLb = Math.min(excessLb, storageBookedLb);
+  const discountedLb = excessLb - storedLb;
+  const storageCostCents =
+    storedLb * weeksCarried * HONEY_CARRYOVER_STORAGE_CENTS_PER_LB_WEEK;
+  const discountCents = Math.round(
+    discountedLb * input.priceCentsPerLb * HONEY_OVERSUPPLY_DISCOUNT_SHARE,
+  );
+  const grossCents = input.harvestedLb * input.priceCentsPerLb;
+  return {
+    withinCapLb,
+    storedLb,
+    discountedLb,
+    storageCostCents,
+    discountCents,
+    grossCents,
+    netCents: grossCents - storageCostCents - discountCents,
+    note:
+      discountedLb > 0
+        ? 'bumper flow above buyer capacity discounts without storage planning'
+        : 'channel and booked store clear the bumper flow',
+  };
+}
+
+/** Stress of one hive move, applied through existing colony health. */
+export interface HiveMoveStress {
+  /** Colony health points lost to the move. */
+  readonly healthLoss: number;
+  readonly note: string;
+}
+
+/**
+ * Stress for a hive move: moves without a briefed plan stress the colony
+ * (logged, health effect via existing bee health); a planned night move
+ * worked in daylight costs a further point. Briefed night moves are clean.
+ */
+export function hiveMoveStress(input: {
+  readonly planned: boolean;
+  readonly nightMove?: boolean | undefined;
+  readonly phase?: string | undefined;
+}): HiveMoveStress {
+  if (!input.planned) {
+    return {
+      healthLoss: UNPLANNED_HIVE_MOVE_HEALTH_LOSS,
+      note: 'hives moved with no briefed plan: colonies stressed',
+    };
+  }
+  if (
+    input.nightMove === true &&
+    input.phase !== undefined &&
+    input.phase !== 'evening' &&
+    input.phase !== 'night'
+  ) {
+    return {
+      healthLoss: DAYLIGHT_NIGHT_MOVE_HEALTH_LOSS,
+      note: 'planned night move worked in daylight: foragers lost',
+    };
+  }
+  return { healthLoss: 0, note: 'briefed move: colonies travel clean' };
 }
 
 const REQUIRED_HIVES_PER_ACRE: Readonly<Record<string, number>> = {
@@ -278,6 +409,12 @@ export function createApiarySystem(
               order.lastProgressTick === completedClock.ticks)),
       );
       let feedExpenseCents = 0;
+      const seamByColony = new Map(
+        (state.apiarySeams ?? []).map((seam) => [seam.colonyId, seam]),
+      );
+      const stockedHerds = state.livestock.filter((herd) => herd.head > 0);
+      let beekeeperHit = 0;
+      let hiveHazardNotices: typeof state.notices = [];
       const apiary = state.apiary.map((entry) => {
         const {
           miteTreatment: currentMiteTreatment,
@@ -345,12 +482,39 @@ export function createApiarySystem(
             ) < rules.spray_drift_exposure_probability;
         }
         const placementFactor = entry.placementFactor ?? 1;
+        const seam = seamByColony.get(entry.colony.id);
+        // Forage linkage: a colony briefed onto a blooming field draws a
+        // nectar bonus; a cut or bare field leaves it on dearth rations.
+        let bloomMultiplier = 1;
+        if (seam?.fieldId !== undefined) {
+          const field = state.fields.find(
+            (candidate) => candidate.id === seam.fieldId,
+          );
+          const bonus = bloomBonusForField({
+            ...(field?.cropStand?.cropId === undefined
+              ? {}
+              : { cropId: field.cropStand.cropId }),
+            hasStand: field?.cropStand !== undefined,
+            ...(field?.lastForageCutYearIndex === undefined ||
+            field.lastForageCutDay === undefined
+              ? {}
+              : {
+                  cutOrdinal:
+                    field.lastForageCutYearIndex * 365 + field.lastForageCutDay,
+                  clockOrdinal: currentDayOrdinal,
+                }),
+          });
+          bloomMultiplier = bonus.nectarMultiplier;
+        }
         let colony = updateColony(entry.colony, {
           nectarFlow:
             inNectarSeason &&
             queenStatus === 'queenright' &&
             !rentedColonyIds.has(entry.colony.id)
-              ? (rules.daily_nectar_flow_kg * placementFactor) / 4
+              ? (rules.daily_nectar_flow_kg *
+                  placementFactor *
+                  bloomMultiplier) /
+                4
               : 0,
           miteGrowth: rules.daily_mite_growth / 4,
           mortalityRate:
@@ -366,6 +530,43 @@ export function createApiarySystem(
               0,
               colony.healthPct - rules.spray_drift_health_loss_points,
             ),
+          };
+          // Beekeeper/spray coordination fallout: bloom-time drift poisons
+          // the beekeeper relationship once per colony-day.
+          const fallout = beekeeperFallout({
+            hivesAdjacent: true,
+            bloomSpray: inNectarSeason,
+            coordinated: false,
+          });
+          beekeeperHit += fallout.standingHit;
+        }
+        // Livestock-hive interaction + winter stand bonus (seam-gated only).
+        if (seam?.siteKind !== undefined && stockedHerds.length > 0) {
+          const siting = assessHiveSiting(seam.siteKind);
+          if (siting.code === 'SITING_STOCK_HAZARD') {
+            colony = {
+              ...colony,
+              healthPct: Math.max(
+                0,
+                colony.healthPct - siting.colonyHealthPerDay / 4,
+              ),
+            };
+            hiveHazardNotices = [
+              ...hiveHazardNotices,
+              {
+                id: `NOTICE-HIVE-${entry.colony.id}-${completedClock.yearIndex}-${completedClock.day}`,
+                day: completedClock.day,
+                phase: completedClock.phase,
+                code: 'HIVE_STOCK_HAZARD',
+                message: `${entry.colony.id}: ${siting.note}`,
+              },
+            ];
+          }
+        }
+        if (!inNectarSeason && seam?.standId !== undefined) {
+          colony = {
+            ...colony,
+            healthPct: Math.min(100, colony.healthPct + 0.25),
           };
         }
         if (
@@ -565,6 +766,49 @@ export function createApiarySystem(
         ...state,
         apiary,
         ledger,
+        // Stung stock pay for hives dumped on their lanes (seam-gated only).
+        livestock:
+          hiveHazardNotices.length === 0
+            ? state.livestock
+            : state.livestock.map((herd) =>
+                herd.head > 0
+                  ? {
+                      ...herd,
+                      healthPct: Math.max(0, (herd.healthPct ?? 100) - 0.25),
+                    }
+                  : herd,
+              ),
+        // Bloom-time drift poisons the beekeeper relationship.
+        ...(beekeeperHit === 0 || state.neighbours === undefined
+          ? {}
+          : {
+              neighbours: state.neighbours.map((neighbour) =>
+                neighbour.kind === 'beekeeper'
+                  ? {
+                      ...neighbour,
+                      standing: Math.max(0, neighbour.standing - beekeeperHit),
+                      lastInteractionYearIndex: completedClock.yearIndex,
+                      lastInteractionDay: completedClock.day,
+                    }
+                  : neighbour,
+              ),
+            }),
+        notices: [
+          ...state.notices,
+          ...hiveHazardNotices,
+          ...(beekeeperHit > 0
+            ? [
+                {
+                  id: `NOTICE-BEEKEEPER-${completedClock.yearIndex}-${completedClock.day}`,
+                  day: completedClock.day,
+                  phase: completedClock.phase,
+                  code: 'BEEKEEPER_FALLOUT',
+                  message:
+                    'bloom spray with hives adjacent and no beekeeper warning: relationship damaged',
+                },
+              ]
+            : []),
+        ],
         finance:
           pollinationRevenueCents > 0
             ? {

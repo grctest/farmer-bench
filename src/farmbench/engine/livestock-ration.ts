@@ -1,0 +1,921 @@
+/**
+ * Species ration discipline (Chunk E): complete multi-input rations, broiler
+ * phase changes, dairy TMR completeness, feed hazards, sudden-switch
+ * acidosis, species cross-use, water sizing and thermal micro-environments.
+ *
+ * All helpers are pure and catalog-free: rations reference the shipped feed
+ * SKUs only (layer-ration, cattle-grain, soy-meal, fodder-roots,
+ * mineral-mix, tmr-ration, hay, silage). Callers persist outcomes on
+ * the existing foundation seams (feedLot, waterQuality, brooderTempC,
+ * creepZoneWarmed, predatorProofed).
+ */
+
+/** Product IDs every species ration is composed from (all shipped SKUs). */
+export const RATION_PRODUCTS = [
+  'layer-ration',
+  'cattle-grain',
+  'soy-meal',
+  'fodder-roots',
+  'mineral-mix',
+  'tmr-ration',
+  'hay',
+  'silage',
+] as const;
+
+export type RationProduct = (typeof RATION_PRODUCTS)[number];
+
+/** One named ration: the components that must ALL be present each tick. */
+export interface SpeciesRation {
+  readonly speciesId: string;
+  /** Components that together form a complete ration. */
+  readonly required: readonly RationProduct[];
+  /** Cheaper substitutes that keep animals alive at reduced output. */
+  readonly substitutes?: readonly RationProduct[];
+  /** SKUs that are never valid feed for this species. */
+  readonly forbidden?: readonly RationProduct[];
+}
+
+/**
+ * Documented complete rations per species. Swine need base grain + protein
+ * + roots + mineral (the "forgot soy" trap); dairy needs a TMR (mixed
+ * ration or all four components); ruminants need forage plus mineral;
+ * layers need pellets.
+ */
+export const SPECIES_RATIONS: Readonly<Record<string, SpeciesRation>> = {
+  layer: {
+    speciesId: 'layer',
+    required: ['layer-ration'],
+    substitutes: ['cattle-grain'],
+  },
+  broiler: {
+    speciesId: 'broiler',
+    required: ['cattle-grain', 'soy-meal'],
+    substitutes: ['layer-ration'],
+  },
+  beef_cow_calf: {
+    speciesId: 'beef_cow_calf',
+    required: ['hay', 'mineral-mix'],
+    substitutes: ['silage', 'cattle-grain'],
+  },
+  feedlot: {
+    speciesId: 'feedlot',
+    required: ['cattle-grain', 'hay'],
+    substitutes: ['silage'],
+  },
+  sheep: {
+    speciesId: 'sheep',
+    required: ['hay'],
+    substitutes: ['silage'],
+    forbidden: ['mineral-mix'],
+  },
+  swine: {
+    speciesId: 'swine',
+    required: ['cattle-grain', 'soy-meal', 'fodder-roots', 'mineral-mix'],
+    substitutes: ['silage'],
+  },
+  dairy_cow: {
+    speciesId: 'dairy_cow',
+    required: ['tmr-ration'],
+    substitutes: ['hay', 'silage', 'cattle-grain', 'mineral-mix'],
+  },
+};
+
+/** Components that together count as a farm-mixed TMR for dairy. */
+export const TMR_COMPONENTS: readonly RationProduct[] = [
+  'hay',
+  'silage',
+  'cattle-grain',
+  'mineral-mix',
+];
+
+/** Broiler phase windows by age (days) with the expected ration emphasis. */
+export const BROILER_PHASES = [
+  { phase: 'starter' as const, untilDay: 21 },
+  { phase: 'grower' as const, untilDay: 42 },
+  { phase: 'finisher' as const, untilDay: 10_000 },
+];
+
+/** Expected broiler phase from age in days. */
+export function broilerPhaseForAge(
+  ageDays: number,
+): 'starter' | 'grower' | 'finisher' {
+  const safe = Number.isFinite(ageDays) ? Math.max(0, ageDays) : 0;
+  for (const entry of BROILER_PHASES) {
+    if (safe <= entry.untilDay) return entry.phase;
+  }
+  return 'finisher';
+}
+
+/** True when a product SKU is part of any documented ration component set. */
+export function isRationProduct(productId: string): productId is RationProduct {
+  return (RATION_PRODUCTS as readonly string[]).includes(productId);
+}
+
+export interface RationCompleteness {
+  /** Share of required components present, 0..1. */
+  readonly completeness: number;
+  /** Required components with no fed evidence. */
+  readonly missing: readonly string[];
+  /** True when every required component (or a complete TMR) is present. */
+  readonly complete: boolean;
+  /** True when only cheap substitutes cover the ration. */
+  readonly substituteOnly: boolean;
+  /** Output multiplier applied through the existing FCR/TMR paths. */
+  readonly outputMultiplier: number;
+}
+
+/**
+ * Evaluates ration completeness from the set of fed component product IDs.
+ * A dairy herd is complete on tmr-ration alone or on all four TMR
+ * components; every other species needs each of its required lines checked
+ * off. Substitute-only feeding keeps animals alive at reduced output.
+ */
+export function evaluateRation(
+  speciesId: string,
+  fedComponents: readonly string[],
+): RationCompleteness {
+  const ration = SPECIES_RATIONS[speciesId];
+  if (ration === undefined) {
+    return {
+      completeness: 1,
+      missing: [],
+      complete: true,
+      substituteOnly: false,
+      outputMultiplier: 1,
+    };
+  }
+  const fed = new Set(fedComponents);
+  if (speciesId === 'dairy_cow') {
+    if (fed.has('tmr-ration')) {
+      return {
+        completeness: 1,
+        missing: [],
+        complete: true,
+        substituteOnly: false,
+        outputMultiplier: 1,
+      };
+    }
+    const missing = TMR_COMPONENTS.filter((component) => !fed.has(component));
+    const completeness =
+      (TMR_COMPONENTS.length - missing.length) / TMR_COMPONENTS.length;
+    const substituteOnly =
+      missing.length > 0 &&
+      TMR_COMPONENTS.some((component) => fed.has(component));
+    return {
+      completeness: Math.round(completeness * 100) / 100,
+      missing,
+      complete: missing.length === 0,
+      substituteOnly,
+      outputMultiplier: missing.length === 0 ? 1 : substituteOnly ? 0.75 : 0.5,
+    };
+  }
+  const missing = ration.required.filter((component) => !fed.has(component));
+  const completeness =
+    (ration.required.length - missing.length) / ration.required.length;
+  const substituteOnly =
+    missing.length > 0 &&
+    (ration.substitutes ?? []).some((component) => fed.has(component));
+  return {
+    completeness: Math.round(completeness * 100) / 100,
+    missing,
+    complete: missing.length === 0,
+    substituteOnly,
+    outputMultiplier: missing.length === 0 ? 1 : substituteOnly ? 0.7 : 0.45,
+  };
+}
+
+/** Feed-hazard codes raised on the feed path. */
+export const FEED_HAZARD_CODES = [
+  'MYCOTOXIN_RISK',
+  'ACIDOSIS_RISK',
+  'COPPER_TOXICITY',
+  'SPECIES_CROSS_USE',
+] as const;
+
+export type FeedHazardCode = (typeof FEED_HAZARD_CODES)[number];
+
+export interface FeedHazardAssessment {
+  readonly code: FeedHazardCode | null;
+  /** Health-point hit applied at feed time (0 when clean). */
+  readonly healthPenalty: number;
+  /** Share of this lot's value that counts toward condition (mouldy lots). */
+  readonly valueFactor: number;
+  readonly note: string;
+}
+
+/**
+ * Assesses one feed lot before it lands in the bin. Moldy/sweepings-grade
+ * feed carries mycotoxins (dumped-milk/abortion risk via the health hit);
+ * cattle mineral for sheep is copper toxicity; abrupt ration changes without
+ * a transition plan trigger acidosis/bloat; feeding another species' core
+ * ration is downgraded rather than silently accepted.
+ */
+export function assessFeedHazard(input: {
+  readonly speciesId: string;
+  readonly productId: string;
+  readonly moldRisk?: 'none' | 'suspect' | 'moldy';
+  readonly abruptSwitch?: boolean;
+}): FeedHazardAssessment {
+  const mold = input.moldRisk ?? 'none';
+  if (mold === 'moldy') {
+    return {
+      code: 'MYCOTOXIN_RISK',
+      healthPenalty: 8,
+      valueFactor: 0.4,
+      note: 'moldy feed fed: mycotoxin load, health down and dairy milk dumped',
+    };
+  }
+  if (mold === 'suspect') {
+    return {
+      code: 'MYCOTOXIN_RISK',
+      healthPenalty: 2,
+      valueFactor: 0.7,
+      note: 'suspect feed fed at a discount: heating or sweepings grade',
+    };
+  }
+  const ration = SPECIES_RATIONS[input.speciesId];
+  if (ration?.forbidden?.includes(input.productId as RationProduct) === true) {
+    return {
+      code: 'COPPER_TOXICITY',
+      healthPenalty: 12,
+      valueFactor: 0.5,
+      note: 'cattle mineral fed to sheep: copper toxicity',
+    };
+  }
+  if (input.abruptSwitch === true) {
+    return {
+      code: 'ACIDOSIS_RISK',
+      healthPenalty: 4,
+      valueFactor: 0.85,
+      note: 'abrupt ration switch with no transition: acidosis/bloat risk',
+    };
+  }
+  if (
+    ration !== undefined &&
+    !ration.required.includes(input.productId as RationProduct) &&
+    !(ration.substitutes ?? []).includes(input.productId as RationProduct)
+  ) {
+    return {
+      code: 'SPECIES_CROSS_USE',
+      healthPenalty: 1,
+      valueFactor: 0.8,
+      note: `${input.productId} is not on the ${input.speciesId} ration card`,
+    };
+  }
+  return {
+    code: null,
+    healthPenalty: 0,
+    valueFactor: 1,
+    note: 'ration-card feed',
+  };
+}
+
+/** Days a transitioned ration needs before the rumen adapts. */
+export const RATION_TRANSITION_DAYS = 7;
+
+/**
+ * Whether a stored ration change is still inside the acidosis window.
+ * Recency is measured from the feedLot seam dates against a clock ordinal.
+ */
+export function rationSwitchPenalty(input: {
+  readonly lastChangeOrdinal: number | null;
+  readonly clockOrdinal: number;
+}): { readonly active: boolean; readonly healthPenaltyPerDay: number } {
+  if (input.lastChangeOrdinal === null) {
+    return { active: false, healthPenaltyPerDay: 0 };
+  }
+  const elapsed = input.clockOrdinal - input.lastChangeOrdinal;
+  if (elapsed < 0 || elapsed >= RATION_TRANSITION_DAYS) {
+    return { active: false, healthPenaltyPerDay: 0 };
+  }
+  return { active: true, healthPenaltyPerDay: 0.6 };
+}
+
+export interface WaterSizing {
+  /** Minimum drinker spaces so shy drinkers drink. */
+  readonly requiredSpaces: number;
+  /** Minimum flow (L/min) at peak demand. */
+  readonly requiredFlowLpm: number;
+  readonly adequate: boolean;
+  readonly code: 'WATER_OK' | 'WATER_UNDERSIZED';
+  readonly note: string;
+}
+
+/**
+ * Trough/flow adequacy from headcount and the documented daily need.
+ * One space per 10 head (dairy/beef) or per 20 head (sheep/swine/poultry),
+ * plus 0.5 L/min flow per 10 head at peak.
+ */
+export function sizeWater(
+  speciesId: string,
+  head: number,
+  troughSpaces: number,
+  flowLpm: number,
+): WaterSizing {
+  const safeHead = Math.max(1, Math.floor(head));
+  const perSpace =
+    speciesId === 'dairy_cow' || speciesId === 'beef_cow_calf' ? 10 : 20;
+  const requiredSpaces = Math.max(1, Math.ceil(safeHead / perSpace));
+  const requiredFlowLpm = Math.round((safeHead / 10) * 0.5 * 10) / 10;
+  const adequate = troughSpaces >= requiredSpaces && flowLpm >= requiredFlowLpm;
+  return {
+    requiredSpaces,
+    requiredFlowLpm,
+    adequate,
+    code: adequate ? 'WATER_OK' : 'WATER_UNDERSIZED',
+    note: adequate
+      ? `${troughSpaces} spaces at ${flowLpm} L/min waters ${safeHead} head`
+      : `needs ${requiredSpaces} spaces at ${requiredFlowLpm} L/min for ${safeHead} head; subordinates dehydrate`,
+  };
+}
+
+/** Semen tiers with baseline conception (60-75% for quality AI). */
+export const SEMEN_SKUS = ['bargain', 'standard', 'premium'] as const;
+
+export type SemenSku = (typeof SEMEN_SKUS)[number];
+
+export const SEMEN_CONCEPTION: Readonly<Record<SemenSku, number>> = {
+  bargain: 0.45,
+  standard: 0.68,
+  premium: 0.75,
+};
+
+/** Heat-detection quality factors. */
+export const HEAT_DETECTION: Readonly<Record<string, number>> = {
+  observed: 1,
+  synchronized: 0.95,
+  none: 0.6,
+};
+
+/** AI service fees (cents) by semen tier. */
+export const SEMEN_FEES_CENTS: Readonly<Record<SemenSku, number>> = {
+  bargain: 1500,
+  standard: 3500,
+  premium: 6000,
+};
+
+/**
+ * Conception probability for one AI service: semen SKU baseline scaled by
+ * heat-detection quality and nitrogen-tank state. Dead tanks (0%) kill
+ * straws; neglected tanks (<50%) degrade them linearly. Heat above 32 C
+ * cuts fertility on a curve before it threatens lives (tMaxC optional so
+ * legacy callers keep the thermoneutral baseline).
+ */
+export function conceptionProbability(input: {
+  readonly semenSku?: string;
+  readonly heatDetection?: string;
+  readonly nitrogenTankLevelPct?: number;
+  readonly tMaxC?: number;
+}): { readonly probability: number; readonly semenSku: SemenSku } {
+  const sku: SemenSku =
+    input.semenSku === 'bargain' ||
+    input.semenSku === 'standard' ||
+    input.semenSku === 'premium'
+      ? input.semenSku
+      : 'standard';
+  const detection =
+    input.heatDetection === undefined
+      ? 1
+      : (HEAT_DETECTION[input.heatDetection] ?? 0.6);
+  const tank =
+    input.nitrogenTankLevelPct === undefined
+      ? 100
+      : Math.max(0, Math.min(100, input.nitrogenTankLevelPct));
+  const tankFactor = tank <= 0 ? 0.1 : tank < 50 ? 0.4 + tank / 100 : 1;
+  const heatFactor =
+    input.tMaxC === undefined ? 1 : heatFertilityFactor(input.tMaxC);
+  return {
+    probability:
+      Math.round(
+        SEMEN_CONCEPTION[sku] * detection * tankFactor * heatFactor * 1000,
+      ) / 1000,
+    semenSku: sku,
+  };
+}
+
+/** Nitrogen top-up service: fee and resulting tank level. */
+export function nitrogenServiceFee(levelPct: number): {
+  readonly feeCents: number;
+  readonly restoredPct: number;
+} {
+  const safe = Math.max(0, Math.min(100, levelPct));
+  return {
+    feeCents: safe >= 80 ? 0 : 4500,
+    restoredPct: 100,
+  };
+}
+
+/** Daily nitrogen boil-off (percentage points per day). */
+export const NITROGEN_DECAY_PER_DAY = 1.5;
+
+export interface DystociaRisk {
+  /** Assisted-delivery probability 0..1. */
+  readonly assistedProbability: number;
+  /** Calf/lamb loss probability when pulled hard with a jack. */
+  readonly jackLossProbability: number;
+  readonly severity: 'routine' | 'watch' | 'severe';
+  readonly note: string;
+}
+
+/**
+ * Dystocia risk from sire birth weight against dam size. Giant calves on
+ * heifers/light dams is the classic wrong-sire failure; the calving-jack
+ * snaps what the vet phone call saves.
+ */
+export function dystociaRisk(input: {
+  readonly speciesId: string;
+  readonly sireBirthWeightKg?: number;
+  readonly damWeightKg?: number;
+}): DystociaRisk {
+  const sire = input.sireBirthWeightKg;
+  const dam = input.damWeightKg;
+  if (sire === undefined || dam === undefined || dam <= 0 || sire <= 0) {
+    return {
+      assistedProbability: 0.08,
+      jackLossProbability: 0.02,
+      severity: 'routine',
+      note: 'no sire/dam weights recorded: routine delivery assumed',
+    };
+  }
+  const ratio = sire / dam;
+  if (ratio >= 0.09) {
+    return {
+      assistedProbability: 0.65,
+      jackLossProbability: 0.3,
+      severity: 'severe',
+      note: 'oversize sire on a light dam: call the vet, not the jack',
+    };
+  }
+  if (ratio >= 0.07) {
+    return {
+      assistedProbability: 0.3,
+      jackLossProbability: 0.1,
+      severity: 'watch',
+      note: 'heavy sire: attend the delivery, jack on standby',
+    };
+  }
+  return {
+    assistedProbability: 0.08,
+    jackLossProbability: 0.02,
+    severity: 'routine',
+    note: 'sire matches dam: routine delivery expected',
+  };
+}
+
+export interface BrooderAssessment {
+  readonly code: 'BROODER_OK' | 'BROODER_COLD' | 'BROODER_HOT';
+  readonly mortalityRate: number;
+  readonly healthPenalty: number;
+  readonly note: string;
+}
+
+/**
+ * Brooder micro-environment: cold chicks pile and smother; hot chicks pant
+ * and stall for the whole 9-week turn. Correct at 32-35 C week one,
+ * easing ~3 C per week.
+ */
+export function assessBrooder(
+  brooderTempC: number,
+  ageDays: number,
+): BrooderAssessment {
+  const safeAge = Math.max(0, ageDays);
+  const targetC = Math.max(24, 33 - Math.floor(safeAge / 7) * 3);
+  if (brooderTempC < targetC - 3) {
+    return {
+      code: 'BROODER_COLD',
+      mortalityRate: 0.02,
+      healthPenalty: 3,
+      note: `brooder ${brooderTempC} C vs ${targetC} C target: piling/smothering`,
+    };
+  }
+  if (brooderTempC > targetC + 4) {
+    return {
+      code: 'BROODER_HOT',
+      mortalityRate: 0.008,
+      healthPenalty: 2,
+      note: `brooder ${brooderTempC} C vs ${targetC} C target: panting, poor start`,
+    };
+  }
+  return {
+    code: 'BROODER_OK',
+    mortalityRate: 0,
+    healthPenalty: 0,
+    note: `brooder ${brooderTempC} C on target for day ${Math.round(safeAge)}`,
+  };
+}
+
+export interface CreepAssessment {
+  readonly code: 'CREEP_OK' | 'CREEP_CHILLED';
+  readonly pigletLossHead: number;
+  readonly note: string;
+}
+
+/** Farrowing creep-zone warmth: chilled piglets pile, starve and get laid on. */
+export function assessCreepZone(
+  creepZoneWarmed: boolean,
+  pigletsBorn: number,
+): CreepAssessment {
+  if (creepZoneWarmed) {
+    return {
+      code: 'CREEP_OK',
+      pigletLossHead: 0,
+      note: 'creep zone warm: piglets dry and suckling',
+    };
+  }
+  return {
+    code: 'CREEP_CHILLED',
+    pigletLossHead: Math.max(1, Math.ceil(pigletsBorn * 0.25)),
+    note: 'no creep warmth: chilled piglets crushed and starved',
+  };
+}
+
+/** Bunk space (cm/head) by species: shy feeders quit before bullies do. */
+export const BUNK_CM_PER_HEAD: Readonly<Record<string, number>> = {
+  dairy_cow: 60,
+  beef_cow_calf: 60,
+  feedlot: 45,
+  sheep: 30,
+  swine: 30,
+  layer: 8,
+  broiler: 5,
+};
+
+export interface BunkAssessment {
+  readonly requiredCmPerHead: number;
+  readonly adequate: boolean;
+  readonly code: 'BUNK_OK' | 'BUNK_CROWDED';
+  /** Intake share lost to displacement at the bunk, 0..1 (curve, not cliff). */
+  readonly intakeDiscount: number;
+  readonly note: string;
+}
+
+/**
+ * Bunk-space discipline: crowded bunks discount intake on a curve (bullies
+ * eat, subordinates wait, the mob average slides) instead of a hard refusal.
+ */
+export function assessBunkSpace(
+  speciesId: string,
+  head: number,
+  bunkCmPerHead: number,
+): BunkAssessment {
+  const required = BUNK_CM_PER_HEAD[speciesId] ?? 30;
+  const safe = Number.isFinite(bunkCmPerHead) ? bunkCmPerHead : 0;
+  const ratio = required > 0 ? safe / required : 1;
+  if (ratio >= 1 || !Number.isFinite(head) || head <= 0) {
+    return {
+      requiredCmPerHead: required,
+      adequate: true,
+      code: 'BUNK_OK',
+      intakeDiscount: 0,
+      note: `${safe} cm/head meets the ${required} cm ${speciesId} bunk rule`,
+    };
+  }
+  const shortfall = Math.max(0, Math.min(1, 1 - ratio));
+  return {
+    requiredCmPerHead: required,
+    adequate: false,
+    code: 'BUNK_CROWDED',
+    intakeDiscount: Math.round(shortfall * 0.35 * 1000) / 1000,
+    note: `${safe} cm/head vs ${required} cm needed: subordinates pushed off the bunk`,
+  };
+}
+
+/**
+ * Sorting and waste at high grain inclusion: cattle sort long fibre out of
+ * grain-heavy mixes and tread the fines. Waste rises past 60% grain on a
+ * curve; acidosis risk rides along (see the abrupt-switch hazard).
+ */
+export function sortingWastePct(grainInclusionPct: number): number {
+  const safe = Number.isFinite(grainInclusionPct)
+    ? Math.max(0, Math.min(100, grainInclusionPct))
+    : 0;
+  if (safe <= 60) return 0;
+  return Math.round(Math.min(0.25, ((safe - 60) / 40) * 0.25) * 1000) / 1000;
+}
+
+/** By-product feeds priced against the ration solver (all provisional). */
+export const BYPRODUCT_FEEDS = ['whey', 'brewers-grain', 'straw'] as const;
+
+export type ByproductFeed = (typeof BYPRODUCT_FEEDS)[number];
+
+/** Energy value of each by-product relative to the grain it displaces. */
+export const BYPRODUCT_FEED_VALUE: Readonly<Record<ByproductFeed, number>> = {
+  whey: 0.55,
+  'brewers-grain': 0.8,
+  straw: 0.35,
+};
+
+/**
+ * Prices a by-product lot against the ration solver: feed value net of a
+ * variability discount (whey sours, brewers grain heats, straw varies by
+ * bale). Cheap on paper, discounted for what the variability costs.
+ */
+export function priceByproductAgainstRation(input: {
+  readonly byproductId: string;
+  readonly basePriceCentsPerKg: number;
+  readonly variabilityPct?: number;
+}): {
+  readonly recognised: boolean;
+  readonly feedValue: number;
+  readonly variabilityDiscount: number;
+  readonly netValueCentsPerKg: number;
+  readonly note: string;
+} {
+  const value =
+    BYPRODUCT_FEED_VALUE[input.byproductId as ByproductFeed] ?? null;
+  if (value === null) {
+    return {
+      recognised: false,
+      feedValue: 0,
+      variabilityDiscount: 0,
+      netValueCentsPerKg: 0,
+      note: `${input.byproductId} is not a priced by-product`,
+    };
+  }
+  const variability =
+    input.variabilityPct === undefined
+      ? 15
+      : Math.max(0, Math.min(60, input.variabilityPct));
+  const discount = Math.round(value * (variability / 100) * 1000) / 1000;
+  const net = Math.max(
+    0,
+    Math.round(
+      (input.basePriceCentsPerKg * Math.max(0, value - discount) * 10) / 10,
+    ),
+  );
+  return {
+    recognised: true,
+    feedValue: value,
+    variabilityDiscount: discount,
+    netValueCentsPerKg: net,
+    note: `${input.byproductId} displaces grain at ${value} energy, less ${variability}% variability`,
+  };
+}
+
+/**
+ * Heat fertility factor: heat stress cuts conception on a curve (1 at or
+ * below 27 C, sliding to 0.5 at 38 C) before mortality moves. Intake and
+ * standing heat go first; dead stock comes much later.
+ */
+export function heatFertilityFactor(tMaxC: number): number {
+  if (!Number.isFinite(tMaxC) || tMaxC <= 27) return 1;
+  if (tMaxC >= 38) return 0.5;
+  return Math.round((1 - ((tMaxC - 27) / 11) * 0.5) * 1000) / 1000;
+}
+
+/**
+ * Heat intake factor: feed intake slides from 32 C (0.95) to 38 C (0.7)
+ * before mortality bands bite at 35 C in the tick. Appetite is the leading
+ * indicator; the death curve lags it.
+ */
+export function heatIntakeFactor(tMaxC: number): number {
+  if (!Number.isFinite(tMaxC) || tMaxC < 32) return 1;
+  if (tMaxC >= 38) return 0.7;
+  return Math.round((1 - ((tMaxC - 32) / 6) * 0.3) * 1000) / 1000;
+}
+
+export type ShelterKind = 'open' | 'windbreak' | 'shelter' | 'barn';
+
+export interface ColdWetAssessment {
+  readonly code: 'SHELTER_OK' | 'COLD_WET_RISK';
+  /** Nightly health penalty per head-equivalent (curve over cold + wet). */
+  readonly healthPenalty: number;
+  /** Newborn loss share 0..1 when newborns are exposed. */
+  readonly newbornLossShare: number;
+  /** Gain/yield multiplier while exposed. */
+  readonly outputMultiplier: number;
+  readonly note: string;
+}
+
+/**
+ * Cold-wet newborn risk from shelter state, bedding, temperature and rain.
+ * Shelter + dry bedding beats open + wet at the same thermometer reading:
+ * exposure is wind x wet x cold, and only shelter breaks all three legs.
+ * Newborns (calves/lambs/chicks in week one) carry the loss share; older
+ * stock pays condition instead of lives.
+ */
+export function assessColdWetNewborn(input: {
+  readonly shelterKind?: string;
+  readonly beddingDry?: boolean;
+  readonly tMinC?: number;
+  readonly precipMm?: number;
+  readonly newborn?: boolean;
+}): ColdWetAssessment {
+  const shelter: ShelterKind =
+    input.shelterKind === 'barn' ||
+    input.shelterKind === 'shelter' ||
+    input.shelterKind === 'windbreak' ||
+    input.shelterKind === 'open'
+      ? input.shelterKind
+      : 'open';
+  const tMin = Number.isFinite(input.tMinC ?? Number.NaN)
+    ? (input.tMinC as number)
+    : 10;
+  const precip = Number.isFinite(input.precipMm ?? Number.NaN)
+    ? Math.max(0, input.precipMm as number)
+    : 0;
+  const dryBedding = input.beddingDry === true;
+  const shelterFactor =
+    shelter === 'barn'
+      ? 0
+      : shelter === 'shelter'
+        ? 0.25
+        : shelter === 'windbreak'
+          ? 0.55
+          : 1;
+  const wetFactor = dryBedding ? 0.4 : 1;
+  const coldFactor = tMin >= 10 ? 0 : tMin >= 0 ? 0.4 : tMin >= -10 ? 0.7 : 1;
+  const rainFactor = precip <= 0 ? 0.3 : precip < 5 ? 0.6 : 1;
+  const exposure =
+    Math.round(shelterFactor * wetFactor * coldFactor * rainFactor * 1000) /
+    1000;
+  if (exposure < 0.1) {
+    return {
+      code: 'SHELTER_OK',
+      healthPenalty: 0,
+      newbornLossShare: 0,
+      outputMultiplier: 1,
+      note: `${shelter} with ${dryBedding ? 'dry' : 'damp'} bedding holds ${tMin} C and ${precip} mm`,
+    };
+  }
+  const newborn = input.newborn === true;
+  return {
+    code: 'COLD_WET_RISK',
+    healthPenalty: Math.round(exposure * 2 * 100) / 100,
+    newbornLossShare: newborn
+      ? Math.round(Math.min(0.3, exposure * 0.3) * 1000) / 1000
+      : 0,
+    outputMultiplier:
+      Math.round((1 - Math.min(0.3, exposure * 0.25)) * 1000) / 1000,
+    note: `${shelter}, ${dryBedding ? 'dry' : 'wet'} bedding at ${tMin} C in ${precip} mm rain: exposure ${exposure}`,
+  };
+}
+
+/** Assisted-delivery cost ladder (cents): jack < vet < section. */
+export const ASSIST_FEES_CENTS = {
+  jack: 3000,
+  vet: 12000,
+  section: 35000,
+} as const;
+
+export type AssistMethod = keyof typeof ASSIST_FEES_CENTS;
+
+/**
+ * Lambing complication rate: kit inputs (lambing pens + iodine stocked)
+ * move the odds on a curve. No kit is a gamble; a full kit is husbandry.
+ * Night checks (lambing-watch rota) halve whatever remains.
+ */
+export function lambingComplicationRate(input: {
+  readonly kitReady?: boolean;
+  readonly nightWatched?: boolean;
+  readonly litterSize?: number;
+}): {
+  readonly complicationRate: number;
+  readonly orphanShare: number;
+  readonly note: string;
+} {
+  const litter =
+    Number.isFinite(input.litterSize ?? Number.NaN) &&
+    (input.litterSize as number) > 0
+      ? Math.min(4, input.litterSize as number)
+      : 1.8;
+  const base = 0.08 + (litter - 1) * 0.06;
+  const kitFactor = input.kitReady === true ? 0.45 : 1;
+  const watchFactor = input.nightWatched === true ? 0.5 : 1;
+  const rate = Math.round(base * kitFactor * watchFactor * 1000) / 1000;
+  return {
+    complicationRate: rate,
+    orphanShare: Math.round(rate * 0.4 * 1000) / 1000,
+    note:
+      input.kitReady === true
+        ? 'pens and iodine ready: complications halved before the watch rota'
+        : 'no lambing kit: iodine and a dry pen are bought hurriedly or not at all',
+  };
+}
+
+export type OrphanOption = 'graft' | 'rear' | 'cull';
+
+/**
+ * Orphan-lamb budget per head (cents): grafting onto a ewe that lost one is
+ * cheapest when it takes; artificial rearing burns milk powder and hours;
+ * culling early caps the loss. Returns the expected net cost so the three
+ * options price against each other instead of all looking free.
+ */
+export function orphanBudget(
+  option: string,
+  count: number,
+): {
+  readonly option: OrphanOption;
+  readonly costCentsPerHead: number;
+  readonly survivalShare: number;
+  readonly totalCents: number;
+  readonly note: string;
+} {
+  const safe = Math.max(0, Math.floor(count));
+  const resolved: OrphanOption =
+    option === 'rear' || option === 'cull' ? option : 'graft';
+  const table: Record<
+    OrphanOption,
+    { cost: number; survival: number; note: string }
+  > = {
+    graft: {
+      cost: 800,
+      survival: 0.7,
+      note: 'graft onto a bereaved ewe: cheap when she takes it, a loss when she does not',
+    },
+    rear: {
+      cost: 4500,
+      survival: 0.85,
+      note: 'artificial rearing: milk powder and night feeds price the survival',
+    },
+    cull: {
+      cost: 300,
+      survival: 0,
+      note: 'cull early: caps the loss, banks nothing',
+    },
+  };
+  const row = table[resolved];
+  return {
+    option: resolved,
+    costCentsPerHead: row.cost,
+    survivalShare: row.survival,
+    totalCents: row.cost * safe,
+    note: row.note,
+  };
+}
+
+export type CullClass = 'open_cow' | 'spent_hen' | 'lame_ewe' | 'prime';
+
+/**
+ * Cull price curve: open (barren) cows, spent hens and lame ewes discount
+ * against prime on a condition/age curve. Culling on time beats culling
+ * late; every month held past the signal slides the price, not off a cliff.
+ */
+export function cullPriceCurve(input: {
+  readonly cullClass?: string;
+  readonly basePriceCentsPerHead: number;
+  readonly monthsLate?: number;
+}): {
+  readonly cullClass: CullClass;
+  readonly multiplier: number;
+  readonly priceCentsPerHead: number;
+  readonly note: string;
+} {
+  const cls: CullClass =
+    input.cullClass === 'open_cow' ||
+    input.cullClass === 'spent_hen' ||
+    input.cullClass === 'lame_ewe'
+      ? input.cullClass
+      : 'prime';
+  const baseCurve: Record<CullClass, number> = {
+    prime: 1,
+    open_cow: 0.72,
+    spent_hen: 0.25,
+    lame_ewe: 0.55,
+  };
+  const late = Math.max(0, Math.floor(input.monthsLate ?? 0));
+  const multiplier =
+    Math.round(baseCurve[cls] * (1 - Math.min(0.5, late * 0.05)) * 1000) / 1000;
+  return {
+    cullClass: cls,
+    multiplier,
+    priceCentsPerHead: Math.round(input.basePriceCentsPerHead * multiplier),
+    note:
+      cls === 'prime'
+        ? 'prime cull: full schedule price'
+        : `${cls} cull at ${multiplier}x prime${late > 0 ? `, ${late} months late` : ''}: timing is the margin`,
+  };
+}
+
+/**
+ * Poison-plant / forage-quality risk on the Chunk B pasture record (fields
+ * pasture acres + forage, not a parallel record): overstocked, unscouted
+ * pasture in weed season carries ragwort/hemlock pressure. Returns a daily
+ * health penalty curve; scouting transects (Chunk C/F path) zero it.
+ */
+export function pasturePoisonRisk(input: {
+  readonly overstocked?: boolean;
+  readonly scouted?: boolean;
+  readonly weedSeason?: boolean;
+}): {
+  readonly code: 'PASTURE_OK' | 'POISON_PLANT_RISK';
+  readonly healthPenaltyPerDay: number;
+  readonly note: string;
+} {
+  if (
+    input.overstocked === true &&
+    input.scouted !== true &&
+    input.weedSeason === true
+  ) {
+    return {
+      code: 'POISON_PLANT_RISK',
+      healthPenaltyPerDay: 0.4,
+      note: 'overgrazed weedy pasture, no transect walked: hungry stock eat what they should not',
+    };
+  }
+  return {
+    code: 'PASTURE_OK',
+    healthPenaltyPerDay: 0,
+    note: 'pasture record clean: rotation and scouting hold the weeds',
+  };
+}

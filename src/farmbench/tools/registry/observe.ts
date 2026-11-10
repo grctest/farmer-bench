@@ -16,10 +16,16 @@ import {
 } from '../../engine/markets.ts';
 import {
   cornMRTNNitrogenBand,
+  rotationNitrogenCredits,
   soybeanNitrogenGuidance,
 } from '../../engine/nutrient-recommendations.ts';
 import { buildObservation } from '../../engine/observe.ts';
 import { reputationReport } from '../../engine/reputation.ts';
+import {
+  limeStaleStatus,
+  soilClassYieldMultiplier,
+  soilClassYieldTableProvenance,
+} from '../../engine/soil.ts';
 import {
   createSoilClassCoarseEstimate,
   interpolateSoilTestIdw,
@@ -484,6 +490,39 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
               );
         const nitrateCreditLbAc =
           (nitrateCredit?.creditedKgHa ?? 0) * KG_HA_TO_LB_ACRE;
+        // Chunk B (03): manure/organic/legume credits in the band output.
+        // Recorded manure (multi-year soil pool) and legume/residue history
+        // (one-time) are reported explicitly with their kinds; the band math
+        // below still applies only the nitrate test (provisional).
+        const lastCropId = field?.fieldHistory?.at(-1)?.cropId;
+        const rotationCredits =
+          field === undefined
+            ? null
+            : rotationNitrogenCredits(
+                lastCropId === undefined ? {} : { lastCropId },
+              );
+        const manureRecords = (state.m7?.compliance?.manureApplicationRecords ??
+          []) as readonly {
+          readonly fieldId: string;
+          readonly yearOneAvailableNitrogenLb: number;
+          readonly acres: number;
+          readonly efficacyFactor?: number;
+        }[];
+        const manureLbAc =
+          field === undefined
+            ? 0
+            : Math.round(
+                manureRecords
+                  .filter((record) => record.fieldId === field.id)
+                  .reduce(
+                    (total, record) =>
+                      total +
+                      (record.yearOneAvailableNitrogenLb /
+                        Math.max(1e-9, record.acres)) *
+                        (record.efficacyFactor ?? 1),
+                    0,
+                  ) * 1000,
+              ) / 1000;
         const adjustedMinimumRateLbNPerAcre = Math.max(
           0,
           band.minimumRateLbNPerAcre - nitrateCreditLbAc,
@@ -526,6 +565,18 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
               nitrateCredit === null || nitrateCreditLbAc === 0
                 ? []
                 : ['soil_test_nitrate'],
+            nitrogenCredits: {
+              residueOneTimeLbNPerAcre: rotationCredits?.totalLbNPerAcre ?? 0,
+              residueDetail: rotationCredits,
+              manurePoolLbNPerAcre: manureLbAc,
+              manureKind: 'soil_pool' as const,
+              organicMatterPct: field?.soil.organicMatterPct ?? null,
+              organicMatterCreditLbNPerAcre: 0,
+              organicMatterNote:
+                'organic-matter/lab mineralization is reported, not credited: no calibrated OM-to-N rate table is modeled',
+              appliedToBand: false,
+              evidenceStatus: 'provisional' as const,
+            },
             limitation:
               'This provisional band applies only the latest valid nitrate-N test when field_id is supplied. Recorded manure, organic-matter, and legume credits are not applied; the crop-specific target remains uncalibrated.',
           },
@@ -733,6 +784,47 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
                 tests.length === 0
                   ? 'untested'
                   : tests[tests.length - 1]?.status,
+              soilClass: field.soilClass ?? null,
+              soilClassYieldMultiplier: soilClassYieldMultiplier(
+                field.soilClass,
+              ),
+              soilClassCeilingProvenance: soilClassYieldTableProvenance(),
+              lime: (() => {
+                const completedTests = (field.soilTests ?? []).filter((test) =>
+                  soilTestResultAvailable(test, state.clock),
+                );
+                const lastTest = completedTests
+                  .slice()
+                  .sort(
+                    (left, right) =>
+                      right.sampledAt.yearIndex * 365 +
+                      right.sampledAt.day -
+                      (left.sampledAt.yearIndex * 365 + left.sampledAt.day),
+                  )[0];
+                return {
+                  status: field.lime?.status ?? 'none',
+                  ...(field.lime?.spreaderId === undefined
+                    ? {}
+                    : { spreaderId: field.lime.spreaderId }),
+                  ...limeStaleStatus({
+                    status: field.lime?.status,
+                    ...(field.lime?.appliedYearIndex === undefined
+                      ? {}
+                      : { appliedYearIndex: field.lime.appliedYearIndex }),
+                    ...(field.lime?.appliedDay === undefined
+                      ? {}
+                      : { appliedDay: field.lime.appliedDay }),
+                    ...(lastTest === undefined
+                      ? {}
+                      : {
+                          lastSoilTestYearIndex: lastTest.sampledAt.yearIndex,
+                          lastSoilTestDay: lastTest.sampledAt.day,
+                        }),
+                    clockYearIndex: state.clock.yearIndex,
+                    clockDay: state.clock.day,
+                  }),
+                };
+              })(),
               coarseEstimate,
               ...(coarseEstimate === null
                 ? {}

@@ -13,6 +13,7 @@ import {
   speciesStageReport,
 } from '../engine/livestock-growth.ts';
 import { checkLivestockSaleAllowed } from '../engine/livestock-health.ts';
+import { arrivalStandstill } from '../engine/livestock-husbandry.ts';
 import { appendHerdMovement } from '../engine/livestock-movements.ts';
 import {
   auctionBidsFromPrice,
@@ -153,6 +154,21 @@ export function manageLivestockDepth(
         state,
         code: 'INSUFFICIENT_INVENTORY',
         data: { herdId, headCount, available: herd.head },
+      };
+    }
+    const arrival = arrivalStandstill(
+      herd.movements,
+      state.clock.yearIndex * 365 + state.clock.day,
+    );
+    if (arrival.blocked) {
+      return {
+        state,
+        code: arrival.code,
+        data: {
+          herdId,
+          daysRemaining: arrival.daysRemaining,
+          reason: arrival.note,
+        },
       };
     }
     if (herdQuarantined(herd)) {
@@ -311,6 +327,21 @@ export function manageLivestockDepth(
         state,
         code: 'INSUFFICIENT_INVENTORY',
         data: { herdId, headCount, available: herd.head },
+      };
+    }
+    const arrival = arrivalStandstill(
+      herd.movements,
+      state.clock.yearIndex * 365 + state.clock.day,
+    );
+    if (arrival.blocked) {
+      return {
+        state,
+        code: arrival.code,
+        data: {
+          herdId,
+          daysRemaining: arrival.daysRemaining,
+          reason: arrival.note,
+        },
       };
     }
     const welfare = herdWelfare(state, herd);

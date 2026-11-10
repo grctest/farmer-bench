@@ -1,0 +1,699 @@
+/** Planting work-order creation (split from registry-work-orders.ts). */
+import { varietyIdFromSeedProductId } from '../catalog/varieties.ts';
+import { plantBackMet } from '../engine/application-constraints.ts';
+import { recordViolation } from '../engine/compliance.ts';
+import { cropOrdinal } from '../engine/crop-operations.ts';
+import { provisionalCropSeedCostCents } from '../engine/crop-valuation.ts';
+import { applyEffects } from '../engine/effects.ts';
+import type { WorkOrderEffectData } from '../engine/scheduler/work-orders.ts';
+import type { FarmState } from '../engine/state/types.ts';
+import {
+  finalPlantingDayForCrop,
+  isPastFinalPlanting,
+  replantEconomics,
+} from '../engine/timing-curves.ts';
+import { varietiesForCrop } from '../engine/varieties.ts';
+import { frostPlantingGate } from '../engine/water-rights.ts';
+import { dailyWeather } from '../engine/weather.ts';
+import {
+  asRecord,
+  numberArg,
+  stringArgAny,
+  type ToolInvocationContext,
+  type ToolInvocationResult,
+} from './registry-types.ts';
+import {
+  createOperationWorkOrder,
+  maybeActivateCropWorkOrder,
+} from './registry-work-orders.ts';
+
+/** Initializes planting work order from the supplied inputs, applying required defaults. */
+export function createPlantingWorkOrder(
+  state: FarmState,
+  args: unknown,
+  context?: ToolInvocationContext,
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+  const field = state.fields.find((item) => item.id === fieldId);
+  if (field === undefined) {
+    return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+  }
+  const cropId = stringArgAny(input, 'cropId', 'crop_id', 'crop');
+  const crop = context?.catalog?.crops.crops.find(
+    (candidate) => candidate.id === cropId,
+  );
+  if (crop === undefined) {
+    return {
+      state,
+      code: 'UNKNOWN_CROP',
+      data: { cropId, catalogAvailable: context?.catalog !== undefined },
+    };
+  }
+  if (
+    (crop.yield_ceiling === null &&
+      (crop.soil_service_credit_cents_ac === undefined ||
+        crop.soil_service_credit_cents_ac === null)) ||
+    (crop.gdd.basis === 'per_cut' && crop.harvest.kind !== 'months')
+  ) {
+    return {
+      state,
+      code: 'UNSUPPORTED_CROP',
+      data: { cropId, reason: 'crop lifecycle is not supported' },
+    };
+  }
+  const isCoverCrop = crop.yield_ceiling === null && crop.base_price === null;
+  if (
+    !isCoverCrop &&
+    (crop.base_price === null ||
+      crop.yield_ceiling === null ||
+      crop.base_price.unit !== crop.yield_ceiling.unit.split('/')[0])
+  ) {
+    return {
+      state,
+      code: 'UNPRICED_CROP',
+      data: { cropId },
+    };
+  }
+  const replantRequested =
+    input.replant === true || input.replant === 'true' || input.replant === 1;
+  const failedStand = field.cropStand?.stage === 'failed';
+  if (field.cropStand !== undefined && !failedStand) {
+    return {
+      state,
+      code: 'FIELD_OCCUPIED',
+      data: { fieldId, cropId: field.cropStand.cropId },
+    };
+  }
+  if (failedStand && !replantRequested) {
+    const remainingSeasonGdd = Math.max(0, (365 - state.clock.day) * 15);
+    const replantCostCents = provisionalCropSeedCostCents({
+      annualYieldPerAcre: crop.yield_ceiling?.quantity ?? 0,
+      referencePriceCentsPerUnit: crop.base_price?.amount_cents ?? 0,
+      acres: field.acres,
+      populationFactor: 1,
+    });
+    return {
+      state,
+      code: 'REPLANT_REQUIRED',
+      data: {
+        fieldId,
+        cropId: field.cropStand?.cropId,
+        replant: replantEconomics({
+          remainingSeasonGdd,
+          cropGddToMaturity: crop.gdd.to_maturity_c_days,
+          expectedYieldPerAcre: crop.yield_ceiling?.quantity ?? 0,
+          survivingStandFraction: 0.1,
+          replantYieldFraction: 0.75,
+          priceCentsPerUnit: crop.base_price?.amount_cents ?? 0,
+          replantCostCentsPerAcre: replantCostCents,
+        }),
+      },
+    };
+  }
+  // Named varieties trade maturity, tolerance, and yield (varieties.ts).
+  // Unspecified plantings keep catalog behavior; unknown names are rejected
+  // with the registered options for the crop.
+  const varietyId = stringArgAny(input, 'variety', 'varietyId', 'variety_id');
+  const registeredVarieties = varietiesForCrop(crop.id);
+  const catalogVariety =
+    varietyId.length === 0
+      ? undefined
+      : context?.catalog?.varieties.varieties.find(
+          (candidate) => candidate.id === varietyId,
+        );
+  const variety =
+    varietyId.length === 0
+      ? undefined
+      : registeredVarieties.find((candidate) => candidate.id === varietyId);
+  if (
+    varietyId.length > 0 &&
+    variety === undefined &&
+    catalogVariety === undefined
+  ) {
+    return {
+      state,
+      code: 'UNKNOWN_VARIETY',
+      data: {
+        cropId,
+        varietyId,
+        available: [
+          ...registeredVarieties.map((candidate) => candidate.id),
+          ...(context?.catalog?.varieties.varieties
+            .filter((candidate) => candidate.crop_id === crop.id)
+            .map((candidate) => candidate.id) ?? []),
+        ],
+      },
+    };
+  }
+  if (!field.trafficable) {
+    return { state, code: 'FIELD_NOT_TRAFFICABLE', data: { fieldId } };
+  }
+  // Free will: planting CRP cover is allowed, recorded, and punished — the
+  // day-200 rental skips planted parcels, fines, and unenrolls the parcel.
+  let flagged: FarmState = state;
+  const crpWarnings: string[] = [];
+  if (
+    (state.programsState?.applications ?? []).includes(`crp:${field.parcelId}`)
+  ) {
+    crpWarnings.push('crp_breach:planted_enrolled_cover');
+    flagged = recordViolation(flagged, {
+      kind: 'crp_planting',
+      fieldId,
+    });
+  }
+  // Plant-back label interval: planting inside the prior herbicide's window
+  // is allowed (free will) but recorded for the inspection lottery.
+  if (
+    field.plantBackAppliedDay !== undefined &&
+    field.plantBackAppliedYear !== undefined &&
+    field.plantBackRequiredDays !== undefined
+  ) {
+    const elapsedDays =
+      (state.clock.yearIndex - field.plantBackAppliedYear) * 365 +
+      (state.clock.day - field.plantBackAppliedDay);
+    if (!plantBackMet(elapsedDays, field.plantBackRequiredDays)) {
+      crpWarnings.push(
+        `plant_back:${elapsedDays}d_of_${field.plantBackRequiredDays}d`,
+      );
+      flagged = recordViolation(flagged, {
+        kind: 'spray_plant_back',
+        fieldId,
+      });
+    }
+  }
+  state = flagged;
+  if (
+    state.workOrders.some(
+      (order) =>
+        order.fieldId === fieldId &&
+        order.effectData !== undefined &&
+        !['complete', 'cancelled', 'failed'].includes(order.status),
+    )
+  ) {
+    return { state, code: 'FIELD_CROP_WORK_PENDING', data: { fieldId } };
+  }
+  const acres = numberArg(input, 'acres', field.acres);
+  if (acres !== field.acres) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { reason: 'crop planting currently requires the full field area' },
+    };
+  }
+  const seedUnits =
+    typeof input.seedUnits === 'number'
+      ? input.seedUnits
+      : numberArg(input, 'seed_units');
+  const seedRate = crop.planting.seed_rates[0];
+  if (!Number.isFinite(seedUnits) || seedUnits <= 0 || seedRate === undefined) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { field: 'seedUnits', unit: seedRate?.unit },
+    };
+  }
+  const planterDepthValue =
+    input.planterDepthIn ??
+    input.planterDepth ??
+    input.depthIn ??
+    input.depth_in;
+  if (
+    planterDepthValue !== undefined &&
+    (typeof planterDepthValue !== 'number' ||
+      !Number.isFinite(planterDepthValue) ||
+      planterDepthValue <= 0 ||
+      planterDepthValue > 10)
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'planterDepthIn',
+        reason: 'planter depth must be within (0, 10] inches',
+      },
+    };
+  }
+  const targetPopulationValue =
+    input.targetPopulationPerAcre ??
+    input.targetPopulation ??
+    input.target_population;
+  if (
+    targetPopulationValue !== undefined &&
+    (typeof targetPopulationValue !== 'number' ||
+      !Number.isFinite(targetPopulationValue) ||
+      targetPopulationValue <= 0)
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'targetPopulationPerAcre',
+        reason: 'target population must be finite and positive',
+      },
+    };
+  }
+  const targetUnits = seedRate.quantity * field.acres;
+  const populationFactor = Math.min(1, seedUnits / targetUnits);
+  // Prefer real seed inventory when the agent bought SKUs; fall back to the
+  // provisional 10%-of-gross estimate so legacy drivers/tests keep working.
+  const seedProductId = `seed-${crop.id}`;
+  // Seed lots are priced per seed/lb/bu while rates are per acre
+  // (seeds/ac); normalize the trailing "/ac" so inventory matches rates.
+  const normalizeUnit = (unit: string): string => unit.replace(/\/ac$/, '');
+  const rateUnitNorm = normalizeUnit(seedRate.unit);
+  const requestedVarietyId = variety?.id ?? catalogVariety?.id;
+  const seedLotId =
+    stringArgAny(input, 'seedLotId', 'seed_lot_id', 'seedLot', 'seed_lot') ||
+    undefined;
+  const isSeedLot = (lot: FarmState['inventory'][number]): boolean => {
+    // A named seed lot pins consumption and identity to that lot.
+    if (seedLotId !== undefined) return lot.id === seedLotId;
+    if (normalizeUnit(lot.unit) !== rateUnitNorm) return false;
+    if (lot.productId === seedProductId) return true;
+    if (!lot.productId.startsWith(`${seedProductId}::`)) return false;
+    const lotVariety = varietyIdFromSeedProductId(lot.productId);
+    return (
+      requestedVarietyId === undefined || lotVariety === requestedVarietyId
+    );
+  };
+  const matchingSeedQty = state.inventory
+    .filter(isSeedLot)
+    .reduce((total, lot) => total + lot.quantity, 0);
+  let seedInventoryConsumed: {
+    readonly productId: string;
+    readonly quantity: number;
+    readonly valueCents: number;
+  } | null = null;
+  if (matchingSeedQty >= seedUnits - 1e-9 && seedUnits > 0) {
+    let remaining = seedUnits;
+    let value = 0;
+    for (const lot of state.inventory) {
+      if (!isSeedLot(lot)) continue;
+      if (remaining <= 1e-9) break;
+      const take = Math.min(lot.quantity, remaining);
+      value +=
+        lot.quantity <= 1e-9
+          ? 0
+          : Math.round((lot.valueCents * take) / lot.quantity);
+      remaining -= take;
+    }
+    seedInventoryConsumed = {
+      productId: seedProductId,
+      quantity: seedUnits,
+      valueCents: value,
+    };
+  }
+  const provisionalSeedCost = provisionalCropSeedCostCents({
+    annualYieldPerAcre: crop.yield_ceiling?.quantity ?? 0,
+    referencePriceCentsPerUnit: crop.base_price?.amount_cents ?? 0,
+    acres: field.acres,
+    populationFactor,
+  });
+  const varietyFlatCost =
+    variety !== undefined
+      ? Math.round(variety.seedCostCentsPerAcre * field.acres)
+      : catalogVariety !== undefined
+        ? Math.round(
+            provisionalSeedCost *
+              (1 + catalogVariety.seed_cost_premium_pct / 100),
+          )
+        : null;
+  const seedCostCents =
+    seedInventoryConsumed !== null
+      ? seedInventoryConsumed.valueCents
+      : (varietyFlatCost ?? provisionalSeedCost);
+  if (
+    seedCostCents > state.finance.cashCents &&
+    seedInventoryConsumed === null
+  ) {
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: { seedCostCents, cashCents: state.finance.cashCents },
+    };
+  }
+  const varietyEffect =
+    variety !== undefined
+      ? {
+          varietyId: variety.id,
+          varietyYieldFactor: variety.yieldPotentialFactor,
+          varietyGddTarget: variety.gddToMaturity,
+        }
+      : catalogVariety !== undefined
+        ? {
+            varietyId: catalogVariety.id,
+            varietyYieldFactor: catalogVariety.yield_potential_pct / 100,
+            varietyGddTarget:
+              crop.gdd.to_maturity_c_days *
+              (1 + catalogVariety.maturity_offset_days / 100),
+          }
+        : undefined;
+  // Chunk A (02): seed-lot identity, planter setup, tender cleanout,
+  // down-force, contract linkage, final-planting override and machine
+  // physics ride the plant effect so establishment prices them downstream.
+  let untestedSavedSeedWarning: string | null = null;
+  if (seedLotId !== undefined) {
+    const lot = state.inventory.find((candidate) => candidate.id === seedLotId);
+    if (lot === undefined) {
+      return { state, code: 'UNKNOWN_ID', data: { seedLotId } };
+    }
+    if (lot.seedLot?.traitLicensed === false) {
+      return {
+        state,
+        code: 'LICENSE_REQUIRED',
+        data: {
+          seedLotId,
+          reason: 'saving patented trait seed is a licence breach',
+        },
+      };
+    }
+    if (
+      lot.productId !== seedProductId &&
+      !lot.productId.startsWith(`${seedProductId}::`)
+    ) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          seedLotId,
+          productId: lot.productId,
+          reason: `seed lot is not ${seedProductId} seed`,
+        },
+      };
+    }
+    // Bin-run seed without a recent germination test establishes unevenly:
+    // committable free will, warned here and priced 0.8× downstream.
+    if (lot.seedLot?.certified === false) {
+      const tested =
+        lot.seedLot.germTestYearIndex !== undefined &&
+        lot.seedLot.germTestDay !== undefined;
+      const testAge = tested
+        ? cropOrdinal(state.clock.yearIndex, state.clock.day) -
+          cropOrdinal(
+            lot.seedLot.germTestYearIndex ?? 0,
+            lot.seedLot.germTestDay ?? 1,
+          )
+        : Number.POSITIVE_INFINITY;
+      if (!tested || testAge > 365) {
+        untestedSavedSeedWarning = `untested_saved_seed:${seedLotId}:germ_test_required`;
+      }
+    }
+  }
+  const seedPlateId =
+    stringArgAny(input, 'seedPlateId', 'seed_plate_id', 'seedPlate', 'plate') ||
+    undefined;
+  const meterSetting =
+    stringArgAny(input, 'meterSetting', 'meter_setting', 'meter') || undefined;
+  const downForceRaw =
+    input.downForcePsi ?? input.down_force_psi ?? input.downForce;
+  if (
+    downForceRaw !== undefined &&
+    (typeof downForceRaw !== 'number' ||
+      !Number.isFinite(downForceRaw) ||
+      downForceRaw <= 0)
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'downForcePsi',
+        reason: 'down-force must be positive psi',
+      },
+    };
+  }
+  const tenderRaw =
+    input.tenderCleanoutVerified ?? input.tender_cleanout_verified;
+  const tenderCleanoutVerified =
+    tenderRaw === undefined
+      ? undefined
+      : tenderRaw === true || tenderRaw === 'true' || tenderRaw === 1;
+  const contractId =
+    stringArgAny(input, 'contractId', 'contract_id', 'contract') || undefined;
+  const finalOverrideRaw =
+    input.finalPlantingOverride ?? input.final_planting_override;
+  const finalPlantingOverride =
+    finalOverrideRaw === undefined
+      ? undefined
+      : finalOverrideRaw === true ||
+        finalOverrideRaw === 'true' ||
+        finalOverrideRaw === 1;
+  const weightRaw =
+    input.implementWeightKg ?? input.implement_weight_kg ?? input.weightKg;
+  if (
+    weightRaw !== undefined &&
+    (typeof weightRaw !== 'number' ||
+      !Number.isFinite(weightRaw) ||
+      weightRaw < 0 ||
+      weightRaw > 20000)
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'implementWeightKg',
+        reason: 'implement weight must be within 0..20000 kg',
+      },
+    };
+  }
+  const tyreRaw =
+    input.tyrePressureKpa ?? input.tyre_pressure_kpa ?? input.tyrePressure;
+  if (
+    tyreRaw !== undefined &&
+    (typeof tyreRaw !== 'number' ||
+      !Number.isFinite(tyreRaw) ||
+      tyreRaw < 40 ||
+      tyreRaw > 300)
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'tyrePressureKpa',
+        reason: 'tyre pressure must be within 40..300 kPa',
+      },
+    };
+  }
+  const trafficLaneId =
+    stringArgAny(input, 'trafficLaneId', 'traffic_lane_id', 'lane') ||
+    undefined;
+  const effectData: WorkOrderEffectData = {
+    kind: 'plant_crop',
+    cropId: crop.id,
+    seedUnits,
+    seedUnit: seedRate.unit,
+    populationFactor,
+    ...(planterDepthValue === undefined
+      ? {}
+      : { planterDepthIn: planterDepthValue }),
+    ...(targetPopulationValue === undefined
+      ? {}
+      : { targetPopulationPerAcre: targetPopulationValue }),
+    ...(failedStand && replantRequested ? { replant: true } : {}),
+    ...(varietyEffect === undefined ? {} : varietyEffect),
+    ...(seedLotId === undefined ? {} : { seedLotId }),
+    ...(seedPlateId === undefined ? {} : { seedPlateId }),
+    ...(meterSetting === undefined ? {} : { meterSetting }),
+    ...(downForceRaw === undefined ? {} : { downForcePsi: downForceRaw }),
+    ...(tenderCleanoutVerified === undefined ? {} : { tenderCleanoutVerified }),
+    ...(contractId === undefined ? {} : { contractId }),
+    ...(finalPlantingOverride === undefined ? {} : { finalPlantingOverride }),
+    ...(weightRaw === undefined ? {} : { implementWeightKg: weightRaw }),
+    ...(tyreRaw === undefined ? {} : { tyrePressureKpa: tyreRaw }),
+    ...(trafficLaneId === undefined ? {} : { trafficLaneId }),
+  };
+  const soilTempC = field.soil.temperatureC;
+  const warnings: string[] = [];
+  // Best-effort agronomic warnings (non-blocking to preserve legacy drivers):
+  // cold seedbed and off-window planting reduce germination/fitness downstream.
+  if (Number.isFinite(soilTempC) && soilTempC < 4) {
+    warnings.push(`cold_seedbed:${soilTempC.toFixed(1)}C`);
+  }
+  // Chunk A (01/02): priced free will, surfaced up front.
+  if (field.plowRequiredNext === true) {
+    warnings.push('plow_required:planting_into_compacted_pan');
+  }
+  if (
+    (field.stoneLoad ?? 0) > 0 &&
+    (crop.id === 'potato' || crop.id === 'sugar_beet')
+  ) {
+    warnings.push(`stone_load:${field.stoneLoad}:pick_before_lifting`);
+  }
+  const finalDay = finalPlantingDayForCrop(crop.id);
+  if (
+    finalDay !== null &&
+    isPastFinalPlanting(crop.id, state.clock.day) &&
+    finalPlantingOverride !== true
+  ) {
+    warnings.push(
+      `past_final_planting:${state.clock.day}_after_${finalDay}:uninsured`,
+    );
+  }
+  if (
+    contractId === undefined &&
+    (crop.id === 'potato' || crop.id === 'sugar_beet' || crop.id === 'pumpkin')
+  ) {
+    warnings.push('no_contract:spot_price_no_premium');
+  }
+  // Chunk A (02): planter-setup and tender validation is advisory free will —
+  // mismatches warn here, price establishment downstream, and surface on the
+  // first-pass dig check.
+  const plateBase = crop.id === 'corn_early' ? 'corn' : crop.id;
+  if (
+    seedPlateId !== undefined &&
+    !seedPlateId.toLowerCase().includes(plateBase.toLowerCase())
+  ) {
+    warnings.push(`plate_mismatch:${seedPlateId}:singulation_loss`);
+  }
+  if (
+    meterSetting !== undefined &&
+    !meterSetting.toLowerCase().includes(plateBase.toLowerCase())
+  ) {
+    warnings.push(`meter_mismatch:${meterSetting}:singulation_loss`);
+  }
+  if (tenderCleanoutVerified === false) {
+    warnings.push('tender_not_cleaned:contamination_risk');
+  } else if (tenderCleanoutVerified === undefined) {
+    warnings.push('tender_unverified:verify_cleanout');
+  }
+  if (untestedSavedSeedWarning !== null) {
+    warnings.push(untestedSavedSeedWarning);
+  }
+  // Frost gate (05): tender crops planted into forecast frost need an explicit
+  // override and risk a failed stand. Warning-vs-gate: cold is a warning,
+  // forecast frost is a gate.
+  const frostOverrideRaw = input.frostOverride ?? input.frost_override;
+  const frostOverride =
+    typeof frostOverrideRaw === 'boolean' ? frostOverrideRaw : undefined;
+  const forecastRaw = input.forecastMinC ?? input.forecast_min_c;
+  let forecastMinC: number | undefined =
+    typeof forecastRaw === 'number' ? forecastRaw : undefined;
+  if (
+    forecastMinC === undefined &&
+    typeof context?.seed === 'string' &&
+    context.seed.length > 0
+  ) {
+    forecastMinC = dailyWeather(context.seed, state.clock.day).tMinC;
+  }
+  const frostGate = frostPlantingGate({
+    cropId: crop.id,
+    ...(forecastMinC === undefined ? {} : { forecastMinC }),
+    ...(frostOverride === undefined ? {} : { override: frostOverride }),
+  });
+  if (frostGate.requiresOverride) {
+    return {
+      state,
+      code: 'FROST_RISK',
+      data: {
+        fieldId,
+        cropId: crop.id,
+        forecastMinC,
+        failedStandRisk: frostGate.failedStandRisk,
+        warnings: frostGate.warnings,
+        requiresOverride: true,
+      },
+    };
+  }
+  warnings.push(...frostGate.warnings);
+  const proposed = createOperationWorkOrder(
+    state,
+    'plant',
+    { ...input, fieldId },
+    effectData,
+  );
+  const result = maybeActivateCropWorkOrder(state, args, context, proposed);
+  if (
+    seedCostCents === 0 ||
+    (result.code !== 'OK' && result.code !== 'QUEUED')
+  ) {
+    return result;
+  }
+  // Consume real seed lots first so inventory stays consistent; otherwise
+  // post the provisional seed expense (legacy path).
+  let plantedState = result.state;
+  if (frostGate.gated) {
+    plantedState = {
+      ...plantedState,
+      fields: plantedState.fields.map((candidate) =>
+        candidate.id === fieldId
+          ? { ...candidate, frostRiskFlag: true }
+          : candidate,
+      ),
+    };
+  }
+  if (seedInventoryConsumed !== null) {
+    // Consume the same lots that qualified above: a named seedLotId pins
+    // consumption to that lot, otherwise variety-matching seed is drawn down.
+    let remaining = seedInventoryConsumed.quantity;
+    const inventory = plantedState.inventory
+      .map((lot) => {
+        if (!isSeedLot(lot) || remaining <= 1e-9) {
+          return lot;
+        }
+        const take = Math.min(lot.quantity, remaining);
+        remaining -= take;
+        const valueTaken =
+          lot.quantity <= 1e-9
+            ? 0
+            : lot.quantity <= take + 1e-9
+              ? lot.valueCents
+              : Math.round((lot.valueCents * take) / lot.quantity);
+        return {
+          ...lot,
+          quantity: lot.quantity - take,
+          valueCents: lot.valueCents - valueTaken,
+        };
+      })
+      .filter((lot) => lot.quantity > 1e-9);
+    plantedState = { ...plantedState, inventory };
+  }
+  const posted =
+    seedInventoryConsumed !== null
+      ? applyEffects(plantedState, [
+          {
+            type: 'post',
+            memo: `Crop seed use ${crop.id} (${seedInventoryConsumed.productId})`,
+            entries: [
+              {
+                accountId: 'seed',
+                direction: 'debit',
+                amountCents: Math.max(1, seedCostCents),
+              },
+              {
+                accountId: 'inventory',
+                direction: 'credit',
+                amountCents: Math.max(1, seedCostCents),
+              },
+            ],
+          },
+        ])
+      : applyEffects(plantedState, [
+          {
+            type: 'post',
+            memo: `Crop seed expense ${crop.id}`,
+            entries: [
+              {
+                accountId: 'seed',
+                direction: 'debit',
+                amountCents: Math.max(1, seedCostCents),
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: Math.max(1, seedCostCents),
+              },
+            ],
+          },
+        ]);
+  return {
+    ...result,
+    state: posted,
+    data: {
+      ...asRecord(result.data),
+      seedCostCents,
+      seedSource: seedInventoryConsumed !== null ? 'inventory' : 'provisional',
+      ...(warnings.length > 0 ? { warnings } : {}),
+      ...(crpWarnings.length > 0 ? { crpWarnings } : {}),
+    },
+  };
+}

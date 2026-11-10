@@ -1,0 +1,371 @@
+/** Machinery auction tools: listings, seeded settlement, reserves and relists (Chunk D 06). */
+import { applyEffects } from '../../engine/effects.ts';
+import { accountBalanceCents } from '../../engine/ledger.ts';
+import {
+  AUCTION_RELIST_COST_CENTS,
+  auctionMeetsReserve,
+  auctionRealisedGrossCents,
+  auctionSettlement,
+} from '../../engine/machinery.ts';
+import { boundMachineIds } from '../../engine/scheduler/work-orders.ts';
+import { FOUNDATION_BOUNDS } from '../../engine/state/foundation-seams.ts';
+import {
+  asRecord,
+  type OrderedToolDefinition,
+  stringArg,
+  stringArgAny,
+} from '../registry-types.ts';
+
+export const auctionToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 45.5,
+    tool: {
+      name: 'list_machine_auction',
+      domain: 'machinery',
+      action: 'list_auction',
+      phase: 'M/A/E',
+      description:
+        'List a machine at auction with an optional reserve in cents. Settle via settle_machine_auction: the hammer price is book × condition × hours × age × market-day noise (machinery.auction stream), net of the 3% commission and transport. A reserve above the hammer fails visibly as not_sold; relist via relist_machine_auction for a fee.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const machineId = stringArg(input, 'machineId');
+        const machine = state.machinery.machines.find(
+          (item) => item.machineId === machineId,
+        );
+        if (machine === undefined) {
+          return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
+        }
+        if (machine.leased === true) {
+          return {
+            state,
+            code: 'LEASED_MACHINE',
+            data: { machineId, reason: 'leased kit cannot be auctioned' },
+          };
+        }
+        if (boundMachineIds(state.workOrders).includes(machineId)) {
+          return { state, code: 'MACHINE_IN_USE', data: { machineId } };
+        }
+        const alreadyOpen = (state.machineAuctions ?? []).find(
+          (listing) =>
+            listing.machineId === machineId &&
+            (listing.status === 'open' || listing.status === 'relisted'),
+        );
+        if (alreadyOpen !== undefined) {
+          return {
+            state,
+            code: 'ALREADY_LISTED',
+            data: { machineId, listingId: alreadyOpen.id },
+          };
+        }
+        if (
+          (state.machineAuctions ?? []).length >=
+          FOUNDATION_BOUNDS.maxMachineAuctions
+        ) {
+          return {
+            state,
+            code: 'AUCTION_LIMIT_EXCEEDED',
+            data: { max: FOUNDATION_BOUNDS.maxMachineAuctions },
+          };
+        }
+        const reserveRaw = input.reservePriceCents ?? input.reserve_price_cents;
+        let reservePriceCents: number | undefined;
+        if (reserveRaw !== undefined) {
+          if (
+            typeof reserveRaw !== 'number' ||
+            !Number.isSafeInteger(reserveRaw) ||
+            reserveRaw < 0
+          ) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { field: 'reservePriceCents' },
+            };
+          }
+          reservePriceCents = reserveRaw;
+        }
+        const listing = {
+          id: `MA-${machineId}-${state.clock.ticks}`,
+          machineId,
+          ...(reservePriceCents !== undefined ? { reservePriceCents } : {}),
+          status: 'open' as const,
+          listedYearIndex: state.clock.yearIndex,
+          listedDay: state.clock.day,
+        };
+        return {
+          state: {
+            ...state,
+            machineAuctions: [...(state.machineAuctions ?? []), listing],
+          },
+          code: 'OK',
+          data: { listing },
+        };
+      },
+    },
+  },
+  {
+    order: 45.6,
+    tool: {
+      name: 'settle_machine_auction',
+      domain: 'machinery',
+      action: 'settle_auction',
+      phase: 'M/A/E',
+      description:
+        'Settle an open machinery auction listing: draws the hammer price, pays commission and transport on a sale, or records not_sold when the reserve fails. No guaranteed book value.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const listingId = stringArgAny(input, 'listingId', 'listing_id', 'id');
+        const index = (state.machineAuctions ?? []).findIndex(
+          (item) => item.id === listingId,
+        );
+        const listing = (state.machineAuctions ?? [])[index];
+        if (index < 0 || listing === undefined) {
+          return { state, code: 'UNKNOWN_LISTING', data: { listingId } };
+        }
+        if (listing.status === 'sold' || listing.status === 'withdrawn') {
+          return {
+            state,
+            code: 'AUCTION_CLOSED',
+            data: { listingId, status: listing.status },
+          };
+        }
+        if (listing.status === 'not_sold') {
+          return {
+            state,
+            code: 'NEEDS_RELIST',
+            data: {
+              listingId,
+              reason: 'reserve failed: relist before settling again',
+            },
+          };
+        }
+        const machine = state.machinery.machines.find(
+          (item) => item.machineId === listing.machineId,
+        );
+        if (machine === undefined) {
+          return {
+            state,
+            code: 'UNKNOWN_MACHINE',
+            data: { machineId: listing.machineId },
+          };
+        }
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const bookCents = machine.purchaseCostCents ?? machine.resaleValueCents;
+        const realised = auctionRealisedGrossCents({
+          bookCents,
+          condition: machine.condition,
+          engineHours: machine.engineHours,
+          seed,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+          machineId: machine.machineId,
+        });
+        if (
+          !auctionMeetsReserve(realised.grossCents, listing.reservePriceCents)
+        ) {
+          const listings = [...(state.machineAuctions ?? [])];
+          listings[index] = {
+            ...listing,
+            status: 'not_sold',
+            realisedPriceCents: realised.grossCents,
+          };
+          return {
+            state: { ...state, machineAuctions: listings },
+            code: 'OK',
+            data: {
+              listingId,
+              sold: false,
+              machineId: machine.machineId,
+              bookCents,
+              grossCents: realised.grossCents,
+              noisePct: realised.noisePct,
+              reservePriceCents: listing.reservePriceCents ?? null,
+              reason: 'reserve_not_met',
+            },
+          };
+        }
+        // Hammer clears the reserve: settle net of commission + transport.
+        const settlement = auctionSettlement(realised.grossCents);
+        const proceeds = settlement.netCents;
+        const bookValue = Math.min(
+          bookCents,
+          Math.max(0, accountBalanceCents(state.ledger, 'equipment')),
+        );
+        const gainCents = Math.max(0, proceeds - bookValue);
+        const lossCents = Math.max(0, bookValue - proceeds);
+        const entries = [
+          ...(proceeds > 0
+            ? [
+                {
+                  accountId: 'cash',
+                  direction: 'debit' as const,
+                  amountCents: proceeds,
+                },
+              ]
+            : []),
+          ...(bookValue > 0
+            ? [
+                {
+                  accountId: 'equipment',
+                  direction: 'credit' as const,
+                  amountCents: bookValue,
+                },
+              ]
+            : []),
+          ...(gainCents > 0
+            ? [
+                {
+                  accountId: 'other_income',
+                  direction: 'credit' as const,
+                  amountCents: gainCents,
+                },
+              ]
+            : []),
+          ...(lossCents > 0
+            ? [
+                {
+                  accountId: 'equipment_disposal_loss',
+                  direction: 'debit' as const,
+                  amountCents: lossCents,
+                },
+              ]
+            : []),
+        ];
+        const posted =
+          entries.length > 0
+            ? applyEffects(state, [
+                {
+                  type: 'post',
+                  memo: `Auction sale ${machine.equipmentId ?? machine.machineId}`,
+                  entries,
+                },
+              ])
+            : state;
+        const listings = [...(posted.machineAuctions ?? [])];
+        listings[index] = {
+          ...listing,
+          status: 'sold',
+          realisedPriceCents: realised.grossCents,
+        };
+        return {
+          state: {
+            ...posted,
+            machinery: {
+              machines: posted.machinery.machines.filter(
+                (item) => item.machineId !== machine.machineId,
+              ),
+            },
+            machineAuctions: listings,
+          },
+          code: 'OK',
+          data: {
+            listingId,
+            sold: true,
+            machineId: machine.machineId,
+            bookCents,
+            grossCents: settlement.grossCents,
+            noisePct: realised.noisePct,
+            commissionCents: settlement.commissionCents,
+            transportCents: settlement.transportCents,
+            proceedsCents: proceeds,
+            gainCents,
+            lossCents,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 45.7,
+    tool: {
+      name: 'relist_machine_auction',
+      domain: 'machinery',
+      action: 'relist_auction',
+      phase: 'M/A/E',
+      description:
+        'Relist a not_sold machinery auction for another sale day, collecting the flat relist fee. An optional new reserve replaces the failed one.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const listingId = stringArgAny(input, 'listingId', 'listing_id', 'id');
+        const index = (state.machineAuctions ?? []).findIndex(
+          (item) => item.id === listingId,
+        );
+        const listing = (state.machineAuctions ?? [])[index];
+        if (index < 0 || listing === undefined) {
+          return { state, code: 'UNKNOWN_LISTING', data: { listingId } };
+        }
+        if (listing.status !== 'not_sold') {
+          return {
+            state,
+            code: 'AUCTION_STATE',
+            data: {
+              listingId,
+              status: listing.status,
+              reason: 'only a not_sold listing can be relisted',
+            },
+          };
+        }
+        const reserveRaw = input.reservePriceCents ?? input.reserve_price_cents;
+        let reservePriceCents = listing.reservePriceCents;
+        if (reserveRaw !== undefined) {
+          if (
+            typeof reserveRaw !== 'number' ||
+            !Number.isSafeInteger(reserveRaw) ||
+            reserveRaw < 0
+          ) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { field: 'reservePriceCents' },
+            };
+          }
+          reservePriceCents = reserveRaw;
+        }
+        if (AUCTION_RELIST_COST_CENTS > state.finance.cashCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_CASH',
+            data: { costCents: AUCTION_RELIST_COST_CENTS },
+          };
+        }
+        const posted = applyEffects(state, [
+          {
+            type: 'post',
+            memo: `Auction relist ${listingId}`,
+            entries: [
+              {
+                accountId: 'contractor_expense',
+                direction: 'debit',
+                amountCents: AUCTION_RELIST_COST_CENTS,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: AUCTION_RELIST_COST_CENTS,
+              },
+            ],
+          },
+        ]);
+        const listings = [...(posted.machineAuctions ?? [])];
+        listings[index] = {
+          ...listing,
+          status: 'relisted',
+          ...(reservePriceCents !== undefined ? { reservePriceCents } : {}),
+          relistCostCents:
+            (listing.relistCostCents ?? 0) + AUCTION_RELIST_COST_CENTS,
+        };
+        return {
+          state: { ...posted, machineAuctions: listings },
+          code: 'OK',
+          data: {
+            listingId,
+            status: 'relisted',
+            relistCostCents:
+              (listing.relistCostCents ?? 0) + AUCTION_RELIST_COST_CENTS,
+            reservePriceCents: reservePriceCents ?? null,
+          },
+        };
+      },
+    },
+  },
+];

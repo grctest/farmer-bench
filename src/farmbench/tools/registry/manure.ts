@@ -6,6 +6,8 @@ import {
   isManureApplicationMethod,
   isWithinProvisionalWinterManureBan,
   type ManureNutrientCalculation,
+  manureIncorporationTiming,
+  manureSetbackCheck,
 } from '../../engine/manure-application.ts';
 import { applyNutrients, withOrganicMatter } from '../../engine/soil.ts';
 import type {
@@ -192,10 +194,67 @@ function applyManure(
       });
     }
   }
+  // Setbacks and incorporation timing: free will with fines. Breaching the
+  // stream/well/house setbacks cuts efficacy for runoff loss and records for
+  // the inspection lottery; late incorporation of surface manure does the
+  // same. Repeated runoff breaches escalate through the neighbour-complaint
+  // path toward formal restriction.
+  const setback = manureSetbackCheck({
+    ...(field.distanceToWaterM === undefined
+      ? {}
+      : { distanceToWaterM: field.distanceToWaterM }),
+    ...(field.distanceToWellM === undefined
+      ? {}
+      : { distanceToWellM: field.distanceToWellM }),
+    ...(field.distanceToHouseM === undefined
+      ? {}
+      : { distanceToHouseM: field.distanceToHouseM }),
+  });
+  if (setback.breach) {
+    manureWarnings.push(...setback.warnings);
+    efficacyFactor *= setback.efficacyFactor;
+    flagged = recordViolation(flagged, {
+      kind: 'manure_runoff',
+      fieldId,
+      herdId,
+    });
+  }
+  const incorporationInput =
+    input.hoursToIncorporation ?? input.hours_to_incorporation;
+  const incorporation = manureIncorporationTiming({
+    applicationMethod,
+    ...(typeof incorporationInput === 'number'
+      ? { hoursToIncorporation: incorporationInput }
+      : {}),
+  });
+  if (!incorporation.onTime) {
+    manureWarnings.push(...incorporation.warnings);
+    efficacyFactor *= incorporation.efficacyFactor;
+    flagged = recordViolation(flagged, {
+      kind: 'manure_runoff',
+      fieldId,
+      herdId,
+    });
+  }
+  const priorRunoffBreaches = (flagged.m7?.compliance?.violations ?? []).filter(
+    (violation) => violation.kind === 'manure_runoff',
+  ).length;
+  if (priorRunoffBreaches >= 3) {
+    manureWarnings.push('repeat_runoff:escalated_to_neighbour_complaint');
+    flagged = recordViolation(flagged, {
+      kind: 'community_complaint',
+      fieldId,
+      herdId,
+    });
+  }
 
   const compliance = flagged.m7?.compliance;
   const priorRecords = compliance?.manureApplicationRecords ?? [];
   const scaled = scaleNutrientsByEfficacy(calculation, efficacyFactor);
+  // Chunk B (03): the record keeps GROSS (pre-runoff) nutrients with the
+  // efficacy factor explicit, so the ledger stays invariant-clean
+  // (applied == yearOneAvailable - volatilized) and MRTN consumers apply the
+  // factor exactly once. The SCALED values settle into the soil above.
   const record: ManureApplicationRecord = {
     id: `MANURE-${String(priorRecords.length + 1).padStart(5, '0')}`,
     appliedAt: { ...flagged.clock },
@@ -207,15 +266,18 @@ function applyManure(
     acres,
     applicationMethod,
     totalNitrogenLb: calculation.totalNitrogenLb,
-    yearOneAvailableNitrogenLb: scaled.yearOneAvailableNitrogenLb,
+    yearOneAvailableNitrogenLb: calculation.yearOneAvailableNitrogenLb,
     volatilizedNitrogenLb: calculation.volatilizedNitrogenLb,
-    appliedNitrogenLb: scaled.appliedNitrogenLb,
-    phosphorusP2o5Lb: scaled.phosphorusP2o5Lb,
-    potassiumK2oLb: scaled.potassiumK2oLb,
-    appliedNitrogenLbPerAcre: scaled.appliedNitrogenLbPerAcre,
-    phosphorusP2o5LbPerAcre: scaled.phosphorusP2o5LbPerAcre,
-    potassiumK2oLbPerAcre: scaled.potassiumK2oLbPerAcre,
+    appliedNitrogenLb: calculation.appliedNitrogenLb,
+    phosphorusP2o5Lb: calculation.phosphorusP2o5Lb,
+    potassiumK2oLb: calculation.potassiumK2oLb,
+    appliedNitrogenLbPerAcre: calculation.appliedNitrogenLbPerAcre,
+    phosphorusP2o5LbPerAcre: calculation.phosphorusP2o5LbPerAcre,
+    potassiumK2oLbPerAcre: calculation.potassiumK2oLbPerAcre,
     efficacyFactor,
+    ...(setback.breach
+      ? { setbackBreach: true, setbackWarnings: [...setback.warnings] }
+      : { setbackBreach: false }),
     evidenceStatus: 'provisional',
   };
   const fields = [...flagged.fields];
@@ -270,7 +332,7 @@ export const manureToolEntries: readonly OrderedToolDefinition[] = [
       action: 'apply_manure',
       phase: '*',
       description:
-        'Apply manure already accumulated by a supported herd, update field N/P/K, and retain a record. Requires herd_id, field_id, manure_kg, and application_method (immediate_incorporation, incorporated_within_1_to_4_days, or surface_broadcast). Blocked on frozen ground (soil ≤ 0 °C), heavy rain days (>25 mm), and the provisional December 21-April 1 calendar restriction. Profiles are provisional; application labor, machinery, and cost are not modeled.',
+        'Apply manure already accumulated by a supported herd, update field N/P/K, and retain a record. Requires herd_id, field_id, manure_kg, and application_method (immediate_incorporation, incorporated_within_1_to_4_days, or surface_broadcast). Free will with fines: winter-window, frozen-ground, heavy-rain, stream/well/house setback and late-incorporation applications are allowed at reduced efficacy and recorded for inspection. Profiles are provisional; application labor, machinery, and cost are not modeled.',
       invoke: (state, args, context) => applyManure(state, args, context),
     },
   },

@@ -478,13 +478,17 @@ describe('tool dispatcher', () => {
       proceedsCents: 900_000_000,
     });
     expect(sold.code).toBe('OK');
+    // Auction settlement nets the 3% commission and flat transport maths.
     expect(sold.data).toEqual({
       machineId: 'M-PRICE-TEST',
-      proceedsCents: 1_102_500,
+      proceedsCents: 1_054_425,
+      grossCents: 1_102_500,
+      commissionCents: 33_075,
+      transportCents: 15_000,
     });
     expect(accountBalanceCents(session.run.state.ledger, 'equipment')).toBe(0);
     expect(session.run.state.finance.cashCents).toBe(
-      initialCash - 2_800_000 + 1_102_500,
+      initialCash - 2_800_000 + 1_054_425,
     );
     assertLedgerBalanced(session.run.state.ledger);
   });
@@ -609,7 +613,12 @@ describe('tool dispatcher', () => {
     });
     expect(repaired.code).toBe('OK');
     expect(session.run.state.machinery.machines[0]?.condition).toBe(100);
-    expect(session.run.state.machinery.machines[0]?.outOfService).toBe(false);
+    // Repair is scheduled downtime now: condition is restored at once, but
+    // the machine stays down until its ready tick (dealer queue + parts).
+    expect(session.run.state.machinery.machines[0]?.outOfService).toBe(true);
+    expect(session.run.state.machinery.machines[0]?.readyTick).toBeGreaterThan(
+      session.run.state.clock.ticks,
+    );
     expect(session.run.state.machinery.machines[0]?.resaleValueCents).toBe(
       Math.round(machine.resaleValueCents * (100 / machine.condition)),
     );
@@ -634,7 +643,7 @@ describe('tool dispatcher', () => {
       machineId: machine.machineId,
     });
     expect(fullConditionRepair.code).toBe('OK');
-    expect(session.run.state.machinery.machines[0]?.outOfService).toBe(false);
+    expect(session.run.state.machinery.machines[0]?.outOfService).toBe(true);
 
     const machineCount = session.run.state.machinery.machines.length;
     const leased = await invokeTool(session, 'lease_machine', {
@@ -869,7 +878,8 @@ describe('tool dispatcher', () => {
 
     expect(session.run.state.fields[0]?.cropStand).toMatchObject({
       cropId: 'alfalfa',
-      yieldPotentialPerAcre: 1.5,
+      // Soil-class ceiling (01): F-001 is class B (0.85), so 1.5 -> 1.275.
+      yieldPotentialPerAcre: 1.275,
       valuation: {
         kind: 'perennial',
         expectedCutsPerYear: 4,

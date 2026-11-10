@@ -211,3 +211,60 @@ export const storageOverflowQuantityBu = storageOverflowBu;
 
 export const grainHaulLoads = haulLoads;
 export const moveGrainLot = transferGrainLot;
+
+/** Moisture spread above which wet-into-dry bin mixing is blocked (points). */
+export const BIN_MOISTURE_SPREAD_LIMIT_PCT = 2;
+
+/** Outcome of checking a new lot against the lots already in a bin. */
+export interface BinMixingDecision {
+  readonly allowed: boolean;
+  readonly code?: 'BIN_MOISTURE_SPREAD';
+  readonly spreadPct: number;
+  readonly detail: string;
+}
+
+/**
+ * Wet-into-dry averaging gate: blending lots across moisture bins above the
+ * documented spread rots the bin. The structure id is the provenance the
+ * elevator dockage path reads back at settlement.
+ */
+export function binMixingDecision(
+  newMoisturePct: number | null | undefined,
+  residentMoisturesPct: readonly (number | null | undefined)[],
+  limitPct: number = BIN_MOISTURE_SPREAD_LIMIT_PCT,
+): BinMixingDecision {
+  if (typeof newMoisturePct !== 'number' || residentMoisturesPct.length === 0) {
+    return { allowed: true, spreadPct: 0, detail: 'no moisture comparison' };
+  }
+  let spread = 0;
+  for (const resident of residentMoisturesPct) {
+    if (typeof resident !== 'number') continue;
+    spread = Math.max(spread, Math.abs(newMoisturePct - resident));
+  }
+  spread = Math.round(spread * 10) / 10;
+  if (spread > limitPct) {
+    return {
+      allowed: false,
+      code: 'BIN_MOISTURE_SPREAD',
+      spreadPct: spread,
+      detail: `moisture spread ${spread}pts exceeds the ${limitPct}pt bin-mixing limit`,
+    };
+  }
+  return {
+    allowed: true,
+    spreadPct: spread,
+    detail: 'moisture spread within limit',
+  };
+}
+
+/**
+ * Extra spoilage share when co-located bin lots span a moisture spread.
+ * Segregated storage pays nothing; averaging wet into dry pays at settlement.
+ */
+export function binMixingSpoilageShare(spreadPct: number): number {
+  if (!Number.isFinite(spreadPct) || spreadPct < 0) {
+    throw new RangeError('moisture spread must be finite and non-negative');
+  }
+  if (spreadPct <= BIN_MOISTURE_SPREAD_LIMIT_PCT) return 0;
+  return Math.min(0.25, (spreadPct - BIN_MOISTURE_SPREAD_LIMIT_PCT) * 0.04);
+}

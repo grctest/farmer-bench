@@ -312,8 +312,7 @@ export interface ReplantEconomics {
  * Replant/abandon economics (04 §7): recovered yield from the surviving stand
  * plus a late-planted replacement, valued at the crop price, less seed, fuel,
  * labour and delay costs. The abandoned partial season is sunk either way.
- */
-export function replantEconomics(input: {
+ */ export function replantEconomics(input: {
   readonly remainingSeasonGdd: number;
   readonly cropGddToMaturity: number;
   /** Expected full-season yield for a timely stand, yield units/acre. */
@@ -374,3 +373,112 @@ export function replantEconomics(input: {
           : 'abandon',
   };
 }
+
+/**
+ * Chunk A (02): provisional per-crop final planting dates (crop-year day).
+ * Planting after the deadline is committable free will but voids insurance
+ * coverage for the field (extra fitness penalty unless finalPlantingOverride
+ * is set). Values are extension-service magnitudes pending calibration.
+ */
+export const FINAL_PLANTING_DAYS: Readonly<Record<string, number>> = {
+  corn: 150,
+  corn_early: 155,
+  soybean: 170,
+  winter_wheat: 290,
+  oats: 120,
+  barley: 125,
+  sorghum: 170,
+  sunflower: 165,
+  canola: 140,
+  potato: 140,
+  sugar_beet: 130,
+  alfalfa: 250,
+  dry_bean: 170,
+  pumpkin: 160,
+  cover_mix: 280,
+};
+
+/** Final planting day for a crop, or null when unpublished. */
+export function finalPlantingDayForCrop(cropId: string): number | null {
+  return FINAL_PLANTING_DAYS[cropId] ?? null;
+}
+
+/** True when planting lands after the published final date. */
+export function isPastFinalPlanting(
+  cropId: string,
+  plantingDay: number,
+): boolean {
+  const final = finalPlantingDayForCrop(cropId);
+  if (final === null) return false;
+  // Winter wheat wraps the crop year: its Sep window is the deadline itself.
+  if (cropId === 'winter_wheat')
+    return plantingDay > final && plantingDay < 365;
+  return plantingDay > final;
+}
+
+/**
+ * Chunk A (02) final-planting decision per crop. Crops with a published final
+ * date: post-deadline planting without an override voids coverage (priced
+ * 0.7× fitness penalty, uninsured). Crops without a date keep the priced
+ * slope fallback only. An explicit override restores coverage.
+ */
+export type FinalPlantingCoverage =
+  | 'covered'
+  | 'void_uninsured'
+  | 'no_deadline_priced';
+
+export function finalPlantingCoverage(
+  cropId: string,
+  plantingDay: number,
+  override?: boolean,
+): FinalPlantingCoverage {
+  if (override === true) return 'covered';
+  if (finalPlantingDayForCrop(cropId) === null) return 'no_deadline_priced';
+  return isPastFinalPlanting(cropId, plantingDay)
+    ? 'void_uninsured'
+    : 'covered';
+}
+
+/** Fitness penalty applied when post-deadline planting voids coverage. */
+export const FINAL_PLANTING_VOID_FACTOR = 0.7;
+
+/** Crops that need a buyer/co-op contract lined up before harvest settles. */
+export const CONTRACT_GATED_CROPS: ReadonlySet<string> = new Set([
+  'potato',
+  'sugar_beet',
+  'pumpkin',
+]);
+
+/**
+ * Chunk A (02) contract-settlement decision: contract-gated crops without an
+ * open buyer/co-op contract keep the priced 0.8× spot/feed fallback — there
+ * is no hard no-sale gate. Malting barley without a protein spec likewise
+ * falls back to feed rather than going unsold.
+ */
+export type ContractSettlementMode = 'contract' | 'spot_fallback';
+
+export function contractSettlementMode(
+  cropId: string,
+  hasContract: boolean,
+): ContractSettlementMode {
+  if (!CONTRACT_GATED_CROPS.has(cropId)) return 'contract';
+  return hasContract ? 'contract' : 'spot_fallback';
+}
+
+/** Settlement factor for gated crops harvested without a contract. */
+export const CONTRACT_FALLBACK_FACTOR = 0.8;
+
+/** Stubble crops earning the +2.5% mulch-before-cultivate leg (01 §1.5). */
+export const MULCH_BONUS_CROPS: ReadonlySet<string> = new Set([
+  'winter_wheat',
+  'barley',
+  'oats',
+  'sorghum',
+  'sunflower',
+  'soybean',
+  'corn',
+  'corn_early',
+]);
+
+/** Post-sowing roll window (days after planting) for the +2.5% leg. */
+export const ROLL_WINDOW_DAYS = 5;

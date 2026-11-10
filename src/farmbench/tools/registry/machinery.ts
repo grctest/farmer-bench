@@ -1,24 +1,91 @@
 /** Defines agent tools for acquiring, operating, repairing, and fueling machinery. */
-import { bookContractor } from '../../engine/contractor-capacity.ts';
+
+import {
+  bookContractor,
+  contractorWeekQuote,
+} from '../../engine/contractor-capacity.ts';
 import { applyCropWorkOrderCompletion } from '../../engine/crop-operations.ts';
 import { applyEffects } from '../../engine/effects.ts';
 import { issueTermLoan } from '../../engine/finance.ts';
 import { accountBalanceCents, post } from '../../engine/ledger.ts';
 import {
+  auctionSettlement,
+  dayOrdinal,
+  equipmentLeadTimeDays,
+  factoryOptionsAdjustments,
+  machineDelivered,
+  machineGrounded,
   machineHoursUntilService,
   machineMaintenanceCostCents,
-  repairMachine,
+  resolveFactoryOptions,
+  USED_MACHINE_CONDITION,
 } from '../../engine/machinery.ts';
 import { boundMachineIds } from '../../engine/scheduler/work-orders.ts';
+import { FOUNDATION_BOUNDS } from '../../engine/state/foundation-seams.ts';
+import type { FarmState } from '../../engine/state/types.ts';
+import {
+  CONTRACTOR_SPEC_CANCELLATION_PCT,
+  contractorSpecPenaltyCents,
+} from '../../engine/task-assignments.ts';
 import {
   asRecord,
   numberArg,
   type OrderedToolDefinition,
   stringArg,
+  stringArgAny,
 } from '../registry-types.ts';
+import { auctionToolEntries } from './machinery-auction.ts';
+import { configureMachineToolEntry } from './machinery-configure.ts';
+import { calibrateToolEntry, refuelToolEntry } from './machinery-logistics.ts';
+import { repairToolEntries } from './machinery-repair.ts';
 
 const PROVISIONAL_EQUIPMENT_LOAN_RATE_BPS = 800;
 const PROVISIONAL_EQUIPMENT_LOAN_TERM_DAYS = 365;
+
+/**
+ * Parses factory option ids shared by the buy/lease path (Chunk D 01).
+ * Options move price and stamped weight; unknown ids fail closed.
+ */
+function parseAcquisitionOptions(
+  input: Record<string, unknown>,
+):
+  | { readonly ok: true; readonly ids: readonly string[] }
+  | { readonly ok: false; readonly code: string; readonly data: unknown } {
+  const raw = input.options ?? input.optionIds ?? input.option_ids;
+  if (raw === undefined) return { ok: true, ids: [] };
+  if (
+    !Array.isArray(raw) ||
+    raw.length === 0 ||
+    raw.length > 8 ||
+    raw.some((entry) => typeof entry !== 'string' || entry.length === 0)
+  ) {
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      data: { field: 'options', reason: 'options must be 1..8 option ids' },
+    };
+  }
+  const ids = [...raw] as string[];
+  try {
+    resolveFactoryOptions(ids);
+  } catch {
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      data: { field: 'options', reason: 'unknown factory option' },
+    };
+  }
+  return { ok: true, ids };
+}
+
+/** Depth of the undelivered queue after an acquisition (Chunk D 02). */
+function deliveryQueuePosition(state: FarmState, leadTimeDays: number): number {
+  const pending = state.machinery.machines.filter(
+    (machine) =>
+      !machineDelivered(machine, state.clock.yearIndex, state.clock.day),
+  ).length;
+  return pending + (leadTimeDays > 0 ? 1 : 0);
+}
 
 export const machineryToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -42,6 +109,24 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             outOfService: machine.outOfService === true,
             hoursUntilService: machineHoursUntilService(machine),
             maintenanceScheduled: machine.maintenanceScheduled === true,
+            grounded: machineGrounded(machine),
+            delivered: machineDelivered(
+              machine,
+              state.clock.yearIndex,
+              state.clock.day,
+            ),
+            availableDay: machine.availableDay ?? null,
+            availableYearIndex: machine.availableYearIndex ?? null,
+            readyTick: machine.readyTick ?? null,
+            partsStatus: machine.partsStatus ?? null,
+            repairTimeDays: machine.repairTimeDays ?? null,
+            repairVendor: machine.repairVendor ?? null,
+            fuelTankL: machine.fuelTankL ?? null,
+            fuelCapacityL: machine.fuelCapacityL ?? null,
+            winterDiesel: machine.winterDiesel === true,
+            calibrationDays: machine.calibrationDays ?? {},
+            attachmentId: machine.attachmentId ?? null,
+            headerId: machine.headerId ?? null,
           })),
         },
       }),
@@ -55,7 +140,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'buy',
       phase: 'M/A/E',
       description:
-        'Buy catalog-listed equipment, optionally with term financing.',
+        'Buy catalog-listed equipment, optionally with term financing. New large/specialist kit carries the catalog lead time (used listings deliver immediately). Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit) add to the purchase price and stamp weight for Chunk A compaction; the queue position on the order record shows the delivery queue depth.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const equipmentId = stringArg(input, 'equipmentId');
@@ -72,7 +157,31 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             data: { equipmentId },
           };
         }
-        const costCents = equipment.purchase_price_cents;
+        // Used-market immediacy (09 §B9.1): used listings mint at ~52.5% of
+        // new with a pre-worn condition and arrive the same tick.
+        const used = input.used === true;
+        const usedPrice = equipment.used_price_cents;
+        if (used && (usedPrice === null || usedPrice === undefined)) {
+          return {
+            state,
+            code: 'USED_UNAVAILABLE',
+            data: { equipmentId },
+          };
+        }
+        // Factory options (Chunk D 01): unknown ids fail closed; the price
+        // folds into the purchase and the weight stamps the Chunk A seam.
+        const parsedOptions = parseAcquisitionOptions(input);
+        if (!parsedOptions.ok) {
+          return { state, code: parsedOptions.code, data: parsedOptions.data };
+        }
+        const optionsAdjust =
+          parsedOptions.ids.length > 0
+            ? factoryOptionsAdjustments(parsedOptions.ids)
+            : { weightKg: 0, priceCents: 0 };
+        const costCents =
+          (used ? (usedPrice as number) : equipment.purchase_price_cents) +
+          optionsAdjust.priceCents;
+        const leadTimeDays = used ? 0 : equipmentLeadTimeDays(equipment);
         const requestedMachineId = stringArg(input, 'machineId');
         let nextMachineNumber = state.machinery.machines.length + 1;
         while (
@@ -157,15 +266,37 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             data: { costCents, financed },
           };
         }
+        // Delivery date: ordering a class-9 in October means it arrives for
+        // next year, not October (09 §B9.1). Used kit is yard-immediate.
+        const availableOrdinal =
+          dayOrdinal(state.clock.yearIndex, state.clock.day) + leadTimeDays;
+        const availableYearIndex = Math.floor((availableOrdinal - 1) / 365);
+        const availableDay = ((availableOrdinal - 1) % 365) + 1;
         const machine = {
           machineId,
           equipmentId: equipment.id,
           purchaseCostCents: costCents,
-          condition: 100,
-          engineHours: 0,
-          lastServiceEngineHours: 0,
+          condition: used ? USED_MACHINE_CONDITION : 100,
+          engineHours: used ? 2000 : 0,
+          lastServiceEngineHours: used ? 2000 : 0,
           maintenanceScheduled: false,
           resaleValueCents: equipment.used_price_cents ?? 0,
+          ...(optionsAdjust.weightKg > 0
+            ? {
+                configure: {
+                  implementWeightKg: optionsAdjust.weightKg,
+                },
+              }
+            : {}),
+          ...(leadTimeDays > 0
+            ? {
+                leadTimeDays,
+                orderedYearIndex: state.clock.yearIndex,
+                orderedDay: state.clock.day,
+                availableYearIndex: availableYearIndex,
+                availableDay: availableDay,
+              }
+            : {}),
         };
         const posted = applyEffects(fundedState, [
           {
@@ -194,6 +325,16 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             ...machine,
             purchasePriceCents: costCents,
+            used,
+            leadTimeDays,
+            delivered: leadTimeDays === 0,
+            queuePosition: deliveryQueuePosition(state, leadTimeDays),
+            ...(parsedOptions.ids.length > 0
+              ? {
+                  optionsApplied: [...parsedOptions.ids],
+                  optionsPriceCents: optionsAdjust.priceCents,
+                }
+              : {}),
             ...(loanDue === null
               ? {}
               : { financing: { productId: 'equipment_loan', ...loanDue } }),
@@ -209,7 +350,8 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'machinery',
       action: 'sell',
       phase: 'M/A/E',
-      description: 'Sell a machine at its engine-calculated resale quote.',
+      description:
+        'Sell a machine at its engine-calculated resale quote, net of the 3% auction commission and flat transport cost.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const machineId = stringArg(input, 'machineId');
@@ -226,9 +368,13 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             data: { machineId },
           };
         }
-        const proceeds = Math.round(
+        const grossCents = Math.round(
           machine.resaleValueCents * (machine.condition / 100) * 0.75,
         );
+        // Auction economics (09 §B9.1): the yard-counted gross is optimistic;
+        // settlement nets the 3% commission and transport maths.
+        const settlement = auctionSettlement(grossCents);
+        const proceeds = settlement.netCents;
         const bookValue = Math.min(
           machine.purchaseCostCents ?? 0,
           Math.max(0, accountBalanceCents(state.ledger, 'equipment')),
@@ -293,175 +439,19 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             },
           },
           code: 'OK',
-          data: { machineId, proceedsCents: proceeds },
+          data: {
+            machineId,
+            proceedsCents: proceeds,
+            grossCents: settlement.grossCents,
+            commissionCents: settlement.commissionCents,
+            transportCents: settlement.transportCents,
+          },
         };
       },
     },
   },
-  {
-    order: 46,
-    tool: {
-      name: 'repair_machine',
-      domain: 'machinery',
-      action: 'repair',
-      phase: 'M/A/E',
-      description: 'Repair a machine at its engine-calculated cost.',
-      invoke: (state, args) => {
-        const input = asRecord(args);
-        const machineId = stringArg(input, 'machineId');
-        const index = state.machinery.machines.findIndex(
-          (item) => item.machineId === machineId,
-        );
-        if (index < 0) {
-          return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
-        }
-        const machine = state.machinery.machines[index];
-        if (machine === undefined) {
-          return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
-        }
-        const conditionGain = numberArg(input, 'conditionGain', 20);
-        if (!Number.isFinite(conditionGain) || conditionGain <= 0) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { field: 'conditionGain' },
-          };
-        }
-        const repairedCondition = Math.min(
-          100,
-          machine.condition + conditionGain,
-        );
-        const conditionGainApplied = repairedCondition - machine.condition;
-        if (conditionGainApplied === 0 && machine.outOfService !== true) {
-          return {
-            state,
-            code: 'MACHINE_AT_FULL_CONDITION',
-            data: { machineId },
-          };
-        }
-        const costCents = Math.max(
-          1,
-          Math.round((machine.resaleValueCents * conditionGainApplied) / 100),
-        );
-        if (costCents > state.finance.cashCents) {
-          return { state, code: 'INSUFFICIENT_CASH', data: { costCents } };
-        }
-        const repaired = {
-          ...repairMachine(machine, conditionGainApplied, costCents).machine,
-          outOfService: false,
-        };
-        const machines = [...state.machinery.machines];
-        machines[index] = repaired;
-        const posted = applyEffects(state, [
-          {
-            type: 'post',
-            memo: `Equipment repair ${machineId}`,
-            entries: [
-              {
-                accountId: 'repairs',
-                direction: 'debit',
-                amountCents: costCents,
-              },
-              {
-                accountId: 'cash',
-                direction: 'credit',
-                amountCents: costCents,
-              },
-            ],
-          },
-        ]);
-        return {
-          state: {
-            ...posted,
-            machinery: { machines },
-          },
-          code: 'OK',
-          data: repaired,
-        };
-      },
-    },
-  },
-  {
-    order: 46.5,
-    tool: {
-      name: 'repair_structure',
-      domain: 'machinery',
-      action: 'repair_structure',
-      phase: 'M/A/E',
-      description:
-        'Repair a farm structure (barn, shed, bin, fence, water system) toward full condition at resale-proportional cost.',
-      invoke: (state, args) => {
-        const input = asRecord(args);
-        const structureId =
-          stringArg(input, 'structureId') || stringArg(input, 'structure_id');
-        const index = state.structures.findIndex(
-          (item) => item.id === structureId,
-        );
-        if (index < 0) {
-          return { state, code: 'UNKNOWN_STRUCTURE', data: { structureId } };
-        }
-        const structure = state.structures[index];
-        if (structure === undefined) {
-          return { state, code: 'UNKNOWN_STRUCTURE', data: { structureId } };
-        }
-        const conditionGain = numberArg(input, 'conditionGain', 20);
-        if (!Number.isFinite(conditionGain) || conditionGain <= 0) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { field: 'conditionGain' },
-          };
-        }
-        const repairedCondition = Math.min(
-          100,
-          structure.condition + conditionGain,
-        );
-        const gainApplied = repairedCondition - structure.condition;
-        if (gainApplied <= 0) {
-          return {
-            state,
-            code: 'STRUCTURE_AT_FULL_CONDITION',
-            data: { structureId },
-          };
-        }
-        const costCents = Math.max(
-          1,
-          Math.round((structure.resaleValueCents * gainApplied) / 100),
-        );
-        if (costCents > state.finance.cashCents) {
-          return { state, code: 'INSUFFICIENT_CASH', data: { costCents } };
-        }
-        const structures = [...state.structures];
-        structures[index] = {
-          ...structure,
-          condition: repairedCondition,
-        };
-        const posted = applyEffects(state, [
-          {
-            type: 'post',
-            memo: `Structure repair ${structureId}`,
-            entries: [
-              {
-                accountId: 'repairs',
-                direction: 'debit',
-                amountCents: costCents,
-              },
-              {
-                accountId: 'cash',
-                direction: 'credit',
-                amountCents: costCents,
-              },
-            ],
-          },
-        ]);
-        return {
-          state: { ...posted, structures },
-          code: 'OK',
-          data: { structureId, condition: repairedCondition, costCents },
-        };
-      },
-    },
-  },
+  ...auctionToolEntries,
+  ...repairToolEntries,
   {
     order: 47,
     tool: {
@@ -505,6 +495,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       },
     },
   },
+  configureMachineToolEntry,
   {
     order: 68,
     tool: {
@@ -513,7 +504,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'lease',
       phase: 'M/A/E',
       description:
-        'Lease catalog equipment for 12 months: first month due now, machine injected immediately, 11 monthly payments scheduled.',
+        'Lease catalog equipment for 12 months: first month due now, 11 monthly payments scheduled. Large/specialist kit observes the catalog lead time before delivery. Factory options spread evenly across the 12 payments and stamp weight for Chunk A compaction.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const equipmentId = stringArg(input, 'equipmentId');
@@ -530,14 +521,27 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             data: { equipmentId },
           };
         }
-        const monthlyCents = equipment.lease_cents_per_month;
-        if (monthlyCents === null || monthlyCents === undefined) {
+        const baseMonthlyCents = equipment.lease_cents_per_month;
+        if (baseMonthlyCents === null || baseMonthlyCents === undefined) {
           return {
             state,
             code: 'LEASE_UNAVAILABLE',
             data: { equipmentId, reason: 'no lease price published' },
           };
         }
+        const parsedOptions = parseAcquisitionOptions(input);
+        if (!parsedOptions.ok) {
+          return { state, code: parsedOptions.code, data: parsedOptions.data };
+        }
+        const optionsAdjust =
+          parsedOptions.ids.length > 0
+            ? factoryOptionsAdjustments(parsedOptions.ids)
+            : { weightKg: 0, priceCents: 0 };
+        const monthlyCents =
+          baseMonthlyCents +
+          (optionsAdjust.priceCents > 0
+            ? Math.ceil(optionsAdjust.priceCents / 12)
+            : 0);
         const requestedMachineId = stringArg(input, 'machineId');
         let nextMachineNumber = state.machinery.machines.length + 1;
         while (
@@ -602,6 +606,9 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         }
         const expiryYearIndex = dueYearIndex;
         const expiryDay = dueDay;
+        const leadTimeDays = equipmentLeadTimeDays(equipment);
+        const availableOrdinal =
+          dayOrdinal(state.clock.yearIndex, state.clock.day) + leadTimeDays;
         const machine = {
           machineId,
           equipmentId: equipment.id,
@@ -611,6 +618,22 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           lastServiceEngineHours: 0,
           maintenanceScheduled: false,
           resaleValueCents: 0,
+          ...(optionsAdjust.weightKg > 0
+            ? {
+                configure: {
+                  implementWeightKg: optionsAdjust.weightKg,
+                },
+              }
+            : {}),
+          ...(leadTimeDays > 0
+            ? {
+                leadTimeDays,
+                orderedYearIndex: state.clock.yearIndex,
+                orderedDay: state.clock.day,
+                availableYearIndex: Math.floor((availableOrdinal - 1) / 365),
+                availableDay: ((availableOrdinal - 1) % 365) + 1,
+              }
+            : {}),
         };
         return {
           state: {
@@ -624,6 +647,15 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             leased: true,
             monthlyCents,
             termMonths: 12,
+            leadTimeDays,
+            delivered: leadTimeDays === 0,
+            queuePosition: deliveryQueuePosition(state, leadTimeDays),
+            ...(parsedOptions.ids.length > 0
+              ? {
+                  optionsApplied: [...parsedOptions.ids],
+                  optionsPriceCents: optionsAdjust.priceCents,
+                }
+              : {}),
             leaseExpiryYearIndex: expiryYearIndex,
             leaseExpiryDay: expiryDay,
           },
@@ -631,30 +663,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       },
     },
   },
-  {
-    order: 69,
-    tool: {
-      name: 'calibrate_equipment',
-      domain: 'machinery',
-      action: 'calibrate',
-      phase: 'M/A/E',
-      description: 'Calibrate equipment.',
-      invoke: (state, args) => {
-        const input = asRecord(args);
-        const machineId = stringArg(input, 'machineId');
-        const machines = state.machinery.machines.map((machine) =>
-          machine.machineId === machineId
-            ? { ...machine, condition: Math.min(100, machine.condition + 1) }
-            : machine,
-        );
-        return {
-          state: { ...state, machinery: { machines } },
-          code: 'OK',
-          data: { machineId },
-        };
-      },
-    },
-  },
+  calibrateToolEntry,
   {
     order: 72,
     tool: {
@@ -663,7 +672,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'hire_contractor',
       phase: 'M/A/E',
       description:
-        'Book regional contractor capacity (combine_harvest/spraying/hauling/tiling/baling/trucking) for a field; capacity-checked via the contractor market, work recorded as a completed contractor order with real field effect for harvest/spray.',
+        'Book regional contractor capacity (combine_harvest/spraying/hauling/tiling/baling/trucking) for a field; capacity-checked via the contractor market, work recorded as a completed contractor order with real field effect for harvest/spray. Pass startDay (or bookOnly) to lock a future window with written spec terms (boundary, grade, dates, rate) under the documented 25% cancellation term instead of immediate use.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const service =
@@ -744,6 +753,176 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         }
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        // Spec'd future booking: locks a window with written terms instead of
+        // burning capacity now. The booking holds no cash; cancelling it (or
+        // leaving it unused) collects the documented 25% penalty via
+        // cancel_contractor_booking.
+        const bookOnly = input.bookOnly === true || input.book_only === true;
+        const startDayRaw = input.startDay ?? input.start_day;
+        if (bookOnly || startDayRaw !== undefined) {
+          const boundaryId = stringArgAny(input, 'boundaryId', 'boundary_id');
+          if (boundaryId.length > 64) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { field: 'boundaryId', reason: 'max 64 chars' },
+            };
+          }
+          const grade = stringArg(input, 'grade');
+          if (grade.length > 64) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { field: 'grade', reason: 'max 64 chars' },
+            };
+          }
+          const startDay =
+            startDayRaw === undefined ? state.clock.day : startDayRaw;
+          if (
+            typeof startDay !== 'number' ||
+            !Number.isSafeInteger(startDay) ||
+            startDay < 1 ||
+            startDay > 365
+          ) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { field: 'startDay', reason: 'day must be 1..365' },
+            };
+          }
+          const endDayRaw = input.endDay ?? input.end_day;
+          const endDay =
+            endDayRaw === undefined ? Math.min(365, startDay + 7) : endDayRaw;
+          if (
+            typeof endDay !== 'number' ||
+            !Number.isSafeInteger(endDay) ||
+            endDay < startDay ||
+            endDay > 365
+          ) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                field: 'endDay',
+                reason: 'end day must be within startDay..365',
+              },
+            };
+          }
+          const cancellationRaw =
+            input.cancellationPct ?? input.cancellation_pct;
+          if (
+            cancellationRaw !== undefined &&
+            cancellationRaw !== CONTRACTOR_SPEC_CANCELLATION_PCT
+          ) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                field: 'cancellationPct',
+                reason: 'the published cancellation term is 25%',
+                documentedCancellationPct: CONTRACTOR_SPEC_CANCELLATION_PCT,
+              },
+            };
+          }
+          const existingBookings = state.scheduled.filter(
+            (item) => item.kind === 'contractor_booking',
+          );
+          if (existingBookings.length >= FOUNDATION_BOUNDS.maxContractorTerms) {
+            return {
+              state,
+              code: 'BOOKING_LIMIT_EXCEEDED',
+              data: { max: FOUNDATION_BOUNDS.maxContractorTerms },
+            };
+          }
+          const startWeek = Math.floor((startDay - 1) / 7);
+          const crewDays = Math.max(1, Math.ceil(acres / 10));
+          const future = bookContractor({
+            seed,
+            service: service as never,
+            weekIndex: startWeek,
+            crewDays,
+          });
+          if (!future.ok) {
+            return {
+              state,
+              code: 'CONTRACTOR_UNAVAILABLE',
+              data: {
+                service,
+                weekIndex: startWeek,
+                nextAvailableWeek: future.nextAvailableWeek ?? null,
+              },
+            };
+          }
+          const quotedRatePerAcre = Math.ceil(future.booking.rateCents / 10);
+          const rateRaw = input.rateCentsPerAcre ?? input.rate;
+          const ratePerAcre =
+            rateRaw === undefined ? quotedRatePerAcre : rateRaw;
+          if (
+            typeof ratePerAcre !== 'number' ||
+            !Number.isSafeInteger(ratePerAcre) ||
+            ratePerAcre < quotedRatePerAcre
+          ) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                field: 'rateCentsPerAcre',
+                reason: 'offered rate must cover the quoted market rate',
+                quotedRatePerAcre,
+              },
+            };
+          }
+          const lockedCostCents = ratePerAcre * acres;
+          const dueYearIndex =
+            startDay < state.clock.day
+              ? state.clock.yearIndex + 1
+              : state.clock.yearIndex;
+          const bookingId = `CONTRACTOR-${service}-${startDay}-${existingBookings.length + 1}`;
+          const startQuote = contractorWeekQuote(
+            seed,
+            service as never,
+            startWeek,
+          );
+          const bookingItem = {
+            id: bookingId,
+            dueDay: startDay,
+            dueYearIndex,
+            kind: 'contractor_booking',
+            amountCents: lockedCostCents,
+            productId: service,
+            quantity: crewDays,
+            unit: 'crew-days',
+            supplierId: fieldId,
+          };
+          return {
+            state: {
+              ...state,
+              scheduled: [...state.scheduled, bookingItem],
+            },
+            code: 'OK',
+            data: {
+              booked: true,
+              bookingId,
+              service,
+              fieldId,
+              acres,
+              ...(boundaryId.length === 0 ? {} : { boundaryId }),
+              ...(grade.length === 0 ? {} : { grade }),
+              startDay,
+              endDay,
+              dueYearIndex,
+              crewDays,
+              quotedRatePerAcre,
+              ratePerAcre,
+              lockedCostCents,
+              weekIndex: startWeek,
+              remainingCapacityPct: startQuote.remainingCapacityPct,
+              cancellationPct: CONTRACTOR_SPEC_CANCELLATION_PCT,
+              cancellationPenaltyCents:
+                contractorSpecPenaltyCents(lockedCostCents),
+            },
+          };
+        }
         const weekIndex = Math.floor((state.clock.day - 1) / 7);
         const crewDays = Math.max(1, Math.ceil(acres / 10));
         const booking = bookContractor({
@@ -894,71 +1073,75 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
-    order: 73,
+    order: 72.5,
     tool: {
-      name: 'refuel',
+      name: 'cancel_contractor_booking',
       domain: 'machinery',
-      action: 'refuel',
+      action: 'cancel_booking',
       phase: 'M/A/E',
-      description: 'Refuel a machine.',
+      description:
+        'Cancel a locked contractor booking; collects the documented 25% cancellation penalty on the locked cost.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const machineId = stringArg(input, 'machineId');
-        const litres = numberArg(input, 'litres', 0);
-        if (!Number.isSafeInteger(litres) || litres <= 0) {
-          return { state, code: 'VALIDATION_ERROR', data: { litres } };
-        }
-        const machine = state.machinery.machines.find(
-          (candidate) => candidate.machineId === machineId,
+        const bookingId = stringArgAny(input, 'bookingId', 'booking_id', 'id');
+        const index = state.scheduled.findIndex(
+          (item) => item.id === bookingId && item.kind === 'contractor_booking',
         );
-        if (machine === undefined) {
-          return { state, code: 'UNKNOWN_ID', data: { machineId } };
+        if (index < 0) {
+          return { state, code: 'UNKNOWN_BOOKING', data: { bookingId } };
         }
-        const priceCentsPerLitre = 120;
-        const costCents = litres * priceCentsPerLitre;
-        if (state.finance.cashCents < costCents) {
+        const item = state.scheduled[index];
+        if (item === undefined) {
+          return { state, code: 'UNKNOWN_BOOKING', data: { bookingId } };
+        }
+        const lockedCostCents = item.amountCents ?? 0;
+        const penaltyCents = contractorSpecPenaltyCents(lockedCostCents);
+        if (penaltyCents > state.finance.cashCents) {
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: {
-              requiredCents: costCents,
-              cashCents: state.finance.cashCents,
-            },
+            data: { requiredCents: penaltyCents },
           };
         }
-        const lotId = `FUEL-${machineId}-${state.clock.yearIndex}-${state.clock.day}-${state.clock.phase}`;
-        const inventory = [
-          ...state.inventory,
-          {
-            id: lotId,
-            productId: 'diesel',
-            quantity: litres,
-            unit: 'L',
-            valueCents: costCents,
-          },
-        ];
-        const ledger = post(state.ledger, state.clock, `Refuel ${machineId}`, [
-          {
-            accountId: 'fuel_expense',
-            direction: 'debit',
-            amountCents: costCents,
-          },
-          { accountId: 'cash', direction: 'credit', amountCents: costCents },
-        ]);
+        const ledger = post(
+          state.ledger,
+          state.clock,
+          `Contractor cancellation ${bookingId}`,
+          [
+            {
+              accountId: 'contractor_expense',
+              direction: 'debit',
+              amountCents: penaltyCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: penaltyCents,
+            },
+          ],
+        );
         return {
           state: {
             ...state,
-            inventory,
             finance: {
               ...state.finance,
-              cashCents: state.finance.cashCents - costCents,
+              cashCents: state.finance.cashCents - penaltyCents,
             },
             ledger,
+            scheduled: state.scheduled.filter((_, i) => i !== index),
           },
           code: 'OK',
-          data: { machineId, litres, costCents },
+          data: {
+            bookingId,
+            service: item.productId ?? null,
+            fieldId: item.supplierId ?? null,
+            lockedCostCents,
+            penaltyCents,
+            cancellationPct: CONTRACTOR_SPEC_CANCELLATION_PCT,
+          },
         };
       },
     },
   },
+  refuelToolEntry,
 ];

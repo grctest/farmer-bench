@@ -13,6 +13,11 @@ import {
   supplementMinerals,
 } from '../engine/livestock-nutrition.ts';
 import {
+  cullPriceCurve,
+  lambingComplicationRate,
+  orphanBudget,
+} from '../engine/livestock-ration.ts';
+import {
   depopulationPlan,
   orderStandstill,
   standstillStatus,
@@ -313,6 +318,26 @@ export function manageLivestockFollowups(
         data: { herdId, inventoryLotId: lotId, productId: 'mineral-mix' },
       };
     }
+    // Copper toxicity: cattle mineral fed to sheep kills. Sheep need a
+    // copper-free mineral SKU (catalog seam request); the attempt is
+    // refused and the deficiency stays on the books.
+    if (herd.speciesId === 'sheep') {
+      const livestock = [...state.livestock];
+      livestock[index] = {
+        ...herd,
+        healthPct: Math.max(0, (herd.healthPct ?? 100) - 4),
+      };
+      return {
+        state: { ...state, livestock },
+        code: 'COPPER_TOXICITY',
+        data: {
+          herdId,
+          speciesId: herd.speciesId,
+          reason:
+            'cattle mineral fed to sheep: copper toxicity; use a copper-free sheep mineral',
+        },
+      };
+    }
     if (
       !Number.isFinite(quantityKg) ||
       quantityKg <= 0 ||
@@ -419,6 +444,231 @@ export function manageLivestockFollowups(
         litresUsed: result.litresUsed,
         reason: result.reason,
         colostrum: colostrumStatus(result.herd, state.clock),
+      },
+    };
+  }
+
+  if (action === 'shelter') {
+    // Thermal micro-environment: windbreak/shelter/barn state for cold-wet
+    // newborn risk. Open is free; every step up the ladder is priced once.
+    const kind = stringArg(input, 'shelterKind') || stringArg(input, 'kind');
+    if (
+      kind !== 'open' &&
+      kind !== 'windbreak' &&
+      kind !== 'shelter' &&
+      kind !== 'barn'
+    ) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          shelterKind: kind,
+          allowed: ['open', 'windbreak', 'shelter', 'barn'],
+        },
+      };
+    }
+    const fees: Record<string, number> = {
+      open: 0,
+      windbreak: 8000,
+      shelter: 22000,
+      barn: 60000,
+    };
+    const feeCents = herd.shelterKind === kind ? 0 : (fees[kind] ?? 0);
+    if (feeCents > 0 && state.finance.cashCents < feeCents) {
+      return {
+        state,
+        code: 'INSUFFICIENT_FUNDS',
+        data: { requiredCents: feeCents },
+      };
+    }
+    const ledger =
+      feeCents > 0
+        ? post(state.ledger, state.clock, `Shelter: ${herd.id}`, [
+            { accountId: 'repairs', direction: 'debit', amountCents: feeCents },
+            { accountId: 'cash', direction: 'credit', amountCents: feeCents },
+          ])
+        : state.ledger;
+    const livestock = [...state.livestock];
+    livestock[index] = {
+      ...herd,
+      shelterKind: kind as 'open' | 'windbreak' | 'shelter' | 'barn',
+    };
+    return {
+      state: {
+        ...state,
+        ledger,
+        finance:
+          feeCents > 0
+            ? {
+                ...state.finance,
+                cashCents: accountBalanceCents(ledger, 'cash'),
+              }
+            : state.finance,
+        livestock,
+      },
+      code: 'OK',
+      data: { herdId, shelterKind: kind, feeCents },
+    };
+  }
+
+  if (action === 'lambing_prep') {
+    // Lambing-kit inputs: lambing pens + iodine stocked before the drop.
+    // A ready kit moves complication odds; the prep fee is the premium.
+    const pensReady = input.pensReady !== false && input.pens !== false;
+    const iodineStocked =
+      input.iodineStocked !== false && input.iodine !== false;
+    const kitReady = pensReady && iodineStocked;
+    const feeCents = kitReady ? 6000 : 0;
+    if (feeCents > 0 && state.finance.cashCents < feeCents) {
+      return {
+        state,
+        code: 'INSUFFICIENT_FUNDS',
+        data: { requiredCents: feeCents },
+      };
+    }
+    const ledger =
+      feeCents > 0
+        ? post(state.ledger, state.clock, `Lambing kit: ${herd.id}`, [
+            {
+              accountId: 'veterinary',
+              direction: 'debit',
+              amountCents: feeCents,
+            },
+            { accountId: 'cash', direction: 'credit', amountCents: feeCents },
+          ])
+        : state.ledger;
+    const complications = lambingComplicationRate({
+      kitReady,
+      litterSize: numberArg(input, 'litterSize', 1.8),
+    });
+    const livestock = [...state.livestock];
+    livestock[index] = { ...herd, lambingKitReady: kitReady };
+    return {
+      state: {
+        ...state,
+        ledger,
+        finance:
+          feeCents > 0
+            ? {
+                ...state.finance,
+                cashCents: accountBalanceCents(ledger, 'cash'),
+              }
+            : state.finance,
+        livestock,
+      },
+      code: kitReady ? 'OK' : 'LAMBING_KIT_SHORT',
+      data: {
+        herdId,
+        pensReady,
+        iodineStocked,
+        kitReady,
+        feeCents,
+        complicationRate: complications.complicationRate,
+        note: complications.note,
+      },
+    };
+  }
+
+  if (action === 'orphan_decision') {
+    // Orphan economics: graft vs rear vs cull budgets per head, settled now.
+    const count = numberArg(input, 'count', numberArg(input, 'head', 0));
+    if (!Number.isSafeInteger(count) || count <= 0 || count > herd.head) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { count, headCount: herd.head },
+      };
+    }
+    const budget = orphanBudget(stringArg(input, 'option'), count);
+    if (budget.totalCents > 0 && state.finance.cashCents < budget.totalCents) {
+      return {
+        state,
+        code: 'INSUFFICIENT_FUNDS',
+        data: { requiredCents: budget.totalCents },
+      };
+    }
+    const ledger =
+      budget.totalCents > 0
+        ? post(
+            state.ledger,
+            state.clock,
+            `Orphan ${budget.option}: ${herd.id}`,
+            [
+              {
+                accountId: 'feed',
+                direction: 'debit',
+                amountCents: budget.totalCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: budget.totalCents,
+              },
+            ],
+          )
+        : state.ledger;
+    const survivors = Math.round(count * budget.survivalShare);
+    const livestock = [...state.livestock];
+    livestock[index] =
+      budget.option === 'cull'
+        ? { ...herd, head: herd.head - count }
+        : { ...herd, head: herd.head - count + survivors };
+    return {
+      state: {
+        ...state,
+        ledger,
+        finance:
+          budget.totalCents > 0
+            ? {
+                ...state.finance,
+                cashCents: accountBalanceCents(ledger, 'cash'),
+              }
+            : state.finance,
+        livestock,
+      },
+      code: 'OK',
+      data: {
+        herdId,
+        option: budget.option,
+        count,
+        survivors,
+        costCents: budget.totalCents,
+        note: budget.note,
+      },
+    };
+  }
+
+  if (action === 'cull_advice') {
+    // Cull timing as an economics decision: price the class now vs late.
+    const basePrice = numberArg(input, 'basePriceCentsPerHead', -1);
+    if (!Number.isSafeInteger(basePrice) || basePrice < 0) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { basePriceCentsPerHead: basePrice },
+      };
+    }
+    const now = cullPriceCurve({
+      cullClass: stringArg(input, 'cullClass'),
+      basePriceCentsPerHead: basePrice,
+    });
+    const late = cullPriceCurve({
+      cullClass: stringArg(input, 'cullClass'),
+      basePriceCentsPerHead: basePrice,
+      monthsLate: numberArg(input, 'monthsLate', 3),
+    });
+    return {
+      state,
+      code: 'OK',
+      data: {
+        herdId,
+        cullClass: now.cullClass,
+        priceNowCentsPerHead: now.priceCentsPerHead,
+        priceLateCentsPerHead: late.priceCentsPerHead,
+        advice:
+          late.priceCentsPerHead < now.priceCentsPerHead
+            ? 'cull on time: holding past the signal slides the price'
+            : 'prime stock: timing is flexible',
       },
     };
   }

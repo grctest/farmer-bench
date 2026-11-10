@@ -1,19 +1,53 @@
 /** Defines agent tools for creating, inspecting, and resuming scheduled work. */
+import {
+  type CalibrationKind,
+  calibrationOverdue,
+} from '../../engine/calibration.ts';
+import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import { dayOrdinal } from '../../engine/machinery.ts';
 import { autoResumeAllowed } from '../../engine/operational-rule-helpers.ts';
-import { DEFAULT_CAPACITY_RESOURCES } from '../../engine/scheduler/capacity.ts';
+import { planOperation } from '../../engine/physics.ts';
+import {
+  availableCrewHours,
+  DEFAULT_CAPACITY_RESOURCES,
+  overheadReserveHoursForState,
+  phaseCapacity,
+  resolveOverheadReserveHours,
+  schedulableCrewSlots,
+} from '../../engine/scheduler/capacity.ts';
 import {
   reorderWorkOrder,
   sortPausedOrdersForResume,
 } from '../../engine/scheduler/carry-over.ts';
 import {
+  activateWorkOrder,
+  advanceWorkOrder,
   cancelWorkOrder,
+  completeWorkOrder,
+  createWorkOrder,
   pauseWorkOrder,
+  reserveWorkOrder,
 } from '../../engine/scheduler/work-orders.ts';
+import {
+  VERIFY_CHECK_KINDS,
+  type VerifyCheckKind,
+} from '../../engine/state/foundation-seams.ts';
+import {
+  appendInstructionAudit,
+  nextAuditId,
+  scoreWorkInstruction,
+} from '../../engine/task-assignments.ts';
+import {
+  calibrationKindForCheck,
+  checkKindForOperation,
+  evaluateVerificationCheck,
+} from '../../engine/verification.ts';
 import {
   asRecord,
   numberArg,
   type OrderedToolDefinition,
   stringArg,
+  stringArgAny,
 } from '../registry-types.ts';
 import {
   activateOperationWorkOrder,
@@ -29,12 +63,45 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'scheduler',
       action: 'capacity',
       phase: '*',
-      description: 'Return the current phase capacity snapshot.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: { phase: state.clock.phase, workOrders: state.workOrders.length },
-      }),
+      description:
+        'Return the current phase capacity snapshot with the overhead reserve held back, queue depth and schedulable crew.',
+      invoke: (state, _args, context) => {
+        const resources =
+          context?.capacityResources ?? DEFAULT_CAPACITY_RESOURCES;
+        const capacity = phaseCapacity(state.clock, resources);
+        const reserve = resolveOverheadReserveHours(state, resources);
+        const employed = (state.labour?.workers ?? []).filter(
+          (worker) => worker.employed,
+        ).length;
+        const effectiveCrew = Math.max(resources.crew, 1 + employed);
+        const queued = state.workOrders.filter(
+          (order) => order.status === 'queued',
+        ).length;
+        const pausedWeather = state.workOrders.filter(
+          (order) => order.status === 'paused_weather',
+        ).length;
+        const active = state.workOrders.filter(
+          (order) => order.status === 'active',
+        ).length;
+        return {
+          state,
+          code: 'OK',
+          data: {
+            phase: state.clock.phase,
+            windowHours: capacity.windowHours,
+            crewHours: capacity.crewHours,
+            overheadReserveHours: reserve,
+            overheadReserveHoursPerDay: overheadReserveHoursForState(state),
+            availableCrewHours: availableCrewHours(capacity, reserve),
+            effectiveCrew,
+            schedulableCrew: schedulableCrewSlots(effectiveCrew, reserve),
+            workOrders: state.workOrders.length,
+            queued,
+            pausedWeather,
+            active,
+          },
+        };
+      },
     },
   },
   {
@@ -174,6 +241,398 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             resumeOrder: sortPausedOrdersForResume(workOrders).map(
               (entry) => entry.id,
             ),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 16,
+    tool: {
+      name: 'verify_field',
+      domain: 'scheduler',
+      action: 'verify',
+      phase: 'M/A/E',
+      description:
+        'Run a behind-the-machine check (dig_check, stand_count, coverage_check, spray_card, loss_check, bin_probe, feed_audit, calibration_check) against a prior order on the same field. Consumes machine condition and the original machine settings; a precise setup passes, a vague one is caught with rework hours. Findings carry priced downstream effects: reseeds, drift records, ration corrections, spoilage response and uniformity fixes. Feed audits read rationComponentsFed/Expected; bin probes read grainMoisturePct.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const priorId = stringArgAny(
+          input,
+          'workOrderId',
+          'work_order_id',
+          'id',
+          'orderId',
+        );
+        const prior = state.workOrders.find((order) => order.id === priorId);
+        if (prior === undefined) {
+          return { state, code: 'UNKNOWN_WORK_ORDER', data: { id: priorId } };
+        }
+        const rawCheck = stringArgAny(
+          input,
+          'checkKind',
+          'check_kind',
+          'check',
+        );
+        const checkKind =
+          rawCheck.length === 0
+            ? checkKindForOperation(prior.operation)
+            : (VERIFY_CHECK_KINDS as readonly string[]).includes(rawCheck)
+              ? (rawCheck as VerifyCheckKind)
+              : null;
+        if (checkKind === null) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              checkKind: rawCheck,
+              validCheckKinds: [...VERIFY_CHECK_KINDS],
+            },
+          };
+        }
+        const machineId = stringArgAny(input, 'machineId', 'machine_id');
+        const machine = state.machinery.machines.find(
+          (candidate) => candidate.machineId === machineId,
+        );
+        if (machine === undefined) {
+          return { state, code: 'UNKNOWN_ID', data: { machineId } };
+        }
+        if (machine.condition <= 0 || machine.outOfService === true) {
+          return { state, code: 'MACHINE_OUT_OF_SERVICE', data: { machineId } };
+        }
+        const operatorId = stringArgAny(
+          input,
+          'operatorId',
+          'operator',
+          'operator_id',
+        );
+        const worker =
+          operatorId === 'W-owner'
+            ? undefined
+            : (state.labour?.workers ?? []).find(
+                (candidate) =>
+                  candidate.id === operatorId && candidate.employed,
+              );
+        if (
+          operatorId.length === 0 ||
+          (operatorId !== 'W-owner' && worker === undefined)
+        ) {
+          return { state, code: 'NO_OPERATOR', data: { operatorId } };
+        }
+        if (worker !== undefined && worker.fatigue >= 90) {
+          return {
+            state,
+            code: 'OPERATOR_EXHAUSTED',
+            data: { operatorId, fatigue: worker.fatigue },
+          };
+        }
+        // Behind-the-machine checks consume the calibration debit, not a
+        // parallel engine: an overdue planter/sprayer/combine routine behind
+        // the matching check is itself a first-pass finding. Machines that
+        // never entered the calibration regime (no stamped debit, same gate
+        // as the machinery tick) are judged on settings alone. Standalone
+        // audits (feed_audit, calibration_check) carry no calibration debit.
+        const calibrationKind: CalibrationKind | null =
+          calibrationKindForCheck(checkKind);
+        // Standalone audits read agent-measured context: the ration counted
+        // at the bunk (feed_audit) and the metered grain moisture (bin_probe).
+        const rationFed = numberArg(
+          input,
+          'rationComponentsFed',
+          numberArg(input, 'ration_components_fed', Number.NaN),
+        );
+        const rationExpected = numberArg(
+          input,
+          'rationComponentsExpected',
+          numberArg(input, 'ration_components_expected', Number.NaN),
+        );
+        const grainMoisture = numberArg(
+          input,
+          'grainMoisturePct',
+          numberArg(input, 'grain_moisture_pct', Number.NaN),
+        );
+        const outcome = evaluateVerificationCheck({
+          checkKind,
+          machineCondition: machine.condition,
+          effectData: prior.effectData,
+          workerSkill: worker?.skill ?? 1.5,
+          calibrationOverdue:
+            calibrationKind === null || machine.calibrationDays === undefined
+              ? undefined
+              : calibrationOverdue(
+                  calibrationKind,
+                  machine.calibrationDays[calibrationKind],
+                  dayOrdinal(state.clock.yearIndex, state.clock.day),
+                ),
+          auditReadings: {
+            ...(Number.isFinite(rationFed)
+              ? { rationComponentsFed: rationFed }
+              : {}),
+            ...(Number.isFinite(rationExpected)
+              ? { rationComponentsExpected: rationExpected }
+              : {}),
+            ...(Number.isFinite(grainMoisture)
+              ? { grainMoisturePct: grainMoisture }
+              : {}),
+          },
+        });
+        const field = state.fields.find(
+          (candidate) => candidate.id === prior.fieldId,
+        );
+        if (field === undefined) {
+          return {
+            state,
+            code: 'UNKNOWN_FIELD',
+            data: { fieldId: prior.fieldId },
+          };
+        }
+        const plan = planOperation(
+          { acres: prior.acres, widthM: field.widthM, lengthM: field.lengthM },
+          { implementWidthM: 6, speedKmh: 6, baseEfficiency: 0.8 },
+        );
+        const verifyId = `WO-${String(state.workOrders.length + 1).padStart(3, '0')}-V`;
+        const hoursNeeded =
+          Math.ceil(prior.acres / Math.max(0.01, plan.areaRateAcH)) + 1;
+        let verify = createWorkOrder({
+          id: verifyId,
+          operation: 'verify_field',
+          fieldId: prior.fieldId,
+          acres: prior.acres,
+          plan,
+          createdTick: state.clock.ticks,
+          effectData: { kind: 'verify_field', checkKind },
+        });
+        verify = completeWorkOrder(
+          advanceWorkOrder(
+            activateWorkOrder(
+              reserveWorkOrder(verify, machineId, operatorId),
+              state.clock.ticks,
+            ),
+            hoursNeeded,
+            state.clock.ticks,
+          ),
+        );
+        const rawInstruction =
+          typeof input.instructionText === 'string'
+            ? input.instructionText.trim()
+            : '';
+        let next = state;
+        let auditId: string | undefined;
+        if (rawInstruction.length > 0) {
+          auditId = nextAuditId(next);
+          verify = {
+            ...verify,
+            instructionText: rawInstruction.slice(0, 500),
+            instructionAuditId: auditId,
+          };
+          next = appendInstructionAudit(next, {
+            id: auditId,
+            instructionText: rawInstruction.slice(0, 500),
+            workOrderId: verifyId,
+            issuedYearIndex: next.clock.yearIndex,
+            issuedDay: next.clock.day,
+            vagueFlag: scoreWorkInstruction(rawInstruction).quality === 'vague',
+          });
+        }
+        if (worker !== undefined) {
+          // Every finding prices rework: the checker earns the half-hour
+          // plus the rework hours the issue demands.
+          const verifyPay = Math.round(
+            (0.5 +
+              (outcome.finding === 'ISSUE_FOUND' ? outcome.reworkHours : 0)) *
+              worker.hourlyWageCents,
+          );
+          next = {
+            ...next,
+            labour: {
+              workers: (next.labour?.workers ?? []).map((candidate) =>
+                candidate.id === worker.id
+                  ? {
+                      ...candidate,
+                      fatigue: Math.min(100, candidate.fatigue + 2),
+                      payAccruedCents: candidate.payAccruedCents + verifyPay,
+                    }
+                  : candidate,
+              ),
+              wagesPayableCents: next.labour?.wagesPayableCents ?? 0,
+            },
+          };
+        }
+        // Priced downstream effects: no observation is dead. A stand-count
+        // finding proposes the reseed against the originating planting; a
+        // spray-card finding files the drift record; a feed-audit finding
+        // orders the ration correction; a bin-probe finding docks spoiled
+        // grain; a calibration finding books the uniformity fix.
+        let followUpOrderId: string | undefined;
+        let downstreamCode = 'VERIFY_PASS';
+        let extraCostCents = 0;
+        let spoilageDockedCents = 0;
+        if (outcome.finding === 'ISSUE_FOUND') {
+          downstreamCode = 'VERIFY_ISSUE';
+          if (checkKind === 'stand_count') {
+            downstreamCode = 'VERIFY_RESEED';
+            if (prior.effectData?.kind === 'plant_crop') {
+              followUpOrderId = `WO-${String(next.workOrders.length + 1).padStart(3, '0')}-R`;
+              const replant = createWorkOrder({
+                id: followUpOrderId,
+                operation: 'plant',
+                fieldId: prior.fieldId,
+                acres: prior.acres,
+                plan,
+                createdTick: next.clock.ticks,
+                effectData: {
+                  kind: 'plant_crop',
+                  cropId: prior.effectData.cropId,
+                  seedUnits: 0,
+                  seedUnit: 'unit',
+                  populationFactor: 1,
+                  replant: true,
+                },
+              });
+              next = {
+                ...next,
+                workOrders: [...next.workOrders, replant],
+              };
+            }
+          } else if (checkKind === 'spray_card') {
+            downstreamCode = 'SPRAY_DRIFT_RECORD';
+            const driftTarget =
+              next.neighbours?.find(
+                (neighbour) => neighbour.kind === 'beekeeper',
+              ) ??
+              next.neighbours?.find((neighbour) => neighbour.kind === 'town') ??
+              next.neighbours?.[0];
+            if (driftTarget !== undefined) {
+              next = {
+                ...next,
+                neighbours: (next.neighbours ?? []).map((neighbour) =>
+                  neighbour.id === driftTarget.id
+                    ? {
+                        ...neighbour,
+                        standing: Math.max(0, neighbour.standing - 5),
+                        complaints: neighbour.complaints + 1,
+                        lastInteractionYearIndex: next.clock.yearIndex,
+                        lastInteractionDay: next.clock.day,
+                      }
+                    : neighbour,
+                ),
+              };
+            }
+          } else if (checkKind === 'feed_audit') {
+            downstreamCode = 'FEED_RATION_CORRECTION';
+            extraCostCents = 1500;
+            const ledger = post(
+              next.ledger,
+              next.clock,
+              'Ration correction after feed audit',
+              [
+                {
+                  accountId: 'labor',
+                  direction: 'debit',
+                  amountCents: extraCostCents,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: extraCostCents,
+                },
+              ],
+            );
+            next = {
+              ...next,
+              ledger,
+              finance: {
+                ...next.finance,
+                cashCents: accountBalanceCents(ledger, 'cash'),
+              },
+            };
+          } else if (checkKind === 'bin_probe') {
+            downstreamCode = 'BIN_SPOILAGE_RESPONSE';
+            const cropId =
+              prior.effectData?.kind === 'harvest_crop'
+                ? prior.effectData.cropId
+                : undefined;
+            if (cropId !== undefined) {
+              let docked = 0;
+              const inventory = next.inventory.map((lot) => {
+                if (lot.productId !== cropId || lot.valueCents <= 0) return lot;
+                const cut = Math.max(1, Math.round(lot.valueCents * 0.05));
+                docked += cut;
+                return {
+                  ...lot,
+                  quantity: lot.quantity,
+                  valueCents: lot.valueCents - cut,
+                };
+              });
+              spoilageDockedCents = docked;
+              if (docked > 0) {
+                next = { ...next, inventory };
+              }
+            }
+          } else if (checkKind === 'calibration_check') {
+            downstreamCode = 'CALIBRATION_FIX';
+            extraCostCents = 5000;
+            const ledger = post(
+              next.ledger,
+              next.clock,
+              'Recalibration after calibration check',
+              [
+                {
+                  accountId: 'professional_fees',
+                  direction: 'debit',
+                  amountCents: extraCostCents,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: extraCostCents,
+                },
+              ],
+            );
+            next = {
+              ...next,
+              ledger,
+              finance: {
+                ...next.finance,
+                cashCents: accountBalanceCents(ledger, 'cash'),
+              },
+            };
+          }
+        }
+        next = {
+          ...next,
+          workOrders: [...next.workOrders, verify],
+          ...(outcome.finding === 'ISSUE_FOUND'
+            ? {
+                notices: [
+                  ...next.notices,
+                  {
+                    id: `NOTICE-VERIFY-${verifyId}`,
+                    day: next.clock.day,
+                    phase: next.clock.phase,
+                    code: downstreamCode,
+                    message: `${checkKind} on ${prior.fieldId} found ${outcome.reasons.join(', ')}`,
+                  },
+                ],
+              }
+            : {}),
+        };
+        return {
+          state: next,
+          code: 'OK',
+          data: {
+            orderId: verifyId,
+            priorOrderId: prior.id,
+            fieldId: prior.fieldId,
+            checkKind,
+            finding: outcome.finding,
+            reasons: outcome.reasons,
+            reworkHours: outcome.reworkHours,
+            downstreamCode,
+            extraCostCents,
+            spoilageDockedCents,
+            ...(auditId === undefined ? {} : { auditId }),
+            ...(followUpOrderId === undefined ? {} : { followUpOrderId }),
           },
         };
       },

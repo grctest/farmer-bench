@@ -1,4 +1,6 @@
 /** Livestock acquisition and product-sale handlers (split from registry-livestock for file-size limits). */
+
+import { buyerChannelGate } from '../engine/apiary-quality.ts';
 import {
   type CertificationDefinition,
   resolveCertificationSale,
@@ -238,6 +240,65 @@ export function sellLivestockProduct(
         );
   const welfareMultiplier =
     welfareScore === null ? 1 : welfarePremiumMultiplier(welfareScore);
+  // Honey buyer/channel capacity: suspended standing blocks the sale;
+  // every other band clears up to its channel cap. Residue violations
+  // are what suspend a seller.
+  let honeyGate:
+    | {
+        readonly allowed: boolean;
+        readonly code: string;
+        readonly saleableLb: number;
+        readonly priceMultiplier: number;
+        readonly note: string;
+      }
+    | undefined;
+  if (productId === 'honey_extracted') {
+    const bands = state.apiary.map(
+      (entry) => entry.buyerStanding?.band ?? 'reliable',
+    );
+    const worst =
+      bands.length === 0
+        ? ('reliable' as const)
+        : bands.includes('suspended')
+          ? ('suspended' as const)
+          : bands.includes('watch')
+            ? ('watch' as const)
+            : bands.includes('preferred') && !bands.includes('reliable')
+              ? ('preferred' as const)
+              : ('reliable' as const);
+    const channelCapacityLb =
+      worst === 'preferred' ? 2000 : worst === 'reliable' ? 500 : 100;
+    honeyGate = buyerChannelGate({
+      band: worst,
+      quantityLb: quantity,
+      channelCapacityLb,
+    });
+    if (!honeyGate.allowed) {
+      return {
+        state,
+        code: honeyGate.code,
+        data: {
+          productId,
+          quantity,
+          band: worst,
+          reason: honeyGate.note,
+        },
+      };
+    }
+    if (honeyGate.saleableLb < quantity) {
+      return {
+        state,
+        code: honeyGate.code,
+        data: {
+          productId,
+          quantity,
+          saleableLb: honeyGate.saleableLb,
+          band: worst,
+          reason: honeyGate.note,
+        },
+      };
+    }
+  }
   let milkPricing:
     | {
         readonly fatPct: number;
@@ -271,7 +332,8 @@ export function sellLivestockProduct(
     ((product.base_price.amount_cents * quantity) / unitsPerPriceUnit) *
       (1 + certificationPremiumPct / 100) *
       welfareMultiplier *
-      (milkPricing?.netMultiplier ?? 1),
+      (milkPricing?.netMultiplier ?? 1) *
+      (honeyGate?.priceMultiplier ?? 1),
   );
   if (!Number.isSafeInteger(revenueCents) || revenueCents <= 0) {
     return {

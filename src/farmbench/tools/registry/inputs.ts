@@ -4,6 +4,7 @@ import {
   varietyOrderAvailability,
 } from '../../catalog/varieties.ts';
 import { placeInputOrder } from '../../engine/input-market.ts';
+import type { SeedStorageCondition } from '../../engine/state/foundation-seams.ts';
 import { VARIETIES } from '../../engine/varieties.ts';
 import {
   asRecord,
@@ -122,6 +123,55 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
         }
         const deliveryDayValue =
           input.deliveryDay ?? input.delivery_day ?? input.deliverDay;
+        // Chunk A (02): named seed-lot options. Certified dealer seed is the
+        // default; savedSeed mints an uncertified bin-run lot at cleaning
+        // cost, and germTested stamps a current germination test on it.
+        const savedSeedRaw =
+          input.savedSeed ?? input.saved_seed ?? input.farmSaved;
+        const savedSeed =
+          savedSeedRaw === true ||
+          savedSeedRaw === 'true' ||
+          savedSeedRaw === 1;
+        const germTestedRaw = input.germTested ?? input.germ_tested;
+        const germTested =
+          germTestedRaw === true ||
+          germTestedRaw === 'true' ||
+          germTestedRaw === 1;
+        const traitRaw = input.traitLicensed ?? input.trait_licensed;
+        const traitLicensed =
+          traitRaw === undefined
+            ? undefined
+            : traitRaw === true || traitRaw === 'true' || traitRaw === 1;
+        const germinationRaw = input.germinationPct ?? input.germination_pct;
+        const storageRaw = input.storageCondition ?? input.storage_condition;
+        const harvestYearRaw = input.harvestYear ?? input.harvest_year;
+        const seedLotArgs = {
+          ...(savedSeed ? { savedSeed: true as const } : {}),
+          ...(typeof germinationRaw === 'number'
+            ? { germinationPct: germinationRaw }
+            : {}),
+          ...(typeof input.vigor === 'number' ? { vigor: input.vigor } : {}),
+          ...(typeof input.purity === 'number' ? { purity: input.purity } : {}),
+          ...(typeof storageRaw === 'string'
+            ? { storageCondition: storageRaw as SeedStorageCondition }
+            : {}),
+          ...(typeof harvestYearRaw === 'number'
+            ? { harvestYear: harvestYearRaw }
+            : {}),
+          ...(traitLicensed === undefined ? {} : { traitLicensed }),
+          ...(germTested ? { germTested: true as const } : {}),
+        };
+        const hasSeedLotArgs = Object.keys(seedLotArgs).length > 0;
+        if (hasSeedLotArgs && product.category !== 'seed') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              productId,
+              reason: 'seed-lot options apply only to seed products',
+            },
+          };
+        }
         const result = placeInputOrder(
           state,
           orderedProduct,
@@ -131,6 +181,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             ...(typeof deliveryDayValue === 'number'
               ? { deliveryDay: Math.trunc(deliveryDayValue) }
               : {}),
+            ...(hasSeedLotArgs ? seedLotArgs : {}),
           },
         );
         return varietyId.length === 0

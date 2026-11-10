@@ -203,3 +203,101 @@ export function isManureApplicationMethod(
     Object.hasOwn(NITROGEN_VOLATILIZATION_FRACTION, value)
   );
 }
+
+/** Minimum setbacks for manure spreading (m): stream/waterbody, well, house. */
+export const MANURE_SETBACK_M = {
+  waterM: 30,
+  wellM: 30,
+  houseM: 90,
+} as const;
+
+export interface ManureSetbackCheck {
+  readonly waterOk: boolean;
+  readonly wellOk: boolean;
+  readonly houseOk: boolean;
+  readonly breach: boolean;
+  readonly efficacyFactor: number;
+  readonly warnings: readonly string[];
+}
+
+/**
+ * Field-to-waterbody/well/house distance checks for apply_manure. Free will
+ * with fines: breaches stay committable but cut efficacy for runoff loss and
+ * record violations for the inspection lottery.
+ */
+export function manureSetbackCheck(input: {
+  readonly distanceToWaterM?: number;
+  readonly distanceToWellM?: number;
+  readonly distanceToHouseM?: number;
+}): ManureSetbackCheck {
+  for (const [label, value] of [
+    ['distanceToWaterM', input.distanceToWaterM],
+    ['distanceToWellM', input.distanceToWellM],
+    ['distanceToHouseM', input.distanceToHouseM],
+  ] as const) {
+    if (
+      value !== undefined &&
+      (!Number.isFinite(value) || (value as number) < 0)
+    ) {
+      throw new RangeError(`${label} must be finite and non-negative`);
+    }
+  }
+  const waterOk =
+    input.distanceToWaterM === undefined ||
+    input.distanceToWaterM >= MANURE_SETBACK_M.waterM;
+  const wellOk =
+    input.distanceToWellM === undefined ||
+    input.distanceToWellM >= MANURE_SETBACK_M.wellM;
+  const houseOk =
+    input.distanceToHouseM === undefined ||
+    input.distanceToHouseM >= MANURE_SETBACK_M.houseM;
+  const breach = !waterOk || !wellOk || !houseOk;
+  const warnings: string[] = [];
+  if (!waterOk) warnings.push('setback_breach:stream_waterbody');
+  if (!wellOk) warnings.push('setback_breach:well');
+  if (!houseOk) warnings.push('setback_breach:house');
+  return {
+    waterOk,
+    wellOk,
+    houseOk,
+    breach,
+    efficacyFactor: breach ? 0.5 : 1,
+    warnings,
+  };
+}
+
+export interface ManureIncorporationTiming {
+  readonly onTime: boolean;
+  readonly efficacyFactor: number;
+  readonly warnings: readonly string[];
+}
+
+/**
+ * Incorporation-timing requirement: anhydrous/urea N and surface manure lose
+ * N without timely incorporation. Surface broadcast past 4 days without
+ * incorporation counts as late.
+ */
+export function manureIncorporationTiming(input: {
+  readonly applicationMethod: ManureApplicationMethod;
+  readonly hoursToIncorporation?: number;
+}): ManureIncorporationTiming {
+  if (
+    input.hoursToIncorporation !== undefined &&
+    (!Number.isFinite(input.hoursToIncorporation) ||
+      input.hoursToIncorporation < 0)
+  ) {
+    throw new RangeError('hours to incorporation must be non-negative');
+  }
+  if (input.applicationMethod !== 'surface_broadcast') {
+    return { onTime: true, efficacyFactor: 1, warnings: [] };
+  }
+  const hours = input.hoursToIncorporation ?? 0;
+  if (hours <= 96) {
+    return { onTime: true, efficacyFactor: 1, warnings: [] };
+  }
+  return {
+    onTime: false,
+    efficacyFactor: 0.7,
+    warnings: ['incorporation_late:surface_manure_past_4_days'],
+  };
+}

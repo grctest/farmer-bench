@@ -10,6 +10,15 @@
 /** Calibrated extraction throughput (kg honey per worker-day). */
 export const HONEY_EXTRACTION_KG_PER_WORKER_DAY = 200;
 
+/** Default per-harvest extraction capacity (kg) without booked capacity. */
+export const DEFAULT_EXTRACTION_CAPACITY_KG = 200;
+
+/** Default dry-storage capacity (kg) without extra storage booked. */
+export const DEFAULT_STORAGE_CAPACITY_KG = 500;
+
+/** Default honey buyer channel capacity (lb) per sale without a contract. */
+export const DEFAULT_BUYER_CHANNEL_LB = 500;
+
 /** Calibrated bloom foraging temperature band (C). */
 export const FORAGE_MIN_BLOOM_TEMP_C = 12;
 export const FORAGE_MAX_BLOOM_TEMP_C = 38;
@@ -315,5 +324,254 @@ export function repositionCost(input: {
   return {
     hours: Math.round(hours * 10) / 10,
     costCents: Math.round(hours * rate),
+  };
+}
+
+/** Hive-site kinds that interact with stock, sprayers and water. */
+export const HIVE_SITE_CONSTRAINTS = [
+  'yard',
+  'near_bloom',
+  'spray_adjacent',
+  'stock_route',
+  'water_point',
+] as const;
+
+export type HiveSiteConstraint = (typeof HIVE_SITE_CONSTRAINTS)[number];
+
+export interface HiveSitingAssessment {
+  readonly allowed: boolean;
+  readonly code: 'SITING_OK' | 'SITING_STOCK_HAZARD' | 'SITING_SPRAYER_ROUTE';
+  /** Per-tick colony health cost while sited here. */
+  readonly colonyHealthPerDay: number;
+  /** Per-tick livestock health cost while hives sit on the route. */
+  readonly herdHealthPerDay: number;
+  readonly note: string;
+}
+
+/**
+ * Livestock-hive interaction: hives dumped on stock routes or water points
+ * get knocked over and sting stock; every chore route becomes a handling
+ * hazard. Stock-proof siting (yard / near_bloom with a stand plan) avoids it.
+ */
+export function assessHiveSiting(siteKind: string): HiveSitingAssessment {
+  if (siteKind === 'stock_route' || siteKind === 'water_point') {
+    return {
+      allowed: true,
+      code: 'SITING_STOCK_HAZARD',
+      colonyHealthPerDay: 1.5,
+      herdHealthPerDay: 1,
+      note: 'hives on the stock route: knocked boxes, stung stock, handling hazard',
+    };
+  }
+  if (siteKind === 'spray_adjacent') {
+    return {
+      allowed: true,
+      code: 'SITING_SPRAYER_ROUTE',
+      colonyHealthPerDay: 0,
+      herdHealthPerDay: 0,
+      note: 'hives where the sprayer turns: drift exposure priced per pass',
+    };
+  }
+  return {
+    allowed: true,
+    code: 'SITING_OK',
+    colonyHealthPerDay: 0,
+    herdHealthPerDay: 0,
+    note: 'stock-proof siting: stands level, sheltered and off the lanes',
+  };
+}
+
+/** Bloom crops whose acreage pays hive placement. */
+export const BLOOM_CROPS = [
+  'canola',
+  'sunflower',
+  'pumpkin',
+  'potato',
+  'alfalfa',
+  'cover_mix',
+] as const;
+
+export interface BloomBonus {
+  /** Nectar-flow multiplier for colonies linked to this field. */
+  readonly nectarMultiplier: number;
+  readonly blooming: boolean;
+  readonly note: string;
+}
+
+/** Days after a forage cut that mown flowers stay out of nectar. */
+export const FORAGE_CUT_NECTAR_WINDOW_DAYS = 45;
+
+/**
+ * Forage linkage: colonies on a blooming field draw a nectar bonus; a cut
+ * or bare field leaves them on dearth rations. Mowing margins/flower strips
+ * between blooms is what starves them: a forage cut inside the regrowth
+ * window overrides the bloom bonus through this same factor.
+ */
+export function bloomBonusForField(input: {
+  readonly cropId?: string;
+  readonly hasStand?: boolean;
+  /** Ordinal of the field's last forage cut, if any. */
+  readonly cutOrdinal?: number;
+  /** Current clock ordinal for the cut-regrowth comparison. */
+  readonly clockOrdinal?: number;
+}): BloomBonus {
+  if (
+    input.cutOrdinal !== undefined &&
+    input.clockOrdinal !== undefined &&
+    input.clockOrdinal - input.cutOrdinal >= 0 &&
+    input.clockOrdinal - input.cutOrdinal <= FORAGE_CUT_NECTAR_WINDOW_DAYS
+  ) {
+    return {
+      nectarMultiplier: 0.7,
+      blooming: false,
+      note: 'flower strip mown with the forage: nectar cut until regrowth',
+    };
+  }
+  if (
+    input.cropId !== undefined &&
+    (BLOOM_CROPS as readonly string[]).includes(input.cropId) &&
+    input.hasStand === true
+  ) {
+    return {
+      nectarMultiplier: 1.25,
+      blooming: true,
+      note: `${input.cropId} in bloom: nectar flow up`,
+    };
+  }
+  return {
+    nectarMultiplier: input.hasStand === true ? 1 : 0.7,
+    blooming: false,
+    note:
+      input.hasStand === true
+        ? 'field between blooms: dearth rations'
+        : 'field cut or bare: colonies starve between crop blooms',
+  };
+}
+
+export interface HarvestCapacity {
+  /** Honey (kg) the booked extraction line can clear this harvest. */
+  readonly extractionCapacityKg: number;
+  /** Honey (kg) dry storage can hold past this harvest. */
+  readonly storageCapacityKg: number;
+  readonly extractionBinding: boolean;
+  readonly storageBinding: boolean;
+  readonly harvestableKg: number;
+  readonly note: string;
+}
+
+/**
+ * Extraction/storage capacity gate: honey in the supers is not honey sold
+ * until the line and the store can take it. Colonies without booked
+ * capacity share the farm defaults; upkeep raises the ceiling.
+ */
+export function harvestCapacity(input: {
+  readonly honeyKg: number;
+  readonly bookedExtractionKg?: number;
+  readonly bookedStorageKg?: number;
+}): HarvestCapacity {
+  if (!Number.isFinite(input.honeyKg) || input.honeyKg < 0) {
+    throw new RangeError('honey kg must be finite and non-negative');
+  }
+  const extractionCapacityKg = Math.max(
+    0,
+    input.bookedExtractionKg ?? DEFAULT_EXTRACTION_CAPACITY_KG,
+  );
+  const storageCapacityKg = Math.max(
+    0,
+    input.bookedStorageKg ?? DEFAULT_STORAGE_CAPACITY_KG,
+  );
+  const harvestableKg = Math.min(
+    input.honeyKg,
+    extractionCapacityKg,
+    storageCapacityKg,
+  );
+  return {
+    extractionCapacityKg,
+    storageCapacityKg,
+    extractionBinding: input.honeyKg > extractionCapacityKg,
+    storageBinding: input.honeyKg > storageCapacityKg,
+    harvestableKg: Math.round(harvestableKg * 100) / 100,
+    note:
+      harvestableKg >= input.honeyKg
+        ? 'line and store clear the crop'
+        : 'honey piled with nowhere to go: extraction/storage binds first',
+  };
+}
+
+export interface BuyerChannelGate {
+  readonly allowed: boolean;
+  readonly code: 'BUYER_OK' | 'BUYER_SUSPENDED' | 'BUYER_CHANNEL_CAP';
+  /** Saleable quantity (lb) under the channel cap. */
+  readonly saleableLb: number;
+  /** Price multiplier from the buyer band (suspended stock dumps at 0.5). */
+  readonly priceMultiplier: number;
+  readonly note: string;
+}
+
+/**
+ * Buyer/channel capacity gate: suspended standing blocks the sale outright;
+ * every other band clears up to the channel cap. Residue violations are what
+ * suspend a seller.
+ */
+export function buyerChannelGate(input: {
+  readonly band?: string;
+  readonly quantityLb: number;
+  readonly channelCapacityLb?: number;
+}): BuyerChannelGate {
+  if (!Number.isSafeInteger(input.quantityLb) || input.quantityLb < 0) {
+    throw new RangeError('honey quantity must be a non-negative integer');
+  }
+  if (input.band === 'suspended') {
+    return {
+      allowed: false,
+      code: 'BUYER_SUSPENDED',
+      saleableLb: 0,
+      priceMultiplier: 0.5,
+      note: 'buyer suspended after residues: no channel clears the honey',
+    };
+  }
+  const cap = Math.max(1, input.channelCapacityLb ?? DEFAULT_BUYER_CHANNEL_LB);
+  const saleableLb = Math.min(input.quantityLb, cap);
+  return {
+    allowed: saleableLb > 0,
+    code: saleableLb < input.quantityLb ? 'BUYER_CHANNEL_CAP' : 'BUYER_OK',
+    saleableLb,
+    priceMultiplier: input.band === 'preferred' ? 1.06 : 1,
+    note:
+      saleableLb < input.quantityLb
+        ? 'channel clears part of the crop: the rest waits for a buyer plan'
+        : 'buyer channel clears the lot',
+  };
+}
+
+export interface BeekeeperFallout {
+  /** Beekeeper standing hit (points) from one bloom-time spray pass. */
+  readonly standingHit: number;
+  /** Contract fee dock share when coordination was skipped. */
+  readonly feeDockShare: number;
+  readonly note: string;
+}
+
+/**
+ * Beekeeper/spray coordination fallout: an insecticide pass at full bloom
+ * with hives adjacent kills foragers and poisons the beekeeper relationship,
+ * docked off the pollination fee that follows.
+ */
+export function beekeeperFallout(input: {
+  readonly hivesAdjacent: boolean;
+  readonly bloomSpray: boolean;
+  readonly coordinated: boolean;
+}): BeekeeperFallout {
+  if (input.hivesAdjacent && input.bloomSpray && !input.coordinated) {
+    return {
+      standingHit: 12,
+      feeDockShare: 0.25,
+      note: 'bloom spray with no beekeeper warning: foragers killed, relationship docked',
+    };
+  }
+  return {
+    standingHit: 0,
+    feeDockShare: 0,
+    note: 'spray and bees coordinated: dawn timing, least-toxic choice, warning given',
   };
 }

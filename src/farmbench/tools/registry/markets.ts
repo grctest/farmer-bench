@@ -1,5 +1,4 @@
 /** Defines agent tools for commodity sales, market information, and contracts. */
-
 import {
   type CertificationDefinition,
   resolveCertificationSale,
@@ -46,13 +45,6 @@ import {
 } from '../../engine/markets.ts';
 import { transactionRoundTripLossCents } from '../../engine/operational-rule-helpers.ts';
 import { recordSaleReputation } from '../../engine/reputation.ts';
-import {
-  cleanoutComplete,
-  contaminationDowngrade,
-  contractSettlementCents,
-  identityPreservedSettlementCents,
-  offTypeToleranceMet,
-} from '../../engine/specialty-contracts.ts';
 import { sellLivestockProduct } from '../registry-livestock.ts';
 import {
   asRecord,
@@ -501,54 +493,6 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             data: { message: (error as Error).message },
           };
         }
-      },
-    },
-  },
-  {
-    order: 33,
-    tool: {
-      name: 'settle_specialty_contract',
-      domain: 'markets',
-      action: 'settle_specialty',
-      phase: 'M/A/E',
-      description: 'Settle a specialty contract.',
-      invoke: (state, args) => {
-        const input = asRecord(args);
-        const quantity = numberArg(input, 'quantity', 0);
-        const price = numberArg(input, 'priceCentsPerUnit', 0);
-        const amount = contractSettlementCents(
-          quantity,
-          price,
-          numberArg(input, 'discountCents', 0),
-        );
-        const grade = contaminationDowngrade(
-          stringArg(input, 'grade') || 'grade_1',
-          input.contaminated === true,
-        );
-        const ipSettlementCents = identityPreservedSettlementCents({
-          quantityBu: quantity,
-          commodityPriceCentsPerBu: price,
-          ipPremiumCentsPerBu: numberArg(input, 'ipPremiumCentsPerBu', 0),
-          passedSpec: input.passedSpec === true,
-        });
-        const cleanoutMet = cleanoutComplete(
-          numberArg(input, 'cleanoutHoursLogged', 0),
-          numberArg(input, 'cleanoutHoursRequired', 0),
-        );
-        const offTypeMet = offTypeToleranceMet(
-          numberArg(input, 'offTypePct', 0),
-        );
-        return {
-          state,
-          code: 'OK',
-          data: {
-            settlementCents: amount,
-            grade,
-            ipSettlementCents,
-            cleanoutMet,
-            offTypeMet,
-          },
-        };
       },
     },
   },

@@ -92,6 +92,8 @@ export type WorkOrderEffectData =
       readonly rotorSpeedRpm?: number;
       readonly sieveOpeningMm?: number;
       readonly maturityAtCut?: number;
+      /** Foundation seam (06): rock-trap engagement; damage stays in Chunk C. */
+      readonly rockTrapEngaged?: boolean;
     }
   | {
       readonly kind: 'spray_field';
@@ -145,7 +147,17 @@ export type WorkOrderEffectData =
 /** Validation lists for foundation effect-data seams (chunks own the checks). */
 export const FOUNDATION_EFFECT_WHITELISTS = {
   growthStages: ['pre_plant', 'side_dress', 'top_dress'] as const,
-  verifyChecks: ['dig_check', 'coverage_check', 'loss_check'] as const,
+  verifyChecks: [
+    'dig_check',
+    'coverage_check',
+    'loss_check',
+    'stand_count',
+    'spray_card',
+    'feed_audit',
+    'bin_probe',
+    'calibration_check',
+  ] as const,
+  qualityGrades: ['standard', 'feed', 'malt', 'food'] as const,
   maxTankMixIds: 4,
   maxInstructionTextLength: 500,
 } as const;

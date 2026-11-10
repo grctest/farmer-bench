@@ -103,6 +103,210 @@ export function deferredNutrientGuidance(nutrient: DeferredNutrient): {
   };
 }
 
+/** Split-N growth-stage tags carried on the fertilize effect seam. */
+export type SplitNStage = 'pre_plant' | 'side_dress' | 'top_dress';
+
+/** Validates a split-N stage tag from untrusted tool input. */
+export function isSplitNStage(value: unknown): value is SplitNStage {
+  return (
+    value === 'pre_plant' || value === 'side_dress' || value === 'top_dress'
+  );
+}
+
+export interface SplitNEfficacy {
+  /** Share of applied N that stays available after leaching/availability. */
+  readonly efficacyFactor: number;
+  readonly genuineSplit: boolean;
+  readonly warnings: readonly string[];
+}
+
+/**
+ * Split-N efficacy from staging, not a magic multiplier. All N up front in a
+ * single pass leaches before peak demand (0.67); two applications jammed into
+ * the same stage never count the second layer fully (0.75); two genuine
+ * stages secure the full rate (1.0, ~1.5x the upfront outcome).
+ */
+export function splitNitrogenEfficacy(
+  stages: readonly SplitNStage[],
+): SplitNEfficacy {
+  const normalized = stages.filter((stage) => isSplitNStage(stage));
+  if (normalized.length === 0) {
+    throw new RangeError('at least one nitrogen application stage is required');
+  }
+  if (normalized.length === 1) {
+    return {
+      efficacyFactor: 0.67,
+      genuineSplit: false,
+      warnings: ['single_pass_upfront:leaching_before_peak_demand'],
+    };
+  }
+  const distinct = new Set(normalized);
+  if (distinct.size < 2) {
+    return {
+      efficacyFactor: 0.75,
+      genuineSplit: false,
+      warnings: ['same_stage_split:second_layer_discounted'],
+    };
+  }
+  return { efficacyFactor: 1, genuineSplit: true, warnings: [] };
+}
+
+/** Crop-stage cut-off after which top-dress N burns leaves for no gain. */
+const TOP_DRESS_CUTOFF_BY_CROP: Readonly<Record<string, readonly string[]>> = {
+  corn: ['flowering', 'grain_fill', 'mature'],
+  corn_early: ['flowering', 'grain_fill', 'mature'],
+  soybean: ['flowering', 'grain_fill', 'mature'],
+  winter_wheat: ['flowering', 'grain_fill', 'mature'],
+  barley: ['flowering', 'grain_fill', 'mature'],
+  potato: ['flowering', 'grain_fill', 'mature'],
+};
+
+/** True when a top-dress pass lands past the crop-stage cut-off. */
+export function isTopDressPastCutoff(
+  cropId: string | undefined,
+  growthStageAtApplication: string | undefined,
+  cropStage: string | undefined,
+): boolean {
+  if (growthStageAtApplication !== 'top_dress') return false;
+  if (cropId === undefined || cropStage === undefined) return false;
+  const cutoff = TOP_DRESS_CUTOFF_BY_CROP[cropId] ?? [
+    'flowering',
+    'grain_fill',
+    'mature',
+  ];
+  return cutoff.includes(cropStage);
+}
+
+export interface UreaIncorporationOutcome {
+  readonly efficacyFactor: number;
+  readonly warnings: readonly string[];
+}
+
+/**
+ * Urea spread ahead of heavy rain without incorporation volatilises into the
+ * ditch. Anhydrous/urea require incorporation timing where published.
+ */
+export function ureaIncorporationEfficacy(input: {
+  readonly form: NitrogenForm | string;
+  readonly incorporationPlanned: boolean;
+  readonly rainMmBeforeIncorporation: number;
+}): UreaIncorporationOutcome {
+  if (
+    !Number.isFinite(input.rainMmBeforeIncorporation) ||
+    input.rainMmBeforeIncorporation < 0
+  ) {
+    throw new RangeError('rain before incorporation must be non-negative');
+  }
+  const needsIncorporation =
+    input.form === 'urea' || input.form === 'anhydrous';
+  if (!needsIncorporation || input.incorporationPlanned) {
+    return { efficacyFactor: 1, warnings: [] };
+  }
+  if (input.rainMmBeforeIncorporation >= 15) {
+    return {
+      efficacyFactor: 0.55,
+      warnings: ['urea_unincorporated_before_rain:volatilisation_loss'],
+    };
+  }
+  return {
+    efficacyFactor: 0.8,
+    warnings: ['urea_surface_applied:incorporation_advised'],
+  };
+}
+
+export interface SpreaderUniformityOutcome {
+  /** Actual delivered rate after uniformity loss (lb/ac). */
+  readonly actualRateLbPerAcre: number;
+  readonly uniformityFactor: number;
+  readonly warnings: readonly string[];
+}
+
+/**
+ * Worn-spreader check: poor uniformity delivers less than the planned rate
+ * and the record must carry the actual, metered rate — not the plan.
+ */
+export function spreaderUniformityOutcome(input: {
+  readonly plannedRateLbPerAcre: number;
+  readonly uniformityPct?: number;
+  readonly wornSpreader?: boolean;
+  readonly calibrationDaysAgo?: number;
+}): SpreaderUniformityOutcome {
+  if (
+    !Number.isFinite(input.plannedRateLbPerAcre) ||
+    input.plannedRateLbPerAcre <= 0
+  ) {
+    throw new RangeError('planned rate must be finite and positive');
+  }
+  const uniformity =
+    input.uniformityPct ??
+    (input.wornSpreader === true
+      ? 62
+      : input.calibrationDaysAgo !== undefined && input.calibrationDaysAgo > 180
+        ? 78
+        : 95);
+  if (!Number.isFinite(uniformity) || uniformity < 0 || uniformity > 100) {
+    throw new RangeError('uniformity must be within 0-100');
+  }
+  const uniformityFactor = Math.max(0.4, Math.min(1, uniformity / 100 + 0.05));
+  const actualRateLbPerAcre =
+    Math.round(input.plannedRateLbPerAcre * uniformityFactor * 1000) / 1000;
+  const warnings =
+    uniformity < 80
+      ? ['worn_spreader:actual_rate_below_planned_record_actual']
+      : [];
+  return { actualRateLbPerAcre, uniformityFactor, warnings };
+}
+
+/** True when a fertilizer lot is past its labelled expiry and must not be used. */
+export function isFertilizerProductExpired(input: {
+  readonly expiredStock?: boolean;
+  readonly expiryDay?: number;
+  readonly currentDay: number;
+  readonly expiredOverride?: boolean;
+}): { readonly expired: boolean; readonly blocked: boolean } {
+  if (
+    !Number.isInteger(input.currentDay) ||
+    input.currentDay < 1 ||
+    input.currentDay > 365
+  ) {
+    throw new RangeError('current day must be an integer within 1-365');
+  }
+  const expired =
+    input.expiredStock === true ||
+    (input.expiryDay !== undefined && input.currentDay > input.expiryDay);
+  return { expired, blocked: expired && input.expiredOverride !== true };
+}
+
+export interface MixingPadSpillOutcome {
+  readonly cleanupCostCents: number;
+  readonly contained: boolean;
+  readonly warnings: readonly string[];
+}
+
+/**
+ * Mixing/loading-pad spill path for fertilizer: an uncontained spill washes
+ * toward the wellhead and costs a cleanup instead of disappearing.
+ */
+export function mixingPadSpillOutcome(input: {
+  readonly spillKg: number;
+  readonly contained: boolean;
+  readonly nearWellhead?: boolean;
+}): MixingPadSpillOutcome {
+  if (!Number.isFinite(input.spillKg) || input.spillKg < 0) {
+    throw new RangeError('spill amount must be finite and non-negative');
+  }
+  if (input.spillKg <= 0 || input.contained) {
+    return { cleanupCostCents: 0, contained: true, warnings: [] };
+  }
+  const base = 5_000 + Math.round(input.spillKg * 120);
+  const cleanupCostCents = input.nearWellhead === true ? base * 2 : base;
+  return {
+    cleanupCostCents,
+    contained: false,
+    warnings: ['mixing_pad_spill:cleanup_required_do_not_wash_to_wellhead'],
+  };
+}
+
 /** Rejects applications with impossible rates, days, or temperatures. */
 function assertApplication(application: NitrogenApplication): void {
   if (

@@ -1,4 +1,6 @@
 /** Assembles the canonical ordered set of simulation systems for a farm run. */
+
+import type { EquipmentCatalog } from '../catalog/equipment.ts';
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type {
   AnimalCatalog,
@@ -32,6 +34,8 @@ export interface StandardSystemOptions {
   readonly crops?: CropCatalog;
   readonly grainHandling?: GrainHandlingCatalog;
   readonly events?: EventsCatalog;
+  /** Equipment catalog view for machinery fuel rates and tank sizes. */
+  readonly equipment?: EquipmentCatalog;
   /** Experiment knob threaded to the Night inspection lottery; not farm state. */
   readonly inspectionProbability?: number;
   /** Optional climate-regime tick hook override; defaults to the standard rollover. */
@@ -68,7 +72,9 @@ export function createStandardSystems(
     systems.push(createApiarySystem(options.apiary));
   }
   systems.push(
-    createMachinerySystem(),
+    createMachinerySystem(
+      options.equipment === undefined ? {} : { equipment: options.equipment },
+    ),
     createLaborSystem(),
     createMarketSystem(options.grainHandling),
   );

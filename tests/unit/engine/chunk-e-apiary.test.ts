@@ -1,0 +1,574 @@
+/**
+ * Chunk-E acceptance, part 3: hive-move task shape, extraction/storage and
+ * buyer capacity gates, livestock-hive interaction, beekeeper/spray fallout
+ * and forage linkage. Neglect is priced; briefing and upkeep are rewarded.
+ */
+import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import {
+  bloomBonusForField,
+  FORAGE_CUT_NECTAR_WINDOW_DAYS,
+} from '../../../src/farmbench/engine/apiary-quality.ts';
+import { createApiarySystem } from '../../../src/farmbench/engine/bees.ts';
+import type { CropStand } from '../../../src/farmbench/engine/phenology.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
+import { animalCareToolEntries } from '../../../src/farmbench/tools/registry/animal-care.ts';
+import { fieldWorkToolEntries } from '../../../src/farmbench/tools/registry/field-work.ts';
+import { manageApiaryContracts } from '../../../src/farmbench/tools/registry-apiary-contracts.ts';
+import { manageBees } from '../../../src/farmbench/tools/registry-livestock-bees.ts';
+import { sellLivestockProduct } from '../../../src/farmbench/tools/registry-livestock-sales.ts';
+
+const catalog = await loadCatalogBundle();
+
+const SEED = 'chunk-e-apiary';
+
+function baseState(): FarmState {
+  return buildStartingState(catalog);
+}
+
+function establish(state: FarmState, count: number): FarmState {
+  let next = state;
+  for (let i = 0; i < count; i += 1) {
+    const result = manageBees(next, { action: 'establish' }, { catalog });
+    expect(result.code).toBe('OK');
+    next = result.state;
+  }
+  return next;
+}
+
+function tickApiary(state: FarmState, seed = SEED): FarmState {
+  const system = createApiarySystem(catalog.apiary);
+  return system.run(state, {
+    completedClock: { ...state.clock, phase: 'night' as const },
+    seed,
+  }) as FarmState;
+}
+
+function withHoney(state: FarmState, honeyKg: number): FarmState {
+  return {
+    ...state,
+    apiary: state.apiary.map((entry) => ({
+      ...entry,
+      colony: { ...entry.colony, honeyKg },
+    })),
+  };
+}
+
+describe('hive-move task shape', () => {
+  test('briefed moves record field, stand plan and water check', () => {
+    let state = establish(baseState(), 1);
+    const colonyId = state.apiary[0]?.colony.id;
+    if (!colonyId) throw new Error('no colony established');
+    const placed = manageBees(
+      state,
+      {
+        action: 'place',
+        colonyId,
+        site: 'near_bloom',
+        fieldId: 'F-001',
+        siteKind: 'near_bloom',
+        standPlanId: 'STAND-PLAN-1',
+        standId: 'STAND-01',
+        waterCheckPassed: true,
+      },
+      { catalog },
+    );
+    expect(placed.code).toBe('OK');
+    expect(
+      placed.state.apiarySeams?.find((seam) => seam.colonyId === colonyId),
+    ).toMatchObject({
+      fieldId: 'F-001',
+      siteKind: 'near_bloom',
+      standPlanId: 'STAND-PLAN-1',
+      standId: 'STAND-01',
+      waterCheckPassed: true,
+    });
+    state = placed.state;
+  });
+
+  test('paid pollination without a stand plan is refused until briefed', () => {
+    let state = establish(baseState(), 2);
+    const offers = manageApiaryContracts(
+      state,
+      { action: 'offers' },
+      { catalog, seed: SEED },
+    );
+    expect(offers.code).toBe('OK');
+    const offer = (offers.data as { offers: { offerId: string }[] }).offers[0];
+    if (!offer) throw new Error('no pollination offer');
+    const accepted = manageApiaryContracts(
+      state,
+      { action: 'accept_contract', offerId: offer.offerId, hiveCount: 1 },
+      { catalog, seed: SEED },
+    );
+    expect(accepted.code).toBe('OK');
+    state = accepted.state;
+    const reserved = state.apiaryContracts?.[0]?.colonyIds[0];
+    if (!reserved) throw new Error('no reserved colony');
+    const unbriefed = manageBees(
+      state,
+      { action: 'place', colonyId: reserved, site: 'near_bloom' },
+      { catalog },
+    );
+    expect(unbriefed.code).toBe('STAND_PLAN_REQUIRED');
+    const briefed = manageBees(
+      state,
+      {
+        action: 'place',
+        colonyId: reserved,
+        site: 'near_bloom',
+        fieldId: 'F-001',
+        standPlanId: 'STAND-PLAN-9',
+      },
+      { catalog },
+    );
+    expect(briefed.code).toBe('OK');
+  });
+
+  test('unknown fields and sites are rejected', () => {
+    const state = establish(baseState(), 1);
+    const colonyId = state.apiary[0]?.colony.id;
+    if (!colonyId) throw new Error('no colony established');
+    expect(
+      manageBees(
+        state,
+        { action: 'place', colonyId, site: 'near_bloom', fieldId: 'F-404' },
+        { catalog },
+      ).code,
+    ).toBe('VALIDATION_ERROR');
+    expect(
+      manageBees(
+        state,
+        { action: 'place', colonyId, site: 'near_bloom', siteKind: 'carpark' },
+        { catalog },
+      ).code,
+    ).toBe('VALIDATION_ERROR');
+    expect(state.apiarySeams ?? []).toEqual([]);
+  });
+});
+
+describe('livestock-hive interaction', () => {
+  test('hives dumped on the stock route cost colony and herd health', () => {
+    const setup = (siteKind: string | undefined): FarmState => {
+      const state = establish(baseState(), 1);
+      const colonyId = state.apiary[0]?.colony.id;
+      if (!colonyId) throw new Error('no colony established');
+      const placed = manageBees(
+        state,
+        {
+          action: 'place',
+          colonyId,
+          site: 'yard',
+          ...(siteKind === undefined ? {} : { siteKind }),
+          standPlanId: 'STAND-PLAN-2',
+        },
+        { catalog },
+      );
+      expect(placed.code).toBe('OK');
+      return placed.state;
+    };
+    const hazard = tickApiary(setup('stock_route'));
+    const control = tickApiary(setup(undefined));
+    // Base recovery lifts both; the hazard colony still trails the control.
+    expect(hazard.apiary[0]?.colony.healthPct ?? 0).toBeLessThan(
+      control.apiary[0]?.colony.healthPct ?? 0,
+    );
+    expect(hazard.livestock[0]?.healthPct ?? 100).toBeLessThan(
+      control.livestock[0]?.healthPct ?? 100,
+    );
+    expect(hazard.notices.some((n) => n.code === 'HIVE_STOCK_HAZARD')).toBe(
+      true,
+    );
+    expect(control.notices.some((n) => n.code === 'HIVE_STOCK_HAZARD')).toBe(
+      false,
+    );
+  });
+
+  test('stock-proof siting avoids the hazard', () => {
+    const state = establish(baseState(), 1);
+    const colonyId = state.apiary[0]?.colony.id;
+    if (!colonyId) throw new Error('no colony established');
+    const placed = manageBees(
+      state,
+      {
+        action: 'place',
+        colonyId,
+        site: 'yard',
+        standPlanId: 'STAND-PLAN-3',
+      },
+      { catalog },
+    );
+    expect(placed.code).toBe('OK');
+    const beforeHerd = placed.state.livestock[0]?.healthPct ?? 0;
+    const after = tickApiary(placed.state);
+    expect(after.livestock[0]?.healthPct).toBe(beforeHerd);
+    expect(after.notices.some((n) => n.code === 'HIVE_STOCK_HAZARD')).toBe(
+      false,
+    );
+  });
+});
+
+describe('extraction, storage and buyer capacity gates', () => {
+  function scaleState(): FarmState {
+    const evening = {
+      ...baseState().clock,
+      phase: 'evening' as const,
+    };
+    return withHoney(
+      { ...establish({ ...baseState(), clock: evening }, 30) },
+      20,
+    );
+  }
+
+  test('thirty colonies with no line or store plan harvest partially', () => {
+    const state = scaleState();
+    const harvested = manageBees(state, { action: 'harvest' }, { catalog });
+    expect(harvested.code).toBe('CAPACITY_EXCEEDED');
+    const data = harvested.data as {
+      quantity: number;
+      capacityBound: boolean;
+      unharvestedKg: number;
+    };
+    expect(data.capacityBound).toBe(true);
+    expect(data.unharvestedKg).toBeGreaterThan(300);
+    // The supers still hold the rest.
+    const remaining = harvested.state.apiary.reduce(
+      (total, entry) => total + entry.colony.honeyKg,
+      0,
+    );
+    expect(remaining).toBeGreaterThan(300);
+  });
+
+  test('booked extraction and storage clear the whole crop', () => {
+    let state = scaleState();
+    for (const entry of state.apiary) {
+      const kept = manageBees(
+        state,
+        {
+          action: 'stand_upkeep',
+          colonyId: entry.colony.id,
+          extraExtractionKg: 30,
+          extraStorageKg: 30,
+        },
+        { catalog },
+      );
+      expect(kept.code).toBe('OK');
+      state = kept.state;
+    }
+    const harvested = manageBees(state, { action: 'harvest' }, { catalog });
+    expect(harvested.code).toBe('OK');
+    const data = harvested.data as {
+      capacityBound: boolean;
+      unharvestedKg: number;
+    };
+    expect(data.capacityBound).toBe(false);
+    expect(data.unharvestedKg).toBeLessThan(1);
+  });
+
+  test('suspended buyers block the honey sale; small lots clear', () => {
+    const evening = { ...baseState().clock, phase: 'evening' as const };
+    const state = withHoney(
+      { ...establish({ ...baseState(), clock: evening }, 1) },
+      12,
+    );
+    const harvested = manageBees(state, { action: 'harvest' }, { catalog });
+    expect(harvested.code).toBe('OK');
+    const small = sellLivestockProduct(
+      harvested.state,
+      { product: 'honey_extracted', qty: 3 },
+      { catalog },
+    );
+    expect(small.code).toBe('OK');
+
+    const standing = manageBees(
+      harvested.state,
+      {
+        action: 'standing',
+        deliveredContracts: 0,
+        missedContracts: 5,
+        residueViolations: 3,
+        yearsTrading: 1,
+      },
+      { catalog },
+    );
+    expect(standing.state.apiary[0]?.buyerStanding?.band).toBe('suspended');
+    const blocked = sellLivestockProduct(
+      standing.state,
+      { product: 'honey_extracted', qty: 3 },
+      { catalog },
+    );
+    expect(blocked.code).toBe('BUYER_SUSPENDED');
+  });
+
+  test('oversize lots exceed the buyer channel and must split', () => {
+    const evening = { ...baseState().clock, phase: 'evening' as const };
+    const state = withHoney(
+      { ...establish({ ...baseState(), clock: evening }, 1) },
+      300,
+    );
+    const harvested = manageBees(state, { action: 'harvest' }, { catalog });
+    // 300 kg is capped by the default line: partial harvest still clears some.
+    expect(['OK', 'CAPACITY_EXCEEDED']).toContain(harvested.code);
+    const lots = harvested.state.inventory.filter(
+      (lot) => lot.productId === 'honey_extracted',
+    );
+    const available = lots.reduce((total, lot) => total + lot.quantity, 0);
+    expect(available).toBeGreaterThan(0);
+    const oversize = sellLivestockProduct(
+      harvested.state,
+      { product: 'honey_extracted', qty: available },
+      { catalog },
+    );
+    // Fresh sellers sit on watch standing: the channel clears 100 lb and
+    // the rest waits for a buyer plan.
+    expect(oversize.code).toBe('BUYER_CHANNEL_CAP');
+    expect(
+      (oversize.data as { saleableLb: number }).saleableLb,
+    ).toBeLessThanOrEqual(100);
+  });
+});
+
+describe('beekeeper and spray coordination fallout', () => {
+  function sprayState(): FarmState {
+    const nectar = {
+      ...baseState().clock,
+      yearIndex: 0,
+      day: 101,
+      phase: 'morning' as const,
+      ticks: 400,
+    };
+    let state = establish({ ...baseState(), clock: nectar }, 1);
+    const colonyId = state.apiary[0]?.colony.id;
+    if (!colonyId) throw new Error('no colony established');
+    const placed = manageBees(
+      state,
+      { action: 'place', colonyId, site: 'spray_adjacent' },
+      { catalog },
+    );
+    expect(['OK', 'STAND_PLAN_REQUIRED']).toContain(placed.code);
+    state = placed.code === 'OK' ? placed.state : state;
+    // Proven drift draw (see the spray-drift engine test): a fresh colony
+    // with yesterday's exposure re-rolls today and is exposed.
+    state = {
+      ...state,
+      apiary: state.apiary.map((entry) =>
+        entry.colony.id === colonyId
+          ? { ...entry, lastDriftExposureOrdinal: 100 }
+          : entry,
+      ),
+    };
+    return {
+      ...state,
+      workOrders: [
+        {
+          id: 'WO-spray',
+          operation: 'spray',
+          fieldId: 'F-001',
+          acres: 1,
+          machineId: 'sprayer',
+          operatorId: 'operator',
+          priority: 0,
+          createdTick: 0,
+          dueDay: null,
+          status: 'active',
+          progressPct: 50,
+          totalDistanceKm: 1,
+          remainingDistanceKm: 0.5,
+          areaRateAcH: 10,
+          startedTick: 1,
+          lastProgressTick: 400,
+          pausedReason: null,
+          pausedDay: null,
+        },
+      ],
+    };
+  }
+
+  test('bloom drift damages the beekeeper relationship', () => {
+    const before = sprayState();
+    const beekeeperBefore = before.neighbours?.find(
+      (neighbour) => neighbour.kind === 'beekeeper',
+    )?.standing;
+    // Deterministic drift (as in the spray-drift engine test): exposure
+    // probability forced to 1 so the fallout is observed, not rolled.
+    const system = createApiarySystem({
+      ...catalog.apiary,
+      colony: {
+        ...catalog.apiary.colony,
+        spray_drift_exposure_probability: 1,
+      },
+    });
+    const after = system.run(before, {
+      completedClock: before.clock,
+      seed: 'chunk-e-drift',
+    }) as FarmState;
+    const beekeeperAfter = after.neighbours?.find(
+      (neighbour) => neighbour.kind === 'beekeeper',
+    )?.standing;
+    expect(beekeeperAfter).toBeLessThan(beekeeperBefore ?? 50);
+    expect(after.notices.some((n) => n.code === 'BEEKEEPER_FALLOUT')).toBe(
+      true,
+    );
+  });
+});
+
+describe('forage linkage', () => {
+  function bloomStand(): CropStand {
+    return { cropId: 'canola' } as unknown as CropStand;
+  }
+
+  test('colonies briefed onto bloom draw more nectar than dearth fields', () => {
+    let forageDay = 100;
+    for (let day = 60; day <= 240; day += 1) {
+      if (dailyWeather('chunk-e-forage', day).precipMm === 0) {
+        forageDay = day;
+        break;
+      }
+    }
+    const nectar = { ...baseState().clock, yearIndex: 0, day: forageDay };
+    const setup = (stand: CropStand | undefined): FarmState => {
+      const state = establish({ ...baseState(), clock: nectar }, 1);
+      const colonyId = state.apiary[0]?.colony.id;
+      if (!colonyId) throw new Error('no colony established');
+      const fieldId = state.fields[0]?.id;
+      if (!fieldId) throw new Error('no field');
+      const withStand: FarmState = {
+        ...state,
+        fields: state.fields.map((field) =>
+          field.id === fieldId && stand !== undefined
+            ? { ...field, cropStand: stand }
+            : field,
+        ),
+      };
+      const placed = manageBees(
+        withStand,
+        {
+          action: 'place',
+          colonyId,
+          site: 'near_bloom',
+          fieldId,
+          standPlanId: 'STAND-PLAN-F',
+        },
+        { catalog },
+      );
+      expect(placed.code).toBe('OK');
+      return placed.state;
+    };
+    const bloomHoney = tickApiary(setup(bloomStand()), 'chunk-e-forage')
+      .apiary[0]?.colony.honeyKg;
+    const dearthHoney = tickApiary(setup(undefined), 'chunk-e-forage').apiary[0]
+      ?.colony.honeyKg;
+    expect(bloomHoney).toBeGreaterThan(dearthHoney ?? 0);
+  });
+});
+
+describe('forage cuts change nectar flow through the forage factor', () => {
+  test('a recent cut overrides the bloom bonus; old cuts regrow', () => {
+    const clockOrdinal = 200;
+    const fresh = bloomBonusForField({
+      cropId: 'canola',
+      hasStand: true,
+      cutOrdinal: clockOrdinal - 10,
+      clockOrdinal,
+    });
+    expect(fresh.blooming).toBe(false);
+    expect(fresh.nectarMultiplier).toBe(0.7);
+    const regrown = bloomBonusForField({
+      cropId: 'canola',
+      hasStand: true,
+      cutOrdinal: clockOrdinal - FORAGE_CUT_NECTAR_WINDOW_DAYS - 1,
+      clockOrdinal,
+    });
+    expect(regrown.blooming).toBe(true);
+    expect(regrown.nectarMultiplier).toBe(1.25);
+  });
+
+  test('mowing the flower strip starves colonies the uncut field feeds', () => {
+    let forageDay = 100;
+    for (let day = 60; day <= 240; day += 1) {
+      if (dailyWeather('chunk-e-mow', day).precipMm === 0) {
+        forageDay = day;
+        break;
+      }
+    }
+    const nectar = { ...baseState().clock, yearIndex: 0, day: forageDay };
+    const pastureEntry = fieldWorkToolEntries.find(
+      (entry) => entry.tool.name === 'manage_pasture',
+    )?.tool;
+    if (!pastureEntry) throw new Error('missing manage_pasture tool');
+    const setup = (mow: boolean): FarmState => {
+      const state = establish({ ...baseState(), clock: nectar }, 1);
+      const colonyId = state.apiary[0]?.colony.id;
+      if (!colonyId) throw new Error('no colony established');
+      const fieldId = state.fields[0]?.id;
+      if (!fieldId) throw new Error('no field');
+      const withStrip: FarmState = {
+        ...state,
+        fields: state.fields.map((field) =>
+          field.id === fieldId
+            ? {
+                ...field,
+                cropStand: { cropId: 'canola' } as unknown as CropStand,
+                pastureAcres: 5,
+                forageKgHa: 2000,
+              }
+            : field,
+        ),
+      };
+      const placed = manageBees(
+        withStrip,
+        {
+          action: 'place',
+          colonyId,
+          site: 'near_bloom',
+          fieldId,
+          standPlanId: 'STAND-PLAN-MOW',
+        },
+        { catalog },
+      );
+      expect(placed.code).toBe('OK');
+      if (!mow) return placed.state;
+      const cut = pastureEntry.invoke(
+        placed.state,
+        { action: 'cut', fieldId, forage: 'hay' },
+        { catalog },
+      );
+      expect(cut.code).toBe('OK');
+      return cut.state;
+    };
+    const mownHoney = tickApiary(setup(true), 'chunk-e-mow').apiary[0]?.colony
+      .honeyKg;
+    const bloomHoney = tickApiary(setup(false), 'chunk-e-mow').apiary[0]?.colony
+      .honeyKg;
+    expect(bloomHoney).toBeGreaterThan(mownHoney ?? 0);
+  });
+});
+
+describe('shearing is committable and rewarded', () => {
+  test('shearing banks wool and summer shearing relieves heat', () => {
+    const invoke = animalCareToolEntries[0]?.tool.invoke;
+    if (!invoke) throw new Error('missing husbandry_task tool');
+    const state: FarmState = {
+      ...baseState(),
+      clock: { ...baseState().clock, day: 200 },
+      livestock: [
+        {
+          id: 'H-SH',
+          speciesId: 'sheep',
+          head: 10,
+          valueCents: 250_000,
+          healthPct: 90,
+        },
+      ],
+    };
+    const shorn = invoke(state, { herdId: 'H-SH', task: 'shear' });
+    expect(shorn.code).toBe('OK');
+    expect((shorn.data as { woolLb: number }).woolLb).toBe(80);
+    expect(
+      shorn.state.livestock.find((h) => h.id === 'H-SH')?.productUnits,
+    ).toBe(80);
+    expect((shorn.data as { heatRelief: boolean }).heatRelief).toBe(true);
+  });
+});

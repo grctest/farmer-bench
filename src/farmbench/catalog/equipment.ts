@@ -103,6 +103,10 @@ export const MachineSchema = Type.Object(
       Type.Integer({ minimum: 1 }),
       Type.Null(),
     ]),
+    /** Dealer lead time in days for a new unit; 0 means yard-immediate. */
+    lead_time_days: Type.Integer({ minimum: 0, maximum: 365 }),
+    /** On-board fuel tank in litres; null for implements that burn via the tractor. */
+    fuel_capacity_l: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()]),
     capabilities: Type.Array(OperationSchema, {
       minItems: 1,
       uniqueItems: true,

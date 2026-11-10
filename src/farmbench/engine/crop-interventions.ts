@@ -1,6 +1,10 @@
 /** Applies repair, prescription and spray-drift consequences from field work. */
 import { uniform } from '../core/rng.ts';
-import { CROP_PROTECTION_LABELS } from './application-constraints.ts';
+import {
+  CROP_PROTECTION_LABELS,
+  type ReiOverrideConsequence,
+  reiOverrideConsequence,
+} from './application-constraints.ts';
 import { clockAtTick, type SimClock } from './clock.ts';
 import { recordNeighbourComplaint } from './community.ts';
 import { accountBalanceCents, post } from './ledger.ts';
@@ -35,11 +39,13 @@ type RepairEffect = Extract<
   { readonly kind: 'repair_tile' }
 >;
 
-/** Seedbed yield factor from planter depth and target population. */
+/** Seedbed yield factor from planter depth, target population and down-force. */
 export function plantingSeedbedFactor(input: {
   readonly cropId: string;
   readonly acres: number;
   readonly effectData: PlantEffect;
+  /** Seedbed saturation 0..1; unknown soil defaults to a neutral 0.5. */
+  readonly saturation?: number;
 }): number {
   const timing = timingSlopeForCrop(input.cropId);
   let factor = 1;
@@ -55,7 +61,36 @@ export function plantingSeedbedFactor(input: {
       optimalPopulationPerAcre: input.effectData.targetPopulationPerAcre,
     });
   }
+  // Chunk A (02): executed down-force prices emergence through the seedbed
+  // factor — poor soil-fit plus wrong down-force loses the stand here, not in
+  // a parallel factor.
+  if (input.effectData.downForcePsi !== undefined) {
+    factor *= downForceEstablishmentFactor(
+      input.effectData.downForcePsi,
+      input.saturation !== undefined && Number.isFinite(input.saturation)
+        ? input.saturation
+        : 0.5,
+    );
+  }
   return Math.max(0, Math.min(1, factor));
+}
+
+/**
+ * Chunk A (02): executed down-force factor. Correct band is 40..150 psi;
+ * heavy down-force on saturated soil sidewall-compacts the slot, light
+ * down-force in hard ground leaves seed on top. Provisional magnitudes.
+ */
+export function downForceEstablishmentFactor(
+  downForcePsi: number | undefined,
+  saturation: number,
+): number {
+  if (downForcePsi === undefined) return 1;
+  if (!Number.isFinite(downForcePsi) || downForcePsi <= 0) return 0.95;
+  let factor = 1;
+  if (downForcePsi < 40 || downForcePsi > 150) factor *= 0.95;
+  if (saturation > 0.85 && downForcePsi > 120) factor *= 0.93;
+  if (saturation < 0.4 && downForcePsi < 40) factor *= 0.95;
+  return Math.max(0.85, Math.min(1, factor));
 }
 
 /** Marks planned prescription lines applied when their product is spread. */
@@ -141,6 +176,22 @@ export function applyTileRepairCompletion(
   };
 }
 
+/** Efficacy after streaky coverage: drift geometry steals deposit off target. */
+export function sprayCoverageEfficacy(input: {
+  readonly baseEfficacy: number;
+  readonly setupFactor: number;
+  readonly driftFactor: number;
+  readonly scoutingFactor?: number;
+  readonly subLabelFactor?: number;
+}): number {
+  const scouting = input.scoutingFactor ?? 1;
+  const subLabel = input.subLabelFactor ?? 1;
+  const efficacy =
+    input.baseEfficacy * input.setupFactor * scouting * subLabel -
+    Math.max(0, input.driftFactor) * 0.15;
+  return Math.max(0, Math.min(1, Math.round(efficacy * 1000) / 1000));
+}
+
 /** Cardinal bearing in degrees clockwise from north. */
 const BEARING_DEG: Readonly<Record<string, number>> = {
   north: 0,
@@ -223,4 +274,98 @@ export function applySprayDriftComplaints(
     complained = true;
   }
   return complained ? { ...next, notices } : state;
+}
+
+/* ---------------- Chunk C: REI poisoning gate ------------------ */
+
+/** Testable outcome of a worker entry decision inside an REI window. */
+export interface ReiEntryOutcome {
+  readonly entered: boolean;
+  readonly blocked: boolean;
+  readonly violation: boolean;
+  readonly consequence: ReiOverrideConsequence | null;
+}
+
+/**
+ * REI entry gate reusing the foundation-seam override modes: the default is
+ * block; a supervisor override with logged consent converts the entry into a
+ * recorded illness/WPS event via the shared consequence helper. A blocked
+ * entry made anyway is the same illness plus a violation flag — one helper,
+ * no second REI engine.
+ */
+export function reiEntryOutcome(input: {
+  readonly entered: boolean;
+  readonly enteredDuringRei: boolean;
+  readonly overrideMode: 'blocked' | 'supervisor_override';
+  readonly acknowledgedBy?: string;
+}): ReiEntryOutcome {
+  if (!input.entered || !input.enteredDuringRei) {
+    return {
+      entered: input.entered,
+      blocked: false,
+      violation: false,
+      consequence: null,
+    };
+  }
+  if (input.overrideMode === 'supervisor_override') {
+    const acknowledged = input.acknowledgedBy ?? '';
+    if (acknowledged.trim().length === 0) {
+      throw new RangeError('REI override requires a logged supervisor id');
+    }
+    return {
+      entered: true,
+      blocked: false,
+      violation: false,
+      consequence: reiOverrideConsequence(acknowledged),
+    };
+  }
+  return {
+    entered: true,
+    blocked: true,
+    violation: true,
+    consequence: reiOverrideConsequence('unlogged-violation'),
+  };
+}
+
+/* ---------------- Chunk C: disease timing window ------------------ */
+
+/** Value outcome of a fungicide pass against a no-spray control strip. */
+export interface DiseaseWindowValue {
+  readonly valueFactor: number;
+  readonly controlFactor: number;
+  readonly vsControlDelta: number;
+  readonly wastedPass: boolean;
+}
+
+/**
+ * Preserve-then-develop timing economics for rust/mildew/blight windows:
+ * fungicide only pays inside the susceptible window; outside it the pass is
+ * wasted money at the control-strip value. A resistant variety halves the
+ * effective pressure and stacks with — never replaces — the window. Uses the
+ * same grade/value path as the fusarium/blight helpers, not a new scheme.
+ */
+export function diseaseWindowSprayValue(input: {
+  readonly sprayed: boolean;
+  readonly sprayedInsideWindow: boolean;
+  readonly varietyResistant: boolean;
+  readonly diseasePressure: number;
+}): DiseaseWindowValue {
+  if (!Number.isFinite(input.diseasePressure)) {
+    throw new RangeError('disease pressure must be finite');
+  }
+  const pressure =
+    Math.max(0, Math.min(1, input.diseasePressure)) *
+    (input.varietyResistant ? 0.5 : 1);
+  const controlFactor =
+    Math.round(Math.max(0.55, 1 - pressure * 0.3) * 1000) / 1000;
+  const insideValue =
+    Math.round(Math.min(1.02, 1 + 0.05 * (1 - pressure)) * 1000) / 1000;
+  const valueFactor =
+    input.sprayed && input.sprayedInsideWindow ? insideValue : controlFactor;
+  return {
+    valueFactor,
+    controlFactor,
+    vsControlDelta: Math.round((valueFactor - controlFactor) * 1000) / 1000,
+    wastedPass: input.sprayed && !input.sprayedInsideWindow,
+  };
 }

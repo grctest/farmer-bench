@@ -1,0 +1,419 @@
+/**
+ * Behind-the-machine verification (10 B10.5): dig, coverage and loss checks.
+ *
+ * Verification consumes machine condition and the machine settings carried on
+ * the original work order's effect data (planter depth, sprayer setup,
+ * combine settings from the foundation seams) plus operator skill. There is
+ * no parallel verification engine and no seeded noise: a precise setup
+ * passes, a vague one is caught in the first hours instead of at season end.
+ */
+
+import type { CalibrationKind } from './calibration.ts';
+import type {
+  WorkOrderEffectData,
+  WorkOrderOperation,
+} from './scheduler/work-orders.ts';
+import {
+  COMBINE_BOUNDS,
+  SPRAYER_BOUNDS,
+  type VerifyCheckKind,
+} from './state/foundation-seams.ts';
+
+/**
+ * Operation each check kind verifies behind. Standalone audits (feed_audit,
+ * calibration_check) name no field operation; chunks own their evaluation.
+ */
+export const VERIFY_CHECK_OPERATIONS: Readonly<
+  Partial<Record<VerifyCheckKind, WorkOrderOperation>>
+> = {
+  dig_check: 'plant',
+  coverage_check: 'spray',
+  loss_check: 'harvest',
+  stand_count: 'plant',
+  spray_card: 'spray',
+  bin_probe: 'harvest',
+};
+
+/** Calibration regime behind a check, or null for standalone audits. */
+export function calibrationKindForCheck(
+  checkKind: VerifyCheckKind,
+): CalibrationKind | null {
+  if (checkKind === 'dig_check' || checkKind === 'stand_count') {
+    return 'planter';
+  }
+  if (checkKind === 'coverage_check' || checkKind === 'spray_card') {
+    return 'sprayer';
+  }
+  if (checkKind === 'loss_check' || checkKind === 'bin_probe') {
+    return 'combine';
+  }
+  return null;
+}
+
+/** Default check kind for an operation, or null when it has no behind check. */
+export function checkKindForOperation(
+  operation: WorkOrderOperation,
+): VerifyCheckKind | null {
+  if (operation === 'plant') return 'dig_check';
+  if (operation === 'spray') return 'coverage_check';
+  if (operation === 'harvest') return 'loss_check';
+  return null;
+}
+
+/** One verification finding with machine-readable reasons and rework cost. */
+export interface VerificationOutcome {
+  readonly finding: 'PASS' | 'ISSUE_FOUND';
+  readonly reasons: readonly string[];
+  /** Worker hours needed to correct the setup (0 when the check passes). */
+  readonly reworkHours: number;
+}
+
+/** Minimum machine condition for a check to pass without a finding. */
+export const VERIFY_MIN_CONDITION = 50;
+/** Planter skill floor for a clean dig check. */
+export const DIG_MIN_SKILL = 0.5;
+
+/**
+ * Agent-measured context for standalone audits. Feed audits name no field
+ * operation, so the agent reports the ration it counted; bin probes carry
+ * the metered grain moisture. Chunk F consumes these readings here instead
+ * of building a parallel verification engine.
+ */
+export interface VerifyAuditReadings {
+  /** Ration components counted at the bunk (feed_audit). */
+  readonly rationComponentsFed?: number | undefined;
+  /** Ration components the spec expects (feed_audit). */
+  readonly rationComponentsExpected?: number | undefined;
+  /** Metered grain moisture in percent (bin_probe). */
+  readonly grainMoisturePct?: number | undefined;
+}
+
+/** Grain moisture above which a bin probe flags stored grain at risk. */
+export const BIN_PROBE_MOISTURE_LIMIT_PCT = 15;
+
+/** Ration shortfall that counts as an incomplete feeding (components). */
+export const FEED_AUDIT_SHORTFALL_COMPONENTS = 1;
+
+/**
+ * Evaluates one behind-the-machine check against the referenced order's
+ * settings, the machine's condition and the operator's skill. An overdue
+ * calibration debit behind the check (planter/sprayer/combine) is itself a
+ * finding: the check catches first-pass drift before it costs a season.
+ * The seam kinds (stand_count, spray_card, feed_audit, bin_probe,
+ * calibration_check) evaluate here too, so no observation is dead: every
+ * finding maps to a priced downstream response in the verify tool.
+ */
+export function evaluateVerificationCheck(input: {
+  readonly checkKind: VerifyCheckKind;
+  readonly machineCondition: number;
+  readonly effectData?: WorkOrderEffectData | undefined;
+  readonly workerSkill?: number | undefined;
+  readonly calibrationOverdue?: boolean | undefined;
+  readonly auditReadings?: VerifyAuditReadings | undefined;
+}): VerificationOutcome {
+  const reasons: string[] = [];
+  const condition = input.machineCondition;
+  if (!Number.isFinite(condition) || condition < 0 || condition > 100) {
+    throw new RangeError('machine condition must be within [0, 100]');
+  }
+  if (condition < VERIFY_MIN_CONDITION) {
+    reasons.push(`worn_machine:${Math.round(condition)}`);
+  }
+  if (input.calibrationOverdue === true) {
+    const finding = calibrationFindingForCheck(input.checkKind);
+    if (finding !== null) reasons.push(finding);
+  }
+  const effect = input.effectData;
+  switch (input.checkKind) {
+    case 'stand_count': {
+      if (effect?.kind !== 'plant_crop') {
+        reasons.push('no_planting_record');
+        break;
+      }
+      // A stand count reads emergence against what the planter was told to
+      // do: missing depth, missing population target, a plate/meter naming
+      // the wrong crop, or an unverified tender all read as a poor stand.
+      if (effect.planterDepthIn === undefined) {
+        reasons.push('no_depth_set');
+      }
+      if (effect.targetPopulationPerAcre === undefined) {
+        reasons.push('no_stand_target');
+      }
+      if (
+        effect.seedPlateId !== undefined &&
+        effect.seedPlateId.length > 0 &&
+        !plateTokenMatchesCrop(effect.cropId, effect.seedPlateId)
+      ) {
+        reasons.push('plate_mismatch');
+      }
+      if (
+        effect.meterSetting !== undefined &&
+        effect.meterSetting.length > 0 &&
+        !plateTokenMatchesCrop(effect.cropId, effect.meterSetting)
+      ) {
+        reasons.push('meter_mismatch');
+      }
+      if (effect.tenderCleanoutVerified === false) {
+        reasons.push('tender_not_verified');
+      }
+      if ((input.workerSkill ?? 1) < DIG_MIN_SKILL) {
+        reasons.push('low_skill_setup');
+      }
+      if (input.calibrationOverdue === true) {
+        const finding = calibrationFindingForCheck(input.checkKind);
+        if (finding !== null) reasons.push(finding);
+      }
+      break;
+    }
+    case 'spray_card': {
+      if (effect?.kind !== 'spray_field') {
+        reasons.push('no_spray_record');
+        break;
+      }
+      // A spray card reads the pass the ticket ordered: nozzle, pressure,
+      // boom height and carrier must all sit inside the sprayer bounds or
+      // the card shows streaks and the drift record follows.
+      if (effect.nozzleId === undefined || effect.nozzleId.length === 0) {
+        reasons.push('no_nozzle_set');
+      }
+      if (
+        effect.pressurePsi === undefined ||
+        effect.pressurePsi < SPRAYER_BOUNDS.minPressurePsi ||
+        effect.pressurePsi > SPRAYER_BOUNDS.maxPressurePsi
+      ) {
+        reasons.push('pressure_out_of_range');
+      }
+      if (
+        effect.boomHeightM !== undefined &&
+        (effect.boomHeightM < SPRAYER_BOUNDS.minBoomHeightM ||
+          effect.boomHeightM > SPRAYER_BOUNDS.maxBoomHeightM)
+      ) {
+        reasons.push('boom_out_of_range');
+      }
+      if (
+        effect.waterVolumeLPerAc !== undefined &&
+        (effect.waterVolumeLPerAc < SPRAYER_BOUNDS.minWaterVolumeLPerAc ||
+          effect.waterVolumeLPerAc > SPRAYER_BOUNDS.maxWaterVolumeLPerAc)
+      ) {
+        reasons.push('carrier_out_of_range');
+      }
+      if (input.calibrationOverdue === true) {
+        const finding = calibrationFindingForCheck(input.checkKind);
+        if (finding !== null) reasons.push(finding);
+      }
+      break;
+    }
+    case 'feed_audit': {
+      // A feed audit counts what is in the bunk against the spec: fewer
+      // components than the ration calls for is an incomplete feeding and
+      // the ration correction follows. No field operation is named.
+      const readings = input.auditReadings;
+      if (
+        readings?.rationComponentsExpected !== undefined &&
+        readings?.rationComponentsFed !== undefined
+      ) {
+        if (
+          !Number.isFinite(readings.rationComponentsFed) ||
+          !Number.isFinite(readings.rationComponentsExpected) ||
+          readings.rationComponentsFed < 0 ||
+          readings.rationComponentsExpected <= 0
+        ) {
+          reasons.push('bad_ration_count');
+        } else if (
+          readings.rationComponentsExpected - readings.rationComponentsFed >=
+          FEED_AUDIT_SHORTFALL_COMPONENTS
+        ) {
+          reasons.push('incomplete_ration');
+        }
+      } else {
+        reasons.push('no_ration_count');
+      }
+      if ((input.workerSkill ?? 1) < DIG_MIN_SKILL) {
+        reasons.push('low_skill_feeding');
+      }
+      break;
+    }
+    case 'bin_probe': {
+      if (effect?.kind !== 'harvest_crop') {
+        reasons.push('no_harvest_record');
+        break;
+      }
+      // A bin probe reads the stored grain the combine put up: missing
+      // combine settings mean the sample cannot be trusted, and wet grain
+      // on the meter means the spoilage response follows.
+      const outOfRange =
+        (effect.cylinderConcaveMm !== undefined &&
+          (effect.cylinderConcaveMm < COMBINE_BOUNDS.minCylinderConcaveMm ||
+            effect.cylinderConcaveMm > COMBINE_BOUNDS.maxCylinderConcaveMm)) ||
+        (effect.fanRpm !== undefined &&
+          (effect.fanRpm < COMBINE_BOUNDS.minFanRpm ||
+            effect.fanRpm > COMBINE_BOUNDS.maxFanRpm)) ||
+        (effect.groundSpeedKph !== undefined &&
+          (effect.groundSpeedKph < COMBINE_BOUNDS.minGroundSpeedKph ||
+            effect.groundSpeedKph > COMBINE_BOUNDS.maxGroundSpeedKph));
+      if (outOfRange) {
+        reasons.push('combine_out_of_range');
+      }
+      if (
+        effect.cylinderConcaveMm === undefined &&
+        effect.fanRpm === undefined &&
+        effect.groundSpeedKph === undefined
+      ) {
+        reasons.push('no_combine_settings');
+      }
+      const moisture = input.auditReadings?.grainMoisturePct;
+      if (moisture !== undefined) {
+        if (!Number.isFinite(moisture) || moisture < 0 || moisture > 100) {
+          reasons.push('bad_moisture_reading');
+        } else if (moisture > BIN_PROBE_MOISTURE_LIMIT_PCT) {
+          reasons.push('high_moisture_storage');
+        }
+      }
+      if (input.calibrationOverdue === true) {
+        const finding = calibrationFindingForCheck(input.checkKind);
+        if (finding !== null) reasons.push(finding);
+      }
+      break;
+    }
+    case 'calibration_check': {
+      // A calibration check names no field operation: the finding is the
+      // overdue routine itself, caught here instead of at season's end.
+      // Machines outside the calibration regime carry no debit and pass.
+      if (input.calibrationOverdue === true) {
+        reasons.push('calibration_overdue');
+      }
+      break;
+    }
+    case 'dig_check': {
+      if (effect?.kind !== 'plant_crop') {
+        reasons.push('no_planting_record');
+        break;
+      }
+      if (effect.planterDepthIn === undefined) {
+        reasons.push('no_depth_set');
+      }
+      if (
+        effect.downForcePsi !== undefined &&
+        (!Number.isFinite(effect.downForcePsi) || effect.downForcePsi <= 0)
+      ) {
+        reasons.push('bad_down_force');
+      } else if (
+        effect.downForcePsi !== undefined &&
+        (effect.downForcePsi < 40 || effect.downForcePsi > 150)
+      ) {
+        // Chunk A (02): out-of-band down-force sidewalls wet slots or leaves
+        // seed on top in hard ground — the dig finds it first.
+        reasons.push('down_force_out_of_band');
+      }
+      // Chunk A (02): a plate/meter naming a different crop singulates badly
+      // and an unverified tender contaminates the first acres — both are
+      // visible in the first-pass dig. Missing setup stays neutral free will.
+      if (
+        effect.seedPlateId !== undefined &&
+        effect.seedPlateId.length > 0 &&
+        !plateTokenMatchesCrop(effect.cropId, effect.seedPlateId)
+      ) {
+        reasons.push('plate_mismatch');
+      }
+      if (
+        effect.meterSetting !== undefined &&
+        effect.meterSetting.length > 0 &&
+        !plateTokenMatchesCrop(effect.cropId, effect.meterSetting)
+      ) {
+        reasons.push('meter_mismatch');
+      }
+      if (effect.tenderCleanoutVerified === false) {
+        reasons.push('tender_not_verified');
+      }
+      if ((input.workerSkill ?? 1) < DIG_MIN_SKILL) {
+        reasons.push('low_skill_setup');
+      }
+      break;
+    }
+    case 'coverage_check': {
+      if (effect?.kind !== 'spray_field') {
+        reasons.push('no_spray_record');
+        break;
+      }
+      if (effect.nozzleId === undefined || effect.nozzleId.length === 0) {
+        reasons.push('no_nozzle_set');
+      }
+      if (
+        effect.pressurePsi === undefined ||
+        effect.pressurePsi < SPRAYER_BOUNDS.minPressurePsi ||
+        effect.pressurePsi > SPRAYER_BOUNDS.maxPressurePsi
+      ) {
+        reasons.push('pressure_out_of_range');
+      }
+      if (
+        effect.boomHeightM !== undefined &&
+        (effect.boomHeightM < SPRAYER_BOUNDS.minBoomHeightM ||
+          effect.boomHeightM > SPRAYER_BOUNDS.maxBoomHeightM)
+      ) {
+        reasons.push('boom_out_of_range');
+      }
+      if (
+        effect.waterVolumeLPerAc !== undefined &&
+        (effect.waterVolumeLPerAc < SPRAYER_BOUNDS.minWaterVolumeLPerAc ||
+          effect.waterVolumeLPerAc > SPRAYER_BOUNDS.maxWaterVolumeLPerAc)
+      ) {
+        reasons.push('carrier_out_of_range');
+      }
+      break;
+    }
+    case 'loss_check': {
+      if (effect?.kind !== 'harvest_crop') {
+        reasons.push('no_harvest_record');
+        break;
+      }
+      const outOfRange =
+        (effect.cylinderConcaveMm !== undefined &&
+          (effect.cylinderConcaveMm < COMBINE_BOUNDS.minCylinderConcaveMm ||
+            effect.cylinderConcaveMm > COMBINE_BOUNDS.maxCylinderConcaveMm)) ||
+        (effect.fanRpm !== undefined &&
+          (effect.fanRpm < COMBINE_BOUNDS.minFanRpm ||
+            effect.fanRpm > COMBINE_BOUNDS.maxFanRpm)) ||
+        (effect.groundSpeedKph !== undefined &&
+          (effect.groundSpeedKph < COMBINE_BOUNDS.minGroundSpeedKph ||
+            effect.groundSpeedKph > COMBINE_BOUNDS.maxGroundSpeedKph));
+      if (outOfRange) {
+        reasons.push('combine_out_of_range');
+      }
+      if (
+        effect.cylinderConcaveMm === undefined &&
+        effect.fanRpm === undefined &&
+        effect.groundSpeedKph === undefined
+      ) {
+        reasons.push('no_combine_settings');
+      }
+      break;
+    }
+  }
+  return {
+    finding: reasons.length === 0 ? 'PASS' : 'ISSUE_FOUND',
+    reasons,
+    reworkHours: reasons.length === 0 ? 0 : 1,
+  };
+}
+
+/**
+ * Uncalibrated-routine finding for a check kind, or null when the check is a
+ * standalone audit with no calibration regime behind it.
+ */
+function calibrationFindingForCheck(checkKind: VerifyCheckKind): string | null {
+  const kind = calibrationKindForCheck(checkKind);
+  if (kind === 'planter') return 'planter_uncalibrated';
+  if (kind === 'sprayer') return 'sprayer_uncalibrated';
+  if (kind === 'combine') return 'combine_uncalibrated';
+  return null;
+}
+
+/**
+ * Chunk A (02): plate/meter match rule shared with
+ * plateMeterEstablishmentFactor — a token matches when it names the planted
+ * crop. Kept local so verification stays dependency-free.
+ */
+function plateTokenMatchesCrop(cropId: string, token: string): boolean {
+  const base = cropId === 'corn_early' ? 'corn' : cropId;
+  return token.toLowerCase().includes(base.toLowerCase());
+}

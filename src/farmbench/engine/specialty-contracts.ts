@@ -221,6 +221,55 @@ export function seedOrderCancellationFeeCents(
   return Math.round(depositCents * SEED_RESTOCKING_PCT);
 }
 
+/** Inputs for a malting-barley contract claim; absent spec rejects the claim. */
+export interface MaltingContractClaim {
+  readonly proteinPct?: number;
+  readonly moisturePct?: number;
+  readonly germinationPct?: number;
+}
+
+/** Validates a malting contract claim against the published spec. */
+export function maltingContractClaimStatus(input: MaltingContractClaim): {
+  readonly missingSpec: boolean;
+  readonly specsMet: boolean | null;
+  readonly reason: string;
+} {
+  if (
+    input.proteinPct === undefined ||
+    input.moisturePct === undefined ||
+    input.germinationPct === undefined
+  ) {
+    return {
+      missingSpec: true,
+      specsMet: null,
+      reason:
+        'malting contract requires protein, moisture and germination spec',
+    };
+  }
+  if (input.proteinPct < 9 || input.proteinPct > 12.5) {
+    return {
+      missingSpec: false,
+      specsMet: false,
+      reason: 'protein outside malting band (9-12.5%)',
+    };
+  }
+  if (input.moisturePct > 13.5) {
+    return {
+      missingSpec: false,
+      specsMet: false,
+      reason: 'moisture above malting storage limit',
+    };
+  }
+  if (input.germinationPct < 95) {
+    return {
+      missingSpec: false,
+      specsMet: false,
+      reason: 'germination energy below malting standard',
+    };
+  }
+  return { missingSpec: false, specsMet: true, reason: 'malting spec met' };
+}
+
 /** Malting barley settles at the contract price when spec is met. */
 export function maltingBarleySettlementCents(input: {
   readonly quantity: number;

@@ -1,0 +1,200 @@
+/** Provisional soil grading, compaction-physics and stone effects (Chunk A, 01). */
+import gradingCatalog from '../catalog/data/realism/grading.json';
+
+/**
+ * Chunk B (01): the soil-class yield ceiling table lives in
+ * `catalog/data/realism/grading.json` (rules `soil_class_yield_mult_*`).
+ * Values are extension-service magnitudes pending the external M9-09 yield
+ * calibration review; the import below keeps one auditable home while the
+ * hardcoded fallback preserves pure-engine behavior if a rule is missing.
+ */
+const SOIL_CLASS_RULE_ID: Readonly<Record<string, string>> = {
+  'A+': 'soil_class_yield_mult_A_plus',
+  A: 'soil_class_yield_mult_A',
+  'B+': 'soil_class_yield_mult_B_plus',
+  B: 'soil_class_yield_mult_B',
+  C: 'soil_class_yield_mult_C',
+};
+
+const SOIL_CLASS_FALLBACK: Readonly<Record<string, number>> = {
+  'A+': 1.0,
+  A: 0.97,
+  'B+': 0.92,
+  B: 0.85,
+  C: 0.72,
+};
+
+function ruleValueById(ruleId: string): number | null {
+  const rules = (
+    gradingCatalog as {
+      readonly rules?: readonly {
+        readonly id?: unknown;
+        readonly value?: unknown;
+      }[];
+    }
+  ).rules;
+  if (rules === undefined) return null;
+  for (const rule of rules) {
+    if (rule.id === ruleId && typeof rule.value === 'number') return rule.value;
+  }
+  return null;
+}
+
+function buildSoilClassTable(): Record<string, number> {
+  const table: Record<string, number> = {};
+  for (const [soilClass, fallback] of Object.entries(SOIL_CLASS_FALLBACK)) {
+    const ruleId = SOIL_CLASS_RULE_ID[soilClass];
+    const value = ruleId === undefined ? null : ruleValueById(ruleId);
+    table[soilClass] =
+      value === null || !Number.isFinite(value) || value <= 0 || value > 1
+        ? fallback
+        : value;
+  }
+  return table;
+}
+
+export const SOIL_CLASS_YIELD_MULT: Readonly<Record<string, number>> =
+  buildSoilClassTable();
+
+/** Calibration provenance for the soil-class ceiling table. */
+export function soilClassYieldTableProvenance(): {
+  readonly home: 'catalog/data/realism/grading.json';
+  readonly evidenceStatus: 'provisional';
+  readonly review: 'M9-09';
+} {
+  return {
+    home: 'catalog/data/realism/grading.json',
+    evidenceStatus: 'provisional',
+    review: 'M9-09',
+  };
+}
+
+/** Yield ceiling multiplier for a parcel soil class (unknown classes neutral). */
+export function soilClassYieldMultiplier(
+  soilClass: string | undefined,
+): number {
+  if (soilClass === undefined) return 1;
+  return SOIL_CLASS_YIELD_MULT[soilClass.trim()] ?? 1;
+}
+
+/**
+ * Chunk A (01): wet-ground compaction uplift from machine physics. Heavy
+ * implements and high field tyre pressures smear wet soil; confining passes
+ * to a fixed traffic lane halves the field-average uplift (controlled
+ * traffic). Bounded and deterministic; folds into the existing compaction
+ * field (no second compaction model).
+ */
+export function compactionUplift(input: {
+  readonly implementWeightKg?: number;
+  readonly tyrePressureKpa?: number;
+  readonly trafficLaneId?: string;
+  readonly saturation: number;
+}): number {
+  const weightKg = Math.max(0, Math.min(20_000, input.implementWeightKg ?? 0));
+  const pressureKpa = input.tyrePressureKpa ?? 0;
+  const wet = input.saturation > 0.85;
+  const weightTerm = Math.min(1, weightKg / 20_000) * (wet ? 0.1 : 0.03);
+  const pressureTerm =
+    pressureKpa <= 0
+      ? 0
+      : Math.max(0, Math.min(1, (pressureKpa - 80) / 220)) *
+        (wet ? 0.08 : 0.02);
+  const base = wet
+    ? 0.02 + weightTerm + pressureTerm
+    : weightTerm + pressureTerm;
+  const confined =
+    input.trafficLaneId !== undefined && input.trafficLaneId.length > 0
+      ? base * 0.5
+      : base;
+  return Math.max(0, Math.min(0.25, Math.round(confined * 10_000) / 10_000));
+}
+
+/** Root crops whose lifters and buyers punish stony seedbeds. */
+export const STONE_SENSITIVE_CROPS: ReadonlySet<string> = new Set([
+  'potato',
+  'sugar_beet',
+]);
+
+/** Bruise dockage share (0..0.12) priced at settlement from stone load. */
+export function stoneBruiseDockagePct(stoneLoad: number | undefined): number {
+  const load = Math.max(0, Math.min(3, Math.trunc(stoneLoad ?? 0)));
+  return Math.round(load * 0.04 * 10_000) / 10_000;
+}
+
+/** Harvester damage probability (0..0.3) for a seeded damage roll. */
+export function stoneDamageProbability(stoneLoad: number | undefined): number {
+  const load = Math.max(0, Math.min(3, Math.trunc(stoneLoad ?? 0)));
+  return Math.max(0, Math.min(0.3, load * 0.1));
+}
+
+/** Seasons before lime without a re-test goes stale (provisional). */
+export const LIME_STALE_SEASONS = 3;
+
+export interface LimeStalenessInput {
+  readonly status: string | undefined;
+  readonly appliedYearIndex?: number;
+  readonly appliedDay?: number;
+  readonly lastSoilTestYearIndex?: number;
+  readonly lastSoilTestDay?: number;
+  readonly clockYearIndex: number;
+  readonly clockDay: number;
+}
+
+export interface LimeStaleness {
+  readonly stale: boolean;
+  readonly ceilingDragRetained: boolean;
+  readonly seasonsSinceApplication: number;
+  readonly reason: string;
+}
+
+/**
+ * Chunk B (01): stale-lime rule. Lime applied three seasons ago with no
+ * soil re-test since keeps its ceiling drag: the pH correction is no longer
+ * trusted, so the field reports stale and retains the drag until a fresh
+ * test or a new application. Provisional pending M9-09 review.
+ */
+export function limeStaleStatus(input: LimeStalenessInput): LimeStaleness {
+  const appliedYear = input.appliedYearIndex ?? input.clockYearIndex;
+  const appliedDay = input.appliedDay ?? 1;
+  const seasonsSinceApplication = Math.max(
+    0,
+    input.clockYearIndex - appliedYear,
+  );
+  const appliedOrdinal = appliedYear * 365 + appliedDay;
+  const clockOrdinal = input.clockYearIndex * 365 + input.clockDay;
+  const hasRetest =
+    input.lastSoilTestYearIndex !== undefined &&
+    input.lastSoilTestDay !== undefined &&
+    input.lastSoilTestYearIndex * 365 + input.lastSoilTestDay >
+      appliedOrdinal &&
+    input.lastSoilTestYearIndex * 365 + input.lastSoilTestDay <= clockOrdinal;
+  if (
+    input.status === undefined ||
+    input.status === 'none' ||
+    seasonsSinceApplication < LIME_STALE_SEASONS
+  ) {
+    return {
+      stale: false,
+      ceilingDragRetained: false,
+      seasonsSinceApplication,
+      reason:
+        input.status === undefined || input.status === 'none'
+          ? 'no_lime_application'
+          : 'lime_within_validity_window',
+    };
+  }
+  if (hasRetest) {
+    return {
+      stale: false,
+      ceilingDragRetained: false,
+      seasonsSinceApplication,
+      reason: 'retest_verified',
+    };
+  }
+  return {
+    stale: true,
+    ceilingDragRetained: true,
+    seasonsSinceApplication,
+    reason: 'lime_applied_three_seasons_ago_without_retest',
+  };
+}

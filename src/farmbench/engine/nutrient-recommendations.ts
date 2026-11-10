@@ -59,3 +59,93 @@ export function cornMRTNNitrogenBand(
     evidenceStatus: 'provisional',
   };
 }
+
+/** Soybean N credit carried to the next corn crop (plan table, lb N/ac). */
+export const SOYBEAN_NITROGEN_CREDIT_LB_AC = 23;
+
+/** Preceding-cover N credit for oilseed-radish/cover mixes (plan table, lb N/ac). */
+export const COVER_CROP_NITROGEN_CREDIT_LB_AC = 38;
+
+/**
+ * Corn-after-corn N uplift over the corn-after-soy band midpoint (lb N/ac).
+ * The documented bands (190-200 vs 140-150) differ by 50 lb; the uplift keeps
+ * corn-after-soy and corn-after-corn recommendations distinct at order time.
+ */
+export const CORN_ON_CORN_N_UPLIFT_LB_AC = 50;
+
+/** One-time residue credit vs multi-year pool supply, kept distinct for the ledger. */
+export type NitrogenCreditKind = 'residue_one_time' | 'soil_pool';
+
+/** Rotation N credits from last-crop residue and preceding cover. */
+export function rotationNitrogenCredits(input: {
+  readonly lastCropId?: string;
+  readonly coverCropId?: string;
+}): {
+  readonly totalLbNPerAcre: number;
+  readonly residueLbNPerAcre: number;
+  readonly coverLbNPerAcre: number;
+  readonly kinds: readonly NitrogenCreditKind[];
+} {
+  const residueLbNPerAcre =
+    input.lastCropId === 'soybean' ? SOYBEAN_NITROGEN_CREDIT_LB_AC : 0;
+  const coverLbNPerAcre =
+    input.coverCropId === 'cover_mix' ||
+    input.coverCropId === 'oilseed_radish' ||
+    input.coverCropId === 'cover'
+      ? COVER_CROP_NITROGEN_CREDIT_LB_AC
+      : 0;
+  return {
+    totalLbNPerAcre: residueLbNPerAcre + coverLbNPerAcre,
+    residueLbNPerAcre,
+    coverLbNPerAcre,
+    kinds: residueLbNPerAcre + coverLbNPerAcre > 0 ? ['residue_one_time'] : [],
+  };
+}
+
+export interface CornNitrogenRecommendation {
+  readonly cropId: 'corn';
+  readonly previousCropId: 'corn' | 'soybean';
+  readonly bandMinimumLbNPerAcre: number;
+  readonly bandMaximumLbNPerAcre: number;
+  readonly creditLbNPerAcre: number;
+  readonly recommendedLbNPerAcre: number;
+  readonly cornOnCornUpliftApplied: boolean;
+  readonly source: 'Plan 04 §2';
+  readonly evidenceStatus: 'provisional';
+}
+
+/**
+ * Corn N recommendation: documented MRTN band for the rotation, minus
+ * soybean/cover residue credits, with the corn-on-corn uplift explicit so the
+ * second corn is never starved at the corn-after-soy rate.
+ */
+export function cornNitrogenRecommendation(input: {
+  readonly previousCropId: string;
+  readonly coverCropId?: string;
+}): CornNitrogenRecommendation | null {
+  const band = cornMRTNNitrogenBand(input.previousCropId);
+  if (band === null) return null;
+  const credits = rotationNitrogenCredits({
+    lastCropId: input.previousCropId,
+    ...(input.coverCropId === undefined
+      ? {}
+      : { coverCropId: input.coverCropId }),
+  });
+  const midpoint =
+    (band.minimumRateLbNPerAcre + band.maximumRateLbNPerAcre) / 2;
+  const recommendedLbNPerAcre = Math.max(
+    0,
+    Math.round((midpoint - credits.totalLbNPerAcre) * 10) / 10,
+  );
+  return {
+    cropId: 'corn',
+    previousCropId: band.previousCropId,
+    bandMinimumLbNPerAcre: band.minimumRateLbNPerAcre,
+    bandMaximumLbNPerAcre: band.maximumRateLbNPerAcre,
+    creditLbNPerAcre: credits.totalLbNPerAcre,
+    recommendedLbNPerAcre,
+    cornOnCornUpliftApplied: band.previousCropId === 'corn',
+    source: 'Plan 04 §2',
+    evidenceStatus: 'provisional',
+  };
+}

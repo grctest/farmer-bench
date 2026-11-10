@@ -36,6 +36,7 @@ import {
   cohortGrowthPotentialKg,
   processorPickupOutcome,
 } from './livestock-health.ts';
+import { dystociaAtCalving, herdDiscipline } from './livestock-husbandry.ts';
 import { appendHerdMovement } from './livestock-movements.ts';
 import {
   MINERAL_KG_PER_HEAD_DAY,
@@ -518,12 +519,15 @@ export function createLivestockSystem(
         }
         // Free-range poultry face fox raids (provisional: 3% of the flock per
         // Night tick while the event is active). Confined flocks are safe.
+        // Predator-proofed coops and lambing paddocks hold off the raid.
         let headAfterFox = herd.head;
+        const foxProofed = herd.predatorProofed === true;
         if (
           night &&
           foxRaid &&
           (herd.speciesId === 'layer' || herd.speciesId === 'broiler') &&
-          (herd.housing ?? 'confined') === 'range'
+          (herd.housing ?? 'confined') === 'range' &&
+          !foxProofed
         ) {
           const taken = Math.max(1, Math.ceil(herd.head * 0.03));
           headAfterFox = Math.max(0, herd.head - taken);
@@ -536,11 +540,79 @@ export function createLivestockSystem(
           });
         }
         const ranging = (herd.housing ?? 'confined') === 'range';
+        if (night && foxRaid && foxProofed) {
+          notices.push({
+            id: `NOTICE-PROOFED-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+            day: context.completedClock.day,
+            phase: context.completedClock.phase,
+            code: 'PREDATOR_PROOFED',
+            message: `Predator proofing held off the fox raid on ${herd.id}`,
+          });
+        }
         const gestation = advanceHerdGestation(
           herd,
           context.completedClock.phase,
         );
         const calved = gestation.head !== undefined;
+        // Birth gain stacks on same-tick losses (fox, smothering, chill)
+        // instead of erasing them; without losses this equals the legacy
+        // calving head exactly.
+        const birthGain =
+          calved && gestation.head !== undefined
+            ? Math.max(0, gestation.head - herd.head)
+            : 0;
+        // Chunk-E husbandry discipline: rations, parasites, micro-climates.
+        // Every penalty is gated on a management handle, so unmanaged herds
+        // keep the legacy dynamics exactly.
+        const discipline = herdDiscipline(herd, {
+          seed,
+          day: context.completedClock.day,
+          yearIndex: context.completedClock.yearIndex,
+          phase: context.completedClock.phase,
+          night,
+          clockOrdinal:
+            context.completedClock.yearIndex * 365 + context.completedClock.day,
+          calvedSwine: calved && herd.speciesId === 'swine',
+        });
+        const dHealth = night ? discipline.healthPenalty : 0;
+        const dMortality = night ? discipline.mortalityRate / 4 : 0;
+        if (night && discipline.headLost > 0) {
+          headAfterFox = Math.max(0, headAfterFox - discipline.headLost);
+        }
+        if (night) {
+          discipline.notices.forEach((message, noticeIndex) => {
+            notices.push({
+              id: `NOTICE-DISC-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}-${noticeIndex}`,
+              day: context.completedClock.day,
+              phase: context.completedClock.phase,
+              code: 'HUSBANDRY_DISCIPLINE',
+              message: `${herd.id}: ${message}`,
+            });
+          });
+        }
+        // Dystocia at natural calvings when a sire weight is on record.
+        const dystocia =
+          calved && herd.breedingInputs?.sireBirthWeightKg !== undefined
+            ? dystociaAtCalving(herd, {
+                seed,
+                day: context.completedClock.day,
+                yearIndex: context.completedClock.yearIndex,
+                phase: context.completedClock.phase,
+              })
+            : null;
+        if (
+          night &&
+          dystocia?.notice !== null &&
+          dystocia?.notice !== undefined
+        ) {
+          notices.push({
+            id: `NOTICE-DYSTOCIA-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+            day: context.completedClock.day,
+            phase: context.completedClock.phase,
+            code: 'DYSTOCIA',
+            message: dystocia.notice,
+          });
+        }
         const priorLactationDay = herd.lactationDay ?? 0;
         const nextDaysSinceBirth = Math.min(
           10_000,
@@ -787,7 +859,9 @@ export function createLivestockSystem(
                 (herd.feedReserveValueCents ?? 0) / (herd.feedReserveKg ?? 1),
               )
             : 1;
-        const waterAvailability = 1 - waterFreezeFraction(tMinC, false);
+        const waterAvailability =
+          (1 - waterFreezeFraction(tMinC, herd.waterQuality?.heated ?? false)) *
+          (herd.waterQuality?.qualityScore ?? 1);
         const conditionScore =
           GROWTH_RATIO[herd.speciesId] === undefined
             ? conditionScoreFromHealth(herd.healthPct ?? 100)
@@ -836,7 +910,8 @@ export function createLivestockSystem(
                       COHORT_START_WEIGHT_KG[herd.speciesId] ??
                       0,
                   )
-                : 0),
+                : 0) +
+              dMortality,
             feedQuality,
             waterAvailability,
             stressLoad: Math.min(
@@ -873,9 +948,11 @@ export function createLivestockSystem(
                           ? 1.1
                           : 1) *
                         Math.max(0.4, 1 - 0.2 * mastitis) *
+                        discipline.yieldMultiplier *
                         (wildlife ? 0.9 : 1)) /
                       4
                     : (animal.daily_product_units_per_head *
+                        discipline.yieldMultiplier *
                         (wildlife ? 0.9 : 1)) /
                       4,
             manureKgPerHead: animal.daily_manure_kg_per_head / 4,
@@ -898,7 +975,7 @@ export function createLivestockSystem(
             : Math.min(
                 feedGainKg,
                 cohortGrowthPotentialKg(herd.speciesId, startingWeightKg),
-              );
+              ) * discipline.gainMultiplier;
         const avgWeightKg =
           ratio === undefined
             ? herd.avgWeightKg
@@ -915,6 +992,8 @@ export function createLivestockSystem(
           overstock > 0 ||
           rangeBonus > 0 ||
           carePenalty > 0 ||
+          dHealth > 0 ||
+          (dystocia !== null && dystocia.damHealthPenalty > 0) ||
           (beddingShort &&
             (herd.speciesId === 'layer' || herd.speciesId === 'broiler') &&
             night &&
@@ -932,6 +1011,8 @@ export function createLivestockSystem(
                       grazingPenalty +
                       rangeBonus -
                       carePenalty -
+                      dHealth -
+                      (dystocia?.damHealthPenalty ?? 0) -
                       (beddingShort &&
                       (herd.speciesId === 'layer' ||
                         herd.speciesId === 'broiler') &&
@@ -1023,9 +1104,37 @@ export function createLivestockSystem(
               }
             : {}),
           ...gestation,
+          // Birth gain stacks on post-loss, post-mortality head; without
+          // same-tick losses this equals the legacy calving head exactly.
+          ...(calved ? { head: updated.head + birthGain } : {}),
+          ...(dystocia?.calfLost === true ? { head: updated.head } : {}),
         };
-        if (!calved) return finalHerd;
-        const withBirth = recordHerdBirth(finalHerd, context.completedClock);
+        // Death bookkeeping for herds under active management only: a
+        // bounded death record starts the 24-72 h disposal clock.
+        const deaths = Math.max(0, headAfterFox - updated.head);
+        const withDeaths =
+          night && deaths > 0 && herd.care !== undefined
+            ? appendHerdMovement(finalHerd, {
+                kind: 'death',
+                head: deaths,
+                yearIndex: context.completedClock.yearIndex,
+                day: context.completedClock.day,
+                premisesId: finalHerd.premisesId ?? `PREM-${herd.id}`,
+                note: 'overnight losses',
+              })
+            : finalHerd;
+        if (!calved) return withDeaths;
+        const withBirth = recordHerdBirth(withDeaths, context.completedClock);
+        if (dystocia?.calfLost === true) {
+          return appendHerdMovement(withBirth, {
+            kind: 'death',
+            head: 1,
+            yearIndex: context.completedClock.yearIndex,
+            day: context.completedClock.day,
+            premisesId: withBirth.premisesId ?? `PREM-${herd.id}`,
+            note: 'calf lost to dystocia',
+          });
+        }
         return appendHerdMovement(withBirth, {
           kind: 'birth',
           head: gestation.head ?? 1,

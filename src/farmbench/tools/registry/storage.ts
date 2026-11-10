@@ -7,6 +7,7 @@ import {
 import { post } from '../../engine/ledger.ts';
 import { marketCrop } from '../../engine/markets.ts';
 import {
+  binMixingDecision,
   storageCapacityAvailable,
   storedQuantityByUnit,
   storedQuantityInStructure,
@@ -430,6 +431,32 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             lot.moisturePct > 100)
         ) {
           throw new RangeError(`inventory lot ${lotId} has invalid moisture`);
+        }
+        // Wet-into-dry averaging gate: blending across moisture bins rots the bin.
+        const residentMoistures = state.inventory
+          .filter(
+            (candidate) =>
+              candidate.storageStructureId === structureId &&
+              candidate.id !== lotId,
+          )
+          .map((candidate) => candidate.moisturePct ?? null);
+        const mixing = binMixingDecision(
+          lot.moisturePct ?? null,
+          residentMoistures,
+        );
+        if (!mixing.allowed) {
+          return {
+            state,
+            code: 'BIN_MOISTURE_SPREAD',
+            data: {
+              lotId,
+              structureId,
+              moisturePct: lot.moisturePct ?? null,
+              residentMoistures,
+              spreadPct: mixing.spreadPct,
+              reason: mixing.detail,
+            },
+          };
         }
         const safeMoistureMaximum =
           handlingProfile.safe_storage_moisture_pct?.max;

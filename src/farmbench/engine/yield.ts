@@ -230,3 +230,31 @@ export function centralBand(
     p90: round(central * (1 + spread)),
   };
 }
+
+/**
+ * Chunk A (01): bounded stand-establishment bonus legs (each +2.5%).
+ * Mulch-before-cultivate and post-plant roll inside its window each earn one
+ * leg; the bonus is consumed once (capped at +5%) so double-dipping is
+ * impossible. Wrong order or out-of-window earns nothing.
+ */
+export const MULCH_BONUS_LEG = 0.025;
+export const ROLL_BONUS_LEG = 0.025;
+export const MAX_ESTABLISHMENT_BONUS = 0.05;
+
+export function establishmentBonusPct(input: {
+  readonly mulchBeforeTill: boolean;
+  readonly rollInWindow: boolean;
+  readonly priorBonusPct?: number;
+}): number {
+  const prior = Math.max(
+    0,
+    Math.min(MAX_ESTABLISHMENT_BONUS, input.priorBonusPct ?? 0),
+  );
+  let bonus = prior;
+  if (input.mulchBeforeTill) bonus += MULCH_BONUS_LEG;
+  if (input.rollInWindow) bonus += ROLL_BONUS_LEG;
+  return Math.max(
+    0,
+    Math.min(MAX_ESTABLISHMENT_BONUS, Math.round(bonus * 10_000) / 10_000),
+  );
+}

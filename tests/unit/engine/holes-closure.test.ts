@@ -57,6 +57,9 @@ describe('implementation holes closure', () => {
       seed_units: 60,
       machine_id: machineId,
       operator: 'W-owner',
+      // Frost gate (05): tender crops planted into forecast frost need an
+      // explicit override; the stand is planted at risk.
+      frost_override: true,
     });
     expect(planted.code).toBe('OK');
   });

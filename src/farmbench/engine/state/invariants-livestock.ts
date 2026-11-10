@@ -62,6 +62,12 @@ function assertHerdDepth(herd: FarmState['livestock'][number]): void {
             herd.waterQuality.salinityPpt < 0)) ||
         (herd.waterQuality.heated !== undefined &&
           typeof herd.waterQuality.heated !== 'boolean') ||
+        (herd.waterQuality.troughSpaces !== undefined &&
+          (!Number.isSafeInteger(herd.waterQuality.troughSpaces) ||
+            herd.waterQuality.troughSpaces < 0)) ||
+        (herd.waterQuality.flowLpm !== undefined &&
+          (!Number.isFinite(herd.waterQuality.flowLpm) ||
+            herd.waterQuality.flowLpm < 0)) ||
         !validOptionalDate(
           herd.waterQuality.testedYearIndex,
           herd.waterQuality.testedDay,
@@ -100,6 +106,17 @@ function assertHerdDepth(herd: FarmState['livestock'][number]): void {
             )))))
   ) {
     throw new TypeError(`herd ${herd.id} has invalid husbandry depth`);
+  }
+  if (
+    (herd.shelterKind !== undefined &&
+      herd.shelterKind !== 'open' &&
+      herd.shelterKind !== 'windbreak' &&
+      herd.shelterKind !== 'shelter' &&
+      herd.shelterKind !== 'barn') ||
+    (herd.lambingKitReady !== undefined &&
+      typeof herd.lambingKitReady !== 'boolean')
+  ) {
+    throw new TypeError(`herd ${herd.id} has invalid shelter/lambing seam`);
   }
   const movements = herd.movements ?? [];
   if (!Array.isArray(movements) || movements.length > 64) {

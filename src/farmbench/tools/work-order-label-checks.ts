@@ -6,6 +6,7 @@ import {
   checkApplicationLabel,
   type LabelViolationReason,
   protectionProductLabel,
+  sprayerCoverageFactor,
 } from '../engine/application-constraints.ts';
 import { nearestSensitiveNeighbour } from '../engine/community.ts';
 import { recordViolation } from '../engine/compliance.ts';
@@ -85,6 +86,14 @@ export function applySprayLabelChecks(input: {
   readonly rateLPerAcre: number;
   readonly seed: string;
   readonly operatorId: string;
+  readonly setup?: {
+    readonly nozzleId?: string;
+    readonly pressurePsi?: number;
+    readonly boomHeightM?: number;
+    readonly waterVolumeLPerAc?: number;
+    readonly tankMixIds?: readonly string[];
+    readonly expiredStockOverride?: boolean;
+  };
 }): { readonly state: FarmState; readonly warnings: string[] } {
   const label = CROP_PROTECTION_LABELS[input.productId];
   if (label === undefined) {
@@ -170,6 +179,30 @@ export function applySprayLabelChecks(input: {
       ),
     );
     flagged = recordViolation(flagged, { kind, fieldId: input.field.id });
+  }
+  // Sub-label dosing: shaving the rate trains resistance and forces retreatment.
+  const maxRate = label.maxRateLPerAcre;
+  if (input.rateLPerAcre < maxRate * 0.85) {
+    warnings.push(`under_rate:${input.rateLPerAcre}L/ac`);
+    flagged = recordViolation(flagged, {
+      kind: 'spray_label',
+      fieldId: input.field.id,
+    });
+  }
+  // Streaky coverage from an uncalibrated sprayer: misses and burns in one pass.
+  if (input.setup !== undefined) {
+    const coverage = sprayerCoverageFactor({
+      nozzleId: input.setup.nozzleId,
+      pressurePsi: input.setup.pressurePsi,
+      boomHeightM: input.setup.boomHeightM,
+      waterVolumeLPerAc: input.setup.waterVolumeLPerAc,
+    });
+    if (coverage < 1) {
+      warnings.push(`streaky_coverage:${coverage}`);
+    }
+    if (input.setup.expiredStockOverride === true) {
+      warnings.push('expired_stock_override:supervisor_consent_logged');
+    }
   }
   return { state: flagged, warnings };
 }

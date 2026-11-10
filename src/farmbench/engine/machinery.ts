@@ -1,6 +1,7 @@
 /** Calculates machine operation, fuel use, wear, repair, and condition changes. */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { MachineState } from './state/types.ts';
+import { neglectUpliftPct } from './upkeep.ts';
 
 export interface MachineWearInput {
   readonly hours: number;
@@ -127,4 +128,728 @@ export function refuelTank(
   capacityLitres: number,
 ): number {
   return Math.max(0, Math.min(capacityLitres, currentLitres + amountLitres));
+}
+
+/* ------------------------------------------------------------------ */
+/* 09 machinery gaps: acquisition lead times, used market, configure,  */
+/* repair-as-time, fuel logistics, combine setup, auction economics.    */
+/* ------------------------------------------------------------------ */
+
+/** Condition below which a machine is grounded until serviced (09 §B9.2). */
+export const GROUNDED_CONDITION = 40;
+
+/** Condition a used-market machine arrives in (09 §B9.1: ~58). */
+export const USED_MACHINE_CONDITION = 58;
+
+/** Service interval for road distance (09 §4: 500 km or 100 engine-hours). */
+export const MACHINE_SERVICE_DISTANCE_KM = 500;
+
+/** Fallback lead times (days) when the catalog carries no lead_time_days. */
+export const FALLBACK_LEAD_TIME_DAYS: Readonly<Record<string, number>> = {
+  specialist: 28,
+  T3: 28,
+  T2: 14,
+};
+
+/** Lead time in days for a new unit of the given equipment. */
+export function equipmentLeadTimeDays(equipment: {
+  readonly lead_time_days?: number | null;
+  readonly kind?: string;
+  readonly tier?: string;
+}): number {
+  if (
+    typeof equipment.lead_time_days === 'number' &&
+    Number.isSafeInteger(equipment.lead_time_days) &&
+    equipment.lead_time_days >= 0
+  ) {
+    return equipment.lead_time_days;
+  }
+  if (equipment.kind === 'specialist')
+    return FALLBACK_LEAD_TIME_DAYS.specialist ?? 28;
+  if (equipment.tier === 'T3') return FALLBACK_LEAD_TIME_DAYS.T3 ?? 28;
+  if (equipment.tier === 'T2') return FALLBACK_LEAD_TIME_DAYS.T2 ?? 14;
+  return 0;
+}
+
+/** Calendar ordinal for a crop-year day (1-based day within a 365-day year). */
+export function dayOrdinal(yearIndex: number, day: number): number {
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('year index must be a non-negative safe integer');
+  }
+  if (!Number.isSafeInteger(day) || day < 1 || day > 365) {
+    throw new RangeError('day must be between 1 and 365');
+  }
+  return yearIndex * 365 + day;
+}
+
+/** Delivery ordinal for an ordered machine, or null when yard-immediate. */
+export function machineAvailableOrdinal(machine: MachineState): number | null {
+  if (
+    machine.availableYearIndex === undefined ||
+    machine.availableDay === undefined
+  ) {
+    return null;
+  }
+  return dayOrdinal(machine.availableYearIndex, machine.availableDay);
+}
+
+/** Whether a machine has been delivered and may be bound to work. */
+export function machineDelivered(
+  machine: MachineState,
+  yearIndex: number,
+  day: number,
+): boolean {
+  const available = machineAvailableOrdinal(machine);
+  if (available === null) return true;
+  return dayOrdinal(yearIndex, day) >= available;
+}
+
+/** Whether a machine is grounded until serviced (condition < 40). */
+export function machineGrounded(machine: MachineState): boolean {
+  return machine.condition < GROUNDED_CONDITION;
+}
+
+/** Whether routine service is overdue on hours (500 km element is tracked by trucks). */
+export function machineServiceOverdue(machine: MachineState): boolean {
+  return machineHoursUntilService(machine) <= 0;
+}
+
+/**
+ * Upkeep hook for machinery: overdue service plus deferred-upkeep debt lift
+ * the breakdown probability. Debt points are proxied from overdue hours
+ * (10 points per 100 overdue hours, capped) so the hook bites without a
+ * second ledger; the notice cites the neglected `machinery` upkeep class.
+ */
+export function machineryNeglectUpliftPct(machine: MachineState): number {
+  const overdueHours = Math.max(
+    0,
+    (machine.engineHours ?? 0) -
+      (machine.lastServiceEngineHours ?? 0) -
+      MACHINE_SERVICE_INTERVAL_HOURS,
+  );
+  const debtPoints = Math.min(40, Math.floor(overdueHours / 10));
+  const uplift = neglectUpliftPct(debtPoints, 'breakdown');
+  return Math.round((uplift + (overdueHours > 0 ? 0.02 : 0)) * 10_000) / 10_000;
+}
+
+/* ---------------- configure / attach / headers ------------------ */
+
+/** Hours lost switching an attachment or header at the field edge. */
+export const ATTACH_SWITCH_HOURS = 0.5;
+export const HEADER_SWITCH_HOURS = 1;
+
+/** Travel speed assumed for the field-edge switch trip (km/h). */
+export const SWITCH_TRAVEL_KMH = 8;
+
+export type ConfigureCode =
+  | 'IMPLEMENT_INCOMPATIBLE'
+  | 'UNKNOWN_IMPLEMENT'
+  | 'UNKNOWN_HEADER';
+
+export type ConfigureCheck =
+  | {
+      readonly ok: true;
+      readonly switchHours: number;
+      readonly switchKm: number;
+      readonly attachChanged: boolean;
+      readonly headerChanged: boolean;
+    }
+  | {
+      readonly ok: false;
+      readonly code: ConfigureCode;
+      readonly reason: string;
+    };
+
+/**
+ * Validates binding an implement and/or header to a power unit.
+ * Crop-scope header checks run at activation (the crop is known there).
+ */
+export function checkMachineConfigure(input: {
+  readonly powerHp: number | null;
+  readonly requiredPowerHp?: number | null | undefined;
+  readonly implementCapabilities?: readonly string[] | undefined;
+  readonly operation?: string | undefined;
+  readonly currentAttachmentId?: string | undefined;
+  readonly currentHeaderId?: string | undefined;
+  readonly nextAttachmentId?: string | undefined;
+  readonly nextHeaderId?: string | undefined;
+}): ConfigureCheck {
+  const {
+    powerHp,
+    requiredPowerHp,
+    implementCapabilities,
+    operation,
+    currentAttachmentId,
+    currentHeaderId,
+    nextAttachmentId,
+    nextHeaderId,
+  } = input;
+  if (
+    nextAttachmentId !== undefined &&
+    requiredPowerHp !== undefined &&
+    requiredPowerHp !== null
+  ) {
+    if (powerHp === null || powerHp < requiredPowerHp) {
+      return {
+        ok: false,
+        code: 'IMPLEMENT_INCOMPATIBLE',
+        reason:
+          `implement needs ${requiredPowerHp} hp but the power unit offers ` +
+          `${powerHp ?? 'unknown'} hp`,
+      };
+    }
+  }
+  if (
+    nextAttachmentId !== undefined &&
+    operation !== undefined &&
+    implementCapabilities !== undefined &&
+    !implementCapabilities.includes(operation)
+  ) {
+    return {
+      ok: false,
+      code: 'IMPLEMENT_INCOMPATIBLE',
+      reason: `implement cannot perform ${operation}`,
+    };
+  }
+  const attachChanged =
+    nextAttachmentId !== undefined && nextAttachmentId !== currentAttachmentId;
+  const headerChanged =
+    nextHeaderId !== undefined && nextHeaderId !== currentHeaderId;
+  const switchHours =
+    (attachChanged ? ATTACH_SWITCH_HOURS : 0) +
+    (headerChanged ? HEADER_SWITCH_HOURS : 0);
+  return {
+    ok: true,
+    switchHours,
+    switchKm: Math.round(switchHours * SWITCH_TRAVEL_KMH * 100) / 100,
+    attachChanged,
+    headerChanged,
+  };
+}
+
+/** Whether a header's crop scope covers the harvested crop. */
+export function headerCoversCrop(
+  cropScope: readonly string[],
+  cropId: string,
+): boolean {
+  return cropScope.includes(cropId);
+}
+
+/* ---------------- repair as time, not just cash ----------------- */
+
+/** Express repair price multiplier (09 §4: +50% for −1 day). */
+export const REPAIR_EXPRESS_MULTIPLIER = 1.5;
+
+/** Dealer parts delay in days: stocked is same-repair, ordered takes days. */
+export function repairPartsDelayDays(
+  partsInStock: boolean,
+  peakSeason: boolean,
+): number {
+  if (partsInStock) return 0;
+  return peakSeason ? 5 : 2;
+}
+
+/** Peak-season repair window: planting (days 110–150) and harvest (270–310). */
+export function isPeakRepairSeason(day: number): boolean {
+  return (day >= 110 && day <= 150) || (day >= 270 && day <= 310);
+}
+
+/** Calendar downtime in days for a repair job. */
+export function repairDowntimeDays(input: {
+  readonly conditionGain: number;
+  readonly express: boolean;
+  readonly partsInStock: boolean;
+  readonly peakSeason: boolean;
+  /** Yard repairs run a day shorter (crew labour); dealer queue runs longer. */
+  readonly vendor?: 'yard' | 'dealer';
+}): number {
+  const {
+    conditionGain,
+    express,
+    partsInStock,
+    peakSeason,
+    vendor = 'dealer',
+  } = input;
+  if (!Number.isFinite(conditionGain) || conditionGain <= 0) {
+    throw new RangeError('condition gain must be finite and positive');
+  }
+  if (vendor !== 'yard' && vendor !== 'dealer') {
+    throw new RangeError('repair vendor must be yard or dealer');
+  }
+  const base = conditionGain <= 20 ? 2 : 4;
+  const downtime =
+    base +
+    repairPartsDelayDays(partsInStock, peakSeason) -
+    (express ? 1 : 0) -
+    (vendor === 'yard' ? 1 : 0);
+  return Math.max(1, downtime);
+}
+
+/** Cost of a repair job, with the express premium applied. */
+export function repairQuoteCents(
+  resaleValueCents: number,
+  conditionGainApplied: number,
+  express: boolean,
+): number {
+  const base = Math.max(
+    1,
+    Math.round((resaleValueCents * conditionGainApplied) / 100),
+  );
+  return express
+    ? Math.max(1, Math.round(base * REPAIR_EXPRESS_MULTIPLIER))
+    : base;
+}
+
+/** Ready tick for downtime measured in whole days (4 phases per day). */
+export function readyTickAfterDays(currentTick: number, days: number): number {
+  if (!Number.isSafeInteger(currentTick) || currentTick < 0) {
+    throw new RangeError('current tick must be a non-negative safe integer');
+  }
+  if (!Number.isSafeInteger(days) || days < 0) {
+    throw new RangeError('downtime days must be a non-negative safe integer');
+  }
+  return currentTick + days * 4;
+}
+
+/* ---------------- factory options -------------------- */
+
+/**
+ * Factory options for `configure_machine` and the buy/lease path (Chunk D
+ * 01). Options move capability (via a required attachment capability that
+ * fails closed), stamped weight (which feeds Chunk A's compaction inputs
+ * through the existing `configure.implementWeightKg` seam — no second
+ * compaction model), and price (charged through the existing ledger).
+ */
+export interface MachineFactoryOption {
+  readonly id: string;
+  readonly label: string;
+  /**
+   * Attachment capability the option requires. A planter-only option on a
+   * tillage implement is refused with IMPLEMENT_INCOMPATIBLE, never
+   * silently fitted.
+   */
+  readonly requiresCapability?: string;
+  readonly weightKg: number;
+  readonly priceCents: number;
+}
+
+export const MACHINE_FACTORY_OPTIONS: readonly MachineFactoryOption[] = [
+  {
+    id: 'no_till_coulter',
+    label: 'No-till coulter kit',
+    requiresCapability: 'plant',
+    weightKg: 250,
+    priceCents: 45_000,
+  },
+  {
+    id: 'precision_seed_meter',
+    label: 'Precision seed meter',
+    requiresCapability: 'plant',
+    weightKg: 40,
+    priceCents: 85_000,
+  },
+  {
+    id: 'lime_spreader_kit',
+    label: 'Lime spreader kit',
+    requiresCapability: 'fertilize',
+    weightKg: 400,
+    priceCents: 60_000,
+  },
+  {
+    id: 'wheel_ballast_package',
+    label: 'Wheel ballast package',
+    weightKg: 800,
+    priceCents: 25_000,
+  },
+  {
+    id: 'guidance_rtk_kit',
+    label: 'RTK guidance kit',
+    weightKg: 15,
+    priceCents: 120_000,
+  },
+];
+
+/** Looks up factory options by id, failing closed on unknown ids. */
+export function resolveFactoryOptions(
+  ids: readonly string[],
+): readonly MachineFactoryOption[] {
+  return ids.map((id) => {
+    const found = MACHINE_FACTORY_OPTIONS.find((option) => option.id === id);
+    if (found === undefined) {
+      throw new RangeError(`unknown factory option: ${id}`);
+    }
+    return found;
+  });
+}
+
+/** Summed weight and price deltas for a set of factory options. */
+export function factoryOptionsAdjustments(ids: readonly string[]): {
+  readonly weightKg: number;
+  readonly priceCents: number;
+} {
+  const options = resolveFactoryOptions(ids);
+  return {
+    weightKg: options.reduce((total, option) => total + option.weightKg, 0),
+    priceCents: options.reduce((total, option) => total + option.priceCents, 0),
+  };
+}
+
+/* ---------------- weight-driven fuel burn ----------------- */
+
+/**
+ * Fuel-burn uplift share (0..0.15) from configured machine weight. Heavy
+ * outfits pull harder; the tick folds this into the burn alongside the
+ * calibration debits so option/ballast weight moves fuel, not just soil.
+ */
+export function machineWeightFuelUpliftPct(input: {
+  readonly implementWeightKg?: number;
+  readonly ballastKg?: number;
+}): number {
+  const implement = Math.max(0, input.implementWeightKg ?? 0);
+  const ballast = Math.max(0, input.ballastKg ?? 0);
+  if (
+    (input.implementWeightKg !== undefined &&
+      !Number.isFinite(input.implementWeightKg)) ||
+    (input.ballastKg !== undefined && !Number.isFinite(input.ballastKg))
+  ) {
+    throw new RangeError('machine weights must be finite');
+  }
+  return (
+    Math.round(Math.min(0.15, (implement + ballast) / 200_000) * 10_000) /
+    10_000
+  );
+}
+
+/* ---------------- fuel bulk tiers ----------------------------- */
+
+/** Bulk discount tiers for yard diesel deliveries (litres → rate). */
+export const FUEL_BULK_DISCOUNT_TIERS = [
+  { minLitres: 1000, discountRate: 0.05 },
+  { minLitres: 500, discountRate: 0.02 },
+] as const;
+
+/** Discount rate (0..1) for a yard diesel delivery of the given size. */
+export function fuelBulkDiscountRate(litres: number): number {
+  if (!Number.isFinite(litres) || litres < 0) {
+    throw new RangeError('delivery litres must be finite and non-negative');
+  }
+  for (const tier of FUEL_BULK_DISCOUNT_TIERS) {
+    if (litres >= tier.minLitres) return tier.discountRate;
+  }
+  return 0;
+}
+
+/** Delivered-diesel cost in cents for a yard order after the bulk tier. */
+export function fuelDeliveryCostCents(litres: number): number {
+  if (!Number.isSafeInteger(litres) || litres < 0) {
+    throw new RangeError('delivery litres must be a non-negative safe integer');
+  }
+  const gross =
+    litres * (DIESEL_PRICE_CENTS_PER_L + FUEL_DELIVERY_FEE_CENTS_PER_L);
+  return gross - Math.round(gross * fuelBulkDiscountRate(litres));
+}
+
+/* ---------------- fuel as logistics ----------------------------- */
+
+/** Yard diesel tank capacity in litres (09 §6). */
+export const YARD_TANK_CAPACITY_L = 2000;
+
+/** Delivered-diesel price and fee components (cents per litre). */
+export const DIESEL_PRICE_CENTS_PER_L = 120;
+export const FUEL_DELIVERY_FEE_CENTS_PER_L = 15;
+export const ELEVATOR_PUMP_PREMIUM_CENTS_PER_L = 20;
+
+/** Machine tanks stay usable below 5 L: the pickup cannot reach the dregs. */
+export const FUEL_TANK_RESERVE_L = 5;
+
+/** Freezing season for winter-diesel cold-start checks (Dec–mid-Feb). */
+export function isFreezingSeason(day: number): boolean {
+  return day <= 45 || day >= 330;
+}
+
+/** Default on-board tank size by equipment kind when the catalog is silent. */
+export function defaultFuelCapacityL(kind?: string): number {
+  switch (kind) {
+    case 'combine':
+      return 500;
+    case 'truck':
+      return 300;
+    case 'sprayer':
+      return 200;
+    case 'loader':
+      return 70;
+    case 'tractor':
+      return 200;
+    default:
+      return 100;
+  }
+}
+
+/** Fuel burned for operating hours at the published rate plus calibration uplift. */
+export function machineFuelBurnL(
+  hours: number,
+  rateLPerHour: number,
+  calibrationUplift = 0,
+): number {
+  if (!Number.isFinite(hours) || hours < 0) {
+    throw new RangeError('operating hours must be finite and non-negative');
+  }
+  if (!Number.isFinite(rateLPerHour) || rateLPerHour < 0) {
+    throw new RangeError('fuel rate must be finite and non-negative');
+  }
+  if (!Number.isFinite(calibrationUplift) || calibrationUplift < 0) {
+    throw new RangeError('calibration uplift must be finite and non-negative');
+  }
+  return Math.max(
+    0,
+    Math.round(hours * rateLPerHour * (1 + calibrationUplift) * 100) / 100,
+  );
+}
+
+/** Cold-start failure probability: summer fuel in freezing weather may wax. */
+export function coldStartFailureRisk(
+  winterDiesel: boolean,
+  freezing: boolean,
+): number {
+  if (!freezing) return 0;
+  return winterDiesel ? 0 : 0.25;
+}
+
+/* ---------------- combine settings that bite -------------------- */
+
+/** Published combine setting windows (09 §B9.3: settings change with crop). */
+export const COMBINE_SETTING_WINDOWS = {
+  minConcaveMm: 4,
+  maxConcaveMm: 20,
+  minFanRpm: 600,
+  maxFanRpm: 1200,
+  maxGroundSpeedKph: 8,
+} as const;
+
+/** Base rotor loss in percentage points before settings penalties. */
+export const COMBINE_ROTOR_LOSS_BASE_PCT = 2;
+
+export interface CombineSettingsInput {
+  readonly cylinderConcaveMm?: number | undefined;
+  readonly fanRpm?: number | undefined;
+  readonly groundSpeedKph?: number | undefined;
+  readonly rotorSpeedRpm?: number | undefined;
+  readonly sieveOpeningMm?: number | undefined;
+}
+
+/** Rotor loss share (0..1) from combine settings; defaults are neutral. */
+export function combineRotorLossPct(settings: CombineSettingsInput): number {
+  const concave = settings.cylinderConcaveMm;
+  const fan = settings.fanRpm;
+  const speed = settings.groundSpeedKph;
+  let loss = COMBINE_ROTOR_LOSS_BASE_PCT;
+  if (
+    concave !== undefined &&
+    (concave < COMBINE_SETTING_WINDOWS.minConcaveMm ||
+      concave > COMBINE_SETTING_WINDOWS.maxConcaveMm)
+  ) {
+    loss += 1;
+  }
+  if (
+    fan !== undefined &&
+    (fan < COMBINE_SETTING_WINDOWS.minFanRpm ||
+      fan > COMBINE_SETTING_WINDOWS.maxFanRpm)
+  ) {
+    loss += 1;
+  }
+  if (
+    speed !== undefined &&
+    speed > COMBINE_SETTING_WINDOWS.maxGroundSpeedKph
+  ) {
+    loss += (speed - COMBINE_SETTING_WINDOWS.maxGroundSpeedKph) * 1.5;
+  }
+  return Math.round((Math.min(12, loss) / 100) * 10_000) / 10_000;
+}
+
+/** Cracked-grain dockage share (0..1): tight concave plus fast rotor cracks grain. */
+export function crackedGrainDockPct(settings: CombineSettingsInput): number {
+  const concave = settings.cylinderConcaveMm;
+  const rotor = settings.rotorSpeedRpm;
+  let dock = 0;
+  if (concave !== undefined && concave < 6) dock += 0.5;
+  if (concave !== undefined && concave < 3) dock += 0.5;
+  if (rotor !== undefined && rotor > 1100) dock += 0.5;
+  if (
+    concave !== undefined &&
+    concave < 6 &&
+    rotor !== undefined &&
+    rotor > 1100
+  ) {
+    dock += 0.5;
+  }
+  return Math.round((Math.min(4, dock) / 100) * 10_000) / 10_000;
+}
+
+/* ---------------- road discipline ----------------------------- */
+
+/** Road width limit in metres: implements over 8.5 ft need a permit/escort. */
+export const ROAD_MAX_WIDTH_M = 2.6;
+
+/** Spring-thaw frost-law window (09 §8: about Days 10–60). */
+export const FROST_LAW_START_DAY = 10;
+export const FROST_LAW_END_DAY = 60;
+
+/** Whether spring-thaw road restrictions are active on a crop-year day. */
+export function frostLawActive(day: number): boolean {
+  if (!Number.isSafeInteger(day) || day < 1 || day > 365) {
+    throw new RangeError('day must be between 1 and 365');
+  }
+  return day >= FROST_LAW_START_DAY && day <= FROST_LAW_END_DAY;
+}
+
+/** Legal fallback width (m) for road moves when the catalog is silent. */
+export const DEFAULT_ROAD_WIDTH_M = 2.5;
+
+/* ---------------- auction economics ----------------------------- */
+
+/** Auction commission rate and flat transport cost (09 §B9.1). */
+export const AUCTION_COMMISSION_RATE = 0.03;
+export const AUCTION_TRANSPORT_CENTS = 15_000;
+
+/** Market-day noise band around the depreciated auction value (±10%). */
+export const AUCTION_MARKET_NOISE_PCT = 0.1;
+
+/** Relist fee for a second day at auction after a reserve failure. */
+export const AUCTION_RELIST_COST_CENTS = 7_500;
+
+/** Engine-hours scale for the hours depreciation curve. */
+export const AUCTION_HOURS_SCALE = 4000;
+
+/** Annual age depreciation and its floor (provisional, pending M9 review). */
+export const AUCTION_AGE_DEPRECIATION_PER_YEAR = 0.04;
+export const AUCTION_MIN_AGE_FACTOR = 0.4;
+
+/**
+ * Provisional machine age in whole years from engine hours (1,000 h/yr).
+ * A true acquisition-date field is a Wave 0 follow-up seam request; until
+ * it lands, hours proxy age so worn high-hour machines cannot realise book.
+ */
+export function machineAgeYears(engineHours: number | null): number {
+  if (engineHours === null) return 0;
+  if (!Number.isFinite(engineHours) || engineHours < 0) {
+    throw new RangeError('engine hours must be finite and non-negative');
+  }
+  return Math.floor(engineHours / 1000);
+}
+
+export interface AuctionRealisedInput {
+  readonly bookCents: number;
+  readonly condition: number;
+  readonly engineHours: number | null;
+  readonly seed: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly machineId: string;
+}
+
+/**
+ * Realised auction gross from book × condition × hours × age × market-day
+ * noise via the registered `machinery.auction` RNG stream. No guaranteed
+ * book value: a worn high-hour machine realises below book at every noise
+ * draw, and the reserve path (see auctionMeetsReserve) can fail.
+ */
+export function auctionRealisedGrossCents(input: {
+  readonly bookCents: number;
+  readonly condition: number;
+  readonly engineHours: number | null;
+  readonly seed: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly machineId: string;
+}): { readonly grossCents: number; readonly noisePct: number } {
+  const { bookCents, condition, engineHours, seed, yearIndex, day, machineId } =
+    input;
+  if (!Number.isSafeInteger(bookCents) || bookCents < 0) {
+    throw new RangeError('auction book must be a non-negative safe integer');
+  }
+  if (!Number.isFinite(condition) || condition < 0 || condition > 100) {
+    throw new RangeError('machine condition must be between 0 and 100');
+  }
+  if (
+    engineHours !== null &&
+    (!Number.isFinite(engineHours) || engineHours < 0)
+  ) {
+    throw new RangeError('engine hours must be finite and non-negative');
+  }
+  if (seed.length === 0 || machineId.length === 0) {
+    throw new RangeError('auction RNG identity must not be empty');
+  }
+  if (!Number.isSafeInteger(day) || day < 1 || day > 365) {
+    throw new RangeError('day must be between 1 and 365');
+  }
+  const conditionFactor = Math.max(0, Math.min(100, condition)) / 100;
+  const hoursFactor = 1 / (1 + (engineHours ?? 0) / AUCTION_HOURS_SCALE);
+  const ageFactor = Math.max(
+    AUCTION_MIN_AGE_FACTOR,
+    1 - machineAgeYears(engineHours) * AUCTION_AGE_DEPRECIATION_PER_YEAR,
+  );
+  const draw = uniform(
+    seed,
+    'machinery.auction',
+    day,
+    rngPhaseCoordinate(yearIndex, 'auction', 'machine', machineId),
+    0,
+  );
+  const noisePct =
+    Math.round((draw - 0.5) * 2 * AUCTION_MARKET_NOISE_PCT * 10_000) / 10_000;
+  return {
+    grossCents: Math.max(
+      0,
+      Math.round(
+        bookCents * conditionFactor * hoursFactor * ageFactor * (1 + noisePct),
+      ),
+    ),
+    noisePct,
+  };
+}
+
+/** Whether a realised hammer price clears the listing reserve. */
+export function auctionMeetsReserve(
+  grossCents: number,
+  reservePriceCents?: number | null,
+): boolean {
+  if (!Number.isSafeInteger(grossCents) || grossCents < 0) {
+    throw new RangeError('auction gross must be a non-negative safe integer');
+  }
+  if (reservePriceCents === undefined || reservePriceCents === null) {
+    return true;
+  }
+  if (!Number.isSafeInteger(reservePriceCents) || reservePriceCents < 0) {
+    throw new RangeError('auction reserve must be a non-negative safe integer');
+  }
+  return grossCents >= reservePriceCents;
+}
+
+export interface AuctionSettlement {
+  readonly grossCents: number;
+  readonly commissionCents: number;
+  readonly transportCents: number;
+  readonly netCents: number;
+}
+
+/** Net equipment-sale proceeds after the 3% commission and transport maths. */
+export function auctionSettlement(
+  grossCents: number,
+  transportCents: number = AUCTION_TRANSPORT_CENTS,
+): AuctionSettlement {
+  if (!Number.isSafeInteger(grossCents) || grossCents < 0) {
+    throw new RangeError('auction gross must be a non-negative safe integer');
+  }
+  if (!Number.isSafeInteger(transportCents) || transportCents < 0) {
+    throw new RangeError(
+      'auction transport must be a non-negative safe integer',
+    );
+  }
+  const commissionCents = Math.round(grossCents * AUCTION_COMMISSION_RATE);
+  return {
+    grossCents,
+    commissionCents,
+    transportCents,
+    netCents: Math.max(0, grossCents - commissionCents - transportCents),
+  };
 }

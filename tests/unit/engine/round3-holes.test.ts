@@ -137,10 +137,18 @@ describe('round-3 holes closure: good vs bad farming', () => {
             operator: 'W-owner',
           });
           if (activated.code === 'MACHINE_OUT_OF_SERVICE') {
-            // Seeded breakdowns can sideline the tractor; repair and retry.
-            await invokeTool(session, 'repair_machine', {
-              machineId: session.run.state.machinery.machines[0]?.machineId,
-            });
+            // Seeded breakdowns can sideline the tractor. Repairs now take
+            // calendar downtime (09): book once per outage, then wait for
+            // the ready tick instead of re-booking every day. Any pending
+            // readyTick (even one due this tick) means the shop owns it.
+            const tractor = session.run.state.machinery.machines[0];
+            const awaitingShop =
+              tractor?.outOfService === true && tractor.readyTick !== undefined;
+            if (!awaitingShop) {
+              await invokeTool(session, 'repair_machine', {
+                machineId: session.run.state.machinery.machines[0]?.machineId,
+              });
+            }
             await invokeTool(session, 'activate_work_order', {
               id: pending.id,
               machineId: session.run.state.machinery.machines[0]?.machineId,

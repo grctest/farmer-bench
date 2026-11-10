@@ -634,3 +634,144 @@ export function settleDueForwardContracts(
     market: { ...(next.market ?? createMarketState()), contracts },
   };
 }
+
+/* ---------------- Chunk C: roll / cancel / force majeure ------------------
+ *
+ * NOTE (Chunk C): limit/STOP fill engine is parked — markets.ts carries spot
+ * closes and forward/HTA/basis/min-price rails only, with no intraday
+ * price-path seam for resting-stop fills. Parked for integration/follow-up.
+ */
+
+/** Economics of rolling a forward-family contract to a later delivery. */
+export interface ContractRollOutcome {
+  readonly feeCents: number;
+  readonly priceDeltaCents: number;
+  readonly netCents: number;
+  readonly detail: string;
+}
+
+/**
+ * Fill/roll economics on the forward/HTA/basis/min-price rails: the roll
+ * keeps the bushels priced, pays a per-bushel carry fee, and captures the
+ * spread between the old and new delivery price.
+ */
+export function contractRollOutcome(input: {
+  readonly quantity: number;
+  readonly oldPriceCentsPerUnit: number;
+  readonly newPriceCentsPerUnit: number;
+  readonly feeCentsPerUnit?: number;
+}): ContractRollOutcome {
+  if (!Number.isFinite(input.quantity) || input.quantity <= 0) {
+    throw new RangeError('roll quantity must be finite and positive');
+  }
+  for (const [label, value] of [
+    ['old price', input.oldPriceCentsPerUnit],
+    ['new price', input.newPriceCentsPerUnit],
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      throw new RangeError(`${label} must be positive whole cents`);
+    }
+  }
+  const feePerUnit = input.feeCentsPerUnit ?? 5;
+  if (!Number.isSafeInteger(feePerUnit) || feePerUnit < 0) {
+    throw new RangeError('roll fee must be non-negative whole cents');
+  }
+  const feeCents = Math.round(input.quantity * feePerUnit);
+  const priceDeltaCents = Math.round(
+    input.quantity * (input.newPriceCentsPerUnit - input.oldPriceCentsPerUnit),
+  );
+  return {
+    feeCents,
+    priceDeltaCents,
+    netCents: priceDeltaCents - feeCents,
+    detail: `rolled ${input.quantity} units at ${feePerUnit}c/u carry`,
+  };
+}
+
+/** Economics of cancelling a forward-family contract into the spot market. */
+export interface ContractCancelOutcome {
+  readonly buybackCents: number;
+  readonly feeCents: number;
+  readonly netCents: number;
+  readonly detail: string;
+}
+
+/**
+ * Cancel economics: the short bushels are bought back at spot plus the
+ * published shortfall adder, with an explicit cancellation fee. Reuses the
+ * settlement shortfall adder instead of a second penalty table.
+ */
+export function contractCancelOutcome(input: {
+  readonly quantity: number;
+  readonly contractPriceCentsPerUnit: number;
+  readonly spotPriceCentsPerUnit: number;
+  readonly cancelFeeCents?: number;
+}): ContractCancelOutcome {
+  if (!Number.isFinite(input.quantity) || input.quantity <= 0) {
+    throw new RangeError('cancel quantity must be finite and positive');
+  }
+  for (const [label, value] of [
+    ['contract price', input.contractPriceCentsPerUnit],
+    ['spot price', input.spotPriceCentsPerUnit],
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      throw new RangeError(`${label} must be positive whole cents`);
+    }
+  }
+  const feeCents = input.cancelFeeCents ?? 0;
+  if (!Number.isSafeInteger(feeCents) || feeCents < 0) {
+    throw new RangeError('cancel fee must be non-negative whole cents');
+  }
+  const buybackCents = Math.round(
+    input.quantity *
+      (input.spotPriceCentsPerUnit + FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT),
+  );
+  const contractedCents = Math.round(
+    input.quantity * input.contractPriceCentsPerUnit,
+  );
+  return {
+    buybackCents,
+    feeCents,
+    netCents: contractedCents - buybackCents - feeCents,
+    detail: `cancelled ${input.quantity} units against spot plus shortfall adder`,
+  };
+}
+
+/** Force-majeure / ACT_OF_GOD claim standing on a failed delivery. */
+export interface ForceMajeureClaimStatus {
+  readonly granted: boolean;
+  readonly code: 'ACT_OF_GOD' | 'EVIDENCE_MISSING' | 'NOT_FILED';
+  readonly detail: string;
+}
+
+/**
+ * `force majeure` / ACT_OF_GOD relief only with evidence: an inspector
+ * sign-off or a weather record on file. Filed claims without either are
+ * breach fees through the cancel path, never silent forgiveness.
+ */
+export function forceMajeureClaimStatus(input: {
+  readonly filed: boolean;
+  readonly inspectorSignoff: boolean;
+  readonly weatherRecord: boolean;
+}): ForceMajeureClaimStatus {
+  if (!input.filed) {
+    return {
+      granted: false,
+      code: 'NOT_FILED',
+      detail: 'no force-majeure filing on record; breach terms apply',
+    };
+  }
+  if (input.inspectorSignoff || input.weatherRecord) {
+    return {
+      granted: true,
+      code: 'ACT_OF_GOD',
+      detail: 'act-of-god relief granted on filed evidence',
+    };
+  }
+  return {
+    granted: false,
+    code: 'EVIDENCE_MISSING',
+    detail:
+      'filed claim lacks inspector sign-off and weather record; breach fees apply',
+  };
+}

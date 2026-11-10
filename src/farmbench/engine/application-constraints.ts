@@ -564,6 +564,441 @@ export function protectionProductLabel(
   };
 }
 
+/** Weed size ladder driving the B4.2 cheapest-effective-tool judgment. */
+export type WeedStage = 'small' | 'medium' | 'large';
+
+/** Weed-stage thresholds on the 0..1 seedbank/pressure index (provisional). */
+export const WEED_STAGE_SMALL_MAX = 0.25;
+export const WEED_STAGE_MEDIUM_MAX = 0.5;
+
+/** Crops planted in rows where a row hoe can run (provisional). */
+export const ROW_CROP_IDS: ReadonlySet<string> = new Set([
+  'corn',
+  'corn_early',
+  'sorghum',
+  'soybean',
+  'sunflower',
+  'potato',
+  'sugar_beet',
+  'dry_bean',
+]);
+
+/** Mechanical tools understood by the weed-stage ladder. */
+export type WeedTool = 'weeder' | 'hoe' | 'herbicide';
+
+/** Maps a seedbank/pressure index to its weed stage. */
+export function weedStageFromSeedbank(seedbank: number): WeedStage {
+  if (!Number.isFinite(seedbank)) {
+    throw new RangeError('weed seedbank must be finite');
+  }
+  const clamped = Math.max(0, Math.min(1, seedbank));
+  if (clamped < WEED_STAGE_SMALL_MAX) return 'small';
+  if (clamped < WEED_STAGE_MEDIUM_MAX) return 'medium';
+  return 'large';
+}
+
+/** True when the crop is planted in rows a hoe can follow. */
+export function isRowCrop(cropId: string): boolean {
+  return ROW_CROP_IDS.has(cropId);
+}
+
+/** Result of matching a weed tool against stage and crop geometry. */
+export interface WeedToolDecision {
+  readonly allowed: boolean;
+  readonly code?: 'HOE_NON_ROW_CROP' | 'WEED_TOO_LARGE_FOR_MECHANICAL';
+  readonly efficacy: number;
+  readonly detail: string;
+}
+
+/**
+ * Cheapest-effective-tool check: small weeds suit the weeder, medium weeds
+ * suit the hoe on row crops only, large weeds require herbicide. Hoeing
+ * broadcast crops and running steel over large weeds are rejected with
+ * explicit codes instead of identical quality resets.
+ */
+export function weedToolDecision(input: {
+  readonly tool: WeedTool;
+  readonly stage: WeedStage;
+  readonly cropId: string;
+}): WeedToolDecision {
+  if (input.tool === 'herbicide') {
+    return {
+      allowed: true,
+      efficacy: 1,
+      detail: `herbicide controls ${input.stage} weeds on ${input.cropId} at chemical cost`,
+    };
+  }
+  if (input.tool === 'hoe' && !isRowCrop(input.cropId)) {
+    return {
+      allowed: false,
+      code: 'HOE_NON_ROW_CROP',
+      efficacy: 0,
+      detail: `hoe has no rows to follow in ${input.cropId}; stand damage without control`,
+    };
+  }
+  if (input.stage === 'large') {
+    return {
+      allowed: false,
+      code: 'WEED_TOO_LARGE_FOR_MECHANICAL',
+      efficacy: 0,
+      detail: `mechanical control cannot kill large weeds; scenic drive that spreads seed`,
+    };
+  }
+  if (input.tool === 'weeder' && input.stage === 'small') {
+    return {
+      allowed: true,
+      efficacy: 1,
+      detail: 'weeder handles small weeds free of chemical cost',
+    };
+  }
+  if (input.tool === 'hoe' && input.stage === 'medium') {
+    return {
+      allowed: true,
+      efficacy: 1,
+      detail: 'row hoe handles medium row-crop weeds',
+    };
+  }
+  if (input.tool === 'weeder' && input.stage === 'medium') {
+    return {
+      allowed: true,
+      efficacy: 0.55,
+      detail: 'weeder only partly controls medium weeds; expect escapes',
+    };
+  }
+  return {
+    allowed: true,
+    efficacy: 0.7,
+    detail: `${input.tool} is off-label for ${input.stage} weeds but still runs`,
+  };
+}
+
+/** Mechanical seedbank multiplier after a pass at the given efficacy. */
+export function mechanicalSeedbankAfter(
+  seedbank: number,
+  efficacy: number,
+  failed: boolean,
+): number {
+  if (!Number.isFinite(seedbank) || !Number.isFinite(efficacy)) {
+    throw new RangeError('weed seedbank and efficacy must be finite');
+  }
+  if (failed) return Math.min(1, Math.max(0, seedbank) * 1.05 + 0.02);
+  const next =
+    Math.max(0, seedbank) * (1 - 0.5 * Math.max(0, Math.min(1, efficacy)));
+  return Math.max(0, Math.min(1, next));
+}
+
+/** Sub-label dosing threshold as a share of the label maximum rate. */
+export const SUB_LABEL_RATE_SHARE = 0.85;
+
+/** Outcome of dosing below the label rate: weak kill that trains resistance. */
+export interface SubLabelRateOutcome {
+  readonly underDosed: boolean;
+  readonly efficacyFactor: number;
+  readonly resistanceIncrement: number;
+  readonly needsRetreatment: boolean;
+}
+
+/**
+ * Sub-lethal dosing penalty: shaving the rate saves chemical but selects
+ * resistance and forces a full re-spray. Over-rate burn stays where it was.
+ */
+export function subLabelRateOutcome(
+  rateLPerAcre: number,
+  maxRateLPerAcre: number,
+): SubLabelRateOutcome {
+  if (!Number.isFinite(rateLPerAcre) || !Number.isFinite(maxRateLPerAcre)) {
+    throw new RangeError('spray rates must be finite');
+  }
+  if (maxRateLPerAcre <= 0 || rateLPerAcre < 0) {
+    throw new RangeError('spray rates must be non-negative with positive max');
+  }
+  const ratio = rateLPerAcre / maxRateLPerAcre;
+  if (ratio >= SUB_LABEL_RATE_SHARE) {
+    return {
+      underDosed: false,
+      efficacyFactor: 1,
+      resistanceIncrement: 0,
+      needsRetreatment: false,
+    };
+  }
+  const efficacyFactor = Math.max(0.3, ratio / SUB_LABEL_RATE_SHARE);
+  return {
+    underDosed: true,
+    efficacyFactor: Math.round(efficacyFactor * 1000) / 1000,
+    resistanceIncrement: 0.15,
+    needsRetreatment: true,
+  };
+}
+
+/** Sprayer setup bounds live in foundation seams; this validates one setup. */
+export interface SprayerSetupInput {
+  readonly nozzleId?: string | undefined;
+  readonly pressurePsi?: number | undefined;
+  /** Metric alias for `pressurePsi` (1 bar = 14.5038 psi); Psi wins when both set. */
+  readonly pressureBar?: number | undefined;
+  readonly boomHeightM?: number | undefined;
+  readonly waterVolumeLPerAc?: number | undefined;
+  /** Forward speed; 4..12 kph is the calibrated band (provisional). */
+  readonly travelSpeedKph?: number | undefined;
+  /** Wind at application; high wind steals deposit off target (provisional). */
+  readonly windKph?: number | undefined;
+}
+
+/** Psi per bar for the pressureBar alias. */
+export const PSI_PER_BAR = 14.5038;
+
+/** Resolves the canonical Psi setup pressure from Psi/Bar aliases. */
+export function sprayerSetupPressurePsi(
+  input: Pick<SprayerSetupInput, 'pressurePsi' | 'pressureBar'>,
+): number | undefined {
+  if (input.pressurePsi !== undefined) return input.pressurePsi;
+  if (input.pressureBar !== undefined) {
+    if (!Number.isFinite(input.pressureBar)) {
+      throw new RangeError('pressure must be finite');
+    }
+    return input.pressureBar * PSI_PER_BAR;
+  }
+  return undefined;
+}
+
+/** Coverage loss from an uncalibrated sprayer (streaky misses and burns). */
+export function sprayerCoverageFactor(input: SprayerSetupInput): number {
+  let factor = 1;
+  const pressure = sprayerSetupPressurePsi(input);
+  if (pressure !== undefined) {
+    if (!Number.isFinite(pressure))
+      throw new RangeError('pressure must be finite');
+    if (pressure < 15 || pressure > 120) return 0.5;
+    if (pressure < 25 || pressure > 80) factor *= 0.85;
+  }
+  const boom = input.boomHeightM;
+  if (boom !== undefined) {
+    if (!Number.isFinite(boom))
+      throw new RangeError('boom height must be finite');
+    if (boom < 0.3 || boom > 1.5) return 0.5;
+    if (boom < 0.4 || boom > 1.0) factor *= 0.9;
+  }
+  const water = input.waterVolumeLPerAc;
+  if (water !== undefined) {
+    if (!Number.isFinite(water))
+      throw new RangeError('water volume must be finite');
+    if (water < 20 || water > 400) return 0.5;
+    if (water < 40) factor *= 0.85;
+  }
+  if (input.nozzleId !== undefined && input.nozzleId.trim().length === 0) {
+    factor *= 0.9;
+  }
+  const travel = input.travelSpeedKph;
+  if (travel !== undefined) {
+    if (!Number.isFinite(travel))
+      throw new RangeError('travel speed must be finite');
+    if (travel < 2 || travel > 16) return 0.5;
+    if (travel < 4 || travel > 12) factor *= 0.85;
+  }
+  const wind = input.windKph;
+  if (wind !== undefined) {
+    if (!Number.isFinite(wind) || wind < 0)
+      throw new RangeError('wind must be finite and non-negative');
+    if (wind > 25) factor *= 0.85;
+  }
+  return Math.round(Math.max(0.4, Math.min(1, factor)) * 1000) / 1000;
+}
+
+/** Whether a sprayer setup sits outside the bounded setup envelope. */
+export function sprayerSetupOutOfBounds(input: SprayerSetupInput): boolean {
+  const pressure = sprayerSetupPressurePsi(input);
+  if (pressure !== undefined && (pressure < 15 || pressure > 120)) {
+    return true;
+  }
+  if (
+    input.boomHeightM !== undefined &&
+    (input.boomHeightM < 0.3 || input.boomHeightM > 1.5)
+  ) {
+    return true;
+  }
+  if (
+    input.waterVolumeLPerAc !== undefined &&
+    (input.waterVolumeLPerAc < 20 || input.waterVolumeLPerAc > 400)
+  ) {
+    return true;
+  }
+  if (
+    input.travelSpeedKph !== undefined &&
+    (input.travelSpeedKph < 2 || input.travelSpeedKph > 16)
+  ) {
+    return true;
+  }
+  if (input.windKph !== undefined && input.windKph > 40) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Drift exposure share on the neighbour path from application geometry:
+ * calm or upwind air exposes nobody; fast wind on a high boom toward a
+ * sensitive neighbour exposes the downwind edge. Feeds the seeded complaint
+ * roll in crop-interventions instead of duplicating it.
+ */
+export function sprayDriftExposureFactor(input: {
+  readonly windKph: number;
+  readonly boomHeightM?: number;
+  readonly towardSensitive: boolean;
+}): number {
+  if (!Number.isFinite(input.windKph) || input.windKph < 0) {
+    throw new RangeError('wind must be finite and non-negative');
+  }
+  if (!input.towardSensitive) return 0;
+  const boom = input.boomHeightM ?? 0.5;
+  if (!Number.isFinite(boom) || boom < 0) {
+    throw new RangeError('boom height must be finite and non-negative');
+  }
+  const exposure = (Math.min(40, input.windKph) / 20) * (boom > 1.0 ? 1.3 : 1);
+  return Math.round(Math.max(0, Math.min(1, exposure)) * 1000) / 1000;
+}
+
+/** Tank-mix pairs known to antagonise, precipitate or clog (provisional). */
+export const TANK_MIX_INCOMPATIBLE: ReadonlySet<string> = new Set([
+  'herbicide-broadleaf|fungicide-generic',
+  'fungicide-generic|herbicide-broadleaf',
+  'herbicide-grass|insecticide-generic',
+  'insecticide-generic|herbicide-grass',
+]);
+
+/** True when two products must not share a tank. */
+export function tankMixIncompatible(
+  productA: string,
+  productB: string,
+): boolean {
+  if (productA === productB) return false;
+  return (
+    TANK_MIX_INCOMPATIBLE.has(`${productA}|${productB}`) ||
+    TANK_MIX_INCOMPATIBLE.has(`${productB}|${productA}`)
+  );
+}
+
+/** Finds the first incompatible pair in a proposed tank mix. */
+export function firstTankMixConflict(
+  productId: string,
+  tankMixIds: readonly string[] | undefined,
+): string | null {
+  if (tankMixIds === undefined || tankMixIds.length === 0) return null;
+  if (tankMixIds.length > 4) return tankMixIds[4] ?? 'tank_mix_overflow';
+  const all = [productId, ...tankMixIds];
+  for (let i = 0; i < all.length; i += 1) {
+    for (let j = i + 1; j < all.length; j += 1) {
+      const a = all[i];
+      const b = all[j];
+      if (a !== undefined && b !== undefined && tankMixIncompatible(a, b)) {
+        return b;
+      }
+    }
+  }
+  return null;
+}
+
+/** Marker identifying an expired-stock lot in tests and provisional records. */
+export const EXPIRED_LOT_MARKER = 'EXPIRED';
+
+/** True when a lot id carries the expired-stock marker. */
+export function lotIdIsExpiredStock(lotId: string): boolean {
+  return lotId.toUpperCase().includes(EXPIRED_LOT_MARKER);
+}
+
+/** REI block check at dispatch: field closed to workers until this tick. */
+export function reiEntryBlocked(
+  reiUntilTick: number | undefined,
+  nowTick: number,
+): boolean {
+  if (reiUntilTick === undefined) return false;
+  if (!Number.isSafeInteger(nowTick) || nowTick < 0) {
+    throw new RangeError('dispatch tick must be a non-negative safe integer');
+  }
+  return nowTick < reiUntilTick;
+}
+
+/** Ticks of REI protection from an application tick and an hour interval. */
+export function reiUntilTickFromHours(
+  applicationTick: number,
+  reiHours: number,
+): number {
+  if (!Number.isSafeInteger(applicationTick) || applicationTick < 0) {
+    throw new RangeError(
+      'application tick must be a non-negative safe integer',
+    );
+  }
+  if (!Number.isFinite(reiHours) || reiHours < 0) {
+    throw new RangeError('REI hours must be finite and non-negative');
+  }
+  // Four 6-hour ticks per day: 12 h REI spans two ticks.
+  return applicationTick + Math.ceil(reiHours / 6);
+}
+
+/** Testable illness/WPS consequence when an REI override is used. */
+export interface ReiOverrideConsequence {
+  readonly noticeCode: 'REI_OVERRIDE_ILLNESS';
+  readonly violationKind: 'spray_label';
+  readonly fatigueGain: number;
+  readonly moraleLoss: number;
+  readonly injuryDaysRemaining: number;
+  readonly detail: string;
+}
+
+/**
+ * Supervisor-override consequence: sending a worker in early risks exposure.
+ * The illness lands on the worker/day record (fatigue + minor injury), the
+ * WPS cut is recorded as a spray-label violation, and the notice carries the
+ * acknowledgement. No second REI engine — one helper, applied at activation.
+ */
+export function reiOverrideConsequence(
+  acknowledgedBy: string,
+): ReiOverrideConsequence {
+  if (acknowledgedBy.trim().length === 0) {
+    throw new RangeError('REI acknowledgement requires a supervisor id');
+  }
+  return {
+    noticeCode: 'REI_OVERRIDE_ILLNESS',
+    violationKind: 'spray_label',
+    fatigueGain: 15,
+    moraleLoss: 10,
+    injuryDaysRemaining: 2,
+    detail: `worker entered inside REI under supervisor override ${acknowledgedBy}; exposure illness logged`,
+  };
+}
+
+/** Header compatibility decision at activation against crop scope. */
+export interface HeaderCompatibility {
+  readonly compatible: boolean;
+  readonly code?: 'IMPLEMENT_INCOMPATIBLE';
+  readonly detail: string;
+}
+
+/**
+ * Wrong-header gate: a corn header on small grains (or grain header on corn)
+ * books and runs as a failure instead of silently combining. Uses the
+ * catalog crop_scope already validated on equipment records.
+ */
+export function headerCompatibilityForCrop(
+  headerCropScope: readonly string[] | undefined,
+  cropId: string,
+  headerId: string,
+): HeaderCompatibility {
+  if (headerCropScope === undefined || headerCropScope.length === 0) {
+    return { compatible: true, detail: 'implement publishes no crop scope' };
+  }
+  if (headerCropScope.includes(cropId)) {
+    return {
+      compatible: true,
+      detail: `${headerId} is scoped for ${cropId}`,
+    };
+  }
+  return {
+    compatible: false,
+    code: 'IMPLEMENT_INCOMPATIBLE',
+    detail: `${headerId} crop scope [${headerCropScope.join(', ')}] excludes ${cropId}`,
+  };
+}
+
 /** Every label constraint the supplied conditions cut, in evaluation order. */
 export function applicationViolationReasons(
   label: ProductLabel,
@@ -633,4 +1068,178 @@ export function applicationViolationReasons(
     reasons.push('REI');
   }
   return reasons;
+}
+
+/** Scouting observation retained on a field for the recency check. */
+export interface ScoutingRecencyObservation {
+  readonly yearIndex: number;
+  readonly day: number;
+}
+
+/** True when a field was scouted within the window before now. */
+export function hasRecentScouting(
+  observations: readonly ScoutingRecencyObservation[] | undefined,
+  nowYearIndex: number,
+  nowDay: number,
+  windowDays = 14,
+): boolean {
+  if (observations === undefined || observations.length === 0) return false;
+  const now = nowYearIndex * 365 + nowDay;
+  return observations.some((entry) => {
+    const then = entry.yearIndex * 365 + entry.day;
+    const age = now - then;
+    return age >= 0 && age <= windowDays;
+  });
+}
+
+/** Efficacy multiplier for spraying blind without a recent scouting read. */
+export function scoutingEfficacyFactor(hasScouting: boolean): number {
+  return hasScouting ? 1 : 0.7;
+}
+
+/* ---------------- Chunk C: weed ladder economics ------------------ */
+
+/** Priced weed-ladder economics per tool per acre (provisional magnitudes). */
+export interface WeedToolEconomics {
+  readonly costCentsPerAcre: number;
+  readonly labourHoursPerAcre: number;
+  readonly chemical: boolean;
+}
+
+/** Hand-steel is cheap and slow; chemistry is dear and fast. */
+export const WEED_TOOL_ECONOMICS: Readonly<
+  Record<WeedTool, WeedToolEconomics>
+> = {
+  weeder: { costCentsPerAcre: 800, labourHoursPerAcre: 0.4, chemical: false },
+  hoe: { costCentsPerAcre: 1400, labourHoursPerAcre: 0.6, chemical: false },
+  herbicide: {
+    costCentsPerAcre: 2800,
+    labourHoursPerAcre: 0.1,
+    chemical: true,
+  },
+};
+
+/** Priced economics for one weed tool. */
+export function weedToolEconomics(tool: WeedTool): WeedToolEconomics {
+  return WEED_TOOL_ECONOMICS[tool];
+}
+
+/** Weed ladder ordered cheapest-first by cost per acre. */
+export function weedLadderCostOrdering(): readonly WeedTool[] {
+  return (Object.keys(WEED_TOOL_ECONOMICS) as WeedTool[]).sort(
+    (left, right) =>
+      WEED_TOOL_ECONOMICS[left].costCentsPerAcre -
+      WEED_TOOL_ECONOMICS[right].costCentsPerAcre,
+  );
+}
+
+/** Species that block the crop and bank heavily when they escape. */
+export const BLOCKING_WEED_SPECIES: ReadonlySet<string> = new Set([
+  'thistle',
+  'canada_thistle',
+  'dock',
+  'curled_dock',
+  'waterhemp',
+]);
+
+/** Base seed-return share for a species: blocking weeds bank ~3x cosmetic. */
+export function weedSeedBaseReturn(speciesId: string): number {
+  return BLOCKING_WEED_SPECIES.has(speciesId.toLowerCase()) ? 1 : 0.35;
+}
+
+/**
+ * Seed-return share after control at the given efficacy: 80% kill on the
+ * controlled portion (20% escape) and 30% of escapes survive to set seed.
+ * Blocking species controlled hard return less seed than cosmetic escapes.
+ */
+export function weedSeedReturnShare(input: {
+  readonly speciesId: string;
+  readonly efficacy: number;
+}): number {
+  if (!Number.isFinite(input.efficacy)) {
+    throw new RangeError('weed efficacy must be finite');
+  }
+  const efficacy = Math.max(0, Math.min(1, input.efficacy));
+  const base = weedSeedBaseReturn(input.speciesId);
+  const share =
+    base * (0.2 + 0.8 * (1 - efficacy)) * (0.3 + 0.7 * (1 - efficacy));
+  return Math.round(share * 1000) / 1000;
+}
+
+/** Next seedbank for one species line after control at the given efficacy. */
+export function weedSeedBankEntryAfterControl(input: {
+  readonly speciesId: string;
+  readonly seedsPerSqM: number;
+  readonly efficacy: number;
+}): number {
+  if (!Number.isFinite(input.seedsPerSqM) || input.seedsPerSqM < 0) {
+    throw new RangeError('seedbank must be finite and non-negative');
+  }
+  const base = weedSeedBaseReturn(input.speciesId);
+  if (base <= 0) return Math.max(0, input.seedsPerSqM);
+  const share = weedSeedReturnShare({
+    speciesId: input.speciesId,
+    efficacy: input.efficacy,
+  });
+  return Math.round(input.seedsPerSqM * (share / base) * 1000) / 1000;
+}
+
+/* ---------------- Chunk C: per-chemistry resistance ------------------ */
+
+/** Chemistry repeat that trips the rotation penalty (mirrors the helper). */
+export const RESISTANCE_SAME_MODE_TRIP = 2;
+
+/** Increment per under-dosed pass (mirrors subLabelRateOutcome). */
+export const RESISTANCE_UNDERDOSE_INCREMENT = 0.15;
+
+/**
+ * Next per-field/per-chemistry resistance factor 0..1: under-dosing selects,
+ * repeating one mode of action compounds past the rotation trip, and an
+ * antagonistic over-mix adds a small increment. Reported back through
+ * scouting so future efficacy visibly degrades.
+ */
+export function resistanceFactorAfterSpray(
+  current: number,
+  input: {
+    readonly underDosed: boolean;
+    readonly sameModeStreak: number;
+    readonly tankMixConflict: boolean;
+  },
+): number {
+  if (!Number.isFinite(current) || current < 0 || current > 1) {
+    throw new RangeError('resistance factor must be between 0 and 1');
+  }
+  if (!Number.isSafeInteger(input.sameModeStreak) || input.sameModeStreak < 0) {
+    throw new RangeError('same-mode streak must be a non-negative integer');
+  }
+  let next = current;
+  if (input.underDosed) next += RESISTANCE_UNDERDOSE_INCREMENT;
+  if (input.sameModeStreak >= RESISTANCE_SAME_MODE_TRIP) {
+    next += 0.1 * (input.sameModeStreak - RESISTANCE_SAME_MODE_TRIP + 1);
+  }
+  if (input.tankMixConflict) next += 0.05;
+  return Math.round(Math.max(0, Math.min(1, next)) * 1000) / 1000;
+}
+
+/** Scouting-visible pressure after resistance builds on a field. */
+export function scoutingVisibleResistance(
+  basePressure: number,
+  resistanceFactor: number,
+): number {
+  if (
+    !Number.isFinite(basePressure) ||
+    !Number.isFinite(resistanceFactor) ||
+    resistanceFactor < 0 ||
+    resistanceFactor > 1
+  ) {
+    throw new RangeError('scouting resistance inputs are out of range');
+  }
+  const pressure =
+    Math.max(0, Math.min(1, basePressure)) + resistanceFactor * 0.5;
+  return Math.round(Math.max(0, Math.min(1, pressure)) * 1000) / 1000;
+}
+
+/** Efficacy multiplier when an antagonistic over-mix shares the tank. */
+export function tankMixAntagonismEfficacyFactor(conflict: boolean): number {
+  return conflict ? 0.7 : 1;
 }

@@ -1,7 +1,10 @@
 /** Implements the honey-harvest tool with contract and withdrawal constraints. */
 import {
   buyerStanding,
+  DEFAULT_EXTRACTION_CAPACITY_KG,
+  DEFAULT_STORAGE_CAPACITY_KG,
   extractionLabour,
+  harvestCapacity,
   honeyGrade,
 } from '../engine/apiary-quality.ts';
 import { activePollinationContractColonyIds } from '../engine/bees.ts';
@@ -79,7 +82,44 @@ export function harvestApiaryHoney(
       total + (apiary.colony.population > 0 ? apiary.colony.honeyKg : 0),
     0,
   );
-  const quantityLb = Math.floor(totalHoneyKg * 2.2046226218487757);
+  // Extraction/storage capacity: unbooked colonies split the farm default
+  // line; booked colonies draw their own ceilings. The pile with nowhere
+  // to go stays in the supers.
+  const unbookedCount = harvestableApiary.filter(
+    (entry) =>
+      entry.colony.population > 0 &&
+      entry.colony.honeyKg > 0 &&
+      state.apiarySeams?.find((seam) => seam.colonyId === entry.colony.id)
+        ?.extractionCapacityKg === undefined,
+  ).length;
+  const bookedExtractionKg = harvestableApiary.reduce(
+    (total, entry) =>
+      total +
+      (entry.colony.population > 0
+        ? (state.apiarySeams?.find((seam) => seam.colonyId === entry.colony.id)
+            ?.extractionCapacityKg ?? 0)
+        : 0),
+    0,
+  );
+  const bookedStorageKg = harvestableApiary.reduce(
+    (total, entry) =>
+      total +
+      (entry.colony.population > 0
+        ? (state.apiarySeams?.find((seam) => seam.colonyId === entry.colony.id)
+            ?.storageCapacityKg ?? 0)
+        : 0),
+    0,
+  );
+  const gates = harvestCapacity({
+    honeyKg: totalHoneyKg,
+    bookedExtractionKg:
+      bookedExtractionKg +
+      (unbookedCount > 0 ? DEFAULT_EXTRACTION_CAPACITY_KG : 0),
+    bookedStorageKg:
+      bookedStorageKg + (unbookedCount > 0 ? DEFAULT_STORAGE_CAPACITY_KG : 0),
+  });
+  const harvestableKg = gates.harvestableKg;
+  const quantityLb = Math.floor(harvestableKg * 2.2046226218487757);
   const valueCents = quantityLb * product.base_price.amount_cents;
   if (
     quantityLb <= 0 ||
@@ -89,11 +129,16 @@ export function harvestApiaryHoney(
     return {
       state,
       code: 'INSUFFICIENT_INVENTORY',
-      data: { honeyKg: totalHoneyKg, availableLb: quantityLb },
+      data: {
+        honeyKg: totalHoneyKg,
+        availableLb: quantityLb,
+        extractionCapacityKg: gates.extractionCapacityKg,
+        storageCapacityKg: gates.storageCapacityKg,
+      },
     };
   }
   const labour = extractionLabour({
-    honeyKg: totalHoneyKg,
+    honeyKg: harvestableKg,
     crewSize: numberArg(input, 'crewSize', 1),
     hourlyWageCents: numberArg(input, 'hourlyWageCents', 1_800),
   });
@@ -101,7 +146,7 @@ export function harvestApiaryHoney(
     return {
       state,
       code: 'INSUFFICIENT_FUNDS',
-      data: { requiredCents: labour.costCents, honeyKg: totalHoneyKg },
+      data: { requiredCents: labour.costCents, honeyKg: harvestableKg },
     };
   }
   const harvestedKg = quantityLb / 2.2046226218487757;
@@ -206,7 +251,10 @@ export function harvestApiaryHoney(
   );
   return {
     state: nextState,
-    code: 'OK',
+    code:
+      gates.extractionBinding || gates.storageBinding
+        ? 'CAPACITY_EXCEEDED'
+        : 'OK',
     data: {
       lotId,
       productId: product.id,
@@ -215,6 +263,11 @@ export function harvestApiaryHoney(
       valueCents,
       extractionLabourHours: labour.workerHours,
       extractionLabourCents: labour.costCents,
+      extractionCapacityKg: gates.extractionCapacityKg,
+      storageCapacityKg: gates.storageCapacityKg,
+      capacityBound: gates.extractionBinding || gates.storageBinding,
+      unharvestedKg: Math.round((totalHoneyKg - harvestedKg) * 100) / 100,
+      capacityNote: gates.note,
       buyerStanding: apiary
         .filter((entry) => !rentedColonyIds.has(entry.colony.id))
         .map((entry) => ({

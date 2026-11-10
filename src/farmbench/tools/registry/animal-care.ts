@@ -8,6 +8,12 @@ import {
 import { findNeighbour } from '../../engine/community.ts';
 import { accountBalanceCents, post } from '../../engine/ledger.ts';
 import { vaccinateHerd } from '../../engine/livestock-disease.ts';
+import {
+  disposalClock,
+  LATE_DISPOSAL_FINE_CENTS,
+  SHEAR_HEAT_RELIEF_MONTHS,
+  shearingYield,
+} from '../../engine/livestock-husbandry.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import {
   farmWelfare,
@@ -17,6 +23,11 @@ import {
 } from '../../engine/livestock-welfare.ts';
 import { adjustReputation, COUNTERPARTY } from '../../engine/reputation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import {
+  appendInstructionAudit,
+  nextAuditId,
+  scoreWorkInstruction,
+} from '../../engine/task-assignments.ts';
 import {
   asRecord,
   numberArg,
@@ -38,6 +49,11 @@ const CARE_EXPENSE_ACCOUNT: Readonly<Record<string, string>> = {
   vet: 'veterinary',
   dispose: 'losses',
 };
+
+/** Approximate calendar month (1-12) for a day-of-year. */
+function seasonalMonth(day: number): number {
+  return Math.min(12, Math.max(1, Math.floor((day - 1) / 30.4) + 1));
+}
 
 function payCost(
   state: FarmState,
@@ -144,7 +160,7 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       prerequisite: 'livestock',
       description:
-        'Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Records the ledger, applies its health effect and pays its published cost.',
+        'Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Records the ledger, applies its health effect and pays its published cost. Accepts optional instructionText scored into the instruction audit trail.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const herdId = stringArgAny(input, 'herdId', 'herd_id');
@@ -197,9 +213,155 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
             ),
           };
         }
+        // Shearing is committable and rewarded: wool lands in product
+        // stores, and shearing before heat cuts flystrike habitat.
+        let woolLb = 0;
+        if (rawTask === 'shear' && herd.speciesId === 'sheep') {
+          woolLb = shearingYield(herd.head).woolLb;
+          next = {
+            ...next,
+            livestock: next.livestock.map((candidate) =>
+              candidate.id === herdId
+                ? {
+                    ...candidate,
+                    productUnits: (candidate.productUnits ?? 0) + woolLb,
+                  }
+                : candidate,
+            ),
+          };
+        }
+        // Disposal clock: dead stock leaves inside 24-72 h. Timely removal
+        // is routine; stale deaths with no disposal record are fined.
+        // Compost-vs-renderer runs the existing compliance path: the
+        // renderer collects for a fee; on-farm composting is cheaper but
+        // needs a recorded hot pile (bedding task within 30 days).
+        let disposal:
+          | {
+              readonly code: string;
+              readonly fineCents: number;
+              readonly daysSinceDeath: number | null;
+              readonly method: string;
+              readonly methodCents: number;
+            }
+          | undefined;
+        if (rawTask === 'dispose') {
+          const method =
+            stringArg(input, 'method') ||
+            stringArg(input, 'disposalMethod') ||
+            'renderer';
+          if (method !== 'renderer' && method !== 'compost') {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { method, allowed: ['renderer', 'compost'] },
+            };
+          }
+          const clockOrdinal = state.clock.yearIndex * 365 + state.clock.day;
+          const deathOrdinals = (herd.movements ?? [])
+            .filter((movement) => movement.kind === 'death')
+            .map((movement) => movement.yearIndex * 365 + movement.day);
+          const recorded = next.livestock.find(
+            (candidate) => candidate.id === herdId,
+          );
+          void recorded;
+          // Prior disposals only: the current task is the disposal itself.
+          const disposeOrdinals = (herd.care?.recentTasks ?? [])
+            .filter((task) => task.task === 'dispose')
+            .map((task) => task.yearIndex * 365 + task.day);
+          const clocked = disposalClock({
+            deathOrdinals,
+            disposeOrdinals,
+            clockOrdinal,
+          });
+          disposal = {
+            code: clocked.code,
+            fineCents: clocked.fineCents,
+            daysSinceDeath: clocked.daysSinceDeath,
+            method,
+            methodCents: 0,
+          };
+          // Compost needs a hot pile: a bedding task within the last 30
+          // days proves carbon and turning; without it the pile goes
+          // anaerobic and the renderer must come after all.
+          if (method === 'compost') {
+            const lastBedding = (herd.care?.recentTasks ?? [])
+              .filter((task) => task.task === 'bedding')
+              .map((task) => task.yearIndex * 365 + task.day);
+            const freshPile = lastBedding.some(
+              (ordinal) => clockOrdinal - ordinal <= 30,
+            );
+            if (!freshPile) {
+              return {
+                state,
+                code: 'COMPOST_COLD',
+                data: {
+                  herdId,
+                  disposal,
+                  reason:
+                    'no fresh bedding pile: compost would go anaerobic, book the renderer',
+                },
+              };
+            }
+            disposal = { ...disposal, methodCents: 1500 };
+            next = payCost(
+              next,
+              `Compost dead stock: ${herdId}`,
+              1500,
+              'losses',
+            );
+          } else {
+            disposal = { ...disposal, methodCents: 5000 };
+            next = payCost(
+              next,
+              `Renderer collection: ${herdId}`,
+              5000,
+              'losses',
+            );
+          }
+          if (clocked.code === 'DISPOSAL_LATE') {
+            const fined = payCost(
+              next,
+              `Late disposal fine: ${herdId}`,
+              LATE_DISPOSAL_FINE_CENTS,
+              'losses',
+            );
+            next = {
+              ...fined,
+              livestock: fined.livestock.map((candidate) =>
+                candidate.id === herdId
+                  ? {
+                      ...candidate,
+                      healthPct: Math.max(0, (candidate.healthPct ?? 100) - 2),
+                    }
+                  : candidate,
+              ),
+            };
+          }
+        }
+        // Instruction audit trail (10 B10.1): an explicit wording is scored
+        // and linked to the husbandry task so vague stock orders are
+        // traceable to outcomes without parsing free text.
+        const rawInstruction =
+          typeof input.instructionText === 'string'
+            ? input.instructionText.trim()
+            : typeof input.instruction === 'string'
+              ? input.instruction.trim()
+              : '';
+        let auditId: string | undefined;
+        if (rawInstruction.length > 0) {
+          auditId = nextAuditId(next);
+          next = appendInstructionAudit(next, {
+            id: auditId,
+            instructionText: rawInstruction.slice(0, 500),
+            taskId: `HUSBANDRY-${herdId}`,
+            issuedYearIndex: next.clock.yearIndex,
+            issuedDay: next.clock.day,
+            vagueFlag: scoreWorkInstruction(rawInstruction).quality === 'vague',
+          });
+        }
         return {
           state: next,
-          code: 'OK',
+          code: disposal?.code === 'DISPOSAL_LATE' ? 'DISPOSAL_LATE' : 'OK',
           data: {
             herdId,
             task: rawTask,
@@ -208,6 +370,16 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
             costCents: spec.costCents,
             healthDelta: spec.healthDelta,
             ...(vaccinatedPathogen === undefined ? {} : { vaccinatedPathogen }),
+            ...(auditId === undefined ? {} : { auditId }),
+            ...(woolLb === 0
+              ? {}
+              : {
+                  woolLb,
+                  heatRelief: SHEAR_HEAT_RELIEF_MONTHS.includes(
+                    seasonalMonth(state.clock.day),
+                  ),
+                }),
+            ...(disposal === undefined ? {} : { disposal }),
             care: careStatus(
               next.livestock.find((candidate) => candidate.id === herdId) ??
                 herd,

@@ -410,3 +410,34 @@ export function waterwayAnnualMaintenanceCents(field: FieldDrainage): number {
   if (field.waterwayFraction <= 0) return 0;
   return Math.round(field.acres * field.waterwayFraction * 1_200);
 }
+
+export interface YardRunoffRouting {
+  readonly routedToDitch: boolean;
+  readonly contaminationRisk: number;
+  readonly warnings: readonly string[];
+}
+
+/**
+ * Yard-runoff routing: silage effluent, slurry splash and fuel-pad runoff
+ * draining toward the ditch writes the contamination event itself. Contained
+ * yards keep it out of ditches by design, not by apology.
+ */
+export function yardRunoffRouting(input: {
+  readonly yardRunoffTowardDitch: boolean;
+  readonly contained: boolean;
+  readonly rainMm: number;
+}): YardRunoffRouting {
+  if (!Number.isFinite(input.rainMm) || input.rainMm < 0) {
+    throw new RangeError('rain must be finite and non-negative');
+  }
+  if (!input.yardRunoffTowardDitch || input.contained) {
+    return { routedToDitch: false, contaminationRisk: 0, warnings: [] };
+  }
+  const contaminationRisk =
+    Math.round(Math.min(1, 0.3 + input.rainMm / 50) * 100) / 100;
+  return {
+    routedToDitch: true,
+    contaminationRisk,
+    warnings: ['yard_runoff:effluent_splash_routed_to_ditch_contain_yard'],
+  };
+}

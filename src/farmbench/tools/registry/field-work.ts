@@ -5,6 +5,7 @@ import {
   pestPressureComponents,
 } from '../../engine/agronomy.ts';
 import { clockAtTick } from '../../engine/clock.ts';
+import { recordViolation } from '../../engine/compliance.ts';
 import { isEventActive } from '../../engine/events.ts';
 import { post } from '../../engine/ledger.ts';
 import {
@@ -29,7 +30,12 @@ import {
   tileInstallationCostCents,
   validateTileSystem,
 } from '../../engine/tile-drainage.ts';
-import { checkIrrigationFeasibility } from '../../engine/water-rights.ts';
+import {
+  checkIrrigationFeasibility,
+  fieldWaterSetbackCheck,
+  irrigationWindowAdvice,
+  walkPivotInspection,
+} from '../../engine/water-rights.ts';
 import { dailyWeather, fieldWeather } from '../../engine/weather.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 import { asRecord, numberArg, stringArgAny } from '../registry-types.ts';
@@ -41,6 +47,7 @@ import {
   createPlantingWorkOrder,
   createSprayWorkOrder,
   createTerminateWorkOrder,
+  createWinteriseIrrigationWorkOrder,
 } from '../registry-work-orders.ts';
 
 export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
@@ -65,7 +72,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'spray',
       phase: 'M/A/E',
       description:
-        'Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac; operator needs sprayer_applicator cert at activation.',
+        'Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac; operator needs sprayer_applicator cert at activation. Optional setup: nozzleId, pressurePsi (15-120), boomHeightM (0.3-1.5), waterVolumeLPerAc (20-400), tankMixIds (max 4 compatible only), expiredStockOverride. Under-rate trains resistance; streaky setup loses efficacy.',
       invoke: (state, args, context) =>
         createSprayWorkOrder(state, args, context),
     },
@@ -111,9 +118,149 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             data: feasibility.data,
           };
         }
+        // Setback/runoff routing at order time: wellhead/ditch breaches ride
+        // as warnings; the completion discounts the pass and repeats escalate
+        // through the neighbour-complaint path like manure runoff does.
+        const setback = fieldWaterSetbackCheck({
+          ...(field.distanceToWaterM === undefined
+            ? {}
+            : { distanceToWaterM: field.distanceToWaterM }),
+          ...(field.distanceToWellM === undefined
+            ? {}
+            : { distanceToWellM: field.distanceToWellM }),
+          ...(field.distanceToHouseM === undefined
+            ? {}
+            : { distanceToHouseM: field.distanceToHouseM }),
+          mm: effectData.mm,
+        });
+        // Repeat offenders are counted from their own order history: each
+        // prior completed pass is re-checked against today's setbacks, so a
+        // field habitually watered into the ditch escalates to a formal
+        // neighbour complaint instead of collecting warnings forever.
+        const priorSetbackBreaches = setback.breach
+          ? created.state.workOrders.filter(
+              (order) =>
+                order.fieldId === field.id &&
+                order.status === 'complete' &&
+                order.effectData?.kind === 'irrigate_field' &&
+                fieldWaterSetbackCheck({
+                  ...(field.distanceToWaterM === undefined
+                    ? {}
+                    : { distanceToWaterM: field.distanceToWaterM }),
+                  ...(field.distanceToWellM === undefined
+                    ? {}
+                    : { distanceToWellM: field.distanceToWellM }),
+                  ...(field.distanceToHouseM === undefined
+                    ? {}
+                    : { distanceToHouseM: field.distanceToHouseM }),
+                  mm: order.effectData.mm,
+                }).breach,
+            ).length
+          : 0;
+        const escalated = setback.breach && priorSetbackBreaches >= 3;
+        const escalatedState = escalated
+          ? recordViolation(created.state, {
+              kind: 'community_complaint',
+              fieldId: field.id,
+            })
+          : created.state;
+        const orderWarnings = [
+          ...setback.warnings,
+          ...(escalated
+            ? ['repeat_runoff:escalated_to_neighbour_complaint']
+            : []),
+        ];
         return {
           ...created,
-          state: { ...created.state, water: feasibility.water },
+          state: { ...escalatedState, water: feasibility.water },
+          data: {
+            ...asRecord(created.data),
+            ...(orderWarnings.length === 0 ? {} : { warnings: orderWarnings }),
+            ...(setback.breach ? { setbackBreach: true } : {}),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 15.15,
+    tool: {
+      name: 'winterise_irrigation',
+      domain: 'field_work',
+      action: 'winterise',
+      phase: 'M/A/E',
+      description:
+        'Winterise a field irrigation system ahead of the hard-freeze deadline (day 280). Skipping it risks a seeded burst-pipe/pump failure and repair cost on the Night tick.',
+      invoke: (state, args) => createWinteriseIrrigationWorkOrder(state, args),
+    },
+  },
+  {
+    order: 15.16,
+    tool: {
+      name: 'inspect_pivot',
+      domain: 'field_work',
+      action: 'inspect',
+      phase: '*',
+      description:
+        'Walk the pivot and read nozzle/uniformity state. Reports clogged nozzles and the under-watered share; optional uniformity_pct records a metered reading, service clears clogs.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const field = state.fields.find((item) => item.id === fieldId);
+        if (field === undefined) {
+          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+        }
+        const uniformityRaw = input.uniformityPct ?? input.uniformity_pct;
+        if (
+          uniformityRaw !== undefined &&
+          (typeof uniformityRaw !== 'number' ||
+            !Number.isFinite(uniformityRaw) ||
+            uniformityRaw < 0 ||
+            uniformityRaw > 100)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'uniformity_pct',
+              reason: 'uniformity must be within 0-100',
+            },
+          };
+        }
+        const service = input.service === true;
+        const metered =
+          typeof uniformityRaw === 'number'
+            ? uniformityRaw
+            : field.pivotUniformityPct;
+        const finding = walkPivotInspection(metered);
+        // Servicing a clogged pivot clears it to a maintained 95; a metered
+        // reading is otherwise recorded as the pivot's tracked state.
+        const serviced = service && finding.clogged;
+        const tracked = serviced ? 95 : metered;
+        const next =
+          tracked === undefined || tracked === field.pivotUniformityPct
+            ? state
+            : {
+                ...state,
+                fields: state.fields.map((candidate) =>
+                  candidate.id === fieldId
+                    ? { ...candidate, pivotUniformityPct: tracked }
+                    : candidate,
+                ),
+              };
+        return {
+          state: next,
+          code: 'OK',
+          data: {
+            fieldId,
+            ...(tracked === undefined ? {} : { uniformityPct: tracked }),
+            clogged: serviced ? false : finding.clogged,
+            underWateredShare: serviced ? 0 : finding.underWateredShare,
+            recommendation: serviced
+              ? 'nozzles cleaned/replaced: uniformity restored to 95'
+              : finding.recommendation,
+            ...(serviced ? { serviced: true } : {}),
+          },
         };
       },
     },
@@ -163,7 +310,8 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'field_work',
       action: 'harvest',
       phase: '*',
-      description: 'Create a full-field harvest work order for a mature crop.',
+      description:
+        'Create a full-field harvest work order for a mature crop. Optional: headerId (must scope the crop), combine settings cylinderConcaveMm (0-30), fanRpm (400-1500), groundSpeedKph (2-12), rotorSpeedRpm, sieveOpeningMm; bad settings cause rotor loss and cracked-grain dockage.',
       invoke: (state, args, context) =>
         createHarvestWorkOrder(state, args, context),
     },
@@ -249,8 +397,38 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                   ? {}
                   : { catalog: context.catalog }),
               });
+        const observationId = `SCOUT-${fieldId}-${state.clock.yearIndex}-${state.clock.day}`;
+        const scoutingEntry = {
+          id: observationId,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+          pressure:
+            Math.round(
+              Math.max(
+                components.weeds,
+                components.insects,
+                components.disease,
+              ) * 1000,
+            ) / 1000,
+          uncertainty: 0.08,
+          source: 'walk' as const,
+        };
+        const scoutedState = {
+          ...state,
+          fields: state.fields.map((candidate) =>
+            candidate.id === fieldId
+              ? {
+                  ...candidate,
+                  scoutingHistory: [
+                    scoutingEntry,
+                    ...(candidate.scoutingHistory ?? []),
+                  ].slice(0, 12),
+                }
+              : candidate,
+          ),
+        };
         return {
-          state,
+          state: scoutedState,
           code: 'OK',
           data: {
             fieldId,
@@ -260,9 +438,12 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             insects: Math.round(components.insects * 100) / 100,
             disease: Math.round(components.disease * 100) / 100,
             pestQuality: Math.round(quality * 1000) / 1000,
-            expectedLossPct: expectedLoss,
+            expectedLossPct: Math.round((1 - quality) * 100),
             recentlyTreated: treated,
             outbreakActive: outbreak,
+            // Chunk B (05): the applied water-value weight at this stage,
+            // so the same mm can be aimed at the peak window.
+            irrigation: irrigationWindowAdvice(stand.cropId, stand.stage),
             ...(epidemiology === undefined ? {} : { epidemiology }),
             advice:
               epidemiology?.treatment.treat === true && !treated
@@ -660,12 +841,19 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             context?.catalog?.products.products.find(
               (product) => product.id === forage,
             )?.base_price.amount_cents ?? (forage === 'hay' ? 18 : 6);
+          // Late cuts trade tonnage for stemmy low-feed-value hay: identical
+          // tonnage cut late is worth less per kg through feedQualityFromValue.
+          const cutDelayDays = Math.max(0, state.clock.day - 170);
+          const maturityFactor = Math.max(
+            0.55,
+            Math.min(1, 1 - cutDelayDays * 0.004),
+          );
           const lot = {
             id: `L-PASTURE-${state.clock.yearIndex}-${state.clock.day}-${state.inventory.length + 1}`,
             productId: forage,
             quantity: harvestedKg,
             unit: 'kg',
-            valueCents: harvestedKg * price,
+            valueCents: Math.round(harvestedKg * price * maturityFactor),
           };
           return {
             state: {
@@ -673,7 +861,12 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               inventory: [...state.inventory, lot],
               fields: state.fields.map((candidate) =>
                 candidate.id === fieldId
-                  ? { ...candidate, forageKgHa: standingKgHa * 0.2 }
+                  ? {
+                      ...candidate,
+                      forageKgHa: standingKgHa * 0.2,
+                      lastForageCutYearIndex: state.clock.yearIndex,
+                      lastForageCutDay: state.clock.day,
+                    }
                   : candidate,
               ),
             },
@@ -684,6 +877,8 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               harvestedKg,
               valueCents: lot.valueCents,
               lotId: lot.id,
+              maturityFactor: Math.round(maturityFactor * 1000) / 1000,
+              cutDay: state.clock.day,
             },
           };
         }

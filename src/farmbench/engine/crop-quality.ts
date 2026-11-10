@@ -625,3 +625,92 @@ export function maltingBarleyQuality(input: {
     ...(reason === undefined ? {} : { reason }),
   };
 }
+
+/** Feed value factor from forage maturity: late cuts trade tonnage for nutrition. */
+export function forageMaturityFeedFactor(input: {
+  readonly daysDelayed: number;
+  readonly cumulativeQuality: number;
+  readonly standAgeYears?: number;
+}): number {
+  const delay = Math.max(0, input.daysDelayed);
+  const quality = clamp(input.cumulativeQuality, 0, 1);
+  const ageFactor =
+    input.standAgeYears === undefined
+      ? 1
+      : alfalfaStandAgeFactor(input.standAgeYears);
+  const maturityPenalty = Math.max(0, delay) * 0.02;
+  return clamp(
+    (0.55 + quality * 0.45) * ageFactor - maturityPenalty,
+    0.4,
+    1.05,
+  );
+}
+
+/**
+ * Head/Fusarium timing economics for wheat and barley: a fungicide at
+ * flowering protects grade and toxin status; missing it downgrades the lot
+ * toward feed/sample at settlement. Reuses the elevator grade path.
+ */
+export function fusariumTimingAdjustment(input: {
+  readonly cropId: string;
+  readonly sprayedAtHead: boolean;
+  readonly diseasePressure: number;
+}): { readonly valueFactor: number; readonly grade: string | null } {
+  if (input.cropId !== 'winter_wheat' && input.cropId !== 'barley') {
+    return { valueFactor: 1, grade: null };
+  }
+  const pressure = clamp(input.diseasePressure, 0, 1);
+  if (input.sprayedAtHead) {
+    return {
+      valueFactor: clamp(1 + 0.05 * (1 - pressure), 1, 1.05),
+      grade: pressure > 0.7 ? 'US No. 2' : 'US No. 1',
+    };
+  }
+  if (pressure >= 0.5) {
+    return {
+      valueFactor: clamp(0.7 - pressure * 0.1, 0.55, 0.7),
+      grade: 'sample',
+    };
+  }
+  if (pressure >= 0.25) {
+    return { valueFactor: 0.88, grade: 'US No. 3' };
+  }
+  return { valueFactor: 1, grade: null };
+}
+
+/**
+ * Potato blight-window economics: protectant ahead of humid weather holds
+ * the canopy; missing the window rots grade and storability. Reuses the
+ * potato curing path instead of a second grading scheme.
+ */
+export function potatoBlightTimingAdjustment(input: {
+  readonly sprayedProtectant: boolean;
+  readonly blightPressure: number;
+}): { readonly valueFactor: number; readonly grade: string | null } {
+  const pressure = clamp(input.blightPressure, 0, 1);
+  if (input.sprayedProtectant) {
+    return {
+      valueFactor: clamp(1 - pressure * 0.1, 0.9, 1),
+      grade: pressure > 0.6 ? 'US No. 2' : 'US No. 1',
+    };
+  }
+  if (pressure >= 0.55) {
+    return { valueFactor: 0.6, grade: 'sample' };
+  }
+  if (pressure >= 0.3) {
+    return { valueFactor: 0.85, grade: 'US No. 2' };
+  }
+  return { valueFactor: 1, grade: null };
+}
+
+/**
+ * Bee-hazard yield outcome for spraying bloom with colonies foraging:
+ * midday bloom insecticide kills pollinators and the yield boost they carry.
+ */
+export function beeHazardYieldFactor(input: {
+  readonly sprayedAtBloom: boolean;
+  readonly coloniesForaging: boolean;
+}): number {
+  if (input.sprayedAtBloom && input.coloniesForaging) return 0.88;
+  return 1;
+}

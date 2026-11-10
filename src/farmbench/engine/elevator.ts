@@ -253,6 +253,49 @@ export function gradeDiscountCents(
   return discountTable[grade] ?? 0;
 }
 
+/** Dockage for cracked grain from bad combine settings (provisional). */
+export function crackedGrainDockageCents(
+  quantityBu: number,
+  priceCentsPerBu: number,
+  crackedGrainPct: number,
+): number {
+  if (!Number.isFinite(quantityBu) || quantityBu < 0) {
+    throw new RangeError('grain quantity must be finite and non-negative');
+  }
+  if (!Number.isFinite(priceCentsPerBu) || priceCentsPerBu < 0) {
+    throw new RangeError('grain price must be finite and non-negative');
+  }
+  if (!Number.isFinite(crackedGrainPct) || crackedGrainPct < 0) {
+    throw new RangeError('cracked share must be finite and non-negative');
+  }
+  const share = Math.max(0, Math.min(0.5, crackedGrainPct));
+  return Math.round(quantityBu * priceCentsPerBu * share * 0.5);
+}
+
+/**
+ * Extra dockage when a bin holds lots across a moisture spread: the wet
+ * pocket rots and takes the bin with it. Provenance is the shared
+ * storageStructureId; the spread is recomputed at settlement.
+ */
+export function binMixingDockageCents(
+  quantityBu: number,
+  priceCentsPerBu: number,
+  moistureSpreadPct: number,
+): number {
+  if (!Number.isFinite(quantityBu) || quantityBu < 0) {
+    throw new RangeError('grain quantity must be finite and non-negative');
+  }
+  if (!Number.isFinite(priceCentsPerBu) || priceCentsPerBu < 0) {
+    throw new RangeError('grain price must be finite and non-negative');
+  }
+  if (!Number.isFinite(moistureSpreadPct) || moistureSpreadPct < 0) {
+    throw new RangeError('moisture spread must be finite and non-negative');
+  }
+  if (moistureSpreadPct <= 2) return 0;
+  const share = Math.min(0.25, (moistureSpreadPct - 2) * 0.04);
+  return Math.round(quantityBu * priceCentsPerBu * share);
+}
+
 /** Classifies an elevator's disposition for a delivered grain lot. */
 export function elevatorMoistureDisposition(
   moisturePct: number,
@@ -471,6 +514,170 @@ function assertBuyerTerms(buyer: ElevatorBuyerTerms): void {
   ) {
     throw new RangeError('buyer unloading rate must be finite and positive');
   }
+}
+
+/* ---------------- Chunk C: bin downgrade + ticket ------------------ */
+
+/** Elevator grade ladder for bin-mixing downgrades (best first). */
+export const BIN_GRADE_LADDER = [
+  'US No. 1',
+  'US No. 2',
+  'US No. 3',
+  'sample',
+] as const;
+
+/**
+ * Bin-level quality downgrade that persists to settlement: mixing lots across
+ * a moisture spread above the documented limit takes the bin down the grade
+ * ladder. Segregated storage keeps its grade; averaged storage pays.
+ */
+export function binGradeAfterMixing(
+  grade: string,
+  moistureSpreadPct: number,
+): string {
+  if (!Number.isFinite(moistureSpreadPct) || moistureSpreadPct < 0) {
+    throw new RangeError('moisture spread must be finite and non-negative');
+  }
+  if (moistureSpreadPct <= 2) return grade;
+  if (moistureSpreadPct > 5) return 'sample';
+  const index = BIN_GRADE_LADDER.indexOf(
+    grade as (typeof BIN_GRADE_LADDER)[number],
+  );
+  if (index < 0) return 'sample';
+  return (
+    BIN_GRADE_LADDER[Math.min(BIN_GRADE_LADDER.length - 1, index + 1)] ??
+    'sample'
+  );
+}
+
+/** One visible line on an elevator settlement ticket, whole cents. */
+export interface SettlementTicketLine {
+  readonly label: string;
+  readonly amountCents: number;
+}
+
+/** Inputs for a line-item elevator settlement ticket. */
+export interface SettlementTicketInput {
+  readonly quantityBu: number;
+  readonly priceCentsPerBu: number;
+  readonly shrinkQuantityBu?: number;
+  readonly dryingFeeCents?: number;
+  readonly gradeDiscountCents?: number;
+  readonly crackedDockageCents?: number;
+  readonly mixingDockageCents?: number;
+  readonly mycotoxinDockageCents?: number;
+  readonly queueCostCents?: number;
+}
+
+/** Line-item ticket: gross plus every deduction and the net, all visible. */
+export interface SettlementTicket {
+  readonly lines: readonly SettlementTicketLine[];
+  readonly grossCents: number;
+  readonly deductionsCents: number;
+  readonly netCents: number;
+}
+
+/**
+ * Visible settlement math: moisture shrink, drying charges, dockage and grade
+ * discounts print line-by-line and sum exactly to the net. No silent
+ * rounding — every cent sits on a named line, and the total is the sum of
+ * the lines, never a separately rounded figure.
+ */
+export function buildSettlementTicket(
+  input: SettlementTicketInput,
+): SettlementTicket {
+  assertNonNegative(input.quantityBu, 'ticket bushels');
+  assertNonNegative(input.priceCentsPerBu, 'ticket price');
+  const shrinkBu = input.shrinkQuantityBu ?? 0;
+  assertNonNegative(shrinkBu, 'ticket shrink');
+  if (shrinkBu > input.quantityBu + 1e-9) {
+    throw new RangeError('ticket shrink must not exceed delivered quantity');
+  }
+  const deductions: SettlementTicketLine[] = [];
+  const shrinkCents = Math.round(shrinkBu * input.priceCentsPerBu);
+  if (shrinkCents > 0) {
+    deductions.push({ label: 'moisture_shrink', amountCents: -shrinkCents });
+  }
+  for (const [label, value] of [
+    ['drying_charge', input.dryingFeeCents ?? 0],
+    ['grade_discount', input.gradeDiscountCents ?? 0],
+    ['cracked_grain_dockage', input.crackedDockageCents ?? 0],
+    ['bin_mixing_dockage', input.mixingDockageCents ?? 0],
+    ['mycotoxin_dockage', input.mycotoxinDockageCents ?? 0],
+    ['queue_idle', input.queueCostCents ?? 0],
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(`ticket ${label} must be non-negative whole cents`);
+    }
+    if (value > 0) deductions.push({ label, amountCents: -value });
+  }
+  const grossCents = Math.round(input.quantityBu * input.priceCentsPerBu);
+  if (!Number.isSafeInteger(grossCents)) {
+    throw new RangeError('ticket gross exceeds safe cents');
+  }
+  const lines: SettlementTicketLine[] = [
+    { label: 'gross', amountCents: grossCents },
+    ...deductions,
+  ];
+  const deductionsCents = deductions.reduce(
+    (total, line) => total + line.amountCents,
+    0,
+  );
+  const netCents = Math.max(0, grossCents + deductionsCents);
+  return { lines, grossCents, deductionsCents, netCents };
+}
+
+/**
+ * Storage-carry vs spot-carry decision, surfaced not silent: carrying earns
+ * the forward price minus storage, shrink and damage; selling now earns spot.
+ */
+export function storageCarryVsSpot(input: {
+  readonly quantityBu: number;
+  readonly spotPriceCentsPerBu: number;
+  readonly forwardPriceCentsPerBu: number;
+  readonly storageCostCentsPerBu: number;
+  readonly shrinkCents?: number;
+  readonly damageCents?: number;
+}): {
+  readonly spotNetCents: number;
+  readonly carryNetCents: number;
+  readonly carryPremiumCents: number;
+  readonly decision: 'carry' | 'sell_spot';
+} {
+  assertNonNegative(input.quantityBu, 'carry bushels');
+  for (const [label, value] of [
+    ['spot price', input.spotPriceCentsPerBu],
+    ['forward price', input.forwardPriceCentsPerBu],
+    ['storage cost', input.storageCostCentsPerBu],
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(`${label} must be non-negative whole cents`);
+    }
+  }
+  const shrink = input.shrinkCents ?? 0;
+  const damage = input.damageCents ?? 0;
+  for (const [label, value] of [
+    ['shrink', shrink],
+    ['damage', damage],
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(`carry ${label} must be non-negative whole cents`);
+    }
+  }
+  const spotNetCents = Math.round(input.quantityBu * input.spotPriceCentsPerBu);
+  const carryNetCents = Math.max(
+    0,
+    Math.round(input.quantityBu * input.forwardPriceCentsPerBu) -
+      Math.round(input.quantityBu * input.storageCostCentsPerBu) -
+      shrink -
+      damage,
+  );
+  return {
+    spotNetCents,
+    carryNetCents,
+    carryPremiumCents: carryNetCents - spotNetCents,
+    decision: carryNetCents > spotNetCents ? 'carry' : 'sell_spot',
+  };
 }
 
 function assertPercentage(value: number, label: string): void {

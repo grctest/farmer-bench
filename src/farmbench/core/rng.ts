@@ -52,6 +52,12 @@ export const RNG_STREAMS = [
   'verification.first_pass',
   'machinery.breakdown',
   'water.curtailment',
+  'soil.compaction',
+  'nutrients.spill',
+  'weeds.seedbank',
+  'machinery.auction',
+  'health.treatment',
+  'labour.reserve',
 ] as const;
 
 export type RNGStream = (typeof RNG_STREAMS)[number];

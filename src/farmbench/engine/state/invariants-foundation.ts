@@ -9,6 +9,7 @@ import {
   LIME_STATUSES,
   MACHINE_PHYSICS_BOUNDS,
   PARTS_STATUSES,
+  QUALITY_GRADES,
   SEED_STORAGE_CONDITIONS,
   SPRAYER_BOUNDS,
   TASK_KINDS,
@@ -22,6 +23,7 @@ const TASKS = new Set<string>(TASK_KINDS);
 const SITES = new Set<string>(HIVE_SITE_KINDS);
 const PARTS = new Set<string>(PARTS_STATUSES);
 const STORAGE = new Set<string>(SEED_STORAGE_CONDITIONS);
+const GRADES = new Set<string>(QUALITY_GRADES);
 const EFFECT_GROWTH = new Set<string>(
   FOUNDATION_EFFECT_WHITELISTS.growthStages as readonly string[],
 );
@@ -39,6 +41,11 @@ export function assertFoundationSeams(state: FarmState): void {
   assertWorkerSeams(state.workerSeams);
   assertApiarySeams(state.apiarySeams, state);
   assertTaskSeams(state);
+  assertAuctionSeams(state.machineAuctions);
+  assertRationSeams(state.rationSpecs);
+  assertHealthEpisodeSeams(state.healthEpisodes);
+  assertLabourReserveSeam(state.labourReserve);
+  assertHiveMovePlanSeams(state.hiveMovePlans);
   assertWorkOrderSeams(state);
 }
 
@@ -108,7 +115,8 @@ function assertFieldSeams(state: FarmState): void {
         typeof field.frostRiskFlag !== 'boolean') ||
       !optionalDate(field.winterisedYearIndex, field.winterisedDay) ||
       (field.pivotUniformityPct !== undefined &&
-        !inRange(field.pivotUniformityPct, 0, 100))
+        !inRange(field.pivotUniformityPct, 0, 100)) ||
+      !validWeedSeedBank(field.weedSeedBankState)
     ) {
       throw new TypeError(`field ${field.id} has invalid foundation seams`);
     }
@@ -117,6 +125,12 @@ function assertFieldSeams(state: FarmState): void {
 
 function assertInventorySeams(state: FarmState): void {
   for (const lot of state.inventory) {
+    if (
+      (lot.seedLotId !== undefined && !boundedId(lot.seedLotId)) ||
+      (lot.qualityGrade !== undefined && !GRADES.has(lot.qualityGrade))
+    ) {
+      throw new TypeError(`inventory lot ${lot.id} has invalid seam grades`);
+    }
     const seed = lot.seedLot;
     if (seed === undefined) continue;
     if (
@@ -154,6 +168,8 @@ function assertHerdSeams(state: FarmState): void {
           feed.phase !== 'starter' &&
           feed.phase !== 'grower' &&
           feed.phase !== 'finisher') ||
+        (feed.bunkCmPerHead !== undefined &&
+          !nonNegativeFinite(feed.bunkCmPerHead)) ||
         !optionalDate(feed.phaseDueYearIndex, feed.phaseDueDay) ||
         !optionalDate(feed.lastRationChangeYearIndex, feed.lastRationChangeDay))
     ) {
@@ -210,6 +226,11 @@ function assertHerdSeams(state: FarmState): void {
         (record.productId !== undefined && !boundedId(record.productId)) ||
         (record.doseMlPerHead !== undefined &&
           !nonNegativeFinite(record.doseMlPerHead)) ||
+        (record.doseMgPerKg !== undefined &&
+          !nonNegativeFinite(record.doseMgPerKg)) ||
+        (record.durationDays !== undefined &&
+          !nonNegativeInteger(record.durationDays)) ||
+        (record.vetScriptId !== undefined && !boundedId(record.vetScriptId)) ||
         (record.route !== undefined && !boundedId(record.route)) ||
         (record.withdrawalNote !== undefined &&
           record.withdrawalNote.length > FOUNDATION_BOUNDS.maxNoteLength) ||
@@ -237,6 +258,7 @@ function assertHerdSeams(state: FarmState): void {
 function assertMachineSeams(state: FarmState): void {
   for (const machine of state.machinery.machines) {
     const configure = machine.configure;
+    const rockTrap = machine.rockTrap;
     if (
       (machine.attachmentId !== undefined &&
         !boundedId(machine.attachmentId)) ||
@@ -314,7 +336,21 @@ function assertMachineSeams(state: FarmState): void {
           (machine.combineSettings.rotorSpeedRpm !== undefined &&
             !nonNegativeFinite(machine.combineSettings.rotorSpeedRpm)) ||
           (machine.combineSettings.sieveOpeningMm !== undefined &&
-            !nonNegativeFinite(machine.combineSettings.sieveOpeningMm))))
+            !nonNegativeFinite(machine.combineSettings.sieveOpeningMm)))) ||
+      (machine.repairTimeDays !== undefined &&
+        !nonNegativeInteger(machine.repairTimeDays)) ||
+      (machine.repairVendor !== undefined &&
+        machine.repairVendor !== 'yard' &&
+        machine.repairVendor !== 'dealer') ||
+      (rockTrap !== undefined &&
+        ((rockTrap.engaged !== undefined &&
+          typeof rockTrap.engaged !== 'boolean') ||
+          !optionalDate(rockTrap.lastDamageYearIndex, rockTrap.lastDamageDay) ||
+          (rockTrap.damageCostCents !== undefined &&
+            !(
+              Number.isSafeInteger(rockTrap.damageCostCents) &&
+              rockTrap.damageCostCents >= 0
+            ))))
     ) {
       throw new TypeError(
         `machine ${machine.machineId} has invalid foundation seams`,
@@ -467,6 +503,167 @@ function assertTaskSeams(state: FarmState): void {
   }
 }
 
+function assertAuctionSeams(listings: FarmState['machineAuctions']): void {
+  if (listings === undefined) return;
+  if (
+    !Array.isArray(listings) ||
+    listings.length > FOUNDATION_BOUNDS.maxMachineAuctions
+  ) {
+    throw new TypeError('machineAuctions must be a bounded array');
+  }
+  const ids = new Set<string>();
+  for (const listing of listings) {
+    if (
+      !boundedId(listing.id) ||
+      ids.has(listing.id) ||
+      !boundedId(listing.machineId) ||
+      (listing.reservePriceCents !== undefined &&
+        !(
+          Number.isSafeInteger(listing.reservePriceCents) &&
+          listing.reservePriceCents >= 0
+        )) ||
+      !nonNegativeInteger(listing.listedYearIndex) ||
+      !inRange(listing.listedDay, 1, 365) ||
+      (listing.realisedPriceCents !== undefined &&
+        !(
+          Number.isSafeInteger(listing.realisedPriceCents) &&
+          listing.realisedPriceCents >= 0
+        )) ||
+      (listing.relistCostCents !== undefined &&
+        !(
+          Number.isSafeInteger(listing.relistCostCents) &&
+          listing.relistCostCents >= 0
+        ))
+    ) {
+      throw new TypeError(`machine auction ${listing.id} is invalid`);
+    }
+    ids.add(listing.id);
+  }
+}
+
+function assertRationSeams(specs: FarmState['rationSpecs']): void {
+  if (specs === undefined) return;
+  if (
+    !Array.isArray(specs) ||
+    specs.length > FOUNDATION_BOUNDS.maxRationSpecs
+  ) {
+    throw new TypeError('rationSpecs must be a bounded array');
+  }
+  const ids = new Set<string>();
+  for (const spec of specs) {
+    if (
+      !boundedId(spec.rationId) ||
+      ids.has(spec.rationId) ||
+      (spec.speciesId !== undefined && !boundedId(spec.speciesId)) ||
+      (spec.stage !== undefined && !boundedId(spec.stage)) ||
+      (spec.components !== undefined &&
+        (!Array.isArray(spec.components) ||
+          spec.components.length > FOUNDATION_BOUNDS.maxRationComponents ||
+          spec.components.some(
+            (component: string) => !boundedId(component),
+          ))) ||
+      (spec.note !== undefined &&
+        spec.note.length > FOUNDATION_BOUNDS.maxNoteLength)
+    ) {
+      throw new TypeError(`ration spec ${spec.rationId} is invalid`);
+    }
+    ids.add(spec.rationId);
+  }
+}
+
+function assertHealthEpisodeSeams(episodes: FarmState['healthEpisodes']): void {
+  if (episodes === undefined) return;
+  if (
+    !Array.isArray(episodes) ||
+    episodes.length > FOUNDATION_BOUNDS.maxHealthEpisodes
+  ) {
+    throw new TypeError('healthEpisodes must be a bounded array');
+  }
+  const ids = new Set<string>();
+  for (const episode of episodes) {
+    if (
+      !boundedId(episode.id) ||
+      ids.has(episode.id) ||
+      (episode.herdId !== undefined && !boundedId(episode.herdId)) ||
+      (episode.treatmentGroupId !== undefined &&
+        !boundedId(episode.treatmentGroupId)) ||
+      (episode.pathogen !== undefined && !boundedId(episode.pathogen)) ||
+      !nonNegativeInteger(episode.startedYearIndex) ||
+      !inRange(episode.startedDay, 1, 365) ||
+      !optionalDate(episode.endedYearIndex, episode.endedDay)
+    ) {
+      throw new TypeError(`health episode ${episode.id} is invalid`);
+    }
+    ids.add(episode.id);
+  }
+}
+
+function assertLabourReserveSeam(reserve: FarmState['labourReserve']): void {
+  if (reserve === undefined) return;
+  if (
+    (reserve.onCallHead !== undefined &&
+      !nonNegativeInteger(reserve.onCallHead)) ||
+    (reserve.bondCents !== undefined &&
+      !(Number.isSafeInteger(reserve.bondCents) && reserve.bondCents >= 0)) ||
+    !optionalDate(reserve.lastDrawYearIndex, reserve.lastDrawDay)
+  ) {
+    throw new TypeError('labourReserve is invalid');
+  }
+}
+
+function assertHiveMovePlanSeams(plans: FarmState['hiveMovePlans']): void {
+  if (plans === undefined) return;
+  if (
+    !Array.isArray(plans) ||
+    plans.length > FOUNDATION_BOUNDS.maxHiveMovePlans
+  ) {
+    throw new TypeError('hiveMovePlans must be a bounded array');
+  }
+  const ids = new Set<string>();
+  for (const plan of plans) {
+    if (
+      !boundedId(plan.id) ||
+      ids.has(plan.id) ||
+      (plan.colonyId !== undefined && !boundedId(plan.colonyId)) ||
+      (plan.distanceKm !== undefined && !nonNegativeFinite(plan.distanceKm)) ||
+      (plan.nightMove !== undefined && typeof plan.nightMove !== 'boolean') ||
+      (plan.forageTarget !== undefined && !boundedId(plan.forageTarget)) ||
+      (plan.contractId !== undefined && !boundedId(plan.contractId)) ||
+      !optionalDate(plan.plannedYearIndex, plan.plannedDay)
+    ) {
+      throw new TypeError(`hive move plan ${plan.id} is invalid`);
+    }
+    ids.add(plan.id);
+  }
+}
+
+/** Per-species weed seed-bank counts are optional but bounded when present. */
+function validWeedSeedBank(
+  entries: FarmState['fields'][number]['weedSeedBankState'],
+): boolean {
+  if (entries === undefined) return true;
+  if (
+    !Array.isArray(entries) ||
+    entries.length > FOUNDATION_BOUNDS.maxWeedSeedBankEntries
+  ) {
+    return false;
+  }
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    if (
+      !boundedId(entry.speciesId) ||
+      seen.has(entry.speciesId) ||
+      (entry.seedsPerSqM !== undefined &&
+        !nonNegativeFinite(entry.seedsPerSqM)) ||
+      !optionalDate(entry.lastUpdateYearIndex, entry.lastUpdateDay)
+    ) {
+      return false;
+    }
+    seen.add(entry.speciesId);
+  }
+  return true;
+}
+
 function assertWorkOrderSeams(state: FarmState): void {
   for (const order of state.workOrders) {
     const effect = order.effectData;
@@ -554,6 +751,8 @@ function assertWorkOrderSeams(state: FarmState): void {
             !nonNegativeFinite(effect.rotorSpeedRpm)) ||
           (effect.sieveOpeningMm !== undefined &&
             !nonNegativeFinite(effect.sieveOpeningMm)) ||
+          (effect.rockTrapEngaged !== undefined &&
+            typeof effect.rockTrapEngaged !== 'boolean') ||
           (effect.maturityAtCut !== undefined &&
             !inRange(effect.maturityAtCut, 0, 1)))) ||
       (effect.kind === 'haul_grain' &&

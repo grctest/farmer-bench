@@ -1,5 +1,14 @@
 /** Implements workforce actions such as hiring, assignment, training, and dismissal. */
+import {
+  activeCertifications,
+  type CertificationDefinition,
+  certificationExpectedRecords,
+  certificationRecordsComplete,
+  suspendCertification,
+} from './certifications.ts';
+import type { SimClock } from './clock.ts';
 import type { WorkerState } from './labor.ts';
+import type { FarmState } from './state/types.ts';
 
 /** Adds a worker to the farm workforce with the requested terms. */
 export function hireWorker(
@@ -124,6 +133,310 @@ export function moraleBand(morale: number): MoraleBand {
   if (morale >= 45) return 'steady';
   if (morale >= 20) return 'strained';
   return 'quit-risk';
+}
+
+/**
+ * Tick-level labour reserve and night-emergency cover (Chunk F 02). The
+ * dairy cannot wait for morning: night calvings, burst pipes and cooler
+ * failures draw on a rostered on-call head plus a funded overtime bond
+ * within the tick. Without coverage the emergency costs stock or product.
+ */
+
+/** Overtime multiple paid on a within-tick reserve draw. */
+export const NIGHT_RESERVE_OVERTIME_MULTIPLIER = 1.5;
+
+/** Roster cap for the on-call reserve (matches the hiring headcount cap). */
+export const MAX_RESERVE_ON_CALL_HEAD = 10;
+
+/** Night emergencies the reserve can be drawn against. */
+export const NIGHT_EMERGENCY_KINDS = [
+  'night_calving',
+  'burst_pipe',
+  'cooler_failure',
+] as const;
+export type NightEmergencyKind = (typeof NIGHT_EMERGENCY_KINDS)[number];
+
+/** Published within-tick hours each emergency kind needs from the reserve. */
+export const NIGHT_EMERGENCY_HOURS: Readonly<
+  Record<NightEmergencyKind, number>
+> = {
+  night_calving: 3,
+  burst_pipe: 4,
+  cooler_failure: 2,
+};
+
+/** Validates and builds a tick-level labour reserve (bond + roster). */
+export function setLabourReserve(input: {
+  readonly onCallHead?: number | undefined;
+  readonly bondCents?: number | undefined;
+}): { readonly onCallHead?: number; readonly bondCents?: number } {
+  const onCallHead = input.onCallHead ?? 0;
+  const bondCents = input.bondCents ?? 0;
+  if (
+    !Number.isSafeInteger(onCallHead) ||
+    onCallHead < 0 ||
+    onCallHead > MAX_RESERVE_ON_CALL_HEAD
+  ) {
+    throw new RangeError(
+      `on-call head must be an integer within [0, ${MAX_RESERVE_ON_CALL_HEAD}]`,
+    );
+  }
+  if (!Number.isSafeInteger(bondCents) || bondCents < 0) {
+    throw new RangeError('reserve bond must be a non-negative safe integer');
+  }
+  return {
+    ...(onCallHead === 0 ? {} : { onCallHead }),
+    ...(bondCents === 0 ? {} : { bondCents }),
+  };
+}
+
+/** Overtime cost of drawing reserve hours at the given wage. */
+export function reserveDrawCostCents(
+  hours: number,
+  wageCentsPerHour: number,
+): number {
+  if (!Number.isFinite(hours) || hours <= 0) {
+    throw new RangeError('reserve draw hours must be finite and positive');
+  }
+  if (!Number.isSafeInteger(wageCentsPerHour) || wageCentsPerHour < 0) {
+    throw new RangeError('reserve wage must be a non-negative safe integer');
+  }
+  return Math.round(
+    hours * wageCentsPerHour * NIGHT_RESERVE_OVERTIME_MULTIPLIER,
+  );
+}
+
+/** Stock or product an uncovered night emergency destroys. */
+export interface NightEmergencyLoss {
+  /** Head lost when a night calving goes unattended. */
+  readonly stockLostHead?: number | undefined;
+  /** Product units dumped when the cooler failure waits for morning. */
+  readonly productLostUnits?: number | undefined;
+  /** Repair bill when a burst pipe waits for morning. */
+  readonly repairBillCents?: number | undefined;
+}
+
+/** Resolution of one night emergency against the tick-level reserve. */
+export interface NightEmergencyOutcome {
+  readonly covered: boolean;
+  /** Overtime drawn from the bond (0 when uncovered). */
+  readonly costCents: number;
+  readonly bondAfterCents: number;
+  readonly lossCents: number;
+  readonly stockLostHead: number;
+  readonly productLostUnits: number;
+  readonly repairBillCents: number;
+  readonly note: string;
+}
+
+/**
+ * Resolves a night emergency against the tick-level reserve. Covered when a
+ * head is rostered on call and the bond funds the overtime draw; otherwise
+ * the emergency costs stock (calving), dumped product (cooler) or a repair
+ * bill (burst pipe) instead of a wage line.
+ */
+export function resolveNightEmergency(input: {
+  readonly kind: NightEmergencyKind;
+  readonly hoursNeeded?: number | undefined;
+  readonly wageCentsPerHour?: number | undefined;
+  readonly onCallHead?: number | undefined;
+  readonly bondCents?: number | undefined;
+  readonly loss?: NightEmergencyLoss | undefined;
+}): NightEmergencyOutcome {
+  const hours = input.hoursNeeded ?? NIGHT_EMERGENCY_HOURS[input.kind];
+  const wage = input.wageCentsPerHour ?? 2000;
+  const costCents = reserveDrawCostCents(hours, wage);
+  const onCallHead = input.onCallHead ?? 0;
+  const bondCents = input.bondCents ?? 0;
+  const loss = input.loss ?? {};
+  const stockLostHead = Math.max(
+    0,
+    Math.floor(loss.stockLostHead ?? (input.kind === 'night_calving' ? 1 : 0)),
+  );
+  const productLostUnits = Math.max(
+    0,
+    Math.floor(
+      loss.productLostUnits ?? (input.kind === 'cooler_failure' ? 1 : 0),
+    ),
+  );
+  const repairBillCents = Math.max(
+    0,
+    Math.floor(
+      loss.repairBillCents ?? (input.kind === 'burst_pipe' ? 45_000 : 0),
+    ),
+  );
+  if (onCallHead >= 1 && bondCents >= costCents) {
+    return {
+      covered: true,
+      costCents,
+      bondAfterCents: bondCents - costCents,
+      lossCents: 0,
+      stockLostHead: 0,
+      productLostUnits: 0,
+      repairBillCents: 0,
+      note: `${input.kind} covered by the on-call reserve at overtime cost`,
+    };
+  }
+  return {
+    covered: false,
+    costCents: 0,
+    bondAfterCents: bondCents,
+    lossCents: repairBillCents,
+    stockLostHead,
+    productLostUnits,
+    repairBillCents,
+    note: `${input.kind} without reserve coverage costs stock or product`,
+  };
+}
+
+/**
+ * Season error discipline (Chunk F 04). Trained, reliable, supervised crews
+ * make fewer mistakes than day-hire churn; the expectation is deterministic
+ * so a season plan can price it before committing.
+ */
+export interface CrewErrorProfile {
+  readonly skill: number;
+  readonly reliability: number;
+  readonly supervised: boolean;
+  readonly trainingDaysCompleted?: number | undefined;
+}
+
+/** Expected task-error probability for one task-day under a crew profile. */
+export function dailyTaskErrorProb(profile: CrewErrorProfile): number {
+  if (!Number.isFinite(profile.skill) || profile.skill < 0) {
+    throw new RangeError('crew skill must be finite and non-negative');
+  }
+  if (
+    !Number.isFinite(profile.reliability) ||
+    profile.reliability < 0 ||
+    profile.reliability > 1
+  ) {
+    throw new RangeError('crew reliability must be within [0, 1]');
+  }
+  const training = Math.min(
+    0.1,
+    Math.max(0, profile.trainingDaysCompleted ?? 0) * 0.01,
+  );
+  const raw =
+    1.15 -
+    0.45 * profile.skill -
+    0.5 * profile.reliability -
+    (profile.supervised ? 0.08 : 0) -
+    training;
+  return Math.round(Math.max(0.01, Math.min(0.9, raw)) * 1000) / 1000;
+}
+
+/** Expected task errors over a season of task-days under a crew profile. */
+export function expectedSeasonErrors(
+  profile: CrewErrorProfile,
+  taskDays: number,
+): number {
+  if (!Number.isFinite(taskDays) || taskDays < 0) {
+    throw new RangeError('season task-days must be finite and non-negative');
+  }
+  return Math.round(dailyTaskErrorProb(profile) * taskDays * 1000) / 1000;
+}
+
+/**
+ * Audit linkage (Chunk F 06). Records filing, input receipts and application
+ * logs compile into one inspection-ready packet; an inspection always audits,
+ * so a filed farm keeps its certification premium and an unfiled farm loses
+ * it on the existing certification path.
+ */
+export interface InspectionPacketEntry {
+  readonly applicationId: string;
+  readonly certificationId: string;
+  readonly status: string;
+  readonly recordCount: number;
+  readonly expectedRecords: number;
+  readonly recordsComplete: boolean;
+}
+
+/** Compiles the inspection packet: one entry per enrolled application. */
+export function compileInspectionPacket(
+  state: FarmState,
+  definitions: readonly CertificationDefinition[],
+  clock: SimClock,
+): {
+  readonly entries: readonly InspectionPacketEntry[];
+  readonly ready: boolean;
+} {
+  const entries: InspectionPacketEntry[] = [];
+  for (const application of state.m7?.certifications?.applications ?? []) {
+    const definition = definitions.find(
+      (candidate) => candidate.id === application.certificationId,
+    );
+    if (definition === undefined) continue;
+    // Same completeness rule the audit enforces: the packet never claims
+    // ready when the inspection would suspend.
+    const expectedRecords = certificationExpectedRecords(
+      application,
+      definition,
+      clock,
+    );
+    const recordsComplete = certificationRecordsComplete(
+      application,
+      definition,
+      clock,
+    );
+    entries.push({
+      applicationId: application.id,
+      certificationId: application.certificationId,
+      status: application.status,
+      recordCount: application.recordCount,
+      expectedRecords,
+      recordsComplete,
+    });
+  }
+  return {
+    entries,
+    ready:
+      entries.length > 0 && entries.every((entry) => entry.recordsComplete),
+  };
+}
+
+/** Applies a deterministic inspection: incomplete claims are suspended. */
+export function applyCertificationInspection(
+  state: FarmState,
+  definitions: readonly CertificationDefinition[],
+  clock: SimClock,
+): {
+  readonly state: FarmState;
+  readonly passedApplicationIds: readonly string[];
+  readonly suspendedApplicationIds: readonly string[];
+} {
+  const passedApplicationIds: string[] = [];
+  const suspendedApplicationIds: string[] = [];
+  let certifications = state.m7?.certifications;
+  for (const { application, definition } of activeCertifications(
+    state.m7?.certifications,
+    definitions,
+    clock,
+  )) {
+    if (certificationRecordsComplete(application, definition, clock)) {
+      passedApplicationIds.push(application.id);
+      continue;
+    }
+    suspendedApplicationIds.push(application.id);
+    certifications = suspendCertification(
+      certifications,
+      application.id,
+      clock,
+    );
+  }
+  if (suspendedApplicationIds.length === 0 || certifications === undefined) {
+    return { state, passedApplicationIds, suspendedApplicationIds };
+  }
+  const nextCertifications: import('./state/types.ts').CertificationState =
+    certifications;
+  return {
+    state: {
+      ...state,
+      m7: { ...state.m7, certifications: nextCertifications },
+    },
+    passedApplicationIds,
+    suspendedApplicationIds,
+  };
 }
 
 /** Charges one training session and returns the improved worker. */

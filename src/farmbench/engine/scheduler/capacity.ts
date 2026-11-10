@@ -1,12 +1,21 @@
 /** Calculates daily and phase-specific work capacity from crews, machines, and daylight. */
 import { daylightHoursForRunDay } from '../../core/calendar.ts';
 import { type Phase, phaseWindow, type SimClock } from '../clock.ts';
+import type { FarmState } from '../state/types.ts';
+import { overheadReserveHours } from '../upkeep.ts';
 
 export interface CapacityResources {
   readonly crew: number;
   readonly machines: number;
   readonly trucks: number;
   readonly nightLights?: boolean;
+  /**
+   * Daily overhead reserve hours held back before scheduling. When undefined
+   * the published upkeep reserve is computed from the farm and clamped to a
+   * positive minimum; it is never zero by default. Set explicitly to 0 only
+   * to run the unreserved hero schedule on purpose.
+   */
+  readonly overheadReserveHours?: number;
 }
 
 export const DEFAULT_CAPACITY_RESOURCES: CapacityResources = {
@@ -57,6 +66,104 @@ export function phaseCapacity(
     machineHours: windowHours * resources.machines,
     truckHours: windowHours * resources.trucks,
   };
+}
+
+/** Minimum daily overhead reserve: the schedule never assumes zero upkeep. */
+export const MIN_OVERHEAD_RESERVE_HOURS_PER_DAY = 0.5;
+
+/**
+ * Published daily overhead reserve for a farm. Rises with headcount, fleet
+ * and livestock (09 §10 via `overheadReserveHours`) and is clamped to a
+ * positive minimum so booking at 100% of nominal is never free.
+ */
+export function overheadReserveHoursForState(
+  state: FarmState,
+  phase = 'field',
+): number {
+  const employed = (state.labour?.workers ?? []).filter(
+    (worker) => worker.employed,
+  ).length;
+  const workerCount = 1 + employed;
+  const assetCount = state.machinery.machines.length + state.structures.length;
+  const livestockHead = state.livestock.reduce(
+    (total, herd) => total + (herd.head ?? 0),
+    0,
+  );
+  const computed = overheadReserveHours({
+    phase,
+    workerCount,
+    assetCount,
+    livestockHead,
+  });
+  return Math.max(
+    MIN_OVERHEAD_RESERVE_HOURS_PER_DAY,
+    Math.round(computed * 1000) / 1000,
+  );
+}
+
+/** Daily reserve apportioned to one phase window. */
+export function reservePhaseShareHours(
+  reserveHoursPerDay: number,
+  windowHours: number,
+): number {
+  if (!Number.isFinite(reserveHoursPerDay) || reserveHoursPerDay < 0) {
+    throw new RangeError('daily reserve must be finite and non-negative');
+  }
+  if (!Number.isFinite(windowHours) || windowHours < 0) {
+    throw new RangeError('window hours must be finite and non-negative');
+  }
+  return (reserveHoursPerDay * windowHours) / 24;
+}
+
+/** Crew hours left after the overhead reserve is taken out of capacity. */
+export function availableCrewHours(
+  capacity: PhaseCapacity,
+  reserveHoursPerDay: number,
+): number {
+  return Math.max(
+    0,
+    Math.round(
+      (capacity.crewHours -
+        reservePhaseShareHours(reserveHoursPerDay, capacity.windowHours)) *
+        1000,
+    ) / 1000,
+  );
+}
+
+/**
+ * Crew slots schedulable under the reserve. One crew slot is always held
+ * back while the reserve is positive, so filling every nominal slot queues
+ * instead of silently succeeding. A single-crew farm can still run one
+ * binding; it just cannot stack a second one on the same window.
+ */
+export function schedulableCrewSlots(
+  effectiveCrew: number,
+  reserveHoursPerDay: number,
+): number {
+  if (!Number.isSafeInteger(effectiveCrew) || effectiveCrew < 0) {
+    throw new RangeError('effective crew must be a non-negative integer');
+  }
+  if (!Number.isFinite(reserveHoursPerDay) || reserveHoursPerDay < 0) {
+    throw new RangeError('daily reserve must be finite and non-negative');
+  }
+  if (effectiveCrew === 0) return 0;
+  if (reserveHoursPerDay <= 0) return effectiveCrew;
+  return Math.max(1, effectiveCrew - 1);
+}
+
+/** Resolves the daily reserve: explicit override or the published farm figure. */
+export function resolveOverheadReserveHours(
+  state: FarmState,
+  resources: CapacityResources,
+): number {
+  if (
+    resources.overheadReserveHours !== undefined &&
+    (!Number.isFinite(resources.overheadReserveHours) ||
+      resources.overheadReserveHours < 0)
+  ) {
+    throw new RangeError('overhead reserve override must be non-negative');
+  }
+  return resources.overheadReserveHours ?? overheadReserveHoursForState(state);
 }
 
 /** Returns the overlap in hours between a phase window and daylight. */

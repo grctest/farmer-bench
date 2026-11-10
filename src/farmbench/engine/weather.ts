@@ -4,6 +4,7 @@ import { normal, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import type { ClimateRegimeState, ClimateState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
+import { FROST_TENDER_CROPS } from './water-rights.ts';
 
 export interface DailyWeather {
   readonly day: number;
@@ -498,6 +499,68 @@ export function frostPocketRisk(input: {
   const pocket = Math.max(0, input.frostPocketOffsetC ?? 0);
   const wet = Math.max(0, Math.min(1, input.soilSaturation ?? 0));
   return Math.max(0, Math.min(1, low / 10 + pocket / 6 + wet * 0.2));
+}
+
+export interface FrostHarvestGate {
+  readonly gated: boolean;
+  readonly requiresOverride: boolean;
+  readonly qualityRisk: number;
+  readonly warnings: readonly string[];
+}
+
+/**
+ * Forecast-aware harvest frost gate for tender crops (Chunk B 05.3, helper
+ * only). Lifting frost-damaged tubers/beans/pods into the bin discounts the
+ * grade instead of killing a stand, so the gate warns with an explicit
+ * override and a bounded quality risk rather than blocking the pass. Shares
+ * the planting gate's tender list and 2 C trigger. Wiring into harvest
+ * creation belongs to the harvest owner (seam request).
+ */
+export function frostHarvestGate(input: {
+  readonly cropId: string;
+  readonly forecastMinC?: number;
+  readonly override?: boolean;
+}): FrostHarvestGate {
+  if (!FROST_TENDER_CROPS.includes(input.cropId)) {
+    return {
+      gated: false,
+      requiresOverride: false,
+      qualityRisk: 0,
+      warnings: [],
+    };
+  }
+  const forecast = input.forecastMinC ?? 5;
+  if (!Number.isFinite(forecast)) {
+    throw new RangeError('forecast minimum temperature must be finite');
+  }
+  if (forecast > 2) {
+    return {
+      gated: false,
+      requiresOverride: false,
+      qualityRisk: 0,
+      warnings: [],
+    };
+  }
+  const severe = forecast <= 0;
+  const qualityRisk = severe ? 0.4 : 0.15;
+  if (input.override === true) {
+    return {
+      gated: true,
+      requiresOverride: false,
+      qualityRisk,
+      warnings: ['frost_override:harvested_into_forecast_frost_grade_at_risk'],
+    };
+  }
+  return {
+    gated: true,
+    requiresOverride: true,
+    qualityRisk,
+    warnings: [
+      severe
+        ? 'frost_gate:freeze_forecast_harvest_requires_explicit_override'
+        : 'frost_gate:frost_forecast_harvest_requires_explicit_override',
+    ],
+  };
 }
 
 /** Deterministic field centroid derived from a stable field id. */

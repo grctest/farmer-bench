@@ -20,17 +20,25 @@ import type {
   BreedingInputsState,
   CombineSettingsState,
   FeedLotIdentityState,
+  HealthEpisodeState,
+  HiveMovePlanState,
   InstructionAuditState,
+  LabourReserveState,
   LimeIncorporationState,
+  MachineAuctionListingState,
   MachineConfigureState,
   ParasiteProgrammeState,
   ProteinInputState,
+  QualityGrade,
+  RationSpecState,
   ReiBlockState,
+  RockTrapState,
   SeedLotState,
   SoilCeilingState,
   TaskAssignmentState,
   TileRepairSeamState,
   TreatmentPrecisionState,
+  WeedSeedBankState,
   WorkerSeamState,
 } from './foundation-seams.ts';
 import type {
@@ -89,6 +97,17 @@ export interface MachineState {
   readonly fuelCapacityL?: number;
   readonly winterDiesel?: boolean;
   readonly combineSettings?: CombineSettingsState;
+  /** Foundation seam (06): rock-trap state; damage/downtime stays in Chunk C. */
+  readonly rockTrap?: RockTrapState;
+  /** Foundation seam (09): repair-as-time days with the yard-vs-dealer split. */
+  readonly repairTimeDays?: number;
+  readonly repairVendor?: 'yard' | 'dealer';
+  /**
+   * Foundation seam (09): last calibration day ordinal (yearIndex * 365 + day)
+   * by calibration kind. A missing kind means never calibrated and the debit
+   * bites from the first day. Chunk 09 owns the keys planter/sprayer/combine/tyres.
+   */
+  readonly calibrationDays?: Readonly<Record<string, number>>;
 }
 
 export interface StructureState {
@@ -108,12 +127,16 @@ export interface InventoryLotState {
   valueCents: number;
   /** Foundation seam (02): seed-lot identity; undefined means ungraded bulk. */
   readonly seedLot?: SeedLotState;
+  /** Foundation seam (02): named lot id minted at order time. */
+  readonly seedLotId?: string;
   storageStructureId?: string;
   wetHoldingHours?: number;
   wetHoldingLimitHours?: number;
   moisturePct?: number | null;
   testWeight?: number | null;
   grade?: string | null;
+  /** Foundation seam (06): explicit degrade ladder for settlement. */
+  readonly qualityGrade?: QualityGrade;
   harvestReport?: import('../harvest.ts').CropHarvestReport;
   /** Crop-specific quality and storage state retained with the lot. */
   storageQuality?: InventoryStorageQualityState;
@@ -170,6 +193,8 @@ export interface FieldState {
   readonly plantBackRequiredDays?: number;
   /** Weed seedbank pressure 0..1; escapes raise it, controls lower it. Provisional. */
   readonly weedSeedbank?: number;
+  /** Foundation seam (04): per-species seed counts; pressure stays derived in Chunk C. */
+  readonly weedSeedBankState?: readonly WeedSeedBankState[];
   /** Herbicide carryover risk 0..1; decays with time and organic matter. Provisional. */
   readonly herbicideCarryover?: number;
   /** Phosphorus stratification index 0..1 (surface enrichment under no-till). Provisional. */
@@ -180,6 +205,9 @@ export interface FieldState {
   readonly pastureAcres?: number;
   /** Standing forage dry matter on pasture (kg/ha). */
   readonly forageKgHa?: number;
+  /** Last pasture/forage cut on this field (the mower takes the flowers too). */
+  readonly lastForageCutYearIndex?: number;
+  readonly lastForageCutDay?: number;
   /** Bounded prior-season crop history used by rotation and carryover rules. */
   readonly fieldHistory?: readonly FieldHistoryEntry[];
   /** Bounded scouting observations retained per field. */
@@ -367,6 +395,10 @@ export interface HerdState {
   readonly brooderTempC?: number;
   readonly creepZoneWarmed?: boolean;
   readonly predatorProofed?: boolean;
+  /** Foundation seam (07): windbreak/shelter/barn thermal state; open is worst. */
+  readonly shelterKind?: 'open' | 'windbreak' | 'shelter' | 'barn';
+  /** Foundation seam (08): lambing-kit inputs (pens + iodine) ready. */
+  readonly lambingKitReady?: boolean;
   readonly breedingInputs?: BreedingInputsState;
   readonly parasiteProgramme?: ParasiteProgrammeState;
   readonly treatmentPrecision?: readonly TreatmentPrecisionState[];
@@ -395,6 +427,10 @@ export interface HerdWaterQualityState {
   readonly nitratePpm?: number;
   readonly salinityPpt?: number;
   readonly heated?: boolean;
+  /** Drinker spaces available at fill time (trough/flow sizing). */
+  readonly troughSpaces?: number;
+  /** Peak flow available at fill time (L/min). */
+  readonly flowLpm?: number;
   readonly testedYearIndex?: number;
   readonly testedDay?: number;
 }
@@ -539,6 +575,8 @@ export interface ScheduledItemState {
   unit?: string;
   inventoryLotId?: string;
   supplierId?: string;
+  /** Chunk A (02): named seed lot minted at order time; lands on the inventory lot at delivery. */
+  readonly seedLot?: SeedLotState;
 }
 
 export interface EventState {
@@ -616,6 +654,9 @@ export interface ManureApplicationRecord {
   readonly potassiumK2oLbPerAcre: number;
   /** Share of nutrients actually available after runoff/winter losses (1 = full). */
   readonly efficacyFactor?: number;
+  /** Setback check result: true when a stream/well/house setback was breached. */
+  readonly setbackBreach?: boolean;
+  readonly setbackWarnings?: readonly string[];
   readonly evidenceStatus: 'provisional';
 }
 
@@ -1096,6 +1137,16 @@ export interface FarmState {
   readonly apiarySeams?: readonly ApiarySeamState[];
   readonly taskAssignments?: readonly TaskAssignmentState[];
   readonly instructionAudits?: readonly InstructionAuditState[];
+  /** Foundation seam (09): machinery auction listings; settlement stays in Chunk D. */
+  readonly machineAuctions?: readonly MachineAuctionListingState[];
+  /** Foundation seam (07): named ration specs; imbalance curves stay in Chunk E. */
+  readonly rationSpecs?: readonly RationSpecState[];
+  /** Foundation seam (07/08): treatment-group health episodes. */
+  readonly healthEpisodes?: readonly HealthEpisodeState[];
+  /** Foundation seam (10): tick-level labour reserve/bond. */
+  readonly labourReserve?: LabourReserveState;
+  /** Foundation seam (11): planned hive moves; colony stress stays in Chunk F. */
+  readonly hiveMovePlans?: readonly HiveMovePlanState[];
 }
 
 /** Kinds of second parties that live around the farm. */
