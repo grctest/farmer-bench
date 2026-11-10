@@ -548,7 +548,8 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'markets',
       action: 'place_limit',
       phase: 'M/A/E',
-      description: 'Place a limit order.',
+      description:
+        'Place a limit order. EXPERIMENTAL: resting limit/STOP fills have no intraday price-path seam yet (spot closes + forward/HTA/basis/min-price only), so fills are not simulated — do not rely on fills; parked per 08 §4.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const item = {

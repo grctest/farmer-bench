@@ -178,6 +178,26 @@ Counter-based, stateless draws: `u = H(seed_material, stream, day, phase, index)
 | `apiary.quality` | Honey grade, extraction quality and buyer-standing draws |
 | `chain.audit` | Lifecycle-chain duty audit sampling and missing-record draws |
 | `competitors.elevator` | Shared-elevator slot contention and NPC booking draws |
+| `stones.damage` | Stone-pick damage and implement rock-strike draws |
+| `breeding.conception` | AI/conception, dystocia and calving-complication draws |
+| `parasites.resistance` | Parasite drench-resistance and FEC-test draws |
+| `spray.resistance` | Herbicide-resistance selection draws |
+| `spray.coverage` | Sprayer coverage, drift-exposure and setup draws |
+| `irrigation.uniformity` | Pivot uniformity and nozzle-clog draws |
+| `tile.repair` | Tile-blowout repair timing and cost draws |
+| `combine.loss` | Combine loss, cracked-grain and rock-ingestion draws |
+| `feed.hazard` | Feed hazard, mycotoxin and transition-scour draws |
+| `labour.reliability` | Worker reliability, no-show and training-error draws |
+| `apiary.extraction` | Honey extraction, moisture-grading and storage draws |
+| `verification.first_pass` | First-pass dig/coverage/loss verification draws |
+| `machinery.breakdown` | Machinery breakdown, downtime and repair draws |
+| `water.curtailment` | Water-right curtailment and allocation draws |
+| `soil.compaction` | Wet-ground compaction-uplift draws (Wave 0 seam, Chunk A) |
+| `nutrients.spill` | Mixing-pad and fertilizer-spill draws (Wave 0 seam, Chunk B) |
+| `weeds.seedbank` | Weed seed-return and survivor draws (Wave 0 seam, Chunk C) |
+| `machinery.auction` | Machinery-auction market-day noise (Wave 0 seam, Chunk D) |
+| `health.treatment` | Treatment-precision dosing draws (Wave 0 seam, Chunk E) |
+| `labour.reserve` | Tick-level labour-reserve and night-emergency draws (Wave 0 seam, Chunk F) |
 
 Rules:
 - Adding a system MUST NOT change another stream's draws.

@@ -94,6 +94,9 @@ export type WorkOrderEffectData =
       readonly maturityAtCut?: number;
       /** Foundation seam (06): rock-trap engagement; damage stays in Chunk C. */
       readonly rockTrapEngaged?: boolean;
+      /** Frost-harvest gate (08 §1.2): explicit override + bounded quality risk. */
+      readonly frostOverride?: boolean;
+      readonly frostQualityRisk?: number;
     }
   | {
       readonly kind: 'spray_field';

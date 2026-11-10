@@ -109,13 +109,13 @@
   },
   {
     "name": "husbandry_task",
-    "description": "Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Records the ledger, applies its health effect and pays its published cost.",
+    "description": "Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Records the ledger, applies its health effect and pays its published cost. Accepts optional instructionText scored into the instruction audit trail.",
     "domain": "livestock",
     "action": "husbandry",
     "phase": "M/A/E",
     "inputSchema": {
       "title": "husbandry_taskInput",
-      "description": "Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Records the ledger, applies its health effect and pays its published cost.",
+      "description": "Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Records the ledger, applies its health effect and pays its published cost. Accepts optional instructionText scored into the instruction audit trail.",
       "type": "object",
       "additionalProperties": true
     },

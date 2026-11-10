@@ -2,6 +2,7 @@
 import { mycotoxinRiskIndex } from '../../engine/drying.ts';
 import {
   binMixingDockageCents,
+  buildSettlementTicket,
   crackedGrainDockageCents,
   ELEVATOR_OPERATING_HOURS_PER_DAY,
   ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
@@ -716,6 +717,24 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           maltingApplied && maltingRevenue !== null
             ? Math.max(0, maltingRevenue - dryingFeeCents - gradeDiscount)
             : discountedRevenue;
+        // Visible settlement math (08 §1.4, display-only): the same computed
+        // shrink/drying/dockage figures printed line-by-line. No math change —
+        // revenue above is untouched; the ticket mirrors it for agents.
+        const gradeOnlyDiscountCents = Math.max(
+          0,
+          gradeDiscount - crackedDockage - mixingDockage,
+        );
+        const settlementTicket = buildSettlementTicket({
+          quantityBu: quantity,
+          priceCentsPerBu: price,
+          shrinkQuantityBu: settlement.shrinkQuantityBu,
+          dryingFeeCents,
+          gradeDiscountCents: gradeOnlyDiscountCents,
+          crackedDockageCents: crackedDockage,
+          mixingDockageCents: mixingDockage,
+          mycotoxinDockageCents: 0,
+          queueCostCents,
+        });
         return {
           state: {
             ...sale.state,
@@ -749,6 +768,8 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             queueCostCents,
             revenueCents: finalRevenue,
             netRevenueCents: finalRevenue - queueCostCents,
+            settlementTicket,
+            ticketLines: settlementTicket.lines,
           },
         };
       },

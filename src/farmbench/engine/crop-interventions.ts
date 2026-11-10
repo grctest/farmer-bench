@@ -13,6 +13,7 @@ import type {
   WorkOrderState,
 } from './scheduler/work-orders.ts';
 import type { FarmState } from './state/types.ts';
+import { sprayGuardCoverFactor } from './task-assignments.ts';
 import { repairTileBlowout } from './tile-drainage.ts';
 import {
   planterDepthFactor,
@@ -226,6 +227,13 @@ export function applySprayDriftComplaints(
   );
   const bufferM = CROP_PROTECTION_LABELS[effectData.productId]?.bufferM ?? 0;
   const sourceM = fieldLocationFromId(field.id);
+  // Spray-guard cover (08 §1.5, provisional): a same-day spray_guard
+  // assignment halves the drift-complaint odds at this call site only.
+  const driftCover = sprayGuardCoverFactor(
+    state,
+    appliedAt.yearIndex,
+    appliedAt.day,
+  );
   const notices = [...state.notices];
   let next = state;
   let complained = false;
@@ -260,7 +268,7 @@ export function applySprayDriftComplaints(
       `drift:${order.id}:${neighbour.id}`,
       0,
     );
-    if (roll > Math.min(1, factor * 1.5)) continue;
+    if (roll > Math.min(1, factor * 1.5 * driftCover)) continue;
     const noticeId = `NOTICE-SPRAY-DRIFT-${order.id}-${neighbour.id}`;
     if (notices.some((notice) => notice.id === noticeId)) continue;
     next = recordNeighbourComplaint(next, neighbour.id, completedClock);

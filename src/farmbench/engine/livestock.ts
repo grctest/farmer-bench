@@ -51,6 +51,7 @@ import {
 } from './livestock-reserves.ts';
 import { adjustReputation, COUNTERPARTY } from './reputation.ts';
 import type { HerdState } from './state/types.ts';
+import { unattendedLossCoverFactor } from './task-assignments.ts';
 import { dailyWeather } from './weather.ts';
 
 /**
@@ -512,6 +513,13 @@ export function createLivestockSystem(
         swine: 140,
         broiler: 3.5,
       };
+      const livestockCoverFactor = night
+        ? unattendedLossCoverFactor(
+            state,
+            context.completedClock.yearIndex,
+            context.completedClock.day,
+          )
+        : 1;
       const livestock = state.livestock.map((herd) => {
         const animal = animalById.get(herd.speciesId);
         if (animal === undefined) {
@@ -897,7 +905,7 @@ export function createLivestockSystem(
             waterLPerHead:
               (animal.daily_water_l_per_head / 4) * (drought ? 1.5 : 1),
             mortalityRate:
-              (night ? 0.05 / 365 : 0) +
+              (night ? (0.05 / 365) * livestockCoverFactor : 0) +
               (night ? thermalMortality / 4 : 0) +
               (night ? diseaseMortality + mastitisMortality : 0) +
               (night ? conditionMortality / 4 : 0) +

@@ -1,13 +1,13 @@
 [
   {
     "name": "get_action_capacity",
-    "description": "Return the current phase capacity snapshot.",
+    "description": "Return the current phase capacity snapshot with the overhead reserve held back, queue depth and schedulable crew.",
     "domain": "scheduler",
     "action": "capacity",
     "phase": "*",
     "inputSchema": {
       "title": "get_action_capacityInput",
-      "description": "Return the current phase capacity snapshot.",
+      "description": "Return the current phase capacity snapshot with the overhead reserve held back, queue depth and schedulable crew.",
       "type": "object",
       "additionalProperties": true
     },
@@ -193,6 +193,42 @@
     },
     "outputSchema": {
       "title": "reorder_work_orderOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "verify_field",
+    "description": "Run a behind-the-machine check (dig_check, stand_count, coverage_check, spray_card, loss_check, bin_probe, feed_audit, calibration_check) against a prior order on the same field. Consumes machine condition and the original machine settings; a precise setup passes, a vague one is caught with rework hours. Findings carry priced downstream effects: reseeds, drift records, ration corrections, spoilage response and uniformity fixes. Feed audits read rationComponentsFed/Expected; bin probes read grainMoisturePct.",
+    "domain": "scheduler",
+    "action": "verify",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "verify_fieldInput",
+      "description": "Run a behind-the-machine check (dig_check, stand_count, coverage_check, spray_card, loss_check, bin_probe, feed_audit, calibration_check) against a prior order on the same field. Consumes machine condition and the original machine settings; a precise setup passes, a vague one is caught with rework hours. Findings carry priced downstream effects: reseeds, drift records, ration corrections, spoilage response and uniformity fixes. Feed audits read rationComponentsFed/Expected; bin probes read grainMoisturePct.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "verify_fieldOutput",
       "type": "object",
       "properties": {
         "ok": {

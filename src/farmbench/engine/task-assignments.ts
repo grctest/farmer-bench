@@ -137,6 +137,58 @@ export const NIGHT_TASK_MORALE_COST = 2;
 /** No-show morale cost: the rota gap the rest of the crew absorbs. */
 export const NOSHOW_MORALE_COST = 3;
 
+/**
+ * Task-kind odds coupling (08 §1.5, provisional). Assigned eyes save stock:
+ * a same-day night_check or lambing_watch halves the unattended-loss odds;
+ * a same-day spray_guard halves the drift-complaint odds. Coefficients are
+ * provisional, multiplicative when both night covers are present, and logged
+ * wherever they apply — engine structure beyond the odds call sites is
+ * untouched.
+ */
+export const NIGHT_CHECK_LOSS_COVER_FACTOR = 0.5;
+export const LAMBING_WATCH_LOSS_COVER_FACTOR = 0.5;
+export const SPRAY_GUARD_DRIFT_COVER_FACTOR = 0.5;
+
+/** True when a task of the given kind is assigned on the given crop-year day. */
+export function hasTaskCover(
+  state: Pick<FarmState, 'taskAssignments'>,
+  kind: TaskKind,
+  yearIndex: number,
+  day: number,
+): boolean {
+  return (state.taskAssignments ?? []).some(
+    (task) =>
+      task.kind === kind && task.yearIndex === yearIndex && task.day === day,
+  );
+}
+
+/** Unattended-loss odds factor from same-day night/lambing cover (≤1). */
+export function unattendedLossCoverFactor(
+  state: Pick<FarmState, 'taskAssignments'>,
+  yearIndex: number,
+  day: number,
+): number {
+  let factor = 1;
+  if (hasTaskCover(state, 'night_check', yearIndex, day)) {
+    factor *= NIGHT_CHECK_LOSS_COVER_FACTOR;
+  }
+  if (hasTaskCover(state, 'lambing_watch', yearIndex, day)) {
+    factor *= LAMBING_WATCH_LOSS_COVER_FACTOR;
+  }
+  return factor;
+}
+
+/** Drift-complaint odds factor from same-day spray-guard cover (≤1). */
+export function sprayGuardCoverFactor(
+  state: Pick<FarmState, 'taskAssignments'>,
+  yearIndex: number,
+  day: number,
+): number {
+  return hasTaskCover(state, 'spray_guard', yearIndex, day)
+    ? SPRAY_GUARD_DRIFT_COVER_FACTOR
+    : 1;
+}
+
 /** Provisional one-way distances (km) for haul destinations. */
 const HAUL_DISTANCE_KM: Readonly<Record<string, number>> = {
   elevator: 18,

@@ -1,15 +1,16 @@
 # Implementation Holes — Next Wave (Post A–H Integration)
 
-**Date:** 2026-11-10
-**Status:** integration closeout done (I-01..I-06); feature chunks A2–H2 below
-remain open. This doc still supersedes `docs/implementation-holes.md` for
-forward planning.
+**Date:** 2026-11-10 (possible-actions wave integrated same day — see §7)
+**Status:** integration closeout done (I-01..I-06) plus the possible-actions
+A–F merge (§7); feature chunks A2–H2 below remain open. This doc still
+supersedes `docs/implementation-holes.md` for forward planning.
 **Baseline:** the A–H wave plus follow-up seams are integrated in the working
-tree: 187 tools across 39 domain reference files, catalog hash
-`14456260…`, and `lint`, `file-size`, `types`, `arch`, `orphans`, `catalog`,
+tree: 192 tools across 39 domain reference files, catalog hash
+`21a3cfa3…`, and `lint`, `file-size`, `types`, `arch`, `orphans`, `catalog`,
 `realities:check` and `checklist:check` pass. The no-op goldens were
-regenerated for the final surface. One full `bun run check` confirmation run
-remains outstanding (see I-01).
+regenerated for the final surface (catalog hash only; all 1,460 phase hashes
+and the initial-state hash are unchanged). One full `bun run check`
+confirmation run remains outstanding (see I-01).
 
 This document keeps only work that improves farm simulation, farm-life
 fidelity, or the benchmark’s ability to measure AI intelligence and validity.
@@ -184,12 +185,62 @@ should regenerate shared artifacts.
 
 - Full `bun run check` green after integration (fast gates green; final
   full-suite confirmation outstanding — see I-01).
-- 187-tool reference set (39 domain files) and goldens regenerated; count/hash
-  assertions updated (catalog hash `14456260…`).
-- Calibration report fail-closed and consumed by V8 evidence.
+- 192-tool reference set (39 domain files) and goldens regenerated; count/hash
+  assertions updated (catalog hash `21a3cfa3…`; all 1,460 no-op phase hashes
+  and the initial-state hash unchanged).
+- Calibration report fail-closed and consumed by V8 evidence (re-verified for
+  the 192-tool surface: 57 metrics in band; V8 fails closed without evidence).
 - No new low-confidence catalog value without source/provenance.
 - Difficulty/observability/perturbation/difficulty defaults preserve the
   canonical standard run.
 - Every new tool/API is reachable from the CLI or public export where intended.
 - This document and `CHANGELOG.md` updated with completed IDs and remaining
   blockers.
+
+## 7. Possible-actions wave integration (2026-11-10)
+
+Merged in dependency order (A/B soil-planting-nutrient foundation first, then
+C crop-protection/harvest, D machinery/labour, E livestock/bees, F
+irrigation/winter/frost as they landed). Conflicts were resolved only in seam
+files (`tools/registry.ts` ordering, `state/types.ts`,
+`state/invariants-livestock.ts`, `state/foundation-seams.ts`, `systems.ts`,
+generated references, goldens, `plans/03-agent-protocol.md` count); no new
+mechanics were added during integration.
+
+### Completed
+
+| Chunk | Completed contract items (see `possible_actions/*_missing_*.md`) |
+|---|---|
+| A (01/02) | Soil-class ceilings price C-soil below A+; `plow_required_next` penalises the next crop until a plough pass; `stoneLoad` 0–3 with picker reduction, harvester damage and bruise dockage; mulch/roll legs (+2.5% each, +5% cap, single-use); lime spreader-capability and incorporation gates; named seed lots at order time; saved-trait licence enforcement; plate/meter and tender-cleanout checks; frost-gate override for tender crops. |
+| B (03) | Split-N stage acceptance (two genuine stages beat all-upfront); soybean/cover/residue N credits and corn-on-corn uplift in the MRTN path; N→protein malting chain; spreader uniformity and expired-stock gates; manure condition-flagged efficacy with fines. |
+| C (04/06) | Sub-label dosing raises resistance and forces retreatment; sprayer-setup inputs wired to efficacy; REI dispatch blocking with override consequences; header/implement compatibility matrix at activation (`IMPLEMENT_INCOMPATIBLE`); combine settings drive rotor loss and cracked-grain dockage; malting settlement with feed fallback and missing-spec rejection; forage maturity sets feed value. |
+| D (09/10) | `configure_machine`, `assign_task`, `pay_bonus`, `verify_field`, `cancel_contractor_booking` (registry 187 → 192); calibration debits bite (seeding error, applied rate, overlap, fuel); repair as scheduled downtime (`readyTick`, dealer queue + parts lead time); yard-tank fuel logistics with winter-grade/cold-start; auction settlement nets 3% commission + transport; CDL/exemption gates; contractor spec terms with 25% cancel penalty; instruction audit linkage. |
+| E (07/08/11) | Multi-input rations orderable (the "forgot soy" trap bites); trough/flow water sizing with freeze discipline; brooder/creep thermal parameters; arrival standstill on bought stock and quarantine movement gating; seeded AI conception with detection aids (no longer always succeeds); egg/milk/meat withdrawals block sales; apiary extraction labour and grade/standing follow-ups. |
+| F (05) | Water-haul/freeze/trough-hygiene mechanics; frost-gate overrides with at-risk stands; irrigation energy and water-rights depth. |
+
+### Remaining blockers
+
+- The per-topic contracts in `possible_actions/01/02/03/04/06/07/09/10_missing_*.md`
+  list the still-open verify/close steps (soil-class table home + calibration,
+  lime legacy path, bonus-leg and compaction end-to-end tests, seed-lot order
+  plumbing, fruit-set coupling, mixing-pad spills, setback/incorporation
+  timing, drift-geometry complaints, variety/strip-trial linkage, zone
+  prescriptions, parts inventory, runScheduler reserve parity, verification
+  observations, reliability levers). Those files are the live registers for
+  this wave; do not re-propose already-closed mechanics.
+- One integration failure found and fixed in this merge: the chunk-B
+  establishment-bonus property admitted `NaN` priors (`fc.double` without
+  `noNaN`); fixed test-only per repo convention, no engine change.
+- External gates unchanged: M10-10 pilot and M13-10 review remain blocked;
+  calibration values remain provisional pending the M9-09 external review.
+
+### Comparability notes
+
+- Tool surface 187 → 192 (`assign_task`, `pay_bonus`, `verify_field`,
+  `configure_machine`, `cancel_contractor_booking`); 39 domain files.
+- Catalog hash `14456260…` → `21a3cfa3…` (equipment, soybean, grading data).
+- No-op goldens: catalog hash only; initial-state hash and all 1,460 phase
+  hashes byte-identical (no determinism change on the untouched path).
+- Managed-run states/settlements change where the new mechanics bite
+  (soil-ceiling yields, auction net proceeds, repair downtime, frost overrides,
+  standstill blocks, dockage/commission ledger lines).

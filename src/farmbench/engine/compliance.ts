@@ -137,6 +137,7 @@ export type ViolationKind =
   | 'manure_window'
   | 'manure_frozen'
   | 'manure_runoff'
+  | 'irrigation_allocation'
   | 'crp_planting'
   | 'certification_fraud'
   | 'residue_test'
@@ -159,6 +160,7 @@ export const INSPECTION_FINE_CENTS: Readonly<Record<ViolationKind, number>> = {
   manure_window: 10000,
   manure_frozen: 7500,
   manure_runoff: 5000,
+  irrigation_allocation: 7500,
   crp_planting: 25000,
   certification_fraud: 50000,
   residue_test: 30000,

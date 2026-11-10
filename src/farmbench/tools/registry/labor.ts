@@ -26,6 +26,7 @@ import {
   planChore,
   raiseEffect,
   reliabilityScoreFor,
+  unattendedLossCoverFactor,
   upsertWorkerSeam,
 } from '../../engine/task-assignments.ts';
 import {
@@ -805,6 +806,20 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         // Uncovered: the emergency costs stock or product within the tick.
+        // Provisional task-cover odds (08 §1.5): same-day night/lambing cover
+        // halves unattended night-calving loss; logged in the response.
+        const lossCoverFactor =
+          emergency === 'night_calving'
+            ? unattendedLossCoverFactor(
+                state,
+                state.clock.yearIndex,
+                state.clock.day,
+              )
+            : 1;
+        const coveredStockLostHead =
+          emergency === 'night_calving'
+            ? Math.floor(outcome.stockLostHead * lossCoverFactor)
+            : outcome.stockLostHead;
         let next = {
           ...state,
           labourReserve: reserve,
@@ -820,12 +835,14 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           ],
         };
         if (emergency === 'night_calving' && outcome.stockLostHead > 0) {
+          // Eyes save stock (08 §1.5, provisional): same-day night/lambing
+          // cover halves the unattended-loss odds at this call site only.
           const target =
             (herdId.length > 0
               ? next.livestock.find((herd) => herd.id === herdId)
               : undefined) ?? next.livestock.find((herd) => herd.head > 0);
           if (target !== undefined) {
-            const lost = Math.min(outcome.stockLostHead, target.head);
+            const lost = Math.min(coveredStockLostHead, target.head);
             next = {
               ...next,
               livestock: next.livestock.map((herd) =>
@@ -891,7 +908,9 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             kind: emergency,
             covered: false,
-            stockLostHead: outcome.stockLostHead,
+            stockLostHead: coveredStockLostHead,
+            uncoveredStockLostHead: outcome.stockLostHead,
+            taskCoverFactor: lossCoverFactor,
             productLostUnits: outcome.productLostUnits,
             repairBillCents: outcome.repairBillCents,
           },

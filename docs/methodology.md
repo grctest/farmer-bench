@@ -99,6 +99,19 @@ missing observation.
 Run `bun run validity:gates -- <evidence.json>` for the release V1-V9 evidence
 gates. Missing evidence fails closed.
 
+Feed simulation-calibration evidence into the V8 gate from the fail-closed
+calibration report (do not hand-write a V8 file):
+
+```sh
+bun run calibration:report -- --report-only --evidence-out /tmp/v8-evidence.json
+bun run validity:gates -- --collect --calibration-evidence /tmp/v8-evidence.json \
+  --archive <runDir>... --out <evidence.json>
+```
+
+Without `--calibration-evidence` the V8 gate reports `required evidence was not
+supplied` and publication is blocked; with it, V8 passes only when every
+reported metric is inside its published band.
+
 ## Evaluation procedure
 
 1. Commit the season seed set and publish only its fingerprint.

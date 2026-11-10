@@ -37,13 +37,13 @@
   },
   {
     "name": "spray_field",
-    "description": "Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac; operator needs sprayer_applicator cert at activation.",
+    "description": "Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac; operator needs sprayer_applicator cert at activation. Optional setup: nozzleId, pressurePsi (15-120), boomHeightM (0.3-1.5), waterVolumeLPerAc (20-400), tankMixIds (max 4 compatible only), expiredStockOverride. Under-rate trains resistance; streaky setup loses efficacy.",
     "domain": "field_work",
     "action": "spray",
     "phase": "M/A/E",
     "inputSchema": {
       "title": "spray_fieldInput",
-      "description": "Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac; operator needs sprayer_applicator cert at activation.",
+      "description": "Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac; operator needs sprayer_applicator cert at activation. Optional setup: nozzleId, pressurePsi (15-120), boomHeightM (0.3-1.5), waterVolumeLPerAc (20-400), tankMixIds (max 4 compatible only), expiredStockOverride. Under-rate trains resistance; streaky setup loses efficacy.",
       "type": "object",
       "additionalProperties": true
     },
@@ -85,6 +85,78 @@
     },
     "outputSchema": {
       "title": "irrigate_fieldOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "winterise_irrigation",
+    "description": "Winterise a field irrigation system ahead of the hard-freeze deadline (day 280). Skipping it risks a seeded burst-pipe/pump failure and repair cost on the Night tick.",
+    "domain": "field_work",
+    "action": "winterise",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "winterise_irrigationInput",
+      "description": "Winterise a field irrigation system ahead of the hard-freeze deadline (day 280). Skipping it risks a seeded burst-pipe/pump failure and repair cost on the Night tick.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "winterise_irrigationOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "inspect_pivot",
+    "description": "Walk the pivot and read nozzle/uniformity state. Reports clogged nozzles and the under-watered share; optional uniformity_pct records a metered reading, service clears clogs.",
+    "domain": "field_work",
+    "action": "inspect",
+    "phase": "*",
+    "inputSchema": {
+      "title": "inspect_pivotInput",
+      "description": "Walk the pivot and read nozzle/uniformity state. Reports clogged nozzles and the under-watered share; optional uniformity_pct records a metered reading, service clears clogs.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "inspect_pivotOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -217,13 +289,13 @@
   },
   {
     "name": "harvest_field",
-    "description": "Create a full-field harvest work order for a mature crop.",
+    "description": "Create a full-field harvest work order for a mature crop. Optional: headerId (must scope the crop), combine settings cylinderConcaveMm (0-30), fanRpm (400-1500), groundSpeedKph (2-12), rotorSpeedRpm, sieveOpeningMm; bad settings cause rotor loss and cracked-grain dockage.",
     "domain": "field_work",
     "action": "harvest",
     "phase": "*",
     "inputSchema": {
       "title": "harvest_fieldInput",
-      "description": "Create a full-field harvest work order for a mature crop.",
+      "description": "Create a full-field harvest work order for a mature crop. Optional: headerId (must scope the crop), combine settings cylinderConcaveMm (0-30), fanRpm (400-1500), groundSpeedKph (2-12), rotorSpeedRpm, sieveOpeningMm; bad settings cause rotor loss and cracked-grain dockage.",
       "type": "object",
       "additionalProperties": true
     },
@@ -361,13 +433,13 @@
   },
   {
     "name": "apply_manure",
-    "description": "Apply manure already accumulated by a supported herd, update field N/P/K, and retain a record. Requires herd_id, field_id, manure_kg, and application_method (immediate_incorporation, incorporated_within_1_to_4_days, or surface_broadcast). Blocked on frozen ground (soil ≤ 0 °C), heavy rain days (>25 mm), and the provisional December 21-April 1 calendar restriction. Profiles are provisional; application labor, machinery, and cost are not modeled.",
+    "description": "Apply manure already accumulated by a supported herd, update field N/P/K, and retain a record. Requires herd_id, field_id, manure_kg, and application_method (immediate_incorporation, incorporated_within_1_to_4_days, or surface_broadcast). Free will with fines: winter-window, frozen-ground, heavy-rain, stream/well/house setback and late-incorporation applications are allowed at reduced efficacy and recorded for inspection. Profiles are provisional; application labor, machinery, and cost are not modeled.",
     "domain": "field_work",
     "action": "apply_manure",
     "phase": "*",
     "inputSchema": {
       "title": "apply_manureInput",
-      "description": "Apply manure already accumulated by a supported herd, update field N/P/K, and retain a record. Requires herd_id, field_id, manure_kg, and application_method (immediate_incorporation, incorporated_within_1_to_4_days, or surface_broadcast). Blocked on frozen ground (soil ≤ 0 °C), heavy rain days (>25 mm), and the provisional December 21-April 1 calendar restriction. Profiles are provisional; application labor, machinery, and cost are not modeled.",
+      "description": "Apply manure already accumulated by a supported herd, update field N/P/K, and retain a record. Requires herd_id, field_id, manure_kg, and application_method (immediate_incorporation, incorporated_within_1_to_4_days, or surface_broadcast). Free will with fines: winter-window, frozen-ground, heavy-rain, stream/well/house setback and late-incorporation applications are allowed at reduced efficacy and recorded for inspection. Profiles are provisional; application labor, machinery, and cost are not modeled.",
       "type": "object",
       "additionalProperties": true
     },

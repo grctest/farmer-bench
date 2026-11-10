@@ -4,7 +4,10 @@ import {
   bookContractor,
   contractorWeekQuote,
 } from '../../engine/contractor-capacity.ts';
-import { applyCropWorkOrderCompletion } from '../../engine/crop-operations.ts';
+import {
+  applyCropWorkOrderCompletion,
+  applyFieldOperationCompletion,
+} from '../../engine/crop-operations.ts';
 import { applyEffects } from '../../engine/effects.ts';
 import { issueTermLoan } from '../../engine/finance.ts';
 import { accountBalanceCents, post } from '../../engine/ledger.ts';
@@ -672,7 +675,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'hire_contractor',
       phase: 'M/A/E',
       description:
-        'Book regional contractor capacity (combine_harvest/spraying/hauling/tiling/baling/trucking) for a field; capacity-checked via the contractor market, work recorded as a completed contractor order with real field effect for harvest/spray. Pass startDay (or bookOnly) to lock a future window with written spec terms (boundary, grade, dates, rate) under the documented 25% cancellation term instead of immediate use.',
+        'Book regional contractor capacity (combine_harvest/spraying/hauling/tiling/baling/trucking/till/plant/drill) for a field; capacity-checked via the contractor market, work recorded as a completed contractor order with real field effect for harvest/spray/till (plant/drill immediate use records the pass — real planting goes through the plant work path with seed). Pass startDay (or bookOnly) to lock a future window with written spec terms (boundary, grade, dates, rate) under the documented 25% cancellation term instead of immediate use.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const service =
@@ -730,6 +733,9 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           'tiling',
           'baling',
           'trucking',
+          'till',
+          'plant',
+          'drill',
         ];
         if (!validServices.includes(service)) {
           return {
@@ -961,6 +967,9 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           tiling: 'till',
           baling: 'bale_straw',
           trucking: 'haul',
+          till: 'till',
+          plant: 'plant',
+          drill: 'plant',
         };
         const operation = opMap[service] ?? 'haul';
         // Real field effect for harvest/spray via contractor equipment.
@@ -1009,6 +1018,38 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           effectNote = 'harvested';
         } else if (operation === 'spray') {
           effectNote = 'spray_applied';
+        } else if (operation === 'till') {
+          // Real tillage effect through the existing till work path (no
+          // second contractor model): residue, compaction relief, plough
+          // flag and failed-stand clearing ride applyFieldOperationCompletion.
+          const syntheticTill = {
+            id: 'WO-CONTRACTOR-TILL',
+            operation: 'till' as const,
+            fieldId: field.id,
+            acres: field.acres,
+            machineId: 'CONTRACTOR',
+            operatorId: 'CONTRACTOR',
+            priority: 0,
+            createdTick: state.clock.ticks,
+            dueDay: null,
+            status: 'complete' as const,
+            progressPct: 100,
+            totalDistanceKm: 0,
+            remainingDistanceKm: 0,
+            areaRateAcH: 0,
+            startedTick: state.clock.ticks,
+            lastProgressTick: state.clock.ticks,
+            pausedReason: null,
+            pausedDay: null,
+          };
+          next = applyFieldOperationCompletion(next, syntheticTill, next.clock);
+          effectNote = 'tilled';
+        } else if (operation === 'plant') {
+          // plant/drill immediate use records the pass; real planting with
+          // seed identity goes through the plant work path (book the window
+          // with startDay/bookOnly, then plant with seed).
+          effectNote =
+            service === 'drill' ? 'drilled_recorded' : 'planted_recorded';
         }
         const ledger = post(
           next.ledger,

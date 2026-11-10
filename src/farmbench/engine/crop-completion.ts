@@ -65,7 +65,10 @@ import {
   timingSlopeForCrop,
 } from './timing-curves.ts';
 import { germinationFactor, varietiesForCrop } from './varieties.ts';
-import { applyIrrigateCompletion } from './water-rights.ts';
+import {
+  applyIrrigateCompletion,
+  applyWinteriseCompletion,
+} from './water-rights.ts';
 import { dailyWeather } from './weather.ts';
 import {
   biologicalYield,
@@ -327,6 +330,12 @@ export function applyCropWorkOrderCompletion(
   }
   if (effectData.kind === 'irrigate_field') {
     return applyIrrigateCompletion(state, order, effectData, completedClock);
+  }
+  if (effectData.kind === 'winterise_irrigation') {
+    return applyWinteriseCompletion(state, order, completedClock);
+  }
+  if (effectData.kind === 'verify_field') {
+    return state;
   }
   if (effectData.kind === 'terminate_crop') {
     const tFieldIndex = state.fields.findIndex((f) => f.id === order.fieldId);
@@ -889,13 +898,19 @@ export function applyCropWorkOrderCompletion(
       standAgeYears: completedClock.yearIndex - stand.plantingYear + 1,
     });
   }
+  const frostQualityRisk =
+    effectData.kind === 'harvest_crop'
+      ? Math.max(0, Math.min(0.5, effectData.frostQualityRisk ?? 0))
+      : 0;
+  const frostFactor = 1 - frostQualityRisk;
   const settledValueFactor =
     quality.valueFactor *
     (1 - stoneDockage) *
     contractFactor *
     maltingFactor *
     diseaseFactor *
-    forageFactor;
+    forageFactor *
+    frostFactor;
   const crackedDowngrade = combineLoss.crackedGrainPct > 0.08 ? 'sample' : null;
   const baseLot = harvestToInventory({
     id: `L-${order.id}`,

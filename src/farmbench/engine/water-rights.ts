@@ -1,5 +1,6 @@
 /** Models irrigation water rights, well yield, pumping energy, and application limits. */
 import type { SimClock } from './clock.ts';
+import { recordViolation } from './compliance.ts';
 import { post } from './ledger.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import type {
@@ -756,7 +757,19 @@ export function applyIrrigateCompletion(
     0,
     Math.min(effectData.mm, remainingRightMm, remainingCapacityMm),
   );
-  if (appliedMm <= 1e-9) return state;
+  // Over-allocation is free will but inspectable: requesting more than the
+  // remaining annual allocation records an irrigation_allocation violation
+  // for the inspection lottery (manure-window precedent), even when the
+  // pass is clamped to what the permit allows (including zero).
+  const overAllocation = effectData.mm > remainingRightMm + 1e-9;
+  const flagAllocation = (next: FarmState): FarmState =>
+    overAllocation
+      ? recordViolation(next, {
+          kind: 'irrigation_allocation',
+          fieldId: order.fieldId,
+        })
+      : next;
+  if (appliedMm <= 1e-9) return flagAllocation(state);
   // Growth-stage weighting + pivot uniformity: the same pumped mm is worth
   // more inside the crop's peak window and less through clogged nozzles. The
   // permit and energy account the pumped mm; the soil gains the effective mm.
@@ -862,17 +875,17 @@ export function applyIrrigateCompletion(
           water,
           notices: [...state.notices, pivotNotice],
         };
-  if (costCents <= 0) return withNotice;
+  if (costCents <= 0) return flagAllocation(withNotice);
   const ledger = post(state.ledger, completedClock, `Irrigate ${order.id}`, [
     { accountId: 'utilities', direction: 'debit', amountCents: costCents },
     { accountId: 'cash', direction: 'credit', amountCents: costCents },
   ]);
-  return {
+  return flagAllocation({
     ...withNotice,
     ledger,
     finance: {
       ...withNotice.finance,
       cashCents: withNotice.finance.cashCents - costCents,
     },
-  };
+  });
 }

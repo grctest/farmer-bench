@@ -95,14 +95,15 @@ codebase (`src/farmbench/tools/`, `src/farmbench/engine/`, catalogs):
 Verdict scale: PARTIAL (action possible but consequence or reward missing),
 MISSING (no tool path or no engine effect — neither bad AI caught nor good AI
 rewarded). In each gap file the section headers carry the verdict:
-"Partially supported" = PARTIAL, "Missing" = MISSING; every bullet carries
+"Partially supported" = PARTIAL; "Missing" = MISSING; every bullet carries
 file:line evidence. Fully working mechanics are out of scope for these files.
-Biggest systemic gaps found: soil-class ceilings hardcoded neutral; split-N
-bonus unwired; stone picker a no-op; header/power gates dead code; lead times
-absent; fuel never consumed; `assign_task`/`configure_machine`/`pay_bonus`
-tools nonexistent; worker reliability/no-show fields absent; AI/conception
-always succeeds; multi-input rations unorderable (the "forgot soy" trap cannot
-bite).
+The systemic gaps found in the original audit are now integrated (soil-class
+ceilings surfaced, split-N wired, stone picker priced, header/power gates
+enforced, lead times present, fuel consumed, `assign_task`/`configure_machine`/
+`pay_bonus` tools exist, reliability/no-show fields present, AI/conception
+rolled, multi-input rations orderable — see CHANGELOG Unreleased). Each gap
+file now lists only its still-open items; `04_missing` and `05_missing` were
+fully closed and removed.
 
 ## Cross-cutting mistake families (appear in every file)
 

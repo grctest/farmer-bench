@@ -37,18 +37,54 @@
   },
   {
     "name": "set_worker_schedule",
-    "description": "Set a worker schedule.",
+    "description": "Set a worker schedule. Accepts an optional escalationContact (night-stock call number) stored on the worker reliability seam.",
     "domain": "labor",
     "action": "schedule",
     "phase": "M/A/E",
     "inputSchema": {
       "title": "set_worker_scheduleInput",
-      "description": "Set a worker schedule.",
+      "description": "Set a worker schedule. Accepts an optional escalationContact (night-stock call number) stored on the worker reliability seam.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
       "title": "set_worker_scheduleOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "assign_task",
+    "description": "Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray_guard, harvest_support, fence_patrol) with worker, duration, target and stop rule. Binds real hours, fatigue and pay; vague instructions cost 1.5x hours and unsupervised night stock work fails closed.",
+    "domain": "labor",
+    "action": "assign",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "assign_taskInput",
+      "description": "Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray_guard, harvest_support, fence_patrol) with worker, duration, target and stop rule. Binds real hours, fatigue and pay; vague instructions cost 1.5x hours and unsupervised night stock work fails closed.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "assign_taskOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -85,6 +121,150 @@
     },
     "outputSchema": {
       "title": "fire_workerOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "pay_bonus",
+    "description": "Pay a retention bonus and/or grant a raise: cash bonus posts to the ledger now, the raise lifts the wage, and both lift morale so good hands stay through the peak.",
+    "domain": "labor",
+    "action": "bonus",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "pay_bonusInput",
+      "description": "Pay a retention bonus and/or grant a raise: cash bonus posts to the ledger now, the raise lifts the wage, and both lift morale so good hands stay through the peak.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "pay_bonusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "set_labour_reserve",
+    "description": "Roster the tick-level on-call reserve and fund its overtime bond. Night calvings, burst pipes and cooler failures draw on this within the tick; the bond must cover the overtime draw and the roster must name a head.",
+    "domain": "labor",
+    "action": "reserve",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "set_labour_reserveInput",
+      "description": "Roster the tick-level on-call reserve and fund its overtime bond. Night calvings, burst pipes and cooler failures draw on this within the tick; the bond must cover the overtime draw and the roster must name a head.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "set_labour_reserveOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "resolve_night_emergency",
+    "description": "Resolve a night emergency (night_calving, burst_pipe, cooler_failure) against the tick-level reserve. Covered emergencies post overtime from the bond; uncovered ones cost stock, dumped product or a repair bill.",
+    "domain": "labor",
+    "action": "emergency",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "resolve_night_emergencyInput",
+      "description": "Resolve a night emergency (night_calving, burst_pipe, cooler_failure) against the tick-level reserve. Covered emergencies post overtime from the bond; uncovered ones cost stock, dumped product or a repair bill.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "resolve_night_emergencyOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "compile_audit_packet",
+    "description": "Compile the inspection-ready packet from records filings and run the deterministic inspection: filed farms keep their certification premium, unfiled claims suspend and lose it.",
+    "domain": "labor",
+    "action": "audit_packet",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "compile_audit_packetInput",
+      "description": "Compile the inspection-ready packet from records filings and run the deterministic inspection: filed farms keep their certification premium, unfiled claims suspend and lose it.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "compile_audit_packetOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -17,7 +17,10 @@ export type ContractorService =
   | 'hauling'
   | 'tiling'
   | 'baling'
-  | 'trucking';
+  | 'trucking'
+  | 'till'
+  | 'plant'
+  | 'drill';
 
 /** Provisional base price for each service in cents per acre-equivalent unit. */
 const BASE_RATE_CENTS: Record<ContractorService, number> = {
@@ -27,6 +30,9 @@ const BASE_RATE_CENTS: Record<ContractorService, number> = {
   tiling: 12_000,
   baling: 1400,
   trucking: 900,
+  till: 2500,
+  plant: 3200,
+  drill: 2800,
 };
 
 /** Week of the March-1 crop year at which NPC demand for each service peaks. */
@@ -37,6 +43,9 @@ const PEAK_WEEK: Record<ContractorService, number> = {
   tiling: 38,
   baling: 24,
   trucking: 31,
+  till: 5,
+  plant: 6,
+  drill: 6,
 };
 
 /** Width in weeks of the seasonal demand window for each service. */
@@ -50,6 +59,9 @@ const BASE_POOL_CREW_DAYS: Record<ContractorService, number> = {
   tiling: 12,
   baling: 30,
   trucking: 50,
+  till: 30,
+  plant: 30,
+  drill: 20,
 };
 
 /** Published ceiling multiple applied to the base rate. */

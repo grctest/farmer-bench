@@ -1,6 +1,8 @@
 /** Harvest work-order creation (split from registry-work-orders.ts). */
+
 import type { WorkOrderEffectData } from '../engine/scheduler/work-orders.ts';
 import type { FarmState } from '../engine/state/types.ts';
+import { dailyWeather, frostHarvestGate } from '../engine/weather.ts';
 import {
   asRecord,
   numberArg,
@@ -157,11 +159,74 @@ export function createHarvestWorkOrder(
     ...(typeof sieveOpeningMm !== 'number' ? {} : { sieveOpeningMm }),
     ...(typeof maturityAtCut !== 'number' ? {} : { maturityAtCut }),
   };
+  // Frost gate (08 remainder 1.2): tender crops lifted into forecast frost
+  // discount the grade instead of killing a stand, so the gate warns with an
+  // explicit override and a bounded quality risk rather than blocking the pass.
+  const frostOverrideRaw = input.frostOverride ?? input.frost_override;
+  const frostOverride =
+    typeof frostOverrideRaw === 'boolean' ? frostOverrideRaw : undefined;
+  const frostForecastRaw = input.forecastMinC ?? input.forecast_min_c;
+  let frostForecastMinC: number | undefined =
+    typeof frostForecastRaw === 'number' ? frostForecastRaw : undefined;
+  if (
+    frostForecastMinC === undefined &&
+    typeof context?.seed === 'string' &&
+    context.seed.length > 0
+  ) {
+    frostForecastMinC = dailyWeather(context.seed, state.clock.day).tMinC;
+  }
+  const frostGate = frostHarvestGate({
+    cropId: stand.cropId,
+    ...(frostForecastMinC === undefined
+      ? {}
+      : { forecastMinC: frostForecastMinC }),
+    ...(frostOverride === undefined ? {} : { override: frostOverride }),
+  });
+  if (frostGate.requiresOverride) {
+    return {
+      state,
+      code: 'FROST_RISK',
+      data: {
+        fieldId,
+        cropId: stand.cropId,
+        forecastMinC: frostForecastMinC,
+        qualityRisk: frostGate.qualityRisk,
+        warnings: frostGate.warnings,
+        requiresOverride: true,
+      },
+    };
+  }
+  if (frostGate.gated) {
+    (effectData as { frostOverride?: boolean }).frostOverride = true;
+    (effectData as { frostQualityRisk?: number }).frostQualityRisk =
+      frostGate.qualityRisk;
+  }
   const proposed = createOperationWorkOrder(
     state,
     'harvest',
     { ...input, fieldId },
     effectData,
   );
-  return maybeActivateCropWorkOrder(state, args, context, proposed);
+  const result = maybeActivateCropWorkOrder(state, args, context, proposed);
+  if (frostGate.gated && (result.code === 'OK' || result.code === 'QUEUED')) {
+    const flaggedFields = result.state.fields.map((candidate) =>
+      candidate.id === fieldId
+        ? { ...candidate, frostRiskFlag: true }
+        : candidate,
+    );
+    return {
+      ...result,
+      data: {
+        ...asRecord(result.data),
+        ...(frostForecastMinC === undefined
+          ? {}
+          : { forecastMinC: frostForecastMinC }),
+        frostOverride: true,
+        qualityRisk: frostGate.qualityRisk,
+        warnings: frostGate.warnings,
+      },
+      state: { ...result.state, fields: flaggedFields },
+    };
+  }
+  return result;
 }

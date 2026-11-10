@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "toolCount": 187,
+  "toolCount": 200,
   "files": [
     "tools/observe.json",
     "tools/observe-2.json",
@@ -140,8 +140,8 @@
       "index": 5
     },
     {
-      "file": "tools/observe.json",
-      "index": 8
+      "file": "tools/scheduler.json",
+      "index": 6
     },
     {
       "file": "tools/field-work.json",
@@ -153,11 +153,23 @@
     },
     {
       "file": "tools/observe.json",
-      "index": 9
+      "index": 8
     },
     {
       "file": "tools/field-work.json",
       "index": 8
+    },
+    {
+      "file": "tools/field-work.json",
+      "index": 9
+    },
+    {
+      "file": "tools/observe.json",
+      "index": 9
+    },
+    {
+      "file": "tools/field-work.json",
+      "index": 10
     },
     {
       "file": "tools/logistics.json",
@@ -169,11 +181,11 @@
     },
     {
       "file": "tools/field-work.json",
-      "index": 9
+      "index": 11
     },
     {
       "file": "tools/field-work.json",
-      "index": 10
+      "index": 12
     },
     {
       "file": "tools/observe.json",
@@ -209,7 +221,7 @@
     },
     {
       "file": "tools/field-work.json",
-      "index": 11
+      "index": 13
     },
     {
       "file": "tools/finance.json",
@@ -329,7 +341,7 @@
     },
     {
       "file": "tools/scheduler.json",
-      "index": 6
+      "index": 7
     },
     {
       "file": "tools/machinery.json",
@@ -356,12 +368,32 @@
       "index": 5
     },
     {
+      "file": "tools/machinery.json",
+      "index": 6
+    },
+    {
+      "file": "tools/machinery.json",
+      "index": 7
+    },
+    {
+      "file": "tools/machinery.json",
+      "index": 8
+    },
+    {
       "file": "tools/labor.json",
       "index": 0
     },
     {
+      "file": "tools/machinery.json",
+      "index": 9
+    },
+    {
       "file": "tools/labor.json",
       "index": 1
+    },
+    {
+      "file": "tools/labor.json",
+      "index": 2
     },
     {
       "file": "tools/markets.json",
@@ -369,7 +401,23 @@
     },
     {
       "file": "tools/labor.json",
-      "index": 2
+      "index": 3
+    },
+    {
+      "file": "tools/labor.json",
+      "index": 4
+    },
+    {
+      "file": "tools/labor.json",
+      "index": 5
+    },
+    {
+      "file": "tools/labor.json",
+      "index": 6
+    },
+    {
+      "file": "tools/labor.json",
+      "index": 7
     },
     {
       "file": "tools/inputs.json",
@@ -449,11 +497,11 @@
     },
     {
       "file": "tools/machinery.json",
-      "index": 6
+      "index": 10
     },
     {
       "file": "tools/machinery.json",
-      "index": 7
+      "index": 11
     },
     {
       "file": "tools/observe.json",
@@ -469,11 +517,15 @@
     },
     {
       "file": "tools/machinery.json",
-      "index": 8
+      "index": 12
     },
     {
       "file": "tools/machinery.json",
-      "index": 9
+      "index": 13
+    },
+    {
+      "file": "tools/machinery.json",
+      "index": 14
     },
     {
       "file": "tools/markets.json",
@@ -649,7 +701,7 @@
     },
     {
       "file": "tools/labor.json",
-      "index": 3
+      "index": 8
     },
     {
       "file": "tools/observe-2.json",

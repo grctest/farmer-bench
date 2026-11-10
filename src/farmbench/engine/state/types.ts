@@ -829,6 +829,7 @@ export interface ComplianceViolation {
     | 'manure_window'
     | 'manure_frozen'
     | 'manure_runoff'
+    | 'irrigation_allocation'
     | 'crp_planting'
     | 'certification_fraud'
     | 'residue_test'
