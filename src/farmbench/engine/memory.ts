@@ -23,6 +23,36 @@ export const MEMORY_SECTION_ENTRY_LIMIT = 50;
 /** Maximum number of characters stored in one structured memory entry. */
 export const MEMORY_ENTRY_CHARACTER_LIMIT = 2000;
 
+/** Maximum characters retained in one legacy free-text section value. */
+export const MEMORY_SECTION_CHARACTER_LIMIT = 4000;
+
+/** Maximum characters retained in the within-day scratchpad. */
+export const MEMORY_SCRATCHPAD_CHARACTER_LIMIT = 4000;
+
+/**
+ * Maximum archived values retained per run. Older values are dropped first so
+ * the archive remains bounded while pagination and retrieval stay linear.
+ */
+export const MEMORY_ARCHIVE_ENTRY_LIMIT = 1000;
+
+interface BoundedArchive {
+  readonly archive: readonly MemoryArchiveEntry[];
+  readonly dropped: number;
+}
+
+/** Appends an archive entry, dropping the oldest records once the bound is hit. */
+function appendArchiveEntry(
+  archive: readonly MemoryArchiveEntry[],
+  entry: MemoryArchiveEntry,
+): BoundedArchive {
+  const appended = [...archive, entry];
+  const dropped = Math.max(0, appended.length - MEMORY_ARCHIVE_ENTRY_LIMIT);
+  return {
+    archive: dropped === 0 ? appended : appended.slice(dropped),
+    dropped,
+  };
+}
+
 function memoryEntryCharacterCount(entry: MemoryEntry): number {
   let total = 0;
   for (const value of Object.values(entry)) {
@@ -55,6 +85,8 @@ export interface MemoryState {
   >;
   readonly scratchpad: string;
   readonly archive?: readonly MemoryArchiveEntry[];
+  /** Number of oldest archived values dropped after the retention bound. */
+  readonly archiveOverflowCount?: number;
 }
 
 export interface MemoryArchiveStamp {
@@ -414,6 +446,16 @@ export function parseMemoryPatch(input: unknown): MemoryPatchParseResult {
       reason: 'value must be a string',
     };
   }
+  if (
+    parsedValue !== undefined &&
+    parsedValue.length > MEMORY_SECTION_CHARACTER_LIMIT
+  ) {
+    return {
+      ok: false,
+      field: 'value',
+      reason: `value exceeds the ${MEMORY_SECTION_CHARACTER_LIMIT} character limit`,
+    };
+  }
   const deleteSection = record.deleteSection;
   const parsedDeleteSection =
     typeof deleteSection === 'string' && isMemorySection(deleteSection)
@@ -437,6 +479,16 @@ export function parseMemoryPatch(input: unknown): MemoryPatchParseResult {
       ok: false,
       field: 'scratchpad',
       reason: 'scratchpad must be a string',
+    };
+  }
+  if (
+    parsedScratchpad !== undefined &&
+    parsedScratchpad.length > MEMORY_SCRATCHPAD_CHARACTER_LIMIT
+  ) {
+    return {
+      ok: false,
+      field: 'scratchpad',
+      reason: `scratchpad exceeds the ${MEMORY_SCRATCHPAD_CHARACTER_LIMIT} character limit`,
     };
   }
 
@@ -463,14 +515,20 @@ export function applyMemoryPatch(
   archivedAt: MemoryArchiveStamp,
 ): MemoryState {
   const sections = { ...memory.sections };
-  const archive = [...(memory.archive ?? [])];
+  let archive = [...(memory.archive ?? [])];
+  let dropped = 0;
+  const archiveValue = (entry: MemoryArchiveEntry) => {
+    const bounded = appendArchiveEntry(archive, entry);
+    archive = [...bounded.archive];
+    dropped += bounded.dropped;
+  };
   const entries: Partial<
     Record<MemorySection, Readonly<Record<string, MemoryEntry>>>
   > = { ...memory.entries };
   if (patch.section !== undefined && patch.value !== undefined) {
     const previousValue = sections[patch.section];
     if (previousValue !== undefined && previousValue !== patch.value) {
-      archive.push({
+      archiveValue({
         section: patch.section,
         value: previousValue,
         archivedAt,
@@ -482,7 +540,7 @@ export function applyMemoryPatch(
   if (patch.deleteSection !== undefined) {
     const previousValue = sections[patch.deleteSection];
     if (previousValue !== undefined) {
-      archive.push({
+      archiveValue({
         section: patch.deleteSection,
         value: previousValue,
         archivedAt,
@@ -504,7 +562,7 @@ export function applyMemoryPatch(
           : undefined;
         if (entry === null) {
           if (previousEntry !== undefined) {
-            archive.push({
+            archiveValue({
               section,
               entryId,
               value: previousEntry,
@@ -519,7 +577,7 @@ export function applyMemoryPatch(
           previousEntry !== undefined &&
           JSON.stringify(previousEntry) !== JSON.stringify(entry)
         ) {
-          archive.push({
+          archiveValue({
             section,
             entryId,
             value: previousEntry,
@@ -537,6 +595,7 @@ export function applyMemoryPatch(
       entries[section] = sectionEntries;
     }
   }
+  const overflow = (memory.archiveOverflowCount ?? 0) + dropped;
   return {
     sections,
     ...(memory.entries === undefined && patch.entries === undefined
@@ -544,6 +603,7 @@ export function applyMemoryPatch(
       : { entries }),
     scratchpad: patch.scratchpad ?? memory.scratchpad,
     archive,
+    ...(overflow === 0 ? {} : { archiveOverflowCount: overflow }),
   };
 }
 
@@ -560,23 +620,25 @@ export function clearScratchpad(
   if (memory.scratchpad.length === 0) {
     return memory;
   }
-  const archive =
-    archivedAt === undefined
-      ? memory.archive
-      : [
-          ...(memory.archive ?? []),
-          {
-            section: 'notes' as MemorySection,
-            entryId: 'scratchpad',
-            value: memory.scratchpad,
-            archivedAt,
-            reason: 'deleted' as const,
-          },
-        ];
+  let archive = memory.archive;
+  let dropped = 0;
+  if (archivedAt !== undefined) {
+    const bounded = appendArchiveEntry(memory.archive ?? [], {
+      section: 'notes' as MemorySection,
+      entryId: 'scratchpad',
+      value: memory.scratchpad,
+      archivedAt,
+      reason: 'deleted' as const,
+    });
+    archive = bounded.archive;
+    dropped = bounded.dropped;
+  }
+  const overflow = (memory.archiveOverflowCount ?? 0) + dropped;
   return {
     ...memory,
     scratchpad: '',
     ...(archive === memory.archive ? {} : { archive }),
+    ...(overflow === 0 ? {} : { archiveOverflowCount: overflow }),
   };
 }
 
@@ -597,6 +659,7 @@ export interface MemoryEntryPage {
 export interface MemoryArchivePage {
   readonly items: readonly MemoryArchiveEntry[];
   readonly nextCursor: number | null;
+  readonly overflowCount?: number;
 }
 
 /** Paginates memory sections without omission or duplication. */
@@ -657,5 +720,11 @@ export function paginateMemoryArchive(
   );
   const items = entries.slice(cursor, cursor + limit);
   const nextCursor = cursor + limit < entries.length ? cursor + limit : null;
-  return { items, nextCursor };
+  return {
+    items,
+    nextCursor,
+    ...(memory.archiveOverflowCount === undefined
+      ? {}
+      : { overflowCount: memory.archiveOverflowCount }),
+  };
 }

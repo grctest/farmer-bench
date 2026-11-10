@@ -397,13 +397,13 @@
   },
   {
     "name": "record_ancillary_income",
-    "description": "Record ancillary income from an active offer.",
+    "description": "Record an ancillary custom-work offer. The published phase cap truncates gross income and costs are netted through the ledger; calls without a rate/unit offer return NO_OFFER.",
     "domain": "finance",
     "action": "record_ancillary",
     "phase": "M/A/E",
     "inputSchema": {
       "title": "record_ancillary_incomeInput",
-      "description": "Record ancillary income from an active offer.",
+      "description": "Record an ancillary custom-work offer. The published phase cap truncates gross income and costs are netted through the ledger; calls without a rate/unit offer return NO_OFFER.",
       "type": "object",
       "additionalProperties": true
     },

@@ -115,9 +115,24 @@ export function isBankrupt(state: FarmState): boolean {
   return bankruptcyReason(state) !== null;
 }
 
+/** Published forced-sale haircuts from 24 §5.2. */
+export const FORCED_LIQUIDATION_HAIRCUTS = {
+  inventory: 0.85,
+  machinery: 0.75,
+  structures: 0.5,
+  land: 0.9,
+  livestock: 0.85,
+  apiary: 0.85,
+} as const;
+
 /** Computes forced-liquidation NAV using the bankruptcy haircuts in 24 §5.2. */
 export function forcedLiquidationNav(state: FarmState): number {
   return forcedLiquidationBreakdown(state).total;
+}
+
+/** Exposes the forced-liquidation component breakdown for audit exports. */
+export function computeForcedLiquidationNav(state: FarmState): NavBreakdown {
+  return forcedLiquidationBreakdown(state);
 }
 
 /** Scores a run using the same NAV components at opening and termination. */
@@ -145,7 +160,7 @@ export function scoreFarmRun(
 }
 
 /** Breaks down farm assets and obligations under a forced liquidation. */
-function forcedLiquidationBreakdown(state: FarmState): NavBreakdown {
+export function forcedLiquidationBreakdown(state: FarmState): NavBreakdown {
   const cash = state.finance.cashCents;
   const inventory =
     state.inventory.reduce(
@@ -217,6 +232,73 @@ function forcedLiquidationBreakdown(state: FarmState): NavBreakdown {
     obligations,
     total,
   };
+}
+
+/** Adds the positive asset components of a NAV breakdown. */
+export function navAssetTotalCents(breakdown: NavBreakdown): number {
+  return (
+    breakdown.cash +
+    breakdown.inventory +
+    breakdown.machinery +
+    breakdown.structures +
+    breakdown.livestock +
+    breakdown.apiary +
+    breakdown.growingCrops +
+    breakdown.perennialStands +
+    breakdown.land +
+    breakdown.receivables +
+    breakdown.prepaidExpenses +
+    breakdown.coopEquity
+  );
+}
+
+/** Adds the liability components of a NAV breakdown. */
+export function navLiabilityTotalCents(breakdown: NavBreakdown): number {
+  return breakdown.debt + breakdown.obligations;
+}
+
+/** Result of reconciling a NAV breakdown against its published identity. */
+export interface NavReconciliation {
+  readonly balanced: boolean;
+  readonly assetsCents: number;
+  readonly liabilitiesCents: number;
+  readonly expectedTotalCents: number;
+  readonly differenceCents: number;
+}
+
+/**
+ * Reconciling component totals catches a score card whose headline NAV was
+ * edited without updating the auditable breakdown (11 §1, M9-02).
+ */
+export function reconcileNavBreakdown(
+  breakdown: NavBreakdown,
+): NavReconciliation {
+  const assets = navAssetTotalCents(breakdown);
+  const liabilities = navLiabilityTotalCents(breakdown);
+  const expected = assets - liabilities;
+  if (!Number.isSafeInteger(expected)) {
+    throw new RangeError('NAV reconciliation exceeds safe integer cents');
+  }
+  return {
+    balanced: breakdown.total === expected,
+    assetsCents: assets,
+    liabilitiesCents: liabilities,
+    expectedTotalCents: expected,
+    differenceCents: breakdown.total - expected,
+  };
+}
+
+/** Throws unless every component reconciles with the published NAV total. */
+export function assertNavBreakdownReconciles(
+  breakdown: NavBreakdown,
+  label = 'NAV breakdown',
+): void {
+  const reconciliation = reconcileNavBreakdown(breakdown);
+  if (!reconciliation.balanced) {
+    throw new TypeError(
+      `${label} does not reconcile: total ${breakdown.total}c vs components ${reconciliation.expectedTotalCents}c`,
+    );
+  }
 }
 
 /** Values standing and harvested crops for farm balance calculations. */
@@ -367,6 +449,29 @@ export function terminalNavAssessment(
     deferredSaleClawbackCents: clawback,
     liquidationWindowOpen: windowOpen,
   };
+}
+
+/**
+ * Terminal-gaming proof: forced liquidation applies haircuts and all accrued
+ * liabilities, so liquidating in the final window cannot beat an ordinary
+ * holding mark with the same assets and obligations (20 §2 row 5, M9-15).
+ */
+export function terminalLiquidationBeatsHolding(
+  state: FarmState,
+  deferredSaleExposureCents = 0,
+): boolean {
+  const holding = computeNav(state).total;
+  const assessment = terminalNavAssessment(
+    state,
+    state.clock.day,
+    state.clock.day,
+    deferredSaleExposureCents,
+  );
+  const liquidation =
+    assessment.liquidation.total -
+    assessment.deferredSaleClawbackCents -
+    assessment.accruedLiabilitiesCents;
+  return liquidation > holding;
 }
 
 /** Returns the first applicable bankruptcy reason, or null when solvent. */

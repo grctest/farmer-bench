@@ -1,4 +1,5 @@
 /** Parses and executes deterministic scripted farm actions for benchmark scenarios. */
+import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { runDayFromCalendarDate } from '../core/calendar.ts';
 import { MAX_REFLECTION_ROUNDS, PHASE_WINDOWS } from '../engine/clock.ts';
 import { createRun, endPhase, snapshot } from '../engine/facade.ts';
@@ -8,6 +9,7 @@ import {
   type FarmScoreBreakdown,
   scoreFarmRun,
 } from '../engine/scoring.ts';
+import type { FarmState } from '../engine/state/types.ts';
 import { findTool, isToolAvailableInPhase } from '../tools/registry.ts';
 import {
   chargeSessionRound,
@@ -20,6 +22,12 @@ import {
 const SCRIPTED_CROP_ROTATION = ['corn_early', 'soybean'] as const;
 
 export type ScriptedExecutionPath = 'direct' | 'dispatcher';
+
+/** Optional experiment hooks used by difficulty-tier scenario runs. */
+export interface ScriptedRunOptions {
+  readonly catalog?: LoadedCatalogBundle;
+  readonly transformState?: (state: FarmState) => FarmState;
+}
 
 export interface ScriptedRunResult {
   readonly seed: string;
@@ -57,11 +65,19 @@ export async function runScriptedFarmYears(
       readonly code: string;
     }>,
   ) => Promise<void>,
+  options: ScriptedRunOptions = {},
 ): Promise<ScriptedRunResult> {
   if (!Number.isSafeInteger(years) || years < 1) {
     throw new RangeError('scripted farm years must be a positive safe integer');
   }
-  const run = await createRun({ seed });
+  const loaded = await createRun({
+    seed,
+    ...(options.catalog === undefined ? {} : { catalog: options.catalog }),
+  });
+  const run =
+    options.transformState === undefined
+      ? loaded
+      : { ...loaded, state: options.transformState(loaded.state) };
   const session = createSession(run);
   const invoke = (name: string, args: unknown = {}) =>
     executionPath === 'direct'

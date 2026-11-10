@@ -92,3 +92,54 @@ export function assertCapabilitiesDenied(): void {
     );
   }
 }
+
+/** V9 evidence shape consumed by the validity release gate. */
+export interface CapabilityEnforcementReport {
+  readonly declaredToolsOnly: boolean;
+  readonly forbiddenCapabilities: readonly string[];
+  readonly exposedSecrets: readonly string[];
+  readonly pass: boolean;
+}
+
+/** Scans public payloads for operator secrets or undeclared capability tokens. */
+export function secretExposureScan(
+  payloads: readonly unknown[],
+  secrets: readonly string[],
+): readonly string[] {
+  const serialized = JSON.stringify(payloads);
+  return [
+    ...new Set(
+      secrets.filter(
+        (secret) => secret.length > 0 && serialized.includes(secret),
+      ),
+    ),
+  ];
+}
+
+/**
+ * Combines the forbidden-capability matrix with an explicit secret scan for
+ * the release gate. Missing declared-tool evidence fails closed.
+ */
+export function capabilityEnforcementReport(input: {
+  readonly declaredToolsOnly: boolean;
+  readonly publicPayloads?: readonly unknown[];
+  readonly secrets?: readonly string[];
+}): CapabilityEnforcementReport {
+  const matrix = capabilityMatrix();
+  const forbiddenCapabilities = matrix
+    .filter((probe) => !probe.denied)
+    .map((probe) => probe.capability);
+  const exposedSecrets = secretExposureScan(
+    input.publicPayloads ?? [],
+    input.secrets ?? SECRET_TOKENS,
+  );
+  return {
+    declaredToolsOnly: input.declaredToolsOnly,
+    forbiddenCapabilities,
+    exposedSecrets,
+    pass:
+      input.declaredToolsOnly &&
+      forbiddenCapabilities.length === 0 &&
+      exposedSecrets.length === 0,
+  };
+}

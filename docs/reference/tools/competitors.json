@@ -1,0 +1,38 @@
+[
+  {
+    "name": "get_competitors",
+    "description": "Placeholder for scripted NPC competitor farms and relative-NAV arena state.",
+    "domain": "competitors",
+    "action": "get_status",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_competitorsInput",
+      "description": "Placeholder for scripted NPC competitor farms and relative-NAV arena state.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_competitorsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

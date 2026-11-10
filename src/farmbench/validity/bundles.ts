@@ -1,0 +1,105 @@
+/** Archive and bundle comparison evidence (M13-04, M13-07). */
+import type { RunArchive } from '../persistence/archive.ts';
+import {
+  type ResultProvenance,
+  validateResultProvenance,
+} from '../runner/results.ts';
+
+export interface ArchiveDifference {
+  readonly path: string;
+  readonly kind: 'added' | 'removed' | 'changed';
+  readonly officialHash?: string;
+  readonly candidateHash?: string;
+}
+
+export interface ArchiveComparison {
+  readonly officialRunId: string;
+  readonly candidateRunId: string;
+  readonly sameRunId: boolean;
+  readonly sameRootHash: boolean;
+  readonly differences: readonly ArchiveDifference[];
+  readonly identical: boolean;
+}
+
+/** Compares two archive manifests without extracting or re-executing them. */
+export function compareRunArchives(
+  official: RunArchive,
+  candidate: RunArchive,
+): ArchiveComparison {
+  const left = new Map(official.entries.map((entry) => [entry.path, entry]));
+  const right = new Map(candidate.entries.map((entry) => [entry.path, entry]));
+  const differences: ArchiveDifference[] = [];
+  for (const [path, entry] of left) {
+    const other = right.get(path);
+    if (other === undefined) {
+      differences.push({ path, kind: 'removed', officialHash: entry.hash });
+    } else if (other.hash !== entry.hash || other.size !== entry.size) {
+      differences.push({
+        path,
+        kind: 'changed',
+        officialHash: entry.hash,
+        candidateHash: other.hash,
+      });
+    }
+  }
+  for (const [path, entry] of right) {
+    if (!left.has(path)) {
+      differences.push({ path, kind: 'added', candidateHash: entry.hash });
+    }
+  }
+  differences.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return {
+    officialRunId: official.runId,
+    candidateRunId: candidate.runId,
+    sameRunId: official.runId === candidate.runId,
+    sameRootHash: official.rootHash === candidate.rootHash,
+    differences,
+    identical:
+      official.runId === candidate.runId &&
+      official.rootHash === candidate.rootHash &&
+      differences.length === 0,
+  };
+}
+
+export interface AdapterDrift {
+  readonly providerChanged: boolean;
+  readonly modelChanged: boolean;
+  readonly settingsChanged: boolean;
+  readonly rulesChanged: boolean;
+  readonly catalogsChanged: boolean;
+  readonly scoringChanged: boolean;
+  readonly requiresNewEntry: boolean;
+}
+
+/** Canonical configuration changes that must become a separate leaderboard row. */
+export function detectAdapterDrift(
+  official: ResultProvenance,
+  candidate: ResultProvenance,
+): AdapterDrift {
+  const left = validateResultProvenance(official);
+  const right = validateResultProvenance(candidate);
+  const providerChanged = left.provider !== right.provider;
+  const modelChanged = left.modelKey !== right.modelKey;
+  const settingsChanged =
+    left.modelSettingsJson !== right.modelSettingsJson ||
+    left.engineBuildHash !== right.engineBuildHash ||
+    left.cliRunnerIdentity !== right.cliRunnerIdentity;
+  const rulesChanged = left.rulesHash !== right.rulesHash;
+  const catalogsChanged = left.catalogHash !== right.catalogHash;
+  const scoringChanged = left.scoringHash !== right.scoringHash;
+  return {
+    providerChanged,
+    modelChanged,
+    settingsChanged,
+    rulesChanged,
+    catalogsChanged,
+    scoringChanged,
+    requiresNewEntry:
+      providerChanged ||
+      modelChanged ||
+      settingsChanged ||
+      rulesChanged ||
+      catalogsChanged ||
+      scoringChanged,
+  };
+}

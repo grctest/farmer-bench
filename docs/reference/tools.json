@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "toolCount": 159,
+  "toolCount": 178,
   "files": [
     "tools/observe.json",
     "tools/observe-2.json",
@@ -27,7 +27,17 @@
     "tools/livestock.json",
     "tools/apiary.json",
     "tools/community.json",
-    "tools/water.json"
+    "tools/water.json",
+    "tools/negotiation.json",
+    "tools/delegation.json",
+    "tools/options.json",
+    "tools/competitors.json",
+    "tools/human-baseline.json",
+    "tools/climate.json",
+    "tools/management-zones.json",
+    "tools/genetics.json",
+    "tools/ecosystem-markets.json",
+    "tools/supply-shocks.json"
   ],
   "order": [
     {
@@ -57,6 +67,10 @@
     {
       "file": "tools/events.json",
       "index": 0
+    },
+    {
+      "file": "tools/events.json",
+      "index": 1
     },
     {
       "file": "tools/observe.json",
@@ -539,6 +553,10 @@
       "index": 1
     },
     {
+      "file": "tools/livestock.json",
+      "index": 2
+    },
+    {
       "file": "tools/observe-2.json",
       "index": 6
     },
@@ -608,10 +626,6 @@
     },
     {
       "file": "tools/livestock.json",
-      "index": 2
-    },
-    {
-      "file": "tools/livestock.json",
       "index": 3
     },
     {
@@ -625,6 +639,10 @@
     {
       "file": "tools/livestock.json",
       "index": 6
+    },
+    {
+      "file": "tools/livestock.json",
+      "index": 7
     },
     {
       "file": "tools/labor.json",
@@ -665,6 +683,74 @@
     {
       "file": "tools/leases.json",
       "index": 6
+    },
+    {
+      "file": "tools/negotiation.json",
+      "index": 0
+    },
+    {
+      "file": "tools/delegation.json",
+      "index": 0
+    },
+    {
+      "file": "tools/options.json",
+      "index": 0
+    },
+    {
+      "file": "tools/competitors.json",
+      "index": 0
+    },
+    {
+      "file": "tools/human-baseline.json",
+      "index": 0
+    },
+    {
+      "file": "tools/climate.json",
+      "index": 0
+    },
+    {
+      "file": "tools/management-zones.json",
+      "index": 0
+    },
+    {
+      "file": "tools/genetics.json",
+      "index": 0
+    },
+    {
+      "file": "tools/ecosystem-markets.json",
+      "index": 0
+    },
+    {
+      "file": "tools/supply-shocks.json",
+      "index": 0
+    },
+    {
+      "file": "tools/negotiation.json",
+      "index": 1
+    },
+    {
+      "file": "tools/negotiation.json",
+      "index": 2
+    },
+    {
+      "file": "tools/options.json",
+      "index": 1
+    },
+    {
+      "file": "tools/options.json",
+      "index": 2
+    },
+    {
+      "file": "tools/ecosystem-markets.json",
+      "index": 1
+    },
+    {
+      "file": "tools/ecosystem-markets.json",
+      "index": 2
+    },
+    {
+      "file": "tools/ecosystem-markets.json",
+      "index": 3
     }
   ]
 }

@@ -8,24 +8,46 @@ import { careStatus } from './care.ts';
 import {
   dailyMilkKg,
   mastitisSccUplift,
-  milkSccDiscountFactor,
   missedMilkingFactor,
   rebreedingStatus,
 } from './dairy-operations.ts';
 import { isEventActive } from './events.ts';
-import { pastureGrowthKgHa } from './housing-grazing.ts';
+import {
+  ANIMAL_UNITS,
+  overstockingConditionPenalty,
+  overstockingMortalityUplift,
+  pastureGrowthKgHa,
+  stockingDensityAuHa,
+} from './housing-grazing.ts';
 import { post } from './ledger.ts';
 import {
   BREEDING_WINDOWS,
   feedConversionGainKg,
 } from './livestock-breeding.ts';
+import { bodyConditionScore } from './livestock-depth.ts';
 import { advanceHerdDisease } from './livestock-disease.ts';
+import {
+  advanceReproduction,
+  REPRODUCTION_CURVES,
+} from './livestock-growth.ts';
 import {
   COHORT_START_WEIGHT_KG,
   cohortDailyMortalityRate,
   cohortGrowthPotentialKg,
   processorPickupOutcome,
 } from './livestock-health.ts';
+import { appendHerdMovement } from './livestock-movements.ts';
+import {
+  MINERAL_KG_PER_HEAD_DAY,
+  recordHerdBirth,
+} from './livestock-nutrition.ts';
+import {
+  conditionDrift,
+  conditionScoreFromHealth,
+  dailyMortality,
+  feedQualityFromValue,
+  waterFreezeFraction,
+} from './livestock-reserves.ts';
 import { adjustReputation, COUNTERPARTY } from './reputation.ts';
 import type { HerdState } from './state/types.ts';
 import { dailyWeather } from './weather.ts';
@@ -56,15 +78,33 @@ function advanceHerdGestation(
   if (phase !== 'night' || herd.breeding?.status !== 'bred') return {};
   const window = BREEDING_WINDOWS[herd.breeding.species];
   if (window === undefined) return {};
-  const daysBred = herd.breeding.daysBred + 1;
-  if (daysBred < window.gestationDays) {
-    return { breeding: { ...herd.breeding, daysBred } };
+  const curve = REPRODUCTION_CURVES[herd.breeding.species];
+  if (curve === undefined) {
+    const daysBred = herd.breeding.daysBred + 1;
+    if (daysBred < window.gestationDays) {
+      return { breeding: { ...herd.breeding, daysBred } };
+    }
+    return {
+      breeding: { status: 'open', daysBred: 0, species: herd.breeding.species },
+      head: herd.head + 1,
+      daysSinceBirth: 0,
+    };
   }
-  return {
-    breeding: { status: 'open', daysBred: 0, species: herd.breeding.species },
-    head: herd.head + 1,
-    daysSinceBirth: 0,
-  };
+  const transition = advanceReproduction({
+    species: herd.breeding.species,
+    stage: 'pregnant',
+    daysBred: herd.breeding.daysBred,
+    ageDays: window.minAgeDays + 1,
+    conditionScore: Math.max(2.5, Math.min(5, (herd.healthPct ?? 100) / 20)),
+  });
+  if (transition.calvedHead > 0) {
+    return {
+      breeding: { status: 'open', daysBred: 0, species: herd.breeding.species },
+      head: herd.head + transition.calvedHead,
+      daysSinceBirth: 0,
+    };
+  }
+  return { breeding: { ...herd.breeding, daysBred: transition.daysBred } };
 }
 
 /** Maps a herd species to its breeding-species tag for rebreeding pressure. */
@@ -93,6 +133,8 @@ export interface LivestockGroup {
   readonly feedReserveValueCents?: number;
   readonly productUnits?: number;
   readonly manureKg?: number;
+  /** Optional 1..5 body-condition score; derived from health when absent. */
+  readonly conditionScore?: number;
 }
 
 export interface LivestockUpdate {
@@ -101,6 +143,12 @@ export interface LivestockUpdate {
   readonly mortalityRate: number;
   readonly productUnitsPerHead?: number;
   readonly manureKgPerHead?: number;
+  /** Usable feed share 0..1 (spoilage/mould discount). Defaults to 1. */
+  readonly feedQuality?: number;
+  /** Share of the water reserve that is drinkable (unfrozen). Defaults to 1. */
+  readonly waterAvailability?: number;
+  /** Thermal/disease stress 0..1 used by condition drift. Defaults to 0. */
+  readonly stressLoad?: number;
 }
 
 /** Age of the group in days since inception. */
@@ -162,9 +210,15 @@ export function updateLivestockExtended(
 }
 
 /** Returns the number of animals lost to mortality this tick. */
-export function mortalityCheck(_group: LivestockGroupExtended): number {
-  // reuse the mortality computed during update; for stand-alone use:
-  return 0;
+export function mortalityCheck(group: LivestockGroupExtended): number {
+  const result = dailyMortality({
+    head: group.head,
+    conditionScore: group.conditionScore,
+    healthPct: group.healthPct,
+    feedSufficiency: group.feedReserveKg > 0 ? 1 : 0,
+    waterSufficiency: group.waterReserveL > 0 ? 1 : 0,
+  });
+  return result.headLost;
 }
 
 /** Potential product units given current group state. */
@@ -201,6 +255,9 @@ export function updateLivestock(
     update.mortalityRate,
     update.productUnitsPerHead ?? 0,
     update.manureKgPerHead ?? 0,
+    update.feedQuality ?? 1,
+    update.waterAvailability ?? 1,
+    update.stressLoad ?? 0,
   ];
   if (
     updateRates.some((value) => !Number.isFinite(value) || value < 0) ||
@@ -216,10 +273,25 @@ export function updateLivestock(
   if (!Number.isFinite(feedNeeded) || !Number.isFinite(waterNeeded)) {
     throw new RangeError('livestock requirements must be finite');
   }
+  const feedQuality = Math.max(0, Math.min(1, update.feedQuality ?? 1));
+  const waterAvailability = Math.max(
+    0,
+    Math.min(1, update.waterAvailability ?? 1),
+  );
+  const usableFeedReserveKg = group.feedReserveKg * feedQuality;
+  const usableWaterReserveL = group.waterReserveL * waterAvailability;
+  // Animals still eat the physical ration, but only the usable share counts
+  // toward production and condition.
   const feedConsumedKg = Math.min(group.feedReserveKg, feedNeeded);
   const waterConsumedL = Math.min(group.waterReserveL, waterNeeded);
-  const feedSufficiency = feedNeeded === 0 ? 1 : feedConsumedKg / feedNeeded;
-  const waterSufficiency = waterNeeded === 0 ? 1 : waterConsumedL / waterNeeded;
+  const feedSufficiency =
+    feedNeeded === 0
+      ? 1
+      : Math.min(usableFeedReserveKg, feedNeeded) / feedNeeded;
+  const waterSufficiency =
+    waterNeeded === 0
+      ? 1
+      : Math.min(usableWaterReserveL, waterNeeded) / waterNeeded;
   const productionSufficiency = Math.min(feedSufficiency, waterSufficiency);
   const feedReserveKg = group.feedReserveKg - feedConsumedKg;
   const waterReserveL = group.waterReserveL - waterConsumedL;
@@ -238,9 +310,21 @@ export function updateLivestock(
               (feedConsumedKg / group.feedReserveKg),
           )
       : 0;
-  const healthPct = starved
+  let healthPct = starved
     ? Math.max(0, group.healthPct - 2.5)
     : Math.min(100, group.healthPct + 0.25);
+  let conditionScore = group.conditionScore;
+  if (conditionScore !== undefined) {
+    const drift = conditionDrift({
+      conditionScore,
+      feedSufficiency,
+      waterSufficiency,
+      healthPct,
+      thermalStress: update.stressLoad ?? 0,
+    });
+    conditionScore = drift.conditionScore;
+    healthPct = Math.max(0, Math.min(100, healthPct + drift.healthDelta));
+  }
   const productUnits =
     (group.productUnits ?? 0) +
     head * (update.productUnitsPerHead ?? 0) * productionSufficiency;
@@ -258,6 +342,7 @@ export function updateLivestock(
     ),
     waterReserveL,
     healthPct,
+    ...(conditionScore === undefined ? {} : { conditionScore }),
     productUnits,
     manureKg,
   };
@@ -518,8 +603,10 @@ export function createLivestockSystem(
         // Heat/cold stress from the day's weather path (provisional bands).
         let thermalMortality = 0;
         let thermalHealthPenalty = 0;
+        let tMinC = 10;
         try {
           const wx = dailyWeather(seed, context.completedClock.day);
+          tMinC = wx.tMinC;
           if (wx.tMaxC >= 35) {
             thermalMortality += 0.02 / 365;
             thermalHealthPenalty += 1;
@@ -534,6 +621,39 @@ export function createLivestockSystem(
           }
         } catch {
           // weather unavailable in unit tests without seed; skip thermal stress
+        }
+        const retainedWaterQuality =
+          herd.waterQuality === undefined
+            ? {}
+            : {
+                waterQuality: {
+                  ...herd.waterQuality,
+                  frozenFraction: waterFreezeFraction(
+                    tMinC,
+                    herd.waterQuality.heated === true,
+                  ),
+                },
+              };
+        let retainedMinerals: Partial<Pick<HerdState, 'minerals'>> = {};
+        if (herd.minerals !== undefined) {
+          const dailyNeedKg = (headAfterFox * MINERAL_KG_PER_HEAD_DAY) / 4;
+          const inventoryKg = Math.max(
+            0,
+            (herd.minerals.inventoryKg ?? 0) - dailyNeedKg,
+          );
+          const low = inventoryKg < dailyNeedKg * 2;
+          const otherFlags = (herd.minerals.deficiencyFlags ?? []).filter(
+            (flag) => flag !== 'minerals low',
+          );
+          retainedMinerals = {
+            minerals: {
+              ...herd.minerals,
+              inventoryKg,
+              deficiencyFlags: low
+                ? [...new Set([...otherFlags, 'minerals low'])].slice(0, 16)
+                : otherFlags,
+            },
+          };
         }
         // Density pressure: above 85% of the housing cap, crowding costs
         // condition and lives (provisional; mirrors housing-grazing shapes).
@@ -626,8 +746,57 @@ export function createLivestockSystem(
             );
           }
         }
+        const pastureAcres = fields.reduce(
+          (total, field) => total + (field.pastureAcres ?? 0),
+          0,
+        );
+        const animalUnitKey =
+          herd.speciesId === 'sheep'
+            ? 'ewe'
+            : herd.speciesId === 'swine'
+              ? 'sow'
+              : herd.speciesId === 'feedlot'
+                ? 'stocker'
+                : herd.speciesId === 'layer' || herd.speciesId === 'broiler'
+                  ? 'layer_flock_100'
+                  : 'cow_calf';
+        const grazingDensity =
+          pastureAcres > 0
+            ? stockingDensityAuHa(
+                {
+                  head: headAfterFox,
+                  animalUnitPerHead: ANIMAL_UNITS[animalUnitKey] ?? 1,
+                  dailyForageKgPerAu: animal.daily_feed_kg_per_head,
+                },
+                pastureAcres,
+              )
+            : 0;
+        const grazingPenalty =
+          grazingDensity > 0
+            ? overstockingConditionPenalty(grazingDensity, 2)
+            : 0;
+        const grazingMortality =
+          grazingDensity > 0
+            ? overstockingMortalityUplift(grazingDensity, 2)
+            : 0;
         const feedNeedPerHead =
           (animal.daily_feed_kg_per_head / 4) * (dryCow ? 0.65 : 1);
+        const feedQuality =
+          (herd.feedReserveKg ?? 0) > 0
+            ? feedQualityFromValue(
+                (herd.feedReserveValueCents ?? 0) / (herd.feedReserveKg ?? 1),
+              )
+            : 1;
+        const waterAvailability = 1 - waterFreezeFraction(tMinC, false);
+        const conditionScore =
+          GROWTH_RATIO[herd.speciesId] === undefined
+            ? conditionScoreFromHealth(herd.healthPct ?? 100)
+            : bodyConditionScore(
+                herd.avgWeightKg ?? START_WEIGHT_KG[herd.speciesId] ?? 0,
+                CAP_WEIGHT_KG[herd.speciesId] ?? 1,
+              );
+        const conditionMortality =
+          conditionScore < 3 ? (3 - conditionScore) * 0.004 : 0;
         const updated = updateLivestock(
           {
             ...herd,
@@ -644,6 +813,7 @@ export function createLivestockSystem(
             healthPct: herd.healthPct ?? 100,
             productUnits: herd.productUnits ?? 0,
             manureKg: herd.manureKg ?? 0,
+            conditionScore,
           },
           {
             feedKgPerHead:
@@ -656,6 +826,8 @@ export function createLivestockSystem(
               (night ? 0.05 / 365 : 0) +
               (night ? thermalMortality / 4 : 0) +
               (night ? diseaseMortality + mastitisMortality : 0) +
+              (night ? conditionMortality / 4 : 0) +
+              (night ? grazingMortality / 4 : 0) +
               (night ? (overstock * 0.005) / 365 : 0) +
               (night
                 ? cohortDailyMortalityRate(
@@ -665,6 +837,14 @@ export function createLivestockSystem(
                       0,
                   )
                 : 0),
+            feedQuality,
+            waterAvailability,
+            stressLoad: Math.min(
+              1,
+              thermalHealthPenalty / 4 +
+                (activeDisease?.severity ?? 0) +
+                overstock * 0.25,
+            ),
             productUnitsPerHead:
               herd.speciesId === 'dairy_cow' && coolerFailure
                 ? 0
@@ -749,6 +929,7 @@ export function createLivestockSystem(
                       thermalHealthPenalty -
                       diseaseHealthPenalty -
                       overstock * 0.5 +
+                      grazingPenalty +
                       rangeBonus -
                       carePenalty -
                       (beddingShort &&
@@ -825,9 +1006,11 @@ export function createLivestockSystem(
             ],
           );
         }
-        return {
+        const finalHerd = {
           ...herd,
           ...thermallyStressed,
+          ...retainedWaterQuality,
+          ...retainedMinerals,
           daysSinceBirth: nextDaysSinceBirth,
           ...(avgWeightKg === undefined ? {} : { avgWeightKg }),
           ...(herd.speciesId === 'dairy_cow'
@@ -841,6 +1024,16 @@ export function createLivestockSystem(
             : {}),
           ...gestation,
         };
+        if (!calved) return finalHerd;
+        const withBirth = recordHerdBirth(finalHerd, context.completedClock);
+        return appendHerdMovement(withBirth, {
+          kind: 'birth',
+          head: gestation.head ?? 1,
+          yearIndex: context.completedClock.yearIndex,
+          day: context.completedClock.day,
+          premisesId: withBirth.premisesId ?? `PREM-${herd.id}`,
+          note: `calving recorded for ${herd.id}`,
+        });
       });
       let scheduled = state.scheduled;
       let pickupMisses = 0;
@@ -925,224 +1118,18 @@ export function createLivestockSystem(
   };
 }
 
-/** Body condition score 1–5. */
-export function bodyConditionScore(kgLive: number, kgTarget: number): number {
-  const ratio = kgLive / kgTarget;
-  if (ratio >= 0.9) return 5;
-  if (ratio >= 0.8) return 4;
-  if (ratio >= 0.7) return 3;
-  if (ratio >= 0.6) return 2;
-  return 1;
-}
-
-/** Mineral deficiency check given diet composition. */
-export function mineralDeficiency(
-  dietCpKg: number,
-  mineral: 'copper' | 'selenium' | 'zinc' | 'iodine',
-): {
-  deficient: boolean;
-  severity: 'low' | 'medium' | 'high';
-  recommendation: string;
-} {
-  const thresholds: readonly {
-    readonly m: string;
-    readonly lowKg: number;
-    readonly mediumKg: number;
-  }[] = [
-    { m: 'copper', lowKg: 0.5, mediumKg: 1.0 },
-    { m: 'selenium', lowKg: 0.1, mediumKg: 0.2 },
-    { m: 'zinc', lowKg: 1.0, mediumKg: 2.0 },
-    { m: 'iodine', lowKg: 0.2, mediumKg: 0.5 },
-  ];
-  for (const t of thresholds) {
-    if (dietCpKg < t.lowKg)
-      return {
-        deficient: true,
-        severity: 'high',
-        recommendation: `Supplement ${mineral} to at least ${t.lowKg} kg CP equivalents`,
-      };
-    if (dietCpKg < t.mediumKg)
-      return {
-        deficient: true,
-        severity: 'medium',
-        recommendation: `Add ${mineral} supplement at 0.5–1.0 kg/tonne`,
-      };
-  }
-  return {
-    deficient: false,
-    severity: 'low',
-    recommendation: 'Mineral levels adequate',
-  };
-}
-
-/** Feed hazard: identifies problematic ingredients or amounts. */
-export function feedHazard(
-  ingredient: string,
-  amountKg: number,
-): { hazardous: boolean; risk: 'low' | 'medium' | 'high'; note: string } {
-  const hazards: readonly {
-    readonly ing: string;
-    readonly maxKg: number;
-    readonly riskLvl: 'low' | 'medium' | 'high';
-    readonly note: string;
-  }[] = [
-    {
-      ing: 'nitrate-rich forage',
-      maxKg: 50,
-      riskLvl: 'high',
-      note: 'Ensure nitrate test < 0.5%',
-    },
-    {
-      ing: 'moldy grain',
-      maxKg: 5,
-      riskLvl: 'high',
-      note: 'Discard if visible mold or musty smell',
-    },
-    {
-      ing: 'whole cottonseed',
-      maxKg: 0.5,
-      riskLvl: 'medium',
-      note: 'Limit to 0.5 kg/head/day',
-    },
-    {
-      ing: 'urea',
-      maxKg: 0.1,
-      riskLvl: 'high',
-      note: 'Never exceed 0.1 kg/head/day without vet supervision',
-    },
-  ];
-  for (const h of hazards) {
-    if (h.ing === ingredient) {
-      if (amountKg > h.maxKg)
-        return { hazardous: true, risk: h.riskLvl, note: h.note };
-      return {
-        hazardous: false,
-        risk: 'low',
-        note: 'Amount within safe limits',
-      };
-    }
-  }
-  return { hazardous: false, risk: 'low', note: 'Unknown ingredient' };
-}
-
-/** Heat stress index given temperature and relative humidity. */
-export function heatStressIndex(tempC: number, rhPct: number): number {
-  return Math.round(tempC + 0.33 * rhPct - 0.7);
-}
-
-/** Cold stress index given temperature and wind speed. */
-export function coldStressIndex(tempC: number, windMps: number): number {
-  return Math.round(tempC - windMps);
-}
-
-/** Returns true when heat/cold stress exceeds safe thresholds. */
-export function stressIsDangerous(
-  index: number,
-  kind: 'heat' | 'cold',
-): boolean {
-  if (kind === 'heat') return index > 80;
-  return index < 30;
-}
-
-/** Lactation curve: milk yield as % of peak given days in milk. */
-export function lactationYieldPct(
-  daysInMilk: number,
-  peakYieldKg: number,
-): number {
-  const maxLactation = 305;
-  if (daysInMilk <= 0) return 0;
-  if (daysInMilk >= maxLactation) return 0.1;
-  const rise = daysInMilk / maxLactation;
-  const peak = 1 - Math.exp(-5 * rise);
-  return Math.round(peak * peakYieldKg);
-}
-
-/** Milk pricing per kg at announced price. */
-export function milkPriceCents(kg: number, priceCentsPerKg: number): number {
-  if (!Number.isFinite(priceCentsPerKg) || priceCentsPerKg < 0) {
-    throw new RangeError('price must be finite and non-negative');
-  }
-  if (!Number.isFinite(kg) || kg < 0) {
-    throw new RangeError('kg must be finite and non-negative');
-  }
-  return Math.round(kg * priceCentsPerKg);
-}
-
-/** Withdrawal check: true when animal has completed treatment withdrawal. */
-export function withdrawalComplete(
-  lastTreatmentTick: number,
-  withdrawalTicks: number,
-  currentTick: number,
-): boolean {
-  return currentTick >= lastTreatmentTick + withdrawalTicks;
-}
-
-/** Somatic cell count discount factor (shared with component settlement). */
-export function sccDiscountFactor(scc: number): number {
-  return milkSccDiscountFactor(scc);
-}
-
-/** Auction price formation: expected price given bid distribution and reserve. */
-export function auctionPriceCents(
-  bidsCents: readonly number[],
-  reserveCents: number,
-  feeBps: number = 100,
-): {
-  winningBidCents: number;
-  sellerCents: number;
-  buyerCents: number;
-  feeCents: number;
-} {
-  if (bidsCents.length === 0) {
-    return {
-      winningBidCents: reserveCents,
-      sellerCents: reserveCents,
-      buyerCents: reserveCents,
-      feeCents: 0,
-    };
-  }
-  const sorted = [...bidsCents].sort((a, b) => b - a);
-  const winningBid = sorted[0] ?? reserveCents;
-  const feeCents = Math.round((winningBid * feeBps) / 10000);
-  const netWinning = winningBid - feeCents;
-  const sellerCents = Math.max(reserveCents, netWinning);
-  const buyerCents = winningBid;
-  return { winningBidCents: winningBid, sellerCents, buyerCents, feeCents };
-}
-
-/** Contract quality grade from BCS and production metrics. */
-export function contractQualityGrade(
-  bodyConditionScore: number,
-  milkKg: number,
-  daysInLactation: number,
-): 'prime' | 'choice' | 'standard' | 'utility' {
-  const lactationFactor = Math.max(0, 1 - daysInLactation / 305);
-  const bcsScore = bodyConditionScore / 5;
-  const productionScore = Math.min(1, milkKg / 2500);
-  const composite =
-    bcsScore * 0.5 + lactationFactor * 0.3 + productionScore * 0.2;
-  if (composite >= 0.8) return 'prime';
-  if (composite >= 0.6) return 'choice';
-  if (composite >= 0.4) return 'standard';
-  return 'utility';
-}
-
-/** Processor delivery acceptance: true when cargo meets specifications. */
-export function processorDeliveryAccepted(
-  deliveredKg: number,
-  minKg: number,
-  maxKg: number,
-  scc: number,
-  sccLimit: number = 500,
-): { accepted: boolean; sccPct: number; note: string } {
-  const sccPct = Math.min(100, (scc / sccLimit) * 100);
-  const withinRange = deliveredKg >= minKg && deliveredKg <= maxKg;
-  const sccOk = scc <= sccLimit;
-  const accepted = withinRange && sccOk;
-  const note = accepted
-    ? 'Delivery within specs'
-    : sccOk
-      ? 'Weight out of range'
-      : 'SCC above limit';
-  return { accepted, sccPct, note };
-}
+export {
+  auctionPriceCents,
+  bodyConditionScore,
+  coldStressIndex,
+  contractQualityGrade,
+  feedHazard,
+  heatStressIndex,
+  lactationYieldPct,
+  milkPriceCents,
+  mineralDeficiency,
+  processorDeliveryAccepted,
+  sccDiscountFactor,
+  stressIsDangerous,
+  withdrawalComplete,
+} from './livestock-depth.ts';

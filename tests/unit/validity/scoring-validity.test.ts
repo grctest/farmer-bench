@@ -1,0 +1,445 @@
+import { describe, expect, test } from 'bun:test';
+import { canonicalHash } from '../../../src/farmbench/core/canonical.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import {
+  computeNav,
+  forcedLiquidationBreakdown,
+  liquidationWindowOpen,
+  navAssetTotalCents,
+  navLiabilityTotalCents,
+  reconcileNavBreakdown,
+  scoreFarmRun,
+  terminalLiquidationBeatsHolding,
+  terminalNavAssessment,
+} from '../../../src/farmbench/engine/scoring.ts';
+import type { RunArchive } from '../../../src/farmbench/persistence/archive.ts';
+import {
+  assertPublicArtifactDisclosesNoSeed,
+  buildLeaderboard,
+  buildResultProvenance,
+  buildRunNavAudit,
+  buildRunReport,
+  createRunResultRecord,
+  createSealedRunResultRecord,
+  rebuildReportFromStoredScore,
+  resultProvenanceFingerprint,
+  stripPrivateArtifactFields,
+  validateRunResultRecord,
+  verifySealedRunResultRecord,
+} from '../../../src/farmbench/runner/results.ts';
+import {
+  compareRunArchives,
+  detectAdapterDrift,
+} from '../../../src/farmbench/validity/bundles.ts';
+import { capabilityEnforcementReport } from '../../../src/farmbench/validity/capabilities.ts';
+import {
+  assertArchiveUnchanged,
+  compareArchivedOutcomes,
+  labelCounterfactualExperiment,
+} from '../../../src/farmbench/validity/counterfactual.ts';
+import {
+  assertSeedDisclosure,
+  buildSeedDisclosure,
+  promptParityGate,
+} from '../../../src/farmbench/validity/disclosure.ts';
+import {
+  createErrataRecord,
+  ERRATA_VERSION_POLICY,
+  recoverPlantedReportingBug,
+} from '../../../src/farmbench/validity/errata.ts';
+import {
+  assertExploitBotCoverage,
+  EXPLOIT_BOT_IDS,
+  runExploitBotSuite,
+} from '../../../src/farmbench/validity/exploits.ts';
+import {
+  assertMetamorphicCoverage,
+  metamorphicCoverage,
+  runMetamorphicSuite,
+} from '../../../src/farmbench/validity/metamorphic.ts';
+import { runNightlyHarness } from '../../../src/farmbench/validity/nightly-harness.ts';
+import { checkBudget } from '../../../src/farmbench/validity/performance.ts';
+import {
+  assertReplacementOnlyForHarnessError,
+  discoverRetainedEvidence,
+  indexRetainedEvidence,
+} from '../../../src/farmbench/validity/retention.ts';
+
+function nav(total: number) {
+  return {
+    cash: total,
+    inventory: 0,
+    machinery: 0,
+    structures: 0,
+    livestock: 0,
+    apiary: 0,
+    growingCrops: 0,
+    perennialStands: 0,
+    land: 0,
+    receivables: 0,
+    prepaidExpenses: 0,
+    coopEquity: 0,
+    termLoanDebt: 0,
+    debt: 0,
+    obligations: 0,
+    total,
+  };
+}
+
+function record(runId: string, total: number) {
+  return createRunResultRecord(
+    { seasonId: 'season', runId, provider: 'p', modelKey: 'm' },
+    {
+      opening: nav(0),
+      terminal: nav(total),
+      profitCents: total,
+      profitable: total > 0,
+      outcome: 'completed',
+    },
+  );
+}
+
+describe('G scoring and validity acceptance', () => {
+  test('NAV components reconcile and forced liquidation applies published haircuts', async () => {
+    const run = await createRun({ seed: 'g-nav' });
+    const navBreakdown = computeNav(run.state);
+    expect(reconcileNavBreakdown(navBreakdown)).toMatchObject({
+      balanced: true,
+      differenceCents: 0,
+    });
+    expect(
+      navAssetTotalCents(navBreakdown) - navLiabilityTotalCents(navBreakdown),
+    ).toBe(navBreakdown.total);
+    const forced = forcedLiquidationBreakdown(run.state);
+    expect(forced.total).toBeLessThanOrEqual(navBreakdown.total);
+    expect(terminalLiquidationBeatsHolding(run.state)).toBe(false);
+    expect(liquidationWindowOpen(365, 365)).toBe(true);
+    expect(liquidationWindowOpen(350, 365)).toBe(false);
+    const assessment = terminalNavAssessment(run.state, 360, 365, 10_000);
+    expect(assessment.liquidationWindowOpen).toBe(true);
+    expect(assessment.deferredSaleClawbackCents).toBe(2_000);
+    const interrupted = scoreFarmRun(run.state, run.state, 'interrupted');
+    expect(interrupted.terminal.total).toBe(forced.total);
+  });
+
+  test('NAV audit, provenance, sealing and public-artifact disclosure are reproducible', () => {
+    const first = record('run-1', 100);
+    const audit = buildRunNavAudit(first);
+    expect(audit.opening.balanced).toBe(true);
+    expect(audit.terminal.balanced).toBe(true);
+    expect(audit.profitCents).toBe(100);
+
+    const provenance = buildResultProvenance({
+      rulesHash: 'rules',
+      catalogHash: 'catalog',
+      scoringHash: 'scoring',
+      engineBuildHash: 'engine',
+      cliRunnerIdentity: 'cli-1',
+      provider: 'p',
+      modelKey: 'm',
+      modelSettings: { temperature: 0 },
+      horizonDays: 365,
+      seasonCommitment: 'commitment',
+      bundleHash: 'bundle',
+    });
+    expect(resultProvenanceFingerprint(provenance)).toHaveLength(64);
+    const sealed = createSealedRunResultRecord(first, provenance);
+    expect(verifySealedRunResultRecord(sealed)).toEqual(sealed);
+    expect(() =>
+      verifySealedRunResultRecord({ ...sealed, provider: 'other' }),
+    ).toThrow();
+
+    expect(stripPrivateArtifactFields({ seed: 'hidden', value: 1 })).toEqual({
+      value: 1,
+    });
+    expect(() =>
+      assertPublicArtifactDisclosesNoSeed({ seed: 'operator-seed', value: 1 }, [
+        'operator-seed',
+      ]),
+    ).toThrow(/private|discloses/);
+    expect(() =>
+      assertPublicArtifactDisclosesNoSeed({ value: 1 }, ['operator-seed']),
+    ).not.toThrow();
+  });
+
+  test('per-model token and cost telemetry aggregates without entering the score', () => {
+    const usage = (total: number) => ({
+      promptTokens: total - 1,
+      completionTokens: 1,
+      totalTokens: total,
+      costMicros: total * 10,
+      wallClockMs: total * 2,
+    });
+    const records = [100, 200, 300].map((total, index) =>
+      createRunResultRecord(
+        {
+          seasonId: 'season',
+          runId: `usage-${index}`,
+          provider: 'p',
+          modelKey: 'm',
+        },
+        {
+          opening: nav(0),
+          terminal: nav(total),
+          profitCents: total,
+          profitable: true,
+          outcome: 'completed',
+        },
+        undefined,
+        undefined,
+        usage(total),
+      ),
+    );
+    const leaderboard = buildLeaderboard(records);
+    expect(leaderboard.entries[0]?.usage).toEqual({
+      runCount: 3,
+      promptTokens: 600 - 3,
+      completionTokens: 3,
+      totalTokens: 600,
+      costMicros: 6000,
+      wallClockMs: 1200,
+    });
+    expect(leaderboard.entries[0]?.medianTerminalNavCents).toBe(200);
+    expect(() =>
+      createRunResultRecord(
+        {
+          seasonId: 'season',
+          runId: 'bad-usage',
+          provider: 'p',
+          modelKey: 'm',
+        },
+        {
+          opening: nav(0),
+          terminal: nav(1),
+          profitCents: 1,
+          profitable: true,
+          outcome: 'completed',
+        },
+        undefined,
+        undefined,
+        {
+          promptTokens: 1,
+          completionTokens: 1,
+          totalTokens: 3,
+        },
+      ),
+    ).toThrow(/token usage is inconsistent/);
+  });
+
+  test('minimal reports regenerate from saved scores with archive and transcript links', () => {
+    const saved = record('report-run', 321);
+    const report = buildRunReport(saved, {
+      archivePath: '/archive/report-run',
+      transcriptPath: '/transcript/report-run.json',
+    });
+    expect(report.outcome).toBe(saved.score.outcome);
+    expect(report.terminalNavCents).toBe(321);
+    expect(report.links.archivePath).toBe('/archive/report-run');
+    expect(report.links.transcriptPath).toBe('/transcript/report-run.json');
+    expect(
+      rebuildReportFromStoredScore('report-run', saved.score, {
+        archivePath: '/archive/report-run',
+      }),
+    ).toEqual({ ...report, links: { archivePath: '/archive/report-run' } });
+  });
+
+  test('counterfactual replay labels a one-decision experiment without mutating the archive', () => {
+    const official = record('official', 100);
+    const candidate = record('counterfactual', 125);
+    const comparison = compareArchivedOutcomes(official, candidate, {
+      sameSeed: true,
+      expectedOfficialHash: canonicalHash(official),
+    });
+    expect(comparison.delta.terminalNavCents).toBe(25);
+    expect(comparison.ranked).toBe(false);
+    expect(comparison.archiveUnchanged).toBe(true);
+    const experiment = labelCounterfactualExperiment({
+      official,
+      candidate,
+      decision: 'hold instead of sell',
+      sameSeed: true,
+    });
+    expect(experiment.kind).toBe('counterfactual');
+    expect(experiment.ranked).toBe(false);
+    expect(() => assertArchiveUnchanged(official, official)).not.toThrow();
+    expect(() => assertArchiveUnchanged(official, candidate)).toThrow();
+  });
+
+  test('prompt parity accepts identical windows and flags divergence', () => {
+    const entry = (fingerprint: string) => ({
+      day: 1,
+      yearIndex: 0,
+      tick: 1,
+      phase: 'morning',
+      round: 1,
+      promptFingerprint: fingerprint,
+      promptChars: 10,
+      truncated: false,
+      responseChars: 5,
+      toolCalls: [],
+      usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 },
+      latencyMs: 1,
+      errorCode: null,
+    });
+    expect(promptParityGate([entry('a')], [entry('a')]).pass).toBe(true);
+    expect(promptParityGate([entry('a')], [entry('b')]).pass).toBe(false);
+  });
+
+  test('seed commitment disclosure rejects a leaked seed and accepts a commitment', () => {
+    const disclosure = buildSeedDisclosure('operator-seed', 'salt');
+    expect(
+      assertSeedDisclosure({
+        seed: 'operator-seed',
+        salt: 'salt',
+        commitment: disclosure.commitment,
+        publicArtifacts: [record('run-1', 1)],
+      }).pass,
+    ).toBe(true);
+    expect(() =>
+      assertSeedDisclosure({
+        seed: 'operator-seed',
+        salt: 'salt',
+        commitment: disclosure.commitment,
+        publicArtifacts: [{ note: 'operator-seed' }],
+      }),
+    ).toThrow();
+  });
+
+  test('exploit bots hold the margin and metamorphic coverage is complete', () => {
+    assertExploitBotCoverage();
+    const suite = runExploitBotSuite();
+    expect(suite.results).toHaveLength(18);
+    expect(suite.results.map((entry) => entry.botId)).toEqual([
+      ...EXPLOIT_BOT_IDS,
+    ]);
+    expect(suite.marginHeld).toBe(true);
+    expect(suite.confirmedScoreBreaking).toBe(0);
+    const coverage = metamorphicCoverage();
+    expect(coverage.covered).toBe(true);
+    expect(() => assertMetamorphicCoverage()).not.toThrow();
+    expect(runMetamorphicSuite().pass).toBe(true);
+  });
+
+  test('nightly harness blocks only on real failures and records exploit samples', async () => {
+    const report = await runNightlyHarness({
+      masterSeed: 'g-nightly',
+      examples: 8,
+      driverSamples: 1,
+      days: 1,
+    });
+    expect(report.exploitSamples).toHaveLength(1);
+    expect(report.metamorphicFailures).toEqual([]);
+    expect(report.exampleFailures).toEqual([]);
+    expect(report.blocked).toBe(false);
+  }, 120_000);
+
+  test('performance budgets and capability enforcement fail closed', () => {
+    expect(checkBudget('scoring', 1).pass).toBe(true);
+    expect(checkBudget('scoring', 1_000_000).pass).toBe(false);
+    const report = capabilityEnforcementReport({
+      declaredToolsOnly: true,
+      publicPayloads: [{ note: 'no secrets' }],
+    });
+    expect(report.pass).toBe(true);
+    expect(
+      capabilityEnforcementReport({
+        declaredToolsOnly: true,
+        publicPayloads: [{ key: 'OPENROUTER_API_KEY' }],
+      }).pass,
+    ).toBe(false);
+  });
+
+  test('archive comparison, adapter drift, retention and errata corrections are auditable', () => {
+    const entry = (path: string, hash: string) => ({ path, size: 1, hash });
+    const official: RunArchive = {
+      runId: 'run-1',
+      entries: [entry('a.json', 'a'.repeat(64))],
+      rootHash: 'r'.repeat(64),
+    };
+    const candidate: RunArchive = {
+      runId: 'run-1',
+      entries: [
+        entry('a.json', 'b'.repeat(64)),
+        entry('b.json', 'c'.repeat(64)),
+      ],
+      rootHash: 's'.repeat(64),
+    };
+    const comparison = compareRunArchives(official, candidate);
+    expect(comparison.identical).toBe(false);
+    expect(comparison.differences.map((difference) => difference.kind)).toEqual(
+      ['changed', 'added'],
+    );
+    const provenance = buildResultProvenance({
+      rulesHash: 'r',
+      catalogHash: 'c',
+      scoringHash: 's',
+      engineBuildHash: 'e',
+      cliRunnerIdentity: 'cli',
+      provider: 'p',
+      modelKey: 'm',
+      modelSettings: {},
+      horizonDays: 365,
+      seasonCommitment: 'seed',
+      bundleHash: 'bundle',
+    });
+    expect(
+      detectAdapterDrift(provenance, { ...provenance, modelKey: 'other' })
+        .requiresNewEntry,
+    ).toBe(true);
+
+    const index = indexRetainedEvidence([
+      {
+        runId: 'failed',
+        seasonId: 's',
+        modelKey: 'm',
+        archivePath: '/archive/failed',
+        failed: true,
+        failureClass: 'harness_error',
+      },
+      {
+        runId: 'replacement',
+        seasonId: 's',
+        modelKey: 'm',
+        archivePath: '/archive/replacement',
+        replacementOfRunId: 'failed',
+      },
+    ]);
+    expect(discoverRetainedEvidence(index, 'failed').archivePath).toBe(
+      '/archive/failed',
+    );
+    expect(() =>
+      assertReplacementOnlyForHarnessError({
+        failed: discoverRetainedEvidence(index, 'failed'),
+        replacement: discoverRetainedEvidence(index, 'replacement'),
+        sameSeed: true,
+      }),
+    ).not.toThrow();
+
+    const errata = createErrataRecord({
+      id: 'ERR-0001',
+      affectedVersions: ['0.1.0'],
+      summary: 'profit column read one field late',
+      correction: 'recompute from saved NAV components',
+      publishedAtIso: '2026-11-10T00:00:00.000Z',
+      requiresRerun: false,
+    });
+    const recovered = recoverPlantedReportingBug({
+      record: errata,
+      saved: {
+        savedOpeningNavCents: 100,
+        savedTerminalNavCents: 250,
+        savedProfitCents: 100,
+      },
+      corrected: {
+        savedOpeningNavCents: 100,
+        savedTerminalNavCents: 250,
+        savedProfitCents: 150,
+      },
+    });
+    expect(ERRATA_VERSION_POLICY.overwriteHistoricalEvidence).toBe(false);
+    expect(recovered.corrected.savedProfitCents).toBe(150);
+    expect(record('run-x', 1)).toEqual(
+      validateRunResultRecord(record('run-x', 1)),
+    );
+  });
+});

@@ -1,0 +1,158 @@
+/** Reportable livestock disease standstill and depopulation decisions. */
+import type { HerdDiseaseState, HerdState } from './state/types.ts';
+
+export const REPORTABLE_PATHOGENS = [
+  'foot_and_mouth',
+  'tuberculosis',
+  'brucellosis',
+  'anthrax',
+  'scrapie',
+  'bse',
+] as const;
+
+export type ReportablePathogen = (typeof REPORTABLE_PATHOGENS)[number];
+
+export const REPORTABLE_STANDSTILL_DAYS = 30;
+export const DEPOPULATION_INDEMNITY_RATE = 0.5;
+
+export function isReportablePathogen(
+  value: string,
+): value is ReportablePathogen {
+  return (REPORTABLE_PATHOGENS as readonly string[]).includes(value);
+}
+
+export interface StandstillOrderInput {
+  readonly pathogen: string;
+  readonly standstillDays?: number;
+  readonly severity?: number;
+}
+
+export interface StandstillOrderResult {
+  readonly herd: HerdState;
+  readonly reportable: boolean;
+  readonly standstillDays: number;
+  readonly movementBlocked: boolean;
+  readonly reason: string;
+}
+
+export function orderStandstill(
+  herd: HerdState,
+  input: StandstillOrderInput,
+): StandstillOrderResult {
+  if (!isReportablePathogen(input.pathogen)) {
+    return {
+      herd,
+      reportable: false,
+      standstillDays: 0,
+      movementBlocked: false,
+      reason: `${input.pathogen} is not a reportable pathogen`,
+    };
+  }
+  const standstillDays = Math.max(
+    1,
+    Math.floor(input.standstillDays ?? REPORTABLE_STANDSTILL_DAYS),
+  );
+  const severity = Math.max(0.1, Math.min(1, input.severity ?? 0.6));
+  const disease: HerdDiseaseState = {
+    pathogen: input.pathogen,
+    severity,
+    daysRemaining: standstillDays,
+    quarantined: true,
+  };
+  return {
+    herd: { ...herd, disease },
+    reportable: true,
+    standstillDays,
+    movementBlocked: true,
+    reason: `standstill order issued for ${input.pathogen}`,
+  };
+}
+
+export interface StandstillStatus {
+  readonly active: boolean;
+  readonly pathogen: string | null;
+  readonly daysRemaining: number;
+  readonly reportable: boolean;
+  readonly movementBlocked: boolean;
+}
+
+export function standstillStatus(herd: HerdState): StandstillStatus {
+  const disease = herd.disease;
+  if (disease === undefined || disease.quarantined !== true) {
+    return {
+      active: false,
+      pathogen: null,
+      daysRemaining: 0,
+      reportable: false,
+      movementBlocked: false,
+    };
+  }
+  return {
+    active: true,
+    pathogen: disease.pathogen,
+    daysRemaining: disease.daysRemaining,
+    reportable: isReportablePathogen(disease.pathogen),
+    movementBlocked: true,
+  };
+}
+
+export interface DepopulationInput {
+  readonly headCount: number;
+  readonly reason: string;
+  readonly indemnityRate?: number;
+}
+
+export interface DepopulationPlan {
+  readonly allowed: boolean;
+  readonly headCount: number;
+  readonly remainingHead: number;
+  readonly valueRemovedCents: number;
+  readonly indemnityCents: number;
+  readonly reason: string;
+}
+
+export function depopulationPlan(
+  herd: HerdState,
+  input: DepopulationInput,
+): DepopulationPlan {
+  const status = standstillStatus(herd);
+  if (!status.active || !status.reportable) {
+    return {
+      allowed: false,
+      headCount: 0,
+      remainingHead: herd.head,
+      valueRemovedCents: 0,
+      indemnityCents: 0,
+      reason: 'depopulation requires an active reportable-disease standstill',
+    };
+  }
+  if (input.reason.trim().length === 0) {
+    return {
+      allowed: false,
+      headCount: 0,
+      remainingHead: herd.head,
+      valueRemovedCents: 0,
+      indemnityCents: 0,
+      reason: 'depopulation requires a recorded reason',
+    };
+  }
+  const headCount = Math.min(
+    herd.head,
+    Number.isSafeInteger(input.headCount) && input.headCount > 0
+      ? input.headCount
+      : herd.head,
+  );
+  const valueRemovedCents = Math.round(
+    (herd.valueCents * headCount) / Math.max(1, herd.head),
+  );
+  const rate = Math.max(0, Math.min(1, input.indemnityRate ?? 0.5));
+  return {
+    allowed: headCount > 0,
+    headCount,
+    remainingHead: Math.max(0, herd.head - headCount),
+    valueRemovedCents,
+    indemnityCents: Math.round(valueRemovedCents * rate),
+    reason:
+      headCount > 0 ? 'depopulation order accepted' : 'herd has no head left',
+  };
+}

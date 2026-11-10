@@ -1,0 +1,84 @@
+import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  buildCalibrationRelease,
+  collectSourceRegisterClaims,
+  runCalibrationReport,
+} from '../../../scripts/calibration-report.ts';
+
+function quietly<T>(run: () => T): T {
+  const originalLog = console.log;
+  const originalError = console.error;
+  console.log = () => {};
+  console.error = () => {};
+  try {
+    return run();
+  } finally {
+    console.log = originalLog;
+    console.error = originalError;
+  }
+}
+
+describe('calibration release report', () => {
+  test('adds every source-register row to the fail-closed claim set', () => {
+    const claims = collectSourceRegisterClaims();
+    expect(claims.length).toBeGreaterThanOrEqual(30);
+    expect(
+      claims.every((claim) => claim.id.startsWith('source-register:')),
+    ).toBe(true);
+    expect(claims.every((claim) => claim.source.length > 0)).toBe(true);
+    expect(claims.some((claim) => claim.confidence === 'low')).toBe(true);
+  });
+
+  test('blocks by default while keeping coverage and deviations visible', () => {
+    const release = buildCalibrationRelease(['--report-only']);
+    expect(release.ok).toBe(false);
+    expect(release.status).toBe('blocked');
+    expect(release.sourceCoverage.missing).toEqual([]);
+    expect(release.provisionalGap.untagged).toEqual([]);
+    expect(release.acceptance.missing).toBe(0);
+    expect(release.acceptance.incompatible).toBe(0);
+    expect(release.acceptanceGate.ok).toBe(true);
+    expect(release.report.blockers.length).toBeGreaterThan(0);
+  });
+
+  test('only an explicit provisional acceptance can pass the catalog gate', () => {
+    const blocked = buildCalibrationRelease([]);
+    expect(blocked.ok).toBe(false);
+    const accepted = buildCalibrationRelease(['--accept-provisional']);
+    expect(accepted.ok).toBe(true);
+    expect(accepted.status).toBe('provisional-accepted');
+    expect(accepted.blockers).toEqual([]);
+  });
+
+  test('writes V8-consumable evidence from the measured bands', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'farmbench-calibration-'));
+    const path = join(dir, 'v8-evidence.json');
+    expect(
+      quietly(() =>
+        runCalibrationReport(['--report-only', '--evidence-out', path]),
+      ),
+    ).toBe(0);
+    const evidence = JSON.parse(readFileSync(path, 'utf8')) as {
+      v8: { metrics: readonly { id: string; withinBand: boolean }[] };
+    };
+    expect(evidence.v8.metrics.length).toBeGreaterThan(0);
+    expect(
+      evidence.v8.metrics.every(
+        (metric) =>
+          typeof metric.id === 'string' &&
+          typeof metric.withinBand === 'boolean',
+      ),
+    ).toBe(true);
+  });
+
+  test('exit codes are fail-closed unless the operator requests a report', () => {
+    expect(quietly(() => runCalibrationReport([]))).toBe(1);
+    expect(quietly(() => runCalibrationReport(['--report-only']))).toBe(0);
+    expect(quietly(() => runCalibrationReport(['--accept-provisional']))).toBe(
+      0,
+    );
+  });
+});

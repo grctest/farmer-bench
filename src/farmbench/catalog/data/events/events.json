@@ -144,6 +144,105 @@
       "duration_ticks": 3,
       "severity": "high",
       "affected_systems": ["community", "agronomy"]
+    },
+    {
+      "id": "market_crash",
+      "name": "Commodity market crash",
+      "trigger": "markets",
+      "annual_probability": 0.08,
+      "duration_ticks": 12,
+      "severity": "high",
+      "affected_systems": ["markets", "finance"]
+    },
+    {
+      "id": "heat_wave",
+      "name": "Heat wave",
+      "trigger": "weather",
+      "annual_probability": 0.15,
+      "duration_ticks": 10,
+      "severity": "high",
+      "affected_systems": ["weather", "agronomy", "livestock", "apiary"]
+    },
+    {
+      "id": "cold_snap",
+      "name": "Cold snap",
+      "trigger": "weather",
+      "annual_probability": 0.16,
+      "duration_ticks": 8,
+      "severity": "medium",
+      "affected_systems": ["weather", "livestock", "apiary", "structures"]
+    },
+    {
+      "id": "fuel_spike",
+      "name": "Fuel price spike",
+      "trigger": "markets",
+      "annual_probability": 0.12,
+      "duration_ticks": 20,
+      "severity": "medium",
+      "affected_systems": ["markets", "finance", "machinery"]
+    },
+    {
+      "id": "input_shortage",
+      "name": "Fertilizer and parts shortage",
+      "trigger": "supply",
+      "annual_probability": 0.07,
+      "duration_ticks": 30,
+      "severity": "medium",
+      "affected_systems": ["markets", "finance", "machinery", "agronomy"]
+    },
+    {
+      "id": "stock_out",
+      "name": "Retail stock-out",
+      "trigger": "supply",
+      "annual_probability": 0.1,
+      "duration_ticks": 7,
+      "severity": "low",
+      "affected_systems": ["markets", "finance"]
+    },
+    {
+      "id": "predator_pressure",
+      "name": "Predator pressure",
+      "trigger": "wildlife",
+      "annual_probability": 0.1,
+      "duration_ticks": 14,
+      "severity": "medium",
+      "affected_systems": ["livestock"]
+    },
+    {
+      "id": "forage_failure",
+      "name": "Poor forage year",
+      "trigger": "weather",
+      "annual_probability": 0.09,
+      "duration_ticks": 40,
+      "severity": "medium",
+      "affected_systems": ["apiary", "livestock", "agronomy"]
+    },
+    {
+      "id": "winter_storm",
+      "name": "Winter storm",
+      "trigger": "weather",
+      "annual_probability": 0.12,
+      "duration_ticks": 6,
+      "severity": "high",
+      "affected_systems": ["weather", "structures", "scheduler", "livestock"]
+    },
+    {
+      "id": "neighbour_noise_complaint",
+      "name": "Neighbour noise complaint",
+      "trigger": "community",
+      "annual_probability": 0.03,
+      "duration_ticks": 2,
+      "severity": "low",
+      "affected_systems": ["community"]
+    },
+    {
+      "id": "trespass",
+      "name": "Trespass and fence damage",
+      "trigger": "community",
+      "annual_probability": 0.04,
+      "duration_ticks": 3,
+      "severity": "medium",
+      "affected_systems": ["community", "livestock", "structures"]
     }
   ],
   "provenance": {

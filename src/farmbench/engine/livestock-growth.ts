@@ -1,0 +1,401 @@
+/**
+ * Species growth curves, age classes and reproduction transitions.
+ *
+ * Growth-species batches previously used inline start/cap weights and a flat
+ * feed-conversion ratio. This module centralises the published species curve
+ * so the tick, cohort readout and agent tools share one age-structured model.
+ */
+
+export type AgeClass =
+  | 'neonate'
+  | 'juvenile'
+  | 'grower'
+  | 'finisher'
+  | 'mature';
+
+export interface SpeciesGrowthCurve {
+  readonly speciesId: string;
+  readonly birthWeightKg: number;
+  readonly weanWeightKg: number;
+  readonly marketWeightKg: number;
+  readonly matureWeightKg: number;
+  /** Days from birth to market weight. */
+  readonly daysToMarket: number;
+  /** Biological ceiling on daily gain at the grower stage (kg/head/day). */
+  readonly peakDailyGainKg: number;
+  /** Best-case feed conversion (kg feed per kg gain). */
+  readonly feedConversionRatio: number;
+  /** Annual replacement rate used for age-structured herd projection. */
+  readonly replacementRate: number;
+  /** Productive lifespan before culling (days). */
+  readonly lifespanDays: number;
+}
+
+export const SPECIES_GROWTH_CURVES: Readonly<
+  Record<string, SpeciesGrowthCurve>
+> = {
+  broiler: {
+    speciesId: 'broiler',
+    birthWeightKg: 0.04,
+    weanWeightKg: 0.4,
+    marketWeightKg: 3.5,
+    matureWeightKg: 4.2,
+    daysToMarket: 63,
+    peakDailyGainKg: 0.06,
+    feedConversionRatio: 1.8,
+    replacementRate: 1,
+    lifespanDays: 63,
+  },
+  feedlot: {
+    speciesId: 'feedlot',
+    birthWeightKg: 40,
+    weanWeightKg: 250,
+    marketWeightKg: 650,
+    matureWeightKg: 750,
+    daysToMarket: 180,
+    peakDailyGainKg: 1.5,
+    feedConversionRatio: 6,
+    replacementRate: 0.9,
+    lifespanDays: 540,
+  },
+  swine: {
+    speciesId: 'swine',
+    birthWeightKg: 1.5,
+    weanWeightKg: 7,
+    marketWeightKg: 140,
+    matureWeightKg: 220,
+    daysToMarket: 120,
+    peakDailyGainKg: 0.85,
+    feedConversionRatio: 3,
+    replacementRate: 0.4,
+    lifespanDays: 900,
+  },
+  sheep: {
+    speciesId: 'sheep',
+    birthWeightKg: 4,
+    weanWeightKg: 25,
+    marketWeightKg: 55,
+    matureWeightKg: 80,
+    daysToMarket: 150,
+    peakDailyGainKg: 0.3,
+    feedConversionRatio: 5,
+    replacementRate: 0.2,
+    lifespanDays: 2_190,
+  },
+  beef_cow_calf: {
+    speciesId: 'beef_cow_calf',
+    birthWeightKg: 35,
+    weanWeightKg: 250,
+    marketWeightKg: 550,
+    matureWeightKg: 650,
+    daysToMarket: 540,
+    peakDailyGainKg: 1.2,
+    feedConversionRatio: 6,
+    replacementRate: 0.15,
+    lifespanDays: 2_920,
+  },
+  dairy_cow: {
+    speciesId: 'dairy_cow',
+    birthWeightKg: 40,
+    weanWeightKg: 180,
+    marketWeightKg: 600,
+    matureWeightKg: 680,
+    daysToMarket: 730,
+    peakDailyGainKg: 0.9,
+    feedConversionRatio: 6.5,
+    replacementRate: 0.3,
+    lifespanDays: 2_190,
+  },
+  layer: {
+    speciesId: 'layer',
+    birthWeightKg: 0.04,
+    weanWeightKg: 0.5,
+    marketWeightKg: 1.8,
+    matureWeightKg: 2,
+    daysToMarket: 126,
+    peakDailyGainKg: 0.02,
+    feedConversionRatio: 2.2,
+    replacementRate: 1,
+    lifespanDays: 540,
+  },
+};
+
+/** Age-class boundaries as a share of the species time to market. */
+export function ageClassForAge(speciesId: string, ageDays: number): AgeClass {
+  const curve = SPECIES_GROWTH_CURVES[speciesId];
+  if (curve === undefined) return 'mature';
+  if (!Number.isFinite(ageDays) || ageDays < 0) {
+    throw new RangeError('age must be finite and non-negative');
+  }
+  const share = ageDays / curve.daysToMarket;
+  if (share < 0.05) return 'neonate';
+  if (share < 0.25) return 'juvenile';
+  if (share < 0.75) return 'grower';
+  if (share < 1) return 'finisher';
+  return 'mature';
+}
+
+/** Weight on the species curve at a given age. */
+export function weightAtAgeKg(speciesId: string, ageDays: number): number {
+  const curve = SPECIES_GROWTH_CURVES[speciesId];
+  if (curve === undefined) return 0;
+  if (!Number.isFinite(ageDays) || ageDays < 0) {
+    throw new RangeError('age must be finite and non-negative');
+  }
+  if (ageDays <= 0) return curve.birthWeightKg;
+  const progress = Math.min(1, ageDays / curve.daysToMarket);
+  // Normalised Gompertz-like curve that reaches market weight exactly.
+  const raw = 1 - Math.exp(-3.2 * progress);
+  const normaliser = 1 - Math.exp(-3.2);
+  const growth = progress >= 1 ? 1 : raw / normaliser;
+  const marketGain = curve.marketWeightKg - curve.birthWeightKg;
+  const marketWeight = curve.birthWeightKg + marketGain * growth;
+  if (ageDays <= curve.daysToMarket) return marketWeight;
+  const matureProgress = Math.min(
+    1,
+    (ageDays - curve.daysToMarket) /
+      Math.max(1, curve.lifespanDays - curve.daysToMarket),
+  );
+  return (
+    curve.marketWeightKg +
+    (curve.matureWeightKg - curve.marketWeightKg) * matureProgress
+  );
+}
+
+/** Daily gain ceiling at the animal's current weight and age. */
+export function dailyGainCeilingKg(
+  speciesId: string,
+  currentWeightKg: number,
+): number {
+  const curve = SPECIES_GROWTH_CURVES[speciesId];
+  if (curve === undefined) return 0;
+  const remaining = Math.max(0, curve.marketWeightKg - currentWeightKg);
+  // Peak gain is reached near mid-growth; young/old animals gain less.
+  const share = currentWeightKg / Math.max(1, curve.marketWeightKg);
+  const ageFactor = Math.max(0.25, 1 - Math.abs(share - 0.55) * 0.8);
+  return Math.min(curve.peakDailyGainKg * ageFactor, remaining);
+}
+
+/** Feed needed to add one kilogram of gain at the current weight. */
+export function feedConversionAtWeight(
+  speciesId: string,
+  currentWeightKg: number,
+): number {
+  const curve = SPECIES_GROWTH_CURVES[speciesId];
+  if (curve === undefined) return Number.POSITIVE_INFINITY;
+  const share = Math.max(
+    0,
+    Math.min(1, currentWeightKg / Math.max(1, curve.marketWeightKg)),
+  );
+  return curve.feedConversionRatio * (0.8 + share * 0.4);
+}
+
+/** Estimated age from a live weight on the species curve. */
+export function ageFromWeightDays(
+  speciesId: string,
+  weightKg: number,
+): number | null {
+  const curve = SPECIES_GROWTH_CURVES[speciesId];
+  if (curve === undefined) return null;
+  if (!Number.isFinite(weightKg) || weightKg < 0) {
+    throw new RangeError('weight must be finite and non-negative');
+  }
+  if (weightKg <= curve.birthWeightKg) return 0;
+  if (weightKg >= curve.marketWeightKg) return curve.daysToMarket;
+  let low = 0;
+  let high = curve.daysToMarket;
+  for (let step = 0; step < 40; step += 1) {
+    const mid = (low + high) / 2;
+    if (weightAtAgeKg(speciesId, mid) < weightKg) low = mid;
+    else high = mid;
+  }
+  return Math.round((low + high) / 2);
+}
+
+/** Age-structured stage readout for the cohort/observation tools. */
+export function speciesStageReport(
+  speciesId: string,
+  ageDays: number,
+  weightKg: number,
+): {
+  readonly ageClass: AgeClass;
+  readonly daysToMarket: number;
+  readonly dailyGainKg: number;
+  readonly feedConversionRatio: number;
+  readonly matureWeightKg: number;
+} {
+  const curve = SPECIES_GROWTH_CURVES[speciesId];
+  if (curve === undefined) {
+    return {
+      ageClass: 'mature',
+      daysToMarket: 0,
+      dailyGainKg: 0,
+      feedConversionRatio: 0,
+      matureWeightKg: 0,
+    };
+  }
+  const gain = dailyGainCeilingKg(speciesId, weightKg);
+  return {
+    ageClass: ageClassForAge(speciesId, ageDays),
+    daysToMarket:
+      gain <= 0 ? 0 : Math.ceil((curve.marketWeightKg - weightKg) / gain),
+    dailyGainKg: Math.round(gain * 1000) / 1000,
+    feedConversionRatio:
+      Math.round(feedConversionAtWeight(speciesId, weightKg) * 100) / 100,
+    matureWeightKg: curve.matureWeightKg,
+  };
+}
+
+export type ReproductionStage =
+  | 'open'
+  | 'bred'
+  | 'pregnant'
+  | 'calving'
+  | 'lactating'
+  | 'dry';
+
+/** Species-specific gestation and breeding window. */
+export interface ReproductionCurve {
+  readonly gestationDays: number;
+  readonly voluntaryWaitDays: number;
+  readonly targetCalvingIntervalDays: number;
+  readonly litterSize: number;
+}
+
+export const REPRODUCTION_CURVES: Readonly<Record<string, ReproductionCurve>> =
+  {
+    cow: {
+      gestationDays: 283,
+      voluntaryWaitDays: 60,
+      targetCalvingIntervalDays: 343,
+      litterSize: 1,
+    },
+    ewe: {
+      gestationDays: 147,
+      voluntaryWaitDays: 45,
+      targetCalvingIntervalDays: 197,
+      litterSize: 1.5,
+    },
+    sow: {
+      gestationDays: 114,
+      voluntaryWaitDays: 5,
+      targetCalvingIntervalDays: 160,
+      litterSize: 10,
+    },
+    doe: {
+      gestationDays: 150,
+      voluntaryWaitDays: 45,
+      targetCalvingIntervalDays: 200,
+      litterSize: 1.8,
+    },
+  };
+
+/**
+ * Advances one reproduction transition. Calving produces litter-size head at
+ * term, reopens the female and starts lactation; early returns keep the stage.
+ */
+export function advanceReproduction(input: {
+  readonly species: string;
+  readonly stage: ReproductionStage;
+  readonly daysBred: number;
+  readonly ageDays: number;
+  readonly conditionScore: number;
+  readonly seed?: number;
+}): {
+  readonly stage: ReproductionStage;
+  readonly daysBred: number;
+  readonly calvedHead: number;
+  readonly conception: boolean;
+  readonly reason: string;
+} {
+  const curve = REPRODUCTION_CURVES[input.species];
+  if (curve === undefined) {
+    throw new RangeError(`unknown reproduction species: ${input.species}`);
+  }
+  if (!Number.isFinite(input.daysBred) || input.daysBred < 0) {
+    throw new RangeError('days bred must be finite and non-negative');
+  }
+  if (
+    !Number.isFinite(input.conditionScore) ||
+    input.conditionScore < 1 ||
+    input.conditionScore > 5
+  ) {
+    throw new RangeError('condition score must be between 1 and 5');
+  }
+  if (input.stage === 'open') {
+    const mature = input.ageDays >= curve.gestationDays;
+    const ready = mature && input.conditionScore >= 2.5;
+    return {
+      stage: ready ? 'bred' : 'open',
+      daysBred: 0,
+      calvedHead: 0,
+      conception: ready,
+      reason: ready
+        ? 'conceived'
+        : mature
+          ? 'condition below breeding threshold'
+          : 'too young to breed',
+    };
+  }
+  if (input.stage === 'bred' || input.stage === 'pregnant') {
+    const daysBred = input.daysBred + 1;
+    if (daysBred < curve.gestationDays) {
+      return {
+        stage: 'pregnant',
+        daysBred,
+        calvedHead: 0,
+        conception: true,
+        reason: 'gestating',
+      };
+    }
+    const litter = Math.max(1, Math.round(curve.litterSize));
+    return {
+      stage: 'lactating',
+      daysBred: 0,
+      calvedHead: litter,
+      conception: true,
+      reason: `calved ${litter} head`,
+    };
+  }
+  return {
+    stage: input.stage,
+    daysBred: input.daysBred,
+    calvedHead: 0,
+    conception: false,
+    reason: 'no transition',
+  };
+}
+
+/** Age-structure projection for a breeding herd or flock. */
+export function projectAgeStructure(input: {
+  readonly speciesId: string;
+  readonly breedingFemales: number;
+  readonly replacementRate: number;
+  readonly years: number;
+}): readonly { readonly year: number; readonly breedingFemales: number }[] {
+  const curve = SPECIES_GROWTH_CURVES[input.speciesId];
+  if (curve === undefined) {
+    throw new RangeError(`unknown species: ${input.speciesId}`);
+  }
+  if (!Number.isFinite(input.breedingFemales) || input.breedingFemales < 0) {
+    throw new RangeError('breeding females must be finite and non-negative');
+  }
+  if (
+    !Number.isFinite(input.replacementRate) ||
+    input.replacementRate < 0 ||
+    input.replacementRate > 1
+  ) {
+    throw new RangeError('replacement rate must be between 0 and 1');
+  }
+  if (!Number.isSafeInteger(input.years) || input.years < 0) {
+    throw new RangeError('years must be a non-negative integer');
+  }
+  const rows: { year: number; breedingFemales: number }[] = [];
+  let breedingFemales = input.breedingFemales;
+  for (let year = 0; year <= input.years; year += 1) {
+    rows.push({ year, breedingFemales: Math.round(breedingFemales) });
+    const replacements = breedingFemales * input.replacementRate;
+    breedingFemales = breedingFemales - replacements + replacements * 0.9;
+  }
+  return rows;
+}

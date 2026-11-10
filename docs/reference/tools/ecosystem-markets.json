@@ -1,0 +1,146 @@
+[
+  {
+    "name": "get_ecosystem_markets",
+    "description": "Report carbon, water-quality and biodiversity enrolment, verification, credits and NAV.",
+    "domain": "ecosystem_markets",
+    "action": "get_status",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_ecosystem_marketsInput",
+      "description": "Report carbon, water-quality and biodiversity enrolment, verification, credits and NAV.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_ecosystem_marketsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "enroll_ecosystem_market",
+    "description": "Enroll a field and practice in a carbon, water-quality or biodiversity programme and pay the registry fee.",
+    "domain": "ecosystem_markets",
+    "action": "enroll",
+    "phase": "*",
+    "inputSchema": {
+      "title": "enroll_ecosystem_marketInput",
+      "description": "Enroll a field and practice in a carbon, water-quality or biodiversity programme and pay the registry fee.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "enroll_ecosystem_marketOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "verify_ecosystem_credits",
+    "description": "Verify an enrolled practice and issue credits after measurement uncertainty; failed practices are rejected.",
+    "domain": "ecosystem_markets",
+    "action": "verify",
+    "phase": "*",
+    "inputSchema": {
+      "title": "verify_ecosystem_creditsInput",
+      "description": "Verify an enrolled practice and issue credits after measurement uncertainty; failed practices are rejected.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "verify_ecosystem_creditsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "settle_ecosystem_credits",
+    "description": "Settle verified ecosystem credits at the programme price and book the payment as other income.",
+    "domain": "ecosystem_markets",
+    "action": "settle",
+    "phase": "*",
+    "inputSchema": {
+      "title": "settle_ecosystem_creditsInput",
+      "description": "Settle verified ecosystem credits at the programme price and book the payment as other income.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "settle_ecosystem_creditsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

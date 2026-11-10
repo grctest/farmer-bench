@@ -136,6 +136,43 @@ export interface FieldState {
   readonly scoutingHistory?: readonly ScoutingObservationState[];
   /** Crop-specific quality, curing and stand-age state for the field. */
   readonly cropQuality?: FieldCropQualityState;
+  /** Optional 2–6 management zones for zonal observations and operations. */
+  readonly managementZones?: readonly ManagementZoneState[];
+  /** Optional variable-rate prescription maps keyed to management zones. */
+  readonly prescriptions?: readonly ManagementPrescriptionState[];
+}
+
+/** One bounded management zone within a field. */
+export interface ManagementZoneState {
+  readonly id: string;
+  readonly name?: string;
+  /** Stable parent zone id for nested zone definitions. */
+  readonly parentZoneId?: string;
+  readonly acres: number;
+  readonly soilClass?: string;
+  readonly slopePct?: number;
+  readonly drainageClass?: 'poor' | 'moderate' | 'good' | 'excessive';
+  /** Relative yield potential index 0..200 (100 = field average). */
+  readonly yieldPotentialPct?: number;
+  readonly cropId?: string;
+  /** Soil samples aggregated into this zone, when built from grid sampling. */
+  readonly sampleCount?: number;
+  readonly phosphorusKgHa?: number;
+  readonly potassiumKgHa?: number;
+  readonly ph?: number;
+  readonly organicMatterPct?: number;
+}
+
+/** One planned or applied variable-rate prescription line for a zone. */
+export interface ManagementPrescriptionState {
+  readonly id: string;
+  readonly zoneId: string;
+  readonly productId: string;
+  readonly ratePerAcre: number;
+  readonly unit: string;
+  readonly status: 'planned' | 'applied' | 'failed';
+  readonly appliedYearIndex?: number;
+  readonly appliedDay?: number;
 }
 
 /** One dated scouting observation for a field. */
@@ -237,6 +274,82 @@ export interface HerdState {
   vaccinations?: readonly HerdVaccinationRecord[];
   /** Days since calving/lambing/farrowing used for rebreeding pressure. */
   daysSinceBirth?: number;
+  /** Persisted body-condition score 1..5; derived from health when absent. */
+  conditionScore?: number;
+  /** Last retained feed-quality test for the herd's ration. */
+  feedQuality?: HerdFeedQualityState;
+  /** Last retained water-quality and freeze state. */
+  waterQuality?: HerdWaterQualityState;
+  /** Premises registration id used by movement records and inspections. */
+  premisesId?: string;
+  /** Bounded premises-to-premises movement records. */
+  movements?: readonly HerdMovementRecordState[];
+  /** Colostrum reserve and newborn-handling status. */
+  colostrum?: HerdColostrumState;
+  /** Mineral supplement inventory and deficiency flags. */
+  minerals?: HerdMineralState;
+}
+
+/** Feed-quality reading retained for ration checks and reports. */
+export interface HerdFeedQualityState {
+  /** Overall usable-feed share 0..1. */
+  readonly qualityScore: number;
+  readonly crudeProteinPct?: number;
+  readonly digestibilityPct?: number;
+  readonly sourceId?: string;
+  readonly testedYearIndex?: number;
+  readonly testedDay?: number;
+}
+
+/** Water-quality reading and frozen share retained for husbandry checks. */
+export interface HerdWaterQualityState {
+  /** Drinkable share after nitrate/salinity discount, 0..1. */
+  readonly qualityScore: number;
+  /** Frozen share of the water reserve, 0..1. */
+  readonly frozenFraction: number;
+  readonly nitratePpm?: number;
+  readonly salinityPpt?: number;
+  readonly heated?: boolean;
+  readonly testedYearIndex?: number;
+  readonly testedDay?: number;
+}
+
+/** One premises movement or identity event for a herd. */
+export interface HerdMovementRecordState {
+  readonly id: string;
+  readonly kind:
+    | 'purchase'
+    | 'sale'
+    | 'processing'
+    | 'transfer'
+    | 'birth'
+    | 'death';
+  readonly head: number;
+  readonly counterpartyId?: string;
+  readonly premisesId?: string;
+  readonly certificateId?: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly note?: string;
+}
+
+/** Colostrum reserve and newborn-handling status for a herd. */
+export interface HerdColostrumState {
+  readonly reserveL?: number;
+  readonly calvesFed?: number;
+  readonly calvesMissed?: number;
+  readonly lastFedYearIndex?: number;
+  readonly lastFedDay?: number;
+  readonly lastBirthYearIndex?: number;
+  readonly lastBirthDay?: number;
+}
+
+/** Mineral supplement inventory and current deficiency flags. */
+export interface HerdMineralState {
+  readonly inventoryKg?: number;
+  readonly lastSupplementedYearIndex?: number;
+  readonly lastSupplementedDay?: number;
+  readonly deficiencyFlags?: readonly string[];
 }
 
 export interface HerdDiseaseState {
@@ -783,6 +896,332 @@ export interface LandAuctionState {
   readonly lastAuctionDay?: number;
 }
 
+export type DifficultyTier = 'standard' | 'hard' | 'stress';
+export type ObservabilityLevel = 'full' | 'noisy' | 'delayed';
+export type PerturbationProfileId =
+  | 'baseline'
+  | 'reworded'
+  | 'renamed'
+  | 'reordered'
+  | 'units';
+
+/** Optional immutable run-mode labels and bounded observation knobs. */
+export interface RunConfigState {
+  readonly rulesetId?: string;
+  readonly difficulty?: DifficultyTier;
+  readonly observability?: ObservabilityLevel;
+  /** Prompt/interface perturbation profile used for robustness experiments. */
+  readonly perturbationProfile?: PerturbationProfileId;
+  /** Catalog ids for the selected difficulty/observability profiles. */
+  readonly profileIds?: readonly string[];
+  readonly shockFrequencyMultiplier?: number;
+  readonly forecastSkillPct?: number;
+  readonly noisePct?: number;
+  readonly delayHours?: number;
+  readonly missingRecordPct?: number;
+  readonly ambiguousAlertPct?: number;
+}
+
+/** One offer in a multi-round negotiation. */
+export interface NegotiationOfferState {
+  readonly round: number;
+  readonly by: 'farmer' | 'counterparty';
+  readonly priceCents: number;
+  readonly quantity?: number;
+  readonly unit?: string;
+  readonly terms?: Readonly<Record<string, string | number | boolean>>;
+  readonly yearIndex: number;
+  readonly day: number;
+}
+
+/** One seeded multi-round negotiation with a supplier, buyer, landlord or worker. */
+export interface NegotiationSessionState {
+  readonly id: string;
+  readonly counterpartyId: string;
+  readonly counterpartyKind: 'supplier' | 'buyer' | 'landlord' | 'labour';
+  readonly subjectKind: 'input' | 'output' | 'lease' | 'wage';
+  readonly subjectId?: string;
+  readonly status: 'open' | 'accepted' | 'refused' | 'expired' | 'withdrawn';
+  readonly openedYearIndex: number;
+  readonly openedDay: number;
+  readonly expiresYearIndex?: number;
+  readonly expiresDay?: number;
+  readonly maxRounds: number;
+  /** Hidden seeded walk-away price; never exposed in agent-visible payloads. */
+  readonly reservationPriceCents?: number;
+  readonly offers: readonly NegotiationOfferState[];
+  /** Relationship score 0..100 used as a negotiation modifier. */
+  readonly relationshipScore?: number;
+  readonly note?: string;
+}
+
+/** Negotiation sessions retained across ticks. */
+export interface NegotiationState {
+  readonly sessions?: readonly NegotiationSessionState[];
+  readonly lastNegotiationYearIndex?: number;
+  readonly lastNegotiationDay?: number;
+}
+
+/** One manager-to-worker delegation record. */
+export interface DelegationRecordState {
+  readonly id: string;
+  readonly role: string;
+  readonly instruction: string;
+  readonly assignedWorkerId?: string;
+  /** Restricted tool allowlist for the worker role. */
+  readonly allowedToolNames: readonly string[];
+  readonly status:
+    | 'queued'
+    | 'assigned'
+    | 'running'
+    | 'complete'
+    | 'failed'
+    | 'cancelled';
+  readonly issuedYearIndex: number;
+  readonly issuedDay: number;
+  readonly dueYearIndex?: number;
+  readonly dueDay?: number;
+  readonly completedYearIndex?: number;
+  readonly completedDay?: number;
+  readonly resultCode?: string;
+  readonly resultSummary?: string;
+  readonly costCents?: number;
+}
+
+/** Delegation task records for worker-role orchestration. */
+export interface DelegationState {
+  readonly records?: readonly DelegationRecordState[];
+  readonly lastDelegationYearIndex?: number;
+  readonly lastDelegationDay?: number;
+}
+
+/** One option or structured-marketing position. */
+export interface OptionsPositionState {
+  readonly id: string;
+  readonly contractId?: string;
+  readonly underlyingCropId: string;
+  readonly kind: 'call' | 'put';
+  readonly side: 'long' | 'short';
+  readonly quantity: number;
+  readonly unit: string;
+  readonly strikeCentsPerUnit: number;
+  readonly premiumCentsPerUnit: number;
+  readonly openedYearIndex: number;
+  readonly openedDay: number;
+  readonly expiresYearIndex: number;
+  readonly expiresDay: number;
+  readonly status: 'open' | 'exercised' | 'expired' | 'closed';
+  readonly marginCents?: number;
+  readonly realizedCents?: number;
+}
+
+/** Options and structured-marketing positions. */
+export interface OptionsState {
+  readonly positions?: readonly OptionsPositionState[];
+  readonly lastTradeYearIndex?: number;
+  readonly lastTradeDay?: number;
+}
+
+/** One scripted or seeded NPC competitor farm in the shared arena. */
+export interface NpcCompetitorState {
+  readonly id: string;
+  readonly name: string;
+  readonly acres: number;
+  readonly navCents?: number;
+  readonly cashCents?: number;
+  readonly cropIds?: readonly string[];
+  readonly labourCrew?: number;
+  readonly machineCount?: number;
+  readonly contractorCapacityPct?: number;
+  readonly standing?: number;
+  readonly lastActionYearIndex?: number;
+  readonly lastActionDay?: number;
+}
+
+/** One shared-elevator booking window contested by the farm and NPCs. */
+export interface SharedElevatorSlotState {
+  readonly id: string;
+  readonly elevatorId: string;
+  readonly day: number;
+  readonly capacityUnits: number;
+  readonly bookedUnits: number;
+  /** Stable owner id for the booking (`farm` or an NPC competitor id). */
+  readonly ownerId?: string;
+}
+
+/** NPC competitors sharing markets, labour, contractors and elevator capacity. */
+export interface CompetitorArenaState {
+  readonly competitors?: readonly NpcCompetitorState[];
+  readonly sharedMarketId?: string;
+  /** Bounded shared-elevator capacity bookings for the current window. */
+  readonly elevatorSlots?: readonly SharedElevatorSlotState[];
+  readonly lastUpdateYearIndex?: number;
+  readonly lastUpdateDay?: number;
+}
+
+/** One lifecycle-chain duty audit row retained for reporting. */
+export interface ChainAuditRecordState {
+  readonly id: string;
+  readonly chainId: string;
+  readonly dutyId: string;
+  readonly status: 'complete' | 'missing' | 'waived';
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly evidenceTool?: string;
+  readonly note?: string;
+}
+
+/** Bounded lifecycle-chain audit records, separate from event notices. */
+export interface ChainAuditState {
+  readonly records?: readonly ChainAuditRecordState[];
+  readonly lastAuditYearIndex?: number;
+  readonly lastAuditDay?: number;
+}
+
+/** One non-scoring human-baseline participation record. */
+export interface HumanBaselineRecordState {
+  readonly id: string;
+  readonly cohortId: string;
+  readonly participantId: string;
+  readonly experience: 'novice' | 'intermediate' | 'experienced' | 'expert';
+  readonly scenarioId?: string;
+  readonly startedYearIndex: number;
+  readonly startedDay: number;
+  readonly completedYearIndex?: number;
+  readonly completedDay?: number;
+  readonly outcome?: 'completed' | 'bankrupt' | 'abandoned';
+  readonly finalNavCents?: number;
+  readonly score?: number;
+  readonly note?: string;
+}
+
+/** Human-baseline cohort records reported separately from model rows. */
+export interface HumanBaselineState {
+  readonly records?: readonly HumanBaselineRecordState[];
+  readonly lastUpdateYearIndex?: number;
+  readonly lastUpdateDay?: number;
+}
+
+/** One multi-year climate regime interval. */
+export interface ClimateRegimeState {
+  readonly id: string;
+  readonly regimeId: string;
+  readonly kind: 'neutral' | 'drought' | 'wet' | 'heat' | 'cool' | 'variable';
+  readonly startedYearIndex: number;
+  readonly startedDay: number;
+  readonly endsYearIndex: number;
+  readonly endsDay: number;
+  /** Regime intensity 0..1. */
+  readonly severity: number;
+  readonly precipitationMultiplier?: number;
+  readonly temperatureDeltaC?: number;
+  readonly growingSeasonShiftDays?: number;
+}
+
+/** Active and historical climate regimes. */
+export interface ClimateState {
+  readonly regime?: ClimateRegimeState;
+  readonly history?: readonly ClimateRegimeState[];
+  readonly lastUpdateYearIndex?: number;
+  readonly lastUpdateDay?: number;
+}
+
+/** One individual or reference animal in the herd genetics ledger. */
+export interface GeneticsRecordState {
+  readonly id: string;
+  readonly herdId: string;
+  readonly speciesId: string;
+  readonly animalTag?: string;
+  readonly role: 'sire' | 'dam' | 'offspring' | 'replacement' | 'reference';
+  readonly sireId?: string;
+  readonly damId?: string;
+  readonly bornYearIndex?: number;
+  readonly bornDay?: number;
+  /** Expected progeny differences keyed by trait id. */
+  readonly epds?: Readonly<Record<string, number>>;
+  /** Inbreeding coefficient 0..1. */
+  readonly inbreedingCoefficient?: number;
+  readonly status: 'active' | 'sold' | 'dead' | 'culled' | 'reference';
+}
+
+/** Genetics and herd-structure records. */
+export interface GeneticsState {
+  readonly records?: readonly GeneticsRecordState[];
+  readonly lastSelectionYearIndex?: number;
+  readonly lastSelectionDay?: number;
+}
+
+/** One ecosystem-market enrollment and verification record. */
+export interface EcosystemMarketRecordState {
+  readonly id: string;
+  readonly programId: string;
+  readonly fieldId?: string;
+  readonly practice: string;
+  readonly status:
+    | 'pending'
+    | 'enrolled'
+    | 'verified'
+    | 'rejected'
+    | 'expired'
+    | 'cancelled';
+  readonly acres: number;
+  readonly startedYearIndex: number;
+  readonly startedDay: number;
+  readonly endsYearIndex?: number;
+  readonly endsDay?: number;
+  readonly creditsIssued?: number;
+  readonly creditUnit?: string;
+  readonly registryFeeCents?: number;
+  readonly measurementUncertaintyPct?: number;
+  readonly permanenceYears?: number;
+  readonly lastVerificationYearIndex?: number;
+  readonly lastVerificationDay?: number;
+  readonly note?: string;
+}
+
+/** Ecosystem-market (carbon, water-quality, biodiversity) records. */
+export interface EcosystemMarketState {
+  readonly records?: readonly EcosystemMarketRecordState[];
+  readonly lastUpdateYearIndex?: number;
+  readonly lastUpdateDay?: number;
+}
+
+/** One supply-chain or infrastructure shock record. */
+export interface SupplyShockRecordState {
+  readonly id: string;
+  readonly shockId: string;
+  readonly category:
+    | 'fuel'
+    | 'fertilizer'
+    | 'parts'
+    | 'grid'
+    | 'bridge'
+    | 'well'
+    | 'broadband'
+    | 'labour'
+    | 'transport'
+    | 'other';
+  readonly status: 'active' | 'expired' | 'cancelled';
+  readonly startedYearIndex: number;
+  readonly startedDay: number;
+  readonly expiresYearIndex: number;
+  readonly expiresDay: number;
+  /** Shock intensity 0..1. */
+  readonly severity: number;
+  readonly priceMultiplier?: number;
+  /** Rationing cap 0..100 (percent of normal availability). */
+  readonly rationingPct?: number;
+  readonly affectedProductIds?: readonly string[];
+  readonly substitutes?: readonly string[];
+}
+
+/** Supply-chain and infrastructure shock records. */
+export interface SupplyShockState {
+  readonly records?: readonly SupplyShockRecordState[];
+  readonly lastUpdateYearIndex?: number;
+  readonly lastUpdateDay?: number;
+}
+
 export interface FarmState {
   schemaVersion: 1;
   configId: string;
@@ -837,6 +1276,28 @@ export interface FarmState {
   water?: WaterState;
   /** Catalog land auctions and rent renegotiations. */
   landAuctions?: LandAuctionState;
+  /** Difficulty/observability labels and bounded observation knobs. */
+  runConfig?: RunConfigState;
+  /** Multi-round negotiation sessions. */
+  negotiation?: NegotiationState;
+  /** Manager-to-worker delegation records. */
+  delegation?: DelegationState;
+  /** Option and structured-marketing positions. */
+  options?: OptionsState;
+  /** Scripted/seeded NPC competitors in the shared arena. */
+  competitors?: CompetitorArenaState;
+  /** Non-scoring human-baseline cohort records. */
+  humanBaseline?: HumanBaselineState;
+  /** Active and historical multi-year climate regimes. */
+  climate?: ClimateState;
+  /** Genetics and herd-structure records. */
+  genetics?: GeneticsState;
+  /** Carbon, water-quality and ecosystem-market records. */
+  ecosystemMarkets?: EcosystemMarketState;
+  /** Supply-chain and infrastructure shock records. */
+  supplyShocks?: SupplyShockState;
+  /** Lifecycle-chain duty audit records used by chain reporting. */
+  chainAudit?: ChainAuditState;
 }
 
 /** Kinds of second parties that live around the farm. */

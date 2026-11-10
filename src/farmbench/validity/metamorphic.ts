@@ -244,3 +244,58 @@ export function runMetamorphicSuite(): {
   });
   return { results, pass: results.every((result) => result.pass) };
 }
+
+/** Required relation families from 12 §6a / 18 M9-07. */
+export const REQUIRED_METAMORPHIC_IDS = [
+  'gdd-warming',
+  'planting-optimum',
+  'feed-milk-monotone',
+  'feed-gain-monotone',
+  'roundtrip-nonpositive',
+  'drained-relief',
+  'frost-monotone',
+  'lodging-monotone',
+  'vpd-ordering',
+  'retention-ordering',
+  'shatter-delay',
+  'overstock-monotone',
+] as const;
+
+export interface MetamorphicCoverage {
+  readonly enumerated: number;
+  readonly missing: readonly string[];
+  readonly duplicates: readonly string[];
+  readonly covered: boolean;
+}
+
+/** Enumerated-coverage gate: every required relation is present exactly once. */
+export function metamorphicCoverage(
+  relations: readonly MetamorphicRelation[] = METAMORPHIC_RELATIONS,
+): MetamorphicCoverage {
+  const ids = relations.map((relation) => relation.id);
+  const counts = new Map<string, number>();
+  for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1);
+  const missing = REQUIRED_METAMORPHIC_IDS.filter((id) => !counts.has(id));
+  const duplicates = [...counts.entries()]
+    .filter(([, count]) => count > 1)
+    .map(([id]) => id);
+  return {
+    enumerated: relations.length,
+    missing,
+    duplicates,
+    covered:
+      relations.length > 0 && missing.length === 0 && duplicates.length === 0,
+  };
+}
+
+/** Throws when a metamorphic relation family is missing or duplicated. */
+export function assertMetamorphicCoverage(
+  relations: readonly MetamorphicRelation[] = METAMORPHIC_RELATIONS,
+): void {
+  const coverage = metamorphicCoverage(relations);
+  if (!coverage.covered) {
+    throw new Error(
+      `metamorphic coverage incomplete: missing=${coverage.missing.join(',') || 'none'}; duplicates=${coverage.duplicates.join(',') || 'none'}`,
+    );
+  }
+}

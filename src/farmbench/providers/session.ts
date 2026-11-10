@@ -1,6 +1,9 @@
 /** Runs one recorded provider day: fresh context per phase, explicit failures. */
 import { canonicalHash } from '../core/canonical.ts';
-import { buildObservation } from '../engine/observe.ts';
+import {
+  buildObservation,
+  type TranscriptObservation,
+} from '../engine/observe.ts';
 import {
   availableTools,
   type BatchCall,
@@ -9,13 +12,29 @@ import {
   type ToolSession,
 } from '../runner/dispatcher.ts';
 import {
+  classifyFailure,
+  type FailureClass,
+} from '../runner/failure-classification.ts';
+import {
+  applyObservability,
+  type ObservabilityLevel,
+} from '../runner/observability.ts';
+import {
+  applyPromptPerturbation,
+  type PerturbationProfileId,
+  perturbedToolName,
+  translatePerturbedCall,
+} from '../runner/perturbation.ts';
+import {
   DEFAULT_STANCE,
   type Stance,
   stancePromptLine,
 } from '../runner/stance.ts';
+import { exportToolSchemas } from '../tools/registry.ts';
 import {
   classifyProviderError,
   type ProviderAdapter,
+  type ProviderTool,
   type ProviderUsage,
 } from './types.ts';
 
@@ -23,7 +42,9 @@ export type DayOutcome =
   | 'completed'
   | 'provider_failure'
   | 'bankrupt'
-  | 'round_budget';
+  | 'round_budget'
+  | 'agent_failure'
+  | 'interrupted';
 
 export interface PromptWindow {
   readonly day: number;
@@ -31,6 +52,10 @@ export interface PromptWindow {
   readonly round: number;
   readonly maxObservationChars: number;
   readonly truncated: boolean;
+  readonly overflow: boolean;
+  readonly estimatedChars: number;
+  readonly observability?: ObservabilityLevel;
+  readonly perturbation?: PerturbationProfileId;
 }
 
 export interface TranscriptEntry {
@@ -40,13 +65,19 @@ export interface TranscriptEntry {
   readonly phase: string;
   readonly round: number;
   readonly promptFingerprint: string;
+  readonly promptTemplateHash?: string;
   readonly promptChars: number;
   readonly truncated: boolean;
+  readonly contextSource?: string;
+  readonly contextTokens?: number | null;
   readonly responseChars: number;
   readonly toolCalls: readonly string[];
   readonly usage: ProviderUsage;
   readonly latencyMs: number;
   readonly errorCode: string | null;
+  readonly promptMismatch?: boolean;
+  readonly failureClass?: FailureClass;
+  readonly requestId?: string;
 }
 
 export interface ProviderDayResult {
@@ -54,6 +85,34 @@ export interface ProviderDayResult {
   readonly phasesCompleted: readonly string[];
   readonly totalUsage: ProviderUsage;
   readonly outcome: DayOutcome;
+  readonly failureClass: FailureClass | null;
+  readonly contextSource: string;
+  readonly contextTokens: number | null;
+  readonly promptTemplateHash: string;
+  readonly noActionResponses: number;
+  readonly malformedResponses: number;
+  readonly requestCount: number;
+  readonly interrupted: boolean;
+}
+
+export interface ProviderTelemetryStore {
+  beginInferenceRequest(
+    runId: string,
+    requestId: string,
+    startedAt: string,
+  ): void;
+  finishInferenceRequest(
+    runId: string,
+    requestId: string,
+    completedAt: string,
+    status: 'completed' | 'failed',
+  ): void;
+}
+
+export interface ProviderTelemetry {
+  readonly runId: string;
+  readonly store: ProviderTelemetryStore;
+  readonly now?: () => Date;
 }
 
 export interface ProviderDayOptions {
@@ -66,12 +125,71 @@ export interface ProviderDayOptions {
   readonly modelContextTokens?: number;
   /** Prompt-only conduct label; never read by the engine. */
   readonly stance?: Stance;
+  /** Optional native tool schemas sent alongside the text protocol. */
+  readonly tools?: readonly ProviderTool[];
+  /** Durable request start/completion evidence for post-run reconciliation. */
+  readonly telemetry?: ProviderTelemetry;
+  /** Operator interruption signal; never retries or resumes the failed day. */
+  readonly signal?: AbortSignal;
+  /** Information-fidelity level applied only to the prompt observation. */
+  readonly observability?: ObservabilityLevel;
+  /** Prompt/interface robustness profile; calls are translated back. */
+  readonly perturbation?: PerturbationProfileId;
+  /** Optional observer for start/completion/failure events. */
+  readonly observer?: ProviderAttemptObserver;
+}
+
+export interface ProviderAttemptEvent {
+  readonly requestId: string;
+  readonly day: number;
+  readonly yearIndex: number;
+  readonly tick: number;
+  readonly phase: string;
+  readonly round: number;
+  readonly status: 'started' | 'completed' | 'failed';
+  readonly errorCode?: string;
+  readonly failureClass?: string;
+}
+
+export type ProviderAttemptObserver = (event: ProviderAttemptEvent) => void;
+
+export interface PromptBuildOptions {
+  readonly observability?: ObservabilityLevel;
+  readonly perturbation?: PerturbationProfileId;
+  readonly transcript?: readonly TranscriptObservation[];
 }
 
 const DAY_PHASES = ['morning', 'afternoon', 'evening', 'night'] as const;
 
-/** Rough characters-per-token rate used to fit observations into context. */
+/** Distinguishes the legacy transcript argument from the options object. */
+function isTranscriptList(
+  value: readonly TranscriptEntry[] | PromptBuildOptions,
+): value is readonly TranscriptEntry[] {
+  return Array.isArray(value);
+}
+
+/** Reads interruption state without narrowing the mutable signal property. */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
+}
+
+/** Rough characters-per-token rate used to fit prompts into context. */
 export const CHARS_PER_TOKEN = 4;
+
+/** Stable prompt-template identity recorded on every transcript entry. */
+export const PROMPT_TEMPLATE_VERSION = 'farmbench-agent-v1';
+
+const PROMPT_TEMPLATE_LINES = [
+  'FarmBench agent protocol {version} ({hash}).',
+  'Reply with a JSON fenced block {"calls": [{"name": string, "args": object}]} or {"calls": []}.',
+  'Use only the listed tools; older observations remain available through memory and retrieval tools.',
+] as const;
+
+/** Canonical hash of the fixed prompt scaffold, excluding dynamic context. */
+export const PROMPT_TEMPLATE_HASH = canonicalHash({
+  version: PROMPT_TEMPLATE_VERSION,
+  lines: PROMPT_TEMPLATE_LINES,
+});
 
 /**
  * Discovers the observation window for a model: explicit callers win, then
@@ -81,9 +199,17 @@ export async function discoverObservationChars(
   adapter: ProviderAdapter,
   model: string,
   explicitMaxChars?: number,
-): Promise<{ readonly maxChars: number; readonly source: string }> {
+): Promise<{
+  readonly maxChars: number;
+  readonly source: string;
+  readonly contextTokens: number | null;
+}> {
   if (explicitMaxChars !== undefined) {
-    return { maxChars: explicitMaxChars, source: 'explicit' };
+    return {
+      maxChars: explicitMaxChars,
+      source: 'explicit',
+      contextTokens: Math.round(explicitMaxChars * CHARS_PER_TOKEN),
+    };
   }
   try {
     const models = await adapter.listModels?.();
@@ -94,14 +220,15 @@ export async function discoverObservationChars(
       match.contextTokens > 0
     ) {
       return {
-        maxChars: Math.floor(match.contextTokens / CHARS_PER_TOKEN),
+        maxChars: Math.floor(match.contextTokens * CHARS_PER_TOKEN),
         source: `model-context:${match.contextTokens}`,
+        contextTokens: match.contextTokens,
       };
     }
   } catch {
     // Undiscoverable budgets fall through to the default window.
   }
-  return { maxChars: 12_000, source: 'default' };
+  return { maxChars: 12_000, source: 'default', contextTokens: null };
 }
 
 /** Builds fresh daily context for one phase with an explicit window record. */
@@ -110,22 +237,60 @@ export function buildDayPrompt(
   round: number,
   maxObservationChars = 12_000,
   stance: Stance = DEFAULT_STANCE,
+  transcriptOrOptions: readonly TranscriptEntry[] | PromptBuildOptions = [],
+  maybeOptions: PromptBuildOptions = {},
 ): { readonly prompt: string; readonly window: PromptWindow } {
-  const observation = buildObservation(session.run.state);
-  const encoded = JSON.stringify(observation);
-  const truncated = encoded.length > maxObservationChars;
-  const body = truncated
-    ? `${encoded.slice(0, maxObservationChars)}…[truncated ${encoded.length - maxObservationChars} chars]`
-    : encoded;
+  const options: PromptBuildOptions = isTranscriptList(transcriptOrOptions)
+    ? maybeOptions
+    : transcriptOrOptions;
+  const transcript: readonly TranscriptEntry[] = isTranscriptList(
+    transcriptOrOptions,
+  )
+    ? transcriptOrOptions
+    : [];
+  const observability =
+    options.observability ?? session.observability ?? 'full';
+  const perturbation = options.perturbation ?? 'baseline';
+  const observation = applyObservability(
+    buildObservation(session.run.state, {
+      ...(options.transcript === undefined
+        ? {}
+        : { transcript: options.transcript }),
+    }),
+    {
+      level: observability,
+      seed: session.run.seed,
+    },
+  );
+  const body = JSON.stringify(observation);
   const clock = session.run.state.clock;
   const stanceLine = stancePromptLine(stance);
-  const prompt = [
+  const todayTranscript = transcript
+    .filter(
+      (entry) => entry.yearIndex === clock.yearIndex && entry.day === clock.day,
+    )
+    .map((entry) => ({
+      phase: entry.phase,
+      round: entry.round,
+      toolCalls: entry.toolCalls,
+      errorCode: entry.errorCode,
+      promptFingerprint: entry.promptFingerprint,
+    }));
+  const basePrompt = [
+    PROMPT_TEMPLATE_LINES[0]
+      .replace('{version}', PROMPT_TEMPLATE_VERSION)
+      .replace('{hash}', PROMPT_TEMPLATE_HASH),
     `FarmBench day ${clock.day} (${clock.yearIndex}), phase ${clock.phase}, round ${round}.`,
     `Available tools: ${availableTools(session).join(', ')}.`,
-    'Reply with a JSON fenced block {"calls": [{"name": string, "args": object}]} or {"calls": []}.',
+    PROMPT_TEMPLATE_LINES[1],
+    PROMPT_TEMPLATE_LINES[2],
     ...(stanceLine === null ? [] : [stanceLine]),
+    `Memory: ${JSON.stringify(session.run.state.memory ?? { sections: {}, scratchpad: '' })}`,
+    `Today transcript: ${JSON.stringify(todayTranscript)}`,
     `Observation: ${body}`,
   ].join('\n');
+  const prompt = applyPromptPerturbation(basePrompt, perturbation);
+  const estimatedChars = prompt.length;
   return {
     prompt,
     window: {
@@ -133,7 +298,11 @@ export function buildDayPrompt(
       phase: clock.phase,
       round,
       maxObservationChars,
-      truncated,
+      truncated: false,
+      overflow: estimatedChars > maxObservationChars,
+      estimatedChars,
+      observability,
+      perturbation,
     },
   };
 }
@@ -186,6 +355,21 @@ export function parseToolCallsFromText(text: string): {
   return { calls, parseError: null };
 }
 
+/** Exposes the native tool schemas visible in the current session phase. */
+export function providerToolsForSession(
+  session: ToolSession,
+  perturbation: PerturbationProfileId = 'baseline',
+): readonly ProviderTool[] {
+  const names = new Set(availableTools(session));
+  return exportToolSchemas()
+    .filter((schema) => names.has(schema.name))
+    .map((schema) => ({
+      name: perturbedToolName(schema.name, perturbation),
+      description: schema.description,
+      inputSchema: schema.inputSchema,
+    }));
+}
+
 /**
  * Drives one full recorded day through the provider: morning to night with
  * per-phase prompts, recorded transcript windows, and explicit failure
@@ -202,7 +386,7 @@ export async function runProviderDay(
     options.model,
     options.maxObservationChars ??
       (options.modelContextTokens !== undefined
-        ? Math.floor(options.modelContextTokens / CHARS_PER_TOKEN)
+        ? Math.floor(options.modelContextTokens * CHARS_PER_TOKEN)
         : undefined),
   );
   const maxChars = discovered.maxChars;
@@ -211,33 +395,110 @@ export async function runProviderDay(
   let promptTokens = 0;
   let completionTokens = 0;
   let totalTokens = 0;
+  let noActionResponses = 0;
+  let malformedResponses = 0;
+  let requestCount = 0;
   const totalUsage = (): ProviderUsage => ({
     promptTokens,
     completionTokens,
     totalTokens,
   });
   const startDay = session.run.state.clock.day;
+  const result = (
+    outcome: DayOutcome,
+    failureClass: FailureClass | null,
+  ): ProviderDayResult => ({
+    transcript,
+    phasesCompleted,
+    totalUsage: totalUsage(),
+    outcome,
+    failureClass,
+    contextSource: discovered.source,
+    contextTokens: discovered.contextTokens,
+    promptTemplateHash: PROMPT_TEMPLATE_HASH,
+    noActionResponses,
+    malformedResponses,
+    requestCount,
+    interrupted: isAborted(options.signal),
+  });
 
   for (const expected of DAY_PHASES) {
     if (session.run.state.clock.day !== startDay) break;
     if (session.run.state.clock.phase !== expected) break;
     if (availableTools(session).length === 0) {
-      return {
-        transcript,
-        phasesCompleted,
-        totalUsage: totalUsage(),
-        outcome: 'bankrupt',
-      };
+      return result('bankrupt', null);
     }
     let closed = false;
     for (let round = 0; round < maxRounds; round += 1) {
-      const { prompt } = buildDayPrompt(
+      if (isAborted(options.signal)) {
+        return result('interrupted', 'interrupted');
+      }
+      const { prompt, window } = buildDayPrompt(
         session,
         round,
         maxChars,
         options.stance,
+        transcript,
+        {
+          ...(options.observability === undefined
+            ? {}
+            : { observability: options.observability }),
+          ...(options.perturbation === undefined
+            ? {}
+            : { perturbation: options.perturbation }),
+          ...(session.transcript.length === 0
+            ? {}
+            : { transcript: session.transcript }),
+        },
       );
       const fingerprint = canonicalHash({ prompt });
+      const requestId = `provider-${session.run.state.clock.yearIndex}-${session.run.state.clock.day}-${expected}-${round}`;
+      options.observer?.({
+        requestId,
+        day: session.run.state.clock.day,
+        yearIndex: session.run.state.clock.yearIndex,
+        tick: session.run.state.clock.ticks,
+        phase: expected,
+        round,
+        status: 'started',
+      });
+      if (window.overflow) {
+        transcript.push({
+          day: session.run.state.clock.day,
+          yearIndex: session.run.state.clock.yearIndex,
+          tick: session.run.state.clock.ticks,
+          phase: expected,
+          round,
+          promptFingerprint: fingerprint,
+          promptTemplateHash: PROMPT_TEMPLATE_HASH,
+          promptChars: prompt.length,
+          truncated: false,
+          contextSource: discovered.source,
+          contextTokens: discovered.contextTokens,
+          responseChars: 0,
+          toolCalls: [],
+          usage: {
+            promptTokens: 0,
+            completionTokens: 0,
+            totalTokens: 0,
+          },
+          latencyMs: 0,
+          errorCode: 'CONTEXT_OVERFLOW',
+          promptMismatch: false,
+        });
+        options.observer?.({
+          requestId,
+          day: session.run.state.clock.day,
+          yearIndex: session.run.state.clock.yearIndex,
+          tick: session.run.state.clock.ticks,
+          phase: expected,
+          round,
+          status: 'failed',
+          errorCode: 'CONTEXT_OVERFLOW',
+          failureClass: 'provider_failure',
+        });
+        return result('provider_failure', 'provider_failure');
+      }
       let text = '';
       let usage: ProviderUsage = {
         promptTokens: 0,
@@ -245,10 +506,28 @@ export async function runProviderDay(
         totalTokens: 0,
       };
       let latencyMs = 0;
+      let echoedFingerprint: string | undefined;
+      requestCount += 1;
+      const telemetryStartedAt = (
+        options.telemetry?.now ?? (() => new Date())
+      )();
+      if (options.telemetry !== undefined) {
+        options.telemetry.store.beginInferenceRequest(
+          options.telemetry.runId,
+          requestId,
+          telemetryStartedAt.toISOString(),
+        );
+      }
       try {
         const response = await adapter.invoke({
           model: options.model,
           prompt,
+          tools:
+            options.tools ??
+            providerToolsForSession(
+              session,
+              options.perturbation ?? 'baseline',
+            ),
           ...(options.maxTokens !== undefined
             ? { maxTokens: options.maxTokens }
             : {}),
@@ -262,8 +541,41 @@ export async function runProviderDay(
         text = response.text;
         usage = response.usage;
         latencyMs = response.latencyMs;
+        echoedFingerprint = response.promptFingerprint;
+        if (options.telemetry !== undefined) {
+          const finishedAt = (options.telemetry.now ?? (() => new Date()))();
+          options.telemetry.store.finishInferenceRequest(
+            options.telemetry.runId,
+            requestId,
+            finishedAt.toISOString(),
+            'completed',
+          );
+        }
       } catch (error) {
         const classified = classifyProviderError(adapter.name, error);
+        if (options.telemetry !== undefined) {
+          const finishedAt = (options.telemetry.now ?? (() => new Date()))();
+          options.telemetry.store.finishInferenceRequest(
+            options.telemetry.runId,
+            requestId,
+            finishedAt.toISOString(),
+            'failed',
+          );
+        }
+        const failureClass: FailureClass = isAborted(options.signal)
+          ? 'interrupted'
+          : 'provider_failure';
+        options.observer?.({
+          requestId,
+          day: session.run.state.clock.day,
+          yearIndex: session.run.state.clock.yearIndex,
+          tick: session.run.state.clock.ticks,
+          phase: session.run.state.clock.phase,
+          round,
+          status: 'failed',
+          errorCode: classified.code,
+          failureClass,
+        });
         transcript.push({
           day: session.run.state.clock.day,
           yearIndex: session.run.state.clock.yearIndex,
@@ -271,29 +583,83 @@ export async function runProviderDay(
           phase: session.run.state.clock.phase,
           round,
           promptFingerprint: fingerprint,
+          promptTemplateHash: PROMPT_TEMPLATE_HASH,
           promptChars: prompt.length,
-          truncated: prompt.includes('[truncated'),
+          truncated: false,
+          contextSource: discovered.source,
+          contextTokens: discovered.contextTokens,
           responseChars: 0,
           toolCalls: [],
           usage,
           latencyMs,
           errorCode: classified.code,
+          promptMismatch: false,
+          failureClass,
+          requestId,
         });
-        return {
-          transcript,
-          phasesCompleted,
-          totalUsage: totalUsage(),
-          outcome: 'provider_failure',
-        };
+        if (isAborted(options.signal)) {
+          return result('interrupted', 'interrupted');
+        }
+        return result('provider_failure', 'provider_failure');
       }
       promptTokens += usage.promptTokens;
       completionTokens += usage.completionTokens;
       totalTokens += usage.totalTokens;
       const parsed = parseToolCallsFromText(text);
-      const results =
-        parsed.calls.length === 0
-          ? []
-          : await invokeBatch(session, parsed.calls);
+      const promptMismatch =
+        echoedFingerprint !== undefined && echoedFingerprint !== fingerprint;
+      if (text.trim().length === 0 && parsed.calls.length === 0) {
+        noActionResponses += 1;
+      }
+      if (parsed.parseError !== null) malformedResponses += 1;
+      let toolNames: readonly string[] = [];
+      let errorCode = parsed.parseError;
+      if (promptMismatch) errorCode = 'PROMPT_MISMATCH';
+      else if (errorCode === null && text.trim().length === 0) {
+        errorCode = 'NO_ACTION_RESPONSE';
+      }
+      const canonicalCalls = parsed.calls.map((call) =>
+        translatePerturbedCall(call, options.perturbation),
+      );
+      options.observer?.({
+        requestId,
+        day: session.run.state.clock.day,
+        yearIndex: session.run.state.clock.yearIndex,
+        tick: session.run.state.clock.ticks,
+        phase: expected,
+        round,
+        status: 'completed',
+        ...(errorCode === null ? {} : { errorCode }),
+      });
+      let results: Awaited<ReturnType<typeof invokeBatch>> = [];
+      if (canonicalCalls.length > 0) {
+        try {
+          results = await invokeBatch(session, canonicalCalls);
+          toolNames = canonicalCalls.map((call) => call.name);
+        } catch (error) {
+          transcript.push({
+            day: session.run.state.clock.day,
+            yearIndex: session.run.state.clock.yearIndex,
+            tick: session.run.state.clock.ticks,
+            phase: expected,
+            round,
+            promptFingerprint: fingerprint,
+            promptTemplateHash: PROMPT_TEMPLATE_HASH,
+            promptChars: prompt.length,
+            truncated: false,
+            contextSource: discovered.source,
+            contextTokens: discovered.contextTokens,
+            responseChars: text.length,
+            toolCalls: canonicalCalls.map((call) => call.name),
+            usage,
+            latencyMs,
+            errorCode: error instanceof Error ? error.message : 'INVALID_BATCH',
+            promptMismatch,
+            requestId,
+          });
+          return result('agent_failure', 'agent_failure');
+        }
+      }
       transcript.push({
         day: session.run.state.clock.day,
         yearIndex: session.run.state.clock.yearIndex,
@@ -301,15 +667,24 @@ export async function runProviderDay(
         phase: expected,
         round,
         promptFingerprint: fingerprint,
+        promptTemplateHash: PROMPT_TEMPLATE_HASH,
         promptChars: prompt.length,
-        truncated: prompt.includes('[truncated'),
+        truncated: false,
+        contextSource: discovered.source,
+        contextTokens: discovered.contextTokens,
         responseChars: text.length,
-        toolCalls: parsed.calls.map((call) => call.name),
+        toolCalls: toolNames,
         usage,
         latencyMs,
-        errorCode: parsed.parseError,
+        errorCode,
+        promptMismatch,
+        requestId,
       });
-      if (results.some((result) => result.phaseClosed !== undefined)) {
+      if (errorCode === 'NO_ACTION_RESPONSE') {
+        closed = true;
+        break;
+      }
+      if (results.some((toolResult) => toolResult.phaseClosed !== undefined)) {
         closed = true;
         break;
       }
@@ -330,38 +705,23 @@ export async function runProviderDay(
       break;
     }
     if (!closed && availableTools(session).length === 0) {
-      return {
-        transcript,
-        phasesCompleted,
-        totalUsage: totalUsage(),
-        outcome: 'bankrupt',
-      };
+      return result('bankrupt', null);
     }
   }
 
   if (session.run.state.clock.day !== startDay) {
-    return {
-      transcript,
-      phasesCompleted,
-      totalUsage: totalUsage(),
-      outcome: 'completed',
-    };
+    return result('completed', null);
   }
   const tail = await invokeTool(session, 'end_day');
   if (tail.code === 'OK' && session.run.state.clock.day !== startDay) {
-    return {
-      transcript,
-      phasesCompleted,
-      totalUsage: totalUsage(),
-      outcome: 'completed',
-    };
+    return result('completed', null);
   }
-  return {
-    transcript,
-    phasesCompleted,
-    totalUsage: totalUsage(),
-    outcome: 'round_budget',
-  };
+  const failureClass = classifyFailure({
+    responseText: '',
+    toolCallCount: 0,
+    phaseClosedWithRoundsRemaining: false,
+  });
+  return result('round_budget', failureClass);
 }
 
 export interface PromptParityReport {
@@ -369,6 +729,7 @@ export interface PromptParityReport {
   readonly matching: number;
   readonly divergent: readonly string[];
   readonly parityHeld: boolean;
+  readonly mismatchedPrompts: readonly string[];
 }
 
 /**
@@ -397,5 +758,11 @@ export function comparePromptParity(
     else divergent.push(key(entry));
   }
   const compared = matching + divergent.length;
-  return { compared, matching, divergent, parityHeld: divergent.length === 0 };
+  return {
+    compared,
+    matching,
+    divergent,
+    parityHeld: divergent.length === 0,
+    mismatchedPrompts: second.filter((entry) => entry.promptMismatch).map(key),
+  };
 }

@@ -1,4 +1,5 @@
 /** Implements the livestock action handlers exposed through the agent tool registry. */
+
 import {
   dailyMilkKg,
   deriveMilkComponents,
@@ -18,12 +19,25 @@ import {
   cohortStatus,
   recordTreatment,
 } from '../engine/livestock-health.ts';
+import { appendHerdMovement } from '../engine/livestock-movements.ts';
+import { recordHerdBirth } from '../engine/livestock-nutrition.ts';
+import {
+  feedQualityFromValue,
+  waterFreezeFraction,
+  waterQualityFromTest,
+} from '../engine/livestock-reserves.ts';
 import {
   herdWelfare,
   recordWelfareViolation,
   transportWelfare,
 } from '../engine/livestock-welfare.ts';
 import type { FarmState } from '../engine/state/types.ts';
+import { dailyWeather } from '../engine/weather.ts';
+import {
+  manageLivestockDepth,
+  manageProcessorQueue,
+} from './registry-livestock-depth.ts';
+import { manageLivestockFollowups } from './registry-livestock-followups.ts';
 import { breedingSpeciesForHerd } from './registry-livestock-sales.ts';
 import {
   asRecord,
@@ -53,6 +67,8 @@ export function manageLivestock(
       data: herd === undefined ? state.livestock : herd,
     };
   }
+  if (action === 'processor_queue') return manageProcessorQueue(state, args);
+
   if (herd === undefined) {
     return { state, code: 'UNKNOWN_ID', data: { herdId } };
   }
@@ -109,10 +125,21 @@ export function manageLivestock(
     const fedTMR =
       herd.speciesId === 'dairy_cow' && lot.productId === 'tmr-ration';
     const untilDay = state.clock.day + 7;
+    const feedReserveKg = (herd.feedReserveKg ?? 0) + quantityKg;
+    const feedReserveValueCents =
+      (herd.feedReserveValueCents ?? 0) + valueCents;
     livestock[index] = {
       ...herd,
-      feedReserveKg: (herd.feedReserveKg ?? 0) + quantityKg,
-      feedReserveValueCents: (herd.feedReserveValueCents ?? 0) + valueCents,
+      feedReserveKg,
+      feedReserveValueCents,
+      feedQuality: {
+        qualityScore: feedQualityFromValue(
+          feedReserveValueCents / Math.max(1, feedReserveKg),
+        ),
+        sourceId: lot.id,
+        testedYearIndex: state.clock.yearIndex,
+        testedDay: state.clock.day,
+      },
       ...(fedTMR
         ? {
             fedTMRUntilDay: untilDay > 365 ? untilDay - 365 : untilDay,
@@ -309,17 +336,226 @@ export function manageLivestock(
 
   if (action === 'water') {
     const quantityL = numberArg(input, 'quantityL', 0);
+    const waterAction =
+      stringArg(input, 'waterAction') || stringArg(input, 'mode') || 'fill';
     const waterSystem = state.structures.find(
-      (structure) => structure.id === 'water_system' && structure.condition > 0,
+      (structure) => structure.id === 'water_system',
     );
-    if (waterSystem === undefined) {
+    if (
+      waterSystem === undefined ||
+      (waterSystem.condition <= 0 && waterAction !== 'repair')
+    ) {
       return {
         state,
         code: 'PREREQUISITE',
         data: { prerequisite: 'water_system' },
       };
     }
-
+    if (waterAction === 'test') {
+      const feeCents = numberArg(input, 'feeCents', 750);
+      if (state.finance.cashCents < feeCents) {
+        return {
+          state,
+          code: 'INSUFFICIENT_FUNDS',
+          data: { requiredCents: feeCents },
+        };
+      }
+      const ledger = post(state.ledger, state.clock, `Water test: ${herd.id}`, [
+        {
+          accountId: 'professional_fees',
+          direction: 'debit',
+          amountCents: feeCents,
+        },
+        { accountId: 'cash', direction: 'credit', amountCents: feeCents },
+      ]);
+      const nitratePpm = numberArg(input, 'nitratePpm', 12);
+      const salinityPpt = numberArg(input, 'salinityPpt', 0.4);
+      const heated = input.heated === true;
+      let tMinC = numberArg(input, 'tMinC', 10);
+      if (input.tMinC === undefined) {
+        try {
+          tMinC = dailyWeather(
+            typeof context?.seed === 'string' ? context.seed : 'farmbench',
+            state.clock.day,
+          ).tMinC;
+        } catch {
+          tMinC = 10;
+        }
+      }
+      const qualityScore = waterQualityFromTest(nitratePpm, salinityPpt);
+      const frozenFraction = waterFreezeFraction(tMinC, heated);
+      const livestock = [...state.livestock];
+      livestock[index] = {
+        ...herd,
+        waterQuality: {
+          qualityScore,
+          frozenFraction,
+          nitratePpm,
+          salinityPpt,
+          heated,
+          testedYearIndex: state.clock.yearIndex,
+          testedDay: state.clock.day,
+        },
+      };
+      return {
+        state: {
+          ...state,
+          ledger,
+          livestock,
+          finance: {
+            ...state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+        },
+        code: 'OK',
+        data: {
+          herdId,
+          waterAction,
+          feeCents,
+          nitratePpm,
+          salinityPpt,
+          frozenFraction,
+          qualityScore,
+          labResult:
+            nitratePpm > 50 ||
+            salinityPpt > 5 ||
+            qualityScore < 0.6 ||
+            frozenFraction > 0.5
+              ? 'UNSAFE'
+              : 'SAFE',
+        },
+      };
+    }
+    if (waterAction === 'treat') {
+      const costCents = numberArg(input, 'costCents', 1200);
+      if (state.finance.cashCents < costCents) {
+        return {
+          state,
+          code: 'INSUFFICIENT_FUNDS',
+          data: { requiredCents: costCents },
+        };
+      }
+      const ledger = post(
+        state.ledger,
+        state.clock,
+        `Water treatment: ${herd.id}`,
+        [
+          {
+            accountId: 'utilities',
+            direction: 'debit',
+            amountCents: costCents,
+          },
+          { accountId: 'cash', direction: 'credit', amountCents: costCents },
+        ],
+      );
+      return {
+        state: {
+          ...state,
+          ledger,
+          finance: {
+            ...state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+        },
+        code: 'OK',
+        data: { herdId, waterAction, costCents, treated: true },
+      };
+    }
+    if (waterAction === 'thaw') {
+      const hours = numberArg(input, 'hours', 1);
+      const costCents = Math.round(1800 * hours);
+      if (state.finance.cashCents < costCents) {
+        return {
+          state,
+          code: 'INSUFFICIENT_FUNDS',
+          data: { requiredCents: costCents },
+        };
+      }
+      const ledger = post(
+        state.ledger,
+        state.clock,
+        `Thaw waterers: ${herd.id}`,
+        [
+          {
+            accountId: 'utilities',
+            direction: 'debit',
+            amountCents: costCents,
+          },
+          { accountId: 'cash', direction: 'credit', amountCents: costCents },
+        ],
+      );
+      const priorWater = herd.waterQuality;
+      const livestock = [...state.livestock];
+      livestock[index] = {
+        ...herd,
+        waterQuality: {
+          qualityScore: priorWater?.qualityScore ?? 1,
+          frozenFraction: 0,
+          ...(priorWater?.nitratePpm === undefined
+            ? {}
+            : { nitratePpm: priorWater.nitratePpm }),
+          ...(priorWater?.salinityPpt === undefined
+            ? {}
+            : { salinityPpt: priorWater.salinityPpt }),
+          heated: true,
+          testedYearIndex: state.clock.yearIndex,
+          testedDay: state.clock.day,
+        },
+      };
+      return {
+        state: {
+          ...state,
+          ledger,
+          livestock,
+          finance: {
+            ...state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+        },
+        code: 'OK',
+        data: { herdId, waterAction, hours, costCents, thawed: true },
+      };
+    }
+    if (waterAction === 'repair') {
+      const costCents = numberArg(input, 'costCents', 25_000);
+      if (state.finance.cashCents < costCents) {
+        return {
+          state,
+          code: 'INSUFFICIENT_FUNDS',
+          data: { requiredCents: costCents },
+        };
+      }
+      const ledger = post(
+        state.ledger,
+        state.clock,
+        `Repair water system: ${herd.id}`,
+        [
+          {
+            accountId: 'repairs',
+            direction: 'debit',
+            amountCents: costCents,
+          },
+          { accountId: 'cash', direction: 'credit', amountCents: costCents },
+        ],
+      );
+      return {
+        state: {
+          ...state,
+          ledger,
+          finance: {
+            ...state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+          structures: state.structures.map((structure) =>
+            structure.id === 'water_system'
+              ? { ...structure, condition: 100 }
+              : structure,
+          ),
+        },
+        code: 'OK',
+        data: { herdId, waterAction, costCents, condition: 100 },
+      };
+    }
     if (!Number.isSafeInteger(quantityL) || quantityL <= 0) {
       return { state, code: 'VALIDATION_ERROR', data: { quantityL } };
     }
@@ -616,19 +852,30 @@ export function manageLivestock(
       ],
     );
     const livestock = [...state.livestock];
-    livestock[index] = {
-      ...herd,
-      head: herd.head + 1,
-      daysSinceBirth: 0,
-      breeding: {
-        status: 'open' as const,
-        daysBred: 0,
-        species: breeding.species,
+    const birthed = recordHerdBirth(
+      {
+        ...herd,
+        head: herd.head + 1,
+        daysSinceBirth: 0,
+        breeding: {
+          status: 'open' as const,
+          daysBred: 0,
+          species: breeding.species,
+        },
+        ...(herd.speciesId === 'dairy_cow'
+          ? { lactationDay: 0, mastitis: 0, scc: 80, missedMilkings: 0 }
+          : {}),
       },
-      ...(herd.speciesId === 'dairy_cow'
-        ? { lactationDay: 0, mastitis: 0, scc: 80, missedMilkings: 0 }
-        : {}),
-    };
+      state.clock,
+    );
+    livestock[index] = appendHerdMovement(birthed, {
+      kind: 'birth',
+      head: 1,
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+      premisesId: birthed.premisesId ?? `PREM-${herd.id}`,
+      note: 'assisted birth',
+    });
     return {
       state: {
         ...state,
@@ -887,7 +1134,18 @@ export function manageLivestock(
             ],
           );
     const livestock = [...saleState.livestock];
-    livestock[index] = { ...herd, head: herd.head - head };
+    const soldHerd = { ...herd, head: herd.head - head };
+    livestock[index] = appendHerdMovement(soldHerd, {
+      kind: 'sale',
+      head,
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+      ...(stringArg(input, 'counterpartyId') === ''
+        ? {}
+        : { counterpartyId: stringArg(input, 'counterpartyId') }),
+      premisesId: soldHerd.premisesId ?? `PREM-${herd.id}`,
+      note: 'live-animal sale',
+    });
     return {
       state: { ...saleState, ledger, livestock },
       code: 'OK',
@@ -909,10 +1167,17 @@ export function manageLivestock(
     };
   }
 
+  const followup = manageLivestockFollowups(state, args, herd, index);
+  if (followup !== null) return followup;
+
+  const depth = manageLivestockDepth(state, args, herd, index, context);
+  if (depth !== null) return depth;
+
   return { state, code: 'VALIDATION_ERROR', data: { action } };
 }
 
 export { manageBees } from './registry-livestock-bees.ts';
+export { getGeneticsStatus } from './registry-livestock-depth.ts';
 export {
   breedingSpeciesForHerd,
   buyLivestock,

@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "domain": "calibration_review",
+  "rules": [
+    {
+      "id": "review-corn-gdd-to-maturity",
+      "description": "B2-01 decision for the corn GDD maturity deviation",
+      "value": "accept: the packet target is Fahrenheit-labelled (2450-2700 F-days converts to about 1361-1500 C-days), so 1425 C-days is retained and the original band stays as a unit-convention record"
+    },
+    {
+      "id": "review-soybean-gdd-to-maturity",
+      "description": "B2-01 decision for the soybean GDD maturity deviation",
+      "value": "accept: 2200-2500 F-days converts to about 1222-1389 C-days and 1200 C-days is within the recorded tolerance of the converted lower bound"
+    },
+    {
+      "id": "review-soil-denitrification-onset",
+      "description": "B2-01 decision for the denitrification WFPS deviation",
+      "value": "accept: 0.60 WFPS is the conservative anaerobic onset while the packet 0.85 WFPS remains the near-saturation reference; a seam request asks agronomy to publish or align the trigger"
+    },
+    {
+      "id": "review-soybean-planting-loss-late",
+      "description": "B2-01 decision for the soybean late-planting slope deviation",
+      "value": "accept: 0.007 per day is a blended slope between the packet 0.004/day post-May-20 phase and 0.012/day post-June-5 phase"
+    },
+    {
+      "id": "review-new-catalogs-provisional",
+      "description": "B2-03 acceptance status for the post-A-H options, negotiation, ecosystem, supply-shock, genetics, climate, zone, competitor and event catalogs",
+      "value": "accepted-provisional: source-register rows and calibration bands exist, and every remaining low-confidence value is inventoried in the provisional register pending external retrieval"
+    },
+    {
+      "id": "review-negative-provisional-margins",
+      "description": "B2 decision on the A2-04 negative provisional margins for soybean, sorghum and dry bean",
+      "value": "resolved-provisional: the current seed-plus-N table has no negative gross margin after the A2 floor-priced seed 10%-of-gross fallback; the fallback is unsourced and stays low-confidence, and a source-backed seed SKU price or explicit floor rule remains an A2 input-catalog seam request"
+    }
+  ],
+  "provenance": {
+    "source": "estimate",
+    "confidence": "medium"
+  }
+}

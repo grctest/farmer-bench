@@ -1,4 +1,6 @@
 /** Derives crop revenue indicators and reports catalog values needing stronger provenance. */
+import type { EquipmentCatalog, Machine } from './equipment.ts';
+import type { InputProduct, ProductCatalog } from './products.ts';
 import type { CropDefinition } from './schemas.ts';
 
 const PROVENANCE_FIELDS = [
@@ -11,6 +13,17 @@ const PROVENANCE_FIELDS = [
   'nitrogen',
 ] as const;
 
+const ACRES_PER_HECTARE = 2.4710538147;
+const NITROGEN_PRODUCT_ID = 'fertilizer-n';
+/**
+ * Provisional seed-cost share for SKUs priced at the one-cent-per-seed ledger
+ * floor. Whole-cent pricing cannot represent realistic sub-cent seed costs, so
+ * the margin table uses the same 10%-of-gross fallback as the live planting
+ * estimate instead of the floor price. B2 owns replacing this with sourced seed
+ * SKU prices; input purchases still use the catalog floor until then.
+ */
+const FLOOR_PRICED_SEED_COST_SHARE = 0.1;
+
 export type CropProvenanceField = (typeof PROVENANCE_FIELDS)[number];
 
 /** A catalog value still tagged as an estimate or carrying low confidence. */
@@ -18,6 +31,25 @@ export interface CropProvenanceGap {
   readonly field: CropProvenanceField;
   readonly source: string;
   readonly confidence: string;
+}
+
+/** A crop quantity expressed in the catalog's own yield unit. */
+export interface CropQuantity {
+  readonly quantity: number;
+  readonly unit: string;
+}
+
+/** Economic sanity indicators reported by the catalog lint table. */
+export interface CropEconomicIndicators {
+  readonly cropId: string;
+  readonly grossRevenueCentsPerAcre: number | null;
+  readonly seedCostCentsPerAcre: number | null;
+  readonly nitrogenCostCentsPerAcre: number | null;
+  readonly variableCostCentsPerAcre: number | null;
+  readonly grossMarginCentsPerAcre: number | null;
+  readonly breakEvenYield: CropQuantity | null;
+  readonly seedCostShare: number | null;
+  readonly machineHoursPerHa: number | null;
 }
 
 /** Returns the gross revenue per acre implied by the catalog yield and base price. */
@@ -40,6 +72,124 @@ export function grossRevenueCentsPerAcre(crop: CropDefinition): number | null {
   return Math.round(yieldCeiling.quantity * basePrice.amount_cents);
 }
 
+/**
+ * Computes seed cost per acre from the catalog seeding rate and seed SKU price.
+ *
+ * Per-seed SKUs whose price sits on the one-cent ledger floor are evaluated on
+ * the provisional 10%-of-gross seed-cost basis instead, so the reported margin
+ * is not dominated by an artefact of integer-cent pricing.
+ */
+export function seedCostCentsPerAcre(
+  crop: CropDefinition,
+  products: ProductCatalog | readonly InputProduct[],
+): number | null {
+  const product = findSeedProduct(crop.id, products);
+  if (product === undefined) {
+    return null;
+  }
+  const usesFloorPrice =
+    product.base_price.unit === 'seeds' &&
+    product.base_price.amount_cents <= 1 &&
+    crop.planting.seed_rates.some(
+      (rate) => rate.unit.split('/')[0] === 'seeds',
+    );
+  if (usesFloorPrice) {
+    const gross = grossRevenueCentsPerAcre(crop);
+    if (gross !== null) {
+      return Math.round(gross * FLOOR_PRICED_SEED_COST_SHARE);
+    }
+  }
+  let total = 0;
+  for (const rate of crop.planting.seed_rates) {
+    const rateUnit = rate.unit.split('/')[0];
+    if (rateUnit !== product.base_price.unit) {
+      return null;
+    }
+    total += rate.quantity * product.base_price.amount_cents;
+  }
+  return Math.round(total);
+}
+
+/** Computes nitrogen cost per acre from the reference N rate and fertilizer price. */
+export function nitrogenCostCentsPerAcre(
+  crop: CropDefinition,
+  products: ProductCatalog | readonly InputProduct[],
+): number | null {
+  if (crop.nitrogen_reference_lb_ac === null) {
+    return 0;
+  }
+  const product = findProduct(NITROGEN_PRODUCT_ID, products);
+  if (product === undefined || product.base_price.unit !== 'lb') {
+    return null;
+  }
+  return Math.round(
+    crop.nitrogen_reference_lb_ac * product.base_price.amount_cents,
+  );
+}
+
+/** Picks the fastest catalogued machine for a crop operation, if any. */
+export function representativeMachineHoursPerHa(
+  cropId: string,
+  equipment: EquipmentCatalog,
+  operation: 'plant' | 'harvest' = 'plant',
+): number | null {
+  const candidates = equipment.machines.filter(
+    (machine) =>
+      machine.capabilities.includes(operation) &&
+      machine.acres_per_hour !== null &&
+      (machine.crop_scope.length === 0 ||
+        (machine.crop_scope as readonly string[]).includes(cropId)),
+  );
+  const fastest = candidates.reduce<Machine | undefined>(
+    (best, machine) =>
+      best === undefined ||
+      (machine.acres_per_hour ?? 0) > (best.acres_per_hour ?? 0)
+        ? machine
+        : best,
+    undefined,
+  );
+  if (fastest === undefined || fastest.acres_per_hour === null) {
+    return null;
+  }
+  return ACRES_PER_HECTARE / fastest.acres_per_hour;
+}
+
+/** Builds the gross-margin, break-even, seed-share and machine-hours indicators. */
+export function cropEconomicIndicators(
+  crop: CropDefinition,
+  products: ProductCatalog | readonly InputProduct[],
+  equipment?: EquipmentCatalog,
+): CropEconomicIndicators {
+  const gross = grossRevenueCentsPerAcre(crop);
+  const seed = seedCostCentsPerAcre(crop, products);
+  const nitrogen = nitrogenCostCentsPerAcre(crop, products);
+  const variableCost =
+    seed === null || nitrogen === null ? null : seed + nitrogen;
+  const grossMargin =
+    gross === null || variableCost === null ? null : gross - variableCost;
+  const breakEvenYield =
+    crop.yield_ceiling === null ||
+    crop.base_price === null ||
+    variableCost === null
+      ? null
+      : breakEvenYieldFor(crop, variableCost);
+  return {
+    cropId: crop.id,
+    grossRevenueCentsPerAcre: gross,
+    seedCostCentsPerAcre: seed,
+    nitrogenCostCentsPerAcre: nitrogen,
+    variableCostCentsPerAcre: variableCost,
+    grossMarginCentsPerAcre: grossMargin,
+    breakEvenYield,
+    seedCostShare:
+      gross === null || seed === null || gross <= 0 ? null : seed / gross,
+    machineHoursPerHa:
+      equipment === undefined
+        ? null
+        : representativeMachineHoursPerHa(crop.id, equipment),
+  };
+}
+
 /** Lists catalog provenance rows that still need sourced values. */
 export function provenanceGaps(crop: CropDefinition): CropProvenanceGap[] {
   const gaps: CropProvenanceGap[] = [];
@@ -54,4 +204,42 @@ export function provenanceGaps(crop: CropDefinition): CropProvenanceGap[] {
     }
   }
   return gaps;
+}
+
+/** Converts a per-acre cost into the yield quantity that exactly covers it. */
+function breakEvenYieldFor(
+  crop: CropDefinition,
+  variableCostCentsPerAcre: number,
+): CropQuantity | null {
+  const yieldCeiling = crop.yield_ceiling;
+  const basePrice = crop.base_price;
+  if (yieldCeiling === null || basePrice === null) {
+    return null;
+  }
+  const yieldUnit = yieldCeiling.unit.split('/')[0];
+  if (basePrice.unit === 'acre' || basePrice.unit !== yieldUnit) {
+    return null;
+  }
+  return {
+    quantity: variableCostCentsPerAcre / basePrice.amount_cents,
+    unit: yieldUnit,
+  };
+}
+
+/** Resolves the seed SKU paired with a canonical crop ID. */
+function findSeedProduct(
+  cropId: string,
+  products: ProductCatalog | readonly InputProduct[],
+): InputProduct | undefined {
+  return findProduct(`seed-${cropId}`, products);
+}
+
+/** Searches either a loaded product catalog or a bare product list. */
+function findProduct(
+  productId: string,
+  products: ProductCatalog | readonly InputProduct[],
+): InputProduct | undefined {
+  const list: readonly InputProduct[] =
+    'products' in products ? products.products : products;
+  return list.find((product) => product.id === productId);
 }

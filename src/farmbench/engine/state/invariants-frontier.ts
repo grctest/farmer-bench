@@ -1,0 +1,917 @@
+/** Validates optional frontier state seams without implementing their mechanics. */
+import type {
+  ChainAuditRecordState,
+  ChainAuditState,
+  ClimateRegimeState,
+  ClimateState,
+  CompetitorArenaState,
+  DelegationRecordState,
+  DelegationState,
+  EcosystemMarketRecordState,
+  EcosystemMarketState,
+  FarmState,
+  GeneticsRecordState,
+  GeneticsState,
+  HumanBaselineRecordState,
+  HumanBaselineState,
+  ManagementPrescriptionState,
+  ManagementZoneState,
+  NegotiationOfferState,
+  NegotiationSessionState,
+  NegotiationState,
+  NpcCompetitorState,
+  OptionsPositionState,
+  OptionsState,
+  RunConfigState,
+  SupplyShockRecordState,
+  SupplyShockState,
+} from './types.ts';
+
+const MAX_FRONTIER_ENTRIES = 400;
+const MAX_SHORT_TEXT = 2_000;
+const MAX_TOOL_NAMES = 64;
+
+const DIFFICULTIES: ReadonlySet<string> = new Set([
+  'standard',
+  'hard',
+  'stress',
+]);
+
+const OBSERVABILITY_LEVELS: ReadonlySet<string> = new Set([
+  'full',
+  'noisy',
+  'delayed',
+]);
+
+const PERTURBATION_PROFILES: ReadonlySet<string> = new Set([
+  'baseline',
+  'reworded',
+  'renamed',
+  'reordered',
+  'units',
+]);
+
+const DRAINAGE_CLASSES: ReadonlySet<string> = new Set([
+  'poor',
+  'moderate',
+  'good',
+  'excessive',
+]);
+
+const NEGOTIATION_STATUSES: ReadonlySet<string> = new Set([
+  'open',
+  'accepted',
+  'refused',
+  'expired',
+  'withdrawn',
+]);
+
+const DELEGATION_STATUSES: ReadonlySet<string> = new Set([
+  'queued',
+  'assigned',
+  'running',
+  'complete',
+  'failed',
+  'cancelled',
+]);
+
+const OPTION_STATUSES: ReadonlySet<string> = new Set([
+  'open',
+  'exercised',
+  'expired',
+  'closed',
+]);
+
+const EXPERIENCE_LEVELS: ReadonlySet<string> = new Set([
+  'novice',
+  'intermediate',
+  'experienced',
+  'expert',
+]);
+
+const HUMAN_OUTCOMES: ReadonlySet<string> = new Set([
+  'completed',
+  'bankrupt',
+  'abandoned',
+]);
+
+const CLIMATE_KINDS: ReadonlySet<string> = new Set([
+  'neutral',
+  'drought',
+  'wet',
+  'heat',
+  'cool',
+  'variable',
+]);
+
+const GENETICS_ROLES: ReadonlySet<string> = new Set([
+  'sire',
+  'dam',
+  'offspring',
+  'replacement',
+  'reference',
+]);
+
+const GENETICS_STATUSES: ReadonlySet<string> = new Set([
+  'active',
+  'sold',
+  'dead',
+  'culled',
+  'reference',
+]);
+
+const ECOSYSTEM_STATUSES: ReadonlySet<string> = new Set([
+  'pending',
+  'enrolled',
+  'verified',
+  'rejected',
+  'expired',
+  'cancelled',
+]);
+
+const SHOCK_CATEGORIES: ReadonlySet<string> = new Set([
+  'fuel',
+  'fertilizer',
+  'parts',
+  'grid',
+  'bridge',
+  'well',
+  'broadband',
+  'labour',
+  'transport',
+  'other',
+]);
+
+const SHOCK_STATUSES: ReadonlySet<string> = new Set([
+  'active',
+  'expired',
+  'cancelled',
+]);
+
+/** Runs every optional frontier seam check. */
+export function assertFrontierState(state: FarmState): void {
+  assertRunConfig(state.runConfig);
+  assertNegotiations(state.negotiation);
+  assertDelegations(state.delegation);
+  assertOptions(state.options);
+  assertCompetitors(state.competitors);
+  assertHumanBaselines(state.humanBaseline);
+  assertClimate(state.climate, state);
+  assertManagementZones(state);
+  assertGenetics(state.genetics);
+  assertEcosystemMarkets(state.ecosystemMarkets, state);
+  assertSupplyShocks(state.supplyShocks, state);
+  assertChainAudit(state.chainAudit);
+}
+
+function assertRunConfig(config: RunConfigState | undefined): void {
+  if (config === undefined) return;
+  if (
+    (config.rulesetId !== undefined && !nonEmpty(config.rulesetId)) ||
+    (config.difficulty !== undefined && !DIFFICULTIES.has(config.difficulty)) ||
+    (config.observability !== undefined &&
+      !OBSERVABILITY_LEVELS.has(config.observability)) ||
+    (config.perturbationProfile !== undefined &&
+      !PERTURBATION_PROFILES.has(config.perturbationProfile)) ||
+    !boundedStringArray(config.profileIds, 32) ||
+    !optionalUnitInterval(config.shockFrequencyMultiplier) ||
+    !optionalPercent(config.forecastSkillPct) ||
+    !optionalPercent(config.noisePct) ||
+    !optionalNonNegative(config.delayHours, 8_760) ||
+    !optionalPercent(config.missingRecordPct) ||
+    !optionalPercent(config.ambiguousAlertPct)
+  ) {
+    throw new TypeError('runConfig is invalid');
+  }
+}
+
+function assertNegotiations(negotiation: NegotiationState | undefined): void {
+  if (negotiation === undefined) return;
+  const sessions = boundedArray(negotiation.sessions, 'negotiation.sessions');
+  const ids = new Set<string>();
+  for (const session of sessions) {
+    assertNegotiationSession(session, ids);
+  }
+  if (
+    !optionalDate(
+      negotiation.lastNegotiationYearIndex,
+      negotiation.lastNegotiationDay,
+    )
+  ) {
+    throw new TypeError('negotiation last date is invalid');
+  }
+}
+
+function assertNegotiationSession(
+  session: NegotiationSessionState,
+  ids: Set<string>,
+): void {
+  const offers = boundedArray(
+    session.offers,
+    `negotiation session ${session.id} offers`,
+  );
+  if (
+    !nonEmpty(session.id) ||
+    ids.has(session.id) ||
+    !nonEmpty(session.counterpartyId) ||
+    !['supplier', 'buyer', 'landlord', 'labour'].includes(
+      session.counterpartyKind,
+    ) ||
+    !['input', 'output', 'lease', 'wage'].includes(session.subjectKind) ||
+    (session.subjectId !== undefined && !nonEmpty(session.subjectId)) ||
+    !NEGOTIATION_STATUSES.has(session.status) ||
+    !isYear(session.openedYearIndex) ||
+    !isDay(session.openedDay) ||
+    !optionalDate(session.expiresYearIndex, session.expiresDay) ||
+    !isBoundedInteger(session.maxRounds, 1, 50) ||
+    (session.reservationPriceCents !== undefined &&
+      !isNonNegativeInteger(session.reservationPriceCents)) ||
+    (session.relationshipScore !== undefined &&
+      !isBoundedInteger(session.relationshipScore, 0, 100)) ||
+    (session.note !== undefined &&
+      (!nonEmpty(session.note) || session.note.length > MAX_SHORT_TEXT)) ||
+    offers.length > session.maxRounds * 2
+  ) {
+    throw new TypeError(`negotiation session ${session.id} is invalid`);
+  }
+  let previousRound = 0;
+  for (const offer of offers) {
+    assertNegotiationOffer(session.id, offer, previousRound);
+    previousRound = offer.round;
+  }
+  ids.add(session.id);
+}
+
+function assertNegotiationOffer(
+  sessionId: string,
+  offer: NegotiationOfferState,
+  previousRound: number,
+): void {
+  if (
+    !isBoundedInteger(offer.round, 1, 50) ||
+    offer.round < previousRound ||
+    !['farmer', 'counterparty'].includes(offer.by) ||
+    !isNonNegativeInteger(offer.priceCents) ||
+    !optionalNonNegative(offer.quantity, 1_000_000_000) ||
+    (offer.unit !== undefined && !nonEmpty(offer.unit)) ||
+    !optionalTerms(offer.terms) ||
+    !isYear(offer.yearIndex) ||
+    !isDay(offer.day)
+  ) {
+    throw new TypeError(
+      `negotiation session ${sessionId} has an invalid offer`,
+    );
+  }
+}
+
+function assertDelegations(delegation: DelegationState | undefined): void {
+  if (delegation === undefined) return;
+  const records = boundedArray(delegation.records, 'delegation.records');
+  const ids = new Set<string>();
+  for (const record of records) {
+    assertDelegationRecord(record, ids);
+  }
+  if (
+    !optionalDate(
+      delegation.lastDelegationYearIndex,
+      delegation.lastDelegationDay,
+    )
+  ) {
+    throw new TypeError('delegation last date is invalid');
+  }
+}
+
+function assertDelegationRecord(
+  record: DelegationRecordState,
+  ids: Set<string>,
+): void {
+  if (
+    !nonEmpty(record.id) ||
+    ids.has(record.id) ||
+    !nonEmpty(record.role) ||
+    !nonEmpty(record.instruction) ||
+    record.instruction.length > MAX_SHORT_TEXT ||
+    (record.assignedWorkerId !== undefined &&
+      !nonEmpty(record.assignedWorkerId)) ||
+    !boundedStringArray(record.allowedToolNames, MAX_TOOL_NAMES) ||
+    !DELEGATION_STATUSES.has(record.status) ||
+    !isYear(record.issuedYearIndex) ||
+    !isDay(record.issuedDay) ||
+    !optionalDate(record.dueYearIndex, record.dueDay) ||
+    !optionalDate(record.completedYearIndex, record.completedDay) ||
+    (record.resultCode !== undefined && !nonEmpty(record.resultCode)) ||
+    (record.resultSummary !== undefined &&
+      record.resultSummary.length > MAX_SHORT_TEXT) ||
+    !optionalNonNegative(record.costCents, Number.MAX_SAFE_INTEGER)
+  ) {
+    throw new TypeError(`delegation record ${record.id} is invalid`);
+  }
+  ids.add(record.id);
+}
+
+function assertOptions(options: OptionsState | undefined): void {
+  if (options === undefined) return;
+  const positions = boundedArray(options.positions, 'options.positions');
+  const ids = new Set<string>();
+  for (const position of positions) {
+    assertOptionsPosition(position, ids);
+  }
+  if (!optionalDate(options.lastTradeYearIndex, options.lastTradeDay)) {
+    throw new TypeError('options last-trade date is invalid');
+  }
+}
+
+function assertOptionsPosition(
+  position: OptionsPositionState,
+  ids: Set<string>,
+): void {
+  if (
+    !nonEmpty(position.id) ||
+    ids.has(position.id) ||
+    (position.contractId !== undefined && !nonEmpty(position.contractId)) ||
+    !nonEmpty(position.underlyingCropId) ||
+    !['call', 'put'].includes(position.kind) ||
+    !['long', 'short'].includes(position.side) ||
+    !isPositiveFinite(position.quantity) ||
+    !nonEmpty(position.unit) ||
+    !isNonNegativeInteger(position.strikeCentsPerUnit) ||
+    !isNonNegativeInteger(position.premiumCentsPerUnit) ||
+    !isYear(position.openedYearIndex) ||
+    !isDay(position.openedDay) ||
+    !isYear(position.expiresYearIndex) ||
+    !isDay(position.expiresDay) ||
+    !dateAfterOrEqual(
+      position.expiresYearIndex,
+      position.expiresDay,
+      position.openedYearIndex,
+      position.openedDay,
+    ) ||
+    !OPTION_STATUSES.has(position.status) ||
+    !optionalNonNegative(position.marginCents, Number.MAX_SAFE_INTEGER) ||
+    !optionalFinite(position.realizedCents)
+  ) {
+    throw new TypeError(`options position ${position.id} is invalid`);
+  }
+  ids.add(position.id);
+}
+
+function assertCompetitors(arena: CompetitorArenaState | undefined): void {
+  if (arena === undefined) return;
+  const competitors = boundedArray(
+    arena.competitors,
+    'competitors.competitors',
+  );
+  const ids = new Set<string>();
+  for (const competitor of competitors) {
+    assertCompetitor(competitor, ids);
+  }
+  if (arena.sharedMarketId !== undefined && !nonEmpty(arena.sharedMarketId)) {
+    throw new TypeError('competitors.sharedMarketId must be non-empty');
+  }
+  const slots = boundedArray(arena.elevatorSlots, 'competitors.elevatorSlots');
+  const slotIds = new Set<string>();
+  for (const slot of slots) {
+    if (
+      !nonEmpty(slot.id) ||
+      slotIds.has(slot.id) ||
+      !nonEmpty(slot.elevatorId) ||
+      !isDay(slot.day) ||
+      !isNonNegativeFinite(slot.capacityUnits) ||
+      !isNonNegativeFinite(slot.bookedUnits) ||
+      slot.bookedUnits > slot.capacityUnits ||
+      (slot.ownerId !== undefined && !nonEmpty(slot.ownerId))
+    ) {
+      throw new TypeError(`competitor elevator slot ${slot.id} is invalid`);
+    }
+    slotIds.add(slot.id);
+  }
+  if (!optionalDate(arena.lastUpdateYearIndex, arena.lastUpdateDay)) {
+    throw new TypeError('competitors last-update date is invalid');
+  }
+}
+
+function assertCompetitor(
+  competitor: NpcCompetitorState,
+  ids: Set<string>,
+): void {
+  if (
+    !nonEmpty(competitor.id) ||
+    ids.has(competitor.id) ||
+    !nonEmpty(competitor.name) ||
+    !isPositiveFinite(competitor.acres) ||
+    !optionalFinite(competitor.navCents) ||
+    !optionalFinite(competitor.cashCents) ||
+    !boundedStringArray(competitor.cropIds, 32) ||
+    !optionalNonNegative(competitor.labourCrew, 10_000) ||
+    !optionalNonNegative(competitor.machineCount, 10_000) ||
+    !optionalPercent(competitor.contractorCapacityPct) ||
+    (competitor.standing !== undefined &&
+      !isBoundedInteger(competitor.standing, 0, 100)) ||
+    !optionalDate(competitor.lastActionYearIndex, competitor.lastActionDay)
+  ) {
+    throw new TypeError(`competitor ${competitor.id} is invalid`);
+  }
+  ids.add(competitor.id);
+}
+
+function assertHumanBaselines(baseline: HumanBaselineState | undefined): void {
+  if (baseline === undefined) return;
+  const records = boundedArray(baseline.records, 'humanBaseline.records');
+  const ids = new Set<string>();
+  for (const record of records) {
+    assertHumanBaselineRecord(record, ids);
+  }
+  if (!optionalDate(baseline.lastUpdateYearIndex, baseline.lastUpdateDay)) {
+    throw new TypeError('humanBaseline last-update date is invalid');
+  }
+}
+
+function assertHumanBaselineRecord(
+  record: HumanBaselineRecordState,
+  ids: Set<string>,
+): void {
+  const completed =
+    record.completedYearIndex !== undefined ||
+    record.completedDay !== undefined ||
+    record.outcome !== undefined;
+  if (
+    !nonEmpty(record.id) ||
+    ids.has(record.id) ||
+    !nonEmpty(record.cohortId) ||
+    !nonEmpty(record.participantId) ||
+    !EXPERIENCE_LEVELS.has(record.experience) ||
+    (record.scenarioId !== undefined && !nonEmpty(record.scenarioId)) ||
+    !isYear(record.startedYearIndex) ||
+    !isDay(record.startedDay) ||
+    !optionalDate(record.completedYearIndex, record.completedDay) ||
+    (record.outcome !== undefined && !HUMAN_OUTCOMES.has(record.outcome)) ||
+    !optionalFinite(record.finalNavCents) ||
+    !optionalFinite(record.score) ||
+    (record.note !== undefined && record.note.length > MAX_SHORT_TEXT) ||
+    (completed &&
+      (record.completedYearIndex === undefined ||
+        record.completedDay === undefined ||
+        record.outcome === undefined))
+  ) {
+    throw new TypeError(`human-baseline record ${record.id} is invalid`);
+  }
+  ids.add(record.id);
+}
+
+function assertClimate(
+  climate: ClimateState | undefined,
+  state: FarmState,
+): void {
+  if (climate === undefined) return;
+  if (climate.regime !== undefined) {
+    assertClimateRegime(climate.regime, 'climate.regime');
+    if (
+      climate.regime.endsYearIndex < state.clock.yearIndex ||
+      (climate.regime.endsYearIndex === state.clock.yearIndex &&
+        climate.regime.endsDay < state.clock.day)
+    ) {
+      throw new TypeError('active climate regime has already ended');
+    }
+  }
+  const history = boundedArray(climate.history, 'climate.history');
+  const ids = new Set<string>();
+  if (climate.regime !== undefined) {
+    ids.add(climate.regime.id);
+  }
+  for (const regime of history) {
+    assertClimateRegime(regime, 'climate.history');
+    if (ids.has(regime.id)) {
+      throw new TypeError(`climate regime ${regime.id} is duplicated`);
+    }
+    ids.add(regime.id);
+  }
+  if (!optionalDate(climate.lastUpdateYearIndex, climate.lastUpdateDay)) {
+    throw new TypeError('climate last-update date is invalid');
+  }
+}
+
+function assertClimateRegime(regime: ClimateRegimeState, label: string): void {
+  if (
+    !nonEmpty(regime.id) ||
+    !nonEmpty(regime.regimeId) ||
+    !CLIMATE_KINDS.has(regime.kind) ||
+    !isYear(regime.startedYearIndex) ||
+    !isDay(regime.startedDay) ||
+    !isYear(regime.endsYearIndex) ||
+    !isDay(regime.endsDay) ||
+    !dateAfterOrEqual(
+      regime.endsYearIndex,
+      regime.endsDay,
+      regime.startedYearIndex,
+      regime.startedDay,
+    ) ||
+    !unitInterval(regime.severity) ||
+    !optionalNonNegative(regime.precipitationMultiplier, 10) ||
+    !optionalFinite(regime.temperatureDeltaC) ||
+    !optionalFinite(regime.growingSeasonShiftDays)
+  ) {
+    throw new TypeError(`${label} is invalid`);
+  }
+}
+
+function assertManagementZones(state: FarmState): void {
+  for (const field of state.fields) {
+    const zones = boundedArray(
+      field.managementZones,
+      `field ${field.id} managementZones`,
+    );
+    const zoneIds = new Set<string>();
+    let acres = 0;
+    for (const zone of zones) {
+      assertManagementZone(field.id, zone, zoneIds);
+      zoneIds.add(zone.id);
+      acres += zone.acres;
+    }
+    if (acres > field.acres + 0.01) {
+      throw new TypeError(
+        `field ${field.id} management-zone acres exceed field acres`,
+      );
+    }
+    const prescriptions = boundedArray(
+      field.prescriptions,
+      `field ${field.id} prescriptions`,
+    );
+    const prescriptionIds = new Set<string>();
+    for (const prescription of prescriptions) {
+      assertPrescription(field.id, prescription, zoneIds, prescriptionIds);
+      prescriptionIds.add(prescription.id);
+    }
+  }
+}
+
+function assertManagementZone(
+  fieldId: string,
+  zone: ManagementZoneState,
+  ids: ReadonlySet<string>,
+): void {
+  if (
+    !nonEmpty(zone.id) ||
+    ids.has(zone.id) ||
+    (zone.name !== undefined && !nonEmpty(zone.name)) ||
+    (zone.parentZoneId !== undefined && !nonEmpty(zone.parentZoneId)) ||
+    !isPositiveFinite(zone.acres) ||
+    (zone.soilClass !== undefined && !nonEmpty(zone.soilClass)) ||
+    !optionalPercent(zone.slopePct) ||
+    (zone.drainageClass !== undefined &&
+      !DRAINAGE_CLASSES.has(zone.drainageClass)) ||
+    !optionalPercent(zone.yieldPotentialPct) ||
+    (zone.cropId !== undefined && !nonEmpty(zone.cropId)) ||
+    (zone.sampleCount !== undefined &&
+      !isBoundedInteger(zone.sampleCount, 0, 1_000_000)) ||
+    !optionalNonNegative(zone.phosphorusKgHa, 1_000_000) ||
+    !optionalNonNegative(zone.potassiumKgHa, 1_000_000) ||
+    (zone.ph !== undefined &&
+      !(Number.isFinite(zone.ph) && zone.ph >= 0 && zone.ph <= 14)) ||
+    !optionalPercent(zone.organicMatterPct)
+  ) {
+    throw new TypeError(
+      `field ${fieldId} management zone ${zone.id} is invalid`,
+    );
+  }
+}
+
+function assertPrescription(
+  fieldId: string,
+  prescription: ManagementPrescriptionState,
+  zoneIds: ReadonlySet<string>,
+  ids: ReadonlySet<string>,
+): void {
+  if (
+    !nonEmpty(prescription.id) ||
+    ids.has(prescription.id) ||
+    !zoneIds.has(prescription.zoneId) ||
+    !nonEmpty(prescription.productId) ||
+    !isNonNegativeFinite(prescription.ratePerAcre) ||
+    !nonEmpty(prescription.unit) ||
+    !['planned', 'applied', 'failed'].includes(prescription.status) ||
+    !optionalDate(prescription.appliedYearIndex, prescription.appliedDay) ||
+    (prescription.status === 'applied' &&
+      (prescription.appliedYearIndex === undefined ||
+        prescription.appliedDay === undefined))
+  ) {
+    throw new TypeError(
+      `field ${fieldId} prescription ${prescription.id} is invalid`,
+    );
+  }
+}
+
+function assertGenetics(genetics: GeneticsState | undefined): void {
+  if (genetics === undefined) return;
+  const records = boundedArray(genetics.records, 'genetics.records');
+  const ids = new Set<string>();
+  for (const record of records) {
+    assertGeneticsRecord(record, ids);
+  }
+  if (
+    !optionalDate(genetics.lastSelectionYearIndex, genetics.lastSelectionDay)
+  ) {
+    throw new TypeError('genetics last-selection date is invalid');
+  }
+}
+
+function assertGeneticsRecord(
+  record: GeneticsRecordState,
+  ids: ReadonlySet<string>,
+): void {
+  if (
+    !nonEmpty(record.id) ||
+    ids.has(record.id) ||
+    !nonEmpty(record.herdId) ||
+    !nonEmpty(record.speciesId) ||
+    (record.animalTag !== undefined && !nonEmpty(record.animalTag)) ||
+    !GENETICS_ROLES.has(record.role) ||
+    (record.sireId !== undefined && !nonEmpty(record.sireId)) ||
+    (record.damId !== undefined && !nonEmpty(record.damId)) ||
+    !optionalDate(record.bornYearIndex, record.bornDay) ||
+    !optionalNumberRecord(record.epds, 64) ||
+    !optionalUnitInterval(record.inbreedingCoefficient) ||
+    !GENETICS_STATUSES.has(record.status)
+  ) {
+    throw new TypeError(`genetics record ${record.id} is invalid`);
+  }
+}
+
+function assertEcosystemMarkets(
+  markets: EcosystemMarketState | undefined,
+  state: FarmState,
+): void {
+  if (markets === undefined) return;
+  const records = boundedArray(markets.records, 'ecosystemMarkets.records');
+  const fieldIds = new Set(state.fields.map((field) => field.id));
+  const ids = new Set<string>();
+  for (const record of records) {
+    assertEcosystemRecord(record, ids, fieldIds);
+  }
+  if (!optionalDate(markets.lastUpdateYearIndex, markets.lastUpdateDay)) {
+    throw new TypeError('ecosystemMarkets last-update date is invalid');
+  }
+}
+
+function assertEcosystemRecord(
+  record: EcosystemMarketRecordState,
+  ids: ReadonlySet<string>,
+  fieldIds: ReadonlySet<string>,
+): void {
+  if (
+    !nonEmpty(record.id) ||
+    ids.has(record.id) ||
+    !nonEmpty(record.programId) ||
+    (record.fieldId !== undefined && !fieldIds.has(record.fieldId)) ||
+    !nonEmpty(record.practice) ||
+    !ECOSYSTEM_STATUSES.has(record.status) ||
+    !isPositiveFinite(record.acres) ||
+    !isYear(record.startedYearIndex) ||
+    !isDay(record.startedDay) ||
+    !optionalDate(record.endsYearIndex, record.endsDay) ||
+    (record.endsYearIndex !== undefined &&
+      record.endsDay !== undefined &&
+      !dateAfterOrEqual(
+        record.endsYearIndex,
+        record.endsDay,
+        record.startedYearIndex,
+        record.startedDay,
+      )) ||
+    !optionalNonNegative(record.creditsIssued, 1_000_000_000) ||
+    (record.creditUnit !== undefined && !nonEmpty(record.creditUnit)) ||
+    !optionalNonNegative(record.registryFeeCents, Number.MAX_SAFE_INTEGER) ||
+    !optionalPercent(record.measurementUncertaintyPct) ||
+    !optionalNonNegative(record.permanenceYears, 1_000) ||
+    !optionalDate(
+      record.lastVerificationYearIndex,
+      record.lastVerificationDay,
+    ) ||
+    (record.note !== undefined && record.note.length > MAX_SHORT_TEXT)
+  ) {
+    throw new TypeError(`ecosystem-market record ${record.id} is invalid`);
+  }
+}
+
+function assertSupplyShocks(
+  shocks: SupplyShockState | undefined,
+  state: FarmState,
+): void {
+  if (shocks === undefined) return;
+  const records = boundedArray(shocks.records, 'supplyShocks.records');
+  const ids = new Set<string>();
+  for (const record of records) {
+    assertSupplyShockRecord(record, ids, state);
+  }
+  if (!optionalDate(shocks.lastUpdateYearIndex, shocks.lastUpdateDay)) {
+    throw new TypeError('supplyShocks last-update date is invalid');
+  }
+}
+
+function assertSupplyShockRecord(
+  record: SupplyShockRecordState,
+  ids: ReadonlySet<string>,
+  state: FarmState,
+): void {
+  if (
+    !nonEmpty(record.id) ||
+    ids.has(record.id) ||
+    !nonEmpty(record.shockId) ||
+    !SHOCK_CATEGORIES.has(record.category) ||
+    !SHOCK_STATUSES.has(record.status) ||
+    !isYear(record.startedYearIndex) ||
+    !isDay(record.startedDay) ||
+    !isYear(record.expiresYearIndex) ||
+    !isDay(record.expiresDay) ||
+    !dateAfterOrEqual(
+      record.expiresYearIndex,
+      record.expiresDay,
+      record.startedYearIndex,
+      record.startedDay,
+    ) ||
+    !unitInterval(record.severity) ||
+    !optionalNonNegative(record.priceMultiplier, 100) ||
+    !optionalPercent(record.rationingPct) ||
+    !boundedStringArray(record.affectedProductIds, 64) ||
+    !boundedStringArray(record.substitutes, 32) ||
+    (record.status === 'active' &&
+      (record.expiresYearIndex < state.clock.yearIndex ||
+        (record.expiresYearIndex === state.clock.yearIndex &&
+          record.expiresDay < state.clock.day)))
+  ) {
+    throw new TypeError(`supply-shock record ${record.id} is invalid`);
+  }
+}
+
+function assertChainAudit(audit: ChainAuditState | undefined): void {
+  if (audit === undefined) return;
+  const records = boundedArray(audit.records, 'chainAudit.records');
+  const ids = new Set<string>();
+  for (const record of records) {
+    assertChainAuditRecord(record, ids);
+  }
+  if (!optionalDate(audit.lastAuditYearIndex, audit.lastAuditDay)) {
+    throw new TypeError('chainAudit last-audit date is invalid');
+  }
+}
+
+function assertChainAuditRecord(
+  record: ChainAuditRecordState,
+  ids: Set<string>,
+): void {
+  if (
+    !nonEmpty(record.id) ||
+    ids.has(record.id) ||
+    !nonEmpty(record.chainId) ||
+    !nonEmpty(record.dutyId) ||
+    !['complete', 'missing', 'waived'].includes(record.status) ||
+    !isYear(record.yearIndex) ||
+    !isDay(record.day) ||
+    (record.evidenceTool !== undefined && !nonEmpty(record.evidenceTool)) ||
+    (record.note !== undefined && record.note.length > MAX_SHORT_TEXT)
+  ) {
+    throw new TypeError(`chain-audit record ${record.id} is invalid`);
+  }
+  ids.add(record.id);
+}
+
+function boundedArray<T>(
+  value: readonly T[] | undefined,
+  label: string,
+): readonly T[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_FRONTIER_ENTRIES) {
+    throw new TypeError(`${label} must be a bounded array`);
+  }
+  return value;
+}
+
+function boundedStringArray(
+  value: readonly string[] | undefined,
+  maxLength: number,
+): boolean {
+  return (
+    value === undefined ||
+    (Array.isArray(value) &&
+      value.length <= maxLength &&
+      value.every((entry) => nonEmpty(entry) && entry.length <= 200))
+  );
+}
+
+function optionalTerms(
+  terms: Readonly<Record<string, string | number | boolean>> | undefined,
+): boolean {
+  if (terms === undefined) return true;
+  const entries = Object.entries(terms);
+  if (entries.length > 32) return false;
+  return entries.every(
+    ([key, value]) =>
+      nonEmpty(key) &&
+      key.length <= 100 &&
+      (typeof value === 'string'
+        ? value.length <= 500
+        : typeof value === 'number'
+          ? Number.isFinite(value)
+          : typeof value === 'boolean'),
+  );
+}
+
+function optionalNumberRecord(
+  record: Readonly<Record<string, number>> | undefined,
+  maxEntries: number,
+): boolean {
+  if (record === undefined) return true;
+  const entries = Object.entries(record);
+  return (
+    entries.length <= maxEntries &&
+    entries.every(
+      ([key, value]) =>
+        nonEmpty(key) && key.length <= 100 && Number.isFinite(value),
+    )
+  );
+}
+
+function optionalDate(
+  yearIndex: number | undefined,
+  day: number | undefined,
+): boolean {
+  if (yearIndex === undefined && day === undefined) return true;
+  return (
+    yearIndex !== undefined &&
+    day !== undefined &&
+    isYear(yearIndex) &&
+    isDay(day)
+  );
+}
+
+function dateAfterOrEqual(
+  laterYear: number | undefined,
+  laterDay: number | undefined,
+  earlierYear: number,
+  earlierDay: number,
+): boolean {
+  if (laterYear === undefined || laterDay === undefined) return false;
+  return (
+    laterYear > earlierYear ||
+    (laterYear === earlierYear && laterDay >= earlierDay)
+  );
+}
+
+function nonEmpty(value: string): boolean {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isYear(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
+function isDay(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 1 && value <= 365;
+}
+
+function isBoundedInteger(
+  value: number,
+  minimum: number,
+  maximum: number,
+): boolean {
+  return Number.isSafeInteger(value) && value >= minimum && value <= maximum;
+}
+
+function isNonNegativeInteger(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
+function isPositiveFinite(value: number): boolean {
+  return Number.isFinite(value) && value > 0;
+}
+
+function isNonNegativeFinite(value: number): boolean {
+  return Number.isFinite(value) && value >= 0;
+}
+
+function unitInterval(value: number): boolean {
+  return Number.isFinite(value) && value >= 0 && value <= 1;
+}
+
+function optionalFinite(value: number | undefined): boolean {
+  return value === undefined || Number.isFinite(value);
+}
+
+function optionalUnitInterval(value: number | undefined): boolean {
+  return value === undefined || unitInterval(value);
+}
+
+function optionalPercent(value: number | undefined): boolean {
+  return (
+    value === undefined ||
+    (Number.isFinite(value) && value >= 0 && value <= 100)
+  );
+}
+
+function optionalNonNegative(
+  value: number | undefined,
+  maximum: number,
+): boolean {
+  return (
+    value === undefined ||
+    (Number.isFinite(value) && value >= 0 && value <= maximum)
+  );
+}

@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "domain": "events",
+  "rules": [
+    {
+      "id": "event_drought_magnitude_low",
+      "description": "Drought low magnitude multiplier",
+      "value": 0.6
+    },
+    {
+      "id": "event_drought_magnitude_high",
+      "description": "Drought high magnitude multiplier",
+      "value": 1.2
+    },
+    {
+      "id": "event_heat_wave_magnitude_low",
+      "description": "Heat wave low magnitude multiplier",
+      "value": 0.5
+    },
+    {
+      "id": "event_heat_wave_magnitude_high",
+      "description": "Heat wave high magnitude multiplier",
+      "value": 1.1
+    },
+    {
+      "id": "event_cold_snap_magnitude_low",
+      "description": "Cold snap low magnitude multiplier",
+      "value": 0.4
+    },
+    {
+      "id": "event_cold_snap_magnitude_high",
+      "description": "Cold snap high magnitude multiplier",
+      "value": 1
+    },
+    {
+      "id": "event_market_crash_magnitude_low",
+      "description": "Market crash low magnitude multiplier",
+      "value": 0.6
+    },
+    {
+      "id": "event_market_crash_magnitude_high",
+      "description": "Market crash high magnitude multiplier",
+      "value": 1.4
+    },
+    {
+      "id": "event_stock_out_price_probe_days",
+      "description": "Days of shortage used to reach full price impact",
+      "value": 14
+    },
+    {
+      "id": "event_theft_exposure_cents",
+      "description": "Reference theft exposure before magnitude scaling",
+      "value": 80000
+    },
+    {
+      "id": "event_fire_exposure_cents",
+      "description": "Reference fire repair exposure before magnitude scaling",
+      "value": 120000
+    },
+    {
+      "id": "event_reveal_lead_fraction",
+      "description": "Share of duration revealed before onset",
+      "value": 0.25
+    }
+  ],
+  "provenance": { "source": "estimate", "confidence": "low" }
+}

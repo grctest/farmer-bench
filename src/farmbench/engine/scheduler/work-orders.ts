@@ -47,6 +47,9 @@ export type WorkOrderEffectData =
       readonly seedUnits: number;
       readonly seedUnit: string;
       readonly populationFactor: number;
+      readonly planterDepthIn?: number;
+      readonly targetPopulationPerAcre?: number;
+      readonly replant?: boolean;
       readonly varietyId?: string;
       readonly varietyYieldFactor?: number;
       readonly varietyGddTarget?: number;
@@ -55,6 +58,7 @@ export type WorkOrderEffectData =
       readonly kind: 'fertilize_soil';
       readonly productId: FertilizerProductId;
       readonly rateLbPerAcre: number;
+      readonly prescriptionIds?: readonly string[];
     }
   | { readonly kind: 'harvest_crop'; readonly cropId: string }
   | {
@@ -70,7 +74,11 @@ export type WorkOrderEffectData =
       readonly bushels: number;
       readonly dest: string;
     }
-  | { readonly kind: 'lime_soil'; readonly tonsPerAcre: number };
+  | { readonly kind: 'lime_soil'; readonly tonsPerAcre: number }
+  | {
+      readonly kind: 'repair_tile';
+      readonly repairCostCents: number;
+    };
 
 export interface WorkOrderState {
   readonly id: string;
@@ -449,6 +457,27 @@ export function longestWaitingQueued(
     }
   }
   return longest;
+}
+
+/**
+ * Selects the next queued order for live dispatch.
+ *
+ * Strict priority still wins, but within the highest-priority class the
+ * longest-waiting order rotates first so equal-priority work cannot starve
+ * behind newer orders with earlier due dates.
+ */
+export function selectNextQueuedOrder(
+  orders: readonly WorkOrderState[],
+  currentTick: number,
+): WorkOrderState | null {
+  const queued = orders.filter((order) => order.status === 'queued');
+  if (queued.length === 0) return null;
+  const head = sortWorkOrders(queued)[0];
+  if (head === undefined) return null;
+  const topPriority = queued.filter(
+    (order) => order.priority === head.priority,
+  );
+  return longestWaitingQueued(topPriority, currentTick) ?? head;
 }
 
 /** Returns IDs of machines committed by active, reserved, or paused orders. */

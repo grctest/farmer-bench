@@ -13,6 +13,17 @@ export interface FieldDrainage {
   readonly tile: TileSystem | null;
   readonly wetSpotFraction: number;
   readonly waterwayFraction: number;
+  /** Tile working condition 0..1; omitted means as-new. Provisional. */
+  readonly tileCondition?: number;
+  /** Roots/rodents/collapse has blown out a tile run until repaired. */
+  readonly tileBlowout?: boolean;
+  /** Outlet is blocked or submerged, throttling the whole system. */
+  readonly outletBlocked?: boolean;
+  /** Grassed waterway condition 0..1; omitted means fully functional. */
+  readonly waterwayCondition?: number;
+  /** Crop-year day of the last tile inspection or repair. */
+  readonly lastTileInspectionDay?: number;
+  readonly lastTileInspectionYear?: number;
 }
 
 /** Conventional pattern tile for heavy soils: 15 m spacing at 1.1 m depth. */
@@ -67,7 +78,22 @@ export function installTile(
   return { ...field, tileInstalled: true, tile: { ...system } };
 }
 
-/** Daily subsurface drainage in mm, capped by the design coefficient. */
+/**
+ * Effective drainage coefficient after condition, blowout and outlet losses.
+ * A blocked outlet or blown run still drains a little, never more than design.
+ */
+export function effectiveDrainageCoefficientMmPerDay(
+  field: FieldDrainage,
+): number {
+  assertFieldDrainage(field);
+  if (!field.tileInstalled || field.tile === null) return 0;
+  const condition = Math.max(0, Math.min(1, field.tileCondition ?? 1));
+  const blowout = field.tileBlowout === true ? 0.15 : 1;
+  const outlet = field.outletBlocked === true ? 0.25 : 1;
+  return field.tile.drainageCoefficientMmPerDay * condition * blowout * outlet;
+}
+
+/** Daily subsurface drainage in mm, capped by the effective design coefficient. */
 export function dailyTileDrainageMm(
   field: FieldDrainage,
   excessWaterMm: number,
@@ -76,8 +102,7 @@ export function dailyTileDrainageMm(
   if (!Number.isFinite(excessWaterMm) || excessWaterMm < 0) {
     throw new RangeError('excess water must be finite and non-negative');
   }
-  if (!field.tileInstalled || field.tile === null) return 0;
-  return Math.min(excessWaterMm, field.tile.drainageCoefficientMmPerDay);
+  return Math.min(excessWaterMm, effectiveDrainageCoefficientMmPerDay(field));
 }
 
 /**
@@ -97,10 +122,18 @@ export function drainedWaterloggingFactor(
   ) {
     throw new RangeError('water-filled pore space must be between 0 and 1');
   }
-  const relieved =
+  const reliefShare =
     field.tileInstalled && field.tile !== null
-      ? Math.max(0, waterFilledPoreSpace - 0.05)
-      : waterFilledPoreSpace;
+      ? Math.max(
+          0,
+          Math.min(
+            1,
+            effectiveDrainageCoefficientMmPerDay(field) /
+              Math.max(1, field.tile.drainageCoefficientMmPerDay),
+          ),
+        )
+      : 0;
+  const relieved = Math.max(0, waterFilledPoreSpace - 0.05 * reliefShare);
   if (relieved <= 0.85) return 1;
   return Math.max(0, 1 - (relieved - 0.85) / 0.15);
 }
@@ -136,7 +169,8 @@ export function wetSpotPondingDays(
  */
 export function waterwayConveyanceShare(field: FieldDrainage): number {
   assertFieldDrainage(field);
-  return Math.max(0, Math.min(1, field.waterwayFraction * 8));
+  const condition = Math.max(0, Math.min(1, field.waterwayCondition ?? 1));
+  return Math.max(0, Math.min(1, field.waterwayFraction * 8 * condition));
 }
 
 /** Trafficability gain from drainage: drained fields reopen sooner when wet. */
@@ -177,7 +211,7 @@ export function tileReopensField(
   if (span <= 0) return false;
   const excessMm = waterMm - (wiltingPointMm + 0.95 * span);
   if (excessMm <= 0) return true;
-  return excessMm <= field.tile.drainageCoefficientMmPerDay;
+  return excessMm <= effectiveDrainageCoefficientMmPerDay(field);
 }
 
 /** Rejects drainage records with impossible areas or fractions. */
@@ -196,4 +230,183 @@ function assertFieldDrainage(field: FieldDrainage): void {
   if (field.tileInstalled && field.tile !== null) {
     validateTileSystem(field.tile);
   }
+  for (const [label, value] of [
+    ['tileCondition', field.tileCondition],
+    ['waterwayCondition', field.waterwayCondition],
+  ] as const) {
+    if (
+      value !== undefined &&
+      (!Number.isFinite(value) || value < 0 || value > 1)
+    ) {
+      throw new RangeError(`${label} must be between 0 and 1`);
+    }
+  }
+}
+
+/**
+ * Blowout probability per wet season from rain, slope, tile age/condition and
+ * a blocked outlet. Older, shallower, poorly maintained runs fail first.
+ */
+export function tileBlowoutProbability(input: {
+  readonly rainMm: number;
+  readonly slopePct: number;
+  readonly tileCondition?: number;
+  readonly outletBlocked?: boolean;
+  readonly yearsSinceInstall?: number;
+}): number {
+  for (const [label, value] of [
+    ['rain', input.rainMm],
+    ['slope', input.slopePct],
+    ['tile condition', input.tileCondition ?? 1],
+    ['years since install', input.yearsSinceInstall ?? 0],
+  ] as const) {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new RangeError(`${label} must be finite and non-negative`);
+    }
+  }
+  const conditionPenalty =
+    1 - Math.max(0, Math.min(1, input.tileCondition ?? 1));
+  const agePenalty = Math.min(0.35, (input.yearsSinceInstall ?? 0) * 0.02);
+  const rainPush = Math.min(1, input.rainMm / 120);
+  const slopePush = Math.min(1, input.slopePct / 15);
+  const outlet = input.outletBlocked === true ? 0.08 : 0;
+  return Math.max(
+    0,
+    Math.min(
+      0.9,
+      0.01 +
+        rainPush * 0.1 +
+        slopePush * 0.04 +
+        conditionPenalty * 0.2 +
+        agePenalty +
+        outlet,
+    ),
+  );
+}
+
+/**
+ * Storm-conditioned blowout probability. Ordinary rain does not move the
+ * needle; a heavy-rain or high-wind event multiplies the base failure rate so
+ * storms become the trigger for field-visible blowouts. Provisional.
+ */
+export function stormTileBlowoutProbability(input: {
+  readonly rainMm: number;
+  readonly windMs: number;
+  readonly slopePct: number;
+  readonly tileCondition?: number;
+  readonly outletBlocked?: boolean;
+  readonly yearsSinceInstall?: number;
+}): number {
+  if (!Number.isFinite(input.windMs) || input.windMs < 0) {
+    throw new RangeError('wind must be finite and non-negative');
+  }
+  const stormIntensity = Math.max(
+    Math.min(1, input.rainMm / 25),
+    Math.min(1, Math.max(0, input.windMs - 8) / 12),
+  );
+  if (input.rainMm < 10 && stormIntensity <= 0) return 0;
+  const base = tileBlowoutProbability({
+    rainMm: input.rainMm,
+    slopePct: input.slopePct,
+    ...(input.tileCondition === undefined
+      ? {}
+      : { tileCondition: input.tileCondition }),
+    ...(input.outletBlocked === undefined
+      ? {}
+      : { outletBlocked: input.outletBlocked }),
+    ...(input.yearsSinceInstall === undefined
+      ? {}
+      : { yearsSinceInstall: input.yearsSinceInstall }),
+  });
+  return Math.max(0, Math.min(0.95, base * (0.6 + stormIntensity * 1.4)));
+}
+
+/** Repair cost for a blown tile run, cents; smaller than full installation. */
+export function tileBlowoutRepairCostCents(
+  field: FieldDrainage,
+  system: TileSystem = DEFAULT_TILE_SYSTEM,
+): number {
+  assertFieldDrainage(field);
+  validateTileSystem(system);
+  return Math.round(field.acres * system.installCostCentsPerAcre * 0.08);
+}
+
+/** Degrades a drainage record after a blowout and reports the repair bill. */
+export function applyTileBlowout(
+  field: FieldDrainage,
+  system: TileSystem = DEFAULT_TILE_SYSTEM,
+): { readonly field: FieldDrainage; readonly repairCostCents: number } {
+  assertFieldDrainage(field);
+  const repairCostCents = tileBlowoutRepairCostCents(field, system);
+  return {
+    field: {
+      ...field,
+      tileBlowout: true,
+      outletBlocked: false,
+      tileCondition: Math.max(0, (field.tileCondition ?? 1) * 0.6),
+    },
+    repairCostCents,
+  };
+}
+
+/** Clears a blowout/outlet and restores condition after a repair work order. */
+export function repairTileBlowout(field: FieldDrainage): FieldDrainage {
+  assertFieldDrainage(field);
+  return {
+    ...field,
+    tileBlowout: false,
+    outletBlocked: false,
+    tileCondition: Math.max(0.9, field.tileCondition ?? 1),
+  };
+}
+
+/** Slow annual tile-condition decay from roots, silt and traffic. */
+export function decayTileCondition(
+  field: FieldDrainage,
+  years = 1,
+): FieldDrainage {
+  assertFieldDrainage(field);
+  if (!Number.isFinite(years) || years < 0) {
+    throw new RangeError('years must be finite and non-negative');
+  }
+  if (!field.tileInstalled) return field;
+  return {
+    ...field,
+    tileCondition: Math.max(0.35, (field.tileCondition ?? 1) - 0.015 * years),
+  };
+}
+
+/** Sediment/erosion loss from a degraded waterway; sound grass holds soil. */
+export function waterwaySedimentLossKgHa(input: {
+  readonly rainMm: number;
+  readonly slopePct: number;
+  readonly waterwayFraction: number;
+  readonly waterwayCondition?: number;
+}): number {
+  if (!Number.isFinite(input.rainMm) || input.rainMm < 0) {
+    throw new RangeError('rain must be finite and non-negative');
+  }
+  if (!Number.isFinite(input.slopePct) || input.slopePct < 0) {
+    throw new RangeError('slope must be finite and non-negative');
+  }
+  const fraction = Math.max(0, Math.min(1, input.waterwayFraction));
+  const condition = Math.max(0, Math.min(1, input.waterwayCondition ?? 1));
+  const exposure = 1 - fraction * condition;
+  return Math.round(
+    Math.max(0, Math.min(5_000, input.rainMm * input.slopePct * 2 * exposure)),
+  );
+}
+
+/** Provisional annual tile maintenance cost, cents. */
+export function tileAnnualMaintenanceCents(field: FieldDrainage): number {
+  assertFieldDrainage(field);
+  if (!field.tileInstalled) return 0;
+  return Math.round(field.acres * 250);
+}
+
+/** Provisional annual waterway maintenance cost, cents. */
+export function waterwayAnnualMaintenanceCents(field: FieldDrainage): number {
+  assertFieldDrainage(field);
+  if (field.waterwayFraction <= 0) return 0;
+  return Math.round(field.acres * field.waterwayFraction * 1_200);
 }

@@ -1,4 +1,12 @@
 /** Builds compact agent-visible observations and deltas from internal farm state. */
+import {
+  calendarDateFromRunDay,
+  daylightHoursForRunDay,
+  type Season,
+  seasonForRunDay,
+  type Weekday,
+  weekdayForRunDay,
+} from '../core/calendar.ts';
 import { clockAtTick, type Phase } from './clock.ts';
 import { buildFinancialReport } from './financial-report.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
@@ -53,6 +61,21 @@ export interface NoticeObservation {
   readonly message: string;
   readonly day: number;
   readonly phase: Phase;
+  /** Calendar date resolved from the run clock for this notice. */
+  readonly date?: DateObservation;
+}
+
+/** Resolved crop-year date fields safe to show to an agent. */
+export interface DateObservation {
+  readonly yearIndex: number;
+  readonly runDay: number;
+  readonly month: number;
+  readonly calendarDay: number;
+  readonly iso: string;
+  readonly weekday: Weekday;
+  readonly season: Season;
+  readonly phase: Phase;
+  readonly daylightHours: number;
 }
 
 export interface DeadlineObservation {
@@ -77,6 +100,16 @@ export type DayEventObservation = Pick<
   'id' | 'eventId' | 'name' | 'phase' | 'severity'
 >;
 
+/** One current-day provider/tool interaction summary, never future data. */
+export interface TranscriptObservation {
+  readonly tick: number;
+  readonly phase: string;
+  readonly round: number;
+  readonly toolCalls: readonly string[];
+  readonly errorCode: string | null;
+  readonly promptFingerprint?: string;
+}
+
 export interface DayResultObservation {
   readonly yearIndex: number;
   readonly day: number;
@@ -92,6 +125,26 @@ export interface DayResultObservation {
     readonly fieldId: string;
     readonly acres: number;
   }[];
+  /** Non-complete order outcomes from the previous day, when any occurred. */
+  readonly failedWorkOrders?: readonly {
+    readonly id: string;
+    readonly operation: WorkOrderState['operation'];
+    readonly fieldId: string;
+    readonly reason: string | null;
+  }[];
+  readonly cancelledWorkOrders?: readonly {
+    readonly id: string;
+    readonly operation: WorkOrderState['operation'];
+    readonly fieldId: string;
+    readonly reason: string | null;
+  }[];
+  readonly pausedWorkOrders?: readonly {
+    readonly id: string;
+    readonly operation: WorkOrderState['operation'];
+    readonly fieldId: string;
+    readonly status: WorkOrderState['status'];
+    readonly reason: string | null;
+  }[];
 }
 
 export interface Observation {
@@ -99,6 +152,7 @@ export interface Observation {
   readonly day: number;
   readonly phase: Phase;
   readonly tick: number;
+  readonly date: DateObservation;
   readonly cashCents: number;
   readonly fieldCount: number;
   readonly workOrderCount: number;
@@ -119,11 +173,20 @@ export interface Observation {
   readonly activity: {
     readonly postings: readonly DayPostingObservation[];
     readonly events: readonly DayEventObservation[];
+    /** Recorded interactions from the current day only, when supplied. */
+    readonly transcript?: readonly TranscriptObservation[];
+  };
+  /** Present when a partial-observability level transformed this view. */
+  readonly observability?: {
+    readonly level: string;
+    readonly notes: readonly string[];
   };
 }
 
 export interface ObservationOptions {
   readonly includeYesterday?: boolean;
+  /** Session transcript entries; only entries for the current day are exposed. */
+  readonly transcript?: readonly TranscriptObservation[];
 }
 
 export interface RecordChanges<T> {
@@ -136,6 +199,7 @@ export interface ObservationDelta {
   readonly yearIndex: number;
   readonly day: number;
   readonly phase: Phase;
+  readonly date: DateObservation;
   readonly fromTick: number;
   readonly toTick: number;
   readonly workOrderCountDelta?: number;
@@ -209,7 +273,8 @@ export function buildObservation(
     )
     .sort(byId);
   const activeEvents = state.events.filter(
-    (event) => event.expiresAtTick >= clock.ticks,
+    (event) =>
+      event.startTick <= clock.ticks && event.expiresAtTick >= clock.ticks,
   );
   const alerts: AlertObservation[] = [
     ...activeEvents.map((event) => ({
@@ -255,13 +320,17 @@ export function buildObservation(
         message: notice.message,
         day: notice.day,
         phase: notice.phase,
+        date: resolveDate(state.clock.yearIndex, notice.day, notice.phase),
       }),
     )
     .sort(byId);
 
   const dayEvents = state.events
     .filter(
-      (event) => event.yearIndex === clock.yearIndex && event.day === clock.day,
+      (event) =>
+        event.startTick <= clock.ticks &&
+        event.yearIndex === clock.yearIndex &&
+        event.day === clock.day,
     )
     .map(
       (event): DayEventObservation => ({
@@ -293,12 +362,24 @@ export function buildObservation(
     );
   const yesterday =
     options.includeYesterday === false ? undefined : previousDayResult(state);
+  const transcript =
+    options.transcript === undefined
+      ? undefined
+      : options.transcript
+          .filter(
+            (entry) =>
+              entry.tick <= clock.ticks &&
+              clockAtTick(entry.tick).yearIndex === clock.yearIndex &&
+              clockAtTick(entry.tick).day === clock.day,
+          )
+          .map((entry) => ({ ...entry, toolCalls: [...entry.toolCalls] }));
 
   return {
     yearIndex: clock.yearIndex,
     day: clock.day,
     phase: clock.phase,
     tick: clock.ticks,
+    date: resolveDate(clock.yearIndex, clock.day, clock.phase),
     cashCents: state.finance.cashCents,
     fieldCount: state.fields.length,
     workOrderCount: workOrders.length,
@@ -316,8 +397,45 @@ export function buildObservation(
     alerts,
     deadlines,
     ...(yesterday === undefined ? {} : { yesterday }),
-    activity: { postings, events: dayEvents },
+    activity: {
+      postings,
+      events: dayEvents,
+      ...(transcript === undefined ? {} : { transcript }),
+    },
   };
+}
+
+/** Resolves a run-day coordinate into the published crop-year calendar. */
+export function resolveDate(
+  yearIndex: number,
+  runDay: number,
+  phase: Phase,
+): DateObservation {
+  const calendar = calendarDateFromRunDay(runDay);
+  return {
+    yearIndex,
+    runDay,
+    month: calendar.month,
+    calendarDay: calendar.day,
+    iso: `${2026 + yearIndex}-${String(calendar.month).padStart(2, '0')}-${String(
+      calendar.day,
+    ).padStart(2, '0')}`,
+    weekday: weekdayForRunDay(runDay, yearIndex),
+    season: seasonForRunDay(runDay),
+    phase,
+    daylightHours: Math.round(daylightHoursForRunDay(runDay) * 10) / 10,
+  };
+}
+
+/**
+ * Builds a date-resolved Morning-style briefing. Notices keep their original
+ * run-day coordinate plus the resolved calendar date, so no history is hidden.
+ */
+export function buildBriefing(
+  state: FarmState,
+  options: ObservationOptions = {},
+): Observation {
+  return buildObservation(state, options);
 }
 
 /** Returns the full observation for a new day, otherwise only changed records. */
@@ -376,6 +494,7 @@ export function observationDelta(
     yearIndex: current.yearIndex,
     day: current.day,
     phase: current.phase,
+    date: current.date,
     fromTick: previous.tick,
     toTick: current.tick,
     ...(previous.workOrderCount === current.workOrderCount
@@ -467,8 +586,54 @@ function previousDayResult(state: FarmState): DayResultObservation | undefined {
         message: notice.message,
         day: notice.day,
         phase: notice.phase,
+        date: resolveDate(previousDate.yearIndex, notice.day, notice.phase),
       }),
     )
+    .sort(byId);
+  const workOrderOnPreviousDay = (order: WorkOrderState) => {
+    const tick = order.lastProgressTick ?? order.createdTick;
+    const orderClock = clockAtTick(tick);
+    return (
+      orderClock.yearIndex === previousDate.yearIndex &&
+      orderClock.day === previousDate.day
+    );
+  };
+  const failedWorkOrders = state.workOrders
+    .filter(
+      (order) => order.status === 'failed' && workOrderOnPreviousDay(order),
+    )
+    .map((order) => ({
+      id: order.id,
+      operation: order.operation,
+      fieldId: order.fieldId,
+      reason: order.pausedReason,
+    }))
+    .sort(byId);
+  const cancelledWorkOrders = state.workOrders
+    .filter(
+      (order) => order.status === 'cancelled' && workOrderOnPreviousDay(order),
+    )
+    .map((order) => ({
+      id: order.id,
+      operation: order.operation,
+      fieldId: order.fieldId,
+      reason: order.pausedReason,
+    }))
+    .sort(byId);
+  const pausedWorkOrders = state.workOrders
+    .filter(
+      (order) =>
+        (order.status === 'paused_weather' ||
+          order.status === 'paused_operator') &&
+        order.pausedDay === previousDate.day,
+    )
+    .map((order) => ({
+      id: order.id,
+      operation: order.operation,
+      fieldId: order.fieldId,
+      status: order.status,
+      reason: order.pausedReason,
+    }))
     .sort(byId);
   const financials = buildFinancialReport(state, {
     fromAbsoluteDay: previousAbsoluteDay,
@@ -483,6 +648,9 @@ function previousDayResult(state: FarmState): DayResultObservation | undefined {
     events,
     notices,
     completedWorkOrders,
+    ...(failedWorkOrders.length === 0 ? {} : { failedWorkOrders }),
+    ...(cancelledWorkOrders.length === 0 ? {} : { cancelledWorkOrders }),
+    ...(pausedWorkOrders.length === 0 ? {} : { pausedWorkOrders }),
   };
 }
 

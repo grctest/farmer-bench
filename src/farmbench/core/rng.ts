@@ -23,6 +23,21 @@ export const RNG_STREAMS = [
   'land',
   'dairy.pickup',
   'crop.quality',
+  'negotiation',
+  'delegation',
+  'options',
+  'competitors',
+  'climate',
+  'management.zones',
+  'genetics',
+  'ecosystem.markets',
+  'supply.shocks',
+  'observability',
+  'livestock.condition',
+  'livestock.movement',
+  'apiary.quality',
+  'chain.audit',
+  'competitors.elevator',
 ] as const;
 
 export type RNGStream = (typeof RNG_STREAMS)[number];

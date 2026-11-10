@@ -1,4 +1,8 @@
 /** Defines performance budgets and measurement helpers for benchmark runs. */
+import { loadCatalogBundle } from '../catalog/loader.ts';
+import { createRun, endPhase } from '../engine/facade.ts';
+import { buildObservation } from '../engine/observe.ts';
+import { computeNav } from '../engine/scoring.ts';
 
 export interface PerformanceBudget {
   readonly label: string;
@@ -83,4 +87,35 @@ export function summarizeBudgetChecks(checks: readonly BudgetCheck[]): {
         (check) => `${check.label}: ${check.elapsedMs}ms > ${check.maxMs}ms`,
       ),
   };
+}
+
+export interface PerformanceSuiteResult {
+  readonly checks: readonly BudgetCheck[];
+  readonly pass: boolean;
+  readonly failures: readonly string[];
+}
+
+/**
+ * Measures the hot paths named by 17 §4.7 with the shipped catalogs. The first
+ * call includes catalog loading; repeated calls still exercise state creation.
+ */
+export async function runPerformanceSuite(): Promise<PerformanceSuiteResult> {
+  const checks: BudgetCheck[] = [];
+  const catalogLoad = await measureBudgetAsync('catalog_load', () =>
+    loadCatalogBundle(),
+  );
+  checks.push(catalogLoad.check);
+  const catalog = catalogLoad.value;
+  const created = await measureBudgetAsync('tick', async () => {
+    const run = await createRun({ seed: 'performance', catalog });
+    return endPhase(run);
+  });
+  checks.push(created.check);
+  const run = created.value;
+  checks.push(
+    measureBudget('observation', () => buildObservation(run.state)).check,
+  );
+  checks.push(measureBudget('scoring', () => computeNav(run.state)).check);
+  const summary = summarizeBudgetChecks(checks);
+  return { checks, pass: summary.pass, failures: summary.failures };
 }

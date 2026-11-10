@@ -5,6 +5,7 @@ These files hold provenance-tagged parameters for operational rules that do not 
 | File                                                   | Domain                                      |
 | ------------------------------------------------------ | ------------------------------------------- |
 | [calibration.json](./calibration.json)                 | Equipment calibration.                      |
+| [calibration_review.json](./calibration_review.json)   | B2 deviation decisions and acceptance.      |
 | [community.json](./community.json)                     | Community and cooperative context.          |
 | [grading.json](./grading.json)                         | Commodity grades and quality adjustments.   |
 | [husbandry.json](./husbandry.json)                     | Livestock care and husbandry.               |

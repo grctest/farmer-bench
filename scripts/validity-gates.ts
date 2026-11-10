@@ -1,14 +1,26 @@
 /** Reports V1-V9 release evidence and exits nonzero when publication is blocked. */
+
+import { capabilityEnforcementReport } from '../src/farmbench/validity/capabilities.ts';
+import { runExploitBotSuite } from '../src/farmbench/validity/exploits.ts';
 import {
   type ValidityEvidence,
   validityReleaseReport,
 } from '../src/farmbench/validity/gates.ts';
+import {
+  assertMetamorphicCoverage,
+  runMetamorphicSuite,
+} from '../src/farmbench/validity/metamorphic.ts';
+import { runPerformanceSuite } from '../src/farmbench/validity/performance.ts';
 
 const USAGE = `Usage: bun run validity:gates -- <evidence.json> [--pretty]
+       bun run validity:gates -- --self-check [--pretty]
 
 Evaluates the deterministic V1-V9 publication gates from a JSON evidence file.
 Every missing section fails closed. Exit 0 means all gates passed; exit 1 means
-publication is blocked or the evidence file is invalid.`;
+publication is blocked or the evidence file is invalid.
+
+--self-check runs the reproducible harnesses (metamorphic coverage, exploit
+bots, capability enforcement and performance budgets) without model calls.`;
 
 async function main(args: readonly string[]): Promise<number> {
   const positional = args.filter((arg) => !arg.startsWith('--'));
@@ -16,6 +28,11 @@ async function main(args: readonly string[]): Promise<number> {
   if (args.includes('--help') || args.includes('-h')) {
     console.log(USAGE);
     return 0;
+  }
+  if (args.includes('--self-check')) {
+    const selfCheck = await runSelfCheck();
+    console.log(JSON.stringify(selfCheck, null, pretty ? 2 : 0));
+    return selfCheck.pass ? 0 : 1;
   }
   const path = positional[0];
   if (path === undefined || positional.length !== 1) {
@@ -49,6 +66,35 @@ async function main(args: readonly string[]): Promise<number> {
     );
     return 1;
   }
+}
+
+async function runSelfCheck(): Promise<{
+  readonly kind: 'validity_self_check';
+  readonly metamorphic: ReturnType<typeof runMetamorphicSuite>;
+  readonly exploits: ReturnType<typeof runExploitBotSuite>;
+  readonly capabilities: ReturnType<typeof capabilityEnforcementReport>;
+  readonly performance: Awaited<ReturnType<typeof runPerformanceSuite>>;
+  readonly pass: boolean;
+}> {
+  assertMetamorphicCoverage();
+  const metamorphic = runMetamorphicSuite();
+  const exploits = runExploitBotSuite();
+  const capabilities = capabilityEnforcementReport({
+    declaredToolsOnly: true,
+  });
+  const performance = await runPerformanceSuite();
+  return {
+    kind: 'validity_self_check',
+    metamorphic,
+    exploits,
+    capabilities,
+    performance,
+    pass:
+      metamorphic.pass &&
+      exploits.marginHeld &&
+      capabilities.pass &&
+      performance.pass,
+  };
 }
 
 process.exitCode = await main(process.argv.slice(2));

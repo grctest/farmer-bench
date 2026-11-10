@@ -1,4 +1,5 @@
 /** Defines the information-economy tools: sensors, scouting, trials, plans and forecasts. */
+import { selectStripTrialVarieties } from '../../catalog/varieties.ts';
 
 import {
   attendEvent,
@@ -65,6 +66,7 @@ import {
 } from '../registry-types.ts';
 import {
   appendFieldScoutingObservation,
+  paginateScoutingFields,
   toForecastRecordState,
   toMarketingPlanState,
   toScoutingObservationState,
@@ -697,17 +699,31 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             entry.fieldId,
           ),
         );
-        return {
-          state,
-          code: 'OK',
-          data: {
-            fields: fields.map((entry) => ({
-              fieldId: entry.fieldId,
-              records: entry.records,
-            })),
-            summaries,
-          },
-        };
+        const hasPagination =
+          input.cursor !== undefined || input.limit !== undefined;
+        if (!hasPagination) {
+          return {
+            state,
+            code: 'OK',
+            data: {
+              fields: fields.map((entry) => ({
+                fieldId: entry.fieldId,
+                records: entry.records,
+              })),
+              summaries,
+            },
+          };
+        }
+        const page = paginateScoutingFields(
+          fields,
+          numberArg(input, 'cursor', 0),
+          numberArg(input, 'limit', 10),
+          summaries,
+        );
+        if ('error' in page) {
+          return { state, code: 'VALIDATION_ERROR', data: page.error };
+        }
+        return { state, code: 'OK', data: page.data };
       },
     },
   },
@@ -733,8 +749,23 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           stringArgAny(input, 'cropId', 'crop', 'crop_id') ||
           field.cropStand?.cropId ||
           '';
-        const registered = varietiesForCrop(cropId);
-        if (registered.length < 2) {
+        const selection = selectStripTrialVarieties({
+          cropId,
+          ...(context?.catalog?.varieties === undefined
+            ? {}
+            : { catalog: context.catalog.varieties }),
+          engineVarietyIds: varietiesForCrop(cropId).map(
+            (variety) => variety.id,
+          ),
+          purchasedProductIds: [
+            ...state.inventory.map((lot) => lot.productId),
+            ...state.scheduled.map((item) => item.productId ?? ''),
+          ],
+          requestedA: stringArgAny(input, 'varietyA', 'variety_a'),
+          requestedB: stringArgAny(input, 'varietyB', 'variety_b'),
+        });
+        const { registeredIds, varietyA, varietyB } = selection;
+        if (registeredIds.length < 2) {
           return {
             state,
             code: 'UNKNOWN_CROP',
@@ -744,17 +775,9 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const varietyA =
-          stringArgAny(input, 'varietyA', 'variety_a') ||
-          registered[0]?.id ||
-          '';
-        const varietyB =
-          stringArgAny(input, 'varietyB', 'variety_b') ||
-          registered[1]?.id ||
-          '';
         if (
-          !registered.some((variety) => variety.id === varietyA) ||
-          !registered.some((variety) => variety.id === varietyB) ||
+          !registeredIds.includes(varietyA) ||
+          !registeredIds.includes(varietyB) ||
           varietyA === varietyB
         ) {
           return {

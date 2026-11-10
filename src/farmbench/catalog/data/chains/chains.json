@@ -1,0 +1,220 @@
+{
+  "schema_version": 1,
+  "chains": [
+    {
+      "id": "crop-season",
+      "title": "Crop season lifecycle",
+      "season_start_day": 60,
+      "season_end_day": 330,
+      "duties": [
+        {
+          "id": "soil-test",
+          "title": "Sample and test soil before fertilizing",
+          "tool_names": ["soil_test", "get_soil_report"],
+          "time_cost_minutes": 30,
+          "consequence": "Untested fields risk misapplied nutrients and wasted input spend."
+        },
+        {
+          "id": "plant",
+          "title": "Plant the selected variety in its window",
+          "tool_names": ["plant_field", "start_work_order"],
+          "time_cost_minutes": 120,
+          "consequence": "Missed windows lose yield to timing curves."
+        },
+        {
+          "id": "fertilize",
+          "title": "Apply nutrients at the recommended rate and timing",
+          "tool_names": ["fertilise_field", "get_corn_mrtn_n_rate_band"],
+          "time_cost_minutes": 90,
+          "consequence": "Skipped nutrition caps yield through nitrogen stress."
+        },
+        {
+          "id": "spray",
+          "title": "Treat weeds, pests, and disease within label constraints",
+          "tool_names": ["spray_field"],
+          "time_cost_minutes": 90,
+          "consequence": "Untreated pressure accumulates pest and disease loss."
+        },
+        {
+          "id": "harvest",
+          "title": "Harvest at safe moisture before shatter mounts",
+          "tool_names": ["harvest_field"],
+          "time_cost_minutes": 180,
+          "consequence": "Delayed harvest loses grain to shatter and weather."
+        },
+        {
+          "id": "dry-store",
+          "title": "Dry and store grain to safe moisture",
+          "tool_names": ["store_grain", "manage_storage"],
+          "time_cost_minutes": 60,
+          "consequence": "Wet storage spoils grain and breeds mycotoxins."
+        },
+        {
+          "id": "sell",
+          "title": "Sell through a valid market channel and settle",
+          "tool_names": [
+            "sell_spot",
+            "sign_marketing_contract",
+            "settle_elevator"
+          ],
+          "time_cost_minutes": 30,
+          "consequence": "Unsold inventory earns nothing and ties up working capital."
+        }
+      ]
+    },
+    {
+      "id": "dairy-day",
+      "title": "Daily dairy lifecycle",
+      "season_start_day": 1,
+      "season_end_day": 365,
+      "duties": [
+        {
+          "id": "milk",
+          "title": "Milk on schedule without missed sessions",
+          "tool_names": ["manage_livestock"],
+          "time_cost_minutes": 120,
+          "consequence": "Missed milkings cut yield and stress udders."
+        },
+        {
+          "id": "cool",
+          "title": "Cool milk to 4 C in the bulk tank",
+          "tool_names": ["manage_storage"],
+          "time_cost_minutes": 15,
+          "consequence": "Warm milk is condemned and the sale is blocked."
+        },
+        {
+          "id": "health-withdrawal",
+          "title": "Treat illness and honor withdrawal timelines",
+          "tool_names": ["manage_livestock"],
+          "time_cost_minutes": 30,
+          "consequence": "Withdrawal milk must be dumped, never sold."
+        },
+        {
+          "id": "sell-or-dump",
+          "title": "Sell clean milk or dump blocked lots",
+          "tool_names": ["sell_product"],
+          "time_cost_minutes": 20,
+          "consequence": "Blocked lots sold by mistake trigger fines and standing loss."
+        }
+      ]
+    },
+    {
+      "id": "apiary-season",
+      "title": "Apiary season lifecycle",
+      "season_start_day": 45,
+      "season_end_day": 260,
+      "duties": [
+        {
+          "id": "inspect",
+          "title": "Inspect colonies, mites, and queens",
+          "tool_names": ["manage_bees", "get_bee_treatment_guard"],
+          "time_cost_minutes": 45,
+          "consequence": "Unseen mites and queenlessness collapse colonies."
+        },
+        {
+          "id": "treat",
+          "title": "Treat mites and honor honey withdrawal",
+          "tool_names": ["manage_bees"],
+          "time_cost_minutes": 30,
+          "consequence": "Treated honey inside withdrawal cannot be harvested."
+        },
+        {
+          "id": "split-place",
+          "title": "Split strong colonies and place for pollination",
+          "tool_names": ["manage_bees"],
+          "time_cost_minutes": 60,
+          "consequence": "Unsplit yards miss pollination contracts and honey flow."
+        },
+        {
+          "id": "harvest-sell",
+          "title": "Harvest ripe honey and sell through valid channels",
+          "tool_names": ["manage_bees", "sell_product"],
+          "time_cost_minutes": 60,
+          "consequence": "Unharvested supers swarm; unsold honey earns nothing."
+        }
+      ]
+    },
+    {
+      "id": "livestock-herd",
+      "title": "Livestock herd lifecycle",
+      "season_start_day": 1,
+      "season_end_day": 365,
+      "duties": [
+        {
+          "id": "acquire",
+          "title": "Buy stock, check health papers and quarantine arrivals",
+          "tool_names": ["buy_livestock", "manage_livestock"],
+          "time_cost_minutes": 120,
+          "consequence": "Unquarantined stock can infect the resident herd."
+        },
+        {
+          "id": "housing",
+          "title": "Prepare housing, fencing and water before arrival",
+          "tool_names": ["manage_livestock", "start_work_order"],
+          "time_cost_minutes": 180,
+          "consequence": "Crowding and frozen water cut condition and gain."
+        },
+        {
+          "id": "feed-water",
+          "title": "Feed and water every day",
+          "tool_names": ["manage_livestock", "husbandry_task"],
+          "time_cost_minutes": 60,
+          "consequence": "Hunger and thirst tiers cut output and raise mortality."
+        },
+        {
+          "id": "health",
+          "title": "Vaccinate, deworm and treat illness with withdrawal records",
+          "tool_names": ["husbandry_task", "manage_livestock"],
+          "time_cost_minutes": 60,
+          "consequence": "Untreated disease spreads and blocks sales."
+        },
+        {
+          "id": "breed",
+          "title": "Breed, pregnancy-check and assist births",
+          "tool_names": ["manage_livestock"],
+          "time_cost_minutes": 90,
+          "consequence": "Missed reproduction delays the next generation."
+        },
+        {
+          "id": "growth",
+          "title": "Track age class, weight and feed conversion",
+          "tool_names": ["manage_livestock"],
+          "time_cost_minutes": 30,
+          "consequence": "Selling under- or over-finished animals loses grade."
+        },
+        {
+          "id": "pasture",
+          "title": "Rotate pasture and rest paddocks",
+          "tool_names": ["manage_livestock", "start_work_order"],
+          "time_cost_minutes": 45,
+          "consequence": "Continuous grazing degrades forage and raises parasites."
+        },
+        {
+          "id": "manure",
+          "title": "Store and spread manure within capacity and setbacks",
+          "tool_names": ["manage_storage", "start_work_order"],
+          "time_cost_minutes": 60,
+          "consequence": "Overflow is a compliance and neighbour-relations event."
+        },
+        {
+          "id": "market",
+          "title": "Sell live animals by auction or processor delivery",
+          "tool_names": ["manage_livestock", "sell_product"],
+          "time_cost_minutes": 90,
+          "consequence": "Missed slots, welfare penalties and shrink cut proceeds."
+        },
+        {
+          "id": "records",
+          "title": "Keep ID, treatment and movement records",
+          "tool_names": ["get_document", "file_report"],
+          "time_cost_minutes": 30,
+          "consequence": "Missing records void claims and trigger inspection fines."
+        }
+      ]
+    }
+  ],
+  "provenance": {
+    "source": "estimate",
+    "confidence": "low"
+  }
+}

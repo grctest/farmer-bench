@@ -16,6 +16,39 @@ export interface ErrataRecord {
  */
 export const ERRATA_REGISTER: readonly ErrataRecord[] = [];
 
+/** Published versioning policy from 23 §6. */
+export const ERRATA_VERSION_POLICY = {
+  preserveHistoricalRecords: true,
+  correctionKinds: {
+    E1: 'engine bug: preserve, annotate and run a new evaluation',
+    E2: 'exploit: patch, mark invalidated entries and re-run',
+    E3: 'reporting bug: recompute from saved score components',
+    E4: 'documentation bug: correct the document or classify as E1',
+  },
+  overwriteHistoricalEvidence: false,
+  requiresRerunForRuleChange: true,
+} as const;
+
+/** Inputs that must exist before an E3 report can be corrected from archive. */
+export interface ReportingErratumInput {
+  readonly savedOpeningNavCents: number;
+  readonly savedTerminalNavCents: number;
+  readonly savedProfitCents: number;
+}
+
+/** Recomputes an E3 reporting error from saved components without a rerun. */
+export function recomputeReportingErratum(
+  input: ReportingErratumInput,
+  corrected: (value: ReportingErratumInput) => ReportingErratumInput,
+): ReportingErratumInput {
+  const next = corrected(input);
+  const expectedProfit = next.savedTerminalNavCents - next.savedOpeningNavCents;
+  if (next.savedProfitCents !== expectedProfit) {
+    throw new TypeError('corrected reporting profit does not reconcile');
+  }
+  return next;
+}
+
 /** Validates one errata record before it is published. */
 export function assertErrataRecord(record: ErrataRecord): void {
   if (!/^ERR-\d{4}$/.test(record.id)) {
@@ -64,4 +97,30 @@ export function requiresRerunForRuleChange(
   changedRules: readonly string[],
 ): boolean {
   return changedRules.length > 0;
+}
+
+/** Creates and validates an errata record for publication. */
+export function createErrataRecord(input: ErrataRecord): ErrataRecord {
+  assertErrataRecord(input);
+  return input;
+}
+
+/**
+ * A planted-bug recovery check: apply a reporting correction to the saved
+ * score, then prove the original evidence and its correction both survive.
+ */
+export function recoverPlantedReportingBug(input: {
+  readonly record: ErrataRecord;
+  readonly saved: ReportingErratumInput;
+  readonly corrected: ReportingErratumInput;
+}): {
+  readonly errata: ErrataRecord;
+  readonly corrected: ReportingErratumInput;
+} {
+  assertErrataRecord(input.record);
+  const corrected = recomputeReportingErratum(
+    input.saved,
+    () => input.corrected,
+  );
+  return { errata: input.record, corrected };
 }

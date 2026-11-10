@@ -31,7 +31,11 @@
     "calibration:report": "bun run scripts/calibration-report.ts",
     "run-smoke": "bun run farmbench smoke --seed 1",
     "security": "bun run scripts/check-security.ts",
-    "validity:gates": "bun run scripts/validity-gates.ts"
+    "validity:gates": "bun run scripts/validity-gates.ts",
+    "play": "bun src/farmbench/runner/play.ts",
+    "release": "bun run scripts/release.ts",
+    "methodology:check": "bun run scripts/methodology-check.ts",
+    "checklist:check": "bun run scripts/checklist-audit.ts"
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",

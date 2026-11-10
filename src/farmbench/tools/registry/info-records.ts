@@ -7,6 +7,7 @@ import type {
   ScoutingRecord,
   StripTrialRecord,
 } from '../../engine/info-state.ts';
+import type { ScoutingSummary } from '../../engine/scouting.ts';
 import type {
   FieldState,
   ForecastRecordState,
@@ -153,5 +154,51 @@ export function toForecastRecordState(
         : submission.variable === 'precipMm'
           ? 'mm'
           : 'C',
+  };
+}
+
+/** Paginates flattened scouting records with validation, preserving unpaginated shape. */
+export function paginateScoutingFields(
+  fields: readonly { fieldId: string; records: readonly ScoutingRecord[] }[],
+  cursor: number,
+  limit: number,
+  summaries: ScoutingSummary[],
+):
+  | { error: { field: 'cursor' | 'limit'; reason: string } }
+  | {
+      data: {
+        items: { fieldId: string; record: ScoutingRecord }[];
+        nextCursor: number | null;
+        total: number;
+        summaries: ScoutingSummary[];
+      };
+    } {
+  if (!Number.isSafeInteger(cursor) || cursor < 0) {
+    return {
+      error: {
+        field: 'cursor',
+        reason: 'cursor must be a non-negative safe integer',
+      },
+    };
+  }
+  if (!Number.isSafeInteger(limit) || limit <= 0) {
+    return {
+      error: {
+        field: 'limit',
+        reason: 'limit must be a positive safe integer',
+      },
+    };
+  }
+  const records = fields.flatMap((entry) =>
+    entry.records.map((record) => ({ fieldId: entry.fieldId, record })),
+  );
+  const items = records.slice(cursor, cursor + limit);
+  return {
+    data: {
+      items,
+      nextCursor: cursor + limit < records.length ? cursor + limit : null,
+      total: records.length,
+      summaries,
+    },
   };
 }

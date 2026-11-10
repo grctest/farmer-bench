@@ -8,17 +8,38 @@ import {
   type ProviderPreflight,
   type ProviderRequest,
   type ProviderResponse,
+  promptFingerprint,
   splitUsage,
 } from './types.ts';
+
+export interface OpenRouterClient {
+  readonly chat: {
+    send(input: { readonly chatRequest: unknown }): Promise<unknown>;
+  };
+  readonly models: {
+    list(): Promise<unknown>;
+  };
+}
+
+export interface OpenRouterProviderOptions {
+  readonly client?: OpenRouterClient;
+}
 
 export class OpenRouterProvider implements ProviderAdapter {
   readonly name = 'openrouter';
   private readonly apiKey: string | undefined;
-  private readonly client: OpenRouter | undefined;
+  private readonly client: OpenRouterClient | undefined;
 
-  constructor(apiKey: string | undefined) {
+  constructor(
+    apiKey: string | undefined,
+    options: OpenRouterProviderOptions = {},
+  ) {
     this.apiKey = apiKey;
-    this.client = apiKey === undefined ? undefined : new OpenRouter({ apiKey });
+    this.client =
+      options.client ??
+      (apiKey === undefined
+        ? undefined
+        : (new OpenRouter({ apiKey }) as unknown as OpenRouterClient));
   }
 
   /** Sends a chat request through OpenRouter and normalizes its response. */
@@ -57,50 +78,31 @@ export class OpenRouterProvider implements ProviderAdapter {
         request.timeoutMs === undefined
           ? await pending
           : await withTimeout(pending, request.timeoutMs, this.name);
-      const choice = (
-        response as {
-          choices?: readonly {
-            message?: { content?: unknown; toolCalls?: unknown };
-            finishReason?: unknown;
-          }[];
-          model?: unknown;
-          usage?: {
-            promptTokens?: unknown;
-            completionTokens?: unknown;
-            totalTokens?: unknown;
-          };
-        }
-      ).choices?.[0];
-      const text =
-        typeof choice?.message?.content === 'string'
-          ? choice.message.content
-          : '';
-      const usage = response as {
-        usage?: {
-          promptTokens?: number;
-          completionTokens?: number;
-          totalTokens?: number;
-        };
-      };
+      const record = asRecord(response);
+      const choices = Array.isArray(record.choices) ? record.choices : [];
+      const choice = asRecord(choices[0]);
+      const message = asRecord(choice.message);
+      const content = extractContent(message.content);
+      const usageRecord = asRecord(record.usage);
       const normalized = splitUsage(
-        toFiniteOrUndefined(usage.usage?.promptTokens),
-        toFiniteOrUndefined(usage.usage?.completionTokens),
-        toFiniteOrUndefined(usage.usage?.totalTokens),
+        numeric(usageRecord.promptTokens ?? usageRecord.prompt_tokens),
+        numeric(usageRecord.completionTokens ?? usageRecord.completion_tokens),
+        numeric(usageRecord.totalTokens ?? usageRecord.total_tokens),
       );
       return {
-        text,
-        model:
-          typeof (response as { model?: unknown }).model === 'string'
-            ? (response as { model: string }).model
-            : request.model,
+        text: content,
+        model: typeof record.model === 'string' ? record.model : request.model,
         tokensUsed: normalized.totalTokens,
         usage: normalized,
         latencyMs: Date.now() - started,
         finishReason:
-          typeof choice?.finishReason === 'string'
+          typeof choice.finishReason === 'string'
             ? choice.finishReason
-            : 'stop',
-        toolCalls: normalizeToolCalls(choice?.message?.toolCalls),
+            : typeof choice.finish_reason === 'string'
+              ? choice.finish_reason
+              : 'stop',
+        toolCalls: normalizeToolCalls(message.toolCalls ?? message.tool_calls),
+        promptFingerprint: promptFingerprint(request.prompt),
       };
     } catch (error) {
       if (error instanceof ProviderError) throw error;
@@ -112,18 +114,19 @@ export class OpenRouterProvider implements ProviderAdapter {
   async listModels(): Promise<readonly ProviderModel[]> {
     if (this.apiKey === undefined || this.client === undefined) return [];
     try {
-      const models = (await (
-        this.client as unknown as {
-          models: { list: () => Promise<{ data?: unknown }> };
-        }
-      ).models.list()) as { data?: readonly { id?: unknown }[] };
-      const data = Array.isArray(models.data) ? models.data : [];
+      const listing = asRecord(await this.client.models.list());
+      const data = Array.isArray(listing.data)
+        ? listing.data
+        : Array.isArray(listing.models)
+          ? listing.models
+          : [];
       return data
+        .map((entry) => asRecord(entry))
         .filter((model) => typeof model.id === 'string')
         .map((model) => ({
           id: model.id as string,
-          contextTokens: 0,
-          supportsTools: true,
+          contextTokens: readContextTokens(model),
+          supportsTools: readSupportsTools(model),
         }));
     } catch {
       return [];
@@ -173,11 +176,49 @@ async function withTimeout<T>(
   }
 }
 
-/** Returns the value when it is a finite number, otherwise undefined. */
-function toFiniteOrUndefined(value: unknown): number | undefined {
+/** Coerces an unknown value to a record for defensive response parsing. */
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object'
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+/** Extracts text from string or block-array message content. */
+function extractContent(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (!Array.isArray(value)) return '';
+  return value
+    .map((part) => {
+      const block = asRecord(part);
+      return typeof block.text === 'string' ? block.text : '';
+    })
+    .join('');
+}
+
+/** Returns a finite number or undefined. */
+function numeric(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value)
     ? value
     : undefined;
+}
+
+/** Reads advertised context length from common OpenRouter shapes. */
+function readContextTokens(model: Record<string, unknown>): number {
+  const topProvider = asRecord(model.top_provider);
+  return Math.max(
+    numeric(model.context_length) ?? 0,
+    numeric(model.contextTokens) ?? 0,
+    numeric(topProvider.context_length) ?? 0,
+  );
+}
+
+/** Reads native tool support from supported_parameters when advertised. */
+function readSupportsTools(model: Record<string, unknown>): boolean {
+  const supported = model.supported_parameters;
+  if (!Array.isArray(supported)) return true;
+  return supported.some(
+    (value) => value === 'tools' || value === 'tool_choice',
+  );
 }
 
 /** Normalizes tool calls from provider-specific message shapes. */
@@ -185,14 +226,29 @@ function normalizeToolCalls(
   value: unknown,
 ): readonly { name: string; args: unknown }[] {
   if (!Array.isArray(value)) return [];
-  return value
-    .filter(
-      (call): call is Record<string, unknown> =>
-        call !== null && typeof call === 'object',
-    )
-    .filter((call) => typeof call.name === 'string')
-    .map((call) => ({
-      name: call.name as string,
-      args: (call.args ?? call.arguments ?? {}) as unknown,
-    }));
+  const calls: { name: string; args: unknown }[] = [];
+  for (const entry of value) {
+    const call = asRecord(entry);
+    const fn = asRecord(call.function);
+    const name =
+      typeof call.name === 'string'
+        ? call.name
+        : typeof fn.name === 'string'
+          ? fn.name
+          : null;
+    if (name === null) continue;
+    const args = call.args ?? call.arguments ?? fn.arguments ?? fn.args ?? {};
+    calls.push({ name, args: parseArguments(args) });
+  }
+  return calls;
+}
+
+/** Parses JSON-string arguments while preserving object arguments. */
+function parseArguments(value: unknown): unknown {
+  if (typeof value !== 'string') return value ?? {};
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
 }

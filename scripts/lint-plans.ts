@@ -1,5 +1,5 @@
 const plansGlob = new Bun.Glob('plans/*.md');
-const todoGlob = new Bun.Glob('todo/*.md');
+const holesFile = 'docs/implementation-holes.md';
 
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -50,33 +50,22 @@ async function lintPlans(): Promise<void> {
     violations.push('plans/18-programming-todo-plan.md: no task IDs found');
   }
 
-  let todoFiles = 0;
-  for await (const path of todoGlob.scan({ cwd: '.' })) {
-    if (path.endsWith('/README.md')) continue;
-    todoFiles += 1;
-    const markdown = await Bun.file(path).text();
-    for (const match of markdown.matchAll(/\bM\d{1,2}-\d{2}\b/g)) {
-      const id = match[0];
-      if (!plannedIds.has(id)) {
-        violations.push(`${path}: task ID ${id} is missing from the plan`);
-      }
-    }
-    for (const match of markdown.matchAll(
-      /\*\*Audit:\*\*\s+\*\*([^*]+)\*\*/g,
-    )) {
-      const status = match[1]?.trim();
-      if (
-        status !== 'Complete' &&
-        status !== 'Partial' &&
-        status !== 'Missing' &&
-        status !== 'Blocked'
-      ) {
-        violations.push(`${path}: invalid audit status **${status ?? ''}**`);
-      }
+  const holes = await Bun.file(holesFile).text();
+  let holeRows = 0;
+  for (const match of holes.matchAll(/\bM\d{1,2}-\d{2}\b/g)) {
+    const id = match[0];
+    if (!plannedIds.has(id)) {
+      violations.push(`${holesFile}: task ID ${id} is missing from the plan`);
     }
   }
-  if (todoFiles === 0) {
-    violations.push('todo/: no area reports found');
+  for (const match of holes.matchAll(
+    /\|\s*M\d{1,2}-\d{2}\s*\|\s*(Partial|Missing|Blocked|Complete)\s*\|/g,
+  )) {
+    holeRows += 1;
+    void match;
+  }
+  if (holeRows === 0) {
+    violations.push(`${holesFile}: no remaining-work rows found`);
   }
 }
 

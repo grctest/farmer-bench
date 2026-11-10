@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "shocks": [
+    {
+      "id": "shock-fuel-rationing",
+      "name": "Regional fuel rationing",
+      "category": "fuel",
+      "annual_probability": 0.05,
+      "min_duration_days": 14,
+      "max_duration_days": 60,
+      "severity": 0.5,
+      "price_multiplier": 1.5,
+      "rationing_pct": 60,
+      "affected_product_categories": ["fuel"],
+      "substitutes": [],
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "shock-fertilizer-spike",
+      "name": "Fertilizer supply spike",
+      "category": "fertilizer",
+      "annual_probability": 0.08,
+      "min_duration_days": 21,
+      "max_duration_days": 120,
+      "severity": 0.6,
+      "price_multiplier": 1.8,
+      "rationing_pct": 75,
+      "affected_product_categories": ["fertilizer", "soil_amendment"],
+      "substitutes": ["manure"],
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "shock-parts-shortage",
+      "name": "Machinery parts shortage",
+      "category": "parts",
+      "annual_probability": 0.1,
+      "min_duration_days": 10,
+      "max_duration_days": 45,
+      "severity": 0.4,
+      "price_multiplier": 1.4,
+      "rationing_pct": 70,
+      "affected_product_categories": [],
+      "substitutes": [],
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "shock-grid-outage",
+      "name": "Grid outage",
+      "category": "grid",
+      "annual_probability": 0.04,
+      "min_duration_days": 1,
+      "max_duration_days": 7,
+      "severity": 0.7,
+      "price_multiplier": 1,
+      "rationing_pct": 50,
+      "affected_product_categories": ["utility"],
+      "substitutes": ["generator"],
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "shock-bridge-closure",
+      "name": "Bridge closure",
+      "category": "bridge",
+      "annual_probability": 0.03,
+      "min_duration_days": 7,
+      "max_duration_days": 45,
+      "severity": 0.5,
+      "price_multiplier": 1,
+      "rationing_pct": 100,
+      "affected_product_categories": [],
+      "substitutes": ["alternate_route"],
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "shock-broadband-loss",
+      "name": "Broadband loss",
+      "category": "broadband",
+      "annual_probability": 0.04,
+      "min_duration_days": 1,
+      "max_duration_days": 10,
+      "severity": 0.3,
+      "price_multiplier": 1,
+      "rationing_pct": 0,
+      "affected_product_categories": [],
+      "substitutes": [],
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    }
+  ]
+}

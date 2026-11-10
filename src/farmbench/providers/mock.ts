@@ -1,12 +1,21 @@
 /** Supplies a deterministic mock agent provider for tests and local benchmark runs. */
-import type {
-  ProviderAdapter,
-  ProviderRequest,
-  ProviderResponse,
+import {
+  type ProviderAdapter,
+  type ProviderModel,
+  type ProviderPreflight,
+  type ProviderRequest,
+  type ProviderResponse,
+  promptFingerprint,
 } from './types.ts';
 
 export class MockProvider implements ProviderAdapter {
   readonly name = 'mock';
+  private readonly models: readonly ProviderModel[];
+
+  constructor(models: readonly ProviderModel[] = []) {
+    this.models = models;
+  }
+
   /** Returns a deterministic placeholder response for provider-independent testing. */
   async invoke(request: ProviderRequest): Promise<ProviderResponse> {
     const tokensUsed = Math.min(
@@ -25,6 +34,21 @@ export class MockProvider implements ProviderAdapter {
       latencyMs: 0,
       finishReason: 'stop',
       toolCalls: [],
+      promptFingerprint: promptFingerprint(request.prompt),
+    };
+  }
+
+  /** Reports optional deterministic model metadata for context checks. */
+  async listModels(): Promise<readonly ProviderModel[]> {
+    return this.models;
+  }
+
+  /** Reports that the mock adapter is always available. */
+  async preflight(): Promise<ProviderPreflight> {
+    return {
+      ok: true,
+      provider: this.name,
+      message: 'deterministic mock adapter',
     };
   }
 }

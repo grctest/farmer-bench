@@ -6,7 +6,225 @@
       "id": "husbandry_rule_1",
       "description": "Provisional rule for husbandry",
       "value": true
+    },
+    {
+      "id": "livestock_feed_quality_floor",
+      "description": "Spoiled/mouldy share floor for cheap feed lots",
+      "value": 0.5
+    },
+    {
+      "id": "livestock_condition_good_gain_per_day",
+      "description": "Body-condition repair per day when fed and healthy",
+      "value": 0.04
+    },
+    {
+      "id": "livestock_condition_feed_shortfall_penalty",
+      "description": "Condition loss per day at zero feed sufficiency",
+      "value": 0.25
+    },
+    {
+      "id": "livestock_condition_water_shortfall_penalty",
+      "description": "Condition loss per day at zero water sufficiency",
+      "value": 0.35
+    },
+    {
+      "id": "livestock_condition_thermal_penalty",
+      "description": "Condition loss per day at full thermal stress",
+      "value": 0.15
+    },
+    {
+      "id": "livestock_mortality_floor_per_day",
+      "description": "Background daily mortality",
+      "value": 0.0002
+    },
+    {
+      "id": "livestock_water_freeze_threshold_c",
+      "description": "Trough ice begins at or below this minimum temperature",
+      "value": 0
+    },
+    {
+      "id": "livestock_water_freeze_full_c",
+      "description": "Trough fully frozen at or below this minimum temperature",
+      "value": -15
+    },
+    {
+      "id": "livestock_gestation_cow_days",
+      "description": "Beef and dairy gestation",
+      "value": 283
+    },
+    {
+      "id": "livestock_gestation_ewe_days",
+      "description": "Sheep gestation",
+      "value": 147
+    },
+    {
+      "id": "livestock_gestation_sow_days",
+      "description": "Swine gestation",
+      "value": 114
+    },
+    {
+      "id": "livestock_litter_sow",
+      "description": "Piglets per farrowing",
+      "value": 10
+    },
+    {
+      "id": "livestock_litter_ewe",
+      "description": "Lambs per lambing",
+      "value": 1.5
+    },
+    {
+      "id": "livestock_market_weight_broiler_kg",
+      "description": "Broiler market weight",
+      "value": 3.5
+    },
+    {
+      "id": "livestock_market_weight_feedlot_kg",
+      "description": "Feedlot market weight",
+      "value": 650
+    },
+    {
+      "id": "livestock_market_weight_swine_kg",
+      "description": "Market hog weight",
+      "value": 140
+    },
+    {
+      "id": "livestock_fcr_broiler",
+      "description": "Best-case broiler feed conversion",
+      "value": 1.8
+    },
+    {
+      "id": "livestock_fcr_feedlot",
+      "description": "Best-case feedlot feed conversion",
+      "value": 6
+    },
+    {
+      "id": "livestock_fcr_swine",
+      "description": "Best-case swine feed conversion",
+      "value": 3
+    },
+    {
+      "id": "livestock_overstock_condition_penalty_max",
+      "description": "Maximum condition points lost at double stocking",
+      "value": 2
+    },
+    {
+      "id": "livestock_overstock_mortality_max_per_day",
+      "description": "Maximum overstocking mortality uplift",
+      "value": 0.05
+    },
+    {
+      "id": "livestock_pasture_growth_peak_kg_ha_day",
+      "description": "Peak daily pasture regrowth",
+      "value": 45
+    },
+    {
+      "id": "livestock_hay_yield_peak_kg_ha",
+      "description": "Peak hay yield",
+      "value": 4000
+    },
+    {
+      "id": "apiary_honey_grade_a_moisture_pct",
+      "description": "Grade A honey maximum moisture",
+      "value": 18.6
+    },
+    {
+      "id": "apiary_honey_grade_b_moisture_pct",
+      "description": "Grade B honey maximum moisture",
+      "value": 20
+    },
+    {
+      "id": "apiary_honey_extraction_kg_per_worker_day",
+      "description": "Extraction throughput",
+      "value": 200
+    },
+    {
+      "id": "apiary_dry_storage_max_temp_c",
+      "description": "Ambient honey storage temperature ceiling",
+      "value": 30
+    },
+    {
+      "id": "apiary_dry_storage_max_humidity_pct",
+      "description": "Ambient honey storage humidity ceiling",
+      "value": 65
+    },
+    {
+      "id": "apiary_forage_min_bloom_temp_c",
+      "description": "Bloom foraging minimum temperature",
+      "value": 12
+    },
+    {
+      "id": "apiary_forage_max_bloom_temp_c",
+      "description": "Bloom foraging maximum temperature",
+      "value": 38
+    },
+    {
+      "id": "apiary_placement_max_radius_km",
+      "description": "Effective forage radius",
+      "value": 3
+    },
+    {
+      "id": "apiary_auction_season_start_day",
+      "description": "Catalog honey auction season start",
+      "value": 60
+    },
+    {
+      "id": "apiary_auction_season_end_day",
+      "description": "Catalog honey auction season end",
+      "value": 240
+    },
+    {
+      "id": "apiary_reposition_hours_per_colony",
+      "description": "Colony repositioning labour per colony",
+      "value": 0.15
+    },
+    {
+      "id": "livestock_auction_commission_bps",
+      "description": "Default live-animal auction commission",
+      "value": 200
+    },
+    {
+      "id": "livestock_processor_daily_capacity_head",
+      "description": "Default processor slot capacity",
+      "value": 500
+    },
+    {
+      "id": "livestock_delivery_welfare_floor",
+      "description": "Processor welfare minimum",
+      "value": 50
+    },
+    {
+      "id": "livestock_transport_max_hours",
+      "description": "Journey length at which welfare is critical",
+      "value": 24
+    },
+    {
+      "id": "livestock_genetics_max_inbreeding_pct",
+      "description": "Maximum acceptable inbreeding coefficient",
+      "value": 6.25
+    },
+    {
+      "id": "livestock_replacement_rate_beef",
+      "description": "Beef replacement heifer rate",
+      "value": 0.15
+    },
+    {
+      "id": "livestock_replacement_rate_dairy",
+      "description": "Dairy replacement rate",
+      "value": 0.3
+    },
+    {
+      "id": "livestock_replacement_rate_sheep",
+      "description": "Sheep replacement rate",
+      "value": 0.2
+    },
+    {
+      "id": "livestock_replacement_rate_swine",
+      "description": "Swine replacement rate",
+      "value": 0.4
     }
   ],
-  "provenance": { "source": "estimate", "confidence": "low" }
+  "provenance": {
+    "source": "estimate",
+    "confidence": "low"
+  }
 }

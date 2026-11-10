@@ -1,5 +1,5 @@
 import {
-  grossRevenueCentsPerAcre,
+  cropEconomicIndicators,
   provenanceGaps,
 } from '../src/farmbench/catalog/economics.ts';
 import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
@@ -13,7 +13,11 @@ async function main(): Promise<void> {
     .sort((left, right) => left.id.localeCompare(right.id))
     .map((crop) => ({
       crop,
-      gross: grossRevenueCentsPerAcre(crop),
+      indicators: cropEconomicIndicators(
+        crop,
+        bundle.products,
+        bundle.equipment,
+      ),
       gaps: provenanceGaps(crop),
     }));
 
@@ -22,17 +26,28 @@ async function main(): Promise<void> {
   console.log(`Catalog hash: \`${bundle.hash}\``);
   console.log('');
   console.log(
-    '| Crop | Gross revenue/ac | Price basis | Estimate/low provenance |',
+    '| Crop | Gross/ac | Seed/ac | N/ac | Gross margin/ac | Break-even yield | Seed share | Machine h/ha | Price basis | Estimate/low provenance |',
   );
-  console.log('|---|---:|---|---|');
+  console.log('|---|---:|---:|---:|---:|---:|---:|---:|---|---|');
   for (const row of rows) {
+    const { indicators } = row;
     console.log(
-      `| ${row.crop.id} | ${formatGross(row.gross)} | ${priceBasis(row.crop)} | ${formatGaps(row.gaps)} |`,
+      `| ${row.crop.id} | ${formatGross(indicators.grossRevenueCentsPerAcre)} | ${formatGross(indicators.seedCostCentsPerAcre)} | ${formatGross(indicators.nitrogenCostCentsPerAcre)} | ${formatGross(indicators.grossMarginCentsPerAcre)} | ${formatBreakEven(indicators.breakEvenYield)} | ${formatShare(indicators.seedCostShare)} | ${formatHours(indicators.machineHoursPerHa)} | ${priceBasis(row.crop)} | ${formatGaps(row.gaps)} |`,
     );
   }
 
   const missingEconomics = rows
-    .filter((row) => row.gross === null)
+    .filter((row) => row.indicators.grossRevenueCentsPerAcre === null)
+    .map((row) => row.crop.id);
+  const missingMargins = rows
+    .filter((row) => row.indicators.grossMarginCentsPerAcre === null)
+    .map((row) => row.crop.id);
+  const negativeMargins = rows
+    .filter(
+      (row) =>
+        row.indicators.grossMarginCentsPerAcre !== null &&
+        row.indicators.grossMarginCentsPerAcre < 0,
+    )
     .map((row) => row.crop.id);
   const gapCount = rows.reduce((total, row) => total + row.gaps.length, 0);
 
@@ -41,6 +56,12 @@ async function main(): Promise<void> {
   console.log('');
   console.log(
     `- Crops without computable gross revenue: ${missingEconomics.join(', ') || 'none'}`,
+  );
+  console.log(
+    `- Crops without computable gross margin: ${missingMargins.join(', ') || 'none'}`,
+  );
+  console.log(
+    `- Crops with negative provisional gross margin: ${negativeMargins.join(', ') || 'none'}`,
   );
   console.log(`- Provenance rows tagged estimate/low: ${gapCount}`);
   console.log(
@@ -55,13 +76,32 @@ async function main(): Promise<void> {
   }
   console.log('');
   console.log(
-    'This report covers gross revenue only; seed, input, machine and labour costs are not yet catalogued, so margins are not computed.',
+    'Margins subtract catalog seed and nitrogen cost only; machinery, crop protection and labour remain outside this provisional table.',
   );
 }
 
-/** Formats a nullable per-acre gross revenue for the report. */
+/** Formats a nullable per-acre cents value for the report. */
 function formatGross(cents: number | null): string {
   return cents === null ? 'n/a' : formatCents(cents);
+}
+
+/** Formats the break-even yield with its catalog unit. */
+function formatBreakEven(
+  value: { readonly quantity: number; readonly unit: string } | null,
+): string {
+  return value === null
+    ? 'n/a'
+    : `${value.quantity.toFixed(2)} ${value.unit}/ac`;
+}
+
+/** Formats a seed-cost share as a percentage. */
+function formatShare(value: number | null): string {
+  return value === null ? 'n/a' : `${(value * 100).toFixed(1)}%`;
+}
+
+/** Formats machine hours per hectare to one decimal place. */
+function formatHours(value: number | null): string {
+  return value === null ? 'n/a' : value.toFixed(2);
 }
 
 /** Shows the crop's price basis or a missing marker. */

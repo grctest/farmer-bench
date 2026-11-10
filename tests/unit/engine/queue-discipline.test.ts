@@ -1,0 +1,300 @@
+import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { planOperation } from '../../../src/farmbench/engine/physics.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import type { CapacityResources } from '../../../src/farmbench/engine/scheduler/capacity.ts';
+import {
+  createSchedulerSystem,
+  runScheduler,
+} from '../../../src/farmbench/engine/scheduler/index.ts';
+import {
+  activateWorkOrder,
+  createWorkOrder,
+  isOverdue,
+  longestWaitingQueued,
+  pauseWorkOrder,
+  preemptForHigherPriority,
+  queueWaitTicks,
+  queueWorkOrder,
+  reserveWorkOrder,
+  selectNextQueuedOrder,
+  sortWorkOrders,
+  type WorkOrderState,
+} from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+
+const catalog = await loadCatalogBundle();
+const resources: CapacityResources = { crew: 1, machines: 1, trucks: 0 };
+const plan = planOperation(
+  { acres: 40, widthM: 200, lengthM: 809 },
+  { implementWidthM: 6, speedKmh: 6, baseEfficiency: 0.8 },
+);
+
+function order(
+  id: string,
+  options: {
+    priority?: number;
+    dueDay?: number | null;
+    createdTick?: number;
+    machineId?: string;
+  } = {},
+): WorkOrderState {
+  const proposed = createWorkOrder({
+    id,
+    operation: 'till',
+    fieldId: 'F-001',
+    acres: 40,
+    plan,
+    priority: options.priority ?? 0,
+    dueDay: options.dueDay ?? null,
+    createdTick: options.createdTick ?? 0,
+    machineId: options.machineId ?? null,
+  });
+  if (options.machineId === undefined) return proposed;
+  return activateWorkOrder(
+    reserveWorkOrder(proposed, options.machineId, 'W-owner'),
+    0,
+  );
+}
+
+describe('queue discipline (M4-06)', () => {
+  test('orders sort by priority, due day, age, then stable id', () => {
+    const orders = [
+      order('Z', { priority: 0, dueDay: null, createdTick: 5 }),
+      order('A', { priority: 5, dueDay: null, createdTick: 9 }),
+      order('B', { priority: 0, dueDay: 10, createdTick: 8 }),
+      order('C', { priority: 0, dueDay: 10, createdTick: 8 }),
+      order('D', { priority: 0, dueDay: 10, createdTick: 3 }),
+      order('E', { priority: 0, dueDay: null, createdTick: 5 }),
+    ];
+    expect(sortWorkOrders(orders).map((entry) => entry.id)).toEqual([
+      'A',
+      'D',
+      'B',
+      'C',
+      'E',
+      'Z',
+    ]);
+    expect(
+      sortWorkOrders([...orders].reverse()).map((entry) => entry.id),
+    ).toEqual(['A', 'D', 'B', 'C', 'E', 'Z']);
+  });
+
+  test('deadlines are detected only for dated unfinished orders', () => {
+    expect(isOverdue(order('late', { dueDay: 10 }), 11)).toBe(true);
+    expect(isOverdue(order('due', { dueDay: 10 }), 10)).toBe(false);
+    expect(isOverdue(order('undated'), 365)).toBe(false);
+    expect(
+      isOverdue({ ...order('done', { dueDay: 10 }), status: 'complete' }, 11),
+    ).toBe(false);
+    expect(
+      isOverdue(
+        { ...order('cancelled', { dueDay: 10 }), status: 'cancelled' },
+        11,
+      ),
+    ).toBe(false);
+    expect(() => isOverdue(order('bad'), 0)).toThrow(/positive safe integer/);
+  });
+
+  test('higher priority preempts only lower-priority active work on the same machine', () => {
+    const low = order('LOW', { priority: 1, machineId: 'M-1' });
+    const equal = order('EQUAL', { priority: 5, machineId: 'M-1' });
+    const otherMachine = order('OTHER', { priority: 0, machineId: 'M-2' });
+    const result = preemptForHigherPriority(
+      [low, equal, otherMachine],
+      { id: 'INCOMING', priority: 5, machineId: 'M-1' },
+      12,
+    );
+    expect(result.preemptedIds).toEqual(['LOW']);
+    const preempted = result.orders.find((entry) => entry.id === 'LOW');
+    expect(preempted).toMatchObject({
+      status: 'paused_operator',
+      machineId: null,
+      operatorId: null,
+      stale: true,
+      pausedDay: 12,
+    });
+    expect(result.orders.find((entry) => entry.id === 'EQUAL')?.status).toBe(
+      'active',
+    );
+    expect(result.orders.find((entry) => entry.id === 'OTHER')?.status).toBe(
+      'active',
+    );
+    expect(
+      preemptForHigherPriority(
+        [low],
+        {
+          id: 'NO-MACHINE',
+          priority: 99,
+          machineId: null,
+        },
+        12,
+      ).preemptedIds,
+    ).toEqual([]);
+  });
+
+  test('fairness age is based on creation tick and ties break by id', () => {
+    const queued = [
+      { ...order('B', { createdTick: 2 }), status: 'queued' as const },
+      { ...order('A', { createdTick: 2 }), status: 'queued' as const },
+      { ...order('C', { createdTick: 9 }), status: 'queued' as const },
+      order('ACTIVE', { createdTick: 0 }),
+    ];
+    expect(queueWaitTicks(queued[0] as WorkOrderState, 20)).toBe(18);
+    expect(longestWaitingQueued(queued, 20)?.id).toBe('A');
+    expect(longestWaitingQueued(queued.slice(2), 20)?.id).toBe('C');
+    expect(longestWaitingQueued([], 20)).toBeNull();
+  });
+
+  test('live dispatch uses the fairness selector within the top priority class', () => {
+    const queued = [
+      {
+        ...queueWorkOrder(
+          order('WAIT-OLDER', { priority: 3, createdTick: 0 }),
+          'test',
+        ),
+        dueDay: 20,
+      },
+      {
+        ...queueWorkOrder(
+          order('WAIT-NEWER', { priority: 3, createdTick: 5 }),
+          'test',
+        ),
+        dueDay: 5,
+      },
+      {
+        ...queueWorkOrder(
+          order('WAIT-LOWER', { priority: 1, createdTick: 0 }),
+          'test',
+        ),
+        dueDay: 1,
+      },
+    ];
+    expect(selectNextQueuedOrder(queued, 20)?.id).toBe('WAIT-OLDER');
+    expect(selectNextQueuedOrder([], 20)).toBeNull();
+  });
+
+  test('live dispatch preempts lower-priority active work for a queued order', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const machine = state.machinery.machines[0];
+    if (field === undefined || machine === undefined) {
+      throw new Error('missing field or machine');
+    }
+    const low = order('LOW-LIVE', {
+      priority: 1,
+      machineId: machine.machineId,
+    });
+    const high = queueWorkOrder(
+      order('HIGH-LIVE', { priority: 9 }),
+      'phase_capacity',
+    );
+
+    const result = runScheduler(
+      { ...state, workOrders: [low, high] },
+      1,
+      state.clock,
+      { crew: 1, machines: 1, trucks: 0 },
+    );
+
+    expect(
+      result.state.workOrders.find((entry) => entry.id === 'HIGH-LIVE'),
+    ).toMatchObject({
+      status: 'active',
+      priority: 9,
+      machineId: expect.any(String),
+      operatorId: 'W-owner',
+    });
+    expect(
+      result.state.workOrders.find((entry) => entry.id === 'LOW-LIVE'),
+    ).toMatchObject({
+      status: 'paused_operator',
+      machineId: null,
+      operatorId: null,
+      stale: true,
+      pausedReason: expect.stringContaining(
+        'preempted by higher-priority order HIGH-LIVE',
+      ),
+    });
+  });
+
+  test('live dispatch rotates the longest-waiting queued order when capacity is short', () => {
+    const state = buildStartingState(catalog);
+    const older = queueWorkOrder(
+      order('WAIT-OLDER', { priority: 3, createdTick: 0 }),
+      'phase_capacity',
+    );
+    const newer = {
+      ...queueWorkOrder(
+        order('WAIT-NEWER', { priority: 3, createdTick: 5 }),
+        'phase_capacity',
+      ),
+      dueDay: 5,
+    };
+    const olderWithDue = { ...older, dueDay: 20 };
+
+    const result = runScheduler(
+      { ...state, workOrders: [olderWithDue, newer] },
+      1,
+      { ...state.clock, ticks: 20 },
+      { crew: 1, machines: 1, trucks: 0 },
+    );
+
+    expect(
+      result.state.workOrders.find((entry) => entry.id === 'WAIT-OLDER')
+        ?.status,
+    ).toBe('active');
+    expect(
+      result.state.workOrders.find((entry) => entry.id === 'WAIT-NEWER')
+        ?.status,
+    ).toBe('queued');
+  });
+
+  test('the nightly pass cancels over-age pauses and releases stale machines', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const firstMachine = state.machinery.machines[0];
+    const secondMachine = state.machinery.machines[1];
+    if (
+      field === undefined ||
+      firstMachine === undefined ||
+      secondMachine === undefined
+    ) {
+      throw new Error('missing field or machine');
+    }
+    const operatorPaused = pauseWorkOrder(
+      order('OLD-OP', { machineId: firstMachine.machineId }),
+      'operator',
+      'agent paused',
+      5,
+    );
+    const weatherPaused = pauseWorkOrder(
+      order('OLD-WEATHER', { machineId: secondMachine.machineId }),
+      'weather',
+      'rain',
+      1,
+    );
+    const seeded = {
+      ...state,
+      workOrders: [operatorPaused, weatherPaused],
+      clock: { ...state.clock, day: 30, phase: 'night' as const },
+    };
+    const system = createSchedulerSystem({ resources });
+    const next = system.run(seeded, {
+      completedClock: seeded.clock,
+      seed: 'queue-night',
+    });
+    expect(
+      next.workOrders.find((entry) => entry.id === 'OLD-OP'),
+    ).toMatchObject({
+      status: 'cancelled',
+      pausedReason: 'stale_paused_order',
+    });
+    expect(
+      next.workOrders.find((entry) => entry.id === 'OLD-WEATHER'),
+    ).toMatchObject({
+      status: 'paused_weather',
+      machineId: null,
+      stale: true,
+    });
+  });
+});

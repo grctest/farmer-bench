@@ -1,0 +1,110 @@
+[
+  {
+    "name": "get_options",
+    "description": "Report option and structured-marketing positions with intrinsic and mark value.",
+    "domain": "options",
+    "action": "get_positions",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_optionsInput",
+      "description": "Report option and structured-marketing positions with intrinsic and mark value.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_optionsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "open_option",
+    "description": "Open a long or short call/put position with catalog premium and short-option margin; premium and margin post to the ledger.",
+    "domain": "options",
+    "action": "open",
+    "phase": "*",
+    "inputSchema": {
+      "title": "open_optionInput",
+      "description": "Open a long or short call/put position with catalog premium and short-option margin; premium and margin post to the ledger.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "open_optionOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "settle_option",
+    "description": "Exercise or expire an option position at the chosen or current underlying price and post the realized cash.",
+    "domain": "options",
+    "action": "settle",
+    "phase": "*",
+    "inputSchema": {
+      "title": "settle_optionInput",
+      "description": "Exercise or expire an option position at the chosen or current underlying price and post the realized cash.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "settle_optionOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

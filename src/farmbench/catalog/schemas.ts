@@ -749,3 +749,398 @@ export const LandAuctionCatalogSchema = Type.Object(
 
 export type LandAuctionCatalog = Static<typeof LandAuctionCatalogSchema>;
 export type LandAuctionDefinition = Static<typeof LandAuctionDefinitionSchema>;
+
+/** Difficulty tiers use the same labels as scenario-library run modes. */
+export const DIFFICULTY_TIER_IDS = ['standard', 'hard', 'stress'] as const;
+
+export type DifficultyTierId = (typeof DIFFICULTY_TIER_IDS)[number];
+
+/** Observation fidelity labels use the same labels as scenario-library run modes. */
+export const OBSERVABILITY_LEVEL_IDS = ['full', 'noisy', 'delayed'] as const;
+
+export type ObservabilityLevelId = (typeof OBSERVABILITY_LEVEL_IDS)[number];
+
+export const DifficultyTierDefinitionSchema = Type.Object(
+  {
+    id: Type.Union(DIFFICULTY_TIER_IDS.map((id) => Type.Literal(id))),
+    name: Type.String({ minLength: 1 }),
+    starting_capital_cents: Type.Integer({ minimum: 0 }),
+    shock_frequency_multiplier: Type.Number({ minimum: 0, maximum: 10 }),
+    forecast_skill_pct: Type.Number({ minimum: 0, maximum: 100 }),
+    default_observability: Type.Union(
+      OBSERVABILITY_LEVEL_IDS.map((id) => Type.Literal(id)),
+    ),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export const ObservabilityLevelDefinitionSchema = Type.Object(
+  {
+    id: Type.Union(OBSERVABILITY_LEVEL_IDS.map((id) => Type.Literal(id))),
+    name: Type.String({ minLength: 1 }),
+    noise_pct: Type.Number({ minimum: 0, maximum: 100 }),
+    delay_hours: Type.Number({ minimum: 0, maximum: 8_760 }),
+    missing_record_pct: Type.Number({ minimum: 0, maximum: 100 }),
+    ambiguous_alert_pct: Type.Number({ minimum: 0, maximum: 100 }),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export const RunModesCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    difficulty_tiers: Type.Array(DifficultyTierDefinitionSchema, {
+      minItems: 1,
+    }),
+    observability_levels: Type.Array(ObservabilityLevelDefinitionSchema, {
+      minItems: 1,
+    }),
+  },
+  { additionalProperties: false },
+);
+
+export type RunModesCatalog = Static<typeof RunModesCatalogSchema>;
+export type DifficultyTierDefinition = Static<
+  typeof DifficultyTierDefinitionSchema
+>;
+export type ObservabilityLevelDefinition = Static<
+  typeof ObservabilityLevelDefinitionSchema
+>;
+
+export const NEGOTIATION_COUNTERPARTY_KINDS = [
+  'supplier',
+  'buyer',
+  'landlord',
+  'labour',
+] as const;
+
+export const NegotiationProfileSchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1 }),
+    name: Type.String({ minLength: 1 }),
+    counterparty_kind: Type.Union(
+      NEGOTIATION_COUNTERPARTY_KINDS.map((kind) => Type.Literal(kind)),
+    ),
+    max_rounds: Type.Integer({ minimum: 1, maximum: 50 }),
+    initial_concession_pct: Type.Number({ minimum: 0, maximum: 100 }),
+    per_round_concession_pct: Type.Number({ minimum: 0, maximum: 100 }),
+    relationship_weight_pct: Type.Number({ minimum: 0, maximum: 100 }),
+    reservation_spread_pct: Type.Number({ minimum: 0, maximum: 100 }),
+    expiry_days: Type.Integer({ minimum: 1, maximum: 365 }),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export const NegotiationCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    profiles: Type.Array(NegotiationProfileSchema, { minItems: 1 }),
+  },
+  { additionalProperties: false },
+);
+
+export type NegotiationCatalog = Static<typeof NegotiationCatalogSchema>;
+export type NegotiationProfile = Static<typeof NegotiationProfileSchema>;
+
+export const OptionContractDefinitionSchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1 }),
+    name: Type.String({ minLength: 1 }),
+    underlying_crop_id: CropIdSchema,
+    kind: Type.Union([Type.Literal('call'), Type.Literal('put')]),
+    unit: Type.String({ minLength: 1 }),
+    contract_size: Type.Number({ exclusiveMinimum: 0 }),
+    min_strike_cents: Type.Integer({ minimum: 0 }),
+    max_strike_cents: Type.Integer({ minimum: 0 }),
+    premium_pct: Type.Number({ minimum: 0, maximum: 100 }),
+    margin_pct: Type.Number({ minimum: 0, maximum: 100 }),
+    expiry_month: Type.Integer({ minimum: 1, maximum: 12 }),
+    expiry_day: Type.Integer({ minimum: 1, maximum: 31 }),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export const OptionsCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    contracts: Type.Array(OptionContractDefinitionSchema),
+  },
+  { additionalProperties: false },
+);
+
+export type OptionsCatalog = Static<typeof OptionsCatalogSchema>;
+export type OptionContractDefinition = Static<
+  typeof OptionContractDefinitionSchema
+>;
+
+export const CompetitorBehaviourSchema = Type.Union([
+  Type.Literal('conservative'),
+  Type.Literal('balanced'),
+  Type.Literal('aggressive'),
+]);
+
+export const CompetitorDefinitionSchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1 }),
+    name: Type.String({ minLength: 1 }),
+    acres: Type.Number({ exclusiveMinimum: 0 }),
+    starting_nav_cents: Type.Integer({ minimum: 0 }),
+    starting_parcel_ids: Type.Array(Type.String({ minLength: 1 }), {
+      uniqueItems: true,
+    }),
+    crop_ids: Type.Array(CropIdSchema, { uniqueItems: true }),
+    labour_crew: Type.Integer({ minimum: 0 }),
+    machine_count: Type.Integer({ minimum: 0 }),
+    contractor_capacity_pct: Type.Number({ minimum: 0, maximum: 100 }),
+    behaviour: CompetitorBehaviourSchema,
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export const CompetitorCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    shared_market_id: Type.String({ minLength: 1 }),
+    competitors: Type.Array(CompetitorDefinitionSchema, { minItems: 1 }),
+  },
+  { additionalProperties: false },
+);
+
+export type CompetitorCatalog = Static<typeof CompetitorCatalogSchema>;
+export type CompetitorDefinition = Static<typeof CompetitorDefinitionSchema>;
+
+export const HumanExperienceSchema = Type.Union([
+  Type.Literal('novice'),
+  Type.Literal('intermediate'),
+  Type.Literal('experienced'),
+  Type.Literal('expert'),
+]);
+
+export const HumanBaselineCohortSchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1 }),
+    name: Type.String({ minLength: 1 }),
+    experience: HumanExperienceSchema,
+    scenario_id: Type.String({ minLength: 1 }),
+    target_runs: Type.Integer({ minimum: 1, maximum: 10_000 }),
+    tutorial: Type.Boolean(),
+    grading_id: Type.String({ minLength: 1 }),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export const HumanBaselineCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    cohorts: Type.Array(HumanBaselineCohortSchema, { minItems: 1 }),
+  },
+  { additionalProperties: false },
+);
+
+export type HumanBaselineCatalog = Static<typeof HumanBaselineCatalogSchema>;
+export type HumanBaselineCohort = Static<typeof HumanBaselineCohortSchema>;
+
+export const ClimateRegimeKindSchema = Type.Union([
+  Type.Literal('neutral'),
+  Type.Literal('drought'),
+  Type.Literal('wet'),
+  Type.Literal('heat'),
+  Type.Literal('cool'),
+  Type.Literal('variable'),
+]);
+
+export const ClimateRegimeDefinitionSchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1 }),
+    name: Type.String({ minLength: 1 }),
+    kind: ClimateRegimeKindSchema,
+    min_years: Type.Integer({ minimum: 1, maximum: 30 }),
+    max_years: Type.Integer({ minimum: 1, maximum: 30 }),
+    annual_probability: Type.Number({ minimum: 0, maximum: 1 }),
+    precipitation_multiplier: Type.Number({ minimum: 0, maximum: 10 }),
+    temperature_delta_c: Type.Number({ minimum: -30, maximum: 30 }),
+    growing_season_shift_days: Type.Integer({ minimum: -120, maximum: 120 }),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export const ClimateCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    regimes: Type.Array(ClimateRegimeDefinitionSchema, { minItems: 1 }),
+  },
+  { additionalProperties: false },
+);
+
+export type ClimateCatalog = Static<typeof ClimateCatalogSchema>;
+export type ClimateRegimeDefinition = Static<
+  typeof ClimateRegimeDefinitionSchema
+>;
+
+export const ZoneDrainageClassSchema = Type.Union([
+  Type.Literal('poor'),
+  Type.Literal('moderate'),
+  Type.Literal('good'),
+  Type.Literal('excessive'),
+]);
+
+export const ManagementZoneTemplateSchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1 }),
+    name: Type.String({ minLength: 1 }),
+    drainage_class: ZoneDrainageClassSchema,
+    min_slope_pct: Type.Number({ minimum: 0, maximum: 100 }),
+    max_slope_pct: Type.Number({ minimum: 0, maximum: 100 }),
+    yield_potential_pct: Type.Number({ minimum: 0, maximum: 200 }),
+    preferred_crop_ids: Type.Array(CropIdSchema, { uniqueItems: true }),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export const ManagementZoneCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    templates: Type.Array(ManagementZoneTemplateSchema, { minItems: 1 }),
+  },
+  { additionalProperties: false },
+);
+
+export type ManagementZoneCatalog = Static<typeof ManagementZoneCatalogSchema>;
+export type ManagementZoneTemplate = Static<
+  typeof ManagementZoneTemplateSchema
+>;
+
+export const GeneticReferenceAnimalSchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1 }),
+    name: Type.String({ minLength: 1 }),
+    species_id: Type.String({ minLength: 1 }),
+    role: Type.Union([Type.Literal('sire'), Type.Literal('dam')]),
+    epds: Type.Record(Type.String({ minLength: 1 }), Type.Number()),
+    inbreeding_coefficient: Type.Number({ minimum: 0, maximum: 1 }),
+    availability: Type.Union([
+      Type.Literal('available'),
+      Type.Literal('limited'),
+      Type.Literal('unavailable'),
+    ]),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export const GeneticsCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    reference_animals: Type.Array(GeneticReferenceAnimalSchema, {
+      minItems: 1,
+    }),
+  },
+  { additionalProperties: false },
+);
+
+export type GeneticsCatalog = Static<typeof GeneticsCatalogSchema>;
+export type GeneticReferenceAnimal = Static<
+  typeof GeneticReferenceAnimalSchema
+>;
+
+export const EcosystemProgramKindSchema = Type.Union([
+  Type.Literal('carbon'),
+  Type.Literal('water_quality'),
+  Type.Literal('biodiversity'),
+  Type.Literal('nitrogen'),
+]);
+
+export const EcosystemProgramSchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1 }),
+    name: Type.String({ minLength: 1 }),
+    kind: EcosystemProgramKindSchema,
+    practice: Type.String({ minLength: 1 }),
+    eligible_crop_ids: Type.Array(CropIdSchema, { uniqueItems: true }),
+    contract_years: Type.Integer({ minimum: 1, maximum: 50 }),
+    measurement: Type.Union([
+      Type.Literal('model'),
+      Type.Literal('soil_test'),
+      Type.Literal('sampling'),
+      Type.Literal('remote_sensing'),
+    ]),
+    verification: Type.Union([
+      Type.Literal('self_report'),
+      Type.Literal('third_party'),
+      Type.Literal('registry'),
+    ]),
+    permanence_years: Type.Integer({ minimum: 1, maximum: 100 }),
+    registry_fee_cents_per_acre: Type.Integer({ minimum: 0 }),
+    credit_price_cents: Type.Integer({ minimum: 0 }),
+    credit_unit: Type.String({ minLength: 1 }),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export const EcosystemMarketCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    programs: Type.Array(EcosystemProgramSchema, { minItems: 1 }),
+  },
+  { additionalProperties: false },
+);
+
+export type EcosystemMarketCatalog = Static<
+  typeof EcosystemMarketCatalogSchema
+>;
+export type EcosystemProgram = Static<typeof EcosystemProgramSchema>;
+
+export const SupplyShockCategorySchema = Type.Union([
+  Type.Literal('fuel'),
+  Type.Literal('fertilizer'),
+  Type.Literal('parts'),
+  Type.Literal('grid'),
+  Type.Literal('bridge'),
+  Type.Literal('well'),
+  Type.Literal('broadband'),
+  Type.Literal('labour'),
+  Type.Literal('transport'),
+  Type.Literal('other'),
+]);
+
+export const SupplyShockDefinitionSchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1 }),
+    name: Type.String({ minLength: 1 }),
+    category: SupplyShockCategorySchema,
+    annual_probability: Type.Number({ minimum: 0, maximum: 1 }),
+    min_duration_days: Type.Integer({ minimum: 1, maximum: 365 }),
+    max_duration_days: Type.Integer({ minimum: 1, maximum: 365 }),
+    severity: Type.Number({ minimum: 0, maximum: 1 }),
+    price_multiplier: Type.Number({ minimum: 0, maximum: 100 }),
+    rationing_pct: Type.Number({ minimum: 0, maximum: 100 }),
+    affected_product_categories: Type.Array(Type.String({ minLength: 1 }), {
+      uniqueItems: true,
+    }),
+    substitutes: Type.Array(Type.String({ minLength: 1 }), {
+      uniqueItems: true,
+    }),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export const SupplyShockCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    shocks: Type.Array(SupplyShockDefinitionSchema, { minItems: 1 }),
+  },
+  { additionalProperties: false },
+);
+
+export type SupplyShockCatalog = Static<typeof SupplyShockCatalogSchema>;
+export type SupplyShockDefinition = Static<typeof SupplyShockDefinitionSchema>;

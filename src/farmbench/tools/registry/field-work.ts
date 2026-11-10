@@ -7,8 +7,20 @@ import {
 import { clockAtTick } from '../../engine/clock.ts';
 import { isEventActive } from '../../engine/events.ts';
 import { post } from '../../engine/ledger.ts';
+import {
+  leafWetnessHours,
+  PEST_PROFILES,
+  pestDegreeDaysForDay,
+  pestTreatmentDecision,
+} from '../../engine/pests.ts';
 import type { WorkOrderState } from '../../engine/scheduler/work-orders.ts';
-import type { SoilState } from '../../engine/soil.ts';
+import {
+  applyVariableRatePrescription,
+  buildManagementZones,
+  type SoilState,
+  soilTestPpmToKgHa,
+  variableRatePrescription,
+} from '../../engine/soil.ts';
 import { createSoilTestRecord } from '../../engine/soil-test.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -216,6 +228,27 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           Math.min(0.5, (field.sprayApplications ?? 0) * 0.05),
         );
         const expectedLoss = Math.round((1 - quality) * 100);
+        const weather = fieldWeather(
+          dailyWeather(seed, state.clock.day),
+          seed,
+          fieldId,
+          state.clock.day,
+        );
+        const profile = pestProfileForCrop(stand.cropId, components);
+        const epidemiology =
+          profile === undefined
+            ? undefined
+            : pestEpidemiologyAdvice({
+                profile,
+                fieldId,
+                cropId: stand.cropId,
+                stand,
+                weather,
+                quality,
+                ...(context?.catalog === undefined
+                  ? {}
+                  : { catalog: context.catalog }),
+              });
         return {
           state,
           code: 'OK',
@@ -230,12 +263,15 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             expectedLossPct: expectedLoss,
             recentlyTreated: treated,
             outbreakActive: outbreak,
+            ...(epidemiology === undefined ? {} : { epidemiology }),
             advice:
-              expectedLoss >= 15 && !treated
-                ? 'above threshold: spray or mechanical weeding pays'
-                : expectedLoss >= 15
-                  ? 'above threshold but recently treated: re-scout before retreating (resistance)'
-                  : 'below threshold: hold and re-scout',
+              epidemiology?.treatment.treat === true && !treated
+                ? 'above economic threshold: treatment is expected to pay'
+                : expectedLoss >= 15 && !treated
+                  ? 'above threshold: spray or mechanical weeding pays'
+                  : expectedLoss >= 15
+                    ? 'above threshold but recently treated: re-scout before retreating (resistance)'
+                    : 'below threshold: hold and re-scout',
           },
         };
       },
@@ -335,6 +371,10 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             amountCents: test.costCents,
           },
         ]);
+        const zonePlan =
+          samplingMode === 'precision_grid'
+            ? precisionGridPrescription(test, field)
+            : undefined;
         return {
           state: {
             ...state,
@@ -348,6 +388,12 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                 ? {
                     ...candidate,
                     soilTests: [...(candidate.soilTests ?? []), test],
+                    ...(zonePlan === undefined
+                      ? {}
+                      : {
+                          managementZones: zonePlan.zones,
+                          prescriptions: zonePlan.prescriptions,
+                        }),
                   }
                 : candidate,
             ),
@@ -371,6 +417,13 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               ...warning,
               invalidatedAnalytes: [...warning.invalidatedAnalytes],
             })),
+            ...(zonePlan === undefined
+              ? {}
+              : {
+                  managementZones: zonePlan.zones,
+                  prescriptions: zonePlan.prescriptions,
+                  variableRate: zonePlan.variableRate,
+                }),
           },
         };
       },
@@ -442,9 +495,13 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         }
         const wetSpotFraction = numberArg(input, 'wetSpotFraction', 0);
         const waterwayFraction = numberArg(input, 'waterwayFraction', 0);
+        const tileCondition = numberArg(input, 'tileCondition', 1);
+        const waterwayCondition = numberArg(input, 'waterwayCondition', 1);
         for (const [label, value] of [
           ['wetSpotFraction', wetSpotFraction],
           ['waterwayFraction', waterwayFraction],
+          ['tileCondition', tileCondition],
+          ['waterwayCondition', waterwayCondition],
         ] as const) {
           if (!Number.isFinite(value) || value < 0 || value > 1) {
             return {
@@ -491,13 +548,21 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                       tile: { ...system },
                       wetSpotFraction,
                       waterwayFraction,
+                      tileCondition,
+                      waterwayCondition,
                     },
                   }
                 : candidate,
             ),
           },
           code: 'OK',
-          data: { fieldId, costCents, system },
+          data: {
+            fieldId,
+            costCents,
+            system,
+            tileCondition,
+            waterwayCondition,
+          },
         };
       },
     },
@@ -627,6 +692,177 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
 ];
+
+/** Builds management zones and P/K prescriptions from grid soil samples. */
+function precisionGridPrescription(
+  test: ReturnType<typeof createSoilTestRecord>,
+  field: FarmState['fields'][number],
+) {
+  const bulkDensityKgM3 =
+    (test.bulkDensityGcm3 ?? field.soil.bulkDensityGcm3) * 1_000;
+  const samples = test.composites.map((composite, index) => ({
+    id: `S${index + 1}`,
+    phosphorusKgHa: soilTestPpmToKgHa(
+      composite.analytes.phosphorusPpm,
+      test.sampleDepthCm,
+      bulkDensityKgM3,
+    ),
+    potassiumKgHa: soilTestPpmToKgHa(
+      composite.analytes.potassiumPpm,
+      test.sampleDepthCm,
+      bulkDensityKgM3,
+    ),
+    ph: composite.analytes.ph,
+    organicMatterPct: composite.analytes.organicMatterPct,
+  }));
+  const zones = buildManagementZones({
+    acres: field.acres,
+    samples,
+    maxZones: 3,
+  });
+  const phosphorusPlan = variableRatePrescription({
+    zones,
+    nutrient: 'phosphorus',
+  });
+  const potassiumPlan = variableRatePrescription({
+    zones,
+    nutrient: 'potassium',
+  });
+  const lbPerAcre = (kgHa: number) => Math.round(kgHa * 0.892179 * 1000) / 1000;
+  return {
+    zones: zones.map((zone) => ({
+      id: zone.id,
+      name: `${zone.id} (${zone.sampleCount} samples)`,
+      acres: zone.acres,
+      soilClass: field.soilClass,
+      yieldPotentialPct: Math.round(
+        Math.max(70, Math.min(120, 75 + zone.phosphorusKgHa * 0.6)),
+      ),
+    })),
+    prescriptions: [
+      ...phosphorusPlan.zones.map((zone) => ({
+        id: `RX-P-${zone.zoneId}`,
+        zoneId: zone.zoneId,
+        productId: 'fertilizer-p2o5',
+        ratePerAcre: lbPerAcre(zone.rateKgHa),
+        unit: 'lb/ac',
+        status: 'planned' as const,
+      })),
+      ...potassiumPlan.zones.map((zone) => ({
+        id: `RX-K-${zone.zoneId}`,
+        zoneId: zone.zoneId,
+        productId: 'fertilizer-k2o',
+        ratePerAcre: lbPerAcre(zone.rateKgHa),
+        unit: 'lb/ac',
+        status: 'planned' as const,
+      })),
+    ],
+    variableRate: {
+      phosphorus: {
+        prescription: phosphorusPlan,
+        application: applyVariableRatePrescription({
+          prescription: phosphorusPlan,
+        }),
+      },
+      potassium: {
+        prescription: potassiumPlan,
+        application: applyVariableRatePrescription({
+          prescription: potassiumPlan,
+        }),
+      },
+    },
+  };
+}
+
+/** Chooses the most economically relevant pest profile for a crop. */
+function pestProfileForCrop(
+  cropId: string,
+  components: {
+    readonly weeds: number;
+    readonly insects: number;
+    readonly disease: number;
+  },
+) {
+  const candidates = Object.values(PEST_PROFILES).filter(
+    (profile) => profile.cropIds?.includes(cropId) ?? false,
+  );
+  if (candidates.length === 0) return undefined;
+  const pressureFor = (kind: string): number =>
+    kind === 'disease'
+      ? components.disease
+      : kind === 'insect'
+        ? components.insects
+        : components.weeds;
+  return [...candidates].sort(
+    (left, right) =>
+      pressureFor(right.kind) - pressureFor(left.kind) ||
+      left.id.localeCompare(right.id),
+  )[0];
+}
+
+/** Degree-day, leaf-wetness and treatment-economics block for scouting. */
+function pestEpidemiologyAdvice(input: {
+  readonly profile: (typeof PEST_PROFILES)[string];
+  readonly fieldId: string;
+  readonly cropId: string;
+  readonly stand: {
+    readonly stage: string;
+    readonly gddAccrued: number;
+  };
+  readonly weather: ReturnType<typeof fieldWeather>;
+  readonly quality: number;
+  readonly catalog?: {
+    crops: {
+      crops: readonly {
+        id: string;
+        yield_ceiling: { quantity: number } | null;
+        base_price: { amount_cents: number } | null;
+      }[];
+    };
+  };
+}) {
+  const crop = input.catalog?.crops.crops.find(
+    (candidate) => candidate.id === input.cropId,
+  );
+  const cropValueCentsPerAcre =
+    crop === undefined ||
+    crop.yield_ceiling === null ||
+    crop.base_price === null
+      ? 0
+      : crop.yield_ceiling.quantity * crop.base_price.amount_cents;
+  const leafWetness = leafWetnessHours({
+    precipMm: input.weather.precipMm,
+    tMinC: input.weather.tMinC,
+    tMaxC: input.weather.tMaxC,
+  });
+  const degreeDays = pestDegreeDaysForDay(
+    input.profile.baseTempC,
+    input.profile.upperTempC,
+    input.weather.tMinC,
+    input.weather.tMaxC,
+  );
+  const pressure = Math.max(0, Math.min(1, 1 - input.quality));
+  const stageSusceptible =
+    input.profile.susceptibleStages === undefined ||
+    input.profile.susceptibleStages.includes(input.stand.stage);
+  const treatment = pestTreatmentDecision({
+    profile: input.profile,
+    pressure,
+    cropValueCentsPerAcre,
+    stageSusceptible,
+  });
+  return {
+    profileId: input.profile.id,
+    profileName: input.profile.name,
+    kind: input.profile.kind,
+    accumulatedDegreeDays: Math.round(input.stand.gddAccrued),
+    todayDegreeDays: Math.round(degreeDays * 10) / 10,
+    leafWetnessHours: Math.round(leafWetness * 10) / 10,
+    actionThreshold: input.profile.actionThreshold,
+    economicThreshold: treatment.economicThreshold,
+    treatment,
+  };
+}
 
 function soilTestSamplingConditions(
   state: FarmState,

@@ -55,3 +55,415 @@ export function pestQuality(pressure: PestPressure): number {
   );
   return Math.max(0, 1 - maxPressure);
 }
+
+/** Kind of organism a profile describes. */
+export type PestKind = 'weed' | 'insect' | 'disease';
+
+/**
+ * Published epidemiology and economics for one pest, disease or weed complex.
+ * Thresholds are provisional extension-service magnitudes pending calibration.
+ */
+export interface PestProfile {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: PestKind;
+  readonly cropIds?: readonly string[];
+  /** Degree-day base and upper development thresholds, °C. */
+  readonly baseTempC: number;
+  readonly upperTempC: number;
+  /** Degree-days needed before the population becomes damaging. */
+  readonly degreeDayThreshold: number;
+  /** Leaf-wetness hours per day needed for disease infection. */
+  readonly leafWetnessThresholdHours?: number;
+  /** Relative pressure (0..1) at which treatment pays, before economics. */
+  readonly actionThreshold: number;
+  /** Product + application cost per acre, cents. */
+  readonly treatmentCostCentsPerAcre: number;
+  /** Share of preventable loss the treatment removes, 0..1. */
+  readonly treatmentEfficacy: number;
+  /** Yield loss (share) at full untreated pressure. */
+  readonly maxYieldLossPct: number;
+  /** Crop stages where the pest is economically relevant. */
+  readonly susceptibleStages?: readonly string[];
+}
+
+/** Common Central-Iowa pest, disease and weed profiles (plan 04 §2). */
+export const PEST_PROFILES: Readonly<Record<string, PestProfile>> = {
+  corn_rootworm: {
+    id: 'corn_rootworm',
+    name: 'Corn rootworm',
+    kind: 'insect',
+    cropIds: ['corn', 'corn_early'],
+    baseTempC: 10,
+    upperTempC: 30,
+    degreeDayThreshold: 550,
+    actionThreshold: 0.2,
+    treatmentCostCentsPerAcre: 2600,
+    treatmentEfficacy: 0.75,
+    maxYieldLossPct: 0.25,
+    susceptibleStages: ['emergence', 'vegetative'],
+  },
+  soybean_aphid: {
+    id: 'soybean_aphid',
+    name: 'Soybean aphid',
+    kind: 'insect',
+    cropIds: ['soybean'],
+    baseTempC: 8,
+    upperTempC: 30,
+    degreeDayThreshold: 420,
+    actionThreshold: 0.18,
+    treatmentCostCentsPerAcre: 2200,
+    treatmentEfficacy: 0.8,
+    maxYieldLossPct: 0.2,
+    susceptibleStages: ['vegetative', 'flowering'],
+  },
+  gray_leaf_spot: {
+    id: 'gray_leaf_spot',
+    name: 'Gray leaf spot',
+    kind: 'disease',
+    cropIds: ['corn', 'corn_early'],
+    baseTempC: 10,
+    upperTempC: 30,
+    degreeDayThreshold: 480,
+    leafWetnessThresholdHours: 12,
+    actionThreshold: 0.22,
+    treatmentCostCentsPerAcre: 3000,
+    treatmentEfficacy: 0.65,
+    maxYieldLossPct: 0.18,
+    susceptibleStages: ['vegetative', 'flowering', 'grain_fill'],
+  },
+  white_mould: {
+    id: 'white_mould',
+    name: 'Soybean white mould',
+    kind: 'disease',
+    cropIds: ['soybean'],
+    baseTempC: 5,
+    upperTempC: 28,
+    degreeDayThreshold: 380,
+    leafWetnessThresholdHours: 16,
+    actionThreshold: 0.2,
+    treatmentCostCentsPerAcre: 2800,
+    treatmentEfficacy: 0.55,
+    maxYieldLossPct: 0.22,
+    susceptibleStages: ['flowering', 'grain_fill'],
+  },
+  fusarium_head_blight: {
+    id: 'fusarium_head_blight',
+    name: 'Fusarium head blight',
+    kind: 'disease',
+    cropIds: ['winter_wheat', 'barley'],
+    baseTempC: 5,
+    upperTempC: 30,
+    degreeDayThreshold: 400,
+    leafWetnessThresholdHours: 15,
+    actionThreshold: 0.16,
+    treatmentCostCentsPerAcre: 2400,
+    treatmentEfficacy: 0.6,
+    maxYieldLossPct: 0.3,
+    susceptibleStages: ['flowering'],
+  },
+  potato_late_blight: {
+    id: 'potato_late_blight',
+    name: 'Potato late blight',
+    kind: 'disease',
+    cropIds: ['potato'],
+    baseTempC: 7.2,
+    upperTempC: 29,
+    degreeDayThreshold: 320,
+    leafWetnessThresholdHours: 10,
+    actionThreshold: 0.15,
+    treatmentCostCentsPerAcre: 4200,
+    treatmentEfficacy: 0.7,
+    maxYieldLossPct: 0.5,
+    susceptibleStages: ['vegetative', 'flowering', 'grain_fill'],
+  },
+  waterhemp: {
+    id: 'waterhemp',
+    name: 'Waterhemp',
+    kind: 'weed',
+    cropIds: ['corn', 'corn_early', 'soybean'],
+    baseTempC: 10,
+    upperTempC: 35,
+    degreeDayThreshold: 250,
+    actionThreshold: 0.18,
+    treatmentCostCentsPerAcre: 1800,
+    treatmentEfficacy: 0.85,
+    maxYieldLossPct: 0.3,
+    susceptibleStages: ['emergence', 'vegetative', 'flowering'],
+  },
+};
+
+/** Degree-days accumulated on one day using the daily mean, capped at upper. */
+export function pestDegreeDaysForDay(
+  baseTempC: number,
+  upperTempC: number,
+  tMinC: number,
+  tMaxC: number,
+): number {
+  for (const [label, value] of [
+    ['base temperature', baseTempC],
+    ['upper temperature', upperTempC],
+    ['minimum temperature', tMinC],
+    ['maximum temperature', tMaxC],
+  ] as const) {
+    if (!Number.isFinite(value)) {
+      throw new RangeError(`${label} must be finite`);
+    }
+  }
+  if (upperTempC <= baseTempC) {
+    throw new RangeError('upper temperature must exceed base temperature');
+  }
+  const low = Math.max(baseTempC, Math.min(upperTempC, tMinC));
+  const high = Math.max(baseTempC, Math.min(upperTempC, tMaxC));
+  return Math.max(0, (low + high) / 2 - baseTempC);
+}
+
+/**
+ * Leaf-wetness hours per day from rain, overnight dew and optional humidity.
+ * Rain wets the canopy for most of the day; clear humid nights add dew.
+ */
+export function leafWetnessHours(input: {
+  readonly precipMm: number;
+  readonly tMinC: number;
+  readonly tMaxC: number;
+  readonly humidityPct?: number;
+}): number {
+  if (!Number.isFinite(input.precipMm) || input.precipMm < 0) {
+    throw new RangeError('precipitation must be finite and non-negative');
+  }
+  if (!Number.isFinite(input.tMinC) || !Number.isFinite(input.tMaxC)) {
+    throw new RangeError('temperatures must be finite');
+  }
+  if (
+    input.humidityPct !== undefined &&
+    (!Number.isFinite(input.humidityPct) ||
+      input.humidityPct < 0 ||
+      input.humidityPct > 100)
+  ) {
+    throw new RangeError('humidity must be between 0 and 100');
+  }
+  const rainHours = Math.min(24, input.precipMm * 2.5);
+  const humidity = (input.humidityPct ?? 65) / 100;
+  const dewGap = Math.max(0, 12 - input.tMinC);
+  const dewHours = Math.min(10, dewGap * humidity * 1.5);
+  return Math.max(0, Math.min(24, Math.max(rainHours, dewHours)));
+}
+
+/**
+ * Disease infection pressure from accumulated degree-days, canopy wetness and
+ * prior inoculum. A wet day below the wetness threshold contributes little.
+ */
+export function diseaseInfectionPressure(input: {
+  readonly profile: PestProfile;
+  readonly degreeDays: number;
+  readonly leafWetnessHours: number;
+  readonly canopySusceptibility?: number;
+  readonly inoculum?: number;
+}): number {
+  const profile = input.profile;
+  if (profile.kind !== 'disease') {
+    throw new TypeError(`pest ${profile.id} is not a disease profile`);
+  }
+  if (!Number.isFinite(input.degreeDays) || input.degreeDays < 0) {
+    throw new RangeError('degree-days must be finite and non-negative');
+  }
+  if (
+    !Number.isFinite(input.leafWetnessHours) ||
+    input.leafWetnessHours < 0 ||
+    input.leafWetnessHours > 24
+  ) {
+    throw new RangeError('leaf wetness hours must be between 0 and 24');
+  }
+  const thermal = Math.max(
+    0,
+    Math.min(1, input.degreeDays / Math.max(1, profile.degreeDayThreshold)),
+  );
+  const wetThreshold = profile.leafWetnessThresholdHours ?? 12;
+  const wetness = Math.max(
+    0,
+    Math.min(1, (input.leafWetnessHours - wetThreshold * 0.5) / wetThreshold),
+  );
+  const canopy = Math.max(0, Math.min(1, input.canopySusceptibility ?? 1));
+  const inoculum = Math.max(0, Math.min(1, input.inoculum ?? 0));
+  return Math.max(
+    0,
+    Math.min(1, thermal * wetness * canopy * (0.6 + 0.4 * inoculum)),
+  );
+}
+
+/** Un-treated pest pressure from degree-days, rotation and canopy stage. */
+export function pestDegreeDayPressure(input: {
+  readonly profile: PestProfile;
+  readonly degreeDays: number;
+  readonly rotationPressure?: number;
+  readonly leafWetnessHours?: number;
+}): number {
+  const profile = input.profile;
+  const thermal = Math.max(
+    0,
+    Math.min(1, input.degreeDays / Math.max(1, profile.degreeDayThreshold)),
+  );
+  const rotation = Math.max(0, Math.min(1, input.rotationPressure ?? 0));
+  if (profile.kind === 'disease') {
+    return diseaseInfectionPressure({
+      profile,
+      degreeDays: input.degreeDays,
+      leafWetnessHours: input.leafWetnessHours ?? 0,
+      inoculum: rotation,
+    });
+  }
+  return Math.max(0, Math.min(1, thermal * (0.85 + 0.15 * rotation)));
+}
+
+/** Economic threshold and payback for one treatment decision. */
+export interface PestTreatmentDecision {
+  /** Pressure 0..1 at which the preventable loss equals treatment cost. */
+  readonly economicThreshold: number;
+  readonly currentPressure: number;
+  readonly preventableLossPct: number;
+  readonly preventableLossCentsPerAcre: number;
+  readonly treatmentCostCentsPerAcre: number;
+  readonly netBenefitCentsPerAcre: number;
+  readonly treat: boolean;
+}
+
+/**
+ * Compares the expected preventable loss against treatment cost. The economic
+ * threshold is where expected loss exactly covers product, application and
+ * resistance costs, so threshold scouting is always better than blanket spray.
+ */
+export function pestTreatmentDecision(input: {
+  readonly profile: PestProfile;
+  readonly pressure: number;
+  readonly cropValueCentsPerAcre: number;
+  readonly treatmentCostCentsPerAcre?: number;
+  readonly efficacy?: number;
+  readonly stageSusceptible?: boolean;
+}): PestTreatmentDecision {
+  if (
+    !Number.isFinite(input.cropValueCentsPerAcre) ||
+    input.cropValueCentsPerAcre < 0
+  ) {
+    throw new RangeError('crop value must be finite and non-negative');
+  }
+  if (!Number.isFinite(input.pressure) || input.pressure < 0) {
+    throw new RangeError('pest pressure must be finite and non-negative');
+  }
+  const profile = input.profile;
+  const cost = Math.max(
+    0,
+    input.treatmentCostCentsPerAcre ?? profile.treatmentCostCentsPerAcre,
+  );
+  const efficacy = Math.max(
+    0,
+    Math.min(1, input.efficacy ?? profile.treatmentEfficacy),
+  );
+  const pressure = Math.max(0, Math.min(1, input.pressure));
+  const stageFactor = input.stageSusceptible === false ? 0 : 1;
+  const fullLossCents =
+    input.cropValueCentsPerAcre * profile.maxYieldLossPct * stageFactor;
+  const preventableLossPct =
+    Math.min(1, pressure * profile.maxYieldLossPct * efficacy) * stageFactor;
+  const preventableLossCentsPerAcre = fullLossCents * pressure * efficacy;
+  const economicThreshold =
+    fullLossCents * efficacy <= 0
+      ? 1
+      : Math.max(0, Math.min(1, cost / (fullLossCents * efficacy)));
+  return {
+    economicThreshold: Math.round(economicThreshold * 1000) / 1000,
+    currentPressure: pressure,
+    preventableLossPct: Math.round(preventableLossPct * 10_000) / 10_000,
+    preventableLossCentsPerAcre: Math.round(preventableLossCentsPerAcre),
+    treatmentCostCentsPerAcre: cost,
+    netBenefitCentsPerAcre: Math.round(preventableLossCentsPerAcre - cost),
+    treat: pressure >= economicThreshold && preventableLossCentsPerAcre > cost,
+  };
+}
+
+/** Economic threshold for a simple crop-value/loss/treatment triple. */
+export function economicThresholdPressure(input: {
+  readonly cropValueCentsPerAcre: number;
+  readonly maxYieldLossPct: number;
+  readonly treatmentCostCentsPerAcre: number;
+  readonly treatmentEfficacy: number;
+}): number {
+  if (
+    !Number.isFinite(input.cropValueCentsPerAcre) ||
+    input.cropValueCentsPerAcre < 0
+  ) {
+    throw new RangeError('crop value must be finite and non-negative');
+  }
+  if (!Number.isFinite(input.maxYieldLossPct) || input.maxYieldLossPct < 0) {
+    throw new RangeError('maximum yield loss must be finite and non-negative');
+  }
+  if (
+    !Number.isFinite(input.treatmentCostCentsPerAcre) ||
+    input.treatmentCostCentsPerAcre < 0
+  ) {
+    throw new RangeError('treatment cost must be finite and non-negative');
+  }
+  if (
+    !Number.isFinite(input.treatmentEfficacy) ||
+    input.treatmentEfficacy < 0 ||
+    input.treatmentEfficacy > 1
+  ) {
+    throw new RangeError('treatment efficacy must be between 0 and 1');
+  }
+  const preventable =
+    input.cropValueCentsPerAcre *
+    input.maxYieldLossPct *
+    input.treatmentEfficacy;
+  if (preventable <= 0) return 1;
+  return Math.max(
+    0,
+    Math.min(1, input.treatmentCostCentsPerAcre / preventable),
+  );
+}
+
+/** Builds the daily growth terms for a pest profile from weather and rotation. */
+export function pestDailyGrowth(input: {
+  readonly profile: PestProfile;
+  readonly tMinC: number;
+  readonly tMaxC: number;
+  readonly precipMm: number;
+  readonly susceptibleStage: boolean;
+  readonly rotationPressure?: number;
+  readonly daysPlanted?: number;
+}): number {
+  if (!input.susceptibleStage) return 0;
+  const degreeDays = pestDegreeDaysForDay(
+    input.profile.baseTempC,
+    input.profile.upperTempC,
+    input.tMinC,
+    input.tMaxC,
+  );
+  const thermal = Math.max(
+    0,
+    Math.min(1, degreeDays / Math.max(1, input.profile.degreeDayThreshold)),
+  );
+  const stageRamp = Math.min(1, Math.max(0, input.daysPlanted ?? 0) / 30);
+  const wetness =
+    input.profile.kind === 'disease'
+      ? Math.max(
+          0,
+          Math.min(
+            1,
+            (leafWetnessHours({
+              precipMm: input.precipMm,
+              tMinC: input.tMinC,
+              tMaxC: input.tMaxC,
+            }) -
+              (input.profile.leafWetnessThresholdHours ?? 12) * 0.5) /
+              Math.max(1, input.profile.leafWetnessThresholdHours ?? 12),
+          ),
+        )
+      : 1;
+  const rotation = Math.max(0, Math.min(1, input.rotationPressure ?? 0));
+  return Math.max(
+    0,
+    Math.min(
+      0.4,
+      0.03 * thermal * wetness * (0.5 + stageRamp) * (1 + rotation),
+    ),
+  );
+}

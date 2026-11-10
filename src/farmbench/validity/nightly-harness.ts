@@ -10,6 +10,8 @@ import {
   LIFECYCLE_DRIVERS,
   runLifecycleDriver,
 } from '../runner/lifecycle-drivers.ts';
+import { runExploitBotSuite } from './exploits.ts';
+import { runMetamorphicSuite } from './metamorphic.ts';
 
 export interface HarnessFailure {
   readonly sample: string;
@@ -25,10 +27,18 @@ export interface DriverSample {
   readonly navCents: number;
 }
 
+export interface HarnessExploitSample {
+  readonly seed: string;
+  readonly marginHeld: boolean;
+  readonly violations: readonly string[];
+}
+
 export interface BlockingReport {
   readonly examples: number;
   readonly exampleFailures: readonly HarnessFailure[];
   readonly driverSamples: readonly DriverSample[];
+  readonly exploitSamples: readonly HarnessExploitSample[];
+  readonly metamorphicFailures: readonly HarnessFailure[];
   readonly blocked: boolean;
 }
 
@@ -173,6 +183,37 @@ export async function runNightlyHarness(
   }
   const exampleFailures = runRandomizedExamples(masterSeed, examples);
   const seeds = generateHarnessSeeds(`${masterSeed}:drivers`, driverSamples);
+  const exploitSeeds = generateHarnessSeeds(
+    `${masterSeed}:exploits`,
+    driverSamples,
+  );
+  const exploitSamples: HarnessExploitSample[] = exploitSeeds.map(
+    (seed, index) => {
+      const ask = 100 + (Number.parseInt(seed.slice(-8), 16) % 2000);
+      const evaluated = runExploitBotSuite({
+        probe: {
+          quantity: 1 + index * 7,
+          buyAskUnitCents: ask,
+          sellBidUnitCents: Math.max(1, ask - 5 - index),
+          feeBps: 40 + index,
+          slippageBps: 10 + index,
+        },
+      });
+      return {
+        seed,
+        marginHeld: evaluated.marginHeld,
+        violations: evaluated.violations,
+      };
+    },
+  );
+  const metamorphic = runMetamorphicSuite();
+  const metamorphicFailures: HarnessFailure[] = metamorphic.results
+    .filter((result) => !result.pass)
+    .map((result) => ({
+      sample: 'metamorphic',
+      check: result.id,
+      detail: result.error ?? 'relation failed',
+    }));
   const drivers = LIFECYCLE_DRIVERS.filter(
     (driver) =>
       options.includeYearDrivers === true || driver.granularity === 'day',
@@ -194,11 +235,35 @@ export async function runNightlyHarness(
   }
   const blocked =
     exampleFailures.length > 0 ||
+    metamorphicFailures.length > 0 ||
+    exploitSamples.some((sample) => !sample.marginHeld) ||
     driverSamplesOut.some((sample) => !sample.deterministic || !sample.inBand);
   return {
     examples,
     exampleFailures,
     driverSamples: driverSamplesOut,
+    exploitSamples,
+    metamorphicFailures,
     blocked,
+  };
+}
+
+export interface NightlyArtifact {
+  readonly schemaVersion: 1;
+  readonly masterSeed: string;
+  readonly reportHash: string;
+  readonly report: BlockingReport;
+}
+
+/** Wraps a blocking report in a deterministic CI artifact with a content hash. */
+export function buildNightlyArtifact(
+  masterSeed: string,
+  report: BlockingReport,
+): NightlyArtifact {
+  return {
+    schemaVersion: 1,
+    masterSeed,
+    reportHash: canonicalHash(report),
+    report,
   };
 }

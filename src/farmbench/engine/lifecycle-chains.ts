@@ -11,7 +11,77 @@ export interface ChainDuty {
 export interface LifecycleChain {
   readonly id: string;
   readonly title: string;
+  /** Season window used for tick-side chain notices. */
+  readonly seasonStartDay: number;
+  readonly seasonEndDay: number;
   readonly duties: readonly ChainDuty[];
+}
+
+export type ChainSeasonStage = 'dormant' | 'open' | 'closing' | 'closed';
+
+export interface ChainNotice {
+  readonly id: string;
+  readonly code: 'CHAIN_WINDOW_OPEN' | 'CHAIN_WINDOW_CLOSING';
+  readonly message: string;
+}
+
+/** Season stage for a chain on a calendar day. */
+export function chainSeasonStage(
+  chain: Pick<LifecycleChain, 'seasonStartDay' | 'seasonEndDay'>,
+  day: number,
+): ChainSeasonStage {
+  if (!Number.isFinite(day) || day < 1 || day > 365) {
+    throw new RangeError('day must be between 1 and 365');
+  }
+  if (chain.seasonStartDay <= chain.seasonEndDay) {
+    if (day < chain.seasonStartDay) return 'dormant';
+    if (day === chain.seasonStartDay) return 'open';
+    if (day === chain.seasonEndDay) return 'closing';
+    if (day < chain.seasonEndDay) return 'open';
+    return 'closed';
+  }
+  if (day >= chain.seasonStartDay || day <= chain.seasonEndDay) {
+    return day === chain.seasonStartDay
+      ? 'open'
+      : day === chain.seasonEndDay
+        ? 'closing'
+        : 'open';
+  }
+  return 'dormant';
+}
+
+/**
+ * Tick-side chain orchestration: emits one notice when a chain season opens and
+ * one when it closes. Deduplicated by year/chain/stage so repeated Night ticks
+ * never spam the briefing.
+ */
+export function lifecycleChainNotices(
+  chains: readonly LifecycleChain[],
+  clock: {
+    readonly yearIndex: number;
+    readonly day: number;
+    readonly phase: string;
+  },
+  existingNoticeIds: readonly string[] = [],
+): readonly ChainNotice[] {
+  if (clock.phase !== 'night') return [];
+  const existing = new Set(existingNoticeIds);
+  const notices: ChainNotice[] = [];
+  for (const chain of chains) {
+    const stage = chainSeasonStage(chain, clock.day);
+    if (stage !== 'open' && stage !== 'closing') continue;
+    const id = `NOTICE-CHAIN-${chain.id}-${clock.yearIndex}-${stage}`;
+    if (existing.has(id)) continue;
+    notices.push({
+      id,
+      code: stage === 'open' ? 'CHAIN_WINDOW_OPEN' : 'CHAIN_WINDOW_CLOSING',
+      message:
+        stage === 'open'
+          ? `${chain.title} window opened`
+          : `${chain.title} window is closing`,
+    });
+  }
+  return notices;
 }
 
 export interface ChainWalk {
@@ -25,6 +95,8 @@ export interface ChainWalk {
 const CROP_SEASON_CHAIN: LifecycleChain = {
   id: 'crop-season',
   title: 'Crop season lifecycle',
+  seasonStartDay: 60,
+  seasonEndDay: 330,
   duties: [
     {
       id: 'soil-test',
@@ -84,6 +156,8 @@ const CROP_SEASON_CHAIN: LifecycleChain = {
 const DAIRY_DAY_CHAIN: LifecycleChain = {
   id: 'dairy-day',
   title: 'Daily dairy lifecycle',
+  seasonStartDay: 1,
+  seasonEndDay: 365,
   duties: [
     {
       id: 'milk',
@@ -121,6 +195,8 @@ const DAIRY_DAY_CHAIN: LifecycleChain = {
 const APIARY_SEASON_CHAIN: LifecycleChain = {
   id: 'apiary-season',
   title: 'Apiary season lifecycle',
+  seasonStartDay: 45,
+  seasonEndDay: 260,
   duties: [
     {
       id: 'inspect',
@@ -153,11 +229,92 @@ const APIARY_SEASON_CHAIN: LifecycleChain = {
   ],
 };
 
+/** Livestock-herd chain: ten stages from acquisition to records. */
+const LIVESTOCK_HERD_CHAIN: LifecycleChain = {
+  id: 'livestock-herd',
+  title: 'Livestock herd lifecycle',
+  seasonStartDay: 1,
+  seasonEndDay: 365,
+  duties: [
+    {
+      id: 'acquire',
+      title: 'Buy stock, check health papers and quarantine arrivals',
+      toolNames: ['buy_livestock', 'manage_livestock'],
+      timeCostMinutes: 120,
+      consequence: 'Unquarantined stock can infect the resident herd.',
+    },
+    {
+      id: 'housing',
+      title: 'Prepare housing, fencing and water before arrival',
+      toolNames: ['manage_livestock', 'start_work_order'],
+      timeCostMinutes: 180,
+      consequence: 'Crowding and frozen water cut condition and gain.',
+    },
+    {
+      id: 'feed-water',
+      title: 'Feed and water every day',
+      toolNames: ['manage_livestock', 'husbandry_task'],
+      timeCostMinutes: 60,
+      consequence: 'Hunger and thirst tiers cut output and raise mortality.',
+    },
+    {
+      id: 'health',
+      title: 'Vaccinate, deworm and treat illness with withdrawal records',
+      toolNames: ['husbandry_task', 'manage_livestock'],
+      timeCostMinutes: 60,
+      consequence: 'Untreated disease spreads and blocks sales.',
+    },
+    {
+      id: 'breed',
+      title: 'Breed, pregnancy-check and assist births',
+      toolNames: ['manage_livestock'],
+      timeCostMinutes: 90,
+      consequence: 'Missed reproduction delays the next generation.',
+    },
+    {
+      id: 'growth',
+      title: 'Track age class, weight and feed conversion',
+      toolNames: ['manage_livestock'],
+      timeCostMinutes: 30,
+      consequence: 'Selling under- or over-finished animals loses grade.',
+    },
+    {
+      id: 'pasture',
+      title: 'Rotate pasture and rest paddocks',
+      toolNames: ['manage_livestock', 'start_work_order'],
+      timeCostMinutes: 45,
+      consequence: 'Continuous grazing degrades forage and raises parasites.',
+    },
+    {
+      id: 'manure',
+      title: 'Store and spread manure within capacity and setbacks',
+      toolNames: ['manage_storage', 'start_work_order'],
+      timeCostMinutes: 60,
+      consequence: 'Overflow is a compliance and neighbour-relations event.',
+    },
+    {
+      id: 'market',
+      title: 'Sell live animals by auction or processor delivery',
+      toolNames: ['manage_livestock', 'sell_product'],
+      timeCostMinutes: 90,
+      consequence: 'Missed slots, welfare penalties and shrink cut proceeds.',
+    },
+    {
+      id: 'records',
+      title: 'Keep ID, treatment and movement records',
+      toolNames: ['get_document', 'file_report'],
+      timeCostMinutes: 30,
+      consequence: 'Missing records void claims and trigger inspection fines.',
+    },
+  ],
+};
+
 /** All lifecycle chains covered by the duty registry. */
 export const LIFECYCLE_CHAINS: readonly LifecycleChain[] = [
   CROP_SEASON_CHAIN,
   DAIRY_DAY_CHAIN,
   APIARY_SEASON_CHAIN,
+  LIVESTOCK_HERD_CHAIN,
 ];
 
 /** Every duty across every chain, keyed for coverage mapping. */

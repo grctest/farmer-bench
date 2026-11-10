@@ -1,0 +1,110 @@
+[
+  {
+    "name": "get_negotiation_status",
+    "description": "Report multi-round negotiation sessions, offers and agreed prices. Reservation prices stay hidden.",
+    "domain": "negotiation",
+    "action": "get_status",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_negotiation_statusInput",
+      "description": "Report multi-round negotiation sessions, offers and agreed prices. Reservation prices stay hidden.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_negotiation_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "open_negotiation",
+    "description": "Open a seeded multi-round negotiation with a supplier, buyer, landlord or worker; the reservation price stays hidden.",
+    "domain": "negotiation",
+    "action": "open",
+    "phase": "*",
+    "inputSchema": {
+      "title": "open_negotiationInput",
+      "description": "Open a seeded multi-round negotiation with a supplier, buyer, landlord or worker; the reservation price stays hidden.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "open_negotiationOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "make_negotiation_offer",
+    "description": "Submit one farmer offer to an open negotiation; the counterparty counters, accepts or refuses.",
+    "domain": "negotiation",
+    "action": "offer",
+    "phase": "*",
+    "inputSchema": {
+      "title": "make_negotiation_offerInput",
+      "description": "Submit one farmer offer to an open negotiation; the counterparty counters, accepts or refuses.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "make_negotiation_offerOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

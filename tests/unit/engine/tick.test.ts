@@ -67,9 +67,10 @@ describe('tick orchestrator', () => {
     ).toThrow(/unknown/);
   });
 
-  test('publishes the frozen 12-system order', () => {
+  test('publishes the canonical system order with frontier tick hooks', () => {
     expect(CANONICAL_SYSTEM_ORDER).toEqual([
       'clock',
+      'climate',
       'events',
       'scheduler',
       'agronomy',
@@ -78,6 +79,8 @@ describe('tick orchestrator', () => {
       'machinery',
       'labor',
       'markets',
+      'supplyShocks',
+      'competitors',
       'finance',
       'scoring',
       'observation',

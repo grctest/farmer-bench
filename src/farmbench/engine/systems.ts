@@ -33,6 +33,12 @@ export interface StandardSystemOptions {
   readonly events?: EventsCatalog;
   /** Experiment knob threaded to the Night inspection lottery; not farm state. */
   readonly inspectionProbability?: number;
+  /** Optional climate-regime tick hook; supplied by the environment chunk. */
+  readonly climate?: TickSystem;
+  /** Optional supply-shock tick hook; supplied by the markets chunk. */
+  readonly supplyShocks?: TickSystem;
+  /** Optional NPC-competitor arena tick hook; supplied by the competition chunk. */
+  readonly competitors?: TickSystem;
 }
 
 /** Builds the standard system set used by tool-driven and scripted runs. */
@@ -40,6 +46,9 @@ export function createStandardSystems(
   options: StandardSystemOptions = {},
 ): readonly TickSystem[] {
   const systems: TickSystem[] = [];
+  if (options.climate !== undefined) {
+    systems.push(options.climate);
+  }
   if (options.events !== undefined) {
     systems.push(createEventSystem(options.events));
   }
@@ -63,6 +72,14 @@ export function createStandardSystems(
     createMachinerySystem(),
     createLaborSystem(),
     createMarketSystem(options.grainHandling),
+  );
+  if (options.supplyShocks !== undefined) {
+    systems.push(options.supplyShocks);
+  }
+  if (options.competitors !== undefined) {
+    systems.push(options.competitors);
+  }
+  systems.push(
     createFinanceSystem(
       options.inspectionProbability === undefined
         ? {}

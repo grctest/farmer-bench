@@ -22,6 +22,10 @@ import {
 import type { BreedingSpecies } from '../engine/livestock-breeding.ts';
 import { herdQuarantined } from '../engine/livestock-disease.ts';
 import {
+  appendHerdMovement,
+  defaultPremisesId,
+} from '../engine/livestock-movements.ts';
+import {
   herdWelfare,
   welfarePremiumMultiplier,
 } from '../engine/livestock-welfare.ts';
@@ -491,6 +495,7 @@ export function buyLivestock(
   ]);
   let livestock: FarmState['livestock'];
   let herdId: string;
+  const counterpartyId = stringArg(input, 'counterpartyId') || 'breeding_stock';
   if (existingIndex >= 0) {
     const existingHerd = state.livestock[existingIndex];
     if (existingHerd === undefined)
@@ -498,30 +503,52 @@ export function buyLivestock(
     herdId = existingHerd.id;
     livestock = state.livestock.map((h, i) =>
       i === existingIndex
-        ? {
-            ...h,
-            head: h.head + head,
-            valueCents: (h.valueCents ?? 0) + costCents,
-          }
+        ? appendHerdMovement(
+            {
+              ...h,
+              head: h.head + head,
+              valueCents: (h.valueCents ?? 0) + costCents,
+              premisesId: defaultPremisesId(h),
+            },
+            {
+              kind: 'purchase',
+              head,
+              yearIndex: state.clock.yearIndex,
+              day: state.clock.day,
+              counterpartyId,
+              premisesId: defaultPremisesId(h),
+              note: 'livestock purchase',
+            },
+          )
         : h,
     );
   } else {
     herdId = `H-${String(state.livestock.length + 1).padStart(3, '0')}`;
+    const newHerd = {
+      id: herdId,
+      speciesId,
+      head,
+      valueCents: costCents,
+      feedReserveKg: 0,
+      feedReserveValueCents: 0,
+      waterReserveL: 0,
+      healthPct: 100,
+      productUnits: 0,
+      manureKg: 0,
+      housing,
+      premisesId: `PREM-${herdId}`,
+    };
     livestock = [
       ...state.livestock,
-      {
-        id: herdId,
-        speciesId,
+      appendHerdMovement(newHerd, {
+        kind: 'purchase',
         head,
-        valueCents: costCents,
-        feedReserveKg: 0,
-        feedReserveValueCents: 0,
-        waterReserveL: 0,
-        healthPct: 100,
-        productUnits: 0,
-        manureKg: 0,
-        housing,
-      },
+        yearIndex: state.clock.yearIndex,
+        day: state.clock.day,
+        counterpartyId,
+        premisesId: `PREM-${herdId}`,
+        note: 'livestock purchase',
+      }),
     ];
   }
   return {

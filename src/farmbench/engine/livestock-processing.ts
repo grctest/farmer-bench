@@ -1,0 +1,313 @@
+/**
+ * Live-animal auction and processor delivery flows (M8-05).
+ *
+ * Auctions add commission, weigh shrink, reserve price and transport welfare to
+ * the realised price. Processor deliveries add a slot queue with finite daily
+ * capacity, welfare floors and quarantine/withdrawal gates. Both are pure so
+ * the tool handlers and acceptance tests share one implementation.
+ */
+
+/** Calibrated default live-auction bid spread around the reference price. */
+export const AUCTION_BID_SPREAD_FRACTION = 0.16;
+
+/** Calibrated default processor slot capacity (head per day). */
+export const DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD = 500;
+
+/** Calibrated processor welfare floor. */
+export const DELIVERY_WELFARE_FLOOR = 50;
+
+export interface AuctionBid {
+  readonly bidderId: string;
+  readonly priceCentsPerHead: number;
+}
+
+export interface AuctionInput {
+  readonly head: number;
+  readonly bids: readonly AuctionBid[];
+  readonly reserveCentsPerHead: number;
+  readonly commissionBps?: number;
+  readonly shrinkPct?: number;
+  readonly transportPayoutMultiplier?: number;
+}
+
+export interface AuctionResult {
+  readonly sold: boolean;
+  readonly head: number;
+  readonly winningBidCentsPerHead: number;
+  readonly buyerId: string | null;
+  readonly grossCents: number;
+  readonly commissionCents: number;
+  readonly shrinkCents: number;
+  readonly netCents: number;
+  readonly reason: 'OK' | 'RESERVE_NOT_MET' | 'NO_BIDS';
+}
+
+/** Runs a sealed-bid live-animal auction against a seller reserve. */
+export function auctionSale(input: AuctionInput): AuctionResult {
+  if (!Number.isSafeInteger(input.head) || input.head <= 0) {
+    throw new RangeError('auction head must be a positive integer');
+  }
+  if (
+    !Number.isSafeInteger(input.reserveCentsPerHead) ||
+    input.reserveCentsPerHead < 0
+  ) {
+    throw new RangeError('reserve must be a non-negative integer');
+  }
+  const commissionBps = input.commissionBps ?? 200;
+  if (
+    !Number.isFinite(commissionBps) ||
+    commissionBps < 0 ||
+    commissionBps > 10_000
+  ) {
+    throw new RangeError('commission must be between 0 and 10000 bps');
+  }
+  const shrinkPct = input.shrinkPct ?? 0;
+  if (!Number.isFinite(shrinkPct) || shrinkPct < 0 || shrinkPct > 100) {
+    throw new RangeError('shrink must be between 0 and 100 percent');
+  }
+  const transport = input.transportPayoutMultiplier ?? 1;
+  if (!Number.isFinite(transport) || transport < 0 || transport > 2) {
+    throw new RangeError('transport multiplier must be between 0 and 2');
+  }
+  if (input.bids.length === 0) {
+    return {
+      sold: false,
+      head: input.head,
+      winningBidCentsPerHead: input.reserveCentsPerHead,
+      buyerId: null,
+      grossCents: 0,
+      commissionCents: 0,
+      shrinkCents: 0,
+      netCents: 0,
+      reason: 'NO_BIDS',
+    };
+  }
+  const winning = [...input.bids].sort(
+    (left, right) =>
+      right.priceCentsPerHead - left.priceCentsPerHead ||
+      left.bidderId.localeCompare(right.bidderId),
+  )[0];
+  if (
+    winning === undefined ||
+    winning.priceCentsPerHead < input.reserveCentsPerHead
+  ) {
+    return {
+      sold: false,
+      head: input.head,
+      winningBidCentsPerHead: winning?.priceCentsPerHead ?? 0,
+      buyerId: null,
+      grossCents: 0,
+      commissionCents: 0,
+      shrinkCents: 0,
+      netCents: 0,
+      reason: 'RESERVE_NOT_MET',
+    };
+  }
+  const grossCents = winning.priceCentsPerHead * input.head;
+  const commissionCents = Math.round((grossCents * commissionBps) / 10_000);
+  const shrinkCents = Math.round((grossCents * shrinkPct) / 100);
+  const netCents = Math.round(
+    (grossCents - commissionCents - shrinkCents) * transport,
+  );
+  if (!Number.isSafeInteger(netCents) || netCents < 0) {
+    throw new RangeError('auction proceeds are unsafe');
+  }
+  return {
+    sold: true,
+    head: input.head,
+    winningBidCentsPerHead: winning.priceCentsPerHead,
+    buyerId: winning.bidderId,
+    grossCents,
+    commissionCents,
+    shrinkCents,
+    netCents,
+    reason: 'OK',
+  };
+}
+
+export interface DeliveryQueueEntry {
+  readonly id: string;
+  readonly speciesId: string;
+  readonly head: number;
+  readonly readyDay: number;
+  readonly welfareScore: number;
+  readonly priority?: number;
+}
+
+export interface DeliverySlot {
+  readonly id: string;
+  readonly speciesId: string;
+  readonly head: number;
+  readonly slotDay: number;
+  readonly queuePosition: number;
+}
+
+export interface DeliveryPlan {
+  readonly accepted: readonly DeliverySlot[];
+  readonly queued: readonly DeliverySlot[];
+  readonly capacityUsed: number;
+  readonly dailyCapacity: number;
+}
+
+/**
+ * Assigns processor slots by ready day, welfare and declared priority. Animals
+ * that cannot fit today remain queued for the next available slot.
+ */
+export function processorDeliverySlots(input: {
+  readonly entries: readonly DeliveryQueueEntry[];
+  readonly day: number;
+  readonly dailyCapacityHead: number;
+  readonly horizonDays?: number;
+}): DeliveryPlan {
+  if (!Number.isSafeInteger(input.day) || input.day < 1) {
+    throw new RangeError('day must be a positive integer');
+  }
+  if (
+    !Number.isSafeInteger(input.dailyCapacityHead) ||
+    input.dailyCapacityHead < 0
+  ) {
+    throw new RangeError('daily capacity must be a non-negative integer');
+  }
+  const horizon = input.horizonDays ?? 7;
+  if (!Number.isSafeInteger(horizon) || horizon < 1) {
+    throw new RangeError('horizon must be a positive integer');
+  }
+  const pending = [...input.entries]
+    .filter((entry) => entry.head > 0)
+    .sort(
+      (left, right) =>
+        left.readyDay - right.readyDay ||
+        (right.priority ?? 0) - (left.priority ?? 0) ||
+        right.welfareScore - left.welfareScore ||
+        left.id.localeCompare(right.id),
+    );
+  const accepted: DeliverySlot[] = [];
+  const queued: DeliverySlot[] = [];
+  let capacityUsed = 0;
+  for (const entry of pending) {
+    const earliest = Math.max(input.day, entry.readyDay);
+    let assigned: DeliverySlot | null = null;
+    for (let offset = 0; offset < horizon; offset += 1) {
+      const slotDay = earliest + offset;
+      const usedToday = accepted
+        .filter((slot) => slot.slotDay === slotDay)
+        .reduce((sum, slot) => sum + slot.head, 0);
+      if (usedToday + entry.head <= input.dailyCapacityHead) {
+        assigned = {
+          id: entry.id,
+          speciesId: entry.speciesId,
+          head: entry.head,
+          slotDay,
+          queuePosition: accepted.length,
+        };
+        break;
+      }
+    }
+    if (assigned === null) {
+      queued.push({
+        id: entry.id,
+        speciesId: entry.speciesId,
+        head: entry.head,
+        slotDay: earliest + horizon,
+        queuePosition: queued.length,
+      });
+    } else {
+      accepted.push(assigned);
+      if (assigned.slotDay === input.day) capacityUsed += entry.head;
+    }
+  }
+  return {
+    accepted,
+    queued,
+    capacityUsed,
+    dailyCapacity: input.dailyCapacityHead,
+  };
+}
+
+export interface DeliveryAcceptanceInput {
+  readonly head: number;
+  readonly avgWeightKg: number;
+  readonly minWeightKg: number;
+  readonly maxWeightKg: number;
+  readonly welfareScore: number;
+  readonly quarantined?: boolean;
+  readonly withdrawalActive?: boolean;
+  readonly slotDay?: number;
+  readonly day?: number;
+}
+
+export interface DeliveryAcceptanceResult {
+  readonly accepted: boolean;
+  readonly priceMultiplier: number;
+  readonly reasons: readonly string[];
+  readonly nextSlotDay: number | null;
+}
+
+/** Processor gate for live animals: weight, welfare, disease and residue. */
+export function processorDeliveryAcceptance(
+  input: DeliveryAcceptanceInput,
+): DeliveryAcceptanceResult {
+  const reasons: string[] = [];
+  if (input.quarantined === true) reasons.push('quarantine');
+  if (input.withdrawalActive === true) reasons.push('withdrawal');
+  if (input.welfareScore < DELIVERY_WELFARE_FLOOR) {
+    reasons.push('welfare below processor floor');
+  }
+  if (input.avgWeightKg < input.minWeightKg) reasons.push('underweight');
+  if (input.avgWeightKg > input.maxWeightKg) reasons.push('overweight');
+  if (
+    input.slotDay !== undefined &&
+    input.day !== undefined &&
+    input.slotDay < input.day
+  ) {
+    reasons.push('slot in the past');
+  }
+  const accepted = reasons.length === 0;
+  const weightPenalty =
+    input.avgWeightKg < input.minWeightKg
+      ? Math.min(
+          0.2,
+          (input.minWeightKg - input.avgWeightKg) / input.minWeightKg,
+        )
+      : input.avgWeightKg > input.maxWeightKg
+        ? Math.min(
+            0.2,
+            (input.avgWeightKg - input.maxWeightKg) / input.maxWeightKg,
+          )
+        : 0;
+  const welfarePremium =
+    input.welfareScore >= 65
+      ? Math.min(0.08, ((input.welfareScore - 65) / 35) * 0.08)
+      : input.welfareScore < DELIVERY_WELFARE_FLOOR
+        ? -0.1
+        : 0;
+  const priceMultiplier =
+    Math.round((1 + welfarePremium - weightPenalty) * 1000) / 1000;
+  return {
+    accepted,
+    priceMultiplier,
+    reasons,
+    nextSlotDay: accepted ? (input.slotDay ?? null) : null,
+  };
+}
+
+/** Deterministic bid ladder for a catalog-priced live animal. */
+export function auctionBidsFromPrice(input: {
+  readonly head: number;
+  readonly priceCentsPerHead: number;
+  readonly seedDraws: readonly number[];
+  readonly bidders?: readonly string[];
+}): AuctionBid[] {
+  const bidders = input.bidders ?? ['buyer-a', 'buyer-b', 'buyer-c'];
+  return bidders.map((bidderId, index) => {
+    const draw = input.seedDraws[index] ?? 0.5;
+    const spread = (draw - 0.5) * AUCTION_BID_SPREAD_FRACTION;
+    return {
+      bidderId,
+      priceCentsPerHead: Math.max(
+        0,
+        Math.round(input.priceCentsPerHead * (1 + spread)),
+      ),
+    };
+  });
+}

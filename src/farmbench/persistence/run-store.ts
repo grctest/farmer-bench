@@ -71,6 +71,7 @@ export interface RunStore {
     status: 'completed' | 'failed',
   ): void;
   listIncompleteInferenceRequests(runId: string): InferenceRequest[];
+  listInferenceRequests(runId: string): InferenceRequest[];
   listDayLogs(runId: string): {
     day: number;
     phase: string;
@@ -90,6 +91,7 @@ export type RunStoreReader = Pick<
   | 'readSnapshotStates'
   | 'listSnapshots'
   | 'listIncompleteInferenceRequests'
+  | 'listInferenceRequests'
   | 'listDayLogs'
   | 'close'
 >;
@@ -457,6 +459,31 @@ export function openRunStore(
     listIncompleteInferenceRequests(runId) {
       const statement = db.prepare(
         "SELECT run_id, request_id, started_at, completed_at, status FROM inference_request WHERE run_id = ? AND status = 'started' ORDER BY started_at, request_id",
+      );
+      let rows: {
+        run_id: string;
+        request_id: string;
+        started_at: string;
+        completed_at: string | null;
+        status: InferenceRequest['status'];
+      }[];
+      try {
+        rows = statement.all(runId) as typeof rows;
+      } finally {
+        statement.finalize();
+      }
+      return rows.map((row) => ({
+        runId: row.run_id,
+        requestId: row.request_id,
+        startedAt: row.started_at,
+        completedAt: row.completed_at,
+        status: row.status,
+      }));
+    },
+    /** Lists every recorded provider request in deterministic start order. */
+    listInferenceRequests(runId) {
+      const statement = db.prepare(
+        'SELECT run_id, request_id, started_at, completed_at, status FROM inference_request WHERE run_id = ? ORDER BY started_at, request_id',
       );
       let rows: {
         run_id: string;

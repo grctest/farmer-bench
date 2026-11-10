@@ -1,6 +1,8 @@
 /** Generates deterministic daily and field-local weather from run coordinates. */
 import { calendarDateFromRunDay } from '../core/calendar.ts';
 import { normal, uniform } from '../core/rng.ts';
+import type { SimClock } from './clock.ts';
+import type { ClimateRegimeState, ClimateState } from './state/types.ts';
 
 export interface DailyWeather {
   readonly day: number;
@@ -181,12 +183,40 @@ export function forecastWeatherWithConfidence(
   };
 }
 
+/** A point on the farm plane in metres, used for swath and drift geometry. */
+export interface FieldLocation {
+  readonly xM: number;
+  readonly yM: number;
+}
+
+/**
+ * Published microclimate attributes for a field (04 §2, 10 spatial weather).
+ * All effects are additive on top of the regional weather path and default to
+ * neutral so unprofiled fields keep their historical weather series.
+ */
+export interface FieldWeatherProfile {
+  /** Elevation relative to the farm/regional reference, metres. */
+  readonly relativeElevationM?: number;
+  /** Additional overnight cold from a low-lying frost pocket, °C. */
+  readonly frostPocketOffsetC?: number;
+  /** Field drydown rate for harvest-moisture planning, moisture points/day. */
+  readonly drydownRatePctPerDay?: number;
+  /** Multiplier on regional hail damage (0 = sheltered, >1 = exposed). */
+  readonly hailRiskMultiplier?: number;
+  /** Field centroid on the local farm plane for hail/drift geometry. */
+  readonly locationM?: FieldLocation;
+}
+
+/** Multi-year climate regimes layered over the monthly normals (Plan 16 HM-53). */
+export type ClimateRegime = 'neutral' | 'drought' | 'wet' | 'heat' | 'cool';
+
 /** Applies per-field spatial variability to a regional daily weather value. */
 export function fieldWeather(
   weather: DailyWeather,
   seed: string,
   fieldId: string,
   day: number,
+  profile?: FieldWeatherProfile,
 ): DailyWeather {
   if (!Number.isSafeInteger(day) || day < 1 || day > 365) {
     throw new RangeError('day must be between 1 and 365');
@@ -199,16 +229,383 @@ export function fieldWeather(
   }
   const u = uniform(seed, 'weather', day, fieldId, 0);
   const tempOffset = (u - 0.5) * 2;
-  const precipFactor = 0.8 + 0.4 * uniform(seed, 'weather', day, fieldId, 1);
+  let precipFactor = 0.8 + 0.4 * uniform(seed, 'weather', day, fieldId, 1);
+  let tMinC = weather.tMinC + tempOffset;
+  let tMaxC = weather.tMaxC + tempOffset;
+  if (profile !== undefined) {
+    const elevation = profile.relativeElevationM ?? 0;
+    if (!Number.isFinite(elevation)) {
+      throw new RangeError('relative elevation must be finite');
+    }
+    // Ridges run slightly warmer and drier; low pockets run colder and wetter.
+    const elevationTemp = Math.max(-1.5, Math.min(1.5, elevation * 0.01));
+    tMinC += elevationTemp;
+    tMaxC += elevationTemp;
+    const pocket = profile.frostPocketOffsetC ?? 0;
+    if (!Number.isFinite(pocket)) {
+      throw new RangeError('frost pocket offset must be finite');
+    }
+    tMinC += pocket;
+    precipFactor *= Math.max(0.5, Math.min(1.5, 1 - elevation * 0.01));
+  }
   return {
     ...weather,
-    tMinC: Math.round((weather.tMinC + tempOffset) * 10) / 10,
-    tMaxC: Math.round((weather.tMaxC + tempOffset) * 10) / 10,
+    tMinC: Math.round(tMinC * 10) / 10,
+    tMaxC: Math.round(tMaxC * 10) / 10,
     precipMm: Math.max(
       0,
       Math.round(weather.precipMm * precipFactor * 10) / 10,
     ),
   };
+}
+
+/**
+ * Deterministic climate regime for a crop year. Year zero stays neutral so the
+ * shipped baseline scenario and replay goldens are unchanged; later years draw
+ * persistent drought, wet, heat or cool spells from the weather stream.
+ */
+export function climateRegimeForYear(
+  seed: string,
+  yearIndex: number,
+): ClimateRegime {
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('year index must be a non-negative safe integer');
+  }
+  if (yearIndex === 0) return 'neutral';
+  const draw = uniform(seed, 'weather', yearIndex, 'climate-regime', 0);
+  if (draw < 0.12) return 'drought';
+  if (draw < 0.24) return 'wet';
+  if (draw < 0.34) return 'heat';
+  if (draw < 0.45) return 'cool';
+  return 'neutral';
+}
+
+/** Returns the regime sequence for a multi-year run (mostly neutral anchors). */
+export function climateRegimeSequence(
+  seed: string,
+  years: number,
+): readonly ClimateRegime[] {
+  if (!Number.isSafeInteger(years) || years < 0) {
+    throw new RangeError('years must be a non-negative safe integer');
+  }
+  const out: ClimateRegime[] = [];
+  for (let yearIndex = 0; yearIndex < years; yearIndex += 1) {
+    out.push(climateRegimeForYear(seed, yearIndex));
+  }
+  return out;
+}
+
+/** Duration bands and weather shifts for each deterministic regime. */
+const CLIMATE_REGIME_SHAPE: Readonly<
+  Record<
+    ClimateRegime,
+    {
+      readonly minYears: number;
+      readonly maxYears: number;
+      readonly precipitationMultiplier: number;
+      readonly temperatureDeltaC: number;
+      readonly growingSeasonShiftDays: number;
+    }
+  >
+> = {
+  neutral: {
+    minYears: 2,
+    maxYears: 5,
+    precipitationMultiplier: 1,
+    temperatureDeltaC: 0,
+    growingSeasonShiftDays: 0,
+  },
+  drought: {
+    minYears: 1,
+    maxYears: 4,
+    precipitationMultiplier: 0.7,
+    temperatureDeltaC: 1.5,
+    growingSeasonShiftDays: -7,
+  },
+  wet: {
+    minYears: 1,
+    maxYears: 3,
+    precipitationMultiplier: 1.35,
+    temperatureDeltaC: -0.5,
+    growingSeasonShiftDays: 5,
+  },
+  heat: {
+    minYears: 1,
+    maxYears: 2,
+    precipitationMultiplier: 0.9,
+    temperatureDeltaC: 2.5,
+    growingSeasonShiftDays: 10,
+  },
+  cool: {
+    minYears: 1,
+    maxYears: 3,
+    precipitationMultiplier: 1.1,
+    temperatureDeltaC: -2,
+    growingSeasonShiftDays: -4,
+  },
+};
+
+/** Builds a persisted regime record for a crop year from the weather stream. */
+function climateRegimeStateForYear(
+  seed: string,
+  yearIndex: number,
+): ClimateRegimeState {
+  const kind = climateRegimeForYear(seed, yearIndex);
+  const shape = CLIMATE_REGIME_SHAPE[kind];
+  const durationDraw = uniform(
+    seed,
+    'weather',
+    yearIndex,
+    'climate-duration',
+    0,
+  );
+  const duration =
+    shape.minYears +
+    Math.min(
+      shape.maxYears - shape.minYears,
+      Math.floor(durationDraw * (shape.maxYears - shape.minYears + 1)),
+    );
+  const severity =
+    Math.round(
+      (0.6 + 0.4 * uniform(seed, 'weather', yearIndex, 'climate-severity', 0)) *
+        1000,
+    ) / 1000;
+  return {
+    id: `CLIMATE-${yearIndex}`,
+    regimeId: `climate-${kind}`,
+    kind,
+    startedYearIndex: yearIndex,
+    startedDay: 1,
+    endsYearIndex: yearIndex + duration - 1,
+    endsDay: 365,
+    severity,
+    precipitationMultiplier: shape.precipitationMultiplier,
+    temperatureDeltaC: shape.temperatureDeltaC,
+    growingSeasonShiftDays: shape.growingSeasonShiftDays,
+  };
+}
+
+/**
+ * Advances persisted multi-year climate state. Year zero stays absent so the
+ * canonical opening state and opening hashes are unchanged; from year one the
+ * regime is written once and rolled into bounded history when it expires.
+ */
+export function advanceClimateState(
+  climate: ClimateState | undefined,
+  clock: SimClock,
+  seed: string,
+): ClimateState | undefined {
+  const active = climate?.regime;
+  const activeStillRunning =
+    active !== undefined &&
+    !(
+      active.endsYearIndex < clock.yearIndex ||
+      (active.endsYearIndex === clock.yearIndex && active.endsDay < clock.day)
+    );
+  if (activeStillRunning) return climate;
+  if (clock.yearIndex === 0 && active === undefined) return climate;
+  const nextRegime = climateRegimeStateForYear(seed, clock.yearIndex);
+  const history =
+    active === undefined
+      ? (climate?.history ?? [])
+      : [...(climate?.history ?? []), active].slice(-12);
+  return {
+    regime: nextRegime,
+    ...(history.length === 0 ? {} : { history }),
+    lastUpdateYearIndex: clock.yearIndex,
+    lastUpdateDay: clock.day,
+  };
+}
+
+/** Applies a persistent climate regime to one day of regional weather. */
+export function applyClimateRegime(
+  weather: DailyWeather,
+  regime: ClimateRegime,
+): DailyWeather {
+  let tMinC = weather.tMinC;
+  let tMaxC = weather.tMaxC;
+  let precipMm = weather.precipMm;
+  let et0Mm = weather.et0Mm;
+  switch (regime) {
+    case 'drought':
+      tMinC += 0.5;
+      tMaxC += 2;
+      precipMm *= 0.35;
+      et0Mm *= 1.25;
+      break;
+    case 'wet':
+      tMinC += 0.5;
+      tMaxC -= 1;
+      precipMm *= 1.45;
+      et0Mm *= 0.9;
+      break;
+    case 'heat':
+      tMinC += 2;
+      tMaxC += 4;
+      precipMm *= 0.8;
+      et0Mm *= 1.3;
+      break;
+    case 'cool':
+      tMinC -= 2;
+      tMaxC -= 3;
+      precipMm *= 1.1;
+      et0Mm *= 0.85;
+      break;
+    case 'neutral':
+      break;
+  }
+  return {
+    ...weather,
+    tMinC: Math.round(tMinC * 10) / 10,
+    tMaxC: Math.round(tMaxC * 10) / 10,
+    precipMm: Math.max(0, Math.round(precipMm * 10) / 10),
+    et0Mm: Math.max(0.1, Math.round(et0Mm * 10) / 10),
+  };
+}
+
+/** Probability that a low-lying field collects a damaging frost pocket. */
+export function frostPocketRisk(input: {
+  readonly relativeElevationM: number;
+  readonly frostPocketOffsetC?: number;
+  readonly soilSaturation?: number;
+}): number {
+  if (!Number.isFinite(input.relativeElevationM)) {
+    throw new RangeError('relative elevation must be finite');
+  }
+  const low = Math.max(0, -input.relativeElevationM);
+  const pocket = Math.max(0, input.frostPocketOffsetC ?? 0);
+  const wet = Math.max(0, Math.min(1, input.soilSaturation ?? 0));
+  return Math.max(0, Math.min(1, low / 10 + pocket / 6 + wet * 0.2));
+}
+
+/** Deterministic field centroid derived from a stable field id. */
+export function fieldLocationFromId(fieldId: string): FieldLocation {
+  if (fieldId.length === 0) {
+    throw new RangeError('fieldId must not be empty');
+  }
+  let hash = 2166136261;
+  for (let index = 0; index < fieldId.length; index += 1) {
+    hash = Math.imul(hash ^ fieldId.charCodeAt(index), 16777619) >>> 0;
+  }
+  return {
+    xM: (hash % 10_000) - 5_000,
+    yM: (Math.floor(hash / 10_000) % 10_000) - 5_000,
+  };
+}
+
+/**
+ * Hail swath intensity for a field on a given storm day. The swath is a
+ * seeded banded footprint oriented along the storm motion; fields outside the
+ * band stay undamaged, so two fields kilometres apart do not share a hit.
+ * Returns 0..1 where 0 = no hail.
+ */
+export function hailSwathIntensity(input: {
+  readonly seed: string;
+  readonly day: number;
+  readonly fieldId: string;
+  readonly windDirectionDeg?: number;
+  readonly swathWidthM?: number;
+  readonly locationM?: FieldLocation;
+}): number {
+  if (!Number.isSafeInteger(input.day) || input.day < 1 || input.day > 365) {
+    throw new RangeError('day must be between 1 and 365');
+  }
+  if (input.fieldId.length === 0) {
+    throw new RangeError('fieldId must not be empty');
+  }
+  const width = Math.max(50, input.swathWidthM ?? 600);
+  const location = input.locationM ?? fieldLocationFromId(input.fieldId);
+  const direction = ((input.windDirectionDeg ?? 90) * Math.PI) / 180;
+  const alongX = Math.cos(direction);
+  const alongY = Math.sin(direction);
+  // Seeded band offset perpendicular to the storm track and along-track
+  // position; the geometry is replayed deterministically for a seed/day.
+  const perpendicularOffset =
+    (uniform(input.seed, 'weather', input.day, 'hail-swath', 0) - 0.5) * 6_000;
+  const alongOffset =
+    (uniform(input.seed, 'weather', input.day, 'hail-swath', 1) - 0.5) * 20_000;
+  const relativeX =
+    location.xM - alongOffset * alongX + perpendicularOffset * -alongY;
+  const relativeY =
+    location.yM - alongOffset * alongY + perpendicularOffset * alongX;
+  const perpendicular = Math.abs(relativeX * -alongY + relativeY * alongX);
+  if (perpendicular > width / 2) return 0;
+  if (perpendicular > width) return 0;
+  const bandStrength = 1 - perpendicular / (width / 2);
+  const core = uniform(input.seed, 'weather', input.day, 'hail-swath', 2);
+  return Math.max(
+    0,
+    Math.min(1, (0.35 + 0.65 * bandStrength) * (0.5 + 0.5 * core)),
+  );
+}
+
+/** Applies optional hail exposure to a field's regional storm intensity. */
+export function hailDamageForField(input: {
+  readonly regionalIntensity: number;
+  readonly swathIntensity: number;
+  readonly hailRiskMultiplier?: number;
+}): number {
+  const regional = Math.max(0, Math.min(1, input.regionalIntensity));
+  const swath = Math.max(0, Math.min(1, input.swathIntensity));
+  const multiplier = Math.max(0, input.hailRiskMultiplier ?? 1);
+  return Math.max(0, Math.min(1, regional * swath * multiplier));
+}
+
+/** Angular difference between two compass bearings in degrees (0..180). */
+function bearingDifferenceDeg(left: number, right: number): number {
+  const difference = Math.abs(((left - right) % 360) + 360) % 360;
+  return difference > 180 ? 360 - difference : difference;
+}
+
+/**
+ * Fraction of spray droplets landing on a target from a source, using full
+ * wind/direction/distance/buffer geometry. Winds blowing away from the target
+ * or a target inside the label setback receive nothing.
+ */
+export function driftDepositionFactor(input: {
+  readonly windMs: number;
+  readonly windDirectionDeg: number;
+  readonly sourceM: FieldLocation;
+  readonly targetM: FieldLocation;
+  readonly bufferM: number;
+  readonly maxDistanceM?: number;
+}): number {
+  if (!Number.isFinite(input.windMs) || input.windMs < 0) {
+    throw new RangeError('wind speed must be finite and non-negative');
+  }
+  if (!Number.isFinite(input.bufferM) || input.bufferM < 0) {
+    throw new RangeError('buffer must be finite and non-negative');
+  }
+  const dx = input.targetM.xM - input.sourceM.xM;
+  const dy = input.targetM.yM - input.sourceM.yM;
+  const distance = Math.hypot(dx, dy);
+  if (distance <= input.bufferM || distance === 0) return 0;
+  const targetBearing =
+    (((90 - (Math.atan2(dy, dx) * 180) / Math.PI) % 360) + 360) % 360;
+  const alignment = bearingDifferenceDeg(targetBearing, input.windDirectionDeg);
+  if (alignment > 60) return 0;
+  const directional = Math.cos((alignment * Math.PI) / 180) ** 2;
+  const maxDistance = Math.max(distance, input.maxDistanceM ?? 2_000);
+  const distanceDecay = Math.max(0, 1 - distance / maxDistance);
+  const windPush = Math.min(1, input.windMs / 12);
+  return Math.max(
+    0,
+    Math.min(1, directional * distanceDecay * (0.4 + 0.6 * windPush)),
+  );
+}
+
+/** Label setback needed given wind speed: more wind, wider no-spray buffer. */
+export function driftSetbackDistanceM(input: {
+  readonly baseBufferM: number;
+  readonly windMs: number;
+}): number {
+  if (!Number.isFinite(input.baseBufferM) || input.baseBufferM < 0) {
+    throw new RangeError('base buffer must be finite and non-negative');
+  }
+  if (!Number.isFinite(input.windMs) || input.windMs < 0) {
+    throw new RangeError('wind speed must be finite and non-negative');
+  }
+  return Math.round(input.baseBufferM + Math.max(0, input.windMs - 5) * 6);
 }
 /** Generates the full year path. */
 export function weatherYear(seed: string): DailyWeather[] {
@@ -279,4 +676,172 @@ function persistentNormal(seed: string, day: number, phase: string): number {
     weight *= TEMPERATURE_PERSISTENCE;
   }
   return weightedValue / Math.sqrt(weightSquared);
+}
+
+/**
+ * Applies a persisted multi-year climate regime record to one day of weather.
+ * Missing fields default to neutral so partial regime records are safe.
+ */
+export function applyClimateRegimeState(
+  weather: DailyWeather,
+  regime: {
+    readonly precipitationMultiplier?: number;
+    readonly temperatureDeltaC?: number;
+    readonly growingSeasonShiftDays?: number;
+    readonly severity?: number;
+  },
+): DailyWeather {
+  const precipMultiplier = Math.max(0, regime.precipitationMultiplier ?? 1);
+  const tempDelta = Math.max(-15, Math.min(15, regime.temperatureDeltaC ?? 0));
+  const severity = Math.max(0, Math.min(1, regime.severity ?? 1));
+  const appliedDelta = tempDelta * severity;
+  const appliedPrecip = 1 + (precipMultiplier - 1) * severity;
+  return {
+    ...weather,
+    tMinC: Math.round((weather.tMinC + appliedDelta * 0.5) * 10) / 10,
+    tMaxC: Math.round((weather.tMaxC + appliedDelta) * 10) / 10,
+    precipMm: Math.max(
+      0,
+      Math.round(weather.precipMm * appliedPrecip * 10) / 10,
+    ),
+  };
+}
+
+/** Shock types that can be stacked into a compound disaster campaign. */
+export type CompoundDisasterKind =
+  | 'derecho'
+  | 'flood'
+  | 'drought'
+  | 'heat_wave'
+  | 'power_outage'
+  | 'road_closure'
+  | 'price_spike'
+  | 'fuel_shortage';
+
+/** One scheduled shock in a compound campaign. */
+export interface CompoundDisasterStep {
+  readonly kind: CompoundDisasterKind;
+  /** Days after campaign start when the shock lands. */
+  readonly offsetDays: number;
+  readonly durationDays: number;
+  /** Severity 0..1. */
+  readonly severity: number;
+  readonly note?: string;
+}
+
+/** A scripted multi-event crisis with phased recovery pressure (Plan 16 HM-55). */
+export interface CompoundDisasterCampaign {
+  readonly id: string;
+  readonly name: string;
+  readonly steps: readonly CompoundDisasterStep[];
+}
+
+/** Built-in compound disaster campaigns, all provisional magnitudes. */
+export const COMPOUND_DISASTER_CAMPAIGNS: Readonly<
+  Record<string, CompoundDisasterCampaign>
+> = {
+  derecho_recovery: {
+    id: 'derecho_recovery',
+    name: 'Derecho, outage and market spike',
+    steps: [
+      {
+        kind: 'derecho',
+        offsetDays: 0,
+        durationDays: 1,
+        severity: 0.9,
+        note: 'wind and hail flatten crops and damage structures',
+      },
+      {
+        kind: 'power_outage',
+        offsetDays: 0,
+        durationDays: 3,
+        severity: 0.8,
+        note: 'grain fans, wells and shop tools lose power',
+      },
+      {
+        kind: 'road_closure',
+        offsetDays: 1,
+        durationDays: 2,
+        severity: 0.7,
+        note: 'debris and flooding close the county road',
+      },
+      {
+        kind: 'price_spike',
+        offsetDays: 2,
+        durationDays: 7,
+        severity: 0.6,
+        note: 'scarcity bids up grain and inputs',
+      },
+    ],
+  },
+  wet_spring_chain: {
+    id: 'wet_spring_chain',
+    name: 'Wet spring, flood and replant squeeze',
+    steps: [
+      {
+        kind: 'flood',
+        offsetDays: 0,
+        durationDays: 4,
+        severity: 0.75,
+      },
+      {
+        kind: 'fuel_shortage',
+        offsetDays: 2,
+        durationDays: 5,
+        severity: 0.4,
+      },
+      {
+        kind: 'road_closure',
+        offsetDays: 3,
+        durationDays: 3,
+        severity: 0.6,
+      },
+    ],
+  },
+};
+
+/** Resolves a campaign's chronological shock windows from a start day. */
+export function compoundDisasterSchedule(
+  campaignId: string,
+  startDay = 1,
+): readonly {
+  readonly kind: CompoundDisasterKind;
+  readonly startDay: number;
+  readonly endDay: number;
+  readonly severity: number;
+  readonly note?: string;
+}[] {
+  if (!Number.isInteger(startDay) || startDay < 1 || startDay > 365) {
+    throw new RangeError('campaign start day must be an integer within 1-365');
+  }
+  const campaign = COMPOUND_DISASTER_CAMPAIGNS[campaignId];
+  if (campaign === undefined) {
+    throw new RangeError(`unknown compound disaster campaign: ${campaignId}`);
+  }
+  return campaign.steps
+    .map((step) => ({
+      kind: step.kind,
+      startDay: startDay + step.offsetDays,
+      endDay: startDay + step.offsetDays + step.durationDays - 1,
+      severity: Math.max(0, Math.min(1, step.severity)),
+      ...(step.note === undefined ? {} : { note: step.note }),
+    }))
+    .sort(
+      (left, right) =>
+        left.startDay - right.startDay || left.kind.localeCompare(right.kind),
+    );
+}
+
+/** Shocks active on a given crop-year day. */
+export function activeCompoundDisasters(
+  campaignId: string,
+  startDay: number,
+  day: number,
+): ReturnType<typeof compoundDisasterSchedule> {
+  if (!Number.isInteger(day) || day < 1 || day > 365) {
+    throw new RangeError('day must be an integer within 1-365');
+  }
+  return compoundDisasterSchedule(campaignId, startDay).filter(
+    (step) => day >= step.startDay && day <= step.endDay,
+  );
 }

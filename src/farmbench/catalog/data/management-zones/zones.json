@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "templates": [
+    {
+      "id": "zone-flat-loam",
+      "name": "Flat loam",
+      "drainage_class": "good",
+      "min_slope_pct": 0,
+      "max_slope_pct": 2,
+      "yield_potential_pct": 105,
+      "preferred_crop_ids": ["corn", "soybean", "winter_wheat"],
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "zone-side-slope",
+      "name": "Side slope",
+      "drainage_class": "moderate",
+      "min_slope_pct": 2,
+      "max_slope_pct": 8,
+      "yield_potential_pct": 92,
+      "preferred_crop_ids": ["soybean", "oats", "alfalfa"],
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "zone-low-wet",
+      "name": "Low wet spot",
+      "drainage_class": "poor",
+      "min_slope_pct": 0,
+      "max_slope_pct": 1,
+      "yield_potential_pct": 78,
+      "preferred_crop_ids": ["alfalfa", "cover_mix"],
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    }
+  ]
+}

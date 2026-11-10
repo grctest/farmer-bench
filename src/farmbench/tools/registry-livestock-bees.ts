@@ -1,10 +1,20 @@
 /** Bee herd action handlers (split from registry-livestock for file-size limits). */
 import {
+  buyerStanding,
+  dryStorageSuitability,
+  extractionLabour,
+  forageIndex,
+  geographyForageFactor,
+  honeyGrade,
+  repositionCost,
+} from '../engine/apiary-quality.ts';
+import {
   isApiaryPlacement,
   isColonyReservedForPollination,
 } from '../engine/bees.ts';
-import { post } from '../engine/ledger.ts';
+import { accountBalanceCents, post } from '../engine/ledger.ts';
 import type { FarmState } from '../engine/state/types.ts';
+import { dailyWeather } from '../engine/weather.ts';
 import { harvestApiaryHoney } from './registry-apiary-harvest.ts';
 import {
   asRecord,
@@ -729,7 +739,236 @@ export function manageBees(
       },
     };
   }
-  if (action === 'harvest') return harvestApiaryHoney(state, context);
+  if (action === 'reposition') {
+    const colonyId = stringArg(input, 'colonyId');
+    const site = stringArg(input, 'site');
+    const colonyIndex = state.apiary.findIndex(
+      (entry) => entry.colony.id === colonyId,
+    );
+    const colony = state.apiary[colonyIndex];
+    if (colony === undefined) {
+      return { state, code: 'UNKNOWN_ID', data: { colonyId } };
+    }
+    if (!isApiaryPlacement(site)) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { site, allowedSites: ['yard', 'near_bloom', 'spray_adjacent'] },
+      };
+    }
+    const factor =
+      site === 'near_bloom'
+        ? (context?.catalog?.apiary.colony.near_bloom_placement_factor ?? 1.15)
+        : 1;
+    const cost = repositionCost({
+      colonies: 1,
+      distanceKm: numberArg(input, 'distanceKm', 1),
+      labourRateCentsPerHour: numberArg(input, 'labourRateCentsPerHour', 1800),
+    });
+    if (state.finance.cashCents < cost.costCents) {
+      return {
+        state,
+        code: 'INSUFFICIENT_FUNDS',
+        data: { requiredCents: cost.costCents },
+      };
+    }
+    const ledger = post(
+      state.ledger,
+      state.clock,
+      `Reposition colony ${colonyId} to ${site}`,
+      [
+        {
+          accountId: 'professional_fees',
+          direction: 'debit',
+          amountCents: cost.costCents,
+        },
+        { accountId: 'cash', direction: 'credit', amountCents: cost.costCents },
+      ],
+    );
+    const apiary = [...state.apiary];
+    apiary[colonyIndex] = {
+      ...colony,
+      placement: site,
+      placementFactor: factor,
+      placementConfigured: true,
+    };
+    return {
+      state: {
+        ...state,
+        apiary,
+        ledger,
+        finance: {
+          ...state.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+      },
+      code: 'OK',
+      data: { colonyId, site, placementFactor: factor, ...cost },
+    };
+  }
+
+  if (action === 'grade' || action === 'honey_grade') {
+    const moisturePct = numberArg(input, 'moisturePct', 17.5);
+    const floralPurityPct = numberArg(input, 'floralPurityPct', 92);
+    const colonyId = stringArg(input, 'colonyId');
+    const grades = state.apiary
+      .filter((entry) => colonyId === '' || entry.colony.id === colonyId)
+      .map((entry) => ({
+        colonyId: entry.colony.id,
+        honeyKg: entry.colony.honeyKg,
+        ...honeyGrade({
+          moisturePct,
+          floralPurityPct,
+          crystallized: input.crystallized === true,
+          residueViolation:
+            input.residueViolation === true ||
+            entry.colony.chemicalResidueViolation === true,
+        }),
+      }));
+    if (colonyId !== '' && grades.length === 0) {
+      return { state, code: 'UNKNOWN_ID', data: { colonyId } };
+    }
+    return { state, code: 'OK', data: { grades } };
+  }
+
+  if (action === 'extraction' || action === 'extraction_plan') {
+    const honeyKg = state.apiary.reduce(
+      (total, entry) => total + entry.colony.honeyKg,
+      0,
+    );
+    const labour = extractionLabour({
+      honeyKg,
+      crewSize: numberArg(input, 'crewSize', 1),
+      hourlyWageCents: numberArg(input, 'hourlyWageCents', 1800),
+    });
+    return {
+      state,
+      code: 'OK',
+      data: { honeyKg: Math.round(honeyKg * 100) / 100, ...labour },
+    };
+  }
+
+  if (action === 'storage' || action === 'dry_storage') {
+    const moisturePct = numberArg(input, 'moisturePct', 17.5);
+    const suitability = dryStorageSuitability({
+      moisturePct,
+      tempC: numberArg(input, 'tempC', 20),
+      humidityPct: numberArg(input, 'humidityPct', 55),
+      days: numberArg(input, 'days', 180),
+    });
+    return {
+      state,
+      code: 'OK',
+      data: { moisturePct, ...suitability },
+    };
+  }
+
+  if (action === 'forage' || action === 'forage_report') {
+    let weather: {
+      tMaxC: number;
+      tMinC: number;
+      windMs: number;
+      precipMm: number;
+    } = {
+      tMaxC: numberArg(input, 'tMaxC', 24),
+      tMinC: numberArg(input, 'tMinC', 12),
+      windMs: numberArg(input, 'windMs', 3),
+      precipMm: numberArg(input, 'precipMm', 0),
+    };
+    if (input.tMaxC === undefined) {
+      try {
+        const wx = dailyWeather(
+          typeof context?.seed === 'string' ? context.seed : 'farmbench',
+          state.clock.day,
+        );
+        weather = {
+          tMaxC: wx.tMaxC,
+          tMinC: wx.tMinC,
+          windMs: wx.windMs,
+          precipMm: wx.precipMm,
+        };
+      } catch {
+        // keep explicit defaults when the clock day is outside a weather year
+      }
+    }
+    const index = forageIndex({
+      ...weather,
+      blooming: input.blooming !== false,
+    });
+    const geography = geographyForageFactor({
+      distanceToBloomKm: numberArg(input, 'distanceToBloomKm', 0.5),
+      waterDistanceKm: numberArg(input, 'waterDistanceKm', 0.3),
+      shadePct: numberArg(input, 'shadePct', 20),
+      windbreak: input.windbreak === true,
+    });
+    return {
+      state,
+      code: 'OK',
+      data: { forageIndex: index, geographyFactor: geography, weather },
+    };
+  }
+
+  if (action === 'standing' || action === 'buyer_standing') {
+    const prior = state.apiary.find(
+      (entry) => entry.buyerStanding !== undefined,
+    )?.buyerStanding;
+    const deliveredContracts = numberArg(
+      input,
+      'deliveredContracts',
+      prior?.deliveredContracts ?? 0,
+    );
+    const missedContracts = numberArg(
+      input,
+      'missedContracts',
+      prior?.missedContracts ?? 0,
+    );
+    const residueViolations = numberArg(
+      input,
+      'residueViolations',
+      prior?.residueViolations ??
+        state.apiary.filter(
+          (entry) => entry.colony.chemicalResidueViolation === true,
+        ).length,
+    );
+    const yearsTrading = numberArg(
+      input,
+      'yearsTrading',
+      prior?.yearsTrading ?? 1,
+    );
+    const standing = buyerStanding({
+      deliveredContracts,
+      missedContracts,
+      residueViolations,
+      yearsTrading,
+    });
+    const apiary = state.apiary.map((entry) => ({
+      ...entry,
+      buyerStanding: {
+        score: standing.score,
+        band: standing.band,
+        deliveredContracts,
+        missedContracts,
+        residueViolations,
+        yearsTrading,
+        lastUpdateYearIndex: state.clock.yearIndex,
+        lastUpdateDay: state.clock.day,
+      },
+    }));
+    return {
+      state: { ...state, apiary },
+      code: 'OK',
+      data: {
+        ...standing,
+        persisted: apiary.length,
+        colonies: apiary.map((entry) => ({
+          colonyId: entry.colony.id,
+          buyerStanding: entry.buyerStanding,
+        })),
+      },
+    };
+  }
+
+  if (action === 'harvest') return harvestApiaryHoney(state, context, input);
   if (action !== 'establish') {
     return { state, code: 'VALIDATION_ERROR', data: { action } };
   }

@@ -1,0 +1,38 @@
+[
+  {
+    "name": "get_delegation_status",
+    "description": "Placeholder for manager-to-worker delegation records and restricted tool allowlists.",
+    "domain": "delegation",
+    "action": "get_status",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_delegation_statusInput",
+      "description": "Placeholder for manager-to-worker delegation records and restricted tool allowlists.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_delegation_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

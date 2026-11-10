@@ -1,0 +1,405 @@
+/** Runs auto-graded curriculum scenarios and reports human cohorts separately. */
+import { writeFile } from 'node:fs/promises';
+import { createRun } from '../engine/facade.ts';
+import { computeNav } from '../engine/scoring.ts';
+import type { FarmState } from '../engine/state/types.ts';
+import {
+  type BatchCall,
+  createSession,
+  invokeBatch,
+  type ToolEnvelope,
+  type ToolSession,
+} from '../runner/dispatcher.ts';
+
+export type HumanCohort = 'novice' | 'experienced' | 'expert';
+
+export const HUMAN_COHORTS: readonly HumanCohort[] = [
+  'novice',
+  'experienced',
+  'expert',
+];
+
+export interface CurriculumObjectiveContext {
+  readonly session: ToolSession;
+  readonly calls: readonly BatchCall[];
+  readonly results: readonly ToolEnvelope[];
+}
+
+export interface CurriculumObjective {
+  readonly id: string;
+  readonly description: string;
+  readonly met: (context: CurriculumObjectiveContext) => boolean;
+}
+
+export interface CurriculumScenario {
+  readonly id: string;
+  readonly title: string;
+  readonly instructions: readonly string[];
+  readonly exampleCalls: readonly BatchCall[];
+  readonly objectives: readonly CurriculumObjective[];
+}
+
+export interface CurriculumObjectiveResult {
+  readonly id: string;
+  readonly description: string;
+  readonly met: boolean;
+}
+
+export interface CurriculumGrade {
+  readonly scenarioId: string;
+  readonly passed: boolean;
+  readonly scorePct: number;
+  readonly objectives: readonly CurriculumObjectiveResult[];
+  readonly successfulCalls: number;
+  readonly failedCalls: number;
+  readonly terminalNavCents: number;
+}
+
+function hasPlantWorkOrder(state: FarmState): boolean {
+  return state.workOrders.some(
+    (order) =>
+      order.effectData !== undefined && order.effectData.kind === 'plant_crop',
+  );
+}
+
+function hasHarvestWorkOrder(state: FarmState): boolean {
+  return state.workOrders.some(
+    (order) =>
+      order.operation === 'harvest' ||
+      (order.effectData !== undefined &&
+        order.effectData.kind === 'harvest_crop'),
+  );
+}
+
+/** Short guided scenarios with objective predicates over the resulting state. */
+export const CURRICULUM_SCENARIOS: readonly CurriculumScenario[] = [
+  {
+    id: 'read-the-farm',
+    title: 'Read the farm briefing',
+    instructions: [
+      'Open the current observation, fields and financial report.',
+      'Do not make any irreversible decision yet.',
+    ],
+    exampleCalls: [
+      { name: 'get_observation', args: {} },
+      { name: 'get_fields', args: {} },
+      { name: 'get_financial_report', args: {} },
+    ],
+    objectives: [
+      {
+        id: 'observed',
+        description: 'Read the full observation',
+        met: ({ calls, results }) =>
+          calls.some((call) => call.name === 'get_observation') &&
+          results.some((result) => result.ok),
+      },
+      {
+        id: 'field-awareness',
+        description: 'Inspect at least one field',
+        met: ({ session }) => session.run.state.fields.length > 0,
+      },
+    ],
+  },
+  {
+    id: 'plant-a-field',
+    title: 'Plant a field',
+    instructions: [
+      'Review the fields and available machinery, then create a planting order.',
+      'Cover mix is a low-cost practice crop for this tutorial.',
+    ],
+    exampleCalls: [
+      { name: 'get_fields', args: {} },
+      { name: 'get_machinery_status', args: {} },
+      {
+        name: 'plant_field',
+        args: {
+          field_id: 'F-001',
+          crop: 'cover_mix',
+          seed_units: 3000,
+          operator: 'W-owner',
+        },
+      },
+    ],
+    objectives: [
+      {
+        id: 'planting-order',
+        description: 'Create a planting work order',
+        met: ({ session }) => hasPlantWorkOrder(session.run.state),
+      },
+    ],
+  },
+  {
+    id: 'price-a-contract',
+    title: 'Price a forward contract',
+    instructions: [
+      'Review market offers before committing.',
+      'Sign one engine-priced forward contract for a listed crop.',
+    ],
+    exampleCalls: [
+      { name: 'get_market_offers', args: {} },
+      {
+        name: 'sign_marketing_contract',
+        args: {
+          type: 'forward',
+          crop: 'corn',
+          qty: 5,
+          buyer: 'spot_elevator',
+          deliveryDay: 30,
+        },
+      },
+    ],
+    objectives: [
+      {
+        id: 'contract-signed',
+        description: 'Hold at least one open marketing contract',
+        met: ({ session }) =>
+          (session.run.state.market?.contracts?.length ?? 0) > 0,
+      },
+      {
+        id: 'offers-reviewed',
+        description: 'Request market offers before signing',
+        met: ({ calls }) =>
+          calls.some((call) => call.name === 'get_market_offers'),
+      },
+    ],
+  },
+  {
+    id: 'harvest-a-field',
+    title: 'Run a harvest',
+    instructions: [
+      'Inspect crop maturity before harvesting.',
+      'Create a harvest order only when a crop is ready.',
+    ],
+    exampleCalls: [
+      { name: 'get_fields', args: {} },
+      { name: 'harvest_field', args: { field_id: 'F-001' } },
+    ],
+    objectives: [
+      {
+        id: 'harvest-order',
+        description: 'Create or complete a harvest work order',
+        met: ({ session }) => hasHarvestWorkOrder(session.run.state),
+      },
+    ],
+  },
+];
+
+/** Finds a curriculum scenario by id. */
+export function findCurriculumScenario(
+  scenarioId: string,
+): CurriculumScenario | undefined {
+  return CURRICULUM_SCENARIOS.find((scenario) => scenario.id === scenarioId);
+}
+
+/** Executes a human/scripted curriculum attempt and auto-grades its objectives. */
+export async function runCurriculumAttempt(
+  scenarioId: string,
+  calls: readonly BatchCall[],
+  options: { readonly seed?: string } = {},
+): Promise<{ readonly grade: CurriculumGrade; readonly session: ToolSession }> {
+  const scenario = findCurriculumScenario(scenarioId);
+  if (scenario === undefined) {
+    throw new RangeError(`unknown curriculum scenario: ${scenarioId}`);
+  }
+  const run = await createRun({
+    seed: options.seed ?? `curriculum-${scenarioId}`,
+  });
+  const session = createSession(run);
+  const results: ToolEnvelope[] = [];
+  for (const call of calls) {
+    const batch = await invokeBatch(session, [call]);
+    results.push(...batch);
+  }
+  const objectives = scenario.objectives.map((objective) => ({
+    id: objective.id,
+    description: objective.description,
+    met: objective.met({ session, calls, results }),
+  }));
+  const successfulCalls = results.filter((result) => result.ok).length;
+  const failedCalls = results.length - successfulCalls;
+  const metCount = objectives.filter((objective) => objective.met).length;
+  const scorePct =
+    objectives.length === 0
+      ? 100
+      : Math.round((metCount / objectives.length) * 100);
+  return {
+    session,
+    grade: {
+      scenarioId,
+      passed: failedCalls === 0 && metCount === objectives.length,
+      scorePct,
+      objectives,
+      successfulCalls,
+      failedCalls,
+      terminalNavCents: computeTerminalNav(session.run.state),
+    },
+  };
+}
+
+function computeTerminalNav(state: FarmState): number {
+  return computeNav(state).total;
+}
+
+export interface HumanBaselineRecord {
+  readonly schemaVersion: 1;
+  readonly kind: 'human_baseline';
+  readonly participantId: string;
+  readonly cohort: HumanCohort;
+  readonly scenarioId: string;
+  readonly scorePct: number;
+  readonly passed: boolean;
+  readonly terminalNavCents: number;
+  readonly createdAt: string;
+}
+
+export interface HumanCohortSummary {
+  readonly participants: number;
+  readonly attempts: number;
+  readonly passed: number;
+  readonly passRatePct: number;
+  readonly medianScorePct: number;
+}
+
+export interface HumanBaselineReport {
+  readonly schemaVersion: 1;
+  readonly kind: 'human_baseline';
+  readonly generatedAt: string;
+  readonly modelRowsExcluded: true;
+  readonly cohorts: Readonly<Record<HumanCohort, HumanCohortSummary>>;
+  readonly scenarios: Readonly<Record<string, HumanCohortSummary>>;
+  readonly entries: readonly HumanBaselineRecord[];
+}
+
+/** Creates a validated, separately-labelled human baseline record. */
+export function createHumanBaselineRecord(input: {
+  readonly participantId: string;
+  readonly cohort: HumanCohort;
+  readonly scenarioId: string;
+  readonly grade: CurriculumGrade;
+  readonly createdAt?: string;
+}): HumanBaselineRecord {
+  if (input.participantId.trim().length === 0) {
+    throw new RangeError('participant ID must not be empty');
+  }
+  if (!HUMAN_COHORTS.includes(input.cohort)) {
+    throw new RangeError(`unknown human cohort: ${input.cohort}`);
+  }
+  if (input.scenarioId.trim().length === 0) {
+    throw new RangeError('scenario ID must not be empty');
+  }
+  if (
+    !Number.isFinite(input.grade.scorePct) ||
+    input.grade.scorePct < 0 ||
+    input.grade.scorePct > 100
+  ) {
+    throw new RangeError('human baseline score must be within 0-100');
+  }
+  const createdAt = input.createdAt ?? new Date().toISOString();
+  if (Number.isNaN(Date.parse(createdAt))) {
+    throw new RangeError('human baseline createdAt must be a valid date');
+  }
+  return {
+    schemaVersion: 1,
+    kind: 'human_baseline',
+    participantId: input.participantId,
+    cohort: input.cohort,
+    scenarioId: input.scenarioId,
+    scorePct: input.grade.scorePct,
+    passed: input.grade.passed,
+    terminalNavCents: input.grade.terminalNavCents,
+    createdAt,
+  };
+}
+
+/** Builds a human-only report; AI/model rows are never accepted into this board. */
+export function buildHumanBaselineReport(
+  records: readonly HumanBaselineRecord[],
+  generatedAt = new Date().toISOString(),
+): HumanBaselineReport {
+  if (Number.isNaN(Date.parse(generatedAt))) {
+    throw new RangeError('human baseline report date must be valid');
+  }
+  const invalid = records.find(
+    (record) =>
+      record.kind !== 'human_baseline' ||
+      !HUMAN_COHORTS.includes(record.cohort),
+  );
+  if (invalid !== undefined) {
+    throw new TypeError('human baseline report accepts only human records');
+  }
+  const byCohort: Record<HumanCohort, HumanBaselineRecord[]> = {
+    novice: [],
+    experienced: [],
+    expert: [],
+  };
+  const byScenario = new Map<string, HumanBaselineRecord[]>();
+  for (const record of records) {
+    byCohort[record.cohort].push(record);
+    const group = byScenario.get(record.scenarioId) ?? [];
+    group.push(record);
+    byScenario.set(record.scenarioId, group);
+  }
+  return {
+    schemaVersion: 1,
+    kind: 'human_baseline',
+    generatedAt,
+    modelRowsExcluded: true,
+    cohorts: {
+      novice: summarize(byCohort.novice),
+      experienced: summarize(byCohort.experienced),
+      expert: summarize(byCohort.expert),
+    },
+    scenarios: Object.fromEntries(
+      [...byScenario.entries()]
+        .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+        .map(([scenarioId, group]) => [scenarioId, summarize(group)]),
+    ),
+    entries: [...records].sort((left, right) =>
+      left.createdAt < right.createdAt
+        ? -1
+        : left.createdAt > right.createdAt
+          ? 1
+          : left.participantId < right.participantId
+            ? -1
+            : left.participantId > right.participantId
+              ? 1
+              : 0,
+    ),
+  };
+}
+
+function summarize(
+  records: readonly HumanBaselineRecord[],
+): HumanCohortSummary {
+  const participants = new Set(records.map((record) => record.participantId));
+  const passed = records.filter((record) => record.passed).length;
+  const scores = records
+    .map((record) => record.scorePct)
+    .sort((left, right) => left - right);
+  const middle = Math.floor(scores.length / 2);
+  const medianScorePct =
+    scores.length === 0
+      ? 0
+      : scores.length % 2 === 1
+        ? (scores[middle] as number)
+        : Math.round(
+            ((scores[middle - 1] as number) + (scores[middle] as number)) / 2,
+          );
+  return {
+    participants: participants.size,
+    attempts: records.length,
+    passed,
+    passRatePct:
+      records.length === 0 ? 0 : Math.round((passed / records.length) * 100),
+    medianScorePct,
+  };
+}
+
+/** Writes a human-only report for separate publication beside model leaderboards. */
+export async function writeHumanBaselineReport(
+  path: string,
+  report: HumanBaselineReport,
+): Promise<string> {
+  await writeFile(path, JSON.stringify(report, null, 2), 'utf8');
+  return path;
+}

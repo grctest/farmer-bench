@@ -1,0 +1,38 @@
+[
+  {
+    "name": "get_climate",
+    "description": "Placeholder for active and historical multi-year climate regimes.",
+    "domain": "climate",
+    "action": "get_regime",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_climateInput",
+      "description": "Placeholder for active and historical multi-year climate regimes.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_climateOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

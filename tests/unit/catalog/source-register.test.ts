@@ -1,0 +1,137 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  assertProvisionalCoverage,
+  assertProvisionalEstimate,
+  assertProvisionalRegister,
+  PROVISIONAL_REGISTER,
+  untaggedProvisional,
+} from '../../../src/farmbench/catalog/provisional.ts';
+import {
+  aggregateCoverage,
+  assertSourceRecord,
+  assertSourceRegister,
+  findSource,
+  REQUIRED_SOURCE_CONSTANT_IDS,
+  SOURCE_REGISTER,
+  summarizeProvenance,
+} from '../../../src/farmbench/catalog/source-register.ts';
+
+describe('source register', () => {
+  test('registers unique, complete provenance rows', () => {
+    expect(() => assertSourceRegister(SOURCE_REGISTER)).not.toThrow();
+    expect(SOURCE_REGISTER.length).toBeGreaterThanOrEqual(30);
+    expect(new Set(SOURCE_REGISTER.map((row) => row.constantId)).size).toBe(
+      SOURCE_REGISTER.length,
+    );
+    for (const row of SOURCE_REGISTER) {
+      expect(row.source.length).toBeGreaterThan(0);
+      expect(row.citation.length).toBeGreaterThan(0);
+      expect(row.confidence).toBeDefined();
+      expect(row.unit?.length ?? 0).toBeGreaterThan(0);
+    }
+  });
+
+  test('covers every required constant with no silent gaps', () => {
+    const coverage = aggregateCoverage(
+      SOURCE_REGISTER,
+      REQUIRED_SOURCE_CONSTANT_IDS,
+    );
+    expect(coverage.missing).toEqual([]);
+    expect(coverage.covered).toBe(coverage.required);
+    expect(coverage.coveragePct).toBe(100);
+    expect(
+      findSource(SOURCE_REGISTER, 'corn-mrtn-band-soybean-previous'),
+    ).not.toBeNull();
+    expect(findSource(SOURCE_REGISTER, 'missing-constant')).toBeNull();
+  });
+
+  test('keeps source confidence and retrieval gaps explicit', () => {
+    const summary = summarizeProvenance(SOURCE_REGISTER);
+    expect(summary.total).toBe(SOURCE_REGISTER.length);
+    expect(summary.low + summary.medium + summary.high).toBe(summary.total);
+    expect(summary.withUnit).toBe(summary.total);
+    expect(summary.withUrl).toBeGreaterThan(0);
+    expect(summary.withRetrievalDate).toBe(summary.withUrl);
+    expect(summary.withUrl).toBeLessThan(summary.total);
+  });
+
+  test('rejects malformed source rows', () => {
+    expect(() =>
+      assertSourceRecord({
+        constantId: '',
+        source: 'x',
+        citation: 'x',
+        tolerancePct: null,
+        retrievedAtIso: null,
+        url: null,
+        confidence: 'low',
+      }),
+    ).toThrow();
+    expect(() =>
+      assertSourceRecord({
+        constantId: 'x',
+        source: 'x',
+        citation: 'x',
+        tolerancePct: -1,
+        retrievedAtIso: null,
+        url: null,
+        confidence: 'low',
+      }),
+    ).toThrow();
+    expect(() =>
+      assertSourceRecord({
+        constantId: 'x',
+        source: 'x',
+        citation: 'x',
+        tolerancePct: null,
+        retrievedAtIso: null,
+        url: 'not-a-url',
+        confidence: 'low',
+      }),
+    ).toThrow();
+  });
+});
+
+describe('provisional register', () => {
+  test('tags every low-confidence source row with an owner and issue', () => {
+    expect(() => assertProvisionalRegister(PROVISIONAL_REGISTER)).not.toThrow();
+    const lowConfidenceIds = SOURCE_REGISTER.filter(
+      (row) => row.confidence === 'low',
+    ).map((row) => row.constantId);
+    expect(() =>
+      assertProvisionalCoverage(PROVISIONAL_REGISTER, lowConfidenceIds),
+    ).not.toThrow();
+    const gap = untaggedProvisional(
+      PROVISIONAL_REGISTER,
+      REQUIRED_SOURCE_CONSTANT_IDS,
+    );
+    expect(gap.untagged).toEqual([]);
+    for (const row of PROVISIONAL_REGISTER) {
+      expect(row.owner.length).toBeGreaterThan(0);
+      expect(row.issue).toMatch(/^M\d{1,2}-\d{2}$/);
+      expect(row.sourceId).toBe(row.constantId);
+    }
+  });
+
+  test('rejects malformed provisional rows and mismatched bindings', () => {
+    expect(() =>
+      assertProvisionalEstimate({
+        constantId: '',
+        value: 'x',
+        owner: 'x',
+        issue: 'M2-14',
+        tolerancePct: null,
+      }),
+    ).toThrow();
+    expect(() =>
+      assertProvisionalEstimate({
+        constantId: 'x',
+        value: 'x',
+        owner: 'x',
+        issue: 'M2-14',
+        tolerancePct: null,
+        sourceId: 'y',
+      }),
+    ).toThrow();
+  });
+});

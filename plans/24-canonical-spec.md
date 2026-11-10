@@ -93,6 +93,7 @@ This replaces the conflicting orders in 01 §Resolution and 17 §4.3. Every phas
 TICK at end of phase p (Morning / Afternoon / Evening / Night):
  1. Clock/window resolve
     - advance phase; compute daylight, service hours, shift windows
+    - advance any multi-year climate regime hook before weather is generated
     - generate the weather slice for the window just completed from the
       day-level weather path (pure function of seed/day/phase)
  2. Event rolls and scheduled-event resolution
@@ -118,6 +119,10 @@ TICK at end of phase p (Morning / Afternoon / Evening / Night):
     - hours, fatigue, pay accrual, resignations, hiring pipeline
  9. Markets
     - price step, contract fills, delivery slots, storage losses
+    - advance supply-chain/infrastructure shock hooks and revalidate them
+      against active purchases, contracts and rationing
+    - advance the NPC competitor arena and shared market/labour/contractor/
+      elevator capacity hook
 10. Finance
     - accruals, interest, premiums, filings, compliance
     - fixed costs and daily interest post at the Night tick only
@@ -158,6 +163,21 @@ Counter-based, stateless draws: `u = H(seed_material, stream, day, phase, index)
 | `land` | Land-auction neighbour bids and rent-renegotiation draws |
 | `dairy.pickup` | Processor pickup misses and milk-hauler reliability |
 | `crop.quality` | Specialty crop quality, curing, storability and storage-loss draws |
+| `negotiation` | Multi-round quote/terms negotiation and seeded reservation prices |
+| `delegation` | Worker-role assignment noise, task completion and error draws |
+| `options` | Option premium/strike variation and expiry settlement draws |
+| `competitors` | NPC competitor farm actions, bids and shared-arena draw order |
+| `climate` | Multi-year climate-regime selection, duration and intensity |
+| `management.zones` | Management-zone yield potential, slope and prescription draws |
+| `genetics` | Sire/dam selection, EPD expression and inbreeding draws |
+| `ecosystem.markets` | Ecosystem-credit measurement, verification and permanence draws |
+| `supply.shocks` | Supply-chain/infrastructure shock onset, severity and duration |
+| `observability` | Noisy, delayed and missing observation-record draws |
+| `livestock.condition` | Body-condition drift, feed/water quality and condition-linked mortality |
+| `livestock.movement` | Premises movement, standstill and reportable-disease order draws |
+| `apiary.quality` | Honey grade, extraction quality and buyer-standing draws |
+| `chain.audit` | Lifecycle-chain duty audit sampling and missing-record draws |
+| `competitors.elevator` | Shared-elevator slot contention and NPC booking draws |
 
 Rules:
 - Adding a system MUST NOT change another stream's draws.

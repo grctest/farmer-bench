@@ -111,3 +111,75 @@ function validateDateWindow(
     throw error;
   }
 }
+
+/** Crops with root/specialty quality and storage mechanics beyond grain. */
+export const SPECIALTY_CROP_IDS: readonly string[] = [
+  'potato',
+  'sugar_beet',
+  'alfalfa',
+  'dry_bean',
+  'sunflower',
+  'pumpkin',
+  'canola',
+  'barley',
+];
+
+/** Finds a crop definition by id. */
+export function findCropDefinition(
+  catalog: CropCatalog,
+  cropId: string,
+): CropCatalog['crops'][number] | undefined {
+  return catalog.crops.find((crop) => crop.id === cropId);
+}
+
+/** True when the crop needs specialty quality/cost bands instead of grain rules. */
+export function isSpecialtyCrop(cropId: string): boolean {
+  return SPECIALTY_CROP_IDS.includes(cropId);
+}
+
+/** Calendar window converted to inclusive crop-year run days. */
+export function cropCalendarWindow(
+  window: CropCatalog['crops'][number]['planting']['window'],
+  yearOffset = 0,
+): { readonly startDay: number; readonly endDay: number } {
+  if (!Number.isInteger(yearOffset)) {
+    throw new RangeError('year offset must be an integer');
+  }
+  const startDay = runDayFromCalendarDate(window.start.month, window.start.day);
+  const endDay =
+    runDayFromCalendarDate(window.end.month, window.end.day) + yearOffset * 365;
+  return { startDay, endDay };
+}
+
+/** True when a run day sits inside the crop's planting window. */
+export function withinPlantingWindow(
+  crop: CropCatalog['crops'][number],
+  day: number,
+): boolean {
+  if (!Number.isInteger(day) || day < 1 || day > 365) {
+    throw new RangeError('day must be an integer within 1-365');
+  }
+  const window = cropCalendarWindow(crop.planting.window);
+  return day >= window.startDay && day <= window.endDay;
+}
+
+/**
+ * Yield band from the crop's catalog ceiling and a relative dispersion. Used
+ * for specialty cost/yield planning before the season reveals actual yield.
+ */
+export function cropYieldBand(
+  crop: CropCatalog['crops'][number],
+  relativeSpreadPct = 0.15,
+): { readonly p10: number; readonly p50: number; readonly p90: number } | null {
+  if (crop.yield_ceiling === null) return null;
+  if (!Number.isFinite(relativeSpreadPct) || relativeSpreadPct < 0) {
+    throw new RangeError('spread must be finite and non-negative');
+  }
+  const central = crop.yield_ceiling.quantity;
+  const spread = Math.min(1, relativeSpreadPct);
+  return {
+    p10: Math.round(central * (1 - spread) * 1000) / 1000,
+    p50: central,
+    p90: Math.round(central * (1 + spread) * 1000) / 1000,
+  };
+}

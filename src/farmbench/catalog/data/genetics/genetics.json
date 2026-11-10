@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "reference_animals": [
+    {
+      "id": "sire-dairy-001",
+      "name": "Dairy sire 001",
+      "species_id": "dairy_cow",
+      "role": "sire",
+      "epds": {
+        "milk_lb": 1200,
+        "fat_lb": 45,
+        "protein_lb": 38,
+        "daughter_pregnancy": 1.2,
+        "productive_life": 2.4
+      },
+      "inbreeding_coefficient": 0.02,
+      "availability": "available",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "dam-dairy-001",
+      "name": "Dairy dam 001",
+      "species_id": "dairy_cow",
+      "role": "dam",
+      "epds": {
+        "milk_lb": 900,
+        "fat_lb": 33,
+        "protein_lb": 29,
+        "productive_life": 1.8
+      },
+      "inbreeding_coefficient": 0.01,
+      "availability": "limited",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "sire-beef-001",
+      "name": "Beef sire 001",
+      "species_id": "beef_cow_calf",
+      "role": "sire",
+      "epds": {
+        "birth_weight_lb": -1.5,
+        "weaning_weight_lb": 42,
+        "yearling_weight_lb": 68,
+        "marbling": 0.4
+      },
+      "inbreeding_coefficient": 0.03,
+      "availability": "available",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "sire-sheep-001",
+      "name": "Sheep sire 001",
+      "species_id": "sheep",
+      "role": "sire",
+      "epds": {
+        "weaning_weight_lb": 8,
+        "litter_size": 0.3,
+        "fleece_weight_lb": 1.2
+      },
+      "inbreeding_coefficient": 0.02,
+      "availability": "available",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    }
+  ]
+}

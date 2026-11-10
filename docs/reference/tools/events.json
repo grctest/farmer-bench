@@ -1,18 +1,54 @@
 [
   {
     "name": "get_events",
-    "description": "Return revealed event records and their affected systems.",
+    "description": "Return revealed event records. Use action=summary for staged, magnitudes and affected systems; action=chains for lifecycle-chain status; default returns the raw event list.",
     "domain": "events",
     "action": "get_events",
     "phase": "*",
     "inputSchema": {
       "title": "get_eventsInput",
-      "description": "Return revealed event records and their affected systems.",
+      "description": "Return revealed event records. Use action=summary for staged, magnitudes and affected systems; action=chains for lifecycle-chain status; default returns the raw event list.",
       "type": "object",
       "additionalProperties": true
     },
     "outputSchema": {
       "title": "get_eventsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_events_summary",
+    "description": "Return objective event summaries with stage, magnitude and affected systems; never estimates causal impact.",
+    "domain": "events",
+    "action": "summary",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_events_summaryInput",
+      "description": "Return objective event summaries with stage, magnitude and affected systems; never estimates causal impact.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_events_summaryOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -13,6 +13,7 @@ export type SeasonAttemptStatus =
 export type SeasonFailureClass =
   | 'provider_failure'
   | 'interrupted'
+  | 'no_action_response'
   | 'agent_failure'
   | 'harness_error';
 

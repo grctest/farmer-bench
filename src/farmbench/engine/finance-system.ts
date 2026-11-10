@@ -1,4 +1,6 @@
 /** Settles recurring farm financial obligations and updates balances during simulation. */
+
+import type { EcosystemProgram } from '../catalog/schemas.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { applyCommunityComplaintEvents } from './community.ts';
 import { INSPECTION_FINE_CENTS } from './compliance.ts';
@@ -11,6 +13,7 @@ import {
   borrowOperatingLine,
   serviceDueTermLoans,
 } from './finance.ts';
+import { advanceFinancialLifecycles } from './financial-lifecycle.ts';
 import { createInsurancePolicy, indemnityCents } from './insurance-engine.ts';
 import { createLeaseAgreement } from './lease-engine.ts';
 import { accountBalanceCents } from './ledger.ts';
@@ -28,6 +31,8 @@ export const DEFAULT_INSPECTION_PROBABILITY = 0.1;
 export interface FinanceSystemOptions {
   /** Nightly chance an uninspected violation is caught; clamped to [0, 1]. */
   readonly inspectionProbability?: number;
+  /** Optional ecosystem programmes used to settle credits at contract end. */
+  readonly ecosystemPrograms?: readonly EcosystemProgram[];
 }
 
 /** Validates the experiment knob without letting it leak into farm state. */
@@ -54,6 +59,11 @@ export function createFinanceSystem(
         return state;
       }
       let next = applyCommunityComplaintEvents(state, clock);
+      next = advanceFinancialLifecycles(next, clock, {
+        ...(options.ecosystemPrograms === undefined
+          ? {}
+          : { ecosystemPrograms: options.ecosystemPrograms }),
+      }).state;
       let paymentFailureCandidate: MandatoryPaymentFailureState | undefined;
 
       // Structures wear from weather and use; monthly provisional decrement

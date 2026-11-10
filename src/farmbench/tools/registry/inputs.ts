@@ -1,5 +1,10 @@
 /** Defines agent tools for ordering and managing farm input products. */
+import {
+  seedProductIdForVariety,
+  varietyOrderAvailability,
+} from '../../catalog/varieties.ts';
 import { placeInputOrder } from '../../engine/input-market.ts';
+import { VARIETIES } from '../../engine/varieties.ts';
 import {
   asRecord,
   numberArg,
@@ -38,13 +43,110 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
         if (supplier === undefined) {
           return { state, code: 'UNKNOWN_ID', data: { supplierId } };
         }
+        const varietyId = stringArgAny(
+          input,
+          'variety',
+          'varietyId',
+          'variety_id',
+        );
+        let orderedProduct = product;
+        if (varietyId.length > 0) {
+          if (product.category !== 'seed') {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                productId,
+                varietyId,
+                reason: 'variety ordering applies only to seed products',
+              },
+            };
+          }
+          const catalogVariety = context?.catalog?.varieties.varieties.find(
+            (candidate) => candidate.id === varietyId,
+          );
+          const engineVariety = VARIETIES.find(
+            (candidate) => candidate.id === varietyId,
+          );
+          if (catalogVariety === undefined && engineVariety === undefined) {
+            return { state, code: 'UNKNOWN_ID', data: { varietyId } };
+          }
+          const seedCropId = product.id.replace(/^seed-/, '');
+          const varietyCropId =
+            catalogVariety?.crop_id ?? engineVariety?.cropId ?? '';
+          if (
+            varietyCropId !== seedCropId &&
+            !(seedCropId === 'corn_early' && varietyCropId === 'corn')
+          ) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                productId,
+                varietyId,
+                reason: 'variety crop does not match the seed product',
+              },
+            };
+          }
+          const availability = varietyOrderAvailability({
+            varietyId,
+            orderDay: state.clock.day,
+          });
+          if (!availability.available) {
+            return {
+              state,
+              code: 'STOCK_OUT',
+              data: { varietyId, note: availability.note },
+            };
+          }
+          const premiumPct =
+            catalogVariety !== undefined
+              ? catalogVariety.seed_cost_premium_pct
+              : ((engineVariety?.seedCostCentsPerAcre ?? 10_000) / 10_000 - 1) *
+                100;
+          orderedProduct = {
+            ...product,
+            id: seedProductIdForVariety(product.id, varietyId),
+            name: `${product.name} (${varietyId})`,
+            base_price: {
+              ...product.base_price,
+              amount_cents: Math.max(
+                1,
+                Math.round(
+                  product.base_price.amount_cents *
+                    (1 + (premiumPct - availability.discountPct) / 100),
+                ),
+              ),
+            },
+          };
+        }
         const deliveryDayValue =
           input.deliveryDay ?? input.delivery_day ?? input.deliverDay;
-        return placeInputOrder(state, product, supplier, quantity, {
-          ...(typeof deliveryDayValue === 'number'
-            ? { deliveryDay: Math.trunc(deliveryDayValue) }
-            : {}),
-        });
+        const result = placeInputOrder(
+          state,
+          orderedProduct,
+          supplier,
+          quantity,
+          {
+            ...(typeof deliveryDayValue === 'number'
+              ? { deliveryDay: Math.trunc(deliveryDayValue) }
+              : {}),
+          },
+        );
+        return varietyId.length === 0
+          ? result
+          : {
+              ...result,
+              data: {
+                ...asRecord(result.data),
+                varietyId,
+                productId: orderedProduct.id,
+                varietyAvailability: varietyOrderAvailability({
+                  varietyId,
+                  orderDay: state.clock.day,
+                }),
+              },
+            };
       },
     },
   },

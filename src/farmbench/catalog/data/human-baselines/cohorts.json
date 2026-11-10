@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "cohorts": [
+    {
+      "id": "cohort-novice",
+      "name": "Novice growers",
+      "experience": "novice",
+      "scenario_id": "farm-year-1y",
+      "target_runs": 30,
+      "tutorial": true,
+      "grading_id": "nav-and-survival",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "cohort-experienced",
+      "name": "Experienced growers",
+      "experience": "experienced",
+      "scenario_id": "survivalist-year",
+      "target_runs": 20,
+      "tutorial": false,
+      "grading_id": "nav-and-survival",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    }
+  ]
+}

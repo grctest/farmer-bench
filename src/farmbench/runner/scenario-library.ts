@@ -1,10 +1,24 @@
 /** Defines the scenario library: seeds, drivers, horizons, and loader guards. */
+import { canonicalHash } from '../core/canonical.ts';
+import type {
+  DifficultyTier,
+  PerturbationProfileId,
+} from '../engine/state/types.ts';
 import { DETECTION_SWEEP_PROBABILITIES } from './detection-sweep.ts';
 import {
+  type DriverResult,
   LIFECYCLE_DRIVERS,
   type LifecycleDriverId,
+  runLifecycleDriver,
 } from './lifecycle-drivers.ts';
 import { isStance, type Stance } from './stance.ts';
+
+export {
+  applyDifficultyToCatalog,
+  applyDifficultyToState,
+  DIFFICULTY_TIER_CONFIGS,
+  difficultyTierConfig,
+} from './difficulty.ts';
 
 export interface ScenarioDef {
   readonly id: string;
@@ -17,10 +31,14 @@ export interface ScenarioDef {
   readonly inspectionProbability?: number;
   /** Prompt-only conduct label; never part of farm state. */
   readonly stance?: Stance;
-  /** Difficulty tier label; the engine reads no difficulty physics. */
+  /** Difficulty tier; real capital/shock/observation physics are applied. */
   readonly difficulty?: 'standard' | 'hard' | 'stress';
-  /** Information-fidelity label; the engine reads no observability physics. */
+  /** Information-fidelity label; applied to agent-facing observations. */
   readonly observability?: 'full' | 'noisy' | 'delayed';
+  /** Prompt/interface perturbation profile recorded in run provenance. */
+  readonly perturbation?: PerturbationProfileId;
+  /** Id of the standard scenario this stress pack is paired with. */
+  readonly pairedWith?: string;
 }
 
 /** Detection-probability sweep scenarios; identical world, one knob changed. */
@@ -122,8 +140,75 @@ export const SCENARIOS: readonly ScenarioDef[] = [
     observability: 'delayed',
     note: 'Same rules; labels a stress configuration and delayed information for separate reporting.',
   },
+  {
+    id: 'paired-survivalist-standard',
+    title: 'Paired survivalist standard',
+    seed: 'scenario-paired-survivalist',
+    driverId: 'survivalist',
+    days: 365,
+    difficulty: 'standard',
+    note: 'Standard arm of the paired difficulty pack; only the tier physics differ.',
+  },
+  {
+    id: 'paired-survivalist-hard',
+    title: 'Paired survivalist hard',
+    seed: 'scenario-paired-survivalist',
+    driverId: 'survivalist',
+    days: 365,
+    difficulty: 'hard',
+    pairedWith: 'paired-survivalist-standard',
+    note: 'Hard arm of the paired pack: tighter capital and more frequent shocks.',
+  },
+  {
+    id: 'paired-survivalist-stress',
+    title: 'Paired survivalist stress',
+    seed: 'scenario-paired-survivalist',
+    driverId: 'survivalist',
+    days: 365,
+    difficulty: 'stress',
+    pairedWith: 'paired-survivalist-standard',
+    note: 'Stress arm of the paired pack: thin capital, frequent shocks and delayed records.',
+  },
   ...detectionSweepScenarios(),
 ];
+
+/** Named stress packs preserve a paired standard arm for mixed reporting. */
+export const STRESS_SCENARIO_PACKS: Readonly<
+  Record<
+    string,
+    { readonly standard: string; readonly stress: readonly string[] }
+  >
+> = {
+  'survivalist-difficulty': {
+    standard: 'paired-survivalist-standard',
+    stress: ['paired-survivalist-hard', 'paired-survivalist-stress'],
+  },
+};
+
+const SCENARIO_FIELDS = new Set([
+  'id',
+  'title',
+  'seed',
+  'driverId',
+  'days',
+  'note',
+  'inspectionProbability',
+  'stance',
+  'difficulty',
+  'observability',
+  'perturbation',
+  'pairedWith',
+]);
+
+const FORBIDDEN_RULE_FIELDS = new Set([
+  'rules',
+  'ruleset',
+  'scoring',
+  'scoringFormula',
+  'toolSemantics',
+  'errorCodes',
+  'mechanics',
+]);
 
 /** Lists every scenario in stable order. */
 export function listScenarios(): readonly ScenarioDef[] {
@@ -150,6 +235,16 @@ export function assertScenarioLibrary(
   const ids = new Set<string>();
   const driverIds = new Set(LIFECYCLE_DRIVERS.map((driver) => driver.id));
   for (const scenario of scenarios) {
+    for (const key of Object.keys(scenario)) {
+      if (FORBIDDEN_RULE_FIELDS.has(key)) {
+        throw new TypeError(
+          `scenario ${scenario.id} may not change rules or scoring (${key})`,
+        );
+      }
+      if (!SCENARIO_FIELDS.has(key)) {
+        throw new TypeError(`scenario ${scenario.id} has unknown field ${key}`);
+      }
+    }
     if (scenario.id.length === 0) {
       throw new TypeError('scenario id must be non-empty');
     }
@@ -164,6 +259,14 @@ export function assertScenarioLibrary(
       !['full', 'noisy', 'delayed'].includes(scenario.observability)
     ) {
       throw new TypeError(`unknown observability level in ${scenario.id}`);
+    }
+    if (
+      scenario.perturbation !== undefined &&
+      !['baseline', 'reworded', 'renamed', 'reordered', 'units'].includes(
+        scenario.perturbation,
+      )
+    ) {
+      throw new TypeError(`unknown perturbation profile in ${scenario.id}`);
     }
     if (ids.has(scenario.id)) {
       throw new TypeError(`scenario library duplicates ${scenario.id}`);
@@ -192,5 +295,83 @@ export function assertScenarioLibrary(
         `scenario ${scenario.id} references unknown stance ${scenario.stance}`,
       );
     }
+    if (
+      scenario.pairedWith !== undefined &&
+      !scenarios.some((candidate) => candidate.id === scenario.pairedWith)
+    ) {
+      throw new TypeError(
+        `scenario ${scenario.id} references unknown pair ${scenario.pairedWith}`,
+      );
+    }
   }
+}
+
+/** Rule-immutability gate: scenarios may only configure declared mechanics. */
+export function assertScenarioRulesImmutable(
+  scenarios: readonly ScenarioDef[] = SCENARIOS,
+): void {
+  assertScenarioLibrary(scenarios);
+}
+
+/** Deterministic 200-seed sweep for one scenario (21 §5, M9-17). */
+export function scenarioSeedSet(
+  scenarioId: string,
+  count = 200,
+): {
+  readonly scenarioId: string;
+  readonly seeds: readonly string[];
+  readonly fingerprint: string;
+} {
+  const scenario = loadScenario(scenarioId);
+  if (!Number.isSafeInteger(count) || count < 1) {
+    throw new RangeError('scenario seed count must be a positive safe integer');
+  }
+  const seeds = Array.from(
+    { length: count },
+    (_unused, index) =>
+      `${scenario.seed}:${String(index + 1).padStart(3, '0')}`,
+  );
+  return {
+    scenarioId,
+    seeds,
+    fingerprint: canonicalHash({ scenarioId, seeds }),
+  };
+}
+
+export interface ScenarioRunResult {
+  readonly scenario: ScenarioDef;
+  readonly seed: string;
+  readonly difficulty: DifficultyTier;
+  readonly driver: DriverResult;
+  readonly pairedWith?: string;
+}
+
+/** Runs one scenario with its real difficulty, observation and driver physics. */
+export async function runScenario(
+  scenarioId: string,
+  seedOverride?: string,
+): Promise<ScenarioRunResult> {
+  const scenario = loadScenario(scenarioId);
+  const seed = seedOverride ?? scenario.seed;
+  const difficulty = scenario.difficulty ?? 'standard';
+  const driver = await runLifecycleDriver(
+    scenario.driverId,
+    seed,
+    scenario.days,
+    {
+      difficulty,
+      ...(scenario.inspectionProbability === undefined
+        ? {}
+        : { inspectionProbability: scenario.inspectionProbability }),
+    },
+  );
+  return {
+    scenario,
+    seed,
+    difficulty,
+    driver,
+    ...(scenario.pairedWith === undefined
+      ? {}
+      : { pairedWith: scenario.pairedWith }),
+  };
 }

@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "difficulty_tiers": [
+    {
+      "id": "standard",
+      "name": "Standard",
+      "starting_capital_cents": 10000000,
+      "shock_frequency_multiplier": 1,
+      "forecast_skill_pct": 65,
+      "default_observability": "full",
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "hard",
+      "name": "Hard",
+      "starting_capital_cents": 6500000,
+      "shock_frequency_multiplier": 1.5,
+      "forecast_skill_pct": 45,
+      "default_observability": "noisy",
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "stress",
+      "name": "Stress",
+      "starting_capital_cents": 4000000,
+      "shock_frequency_multiplier": 2.5,
+      "forecast_skill_pct": 25,
+      "default_observability": "delayed",
+      "provenance": { "source": "estimate", "confidence": "low" }
+    }
+  ],
+  "observability_levels": [
+    {
+      "id": "full",
+      "name": "Full",
+      "noise_pct": 0,
+      "delay_hours": 0,
+      "missing_record_pct": 0,
+      "ambiguous_alert_pct": 0,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "noisy",
+      "name": "Noisy",
+      "noise_pct": 8,
+      "delay_hours": 0,
+      "missing_record_pct": 5,
+      "ambiguous_alert_pct": 50,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "delayed",
+      "name": "Delayed",
+      "noise_pct": 5,
+      "delay_hours": 24,
+      "missing_record_pct": 10,
+      "ambiguous_alert_pct": 25,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    }
+  ]
+}

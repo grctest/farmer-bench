@@ -1,0 +1,131 @@
+import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ScriptedProvider } from '../../../src/farmbench/providers/scripted.ts';
+import type { ProviderAdapter } from '../../../src/farmbench/providers/types.ts';
+import {
+  commitSeasonSeedSet,
+  planSeasonAttempts,
+} from '../../../src/farmbench/season/manager.ts';
+import {
+  readSeasonManifest,
+  writeSeasonManifest,
+} from '../../../src/farmbench/season/manifests.ts';
+import { orchestrateSeason } from '../../../src/farmbench/season/orchestration.ts';
+import {
+  buildSeasonLeaderboard,
+  buildSeasonReport,
+  writeSeasonReport,
+} from '../../../src/farmbench/season/reports.ts';
+
+function attempts(modelKeys: readonly string[]) {
+  const commitment = commitSeasonSeedSet({
+    seasonId: 'season-h',
+    seeds: ['season-seed'],
+    committedAtIso: '2026-01-01T00:00:00.000Z',
+  });
+  return planSeasonAttempts({
+    seasonId: commitment.seasonId,
+    seeds: commitment.seeds,
+    modelKeys,
+    runCount: 1,
+  });
+}
+
+function quietAdapter(): ScriptedProvider {
+  return new ScriptedProvider(() => ({ calls: [] }));
+}
+
+describe('season orchestration and reporting', () => {
+  test('executes the declared matrix and persists manifests, leaderboard and costs', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-season-'));
+    try {
+      const planned = attempts(['model-a', 'model-b']);
+      const adapters = new Map<string, ProviderAdapter>([
+        ['model-a', quietAdapter()],
+        ['model-b', quietAdapter()],
+      ]);
+      const result = await orchestrateSeason(
+        planned,
+        (modelKey) => {
+          const adapter = adapters.get(modelKey);
+          if (adapter === undefined) throw new Error('missing adapter');
+          return adapter;
+        },
+        { maxRoundsPerPhase: 1, maxParallelRuns: 2 },
+      );
+      expect(result.manifests).toHaveLength(2);
+      expect(
+        result.attempts.every((attempt) => attempt.status === 'completed'),
+      ).toBe(true);
+      expect(result.manifests[0]).toMatchObject({
+        provider: 'scripted',
+        failureClass: null,
+        promptTemplateHash: expect.any(String),
+      });
+      expect(result.manifests[0]?.score.outcome).toBe('completed');
+      expect(result.manifests[0]?.usage.totalTokens).toBeGreaterThan(0);
+
+      const manifestPath = await writeSeasonManifest(
+        dataDir,
+        'season-h',
+        result.manifests,
+      );
+      expect(manifestPath).toContain('manifest.json');
+      const readBack = await readSeasonManifest(dataDir, 'season-h');
+      expect(readBack.attempts).toHaveLength(2);
+
+      const leaderboard = buildSeasonLeaderboard(result.manifests);
+      expect(leaderboard.entries).toHaveLength(2);
+      expect(leaderboard.entries[0]?.rank).toBe(1);
+
+      const report = buildSeasonReport(result.manifests, {
+        priceCentsPerToken: 0.01,
+        generatedAt: '2026-01-02T00:00:00.000Z',
+      });
+      expect(report.totals.runCount).toBe(2);
+      expect(report.totals.failed).toBe(0);
+      expect(report.modelCosts).toHaveLength(2);
+      expect(report.totals.estimatedCostCents).not.toBeNull();
+      const reportPath = join(dataDir, 'season-report.json');
+      await writeSeasonReport(reportPath, report);
+      expect(JSON.parse(await Bun.file(reportPath).text())).toMatchObject({
+        schemaVersion: 1,
+        seasonId: 'season-h',
+      });
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test('records provider failure once at stop-point NAV and never retries', async () => {
+    const failing = new ScriptedProvider([
+      { error: { code: 'RATE_LIMIT', message: 'quota exhausted' } },
+    ]);
+    const planned = attempts(['model-fail']);
+    const result = await orchestrateSeason(planned, () => failing, {
+      maxRoundsPerPhase: 1,
+    });
+    expect(failing.invocations).toBe(1);
+    expect(result.manifests[0]).toMatchObject({
+      outcome: 'provider_failure',
+      failureClass: 'provider_failure',
+    });
+    expect(result.manifests[0]?.navCents).toBe(
+      result.manifests[0]?.openingNavCents,
+    );
+    expect(result.manifests[0]?.score.profitCents).toBe(
+      (result.manifests[0]?.score.terminal.total ?? 0) -
+        (result.manifests[0]?.score.opening.total ?? 0),
+    );
+    expect(result.attempts[0]).toMatchObject({
+      status: 'failed',
+      failureClass: 'provider_failure',
+      archivePath: 'season-h:model-fail:season-seed:1',
+    });
+    expect(result.medianNavCentsByModel['model-fail']).toBe(
+      result.manifests[0]?.navCents,
+    );
+  }, 120_000);
+});

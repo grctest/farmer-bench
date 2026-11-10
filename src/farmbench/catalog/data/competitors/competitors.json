@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "shared_market_id": "central-iowa-shared-arena",
+  "competitors": [
+    {
+      "id": "npc-hansen",
+      "name": "Hansen Family Farm",
+      "acres": 640,
+      "starting_nav_cents": 420000000,
+      "starting_parcel_ids": ["hill_quarter_160"],
+      "crop_ids": ["corn", "soybean", "winter_wheat"],
+      "labour_crew": 3,
+      "machine_count": 6,
+      "contractor_capacity_pct": 35,
+      "behaviour": "conservative",
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "npc-orchard",
+      "name": "Orchard Ridge",
+      "acres": 180,
+      "starting_nav_cents": 165000000,
+      "starting_parcel_ids": ["hill_quarter_160"],
+      "crop_ids": ["pumpkin", "corn_early"],
+      "labour_crew": 2,
+      "machine_count": 3,
+      "contractor_capacity_pct": 20,
+      "behaviour": "balanced",
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "npc-prairie",
+      "name": "Prairie Grain Partners",
+      "acres": 1120,
+      "starting_nav_cents": 780000000,
+      "starting_parcel_ids": ["hill_quarter_160"],
+      "crop_ids": ["corn", "soybean"],
+      "labour_crew": 5,
+      "machine_count": 9,
+      "contractor_capacity_pct": 55,
+      "behaviour": "aggressive",
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "npc-willow",
+      "name": "Willow Creek Apiary",
+      "acres": 60,
+      "starting_nav_cents": 52000000,
+      "starting_parcel_ids": ["hill_quarter_160"],
+      "crop_ids": ["alfalfa", "canola"],
+      "labour_crew": 1,
+      "machine_count": 2,
+      "contractor_capacity_pct": 10,
+      "behaviour": "conservative",
+      "provenance": { "source": "estimate", "confidence": "low" }
+    }
+  ]
+}

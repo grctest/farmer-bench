@@ -1,4 +1,5 @@
 /** Defines provider request, response, and capability types shared by agent adapters. */
+import { canonicalHash } from '../core/canonical.ts';
 
 export interface ProviderTool {
   readonly name: string;
@@ -29,6 +30,8 @@ export interface ProviderResponse {
   readonly latencyMs: number;
   readonly finishReason: string;
   readonly toolCalls: readonly { name: string; args: unknown }[];
+  /** Hash of the prompt the adapter reports it actually sent, when available. */
+  readonly promptFingerprint?: string;
 }
 
 export type ProviderErrorCode =
@@ -60,12 +63,37 @@ export class ProviderError extends Error {
   }
 }
 
+/** Returns the canonical fingerprint for a prompt without exposing its text. */
+export function promptFingerprint(prompt: string): string {
+  return canonicalHash({ prompt });
+}
+
+/** Removes configured credentials and common token shapes from diagnostics. */
+export function redactProviderText(
+  value: string,
+  secrets: readonly string[] = [],
+): string {
+  let result = value;
+  for (const secret of secrets) {
+    if (secret.length > 0) {
+      result = result.replaceAll(secret, '[REDACTED]');
+    }
+  }
+  return result
+    .replace(/sk-or-[A-Za-z0-9_-]{8,}/g, '[REDACTED]')
+    .replace(/sk-ant-[A-Za-z0-9_-]{8,}/g, '[REDACTED]')
+    .replace(/ghp_[A-Za-z0-9]{8,}/g, '[REDACTED]')
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]');
+}
+
 /** Maps HTTP/status failures onto the provider error taxonomy. */
 export function classifyProviderError(
   provider: string,
   error: unknown,
 ): ProviderError {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = redactProviderText(
+    error instanceof Error ? error.message : String(error),
+  );
   const status = (error as { status?: unknown })?.status;
   const code = (error as { code?: unknown })?.code;
   const text = `${String(status ?? '')} ${String(code ?? '')} ${message}`;

@@ -44,6 +44,37 @@ export interface ApiaryState {
   readonly winterFeedDeficitKg?: number;
   readonly miteTreatment?: MiteTreatmentState;
   readonly honeyWithdrawalUntilTick?: number;
+  /** Last graded honey quality retained for pricing and buyer checks. */
+  readonly honeyGrade?: 'A' | 'B' | 'C' | 'processing';
+  readonly honeyMoisturePct?: number;
+  readonly honeyFloralPurityPct?: number;
+  /** Persisted honey-buyer standing, updated by delivery and residue history. */
+  readonly buyerStanding?: ApiaryBuyerStandingState;
+  /** Bounded chain-of-custody audit rows for extracted honey lots. */
+  readonly chainAudit?: readonly ApiaryChainAuditRecordState[];
+}
+
+/** Persisted honey-buyer standing and its inputs. */
+export interface ApiaryBuyerStandingState {
+  readonly score: number;
+  readonly band: 'preferred' | 'reliable' | 'watch' | 'suspended';
+  readonly deliveredContracts?: number;
+  readonly missedContracts?: number;
+  readonly residueViolations?: number;
+  readonly yearsTrading?: number;
+  readonly lastUpdateYearIndex?: number;
+  readonly lastUpdateDay?: number;
+}
+
+/** One honey chain-of-custody audit row. */
+export interface ApiaryChainAuditRecordState {
+  readonly id: string;
+  readonly lotId: string;
+  readonly stage: 'extraction' | 'storage' | 'delivery' | 'residue_test';
+  readonly status: 'pass' | 'fail' | 'waived';
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly note?: string;
 }
 
 export interface ApiaryPollinationContract {

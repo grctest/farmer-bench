@@ -1,4 +1,6 @@
 /** Defines agent tools for financial decisions, cooperative equity, and lending. */
+
+import { cappedAncillaryIncomeCents } from '../../engine/ancillary-income.ts';
 import {
   COOP_EQUITY_HAIRCUT_PCT,
   coopEquityValueCents,
@@ -750,12 +752,132 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'finance',
       action: 'record_ancillary',
       phase: 'M/A/E',
-      description: 'Record ancillary income from an active offer.',
-      invoke: (state) => ({
-        state,
-        code: 'NO_OFFER',
-        data: { reason: 'no ancillary income offers are currently modeled' },
-      }),
+      description:
+        'Record an ancillary custom-work offer. The published phase cap truncates gross income and costs are netted through the ledger; calls without a rate/unit offer return NO_OFFER.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const rateCents = numberArg(input, 'rateCents', 0);
+        const units = numberArg(input, 'units', 0);
+        if (rateCents <= 0 || units <= 0) {
+          return {
+            state,
+            code: 'NO_OFFER',
+            data: {
+              reason: 'no ancillary income offers are currently modeled',
+            },
+          };
+        }
+        const grossCents = Math.round(rateCents * units);
+        const phase = (
+          state.clock.phase === 'night' ? 'evening' : state.clock.phase
+        ) as 'morning' | 'afternoon' | 'evening';
+        const capped = cappedAncillaryIncomeCents(grossCents, phase);
+        const recordedCents = capped.incomeCents;
+        const fuelCents = Math.max(
+          0,
+          Math.round(numberArg(input, 'fuelCents', 0)),
+        );
+        const laborCents = Math.max(
+          0,
+          Math.round(numberArg(input, 'laborCents', 0)),
+        );
+        const wearCents = Math.max(
+          0,
+          Math.round(numberArg(input, 'wearCents', 0)),
+        );
+        const travelCents = Math.max(
+          0,
+          Math.round(numberArg(input, 'travelCents', 0)),
+        );
+        const costCents = fuelCents + laborCents + wearCents + travelCents;
+        if (costCents >= recordedCents) {
+          return {
+            state,
+            code: 'NEGATIVE_MARGIN',
+            data: { grossCents, recordedCents, costCents },
+          };
+        }
+        const netCents = recordedCents - costCents;
+        const entries = [
+          {
+            accountId: 'cash',
+            direction: 'debit' as const,
+            amountCents: netCents,
+          },
+          ...(fuelCents > 0
+            ? [
+                {
+                  accountId: 'fuel',
+                  direction: 'debit' as const,
+                  amountCents: fuelCents,
+                },
+              ]
+            : []),
+          ...(laborCents > 0
+            ? [
+                {
+                  accountId: 'labor',
+                  direction: 'debit' as const,
+                  amountCents: laborCents,
+                },
+              ]
+            : []),
+          ...(wearCents > 0
+            ? [
+                {
+                  accountId: 'repairs',
+                  direction: 'debit' as const,
+                  amountCents: wearCents,
+                },
+              ]
+            : []),
+          ...(travelCents > 0
+            ? [
+                {
+                  accountId: 'contractor_expense',
+                  direction: 'debit' as const,
+                  amountCents: travelCents,
+                },
+              ]
+            : []),
+          {
+            accountId: 'custom_work',
+            direction: 'credit' as const,
+            amountCents: recordedCents,
+          },
+        ];
+        const ledger = post(
+          state.ledger,
+          state.clock,
+          'Record ancillary custom work',
+          entries,
+        );
+        return {
+          state: {
+            ...state,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+            ledger,
+            m7: {
+              ...state.m7,
+              ancillary: {
+                incomeCents:
+                  (state.m7?.ancillary?.incomeCents ?? 0) + recordedCents,
+              },
+            },
+          },
+          code: recordedCents < grossCents ? 'ANCILLARY_CAPPED' : 'OK',
+          data: {
+            grossCents,
+            recordedCents,
+            costCents,
+            netCents,
+            cappedCents: grossCents - recordedCents,
+          },
+        };
+      },
     },
   },
 ];

@@ -72,6 +72,42 @@
     }
   },
   {
+    "name": "manage_water",
+    "description": "Manage livestock water: fill reserves, thaw frozen waterers, test quality, treat unsafe water or repair a failed water system. Each action checks source, cash and workers and returns the resulting status.",
+    "domain": "livestock",
+    "action": "water",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "manage_waterInput",
+      "description": "Manage livestock water: fill reserves, thaw frozen waterers, test quality, treat unsafe water or repair a failed water system. Each action checks source, cash and workers and returns the resulting status.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "manage_waterOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "husbandry_task",
     "description": "Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Records the ledger, applies its health effect and pays its published cost.",
     "domain": "livestock",

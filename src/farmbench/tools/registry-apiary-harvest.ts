@@ -1,17 +1,27 @@
 /** Implements the honey-harvest tool with contract and withdrawal constraints. */
+import {
+  buyerStanding,
+  extractionLabour,
+  honeyGrade,
+} from '../engine/apiary-quality.ts';
 import { activePollinationContractColonyIds } from '../engine/bees.ts';
-import { post } from '../engine/ledger.ts';
+import { recordChainAudit } from '../engine/chain-audit.ts';
+import { accountBalanceCents, post } from '../engine/ledger.ts';
 import type { FarmState } from '../engine/state/types.ts';
-import type {
-  ToolInvocationContext,
-  ToolInvocationResult,
+import {
+  asRecord,
+  numberArg,
+  type ToolInvocationContext,
+  type ToolInvocationResult,
 } from './registry-types.ts';
 
 /** Harvests available honey after checking phase, colony, and withdrawal constraints. */
 export function harvestApiaryHoney(
   state: FarmState,
   context?: ToolInvocationContext,
+  args?: unknown,
 ): ToolInvocationResult {
+  const input = asRecord(args);
   if (state.clock.phase !== 'evening') {
     return {
       state,
@@ -82,20 +92,80 @@ export function harvestApiaryHoney(
       data: { honeyKg: totalHoneyKg, availableLb: quantityLb },
     };
   }
+  const labour = extractionLabour({
+    honeyKg: totalHoneyKg,
+    crewSize: numberArg(input, 'crewSize', 1),
+    hourlyWageCents: numberArg(input, 'hourlyWageCents', 1_800),
+  });
+  if (state.finance.cashCents < labour.costCents) {
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: { requiredCents: labour.costCents, honeyKg: totalHoneyKg },
+    };
+  }
   const harvestedKg = quantityLb / 2.2046226218487757;
   const harvestFraction = harvestedKg / totalHoneyKg;
-  const apiary = state.apiary.map((entry) =>
-    entry.colony.population > 0 && !rentedColonyIds.has(entry.colony.id)
-      ? {
-          ...entry,
-          colony: {
-            ...entry.colony,
-            honeyKg: Math.max(0, entry.colony.honeyKg * (1 - harvestFraction)),
-          },
-        }
-      : entry,
-  );
   const lotId = `HNY-${state.clock.yearIndex}-${state.clock.day}-${state.clock.phase}-${state.ledger.postings.length + 1}`;
+  const moisturePct = numberArg(input, 'moisturePct', 17.5);
+  const floralPurityPct = numberArg(input, 'floralPurityPct', 92);
+  const crystallized = input.crystallized === true;
+  const apiary = state.apiary.map((entry) => {
+    if (rentedColonyIds.has(entry.colony.id)) return entry;
+    if (entry.colony.population <= 0) return entry;
+    const grade = honeyGrade({
+      moisturePct,
+      floralPurityPct,
+      crystallized,
+      residueViolation: entry.colony.chemicalResidueViolation === true,
+    });
+    const prior = entry.buyerStanding;
+    const standing = buyerStanding({
+      deliveredContracts: prior?.deliveredContracts ?? 0,
+      missedContracts: prior?.missedContracts ?? 0,
+      residueViolations:
+        prior?.residueViolations ??
+        (entry.colony.chemicalResidueViolation === true ? 1 : 0),
+      yearsTrading: prior?.yearsTrading ?? 1,
+    });
+    return {
+      ...entry,
+      colony: {
+        ...entry.colony,
+        honeyKg: Math.max(0, entry.colony.honeyKg * (1 - harvestFraction)),
+      },
+      honeyGrade: grade.grade,
+      honeyMoisturePct: grade.moisturePct,
+      honeyFloralPurityPct: grade.floralPurityPct,
+      buyerStanding: {
+        score: standing.score,
+        band: standing.band,
+        deliveredContracts: prior?.deliveredContracts ?? 0,
+        missedContracts: prior?.missedContracts ?? 0,
+        residueViolations:
+          prior?.residueViolations ??
+          (entry.colony.chemicalResidueViolation === true ? 1 : 0),
+        yearsTrading: prior?.yearsTrading ?? 1,
+        lastUpdateYearIndex: state.clock.yearIndex,
+        lastUpdateDay: state.clock.day,
+      },
+      chainAudit: [
+        ...(entry.chainAudit ?? []),
+        {
+          id: `HNY-AUD-${entry.colony.id}-${state.clock.yearIndex}-${state.clock.day}`,
+          lotId,
+          stage: 'extraction' as const,
+          status:
+            grade.grade === 'processing'
+              ? ('fail' as const)
+              : ('pass' as const),
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+          note: `grade ${grade.grade}`,
+        },
+      ].slice(-64),
+    };
+  });
   const ledger = post(state.ledger, state.clock, 'Harvest extracted honey', [
     { accountId: 'inventory', direction: 'debit', amountCents: valueCents },
     {
@@ -103,9 +173,11 @@ export function harvestApiaryHoney(
       direction: 'credit',
       amountCents: valueCents,
     },
+    { accountId: 'labor', direction: 'debit', amountCents: labour.costCents },
+    { accountId: 'cash', direction: 'credit', amountCents: labour.costCents },
   ]);
-  return {
-    state: {
+  const nextState = recordChainAudit(
+    {
       ...state,
       apiary,
       inventory: [
@@ -119,7 +191,21 @@ export function harvestApiaryHoney(
         },
       ],
       ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
     },
+    {
+      chainId: 'apiary-season',
+      dutyId: 'harvest-sell',
+      status: 'complete',
+      evidenceTool: 'manage_bees',
+      note: `honey harvest ${lotId}`,
+    },
+  );
+  return {
+    state: nextState,
     code: 'OK',
     data: {
       lotId,
@@ -127,6 +213,18 @@ export function harvestApiaryHoney(
       quantity: quantityLb,
       unit: product.base_price.unit,
       valueCents,
+      extractionLabourHours: labour.workerHours,
+      extractionLabourCents: labour.costCents,
+      buyerStanding: apiary
+        .filter((entry) => !rentedColonyIds.has(entry.colony.id))
+        .map((entry) => ({
+          colonyId: entry.colony.id,
+          score: entry.buyerStanding?.score ?? null,
+          band: entry.buyerStanding?.band ?? null,
+        })),
+      chainAuditRows: apiary
+        .filter((entry) => !rentedColonyIds.has(entry.colony.id))
+        .flatMap((entry) => entry.chainAudit ?? []).length,
     },
   };
 }

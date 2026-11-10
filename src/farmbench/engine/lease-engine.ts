@@ -227,6 +227,140 @@ export function cropShareSettlement(
   return { landlordCents, tenantCents };
 }
 
+/** Lease payment structures recognized by the settlement helper. */
+export type LeaseStructure = 'fixed' | 'flex' | 'crop_share';
+
+export interface LeaseStructureSettlementInput {
+  readonly structure: LeaseStructure;
+  readonly annualRentCents: number;
+  readonly grainRevenueCents?: number;
+  readonly landlordSharePct?: number;
+  readonly inputCostCents?: number;
+  readonly landlordInputSharePct?: number;
+  readonly commodityCycleIndex?: number;
+  readonly flexSharePct?: number;
+}
+
+/**
+ * Settles a lease for one crop year under its payment structure. Fixed leases
+ * pay the contracted rent; flex leases scale a share of the rent with the
+ * commodity cycle; crop-share leases split grain and input cost.
+ */
+export function leaseStructureSettlement(
+  input: LeaseStructureSettlementInput,
+): { readonly landlordCents: number; readonly tenantCents: number } {
+  if (
+    !Number.isSafeInteger(input.annualRentCents) ||
+    input.annualRentCents < 0
+  ) {
+    throw new RangeError('annual rent must be non-negative whole cents');
+  }
+  if (input.structure === 'fixed') {
+    return {
+      landlordCents: input.annualRentCents,
+      tenantCents: -input.annualRentCents,
+    };
+  }
+  if (input.structure === 'flex') {
+    const cycle = clampCommodityCycleIndex(input.commodityCycleIndex ?? 1);
+    const share = Math.max(0, Math.min(100, input.flexSharePct ?? 50)) / 100;
+    const landlordCents = Math.round(
+      input.annualRentCents * (1 + (cycle - 1) * share),
+    );
+    return {
+      landlordCents,
+      tenantCents: -landlordCents,
+    };
+  }
+  const grainRevenueCents = input.grainRevenueCents ?? 0;
+  const inputCostCents = input.inputCostCents ?? 0;
+  const landlordSharePct = input.landlordSharePct ?? 0;
+  const landlordInputSharePct = input.landlordInputSharePct ?? landlordSharePct;
+  if (
+    !Number.isFinite(grainRevenueCents) ||
+    grainRevenueCents < 0 ||
+    !Number.isFinite(inputCostCents) ||
+    inputCostCents < 0 ||
+    landlordSharePct < 0 ||
+    landlordSharePct > 1 ||
+    landlordInputSharePct < 0 ||
+    landlordInputSharePct > 1
+  ) {
+    throw new RangeError('crop-share settlement inputs are invalid');
+  }
+  const landlordCents =
+    Math.round(grainRevenueCents * landlordSharePct) -
+    Math.round(inputCostCents * landlordInputSharePct);
+  const tenantCents =
+    grainRevenueCents -
+    Math.round(grainRevenueCents * landlordSharePct) -
+    Math.round(inputCostCents * (1 - landlordInputSharePct));
+  return { landlordCents, tenantCents };
+}
+
+/** Rent due on a flexible lease for a given commodity-cycle index. */
+export function flexLeaseRentCents(
+  baseAnnualRentCents: number,
+  commodityCycleIndex: number,
+  flexSharePct = 50,
+): number {
+  return leaseStructureSettlement({
+    structure: 'flex',
+    annualRentCents: baseAnnualRentCents,
+    commodityCycleIndex,
+    flexSharePct,
+  }).landlordCents;
+}
+
+/** Early-termination refund when the tenant has prepaid rent. */
+export function leaseEarlyTerminationCents(input: {
+  readonly prepaidRentCents: number;
+  readonly daysRemaining: number;
+  readonly termDays?: number;
+  readonly noticePenaltyPct?: number;
+}): number {
+  if (
+    !Number.isSafeInteger(input.prepaidRentCents) ||
+    input.prepaidRentCents < 0 ||
+    !Number.isFinite(input.daysRemaining) ||
+    input.daysRemaining < 0
+  ) {
+    throw new RangeError('early-termination inputs are invalid');
+  }
+  const termDays = input.termDays ?? LEASE_TERM_LENGTH_DAYS;
+  if (!Number.isFinite(termDays) || termDays <= 0) {
+    throw new RangeError('lease term days must be positive');
+  }
+  const refundable = Math.round(
+    (input.prepaidRentCents * Math.min(termDays, input.daysRemaining)) /
+      termDays,
+  );
+  const penalty = Math.max(0, Math.min(100, input.noticePenaltyPct ?? 0));
+  return Math.max(0, Math.round(refundable * (1 - penalty / 100)));
+}
+
+/** Unamortised value of tenant improvements at lease termination. */
+export function leaseImprovementCompensationCents(input: {
+  readonly improvementCostCents: number;
+  readonly usefulLifeYears: number;
+  readonly yearsRemaining: number;
+}): number {
+  if (
+    !Number.isFinite(input.improvementCostCents) ||
+    input.improvementCostCents < 0 ||
+    !Number.isFinite(input.usefulLifeYears) ||
+    input.usefulLifeYears <= 0 ||
+    !Number.isFinite(input.yearsRemaining) ||
+    input.yearsRemaining < 0
+  ) {
+    throw new RangeError('lease improvement inputs are invalid');
+  }
+  return Math.round(
+    input.improvementCostCents *
+      Math.min(1, input.yearsRemaining / input.usefulLifeYears),
+  );
+}
+
 /** Reports whether a lease renews because no timely termination notice was given. */
 export function leaseRenewsAutomatically(noticeDay: number | null): boolean {
   return noticeDay === null || noticeDay > 185;
@@ -591,4 +725,61 @@ export function renegotiateLeaseRent(input: {
     newAnnualRentCents: Math.round(requestedAnnualRentCents),
     changePct,
   };
+}
+
+/** Default days a pending rent renegotiation stays open. */
+export const RENT_RENEGOTIATION_EXPIRY_DAYS = 14;
+
+/** True when an open auction lot has passed its published close date. */
+export function landAuctionLotExpired(
+  lot: Pick<
+    import('./state/types.ts').LandAuctionLotState,
+    'closesYearIndex' | 'closesDay'
+  >,
+  yearIndex: number,
+  day: number,
+): boolean {
+  return (
+    yearIndex > lot.closesYearIndex ||
+    (yearIndex === lot.closesYearIndex && day > lot.closesDay)
+  );
+}
+
+/** Closes open lots that were never bid and leaves recorded outcomes intact. */
+export function closeExpiredLandAuctions(
+  lots: readonly import('./state/types.ts').LandAuctionLotState[] | undefined,
+  yearIndex: number,
+  day: number,
+): readonly import('./state/types.ts').LandAuctionLotState[] {
+  return (lots ?? []).map((lot) =>
+    lot.status === 'open' && landAuctionLotExpired(lot, yearIndex, day)
+      ? { ...lot, status: 'closed' as const }
+      : lot,
+  );
+}
+
+/** Expires pending rent renegotiations after the published decision window. */
+export function expireRentRenegotiations(
+  renegotiations:
+    | readonly import('./state/types.ts').RentRenegotiationState[]
+    | undefined,
+  yearIndex: number,
+  day: number,
+  expiryDays: number = RENT_RENEGOTIATION_EXPIRY_DAYS,
+): readonly import('./state/types.ts').RentRenegotiationState[] {
+  if (!Number.isSafeInteger(expiryDays) || expiryDays < 1) {
+    throw new RangeError(
+      'renegotiation expiry days must be a positive integer',
+    );
+  }
+  return (renegotiations ?? []).map((request) => {
+    if (request.status !== 'pending') return request;
+    const absolute =
+      yearIndex * 365 +
+      (day - 1) -
+      (request.requestedYearIndex * 365 + (request.requestedDay - 1));
+    return absolute >= expiryDays
+      ? { ...request, status: 'expired' as const }
+      : request;
+  });
 }

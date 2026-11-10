@@ -213,3 +213,164 @@ function assertDayOfYear(value: number, label: string): void {
     throw new RangeError(`${label} must be an integer day within 1-365`);
   }
 }
+
+/** Published planter depth optima and tolerance for each timing crop, inches. */
+const PLANTER_DEPTH: Readonly<
+  Record<TimingCropId, { optimalIn: number; lossPerIn: number }>
+> = {
+  corn: { optimalIn: 2, lossPerIn: 0.18 },
+  soybean: { optimalIn: 1.5, lossPerIn: 0.22 },
+  winter_wheat: { optimalIn: 1.5, lossPerIn: 0.2 },
+  oats: { optimalIn: 1.5, lossPerIn: 0.2 },
+  sorghum: { optimalIn: 1.5, lossPerIn: 0.24 },
+  sunflower: { optimalIn: 1.75, lossPerIn: 0.22 },
+  canola: { optimalIn: 0.75, lossPerIn: 0.3 },
+  barley: { optimalIn: 1.5, lossPerIn: 0.2 },
+};
+
+/**
+ * Seedbed fitness for planter depth. Shallow seed dries out; deep seed
+ * struggles to emerge, so both sides of the crop-specific optimum lose stand.
+ */
+export function planterDepthFactor(
+  cropId: TimingCropId,
+  depthIn: number,
+): number {
+  const spec = PLANTER_DEPTH[cropId];
+  if (spec === undefined) {
+    throw new RangeError(`unknown timing crop: ${String(cropId)}`);
+  }
+  if (!Number.isFinite(depthIn) || depthIn < 0) {
+    throw new RangeError('planter depth must be finite and non-negative');
+  }
+  if (depthIn < 0.25) return 0.4;
+  const offset = Math.abs(depthIn - spec.optimalIn);
+  return Math.max(0.35, 1 - offset * spec.lossPerIn);
+}
+
+/**
+ * Population response curve: yields are flat inside the published optimum
+ * band, then fall for thin stands (weeds, lower ear count) or crowded stands
+ * (lodging, drought stress).
+ */
+export function populationYieldFactor(input: {
+  readonly populationPerAcre: number;
+  readonly optimalPopulationPerAcre: number;
+  readonly lowSlope?: number;
+  readonly highSlope?: number;
+}): number {
+  if (
+    !Number.isFinite(input.populationPerAcre) ||
+    input.populationPerAcre < 0 ||
+    !Number.isFinite(input.optimalPopulationPerAcre) ||
+    input.optimalPopulationPerAcre <= 0
+  ) {
+    throw new RangeError('population must be finite and non-negative');
+  }
+  const ratio = input.populationPerAcre / input.optimalPopulationPerAcre;
+  if (ratio >= 0.9 && ratio <= 1.1) return 1;
+  const lowSlope = input.lowSlope ?? 0.6;
+  const highSlope = input.highSlope ?? 0.35;
+  if (ratio < 0.9) {
+    return Math.max(0.35, 1 - (0.9 - ratio) * lowSlope);
+  }
+  return Math.max(0.6, 1 - (ratio - 1.1) * highSlope);
+}
+
+/** True when the remaining season can still finish a crop before frost. */
+export function replantFeasible(input: {
+  readonly remainingSeasonGdd: number;
+  readonly cropGddToMaturity: number;
+  readonly safetyMarginPct?: number;
+}): boolean {
+  if (
+    !Number.isFinite(input.remainingSeasonGdd) ||
+    input.remainingSeasonGdd < 0
+  ) {
+    throw new RangeError('remaining GDD must be finite and non-negative');
+  }
+  if (
+    !Number.isFinite(input.cropGddToMaturity) ||
+    input.cropGddToMaturity <= 0
+  ) {
+    throw new RangeError('crop GDD to maturity must be positive');
+  }
+  const margin = Math.max(0, input.safetyMarginPct ?? 0.95);
+  return input.remainingSeasonGdd >= input.cropGddToMaturity * margin;
+}
+
+export interface ReplantEconomics {
+  readonly feasible: boolean;
+  readonly expectedRecoveredYieldPerAcre: number;
+  readonly recoveredValueCentsPerAcre: number;
+  readonly replantCostCentsPerAcre: number;
+  readonly netBenefitCentsPerAcre: number;
+  readonly recommendation: 'replant' | 'hold' | 'abandon';
+}
+
+/**
+ * Replant/abandon economics (04 §7): recovered yield from the surviving stand
+ * plus a late-planted replacement, valued at the crop price, less seed, fuel,
+ * labour and delay costs. The abandoned partial season is sunk either way.
+ */
+export function replantEconomics(input: {
+  readonly remainingSeasonGdd: number;
+  readonly cropGddToMaturity: number;
+  /** Expected full-season yield for a timely stand, yield units/acre. */
+  readonly expectedYieldPerAcre: number;
+  /** Share of the original stand still expected to be harvested, 0..1. */
+  readonly survivingStandFraction: number;
+  /** Share of full-season yield a late replant can still reach, 0..1. */
+  readonly replantYieldFraction: number;
+  readonly priceCentsPerUnit: number;
+  readonly replantCostCentsPerAcre: number;
+  readonly safetyMarginPct?: number;
+}): ReplantEconomics {
+  for (const [label, value] of [
+    ['expected yield', input.expectedYieldPerAcre],
+    ['surviving stand', input.survivingStandFraction],
+    ['replant yield', input.replantYieldFraction],
+    ['price', input.priceCentsPerUnit],
+    ['replant cost', input.replantCostCentsPerAcre],
+  ] as const) {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new RangeError(`${label} must be finite and non-negative`);
+    }
+  }
+  const feasible = replantFeasible({
+    remainingSeasonGdd: input.remainingSeasonGdd,
+    cropGddToMaturity: input.cropGddToMaturity,
+    ...(input.safetyMarginPct === undefined
+      ? {}
+      : { safetyMarginPct: input.safetyMarginPct }),
+  });
+  const survivingFraction = Math.max(
+    0,
+    Math.min(1, input.survivingStandFraction),
+  );
+  const replantFraction = feasible
+    ? Math.max(0, Math.min(1, input.replantYieldFraction))
+    : 0;
+  const expectedRecoveredYieldPerAcre =
+    input.expectedYieldPerAcre *
+    Math.max(0, replantFraction - survivingFraction);
+  const recoveredValueCentsPerAcre =
+    expectedRecoveredYieldPerAcre * input.priceCentsPerUnit;
+  const netBenefitCentsPerAcre = Math.round(
+    recoveredValueCentsPerAcre - input.replantCostCentsPerAcre,
+  );
+  return {
+    feasible,
+    expectedRecoveredYieldPerAcre:
+      Math.round(expectedRecoveredYieldPerAcre * 1000) / 1000,
+    recoveredValueCentsPerAcre: Math.round(recoveredValueCentsPerAcre),
+    replantCostCentsPerAcre: Math.round(input.replantCostCentsPerAcre),
+    netBenefitCentsPerAcre,
+    recommendation:
+      netBenefitCentsPerAcre > 0
+        ? 'replant'
+        : survivingFraction > 0.2
+          ? 'hold'
+          : 'abandon',
+  };
+}

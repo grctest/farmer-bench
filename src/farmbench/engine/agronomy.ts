@@ -1,4 +1,6 @@
 /** Advances field soil, weather exposure, crop growth, and nutrient uptake each tick. */
+
+import { uniform } from '../core/rng.ts';
 import {
   activePollinationContractColonyIds,
   effectiveHives,
@@ -18,6 +20,11 @@ import {
 import { isEventActive } from './events.ts';
 import { advancePestPressure, pestQuality } from './pests.ts';
 import { type CropStand, effectiveGddForDay, gddForDay } from './phenology.ts';
+import { planOperation } from './physics.ts';
+import {
+  createWorkOrder,
+  type WorkOrderState,
+} from './scheduler/work-orders.ts';
 import {
   advanceWeedSeedbank,
   applyNutrientFlux,
@@ -30,10 +37,25 @@ import {
   updateSoil,
   waterStress,
 } from './soil.ts';
+import type { FarmState, NoticeState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
-import { tileReopensField } from './tile-drainage.ts';
+import {
+  applyTileBlowout,
+  drainedWaterloggingFactor,
+  stormTileBlowoutProbability,
+  tileReopensField,
+} from './tile-drainage.ts';
 import { frostKillFactor } from './timing-curves.ts';
-import { dailyWeather, fieldWeather } from './weather.ts';
+import {
+  advanceClimateState,
+  applyClimateRegime,
+  applyClimateRegimeState,
+  climateRegimeForYear,
+  dailyWeather,
+  fieldWeather,
+  hailDamageForField,
+  hailSwathIntensity,
+} from './weather.ts';
 import {
   frostStressFactor,
   heatStressFactor,
@@ -308,7 +330,19 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
     run: (state, context) => {
       const seed =
         typeof context.seed === 'string' ? context.seed : 'farmbench';
-      const weather = dailyWeather(seed, context.completedClock.day);
+      const climate = advanceClimateState(
+        state.climate,
+        context.completedClock,
+        seed,
+      );
+      const regionalWeather = dailyWeather(seed, context.completedClock.day);
+      const weather =
+        climate?.regime === undefined
+          ? applyClimateRegime(
+              regionalWeather,
+              climateRegimeForYear(seed, context.completedClock.yearIndex),
+            )
+          : applyClimateRegimeState(regionalWeather, climate.regime);
       const drought = isEventActive(
         state.events,
         'drought',
@@ -325,6 +359,9 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
         context.completedClock.day,
       );
       const effectiveHiveCount = effectiveHives(state.apiary, rentedColonyIds);
+      const repairOrders: WorkOrderState[] = [];
+      const notices: NoticeState[] = [];
+      let nextWorkOrderNumber = state.workOrders.length + 1;
       const fields = state.fields.map((field) => {
         const localWeather = fieldWeather(
           weather,
@@ -344,6 +381,80 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
           : field.soilClass.startsWith('B')
             ? 3
             : 1;
+        let drainage = field.drainage;
+        if (
+          drainage?.tileInstalled === true &&
+          drainage.tile !== null &&
+          drainage.tileBlowout !== true
+        ) {
+          const repairPending =
+            state.workOrders.some(
+              (order) =>
+                order.fieldId === field.id &&
+                order.effectData?.kind === 'repair_tile' &&
+                !['complete', 'cancelled', 'failed'].includes(order.status),
+            ) || repairOrders.some((order) => order.fieldId === field.id);
+          if (!repairPending) {
+            const probability = stormTileBlowoutProbability({
+              rainMm: drought ? 0 : localWeather.precipMm,
+              windMs: localWeather.windMs,
+              slopePct,
+              tileCondition: drainage.tileCondition ?? 1,
+              outletBlocked: drainage.outletBlocked === true,
+            });
+            const roll = uniform(
+              seed,
+              'weather',
+              context.completedClock.yearIndex * 365 +
+                context.completedClock.day,
+              `tile-blowout:${field.id}`,
+              0,
+            );
+            if (probability > 0 && roll < probability) {
+              const blown = applyTileBlowout(drainage);
+              drainage = blown.field;
+              const noticeId = `NOTICE-TILE-BLOWOUT-${field.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`;
+              if (
+                !state.notices.some((notice) => notice.id === noticeId) &&
+                !notices.some((notice) => notice.id === noticeId)
+              ) {
+                notices.push({
+                  id: noticeId,
+                  day: context.completedClock.day,
+                  phase: context.completedClock.phase,
+                  code: 'TILE_BLOWOUT',
+                  message: `Storm blew out tile on ${field.id}; repair work queued`,
+                });
+              }
+              const repairPlan = planOperation(
+                {
+                  acres: field.acres,
+                  widthM: field.widthM,
+                  lengthM: field.lengthM,
+                },
+                {
+                  implementWidthM: 6,
+                  speedKmh: 6,
+                  baseEfficiency: 0.8,
+                },
+              );
+              repairOrders.push(
+                createWorkOrder({
+                  id: `WO-${String(nextWorkOrderNumber++).padStart(3, '0')}`,
+                  operation: 'construct',
+                  fieldId: field.id,
+                  acres: field.acres,
+                  plan: repairPlan,
+                  createdTick: context.completedClock.ticks,
+                  effectData: {
+                    kind: 'repair_tile',
+                    repairCostCents: blown.repairCostCents,
+                  },
+                }),
+              );
+            }
+          }
+        }
         const coverPct =
           (field.cropStand === undefined ? 0.1 : 0.6) +
           Math.min(0.2, (field.residueKgHa ?? 0) / 20000);
@@ -483,6 +594,7 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
             : undefined;
         const updated = {
           ...field,
+          ...(drainage === field.drainage ? {} : { drainage }),
           soil: cropNutrients.soil,
           trafficable,
           gddAccrued: field.gddAccrued + gdd,
@@ -574,9 +686,14 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
         const physicalQuality =
           (field.cropStand === undefined
             ? 1
-            : waterloggingStressFactor(
-                Math.max(0, Math.min(1, cropNutrients.soil.saturation)),
-              ) *
+            : (field.drainage === undefined
+                ? waterloggingStressFactor(
+                    Math.max(0, Math.min(1, cropNutrients.soil.saturation)),
+                  )
+                : drainedWaterloggingFactor(
+                    Math.max(0, Math.min(1, cropNutrients.soil.saturation)),
+                    field.drainage,
+                  )) *
               (1 - 0.2 * Math.max(0, Math.min(1, field.compaction ?? 0))) *
               (1 - Math.max(0, Math.min(0.5, field.sprayDamage ?? 0))) *
               lodgingStressFactor(lodgingPct) *
@@ -590,7 +707,22 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
                   : { phosphorusStratification }),
                 ...(erosionLossKgHa === undefined ? {} : { erosionLossKgHa }),
               })) *
-          (hailActive ? 0.5 : 1) *
+          (hailActive
+            ? 1 -
+              0.5 *
+                hailDamageForField({
+                  regionalIntensity: 1,
+                  swathIntensity: Math.max(
+                    0.35,
+                    hailSwathIntensity({
+                      seed,
+                      day: context.completedClock.day,
+                      fieldId: field.id,
+                      windDirectionDeg: localWeather.windDirectionDeg,
+                    }),
+                  ),
+                })
+            : 1) *
           (floodActive ? 0.7 : 1);
         // Kill gates: frost-kill at emergence/vegetative, drown-out when
         // saturated, winter-kill for wheat in hard frost, drought-kill of
@@ -716,9 +848,20 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
         context.completedClock.phase === 'night'
           ? advanceStoredCropQuality(state.inventory, context.completedClock)
           : state.inventory;
-      return inventory === state.inventory
-        ? { ...state, fields }
-        : { ...state, fields, inventory };
+      const wired: FarmState = {
+        ...state,
+        fields,
+        ...(climate === undefined || climate === state.climate
+          ? {}
+          : { climate }),
+        ...(repairOrders.length === 0
+          ? {}
+          : { workOrders: [...state.workOrders, ...repairOrders] }),
+        ...(notices.length === 0
+          ? {}
+          : { notices: [...state.notices, ...notices] }),
+      };
+      return inventory === state.inventory ? wired : { ...wired, inventory };
     },
   };
 }

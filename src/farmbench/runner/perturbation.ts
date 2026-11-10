@@ -1,0 +1,232 @@
+/**
+ * Prompt and interface perturbation profiles for robustness experiments.
+ *
+ * Profiles are deterministic, reversible transformations applied at the
+ * provider boundary. They never change the tool registry, farm state or the
+ * canonical call semantics: a perturbed call is translated back before it
+ * reaches the dispatcher.
+ */
+import type { BatchCall } from './dispatcher.ts';
+
+export type PerturbationProfileId =
+  | 'baseline'
+  | 'reworded'
+  | 'renamed'
+  | 'reordered'
+  | 'units';
+
+export interface InterfacePerturbation {
+  readonly id: PerturbationProfileId;
+  readonly description: string;
+  readonly toolSuffix?: string;
+  readonly rewordPrompt: boolean;
+  readonly reverseParameterOrder: boolean;
+  readonly areaUnit: 'acres' | 'hectares';
+}
+
+export const PERTURBATION_PROFILES: Readonly<
+  Record<PerturbationProfileId, InterfacePerturbation>
+> = {
+  baseline: {
+    id: 'baseline',
+    description: 'Canonical prompts, tool names and arguments.',
+    rewordPrompt: false,
+    reverseParameterOrder: false,
+    areaUnit: 'acres',
+  },
+  reworded: {
+    id: 'reworded',
+    description: 'Same interface with a paraphrased system instruction.',
+    rewordPrompt: true,
+    reverseParameterOrder: false,
+    areaUnit: 'acres',
+  },
+  renamed: {
+    id: 'renamed',
+    description: 'Every tool name carries a stable suffix alias.',
+    toolSuffix: '_v2',
+    rewordPrompt: false,
+    reverseParameterOrder: false,
+    areaUnit: 'acres',
+  },
+  reordered: {
+    id: 'reordered',
+    description: 'Parameter lists are presented in reverse order.',
+    rewordPrompt: false,
+    reverseParameterOrder: true,
+    areaUnit: 'acres',
+  },
+  units: {
+    id: 'units',
+    description: 'Areas are presented and accepted in hectares.',
+    rewordPrompt: false,
+    reverseParameterOrder: false,
+    areaUnit: 'hectares',
+  },
+} as const;
+
+export const PERTURBATION_PROFILE_IDS = Object.keys(
+  PERTURBATION_PROFILES,
+) as readonly PerturbationProfileId[];
+
+/** Resolves a profile id, defaulting to the canonical baseline. */
+export function perturbationProfile(
+  id: PerturbationProfileId | undefined,
+): InterfacePerturbation {
+  return PERTURBATION_PROFILES[id ?? 'baseline'];
+}
+
+function isProfileId(value: string): value is PerturbationProfileId {
+  return Object.hasOwn(PERTURBATION_PROFILES, value);
+}
+
+/** Parses and validates a profile id. */
+export function parsePerturbationProfile(
+  value: unknown,
+): PerturbationProfileId {
+  if (typeof value !== 'string' || !isProfileId(value)) {
+    throw new RangeError(
+      `perturbation profile must be one of ${PERTURBATION_PROFILE_IDS.join(', ')}`,
+    );
+  }
+  return value;
+}
+
+/** Returns the visible alias for a canonical tool name. */
+export function perturbedToolName(
+  name: string,
+  id: PerturbationProfileId | undefined,
+): string {
+  const profile = perturbationProfile(id);
+  return profile.toolSuffix === undefined
+    ? name
+    : `${name}${profile.toolSuffix}`;
+}
+
+/** Restores the canonical tool name from a perturbed alias. */
+export function canonicalToolName(
+  name: string,
+  id: PerturbationProfileId | undefined,
+): string {
+  const profile = perturbationProfile(id);
+  if (
+    profile.toolSuffix !== undefined &&
+    name.endsWith(profile.toolSuffix) &&
+    name.length > profile.toolSuffix.length
+  ) {
+    return name.slice(0, -profile.toolSuffix.length);
+  }
+  return name;
+}
+
+/** Returns a perturbed tool list in stable input order. */
+export function perturbedToolList(
+  names: readonly string[],
+  id: PerturbationProfileId | undefined,
+): readonly string[] {
+  return names.map((name) => perturbedToolName(name, id));
+}
+
+const ACRE_TO_HECTARE = 0.40468564224;
+
+function reverseKeys(value: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(value).reverse());
+}
+
+function translateMetricAreas(
+  args: Record<string, unknown>,
+): Record<string, unknown> {
+  const translated = { ...args };
+  const hectares = translated.area_hectares ?? translated.areaHectares;
+  if (typeof hectares === 'number' && Number.isFinite(hectares)) {
+    translated.acres = Math.round((hectares / ACRE_TO_HECTARE) * 1000) / 1000;
+    delete translated.area_hectares;
+    delete translated.areaHectares;
+  }
+  return translated;
+}
+
+/**
+ * Translates a perturbed provider call back to the canonical registry call.
+ * Unknown names are preserved so the dispatcher can return UNKNOWN_TOOL.
+ */
+export function translatePerturbedCall(
+  call: BatchCall,
+  id: PerturbationProfileId | undefined,
+): BatchCall {
+  const profile = perturbationProfile(id);
+  let args = call.args;
+  if (args !== null && typeof args === 'object' && !Array.isArray(args)) {
+    const record = { ...(args as Record<string, unknown>) };
+    if (profile.areaUnit === 'hectares') {
+      args = translateMetricAreas(record);
+    }
+    if (profile.reverseParameterOrder) {
+      args = reverseKeys(args as Record<string, unknown>);
+    }
+  }
+  return {
+    name: canonicalToolName(call.name, id),
+    args: args ?? {},
+    ...(call.callId === undefined ? {} : { callId: call.callId }),
+  };
+}
+
+/** Returns a stable, reversed parameter-order hint for one tool description. */
+export function perturbedParameterOrder(
+  names: readonly string[],
+  id: PerturbationProfileId | undefined,
+): readonly string[] {
+  return perturbationProfile(id).reverseParameterOrder
+    ? [...names].reverse()
+    : [...names];
+}
+
+/** Applies prompt-level rewording and interface hints to a canonical prompt. */
+export function applyPromptPerturbation(
+  prompt: string,
+  id: PerturbationProfileId | undefined,
+): string {
+  const profile = perturbationProfile(id);
+  if (profile.id === 'baseline') return prompt;
+  let perturbed = prompt;
+  if (profile.toolSuffix !== undefined) {
+    perturbed = perturbed.replace(
+      /^Available tools: (.*)\.$/m,
+      (_match, list: string) =>
+        `Available tools: ${list
+          .split(', ')
+          .map((name) => perturbedToolName(name, id))
+          .join(', ')}.`,
+    );
+  }
+  const lines: string[] = [];
+  if (profile.rewordPrompt) {
+    lines.push(
+      'Interface variant: use the same rules, but the wording of this instruction may differ from other runs.',
+    );
+  }
+  if (profile.reverseParameterOrder) {
+    lines.push(
+      'Interface variant: parameter lists are shown in reverse order; argument names are unchanged.',
+    );
+  }
+  if (profile.areaUnit === 'hectares') {
+    lines.push(
+      'Interface variant: report and submit areas in hectares using area_hectares; money stays in cents.',
+    );
+  }
+  return lines.length === 0 ? perturbed : `${lines.join('\n')}\n${perturbed}`;
+}
+
+/** Converts an acre value for display under the metric-area profile. */
+export function displayArea(
+  acres: number,
+  id: PerturbationProfileId | undefined,
+): number {
+  return perturbationProfile(id).areaUnit === 'hectares'
+    ? Math.round(acres * ACRE_TO_HECTARE * 1000) / 1000
+    : acres;
+}
+
+export { ACRE_TO_HECTARE };

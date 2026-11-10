@@ -6,6 +6,7 @@ import type { FarmState } from './state/types.ts';
 
 export const CANONICAL_SYSTEM_ORDER = [
   'clock',
+  'climate',
   'events',
   'scheduler',
   'agronomy',
@@ -14,6 +15,8 @@ export const CANONICAL_SYSTEM_ORDER = [
   'machinery',
   'labor',
   'markets',
+  'supplyShocks',
+  'competitors',
   'finance',
   'scoring',
   'observation',

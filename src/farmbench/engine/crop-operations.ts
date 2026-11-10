@@ -4,6 +4,13 @@ import type { CropCatalog } from '../catalog/schemas.ts';
 import { CROP_PROTECTION_LABELS } from './application-constraints.ts';
 import { clockAtTick, type SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
+import { applyHaulWorkOrder } from './crop-haul.ts';
+import {
+  applySprayDriftComplaints,
+  applyTileRepairCompletion,
+  markPrescriptionsApplied,
+  plantingSeedbedFactor,
+} from './crop-interventions.ts';
 import { settleCropNutrientsAtHarvest } from './crop-nutrients.ts';
 import {
   alfalfaEstablishmentFactor,
@@ -21,13 +28,14 @@ import {
   estimateFieldHarvestMoisturePct,
   moistureCoupledHarvestLossPct,
 } from './harvest-moisture.ts';
-import { accountBalanceCents, post } from './ledger.ts';
+import { post } from './ledger.ts';
 import type { CropNutrientAmounts } from './nutrient-demand.ts';
 import { advanceCropStandTick, createCropStand } from './phenology.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import {
   applyLime,
   applyNutrients,
+  managementZoneYieldFactor,
   updatePhosphorusStratification,
   withOrganicMatter,
 } from './soil.ts';
@@ -263,7 +271,7 @@ function applyFertilizerWorkOrder(
           ],
         );
   const fields = [...state.fields];
-  fields[fieldIndex] = {
+  const spreadField = {
     ...field,
     soil: acidified,
     ...(effectData.productId === 'fertilizer-p2o5'
@@ -276,6 +284,12 @@ function applyFertilizerWorkOrder(
         }
       : {}),
   };
+  fields[fieldIndex] = markPrescriptionsApplied(
+    spreadField,
+    effectData.productId,
+    effectData.prescriptionIds,
+    completedClock,
+  );
   return { ...state, fields, inventory: consumed.inventory, ledger };
 }
 
@@ -413,6 +427,7 @@ function applySprayWorkOrder(
     { readonly kind: 'spray_field' }
   >,
   completedClock: SimClock,
+  seed?: string,
 ): FarmState {
   const fieldIndex = state.fields.findIndex((f) => f.id === order.fieldId);
   if (fieldIndex < 0) return state;
@@ -469,77 +484,82 @@ function applySprayWorkOrder(
             },
           ],
         );
-  return {
-    ...state,
-    inventory,
-    ledger,
-    fields: state.fields.map((field, index) => {
-      if (index !== fieldIndex) return field;
-      // Over-rate phytotoxicity: beyond 1.5x the label rate, tissue burns
-      // proportionally to the excess (cap 0.5). Free will, priced.
-      const label = CROP_PROTECTION_LABELS[effectData.productId];
-      const overRate =
-        label === undefined
-          ? 1
-          : effectData.rateLPerAcre / label.maxRateLPerAcre;
-      const priorRates = field.sprayRateByProduct ?? {};
-      const plantBackDays = label?.plantBackDays ?? 0;
-      const plantBackTarget =
-        completedClock.day + plantBackDays > 365
-          ? {
-              day: completedClock.day + plantBackDays - 365,
-              year: completedClock.yearIndex + 1,
-            }
-          : {
-              day: completedClock.day + plantBackDays,
-              year: completedClock.yearIndex,
-            };
-      return {
-        ...field,
-        sprayApplications: (field.sprayApplications ?? 0) + 1,
-        sprayRateByProduct: {
-          ...priorRates,
-          [effectData.productId]:
-            (priorRates[effectData.productId] ?? 0) + effectData.rateLPerAcre,
-        },
-        ...(plantBackDays > 0
-          ? {
-              plantBackUntilDay: Math.max(
-                plantBackTarget.day,
-                field.plantBackUntilDay ?? 0,
-              ),
-              plantBackUntilYear: Math.max(
-                plantBackTarget.year,
-                field.plantBackUntilYear ?? 0,
-              ),
-              plantBackAppliedDay: completedClock.day,
-              plantBackAppliedYear: completedClock.yearIndex,
-              plantBackRequiredDays: Math.max(
-                plantBackDays,
-                field.plantBackRequiredDays ?? 0,
-              ),
-            }
-          : {}),
-        ...(label === undefined
-          ? {}
-          : {
-              herbicideCarryover: Math.min(
-                1,
-                (field.herbicideCarryover ?? 0) +
-                  (effectData.rateLPerAcre / label.maxRateLPerAcre) * 0.25,
-              ),
-            }),
-        ...(overRate <= 1.5
-          ? {}
-          : {
-              sprayDamage: Math.min(
-                0.5,
-                Math.max(0, field.sprayDamage ?? 0) + (overRate - 1.5) * 0.4,
-              ),
-            }),
-      };
-    }),
-  };
+  const fields = state.fields.map((field, index) => {
+    if (index !== fieldIndex) return field;
+    // Over-rate phytotoxicity: beyond 1.5x the label rate, tissue burns
+    // proportionally to the excess (cap 0.5). Free will, priced.
+    const label = CROP_PROTECTION_LABELS[effectData.productId];
+    const overRate =
+      label === undefined ? 1 : effectData.rateLPerAcre / label.maxRateLPerAcre;
+    const priorRates = field.sprayRateByProduct ?? {};
+    const plantBackDays = label?.plantBackDays ?? 0;
+    const plantBackTarget =
+      completedClock.day + plantBackDays > 365
+        ? {
+            day: completedClock.day + plantBackDays - 365,
+            year: completedClock.yearIndex + 1,
+          }
+        : {
+            day: completedClock.day + plantBackDays,
+            year: completedClock.yearIndex,
+          };
+    return {
+      ...field,
+      sprayApplications: (field.sprayApplications ?? 0) + 1,
+      sprayRateByProduct: {
+        ...priorRates,
+        [effectData.productId]:
+          (priorRates[effectData.productId] ?? 0) + effectData.rateLPerAcre,
+      },
+      ...(plantBackDays > 0
+        ? {
+            plantBackUntilDay: Math.max(
+              plantBackTarget.day,
+              field.plantBackUntilDay ?? 0,
+            ),
+            plantBackUntilYear: Math.max(
+              plantBackTarget.year,
+              field.plantBackUntilYear ?? 0,
+            ),
+            plantBackAppliedDay: completedClock.day,
+            plantBackAppliedYear: completedClock.yearIndex,
+            plantBackRequiredDays: Math.max(
+              plantBackDays,
+              field.plantBackRequiredDays ?? 0,
+            ),
+          }
+        : {}),
+      ...(label === undefined
+        ? {}
+        : {
+            herbicideCarryover: Math.min(
+              1,
+              (field.herbicideCarryover ?? 0) +
+                (effectData.rateLPerAcre / label.maxRateLPerAcre) * 0.25,
+            ),
+          }),
+      ...(overRate <= 1.5
+        ? {}
+        : {
+            sprayDamage: Math.min(
+              0.5,
+              Math.max(0, field.sprayDamage ?? 0) + (overRate - 1.5) * 0.4,
+            ),
+          }),
+    };
+  });
+  const sprayedField = fields[fieldIndex];
+  if (sprayedField === undefined) {
+    return { ...state, inventory, ledger, fields };
+  }
+  return applySprayDriftComplaints(
+    { ...state, inventory, ledger, fields },
+    order,
+    sprayedField,
+    effectData,
+    completedClock,
+    seed,
+  );
 }
 
 /** Applies crop-specific consequences when a planting or harvest order completes. */
@@ -562,7 +582,7 @@ export function applyCropWorkOrderCompletion(
     return applyLimeWorkOrder(state, order, effectData, completedClock);
   }
   if (effectData.kind === 'spray_field') {
-    return applySprayWorkOrder(state, order, effectData, completedClock);
+    return applySprayWorkOrder(state, order, effectData, completedClock, seed);
   }
   if (effectData.kind === 'irrigate_field') {
     return applyIrrigateCompletion(state, order, effectData, completedClock);
@@ -604,9 +624,11 @@ export function applyCropWorkOrderCompletion(
   }
 
   if (effectData.kind === 'plant_crop') {
+    const replanting =
+      effectData.replant === true && field.cropStand?.stage === 'failed';
     if (
       order.operation !== 'plant' ||
-      field.cropStand !== undefined ||
+      (field.cropStand !== undefined && !replanting) ||
       order.acres !== field.acres
     ) {
       throw new TypeError(`planting work order ${order.id} cannot be applied`);
@@ -674,6 +696,12 @@ export function applyCropWorkOrderCompletion(
           plantingFitness,
           seedQuality,
           populationFactor: effectData.populationFactor,
+        }) *
+        managementZoneYieldFactor(field.managementZones) *
+        plantingSeedbedFactor({
+          cropId: crop.id,
+          acres: order.acres,
+          effectData,
         }) *
         (effectData.varietyYieldFactor ?? 1) *
         (crop.id === 'alfalfa'
@@ -1054,9 +1082,6 @@ export function advanceFieldCrop(
   return { ...field, cropStand };
 }
 
-/** Provisional elevator handling fee (cents/bu) for hauled grain. */
-const ELEVATOR_HANDLING_CENTS_PER_BU = 3;
-
 /**
  * Applies non-crop work-order consequences when tillage, residue, weed, or
  * hauling orders complete. Previously these operations burned fuel and wear
@@ -1071,6 +1096,9 @@ export function applyFieldOperationCompletion(
   const effectData = order.effectData;
   if (effectData?.kind === 'haul_grain') {
     return applyHaulWorkOrder(state, order, effectData, completedClock);
+  }
+  if (effectData?.kind === 'repair_tile') {
+    return applyTileRepairCompletion(state, order, effectData, completedClock);
   }
   if (
     order.operation !== 'till' &&
@@ -1087,7 +1115,6 @@ export function applyFieldOperationCompletion(
   const field = state.fields[fieldIndex];
   if (field === undefined) return state;
   const fields = [...state.fields];
-
   if (order.operation === 'weed') {
     // Mechanical control is read back by the agronomy pest model from the
     // completed-order history; it also draws down the weed seedbank.
@@ -1175,75 +1202,6 @@ export function applyFieldOperationCompletion(
         quantity: baledKg,
         unit: 'kg',
         valueCents,
-      },
-    ],
-  };
-}
-
-/** Moves a grain lot into elevator storage, posting the handling fee. */
-function applyHaulWorkOrder(
-  state: FarmState,
-  order: WorkOrderState,
-  effectData: Extract<
-    NonNullable<WorkOrderState['effectData']>,
-    { readonly kind: 'haul_grain' }
-  >,
-  completedClock: SimClock,
-): FarmState {
-  const lotIndex = state.inventory.findIndex(
-    (lot) => lot.id === effectData.lotId,
-  );
-  const lot = state.inventory[lotIndex];
-  if (lot === undefined || lot.quantity < effectData.bushels - 1e-9) {
-    throw new TypeError(
-      `haul work order ${order.id} references unavailable grain`,
-    );
-  }
-  const feeCents = Math.round(
-    effectData.bushels * ELEVATOR_HANDLING_CENTS_PER_BU,
-  );
-  const ledger = post(
-    state.ledger,
-    completedClock,
-    `Haul grain (${order.id})`,
-    [
-      { accountId: 'storage', direction: 'debit', amountCents: feeCents },
-      { accountId: 'cash', direction: 'credit', amountCents: feeCents },
-    ],
-  );
-  const takeRatio =
-    lot.quantity <= 1e-9 ? 0 : effectData.bushels / lot.quantity;
-  const takeValue = Math.round(lot.valueCents * takeRatio);
-  const inventory = state.inventory.map((candidate, index) =>
-    index === lotIndex
-      ? {
-          ...candidate,
-          quantity: candidate.quantity - effectData.bushels,
-          valueCents: candidate.valueCents - takeValue,
-        }
-      : candidate,
-  );
-  return {
-    ...state,
-    ledger,
-    finance: {
-      ...state.finance,
-      cashCents: accountBalanceCents(ledger, 'cash'),
-    },
-    inventory: [
-      ...inventory.filter((candidate) => candidate.quantity > 1e-9),
-      {
-        id: `L-${order.id}-ELEV`,
-        productId: lot.productId,
-        quantity: effectData.bushels,
-        unit: lot.unit,
-        valueCents: takeValue,
-        storageStructureId: 'elevator',
-        ...(lot.moisturePct === undefined
-          ? {}
-          : { moisturePct: lot.moisturePct }),
-        ...(lot.testWeight === undefined ? {} : { testWeight: lot.testWeight }),
-        ...(lot.grade === undefined ? {} : { grade: lot.grade }),
       },
     ],
   };

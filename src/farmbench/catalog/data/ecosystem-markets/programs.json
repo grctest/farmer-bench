@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "programs": [
+    {
+      "id": "eco-carbon-cover",
+      "name": "Cover-crop carbon program",
+      "kind": "carbon",
+      "practice": "cover_crop",
+      "eligible_crop_ids": ["corn", "soybean", "winter_wheat"],
+      "contract_years": 5,
+      "measurement": "model",
+      "verification": "third_party",
+      "permanence_years": 10,
+      "registry_fee_cents_per_acre": 350,
+      "credit_price_cents": 1800,
+      "credit_unit": "tCO2e",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "eco-water-quality",
+      "name": "Water-quality practice program",
+      "kind": "water_quality",
+      "practice": "nutrient_management",
+      "eligible_crop_ids": ["corn", "soybean", "winter_wheat", "oats"],
+      "contract_years": 3,
+      "measurement": "soil_test",
+      "verification": "registry",
+      "permanence_years": 3,
+      "registry_fee_cents_per_acre": 250,
+      "credit_price_cents": 900,
+      "credit_unit": "lb-N-reduced",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "eco-biodiversity",
+      "name": "Pollinator habitat program",
+      "kind": "biodiversity",
+      "practice": "habitat_strip",
+      "eligible_crop_ids": ["corn", "soybean", "pumpkin", "alfalfa"],
+      "contract_years": 5,
+      "measurement": "remote_sensing",
+      "verification": "third_party",
+      "permanence_years": 5,
+      "registry_fee_cents_per_acre": 400,
+      "credit_price_cents": 2200,
+      "credit_unit": "habitat-acre-year",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    }
+  ]
+}

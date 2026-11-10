@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "contracts": [
+    {
+      "id": "opt-corn-call-dec",
+      "name": "Corn December call",
+      "underlying_crop_id": "corn",
+      "kind": "call",
+      "unit": "bu",
+      "contract_size": 5000,
+      "min_strike_cents": 400,
+      "max_strike_cents": 800,
+      "premium_pct": 4,
+      "margin_pct": 15,
+      "expiry_month": 11,
+      "expiry_day": 20,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "opt-corn-put-dec",
+      "name": "Corn December put",
+      "underlying_crop_id": "corn",
+      "kind": "put",
+      "unit": "bu",
+      "contract_size": 5000,
+      "min_strike_cents": 400,
+      "max_strike_cents": 800,
+      "premium_pct": 4,
+      "margin_pct": 15,
+      "expiry_month": 11,
+      "expiry_day": 20,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "opt-soybean-call-nov",
+      "name": "Soybean November call",
+      "underlying_crop_id": "soybean",
+      "kind": "call",
+      "unit": "bu",
+      "contract_size": 5000,
+      "min_strike_cents": 900,
+      "max_strike_cents": 1600,
+      "premium_pct": 5,
+      "margin_pct": 18,
+      "expiry_month": 10,
+      "expiry_day": 20,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "opt-wheat-put-jul",
+      "name": "Wheat July put",
+      "underlying_crop_id": "winter_wheat",
+      "kind": "put",
+      "unit": "bu",
+      "contract_size": 5000,
+      "min_strike_cents": 450,
+      "max_strike_cents": 850,
+      "premium_pct": 4,
+      "margin_pct": 15,
+      "expiry_month": 6,
+      "expiry_day": 20,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    }
+  ]
+}

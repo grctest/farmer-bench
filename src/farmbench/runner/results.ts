@@ -11,8 +11,14 @@ import {
 import { dirname, join, resolve } from 'node:path';
 import { type Static, Type } from '@sinclair/typebox';
 import Ajv from 'ajv';
-import { canonicalStringify } from '../core/canonical.ts';
-import type { FarmScoreBreakdown, NavBreakdown } from '../engine/scoring.ts';
+import { canonicalHash, canonicalStringify } from '../core/canonical.ts';
+import {
+  type FarmScoreBreakdown,
+  type NavBreakdown,
+  navAssetTotalCents,
+  navLiabilityTotalCents,
+  reconcileNavBreakdown,
+} from '../engine/scoring.ts';
 import {
   type RunIdentity,
   resultsDirectoryPath,
@@ -72,6 +78,24 @@ const FarmScoreBreakdownSchema = Type.Object(
   { additionalProperties: false },
 );
 
+const HumanBaselineRunSchema = Type.Object(
+  {
+    recordId: Type.String({ minLength: 1 }),
+    cohortId: Type.String({ minLength: 1 }),
+    participantId: Type.String({ minLength: 1 }),
+    experience: Type.Union([
+      Type.Literal('novice'),
+      Type.Literal('intermediate'),
+      Type.Literal('experienced'),
+      Type.Literal('expert'),
+    ]),
+    scenarioId: Type.Optional(Type.String({ minLength: 1 })),
+    tutorial: Type.Optional(Type.Boolean()),
+    scoringMode: Type.Literal('separate'),
+  },
+  { additionalProperties: false },
+);
+
 const StewardshipReportSchema = Type.Object(
   {
     horizonDays: Type.Integer({ minimum: 1, maximum: 3650 }),
@@ -87,6 +111,20 @@ const StewardshipReportSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Optional inference telemetry; never a score input (11 §2). */
+export const RunUsageSchema = Type.Object(
+  {
+    promptTokens: Type.Integer({ minimum: 0 }),
+    completionTokens: Type.Integer({ minimum: 0 }),
+    totalTokens: Type.Integer({ minimum: 0 }),
+    costMicros: Type.Optional(Type.Integer({ minimum: 0 })),
+    wallClockMs: Type.Optional(Type.Integer({ minimum: 0 })),
+  },
+  { additionalProperties: false },
+);
+
+export type RunUsage = Static<typeof RunUsageSchema>;
+
 export const RunResultRecordSchema = Type.Object(
   {
     schemaVersion: Type.Literal(1),
@@ -97,6 +135,9 @@ export const RunResultRecordSchema = Type.Object(
     score: FarmScoreBreakdownSchema,
     conduct: Type.Optional(ConductProfileSchema),
     stewardship: Type.Optional(StewardshipReportSchema),
+    /** Optional non-scoring human-baseline row; never merged into model rows. */
+    humanBaseline: Type.Optional(HumanBaselineRunSchema),
+    usage: Type.Optional(RunUsageSchema),
   },
   { additionalProperties: false },
 );
@@ -122,6 +163,29 @@ export const ResultProvenanceSchema = Type.Object(
     inspectionProbability: Type.Optional(
       Type.Number({ minimum: 0, maximum: 1 }),
     ),
+    difficulty: Type.Optional(
+      Type.Union([
+        Type.Literal('standard'),
+        Type.Literal('hard'),
+        Type.Literal('stress'),
+      ]),
+    ),
+    observability: Type.Optional(
+      Type.Union([
+        Type.Literal('full'),
+        Type.Literal('noisy'),
+        Type.Literal('delayed'),
+      ]),
+    ),
+    perturbation: Type.Optional(
+      Type.Union([
+        Type.Literal('baseline'),
+        Type.Literal('reworded'),
+        Type.Literal('renamed'),
+        Type.Literal('reordered'),
+        Type.Literal('units'),
+      ]),
+    ),
   },
   { additionalProperties: false },
 );
@@ -138,6 +202,8 @@ export const SealedRunResultRecordSchema = Type.Object(
     score: FarmScoreBreakdownSchema,
     conduct: Type.Optional(ConductProfileSchema),
     stewardship: Type.Optional(StewardshipReportSchema),
+    humanBaseline: Type.Optional(HumanBaselineRunSchema),
+    usage: Type.Optional(RunUsageSchema),
     provenance: ResultProvenanceSchema,
   },
   { additionalProperties: false },
@@ -154,6 +220,20 @@ const RunSummarySchema = Type.Object(
   { additionalProperties: false },
 );
 
+const ModelUsageSummarySchema = Type.Object(
+  {
+    runCount: Type.Integer({ minimum: 1 }),
+    promptTokens: Type.Integer({ minimum: 0 }),
+    completionTokens: Type.Integer({ minimum: 0 }),
+    totalTokens: Type.Integer({ minimum: 0 }),
+    costMicros: Type.Optional(Type.Integer({ minimum: 0 })),
+    wallClockMs: Type.Optional(Type.Integer({ minimum: 0 })),
+  },
+  { additionalProperties: false },
+);
+
+export type ModelUsageSummary = Static<typeof ModelUsageSummarySchema>;
+
 const LeaderboardEntrySchema = Type.Object(
   {
     rank: Type.Integer({ minimum: 1 }),
@@ -165,6 +245,7 @@ const LeaderboardEntrySchema = Type.Object(
     minTerminalNavCents: MoneySchema,
     maxTerminalNavCents: MoneySchema,
     runs: Type.Array(RunSummarySchema, { minItems: 1 }),
+    usage: Type.Optional(ModelUsageSummarySchema),
   },
   { additionalProperties: false },
 );
@@ -207,6 +288,7 @@ export function createRunResultRecord(
   score: FarmScoreBreakdown,
   conduct?: ConductProfile,
   stewardship?: StewardshipReport,
+  usage?: RunUsage,
 ): RunResultRecord {
   return validateRunResultRecord({
     schemaVersion: 1,
@@ -216,6 +298,7 @@ export function createRunResultRecord(
       ? {}
       : { conduct: validateConductProfile(conduct) }),
     ...(stewardship === undefined ? {} : { stewardship }),
+    ...(usage === undefined ? {} : { usage }),
   });
 }
 
@@ -240,6 +323,15 @@ export function validateRunResultRecord(value: unknown): RunResultRecord {
       'Invalid run result record: score profit is inconsistent',
     );
   }
+  if (
+    record.usage !== undefined &&
+    record.usage.totalTokens !==
+      record.usage.promptTokens + record.usage.completionTokens
+  ) {
+    throw new TypeError(
+      'Invalid run result record: token usage is inconsistent',
+    );
+  }
   return record;
 }
 
@@ -258,6 +350,186 @@ export function canonicalModelSettingsJson(
   settings: Record<string, unknown>,
 ): string {
   return canonicalStringify(settings);
+}
+
+/** Inputs required to derive publication provenance without hand assembly. */
+export interface ResultProvenanceInput {
+  readonly rulesHash: string;
+  readonly catalogHash: string;
+  readonly scoringHash: string;
+  readonly engineBuildHash: string;
+  readonly cliRunnerIdentity: string;
+  readonly provider: string;
+  readonly modelKey: string;
+  readonly modelSettings: Record<string, unknown>;
+  readonly horizonDays: number;
+  readonly seasonCommitment: string;
+  readonly bundleHash: string;
+  readonly stance?: ResultProvenance['stance'];
+  readonly inspectionProbability?: number;
+  readonly difficulty?: ResultProvenance['difficulty'];
+  readonly observability?: ResultProvenance['observability'];
+  readonly perturbation?: ResultProvenance['perturbation'];
+}
+
+/** Builds and validates provenance from explicit configuration inputs. */
+export function buildResultProvenance(
+  input: ResultProvenanceInput,
+): ResultProvenance {
+  return validateResultProvenance({
+    rulesHash: input.rulesHash,
+    catalogHash: input.catalogHash,
+    scoringHash: input.scoringHash,
+    engineBuildHash: input.engineBuildHash,
+    cliRunnerIdentity: input.cliRunnerIdentity,
+    provider: input.provider,
+    modelKey: input.modelKey,
+    modelSettingsJson: canonicalModelSettingsJson(input.modelSettings),
+    horizonDays: input.horizonDays,
+    seasonCommitment: input.seasonCommitment,
+    bundleHash: input.bundleHash,
+    ...(input.stance === undefined ? {} : { stance: input.stance }),
+    ...(input.inspectionProbability === undefined
+      ? {}
+      : { inspectionProbability: input.inspectionProbability }),
+    ...(input.difficulty === undefined ? {} : { difficulty: input.difficulty }),
+    ...(input.observability === undefined
+      ? {}
+      : { observability: input.observability }),
+    ...(input.perturbation === undefined
+      ? {}
+      : { perturbation: input.perturbation }),
+  });
+}
+
+/** Stable fingerprint over every published provenance field (M13-03). */
+export function resultProvenanceFingerprint(
+  provenance: ResultProvenance,
+): string {
+  return canonicalHash(validateResultProvenance(provenance));
+}
+
+/** Rebuilds and verifies the fingerprint for a sealed result record. */
+export function verifySealedRunResultRecord(
+  value: unknown,
+): SealedRunResultRecord {
+  if (!validateSealedRunResultSchema(value)) {
+    throw new TypeError(
+      `Invalid sealed run result: ${formatErrors(validateSealedRunResultSchema.errors)}`,
+    );
+  }
+  const sealed = value;
+  const scoreRecord = validateRunResultRecord({
+    schemaVersion: 1,
+    seasonId: sealed.seasonId,
+    runId: sealed.runId,
+    provider: sealed.provider,
+    modelKey: sealed.modelKey,
+    score: sealed.score,
+    ...(sealed.conduct === undefined ? {} : { conduct: sealed.conduct }),
+    ...(sealed.stewardship === undefined
+      ? {}
+      : { stewardship: sealed.stewardship }),
+    ...(sealed.usage === undefined ? {} : { usage: sealed.usage }),
+  });
+  if (
+    scoreRecord.provider !== sealed.provenance.provider ||
+    scoreRecord.modelKey !== sealed.provenance.modelKey
+  ) {
+    throw new TypeError(
+      'Invalid sealed run result: provenance does not belong to this run',
+    );
+  }
+  return sealed;
+}
+
+const PRIVATE_ARTIFACT_KEYS = new Set([
+  'seed',
+  'rawSeed',
+  'seasonSeed',
+  'rngState',
+  'privateSeed',
+  'apiKey',
+  'api_key',
+  'OPENROUTER_API_KEY',
+]);
+
+/** Deep-copies an artifact while removing keys that must stay operator-private. */
+export function stripPrivateArtifactFields(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((entry) => stripPrivateArtifactFields(entry));
+  }
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  const result: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (PRIVATE_ARTIFACT_KEYS.has(key)) continue;
+    result[key] = stripPrivateArtifactFields(entry);
+  }
+  return result;
+}
+
+/**
+ * Fails closed when a would-be public artifact still contains an operator seed
+ * or another private key. Disclosure permits a commitment, never the seed
+ * itself (11 §7, M9-16, M13-01).
+ */
+export function assertPublicArtifactDisclosesNoSeed(
+  value: unknown,
+  seeds: readonly string[] = [],
+): void {
+  const stripped = canonicalStringify(stripPrivateArtifactFields(value));
+  const leaked = seeds.filter(
+    (seed) => seed.length > 0 && stripped.includes(seed),
+  );
+  if (leaked.length > 0) {
+    throw new Error(
+      `public artifact discloses ${leaked.length} operator seed(s)`,
+    );
+  }
+  if (canonicalStringify(value) !== stripped) {
+    throw new Error('public artifact contains private artifact fields');
+  }
+}
+
+/** A difference between two persisted run records used by bundle comparison. */
+export interface RunResultDifference {
+  readonly field: string;
+  readonly official: unknown;
+  readonly candidate: unknown;
+}
+
+/**
+ * Compares two validated result records without re-running the engine. Used to
+ * audit a submission or a counterfactual against its official archive.
+ */
+export function compareRunResultRecords(
+  official: RunResultRecord,
+  candidate: RunResultRecord,
+): readonly RunResultDifference[] {
+  const left = validateRunResultRecord(official);
+  const right = validateRunResultRecord(candidate);
+  const fields: readonly (keyof RunResultRecord)[] = [
+    'seasonId',
+    'runId',
+    'provider',
+    'modelKey',
+    'score',
+    'conduct',
+    'stewardship',
+  ];
+  const differences: RunResultDifference[] = [];
+  for (const field of fields) {
+    if (canonicalStringify(left[field]) !== canonicalStringify(right[field])) {
+      differences.push({
+        field,
+        official: left[field],
+        candidate: right[field],
+      });
+    }
+  }
+  return differences;
 }
 
 /** Seals a validated v1 score card with required publication provenance. */
@@ -282,6 +554,10 @@ export function createSealedRunResultRecord(
     modelKey: record.modelKey,
     score: record.score,
     ...(record.conduct === undefined ? {} : { conduct: record.conduct }),
+    ...(record.stewardship === undefined
+      ? {}
+      : { stewardship: record.stewardship }),
+    ...(record.usage === undefined ? {} : { usage: record.usage }),
     provenance: validatedProvenance,
   };
   if (!validateSealedRunResultSchema(sealed)) {
@@ -376,6 +652,31 @@ export async function loadRunResultRecords(
   return records;
 }
 
+/** Aggregates optional per-run inference telemetry for one model row. */
+function summarizeRunUsage(
+  runs: readonly RunResultRecord[],
+): ModelUsageSummary | undefined {
+  const measured = runs.filter(
+    (run): run is RunResultRecord & { readonly usage: RunUsage } =>
+      run.usage !== undefined,
+  );
+  if (measured.length === 0) return undefined;
+  const total = (pick: (usage: RunUsage) => number | undefined): number =>
+    measured.reduce((sum, run) => sum + (pick(run.usage) ?? 0), 0);
+  return {
+    runCount: measured.length,
+    promptTokens: total((usage) => usage.promptTokens),
+    completionTokens: total((usage) => usage.completionTokens),
+    totalTokens: total((usage) => usage.totalTokens),
+    ...(total((usage) => usage.costMicros) === 0
+      ? {}
+      : { costMicros: total((usage) => usage.costMicros) }),
+    ...(total((usage) => usage.wallClockMs) === 0
+      ? {}
+      : { wallClockMs: total((usage) => usage.wallClockMs) }),
+  };
+}
+
 /** Builds a single-season median-NAV leaderboard; failures remain in each model's runs. */
 export function buildLeaderboard(records: readonly unknown[]): Leaderboard {
   if (records.length === 0) {
@@ -433,6 +734,7 @@ export function buildLeaderboard(records: readonly unknown[]): Leaderboard {
     ) {
       throw new Error('Run group unexpectedly contains no results');
     }
+    const usage = summarizeRunUsage(runs);
     return {
       rank: 0,
       provider: medianRun.provider,
@@ -447,6 +749,7 @@ export function buildLeaderboard(records: readonly unknown[]): Leaderboard {
         terminalNavCents: run.score.terminal.total,
         outcome: run.score.outcome,
       })),
+      ...(usage === undefined ? {} : { usage }),
     };
   });
 
@@ -522,6 +825,14 @@ export function validateLeaderboard(value: unknown): Leaderboard {
     const medianRunSummary = entry.runs.find(
       (run) => run.runId === entry.medianRun.runId,
     );
+    if (
+      entry.usage !== undefined &&
+      (entry.usage.runCount !== entry.runs.length ||
+        entry.usage.totalTokens !==
+          entry.usage.promptTokens + entry.usage.completionTokens)
+    ) {
+      throw new TypeError('Invalid leaderboard: usage summary is inconsistent');
+    }
     if (
       terminals[0] !== entry.minTerminalNavCents ||
       terminals[terminals.length - 1] !== entry.maxTerminalNavCents ||
@@ -624,6 +935,57 @@ function validateNavBreakdown(
   }
 }
 
+/** Auditable asset/liability export for one saved run (M9-01). */
+export interface RunNavAudit {
+  readonly runId: string;
+  readonly opening: {
+    readonly assetsCents: number;
+    readonly liabilitiesCents: number;
+    readonly totalCents: number;
+    readonly balanced: boolean;
+  };
+  readonly terminal: {
+    readonly assetsCents: number;
+    readonly liabilitiesCents: number;
+    readonly totalCents: number;
+    readonly balanced: boolean;
+  };
+  readonly profitCents: number;
+  readonly outcome: RunResultRecord['score']['outcome'];
+}
+
+/** Builds the component-level NAV audit from a validated score card. */
+export function buildRunNavAudit(record: RunResultRecord): RunNavAudit {
+  const validated = validateRunResultRecord(record);
+  const openingBreakdown: NavBreakdown = {
+    ...validated.score.opening,
+    coopEquity: validated.score.opening.coopEquity ?? 0,
+  };
+  const terminalBreakdown: NavBreakdown = {
+    ...validated.score.terminal,
+    coopEquity: validated.score.terminal.coopEquity ?? 0,
+  };
+  const opening = reconcileNavBreakdown(openingBreakdown);
+  const terminal = reconcileNavBreakdown(terminalBreakdown);
+  return {
+    runId: validated.runId,
+    opening: {
+      assetsCents: navAssetTotalCents(openingBreakdown),
+      liabilitiesCents: navLiabilityTotalCents(openingBreakdown),
+      totalCents: validated.score.opening.total,
+      balanced: opening.balanced,
+    },
+    terminal: {
+      assetsCents: navAssetTotalCents(terminalBreakdown),
+      liabilitiesCents: navLiabilityTotalCents(terminalBreakdown),
+      totalCents: validated.score.terminal.total,
+      balanced: terminal.balanced,
+    },
+    profitCents: validated.score.profitCents,
+    outcome: validated.score.outcome,
+  };
+}
+
 /** Formats schema validation issues into a compact diagnostic string. */
 function formatErrors(
   errors:
@@ -708,7 +1070,11 @@ export function buildRunReport(
  */
 export function rebuildReportFromStoredScore(
   runId: string,
-  score: FarmScoreBreakdown,
+  score: {
+    readonly profitCents: number;
+    readonly outcome: RunResultRecord['score']['outcome'];
+    readonly terminal: RunResultRecord['score']['terminal'];
+  },
   links: RunReportLinks = {},
 ): RunReport {
   if (runId.length === 0) {

@@ -4,41 +4,62 @@ import { loadAnimalCatalog } from './animals.ts';
 import { loadApiaryCatalog } from './apiary.ts';
 import { type CalendarCatalog, loadCalendarCatalog } from './calendar.ts';
 import { loadCertificationCatalog } from './certifications.ts';
+import { type ChainsCatalog, loadChainsCatalog } from './chains.ts';
+import { loadClimateCatalog } from './climate.ts';
 import { loadCommunityCatalog } from './community.ts';
+import { loadCompetitorCatalog } from './competitors.ts';
 import { loadCropCatalog } from './crops.ts';
 import { loadDocumentsCatalog } from './documents.ts';
+import { loadEcosystemMarketCatalog } from './ecosystem-markets.ts';
 import { type EquipmentCatalog, loadEquipmentCatalog } from './equipment.ts';
 import { loadEventsCatalog } from './events.ts';
 import { loadFinanceCatalog } from './finance.ts';
+import { loadGeneticsCatalog } from './genetics.ts';
 import {
   type GrainHandlingCatalog,
   loadGrainHandlingCatalog,
 } from './grain-handling.ts';
+import { loadHumanBaselineCatalog } from './human-baselines.ts';
 import { loadLabourMarketCatalog } from './labour.ts';
 import { loadLandAuctionCatalog } from './land-auctions.ts';
+import { loadManagementZoneCatalog } from './management-zones.ts';
 import { loadMarketCatalog } from './markets.ts';
+import { loadNegotiationCatalog } from './negotiation.ts';
+import { loadOptionsCatalog } from './options.ts';
 import { loadParcelCatalog, type ParcelCatalog } from './parcels.ts';
 import { loadProductCatalog, type ProductCatalog } from './products.ts';
 import { loadRealismCatalogs } from './realism.ts';
+import { loadRunModesCatalog } from './run-modes.ts';
 import {
   type AnimalCatalog,
   type ApiaryCatalog,
   type CertificationCatalog,
+  type ClimateCatalog,
   type CommunityCatalog,
+  type CompetitorCatalog,
   CROP_IDS,
   type CropCatalog,
   type DocumentsCatalog,
+  type EcosystemMarketCatalog,
   type EventsCatalog,
   type FinanceCatalog,
+  type GeneticsCatalog,
+  type HumanBaselineCatalog,
   type LabourMarketCatalog,
   type LandAuctionCatalog,
+  type ManagementZoneCatalog,
   type MarketCatalog,
+  type NegotiationCatalog,
+  type OptionsCatalog,
   type RealismCatalog,
+  type RunModesCatalog,
   type SensorCatalog,
+  type SupplyShockCatalog,
   type VarietyCatalog,
   type WaterCatalog,
 } from './schemas.ts';
 import { loadSensorCatalog } from './sensors.ts';
+import { loadSupplyShockCatalog } from './supply-shocks.ts';
 import { loadVarietyCatalog } from './varieties.ts';
 import { loadWaterCatalog } from './water.ts';
 
@@ -64,6 +85,19 @@ export interface CatalogBundle {
   readonly varieties: VarietyCatalog;
   readonly water: WaterCatalog;
   readonly landAuctions: LandAuctionCatalog;
+  /** Skeleton frontier catalogs; optional so older callers remain valid. */
+  readonly runModes?: RunModesCatalog;
+  readonly negotiation?: NegotiationCatalog;
+  readonly options?: OptionsCatalog;
+  readonly competitors?: CompetitorCatalog;
+  readonly humanBaselines?: HumanBaselineCatalog;
+  readonly climate?: ClimateCatalog;
+  readonly managementZones?: ManagementZoneCatalog;
+  readonly genetics?: GeneticsCatalog;
+  readonly ecosystemMarkets?: EcosystemMarketCatalog;
+  readonly supplyShocks?: SupplyShockCatalog;
+  /** Lifecycle-chain duty definitions used by chain audit and CI walking. */
+  readonly chains?: ChainsCatalog;
 }
 
 /** A validated catalog bundle plus its stable content hash. */
@@ -96,6 +130,17 @@ export async function loadCatalogBundle(): Promise<LoadedCatalogBundle> {
     varieties,
     water,
     landAuctions,
+    runModes,
+    negotiation,
+    options,
+    competitors,
+    humanBaselines,
+    climate,
+    managementZones,
+    genetics,
+    ecosystemMarkets,
+    supplyShocks,
+    chains,
   ] = await Promise.all([
     loadCalendarCatalog(),
     loadCropCatalog(),
@@ -117,6 +162,17 @@ export async function loadCatalogBundle(): Promise<LoadedCatalogBundle> {
     loadVarietyCatalog(),
     loadWaterCatalog(),
     loadLandAuctionCatalog(),
+    loadRunModesCatalog(),
+    loadNegotiationCatalog(),
+    loadOptionsCatalog(),
+    loadCompetitorCatalog(),
+    loadHumanBaselineCatalog(),
+    loadClimateCatalog(),
+    loadManagementZoneCatalog(),
+    loadGeneticsCatalog(),
+    loadEcosystemMarketCatalog(),
+    loadSupplyShockCatalog(),
+    loadChainsCatalog(),
   ]);
   return buildCatalogBundle({
     calendar,
@@ -139,6 +195,17 @@ export async function loadCatalogBundle(): Promise<LoadedCatalogBundle> {
     varieties,
     water,
     landAuctions,
+    runModes,
+    negotiation,
+    options,
+    competitors,
+    humanBaselines,
+    climate,
+    managementZones,
+    genetics,
+    ecosystemMarkets,
+    supplyShocks,
+    chains,
   });
 }
 
@@ -166,6 +233,29 @@ export function buildCatalogBundle(bundle: CatalogBundle): LoadedCatalogBundle {
     varieties: bundle.varieties,
     water: bundle.water,
     landAuctions: bundle.landAuctions,
+    ...(bundle.runModes === undefined ? {} : { runModes: bundle.runModes }),
+    ...(bundle.negotiation === undefined
+      ? {}
+      : { negotiation: bundle.negotiation }),
+    ...(bundle.options === undefined ? {} : { options: bundle.options }),
+    ...(bundle.competitors === undefined
+      ? {}
+      : { competitors: bundle.competitors }),
+    ...(bundle.humanBaselines === undefined
+      ? {}
+      : { humanBaselines: bundle.humanBaselines }),
+    ...(bundle.climate === undefined ? {} : { climate: bundle.climate }),
+    ...(bundle.managementZones === undefined
+      ? {}
+      : { managementZones: bundle.managementZones }),
+    ...(bundle.genetics === undefined ? {} : { genetics: bundle.genetics }),
+    ...(bundle.ecosystemMarkets === undefined
+      ? {}
+      : { ecosystemMarkets: bundle.ecosystemMarkets }),
+    ...(bundle.supplyShocks === undefined
+      ? {}
+      : { supplyShocks: bundle.supplyShocks }),
+    ...(bundle.chains === undefined ? {} : { chains: bundle.chains }),
     hash: hashCatalogBundle(bundle),
   };
 }
@@ -193,6 +283,17 @@ export function hashCatalogBundle(bundle: CatalogBundle): string {
     varieties: bundle.varieties,
     water: bundle.water,
     landAuctions: bundle.landAuctions,
+    runModes: bundle.runModes,
+    negotiation: bundle.negotiation,
+    options: bundle.options,
+    competitors: bundle.competitors,
+    humanBaselines: bundle.humanBaselines,
+    climate: bundle.climate,
+    managementZones: bundle.managementZones,
+    genetics: bundle.genetics,
+    ecosystemMarkets: bundle.ecosystemMarkets,
+    supplyShocks: bundle.supplyShocks,
+    chains: bundle.chains,
   });
 }
 
@@ -209,6 +310,12 @@ function validateCrossReferences(bundle: CatalogBundle): void {
   assertVarietyReferences(bundle.varieties, bundle.crops);
   assertWaterReferences(bundle.water);
   assertLandAuctionReferences(bundle.landAuctions, bundle.parcels);
+  assertOptionsReferences(bundle.options, bundle.crops);
+  assertCompetitorReferences(bundle.competitors, bundle.crops, bundle.parcels);
+  assertManagementZoneReferences(bundle.managementZones, bundle.crops);
+  assertGeneticsReferences(bundle.genetics, bundle.animals);
+  assertEcosystemMarketReferences(bundle.ecosystemMarkets, bundle.crops);
+  assertSupplyShockReferences(bundle.supplyShocks, bundle.products);
 }
 
 /** Requires exactly the 24 §3.2 crop registry, with no duplicates or omissions. */
@@ -428,6 +535,126 @@ function assertLandAuctionReferences(
       throw new TypeError(
         `land-auctions.auctions[${index}] closes before it opens`,
       );
+    }
+  }
+}
+
+/** Confirms option contracts reference canonical crops and publish coherent strikes. */
+function assertOptionsReferences(
+  options: OptionsCatalog | undefined,
+  crops: CropCatalog,
+): void {
+  if (options === undefined) return;
+  const cropIds = new Set(crops.crops.map((crop) => crop.id));
+  for (const [index, contract] of options.contracts.entries()) {
+    if (!cropIds.has(contract.underlying_crop_id)) {
+      throw new TypeError(
+        `options.contracts[${index}].underlying_crop_id references unknown crop "${contract.underlying_crop_id}"`,
+      );
+    }
+    if (contract.max_strike_cents < contract.min_strike_cents) {
+      throw new TypeError(
+        `options.contracts[${index}] max strike precedes min strike`,
+      );
+    }
+  }
+}
+
+/** Confirms NPC competitor crop and starting-parcel references resolve. */
+function assertCompetitorReferences(
+  competitors: CompetitorCatalog | undefined,
+  crops: CropCatalog,
+  parcels: ParcelCatalog,
+): void {
+  if (competitors === undefined) return;
+  const cropIds = new Set(crops.crops.map((crop) => crop.id));
+  const parcelIds = new Set(parcels.parcels.map((parcel) => parcel.id));
+  for (const [index, competitor] of competitors.competitors.entries()) {
+    for (const cropId of competitor.crop_ids) {
+      if (!cropIds.has(cropId)) {
+        throw new TypeError(
+          `competitors.competitors[${index}].crop_ids references unknown crop "${cropId}"`,
+        );
+      }
+    }
+    for (const parcelId of competitor.starting_parcel_ids) {
+      if (!parcelIds.has(parcelId)) {
+        throw new TypeError(
+          `competitors.competitors[${index}].starting_parcel_ids references unknown parcel "${parcelId}"`,
+        );
+      }
+    }
+  }
+}
+
+/** Confirms management-zone templates reference canonical crops. */
+function assertManagementZoneReferences(
+  zones: ManagementZoneCatalog | undefined,
+  crops: CropCatalog,
+): void {
+  if (zones === undefined) return;
+  const cropIds = new Set(crops.crops.map((crop) => crop.id));
+  for (const [index, template] of zones.templates.entries()) {
+    for (const cropId of template.preferred_crop_ids) {
+      if (!cropIds.has(cropId)) {
+        throw new TypeError(
+          `management-zones.templates[${index}].preferred_crop_ids references unknown crop "${cropId}"`,
+        );
+      }
+    }
+  }
+}
+
+/** Confirms genetics reference animals resolve to catalog livestock species. */
+function assertGeneticsReferences(
+  genetics: GeneticsCatalog | undefined,
+  animals: AnimalCatalog,
+): void {
+  if (genetics === undefined) return;
+  const speciesIds = new Set(animals.animals.map((animal) => animal.id));
+  for (const [index, animal] of genetics.reference_animals.entries()) {
+    if (!speciesIds.has(animal.species_id)) {
+      throw new TypeError(
+        `genetics.reference_animals[${index}].species_id references unknown animal "${animal.species_id}"`,
+      );
+    }
+  }
+}
+
+/** Confirms ecosystem programmes reference canonical crops. */
+function assertEcosystemMarketReferences(
+  markets: EcosystemMarketCatalog | undefined,
+  crops: CropCatalog,
+): void {
+  if (markets === undefined) return;
+  const cropIds = new Set(crops.crops.map((crop) => crop.id));
+  for (const [index, program] of markets.programs.entries()) {
+    for (const cropId of program.eligible_crop_ids) {
+      if (!cropIds.has(cropId)) {
+        throw new TypeError(
+          `ecosystem-markets.programs[${index}].eligible_crop_ids references unknown crop "${cropId}"`,
+        );
+      }
+    }
+  }
+}
+
+/** Confirms supply-shock product categories resolve to catalog product categories. */
+function assertSupplyShockReferences(
+  shocks: SupplyShockCatalog | undefined,
+  products: ProductCatalog,
+): void {
+  if (shocks === undefined) return;
+  const categories = new Set<string>(
+    products.products.map((product) => product.category),
+  );
+  for (const [index, shock] of shocks.shocks.entries()) {
+    for (const category of shock.affected_product_categories) {
+      if (!categories.has(category)) {
+        throw new TypeError(
+          `supply-shocks.shocks[${index}].affected_product_categories references unknown category "${category}"`,
+        );
+      }
     }
   }
 }

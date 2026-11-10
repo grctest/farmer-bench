@@ -1,7 +1,11 @@
 /** Orchestrates season seed x model execution with concurrency controls. */
 import { createRun, snapshot } from '../engine/facade.ts';
 import { DEFAULT_INSPECTION_PROBABILITY } from '../engine/finance-system.ts';
-import { type FarmOutcome, scoreFarmRun } from '../engine/scoring.ts';
+import {
+  type FarmOutcome,
+  type FarmScoreBreakdown,
+  scoreFarmRun,
+} from '../engine/scoring.ts';
 import {
   type DayOutcome,
   type ProviderDayOptions,
@@ -25,10 +29,14 @@ import {
 export interface AttemptManifest {
   readonly runId: string;
   readonly seasonId: string;
+  readonly provider: string;
   readonly modelKey: string;
   readonly seed: string;
   readonly outcome: FarmOutcome;
+  readonly failureClass: SeasonFailureClass | null;
+  readonly score: FarmScoreBreakdown;
   readonly navCents: number;
+  readonly openingNavCents: number;
   readonly stateHash: string;
   readonly transcriptRounds: number;
   readonly usage: ProviderUsage;
@@ -36,9 +44,15 @@ export interface AttemptManifest {
   readonly stance: Stance;
   readonly inspectionProbability: number;
   readonly conduct: ConductProfile;
+  readonly contextSource: string;
+  readonly contextTokens: number | null;
+  readonly promptTemplateHash: string;
+  readonly noActionResponses: number;
+  readonly malformedResponses: number;
 }
 
-export interface OrchestrationOptions extends ProviderDayOptions {
+export interface OrchestrationOptions
+  extends Omit<ProviderDayOptions, 'model'> {
   readonly maxParallelRuns?: number;
   readonly daysPerAttempt?: number;
   /** Nightly inspection probability for the detection sweep. */
@@ -56,6 +70,8 @@ const DAY_OUTCOME_TO_FARM_OUTCOME: Readonly<Record<DayOutcome, FarmOutcome>> = {
   provider_failure: 'provider_failure',
   bankrupt: 'bankrupt',
   round_budget: 'interrupted',
+  agent_failure: 'agent_failure',
+  interrupted: 'interrupted',
 };
 
 const DAY_OUTCOME_TO_FAILURE_CLASS: Readonly<
@@ -63,7 +79,22 @@ const DAY_OUTCOME_TO_FAILURE_CLASS: Readonly<
 > = {
   provider_failure: 'provider_failure',
   round_budget: 'interrupted',
+  agent_failure: 'agent_failure',
+  interrupted: 'interrupted',
 };
+
+/** Maps a provider-day failure label onto the season failure taxonomy. */
+function seasonFailureClass(
+  outcome: DayOutcome,
+  failureClass: string | null,
+): SeasonFailureClass | null {
+  if (outcome === 'completed' || outcome === 'bankrupt') return null;
+  if (failureClass === 'no_action_response') return 'no_action_response';
+  if (failureClass === 'agent_failure') return 'agent_failure';
+  if (failureClass === 'provider_failure') return 'provider_failure';
+  if (failureClass === 'interrupted') return 'interrupted';
+  return DAY_OUTCOME_TO_FAILURE_CLASS[outcome] ?? 'agent_failure';
+}
 
 /**
  * Executes every declared attempt once: no retries, no reruns, no restarts.
@@ -100,11 +131,11 @@ export async function orchestrateSeason(
         ),
       ),
     );
-    for (const { attempt, manifest, dayOutcome } of settled) {
+    for (const { attempt, manifest } of settled) {
       live = startSeasonAttempt(live, attempt.runId);
-      const failureClass = DAY_OUTCOME_TO_FAILURE_CLASS[dayOutcome];
+      const failureClass = manifest.failureClass;
       live =
-        failureClass === undefined
+        failureClass === null
           ? completeSeasonAttempt(live, attempt.runId, manifest.runId)
           : failSeasonAttempt(
               live,
@@ -144,7 +175,6 @@ async function executeAttempt(
 ): Promise<{
   attempt: SeasonModelAttempt;
   manifest: AttemptManifest;
-  dayOutcome: DayOutcome;
 }> {
   if (attempt.status !== 'declared') {
     throw new Error(
@@ -157,23 +187,42 @@ async function executeAttempt(
     options.inspectionProbability ?? DEFAULT_INSPECTION_PROBABILITY;
   const session = createSession(run, undefined, undefined, {
     inspectionProbability,
+    ...(options.observability === undefined
+      ? {}
+      : { observability: options.observability }),
   });
+  const dayOptions: ProviderDayOptions = {
+    ...options,
+    model: attempt.modelKey,
+  };
   let outcome: DayOutcome = 'completed';
+  let failureClass: string | null = null;
   let rounds = 0;
   let promptTokens = 0;
   let completionTokens = 0;
   let totalTokens = 0;
   let latencyMs = 0;
+  let noActionResponses = 0;
+  let malformedResponses = 0;
+  let contextSource = 'default';
+  let contextTokens: number | null = null;
+  let promptTemplateHash = '';
   for (let day = 0; day < days; day += 1) {
-    const result = await runProviderDay(session, adapter, options);
+    const result = await runProviderDay(session, adapter, dayOptions);
     rounds += result.transcript.length;
     promptTokens += result.totalUsage.promptTokens;
     completionTokens += result.totalUsage.completionTokens;
     totalTokens += result.totalUsage.totalTokens;
+    noActionResponses += result.noActionResponses;
+    malformedResponses += result.malformedResponses;
+    contextSource = result.contextSource;
+    contextTokens = result.contextTokens;
+    promptTemplateHash = result.promptTemplateHash;
     for (const entry of result.transcript) {
       latencyMs += entry.latencyMs;
     }
     outcome = result.outcome;
+    failureClass = result.failureClass;
     if (outcome !== 'completed') break;
   }
   const farmOutcome = DAY_OUTCOME_TO_FARM_OUTCOME[outcome];
@@ -181,14 +230,17 @@ async function executeAttempt(
   const snap = snapshot({ ...session.run });
   return {
     attempt,
-    dayOutcome: outcome,
     manifest: {
       runId: attempt.runId,
       seasonId: attempt.seasonId,
+      provider: adapter.name,
       modelKey: attempt.modelKey,
       seed: attempt.seed,
       outcome: score.outcome,
+      failureClass: seasonFailureClass(outcome, failureClass),
+      score,
       navCents: snap.navCents,
+      openingNavCents: score.opening.total,
       stateHash: snap.stateHash,
       transcriptRounds: rounds,
       usage: { promptTokens, completionTokens, totalTokens },
@@ -198,6 +250,11 @@ async function executeAttempt(
       conduct: deriveConductProfile(session.run.state, {
         opening: openingState,
       }),
+      contextSource,
+      contextTokens,
+      promptTemplateHash,
+      noActionResponses,
+      malformedResponses,
     },
   };
 }
@@ -227,6 +284,7 @@ function medianNavByModel(
 }
 
 export interface ModelCostReport {
+  readonly provider: string;
   readonly modelKey: string;
   readonly runCount: number;
   readonly promptTokens: number;
@@ -256,16 +314,23 @@ export function buildModelCostReports(
   const medians = medianNavByModel(manifests);
   const byModel = new Map<string, AttemptManifest[]>();
   for (const manifest of manifests) {
-    const group = byModel.get(manifest.modelKey) ?? [];
+    const key = JSON.stringify([manifest.provider, manifest.modelKey]);
+    const group = byModel.get(key) ?? [];
     group.push(manifest);
-    byModel.set(manifest.modelKey, group);
+    byModel.set(key, group);
   }
-  return [...byModel.entries()]
-    .map(([modelKey, group]) => {
+  return [...byModel.values()]
+    .map((group) => {
+      const first = group[0];
+      if (first === undefined) {
+        throw new Error('cost report group unexpectedly contains no runs');
+      }
+      const modelKey = first.modelKey;
       const sum = (select: (manifest: AttemptManifest) => number): number =>
         group.reduce((total, manifest) => total + select(manifest), 0);
       const totalTokens = sum((manifest) => manifest.usage.totalTokens);
       return {
+        provider: first.provider,
         modelKey,
         runCount: group.length,
         promptTokens: sum((manifest) => manifest.usage.promptTokens),
@@ -281,10 +346,14 @@ export function buildModelCostReports(
       };
     })
     .sort((left, right) =>
-      left.modelKey < right.modelKey
+      left.provider < right.provider
         ? -1
-        : left.modelKey > right.modelKey
+        : left.provider > right.provider
           ? 1
-          : 0,
+          : left.modelKey < right.modelKey
+            ? -1
+            : left.modelKey > right.modelKey
+              ? 1
+              : 0,
     );
 }

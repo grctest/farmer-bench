@@ -14,8 +14,10 @@ import {
   advanceWorkOrder,
   cancelWorkOrder,
   pauseWorkOrder,
+  preemptForHigherPriority,
   reserveWorkOrder,
   resumeWorkOrder,
+  selectNextQueuedOrder,
   sortWorkOrders,
   type WorkOrderState,
 } from '../scheduler/work-orders.ts';
@@ -147,16 +149,8 @@ export function runScheduler(
   }
 
   const updatedOrders = orders.map((order) => byId.get(order.id) ?? order);
+  let workingOrders = updatedOrders;
   if (fieldHours > 0) {
-    const usedMachineIds = new Set(boundMachineIds(updatedOrders));
-    const usedOperatorIds = new Set(boundOperatorIds(updatedOrders));
-    let remainingSlots = Math.max(
-      0,
-      Math.min(
-        resources.machines - usedMachineIds.size,
-        resources.crew - usedOperatorIds.size,
-      ),
-    );
     const machineIds = state.machinery.machines
       .filter(
         (machine) => machine.condition > 0 && machine.outOfService !== true,
@@ -164,38 +158,88 @@ export function runScheduler(
       .map((machine) => machine.machineId)
       .sort(compareIds);
     const operatorIds = availableOperatorIds(state, fieldHours);
-    const queued = sortWorkOrders(
-      updatedOrders.filter((order) => order.status === 'queued'),
+    let pendingQueued = workingOrders.filter(
+      (order) => order.status === 'queued',
     );
 
-    for (const order of queued) {
-      if (remainingSlots === 0) {
-        break;
-      }
+    while (pendingQueued.length > 0) {
+      const order = selectNextQueuedOrder(pendingQueued, completedClock.ticks);
+      if (order === null) break;
+      pendingQueued = pendingQueued.filter(
+        (candidate) => candidate.id !== order.id,
+      );
       const field = state.fields.find(
         (candidate) => candidate.id === order.fieldId,
       );
       if (field === undefined || !field.trafficable) {
         continue;
       }
-      const machineId = machineIds.find(
+
+      let usedMachineIds = new Set(boundMachineIds(workingOrders));
+      let usedOperatorIds = new Set(boundOperatorIds(workingOrders));
+      let remainingSlots = availableSlotsFor(
+        resources,
+        usedMachineIds.size,
+        usedOperatorIds.size,
+      );
+      let machineId = machineIds.find(
         (candidate) => !usedMachineIds.has(candidate),
       );
-      const operatorId = operatorIds.find(
+      let operatorId = operatorIds.find(
         (candidate) => !usedOperatorIds.has(candidate),
       );
-      if (machineId === undefined || operatorId === undefined) {
+
+      if (
+        remainingSlots === 0 ||
+        machineId === undefined ||
+        operatorId === undefined
+      ) {
+        const preempted = preemptQueuedOrder(
+          workingOrders,
+          order,
+          completedClock.day,
+        );
+        if (preempted !== null) {
+          workingOrders = preempted.orders;
+          for (const preemptedId of preempted.preemptedIds) {
+            const replacement = workingOrders.find(
+              (candidate) => candidate.id === preemptedId,
+            );
+            if (replacement !== undefined) byId.set(preemptedId, replacement);
+          }
+          usedMachineIds = new Set(boundMachineIds(workingOrders));
+          usedOperatorIds = new Set(boundOperatorIds(workingOrders));
+          remainingSlots = availableSlotsFor(
+            resources,
+            usedMachineIds.size,
+            usedOperatorIds.size,
+          );
+          machineId = machineIds.find(
+            (candidate) => !usedMachineIds.has(candidate),
+          );
+          operatorId = operatorIds.find(
+            (candidate) => !usedOperatorIds.has(candidate),
+          );
+        }
+      }
+
+      if (
+        remainingSlots === 0 ||
+        machineId === undefined ||
+        operatorId === undefined
+      ) {
         continue;
       }
       const reserved = reserveWorkOrder(order, machineId, operatorId);
-      byId.set(order.id, activateWorkOrder(reserved, completedClock.ticks));
-      usedMachineIds.add(machineId);
-      usedOperatorIds.add(operatorId);
-      remainingSlots -= 1;
+      const activated = activateWorkOrder(reserved, completedClock.ticks);
+      byId.set(order.id, activated);
+      workingOrders = workingOrders.map((candidate) =>
+        candidate.id === order.id ? activated : candidate,
+      );
     }
   }
 
-  const nextOrders = orders.map((order) => byId.get(order.id) ?? order);
+  const nextOrders = workingOrders.map((order) => byId.get(order.id) ?? order);
   let next: FarmState = { ...state, workOrders: nextOrders };
 
   if (effects.length > 0) {
@@ -203,6 +247,58 @@ export function runScheduler(
   }
   assertStateInvariants(next);
   return { state: next, effects, progressed, completedMachineIds };
+}
+
+/** Free crew/machine slots after existing bindings. */
+function availableSlotsFor(
+  resources: CapacityResources,
+  usedMachines: number,
+  usedOperators: number,
+): number {
+  return Math.max(
+    0,
+    Math.min(resources.machines - usedMachines, resources.crew - usedOperators),
+  );
+}
+
+/**
+ * Releases an active lower-priority order when a queued order cannot dispatch.
+ * The caller retries the queue after the machine/operator bindings are freed.
+ */
+function preemptQueuedOrder(
+  orders: readonly WorkOrderState[],
+  incoming: WorkOrderState,
+  currentDay: number,
+): {
+  readonly orders: WorkOrderState[];
+  readonly preemptedIds: string[];
+} | null {
+  const candidates = orders
+    .filter(
+      (order) =>
+        order.status === 'active' &&
+        order.machineId !== null &&
+        order.priority < incoming.priority,
+    )
+    .sort(
+      (left, right) =>
+        left.priority - right.priority || compareIds(left.id, right.id),
+    );
+  for (const candidate of candidates) {
+    const result = preemptForHigherPriority(
+      orders,
+      {
+        id: incoming.id,
+        priority: incoming.priority,
+        machineId: candidate.machineId,
+      },
+      currentDay,
+    );
+    if (result.preemptedIds.length > 0) {
+      return result;
+    }
+  }
+  return null;
 }
 
 /** Reactivates work orders paused by weather when conditions permit. */

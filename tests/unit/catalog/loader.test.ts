@@ -43,28 +43,11 @@ describe('catalog bundle loader', () => {
   });
 
   test('hashes independently of object key insertion order', () => {
-    const reordered = {
-      products: loaded.products,
-      parcels: loaded.parcels,
-      crops: loaded.crops,
-      equipment: loaded.equipment,
-      animals: loaded.animals,
-      markets: loaded.markets,
-      certifications: loaded.certifications,
-      community: loaded.community,
-      labour: loaded.labour,
-      apiary: loaded.apiary,
-      finance: loaded.finance,
-      events: loaded.events,
-      documents: loaded.documents,
-      realism: loaded.realism,
-      grainHandling: loaded.grainHandling,
-      calendar: loaded.calendar,
-      sensors: loaded.sensors,
-      varieties: loaded.varieties,
-      water: loaded.water,
-      landAuctions: loaded.landAuctions,
-    };
+    const reordered = Object.fromEntries(
+      Object.entries(loaded)
+        .filter(([key]) => key !== 'hash')
+        .reverse(),
+    ) as CatalogBundle;
     expect(hashCatalogBundle(reordered)).toBe(loaded.hash);
   });
 

@@ -242,7 +242,11 @@ export function refinedRotationQualityFactor(
   if (last === 'soybean' || last === 'alfalfa' || last === 'cover_mix') {
     factor *= 1.02;
   }
-  return clamp(factor, 0.75, 1.05);
+  // Soilborne pathogen inoculum and weed seedbank pressure compound the
+  // simple consecutive-crop penalty, especially beyond published intervals.
+  factor *= 1 - 0.08 * rotationPathogenPressure(history, cropId);
+  factor *= 1 - 0.04 * rotationWeedPressure(history, cropId);
+  return clamp(factor, 0.72, 1.05);
 }
 
 export interface HarvestQualityOverlay {
@@ -384,4 +388,240 @@ export function soilWaterFraction(field: FieldState): number {
     0,
     1,
   );
+}
+
+/** Minimum years between host crops for soilborne pathogens and cysts. */
+export const ROTATION_INTERVAL_YEARS: Readonly<Record<string, number>> = {
+  potato: 3,
+  sugar_beet: 3,
+  canola: 2,
+  dry_bean: 3,
+  sunflower: 2,
+  alfalfa: 3,
+  corn: 1,
+  corn_early: 1,
+  soybean: 1,
+  winter_wheat: 1,
+  barley: 1,
+  oats: 1,
+  sorghum: 1,
+  pumpkin: 2,
+  cover_mix: 0,
+};
+
+/** Years since the crop last appeared in the bounded field history. */
+export function yearsSinceCrop(
+  history: readonly FieldHistoryEntry[] | undefined,
+  cropId: string,
+  currentYearIndex: number,
+): number | null {
+  const records = history ?? [];
+  let lastYear: number | null = null;
+  for (const record of records) {
+    if (
+      record.cropId === cropId &&
+      (lastYear === null || record.yearIndex > lastYear)
+    ) {
+      lastYear = record.yearIndex;
+    }
+  }
+  if (lastYear === null) return null;
+  return Math.max(0, currentYearIndex - lastYear);
+}
+
+/**
+ * Soilborne pathogen/cyst inoculum from a tight rotation. Each recent host
+ * crop adds pressure; the published interval decays it.
+ */
+export function rotationPathogenPressure(
+  history: readonly FieldHistoryEntry[] | undefined,
+  cropId: string,
+): number {
+  const records = history ?? [];
+  if (records.length === 0) return 0;
+  const interval = Math.max(1, ROTATION_INTERVAL_YEARS[cropId] ?? 1);
+  const recent = records.slice(-interval * 2);
+  const sameCrop = recent.filter((record) => record.cropId === cropId).length;
+  if (sameCrop === 0) return 0;
+  const consecutive = (() => {
+    let count = 0;
+    for (let index = recent.length - 1; index >= 0; index -= 1) {
+      if (recent[index]?.cropId !== cropId) break;
+      count += 1;
+    }
+    return count;
+  })();
+  return Math.max(
+    0,
+    Math.min(1, sameCrop / (interval + 1) + consecutive * 0.12),
+  );
+}
+
+/** Weed seedbank pressure from recent escapes and weed-prone rotations. */
+export function rotationWeedPressure(
+  history: readonly FieldHistoryEntry[] | undefined,
+  cropId: string,
+): number {
+  const records = history ?? [];
+  if (records.length === 0) return 0;
+  const last = records.at(-1)?.cropId;
+  const legumeBefore =
+    last === 'soybean' || last === 'alfalfa' || last === 'cover_mix';
+  const sameCropStreak = records
+    .slice(-3)
+    .filter((record) => record.cropId === cropId).length;
+  const rowCropPenalty =
+    cropId === 'corn' || cropId === 'corn_early' ? 0.08 : 0;
+  return Math.max(
+    0,
+    Math.min(
+      1,
+      sameCropStreak * 0.1 + rowCropPenalty + (legumeBefore ? -0.05 : 0),
+    ),
+  );
+}
+
+/** Inoculum pressure 0..1 from violating a crop's rotation interval. */
+export function diseaseIntervalInoculum(input: {
+  readonly history: readonly FieldHistoryEntry[] | undefined;
+  readonly cropId: string;
+  readonly currentYearIndex: number;
+  readonly intervalYears?: number;
+}): number {
+  const interval = Math.max(
+    1,
+    input.intervalYears ?? ROTATION_INTERVAL_YEARS[input.cropId] ?? 1,
+  );
+  const since = yearsSinceCrop(
+    input.history,
+    input.cropId,
+    input.currentYearIndex,
+  );
+  if (since === null) return 0;
+  return Math.max(0, Math.min(1, 1 - since / interval));
+}
+
+/** Central-80 band around a specialty crop yield, cost or price estimate. */
+export function specialtyCropBand(
+  central: number,
+  relativeSpreadPct: number,
+): { readonly p10: number; readonly p50: number; readonly p90: number } {
+  if (!Number.isFinite(central) || central < 0) {
+    throw new RangeError('central value must be finite and non-negative');
+  }
+  if (!Number.isFinite(relativeSpreadPct) || relativeSpreadPct < 0) {
+    throw new RangeError('spread must be finite and non-negative');
+  }
+  const spread = Math.min(1, relativeSpreadPct);
+  return {
+    p10: Math.round(central * (1 - spread) * 1000) / 1000,
+    p50: Math.round(central * 1000) / 1000,
+    p90: Math.round(central * (1 + spread) * 1000) / 1000,
+  };
+}
+
+/** Provisional yield and cost dispersion by specialty crop. */
+const SPECIALTY_BAND_SPREAD: Readonly<
+  Record<string, { yieldSpread: number; costSpread: number }>
+> = {
+  potato: { yieldSpread: 0.18, costSpread: 0.12 },
+  sugar_beet: { yieldSpread: 0.15, costSpread: 0.1 },
+  alfalfa: { yieldSpread: 0.14, costSpread: 0.1 },
+  dry_bean: { yieldSpread: 0.2, costSpread: 0.14 },
+  sunflower: { yieldSpread: 0.17, costSpread: 0.12 },
+  pumpkin: { yieldSpread: 0.25, costSpread: 0.18 },
+  canola: { yieldSpread: 0.16, costSpread: 0.11 },
+  barley: { yieldSpread: 0.15, costSpread: 0.1 },
+  corn: { yieldSpread: 0.12, costSpread: 0.08 },
+  corn_early: { yieldSpread: 0.12, costSpread: 0.08 },
+  soybean: { yieldSpread: 0.13, costSpread: 0.09 },
+  winter_wheat: { yieldSpread: 0.14, costSpread: 0.09 },
+  oats: { yieldSpread: 0.16, costSpread: 0.1 },
+  sorghum: { yieldSpread: 0.18, costSpread: 0.12 },
+};
+
+/** Cost/yield/margin bands for a crop at a published price and cost. */
+export function specialtyCropEconomicsBand(input: {
+  readonly cropId: string;
+  readonly centralYieldPerAcre: number;
+  readonly priceCentsPerUnit: number;
+  readonly costCentsPerAcre: number;
+}): {
+  readonly yieldPerAcre: { p10: number; p50: number; p90: number };
+  readonly costCentsPerAcre: { p10: number; p50: number; p90: number };
+  readonly marginCentsPerAcre: { p10: number; p50: number; p90: number };
+} {
+  const spread = SPECIALTY_BAND_SPREAD[input.cropId] ?? {
+    yieldSpread: 0.15,
+    costSpread: 0.1,
+  };
+  if (
+    !Number.isFinite(input.centralYieldPerAcre) ||
+    input.centralYieldPerAcre < 0 ||
+    !Number.isFinite(input.priceCentsPerUnit) ||
+    input.priceCentsPerUnit < 0 ||
+    !Number.isFinite(input.costCentsPerAcre) ||
+    input.costCentsPerAcre < 0
+  ) {
+    throw new RangeError(
+      'specialty band inputs must be finite and non-negative',
+    );
+  }
+  const yieldBand = specialtyCropBand(
+    input.centralYieldPerAcre,
+    spread.yieldSpread,
+  );
+  const costBand = specialtyCropBand(input.costCentsPerAcre, spread.costSpread);
+  const margin = (yieldValue: number, cost: number) =>
+    Math.round((yieldValue * input.priceCentsPerUnit - cost) * 100) / 100;
+  return {
+    yieldPerAcre: yieldBand,
+    costCentsPerAcre: costBand,
+    marginCentsPerAcre: {
+      p10: margin(yieldBand.p10, costBand.p90),
+      p50: margin(yieldBand.p50, costBand.p50),
+      p90: margin(yieldBand.p90, costBand.p10),
+    },
+  };
+}
+
+/** Malting-barley acceptance from protein, moisture and germination. */
+export function maltingBarleyQuality(input: {
+  readonly proteinPct: number;
+  readonly moisturePct: number;
+  readonly germinationPct: number;
+  readonly cumulativeQuality?: number;
+}): {
+  readonly accepted: boolean;
+  readonly grade: string;
+  readonly valueFactor: number;
+  readonly reason?: string;
+} {
+  for (const [label, value] of [
+    ['protein', input.proteinPct],
+    ['moisture', input.moisturePct],
+    ['germination', input.germinationPct],
+  ] as const) {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new RangeError(`${label} must be finite and non-negative`);
+    }
+  }
+  const quality = clamp(input.cumulativeQuality ?? 1, 0, 1);
+  let reason: string | undefined;
+  if (input.proteinPct < 9 || input.proteinPct > 12.5) {
+    reason = 'protein outside malting band (9-12.5%)';
+  } else if (input.moisturePct > 13.5) {
+    reason = 'moisture above malting storage limit';
+  } else if (input.germinationPct < 95) {
+    reason = 'germination energy below malting standard';
+  }
+  const accepted = reason === undefined && quality >= 0.75;
+  return {
+    accepted,
+    grade: accepted ? 'malting' : 'feed',
+    valueFactor: accepted
+      ? clamp(1 + (11 - Math.abs(input.proteinPct - 11)) * 0.01, 0.95, 1.08)
+      : clamp(0.65 + quality * 0.15, 0.65, 0.8),
+    ...(reason === undefined ? {} : { reason }),
+  };
 }

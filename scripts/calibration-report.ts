@@ -1,6 +1,17 @@
 /** Reports catalog provenance coverage and optionally fails on unverified values. */
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import {
+  assertProvisionalCoverage,
+  PROVISIONAL_REGISTER,
+  untaggedProvisional,
+} from '../src/farmbench/catalog/provisional.ts';
+import {
+  aggregateCoverage,
+  REQUIRED_SOURCE_CONSTANT_IDS,
+  SOURCE_REGISTER,
+  summarizeProvenance,
+} from '../src/farmbench/catalog/source-register.ts';
 import {
   buildCalibrationReport,
   type CalibrationBand,
@@ -8,8 +19,41 @@ import {
   type CalibrationConfidence,
   calibrationReleaseGate,
 } from '../src/farmbench/engine/calibration-registry.ts';
+import { pastureGrowthKgHa } from '../src/farmbench/engine/housing-grazing.ts';
+import { cornMRTNNitrogenBand } from '../src/farmbench/engine/nutrient-recommendations.ts';
+import { FALL_ANHYDROUS_MAX_SOIL_TEMP_C } from '../src/farmbench/engine/nutrient-timing.ts';
+import {
+  createSoil,
+  dailyDenitrificationLossKgHa,
+  dailyNitrogenMineralizationKgHa,
+} from '../src/farmbench/engine/soil.ts';
+import { DEFAULT_TILE_SYSTEM } from '../src/farmbench/engine/tile-drainage.ts';
+import {
+  floweringHeatFactor,
+  greenSnapFactor,
+  PLANTING_SLOPES,
+  shatterLossFactor,
+} from '../src/farmbench/engine/timing-curves.ts';
+import {
+  dailyWeather,
+  forecastWeatherWithConfidence,
+  weatherYear,
+} from '../src/farmbench/engine/weather.ts';
+import { waterloggingStressFactor } from '../src/farmbench/engine/yield.ts';
+import {
+  assertCalibrationBands,
+  CALIBRATION_BANDS,
+  CALIBRATION_DEVIATION_REVIEWS,
+  type CalibrationObservation,
+  calibrationAcceptanceGate,
+  calibrationEvidence,
+  catalogCropRevenueCents,
+  evaluateCalibrationBands,
+  summarizeCalibrationBands,
+} from '../src/farmbench/validity/calibration.ts';
 
 const ROOT = 'src/farmbench/catalog/data';
+const OBSERVATION_CACHE = new Map<string, CalibrationObservation[]>();
 
 function walk(dir: string): string[] {
   const entries = readdirSync(dir, { withFileTypes: true });
@@ -144,38 +188,768 @@ export function collectCalibrationClaims(
   return claims;
 }
 
+/** Converts each source-register row into a release-gate claim. */
+export function collectSourceRegisterClaims(
+  records = SOURCE_REGISTER,
+): CalibrationClaim[] {
+  return records.map((record) => ({
+    id: `source-register:${record.constantId}`,
+    source: record.source,
+    confidence: record.confidence,
+    ...(record.unit === undefined ? {} : { unit: record.unit }),
+    ...(record.edition === undefined ? {} : { edition: record.edition }),
+    ...(record.url === null ? {} : { url: record.url }),
+    ...(record.applicableRange === undefined
+      ? {}
+      : { applicableRange: record.applicableRange }),
+    ...(record.testId === undefined ? {} : { testId: record.testId }),
+  }));
+}
+
+function mean(values: readonly number[]): number {
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+function firstThreshold(
+  predicate: (value: number) => boolean,
+  low: number,
+  high: number,
+): number {
+  let lower = low;
+  let upper = high;
+  for (let step = 0; step < 60; step += 1) {
+    const middle = (lower + upper) / 2;
+    if (predicate(middle)) upper = middle;
+    else lower = middle;
+  }
+  return upper;
+}
+
+function readJson(path: string): Record<string, unknown> {
+  return JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+}
+
+/**
+ * Measures current engine and catalog values for every acceptance band.
+ * The observations are model outputs, not external verification; the source
+ * register keeps the provenance confidence explicit.
+ */
+export function buildDefaultCalibrationObservations(
+  root: string = ROOT,
+): CalibrationObservation[] {
+  const cached = OBSERVATION_CACHE.get(root);
+  if (cached !== undefined) return cached;
+  const weatherSeeds = Array.from(
+    { length: 30 },
+    (_, index) => `calibration-weather-${index}`,
+  );
+  const annualPrecipitation: number[] = [];
+  const julyMaximumTemperature: number[] = [];
+  for (const seed of weatherSeeds) {
+    const year = weatherYear(seed);
+    annualPrecipitation.push(year.reduce((sum, day) => sum + day.precipMm, 0));
+    julyMaximumTemperature.push(year[153]?.tMaxC ?? 0);
+  }
+
+  const forecastSeeds = Array.from(
+    { length: 250 },
+    (_, index) => `calibration-forecast-${index}`,
+  );
+  let covered = 0;
+  for (const seed of forecastSeeds) {
+    const forecast = forecastWeatherWithConfidence(seed, 120, 3, 117);
+    const truth = dailyWeather(seed, 120);
+    const interval = forecast.confidence.tMinC;
+    if (truth.tMinC >= interval.p10 && truth.tMinC <= interval.p90) {
+      covered += 1;
+    }
+  }
+
+  const soil = createSoil('silt_loam');
+  const mineralized = dailyNitrogenMineralizationKgHa({
+    activeOrganicNitrogenKgHa: 1000,
+    soilTemperatureC: 20,
+    waterContent: soil.fieldCapacityMm / 1000,
+    wiltingPoint: soil.wiltingPointMm / 1000,
+    fieldCapacity: soil.fieldCapacityMm / 1000,
+    saturation: soil.saturation,
+  });
+  const denitrificationThreshold = firstThreshold(
+    (waterFilledPoreSpace) =>
+      dailyDenitrificationLossKgHa({
+        nitrateNitrogenKgHa: 100,
+        soilTemperatureC: 20,
+        waterFilledPoreSpace,
+      }) > 0,
+    0.5,
+    0.9,
+  );
+
+  const cropDir = join(root, 'crops');
+  const crops = readdirSync(cropDir)
+    .filter((file) => file.endsWith('.json'))
+    .map((file) => readJson(join(cropDir, file)));
+  const corn = crops.find((crop) => crop.id === 'corn');
+  const soybean = crops.find((crop) => crop.id === 'soybean');
+  const cornGdd = corn?.gdd as Record<string, unknown> | undefined;
+  const soybeanGdd = soybean?.gdd as Record<string, unknown> | undefined;
+
+  const grain = readJson(join(root, 'grain-handling.json'));
+  const profiles = Array.isArray(grain.profiles)
+    ? (grain.profiles as Record<string, unknown>[])
+    : [];
+  const cornHandling = profiles.find((profile) => profile.crop_id === 'corn');
+  const soybeanHandling = profiles.find(
+    (profile) => profile.crop_id === 'soybean',
+  );
+
+  const cornAfterSoybean = cornMRTNNitrogenBand('soybean');
+  const cornAfterCorn = cornMRTNNitrogenBand('corn');
+
+  const revenues = crops
+    .map((crop) =>
+      catalogCropRevenueCents(
+        crop as unknown as {
+          readonly id: string;
+          readonly yield_ceiling: {
+            readonly quantity: number;
+            readonly unit: string;
+          } | null;
+          readonly base_price: {
+            readonly amount_cents: number;
+            readonly unit: string;
+          } | null;
+        },
+      ),
+    )
+    .flatMap((revenue) =>
+      revenue.compatible && revenue.revenueCentsPerAcre !== null
+        ? [revenue.revenueCentsPerAcre]
+        : [],
+    );
+
+  const options = readJson(join(root, 'options/contracts.json'));
+  const optionContracts = Array.isArray(options.contracts)
+    ? (options.contracts as Record<string, unknown>[])
+    : [];
+  const negotiation = readJson(join(root, 'negotiation/profiles.json'));
+  const negotiationProfiles = Array.isArray(negotiation.profiles)
+    ? (negotiation.profiles as Record<string, unknown>[])
+    : [];
+  const ecosystem = readJson(join(root, 'ecosystem-markets/programs.json'));
+  const ecosystemPrograms = Array.isArray(ecosystem.programs)
+    ? (ecosystem.programs as Record<string, unknown>[])
+    : [];
+  const supplyShocks = readJson(join(root, 'supply-shocks/shocks.json'));
+  const shockDefinitions = Array.isArray(supplyShocks.shocks)
+    ? (supplyShocks.shocks as Record<string, unknown>[])
+    : [];
+  const genetics = readJson(join(root, 'genetics/genetics.json'));
+  const referenceAnimals = Array.isArray(genetics.reference_animals)
+    ? (genetics.reference_animals as Record<string, unknown>[])
+    : [];
+  const climate = readJson(join(root, 'climate/regimes.json'));
+  const climateRegimes = Array.isArray(climate.regimes)
+    ? (climate.regimes as Record<string, unknown>[])
+    : [];
+  const zones = readJson(join(root, 'management-zones/zones.json'));
+  const zoneTemplates = Array.isArray(zones.templates)
+    ? (zones.templates as Record<string, unknown>[])
+    : [];
+  const competitors = readJson(join(root, 'competitors/competitors.json'));
+  const competitorFarms = Array.isArray(competitors.competitors)
+    ? (competitors.competitors as Record<string, unknown>[])
+    : [];
+  const eventCatalog = readJson(join(root, 'events/events.json'));
+  const eventDefinitions = Array.isArray(eventCatalog.events)
+    ? (eventCatalog.events as Record<string, unknown>[])
+    : [];
+  const landAuctions = readJson(join(root, 'land-auctions/auctions.json'));
+  const auctionLots = Array.isArray(landAuctions.auctions)
+    ? (landAuctions.auctions as Record<string, unknown>[])
+    : [];
+  const financeCatalog = readJson(join(root, 'finance/finance.json'));
+  const financeInsurance = Array.isArray(financeCatalog.insurance)
+    ? (financeCatalog.insurance as Record<string, unknown>[])
+    : [];
+  const realismInsurance = readJson(join(root, 'realism/insurance.json'));
+  const insuranceRules = Array.isArray(realismInsurance.rules)
+    ? (realismInsurance.rules as Record<string, unknown>[])
+    : [];
+
+  const numeric = (
+    records: readonly Record<string, unknown>[],
+    key: string,
+  ): number[] =>
+    records
+      .map((record) => optionalNumber(record, key))
+      .filter((value): value is number => value !== undefined);
+
+  const carbonProgram = ecosystemPrograms.find(
+    (program) => program.kind === 'carbon',
+  );
+  const dairySire = referenceAnimals.find(
+    (animal) => animal.species_id === 'dairy_cow' && animal.role === 'sire',
+  );
+  const dairyEpds = dairySire?.epds;
+  const dairyMilk =
+    dairyEpds !== null && typeof dairyEpds === 'object'
+      ? optionalNumber(dairyEpds as Record<string, unknown>, 'milk_lb')
+      : undefined;
+
+  const cornSlope = PLANTING_SLOPES.corn;
+  const soybeanSlope = PLANTING_SLOPES.soybean;
+  const greenSnapThreshold = firstThreshold(
+    (windKmh) => greenSnapFactor(windKmh, true) < 1,
+    50,
+    150,
+  );
+  const shatterBase = 1 - shatterLossFactor(20, 1);
+  const floweringThreshold = firstThreshold(
+    (temperatureC) => floweringHeatFactor(temperatureC, 1) < 1,
+    30,
+    45,
+  );
+  const waterloggingThreshold = firstThreshold(
+    (waterFilledPoreSpace) =>
+      waterloggingStressFactor(waterFilledPoreSpace) < 1,
+    0.5,
+    1,
+  );
+
+  const observations: CalibrationObservation[] = [
+    {
+      id: 'weather-annual-precipitation',
+      value: mean(annualPrecipitation),
+      unit: 'mm/year',
+    },
+    {
+      id: 'weather-july-maximum-temperature',
+      value: mean(julyMaximumTemperature),
+      unit: 'C',
+    },
+    {
+      id: 'forecast-central-80-coverage',
+      value: covered / forecastSeeds.length,
+      unit: 'fraction',
+    },
+    {
+      id: 'soil-silt-loam-field-capacity',
+      value: soil.fieldCapacityMm,
+      unit: 'mm',
+    },
+    {
+      id: 'soil-silt-loam-wilting-point',
+      value: soil.wiltingPointMm,
+      unit: 'mm',
+    },
+    {
+      id: 'soil-silt-loam-hydraulic-conductivity',
+      value: 15,
+      unit: 'mm/hour',
+      note: 'silt-loam base conductivity from engine soil table',
+    },
+    { id: 'soil-ph-optimum', value: soil.ph, unit: 'pH' },
+    {
+      id: 'soil-nitrogen-mineralization',
+      value: mineralized / 1000,
+      unit: 'fraction/day',
+    },
+    {
+      id: 'soil-denitrification-onset',
+      value: denitrificationThreshold,
+      unit: 'fraction WFPS',
+    },
+    {
+      id: 'mrtn-corn-after-soybean',
+      value:
+        cornAfterSoybean === null
+          ? null
+          : (cornAfterSoybean.minimumRateLbNPerAcre +
+              cornAfterSoybean.maximumRateLbNPerAcre) /
+            2,
+      unit: 'lb N/ac',
+    },
+    {
+      id: 'mrtn-corn-after-corn',
+      value:
+        cornAfterCorn === null
+          ? null
+          : (cornAfterCorn.minimumRateLbNPerAcre +
+              cornAfterCorn.maximumRateLbNPerAcre) /
+            2,
+      unit: 'lb N/ac',
+    },
+    {
+      id: 'corn-gdd-base',
+      value: optionalNumber(cornGdd ?? {}, 'base_c') ?? null,
+      unit: 'C',
+    },
+    {
+      id: 'corn-gdd-upper',
+      value: optionalNumber(cornGdd ?? {}, 'upper_c') ?? null,
+      unit: 'C',
+    },
+    {
+      id: 'corn-gdd-to-maturity',
+      value: optionalNumber(cornGdd ?? {}, 'to_maturity_c_days') ?? null,
+      unit: 'C-days',
+    },
+    {
+      id: 'soybean-gdd-to-maturity',
+      value: optionalNumber(soybeanGdd ?? {}, 'to_maturity_c_days') ?? null,
+      unit: 'C-days',
+    },
+    {
+      id: 'waterlogging-onset',
+      value: waterloggingThreshold,
+      unit: 'fraction WFPS',
+    },
+    {
+      id: 'flowering-heat-onset',
+      value: floweringThreshold,
+      unit: 'C',
+    },
+    {
+      id: 'corn-maturity-moisture',
+      value:
+        optionalNumber(
+          (cornHandling?.maturity_moisture_pct as Record<string, unknown>) ??
+            {},
+          'min',
+        ) ?? null,
+      unit: '% moisture',
+    },
+    {
+      id: 'corn-field-drydown',
+      value:
+        optionalNumber(
+          (cornHandling?.field_drydown_rate_pct_per_day as Record<
+            string,
+            unknown
+          >) ?? {},
+          'min',
+        ) ?? null,
+      unit: '% moisture/day',
+    },
+    {
+      id: 'corn-safe-storage-moisture',
+      value:
+        optionalNumber(
+          (cornHandling?.safe_storage_moisture_pct as Record<
+            string,
+            unknown
+          >) ?? {},
+          'min',
+        ) ?? null,
+      unit: '% moisture',
+    },
+    {
+      id: 'corn-elevator-drying-gate',
+      value:
+        optionalNumber(cornHandling ?? {}, 'elevator_drying_gate_pct') ?? null,
+      unit: '% moisture',
+    },
+    {
+      id: 'corn-elevator-drying-fee',
+      value:
+        optionalNumber(
+          (cornHandling?.elevator_drying_fee_cents_per_bu_per_point as Record<
+            string,
+            unknown
+          >) ?? {},
+          'min',
+        ) ?? null,
+      unit: 'cents/bu/moisture point',
+    },
+    {
+      id: 'soybean-field-drydown',
+      value:
+        optionalNumber(
+          (soybeanHandling?.field_drydown_rate_pct_per_day as Record<
+            string,
+            unknown
+          >) ?? {},
+          'min',
+        ) ?? null,
+      unit: '% moisture/day',
+    },
+    {
+      id: 'corn-scale-shrink',
+      value:
+        optionalNumber(
+          (cornHandling?.elevator_shrink_pct_per_moisture_point as Record<
+            string,
+            unknown
+          >) ?? {},
+          'min',
+        ) ?? null,
+      unit: '% shrink/moisture point',
+    },
+    {
+      id: 'corn-planting-loss-late',
+      value: cornSlope?.lossPerDayLate ?? null,
+      unit: 'fraction/day',
+    },
+    {
+      id: 'soybean-planting-loss-late',
+      value: soybeanSlope?.lossPerDayLate ?? null,
+      unit: 'fraction/day',
+    },
+    {
+      id: 'corn-planting-soil-temperature',
+      value: cornSlope?.minSoilTempC ?? null,
+      unit: 'C',
+    },
+    {
+      id: 'green-snap-wind-threshold',
+      value: greenSnapThreshold,
+      unit: 'km/hour',
+    },
+    { id: 'shatter-loss-base', value: shatterBase, unit: 'fraction/day' },
+    {
+      id: 'revenue-guardrail-minimum',
+      value: revenues.length === 0 ? null : Math.min(...revenues),
+      unit: 'cents/acre',
+    },
+    {
+      id: 'revenue-guardrail-maximum',
+      value: revenues.length === 0 ? null : Math.max(...revenues),
+      unit: 'cents/acre',
+    },
+    {
+      id: 'tile-install-cost',
+      value: DEFAULT_TILE_SYSTEM.installCostCentsPerAcre,
+      unit: 'cents/acre',
+    },
+    {
+      id: 'tile-drainage-coefficient',
+      value: DEFAULT_TILE_SYSTEM.drainageCoefficientMmPerDay,
+      unit: 'mm/day',
+    },
+    {
+      id: 'fall-anhydrous-soil-temperature',
+      value: FALL_ANHYDROUS_MAX_SOIL_TEMP_C,
+      unit: 'C',
+    },
+    {
+      id: 'pasture-peak-growth',
+      value: pastureGrowthKgHa(25, 200, 'peak'),
+      unit: 'kg/ha/day',
+    },
+    {
+      id: 'options-average-premium',
+      value: mean(numeric(optionContracts, 'premium_pct')),
+      unit: '% of strike',
+    },
+    {
+      id: 'options-average-margin',
+      value: mean(numeric(optionContracts, 'margin_pct')),
+      unit: '% of strike',
+    },
+    {
+      id: 'negotiation-average-concession',
+      value: mean(numeric(negotiationProfiles, 'per_round_concession_pct')),
+      unit: '%/round',
+    },
+    {
+      id: 'negotiation-average-expiry',
+      value: mean(numeric(negotiationProfiles, 'expiry_days')),
+      unit: 'days',
+    },
+    {
+      id: 'ecosystem-carbon-credit-price',
+      value:
+        carbonProgram === undefined
+          ? null
+          : (optionalNumber(carbonProgram, 'credit_price_cents') ?? null),
+      unit: 'cents/tCO2e',
+    },
+    {
+      id: 'ecosystem-average-registry-fee',
+      value: mean(numeric(ecosystemPrograms, 'registry_fee_cents_per_acre')),
+      unit: 'cents/acre',
+    },
+    {
+      id: 'auction-average-neighbour-increment',
+      value: mean(numeric(auctionLots, 'neighbour_bid_increment_pct')),
+      unit: '%/bid',
+    },
+    {
+      id: 'insurance-average-coverage',
+      value: mean(numeric(financeInsurance, 'coverage_level_pct')),
+      unit: '% coverage',
+    },
+    {
+      id: 'insurance-target-loss-ratio',
+      value:
+        optionalNumber(
+          insuranceRules.find((rule) => rule.id === 'loss_ratio') ?? {},
+          'value',
+        ) ?? null,
+      unit: 'ratio',
+    },
+    {
+      id: 'supply-shock-average-probability',
+      value: mean(numeric(shockDefinitions, 'annual_probability')),
+      unit: 'probability/year',
+    },
+    {
+      id: 'supply-shock-average-price-multiplier',
+      value: mean(numeric(shockDefinitions, 'price_multiplier')),
+      unit: 'multiplier',
+    },
+    {
+      id: 'genetics-average-inbreeding',
+      value: mean(numeric(referenceAnimals, 'inbreeding_coefficient')),
+      unit: 'fraction',
+    },
+    {
+      id: 'genetics-dairy-milk-epd',
+      value: dairyMilk ?? null,
+      unit: 'lb',
+    },
+    {
+      id: 'climate-drought-probability',
+      value:
+        optionalNumber(
+          climateRegimes.find((regime) => regime.kind === 'drought') ?? {},
+          'annual_probability',
+        ) ?? null,
+      unit: 'probability/year',
+    },
+    {
+      id: 'climate-average-precipitation-multiplier',
+      value: mean(numeric(climateRegimes, 'precipitation_multiplier')),
+      unit: 'multiplier',
+    },
+    {
+      id: 'management-zone-average-yield-potential',
+      value: mean(numeric(zoneTemplates, 'yield_potential_pct')),
+      unit: '%',
+    },
+    {
+      id: 'management-zone-average-slope-span',
+      value: mean(
+        zoneTemplates
+          .map((template) => {
+            const min = optionalNumber(template, 'min_slope_pct');
+            const max = optionalNumber(template, 'max_slope_pct');
+            return min === undefined || max === undefined
+              ? undefined
+              : max - min;
+          })
+          .filter((value): value is number => value !== undefined),
+      ),
+      unit: '% slope',
+    },
+    {
+      id: 'competitor-average-nav-per-acre',
+      value: mean(
+        competitorFarms
+          .map((competitor) => {
+            const nav = optionalNumber(competitor, 'starting_nav_cents');
+            const acres = optionalNumber(competitor, 'acres');
+            return nav === undefined || acres === undefined || acres <= 0
+              ? undefined
+              : nav / acres;
+          })
+          .filter((value): value is number => value !== undefined),
+      ),
+      unit: 'cents/acre',
+    },
+    {
+      id: 'competitor-average-contractor-capacity',
+      value: mean(numeric(competitorFarms, 'contractor_capacity_pct')),
+      unit: '%',
+    },
+    {
+      id: 'event-average-annual-probability',
+      value: mean(numeric(eventDefinitions, 'annual_probability')),
+      unit: 'probability/year',
+    },
+    {
+      id: 'event-total-annual-hazard',
+      value: numeric(eventDefinitions, 'annual_probability').reduce(
+        (total, probability) => total + probability,
+        0,
+      ),
+      unit: 'probability/year',
+    },
+    {
+      id: 'event-catalog-breadth',
+      value: eventDefinitions.length,
+      unit: 'events',
+    },
+  ];
+  OBSERVATION_CACHE.set(root, observations);
+  return observations;
+}
+
+export interface CombinedCalibrationRelease {
+  readonly ok: boolean;
+  readonly status: string;
+  readonly reason: string;
+  readonly blockers: readonly string[];
+  readonly report: ReturnType<typeof buildCalibrationReport>;
+  readonly sourceCoverage: ReturnType<typeof aggregateCoverage>;
+  readonly provenance: ReturnType<typeof summarizeProvenance>;
+  readonly provisionalGap: ReturnType<typeof untaggedProvisional>;
+  readonly acceptance: ReturnType<typeof summarizeCalibrationBands>;
+  readonly acceptanceResults: ReturnType<typeof evaluateCalibrationBands>;
+  readonly acceptanceGate: ReturnType<typeof calibrationAcceptanceGate>;
+  readonly deviationReviews: typeof CALIBRATION_DEVIATION_REVIEWS;
+  readonly evidence: ReturnType<typeof calibrationEvidence>;
+}
+
+/** Builds the full fail-closed calibration release report. */
+export function buildCalibrationRelease(
+  argv: readonly string[] = process.argv.slice(2),
+  root: string = ROOT,
+): CombinedCalibrationRelease {
+  assertProvisionalCoverage(
+    PROVISIONAL_REGISTER,
+    SOURCE_REGISTER.filter((record) => record.confidence === 'low').map(
+      (record) => record.constantId,
+    ),
+  );
+  assertCalibrationBands(CALIBRATION_BANDS);
+  const claims = [
+    ...collectCalibrationClaims(root),
+    ...collectSourceRegisterClaims(),
+  ];
+  const report = buildCalibrationReport(claims);
+  const catalogGate = calibrationReleaseGate(claims, {
+    acceptProvisional: argv.includes('--accept-provisional'),
+  });
+  const sourceCoverage = aggregateCoverage(
+    SOURCE_REGISTER,
+    REQUIRED_SOURCE_CONSTANT_IDS,
+  );
+  const provisionalGap = untaggedProvisional(
+    PROVISIONAL_REGISTER,
+    REQUIRED_SOURCE_CONSTANT_IDS,
+  );
+  const acceptanceResults = evaluateCalibrationBands(
+    CALIBRATION_BANDS,
+    buildDefaultCalibrationObservations(root),
+  );
+  const acceptanceGate = calibrationAcceptanceGate(acceptanceResults);
+  const evidence = calibrationEvidence(
+    acceptanceResults,
+    CALIBRATION_DEVIATION_REVIEWS,
+  );
+  const blockers: string[] = [];
+  for (const bandId of evidence.rejected) {
+    const review = CALIBRATION_DEVIATION_REVIEWS.find(
+      (candidate) => candidate.bandId === bandId,
+    );
+    blockers.push(
+      `calibration deviation rejected: ${bandId}${review === undefined ? '' : ` (${review.owner} ${review.issue})`}`,
+    );
+  }
+  if (!catalogGate.ok) {
+    blockers.push(...catalogGate.blockers.map((blocker) => blocker.id));
+  }
+  if (sourceCoverage.missing.length > 0) {
+    blockers.push(
+      ...sourceCoverage.missing.map((id) => `source-register missing: ${id}`),
+    );
+  }
+  if (provisionalGap.untagged.length > 0) {
+    blockers.push(
+      ...provisionalGap.untagged.map(
+        (id) => `provisional register missing: ${id}`,
+      ),
+    );
+  }
+  blockers.push(...acceptanceGate.blockers);
+  const ok =
+    catalogGate.ok &&
+    sourceCoverage.missing.length === 0 &&
+    provisionalGap.untagged.length === 0 &&
+    acceptanceGate.ok &&
+    evidence.rejected.length === 0;
+  return {
+    ok,
+    status: ok ? catalogGate.status : 'blocked',
+    reason: ok
+      ? `${catalogGate.reason}; ${acceptanceGate.reason}`
+      : `${blockers.length} calibration release blocker(s)`,
+    blockers,
+    report,
+    sourceCoverage,
+    provenance: summarizeProvenance(SOURCE_REGISTER),
+    provisionalGap,
+    acceptance: summarizeCalibrationBands(acceptanceResults),
+    acceptanceResults,
+    acceptanceGate,
+    deviationReviews: CALIBRATION_DEVIATION_REVIEWS,
+    evidence,
+  };
+}
+
 /** Runs the release report; prints JSON and returns a process exit code. */
 export function runCalibrationReport(
   argv: readonly string[] = process.argv.slice(2),
   root: string = ROOT,
 ): number {
-  const claims = collectCalibrationClaims(root);
-  const report = buildCalibrationReport(claims);
-  const gate = calibrationReleaseGate(claims, {
-    acceptProvisional: argv.includes('--accept-provisional'),
-  });
+  const release = buildCalibrationRelease(argv, root);
+  const evidenceIndex = argv.indexOf('--evidence-out');
+  const evidencePath = evidenceIndex >= 0 ? argv[evidenceIndex + 1] : undefined;
+  if (evidencePath !== undefined) {
+    writeFileSync(
+      evidencePath,
+      JSON.stringify(
+        {
+          v8: {
+            metrics: release.evidence.metrics,
+            documented: release.evidence.documented,
+            accepted: release.evidence.accepted,
+            rejected: release.evidence.rejected,
+          },
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+  }
   console.log(
     JSON.stringify(
       {
         kind: 'calibration_report',
-        status: gate.status,
+        status: release.status,
         gate: {
-          ok: gate.ok,
-          reason: gate.reason,
-          blockerCount: gate.blockers.length,
+          ok: release.ok,
+          reason: release.reason,
+          blockerCount: release.blockers.length,
         },
-        summary: report.summary,
-        bySource: report.bySource,
-        byConfidence: report.byConfidence,
-        metadataGaps: report.metadataGaps,
-        blockers: report.blockers.slice(0, 50),
+        summary: release.report.summary,
+        bySource: release.report.bySource,
+        byConfidence: release.report.byConfidence,
+        metadataGaps: release.report.metadataGaps,
+        sourceRegister: {
+          ...release.provenance,
+          coverage: release.sourceCoverage,
+        },
+        provisional: release.provisionalGap,
+        acceptance: release.acceptance,
+        acceptanceGate: release.acceptanceGate,
+        acceptanceDeviations: release.acceptanceResults
+          .filter((result) => result.disposition !== 'pass')
+          .slice(0, 50),
+        deviationReviews: release.deviationReviews,
+        evidence: release.evidence,
+        blockers: release.blockers.slice(0, 50),
       },
       null,
       2,
     ),
   );
-  if (argv.includes('--strict') && !gate.ok) {
-    console.error(gate.reason);
+  const reportOnly = argv.includes('--report-only');
+  if (!reportOnly && !release.ok) {
+    console.error(release.reason);
     return 1;
   }
   return 0;

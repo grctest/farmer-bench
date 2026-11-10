@@ -1,6 +1,9 @@
 /** Selects, schedules, and tracks weather and other catalogued farm events. */
 import type { EventsCatalog } from '../catalog/schemas.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { eventLossCents } from './events-breadth.ts';
+import { accountBalanceCents, post } from './ledger.ts';
+import { LIFECYCLE_CHAINS, lifecycleChainNotices } from './lifecycle-chains.ts';
 import type { EventState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
 
@@ -112,7 +115,47 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
         triggered.push(event);
       }
 
-      if (triggered.length === 0) {
+      let ledger = state.ledger;
+      let eventExpenseCents = 0;
+      for (const event of triggered) {
+        if (event.eventId === 'theft') {
+          const loss = eventLossCents({
+            eventId: event.eventId,
+            severity: event.severity,
+            exposureCents: 80_000,
+          });
+          if (loss > 0) {
+            ledger = post(ledger, clock, `Event loss: ${event.name}`, [
+              { accountId: 'losses', direction: 'debit', amountCents: loss },
+              { accountId: 'cash', direction: 'credit', amountCents: loss },
+            ]);
+            eventExpenseCents += loss;
+          }
+        } else if (event.eventId === 'fire') {
+          const cost = eventLossCents({
+            eventId: event.eventId,
+            severity: event.severity,
+            exposureCents: 120_000,
+          });
+          if (cost > 0) {
+            ledger = post(ledger, clock, `Event repairs: ${event.name}`, [
+              {
+                accountId: 'repairs',
+                direction: 'debit',
+                amountCents: cost,
+              },
+              { accountId: 'cash', direction: 'credit', amountCents: cost },
+            ]);
+            eventExpenseCents += cost;
+          }
+        }
+      }
+      const chainNotices = lifecycleChainNotices(
+        LIFECYCLE_CHAINS,
+        { yearIndex: clock.yearIndex, day: clock.day, phase: clock.phase },
+        state.notices.map((notice) => notice.id),
+      );
+      if (triggered.length === 0 && chainNotices.length === 0) {
         return state;
       }
 
@@ -136,6 +179,15 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
       }
       return {
         ...state,
+        ledger,
+        ...(eventExpenseCents > 0
+          ? {
+              finance: {
+                ...state.finance,
+                cashCents: accountBalanceCents(ledger, 'cash'),
+              },
+            }
+          : {}),
         events: [...state.events, ...triggered],
         machinery: {
           machines: state.machinery.machines.map((machine) =>
@@ -161,6 +213,13 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
             phase: event.phase,
             code: `EVENT_${event.eventId.toUpperCase()}`,
             message: `${event.name} event (${event.severity})`,
+          })),
+          ...chainNotices.map((notice) => ({
+            id: notice.id,
+            day: clock.day,
+            phase: clock.phase,
+            code: notice.code,
+            message: notice.message,
           })),
         ],
       };

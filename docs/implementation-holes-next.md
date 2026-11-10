@@ -1,0 +1,191 @@
+# Implementation Holes — Next Wave (Post A–H Integration)
+
+**Date:** 2026-11-09
+**Status:** new forward plan. It supersedes `docs/implementation-holes.md` for
+the work returned after the first parallel A–H wave.
+**Baseline:** the A–H branches are present in the working tree: 178 tools,
+catalog hash `017a98a8…`, and `types`, `lint`, `file-size`, `catalog` and
+reference-drift checks pass. The full `bun run check` still needs one
+integration run after the remaining merges.
+
+This document keeps only work that improves farm simulation, farm-life
+fidelity, or the benchmark’s ability to measure AI intelligence and validity.
+The end-of-chunk notes were audited; stale items, project-admin chores and
+changes with no behavioural value were dropped or deferred.
+
+## 1. What the A–H wave already closed
+
+The wave implemented the bulk of the previous register: core proof/property
+harnesses, sourced calibration scaffolding, agronomy/environment depth, M7
+acceptance paths, livestock/dairy/events/apiary depth, agent-runtime breadth,
+difficulty/observability/perturbation/delegation, NPC competitors, options,
+negotiation, ecosystem markets, supply shocks, provider contracts, season
+manifests/reports, human-baseline capture and validity evidence modules.
+
+Do not re-propose those mechanics. The remaining work below is the audit of what
+the A–H notes still report as unwired, unproven or calibration-only.
+
+## 2. Worthwhile remaining work
+
+### Integration and closeout (I)
+
+| ID | Status | Work |
+|---|---|---|
+| I-01 | Open | Merge the remaining A–H branches and run the full `bun run check`; resolve only cross-chunk/integration failures. |
+| I-02 | Open | Regenerate `docs:tools` and goldens once for the final 178-tool/catalog surface; update count/hash assertions. |
+| I-03 | Open | Wire `calibration:report --evidence-out` into the V8 validity evidence path and verify the fail-closed gate. |
+| I-04 | Open | Add the Plan 14 checklist audit (`checklist:check`) to the standard check if it is not already enforced. |
+| I-05 | Open | Export the new provider/session/season/report/human-baseline/scoring APIs from `index.ts` and wire the `play`, `models`, `season` and human-baseline CLI entrypoints. |
+| I-06 | Open | Reconcile this doc, `docs/implementation-holes.md`, `CHANGELOG.md` and the tool/catalog counts after integration. |
+
+### A2 — Core, catalogs and scheduler follow-ups
+
+| ID | Status | Work |
+|---|---|---|
+| A2-01 | Open | Wire preemption/fairness selectors into `runScheduler` dispatch; helpers are tested but not used by the live queue. |
+| A2-02 | Open | Add lb/bu seed-count metadata and per-crop seed-population acceptance for crops whose rate unit is not count-based. |
+| A2-03 | Open | Add an optional seed-varied opening scenario pack for generalization tests; keep the canonical `standard` opening fixed for comparability. |
+| A2-04 | Open | Resolve the negative provisional margins for soybean, sorghum and dry bean caused by seed-price floors; decide floor vs cost model with calibration. |
+
+### B2 — Calibration and economic evidence
+
+| ID | Status | Work |
+|---|---|---|
+| B2-01 | Open | Review the four documented value deviations before mechanics/catalog changes; record accept/reject decisions. |
+| B2-02 | Open | Run a second calibration pass after the new mechanics land: options, negotiation, ecosystem markets, supply shocks, genetics, climate, zones, competitors and event breadth. |
+| B2-03 | Open | Populate source rows/bands for the new catalogs and remove or explicitly accept remaining low-confidence values. |
+| B2-04 | Open | Keep the calibration report fail-closed and ensure V8 consumes its evidence rather than a hand-written file. |
+
+### C2 — Agronomy and environment wiring
+
+| ID | Status | Work |
+|---|---|---|
+| C2-01 | Open | Fire tile blowouts from storms into state and add the repair work order, ledger and notice path. |
+| C2-02 | Open | Carry planter depth/target population in `plant_crop` effect data and add the replant action/response. |
+| C2-03 | Open | Emit spray drift geometry as neighbour complaints from actual spray execution, not only helper calculations. |
+| C2-04 | Open | Wire variety ordering into input purchasing and link strip-trial creation to the purchased variety. |
+| C2-05 | Open | Make `fertilise_field` consume zone prescriptions instead of always applying a flat rate. |
+| C2-06 | Open | Advance climate regimes in a tick/scenario owner so persistence/history update, not only consumption. |
+
+### D2 — Finance, markets and land wiring
+
+| ID | Status | Work |
+|---|---|---|
+| D2-01 | Open | Tick/scenario-wire supply shocks and revalidate them against active purchases/contracts. |
+| D2-02 | Open | Add automatic expiry/settlement scheduling for options, negotiation offers and ecosystem-market lifecycles. |
+| D2-03 | Open | Run the finance calibration pass with B2 for new auction/insurance/negotiation/option/ecosystem values. |
+
+### E2 — Livestock, bees and events follow-ups
+
+| ID | Status | Work |
+|---|---|---|
+| E2-01 | Open | Add optional herd state for condition score, feed/water quality, frozen water, premises/movement records and colostrum; add apiary grade/buyer standing and chain audit state if not derivable. |
+| E2-02 | Open | Implement reportable-disease depopulation/standstill orders, movement paperwork, mineral inventory and colostrum decisions. |
+| E2-03 | Open | Charge apiary extraction labour on harvest and persist buyer standing rather than deriving it each time. |
+| E2-04 | Open | Calibrate event magnitudes, auction spreads, processor slot capacity, forage and genetics parameters. |
+
+### F2 — Runtime, memory and observability
+
+| ID | Status | Work |
+|---|---|---|
+| F2-01 | Open | Persist `observabilityLevel` and `perturbationProfile` in scenario/run provenance and expose them through CLI/config. |
+| F2-02 | Open | Decide whether delegation must survive runs; if yes add persisted delegation records and registry tools, otherwise document the session-scoped limit. |
+| F2-03 | Open | Publish memory section/scratchpad/archive limits and retention in the reference docs. |
+| F2-04 | Open | Add direct-engine mode and observability pass-through to lifecycle drivers. |
+| F2-05 | Open | Add canonical survivalist direct-vs-dispatcher parity beyond the existing scripted two-crop rotation. |
+
+### G2 — Evaluation, validity and competition
+
+| ID | Status | Work |
+|---|---|---|
+| G2-01 | Open | Wire `RunConfigState`/difficulty profiles into `createRun` and the event system directly instead of runner overlays. |
+| G2-02 | Open | Register competitor-arena state in tick order, expose shared-market/elevator tools, and add run-mode/competitor catalogs through the loader/hash seam if NPCs affect live runs. |
+| G2-03 | Open | Add the canonical crops-only/multi-field driver and connect it to the existing driver bands. |
+| G2-04 | Open | Add exploit/dominance checks for options, NPC competition, delegation, difficulty and observability. |
+| G2-05 | Open | Finish M13-09 automated archive/exploit/dominance/calibration evidence collection; M13-10 external review remains blocked. |
+
+### H2 — Providers, seasons and human baseline
+
+| ID | Status | Work |
+|---|---|---|
+| H2-01 | Open | Auto-write the season manifest from orchestration instead of exposing only `writeSeasonManifest`. |
+| H2-02 | Open | Add CLI cohort-capture for human baselines and separate human reporting. |
+| H2-03 | Open | Add live OpenRouter/Ollama integration tests when operator credentials/server are available; keep mock/scripted coverage now. |
+| H2-04 | Open | Review/complete the new methodology, operator, release and security docs created by the H wave. |
+
+## 3. Rejected or deferred proposals
+
+| Proposal | Decision |
+|---|---|
+| Replace Blake2 with `Bun.CryptoHasher` in `core/rng.ts` | **Rejected.** No behavioural or benchmark benefit; would churn every hash/golden. Keep the current stable RNG stream. |
+| `rulesets/standard.json` overlay now | **Deferred.** Add only when a concrete ruleset/config need appears; the current catalog overlay is sufficient. |
+| Seed-varied opening state in the canonical standard | **Deferred/optional.** Keep the standard opening fixed for like-for-like model comparison; offer seed-varied openings only as a separate scenario pack. |
+| File-size/reference-drift/tool-count failures from the notes | **Resolved already.** Current tree passes file-size and reference-drift against 178 tools. |
+| Static site, visual replay, narrative UI, catalog-contribution/admin docs | **Out of scope.** Already removed from the benchmark plan. |
+| M10-10 pilot and M13-10 external review | **Blocked.** Require operator authorization/external reviewer, not parallel code. |
+| Sub-daily ticks, cell-grid, full route model, vectorised sweeps, procedural content, regional configs | **Deferred scale expansions.** Revisit after calibration and publication. |
+
+## 4. Additional considerations
+
+- Run calibration in **two passes**: B2 baseline before mechanics move, then a
+  final pass after C2/D2/E2 land. Otherwise the bands chase moving values.
+- Keep the canonical `standard` run identical across models. Difficulty,
+  observability and perturbation must be explicit run config and must never
+  silently change the default.
+- New catalogs must carry provenance and source-register rows from day one;
+  otherwise the wave creates new low-confidence debt.
+- Add cross-chunk regression tests for interactions: difficulty × observability,
+  options × supply shocks, NPC competition × elevator slots, delegation × tool
+  secrecy, zones × prescriptions.
+- Run generated-artifact work (`docs:tools`, goldens, count/hash assertions)
+  **once** in integration, not in every parallel chunk.
+- Keep integration serial. Do not run it while feature chunks are still writing;
+  it will fight them in seam files and generated artifacts.
+- Review the new public APIs and CLI surface before publication; otherwise the
+  benchmark can implement a feature that models cannot reach.
+
+## 5. Parallel chunks and execution order
+
+| Chunk | Scope | Owned paths |
+|---|---|---|
+| **Foundation/seams** | Remaining state fields, run-config/catalog seams, tool registry placeholders, RNG streams | `state/types.ts`, invariants, `systems.ts`, `tick.ts`, `tools/registry.ts`, `catalog/schemas.ts`, `loader.ts`, `core/rng.ts`, `runner/results.ts` |
+| **A2** | Core/scheduler follow-ups | `core/`, `catalog/` (non-calibration), `engine/state/`, `scheduler/`, `ledger.ts`, `effects.ts` |
+| **B2** | Calibration/economic evidence (two-pass) | `catalog/data/realism/`, `source-register.ts`, `provisional.ts`, `validity/calibration.ts`, `scripts/calibration-report.ts`, matrix evidence |
+| **C2** | Agronomy/environment wiring | `agronomy.ts`, `crop-operations.ts`, `soil.ts`, `weather.ts`, `pests.ts`, `yield.ts`, `timing-curves.ts`, `tile-drainage.ts`, `crop-quality.ts`, field-work tools, crop/variety/water catalogs |
+| **D2** | Finance/markets/land wiring | finance/market/lease/program/tax/lender/coop/compliance engines and tools |
+| **E2** | Livestock/bees/events follow-ups | livestock/dairy/bees/events/care/welfare/community engines and tools/catalogs |
+| **F2** | Runtime/memory/observability | `observe.ts`, `memory.ts`, `runner/` (non-results), `persistence/`, provider session, observe/memory tools |
+| **G2** | Evaluation/validity/competition | `scoring.ts`, `runner/results.ts`, drivers, scenarios, personas, `validity/` (non-calibration), validity scripts |
+| **H2** | Providers/seasons/human baseline | `providers/`, `season/`, `runner/play.ts`, CLI, methodology/operator/release/security docs |
+
+### Recommended order
+
+1. **Wave 0 — Foundation/seams (serial, short).** Add the remaining optional
+   state/run-config/catalog/tool seams. This is the only strictly serial phase.
+2. **Wave 1 — parallel:** A2, B2 pass 1, C2, D2, E2. These are mostly
+   independent; B2 records baseline calibration and flags value deviations.
+3. **Wave 2 — parallel after Wave 1:** F2, G2, H2 and B2 pass 2. G2 depends on
+   the mechanics landing; H2 depends on F2/G2 contracts; B2 final values depend
+   on C2/D2/E2.
+4. **Wave 3 — integration (serial).** Merge in order Foundation → A2 → B2 →
+   C2 → D2 → E2 → F2 → G2 → H2, then run full gates, regenerate docs/goldens,
+   wire V8 evidence, add checklist check, update counts and publish status.
+5. **Final external gates:** M10-10 pilot and M13-10 review remain blocked until
+   the operator/reviewer authorizes them.
+
+Do **not** run integration concurrently with Wave 1 or Wave 2. Do not run
+`docs:tools` or `golden:update` inside feature chunks; only the integration owner
+should regenerate shared artifacts.
+
+## 6. Definition of done
+
+- Full `bun run check` green after integration.
+- 178-tool reference set and goldens regenerated once; count/hash assertions
+  updated.
+- Calibration report fail-closed and consumed by V8 evidence.
+- No new low-confidence catalog value without source/provenance.
+- Difficulty/observability/perturbation/difficulty defaults preserve the
+  canonical standard run.
+- Every new tool/API is reachable from the CLI or public export where intended.
+- This document and `CHANGELOG.md` updated with completed IDs and remaining
+  blockers.

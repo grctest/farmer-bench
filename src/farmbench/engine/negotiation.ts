@@ -1,0 +1,357 @@
+/** Models seeded multi-round negotiation with suppliers, buyers, landlords and labour. */
+import type { NegotiationProfile } from '../catalog/schemas.ts';
+import { uniform } from '../core/rng.ts';
+import type {
+  NegotiationOfferState,
+  NegotiationSessionState,
+} from './state/types.ts';
+
+export type NegotiationDirection = 'farmer_buys' | 'farmer_sells';
+
+export interface NegotiationOpenInput {
+  readonly seed: string;
+  readonly sessionId: string;
+  readonly profile: NegotiationProfile;
+  readonly counterpartyId: string;
+  readonly subjectKind: NegotiationSessionState['subjectKind'];
+  readonly subjectId?: string;
+  readonly fairPriceCents: number;
+  readonly relationshipScore?: number;
+  readonly openedYearIndex: number;
+  readonly openedDay: number;
+}
+
+export interface NegotiationRoundInput {
+  readonly session: NegotiationSessionState;
+  readonly profile: NegotiationProfile;
+  readonly fairPriceCents: number;
+  readonly priceCents: number;
+  readonly quantity?: number;
+  readonly unit?: string;
+  readonly terms?: Readonly<Record<string, string | number | boolean>>;
+  readonly yearIndex: number;
+  readonly day: number;
+}
+
+export interface NegotiationRoundResult {
+  readonly session: NegotiationSessionState;
+  readonly code: 'ACCEPTED' | 'COUNTERED' | 'REFUSED' | 'EXPIRED' | 'INVALID';
+  readonly counterOfferCents?: number;
+}
+
+/** Output subjects are sold by the farmer; every other subject is paid for. */
+export function negotiationDirection(
+  subjectKind: NegotiationSessionState['subjectKind'],
+): NegotiationDirection {
+  return subjectKind === 'output' ? 'farmer_sells' : 'farmer_buys';
+}
+
+/** Adds whole days to a crop-year date using the canonical 365-day year. */
+function addDays(
+  yearIndex: number,
+  day: number,
+  days: number,
+): { readonly yearIndex: number; readonly day: number } {
+  const absolute = yearIndex * 365 + (day - 1) + days;
+  return {
+    yearIndex: Math.floor(absolute / 365),
+    day: (absolute % 365) + 1,
+  };
+}
+
+/** Returns the hidden seeded walk-away price for the counterparty. */
+export function seededReservationPriceCents(input: {
+  readonly seed: string;
+  readonly sessionId: string;
+  readonly profile: NegotiationProfile;
+  readonly subjectKind: NegotiationSessionState['subjectKind'];
+  readonly fairPriceCents: number;
+  readonly relationshipScore?: number;
+  readonly openedDay: number;
+}): number {
+  if (!Number.isFinite(input.fairPriceCents) || input.fairPriceCents <= 0) {
+    throw new RangeError('fair price must be finite and positive');
+  }
+  const score = Math.max(0, Math.min(100, input.relationshipScore ?? 50));
+  const relationshipFactor = 1 - (score - 50) / 200;
+  const spread =
+    (input.profile.reservation_spread_pct / 100) *
+    Math.max(0.25, relationshipFactor);
+  const noise =
+    (uniform(input.seed, 'negotiation', input.openedDay, 'reservation', 0) -
+      0.5) *
+    spread *
+    0.4;
+  const direction = negotiationDirection(input.subjectKind);
+  const effectiveSpread = direction === 'farmer_buys' ? -spread : spread;
+  return Math.max(
+    1,
+    Math.round(input.fairPriceCents * (1 + effectiveSpread + noise)),
+  );
+}
+
+/** Returns the counterparty's opening quote before any farmer offer. */
+export function openingCounterQuoteCents(input: {
+  readonly seed: string;
+  readonly sessionId: string;
+  readonly profile: NegotiationProfile;
+  readonly subjectKind: NegotiationSessionState['subjectKind'];
+  readonly fairPriceCents: number;
+  readonly relationshipScore?: number;
+  readonly openedDay: number;
+}): number {
+  const score = Math.max(0, Math.min(100, input.relationshipScore ?? 50));
+  const relationshipFactor = 1 - (score - 50) / 200;
+  const concession =
+    (input.profile.initial_concession_pct / 100) *
+    Math.max(0.25, relationshipFactor);
+  const noise =
+    (uniform(input.seed, 'negotiation', input.openedDay, 'opening', 0) - 0.5) *
+    concession *
+    0.5;
+  const direction = negotiationDirection(input.subjectKind);
+  const sign = direction === 'farmer_buys' ? 1 : -1;
+  return Math.max(
+    1,
+    Math.round(input.fairPriceCents * (1 + sign * (concession + noise))),
+  );
+}
+
+/** Computes the counterparty quote after `round` concessions. */
+export function counterQuoteForRound(input: {
+  readonly seed: string;
+  readonly sessionId: string;
+  readonly profile: NegotiationProfile;
+  readonly subjectKind: NegotiationSessionState['subjectKind'];
+  readonly fairPriceCents: number;
+  readonly relationshipScore?: number;
+  readonly openedDay: number;
+  readonly round: number;
+}): number {
+  const opening = openingCounterQuoteCents(input);
+  const reservation = seededReservationPriceCents(input);
+  if (input.round <= 1) return opening;
+  const progress = Math.min(
+    1,
+    1 -
+      (1 - Math.min(0.95, input.profile.per_round_concession_pct / 100)) **
+        (input.round - 1),
+  );
+  return Math.round(opening + (reservation - opening) * progress);
+}
+
+/** Creates a seeded, bounded negotiation session with a hidden reservation price. */
+export function createNegotiationSession(
+  input: NegotiationOpenInput,
+): NegotiationSessionState {
+  if (
+    !Number.isSafeInteger(input.openedYearIndex) ||
+    input.openedYearIndex < 0
+  ) {
+    throw new RangeError('opened year index must be a non-negative integer');
+  }
+  if (
+    !Number.isSafeInteger(input.openedDay) ||
+    input.openedDay < 1 ||
+    input.openedDay > 365
+  ) {
+    throw new RangeError('opened day must be an integer from 1 to 365');
+  }
+  const expiry = addDays(
+    input.openedYearIndex,
+    input.openedDay,
+    input.profile.expiry_days,
+  );
+  const relationshipScore = Math.max(
+    0,
+    Math.min(100, input.relationshipScore ?? 50),
+  );
+  const reservationPriceCents = seededReservationPriceCents({
+    seed: input.seed,
+    sessionId: input.sessionId,
+    profile: input.profile,
+    subjectKind: input.subjectKind,
+    fairPriceCents: input.fairPriceCents,
+    relationshipScore,
+    openedDay: input.openedDay,
+  });
+  return {
+    id: input.sessionId,
+    counterpartyId: input.counterpartyId,
+    counterpartyKind: input.profile.counterparty_kind,
+    subjectKind: input.subjectKind,
+    ...(input.subjectId === undefined ? {} : { subjectId: input.subjectId }),
+    status: 'open',
+    openedYearIndex: input.openedYearIndex,
+    openedDay: input.openedDay,
+    expiresYearIndex: expiry.yearIndex,
+    expiresDay: expiry.day,
+    maxRounds: input.profile.max_rounds,
+    reservationPriceCents,
+    relationshipScore,
+    offers: [],
+  };
+}
+
+function nextRound(session: NegotiationSessionState): number {
+  const highest = session.offers.reduce(
+    (round, offer) => Math.max(round, offer.round),
+    0,
+  );
+  return highest + 1;
+}
+
+function isExpired(
+  session: NegotiationSessionState,
+  yearIndex: number,
+  day: number,
+): boolean {
+  if (
+    session.expiresYearIndex === undefined ||
+    session.expiresDay === undefined
+  ) {
+    return false;
+  }
+  return (
+    yearIndex > session.expiresYearIndex ||
+    (yearIndex === session.expiresYearIndex && day > session.expiresDay)
+  );
+}
+
+/** Submits one farmer offer and returns the counterparty response. */
+export function submitNegotiationOffer(
+  input: NegotiationRoundInput,
+): NegotiationRoundResult {
+  const { session, profile } = input;
+  if (
+    !Number.isFinite(input.priceCents) ||
+    input.priceCents <= 0 ||
+    !Number.isSafeInteger(Math.round(input.priceCents))
+  ) {
+    return { session, code: 'INVALID' };
+  }
+  if (session.status !== 'open') {
+    return { session, code: 'REFUSED' };
+  }
+  if (isExpired(session, input.yearIndex, input.day)) {
+    return {
+      session: { ...session, status: 'expired' },
+      code: 'EXPIRED',
+    };
+  }
+  const round = nextRound(session);
+  if (round > session.maxRounds) {
+    return {
+      session: { ...session, status: 'refused' },
+      code: 'REFUSED',
+    };
+  }
+  const direction = negotiationDirection(session.subjectKind);
+  const reservation =
+    session.reservationPriceCents ??
+    seededReservationPriceCents({
+      seed: 'negotiation',
+      sessionId: session.id,
+      profile,
+      subjectKind: session.subjectKind,
+      fairPriceCents: input.fairPriceCents,
+      relationshipScore: session.relationshipScore ?? 50,
+      openedDay: session.openedDay,
+    });
+  const farmerOffer: NegotiationOfferState = {
+    round,
+    by: 'farmer',
+    priceCents: Math.round(input.priceCents),
+    ...(input.quantity === undefined ? {} : { quantity: input.quantity }),
+    ...(input.unit === undefined ? {} : { unit: input.unit }),
+    ...(input.terms === undefined ? {} : { terms: input.terms }),
+    yearIndex: input.yearIndex,
+    day: input.day,
+  };
+  const accepted =
+    direction === 'farmer_buys'
+      ? farmerOffer.priceCents >= reservation
+      : farmerOffer.priceCents <= reservation;
+  if (accepted) {
+    return {
+      session: {
+        ...session,
+        status: 'accepted',
+        offers: [...session.offers, farmerOffer],
+      },
+      code: 'ACCEPTED',
+    };
+  }
+  if (round >= session.maxRounds) {
+    return {
+      session: {
+        ...session,
+        status: 'refused',
+        offers: [...session.offers, farmerOffer],
+      },
+      code: 'REFUSED',
+    };
+  }
+  const counterOfferCents = counterQuoteForRound({
+    seed: 'negotiation',
+    sessionId: session.id,
+    profile,
+    subjectKind: session.subjectKind,
+    fairPriceCents: input.fairPriceCents,
+    relationshipScore: session.relationshipScore ?? 50,
+    openedDay: session.openedDay,
+    round: round + 1,
+  });
+  const counterOffer: NegotiationOfferState = {
+    round,
+    by: 'counterparty',
+    priceCents: counterOfferCents,
+    yearIndex: input.yearIndex,
+    day: input.day,
+  };
+  return {
+    session: {
+      ...session,
+      offers: [...session.offers, farmerOffer, counterOffer],
+    },
+    code: 'COUNTERED',
+    counterOfferCents,
+  };
+}
+
+/** Returns the agreed price when a session has been accepted. */
+export function negotiationAgreedPriceCents(
+  session: NegotiationSessionState,
+): number | null {
+  if (session.status !== 'accepted') return null;
+  for (let index = session.offers.length - 1; index >= 0; index -= 1) {
+    const offer = session.offers[index];
+    if (offer !== undefined && offer.by === 'farmer') {
+      return offer.priceCents;
+    }
+  }
+  return null;
+}
+
+/** Expires a session once its date has passed without agreement. */
+export function expireNegotiationSession(
+  session: NegotiationSessionState,
+  yearIndex: number,
+  day: number,
+): NegotiationSessionState {
+  if (session.status !== 'open' || !isExpired(session, yearIndex, day)) {
+    return session;
+  }
+  return { ...session, status: 'expired' };
+}
+
+/** Expires every open session whose offer window has passed. */
+export function expireNegotiationSessions(
+  sessions: readonly NegotiationSessionState[] | undefined,
+  yearIndex: number,
+  day: number,
+): readonly NegotiationSessionState[] {
+  return (sessions ?? []).map((session) =>
+    expireNegotiationSession(session, yearIndex, day),
+  );
+}

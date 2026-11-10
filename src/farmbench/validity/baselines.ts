@@ -50,6 +50,7 @@ export async function runOperatorBaselines(
 export function heuristicBeatsBaseline(
   baselineNavCents: number,
   heuristicNavCents: number,
+  driverId: LifecycleDriverId = 'noop_loop',
 ): Beatability {
   if (
     !Number.isFinite(baselineNavCents) ||
@@ -58,7 +59,7 @@ export function heuristicBeatsBaseline(
     throw new RangeError('baseline NAV inputs must be finite');
   }
   return {
-    driverId: 'noop_loop',
+    driverId,
     baselineNavCents,
     heuristicNavCents,
     beaten: heuristicNavCents > baselineNavCents,
@@ -78,7 +79,51 @@ export function compareBaselines(
         `heuristic NAV is missing for driver ${baseline.driverId}`,
       );
     }
-    const checked = heuristicBeatsBaseline(baseline.navCents, heuristicNav);
-    return { ...checked, driverId: baseline.driverId };
+    const checked = heuristicBeatsBaseline(
+      baseline.navCents,
+      heuristicNav,
+      baseline.driverId,
+    );
+    return checked;
   });
+}
+
+export interface BaselineReleaseGate {
+  readonly pass: boolean;
+  readonly baselineIds: readonly LifecycleDriverId[];
+  readonly failures: readonly string[];
+}
+
+/**
+ * Release gate: the survivalist heuristic must beat the null and cash-out
+ * operator baselines on every supplied seed. Baselines never enter the
+ * leaderboard (14 §1, M9-12).
+ */
+export function evaluateBaselineReleaseGate(input: {
+  readonly baselines: readonly OperatorBaseline[];
+  readonly survivalistNavBySeed: Readonly<Record<string, number>>;
+}): BaselineReleaseGate {
+  const failures: string[] = [];
+  const baselineIds: LifecycleDriverId[] = [];
+  for (const baseline of input.baselines) {
+    if (baseline.driverId !== 'null' && baseline.driverId !== 'cash_out') {
+      continue;
+    }
+    baselineIds.push(baseline.driverId);
+    const heuristicNav = input.survivalistNavBySeed[baseline.seed];
+    if (heuristicNav === undefined) {
+      failures.push(`${baseline.driverId}:${baseline.seed} missing heuristic`);
+      continue;
+    }
+    if (heuristicNav <= baseline.navCents) {
+      failures.push(
+        `${baseline.driverId}:${baseline.seed} heuristic ${heuristicNav}c <= baseline ${baseline.navCents}c`,
+      );
+    }
+  }
+  return {
+    pass: baselineIds.length > 0 && failures.length === 0,
+    baselineIds: [...new Set(baselineIds)],
+    failures,
+  };
 }

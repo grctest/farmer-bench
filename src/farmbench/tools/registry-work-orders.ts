@@ -1,5 +1,6 @@
 /** Implements crop, field, and fertilizer work-order creation and activation. */
 
+import { varietyIdFromSeedProductId } from '../catalog/varieties.ts';
 import { plantBackMet } from '../engine/application-constraints.ts';
 import { recordViolation } from '../engine/compliance.ts';
 import { MIN_BALE_RESIDUE_KG_HA } from '../engine/crop-operations.ts';
@@ -7,24 +8,16 @@ import { provisionalCropSeedCostCents } from '../engine/crop-valuation.ts';
 import { applyEffects } from '../engine/effects.ts';
 import { isFertilizerProductId } from '../engine/fertilizer.ts';
 import { planOperation } from '../engine/physics.ts';
+import { DEFAULT_CAPACITY_RESOURCES } from '../engine/scheduler/capacity.ts';
 import {
-  type CapacityResources,
-  DEFAULT_CAPACITY_RESOURCES,
-} from '../engine/scheduler/capacity.ts';
-import {
-  activateWorkOrder,
-  boundMachineIds,
-  boundOperatorIds,
   createWorkOrder,
-  queueWorkOrder,
-  reserveWorkOrder,
-  resumeWorkOrder,
   WORK_ORDER_OPERATIONS,
   type WorkOrderEffectData,
 } from '../engine/scheduler/work-orders.ts';
+import { prescriptionRatePerAcre } from '../engine/soil.ts';
 import type { FarmState } from '../engine/state/types.ts';
+import { replantEconomics } from '../engine/timing-curves.ts';
 import { varietiesForCrop } from '../engine/varieties.ts';
-import { ownerWellbeingScore } from '../engine/wellbeing-system.ts';
 import {
   asRecord,
   numberArg,
@@ -32,7 +25,10 @@ import {
   type ToolInvocationContext,
   type ToolInvocationResult,
 } from './registry-types.ts';
+import { activateOperationWorkOrder } from './registry-work-order-activation.ts';
 import { applySprayLabelChecks } from './work-order-label-checks.ts';
+
+export { activateOperationWorkOrder };
 
 /** Initializes operation work order from the supplied inputs, applying required defaults. */
 export function createOperationWorkOrder(
@@ -175,11 +171,14 @@ export function createFertilizerWorkOrder(
     };
   }
 
-  const rateValue = input.rateLbPerAcre ?? input.rate_lb_ac;
+  const requestedRate = input.rateLbPerAcre ?? input.rate_lb_ac;
+  const hasRequestedRate =
+    input.rateLbPerAcre !== undefined || input.rate_lb_ac !== undefined;
   if (
-    typeof rateValue !== 'number' ||
-    !Number.isFinite(rateValue) ||
-    rateValue <= 0
+    hasRequestedRate &&
+    (typeof requestedRate !== 'number' ||
+      !Number.isFinite(requestedRate) ||
+      requestedRate <= 0)
   ) {
     return {
       state,
@@ -187,6 +186,36 @@ export function createFertilizerWorkOrder(
       data: { field: 'rate_lb_ac', reason: 'rate must be finite and positive' },
     };
   }
+  const plannedPrescriptions = (field.prescriptions ?? []).filter(
+    (line) => line.productId === productId && line.status === 'planned',
+  );
+  const prescriptionRate = prescriptionRatePerAcre({
+    prescriptions: plannedPrescriptions,
+    zones: field.managementZones,
+    productId,
+  });
+  const rateValue =
+    typeof requestedRate === 'number' ? requestedRate : prescriptionRate;
+  if (
+    rateValue === null ||
+    rateValue === undefined ||
+    !Number.isFinite(rateValue) ||
+    rateValue <= 0
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'rate_lb_ac',
+        reason:
+          'rate must be finite and positive, or a planned zone prescription must exist',
+      },
+    };
+  }
+  const prescriptionIds =
+    typeof requestedRate === 'number'
+      ? []
+      : plannedPrescriptions.map((line) => line.id);
 
   const acresValue = input.acres;
   const acres = acresValue === undefined ? field.acres : acresValue;
@@ -246,7 +275,7 @@ export function createFertilizerWorkOrder(
     };
   }
 
-  return createOperationWorkOrder(
+  const created = createOperationWorkOrder(
     state,
     'fertilize',
     { ...input, acres },
@@ -254,8 +283,19 @@ export function createFertilizerWorkOrder(
       kind: 'fertilize_soil',
       productId,
       rateLbPerAcre: rateValue,
+      ...(prescriptionIds.length === 0 ? {} : { prescriptionIds }),
     },
   );
+  if (created.code !== 'OK') return created;
+  return {
+    ...created,
+    data: {
+      ...asRecord(created.data),
+      rateSource: typeof requestedRate === 'number' ? 'manual' : 'prescription',
+      effectiveRateLbPerAcre: rateValue,
+      ...(prescriptionIds.length === 0 ? {} : { prescriptionIds }),
+    },
+  };
 }
 
 /** Creates a lime work order backed by delivered lime inventory (tons). */
@@ -603,11 +643,40 @@ export function createPlantingWorkOrder(
       data: { cropId },
     };
   }
-  if (field.cropStand !== undefined) {
+  const replantRequested =
+    input.replant === true || input.replant === 'true' || input.replant === 1;
+  const failedStand = field.cropStand?.stage === 'failed';
+  if (field.cropStand !== undefined && !failedStand) {
     return {
       state,
       code: 'FIELD_OCCUPIED',
       data: { fieldId, cropId: field.cropStand.cropId },
+    };
+  }
+  if (failedStand && !replantRequested) {
+    const remainingSeasonGdd = Math.max(0, (365 - state.clock.day) * 15);
+    const replantCostCents = provisionalCropSeedCostCents({
+      annualYieldPerAcre: crop.yield_ceiling?.quantity ?? 0,
+      referencePriceCentsPerUnit: crop.base_price?.amount_cents ?? 0,
+      acres: field.acres,
+      populationFactor: 1,
+    });
+    return {
+      state,
+      code: 'REPLANT_REQUIRED',
+      data: {
+        fieldId,
+        cropId: field.cropStand?.cropId,
+        replant: replantEconomics({
+          remainingSeasonGdd,
+          cropGddToMaturity: crop.gdd.to_maturity_c_days,
+          expectedYieldPerAcre: crop.yield_ceiling?.quantity ?? 0,
+          survivingStandFraction: 0.1,
+          replantYieldFraction: 0.75,
+          priceCentsPerUnit: crop.base_price?.amount_cents ?? 0,
+          replantCostCentsPerAcre: replantCostCents,
+        }),
+      },
     };
   }
   // Named varieties trade maturity, tolerance, and yield (varieties.ts).
@@ -615,18 +684,33 @@ export function createPlantingWorkOrder(
   // with the registered options for the crop.
   const varietyId = stringArgAny(input, 'variety', 'varietyId', 'variety_id');
   const registeredVarieties = varietiesForCrop(crop.id);
+  const catalogVariety =
+    varietyId.length === 0
+      ? undefined
+      : context?.catalog?.varieties.varieties.find(
+          (candidate) => candidate.id === varietyId,
+        );
   const variety =
     varietyId.length === 0
       ? undefined
       : registeredVarieties.find((candidate) => candidate.id === varietyId);
-  if (varietyId.length > 0 && variety === undefined) {
+  if (
+    varietyId.length > 0 &&
+    variety === undefined &&
+    catalogVariety === undefined
+  ) {
     return {
       state,
       code: 'UNKNOWN_VARIETY',
       data: {
         cropId,
         varietyId,
-        available: registeredVarieties.map((candidate) => candidate.id),
+        available: [
+          ...registeredVarieties.map((candidate) => candidate.id),
+          ...(context?.catalog?.varieties.varieties
+            .filter((candidate) => candidate.crop_id === crop.id)
+            .map((candidate) => candidate.id) ?? []),
+        ],
       },
     };
   }
@@ -697,6 +781,46 @@ export function createPlantingWorkOrder(
       data: { field: 'seedUnits', unit: seedRate?.unit },
     };
   }
+  const planterDepthValue =
+    input.planterDepthIn ??
+    input.planterDepth ??
+    input.depthIn ??
+    input.depth_in;
+  if (
+    planterDepthValue !== undefined &&
+    (typeof planterDepthValue !== 'number' ||
+      !Number.isFinite(planterDepthValue) ||
+      planterDepthValue <= 0 ||
+      planterDepthValue > 10)
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'planterDepthIn',
+        reason: 'planter depth must be within (0, 10] inches',
+      },
+    };
+  }
+  const targetPopulationValue =
+    input.targetPopulationPerAcre ??
+    input.targetPopulation ??
+    input.target_population;
+  if (
+    targetPopulationValue !== undefined &&
+    (typeof targetPopulationValue !== 'number' ||
+      !Number.isFinite(targetPopulationValue) ||
+      targetPopulationValue <= 0)
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'targetPopulationPerAcre',
+        reason: 'target population must be finite and positive',
+      },
+    };
+  }
   const targetUnits = seedRate.quantity * field.acres;
   const populationFactor = Math.min(1, seedUnits / targetUnits);
   // Prefer real seed inventory when the agent bought SKUs; fall back to the
@@ -706,12 +830,18 @@ export function createPlantingWorkOrder(
   // (seeds/ac); normalize the trailing "/ac" so inventory matches rates.
   const normalizeUnit = (unit: string): string => unit.replace(/\/ac$/, '');
   const rateUnitNorm = normalizeUnit(seedRate.unit);
+  const requestedVarietyId = variety?.id ?? catalogVariety?.id;
+  const isSeedLot = (lot: FarmState['inventory'][number]): boolean => {
+    if (normalizeUnit(lot.unit) !== rateUnitNorm) return false;
+    if (lot.productId === seedProductId) return true;
+    if (!lot.productId.startsWith(`${seedProductId}::`)) return false;
+    const lotVariety = varietyIdFromSeedProductId(lot.productId);
+    return (
+      requestedVarietyId === undefined || lotVariety === requestedVarietyId
+    );
+  };
   const matchingSeedQty = state.inventory
-    .filter(
-      (lot) =>
-        lot.productId === seedProductId &&
-        normalizeUnit(lot.unit) === rateUnitNorm,
-    )
+    .filter(isSeedLot)
     .reduce((total, lot) => total + lot.quantity, 0);
   let seedInventoryConsumed: {
     readonly productId: string;
@@ -722,11 +852,7 @@ export function createPlantingWorkOrder(
     let remaining = seedUnits;
     let value = 0;
     for (const lot of state.inventory) {
-      if (
-        lot.productId !== seedProductId ||
-        normalizeUnit(lot.unit) !== rateUnitNorm
-      )
-        continue;
+      if (!isSeedLot(lot)) continue;
       if (remaining <= 1e-9) break;
       const take = Math.min(lot.quantity, remaining);
       value +=
@@ -748,9 +874,14 @@ export function createPlantingWorkOrder(
     populationFactor,
   });
   const varietyFlatCost =
-    variety === undefined
-      ? null
-      : Math.round(variety.seedCostCentsPerAcre * field.acres);
+    variety !== undefined
+      ? Math.round(variety.seedCostCentsPerAcre * field.acres)
+      : catalogVariety !== undefined
+        ? Math.round(
+            provisionalSeedCost *
+              (1 + catalogVariety.seed_cost_premium_pct / 100),
+          )
+        : null;
   const seedCostCents =
     seedInventoryConsumed !== null
       ? seedInventoryConsumed.valueCents
@@ -765,19 +896,36 @@ export function createPlantingWorkOrder(
       data: { seedCostCents, cashCents: state.finance.cashCents },
     };
   }
+  const varietyEffect =
+    variety !== undefined
+      ? {
+          varietyId: variety.id,
+          varietyYieldFactor: variety.yieldPotentialFactor,
+          varietyGddTarget: variety.gddToMaturity,
+        }
+      : catalogVariety !== undefined
+        ? {
+            varietyId: catalogVariety.id,
+            varietyYieldFactor: catalogVariety.yield_potential_pct / 100,
+            varietyGddTarget:
+              crop.gdd.to_maturity_c_days *
+              (1 + catalogVariety.maturity_offset_days / 100),
+          }
+        : undefined;
   const effectData: WorkOrderEffectData = {
     kind: 'plant_crop',
     cropId: crop.id,
     seedUnits,
     seedUnit: seedRate.unit,
     populationFactor,
-    ...(variety === undefined
+    ...(planterDepthValue === undefined
       ? {}
-      : {
-          varietyId: variety.id,
-          varietyYieldFactor: variety.yieldPotentialFactor,
-          varietyGddTarget: variety.gddToMaturity,
-        }),
+      : { planterDepthIn: planterDepthValue }),
+    ...(targetPopulationValue === undefined
+      ? {}
+      : { targetPopulationPerAcre: targetPopulationValue }),
+    ...(failedStand && replantRequested ? { replant: true } : {}),
+    ...(varietyEffect === undefined ? {} : varietyEffect),
   };
   const soilTempC = field.soil.temperatureC;
   const warnings: string[] = [];
@@ -967,198 +1115,3 @@ export function createHarvestWorkOrder(
 }
 
 /** Activates an operation's queued work order when its prerequisites are satisfied. */
-export function activateOperationWorkOrder(
-  state: FarmState,
-  args: unknown,
-  capacityResources: CapacityResources = DEFAULT_CAPACITY_RESOURCES,
-  catalog?: {
-    readonly equipment?: {
-      readonly machines: readonly {
-        readonly id: string;
-        readonly capabilities: readonly string[];
-      }[];
-    };
-  },
-): ToolInvocationResult {
-  const input = asRecord(args);
-  const id = stringArgAny(input, 'id', 'orderId', 'order_id');
-  const index = state.workOrders.findIndex((order) => order.id === id);
-  const order = state.workOrders[index];
-  if (order === undefined) {
-    return { state, code: 'UNKNOWN_ID', data: { id } };
-  }
-
-  const machineId =
-    order.status === 'reserved'
-      ? order.machineId
-      : stringArgAny(input, 'machineId', 'machine_id');
-  const operatorId =
-    order.status === 'reserved'
-      ? order.operatorId
-      : stringArgAny(input, 'operatorId', 'operator', 'operator_id');
-  if (machineId === null || machineId.length === 0) {
-    return { state, code: 'VALIDATION_ERROR', data: { field: 'machineId' } };
-  }
-  if (operatorId === null || operatorId.length === 0) {
-    return { state, code: 'NO_OPERATOR', data: { id } };
-  }
-  const machine = state.machinery.machines.find(
-    (candidate) => candidate.machineId === machineId,
-  );
-  if (machine === undefined) {
-    return { state, code: 'UNKNOWN_ID', data: { machineId } };
-  }
-  if (machine.condition <= 0 || machine.outOfService === true) {
-    return { state, code: 'MACHINE_OUT_OF_SERVICE', data: { machineId } };
-  }
-  const operatorExists =
-    operatorId === 'W-owner' ||
-    state.labour?.workers.some(
-      (worker) => worker.id === operatorId && worker.employed,
-    ) === true;
-  if (!operatorExists) {
-    return { state, code: 'NO_OPERATOR', data: { operatorId } };
-  }
-  if (operatorId === 'W-owner') {
-    const wellbeing = state.m7?.wellbeing;
-    if (wellbeing !== undefined) {
-      const score = ownerWellbeingScore({
-        fatigue: wellbeing.fatigue,
-        sleepDebt: wellbeing.sleepDebt ?? 0,
-        stress: wellbeing.stress,
-        health: wellbeing.health ?? 100,
-        consecutiveWorkDays: wellbeing.consecutiveWorkDays ?? 0,
-      });
-      if (wellbeing.fatigue >= 90 || score < 30) {
-        return {
-          state,
-          code: 'OPERATOR_EXHAUSTED',
-          data: { operatorId, fatigue: wellbeing.fatigue, wellbeing: score },
-        };
-      }
-    }
-  }
-  // Fatigue + onboarding + certification enforcement (owner exempt from certs).
-  if (operatorId !== 'W-owner') {
-    const worker = state.labour?.workers.find((w) => w.id === operatorId);
-    if (worker !== undefined) {
-      if (worker.fatigue >= 90) {
-        return {
-          state,
-          code: 'OPERATOR_EXHAUSTED',
-          data: { operatorId, fatigue: worker.fatigue },
-        };
-      }
-      if (order.operation === 'spray') {
-        const certs = worker.certifications ?? [];
-        if (!certs.includes('sprayer_applicator')) {
-          return {
-            state,
-            code: 'NOT_CERTIFIED',
-            data: { operatorId, required: 'sprayer_applicator' },
-          };
-        }
-      }
-      if (
-        (order.operation === 'haul' ||
-          order.operation === 'transport_machine') &&
-        worker.skill < 0.5
-      ) {
-        return {
-          state,
-          code: 'INSUFFICIENT_SKILL',
-          data: { operatorId, skill: worker.skill },
-        };
-      }
-    }
-  }
-  // Equipment capability: fleet must cover the operation; bound machine should
-  // be capable or a tractor power unit when an implement in the fleet covers it.
-  if (catalog?.equipment !== undefined) {
-    const fleetCaps = new Set<string>();
-    for (const m of catalog.equipment.machines) {
-      for (const cap of m.capabilities) fleetCaps.add(cap);
-    }
-    if (!fleetCaps.has(order.operation) && order.operation !== 'custom_hire') {
-      return {
-        state,
-        code: 'NO_CAPABLE_EQUIPMENT',
-        data: { operation: order.operation },
-      };
-    }
-    const boundEquip = machine.equipmentId
-      ? catalog.equipment.machines.find((m) => m.id === machine.equipmentId)
-      : undefined;
-    if (
-      boundEquip !== undefined &&
-      !boundEquip.capabilities.includes(order.operation) &&
-      (order.operation === 'spray' || order.operation === 'harvest')
-    ) {
-      // Spray/harvest need a capable bound machine; other ops allow tractor+implement chains.
-      const capableOwned = state.machinery.machines.some((owned) => {
-        const eq = owned.equipmentId
-          ? catalog.equipment?.machines.find((m) => m.id === owned.equipmentId)
-          : undefined;
-        return eq?.capabilities.includes(order.operation) === true;
-      });
-      if (!capableOwned) {
-        return {
-          state,
-          code: 'NO_CAPABLE_EQUIPMENT',
-          data: { operation: order.operation, machineId },
-        };
-      }
-    }
-  }
-  const otherOrders = state.workOrders.filter(
-    (candidate) => candidate.id !== id,
-  );
-  // Crew capacity derives from headcount: owner + employed workers.
-  const employedCount = (state.labour?.workers ?? []).filter(
-    (w) => w.employed,
-  ).length;
-  const effectiveCrew = Math.max(capacityResources.crew, 1 + employedCount);
-  if (boundMachineIds(otherOrders).includes(machineId)) {
-    return { state, code: 'MACHINE_BUSY', data: { machineId } };
-  }
-  if (boundOperatorIds(otherOrders).includes(operatorId)) {
-    return { state, code: 'OPERATOR_BUSY', data: { operatorId } };
-  }
-  if (
-    boundMachineIds(otherOrders).length >= capacityResources.machines ||
-    boundOperatorIds(otherOrders).length >= effectiveCrew
-  ) {
-    const queued = queueWorkOrder(order, 'phase_capacity');
-    const workOrders = [...state.workOrders];
-    workOrders[index] = queued;
-    return {
-      state: { ...state, workOrders },
-      code: 'OK',
-      data: queued,
-    };
-  }
-
-  try {
-    const active =
-      order.status === 'paused_weather' || order.status === 'paused_operator'
-        ? resumeWorkOrder(order, operatorId, state.clock.ticks)
-        : activateWorkOrder(
-            order.status === 'reserved'
-              ? order
-              : reserveWorkOrder(order, machineId, operatorId),
-            state.clock.ticks,
-          );
-    const workOrders = [...state.workOrders];
-    workOrders[index] = active;
-    return { state: { ...state, workOrders }, code: 'OK', data: active };
-  } catch (error) {
-    return {
-      state,
-      code: 'VALIDATION_ERROR',
-      data: {
-        id,
-        reason: error instanceof Error ? error.message : 'invalid order state',
-      },
-    };
-  }
-}

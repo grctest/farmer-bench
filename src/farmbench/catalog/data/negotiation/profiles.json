@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "profiles": [
+    {
+      "id": "neg-supplier-standard",
+      "name": "Supplier quote",
+      "counterparty_kind": "supplier",
+      "max_rounds": 4,
+      "initial_concession_pct": 2,
+      "per_round_concession_pct": 1.5,
+      "relationship_weight_pct": 25,
+      "reservation_spread_pct": 12,
+      "expiry_days": 3,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "neg-buyer-standard",
+      "name": "Buyer offer",
+      "counterparty_kind": "buyer",
+      "max_rounds": 4,
+      "initial_concession_pct": 1.5,
+      "per_round_concession_pct": 1,
+      "relationship_weight_pct": 20,
+      "reservation_spread_pct": 10,
+      "expiry_days": 5,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "neg-landlord-standard",
+      "name": "Landlord renewal",
+      "counterparty_kind": "landlord",
+      "max_rounds": 5,
+      "initial_concession_pct": 1,
+      "per_round_concession_pct": 1,
+      "relationship_weight_pct": 35,
+      "reservation_spread_pct": 8,
+      "expiry_days": 14,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "neg-labour-standard",
+      "name": "Wage negotiation",
+      "counterparty_kind": "labour",
+      "max_rounds": 3,
+      "initial_concession_pct": 1,
+      "per_round_concession_pct": 0.5,
+      "relationship_weight_pct": 15,
+      "reservation_spread_pct": 6,
+      "expiry_days": 7,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    }
+  ]
+}

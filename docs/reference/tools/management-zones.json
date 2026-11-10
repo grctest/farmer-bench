@@ -1,0 +1,38 @@
+[
+  {
+    "name": "get_management_zones",
+    "description": "Placeholder for field management zones and variable-rate prescription maps.",
+    "domain": "management_zones",
+    "action": "get_zones",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_management_zonesInput",
+      "description": "Placeholder for field management zones and variable-rate prescription maps.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_management_zonesOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

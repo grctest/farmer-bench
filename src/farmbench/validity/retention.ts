@@ -1,0 +1,86 @@
+/** Immutable evidence retention and discovery helpers (M13-06). */
+import { canonicalHash } from '../core/canonical.ts';
+
+export interface RetainedEvidenceRecord {
+  readonly runId: string;
+  readonly seasonId: string;
+  readonly modelKey: string;
+  readonly archivePath?: string;
+  readonly transcriptPath?: string;
+  readonly failed?: boolean;
+  readonly failureClass?: string;
+  readonly replacementOfRunId?: string;
+}
+
+export interface EvidenceIndex {
+  readonly records: ReadonlyMap<string, RetainedEvidenceRecord>;
+  readonly fingerprint: string;
+}
+
+/** Indexes retained records by run id and rejects duplicate identity. */
+export function indexRetainedEvidence(
+  records: readonly RetainedEvidenceRecord[],
+): EvidenceIndex {
+  const indexed = new Map<string, RetainedEvidenceRecord>();
+  for (const record of records) {
+    if (record.runId.length === 0) {
+      throw new TypeError('retained evidence run id must be non-empty');
+    }
+    if (indexed.has(record.runId)) {
+      throw new TypeError(`retained evidence duplicates ${record.runId}`);
+    }
+    indexed.set(record.runId, record);
+  }
+  return {
+    records: indexed,
+    fingerprint: canonicalHash(
+      [...indexed.values()].sort((left, right) =>
+        left.runId < right.runId ? -1 : left.runId > right.runId ? 1 : 0,
+      ),
+    ),
+  };
+}
+
+/** Discovers evidence for a run without trusting a path supplied by a model. */
+export function discoverRetainedEvidence(
+  index: EvidenceIndex,
+  runId: string,
+): RetainedEvidenceRecord {
+  const record = index.records.get(runId);
+  if (record === undefined) {
+    throw new RangeError(`no retained evidence for run ${runId}`);
+  }
+  if (record.archivePath === undefined && record.transcriptPath === undefined) {
+    throw new Error(`run ${runId} has no retained archive or transcript`);
+  }
+  return record;
+}
+
+/**
+ * Only a verified harness error can be replaced, and only on the same seed.
+ * The original evidence record is retained beside its replacement.
+ */
+export function assertReplacementOnlyForHarnessError(input: {
+  readonly failed: RetainedEvidenceRecord;
+  readonly replacement: RetainedEvidenceRecord;
+  readonly sameSeed: boolean;
+}): void {
+  if (input.failed.failureClass !== 'harness_error') {
+    throw new Error('only a harness_error attempt can be replaced');
+  }
+  if (input.failed.failed !== true) {
+    throw new Error('replacement source must be a failed attempt');
+  }
+  if (!input.sameSeed) {
+    throw new Error('harness replacement must reuse the original seed');
+  }
+  if (input.replacement.replacementOfRunId !== input.failed.runId) {
+    throw new Error('replacement record must link to the failed run');
+  }
+  if (
+    input.failed.archivePath === undefined &&
+    input.failed.transcriptPath === undefined
+  ) {
+    throw new Error('failed attempt must retain evidence before replacement');
+  }
+}

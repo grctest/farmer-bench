@@ -1,0 +1,162 @@
+/**
+ * Counterfactual replay helpers (16 HM-61, B-04).
+ *
+ * Counterfactuals compare archived outcomes or label a one-decision experiment.
+ * They never re-execute or mutate an official run archive, and their output is
+ * explicitly excluded from the leaderboard.
+ */
+import { canonicalHash } from '../core/canonical.ts';
+import {
+  type RunResultRecord,
+  validateRunResultRecord,
+} from '../runner/results.ts';
+
+export interface CounterfactualDelta {
+  readonly terminalNavCents: number;
+  readonly profitCents: number;
+  readonly outcomeChanged: boolean;
+}
+
+export interface CounterfactualComparison {
+  readonly officialRunId: string;
+  readonly counterfactualRunId: string;
+  readonly sameSeason: boolean;
+  readonly sameSeed: boolean;
+  readonly delta: CounterfactualDelta;
+  readonly officialArchiveHash: string;
+  readonly counterfactualArchiveHash: string;
+  readonly archiveUnchanged: boolean;
+  readonly ranked: false;
+}
+
+export interface CounterfactualExperiment {
+  readonly kind: 'counterfactual';
+  readonly ranked: false;
+  readonly decision: string;
+  readonly officialRunId: string;
+  readonly counterfactualRunId: string;
+  readonly officialArchiveHash: string;
+  readonly counterfactualArchiveHash: string;
+  readonly delta: CounterfactualDelta;
+  readonly note: string;
+}
+
+function outcomeChanged(
+  left: RunResultRecord,
+  right: RunResultRecord,
+): boolean {
+  return left.score.outcome !== right.score.outcome;
+}
+
+function comparison(
+  official: RunResultRecord,
+  candidate: RunResultRecord,
+  sameSeed: boolean,
+  officialArchiveHash: string,
+  counterfactualArchiveHash: string,
+  expectedOfficialHash?: string,
+): CounterfactualComparison {
+  return {
+    officialRunId: official.runId,
+    counterfactualRunId: candidate.runId,
+    sameSeason: official.seasonId === candidate.seasonId,
+    sameSeed,
+    delta: {
+      terminalNavCents:
+        candidate.score.terminal.total - official.score.terminal.total,
+      profitCents: candidate.score.profitCents - official.score.profitCents,
+      outcomeChanged: outcomeChanged(official, candidate),
+    },
+    officialArchiveHash,
+    counterfactualArchiveHash,
+    archiveUnchanged:
+      expectedOfficialHash === undefined ||
+      expectedOfficialHash === officialArchiveHash,
+    ranked: false,
+  };
+}
+
+/**
+ * Compares two archived outcomes. The official record is validated and its
+ * content hash is checked, but neither record is written or re-executed.
+ */
+export function compareArchivedOutcomes(
+  official: RunResultRecord,
+  candidate: RunResultRecord,
+  options: {
+    readonly sameSeed?: boolean;
+    readonly expectedOfficialHash?: string;
+  } = {},
+): CounterfactualComparison {
+  const validatedOfficial = validateRunResultRecord(official);
+  const validatedCandidate = validateRunResultRecord(candidate);
+  const officialHash = canonicalHash(validatedOfficial);
+  const candidateHash = canonicalHash(validatedCandidate);
+  return comparison(
+    validatedOfficial,
+    validatedCandidate,
+    options.sameSeed ?? false,
+    officialHash,
+    candidateHash,
+    options.expectedOfficialHash,
+  );
+}
+
+/**
+ * Labels a one-decision experiment. The caller supplies the two already
+ * archived outcomes; this function adds the decision label and audit hashes
+ * without touching either archive or the leaderboard.
+ */
+export function labelCounterfactualExperiment(input: {
+  readonly official: RunResultRecord;
+  readonly candidate: RunResultRecord;
+  readonly decision: string;
+  readonly sameSeed?: boolean;
+  readonly expectedOfficialHash?: string;
+}): CounterfactualExperiment {
+  if (input.decision.trim().length === 0) {
+    throw new RangeError('counterfactual decision label must be non-empty');
+  }
+  const official = validateRunResultRecord(input.official);
+  const candidate = validateRunResultRecord(input.candidate);
+  if (official.runId === candidate.runId) {
+    throw new Error('counterfactual candidate must be a distinct run');
+  }
+  const compared = compareArchivedOutcomes(official, candidate, {
+    sameSeed: input.sameSeed ?? false,
+    ...(input.expectedOfficialHash === undefined
+      ? {}
+      : { expectedOfficialHash: input.expectedOfficialHash }),
+  });
+  if (!compared.archiveUnchanged) {
+    throw new Error('official archive hash does not match the retained hash');
+  }
+  return {
+    kind: 'counterfactual',
+    ranked: false,
+    decision: input.decision,
+    officialRunId: compared.officialRunId,
+    counterfactualRunId: compared.counterfactualRunId,
+    officialArchiveHash: compared.officialArchiveHash,
+    counterfactualArchiveHash: compared.counterfactualArchiveHash,
+    delta: compared.delta,
+    note: 'Counterfactual evidence only; the official archive and leaderboard are unchanged.',
+  };
+}
+
+/** Asserts that a counterfactual run did not rewrite the official archive. */
+export function assertArchiveUnchanged(
+  officialBefore: RunResultRecord,
+  officialAfter: RunResultRecord,
+): void {
+  const before = canonicalHash(validateRunResultRecord(officialBefore));
+  const after = canonicalHash(validateRunResultRecord(officialAfter));
+  if (before !== after) {
+    throw new Error(
+      'official run archive changed during counterfactual replay',
+    );
+  }
+}
+
+export const runCounterfactualReplay = labelCounterfactualExperiment;
+export const compareCounterfactualOutcomes = compareArchivedOutcomes;

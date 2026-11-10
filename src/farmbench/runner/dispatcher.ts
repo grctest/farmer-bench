@@ -2,6 +2,7 @@
 
 import { activeDomains } from '../engine/active-domains.ts';
 import {
+  clockAtTick,
   MAX_REFLECTION_ROUNDS,
   PHASE_WINDOWS,
   type Phase,
@@ -9,6 +10,7 @@ import {
 import type { FarmRun } from '../engine/facade.ts';
 import { endPhase, snapshot } from '../engine/facade.ts';
 import { clearScratchpad } from '../engine/memory.ts';
+import type { Observation, TranscriptObservation } from '../engine/observe.ts';
 import {
   type CapacityResources,
   DEFAULT_CAPACITY_RESOURCES,
@@ -19,6 +21,11 @@ import type { FarmState } from '../engine/state/types.ts';
 import { createStandardSystems } from '../engine/systems.ts';
 import type { RunStore } from '../persistence/run-store.ts';
 import { availableToolsForState, findTool } from '../tools/registry.ts';
+import {
+  applyObservability,
+  type ObservabilityLevel,
+  parseObservabilityLevel,
+} from './observability.ts';
 
 const MAX_ARGS_BYTES = 64 * 1024;
 const MAX_TOOL_CALLS_PER_ROUND = 12;
@@ -84,6 +91,8 @@ export interface SessionPersistence {
 export interface SessionOptions {
   /** Nightly inspection probability threaded to the finance system. */
   readonly inspectionProbability?: number;
+  /** Information-fidelity level applied only to agent observations. */
+  readonly observability?: ObservabilityLevel;
 }
 
 export interface ToolSession {
@@ -107,6 +116,9 @@ export interface ToolSession {
   idempotency: Map<string, ToolEnvelope>;
   failureCounts: Map<string, number>;
   lockedCalls: Set<string>;
+  /** Current-day agent interactions; never persisted and never future-dated. */
+  transcript: TranscriptObservation[];
+  observability: ObservabilityLevel;
 }
 
 export interface ToolEnvelope {
@@ -163,6 +175,11 @@ export function createSession(
     idempotency: new Map(),
     failureCounts: new Map(),
     lockedCalls: new Set(),
+    transcript: [],
+    observability:
+      options.observability === undefined
+        ? 'full'
+        : parseObservabilityLevel(options.observability),
   };
 }
 
@@ -605,7 +622,69 @@ async function invokeToolInternal(
   if (callId !== undefined && session.idempotency.has(callId)) {
     return session.idempotency.get(callId) as ToolEnvelope;
   }
+  const phase = sessionPhase(session);
+  const tick = session.run.state.clock.ticks;
+  const round = session.roundsUsed + 1;
+  const result = await invokeToolCore(session, name, args, callId, countRound);
+  const data = observationWithSessionContext(session, name, result.data);
+  const final = data === result.data ? result : { ...result, data };
+  recordTranscriptEntry(session, {
+    tick,
+    phase,
+    round,
+    toolCalls: [name],
+    errorCode: result.ok ? null : result.code,
+  });
+  if (callId !== undefined) session.idempotency.set(callId, final);
+  return final;
+}
 
+function currentDayTranscript(session: ToolSession): TranscriptObservation[] {
+  const clock = session.run.state.clock;
+  return session.transcript.filter((entry) => {
+    if (entry.tick > clock.ticks) return false;
+    const entryClock = clockAtTick(entry.tick);
+    return (
+      entryClock.yearIndex === clock.yearIndex && entryClock.day === clock.day
+    );
+  });
+}
+
+function observationWithSessionContext(
+  session: ToolSession,
+  name: string,
+  data: unknown,
+): unknown {
+  if (name !== 'get_observation') return data;
+  const observation = data as Observation;
+  const transcript = currentDayTranscript(session);
+  const withTranscript: Observation = {
+    ...observation,
+    activity: {
+      ...observation.activity,
+      ...(transcript.length === 0 ? {} : { transcript }),
+    },
+  };
+  return applyObservability(withTranscript, {
+    level: session.observability,
+    seed: session.run.seed,
+  });
+}
+
+function recordTranscriptEntry(
+  session: ToolSession,
+  entry: TranscriptObservation,
+): void {
+  session.transcript.push(entry);
+}
+
+async function invokeToolCore(
+  session: ToolSession,
+  name: string,
+  args: unknown,
+  callId: string | undefined,
+  countRound: boolean,
+): Promise<ToolEnvelope> {
   const phase = sessionPhase(session);
   const maxRounds = maxRoundsForPhase(phase);
   if (

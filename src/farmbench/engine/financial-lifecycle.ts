@@ -1,0 +1,342 @@
+/** Advances automatic expiry and settlement for market and land lifecycles. */
+import type { EcosystemProgram } from '../catalog/schemas.ts';
+import type { SimClock } from './clock.ts';
+import {
+  ecosystemCreditPaymentCents,
+  ecosystemRecordExpired,
+} from './ecosystem-markets.ts';
+import {
+  closeExpiredLandAuctions,
+  expireRentRenegotiations,
+} from './lease-engine.ts';
+import { accountBalanceCents, post } from './ledger.ts';
+import { createMarketState, marketPrice } from './markets.ts';
+import { expireNegotiationSessions } from './negotiation.ts';
+import {
+  optionExpired,
+  optionInTheMoney,
+  optionSettlementCashFlowCents,
+  settleOptionPosition,
+} from './options.ts';
+import type { FarmState } from './state/types.ts';
+
+export interface FinancialLifecycleOptions {
+  /** Ecosystem programmes used to settle verified credits at contract end. */
+  readonly ecosystemPrograms?: readonly EcosystemProgram[];
+}
+
+export interface FinancialLifecycleResult {
+  readonly state: FarmState;
+  readonly settledOptionIds: readonly string[];
+  readonly expiredNegotiationIds: readonly string[];
+  readonly expiredEcosystemIds: readonly string[];
+  readonly settledEcosystemIds: readonly string[];
+  readonly closedAuctionIds: readonly string[];
+  readonly expiredRenegotiationIds: readonly string[];
+}
+
+/**
+ * Nightly lifecycle sweep: expiring options are exercised or expired at the
+ * current mark, negotiation offers time out, ecosystem contracts settle or
+ * expire, and stale land auctions/renegotiations close.
+ */
+export function advanceFinancialLifecycles(
+  state: FarmState,
+  clock: SimClock,
+  options: FinancialLifecycleOptions = {},
+): FinancialLifecycleResult {
+  let next = state;
+  let ledger = next.ledger;
+  let cashChanged = false;
+  const notices = [...next.notices];
+  const noticeIds = new Set(notices.map((notice) => notice.id));
+  const settledOptionIds: string[] = [];
+  const expiredNegotiationIds: string[] = [];
+  const expiredEcosystemIds: string[] = [];
+  const settledEcosystemIds: string[] = [];
+  const closedAuctionIds: string[] = [];
+  const expiredRenegotiationIds: string[] = [];
+
+  const positions = next.options?.positions ?? [];
+  const nextPositions = positions.map((position) => {
+    if (position.status !== 'open') return position;
+    if (!optionExpired(position, clock.yearIndex, clock.day)) return position;
+    const underlyingPriceCents =
+      marketPrice(
+        next.market ?? createMarketState(),
+        position.underlyingCropId,
+      ) || position.strikeCentsPerUnit;
+    const settlement = settleOptionPosition({
+      position,
+      underlyingPriceCents,
+      yearIndex: clock.yearIndex,
+      day: clock.day,
+      exercise: optionInTheMoney(position, underlyingPriceCents),
+    });
+    const flows = optionSettlementCashFlowCents(position, settlement);
+    if (flows.settlementCashDeltaCents !== 0) {
+      const amountCents = Math.abs(flows.settlementCashDeltaCents);
+      ledger = post(
+        ledger,
+        clock,
+        `Auto-settle option ${position.id}`,
+        flows.settlementCashDeltaCents > 0
+          ? [
+              { accountId: 'cash', direction: 'debit', amountCents },
+              { accountId: 'marketing', direction: 'credit', amountCents },
+            ]
+          : [
+              { accountId: 'marketing', direction: 'debit', amountCents },
+              { accountId: 'cash', direction: 'credit', amountCents },
+            ],
+      );
+      cashChanged = true;
+    }
+    if (flows.marginReleaseCents > 0) {
+      ledger = post(ledger, clock, `Option margin release ${position.id}`, [
+        {
+          accountId: 'cash',
+          direction: 'debit',
+          amountCents: flows.marginReleaseCents,
+        },
+        {
+          accountId: 'margin',
+          direction: 'credit',
+          amountCents: flows.marginReleaseCents,
+        },
+      ]);
+      cashChanged = true;
+    }
+    settledOptionIds.push(position.id);
+    pushNotice(
+      notices,
+      noticeIds,
+      `NOTICE-OPTION-SETTLED-${position.id}`,
+      clock,
+      'OPTION_AUTO_SETTLED',
+      `Option ${position.id} ${settlement.reason} automatically at ${underlyingPriceCents} cents`,
+    );
+    return settlement.position;
+  });
+  if (settledOptionIds.length > 0) {
+    next = {
+      ...next,
+      options: {
+        ...next.options,
+        positions: nextPositions,
+        lastTradeYearIndex: clock.yearIndex,
+        lastTradeDay: clock.day,
+      },
+    };
+  }
+
+  const sessions = next.negotiation?.sessions ?? [];
+  const expiredSessions = expireNegotiationSessions(
+    sessions,
+    clock.yearIndex,
+    clock.day,
+  );
+  const changedSessions = expiredSessions.filter(
+    (session, index) => session.status !== sessions[index]?.status,
+  );
+  if (changedSessions.length > 0) {
+    for (const session of changedSessions) {
+      expiredNegotiationIds.push(session.id);
+      pushNotice(
+        notices,
+        noticeIds,
+        `NOTICE-NEGOTIATION-EXPIRED-${session.id}`,
+        clock,
+        'NEGOTIATION_EXPIRED',
+        `Negotiation ${session.id} expired without agreement`,
+      );
+    }
+    next = {
+      ...next,
+      negotiation: {
+        ...next.negotiation,
+        sessions: expiredSessions,
+        lastNegotiationYearIndex: clock.yearIndex,
+        lastNegotiationDay: clock.day,
+      },
+    };
+  }
+
+  const programs = options.ecosystemPrograms ?? [];
+  const ecosystemRecords = next.ecosystemMarkets?.records ?? [];
+  const nextEcosystemRecords = ecosystemRecords.map((record) => {
+    if (!ecosystemRecordExpired(record, clock.yearIndex, clock.day)) {
+      return record;
+    }
+    if (record.status === 'verified') {
+      if ((record.note ?? '') === 'credits settled') {
+        expiredEcosystemIds.push(record.id);
+        return { ...record, status: 'expired' as const };
+      }
+      const program = programs.find(
+        (candidate) => candidate.id === record.programId,
+      );
+      if (program !== undefined) {
+        const paymentCents = ecosystemCreditPaymentCents(
+          program,
+          record.creditsIssued ?? 0,
+        );
+        if (paymentCents > 0) {
+          ledger = post(
+            ledger,
+            clock,
+            `Auto-settle ecosystem credits ${record.id}`,
+            [
+              {
+                accountId: 'cash',
+                direction: 'debit',
+                amountCents: paymentCents,
+              },
+              {
+                accountId: 'other_income',
+                direction: 'credit',
+                amountCents: paymentCents,
+              },
+            ],
+          );
+          cashChanged = true;
+          settledEcosystemIds.push(record.id);
+          pushNotice(
+            notices,
+            noticeIds,
+            `NOTICE-ECOSYSTEM-SETTLED-${record.id}`,
+            clock,
+            'ECOSYSTEM_CREDITS_SETTLED',
+            `Ecosystem credits ${record.id} settled automatically for ${paymentCents} cents`,
+          );
+          return {
+            ...record,
+            status: 'expired' as const,
+            note: 'credits settled',
+          };
+        }
+      }
+    }
+    if (
+      record.status === 'enrolled' ||
+      record.status === 'pending' ||
+      record.status === 'verified'
+    ) {
+      expiredEcosystemIds.push(record.id);
+      pushNotice(
+        notices,
+        noticeIds,
+        `NOTICE-ECOSYSTEM-EXPIRED-${record.id}`,
+        clock,
+        'ECOSYSTEM_RECORD_EXPIRED',
+        `Ecosystem record ${record.id} reached the end of its contract`,
+      );
+      return { ...record, status: 'expired' as const };
+    }
+    return record;
+  });
+  if (expiredEcosystemIds.length > 0 || settledEcosystemIds.length > 0) {
+    next = {
+      ...next,
+      ecosystemMarkets: {
+        ...next.ecosystemMarkets,
+        records: nextEcosystemRecords,
+        lastUpdateYearIndex: clock.yearIndex,
+        lastUpdateDay: clock.day,
+      },
+    };
+  }
+
+  const lots = next.landAuctions?.lots ?? [];
+  const closedLots = closeExpiredLandAuctions(lots, clock.yearIndex, clock.day);
+  for (const [index, lot] of closedLots.entries()) {
+    if (lot.status !== lots[index]?.status && lot.status === 'closed') {
+      closedAuctionIds.push(lot.id);
+      pushNotice(
+        notices,
+        noticeIds,
+        `NOTICE-AUCTION-CLOSED-${lot.id}`,
+        clock,
+        'LAND_AUCTION_CLOSED',
+        `Land auction ${lot.id} closed without a winning bid`,
+      );
+    }
+  }
+  const renegotiations = next.landAuctions?.renegotiations ?? [];
+  const expiredRenegotiations = expireRentRenegotiations(
+    renegotiations,
+    clock.yearIndex,
+    clock.day,
+  );
+  for (const [index, request] of expiredRenegotiations.entries()) {
+    if (
+      request.status !== renegotiations[index]?.status &&
+      request.status === 'expired'
+    ) {
+      expiredRenegotiationIds.push(request.id);
+      pushNotice(
+        notices,
+        noticeIds,
+        `NOTICE-RENEGOTIATION-EXPIRED-${request.id}`,
+        clock,
+        'RENT_RENEGOTIATION_EXPIRED',
+        `Rent renegotiation ${request.id} expired without a decision`,
+      );
+    }
+  }
+  if (
+    closedAuctionIds.length > 0 ||
+    expiredRenegotiationIds.length > 0 ||
+    lots.some((lot, index) => lot.status !== closedLots[index]?.status) ||
+    renegotiations.some(
+      (request, index) =>
+        request.status !== expiredRenegotiations[index]?.status,
+    )
+  ) {
+    next = {
+      ...next,
+      landAuctions: {
+        ...next.landAuctions,
+        lots: closedLots,
+        renegotiations: expiredRenegotiations,
+      },
+    };
+  }
+
+  if (cashChanged) {
+    next = {
+      ...next,
+      ledger,
+      finance: {
+        ...next.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    };
+  }
+  if (notices.length !== next.notices.length) {
+    next = { ...next, notices };
+  }
+
+  return {
+    state: next,
+    settledOptionIds,
+    expiredNegotiationIds,
+    expiredEcosystemIds,
+    settledEcosystemIds,
+    closedAuctionIds,
+    expiredRenegotiationIds,
+  };
+}
+
+function pushNotice(
+  notices: FarmState['notices'],
+  ids: Set<string>,
+  id: string,
+  clock: SimClock,
+  code: string,
+  message: string,
+): void {
+  if (ids.has(id)) return;
+  ids.add(id);
+  notices.push({ id, day: clock.day, phase: clock.phase, code, message });
+}

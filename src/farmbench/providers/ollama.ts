@@ -8,17 +8,41 @@ import {
   type ProviderPreflight,
   type ProviderRequest,
   type ProviderResponse,
+  promptFingerprint,
   splitUsage,
 } from './types.ts';
 
+export interface OllamaClient {
+  chat(input: Record<string, unknown>): Promise<unknown>;
+  list(): Promise<unknown>;
+}
+
+export interface OllamaProviderOptions {
+  readonly client?: OllamaClient;
+  /** Effective `num_ctx` when the server does not advertise a context length. */
+  readonly effectiveContextTokens?: number;
+}
+
 export class OllamaProvider implements ProviderAdapter {
   readonly name = 'ollama';
-  private readonly client: Ollama;
+  private readonly client: OllamaClient;
   private readonly baseUrl: string;
+  private readonly effectiveContextTokens: number;
 
-  constructor(baseUrl = 'http://localhost:11434') {
+  constructor(
+    baseUrl = 'http://localhost:11434',
+    options: OllamaProviderOptions = {},
+  ) {
     this.baseUrl = baseUrl;
-    this.client = new Ollama({ host: baseUrl });
+    this.client =
+      options.client ??
+      (new Ollama({ host: baseUrl }) as unknown as OllamaClient);
+    this.effectiveContextTokens =
+      options.effectiveContextTokens !== undefined &&
+      Number.isFinite(options.effectiveContextTokens) &&
+      options.effectiveContextTokens > 0
+        ? Math.floor(options.effectiveContextTokens)
+        : 0;
   }
 
   /** Sends a non-streaming chat request to the configured local Ollama model. */
@@ -48,42 +72,32 @@ export class OllamaProvider implements ProviderAdapter {
           ...(request.temperature === undefined
             ? {}
             : { temperature: request.temperature }),
+          ...(this.effectiveContextTokens === 0
+            ? {}
+            : { num_ctx: this.effectiveContextTokens }),
         },
       });
       const response =
         request.timeoutMs === undefined
           ? await pending
           : await withTimeout(pending, request.timeoutMs, this.name);
+      const record = asRecord(response);
       const usage = splitUsage(
-        toFiniteOrUndefined(
-          (response as { prompt_eval_count?: unknown }).prompt_eval_count,
-        ),
-        toFiniteOrUndefined((response as { eval_count?: unknown }).eval_count),
+        numeric(record.prompt_eval_count),
+        numeric(record.eval_count),
         undefined,
       );
-      const message = (
-        response as {
-          message?: { content?: unknown; tool_calls?: unknown };
-        }
-      ).message;
+      const message = asRecord(record.message);
       return {
-        text:
-          typeof message?.content === 'string'
-            ? (message.content as string)
-            : '',
-        model:
-          typeof (response as { model?: unknown }).model === 'string'
-            ? (response as { model: string }).model
-            : request.model,
+        text: typeof message.content === 'string' ? message.content : '',
+        model: typeof record.model === 'string' ? record.model : request.model,
         tokensUsed: usage.totalTokens,
         usage,
         latencyMs: Date.now() - started,
         finishReason:
-          typeof (response as { done_reason?: unknown }).done_reason ===
-          'string'
-            ? (response as { done_reason: string }).done_reason
-            : 'stop',
-        toolCalls: normalizeToolCalls(message?.tool_calls),
+          typeof record.done_reason === 'string' ? record.done_reason : 'stop',
+        toolCalls: normalizeToolCalls(message.tool_calls ?? message.toolCalls),
+        promptFingerprint: promptFingerprint(request.prompt),
       };
     } catch (error) {
       if (error instanceof ProviderError) throw error;
@@ -94,14 +108,23 @@ export class OllamaProvider implements ProviderAdapter {
   /** Lists models served by the configured Ollama instance. */
   async listModels(): Promise<readonly ProviderModel[]> {
     try {
-      const listing = (await this.client.list()) as unknown as {
-        models?: readonly { name?: unknown; model?: unknown }[];
-      };
+      const listing = asRecord(await this.client.list());
       const models = Array.isArray(listing.models) ? listing.models : [];
       return models
-        .map((model) => model.name ?? model.model)
-        .filter((id): id is string => typeof id === 'string')
-        .map((id) => ({ id, contextTokens: 0, supportsTools: true }));
+        .map((entry) => asRecord(entry))
+        .map((model) =>
+          typeof model.name === 'string'
+            ? model.name
+            : typeof model.model === 'string'
+              ? model.model
+              : null,
+        )
+        .filter((id): id is string => id !== null)
+        .map((id) => ({
+          id,
+          contextTokens: this.effectiveContextTokens,
+          supportsTools: true,
+        }));
     } catch {
       return [];
     }
@@ -157,8 +180,15 @@ async function withTimeout<T>(
   }
 }
 
-/** Returns the value when it is a finite number, otherwise undefined. */
-function toFiniteOrUndefined(value: unknown): number | undefined {
+/** Coerces an unknown value to a record for defensive response parsing. */
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object'
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+/** Returns a finite number or undefined. */
+function numeric(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value)
     ? value
     : undefined;
@@ -171,20 +201,27 @@ function normalizeToolCalls(
   if (!Array.isArray(value)) return [];
   const calls: { name: string; args: unknown }[] = [];
   for (const entry of value) {
-    if (entry === null || typeof entry !== 'object') continue;
-    const call = entry as Record<string, unknown>;
-    const fn =
-      call.function !== null && typeof call.function === 'object'
-        ? (call.function as Record<string, unknown>)
-        : undefined;
+    const call = asRecord(entry);
+    const fn = asRecord(call.function);
     const name =
       typeof call.name === 'string'
         ? call.name
-        : typeof fn?.name === 'string'
-          ? (fn.name as string)
+        : typeof fn.name === 'string'
+          ? fn.name
           : null;
     if (name === null) continue;
-    calls.push({ name, args: fn?.arguments ?? call.args ?? {} });
+    const args = fn.arguments ?? call.args ?? call.arguments ?? {};
+    calls.push({ name, args: parseArguments(args) });
   }
   return calls;
+}
+
+/** Parses JSON-string arguments while preserving object arguments. */
+function parseArguments(value: unknown): unknown {
+  if (typeof value !== 'string') return value ?? {};
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
 }

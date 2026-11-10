@@ -174,3 +174,59 @@ export function lodgingPercentFromWeather(input: {
     nitrogenPush;
   return Math.max(0, Math.min(100, raw));
 }
+
+/** Stage-weighted hail damage: young tissue can be killed, grain is knocked out. */
+export function hailDamageFactor(input: {
+  readonly intensity: number;
+  readonly stage?: string;
+}): number {
+  if (!Number.isFinite(input.intensity) || input.intensity < 0) {
+    throw new RangeError('hail intensity must be finite and non-negative');
+  }
+  const intensity = Math.max(0, Math.min(1, input.intensity));
+  const stageWeight: Readonly<Record<string, number>> = {
+    planted: 0.3,
+    emergence: 0.85,
+    vegetative: 0.7,
+    flowering: 0.6,
+    grain_fill: 0.45,
+    mature: 0.25,
+    failed: 0,
+  };
+  const weight = stageWeight[input.stage ?? 'vegetative'] ?? 0.5;
+  return Math.max(0, 1 - intensity * weight);
+}
+
+/** Yield factor for a disease pressure with a published maximum loss. */
+export function diseaseSeverityYieldFactor(
+  pressure: number,
+  maxYieldLossPct = 0.25,
+): number {
+  if (!Number.isFinite(pressure) || pressure < 0 || pressure > 1) {
+    throw new RangeError('disease pressure must be between 0 and 1');
+  }
+  if (!Number.isFinite(maxYieldLossPct) || maxYieldLossPct < 0) {
+    throw new RangeError('maximum yield loss must be finite and non-negative');
+  }
+  return Math.max(0, 1 - pressure * Math.min(1, maxYieldLossPct));
+}
+
+/** Central-80% band around a yield or cost estimate. */
+export function centralBand(
+  central: number,
+  relativeSpreadPct: number,
+): { readonly p10: number; readonly p50: number; readonly p90: number } {
+  if (!Number.isFinite(central) || central < 0) {
+    throw new RangeError('central value must be finite and non-negative');
+  }
+  if (!Number.isFinite(relativeSpreadPct) || relativeSpreadPct < 0) {
+    throw new RangeError('spread must be finite and non-negative');
+  }
+  const spread = Math.min(1, relativeSpreadPct);
+  const round = (value: number) => Math.round(value * 1000) / 1000;
+  return {
+    p10: Math.max(0, round(central * (1 - spread))),
+    p50: round(central),
+    p90: round(central * (1 + spread)),
+  };
+}

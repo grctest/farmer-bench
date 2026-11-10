@@ -28,4 +28,22 @@ export const livestockToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args, context) => buyLivestock(state, args, context),
     },
   },
+
+  {
+    order: 81.2,
+    tool: {
+      name: 'manage_water',
+      domain: 'livestock',
+      action: 'water',
+      phase: 'M/A/E',
+      description:
+        'Manage livestock water: fill reserves, thaw frozen waterers, test quality, treat unsafe water or repair a failed water system. Each action checks source, cash and workers and returns the resulting status.',
+      invoke: (state, args, context) =>
+        manageLivestock(
+          state,
+          { ...(args as Record<string, unknown>), action: 'water' },
+          context,
+        ),
+    },
+  },
 ];

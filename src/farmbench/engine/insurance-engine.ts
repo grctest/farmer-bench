@@ -74,3 +74,117 @@ export function preventedPlantingCents(
 ): number {
   return Math.round(acres * guaranteeCentsPerAcre * factor);
 }
+
+/** Approved actual production history from the most recent 4-10 crop years. */
+export function aphYieldFromHistory(
+  yields: readonly number[],
+  options: {
+    readonly minimumYears?: number;
+    readonly maximumYears?: number;
+    readonly replacementYield?: number;
+  } = {},
+): number {
+  const minimumYears = options.minimumYears ?? 4;
+  const maximumYears = options.maximumYears ?? 10;
+  if (!Number.isInteger(minimumYears) || minimumYears < 1) {
+    throw new RangeError('minimum APH years must be a positive integer');
+  }
+  if (!Number.isInteger(maximumYears) || maximumYears < minimumYears) {
+    throw new RangeError('maximum APH years must be at least the minimum');
+  }
+  if (yields.some((value) => !Number.isFinite(value) || value < 0)) {
+    throw new RangeError('APH yields must be finite and non-negative');
+  }
+  const recent = yields.slice(-maximumYears);
+  if (recent.length === 0) {
+    if (options.replacementYield === undefined) {
+      throw new RangeError(
+        'APH history is empty and no replacement yield was supplied',
+      );
+    }
+    return options.replacementYield;
+  }
+  const filled = [...recent];
+  while (filled.length < minimumYears) {
+    filled.push(options.replacementYield ?? recent[recent.length - 1] ?? 0);
+  }
+  return (
+    Math.round(
+      (filled.reduce((total, value) => total + value, 0) / filled.length) *
+        1000,
+    ) / 1000
+  );
+}
+
+/** Subsidised premium paid by the producer after the federal share. */
+export function insuranceSubsidyCents(
+  grossPremiumCents: number,
+  subsidyPct: number,
+): number {
+  if (!Number.isSafeInteger(grossPremiumCents) || grossPremiumCents < 0) {
+    throw new RangeError('gross premium must be non-negative whole cents');
+  }
+  if (!Number.isFinite(subsidyPct) || subsidyPct < 0 || subsidyPct > 1) {
+    throw new RangeError('subsidy share must be in [0, 1]');
+  }
+  return Math.max(0, Math.round(grossPremiumCents * (1 - subsidyPct)));
+}
+
+export type InsuranceAppealReason =
+  | 'accepted'
+  | 'late'
+  | 'insufficient_evidence'
+  | 'not_denied';
+
+export interface InsuranceAppealResult {
+  readonly overturned: boolean;
+  readonly paidCents: number;
+  readonly deadlineDay: number;
+  readonly reason: InsuranceAppealReason;
+}
+
+/** Reviews a denied claim appeal against the 60-day evidence window. */
+export function insuranceAppealDecision(input: {
+  readonly deniedCents: number;
+  readonly denied: boolean;
+  readonly lossDay: number;
+  readonly appealDay: number;
+  readonly evidenceComplete: boolean;
+  readonly windowDays?: number;
+}): InsuranceAppealResult {
+  if (!Number.isFinite(input.deniedCents) || input.deniedCents < 0) {
+    throw new RangeError('denied claim amount must be non-negative');
+  }
+  const windowDays = input.windowDays ?? 60;
+  const deadlineDay = input.lossDay + windowDays;
+  if (!input.denied) {
+    return {
+      overturned: false,
+      paidCents: 0,
+      deadlineDay,
+      reason: 'not_denied',
+    };
+  }
+  if (input.appealDay > deadlineDay) {
+    return {
+      overturned: false,
+      paidCents: 0,
+      deadlineDay,
+      reason: 'late',
+    };
+  }
+  if (!input.evidenceComplete) {
+    return {
+      overturned: false,
+      paidCents: 0,
+      deadlineDay,
+      reason: 'insufficient_evidence',
+    };
+  }
+  return {
+    overturned: true,
+    paidCents: Math.round(input.deniedCents),
+    deadlineDay,
+    reason: 'accepted',
+  };
+}

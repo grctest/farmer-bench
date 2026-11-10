@@ -328,27 +328,27 @@ export function closePeriod(
     if (account.type === 'income') {
       entries.push({
         accountId: account.id,
-        direction: 'debit',
-        amountCents: balance,
+        direction: balance > 0 ? 'debit' : 'credit',
+        amountCents: Math.abs(balance),
       });
       closeTotal += balance;
     } else if (account.type === 'expense') {
       entries.push({
         accountId: account.id,
-        direction: 'credit',
-        amountCents: balance,
+        direction: balance > 0 ? 'credit' : 'debit',
+        amountCents: Math.abs(balance),
       });
       closeTotal -= balance;
     }
   }
   if (entries.length === 0) return ledger;
-  if (closeTotal >= 0) {
+  if (closeTotal > 0) {
     entries.push({
       accountId: 'retained_earnings',
       direction: 'credit',
       amountCents: closeTotal,
     });
-  } else {
+  } else if (closeTotal < 0) {
     entries.push({
       accountId: 'retained_earnings',
       direction: 'debit',

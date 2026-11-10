@@ -2,7 +2,18 @@
 import type { InputProduct, InputSupplierPolicy } from '../catalog/products.ts';
 import type { CreditRating } from './credit.ts';
 import { accountBalanceCents, post } from './ledger.ts';
-import type { FarmState, ScheduledItemState } from './state/types.ts';
+import type {
+  FarmState,
+  ScheduledItemState,
+  SupplyShockRecordState,
+} from './state/types.ts';
+import {
+  activeSupplyShocks,
+  rationedSupplyQuantity,
+  supplyShockPriceMultiplier,
+  supplyShockRationingPct,
+  supplyShockSubstitutes,
+} from './supply-shocks.ts';
 
 /** Determines whether the requested farm input is available for purchase. */
 export function inputAvailability(
@@ -164,8 +175,8 @@ export function placeInputOrder(
     .find((discount) => quantity >= discount.minimum_units);
   // Seeded stock-out: orders above the provisional cap are partially filled.
   const cap = INPUT_STOCK_CAPS[product.category] ?? Number.MAX_SAFE_INTEGER;
-  const fulfillable = Math.min(quantity, inputAvailability(cap, quantity, 1));
-  if (fulfillable <= 0) {
+  const stocked = Math.min(quantity, inputAvailability(cap, quantity, 1));
+  if (stocked <= 0) {
     return {
       state,
       code: 'STOCK_OUT',
@@ -175,21 +186,53 @@ export function placeInputOrder(
       },
     };
   }
+  const activeShocks = activeSupplyShocks(state.supplyShocks?.records, {
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+  });
+  const shockCategory = product.category as SupplyShockRecordState['category'];
+  const rationingPct = supplyShockRationingPct(activeShocks, shockCategory);
+  const substitutes = supplyShockSubstitutes(activeShocks, shockCategory);
+  const rationed = rationedSupplyQuantity({
+    desiredQuantity: stocked,
+    rationingPct,
+    ...(substitutes.length === 0 ? {} : { substitutes }),
+  });
+  const fulfillable = Math.max(0, Math.floor(rationed.availableQuantity));
+  if (fulfillable <= 0) {
+    return {
+      state,
+      code: 'STOCK_OUT',
+      data: {
+        productId: product.id,
+        reason: 'supplier reports no available stock after shock rationing',
+        rationingPct,
+      },
+    };
+  }
+  const priceMultiplier = supplyShockPriceMultiplier(
+    activeShocks,
+    shockCategory,
+    product.id,
+  );
+  const unitPriceCents = Math.round(
+    product.base_price.amount_cents * priceMultiplier,
+  );
   const discountCents =
     tier === undefined || fulfillable < tier.minimum_units
       ? 0
       : bulkDiscountCents(
-          product.base_price.amount_cents,
+          unitPriceCents,
           fulfillable,
           tier.minimum_units,
           tier.discount_basis_points / 10_000,
         );
-  const grossCostCents = product.base_price.amount_cents * fulfillable;
+  const grossCostCents = unitPriceCents * fulfillable;
   if (!Number.isSafeInteger(grossCostCents) || grossCostCents <= 0) {
     return {
       state,
       code: 'VALIDATION_ERROR',
-      data: { quantity, unitPriceCents: product.base_price.amount_cents },
+      data: { quantity, unitPriceCents },
     };
   }
   const costCents = grossCostCents - discountCents;
@@ -278,7 +321,10 @@ export function placeInputOrder(
       costCents,
       grossCostCents,
       discountCents,
-      unitPriceCents: product.base_price.amount_cents,
+      unitPriceCents,
+      priceMultiplier,
+      rationingPct,
+      substituteUsed: rationed.substituteUsed,
       requestedQuantity: quantity,
       fulfilledQuantity: fulfillable,
     },

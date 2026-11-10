@@ -1,34 +1,54 @@
-const failures: string[] = [];
+/** Verifies release metadata, required quality commands, and changelog policy. */
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import {
+  ENGINE_VERSION,
+  SCHEMA_VERSION,
+  VERSION,
+} from '../src/farmbench/version.ts';
 
-/** Verifies release consistency without publishing anything. */
-async function releaseCheck(): Promise<void> {
-  const packageJson = (await Bun.file('package.json').json()) as {
-    version?: unknown;
-  };
-  const manifest = (await Bun.file('release-manifest.json').json()) as {
-    version?: unknown;
-    engineVersion?: unknown;
-    schemaVersion?: unknown;
-    generatedAt?: unknown;
-  };
-  if (
-    typeof packageJson.version !== 'string' ||
-    packageJson.version.length === 0
-  ) {
+export interface ReleaseCheckResult {
+  readonly ok: boolean;
+  readonly failures: readonly string[];
+}
+
+const REQUIRED_SCRIPTS = [
+  'check',
+  'lint',
+  'types',
+  'arch',
+  'test',
+  'catalog',
+  'realities:check',
+  'security',
+  'validity:gates',
+] as const;
+
+/** Runs release consistency checks without publishing or mutating metadata. */
+export async function runReleaseCheck(
+  root = process.cwd(),
+): Promise<ReleaseCheckResult> {
+  const failures: string[] = [];
+  const packageJson = await readJson(join(root, 'package.json'));
+  const manifest = await readJson(join(root, 'release-manifest.json'));
+  const version = packageJson.version;
+  if (typeof version !== 'string' || version.length === 0) {
     failures.push('package.json has no version');
+  } else if (version !== VERSION) {
+    failures.push(
+      `package.json version ${version} does not match src version ${VERSION}`,
+    );
   }
   if (manifest.version !== packageJson.version) {
     failures.push(
       `release-manifest.json version ${String(manifest.version)} does not match package.json ${String(packageJson.version)}`,
     );
   }
-  if (manifest.engineVersion !== packageJson.version) {
-    failures.push(
-      'release-manifest.json engineVersion does not match package.json',
-    );
+  if (manifest.engineVersion !== ENGINE_VERSION) {
+    failures.push('release-manifest.json engineVersion does not match engine');
   }
-  if (manifest.schemaVersion !== 1) {
-    failures.push('release-manifest.json schemaVersion must be 1');
+  if (manifest.schemaVersion !== SCHEMA_VERSION) {
+    failures.push('release-manifest.json schemaVersion does not match engine');
   }
   if (
     typeof manifest.generatedAt !== 'string' ||
@@ -36,23 +56,38 @@ async function releaseCheck(): Promise<void> {
   ) {
     failures.push('release-manifest.json generatedAt is not a valid date');
   }
-  const changelog = await Bun.file('CHANGELOG.md').text();
+  const scripts = asRecord(packageJson.scripts);
+  for (const script of REQUIRED_SCRIPTS) {
+    if (typeof scripts[script] !== 'string') {
+      failures.push(`package.json is missing required script ${script}`);
+    }
+  }
+  const changelog = await readFile(join(root, 'CHANGELOG.md'), 'utf8');
   if (!/^## Unreleased/m.test(changelog)) {
     failures.push('CHANGELOG.md has no Unreleased section');
   }
   if (!/comparability:/i.test(changelog)) {
     failures.push('CHANGELOG.md has no comparability note');
   }
+  return { ok: failures.length === 0, failures };
 }
 
-await releaseCheck();
-if (failures.length > 0) {
-  for (const failure of failures) {
-    console.error(failure);
+async function readJson(path: string): Promise<Record<string, unknown>> {
+  const parsed: unknown = Bun.JSONC.parse(await readFile(path, 'utf8'));
+  return asRecord(parsed);
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object'
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+if (import.meta.main) {
+  const result = await runReleaseCheck();
+  if (!result.ok) {
+    for (const failure of result.failures) console.error(failure);
+    throw new Error(`Release check found ${result.failures.length} failure(s)`);
   }
-  throw new Error(`Release check found ${failures.length} failure(s)`);
+  console.log('Release check passed.');
 }
-
-console.log('Release check passed.');
-
-export {};

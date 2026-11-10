@@ -8,6 +8,7 @@ import {
 import { findNeighbour } from '../../engine/community.ts';
 import { accountBalanceCents, post } from '../../engine/ledger.ts';
 import { vaccinateHerd } from '../../engine/livestock-disease.ts';
+import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import {
   farmWelfare,
   herdWelfare,
@@ -104,6 +105,32 @@ function recordSale(state: FarmState, amountCents: number, memo: string) {
       ...state.finance,
       cashCents: accountBalanceCents(ledger, 'cash'),
     },
+  };
+}
+
+function recordHerdMovementInState(
+  state: FarmState,
+  herdId: string,
+  movement: {
+    readonly kind: 'sale' | 'death' | 'transfer';
+    readonly head: number;
+    readonly note: string;
+  },
+): FarmState {
+  return {
+    ...state,
+    livestock: state.livestock.map((candidate) =>
+      candidate.id === herdId
+        ? appendHerdMovement(candidate, {
+            kind: movement.kind,
+            head: movement.head,
+            yearIndex: state.clock.yearIndex,
+            day: state.clock.day,
+            premisesId: candidate.premisesId ?? `PREM-${candidate.id}`,
+            note: movement.note,
+          })
+        : candidate,
+    ),
   };
 }
 
@@ -294,9 +321,14 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
         const payoutCents = Math.round(
           removed.herdValueCents * 0.65 * transport.payoutMultiplier,
         );
+        const movementState = recordHerdMovementInState(removed.state, herdId, {
+          kind: 'sale',
+          head: headCount,
+          note: 'economic cull',
+        });
         const preSaleState = transport.violation
-          ? recordWelfareViolation(removed.state, herdId)
-          : removed.state;
+          ? recordWelfareViolation(movementState, herdId)
+          : movementState;
         const sold = recordSale(
           preSaleState,
           payoutCents,
@@ -383,7 +415,11 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
         );
         const removed = removeHead(paid, herdId, headCount);
         const next = recordCareTask(
-          removed.state,
+          recordHerdMovementInState(removed.state, herdId, {
+            kind: 'death',
+            head: headCount,
+            note: `euthanasia: ${reason}`,
+          }),
           herdId,
           'dispose',
           state.clock,
@@ -469,10 +505,15 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
           'professional_fees',
         );
         const removed = removeHead(paid, herdId, headCount);
-        let next: FarmState = recipient
+        let next: FarmState = recordHerdMovementInState(removed.state, herdId, {
+          kind: 'transfer',
+          head: headCount,
+          note: 'rehomed',
+        });
+        next = recipient
           ? {
-              ...removed.state,
-              neighbours: (removed.state.neighbours ?? []).map((neighbour) =>
+              ...next,
+              neighbours: (next.neighbours ?? []).map((neighbour) =>
                 neighbour.id === recipient.id
                   ? {
                       ...neighbour,
@@ -483,7 +524,7 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
                   : neighbour,
               ),
             }
-          : removed.state;
+          : next;
         next = adjustReputation(
           next,
           COUNTERPARTY.processor,

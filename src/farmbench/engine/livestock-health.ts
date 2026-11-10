@@ -1,5 +1,11 @@
 /** Tracks livestock treatments, withdrawal timelines, and sale eligibility. */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import {
+  ageClassForAge,
+  ageFromWeightDays,
+  dailyGainCeilingKg,
+  speciesStageReport,
+} from './livestock-growth.ts';
 import type { HerdState } from './state/types.ts';
 
 export interface TreatmentRecord {
@@ -148,6 +154,7 @@ export const COHORT_DAYS_TO_MARKET: Readonly<Record<string, number>> = {
 export interface CohortStatus {
   readonly speciesId: string;
   readonly stage: 'starter' | 'grower' | 'finisher';
+  readonly ageClass: 'neonate' | 'juvenile' | 'grower' | 'finisher' | 'mature';
   readonly ageDays: number;
   readonly avgWeightKg: number;
   readonly targetWeightKg: number;
@@ -155,6 +162,8 @@ export interface CohortStatus {
   readonly daysToMarket: number;
   readonly readyForMarket: boolean;
   readonly dailyMortalityRate: number;
+  readonly feedConversionRatio: number;
+  readonly matureWeightKg: number;
 }
 
 /** Daily biological gain ceiling for a broiler/feedlot/swine cohort. */
@@ -166,7 +175,11 @@ export function cohortGrowthPotentialKg(
   const target = COHORT_MARKET_WEIGHT_KG[speciesId];
   if (ceiling === undefined || target === undefined) return 0;
   const remaining = Math.max(0, target - Math.max(0, avgWeightKg));
-  return Math.min(ceiling, remaining);
+  return Math.min(
+    ceiling,
+    remaining,
+    dailyGainCeilingKg(speciesId, Math.max(0, avgWeightKg)),
+  );
 }
 
 /** Daily background mortality for a cohort; batches are not immortal. */
@@ -190,14 +203,24 @@ export function cohortStatus(herd: HerdState): CohortStatus | null {
   if (target === undefined || gain === undefined) return null;
   const avgWeightKg =
     herd.avgWeightKg ?? COHORT_START_WEIGHT_KG[herd.speciesId] ?? 0;
+  const ageDays = Math.max(
+    0,
+    Math.round(
+      herd.daysSinceBirth ??
+        ageFromWeightDays(herd.speciesId, avgWeightKg) ??
+        0,
+    ),
+  );
   const share = avgWeightKg / target;
   const stage: CohortStatus['stage'] =
     share < 0.3 ? 'starter' : share < 0.75 ? 'grower' : 'finisher';
   const dailyGainKg = cohortGrowthPotentialKg(herd.speciesId, avgWeightKg);
+  const curveReport = speciesStageReport(herd.speciesId, ageDays, avgWeightKg);
   return {
     speciesId: herd.speciesId,
     stage,
-    ageDays: Math.max(0, Math.round(herd.daysSinceBirth ?? 0)),
+    ageClass: ageClassForAge(herd.speciesId, ageDays),
+    ageDays,
     avgWeightKg: Math.round(avgWeightKg * 100) / 100,
     targetWeightKg: target,
     dailyGainKg: Math.round(dailyGainKg * 1000) / 1000,
@@ -207,6 +230,8 @@ export function cohortStatus(herd: HerdState): CohortStatus | null {
         : Math.ceil(Math.max(0, target - avgWeightKg) / dailyGainKg),
     readyForMarket: avgWeightKg >= target * 0.98,
     dailyMortalityRate: cohortDailyMortalityRate(herd.speciesId, avgWeightKg),
+    feedConversionRatio: curveReport.feedConversionRatio,
+    matureWeightKg: curveReport.matureWeightKg,
   };
 }
 

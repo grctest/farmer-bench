@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "regimes": [
+    {
+      "id": "climate-normal",
+      "name": "Neutral regime",
+      "kind": "neutral",
+      "min_years": 2,
+      "max_years": 5,
+      "annual_probability": 0.5,
+      "precipitation_multiplier": 1,
+      "temperature_delta_c": 0,
+      "growing_season_shift_days": 0,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "climate-drought",
+      "name": "Multi-year drought",
+      "kind": "drought",
+      "min_years": 1,
+      "max_years": 4,
+      "annual_probability": 0.12,
+      "precipitation_multiplier": 0.7,
+      "temperature_delta_c": 1.5,
+      "growing_season_shift_days": -7,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "climate-wet",
+      "name": "Multi-year wet",
+      "kind": "wet",
+      "min_years": 1,
+      "max_years": 3,
+      "annual_probability": 0.1,
+      "precipitation_multiplier": 1.35,
+      "temperature_delta_c": -0.5,
+      "growing_season_shift_days": 5,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "climate-heat",
+      "name": "Heat regime",
+      "kind": "heat",
+      "min_years": 1,
+      "max_years": 2,
+      "annual_probability": 0.08,
+      "precipitation_multiplier": 0.9,
+      "temperature_delta_c": 2.5,
+      "growing_season_shift_days": 10,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    }
+  ]
+}

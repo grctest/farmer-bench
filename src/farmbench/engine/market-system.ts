@@ -1,5 +1,7 @@
 /** Advances market conditions and applies recurring market-side settlement effects. */
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
+import type { ProductCatalog } from '../catalog/products.ts';
+import type { SupplyShockCatalog } from '../catalog/schemas.ts';
 import type { SimClock } from './clock.ts';
 import { phaseWindow } from './clock.ts';
 import { binSpoilage } from './commercial-helpers.ts';
@@ -23,6 +25,7 @@ import { forceMajeureGranted } from './operational-rule-helpers.ts';
 import { getReputationScore, reputationPriceMultiplier } from './reputation.ts';
 import type { FarmState } from './state/types.ts';
 import { advanceWetHoldingClocks } from './storage-logistics.ts';
+import { advanceSupplyShocks } from './supply-shocks.ts';
 import type { TickSystem } from './tick.ts';
 
 /**
@@ -58,9 +61,19 @@ function asRecordValue(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+export interface MarketSystemOptions {
+  /** Catalog shock definitions advanced from the markets tick. */
+  readonly supplyShocks?: SupplyShockCatalog;
+  /** Product catalog used to map shocks to input-order categories. */
+  readonly products?: ProductCatalog;
+  /** Fallback hazard multiplier when the run config is absent. */
+  readonly supplyShockFrequencyMultiplier?: number;
+}
+
 /** Creates the system that updates prices, deliveries, storage, and contract settlements. */
 export function createMarketSystem(
   grainHandling?: GrainHandlingCatalog,
+  options: MarketSystemOptions = {},
 ): TickSystem {
   return {
     name: 'markets',
@@ -68,9 +81,26 @@ export function createMarketSystem(
       const clock = context.completedClock;
       const seed =
         typeof context.seed === 'string' ? context.seed : 'farmbench';
-      const market = state.market ?? createMarketState();
+      const source =
+        options.supplyShocks === undefined
+          ? state
+          : advanceSupplyShocks({
+              state,
+              clock,
+              definitions: options.supplyShocks.shocks,
+              seed,
+              ...(options.supplyShockFrequencyMultiplier === undefined
+                ? {}
+                : {
+                    frequencyMultiplier: options.supplyShockFrequencyMultiplier,
+                  }),
+              ...(options.products === undefined
+                ? {}
+                : { products: options.products }),
+            }).state;
+      const market = source.market ?? createMarketState();
       const priceSpike = isEventActive(
-        state.events,
+        source.events,
         'price_spike',
         clock.ticks,
       );
@@ -98,7 +128,7 @@ export function createMarketSystem(
             }
           : steppedMarket;
       let next: FarmState = {
-        ...state,
+        ...source,
         market: marketAfterEvent,
       };
       const window = phaseWindow(clock.phase);
