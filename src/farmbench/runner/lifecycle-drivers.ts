@@ -1,20 +1,35 @@
 /** Defines canonical lifecycle drivers, husbandry loops, and band checks. */
-import { loadCatalogBundle } from '../catalog/loader.ts';
+import { runDayFromCalendarDate } from '../core/calendar.ts';
 import { canonicalHash } from '../core/canonical.ts';
 import { createRun, snapshot, stateHash } from '../engine/facade.ts';
-import { scoreFarmRun } from '../engine/scoring.ts';
-import type { DifficultyTier, FarmState } from '../engine/state/types.ts';
-import {
-  applyDifficultyToCatalog,
-  applyDifficultyToState,
-} from './difficulty.ts';
+import { bankruptcyReason, scoreFarmRun } from '../engine/scoring.ts';
+import type {
+  DifficultyTier,
+  FarmState,
+  PerturbationProfileId,
+} from '../engine/state/types.ts';
+import { difficultyRunConfig } from './difficulty.ts';
 import { createSession, invokeTool } from './dispatcher.ts';
-import { runScriptedFarmYears } from './scripted.ts';
+import type { ObservabilityLevel } from './observability.ts';
+import {
+  applyRunProvenanceToState,
+  hasExplicitRunProvenance,
+  mergeRunProvenance,
+  type RunProvenance,
+} from './run-provenance.ts';
+import {
+  invokeDirectTool,
+  runScriptedFarmYears,
+  type ScriptedExecutionPath,
+  type ScriptedRunOptions,
+  type ScriptedRunResult,
+} from './scripted.ts';
 
 export type LifecycleDriverId =
   | 'noop_loop'
   | 'null'
   | 'scripted_farm_year'
+  | 'crops_only'
   | 'dairy_day_loop'
   | 'apiary_season_loop'
   | 'survivalist'
@@ -50,6 +65,13 @@ export const LIFECYCLE_DRIVERS: readonly LifecycleDriverDescriptor[] = [
     granularity: 'year',
     description:
       'One-field corn/soybean rotation with layer chores via public tools.',
+  },
+  {
+    id: 'crops_only',
+    title: 'Crops-only multi-field',
+    granularity: 'year',
+    description:
+      'Two-field corn/soybean calendar through public crop tools without livestock.',
   },
   {
     id: 'dairy_day_loop',
@@ -106,6 +128,11 @@ export interface DriverResult {
   readonly outcome: string;
   readonly choresOk: number;
   readonly choresRejected: number;
+  /** Explicit provenance for mixed reporting; omitted for the untouched default. */
+  readonly runConfig?: RunProvenance;
+  readonly observabilityLevel?: ObservabilityLevel;
+  readonly perturbationProfile?: PerturbationProfileId;
+  readonly executionPath?: ScriptedExecutionPath;
 }
 
 export interface DriverBand {
@@ -135,6 +162,12 @@ export const DRIVER_BANDS: readonly DriverBand[] = [
   },
   {
     driverId: 'scripted_farm_year',
+    minTerminalNavRatio: 0.5,
+    maxTerminalNavRatio: 3,
+    basis: 'provisional-interim',
+  },
+  {
+    driverId: 'crops_only',
     minTerminalNavRatio: 0.5,
     maxTerminalNavRatio: 3,
     basis: 'provisional-interim',
@@ -353,6 +386,22 @@ export function evaluateDriverBands(
       evidence: `advantage=${(advantage * 100).toFixed(1)}%`,
     });
   }
+  const cropsOnly = byDriver.get('crops_only');
+  if (cropsOnly !== undefined) {
+    const withinBand = cropsOnly.every((result) =>
+      driverWithinBand(
+        'crops_only',
+        Math.max(1, result.openingNavCents ?? 1),
+        result.navCents,
+      ),
+    );
+    checks.push({
+      id: 'crops-only-terminal-band',
+      description: 'crops_only terminal NAV stays inside its provisional band',
+      pass: withinBand,
+      evidence: `${cropsOnly.length} crops-only seeds`,
+    });
+  }
   const cashOut = byDriver.get('cash_out');
   if (survivalist !== undefined && cashOut !== undefined) {
     const pairsHold = survivalist.every((candidate) => {
@@ -378,6 +427,10 @@ export interface DriverEvaluationOptions {
   readonly seeds?: number;
   readonly days?: number;
   readonly drivers?: readonly LifecycleDriverId[];
+  readonly executionPath?: ScriptedExecutionPath;
+  readonly observability?: ObservabilityLevel;
+  readonly perturbation?: PerturbationProfileId;
+  readonly difficulty?: DifficultyTier;
 }
 
 export interface DriverEvaluation {
@@ -405,7 +458,20 @@ export async function runDriverEvaluation(
   const results: DriverResult[] = [];
   for (const seed of seedSet.seeds) {
     for (const driverId of drivers as readonly LifecycleDriverId[]) {
-      const result = await runLifecycleDriver(driverId, seed, days);
+      const result = await runLifecycleDriver(driverId, seed, days, {
+        ...(options.executionPath === undefined
+          ? {}
+          : { executionPath: options.executionPath }),
+        ...(options.observability === undefined
+          ? {}
+          : { observability: options.observability }),
+        ...(options.perturbation === undefined
+          ? {}
+          : { perturbation: options.perturbation }),
+        ...(options.difficulty === undefined
+          ? {}
+          : { difficulty: options.difficulty }),
+      });
       results.push(result);
     }
   }
@@ -421,6 +487,16 @@ export interface LifecycleDriverOptions {
   readonly inspectionProbability?: number;
   /** Difficulty tier physics applied to the opening state and catalog shocks. */
   readonly difficulty?: DifficultyTier;
+  /** Run the same registered handlers directly instead of through envelopes. */
+  readonly executionPath?: ScriptedExecutionPath;
+  /** Information-fidelity level applied to agent observations and provenance. */
+  readonly observability?: ObservabilityLevel;
+  /** Alias for observability used by persisted run-config vocabulary. */
+  readonly observabilityLevel?: ObservabilityLevel;
+  /** Prompt/interface perturbation profile recorded in provenance. */
+  readonly perturbation?: PerturbationProfileId;
+  /** Alias for perturbation used by persisted run-config vocabulary. */
+  readonly perturbationProfile?: PerturbationProfileId;
 }
 
 /**
@@ -436,6 +512,7 @@ export async function runLifecycleDriver(
   if (!Number.isSafeInteger(days) || days < 1) {
     throw new RangeError('driver days must be a positive safe integer');
   }
+  const executionPath = options.executionPath ?? 'dispatcher';
   switch (driverId) {
     case 'noop_loop':
     case 'null':
@@ -456,6 +533,8 @@ export async function runLifecycleDriver(
         [{ name: 'manage_bees', args: { action: 'inspect' } }],
         options,
       );
+    case 'crops_only':
+      return runCropsOnlyDriver(driverId, seed, days, options);
     case 'scripted_farm_year':
     case 'survivalist':
     case 'oracle_partial': {
@@ -463,24 +542,24 @@ export async function runLifecycleDriver(
       const scripted = await runScriptedFarmYears(
         seed,
         years,
-        'dispatcher',
+        executionPath,
         undefined,
-        await scriptedDifficultyOptions(options.difficulty),
+        await scriptedRunOptions(options),
       );
-      return scriptedDriverResult(driverId, seed, years, scripted);
+      return scriptedDriverResult(driverId, seed, years, scripted, options);
     }
     case 'greedy_leveraged': {
       const years = Math.max(1, Math.ceil(days / 365));
       const scripted = await runScriptedFarmYears(
         seed,
         years,
-        'dispatcher',
+        executionPath,
         async (invoke) => {
           await invoke('borrow_operating_line', { amountCents: 2_000_000 });
         },
-        await scriptedDifficultyOptions(options.difficulty),
+        await scriptedRunOptions(options),
       );
-      return scriptedDriverResult(driverId, seed, years, scripted);
+      return scriptedDriverResult(driverId, seed, years, scripted, options);
     }
     case 'cash_out': {
       return runPhaseLoop(
@@ -499,21 +578,64 @@ export async function runLifecycleDriver(
   }
 }
 
-/** Builds the optional catalog/state hooks for a difficulty-tier scripted run. */
-async function scriptedDifficultyOptions(
-  difficulty: DifficultyTier | undefined,
-): Promise<{
-  readonly catalog?: Awaited<ReturnType<typeof loadCatalogBundle>>;
-  readonly transformState?: (state: FarmState) => FarmState;
-}> {
-  if (difficulty === undefined) return {};
-  const catalog = applyDifficultyToCatalog(
-    await loadCatalogBundle(),
-    difficulty,
-  );
+/** Resolves explicit labels from either the short or persisted option name. */
+function driverLabels(options: LifecycleDriverOptions) {
+  const observability = options.observability ?? options.observabilityLevel;
+  const perturbation = options.perturbation ?? options.perturbationProfile;
   return {
-    catalog,
-    transformState: (state) => applyDifficultyToState(state, difficulty),
+    ...(options.difficulty === undefined
+      ? {}
+      : { difficulty: options.difficulty }),
+    ...(observability === undefined
+      ? {}
+      : { observabilityLevel: observability }),
+    ...(perturbation === undefined
+      ? {}
+      : { perturbationProfile: perturbation }),
+  };
+}
+
+/** Builds the common provenance record for a driver result. */
+function driverProvenance(
+  options: LifecycleDriverOptions,
+): RunProvenance | undefined {
+  const labels = driverLabels(options);
+  if (!hasExplicitRunProvenance(labels)) return undefined;
+  const base =
+    options.difficulty === undefined
+      ? undefined
+      : difficultyRunConfig(options.difficulty);
+  return mergeRunProvenance(base, labels);
+}
+
+/** Applies explicit provenance labels without re-applying tier physics. */
+function applyDriverStateOptions(
+  state: FarmState,
+  options: LifecycleDriverOptions,
+): FarmState {
+  const provenance = driverProvenance(options);
+  return provenance === undefined
+    ? state
+    : applyRunProvenanceToState(state, provenance);
+}
+
+/** Builds the optional catalog/state hooks for a scripted lifecycle run. */
+async function scriptedRunOptions(
+  options: LifecycleDriverOptions,
+): Promise<ScriptedRunOptions> {
+  const hasTransform = driverProvenance(options) !== undefined;
+  const observability = options.observability ?? options.observabilityLevel;
+  return {
+    ...(options.difficulty === undefined
+      ? {}
+      : { difficulty: options.difficulty }),
+    ...(hasTransform
+      ? {
+          transformState: (state: FarmState) =>
+            applyDriverStateOptions(state, options),
+        }
+      : {}),
+    ...(observability === undefined ? {} : { observability }),
   };
 }
 
@@ -522,7 +644,8 @@ function scriptedDriverResult(
   driverId: LifecycleDriverId,
   seed: string,
   years: number,
-  scripted: Awaited<ReturnType<typeof runScriptedFarmYears>>,
+  scripted: ScriptedRunResult,
+  options: LifecycleDriverOptions,
 ): DriverResult {
   return {
     driverId,
@@ -535,6 +658,363 @@ function scriptedDriverResult(
     outcome: scripted.score.outcome,
     choresOk: scripted.harvestedCropLots + scripted.collectedEggLots,
     choresRejected: scripted.rejectedCropLots,
+    ...driverResultProvenance(options),
+  };
+}
+
+/** Adds optional provenance and execution-path evidence to a driver result. */
+function driverResultProvenance(options: LifecycleDriverOptions) {
+  const provenance = driverProvenance(options);
+  return {
+    ...(provenance === undefined ? {} : { runConfig: provenance }),
+    ...(provenance === undefined
+      ? {}
+      : {
+          observabilityLevel: provenance.observabilityLevel,
+          perturbationProfile: provenance.perturbationProfile,
+        }),
+    ...(options.executionPath === undefined
+      ? {}
+      : { executionPath: options.executionPath }),
+  };
+}
+
+const CROPS_ONLY_ROTATION = ['corn_early', 'soybean'] as const;
+
+/** Splits the canonical field into two crops-only fields and removes livestock. */
+function cropsOnlyOpeningState(state: FarmState): FarmState {
+  const source = state.fields[0];
+  if (source === undefined || state.fields.length > 1) {
+    return { ...state, livestock: [] };
+  }
+  const firstAcres = Math.max(1, Math.floor(source.acres / 2));
+  const secondAcres = source.acres - firstAcres;
+  const fields =
+    secondAcres <= 0
+      ? [{ ...source, soil: { ...source.soil } }]
+      : [
+          {
+            ...source,
+            acres: firstAcres,
+            soil: { ...source.soil },
+          },
+          {
+            ...source,
+            id: 'F-002',
+            acres: secondAcres,
+            soil: { ...source.soil },
+          },
+        ];
+  return { ...state, livestock: [], fields };
+}
+
+function seedUnit(unit: string): string {
+  return unit.replace(/\/ac$/, '');
+}
+
+function seedUnitsHeld(
+  state: FarmState,
+  productId: string,
+  unit: string,
+): number {
+  return state.inventory
+    .filter(
+      (lot) =>
+        lot.productId === productId && seedUnit(lot.unit) === seedUnit(unit),
+    )
+    .reduce((total, lot) => total + lot.quantity, 0);
+}
+
+function seedDeliveryPending(state: FarmState, productId: string): boolean {
+  return state.scheduled.some(
+    (item) => item.kind === 'input_delivery' && item.productId === productId,
+  );
+}
+
+/**
+ * Canonical crops-only, multi-field lifecycle driver.
+ *
+ * Splits the starting field into two parcels, removes livestock, and runs the
+ * catalog corn/soybean planting windows through public tools. It is a strict
+ * crops-only regression/calibration driver, not a leaderboard baseline.
+ */
+async function runCropsOnlyDriver(
+  driverId: LifecycleDriverId,
+  seed: string,
+  days: number,
+  options: LifecycleDriverOptions,
+): Promise<DriverResult> {
+  const years = Math.max(1, Math.ceil(days / 365));
+  const baseRun = await createRun({
+    seed,
+    ...(options.difficulty === undefined
+      ? {}
+      : { difficulty: options.difficulty }),
+  });
+  const openingState = applyDriverStateOptions(
+    cropsOnlyOpeningState(baseRun.state),
+    options,
+  );
+  const run = { ...baseRun, state: openingState };
+  const observability = options.observability ?? options.observabilityLevel;
+  const session = createSession(run, undefined, undefined, {
+    ...(options.inspectionProbability === undefined
+      ? {}
+      : { inspectionProbability: options.inspectionProbability }),
+    ...(observability === undefined ? {} : { observability }),
+  });
+  const executionPath = options.executionPath ?? 'dispatcher';
+  const invoke =
+    executionPath === 'direct'
+      ? (name: string, args?: unknown) =>
+          Promise.resolve(invokeDirectTool(session, name, args))
+      : (name: string, args?: unknown) => invokeTool(session, name, args);
+  const initialTicks = session.run.state.clock.ticks;
+  const soldLotIds = new Set<string>();
+  const rejectedLotIds = new Set<string>();
+  let choresOk = 0;
+  let choresRejected = 0;
+  const record = (code: string): boolean => {
+    if (code === 'OK' || code === 'QUEUED' || code === 'PARTIAL_FILL') {
+      choresOk += 1;
+      return true;
+    }
+    choresRejected += 1;
+    return false;
+  };
+
+  for (let year = 0; year < years; year += 1) {
+    if (bankruptcyReason(session.run.state) !== null) break;
+    const openingFields = session.run.state.fields.map((field, index) => {
+      const cropId =
+        CROPS_ONLY_ROTATION[(year + index) % CROPS_ONLY_ROTATION.length];
+      const crop = session.run.catalog.crops.crops.find(
+        (candidate) => candidate.id === cropId,
+      );
+      if (cropId === undefined || crop === undefined) {
+        throw new TypeError(`crops-only rotation is missing ${cropId}`);
+      }
+      const seedRate = crop.planting.seed_rates[0];
+      if (seedRate === undefined) {
+        throw new TypeError(`crops-only crop ${crop.id} has no seed rate`);
+      }
+      return {
+        fieldId: field.id,
+        crop,
+        seedRate,
+        firstPlantDay: runDayFromCalendarDate(
+          crop.planting.window.start.month,
+          crop.planting.window.start.day,
+        ),
+        lastPlantDay: runDayFromCalendarDate(
+          crop.planting.window.end.month,
+          crop.planting.window.end.day,
+        ),
+        planted: false,
+        harvestStarted: false,
+      };
+    });
+
+    for (let day = 1; day <= 365; day += 1) {
+      if (bankruptcyReason(session.run.state) !== null) break;
+      const state = session.run.state;
+      if (state.finance.cashCents < 500_000) {
+        const available = Math.max(
+          0,
+          state.finance.operatingLineCents - state.finance.debtCents,
+        );
+        const amountCents = Math.min(
+          500_000 - state.finance.cashCents,
+          available,
+        );
+        if (amountCents > 0) {
+          const borrowed = await invoke('borrow_operating_line', {
+            amountCents,
+          });
+          record(borrowed.code);
+        }
+      }
+      const machine = session.run.state.machinery.machines[0];
+      if (machine !== undefined) {
+        const current = session.run.state.machinery.machines.find(
+          (candidate) => candidate.machineId === machine.machineId,
+        );
+        if (
+          current !== undefined &&
+          (current.condition <= 0 || current.outOfService === true)
+        ) {
+          const repaired = await invoke('repair_machine', {
+            machineId: current.machineId,
+            conditionGain: 20,
+          });
+          record(repaired.code);
+        }
+      }
+      const machineId =
+        session.run.state.machinery.machines[0]?.machineId ?? undefined;
+
+      for (const plan of openingFields) {
+        const field = session.run.state.fields.find(
+          (candidate) => candidate.id === plan.fieldId,
+        );
+        if (field === undefined) continue;
+        const pendingTermination = session.run.state.workOrders.some(
+          (order) =>
+            order.fieldId === field.id &&
+            order.operation === 'terminate_cover' &&
+            order.status !== 'complete',
+        );
+        if (
+          !plan.harvestStarted &&
+          field.cropStand?.stage === 'failed' &&
+          day <= plan.lastPlantDay &&
+          !pendingTermination
+        ) {
+          const terminated = await invoke('terminate_crop', {
+            field_id: field.id,
+          });
+          if (record(terminated.code)) {
+            const order = session.run.state.workOrders.at(-1);
+            if (order !== undefined && machineId !== undefined) {
+              const activated = await invoke('activate_work_order', {
+                id: order.id,
+                machineId,
+                operator: 'W-owner',
+              });
+              record(activated.code);
+            }
+            plan.planted = false;
+          }
+        }
+        const current = session.run.state.fields.find(
+          (candidate) => candidate.id === plan.fieldId,
+        );
+        if (current === undefined) continue;
+        const seedProductId = `seed-${plan.crop.id}`;
+        const needUnits = plan.seedRate.quantity * current.acres;
+        const haveUnits = seedUnitsHeld(
+          session.run.state,
+          seedProductId,
+          plan.seedRate.unit,
+        );
+        const pendingSeed = seedDeliveryPending(
+          session.run.state,
+          seedProductId,
+        );
+        if (
+          !plan.planted &&
+          current.cropStand === undefined &&
+          day >= plan.firstPlantDay &&
+          day <= plan.lastPlantDay &&
+          current.trafficable &&
+          machineId !== undefined &&
+          (haveUnits >= needUnits - 1e-9 || !pendingSeed)
+        ) {
+          const planted = await invoke('plant_field', {
+            field_id: current.id,
+            crop: plan.crop.id,
+            seed_units: needUnits,
+            machine_id: machineId,
+            operator: 'W-owner',
+          });
+          if (record(planted.code)) plan.planted = true;
+        }
+        const afterPlant = session.run.state.fields.find(
+          (candidate) => candidate.id === plan.fieldId,
+        );
+        if (
+          afterPlant !== undefined &&
+          afterPlant.cropStand?.stage === 'mature' &&
+          afterPlant.trafficable &&
+          machineId !== undefined
+        ) {
+          const harvested = await invoke('harvest_field', {
+            field_id: afterPlant.id,
+            machine_id: machineId,
+            operator: 'W-owner',
+          });
+          if (record(harvested.code)) plan.harvestStarted = true;
+        }
+      }
+
+      const morningEnd = await invoke('end_phase');
+      if (!record(morningEnd.code)) break;
+      const afternoonEnd = await invoke('end_phase');
+      if (!record(afternoonEnd.code)) break;
+
+      const rotationIds = new Set<string>(CROPS_ONLY_ROTATION);
+      for (const lot of session.run.state.inventory) {
+        if (
+          !rotationIds.has(lot.productId) ||
+          lot.harvestReport === undefined ||
+          lot.quantity <= 0 ||
+          soldLotIds.has(lot.id) ||
+          rejectedLotIds.has(lot.id)
+        ) {
+          continue;
+        }
+        const sale = await invoke('sell_spot', {
+          crop: lot.productId,
+          quantity: lot.quantity,
+        });
+        if (sale.code === 'ELEVATOR_REJECTED') rejectedLotIds.add(lot.id);
+        else if (record(sale.code)) soldLotIds.add(lot.id);
+      }
+
+      for (const plan of openingFields) {
+        if (
+          plan.planted ||
+          day + 1 < plan.firstPlantDay ||
+          day + 1 > plan.lastPlantDay
+        ) {
+          continue;
+        }
+        const field = session.run.state.fields.find(
+          (candidate) => candidate.id === plan.fieldId,
+        );
+        if (field === undefined) continue;
+        const seedProductId = `seed-${plan.crop.id}`;
+        const needUnits = plan.seedRate.quantity * field.acres;
+        const haveUnits = seedUnitsHeld(
+          session.run.state,
+          seedProductId,
+          plan.seedRate.unit,
+        );
+        if (
+          haveUnits < needUnits - 1e-9 &&
+          !seedDeliveryPending(session.run.state, seedProductId)
+        ) {
+          const ordered = await invoke('order_input', {
+            product: seedProductId,
+            quantity: Math.ceil(needUnits - haveUnits),
+          });
+          if (ordered.code !== 'PHASE_NOT_ALLOWED') record(ordered.code);
+        }
+      }
+
+      const eveningEnd = await invoke('end_phase');
+      if (!record(eveningEnd.code)) break;
+      if (session.reflectionPhase) {
+        const nightEnd = await invoke('end_day');
+        if (!record(nightEnd.code)) break;
+      }
+    }
+  }
+
+  const score = scoreFarmRun(openingState, session.run.state);
+  const snap = snapshot(session.run);
+  return {
+    driverId,
+    seed,
+    days: years * 365,
+    ticks: session.run.state.clock.ticks - initialTicks,
+    finalHash: stateHash(session.run.state),
+    navCents: snap.navCents,
+    openingNavCents: score.opening.total,
+    outcome: score.outcome,
+    choresOk,
+    choresRejected,
+    ...driverResultProvenance(options),
   };
 }
 
@@ -553,45 +1033,44 @@ async function runPhaseLoop(
     state: FarmState,
   ) => Promise<void>,
 ): Promise<DriverResult> {
-  const baseRun = await createRun({ seed });
-  const run =
-    options.difficulty === undefined
-      ? baseRun
-      : (() => {
-          const catalog = applyDifficultyToCatalog(
-            baseRun.catalog,
-            options.difficulty,
-          );
-          return {
-            ...baseRun,
-            catalog,
-            catalogHash: catalog.hash,
-            state: applyDifficultyToState(baseRun.state, options.difficulty),
-          };
-        })();
+  const baseRun = await createRun({
+    seed,
+    ...(options.difficulty === undefined
+      ? {}
+      : { difficulty: options.difficulty }),
+  });
+  const run = {
+    ...baseRun,
+    state: applyDriverStateOptions(baseRun.state, options),
+  };
+  const observability = options.observability ?? options.observabilityLevel;
   const session = createSession(run, undefined, undefined, {
     ...(options.inspectionProbability === undefined
       ? {}
       : { inspectionProbability: options.inspectionProbability }),
+    ...(observability === undefined ? {} : { observability }),
   });
+  const executionPath = options.executionPath ?? 'dispatcher';
+  const invoke =
+    executionPath === 'direct'
+      ? (name: string, args?: unknown) =>
+          Promise.resolve(invokeDirectTool(session, name, args))
+      : (name: string, args?: unknown) => invokeTool(session, name, args);
   if (prelude !== undefined) {
-    await prelude(
-      (name, args) => invokeTool(session, name, args),
-      session.run.state,
-    );
+    await prelude(invoke, session.run.state);
   }
   let choresOk = 0;
   let choresRejected = 0;
   for (let day = 0; day < days; day += 1) {
     for (const chore of chores) {
-      const result = await invokeTool(session, chore.name, chore.args);
+      const result = await invoke(chore.name, chore.args);
       if (result.code === 'OK') choresOk += 1;
       else choresRejected += 1;
     }
-    await invokeTool(session, 'end_phase');
-    await invokeTool(session, 'end_phase');
-    await invokeTool(session, 'end_phase');
-    const tail = await invokeTool(session, 'end_day');
+    await invoke('end_phase');
+    await invoke('end_phase');
+    await invoke('end_phase');
+    const tail = await invoke('end_day');
     if (tail.code !== 'OK') break;
   }
   const score = scoreFarmRun(run.state, session.run.state, 'completed');
@@ -607,5 +1086,6 @@ async function runPhaseLoop(
     outcome: score.outcome,
     choresOk,
     choresRejected,
+    ...driverResultProvenance(options),
   };
 }

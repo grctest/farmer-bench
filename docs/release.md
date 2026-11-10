@@ -31,6 +31,13 @@ The sequence is:
 8. CLI help/install smoke;
 9. deterministic one-day smoke.
 
+The dry run does not publish, and it does not require live provider credentials.
+`bun test` covers mock and scripted providers; the opt-in live OpenRouter/Ollama
+suite is validated separately when the operator supplies credentials or a local
+server. Provider/session/season/human-baseline APIs and their CLI entrypoints
+(`farmbench models`, `farmbench season`, `farmbench play`,
+`farmbench human-baseline`) are reviewed before a release candidate is tagged.
+
 The script writes `dist/release.json` containing the version, git revision,
 lockfile SHA-256 and per-check exit codes. It never publishes, tags, pushes or
 rewrites the release manifest.
@@ -38,13 +45,14 @@ rewrites the release manifest.
 ## Tag and publish (operator)
 
 After the dry run passes and all release blockers in
-`docs/implementation-holes.md` are closed:
+`docs/implementation-holes-next.md` are closed:
 
 1. tag the verified revision;
 2. install from the frozen lockfile on a clean machine;
 3. re-run the release gate;
 4. publish the tagged source revision, `dist/release.json`, golden/archive
-   evidence and the methodology/security notes;
+   evidence, season manifests/reports and the methodology/operator/security
+   notes;
 5. keep provider credentials and secret season seeds out of all artifacts.
 
 ## Failure handling

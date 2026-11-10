@@ -34,5 +34,41 @@
         "code"
       ]
     }
+  },
+  {
+    "name": "get_apiary_quality",
+    "description": "Return honey grade, extraction quality, buyer standing and chain-of-custody audit state.",
+    "domain": "apiary",
+    "action": "get_quality",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_apiary_qualityInput",
+      "description": "Return honey grade, extraction quality, buyer standing and chain-of-custody audit state.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_apiary_qualityOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
   }
 ]

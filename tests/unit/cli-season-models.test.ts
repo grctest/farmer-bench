@@ -1,0 +1,148 @@
+import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runCli } from '../../src/farmbench/cli.ts';
+import { readSeasonManifest } from '../../src/farmbench/season/manifests.ts';
+
+describe('models, season and play CLI entrypoints', () => {
+  test('describes the new entrypoints in help', async () => {
+    const output: string[] = [];
+    expect(await runCli(['--help'], (text) => output.push(text))).toBe(0);
+    expect(output[0]).toContain('farmbench models');
+    expect(output[0]).toContain('farmbench season');
+    expect(output[0]).toContain('farmbench human-baseline');
+    expect(output[0]).toContain('farmbench play');
+  });
+
+  test('prints command-specific help without running a season', async () => {
+    const output: string[] = [];
+    expect(
+      await runCli(
+        ['models', '--help'],
+        (text) => output.push(text),
+        () => {},
+      ),
+    ).toBe(0);
+    expect(output[0]).toContain('farmbench models');
+    expect(
+      await runCli(
+        ['season', '--help'],
+        (text) => output.push(text),
+        () => {},
+      ),
+    ).toBe(0);
+    expect(output[1]).toContain('farmbench season');
+  });
+
+  test('lists mock provider models without credentials or a server', async () => {
+    const output: string[] = [];
+    expect(
+      await runCli(
+        ['models', '--provider', 'mock', '--model', 'mock-model'],
+        (text) => output.push(text),
+        () => {},
+      ),
+    ).toBe(0);
+    expect(JSON.parse(output[0] ?? '{}')).toMatchObject({
+      kind: 'provider_models',
+      providers: [
+        {
+          provider: 'mock',
+          preflight: { ok: true },
+          models: [{ id: 'mock-model', supportsTools: true }],
+        },
+      ],
+    });
+  });
+
+  test('runs a scripted season and auto-writes the manifest and report', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-season-cli-'));
+    try {
+      const output: string[] = [];
+      const errors: string[] = [];
+      const code = await runCli(
+        [
+          'season',
+          '--provider',
+          'scripted',
+          '--model',
+          'model-a',
+          '--seed',
+          'season-cli',
+          '--runs',
+          '1',
+          '--days',
+          '1',
+          '--max-rounds-per-phase',
+          '1',
+          '--data-dir',
+          dataDir,
+          '--manifest-at',
+          '2026-01-01T00:00:00.000Z',
+        ],
+        (text) => output.push(text),
+        (text) => errors.push(text),
+      );
+      expect(code).toBe(0);
+      const result = JSON.parse(output[0] ?? '{}');
+      expect(result).toMatchObject({
+        kind: 'season_run',
+        seasonId: 'cli-season',
+        provider: 'scripted',
+        models: ['model-a'],
+      });
+      expect(result.manifestPath).toContain('manifest.json');
+      expect(result.attempts[0]).toMatchObject({
+        runId: 'cli-season:model-a:season-cli:1',
+        status: 'completed',
+      });
+      const stored = await readSeasonManifest(dataDir, 'cli-season');
+      expect(stored.generatedAt).toBe('2026-01-01T00:00:00.000Z');
+      expect(await Bun.file(result.reportPath).exists()).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test('replays play commands non-interactively', async () => {
+    const output: string[] = [];
+    expect(
+      await runCli(
+        [
+          'play',
+          '--seed',
+          'play-cli',
+          '--commands',
+          JSON.stringify(['call {"name":"get_observation","args":{}}', 'quit']),
+        ],
+        (text) => output.push(text),
+        () => {},
+      ),
+    ).toBe(0);
+    expect(output.join('\n')).toContain('"code":"OK"');
+    expect(output.join('\n')).toContain('Leaving play mode.');
+  }, 120_000);
+
+  test('rejects unknown model and season options', async () => {
+    const errors: string[] = [];
+    expect(
+      await runCli(
+        ['models', '--provider', 'unknown'],
+        () => {},
+        (text) => errors.push(text),
+      ),
+    ).toBe(2);
+    expect(errors[0]).toContain('--provider');
+    expect(
+      await runCli(
+        ['season', '--provider', 'openrouter'],
+        () => {},
+        (text) => errors.push(text),
+        {},
+      ),
+    ).toBe(1);
+    expect(errors[1]).toContain('OPENROUTER_API_KEY');
+  });
+});

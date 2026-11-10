@@ -25,6 +25,7 @@ import {
   type SeasonModelAttempt,
   startSeasonAttempt,
 } from './manager.ts';
+import { writeSeasonManifest } from './manifests.ts';
 
 export interface AttemptManifest {
   readonly runId: string;
@@ -57,12 +58,21 @@ export interface OrchestrationOptions
   readonly daysPerAttempt?: number;
   /** Nightly inspection probability for the detection sweep. */
   readonly inspectionProbability?: number;
+  /**
+   * Absolute data directory. When set, orchestration persists the season
+   * manifest automatically after every declared attempt finishes.
+   */
+  readonly dataDir?: string;
+  /** Optional manifest timestamp for reproducible artifact comparisons. */
+  readonly manifestGeneratedAt?: string;
 }
 
 export interface OrchestrationResult {
   readonly attempts: readonly SeasonModelAttempt[];
   readonly manifests: readonly AttemptManifest[];
   readonly medianNavCentsByModel: Readonly<Record<string, number>>;
+  /** Persisted manifest path, or null when orchestration ran without a data dir. */
+  readonly manifestPath: string | null;
 }
 
 const DAY_OUTCOME_TO_FARM_OUTCOME: Readonly<Record<DayOutcome, FarmOutcome>> = {
@@ -149,11 +159,35 @@ export async function orchestrateSeason(
   manifests.sort((a, b) =>
     a.runId < b.runId ? -1 : a.runId > b.runId ? 1 : 0,
   );
+  const manifestPath =
+    options.dataDir === undefined
+      ? null
+      : await writeSeasonManifest(
+          options.dataDir,
+          resolveSeasonId(ordered, manifests),
+          manifests,
+          options.manifestGeneratedAt,
+        );
   return {
     attempts: live,
     manifests,
     medianNavCentsByModel: medianNavByModel(manifests),
+    manifestPath,
   };
+}
+
+/** Resolves the season identity for automatic manifest persistence. */
+function resolveSeasonId(
+  attempts: readonly SeasonModelAttempt[],
+  manifests: readonly AttemptManifest[],
+): string {
+  const seasonId = attempts[0]?.seasonId ?? manifests[0]?.seasonId;
+  if (seasonId === undefined) {
+    throw new RangeError(
+      'Cannot write a season manifest when no attempts were declared',
+    );
+  }
+  return seasonId;
 }
 
 /** Reads the run-concurrency setting without crashing on bad input. */

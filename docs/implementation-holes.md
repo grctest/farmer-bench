@@ -1,4 +1,13 @@
 > **Superseded for the post-A–H wave by [implementation-holes-next.md](implementation-holes-next.md).**
+>
+> **2026-11-10 integration note:** the post-A–H closeout (I-01..I-06) is
+> recorded in `implementation-holes-next.md` and `CHANGELOG.md` (Unreleased):
+> 187 tools across 39 domain files, catalog hash `14456260…`, regenerated
+> no-op goldens, `checklist:check` in the standard check, V8 evidence wired to
+> `calibration:report --evidence-out`, and the new provider/session/season/
+> report/human-baseline/scoring APIs exported with `play`/`models`/`season`/
+> `human-baseline` CLI entrypoints. This file is retained as the historical
+> register only.
 
 # Implementation Holes — Remaining Work
 

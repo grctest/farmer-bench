@@ -2,6 +2,12 @@
 
 This folder owns durable run records and filesystem artifacts. SQLite is the authoritative per-run store; manifests and archives provide versioned metadata, integrity checks, and portable transfer without re-running a simulation.
 
+State manifests record the explicit run-mode provenance (`rulesetId`,
+`difficulty`, `observabilityLevel`, `perturbationProfile`) derived from the
+opening state's optional `runConfig` seam. Legacy manifests that omit these
+fields still verify; when present they are checked alongside the state and
+catalog hashes.
+
 | File                                   | Implemented feature                                                             |
 | -------------------------------------- | ------------------------------------------------------------------------------- |
 | [archive.ts](./archive.ts)             | Creates and validates portable archives with path and content integrity checks. |

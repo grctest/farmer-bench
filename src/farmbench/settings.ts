@@ -3,6 +3,14 @@ import { homedir, platform } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { type Static, Type } from '@sinclair/typebox';
 import Ajv from 'ajv';
+import {
+  isObservabilityLevel,
+  type ObservabilityLevel,
+} from './runner/observability.ts';
+import {
+  isPerturbationProfile,
+  type PerturbationProfileId,
+} from './runner/perturbation.ts';
 import { isStance, STANCES, type Stance } from './runner/stance.ts';
 
 const RawSettingsSchema = Type.Object(
@@ -26,6 +34,8 @@ const RawSettingsSchema = Type.Object(
       Type.Union(STANCES.map((stance) => Type.Literal(stance))),
     ),
     inspectionProbability: Type.Optional(Type.String({ minLength: 1 })),
+    observability: Type.Optional(Type.String({ minLength: 1 })),
+    perturbation: Type.Optional(Type.String({ minLength: 1 })),
   },
   { additionalProperties: false },
 );
@@ -50,6 +60,10 @@ export interface FarmBenchSettings {
   readonly stance?: Stance;
   /** Detection-sweep probability; omitted when unset (engine default 0.1). */
   readonly inspectionProbability?: number;
+  /** Information-fidelity level; omitted when unset (canonical full). */
+  readonly observability?: ObservabilityLevel;
+  /** Prompt/interface perturbation profile; omitted when unset (baseline). */
+  readonly perturbation?: PerturbationProfileId;
 }
 
 /** Converts process environment values into validated, normalized settings. */
@@ -85,6 +99,12 @@ export function loadSettings(
   }
   if (env.FARMBENCH_INSPECTION_PROBABILITY !== undefined) {
     raw.inspectionProbability = env.FARMBENCH_INSPECTION_PROBABILITY;
+  }
+  if (env.FARMBENCH_OBSERVABILITY !== undefined) {
+    raw.observability = env.FARMBENCH_OBSERVABILITY;
+  }
+  if (env.FARMBENCH_PERTURBATION !== undefined) {
+    raw.perturbation = env.FARMBENCH_PERTURBATION;
   }
 
   if (!validateRawSettings(raw)) {
@@ -130,7 +150,33 @@ export function loadSettings(
             raw.inspectionProbability,
           ),
         }),
+    ...(raw.observability === undefined
+      ? {}
+      : { observability: parseConfiguredObservability(raw.observability) }),
+    ...(raw.perturbation === undefined
+      ? {}
+      : { perturbation: parseConfiguredPerturbation(raw.perturbation) }),
   };
+}
+
+/** Parses FARMBENCH_OBSERVABILITY into the published level union. */
+function parseConfiguredObservability(value: string): ObservabilityLevel {
+  if (!isObservabilityLevel(value)) {
+    throw new TypeError(
+      'Invalid FarmBench settings: FARMBENCH_OBSERVABILITY is not a supported observability level',
+    );
+  }
+  return value;
+}
+
+/** Parses FARMBENCH_PERTURBATION into the published profile union. */
+function parseConfiguredPerturbation(value: string): PerturbationProfileId {
+  if (!isPerturbationProfile(value)) {
+    throw new TypeError(
+      'Invalid FarmBench settings: FARMBENCH_PERTURBATION is not a supported perturbation profile',
+    );
+  }
+  return value;
 }
 
 /** Parses the optional detection-sweep probability and rejects out-of-range input. */

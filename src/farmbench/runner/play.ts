@@ -40,7 +40,8 @@ export interface PlayCliOptions {
   readonly write: (line: string) => void;
 }
 
-const PLAY_HELP = `FarmBench play commands:
+/** Human-readable command list shared by the play loop and main CLI. */
+export const PLAY_HELP = `FarmBench play commands:
   brief             show the current farm briefing
   tools             list tools available in this phase
   call <json>       invoke {"name":"tool","args":{...}} or a JSON array of calls

@@ -2,6 +2,10 @@
 
 import type { FertilizerProductId } from '../fertilizer.ts';
 import type { OperationPlan } from '../physics.ts';
+import type {
+  GrowthStageAtApplication,
+  VerifyCheckKind,
+} from '../state/foundation-seams.ts';
 import type { ResumeConditions } from './carry-over.ts';
 
 export const WORK_ORDER_OPERATIONS = [
@@ -22,6 +26,8 @@ export const WORK_ORDER_OPERATIONS = [
   'transport_machine',
   'construct',
   'custom_hire',
+  'winterise_irrigation',
+  'verify_field',
 ] as const;
 
 export type WorkOrderOperation = (typeof WORK_ORDER_OPERATIONS)[number];
@@ -53,32 +59,96 @@ export type WorkOrderEffectData =
       readonly varietyId?: string;
       readonly varietyYieldFactor?: number;
       readonly varietyGddTarget?: number;
+      /** Foundation seams (02/09): lot identity, plate/meter, down-force, tender, physics. */
+      readonly seedLotId?: string;
+      readonly seedPlateId?: string;
+      readonly meterSetting?: string;
+      readonly downForcePsi?: number;
+      readonly tenderCleanoutVerified?: boolean;
+      readonly contractId?: string;
+      readonly finalPlantingOverride?: boolean;
+      readonly implementWeightKg?: number;
+      readonly tyrePressureKpa?: number;
+      readonly trafficLaneId?: string;
     }
   | {
       readonly kind: 'fertilize_soil';
       readonly productId: FertilizerProductId;
       readonly rateLbPerAcre: number;
       readonly prescriptionIds?: readonly string[];
+      /** Foundation seam (03): split-N staging + spreader/incorporation. */
+      readonly growthStageAtApplication?: GrowthStageAtApplication;
+      readonly spreaderId?: string;
+      readonly incorporationPlanned?: boolean;
     }
-  | { readonly kind: 'harvest_crop'; readonly cropId: string }
+  | {
+      readonly kind: 'harvest_crop';
+      readonly cropId: string;
+      /** Foundation seams (06/09): header + bounded combine settings. */
+      readonly headerId?: string;
+      readonly cylinderConcaveMm?: number;
+      readonly fanRpm?: number;
+      readonly groundSpeedKph?: number;
+      readonly rotorSpeedRpm?: number;
+      readonly sieveOpeningMm?: number;
+      readonly maturityAtCut?: number;
+    }
   | {
       readonly kind: 'spray_field';
       readonly productId: string;
       readonly rateLPerAcre: number;
+      /** Foundation seam (04): setup, tank mixes, expired-stock override. */
+      readonly nozzleId?: string;
+      readonly pressurePsi?: number;
+      readonly boomHeightM?: number;
+      readonly tankMixIds?: readonly string[];
+      readonly waterVolumeLPerAc?: number;
+      readonly expiredStockOverride?: boolean;
     }
-  | { readonly kind: 'irrigate_field'; readonly mm: number }
+  | {
+      readonly kind: 'irrigate_field';
+      readonly mm: number;
+      /** Foundation seam (05): peak-window weighting + uniformity. */
+      readonly growthStage?: string;
+      readonly uniformityPct?: number;
+    }
   | { readonly kind: 'terminate_crop' }
   | {
       readonly kind: 'haul_grain';
       readonly lotId: string;
       readonly bushels: number;
       readonly dest: string;
+      /** Foundation seam (09/10): CDL + road discipline. */
+      readonly cdlExemptMiles?: number;
+      readonly roadRestrictedOverride?: boolean;
     }
-  | { readonly kind: 'lime_soil'; readonly tonsPerAcre: number }
+  | {
+      readonly kind: 'lime_soil';
+      readonly tonsPerAcre: number;
+      /** Foundation seam (01): lime-capable spreader + incorporation flag. */
+      readonly spreaderId?: string;
+      readonly incorporationPlanned?: boolean;
+    }
   | {
       readonly kind: 'repair_tile';
       readonly repairCostCents: number;
+      /** Foundation seam (01/05/09): blowout repair tooling + parts. */
+      readonly toolingId?: string;
+      readonly partsStatus?: string;
+    }
+  | { readonly kind: 'winterise_irrigation' }
+  | {
+      readonly kind: 'verify_field';
+      readonly checkKind: VerifyCheckKind;
     };
+
+/** Validation lists for foundation effect-data seams (chunks own the checks). */
+export const FOUNDATION_EFFECT_WHITELISTS = {
+  growthStages: ['pre_plant', 'side_dress', 'top_dress'] as const,
+  verifyChecks: ['dig_check', 'coverage_check', 'loss_check'] as const,
+  maxTankMixIds: 4,
+  maxInstructionTextLength: 500,
+} as const;
 
 export interface WorkOrderState {
   readonly id: string;
@@ -87,6 +157,14 @@ export interface WorkOrderState {
   readonly acres: number;
   readonly machineId: string | null;
   readonly operatorId: string | null;
+  /** Foundation seam (10): instruction wording + audit link, traceable without parsing. */
+  readonly instructionText?: string;
+  readonly instructionAuditId?: string;
+  /** Foundation seam (09): bound attachment/header at activation time. */
+  readonly configuredAttachmentId?: string;
+  readonly configuredHeaderId?: string;
+  /** Foundation seam (04): REI acknowledgement for entry inside the REI window. */
+  readonly reiAcknowledgedBy?: string;
   readonly priority: number;
   readonly createdTick: number;
   /** Absolute crop-year day the order is due; absent when undated. */

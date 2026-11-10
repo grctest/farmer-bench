@@ -7,6 +7,7 @@ import {
   collectSourceRegisterClaims,
   runCalibrationReport,
 } from '../../../scripts/calibration-report.ts';
+import { evaluateValidityGates } from '../../../src/farmbench/validity/gates.ts';
 
 function quietly<T>(run: () => T): T {
   const originalLog = console.log;
@@ -72,6 +73,11 @@ describe('calibration release report', () => {
           typeof metric.withinBand === 'boolean',
       ),
     ).toBe(true);
+    const v8 = evaluateValidityGates({
+      v8: { metrics: evidence.v8.metrics },
+    }).find((gate) => gate.id === 'V8');
+    expect(v8?.pass).toBe(true);
+    expect(v8?.evidence).toContain('inside their published bands');
   });
 
   test('exit codes are fail-closed unless the operator requests a report', () => {

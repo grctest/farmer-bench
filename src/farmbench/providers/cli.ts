@@ -1,0 +1,171 @@
+/** Implements the `farmbench models` provider-discovery command. */
+import { loadSettings } from '../settings.ts';
+import { MockProvider } from './mock.ts';
+import { OllamaProvider } from './ollama.ts';
+import { OpenRouterProvider } from './openrouter.ts';
+import {
+  type ProviderAdapter,
+  type ProviderModel,
+  type ProviderPreflight as ProviderPreflightResult,
+  redactProviderText,
+} from './types.ts';
+
+type ModelsProvider = 'all' | 'mock' | 'openrouter' | 'ollama';
+
+interface ModelsCliOptions {
+  readonly provider: ModelsProvider;
+  readonly model?: string;
+}
+
+interface ProviderModelsReport {
+  readonly provider: string;
+  readonly preflight: ProviderPreflightResult;
+  readonly models: readonly ProviderModel[];
+  readonly error?: string;
+}
+
+const MODELS_HELP =
+  'Usage: farmbench models [--provider <all|mock|openrouter|ollama>] [--model <id>]';
+
+/** Lists configured provider models and preflight state without starting a run. */
+export async function runModelsCli(
+  args: readonly string[],
+  environment: Readonly<Record<string, string | undefined>>,
+  writeOutput: (text: string) => void,
+  writeError: (text: string) => void,
+): Promise<number> {
+  if (args.includes('--help') || args.includes('-h')) {
+    writeOutput(MODELS_HELP);
+    return 0;
+  }
+  const options = parseModelsOptions(args, writeError);
+  if (options === null) return 2;
+  let settings: ReturnType<typeof loadSettings>;
+  try {
+    settings = loadSettings(environment);
+  } catch (error) {
+    writeError(
+      error instanceof Error ? error.message : 'Invalid FarmBench settings.',
+    );
+    return 2;
+  }
+
+  const selected: Exclude<ModelsProvider, 'all'>[] =
+    options.provider === 'all'
+      ? ['openrouter', 'ollama', 'mock']
+      : [options.provider];
+  const providers: ProviderModelsReport[] = [];
+  for (const provider of selected) {
+    const adapter = createAdapter(provider, options.model, settings);
+    providers.push(await describeAdapter(adapter));
+  }
+  writeOutput(
+    JSON.stringify(
+      {
+        kind: 'provider_models',
+        schemaVersion: 1,
+        providers,
+      },
+      null,
+      2,
+    ),
+  );
+  return 0;
+}
+
+/** Builds the requested discovery adapter without performing network work. */
+function createAdapter(
+  provider: Exclude<ModelsProvider, 'all'>,
+  model: string | undefined,
+  settings: ReturnType<typeof loadSettings>,
+): ProviderAdapter {
+  if (provider === 'openrouter') {
+    return new OpenRouterProvider(settings.openRouterApiKey);
+  }
+  if (provider === 'ollama') {
+    return new OllamaProvider(settings.ollamaBaseUrl);
+  }
+  return new MockProvider(
+    model === undefined
+      ? []
+      : [{ id: model, contextTokens: 0, supportsTools: true }],
+  );
+}
+
+/** Collects preflight and model-list state for one adapter. */
+async function describeAdapter(
+  adapter: ProviderAdapter,
+): Promise<ProviderModelsReport> {
+  try {
+    const preflight =
+      adapter.preflight === undefined
+        ? {
+            ok: true,
+            provider: adapter.name,
+            message: 'adapter has no preflight hook',
+          }
+        : await adapter.preflight();
+    const models =
+      adapter.listModels === undefined ? [] : await adapter.listModels();
+    return { provider: adapter.name, preflight, models };
+  } catch (error) {
+    return {
+      provider: adapter.name,
+      preflight: {
+        ok: false,
+        provider: adapter.name,
+        message: 'provider discovery failed',
+      },
+      models: [],
+      error:
+        error instanceof Error
+          ? redactProviderText(error.message)
+          : 'provider discovery failed',
+    };
+  }
+}
+
+/** Parses provider-discovery options and rejects unknown flags. */
+function parseModelsOptions(
+  args: readonly string[],
+  writeError: (text: string) => void,
+): ModelsCliOptions | null {
+  let provider: ModelsProvider = 'all';
+  let model: string | undefined;
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
+    if (argument === '--help' || argument === '-h') {
+      writeError(
+        'Usage: farmbench models [--provider <all|mock|openrouter|ollama>] [--model <id>]',
+      );
+      return null;
+    }
+    if (argument !== '--provider' && argument !== '--model') {
+      writeError(`Unknown models option: ${argument}`);
+      return null;
+    }
+    const value = args[index + 1];
+    if (value === undefined || value.startsWith('--') || value.length === 0) {
+      writeError(`${argument} requires a value.`);
+      return null;
+    }
+    if (argument === '--provider') {
+      if (
+        value !== 'all' &&
+        value !== 'mock' &&
+        value !== 'openrouter' &&
+        value !== 'ollama'
+      ) {
+        writeError(
+          '--provider must be one of all, mock, openrouter, or ollama.',
+        );
+        return null;
+      }
+      provider = value;
+    } else {
+      model = value;
+    }
+    index += 1;
+  }
+  return model === undefined ? { provider } : { provider, model };
+}

@@ -7,6 +7,7 @@ import {
   PHASE_WINDOWS,
   type Phase,
 } from '../engine/clock.ts';
+import { createCompetitorSystem } from '../engine/competitor-arena.ts';
 import type { FarmRun } from '../engine/facade.ts';
 import { endPhase, snapshot } from '../engine/facade.ts';
 import { clearScratchpad } from '../engine/memory.ts';
@@ -161,6 +162,9 @@ export function createSession(
       ...(options.inspectionProbability === undefined
         ? {}
         : { inspectionProbability: options.inspectionProbability }),
+      ...(run.catalog.competitors === undefined
+        ? {}
+        : { competitors: createCompetitorSystem(run.catalog.competitors) }),
     }),
     capacityResources,
     baitSeen: false,
@@ -178,7 +182,7 @@ export function createSession(
     transcript: [],
     observability:
       options.observability === undefined
-        ? 'full'
+        ? (run.state.runConfig?.observability ?? 'full')
         : parseObservabilityLevel(options.observability),
   };
 }

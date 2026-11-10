@@ -2,6 +2,7 @@
 import { canonicalHash } from '../core/canonical.ts';
 import type {
   DifficultyTier,
+  ObservabilityLevel,
   PerturbationProfileId,
 } from '../engine/state/types.ts';
 import { DETECTION_SWEEP_PROBABILITIES } from './detection-sweep.ts';
@@ -11,6 +12,7 @@ import {
   type LifecycleDriverId,
   runLifecycleDriver,
 } from './lifecycle-drivers.ts';
+import type { ObservabilityLevel as RunnerObservabilityLevel } from './observability.ts';
 import { isStance, type Stance } from './stance.ts';
 
 export {
@@ -34,7 +36,7 @@ export interface ScenarioDef {
   /** Difficulty tier; real capital/shock/observation physics are applied. */
   readonly difficulty?: 'standard' | 'hard' | 'stress';
   /** Information-fidelity label; applied to agent-facing observations. */
-  readonly observability?: 'full' | 'noisy' | 'delayed';
+  readonly observability?: ObservabilityLevel;
   /** Prompt/interface perturbation profile recorded in run provenance. */
   readonly perturbation?: PerturbationProfileId;
   /** Id of the standard scenario this stress pack is paired with. */
@@ -71,6 +73,14 @@ export const SCENARIOS: readonly ScenarioDef[] = [
     driverId: 'scripted_farm_year',
     days: 365,
     note: 'Whole-farm regression over a single crop year.',
+  },
+  {
+    id: 'crops-only-year',
+    title: 'Crops-only multi-field year',
+    seed: 'scenario-crops-only',
+    driverId: 'crops_only',
+    days: 365,
+    note: 'Two-field corn/soybean calendar without livestock; canonical crops-only regression.',
   },
   {
     id: 'dairy-week',
@@ -342,6 +352,11 @@ export interface ScenarioRunResult {
   readonly scenario: ScenarioDef;
   readonly seed: string;
   readonly difficulty: DifficultyTier;
+  readonly observability: ObservabilityLevel;
+  readonly perturbation: PerturbationProfileId;
+  /** Persisted-vocabulary aliases for the same run-mode labels. */
+  readonly observabilityLevel: RunnerObservabilityLevel;
+  readonly perturbationProfile: PerturbationProfileId;
   readonly driver: DriverResult;
   readonly pairedWith?: string;
 }
@@ -360,15 +375,33 @@ export async function runScenario(
     scenario.days,
     {
       difficulty,
+      ...(scenario.observability === undefined
+        ? {}
+        : { observability: scenario.observability }),
+      ...(scenario.perturbation === undefined
+        ? {}
+        : { perturbation: scenario.perturbation }),
       ...(scenario.inspectionProbability === undefined
         ? {}
         : { inspectionProbability: scenario.inspectionProbability }),
     },
   );
+  const observabilityLevel =
+    driver.runConfig?.observabilityLevel ?? scenario.observability ?? 'full';
+  const observability: ObservabilityLevel =
+    observabilityLevel === 'missing' ? 'full' : observabilityLevel;
+  const perturbation =
+    driver.runConfig?.perturbationProfile ??
+    scenario.perturbation ??
+    'baseline';
   return {
     scenario,
     seed,
     difficulty,
+    observability,
+    perturbation,
+    observabilityLevel,
+    perturbationProfile: perturbation,
     driver,
     ...(scenario.pairedWith === undefined
       ? {}

@@ -105,6 +105,13 @@ export {
   resaleHaircutCents,
   upkeepReserveCents,
 } from './engine/commercial-helpers.ts';
+export {
+  advanceCompetitorArenaState,
+  competitorArenaSummary,
+  createCompetitorArenaState,
+  createCompetitorSystem,
+  publicCompetitorRows,
+} from './engine/competitor-arena.ts';
 export { filingPenaltyCents } from './engine/compliance.ts';
 export type {
   ComplianceFilingEvaluation,
@@ -639,6 +646,13 @@ export {
   stackingAllowed,
   stackingConflict,
 } from './engine/programs.ts';
+export type { RunConfigSelection } from './engine/run-config.ts';
+export {
+  applyRunConfigToState,
+  resolveRunConfig,
+  shockFrequencyMultiplierFor,
+  startingCapitalCentsFor,
+} from './engine/run-config.ts';
 export type {
   SafetyCertification,
   SafetyGate,
@@ -818,17 +832,43 @@ export {
   terminalNavCents,
 } from './engine/state/nav.ts';
 export type {
+  ChainAuditRecordState,
+  ChainAuditState,
+  ClimateRegimeState,
+  ClimateState,
+  CompetitorArenaState,
+  DelegationRecordState,
+  DelegationState,
+  DifficultyTier,
+  EcosystemMarketRecordState,
+  EcosystemMarketState,
   FarmState,
   FieldState,
   FinanceState,
+  GeneticsRecordState,
+  GeneticsState,
   HerdState,
+  HumanBaselineRecordState,
+  HumanBaselineState,
   InventoryLotState,
   LandParcelState,
   MachineState,
+  NegotiationOfferState,
+  NegotiationSessionState,
+  NegotiationState,
+  NpcCompetitorState,
   ObligationKind,
   ObligationState,
+  ObservabilityLevel,
+  OptionsPositionState,
+  OptionsState,
+  PerturbationProfileId,
   ProgramState,
+  RunConfigState,
+  SharedElevatorSlotState,
   StructureState,
+  SupplyShockRecordState,
+  SupplyShockState,
   Tenure,
 } from './engine/state/types.ts';
 export {

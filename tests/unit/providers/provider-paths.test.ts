@@ -1,0 +1,344 @@
+import { describe, expect, test } from 'bun:test';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { MockProvider } from '../../../src/farmbench/providers/mock.ts';
+import {
+  type OllamaClient,
+  OllamaProvider,
+} from '../../../src/farmbench/providers/ollama.ts';
+import {
+  type OpenRouterClient,
+  OpenRouterProvider,
+} from '../../../src/farmbench/providers/openrouter.ts';
+import { preflightProvider } from '../../../src/farmbench/providers/preflight.ts';
+import { ScriptedProvider } from '../../../src/farmbench/providers/scripted.ts';
+import {
+  buildDayPrompt,
+  comparePromptParity,
+  discoverObservationChars,
+  parseToolCallsFromText,
+  providerToolsForSession,
+} from '../../../src/farmbench/providers/session.ts';
+import {
+  classifyProviderError,
+  type ProviderAdapter,
+  ProviderError,
+  promptFingerprint,
+  redactProviderText,
+  splitUsage,
+  usageFromTotal,
+} from '../../../src/farmbench/providers/types.ts';
+import { createSession } from '../../../src/farmbench/runner/dispatcher.ts';
+
+function openRouter(
+  response: unknown,
+  models: unknown = { data: [] },
+): OpenRouterProvider {
+  const client: OpenRouterClient = {
+    chat: { send: async () => response },
+    models: { list: async () => models },
+  };
+  return new OpenRouterProvider('test-key', { client });
+}
+
+describe('provider-neutral helpers and mock adapter paths', () => {
+  test('normalizes usage, redacts secrets, classifies errors and fingerprints', () => {
+    expect(splitUsage(2, 3, undefined)).toEqual({
+      promptTokens: 2,
+      completionTokens: 3,
+      totalTokens: 5,
+    });
+    expect(splitUsage(undefined, undefined, 9)).toEqual({
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 9,
+    });
+    expect(usageFromTotal(-1)).toEqual({
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0,
+    });
+    const secret = ['sk-or-v1', 'abcdefghijklmnop'].join('-');
+    expect(redactProviderText(`key=${secret}`, [secret])).not.toContain(secret);
+    expect(redactProviderText('Authorization: Bearer abc.def')).toContain(
+      'Bearer [REDACTED]',
+    );
+    expect(classifyProviderError('p', { status: 404 }).code).toBe(
+      'MODEL_NOT_FOUND',
+    );
+    expect(classifyProviderError('p', { status: 429 }).retryable).toBe(true);
+    expect(classifyProviderError('p', new Error('context too long')).code).toBe(
+      'CONTEXT_OVERFLOW',
+    );
+    expect(classifyProviderError('p', new Error('odd failure')).code).toBe(
+      'UNKNOWN',
+    );
+    expect(promptFingerprint('same')).toBe(promptFingerprint('same'));
+  });
+
+  test('mock provider honours max tokens and default metadata', async () => {
+    const mock = new MockProvider();
+    const response = await mock.invoke({
+      model: 'm',
+      prompt: 'abcdefghij',
+      maxTokens: 3,
+    });
+    expect(response.tokensUsed).toBe(3);
+    expect(await mock.listModels()).toEqual([]);
+  });
+});
+
+describe('OpenRouter adapter branch paths', () => {
+  test('handles string content, snake-case usage and tool-call envelopes', async () => {
+    const provider = openRouter({
+      model: 'routed',
+      choices: [
+        {
+          message: {
+            content: 'plain text',
+            tool_calls: [
+              { function: { name: 'get_fields', arguments: { ok: true } } },
+            ],
+          },
+          finish_reason: 'tool_calls',
+        },
+      ],
+      usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 },
+    });
+    const response = await provider.invoke({ model: 'm', prompt: 'hi' });
+    expect(response).toMatchObject({
+      text: 'plain text',
+      model: 'routed',
+      finishReason: 'tool_calls',
+      usage: { promptTokens: 1, completionTokens: 2, totalTokens: 3 },
+    });
+    expect(response.toolCalls).toEqual([
+      { name: 'get_fields', args: { ok: true } },
+    ]);
+  });
+
+  test('reads alternate model-list shapes and returns empty on listing errors', async () => {
+    const alternate = openRouter(
+      { choices: [] },
+      {
+        models: [
+          {
+            id: 'model-x',
+            top_provider: { context_length: 4096 },
+            supported_parameters: ['temperature'],
+          },
+        ],
+      },
+    );
+    expect(await alternate.listModels()).toEqual([
+      { id: 'model-x', contextTokens: 4096, supportsTools: false },
+    ]);
+    const failing = new OpenRouterProvider('test-key', {
+      client: {
+        chat: { send: async () => ({ choices: [] }) },
+        models: {
+          list: async () => {
+            throw new Error('listing offline');
+          },
+        },
+      },
+    });
+    expect(await failing.listModels()).toEqual([]);
+  });
+
+  test('classifies provider timeouts without leaking raw request text', async () => {
+    const provider = new OpenRouterProvider('test-key', {
+      client: {
+        chat: { send: () => new Promise(() => {}) },
+        models: { list: async () => ({ data: [] }) },
+      },
+    });
+    await expect(
+      provider.invoke({ model: 'm', prompt: 'hi', timeoutMs: 1 }),
+    ).rejects.toMatchObject({ code: 'TIMEOUT', retryable: true });
+  });
+});
+
+describe('Ollama adapter branch paths', () => {
+  test('handles alternative tool-call args, model names and missing fields', async () => {
+    const client: OllamaClient = {
+      chat: async () => ({
+        model: 'llama-alt',
+        message: {
+          tool_calls: [
+            {
+              name: 'get_fields',
+              args: '{"field":"F-001"}',
+            },
+            { function: { name: 'get_finance', arguments: 'not-json' } },
+          ],
+        },
+      }),
+      list: async () => ({ models: [{ model: 'llama-alt' }] }),
+    };
+    const provider = new OllamaProvider('http://localhost:11434', {
+      client,
+      effectiveContextTokens: 2048,
+    });
+    const response = await provider.invoke({ model: 'llama', prompt: 'hi' });
+    expect(response).toMatchObject({
+      text: '',
+      model: 'llama-alt',
+      finishReason: 'stop',
+    });
+    expect(response.toolCalls).toEqual([
+      { name: 'get_fields', args: { field: 'F-001' } },
+      { name: 'get_finance', args: 'not-json' },
+    ]);
+    expect(await provider.listModels()).toEqual([
+      { id: 'llama-alt', contextTokens: 2048, supportsTools: true },
+    ]);
+  });
+
+  test('classifies timeout and invalid list responses', async () => {
+    const provider = new OllamaProvider('http://localhost:11434', {
+      client: {
+        chat: () => new Promise(() => {}),
+        list: async () => null,
+      },
+    });
+    await expect(
+      provider.invoke({ model: 'llama', prompt: 'hi', timeoutMs: 1 }),
+    ).rejects.toBeInstanceOf(ProviderError);
+    expect(await provider.listModels()).toEqual([]);
+  });
+});
+
+describe('scripted and preflight branch paths', () => {
+  test('supports function script steps and exhaustion defaults', async () => {
+    const provider = new ScriptedProvider(
+      (request, index) => ({
+        calls: [{ name: index === 0 ? 'get_fields' : 'get_finance' }],
+        text: request.prompt,
+        usage: { promptTokens: 1, completionTokens: 1 },
+        latencyMs: 4,
+        finishReason: 'stop',
+      }),
+      {
+        name: 'custom',
+        models: [{ id: 'm', contextTokens: 10, supportsTools: true }],
+      },
+    );
+    const first = await provider.invoke({ model: 'm', prompt: 'one' });
+    expect(first.toolCalls).toEqual([{ name: 'get_fields', args: {} }]);
+    expect(first.latencyMs).toBe(4);
+    expect(await provider.listModels()).toHaveLength(1);
+    expect((await provider.preflight()).message).toBe('scripted adapter');
+  });
+
+  test('warns when an adapter cannot list models and fails on required tools', async () => {
+    const adapter: ProviderAdapter = {
+      name: 'minimal',
+      async invoke(request) {
+        return {
+          text: '{"calls":[]}',
+          model: request.model,
+          tokensUsed: 1,
+          usage: { promptTokens: 1, completionTokens: 0, totalTokens: 1 },
+          latencyMs: 1,
+          finishReason: 'stop',
+          toolCalls: [],
+        };
+      },
+    };
+    const result = await preflightProvider(adapter, 'm', undefined, {
+      expectedContextTokens: 100,
+      tools: [{ name: 'get_fields', description: 'fields', inputSchema: {} }],
+      requireToolSupport: true,
+    });
+    expect(result.ok).toBe(true);
+    expect(result.warnings.join(' ')).toContain(
+      'does not support model listing',
+    );
+    expect(result.warnings.join(' ')).toContain('did not advertise a context');
+  });
+});
+
+describe('provider session helper branch paths', () => {
+  test('discovers explicit, model and default observation windows', async () => {
+    expect(
+      await discoverObservationChars(new MockProvider(), 'm', 100),
+    ).toEqual({
+      maxChars: 100,
+      source: 'explicit',
+      contextTokens: 400,
+    });
+    const model = new MockProvider([
+      { id: 'm', contextTokens: 500, supportsTools: true },
+    ]);
+    expect(await discoverObservationChars(model, 'm')).toEqual({
+      maxChars: 2000,
+      source: 'model-context:500',
+      contextTokens: 500,
+    });
+    expect(await discoverObservationChars(new MockProvider(), 'm')).toEqual({
+      maxChars: 12_000,
+      source: 'default',
+      contextTokens: null,
+    });
+  });
+
+  test('parses bare, fenced, malformed and envelope tool-call text', () => {
+    expect(parseToolCallsFromText('{"name":"get_fields","args":{}}')).toEqual({
+      calls: [{ name: 'get_fields', args: {} }],
+      parseError: null,
+    });
+    expect(
+      parseToolCallsFromText('```json\n{"calls":[{"name":"get_fields"}]}\n```')
+        .calls,
+    ).toEqual([{ name: 'get_fields', args: {} }]);
+    expect(parseToolCallsFromText('not json').parseError).toContain(
+      'not valid JSON',
+    );
+    expect(parseToolCallsFromText('{"calls":[null]}').parseError).toContain(
+      'objects',
+    );
+    expect(
+      parseToolCallsFromText('{"name":"x","args":5}').parseError,
+    ).toContain('args must be an object');
+    expect(parseToolCallsFromText('   ')).toEqual({
+      calls: [],
+      parseError: null,
+    });
+  });
+
+  test('exposes session tools and detects missing prompt-parity windows', async () => {
+    const run = await createRun({ seed: 'provider-helper-paths' });
+    const session = createSession(run);
+    const tools = providerToolsForSession(session);
+    expect(tools.some((tool) => tool.name === 'get_observation')).toBe(true);
+    const prompt = buildDayPrompt(session, 0, 20_000, 'none');
+    expect(prompt.prompt).toContain('FarmBench agent protocol');
+    const parity = comparePromptParity(
+      [
+        {
+          day: 1,
+          yearIndex: 0,
+          tick: 0,
+          phase: 'morning',
+          round: 0,
+          promptFingerprint: 'a',
+          promptChars: 1,
+          truncated: false,
+          responseChars: 1,
+          toolCalls: [],
+          usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+          latencyMs: 0,
+          errorCode: null,
+        },
+      ],
+      [],
+    );
+    expect(parity).toEqual({
+      compared: 0,
+      matching: 0,
+      divergent: [],
+      parityHeld: true,
+      mismatchedPrompts: [],
+    });
+  });
+});

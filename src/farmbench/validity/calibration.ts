@@ -8,6 +8,16 @@ import {
   type SourceRecord,
 } from '../catalog/source-register.ts';
 
+export type {
+  CalibrationSourceCoverage,
+  CalibrationSourceExclusion,
+} from './calibration-coverage.ts';
+export {
+  assertCalibrationSourceCoverage,
+  CALIBRATION_SOURCE_EXCLUSIONS,
+  summarizeCalibrationSourceCoverage,
+} from './calibration-coverage.ts';
+
 export interface CropRevenue {
   readonly cropId: string;
   readonly revenueCentsPerAcre: number | null;
@@ -996,6 +1006,15 @@ export function evaluateCalibrationBand(
     };
   }
   const observed = observation.value;
+  if (!Number.isFinite(observed)) {
+    return {
+      ...base,
+      observed: null,
+      withinBand: false,
+      deviationPct: null,
+      disposition: 'missing-observation',
+    };
+  }
   let deviationPct = 0;
   if (observed < band.min) {
     deviationPct = ((band.min - observed) / band.min) * 100;

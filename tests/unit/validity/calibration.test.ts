@@ -1,14 +1,18 @@
 import { describe, expect, test } from 'bun:test';
 import { buildDefaultCalibrationObservations } from '../../../scripts/calibration-report.ts';
+import { REQUIRED_SOURCE_CONSTANT_IDS } from '../../../src/farmbench/catalog/source-register.ts';
 import {
   assertCalibrationBand,
   assertCalibrationBands,
+  assertCalibrationSourceCoverage,
   CALIBRATION_BANDS,
+  CALIBRATION_SOURCE_EXCLUSIONS,
   calibrationAcceptanceGate,
   calibrationEvidence,
   evaluateCalibrationBand,
   evaluateCalibrationBands,
   summarizeCalibrationBands,
+  summarizeCalibrationSourceCoverage,
 } from '../../../src/farmbench/validity/calibration.ts';
 
 describe('calibration acceptance bands', () => {
@@ -117,6 +121,39 @@ describe('calibration acceptance bands', () => {
     });
     expect(mismatch.disposition).toBe('incompatible-units');
     expect(calibrationAcceptanceGate([mismatch]).ok).toBe(false);
+  });
+
+  test('binds every required source constant to a band or an explicit exclusion', () => {
+    expect(() =>
+      assertCalibrationSourceCoverage(
+        CALIBRATION_BANDS,
+        REQUIRED_SOURCE_CONSTANT_IDS,
+        CALIBRATION_SOURCE_EXCLUSIONS,
+      ),
+    ).not.toThrow();
+    const coverage = summarizeCalibrationSourceCoverage(
+      CALIBRATION_BANDS,
+      REQUIRED_SOURCE_CONSTANT_IDS,
+      CALIBRATION_SOURCE_EXCLUSIONS,
+    );
+    expect(coverage.missing).toEqual([]);
+    expect(coverage.unknownExclusions).toEqual([]);
+    expect(coverage.redundantExclusions).toEqual([]);
+    expect(coverage.banded + coverage.excluded).toBe(coverage.required);
+    expect(CALIBRATION_SOURCE_EXCLUSIONS.length).toBe(3);
+  });
+
+  test('treats non-finite observations as missing evidence', () => {
+    const band = CALIBRATION_BANDS[0];
+    if (band === undefined) throw new Error('calibration bands are empty');
+    const result = evaluateCalibrationBand(band, {
+      id: band.id,
+      value: Number.NaN,
+      unit: band.unit,
+    });
+    expect(result.observed).toBeNull();
+    expect(result.disposition).toBe('missing-observation');
+    expect(calibrationAcceptanceGate([result]).ok).toBe(false);
   });
 
   test('rejects unregistered sources and reversed bands', () => {

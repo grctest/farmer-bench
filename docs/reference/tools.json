@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "toolCount": 178,
+  "toolCount": 187,
   "files": [
     "tools/observe.json",
     "tools/observe-2.json",
@@ -37,7 +37,10 @@
     "tools/management-zones.json",
     "tools/genetics.json",
     "tools/ecosystem-markets.json",
-    "tools/supply-shocks.json"
+    "tools/supply-shocks.json",
+    "tools/chains.json",
+    "tools/runner.json",
+    "tools/season.json"
   ],
   "order": [
     {
@@ -751,6 +754,42 @@
     {
       "file": "tools/ecosystem-markets.json",
       "index": 3
+    },
+    {
+      "file": "tools/livestock.json",
+      "index": 8
+    },
+    {
+      "file": "tools/livestock.json",
+      "index": 9
+    },
+    {
+      "file": "tools/livestock.json",
+      "index": 10
+    },
+    {
+      "file": "tools/apiary.json",
+      "index": 1
+    },
+    {
+      "file": "tools/chains.json",
+      "index": 0
+    },
+    {
+      "file": "tools/runner.json",
+      "index": 0
+    },
+    {
+      "file": "tools/competitors.json",
+      "index": 1
+    },
+    {
+      "file": "tools/competitors.json",
+      "index": 2
+    },
+    {
+      "file": "tools/season.json",
+      "index": 0
     }
   ]
 }

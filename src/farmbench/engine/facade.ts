@@ -2,19 +2,32 @@
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { loadCatalogBundle } from '../catalog/loader.ts';
 import { canonicalHash } from '../core/canonical.ts';
+import {
+  createCompetitorArenaState,
+  createCompetitorSystem,
+} from './competitor-arena.ts';
+import {
+  applyRunConfigToState,
+  type RunConfigSelection,
+  resolveRunConfig,
+} from './run-config.ts';
 import { buildStartingState } from './scenario.ts';
 import { isBankrupt } from './scoring.ts';
 import { migrateLegacySoilState } from './soil.ts';
 import { assertStateInvariants } from './state/invariants.ts';
 import { openingNavCents } from './state/nav.ts';
-import type { FarmState } from './state/types.ts';
+import type { FarmState, RunConfigState } from './state/types.ts';
 import { createStandardSystems } from './systems.ts';
 import type { TickSystem } from './tick.ts';
 import { runTick } from './tick.ts';
 
-export interface CreateRunOptions {
+export interface CreateRunOptions extends RunConfigSelection {
   seed: string;
   catalog?: LoadedCatalogBundle;
+  /** Full resolved config override; explicit selection fields win. */
+  runConfig?: RunConfigState;
+  /** Seed the NPC arena even when no non-default run label is supplied. */
+  competitors?: boolean;
 }
 
 export interface RestoreRunOptions {
@@ -40,11 +53,78 @@ export interface RunSnapshot {
 /** Creates a run from the canonical starting farm and the shipped catalogs. */
 export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
   const catalog = options.catalog ?? (await loadCatalogBundle());
+  const explicitConfig =
+    options.runConfig !== undefined ||
+    options.difficulty !== undefined ||
+    options.observability !== undefined ||
+    options.perturbationProfile !== undefined ||
+    options.rulesetId !== undefined ||
+    (options.profileIds !== undefined && options.profileIds.length > 0);
+  let state = buildStartingState(catalog);
+  if (explicitConfig) {
+    const config = mergeRunConfig(
+      resolveRunConfig(catalog, {
+        ...(options.rulesetId === undefined
+          ? {}
+          : { rulesetId: options.rulesetId }),
+        ...(options.difficulty === undefined
+          ? {}
+          : { difficulty: options.difficulty }),
+        ...(options.observability === undefined
+          ? {}
+          : { observability: options.observability }),
+        ...(options.perturbationProfile === undefined
+          ? {}
+          : { perturbationProfile: options.perturbationProfile }),
+        ...(options.profileIds === undefined
+          ? {}
+          : { profileIds: options.profileIds }),
+      }),
+      options.runConfig,
+    );
+    state = applyRunConfigToState(state, config, catalog);
+  }
+  if (
+    catalog.competitors !== undefined &&
+    (explicitConfig || options.competitors === true)
+  ) {
+    state = {
+      ...state,
+      competitors: createCompetitorArenaState(
+        catalog.competitors,
+        options.seed,
+      ),
+    };
+  }
+  assertStateInvariants(state);
   return {
     seed: options.seed,
     catalogHash: catalog.hash,
     catalog,
-    state: buildStartingState(catalog),
+    state,
+  };
+}
+
+function mergeRunConfig(
+  base: RunConfigState,
+  override: RunConfigState | undefined,
+): RunConfigState {
+  if (override === undefined) return base;
+  const {
+    shockFrequencyMultiplier: storedShock,
+    difficulty: _difficulty,
+    observability: _observability,
+    ...rest
+  } = override;
+  return {
+    ...base,
+    ...rest,
+    profileIds: [
+      ...new Set([...(base.profileIds ?? []), ...(override.profileIds ?? [])]),
+    ],
+    ...(storedShock !== undefined && storedShock >= 0 && storedShock <= 1
+      ? { shockFrequencyMultiplier: storedShock }
+      : {}),
   };
 }
 
@@ -81,6 +161,9 @@ export function endPhase(
     crops: run.catalog.crops,
     events: run.catalog.events,
     grainHandling: run.catalog.grainHandling,
+    ...(run.catalog.competitors === undefined
+      ? {}
+      : { competitors: createCompetitorSystem(run.catalog.competitors) }),
   }),
 ): FarmRun {
   assertStateInvariants(run.state);

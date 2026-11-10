@@ -1,7 +1,16 @@
 /** Reports V1-V9 release evidence and exits nonzero when publication is blocked. */
 
 import { capabilityEnforcementReport } from '../src/farmbench/validity/capabilities.ts';
-import { runExploitBotSuite } from '../src/farmbench/validity/exploits.ts';
+import {
+  collectArchiveEvidence,
+  collectAutomatedValidityEvidence,
+  parseCalibrationEvidence,
+} from '../src/farmbench/validity/evidence.ts';
+import {
+  collectDominanceEvidence,
+  runExploitBotSuite,
+  runFrontierExploitChecks,
+} from '../src/farmbench/validity/exploits.ts';
 import {
   type ValidityEvidence,
   validityReleaseReport,
@@ -14,13 +23,21 @@ import { runPerformanceSuite } from '../src/farmbench/validity/performance.ts';
 
 const USAGE = `Usage: bun run validity:gates -- <evidence.json> [--pretty]
        bun run validity:gates -- --self-check [--pretty]
+       bun run validity:gates -- --collect [--base <evidence.json>]
+         [--archive <runDir>]... [--calibration-evidence <v8.json>]
+         [--out <evidence.json>] [--pretty]
 
 Evaluates the deterministic V1-V9 publication gates from a JSON evidence file.
 Every missing section fails closed. Exit 0 means all gates passed; exit 1 means
 publication is blocked or the evidence file is invalid.
 
 --self-check runs the reproducible harnesses (metamorphic coverage, exploit
-bots, capability enforcement and performance budgets) without model calls.`;
+bots, capability enforcement and performance budgets) without model calls and
+also reports the automatically collected gate evidence.
+
+--collect builds M13-09 evidence from deterministic exploit/dominance/security
+checks plus verified run archives and calibration evidence. Externally-derived
+sections can be supplied with --base and still fail closed when absent.`;
 
 async function main(args: readonly string[]): Promise<number> {
   const positional = args.filter((arg) => !arg.startsWith('--'));
@@ -33,6 +50,9 @@ async function main(args: readonly string[]): Promise<number> {
     const selfCheck = await runSelfCheck();
     console.log(JSON.stringify(selfCheck, null, pretty ? 2 : 0));
     return selfCheck.pass ? 0 : 1;
+  }
+  if (args.includes('--collect')) {
+    return runCollection(args, pretty);
   }
   const path = positional[0];
   if (path === undefined || positional.length !== 1) {
@@ -72,29 +92,126 @@ async function runSelfCheck(): Promise<{
   readonly kind: 'validity_self_check';
   readonly metamorphic: ReturnType<typeof runMetamorphicSuite>;
   readonly exploits: ReturnType<typeof runExploitBotSuite>;
+  readonly frontierExploits: ReturnType<typeof runFrontierExploitChecks>;
+  readonly dominance: ReturnType<typeof collectDominanceEvidence>;
   readonly capabilities: ReturnType<typeof capabilityEnforcementReport>;
   readonly performance: Awaited<ReturnType<typeof runPerformanceSuite>>;
+  readonly evidence: Awaited<
+    ReturnType<typeof collectAutomatedValidityEvidence>
+  >;
+  readonly release: ReturnType<typeof validityReleaseReport>;
   readonly pass: boolean;
 }> {
   assertMetamorphicCoverage();
   const metamorphic = runMetamorphicSuite();
   const exploits = runExploitBotSuite();
+  const frontierExploits = runFrontierExploitChecks();
+  const dominance = collectDominanceEvidence();
   const capabilities = capabilityEnforcementReport({
     declaredToolsOnly: true,
   });
   const performance = await runPerformanceSuite();
+  const evidence = collectAutomatedValidityEvidence();
+  const release = validityReleaseReport(evidence);
   return {
     kind: 'validity_self_check',
     metamorphic,
     exploits,
+    frontierExploits,
+    dominance,
     capabilities,
     performance,
+    evidence,
+    release,
     pass:
       metamorphic.pass &&
       exploits.marginHeld &&
+      frontierExploits.marginHeld &&
+      !dominance.obviousRiskFreeDominant &&
       capabilities.pass &&
       performance.pass,
   };
+}
+
+function argumentValue(
+  args: readonly string[],
+  name: string,
+): string | undefined {
+  const index = args.indexOf(name);
+  return index >= 0 ? args[index + 1] : undefined;
+}
+
+function argumentValues(args: readonly string[], name: string): string[] {
+  const values: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    if (args[index] === name && args[index + 1] !== undefined) {
+      values.push(args[index + 1] as string);
+      index += 1;
+    }
+  }
+  return values;
+}
+
+async function runCollection(
+  args: readonly string[],
+  pretty: boolean,
+): Promise<number> {
+  let base = {};
+  const basePath = argumentValue(args, '--base');
+  if (basePath !== undefined) {
+    try {
+      base = JSON.parse(await Bun.file(basePath).text()) as Record<
+        string,
+        unknown
+      >;
+    } catch (error) {
+      console.error(
+        `Unable to read base validity evidence: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return 1;
+    }
+  }
+  const calibrationPath = argumentValue(args, '--calibration-evidence');
+  let calibration: ReturnType<typeof parseCalibrationEvidence> | undefined;
+  if (calibrationPath !== undefined) {
+    try {
+      calibration = parseCalibrationEvidence(
+        JSON.parse(await Bun.file(calibrationPath).text()),
+      );
+    } catch (error) {
+      console.error(
+        `Unable to read calibration evidence: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return 1;
+    }
+  }
+  const archiveDirectories = argumentValues(args, '--archive');
+  const archives =
+    archiveDirectories.length === 0
+      ? undefined
+      : await collectArchiveEvidence(
+          archiveDirectories.map((directory) => ({ directory })),
+        );
+  const evidence = collectAutomatedValidityEvidence({
+    ...(base as Parameters<typeof collectAutomatedValidityEvidence>[0]),
+    ...(archives === undefined ? {} : { archives }),
+    ...(calibration === undefined ? {} : { calibration }),
+  });
+  const report = validityReleaseReport(evidence);
+  const output = {
+    kind: 'validity_evidence_collection',
+    evidence,
+    report,
+    missing: report.results
+      .filter((result) => !result.pass)
+      .map((result) => result.id),
+  };
+  const outPath = argumentValue(args, '--out');
+  if (outPath !== undefined) {
+    await Bun.write(outPath, JSON.stringify(evidence, null, 2));
+  }
+  console.log(JSON.stringify(output, null, pretty ? 2 : 0));
+  return report.publishable ? 0 : 1;
 }
 
 process.exitCode = await main(process.argv.slice(2));

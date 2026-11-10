@@ -95,6 +95,7 @@ describe('tick orchestrator', () => {
       events: catalog.events,
     });
     expect(systems.map((system) => system.name)).toEqual([
+      'climate',
       'events',
       'scheduler',
       'agronomy',

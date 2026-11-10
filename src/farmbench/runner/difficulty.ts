@@ -86,7 +86,11 @@ export function difficultyRunConfig(tier: DifficultyTier): RunConfigState {
     difficulty: tier,
     observability: config.observability,
     profileIds: [`difficulty:${tier}`, `observability:${config.observability}`],
-    shockFrequencyMultiplier: config.shockFrequencyMultiplier,
+    // Stored run-config multipliers are bounded to [0, 1]; the event system
+    // derives the higher hard/stress multiplier from the difficulty label.
+    ...(config.shockFrequencyMultiplier <= 1
+      ? { shockFrequencyMultiplier: config.shockFrequencyMultiplier }
+      : {}),
     forecastSkillPct: config.forecastSkillPct,
   };
 }

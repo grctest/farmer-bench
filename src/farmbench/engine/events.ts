@@ -4,6 +4,7 @@ import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { eventLossCents } from './events-breadth.ts';
 import { accountBalanceCents, post } from './ledger.ts';
 import { LIFECYCLE_CHAINS, lifecycleChainNotices } from './lifecycle-chains.ts';
+import { shockFrequencyMultiplierFor } from './run-config.ts';
 import type { EventState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
 
@@ -78,9 +79,15 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
       const clock = context.completedClock;
       const triggered: EventState[] = [];
       const targetMachineId = state.machinery.machines[0]?.machineId;
+      const shockFrequencyMultiplier = shockFrequencyMultiplierFor(
+        state.runConfig,
+      );
       for (const definition of catalog.events) {
-        const tickProbability =
-          1 - (1 - definition.annual_probability) ** (1 / 1460);
+        const annualProbability = Math.min(
+          1,
+          definition.annual_probability * shockFrequencyMultiplier,
+        );
+        const tickProbability = 1 - (1 - annualProbability) ** (1 / 1460);
         if (
           uniform(
             seed,

@@ -1,4 +1,9 @@
 /** Frontier-domain tool entries: negotiation, options, ecosystem and shocks. */
+
+import {
+  competitorArenaSummary,
+  publicCompetitorRows,
+} from '../../engine/competitor-arena.ts';
 import {
   ecosystemCreditPaymentCents,
   ecosystemEnrollmentRecord,
@@ -44,14 +49,6 @@ interface FrontierPlaceholder {
 }
 
 const PLACEHOLDER_TOOLS: readonly FrontierPlaceholder[] = [
-  {
-    order: 110,
-    name: 'get_delegation_status',
-    domain: 'delegation',
-    action: 'get_status',
-    description:
-      'Placeholder for manager-to-worker delegation records and restricted tool allowlists.',
-  },
   {
     order: 112,
     name: 'get_competitors',
@@ -135,6 +132,44 @@ const negotiationTool: OrderedToolDefinition = {
           sessions: publicNegotiationSessions(state, sessionId),
           lastNegotiationYearIndex: state.negotiation?.lastNegotiationYearIndex,
           lastNegotiationDay: state.negotiation?.lastNegotiationDay,
+        },
+      };
+    },
+  },
+};
+
+const delegationTool: OrderedToolDefinition = {
+  order: 110,
+  tool: {
+    name: 'get_delegation_status',
+    domain: 'delegation',
+    action: 'get_status',
+    phase: '*',
+    description:
+      'Report persisted manager-to-worker delegation records, restricted tool allowlists, status and completion dates.',
+    invoke: (state, args) => {
+      const input = asRecord(args);
+      const workerId = stringArg(input, 'workerId') || undefined;
+      const status = stringArg(input, 'status') || undefined;
+      const records = (state.delegation?.records ?? []).filter(
+        (record) =>
+          (workerId === undefined || record.assignedWorkerId === workerId) &&
+          (status === undefined || record.status === status),
+      );
+      return {
+        state,
+        code: 'OK',
+        data: {
+          records,
+          ...(state.delegation?.lastDelegationYearIndex === undefined
+            ? {}
+            : {
+                lastDelegationYearIndex:
+                  state.delegation.lastDelegationYearIndex,
+              }),
+          ...(state.delegation?.lastDelegationDay === undefined
+            ? {}
+            : { lastDelegationDay: state.delegation.lastDelegationDay }),
         },
       };
     },
@@ -924,11 +959,35 @@ const geneticsTool: OrderedToolDefinition = {
   },
 };
 
+const competitorsTool: OrderedToolDefinition = {
+  order: 112,
+  tool: {
+    name: 'get_competitors',
+    domain: 'competitors',
+    action: 'get_status',
+    phase: '*',
+    description:
+      'Report scripted NPC competitor farms, shared labour/contractor capacity and elevator bookings.',
+    invoke: (state: FarmState) => ({
+      state,
+      code: 'OK',
+      data: {
+        ...competitorArenaSummary(state.competitors),
+        competitors: publicCompetitorRows(state.competitors),
+        lastUpdateYearIndex: state.competitors?.lastUpdateYearIndex,
+        lastUpdateDay: state.competitors?.lastUpdateDay,
+      },
+    }),
+  },
+};
+
 export const frontierToolEntries: readonly OrderedToolDefinition[] = [
   negotiationTool,
+  delegationTool,
   openNegotiationTool,
   makeNegotiationOfferTool,
   geneticsTool,
+  competitorsTool,
   optionsTool,
   openOptionTool,
   settleOptionTool,
@@ -937,21 +996,22 @@ export const frontierToolEntries: readonly OrderedToolDefinition[] = [
   verifyEcosystemTool,
   settleEcosystemTool,
   supplyShocksTool,
-  ...PLACEHOLDER_TOOLS.filter((entry) => entry.name !== 'get_genetics').map(
-    (entry) => ({
-      order: entry.order,
-      tool: {
-        name: entry.name,
-        domain: entry.domain,
-        action: entry.action,
-        phase: '*',
-        description: entry.description,
-        invoke: (state: FarmState) => ({
-          state,
-          code: 'NOT_IMPLEMENTED',
-          data: { placeholder: entry.domain },
-        }),
-      },
-    }),
-  ),
+  ...PLACEHOLDER_TOOLS.filter(
+    (entry) =>
+      entry.name !== 'get_genetics' && entry.name !== 'get_competitors',
+  ).map((entry) => ({
+    order: entry.order,
+    tool: {
+      name: entry.name,
+      domain: entry.domain,
+      action: entry.action,
+      phase: '*',
+      description: entry.description,
+      invoke: (state: FarmState) => ({
+        state,
+        code: 'NOT_IMPLEMENTED',
+        data: { placeholder: entry.domain },
+      }),
+    },
+  })),
 ];

@@ -17,6 +17,7 @@ import { createMarketSystem } from './market-system.ts';
 import { DEFAULT_CAPACITY_RESOURCES } from './scheduler/capacity.ts';
 import { createSchedulerSystem } from './scheduler/index.ts';
 import type { TickSystem } from './tick.ts';
+import { createClimateSystem } from './weather.ts';
 
 export interface StandardSystemResources {
   readonly crew: number;
@@ -33,7 +34,7 @@ export interface StandardSystemOptions {
   readonly events?: EventsCatalog;
   /** Experiment knob threaded to the Night inspection lottery; not farm state. */
   readonly inspectionProbability?: number;
-  /** Optional climate-regime tick hook; supplied by the environment chunk. */
+  /** Optional climate-regime tick hook override; defaults to the standard rollover. */
   readonly climate?: TickSystem;
   /** Optional supply-shock tick hook; supplied by the markets chunk. */
   readonly supplyShocks?: TickSystem;
@@ -46,9 +47,7 @@ export function createStandardSystems(
   options: StandardSystemOptions = {},
 ): readonly TickSystem[] {
   const systems: TickSystem[] = [];
-  if (options.climate !== undefined) {
-    systems.push(options.climate);
-  }
+  systems.push(options.climate ?? createClimateSystem());
   if (options.events !== undefined) {
     systems.push(createEventSystem(options.events));
   }

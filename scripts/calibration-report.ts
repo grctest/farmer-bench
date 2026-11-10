@@ -26,6 +26,7 @@ import {
   createSoil,
   dailyDenitrificationLossKgHa,
   dailyNitrogenMineralizationKgHa,
+  hydraulicConductivityMmPerHour,
 } from '../src/farmbench/engine/soil.ts';
 import { DEFAULT_TILE_SYSTEM } from '../src/farmbench/engine/tile-drainage.ts';
 import {
@@ -44,12 +45,14 @@ import {
   assertCalibrationBands,
   CALIBRATION_BANDS,
   CALIBRATION_DEVIATION_REVIEWS,
+  CALIBRATION_SOURCE_EXCLUSIONS,
   type CalibrationObservation,
   calibrationAcceptanceGate,
   calibrationEvidence,
   catalogCropRevenueCents,
   evaluateCalibrationBands,
   summarizeCalibrationBands,
+  summarizeCalibrationSourceCoverage,
 } from '../src/farmbench/validity/calibration.ts';
 
 const ROOT = 'src/farmbench/catalog/data';
@@ -206,7 +209,8 @@ export function collectSourceRegisterClaims(
   }));
 }
 
-function mean(values: readonly number[]): number {
+function mean(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
   return values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
@@ -245,10 +249,15 @@ export function buildDefaultCalibrationObservations(
   );
   const annualPrecipitation: number[] = [];
   const julyMaximumTemperature: number[] = [];
+  const julyStartIndex = 31 + 30 + 31 + 30;
+  const julyEndIndex = julyStartIndex + 31;
   for (const seed of weatherSeeds) {
     const year = weatherYear(seed);
     annualPrecipitation.push(year.reduce((sum, day) => sum + day.precipMm, 0));
-    julyMaximumTemperature.push(year[153]?.tMaxC ?? 0);
+    const july = year.slice(julyStartIndex, julyEndIndex);
+    julyMaximumTemperature.push(
+      july.reduce((sum, day) => sum + day.tMaxC, 0) / july.length,
+    );
   }
 
   const forecastSeeds = Array.from(
@@ -445,7 +454,10 @@ export function buildDefaultCalibrationObservations(
     },
     {
       id: 'soil-silt-loam-hydraulic-conductivity',
-      value: 15,
+      value: hydraulicConductivityMmPerHour(
+        soil.texture,
+        soil.organicMatterPct,
+      ),
       unit: 'mm/hour',
       note: 'silt-loam base conductivity from engine soil table',
     },
@@ -793,6 +805,9 @@ export interface CombinedCalibrationRelease {
   readonly blockers: readonly string[];
   readonly report: ReturnType<typeof buildCalibrationReport>;
   readonly sourceCoverage: ReturnType<typeof aggregateCoverage>;
+  readonly sourceBandCoverage: ReturnType<
+    typeof summarizeCalibrationSourceCoverage
+  >;
   readonly provenance: ReturnType<typeof summarizeProvenance>;
   readonly provisionalGap: ReturnType<typeof untaggedProvisional>;
   readonly acceptance: ReturnType<typeof summarizeCalibrationBands>;
@@ -830,6 +845,11 @@ export function buildCalibrationRelease(
     PROVISIONAL_REGISTER,
     REQUIRED_SOURCE_CONSTANT_IDS,
   );
+  const sourceBandCoverage = summarizeCalibrationSourceCoverage(
+    CALIBRATION_BANDS,
+    REQUIRED_SOURCE_CONSTANT_IDS,
+    CALIBRATION_SOURCE_EXCLUSIONS,
+  );
   const acceptanceResults = evaluateCalibrationBands(
     CALIBRATION_BANDS,
     buildDefaultCalibrationObservations(root),
@@ -856,6 +876,17 @@ export function buildCalibrationRelease(
       ...sourceCoverage.missing.map((id) => `source-register missing: ${id}`),
     );
   }
+  blockers.push(
+    ...sourceBandCoverage.missing.map(
+      (id) => `source band or exclusion missing: ${id}`,
+    ),
+    ...sourceBandCoverage.unknownExclusions.map(
+      (id) => `unknown source exclusion: ${id}`,
+    ),
+    ...sourceBandCoverage.redundantExclusions.map(
+      (id) => `source exclusion still has a band: ${id}`,
+    ),
+  );
   if (provisionalGap.untagged.length > 0) {
     blockers.push(
       ...provisionalGap.untagged.map(
@@ -867,6 +898,9 @@ export function buildCalibrationRelease(
   const ok =
     catalogGate.ok &&
     sourceCoverage.missing.length === 0 &&
+    sourceBandCoverage.missing.length === 0 &&
+    sourceBandCoverage.unknownExclusions.length === 0 &&
+    sourceBandCoverage.redundantExclusions.length === 0 &&
     provisionalGap.untagged.length === 0 &&
     acceptanceGate.ok &&
     evidence.rejected.length === 0;
@@ -879,6 +913,7 @@ export function buildCalibrationRelease(
     blockers,
     report,
     sourceCoverage,
+    sourceBandCoverage,
     provenance: summarizeProvenance(SOURCE_REGISTER),
     provisionalGap,
     acceptance: summarizeCalibrationBands(acceptanceResults),
@@ -932,6 +967,7 @@ export function runCalibrationReport(
         sourceRegister: {
           ...release.provenance,
           coverage: release.sourceCoverage,
+          bandCoverage: release.sourceBandCoverage,
         },
         provisional: release.provisionalGap,
         acceptance: release.acceptance,

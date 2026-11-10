@@ -80,6 +80,13 @@ function isProfileId(value: string): value is PerturbationProfileId {
   return Object.hasOwn(PERTURBATION_PROFILES, value);
 }
 
+/** Rejects unknown profile labels before any prompt or call is transformed. */
+export function isPerturbationProfile(
+  value: string,
+): value is PerturbationProfileId {
+  return isProfileId(value);
+}
+
 /** Parses and validates a profile id. */
 export function parsePerturbationProfile(
   value: unknown,

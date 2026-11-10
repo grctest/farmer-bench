@@ -9,6 +9,10 @@ import {
   applyMemoryPatch,
   emptyMemory,
   isMemorySection,
+  MEMORY_ARCHIVE_ENTRY_LIMIT,
+  MEMORY_ENTRY_CHARACTER_LIMIT,
+  MEMORY_SCRATCHPAD_CHARACTER_LIMIT,
+  MEMORY_SECTION_CHARACTER_LIMIT,
   MEMORY_SECTION_ENTRY_LIMIT,
   MEMORY_SECTIONS,
   paginateMemory,
@@ -295,8 +299,7 @@ export const memoryToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'memory',
       action: 'get',
       phase: '*',
-      description:
-        'Return memory, filtered section or entry pages, or archived values.',
+      description: `Return memory, filtered section or entry pages, or archived values. Each section keeps at most ${MEMORY_SECTION_ENTRY_LIMIT} entries and ${MEMORY_SECTION_CHARACTER_LIMIT} legacy characters; the scratchpad keeps ${MEMORY_SCRATCHPAD_CHARACTER_LIMIT} characters, each entry ${MEMORY_ENTRY_CHARACTER_LIMIT} characters, and the archive retains the newest ${MEMORY_ARCHIVE_ENTRY_LIMIT} overwritten/deleted values with an overflow count.`,
       invoke: (state, args) => {
         const query = parseMemoryReadQuery(args);
         if (!query.ok) {
@@ -321,8 +324,7 @@ export const memoryToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'memory',
       action: 'patch',
       phase: '*',
-      description:
-        'Apply a validated structured memory patch or legacy string update.',
+      description: `Apply a validated structured memory patch or legacy string update. Rejects values above the ${MEMORY_SECTION_ENTRY_LIMIT}-entry, ${MEMORY_SECTION_CHARACTER_LIMIT}-character section, ${MEMORY_ENTRY_CHARACTER_LIMIT}-character entry and ${MEMORY_SCRATCHPAD_CHARACTER_LIMIT}-character scratchpad limits without mutating memory; archives drop oldest values beyond ${MEMORY_ARCHIVE_ENTRY_LIMIT}.`,
       invoke: (state, args) => {
         const parsed = parseMemoryPatch(args);
         if (!parsed.ok) {

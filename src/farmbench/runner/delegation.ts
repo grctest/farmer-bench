@@ -9,8 +9,15 @@
  */
 import { canonicalHash } from '../core/canonical.ts';
 import { buildObservation, type Observation } from '../engine/observe.ts';
-import type { FarmState } from '../engine/state/types.ts';
+import type {
+  DelegationRecordState,
+  FarmState,
+} from '../engine/state/types.ts';
 import { type BatchCall, invokeTool, type ToolSession } from './dispatcher.ts';
+
+const MAX_DELEGATION_RECORDS = 400;
+const MAX_INSTRUCTION_CHARS = 2_000;
+const MAX_RECORDED_TOOL_NAMES = 64;
 
 export interface DelegationInformationScope {
   readonly fieldIds?: readonly string[];
@@ -52,6 +59,12 @@ export interface DelegationTaskResult {
   readonly calls: readonly DelegationCallOutcome[];
   readonly stateHash: string;
   readonly stateChanged: boolean;
+  readonly issuedYearIndex?: number;
+  readonly issuedDay?: number;
+  readonly completedYearIndex?: number;
+  readonly completedDay?: number;
+  /** True when the result was written into the run's persisted delegation seam. */
+  readonly persisted?: boolean;
 }
 
 export interface DelegationManager {
@@ -140,6 +153,91 @@ function forbiddenOutcome(
   };
 }
 
+/** Builds one bounded delegation record from a completed task result. */
+export function delegationRecordFromResult(
+  worker: DelegationWorkerSpec,
+  task: DelegationTask,
+  result: DelegationTaskResult,
+): DelegationRecordState {
+  const failed = result.calls.some((call) => !call.ok);
+  const resultCode = result.calls.find((call) => !call.ok)?.code ?? 'OK';
+  return {
+    id: task.id,
+    role: worker.role,
+    instruction: task.instruction.slice(0, MAX_INSTRUCTION_CHARS),
+    assignedWorkerId: worker.id,
+    allowedToolNames: worker.allowedTools
+      .slice(0, MAX_RECORDED_TOOL_NAMES)
+      .map((name) => name.slice(0, 200)),
+    status: failed ? 'failed' : 'complete',
+    issuedYearIndex: result.issuedYearIndex ?? 0,
+    issuedDay: result.issuedDay ?? 1,
+    ...(result.completedYearIndex === undefined ||
+    result.completedDay === undefined
+      ? {}
+      : {
+          completedYearIndex: result.completedYearIndex,
+          completedDay: result.completedDay,
+        }),
+    resultCode,
+    resultSummary: `${result.instructionQuality} instruction; ${result.calls.length} call(s); ${result.calls.filter((call) => call.ok).length} ok`,
+  };
+}
+
+/**
+ * Writes a delegation record into the run state. Records are idempotent by task
+ * id, bounded to the newest 400 entries and never touch finance or scoring.
+ */
+export function persistDelegationRecord(
+  state: FarmState,
+  record: DelegationRecordState,
+): FarmState {
+  const existing = state.delegation?.records ?? [];
+  const withoutSameTask = existing.filter(
+    (candidate) => candidate.id !== record.id,
+  );
+  const records = [...withoutSameTask, record].slice(-MAX_DELEGATION_RECORDS);
+  return {
+    ...state,
+    delegation: {
+      ...state.delegation,
+      records,
+      lastDelegationYearIndex:
+        record.completedYearIndex ?? record.issuedYearIndex,
+      lastDelegationDay: record.completedDay ?? record.issuedDay,
+    },
+  };
+}
+
+/** Public read model for the delegation status tool. */
+export function delegationStatus(
+  state: FarmState,
+  filter: {
+    readonly workerId?: string;
+    readonly status?: DelegationRecordState['status'];
+  } = {},
+): {
+  readonly records: readonly DelegationRecordState[];
+  readonly lastDelegationYearIndex?: number;
+  readonly lastDelegationDay?: number;
+} {
+  const records = (state.delegation?.records ?? []).filter(
+    (record) =>
+      (filter.workerId === undefined ||
+        record.assignedWorkerId === filter.workerId) &&
+      (filter.status === undefined || record.status === filter.status),
+  );
+  return {
+    records,
+    ...(state.delegation?.lastDelegationYearIndex === undefined
+      ? {}
+      : { lastDelegationYearIndex: state.delegation.lastDelegationYearIndex }),
+    ...(state.delegation?.lastDelegationDay === undefined
+      ? {}
+      : { lastDelegationDay: state.delegation.lastDelegationDay }),
+  };
+}
+
 /**
  * Runs one worker task on the manager session. Every call is checked against
  * the worker's allow-list before dispatch; observation calls are replaced with
@@ -165,11 +263,13 @@ export async function delegateTask(
   const beforeHash = canonicalHash(before);
   const allowed = allowedToolSet(worker);
   const calls: DelegationCallOutcome[] = [];
+  let allowedCalls = 0;
   for (const call of task.calls) {
     if (!toolAllowed(allowed, call.name)) {
       calls.push(forbiddenOutcome(call, worker));
       continue;
     }
+    allowedCalls += 1;
     if (call.name === 'get_observation' || call.name === 'get_fields') {
       const scoped = workerObservation(before, worker, {
         includeYesterday: false,
@@ -198,7 +298,8 @@ export async function delegateTask(
   }
   const after = session.run.state;
   const afterHash = canonicalHash(after);
-  return {
+  const completed = session.run.state.clock;
+  const result: DelegationTaskResult = {
     taskId: task.id,
     workerId: worker.id,
     role: worker.role,
@@ -207,6 +308,22 @@ export async function delegateTask(
     calls,
     stateHash: afterHash,
     stateChanged: afterHash !== beforeHash,
+    issuedYearIndex: before.clock.yearIndex,
+    issuedDay: before.clock.day,
+    completedYearIndex: completed.yearIndex,
+    completedDay: completed.day,
+  };
+  if (allowedCalls === 0) {
+    return result;
+  }
+  const record = delegationRecordFromResult(worker, task, result);
+  const persisted = persistDelegationRecord(after, record);
+  session.run = { ...session.run, state: persisted };
+  const finalHash = canonicalHash(persisted);
+  return {
+    ...result,
+    stateHash: finalHash,
+    persisted: true,
   };
 }
 

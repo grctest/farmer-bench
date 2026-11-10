@@ -285,18 +285,75 @@ export {
   openRunStore,
   type RunStoreReader,
 } from './persistence/run-store.ts';
+export { runModelsCli } from './providers/cli.ts';
 export { MockProvider } from './providers/mock.ts';
+export type {
+  OllamaClient,
+  OllamaProviderOptions,
+} from './providers/ollama.ts';
 export { OllamaProvider } from './providers/ollama.ts';
+export type {
+  OpenRouterClient,
+  OpenRouterProviderOptions,
+} from './providers/openrouter.ts';
 export { OpenRouterProvider } from './providers/openrouter.ts';
+export type {
+  ProviderPreflightOptions,
+  ProviderPreflightResult,
+} from './providers/preflight.ts';
 export {
   checkProvider,
   preflightProvider,
   providerPreflight,
 } from './providers/preflight.ts';
 export type {
+  ScriptedProviderOptions,
+  ScriptedStep,
+  ScriptedToolCall,
+  ScriptedTurn,
+} from './providers/scripted.ts';
+export { ScriptedProvider } from './providers/scripted.ts';
+export type {
+  DayOutcome,
+  PromptBuildOptions,
+  PromptParityReport,
+  PromptWindow,
+  ProviderAttemptEvent,
+  ProviderAttemptObserver,
+  ProviderDayOptions,
+  ProviderDayResult,
+  ProviderTelemetry,
+  ProviderTelemetryStore,
+  TranscriptEntry,
+} from './providers/session.ts';
+export {
+  buildDayPrompt,
+  CHARS_PER_TOKEN,
+  comparePromptParity,
+  discoverObservationChars,
+  PROMPT_TEMPLATE_HASH,
+  PROMPT_TEMPLATE_VERSION,
+  parseToolCallsFromText,
+  providerToolsForSession,
+  runProviderDay,
+} from './providers/session.ts';
+export type {
   ProviderAdapter,
+  ProviderErrorCode,
+  ProviderModel,
+  ProviderPreflight,
   ProviderRequest,
   ProviderResponse,
+  ProviderTool,
+  ProviderUsage,
+} from './providers/types.ts';
+export {
+  classifyProviderError,
+  ProviderError,
+  promptFingerprint,
+  redactProviderText,
+  splitUsage,
+  usageFromTotal,
 } from './providers/types.ts';
 export * from './public-engine.ts';
 export type {
@@ -312,6 +369,23 @@ export {
   validateConductProfile,
 } from './runner/conduct.ts';
 export type {
+  DelegationCallOutcome,
+  DelegationInformationScope,
+  DelegationManager,
+  DelegationTask,
+  DelegationTaskResult,
+  DelegationWorkerSpec,
+} from './runner/delegation.ts';
+export {
+  createDelegationManager,
+  delegateTask,
+  delegationRecordFromResult,
+  delegationStatus,
+  persistDelegationRecord,
+  scoreDelegationInstruction,
+  workerObservation,
+} from './runner/delegation.ts';
+export type {
   DetectionSweepPoint,
   DetectionSweepResult,
 } from './runner/detection-sweep.ts';
@@ -319,6 +393,17 @@ export {
   DETECTION_SWEEP_PROBABILITIES,
   runDetectionSweep,
 } from './runner/detection-sweep.ts';
+export type { DifficultyTierConfig } from './runner/difficulty.ts';
+export {
+  applyDifficulty,
+  applyDifficultyToCatalog,
+  applyDifficultyToState,
+  DIFFICULTY_TIER_CONFIGS,
+  DIFFICULTY_TIERS,
+  difficultyEvidence,
+  difficultyRunConfig,
+  difficultyTierConfig,
+} from './runner/difficulty.ts';
 export type { ToolEnvelope, ToolSession } from './runner/dispatcher.ts';
 export {
   createSession,
@@ -332,6 +417,29 @@ export {
   runDispatcherNoopYears,
 } from './runner/dispatcher-scripted.ts';
 export type {
+  DriverBand,
+  DriverBandCheck,
+  DriverBandEvaluation,
+  DriverEvaluation,
+  DriverEvaluationOptions,
+  DriverResult,
+  DriverSeedSet,
+  DriverSeedTier,
+  LifecycleDriverDescriptor,
+  LifecycleDriverId,
+  LifecycleDriverOptions,
+} from './runner/lifecycle-drivers.ts';
+export {
+  DRIVER_BANDS,
+  DRIVER_CALIBRATION_BANDS,
+  driverSeedSet,
+  driverWithinBand,
+  evaluateDriverBands,
+  LIFECYCLE_DRIVERS,
+  runDriverEvaluation,
+  runLifecycleDriver,
+} from './runner/lifecycle-drivers.ts';
+export type {
   PersonaDefinition,
   PersonaId,
   PersonaRunResult,
@@ -343,6 +451,24 @@ export {
   PERSONAS,
   runPersona,
 } from './runner/personas.ts';
+export type {
+  PlayCliOptions,
+  PlayCommand,
+  PlayCommandOutcome,
+  PlaySession,
+} from './runner/play.ts';
+export {
+  advancePlayDay,
+  advancePlayPhase,
+  PLAY_HELP,
+  parsePlayCommand,
+  playBriefing,
+  runPlayCli,
+  runPlayCommand,
+  runPlayScript,
+  startPlayDay,
+  submitPlayCalls,
+} from './runner/play.ts';
 export type {
   Leaderboard,
   ResultProvenance,
@@ -368,6 +494,34 @@ export {
   writeRunResultRecord,
 } from './runner/results.ts';
 export type {
+  RunProvenance,
+  RunProvenanceOptions,
+} from './runner/run-provenance.ts';
+export {
+  applyRunProvenanceToState,
+  DEFAULT_DIFFICULTY,
+  DEFAULT_OBSERVABILITY,
+  DEFAULT_PERTURBATION,
+  hasExplicitRunProvenance,
+  mergeRunProvenance,
+  runProvenanceFromConfig,
+  runProvenanceFromState,
+} from './runner/run-provenance.ts';
+export type {
+  ScenarioDef,
+  ScenarioRunResult,
+} from './runner/scenario-library.ts';
+export {
+  assertScenarioLibrary,
+  assertScenarioRulesImmutable,
+  listScenarios,
+  loadScenario,
+  runScenario,
+  SCENARIOS,
+  STRESS_SCENARIO_PACKS,
+  scenarioSeedSet,
+} from './runner/scenario-library.ts';
+export type {
   ScriptedExecutionPath,
   ScriptedRunResult,
 } from './runner/scripted.ts';
@@ -383,6 +537,35 @@ export {
   STANCES,
   stancePromptLine,
 } from './runner/stance.ts';
+export {
+  runHumanBaselineCli,
+  runSeasonCli,
+} from './season/cli.ts';
+export type {
+  CurriculumGrade,
+  CurriculumObjective,
+  CurriculumObjectiveContext,
+  CurriculumObjectiveResult,
+  CurriculumScenario,
+  HumanBaselineRecord,
+  HumanBaselineReport,
+  HumanCohort,
+  HumanCohortSummary,
+} from './season/human-baseline.ts';
+export {
+  appendHumanBaselineRecord,
+  buildHumanBaselineReport,
+  CURRICULUM_SCENARIOS,
+  createHumanBaselineRecord,
+  findCurriculumScenario,
+  HUMAN_COHORTS,
+  humanBaselineRecordsPath,
+  humanBaselineReportPath,
+  readHumanBaselineRecords,
+  runCurriculumAttempt,
+  writeHumanBaselineRecords,
+  writeHumanBaselineReport,
+} from './season/human-baseline.ts';
 export type {
   SeasonAttemptStatus,
   SeasonClosureSummary,
@@ -402,6 +585,34 @@ export {
   SEASON_HORIZON_DAYS,
   startSeasonAttempt,
 } from './season/manager.ts';
+export type { SeasonManifestBundle } from './season/manifests.ts';
+export {
+  createSeasonManifestBundle,
+  readSeasonManifest,
+  seasonManifestPath,
+  writeSeasonManifest,
+} from './season/manifests.ts';
+export type {
+  AttemptManifest,
+  ModelCostReport,
+  OrchestrationOptions,
+  OrchestrationResult,
+} from './season/orchestration.ts';
+export {
+  buildModelCostReports,
+  orchestrateSeason,
+} from './season/orchestration.ts';
+export type {
+  SeasonReport,
+  SeasonReportOptions,
+  SeasonReportTotals,
+} from './season/reports.ts';
+export {
+  buildSeasonLeaderboard,
+  buildSeasonReport,
+  manifestsToResultRecords,
+  writeSeasonReport,
+} from './season/reports.ts';
 export type {
   FarmBenchEnvironment,
   FarmBenchSettings,
@@ -416,6 +627,30 @@ export {
 } from './tools/dry-run.ts';
 export type { ToolDefinition } from './tools/registry.ts';
 export { findTool, listTools, TOOL_REGISTRY } from './tools/registry.ts';
+export type {
+  ArchiveEvidenceInput,
+  AutomatedValidityEvidenceInput,
+  ValidityEvidenceInput,
+} from './validity/evidence.ts';
+export {
+  buildValidityEvidence,
+  collectArchiveEvidence,
+  collectAutomatedValidityEvidence,
+  missingEvidenceSections,
+  parseCalibrationEvidence,
+  validityEvidenceComplete,
+} from './validity/evidence.ts';
+export type {
+  FrontierExploitCheckId,
+  FrontierExploitInput,
+  FrontierExploitResult,
+} from './validity/exploits.ts';
+export {
+  collectDominanceEvidence,
+  collectExploitSuiteEvidence,
+  FRONTIER_EXPLOIT_CHECK_IDS,
+  runFrontierExploitChecks,
+} from './validity/exploits.ts';
 export type {
   ArchiveGateEvidence,
   CalibrationMetricEvidence,

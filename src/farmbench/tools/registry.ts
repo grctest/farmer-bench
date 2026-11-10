@@ -48,6 +48,54 @@ export type {
 } from './registry-types.ts';
 export { isToolAvailableInPhase } from './registry-types.ts';
 
+/**
+ * Foundation placeholder schemas for the possible-actions wave.
+ * No dispatch logic here: chunks implement `assign_task`, `configure_machine`
+ * and `pay_bonus`. Schemas are JSON-safe, bounded, and optional-field only
+ * so tool-listing, docs and golden tests stay stable until chunks land.
+ */
+export const FOUNDATION_PLACEHOLDER_TOOL_SCHEMAS = {
+  assign_task: {
+    title: 'assign_taskInput',
+    type: 'object',
+    properties: {
+      kind: { type: 'string' },
+      workerId: { type: 'string' },
+      targetId: { type: 'string' },
+      hours: { type: 'number' },
+      stopRule: { type: 'string' },
+      instructionText: { type: 'string', maxLength: 500 },
+    },
+    additionalProperties: true,
+  },
+  configure_machine: {
+    title: 'configure_machineInput',
+    type: 'object',
+    properties: {
+      machineId: { type: 'string' },
+      attachmentId: { type: 'string' },
+      headerId: { type: 'string' },
+      seedPlateId: { type: 'string' },
+      ballastKg: { type: 'number' },
+      tyrePressureKpa: { type: 'number' },
+    },
+    additionalProperties: true,
+  },
+  pay_bonus: {
+    title: 'pay_bonusInput',
+    type: 'object',
+    properties: {
+      workerId: { type: 'string' },
+      bonusCents: { type: 'number' },
+      raisePct: { type: 'number' },
+    },
+    additionalProperties: true,
+  },
+} as const;
+
+export type FoundationPlaceholderToolName =
+  keyof typeof FOUNDATION_PLACEHOLDER_TOOL_SCHEMAS;
+
 const orderedTools: readonly OrderedToolDefinition[] = [
   ...observeToolEntries,
   ...infoAdviceToolEntries,

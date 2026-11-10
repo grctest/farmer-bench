@@ -14,7 +14,20 @@ import {
   verifyRunManifest,
   writeRunManifest,
 } from './persistence/run-manifest.ts';
+import {
+  type ObservabilityLevel,
+  parseObservabilityLevel,
+} from './runner/observability.ts';
+import {
+  type PerturbationProfileId,
+  parsePerturbationProfile,
+} from './runner/perturbation.ts';
 import { buildRunReport, exportLeaderboard } from './runner/results.ts';
+import {
+  applyRunProvenanceToState,
+  hasExplicitRunProvenance,
+  mergeRunProvenance,
+} from './runner/run-provenance.ts';
 import { buildRunTimeline } from './runner/timeline.ts';
 import {
   type FarmBenchEnvironment,
@@ -30,6 +43,9 @@ Usage:
   farmbench --version
   farmbench smoke [--seed <value>]
   farmbench run [--seed <value>] [--driver <noop_loop|scripted_farm_year>] [--years <count>]
+                [--observability <full|noisy|delayed|missing>]
+                [--perturbation <baseline|reworded|renamed|reordered|units>]
+                [--execution-path <direct|dispatcher>]
   farmbench catalog check
   farmbench leaderboard <season-id>
   farmbench archive-run <dir>
@@ -40,10 +56,18 @@ Usage:
   farmbench timeline <dir>
   farmbench verify-run <dir>
   farmbench verify-bundle <bundle.tar.gz>
+  farmbench play [--seed <value>] [--commands <json> | --script <file>]
+  farmbench models [--provider <all|mock|openrouter|ollama>] [--model <id>]
+  farmbench season [--season <id>] [--provider <mock|scripted|openrouter|ollama>] [--model <key>]... [--seed <seed>]... [--runs <n>] [--days <n>] [--report <path>]
+  farmbench human-baseline <capture|report|scenarios> [...]
 
 Commands:
   smoke           Run a deterministic one-day clock/CLI smoke test (not a scored simulation)
   run             Run deterministic no-op or scripted farm years (not an AI evaluation)
+  play            Open the human play loop or replay a command script
+  models          List configured provider models and preflight state without running a season
+  season          Run a committed model season, then write its manifest and report
+  human-baseline  Capture, summarise or list human curriculum baselines separately
   catalog check   Load and validate all catalogs, then print counts and the content hash
   leaderboard     Rebuild and print a schema-validated season leaderboard
   archive-run     Score-finalized run, then write state and checksum manifests
@@ -152,20 +176,77 @@ export async function runCli(
     }
     return runLeaderboard(seasonId, environment, writeOutput, writeError);
   }
+  if (args[0] === 'play') {
+    return runPlayCommand(args.slice(1), writeOutput, writeError);
+  }
+  if (args[0] === 'models') {
+    const { runModelsCli } = await import('./providers/cli.ts');
+    return runModelsCli(args.slice(1), environment, writeOutput, writeError);
+  }
+  if (args[0] === 'season') {
+    const { runSeasonCli } = await import('./season/cli.ts');
+    return runSeasonCli(args.slice(1), environment, writeOutput, writeError);
+  }
+  if (args[0] === 'human-baseline' || args[0] === 'human_baseline') {
+    const { runHumanBaselineCli } = await import('./season/cli.ts');
+    return runHumanBaselineCli(
+      args.slice(1),
+      environment,
+      writeOutput,
+      writeError,
+    );
+  }
   if (args[0] === 'run') {
     const options = parseRunOptions(args.slice(1), writeError);
     if (options === null) return 2;
     try {
+      const settings = loadSettings(environment);
+      const observability = options.observability ?? settings.observability;
+      const perturbation = options.perturbation ?? settings.perturbation;
+      const labels = {
+        ...(observability === undefined
+          ? {}
+          : { observabilityLevel: observability }),
+        ...(perturbation === undefined
+          ? {}
+          : { perturbationProfile: perturbation }),
+      };
+      const provenance = hasExplicitRunProvenance(labels)
+        ? mergeRunProvenance(undefined, labels)
+        : undefined;
       const result =
         options.driver === 'scripted_farm_year'
           ? await (await import('./runner/scripted.ts')).runScriptedFarmYears(
               options.seed,
               options.years,
+              options.executionPath,
+              undefined,
+              {
+                ...(observability === undefined ? {} : { observability }),
+                ...(provenance === undefined
+                  ? {}
+                  : {
+                      transformState: (state) =>
+                        applyRunProvenanceToState(state, provenance),
+                    }),
+              },
             )
           : await (
               await import('./runner/dispatcher-scripted.ts')
-            ).runDispatcherNoopYears(options.seed, options.years);
-      writeOutput(JSON.stringify(result, null, 2));
+            ).runDispatcherNoopYears(options.seed, options.years, {
+              ...(observability === undefined ? {} : { observability }),
+              ...(perturbation === undefined ? {} : { perturbation }),
+              executionPath: options.executionPath,
+            });
+      writeOutput(
+        JSON.stringify(
+          provenance === undefined
+            ? result
+            : { ...result, runConfig: provenance },
+          null,
+          2,
+        ),
+      );
       return 0;
     } catch (error) {
       writeError(error instanceof Error ? error.message : 'Farm run failed.');
@@ -313,16 +394,25 @@ function parseRunOptions(
   readonly seed: string;
   readonly driver: 'noop_loop' | 'scripted_farm_year';
   readonly years: number;
+  readonly observability?: ObservabilityLevel;
+  readonly perturbation?: PerturbationProfileId;
+  readonly executionPath: 'direct' | 'dispatcher';
 } | null {
   let seed = '1';
   let driver: 'noop_loop' | 'scripted_farm_year' = 'noop_loop';
   let years = 1;
+  let observability: ObservabilityLevel | undefined;
+  let perturbation: PerturbationProfileId | undefined;
+  let executionPath: 'direct' | 'dispatcher' = 'dispatcher';
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (
       argument !== '--seed' &&
       argument !== '--driver' &&
-      argument !== '--years'
+      argument !== '--years' &&
+      argument !== '--observability' &&
+      argument !== '--perturbation' &&
+      argument !== '--execution-path'
     ) {
       writeError(`Unknown run option: ${argument}`);
       return null;
@@ -346,6 +436,30 @@ function parseRunOptions(
         return null;
       }
       driver = value;
+    } else if (argument === '--observability') {
+      try {
+        observability = parseObservabilityLevel(value);
+      } catch {
+        writeError(
+          '--observability must be one of full, noisy, delayed, missing.',
+        );
+        return null;
+      }
+    } else if (argument === '--perturbation') {
+      try {
+        perturbation = parsePerturbationProfile(value);
+      } catch {
+        writeError(
+          '--perturbation must be one of baseline, reworded, renamed, reordered, units.',
+        );
+        return null;
+      }
+    } else if (argument === '--execution-path') {
+      if (value !== 'direct' && value !== 'dispatcher') {
+        writeError('--execution-path must be either "direct" or "dispatcher".');
+        return null;
+      }
+      executionPath = value;
     } else if (/^[0-9]+$/.test(value)) {
       years = Number(value);
       if (!Number.isSafeInteger(years) || years < 1) {
@@ -358,11 +472,137 @@ function parseRunOptions(
     }
     index += 1;
   }
-  return { seed, driver, years };
+  return {
+    seed,
+    driver,
+    years,
+    ...(observability === undefined ? {} : { observability }),
+    ...(perturbation === undefined ? {} : { perturbation }),
+    executionPath,
+  };
 }
 
 if (import.meta.main) {
   process.exitCode = await runCli(process.argv.slice(2));
+}
+
+/** Runs the human play loop or a non-interactive command script. */
+async function runPlayCommand(
+  args: string[],
+  writeOutput: (text: string) => void,
+  writeError: (text: string) => void,
+): Promise<number> {
+  let seed = 'play';
+  let inlineCommands: string[] | undefined;
+  let scriptPath: string | undefined;
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
+    if (argument === '--help' || argument === '-h') {
+      const { PLAY_HELP } = await import('./runner/play.ts');
+      writeOutput(PLAY_HELP);
+      return 0;
+    }
+    if (
+      argument !== '--seed' &&
+      argument !== '--commands' &&
+      argument !== '--script'
+    ) {
+      writeError(`Unknown play option: ${argument}`);
+      return 2;
+    }
+    const value = args[index + 1];
+    if (value === undefined || value.startsWith('--') || value.length === 0) {
+      writeError(`${argument} requires a value.`);
+      return 2;
+    }
+    if (argument === '--seed') {
+      seed = value;
+    } else if (argument === '--commands') {
+      const parsed = parsePlayCommandList(value, writeError);
+      if (parsed === null) return 2;
+      inlineCommands = parsed;
+    } else {
+      scriptPath = value;
+    }
+    index += 1;
+  }
+  const { runPlayCli } = await import('./runner/play.ts');
+  let commands = inlineCommands;
+  if (scriptPath !== undefined) {
+    if (commands !== undefined) {
+      writeError('play accepts either --commands or --script, not both.');
+      return 2;
+    }
+    try {
+      const { readFile } = await import('node:fs/promises');
+      commands = (await readFile(scriptPath, 'utf8'))
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0 && !line.startsWith('#'));
+    } catch (error) {
+      writeError(
+        error instanceof Error ? error.message : `Could not read ${scriptPath}`,
+      );
+      return 2;
+    }
+  }
+  if (commands !== undefined) {
+    const result = await runPlayCli({
+      seed,
+      input: commands,
+      write: writeOutput,
+    });
+    return result.exitCode;
+  }
+  if (process.stdin.isTTY !== true) {
+    writeError(
+      'play requires a TTY; use --commands <json> or --script <file> for non-interactive runs.',
+    );
+    return 2;
+  }
+  const { createInterface } = await import('node:readline/promises');
+  const readline = createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  });
+  async function* lines(): AsyncGenerator<string> {
+    try {
+      while (true) {
+        const line = await readline.question('farmbench> ');
+        yield line;
+      }
+    } finally {
+      readline.close();
+    }
+  }
+  const result = await runPlayCli({
+    seed,
+    input: lines(),
+    write: writeOutput,
+  });
+  return result.exitCode;
+}
+
+/** Parses a JSON array of play command strings. */
+function parsePlayCommandList(
+  value: string,
+  writeError: (text: string) => void,
+): string[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    writeError('--commands must be a JSON array of play command strings.');
+    return null;
+  }
+  if (
+    !Array.isArray(parsed) ||
+    !parsed.every((line) => typeof line === 'string')
+  ) {
+    writeError('--commands must be a JSON array of play command strings.');
+    return null;
+  }
+  return parsed;
 }
 
 /** Verifies a saved run by checking its manifest and archived data for consistency. */

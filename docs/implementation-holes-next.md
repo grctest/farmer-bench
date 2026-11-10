@@ -1,12 +1,15 @@
 # Implementation Holes — Next Wave (Post A–H Integration)
 
-**Date:** 2026-11-09
-**Status:** new forward plan. It supersedes `docs/implementation-holes.md` for
-the work returned after the first parallel A–H wave.
-**Baseline:** the A–H branches are present in the working tree: 178 tools,
-catalog hash `017a98a8…`, and `types`, `lint`, `file-size`, `catalog` and
-reference-drift checks pass. The full `bun run check` still needs one
-integration run after the remaining merges.
+**Date:** 2026-11-10
+**Status:** integration closeout done (I-01..I-06); feature chunks A2–H2 below
+remain open. This doc still supersedes `docs/implementation-holes.md` for
+forward planning.
+**Baseline:** the A–H wave plus follow-up seams are integrated in the working
+tree: 187 tools across 39 domain reference files, catalog hash
+`14456260…`, and `lint`, `file-size`, `types`, `arch`, `orphans`, `catalog`,
+`realities:check` and `checklist:check` pass. The no-op goldens were
+regenerated for the final surface. One full `bun run check` confirmation run
+remains outstanding (see I-01).
 
 This document keeps only work that improves farm simulation, farm-life
 fidelity, or the benchmark’s ability to measure AI intelligence and validity.
@@ -31,12 +34,12 @@ the A–H notes still report as unwired, unproven or calibration-only.
 
 | ID | Status | Work |
 |---|---|---|
-| I-01 | Open | Merge the remaining A–H branches and run the full `bun run check`; resolve only cross-chunk/integration failures. |
-| I-02 | Open | Regenerate `docs:tools` and goldens once for the final 178-tool/catalog surface; update count/hash assertions. |
-| I-03 | Open | Wire `calibration:report --evidence-out` into the V8 validity evidence path and verify the fail-closed gate. |
-| I-04 | Open | Add the Plan 14 checklist audit (`checklist:check`) to the standard check if it is not already enforced. |
-| I-05 | Open | Export the new provider/session/season/report/human-baseline/scoring APIs from `index.ts` and wire the `play`, `models`, `season` and human-baseline CLI entrypoints. |
-| I-06 | Open | Reconcile this doc, `docs/implementation-holes.md`, `CHANGELOG.md` and the tool/catalog counts after integration. |
+| I-01 | Done* | Merge the remaining A–H branches and run the full `bun run check`; resolve only cross-chunk/integration failures. *Fast gates green; two integration failures found and fixed (climate-regime boundary crash, security-scanner synthetic secret). Final full-suite confirmation run outstanding. |
+| I-02 | Done | Regenerate `docs:tools` and goldens once for the final 187-tool/catalog surface; update count/hash assertions. |
+| I-03 | Done | Wire `calibration:report --evidence-out` into the V8 validity evidence path and verify the fail-closed gate. |
+| I-04 | Done | Add the Plan 14 checklist audit (`checklist:check`) to the standard check if it is not already enforced. |
+| I-05 | Done | Export the new provider/session/season/report/human-baseline/scoring APIs from `index.ts` and wire the `play`, `models`, `season` and human-baseline CLI entrypoints. |
+| I-06 | Done | Reconcile this doc, `docs/implementation-holes.md`, `CHANGELOG.md` and the tool/catalog counts after integration. |
 
 ### A2 — Core, catalogs and scheduler follow-ups
 
@@ -120,7 +123,7 @@ the A–H notes still report as unwired, unproven or calibration-only.
 | Replace Blake2 with `Bun.CryptoHasher` in `core/rng.ts` | **Rejected.** No behavioural or benchmark benefit; would churn every hash/golden. Keep the current stable RNG stream. |
 | `rulesets/standard.json` overlay now | **Deferred.** Add only when a concrete ruleset/config need appears; the current catalog overlay is sufficient. |
 | Seed-varied opening state in the canonical standard | **Deferred/optional.** Keep the standard opening fixed for like-for-like model comparison; offer seed-varied openings only as a separate scenario pack. |
-| File-size/reference-drift/tool-count failures from the notes | **Resolved already.** Current tree passes file-size and reference-drift against 178 tools. |
+| File-size/reference-drift/tool-count failures from the notes | **Resolved in integration.** Three oversized seam files were split without behaviour change (`state/frontier-state.ts`, `state/invariants-livestock.ts`, `validity/calibration-coverage.ts`); file-size and reference-drift pass against 187 tools. |
 | Static site, visual replay, narrative UI, catalog-contribution/admin docs | **Out of scope.** Already removed from the benchmark plan. |
 | M10-10 pilot and M13-10 external review | **Blocked.** Require operator authorization/external reviewer, not parallel code. |
 | Sub-daily ticks, cell-grid, full route model, vectorised sweeps, procedural content, regional configs | **Deferred scale expansions.** Revisit after calibration and publication. |
@@ -179,9 +182,10 @@ should regenerate shared artifacts.
 
 ## 6. Definition of done
 
-- Full `bun run check` green after integration.
-- 178-tool reference set and goldens regenerated once; count/hash assertions
-  updated.
+- Full `bun run check` green after integration (fast gates green; final
+  full-suite confirmation outstanding — see I-01).
+- 187-tool reference set (39 domain files) and goldens regenerated; count/hash
+  assertions updated (catalog hash `14456260…`).
 - Calibration report fail-closed and consumed by V8 evidence.
 - No new low-confidence catalog value without source/provenance.
 - Difficulty/observability/perturbation/difficulty defaults preserve the

@@ -62,8 +62,13 @@ export async function writeSeasonManifest(
   dataDir: string,
   seasonId: string,
   manifests: readonly AttemptManifest[],
+  generatedAt?: string,
 ): Promise<string> {
-  const bundle = createSeasonManifestBundle(seasonId, manifests);
+  const bundle = createSeasonManifestBundle(
+    seasonId,
+    manifests,
+    generatedAt ?? new Date().toISOString(),
+  );
   const path = seasonManifestPath(dataDir, seasonId);
   await mkdir(resolve(path, '..'), { recursive: true });
   const temporaryPath = join(

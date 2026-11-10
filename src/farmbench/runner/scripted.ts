@@ -9,7 +9,7 @@ import {
   type FarmScoreBreakdown,
   scoreFarmRun,
 } from '../engine/scoring.ts';
-import type { FarmState } from '../engine/state/types.ts';
+import type { DifficultyTier, FarmState } from '../engine/state/types.ts';
 import { findTool, isToolAvailableInPhase } from '../tools/registry.ts';
 import {
   chargeSessionRound,
@@ -18,6 +18,7 @@ import {
   recordReflectionActivity,
   type ToolSession,
 } from './dispatcher.ts';
+import type { ObservabilityLevel } from './observability.ts';
 
 const SCRIPTED_CROP_ROTATION = ['corn_early', 'soybean'] as const;
 
@@ -26,7 +27,10 @@ export type ScriptedExecutionPath = 'direct' | 'dispatcher';
 /** Optional experiment hooks used by difficulty-tier scenario runs. */
 export interface ScriptedRunOptions {
   readonly catalog?: LoadedCatalogBundle;
+  readonly difficulty?: DifficultyTier;
   readonly transformState?: (state: FarmState) => FarmState;
+  /** Information fidelity carried by the scripted session (not engine physics). */
+  readonly observability?: ObservabilityLevel;
 }
 
 export interface ScriptedRunResult {
@@ -73,12 +77,22 @@ export async function runScriptedFarmYears(
   const loaded = await createRun({
     seed,
     ...(options.catalog === undefined ? {} : { catalog: options.catalog }),
+    ...(options.difficulty === undefined
+      ? {}
+      : { difficulty: options.difficulty }),
   });
   const run =
     options.transformState === undefined
       ? loaded
       : { ...loaded, state: options.transformState(loaded.state) };
-  const session = createSession(run);
+  const session = createSession(
+    run,
+    undefined,
+    undefined,
+    options.observability === undefined
+      ? {}
+      : { observability: options.observability },
+  );
   const invoke = (name: string, args: unknown = {}) =>
     executionPath === 'direct'
       ? invokeDirectTool(session, name, args)
@@ -668,7 +682,7 @@ export function runScriptedFarmYear(seed: string): Promise<ScriptedRunResult> {
 export const runScriptedCropYear = runScriptedFarmYear;
 
 /** Applies a registered action and canonical tick directly, without dispatcher envelopes. */
-function invokeDirectTool(
+export function invokeDirectTool(
   session: ToolSession,
   name: string,
   args: unknown,

@@ -1,0 +1,385 @@
+/** Livestock and apiary depth invariants: husbandry fields, colony condition and pollination contracts. */
+import type { FarmState } from './types.ts';
+
+/** Checks an optional crop-year date pair used by herd/apiary depth fields. */
+function validOptionalDate(
+  yearIndex: number | undefined,
+  day: number | undefined,
+): boolean {
+  if (yearIndex === undefined && day === undefined) return true;
+  return (
+    yearIndex !== undefined &&
+    day !== undefined &&
+    Number.isSafeInteger(yearIndex) &&
+    yearIndex >= 0 &&
+    Number.isSafeInteger(day) &&
+    day >= 1 &&
+    day <= 365
+  );
+}
+
+/** Validates optional husbandry-depth fields retained on a herd. */
+function assertHerdDepth(herd: FarmState['livestock'][number]): void {
+  if (
+    (herd.conditionScore !== undefined &&
+      (!Number.isFinite(herd.conditionScore) ||
+        herd.conditionScore < 1 ||
+        herd.conditionScore > 5)) ||
+    (herd.premisesId !== undefined &&
+      (typeof herd.premisesId !== 'string' ||
+        herd.premisesId.trim().length === 0)) ||
+    (herd.feedQuality !== undefined &&
+      (!Number.isFinite(herd.feedQuality.qualityScore) ||
+        herd.feedQuality.qualityScore < 0 ||
+        herd.feedQuality.qualityScore > 1 ||
+        (herd.feedQuality.crudeProteinPct !== undefined &&
+          (!Number.isFinite(herd.feedQuality.crudeProteinPct) ||
+            herd.feedQuality.crudeProteinPct < 0 ||
+            herd.feedQuality.crudeProteinPct > 100)) ||
+        (herd.feedQuality.digestibilityPct !== undefined &&
+          (!Number.isFinite(herd.feedQuality.digestibilityPct) ||
+            herd.feedQuality.digestibilityPct < 0 ||
+            herd.feedQuality.digestibilityPct > 100)) ||
+        (herd.feedQuality.sourceId !== undefined &&
+          (typeof herd.feedQuality.sourceId !== 'string' ||
+            herd.feedQuality.sourceId.trim().length === 0)) ||
+        !validOptionalDate(
+          herd.feedQuality.testedYearIndex,
+          herd.feedQuality.testedDay,
+        ))) ||
+    (herd.waterQuality !== undefined &&
+      (!Number.isFinite(herd.waterQuality.qualityScore) ||
+        herd.waterQuality.qualityScore < 0 ||
+        herd.waterQuality.qualityScore > 1 ||
+        !Number.isFinite(herd.waterQuality.frozenFraction) ||
+        herd.waterQuality.frozenFraction < 0 ||
+        herd.waterQuality.frozenFraction > 1 ||
+        (herd.waterQuality.nitratePpm !== undefined &&
+          (!Number.isFinite(herd.waterQuality.nitratePpm) ||
+            herd.waterQuality.nitratePpm < 0)) ||
+        (herd.waterQuality.salinityPpt !== undefined &&
+          (!Number.isFinite(herd.waterQuality.salinityPpt) ||
+            herd.waterQuality.salinityPpt < 0)) ||
+        (herd.waterQuality.heated !== undefined &&
+          typeof herd.waterQuality.heated !== 'boolean') ||
+        !validOptionalDate(
+          herd.waterQuality.testedYearIndex,
+          herd.waterQuality.testedDay,
+        ))) ||
+    (herd.colostrum !== undefined &&
+      ((herd.colostrum.reserveL !== undefined &&
+        (!Number.isFinite(herd.colostrum.reserveL) ||
+          herd.colostrum.reserveL < 0)) ||
+        !validOptionalDate(
+          herd.colostrum.lastFedYearIndex,
+          herd.colostrum.lastFedDay,
+        ) ||
+        !validOptionalDate(
+          herd.colostrum.lastBirthYearIndex,
+          herd.colostrum.lastBirthDay,
+        ) ||
+        (herd.colostrum.calvesFed !== undefined &&
+          (!Number.isSafeInteger(herd.colostrum.calvesFed) ||
+            herd.colostrum.calvesFed < 0)) ||
+        (herd.colostrum.calvesMissed !== undefined &&
+          (!Number.isSafeInteger(herd.colostrum.calvesMissed) ||
+            herd.colostrum.calvesMissed < 0)))) ||
+    (herd.minerals !== undefined &&
+      ((herd.minerals.inventoryKg !== undefined &&
+        (!Number.isFinite(herd.minerals.inventoryKg) ||
+          herd.minerals.inventoryKg < 0)) ||
+        !validOptionalDate(
+          herd.minerals.lastSupplementedYearIndex,
+          herd.minerals.lastSupplementedDay,
+        ) ||
+        (herd.minerals.deficiencyFlags !== undefined &&
+          (!Array.isArray(herd.minerals.deficiencyFlags) ||
+            herd.minerals.deficiencyFlags.length > 16 ||
+            herd.minerals.deficiencyFlags.some(
+              (flag) => typeof flag !== 'string' || flag.trim().length === 0,
+            )))))
+  ) {
+    throw new TypeError(`herd ${herd.id} has invalid husbandry depth`);
+  }
+  const movements = herd.movements ?? [];
+  if (!Array.isArray(movements) || movements.length > 64) {
+    throw new TypeError(`herd ${herd.id} movements must be a bounded array`);
+  }
+  const movementIds = new Set<string>();
+  for (const movement of movements) {
+    if (
+      typeof movement.id !== 'string' ||
+      movement.id.trim().length === 0 ||
+      movementIds.has(movement.id) ||
+      ![
+        'purchase',
+        'sale',
+        'processing',
+        'transfer',
+        'birth',
+        'death',
+      ].includes(movement.kind) ||
+      !Number.isSafeInteger(movement.head) ||
+      movement.head < 0 ||
+      !Number.isSafeInteger(movement.yearIndex) ||
+      movement.yearIndex < 0 ||
+      !Number.isSafeInteger(movement.day) ||
+      movement.day < 1 ||
+      movement.day > 365 ||
+      (movement.counterpartyId !== undefined &&
+        movement.counterpartyId.trim().length === 0) ||
+      (movement.premisesId !== undefined &&
+        movement.premisesId.trim().length === 0) ||
+      (movement.certificateId !== undefined &&
+        movement.certificateId.trim().length === 0) ||
+      (movement.note !== undefined && movement.note.length > 2_000)
+    ) {
+      throw new TypeError(`herd ${herd.id} movement ${movement.id} is invalid`);
+    }
+    movementIds.add(movement.id);
+  }
+}
+
+/** Checks livestock counts and condition values for consistency. */
+export function assertLivestock(state: FarmState): void {
+  for (const herd of state.livestock) {
+    const quantities = [
+      herd.feedReserveKg ?? 0,
+      herd.waterReserveL ?? 0,
+      herd.productUnits ?? 0,
+      herd.manureKg ?? 0,
+    ];
+    if (quantities.some((value) => !Number.isFinite(value) || value < 0)) {
+      throw new TypeError(`herd ${herd.id} has an invalid reserve or output`);
+    }
+    const healthPct = herd.healthPct ?? 100;
+    if (!Number.isFinite(healthPct) || healthPct < 0 || healthPct > 100) {
+      throw new TypeError(`herd ${herd.id} health must be between 0 and 100`);
+    }
+    assertHerdDepth(herd);
+  }
+  for (const apiary of state.apiary) {
+    const { colony } = apiary;
+    if (
+      !Number.isFinite(colony.healthPct) ||
+      colony.healthPct < 0 ||
+      colony.healthPct > 100 ||
+      !Number.isFinite(colony.population) ||
+      colony.population < 0 ||
+      !Number.isFinite(colony.miteLevel) ||
+      colony.miteLevel < 0 ||
+      colony.miteLevel > 1 ||
+      !Number.isFinite(colony.honeyKg) ||
+      colony.honeyKg < 0 ||
+      !Number.isFinite(apiary.syrupReserveKg ?? 0) ||
+      (apiary.syrupReserveKg ?? 0) < 0 ||
+      !Number.isSafeInteger(apiary.syrupReserveValueCents ?? 0) ||
+      (apiary.syrupReserveValueCents ?? 0) < 0 ||
+      !Number.isFinite(apiary.winterFeedDeficitKg ?? 0) ||
+      (apiary.winterFeedDeficitKg ?? 0) < 0 ||
+      (apiary.placement !== undefined &&
+        !['yard', 'near_bloom', 'spray_adjacent'].includes(apiary.placement)) ||
+      (apiary.placementFactor !== undefined &&
+        (!Number.isFinite(apiary.placementFactor) ||
+          apiary.placementFactor < 0 ||
+          apiary.placementFactor > 2)) ||
+      (apiary.placementConfigured !== undefined &&
+        typeof apiary.placementConfigured !== 'boolean') ||
+      (apiary.lastDriftExposureOrdinal !== undefined &&
+        (!Number.isSafeInteger(apiary.lastDriftExposureOrdinal) ||
+          apiary.lastDriftExposureOrdinal < 1)) ||
+      (apiary.queenStatus !== undefined &&
+        !['queenright', 'queenless', 'recovering'].includes(
+          apiary.queenStatus,
+        )) ||
+      (apiary.requeenUntilTick !== undefined &&
+        (!Number.isSafeInteger(apiary.requeenUntilTick) ||
+          apiary.requeenUntilTick < 0)) ||
+      (apiary.queenPopulationRecoveryCap !== undefined &&
+        (!Number.isSafeInteger(apiary.queenPopulationRecoveryCap) ||
+          apiary.queenPopulationRecoveryCap < 0)) ||
+      (apiary.queenStatus === 'recovering') !==
+        (apiary.requeenUntilTick !== undefined) ||
+      (colony.chemicalResidueViolation !== undefined &&
+        typeof colony.chemicalResidueViolation !== 'boolean') ||
+      (apiary.honeyWithdrawalUntilTick !== undefined &&
+        (!Number.isSafeInteger(apiary.honeyWithdrawalUntilTick) ||
+          apiary.honeyWithdrawalUntilTick < 0)) ||
+      (apiary.miteTreatment !== undefined &&
+        (!Number.isSafeInteger(apiary.miteTreatment.startedAtTick) ||
+          apiary.miteTreatment.startedAtTick < 0 ||
+          !Number.isFinite(apiary.miteTreatment.startingMiteLevel) ||
+          apiary.miteTreatment.startingMiteLevel < 0 ||
+          apiary.miteTreatment.startingMiteLevel > 1 ||
+          !Number.isFinite(apiary.miteTreatment.accumulatedMiteGrowth) ||
+          apiary.miteTreatment.accumulatedMiteGrowth < 0))
+    ) {
+      throw new TypeError(`colony ${colony.id} has invalid condition`);
+    }
+    assertApiaryDepth(apiary);
+  }
+}
+
+/** Validates optional honey grade, buyer standing and chain-audit fields. */
+function assertApiaryDepth(apiary: FarmState['apiary'][number]): void {
+  if (
+    (apiary.honeyGrade !== undefined &&
+      !['A', 'B', 'C', 'processing'].includes(apiary.honeyGrade)) ||
+    (apiary.honeyMoisturePct !== undefined &&
+      (!Number.isFinite(apiary.honeyMoisturePct) ||
+        apiary.honeyMoisturePct < 0 ||
+        apiary.honeyMoisturePct > 100)) ||
+    (apiary.honeyFloralPurityPct !== undefined &&
+      (!Number.isFinite(apiary.honeyFloralPurityPct) ||
+        apiary.honeyFloralPurityPct < 0 ||
+        apiary.honeyFloralPurityPct > 100)) ||
+    (apiary.buyerStanding !== undefined &&
+      (!Number.isSafeInteger(apiary.buyerStanding.score) ||
+        apiary.buyerStanding.score < 0 ||
+        apiary.buyerStanding.score > 100 ||
+        !['preferred', 'reliable', 'watch', 'suspended'].includes(
+          apiary.buyerStanding.band,
+        ) ||
+        (apiary.buyerStanding.deliveredContracts !== undefined &&
+          (!Number.isSafeInteger(apiary.buyerStanding.deliveredContracts) ||
+            apiary.buyerStanding.deliveredContracts < 0)) ||
+        (apiary.buyerStanding.missedContracts !== undefined &&
+          (!Number.isSafeInteger(apiary.buyerStanding.missedContracts) ||
+            apiary.buyerStanding.missedContracts < 0)) ||
+        (apiary.buyerStanding.residueViolations !== undefined &&
+          (!Number.isSafeInteger(apiary.buyerStanding.residueViolations) ||
+            apiary.buyerStanding.residueViolations < 0)) ||
+        (apiary.buyerStanding.yearsTrading !== undefined &&
+          (!Number.isFinite(apiary.buyerStanding.yearsTrading) ||
+            apiary.buyerStanding.yearsTrading < 0)) ||
+        !validOptionalDate(
+          apiary.buyerStanding.lastUpdateYearIndex,
+          apiary.buyerStanding.lastUpdateDay,
+        )))
+  ) {
+    throw new TypeError(`colony ${apiary.colony.id} has invalid quality state`);
+  }
+  const audit = apiary.chainAudit ?? [];
+  if (!Array.isArray(audit) || audit.length > 64) {
+    throw new TypeError(
+      `colony ${apiary.colony.id} chain audit must be a bounded array`,
+    );
+  }
+  const auditIds = new Set<string>();
+  for (const record of audit) {
+    if (
+      typeof record.id !== 'string' ||
+      record.id.trim().length === 0 ||
+      auditIds.has(record.id) ||
+      typeof record.lotId !== 'string' ||
+      record.lotId.trim().length === 0 ||
+      !['extraction', 'storage', 'delivery', 'residue_test'].includes(
+        record.stage,
+      ) ||
+      !['pass', 'fail', 'waived'].includes(record.status) ||
+      !Number.isSafeInteger(record.yearIndex) ||
+      record.yearIndex < 0 ||
+      !Number.isSafeInteger(record.day) ||
+      record.day < 1 ||
+      record.day > 365 ||
+      (record.note !== undefined && record.note.length > 2_000)
+    ) {
+      throw new TypeError(
+        `colony ${apiary.colony.id} chain audit ${record.id} is invalid`,
+      );
+    }
+    auditIds.add(record.id);
+  }
+}
+
+/** Validates pollination contract references and settlement state. */
+export function assertApiaryContracts(state: FarmState): void {
+  const contracts = state.apiaryContracts ?? [];
+  const contractIds = new Set<string>();
+  const colonyIds = new Set(state.apiary.map((entry) => entry.colony.id));
+  for (const contract of contracts) {
+    const selectedColonies = new Set<string>();
+    if (
+      contract.id.length === 0 ||
+      contractIds.has(contract.id) ||
+      !Number.isSafeInteger(contract.yearIndex) ||
+      contract.yearIndex < 0 ||
+      !Number.isSafeInteger(contract.startDay) ||
+      contract.startDay < 1 ||
+      contract.startDay > 365 ||
+      !Number.isSafeInteger(contract.endDay) ||
+      contract.endDay < contract.startDay ||
+      contract.endDay > 365 ||
+      !Number.isSafeInteger(contract.feeCentsPerHive) ||
+      contract.feeCentsPerHive < 0 ||
+      contract.colonyIds.length === 0 ||
+      !Number.isSafeInteger(contract.acceptedYearIndex) ||
+      contract.acceptedYearIndex < 0 ||
+      contract.acceptedYearIndex > contract.yearIndex ||
+      !Number.isSafeInteger(contract.acceptedDay) ||
+      contract.acceptedDay < 1 ||
+      contract.acceptedDay > 365 ||
+      (contract.acceptedYearIndex === contract.yearIndex &&
+        contract.acceptedDay >= contract.startDay) ||
+      !['accepted', 'settled'].includes(contract.status)
+    ) {
+      throw new TypeError(`pollination contract ${contract.id} is invalid`);
+    }
+    for (const colonyId of contract.colonyIds) {
+      if (
+        colonyId.length === 0 ||
+        selectedColonies.has(colonyId) ||
+        !colonyIds.has(colonyId)
+      ) {
+        throw new TypeError(
+          `pollination contract ${contract.id} has an invalid colony`,
+        );
+      }
+      selectedColonies.add(colonyId);
+    }
+    if (contract.status === 'accepted') {
+      if (
+        contract.fulfilledColonies !== undefined ||
+        contract.settlementCents !== undefined
+      ) {
+        throw new TypeError(
+          `accepted pollination contract ${contract.id} has settlement data`,
+        );
+      }
+    } else {
+      const expectedSettlement =
+        contract.feeCentsPerHive * (contract.fulfilledColonies ?? -1);
+      if (
+        !Number.isSafeInteger(contract.fulfilledColonies) ||
+        (contract.fulfilledColonies ?? -1) < 0 ||
+        (contract.fulfilledColonies ?? Infinity) > contract.colonyIds.length ||
+        !Number.isSafeInteger(contract.settlementCents) ||
+        (contract.settlementCents ?? -1) < 0 ||
+        !Number.isSafeInteger(expectedSettlement) ||
+        contract.settlementCents !== expectedSettlement
+      ) {
+        throw new TypeError(
+          `settled pollination contract ${contract.id} has invalid settlement`,
+        );
+      }
+    }
+    contractIds.add(contract.id);
+  }
+  for (let index = 0; index < contracts.length; index += 1) {
+    const left = contracts[index];
+    if (left?.status !== 'accepted') continue;
+    for (const right of contracts.slice(index + 1)) {
+      if (
+        right.status === 'accepted' &&
+        right.yearIndex === left.yearIndex &&
+        right.startDay <= left.endDay &&
+        left.startDay <= right.endDay &&
+        right.colonyIds.some((colonyId) => left.colonyIds.includes(colonyId))
+      ) {
+        throw new TypeError(
+          `pollination contracts ${left.id} and ${right.id} overlap a colony`,
+        );
+      }
+    }
+  }
+}

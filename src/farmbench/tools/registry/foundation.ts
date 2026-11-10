@@ -6,6 +6,10 @@ import {
 } from '../../engine/apiary-quality.ts';
 import { chainAuditReport } from '../../engine/chain-audit.ts';
 import {
+  competitorArenaSummary,
+  publicCompetitorRows,
+} from '../../engine/competitor-arena.ts';
+import {
   defaultPremisesId,
   movementReport,
 } from '../../engine/livestock-movements.ts';
@@ -20,6 +24,7 @@ import {
   waterFreezeFraction,
 } from '../../engine/livestock-reserves.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { runProvenanceFromState } from '../../runner/run-provenance.ts';
 import { manageLivestock } from '../registry-livestock.ts';
 import { manageBees } from '../registry-livestock-bees.ts';
 import {
@@ -83,7 +88,7 @@ const PLACEHOLDER_TOOLS: readonly FoundationPlaceholder[] = [
     domain: 'runner',
     action: 'get_config',
     description:
-      'Placeholder for difficulty, observability, perturbation and other run-config provenance.',
+      'Report explicit difficulty, observabilityLevel, perturbationProfile and other run-config provenance; defaults preserve the canonical standard run.',
   },
   {
     order: 136,
@@ -91,7 +96,7 @@ const PLACEHOLDER_TOOLS: readonly FoundationPlaceholder[] = [
     domain: 'competitors',
     action: 'get_shared_market',
     description:
-      'Placeholder for the shared competitor market, labour and contractor arena.',
+      'Report the shared competitor market, labour, contractor and elevator arena.',
   },
   {
     order: 137,
@@ -99,7 +104,7 @@ const PLACEHOLDER_TOOLS: readonly FoundationPlaceholder[] = [
     domain: 'competitors',
     action: 'get_elevator_slots',
     description:
-      'Placeholder for shared-elevator capacity bookings contested by the farm and NPCs.',
+      'Report shared-elevator capacity bookings contested by the farm and NPCs.',
   },
   {
     order: 138,
@@ -182,6 +187,49 @@ function apiaryQuality(state: FarmState, colonyId: string) {
   });
 }
 
+function runConfigReport(state: FarmState) {
+  const provenance = runProvenanceFromState(state);
+  return {
+    configId: state.configId,
+    difficulty: provenance.difficulty,
+    observabilityLevel: provenance.observabilityLevel,
+    perturbationProfile: provenance.perturbationProfile,
+    runConfig: state.runConfig ?? null,
+  };
+}
+
+function sharedMarketReport(state: FarmState) {
+  const arena = state.competitors;
+  const summary = competitorArenaSummary(arena);
+  return {
+    ...summary,
+    day: arena?.lastUpdateDay ?? state.clock.day,
+    yearIndex: arena?.lastUpdateYearIndex ?? state.clock.yearIndex,
+    competitors: publicCompetitorRows(arena),
+  };
+}
+
+function elevatorSlotReport(state: FarmState, day?: number) {
+  const slots = (state.competitors?.elevatorSlots ?? []).filter(
+    (slot) => day === undefined || slot.day === day,
+  );
+  const capacityUnits = slots.reduce(
+    (total, slot) => total + slot.capacityUnits,
+    0,
+  );
+  const bookedUnits = slots.reduce(
+    (total, slot) => total + slot.bookedUnits,
+    0,
+  );
+  return {
+    sharedMarketId: state.competitors?.sharedMarketId ?? null,
+    slots,
+    capacityUnits,
+    bookedUnits,
+    availableUnits: Math.max(0, capacityUnits - bookedUnits),
+  };
+}
+
 function invokeE2(
   name: string,
   state: FarmState,
@@ -223,6 +271,20 @@ function invokeE2(
   if (name === 'get_chain_audit') {
     return { state, code: 'OK', data: chainAuditReport(state) };
   }
+  if (name === 'get_run_config') {
+    return { state, code: 'OK', data: runConfigReport(state) };
+  }
+  if (name === 'get_shared_market') {
+    return { state, code: 'OK', data: sharedMarketReport(state) };
+  }
+  if (name === 'get_elevator_slots') {
+    const dayValue = input.day ?? input.dayIndex;
+    const day =
+      typeof dayValue === 'number' && Number.isFinite(dayValue)
+        ? Math.floor(dayValue)
+        : undefined;
+    return { state, code: 'OK', data: elevatorSlotReport(state, day) };
+  }
   return manageBees(state, args, context);
 }
 
@@ -242,6 +304,9 @@ export const foundationToolEntries: readonly OrderedToolDefinition[] =
           'give_colostrum',
           'get_apiary_quality',
           'get_chain_audit',
+          'get_run_config',
+          'get_shared_market',
+          'get_elevator_slots',
         ].includes(entry.name)
           ? invokeE2(entry.name, state, args, context)
           : {

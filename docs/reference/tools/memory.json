@@ -1,13 +1,13 @@
 [
   {
     "name": "get_memory",
-    "description": "Return memory, filtered section or entry pages, or archived values.",
+    "description": "Return memory, filtered section or entry pages, or archived values. Each section keeps at most 50 entries and 4000 legacy characters; the scratchpad keeps 4000 characters, each entry 2000 characters, and the archive retains the newest 1000 overwritten/deleted values with an overflow count.",
     "domain": "memory",
     "action": "get",
     "phase": "*",
     "inputSchema": {
       "title": "get_memoryInput",
-      "description": "Return memory, filtered section or entry pages, or archived values.",
+      "description": "Return memory, filtered section or entry pages, or archived values. Each section keeps at most 50 entries and 4000 legacy characters; the scratchpad keeps 4000 characters, each entry 2000 characters, and the archive retains the newest 1000 overwritten/deleted values with an overflow count.",
       "type": "object",
       "additionalProperties": true
     },
@@ -37,13 +37,13 @@
   },
   {
     "name": "update_memory",
-    "description": "Apply a validated structured memory patch or legacy string update.",
+    "description": "Apply a validated structured memory patch or legacy string update. Rejects values above the 50-entry, 4000-character section, 2000-character entry and 4000-character scratchpad limits without mutating memory; archives drop oldest values beyond 1000.",
     "domain": "memory",
     "action": "patch",
     "phase": "*",
     "inputSchema": {
       "title": "update_memoryInput",
-      "description": "Apply a validated structured memory patch or legacy string update.",
+      "description": "Apply a validated structured memory patch or legacy string update. Rejects values above the 50-entry, 4000-character section, 2000-character entry and 4000-character scratchpad limits without mutating memory; archives drop oldest values beyond 1000.",
       "type": "object",
       "additionalProperties": true
     },

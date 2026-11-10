@@ -1,5 +1,7 @@
 /** Runs auto-graded curriculum scenarios and reports human cohorts separately. */
-import { writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { createRun } from '../engine/facade.ts';
 import { computeNav } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
@@ -400,6 +402,147 @@ export async function writeHumanBaselineReport(
   path: string,
   report: HumanBaselineReport,
 ): Promise<string> {
+  await mkdir(dirname(resolve(path)), { recursive: true });
   await writeFile(path, JSON.stringify(report, null, 2), 'utf8');
   return path;
+}
+
+/** Returns the deterministic human-baseline record path under the data directory. */
+export function humanBaselineRecordsPath(dataDir: string): string {
+  assertDataDir(dataDir);
+  return resolve(dataDir, 'human-baselines', 'records.json');
+}
+
+/** Returns the deterministic separate human-baseline report path. */
+export function humanBaselineReportPath(dataDir: string): string {
+  assertDataDir(dataDir);
+  return resolve(dataDir, 'human-baselines', 'report.json');
+}
+
+/** Reads stored human-baseline records, returning an empty list when absent. */
+export async function readHumanBaselineRecords(
+  dataDir: string,
+): Promise<readonly HumanBaselineRecord[]> {
+  const path = humanBaselineRecordsPath(dataDir);
+  let text: string;
+  try {
+    text = await readFile(path, 'utf8');
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      return [];
+    }
+    throw error;
+  }
+  const parsed: unknown = JSON.parse(text);
+  if (!Array.isArray(parsed) || !parsed.every(isHumanBaselineRecord)) {
+    throw new TypeError(`Invalid human baseline records: ${path}`);
+  }
+  return parsed;
+}
+
+/** Atomically writes a validated human-baseline record list. */
+export async function writeHumanBaselineRecords(
+  dataDir: string,
+  records: readonly HumanBaselineRecord[],
+): Promise<string> {
+  if (!records.every(isHumanBaselineRecord)) {
+    throw new TypeError('human baseline records failed validation');
+  }
+  const path = humanBaselineRecordsPath(dataDir);
+  await mkdir(dirname(path), { recursive: true });
+  const temporaryPath = join(dirname(path), `.records-${randomUUID()}.tmp`);
+  try {
+    await writeFile(temporaryPath, JSON.stringify(records, null, 2), {
+      encoding: 'utf8',
+      flag: 'wx',
+    });
+    await rename(temporaryPath, path);
+  } catch (error) {
+    try {
+      await unlink(temporaryPath);
+    } catch (cleanupError) {
+      if (
+        !(cleanupError instanceof Error) ||
+        !('code' in cleanupError) ||
+        cleanupError.code !== 'ENOENT'
+      ) {
+        throw new AggregateError(
+          [error, cleanupError],
+          `Could not write or clean up human baseline records: ${path}`,
+        );
+      }
+    }
+    throw error;
+  }
+  return path;
+}
+
+/** Appends one validated human-baseline record and returns the updated list. */
+export async function appendHumanBaselineRecord(
+  dataDir: string,
+  record: HumanBaselineRecord,
+): Promise<{
+  readonly path: string;
+  readonly records: readonly HumanBaselineRecord[];
+}> {
+  if (!isHumanBaselineRecord(record)) {
+    throw new TypeError('human baseline record failed validation');
+  }
+  const records = [...(await readHumanBaselineRecords(dataDir)), record].sort(
+    compareHumanBaselineRecords,
+  );
+  const path = await writeHumanBaselineRecords(dataDir, records);
+  return { path, records };
+}
+
+/** Shape-check for persisted human-only records. */
+function isHumanBaselineRecord(value: unknown): value is HumanBaselineRecord {
+  if (value === null || typeof value !== 'object') return false;
+  const record = value as Partial<HumanBaselineRecord>;
+  return (
+    record.schemaVersion === 1 &&
+    record.kind === 'human_baseline' &&
+    typeof record.participantId === 'string' &&
+    record.participantId.trim().length > 0 &&
+    typeof record.cohort === 'string' &&
+    HUMAN_COHORTS.includes(record.cohort as HumanCohort) &&
+    typeof record.scenarioId === 'string' &&
+    record.scenarioId.trim().length > 0 &&
+    typeof record.scorePct === 'number' &&
+    Number.isFinite(record.scorePct) &&
+    record.scorePct >= 0 &&
+    record.scorePct <= 100 &&
+    typeof record.passed === 'boolean' &&
+    typeof record.terminalNavCents === 'number' &&
+    Number.isSafeInteger(record.terminalNavCents) &&
+    typeof record.createdAt === 'string' &&
+    !Number.isNaN(Date.parse(record.createdAt))
+  );
+}
+
+/** Stable ordering shared by record persistence and reports. */
+function compareHumanBaselineRecords(
+  left: HumanBaselineRecord,
+  right: HumanBaselineRecord,
+): number {
+  return left.createdAt < right.createdAt
+    ? -1
+    : left.createdAt > right.createdAt
+      ? 1
+      : left.participantId < right.participantId
+        ? -1
+        : left.participantId > right.participantId
+          ? 1
+          : left.scenarioId < right.scenarioId
+            ? -1
+            : left.scenarioId > right.scenarioId
+              ? 1
+              : 0;
+}
+
+/** Rejects relative data roots before composing deterministic artifact paths. */
+function assertDataDir(dataDir: string): void {
+  if (!isAbsolute(dataDir)) {
+    throw new RangeError('run data directory must be an absolute path');
+  }
 }

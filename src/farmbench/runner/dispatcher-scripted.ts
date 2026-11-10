@@ -1,19 +1,37 @@
 /** Runs scripted agent actions through the same simulation lifecycle as provider runs. */
 import { createRun, snapshot } from '../engine/facade.ts';
 import { bankruptcyReason } from '../engine/scoring.ts';
+import type { PerturbationProfileId } from '../engine/state/types.ts';
 import { createSession, invokeTool } from './dispatcher.ts';
+import type { ObservabilityLevel } from './observability.ts';
+import {
+  applyRunProvenanceToState,
+  hasExplicitRunProvenance,
+  mergeRunProvenance,
+} from './run-provenance.ts';
+import { invokeDirectTool, type ScriptedExecutionPath } from './scripted.ts';
+
+/** Optional run-mode labels and execution path for scripted no-op runs. */
+export interface DispatcherScriptedOptions {
+  readonly observability?: ObservabilityLevel;
+  readonly perturbation?: PerturbationProfileId;
+  readonly executionPath?: ScriptedExecutionPath;
+}
 
 export interface DispatcherScriptedResult {
   readonly seed: string;
   readonly steps: number;
   readonly finalHash: string;
   readonly navCents: number;
+  readonly observabilityLevel?: ObservabilityLevel;
+  readonly perturbationProfile?: PerturbationProfileId;
 }
 
 /** Runs up to the requested number of no-op years, stopping at bankruptcy. */
 export async function runDispatcherNoopYears(
   seed: string,
   years: number,
+  options: DispatcherScriptedOptions = {},
 ): Promise<DispatcherScriptedResult> {
   if (!Number.isSafeInteger(years) || years < 1) {
     throw new RangeError(
@@ -24,15 +42,44 @@ export async function runDispatcherNoopYears(
   if (!Number.isSafeInteger(requestedSteps)) {
     throw new RangeError('dispatcher no-op year count is too large');
   }
-  const run = await createRun({ seed });
-  const session = createSession(run);
+  const baseRun = await createRun({ seed });
+  const labels = {
+    ...(options.observability === undefined
+      ? {}
+      : { observabilityLevel: options.observability }),
+    ...(options.perturbation === undefined
+      ? {}
+      : { perturbationProfile: options.perturbation }),
+  };
+  const provenance = hasExplicitRunProvenance(labels)
+    ? mergeRunProvenance(undefined, labels)
+    : undefined;
+  const run =
+    provenance === undefined
+      ? baseRun
+      : {
+          ...baseRun,
+          state: applyRunProvenanceToState(baseRun.state, provenance),
+        };
+  const session = createSession(
+    run,
+    undefined,
+    undefined,
+    options.observability === undefined
+      ? {}
+      : { observability: options.observability },
+  );
   const initialTicks = session.run.state.clock.ticks;
+  const executionPath = options.executionPath ?? 'dispatcher';
+  const invoke =
+    executionPath === 'direct'
+      ? (name: string) => Promise.resolve(invokeDirectTool(session, name, {}))
+      : (name: string) => invokeTool(session, name);
   while (session.run.state.clock.ticks - initialTicks < requestedSteps) {
     if (bankruptcyReason(session.run.state) !== null) {
       break;
     }
-    const result = await invokeTool(
-      session,
+    const result = await invoke(
       session.reflectionPhase ? 'end_day' : 'end_phase',
     );
     if (!result.ok) {
@@ -44,6 +91,12 @@ export async function runDispatcherNoopYears(
     steps: session.run.state.clock.ticks - initialTicks,
     finalHash: snapshot(session.run).stateHash,
     navCents: snapshot(session.run).navCents,
+    ...(provenance === undefined
+      ? {}
+      : {
+          observabilityLevel: provenance.observabilityLevel,
+          perturbationProfile: provenance.perturbationProfile,
+        }),
   };
 }
 

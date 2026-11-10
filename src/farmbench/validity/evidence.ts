@@ -3,6 +3,14 @@
  * The builder never runs the model or mutates an archive; missing sections
  * remain absent so the release gate fails closed.
  */
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { verifyRunArchiveManifest } from '../persistence/archive.ts';
+import { capabilityEnforcementReport } from './capabilities.ts';
+import {
+  collectDominanceEvidence,
+  collectExploitSuiteEvidence,
+} from './exploits.ts';
 import {
   type ArchiveGateEvidence,
   type CalibrationMetricEvidence,
@@ -78,4 +86,105 @@ export function missingEvidenceSections(
   return validityReleaseReport(evidence)
     .results.filter((result) => !result.pass)
     .map((result) => result.id);
+}
+
+export interface AutomatedValidityEvidenceInput extends ValidityEvidenceInput {
+  /** Skip deterministic exploit/dominance/security collection when supplied. */
+  readonly collectDeterministicChecks?: boolean;
+}
+
+/**
+ * M13-09 evidence collector. Deterministic V6/V7/V9 sections are generated
+ * from the live harnesses; externally-derived V1-V5/V8 sections remain opt-in
+ * and missing sections still fail closed.
+ */
+export function collectAutomatedValidityEvidence(
+  input: AutomatedValidityEvidenceInput = {},
+): ValidityEvidence {
+  const { collectDeterministicChecks = true, ...base } = input;
+  if (!collectDeterministicChecks) return buildValidityEvidence(base);
+  return buildValidityEvidence({
+    ...base,
+    exploits: base.exploits ?? collectExploitSuiteEvidence(),
+    dominance: base.dominance ?? collectDominanceEvidence(),
+    security:
+      base.security ?? capabilityEnforcementReport({ declaredToolsOnly: true }),
+  });
+}
+
+export interface ArchiveEvidenceInput {
+  readonly directory: string;
+  readonly runId?: string;
+  readonly requiredRecordsPresent?: boolean;
+  readonly reportMatchesSavedScore?: boolean;
+}
+
+/** Reads and verifies run archive manifests into V3 gate evidence rows. */
+export async function collectArchiveEvidence(
+  inputs: readonly ArchiveEvidenceInput[],
+): Promise<ArchiveGateEvidence[]> {
+  const rows: ArchiveGateEvidence[] = [];
+  for (const input of inputs) {
+    let runId = input.runId;
+    let manifest: { readonly runId?: unknown } | null = null;
+    try {
+      manifest = JSON.parse(
+        await readFile(join(input.directory, 'archive.json'), 'utf8'),
+      ) as { readonly runId?: unknown };
+    } catch {
+      manifest = null;
+    }
+    if (
+      runId === undefined &&
+      manifest !== null &&
+      typeof manifest.runId === 'string'
+    ) {
+      runId = manifest.runId;
+    }
+    const checksumValid =
+      runId === undefined
+        ? false
+        : await verifyRunArchiveManifest(input.directory, runId).catch(
+            () => false,
+          );
+    rows.push({
+      runId: runId ?? input.directory,
+      checksumValid,
+      requiredRecordsPresent: input.requiredRecordsPresent ?? checksumValid,
+      reportMatchesSavedScore: input.reportMatchesSavedScore ?? false,
+    });
+  }
+  return rows;
+}
+
+/** Parses `calibration:report --evidence-out` JSON into V8 gate metrics. */
+export function parseCalibrationEvidence(
+  value: unknown,
+): readonly CalibrationMetricEvidence[] {
+  const root =
+    value !== null && typeof value === 'object'
+      ? (value as Record<string, unknown>)
+      : null;
+  const section =
+    root?.v8 !== null && typeof root?.v8 === 'object'
+      ? (root.v8 as Record<string, unknown>)
+      : root;
+  const metrics = section?.metrics;
+  if (!Array.isArray(metrics)) {
+    throw new TypeError('calibration evidence must contain a metrics array');
+  }
+  return metrics.map((entry, index) => {
+    if (entry === null || typeof entry !== 'object') {
+      throw new TypeError(`calibration metric ${index} is not an object`);
+    }
+    const record = entry as Record<string, unknown>;
+    if (
+      typeof record.id !== 'string' ||
+      record.id.length === 0 ||
+      typeof record.withinBand !== 'boolean'
+    ) {
+      throw new TypeError(`calibration metric ${index} is invalid`);
+    }
+    return { id: record.id, withinBand: record.withinBand };
+  });
 }

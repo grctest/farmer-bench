@@ -3,6 +3,7 @@ import { calendarDateFromRunDay } from '../core/calendar.ts';
 import { normal, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import type { ClimateRegimeState, ClimateState } from './state/types.ts';
+import type { TickSystem } from './tick.ts';
 
 export interface DailyWeather {
   readonly day: number;
@@ -414,6 +415,27 @@ export function advanceClimateState(
     ...(history.length === 0 ? {} : { history }),
     lastUpdateYearIndex: clock.yearIndex,
     lastUpdateDay: clock.day,
+  };
+}
+
+/**
+ * Canonical climate tick system (runs before the scheduler). It rolls the
+ * persisted regime with the post-tick clock: `runTick` advances the clock
+ * before running systems, so `state.clock` already reflects the tick being
+ * completed. Rolling here — rather than only in agronomy, which runs after
+ * the scheduler asserts invariants — keeps an expired regime from reaching
+ * the scheduler on the tick that crosses a regime boundary.
+ */
+export function createClimateSystem(): TickSystem {
+  return {
+    name: 'climate',
+    run: (state, context) => {
+      const seed =
+        typeof context.seed === 'string' ? context.seed : 'farmbench';
+      const climate = advanceClimateState(state.climate, state.clock, seed);
+      if (climate === undefined || climate === state.climate) return state;
+      return { ...state, climate };
+    },
   };
 }
 

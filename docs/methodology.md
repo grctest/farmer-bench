@@ -24,11 +24,46 @@ and provider-adapter bundle).
   reseeded or resumed.
 - Every attempt records provider/model identity, usage, latency, context-window
   discovery, prompt-template hash, outcome and stop-point NAV.
+- Orchestration writes the season manifest automatically when given a data
+  directory; the CLI also writes the same season's report beside it. Manifest
+  and report generation never reruns or reseeds an attempt.
 - Failed attempts remain visible. They enter the median at the NAV of the last
   committed state unless the failure is an operator harness error, in which case
   only a same-seed replacement is permitted.
 - Human curriculum and baseline cohorts are reported on a separate human board;
-  they are never mixed into model leaderboard rows.
+  they are never mixed into model leaderboard rows. Capture and cohort reports
+  use their own files under `human-baselines/`.
+
+## Agent memory and run-mode provenance
+
+Agent memory is bounded, schema-checked and never a score input. The published
+limits are:
+
+| Surface                               |            Limit | Retention rule                                                                             |
+| ------------------------------------- | ---------------: | ------------------------------------------------------------------------------------------ |
+| Structured entries per memory section |               50 | A patch that would exceed the section is rejected without mutation.                        |
+| Characters per structured entry       |            2,000 | Oversized entries are rejected; existing entries stay readable.                            |
+| Characters per legacy section value   |            4,000 | Oversized section updates are rejected.                                                    |
+| Within-day scratchpad                 | 4,000 characters | Cleared at day close; prior text is archived.                                              |
+| Archive entries per run               |            1,000 | Oldest overwritten/deleted values are dropped first and counted in `archiveOverflowCount`. |
+
+The archive is append-only history for overwritten and deleted values; pagination
+returns every retained entry once. `get_memory` and `update_memory` publish the
+same limits, and rejected patches leave farm state untouched.
+
+`observabilityLevel` and `perturbationProfile` are explicit run-config labels.
+They are stamped onto the opening state, written to run manifests and sealed
+result provenance, and exposed through `get_run_config` and the
+`FARMBENCH_OBSERVABILITY` / `FARMBENCH_PERTURBATION` settings. Defaults remain
+`full` and `baseline`, so the canonical standard run is unchanged. These labels
+do not alter engine rules or scoring; they only change what the agent observes
+and how prompts/tool names are presented.
+
+Manager-to-worker delegation is persisted as bounded evidence in the run state
+(newest 400 records) and is readable through `get_delegation_status`. Rejected
+tasks with no allowed calls leave the state untouched; records never change
+finance, NAV or scoring. The lower-level task helper remains session-scoped when
+used outside a persistent run.
 
 ## Scoring identity
 
@@ -68,12 +103,20 @@ gates. Missing evidence fails closed.
 
 1. Commit the season seed set and publish only its fingerprint.
 2. Run the declared model matrix with bounded concurrency.
-3. Archive every attempt with checksums, including failed attempts.
+3. Let orchestration write the manifest, then archive every attempt with
+   checksums, including failed attempts.
 4. Reconcile incomplete requests and score failures at their stop point.
 5. Build the median-NAV leaderboard and the separate cost/token report.
-6. Retain prompt/transcript evidence for parity and conduct review.
-7. Publish only after the validity gates, calibration gate and external review
+6. Capture human curriculum cohorts into their separate board and report.
+7. Retain prompt/transcript evidence for parity and conduct review.
+8. Publish only after the validity gates, calibration gate and external review
    requirements are satisfied.
+
+The operator-facing entrypoints are `farmbench season` (manifest/report),
+`farmbench models` (provider discovery), `farmbench play` and
+`farmbench human-baseline` (capture/report/scenarios). Live OpenRouter and Ollama
+tests are opt-in: they run only when credentials or a local server are present,
+while mock and scripted adapters remain the deterministic CI path.
 
 ## Limitations
 
@@ -81,6 +124,7 @@ gates. Missing evidence fails closed.
   areas; they are tracked in `docs/implementation-holes.md`.
 - The initial board is a deterministic-season result, not a population estimate.
 - Provider sampling, quantization and runtime differences are evaluation-entry
-  identity, not noise to be averaged away.
+  identity, not noise to be averaged away. Live provider tests validate the
+  adapter boundary only; they are not scored leaderboard evidence.
 - Cross-CPU bit-identical replay is not promised; saved scores are reproduced
   from archived records without re-executing inference or the engine.
