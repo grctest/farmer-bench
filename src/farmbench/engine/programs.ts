@@ -499,3 +499,143 @@ function assertExtendedDefinition(definition: ExtendedProgramDefinition): void {
     throw new RangeError('cost-share percentage must be between 0 and 100');
   }
 }
+
+/** Filed-versus-planted acreage tolerance for an ARC/PLC spot check. */
+export const FSA_ACREAGE_SPOT_TOLERANCE_PCT = 5;
+
+export type AcreageSpotCheckCode =
+  | 'OK'
+  | 'FILED_EXCEEDS_PLANTED'
+  | 'PLANTED_ACRES_MISMATCH';
+
+export interface AcreageSpotCheckInput {
+  readonly filedAcres: number;
+  readonly plantedAcres: number;
+  readonly tolerancePct?: number;
+}
+
+export interface AcreageSpotCheckResult {
+  readonly passed: boolean;
+  readonly code: AcreageSpotCheckCode;
+  readonly filedAcres: number;
+  readonly plantedAcres: number;
+  readonly varianceAcres: number;
+  readonly variancePct: number;
+  readonly tolerancePct: number;
+}
+
+export interface FiledAcreageReport {
+  readonly yearIndex: number;
+  readonly crop: string;
+  readonly filedAcres: number;
+}
+
+/**
+ * Stable application-string key for a filed acreage report. Keeping this in
+ * `programsState.applications` avoids a new state seam while still binding the
+ * report to a crop year and crop.
+ */
+export function acreageReportKey(report: FiledAcreageReport): string {
+  if (!Number.isSafeInteger(report.yearIndex) || report.yearIndex < 0) {
+    throw new RangeError('acreage year index must be non-negative');
+  }
+  if (report.crop.trim().length === 0) {
+    throw new RangeError('acreage crop must not be blank');
+  }
+  if (!Number.isFinite(report.filedAcres) || report.filedAcres <= 0) {
+    throw new RangeError('filed acres must be positive');
+  }
+  return `acreage_report:${report.yearIndex}:${report.crop}:${report.filedAcres}`;
+}
+
+/** Parses one filed-acreage key, returning null for unrelated applications. */
+export function parseAcreageReportKey(
+  application: string,
+): FiledAcreageReport | null {
+  const parts = application.split(':');
+  if (parts.length !== 4 || parts[0] !== 'acreage_report') return null;
+  const yearIndex = Number(parts[1]);
+  const crop = parts[2] ?? '';
+  const filedAcres = Number(parts[3]);
+  if (
+    !Number.isSafeInteger(yearIndex) ||
+    yearIndex < 0 ||
+    crop.length === 0 ||
+    !Number.isFinite(filedAcres) ||
+    filedAcres <= 0
+  ) {
+    return null;
+  }
+  return { yearIndex, crop, filedAcres };
+}
+
+/** Latest filed acreage for a crop year, or null when no report exists. */
+export function filedAcreageFor(
+  applications: readonly string[],
+  yearIndex: number,
+  crop: string,
+): FiledAcreageReport | null {
+  let latest: FiledAcreageReport | null = null;
+  for (const application of applications) {
+    const parsed = parseAcreageReportKey(application);
+    if (
+      parsed !== null &&
+      parsed.yearIndex === yearIndex &&
+      parsed.crop === crop
+    ) {
+      latest = parsed;
+    }
+  }
+  return latest;
+}
+
+/** Compares a filed report with planted acres and rejects over-filing. */
+export function acreageSpotCheck(
+  input: AcreageSpotCheckInput,
+): AcreageSpotCheckResult {
+  if (!Number.isFinite(input.filedAcres) || input.filedAcres <= 0) {
+    throw new RangeError('filed acres must be positive');
+  }
+  if (!Number.isFinite(input.plantedAcres) || input.plantedAcres < 0) {
+    throw new RangeError('planted acres must be non-negative');
+  }
+  const tolerancePct = input.tolerancePct ?? FSA_ACREAGE_SPOT_TOLERANCE_PCT;
+  if (!Number.isFinite(tolerancePct) || tolerancePct < 0) {
+    throw new RangeError('acreage tolerance must be non-negative');
+  }
+  if (input.plantedAcres <= 0) {
+    return {
+      passed: false,
+      code: 'PLANTED_ACRES_MISMATCH',
+      filedAcres: input.filedAcres,
+      plantedAcres: input.plantedAcres,
+      varianceAcres: input.filedAcres,
+      variancePct: 100,
+      tolerancePct,
+    };
+  }
+  const varianceAcres = input.filedAcres - input.plantedAcres;
+  const variancePct =
+    Math.round((Math.abs(varianceAcres) / input.plantedAcres) * 10_000) / 100;
+  if (variancePct <= tolerancePct) {
+    return {
+      passed: true,
+      code: 'OK',
+      filedAcres: input.filedAcres,
+      plantedAcres: input.plantedAcres,
+      varianceAcres,
+      variancePct,
+      tolerancePct,
+    };
+  }
+  return {
+    passed: false,
+    code:
+      varianceAcres > 0 ? 'FILED_EXCEEDS_PLANTED' : 'PLANTED_ACRES_MISMATCH',
+    filedAcres: input.filedAcres,
+    plantedAcres: input.plantedAcres,
+    varianceAcres,
+    variancePct,
+    tolerancePct,
+  };
+}

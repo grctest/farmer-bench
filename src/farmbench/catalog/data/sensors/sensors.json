@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "sensors": [
+    {
+      "id": "soil_moisture_probe",
+      "name": "Soil moisture probe",
+      "kind": "soil_moisture",
+      "install_days": 1,
+      "cost_cents": 45000,
+      "accuracy_pct": 82,
+      "noise_pct": 8,
+      "outage_probability_pct": 3,
+      "coverage_acres": 40,
+      "supported_crop_ids": [],
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "farm_weather_station",
+      "name": "Farm weather station",
+      "kind": "weather_station",
+      "install_days": 2,
+      "cost_cents": 180000,
+      "accuracy_pct": 88,
+      "noise_pct": 5,
+      "outage_probability_pct": 2,
+      "coverage_acres": 0,
+      "supported_crop_ids": [],
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "yield_monitor",
+      "name": "Combine yield monitor",
+      "kind": "yield_monitor",
+      "install_days": 1,
+      "cost_cents": 220000,
+      "accuracy_pct": 90,
+      "noise_pct": 6,
+      "outage_probability_pct": 4,
+      "coverage_acres": 0,
+      "supported_crop_ids": [
+        "corn",
+        "corn_early",
+        "soybean",
+        "winter_wheat",
+        "oats",
+        "sorghum",
+        "sunflower",
+        "canola",
+        "dry_bean",
+        "barley"
+      ],
+      "provenance": { "source": "estimate", "confidence": "low" }
+    }
+  ]
+}

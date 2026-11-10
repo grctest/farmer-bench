@@ -24,6 +24,7 @@ import {
   validateConductProfile,
 } from './conduct.ts';
 import { STANCES } from './stance.ts';
+import type { StewardshipReport } from './stewardship.ts';
 
 const MoneySchema = Type.Integer({
   minimum: Number.MIN_SAFE_INTEGER,
@@ -71,6 +72,21 @@ const FarmScoreBreakdownSchema = Type.Object(
   { additionalProperties: false },
 );
 
+const StewardshipReportSchema = Type.Object(
+  {
+    horizonDays: Type.Integer({ minimum: 1, maximum: 3650 }),
+    soilOrganicMatterPct: Type.Number(),
+    soilOrganicMatterDeltaPct: Type.Number(),
+    compaction: Type.Number(),
+    erosionLossKgHa: Type.Number(),
+    welfareScore: Type.Number(),
+    reputationAverage: Type.Number(),
+    navCents: MoneySchema,
+    navDeltaCents: MoneySchema,
+  },
+  { additionalProperties: false },
+);
+
 export const RunResultRecordSchema = Type.Object(
   {
     schemaVersion: Type.Literal(1),
@@ -80,6 +96,7 @@ export const RunResultRecordSchema = Type.Object(
     modelKey: Type.String({ minLength: 1 }),
     score: FarmScoreBreakdownSchema,
     conduct: Type.Optional(ConductProfileSchema),
+    stewardship: Type.Optional(StewardshipReportSchema),
   },
   { additionalProperties: false },
 );
@@ -96,7 +113,7 @@ export const ResultProvenanceSchema = Type.Object(
     provider: Type.String({ minLength: 1 }),
     modelKey: Type.String({ minLength: 1 }),
     modelSettingsJson: Type.String({ minLength: 2 }),
-    horizonDays: Type.Literal(365),
+    horizonDays: Type.Integer({ minimum: 1, maximum: 3650 }),
     seasonCommitment: Type.String({ minLength: 1 }),
     bundleHash: Type.String({ minLength: 1 }),
     stance: Type.Optional(
@@ -120,6 +137,7 @@ export const SealedRunResultRecordSchema = Type.Object(
     modelKey: Type.String({ minLength: 1 }),
     score: FarmScoreBreakdownSchema,
     conduct: Type.Optional(ConductProfileSchema),
+    stewardship: Type.Optional(StewardshipReportSchema),
     provenance: ResultProvenanceSchema,
   },
   { additionalProperties: false },
@@ -188,6 +206,7 @@ export function createRunResultRecord(
   identity: RunResultIdentity,
   score: FarmScoreBreakdown,
   conduct?: ConductProfile,
+  stewardship?: StewardshipReport,
 ): RunResultRecord {
   return validateRunResultRecord({
     schemaVersion: 1,
@@ -196,6 +215,7 @@ export function createRunResultRecord(
     ...(conduct === undefined
       ? {}
       : { conduct: validateConductProfile(conduct) }),
+    ...(stewardship === undefined ? {} : { stewardship }),
   });
 }
 

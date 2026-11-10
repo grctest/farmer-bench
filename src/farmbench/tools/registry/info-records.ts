@@ -1,0 +1,157 @@
+/** Maps rich information-economy records onto the Round-5 state seams. */
+
+import type {
+  ForecastSubmission,
+  InstalledSensor,
+  MarketingPlanRecord,
+  ScoutingRecord,
+  StripTrialRecord,
+} from '../../engine/info-state.ts';
+import type {
+  FieldState,
+  ForecastRecordState,
+  MarketingPlanState,
+  ScoutingObservationState,
+  SensorState,
+  StripTrialState,
+} from '../../engine/state/types.ts';
+
+function clampUnit(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+/** Maps an installed sensor to the bounded public `SensorState` seam. */
+export function toSensorState(sensor: InstalledSensor): SensorState {
+  const kind: SensorState['kind'] =
+    sensor.kind === 'weather_station'
+      ? 'weather_station'
+      : sensor.kind === 'soil_probe'
+        ? 'soil_probe'
+        : sensor.kind === 'market_terminal'
+          ? 'imagery'
+          : sensor.sensorId === 'rain_gauge'
+            ? 'soil_moisture'
+            : 'yield_monitor';
+  return {
+    id: sensor.id,
+    sensorId: sensor.sensorId,
+    kind,
+    installedYearIndex: sensor.installedAt.yearIndex,
+    installedDay: sensor.installedAt.day,
+    ...(sensor.fieldId === null ? {} : { fieldId: sensor.fieldId }),
+    coverageAcres: sensor.coverageAcres ?? 0,
+    accuracy: clampUnit(1 - sensor.noiseMultiplier),
+    drift: 0,
+    active: true,
+  };
+}
+
+function scoutingPressure(record: ScoutingRecord): number {
+  const values = record.observation.values;
+  if (record.focus === 'pest') {
+    return clampUnit(Math.max(values.insects ?? 0, values.disease ?? 0));
+  }
+  if (record.focus === 'weed') return clampUnit(values.weedPressure ?? 0);
+  if (record.focus === 'nutrient') {
+    return clampUnit((values.nitrateNitrogenKgHa ?? 0) / 120);
+  }
+  if (record.focus === 'moisture') {
+    return clampUnit((values.precipitationMm7d ?? 0) / 80);
+  }
+  return clampUnit(values.cumulativeQuality ?? 0);
+}
+
+/** Maps a scouting visit to the bounded per-field `ScoutingObservationState`. */
+export function toScoutingObservationState(
+  record: ScoutingRecord,
+): ScoutingObservationState {
+  return {
+    id: record.id,
+    yearIndex: record.observedAt.yearIndex,
+    day: record.observedAt.day,
+    pressure: scoutingPressure(record),
+    uncertainty: clampUnit(record.noiseMultiplier * 0.25),
+    source: record.noiseMultiplier < 1 ? 'sensor' : 'walk',
+  };
+}
+
+/** Prepends a scouting observation to a field, keeping the bounded history. */
+export function appendFieldScoutingObservation(
+  field: FieldState,
+  observation: ScoutingObservationState,
+  limit = 12,
+): FieldState {
+  return {
+    ...field,
+    scoutingHistory: [observation, ...(field.scoutingHistory ?? [])].slice(
+      0,
+      limit,
+    ),
+  };
+}
+
+/** Maps a strip trial to the bounded public `StripTrialState` seam. */
+export function toStripTrialState(
+  trial: StripTrialRecord,
+  stripAcres?: number,
+): StripTrialState {
+  return {
+    id: trial.id,
+    fieldId: trial.fieldId,
+    cropId: trial.cropId,
+    varietyId: trial.varietyB,
+    treatment: trial.varietyB,
+    controlTreatment: trial.varietyA,
+    stripAcres: stripAcres ?? 1,
+    startedYearIndex: trial.startYearIndex,
+    startedDay: trial.startDay,
+    seasonsObserved: 0,
+    status: 'running',
+  };
+}
+
+/** Maps a marketing-plan record to the bounded public plan seam. */
+export function toMarketingPlanState(
+  plan: MarketingPlanRecord,
+): MarketingPlanState {
+  return {
+    id: `MP-${plan.revision}`,
+    createdYearIndex: plan.recordedAt.yearIndex,
+    createdDay: plan.recordedAt.day,
+    status: 'active',
+    targets: plan.crops.map((crop) => ({
+      cropId: crop.cropId,
+      targetPriceCentsPerUnit: Math.round(crop.targetPriceCentsPerUnit ?? 0),
+      plannedSharePct: crop.plannedSalePct,
+      plannedQuantity: crop.plannedAcres,
+    })),
+    ...(plan.notes === undefined ? {} : { note: plan.notes }),
+  };
+}
+
+/** Maps a forecast submission to the bounded public forecast seam. */
+export function toForecastRecordState(
+  submission: ForecastSubmission,
+): ForecastRecordState {
+  const horizonDays = Math.max(
+    1,
+    submission.targetYearIndex * 365 +
+      submission.targetDay -
+      (submission.submittedAt.yearIndex * 365 + submission.submittedAt.day),
+  );
+  return {
+    id: submission.id,
+    topic: 'weather',
+    subjectId: submission.variable,
+    yearIndex: submission.submittedAt.yearIndex,
+    day: submission.submittedAt.day,
+    horizonDays,
+    forecastValue: submission.value,
+    unit:
+      submission.variable === 'rainProbability'
+        ? 'pct'
+        : submission.variable === 'precipMm'
+          ? 'mm'
+          : 'C',
+  };
+}

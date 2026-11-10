@@ -1,13 +1,13 @@
 [
   {
     "name": "haul_load",
-    "description": "Haul a grain lot to elevator storage. Requires a same-day delivery booking (schedule_delivery) covering the bushels; posts a handling fee and moves grain into elevator storage for settle_elevator.",
+    "description": "Haul a grain lot to buyer storage. Requires a same-day delivery booking (schedule_delivery) covering the bushels; charges truck-load freight, reports the deterministic elevator queue, and moves grain into buyer storage for settle_elevator.",
     "domain": "logistics",
     "action": "haul",
     "phase": "M/A/E",
     "inputSchema": {
       "title": "haul_loadInput",
-      "description": "Haul a grain lot to elevator storage. Requires a same-day delivery booking (schedule_delivery) covering the bushels; posts a handling fee and moves grain into elevator storage for settle_elevator.",
+      "description": "Haul a grain lot to buyer storage. Requires a same-day delivery booking (schedule_delivery) covering the bushels; charges truck-load freight, reports the deterministic elevator queue, and moves grain into buyer storage for settle_elevator.",
       "type": "object",
       "additionalProperties": true
     },

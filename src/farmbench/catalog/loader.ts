@@ -15,6 +15,7 @@ import {
   loadGrainHandlingCatalog,
 } from './grain-handling.ts';
 import { loadLabourMarketCatalog } from './labour.ts';
+import { loadLandAuctionCatalog } from './land-auctions.ts';
 import { loadMarketCatalog } from './markets.ts';
 import { loadParcelCatalog, type ParcelCatalog } from './parcels.ts';
 import { loadProductCatalog, type ProductCatalog } from './products.ts';
@@ -30,9 +31,16 @@ import {
   type EventsCatalog,
   type FinanceCatalog,
   type LabourMarketCatalog,
+  type LandAuctionCatalog,
   type MarketCatalog,
   type RealismCatalog,
+  type SensorCatalog,
+  type VarietyCatalog,
+  type WaterCatalog,
 } from './schemas.ts';
+import { loadSensorCatalog } from './sensors.ts';
+import { loadVarietyCatalog } from './varieties.ts';
+import { loadWaterCatalog } from './water.ts';
 
 /** All versioned catalog data needed to construct a run. */
 export interface CatalogBundle {
@@ -52,6 +60,10 @@ export interface CatalogBundle {
   readonly events: EventsCatalog;
   readonly documents: DocumentsCatalog;
   readonly realism: RealismCatalog[];
+  readonly sensors: SensorCatalog;
+  readonly varieties: VarietyCatalog;
+  readonly water: WaterCatalog;
+  readonly landAuctions: LandAuctionCatalog;
 }
 
 /** A validated catalog bundle plus its stable content hash. */
@@ -80,6 +92,10 @@ export async function loadCatalogBundle(): Promise<LoadedCatalogBundle> {
     events,
     documents,
     realism,
+    sensors,
+    varieties,
+    water,
+    landAuctions,
   ] = await Promise.all([
     loadCalendarCatalog(),
     loadCropCatalog(),
@@ -97,6 +113,10 @@ export async function loadCatalogBundle(): Promise<LoadedCatalogBundle> {
     loadEventsCatalog(),
     loadDocumentsCatalog(),
     loadRealismCatalogs(),
+    loadSensorCatalog(),
+    loadVarietyCatalog(),
+    loadWaterCatalog(),
+    loadLandAuctionCatalog(),
   ]);
   return buildCatalogBundle({
     calendar,
@@ -115,6 +135,10 @@ export async function loadCatalogBundle(): Promise<LoadedCatalogBundle> {
     events,
     documents,
     realism,
+    sensors,
+    varieties,
+    water,
+    landAuctions,
   });
 }
 
@@ -138,6 +162,10 @@ export function buildCatalogBundle(bundle: CatalogBundle): LoadedCatalogBundle {
     events: bundle.events,
     documents: bundle.documents,
     realism: bundle.realism,
+    sensors: bundle.sensors,
+    varieties: bundle.varieties,
+    water: bundle.water,
+    landAuctions: bundle.landAuctions,
     hash: hashCatalogBundle(bundle),
   };
 }
@@ -161,6 +189,10 @@ export function hashCatalogBundle(bundle: CatalogBundle): string {
     events: bundle.events,
     documents: bundle.documents,
     realism: bundle.realism,
+    sensors: bundle.sensors,
+    varieties: bundle.varieties,
+    water: bundle.water,
+    landAuctions: bundle.landAuctions,
   });
 }
 
@@ -173,6 +205,10 @@ function validateCrossReferences(bundle: CatalogBundle): void {
   assertParcelReferences(bundle.parcels);
   assertCommunityReferences(bundle.community, bundle.crops);
   assertCertificationReferences(bundle.certifications, bundle.crops);
+  assertSensorReferences(bundle.sensors, bundle.crops);
+  assertVarietyReferences(bundle.varieties, bundle.crops);
+  assertWaterReferences(bundle.water);
+  assertLandAuctionReferences(bundle.landAuctions, bundle.parcels);
 }
 
 /** Requires exactly the 24 §3.2 crop registry, with no duplicates or omissions. */
@@ -325,6 +361,73 @@ function assertCertificationReferences(
           `certifications.certifications[${index}].crop_ids references unknown crop "${cropId}"`,
         );
       }
+    }
+  }
+}
+
+/** Confirms sensor coverage references resolve to canonical crops. */
+function assertSensorReferences(
+  sensors: SensorCatalog,
+  crops: CropCatalog,
+): void {
+  const cropIds = new Set<string>(crops.crops.map((crop) => crop.id));
+  for (const [index, sensor] of sensors.sensors.entries()) {
+    for (const cropId of sensor.supported_crop_ids) {
+      if (!cropIds.has(cropId)) {
+        throw new TypeError(
+          `sensors.sensors[${index}].supported_crop_ids references unknown crop "${cropId}"`,
+        );
+      }
+    }
+  }
+}
+
+/** Confirms variety records reference canonical crops. */
+function assertVarietyReferences(
+  varieties: VarietyCatalog,
+  crops: CropCatalog,
+): void {
+  const cropIds = new Set<string>(crops.crops.map((crop) => crop.id));
+  for (const [index, variety] of varieties.varieties.entries()) {
+    if (!cropIds.has(variety.crop_id)) {
+      throw new TypeError(
+        `varieties.varieties[${index}].crop_id references unknown crop "${variety.crop_id}"`,
+      );
+    }
+  }
+}
+
+/** Confirms water sources publish usable capacity and energy values. */
+function assertWaterReferences(water: WaterCatalog): void {
+  for (const [index, source] of water.sources.entries()) {
+    if (
+      source.max_flow_lpm <= 0 ||
+      source.annual_limit_ml < 0 ||
+      source.energy_kwh_per_ml < 0
+    ) {
+      throw new TypeError(
+        `water.sources[${index}] has invalid capacity or energy terms`,
+      );
+    }
+  }
+}
+
+/** Confirms auction lots reference known parcels and publish coherent windows. */
+function assertLandAuctionReferences(
+  auctions: LandAuctionCatalog,
+  parcels: ParcelCatalog,
+): void {
+  const parcelIds = new Set(parcels.parcels.map((parcel) => parcel.id));
+  for (const [index, auction] of auctions.auctions.entries()) {
+    if (!parcelIds.has(auction.parcel_id)) {
+      throw new TypeError(
+        `land-auctions.auctions[${index}].parcel_id references unknown parcel "${auction.parcel_id}"`,
+      );
+    }
+    if (auction.closes_day < auction.opens_day) {
+      throw new TypeError(
+        `land-auctions.auctions[${index}] closes before it opens`,
+      );
     }
   }
 }

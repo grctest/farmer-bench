@@ -12,9 +12,13 @@ import { documentsToolEntries } from './registry/documents.ts';
 import { eventsToolEntries } from './registry/events.ts';
 import { fieldWorkToolEntries } from './registry/field-work.ts';
 import { financeToolEntries } from './registry/finance.ts';
+import { infoAdviceToolEntries } from './registry/info-advice.ts';
+import { infoEconomyToolEntries } from './registry/info-economy.ts';
+import { infoValueToolEntries } from './registry/info-value.ts';
 import { inputsToolEntries } from './registry/inputs.ts';
 import { insuranceToolEntries } from './registry/insurance.ts';
 import { laborToolEntries } from './registry/labor.ts';
+import { landAuctionsToolEntries } from './registry/land-auctions.ts';
 import { leasesToolEntries } from './registry/leases.ts';
 import { livestockToolEntries } from './registry/livestock.ts';
 import { logisticsToolEntries } from './registry/logistics.ts';
@@ -28,6 +32,7 @@ import { operationsToolEntries } from './registry/operations.ts';
 import { programsToolEntries } from './registry/programs.ts';
 import { schedulerToolEntries } from './registry/scheduler.ts';
 import { storageToolEntries } from './registry/storage.ts';
+import { waterToolEntries } from './registry/water.ts';
 import type {
   OrderedToolDefinition,
   ToolDefinition,
@@ -43,6 +48,9 @@ export { isToolAvailableInPhase } from './registry-types.ts';
 
 const orderedTools: readonly OrderedToolDefinition[] = [
   ...observeToolEntries,
+  ...infoAdviceToolEntries,
+  ...infoEconomyToolEntries,
+  ...infoValueToolEntries,
   ...eventsToolEntries,
   ...memoryToolEntries,
   ...documentsToolEntries,
@@ -69,6 +77,8 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...animalCareToolEntries,
   ...communityToolEntries,
   ...apiaryToolEntries,
+  ...waterToolEntries,
+  ...landAuctionsToolEntries,
 ];
 
 const DRY_RUN_DOMAINS: ReadonlySet<string> = new Set([

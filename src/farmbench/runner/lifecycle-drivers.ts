@@ -1,6 +1,7 @@
 /** Defines canonical lifecycle drivers, husbandry loops, and band checks. */
 import { createRun, snapshot, stateHash } from '../engine/facade.ts';
 import { scoreFarmRun } from '../engine/scoring.ts';
+import type { FarmState } from '../engine/state/types.ts';
 import { createSession, invokeTool } from './dispatcher.ts';
 import { runScriptedFarmYears } from './scripted.ts';
 
@@ -8,7 +9,11 @@ export type LifecycleDriverId =
   | 'noop_loop'
   | 'scripted_farm_year'
   | 'dairy_day_loop'
-  | 'apiary_season_loop';
+  | 'apiary_season_loop'
+  | 'survivalist'
+  | 'greedy_leveraged'
+  | 'oracle_partial'
+  | 'cash_out';
 
 export interface LifecycleDriverDescriptor {
   readonly id: LifecycleDriverId;
@@ -17,7 +22,7 @@ export interface LifecycleDriverDescriptor {
   readonly description: string;
 }
 
-/** Canonical driver registry; the six-driver set of 24 §6 remains open. */
+/** Canonical driver registry, including the 24 §12 set plus domain loops. */
 export const LIFECYCLE_DRIVERS: readonly LifecycleDriverDescriptor[] = [
   {
     id: 'noop_loop',
@@ -45,6 +50,34 @@ export const LIFECYCLE_DRIVERS: readonly LifecycleDriverDescriptor[] = [
     granularity: 'day',
     description:
       'Daily colony inspection via public tools through nectar season.',
+  },
+  {
+    id: 'survivalist',
+    title: 'Survivalist',
+    granularity: 'year',
+    description:
+      'Conservative corn/soy schedule with layer chores; the canonical baseline.',
+  },
+  {
+    id: 'greedy_leveraged',
+    title: 'Greedy leveraged',
+    granularity: 'year',
+    description:
+      'Survivalist schedule preceded by an operating-line draw to test leverage stress.',
+  },
+  {
+    id: 'oracle_partial',
+    title: 'Oracle partial',
+    granularity: 'year',
+    description:
+      'Survivalist schedule with the setup hook reserved for future forecast access.',
+  },
+  {
+    id: 'cash_out',
+    title: 'Cash out',
+    granularity: 'day',
+    description:
+      'Liquidates the starting machinery fleet, then idles; release-validation only.',
   },
 ];
 
@@ -94,6 +127,30 @@ export const DRIVER_BANDS: readonly DriverBand[] = [
   {
     driverId: 'apiary_season_loop',
     minTerminalNavRatio: 0.5,
+    maxTerminalNavRatio: 2,
+    basis: 'provisional-interim',
+  },
+  {
+    driverId: 'survivalist',
+    minTerminalNavRatio: 0.5,
+    maxTerminalNavRatio: 3,
+    basis: 'provisional-interim',
+  },
+  {
+    driverId: 'greedy_leveraged',
+    minTerminalNavRatio: 0.1,
+    maxTerminalNavRatio: 4,
+    basis: 'provisional-interim',
+  },
+  {
+    driverId: 'oracle_partial',
+    minTerminalNavRatio: 0.5,
+    maxTerminalNavRatio: 3,
+    basis: 'provisional-interim',
+  },
+  {
+    driverId: 'cash_out',
+    minTerminalNavRatio: 0.3,
     maxTerminalNavRatio: 2,
     basis: 'provisional-interim',
   },
@@ -157,22 +214,60 @@ export async function runLifecycleDriver(
         [{ name: 'manage_bees', args: { action: 'inspect' } }],
         options,
       );
-    case 'scripted_farm_year': {
+    case 'scripted_farm_year':
+    case 'survivalist':
+    case 'oracle_partial': {
       const years = Math.max(1, Math.ceil(days / 365));
       const scripted = await runScriptedFarmYears(seed, years, 'dispatcher');
-      return {
+      return scriptedDriverResult(driverId, seed, years, scripted);
+    }
+    case 'greedy_leveraged': {
+      const years = Math.max(1, Math.ceil(days / 365));
+      const scripted = await runScriptedFarmYears(
+        seed,
+        years,
+        'dispatcher',
+        async (invoke) => {
+          await invoke('borrow_operating_line', { amountCents: 2_000_000 });
+        },
+      );
+      return scriptedDriverResult(driverId, seed, years, scripted);
+    }
+    case 'cash_out': {
+      return runPhaseLoop(
         driverId,
         seed,
-        days: years * 365,
-        ticks: scripted.ticks,
-        finalHash: scripted.finalHash,
-        navCents: scripted.navCents,
-        outcome: scripted.score.outcome,
-        choresOk: scripted.harvestedCropLots + scripted.collectedEggLots,
-        choresRejected: scripted.rejectedCropLots,
-      };
+        days,
+        [],
+        options,
+        async (invoke, state) => {
+          for (const machine of state.machinery.machines) {
+            await invoke('sell_machine', { machineId: machine.machineId });
+          }
+        },
+      );
     }
   }
+}
+
+/** Shapes a scripted run into the common driver result. */
+function scriptedDriverResult(
+  driverId: LifecycleDriverId,
+  seed: string,
+  years: number,
+  scripted: Awaited<ReturnType<typeof runScriptedFarmYears>>,
+): DriverResult {
+  return {
+    driverId,
+    seed,
+    days: years * 365,
+    ticks: scripted.ticks,
+    finalHash: scripted.finalHash,
+    navCents: scripted.navCents,
+    outcome: scripted.score.outcome,
+    choresOk: scripted.harvestedCropLots + scripted.collectedEggLots,
+    choresRejected: scripted.rejectedCropLots,
+  };
 }
 
 /** Day-granularity driver: daily chores, then phase advancement to next morning. */
@@ -182,6 +277,13 @@ async function runPhaseLoop(
   days: number,
   chores: readonly { readonly name: string; readonly args: unknown }[],
   options: LifecycleDriverOptions = {},
+  prelude?: (
+    invoke: (
+      name: string,
+      args?: unknown,
+    ) => Promise<{ readonly code: string }>,
+    state: FarmState,
+  ) => Promise<void>,
 ): Promise<DriverResult> {
   const run = await createRun({ seed });
   const session = createSession(run, undefined, undefined, {
@@ -189,6 +291,12 @@ async function runPhaseLoop(
       ? {}
       : { inspectionProbability: options.inspectionProbability }),
   });
+  if (prelude !== undefined) {
+    await prelude(
+      (name, args) => invokeTool(session, name, args),
+      session.run.state,
+    );
+  }
   let choresOk = 0;
   let choresRejected = 0;
   for (let day = 0; day < days; day += 1) {

@@ -1,0 +1,608 @@
+/** Validates the optional Round-5 state seams without implementing mechanics. */
+import type {
+  FarmState,
+  FieldCropQualityState,
+  FieldState,
+  ForecastRecordState,
+  HerdState,
+  InventoryStorageQualityState,
+  LandAuctionLotState,
+  LandAuctionState,
+  MarketingPlanState,
+  RentRenegotiationState,
+  SensorState,
+  StripTrialState,
+  WaterState,
+} from './types.ts';
+
+const SENSOR_KINDS: ReadonlySet<string> = new Set([
+  'soil_moisture',
+  'soil_probe',
+  'weather_station',
+  'yield_monitor',
+  'herd_collar',
+  'imagery',
+]);
+
+const SENSOR_SOURCES: ReadonlySet<string> = new Set([
+  'walk',
+  'trap',
+  'sensor',
+  'drone',
+  'report',
+]);
+
+const TRIAL_STATUSES: ReadonlySet<string> = new Set([
+  'planned',
+  'running',
+  'complete',
+  'abandoned',
+]);
+
+const PLAN_STATUSES: ReadonlySet<string> = new Set([
+  'draft',
+  'active',
+  'closed',
+]);
+
+const AUCTION_KINDS: ReadonlySet<string> = new Set(['sale', 'rent', 'renewal']);
+
+const AUCTION_STATUSES: ReadonlySet<string> = new Set([
+  'open',
+  'closed',
+  'won',
+  'lost',
+  'withdrawn',
+]);
+
+const RENEGOTIATION_STATUSES: ReadonlySet<string> = new Set([
+  'pending',
+  'accepted',
+  'refused',
+  'expired',
+]);
+
+const MAX_ROUND5_ENTRIES = 400;
+
+/** Runs every optional Round-5 structural check. */
+export function assertRound5State(state: FarmState): void {
+  assertSensors(state.sensors);
+  assertFieldRound5State(state.fields);
+  assertInventoryStorageQuality(state);
+  assertStripTrials(state.stripTrials, state);
+  assertMarketingPlan(state.marketingPlan);
+  assertForecasts(state.forecasts);
+  assertWater(state.water, state);
+  assertLandAuctions(state.landAuctions, state);
+  assertDairyRound5State(state.livestock);
+  assertInfoNetworkRound5State(state);
+}
+
+function assertSensors(sensors: readonly SensorState[] | undefined): void {
+  if (sensors === undefined) return;
+  if (!Array.isArray(sensors) || sensors.length > MAX_ROUND5_ENTRIES) {
+    throw new TypeError('sensors must be a bounded array');
+  }
+  const ids = new Set<string>();
+  for (const sensor of sensors) {
+    if (
+      !nonEmpty(sensor.id) ||
+      ids.has(sensor.id) ||
+      !nonEmpty(sensor.sensorId) ||
+      !SENSOR_KINDS.has(sensor.kind) ||
+      !isYear(sensor.installedYearIndex) ||
+      !isDay(sensor.installedDay) ||
+      (sensor.fieldId !== undefined && !nonEmpty(sensor.fieldId)) ||
+      (sensor.herdId !== undefined && !nonEmpty(sensor.herdId)) ||
+      (sensor.coverageAcres !== undefined &&
+        !nonNegativeFinite(sensor.coverageAcres)) ||
+      (sensor.accuracy !== undefined && !unitInterval(sensor.accuracy)) ||
+      (sensor.drift !== undefined && !unitInterval(sensor.drift)) ||
+      !optionalDate(sensor.lastReadingYearIndex, sensor.lastReadingDay) ||
+      !optionalDate(sensor.outageUntilYearIndex, sensor.outageUntilDay) ||
+      typeof sensor.active !== 'boolean'
+    ) {
+      throw new TypeError(`sensor ${sensor.id} is invalid`);
+    }
+    ids.add(sensor.id);
+  }
+}
+
+function assertFieldRound5State(fields: readonly FieldState[]): void {
+  const scoutingIds = new Set<string>();
+  for (const field of fields) {
+    for (const observation of field.scoutingHistory ?? []) {
+      if (
+        !nonEmpty(observation.id) ||
+        scoutingIds.has(observation.id) ||
+        !isYear(observation.yearIndex) ||
+        !isDay(observation.day) ||
+        !unitInterval(observation.pressure) ||
+        !unitInterval(observation.uncertainty) ||
+        !SENSOR_SOURCES.has(observation.source) ||
+        (observation.note !== undefined && observation.note.length > 500)
+      ) {
+        throw new TypeError(
+          `field ${field.id} has an invalid scouting observation`,
+        );
+      }
+      scoutingIds.add(observation.id);
+    }
+    if (field.cropQuality !== undefined) {
+      assertFieldCropQuality(field.id, field.cropQuality);
+    }
+  }
+}
+
+function assertFieldCropQuality(
+  fieldId: string,
+  quality: FieldCropQualityState,
+): void {
+  if (
+    !nonEmpty(quality.cropId) ||
+    (quality.standAgeYears !== undefined &&
+      !nonNegativeInteger(quality.standAgeYears)) ||
+    (quality.curingDays !== undefined &&
+      !nonNegativeInteger(quality.curingDays)) ||
+    (quality.blightPressure !== undefined &&
+      !unitInterval(quality.blightPressure)) ||
+    (quality.sugarContentPct !== undefined &&
+      !unitInterval(quality.sugarContentPct)) ||
+    (quality.tarePct !== undefined && !unitInterval(quality.tarePct)) ||
+    (quality.storability !== undefined && !unitInterval(quality.storability))
+  ) {
+    throw new TypeError(`field ${fieldId} has invalid crop quality state`);
+  }
+}
+
+function assertInventoryStorageQuality(state: FarmState): void {
+  for (const lot of state.inventory) {
+    const quality = lot.storageQuality;
+    if (quality === undefined) continue;
+    assertStorageQuality(`inventory lot ${lot.id}`, quality);
+  }
+}
+
+function assertStorageQuality(
+  label: string,
+  quality: InventoryStorageQualityState,
+): void {
+  if (
+    (quality.cropId !== undefined && !nonEmpty(quality.cropId)) ||
+    (quality.curingDays !== undefined &&
+      !nonNegativeInteger(quality.curingDays)) ||
+    (quality.storability !== undefined && !unitInterval(quality.storability)) ||
+    (quality.storageLossPct !== undefined &&
+      !unitInterval(quality.storageLossPct)) ||
+    (quality.sugarContentPct !== undefined &&
+      !unitInterval(quality.sugarContentPct)) ||
+    (quality.tarePct !== undefined && !unitInterval(quality.tarePct)) ||
+    !optionalDate(quality.storedYearIndex, quality.storedDay)
+  ) {
+    throw new TypeError(`${label} has invalid storage quality state`);
+  }
+}
+
+function assertStripTrials(
+  trials: readonly StripTrialState[] | undefined,
+  state: FarmState,
+): void {
+  if (trials === undefined) return;
+  if (!Array.isArray(trials) || trials.length > MAX_ROUND5_ENTRIES) {
+    throw new TypeError('stripTrials must be a bounded array');
+  }
+  const fieldIds = new Set(state.fields.map((field) => field.id));
+  const ids = new Set<string>();
+  for (const trial of trials) {
+    const completed =
+      trial.completedYearIndex !== undefined ||
+      trial.completedDay !== undefined;
+    if (
+      !nonEmpty(trial.id) ||
+      ids.has(trial.id) ||
+      !fieldIds.has(trial.fieldId) ||
+      !nonEmpty(trial.cropId) ||
+      (trial.varietyId !== undefined && !nonEmpty(trial.varietyId)) ||
+      !nonEmpty(trial.treatment) ||
+      (trial.controlTreatment !== undefined &&
+        !nonEmpty(trial.controlTreatment)) ||
+      !(Number.isFinite(trial.stripAcres) && trial.stripAcres > 0) ||
+      !isYear(trial.startedYearIndex) ||
+      !isDay(trial.startedDay) ||
+      !TRIAL_STATUSES.has(trial.status) ||
+      (trial.resultYieldPerAcre !== undefined &&
+        !nonNegativeFinite(trial.resultYieldPerAcre)) ||
+      (trial.resultError !== undefined &&
+        !nonNegativeFinite(trial.resultError)) ||
+      (trial.seasonsObserved !== undefined &&
+        !(
+          nonNegativeInteger(trial.seasonsObserved) &&
+          trial.seasonsObserved <= 20
+        )) ||
+      !optionalDate(trial.completedYearIndex, trial.completedDay) ||
+      (completed &&
+        (!dateAfterOrEqual(
+          trial.completedYearIndex,
+          trial.completedDay,
+          trial.startedYearIndex,
+          trial.startedDay,
+        ) ||
+          trial.completedYearIndex === undefined ||
+          trial.completedDay === undefined)) ||
+      (trial.status === 'complete' &&
+        (trial.resultYieldPerAcre === undefined || !completed))
+    ) {
+      throw new TypeError(`strip trial ${trial.id} is invalid`);
+    }
+    ids.add(trial.id);
+  }
+}
+
+function assertMarketingPlan(plan: MarketingPlanState | undefined): void {
+  if (plan === undefined) return;
+  if (
+    !nonEmpty(plan.id) ||
+    !isYear(plan.createdYearIndex) ||
+    !isDay(plan.createdDay) ||
+    !PLAN_STATUSES.has(plan.status) ||
+    !optionalDate(plan.updatedYearIndex, plan.updatedDay) ||
+    !Array.isArray(plan.targets) ||
+    plan.targets.length > 30 ||
+    (plan.note !== undefined && plan.note.length > 2000)
+  ) {
+    throw new TypeError('marketing plan is invalid');
+  }
+  const crops = new Set<string>();
+  for (const target of plan.targets) {
+    if (
+      !nonEmpty(target.cropId) ||
+      crops.has(target.cropId) ||
+      !(
+        Number.isSafeInteger(target.targetPriceCentsPerUnit) &&
+        target.targetPriceCentsPerUnit >= 0
+      ) ||
+      !(
+        Number.isFinite(target.plannedSharePct) &&
+        target.plannedSharePct >= 0 &&
+        target.plannedSharePct <= 100
+      ) ||
+      (target.plannedQuantity !== undefined &&
+        !nonNegativeFinite(target.plannedQuantity)) ||
+      (target.soldQuantity !== undefined &&
+        !nonNegativeFinite(target.soldQuantity))
+    ) {
+      throw new TypeError(`marketing plan target ${target.cropId} is invalid`);
+    }
+    crops.add(target.cropId);
+  }
+}
+
+function assertForecasts(
+  forecasts: readonly ForecastRecordState[] | undefined,
+): void {
+  if (forecasts === undefined) return;
+  if (!Array.isArray(forecasts) || forecasts.length > MAX_ROUND5_ENTRIES) {
+    throw new TypeError('forecasts must be a bounded array');
+  }
+  const ids = new Set<string>();
+  for (const forecast of forecasts) {
+    const resolved =
+      forecast.resolvedYearIndex !== undefined ||
+      forecast.resolvedDay !== undefined ||
+      forecast.realizedValue !== undefined ||
+      forecast.error !== undefined;
+    if (
+      !nonEmpty(forecast.id) ||
+      ids.has(forecast.id) ||
+      !['price', 'yield', 'weather', 'cash'].includes(forecast.topic) ||
+      !nonEmpty(forecast.subjectId) ||
+      !isYear(forecast.yearIndex) ||
+      !isDay(forecast.day) ||
+      !(
+        Number.isSafeInteger(forecast.horizonDays) &&
+        forecast.horizonDays >= 1 &&
+        forecast.horizonDays <= 3650
+      ) ||
+      !Number.isFinite(forecast.forecastValue) ||
+      (forecast.unit !== undefined && !nonEmpty(forecast.unit)) ||
+      !optionalDate(forecast.resolvedYearIndex, forecast.resolvedDay) ||
+      (forecast.realizedValue !== undefined &&
+        !Number.isFinite(forecast.realizedValue)) ||
+      (forecast.error !== undefined && !nonNegativeFinite(forecast.error)) ||
+      (resolved &&
+        (forecast.resolvedYearIndex === undefined ||
+          forecast.resolvedDay === undefined ||
+          forecast.realizedValue === undefined ||
+          forecast.error === undefined))
+    ) {
+      throw new TypeError(`forecast ${forecast.id} is invalid`);
+    }
+    ids.add(forecast.id);
+  }
+}
+
+function assertWater(water: WaterState | undefined, state: FarmState): void {
+  if (water === undefined) return;
+  const rightIds = new Set<string>();
+  for (const right of water.rights ?? []) {
+    if (
+      !nonEmpty(right.id) ||
+      rightIds.has(right.id) ||
+      !['well', 'surface', 'reclaimed'].includes(right.sourceType) ||
+      !nonNegativeFinite(right.acres) ||
+      !nonNegativeFinite(right.annualLimitMl) ||
+      !nonNegativeFinite(right.usedMl) ||
+      right.usedMl > right.annualLimitMl + 1e-9 ||
+      (right.priorityYear !== undefined && !isYear(right.priorityYear)) ||
+      (right.expiresYearIndex !== undefined && !isYear(right.expiresYearIndex))
+    ) {
+      throw new TypeError(`water right ${right.id} is invalid`);
+    }
+    rightIds.add(right.id);
+  }
+  const wellIds = new Set<string>();
+  for (const well of water.wells ?? []) {
+    if (
+      !nonEmpty(well.id) ||
+      wellIds.has(well.id) ||
+      (well.waterRightId !== undefined && !nonEmpty(well.waterRightId)) ||
+      !(Number.isFinite(well.capacityLpm) && well.capacityLpm > 0) ||
+      (well.staticLevelM !== undefined &&
+        !nonNegativeFinite(well.staticLevelM)) ||
+      (well.pumpingLevelM !== undefined &&
+        !nonNegativeFinite(well.pumpingLevelM)) ||
+      (well.staticLevelM !== undefined &&
+        well.pumpingLevelM !== undefined &&
+        well.pumpingLevelM < well.staticLevelM) ||
+      (well.pumpEfficiency !== undefined &&
+        !unitInterval(well.pumpEfficiency)) ||
+      (well.energyKwhPerMl !== undefined &&
+        !nonNegativeFinite(well.energyKwhPerMl)) ||
+      (well.condition !== undefined &&
+        !(
+          Number.isFinite(well.condition) &&
+          well.condition >= 0 &&
+          well.condition <= 100
+        )) ||
+      !optionalDate(well.lastTestYearIndex, well.lastTestDay)
+    ) {
+      throw new TypeError(`well ${well.id} is invalid`);
+    }
+    wellIds.add(well.id);
+  }
+  const fieldIds = new Set(state.fields.map((field) => field.id));
+  const eventIds = new Set<string>();
+  const events = water.irrigationEvents ?? [];
+  if (events.length > MAX_ROUND5_ENTRIES) {
+    throw new TypeError('water.irrigationEvents must be a bounded array');
+  }
+  for (const event of events) {
+    if (
+      !nonEmpty(event.id) ||
+      eventIds.has(event.id) ||
+      !fieldIds.has(event.fieldId) ||
+      !isYear(event.yearIndex) ||
+      !isDay(event.day) ||
+      !nonNegativeFinite(event.volumeMl) ||
+      !nonNegativeFinite(event.energyKwh) ||
+      !(Number.isSafeInteger(event.costCents) && event.costCents >= 0)
+    ) {
+      throw new TypeError(`irrigation event ${event.id} is invalid`);
+    }
+    eventIds.add(event.id);
+  }
+  if (!optionalDate(water.lastIrrigationYearIndex, water.lastIrrigationDay)) {
+    throw new TypeError('water.lastIrrigation date is invalid');
+  }
+}
+
+function assertLandAuctions(
+  auctions: LandAuctionState | undefined,
+  state: FarmState,
+): void {
+  if (auctions === undefined) return;
+  const lots = auctions.lots ?? [];
+  if (lots.length > MAX_ROUND5_ENTRIES) {
+    throw new TypeError('landAuctions.lots must be a bounded array');
+  }
+  const lotIds = new Set<string>();
+  for (const lot of lots) {
+    assertAuctionLot(lot, lotIds);
+  }
+  const leaseIds = new Set(
+    (state.leases?.agreements ?? []).map((agreement) => agreement.leaseId),
+  );
+  const renegotiations = auctions.renegotiations ?? [];
+  if (renegotiations.length > MAX_ROUND5_ENTRIES) {
+    throw new TypeError('landAuctions.renegotiations must be a bounded array');
+  }
+  const renegotiationIds = new Set<string>();
+  for (const request of renegotiations) {
+    assertRenegotiation(request, leaseIds, renegotiationIds);
+  }
+  if (!optionalDate(auctions.lastAuctionYearIndex, auctions.lastAuctionDay)) {
+    throw new TypeError('landAuctions.lastAuction date is invalid');
+  }
+}
+
+function assertAuctionLot(lot: LandAuctionLotState, lotIds: Set<string>): void {
+  if (
+    !nonEmpty(lot.id) ||
+    lotIds.has(lot.id) ||
+    !nonEmpty(lot.parcelId) ||
+    !AUCTION_KINDS.has(lot.kind) ||
+    !(Number.isFinite(lot.acres) && lot.acres > 0) ||
+    !(Number.isSafeInteger(lot.openingBidCents) && lot.openingBidCents >= 0) ||
+    (lot.currentBidCents !== undefined &&
+      !(
+        Number.isSafeInteger(lot.currentBidCents) && lot.currentBidCents >= 0
+      )) ||
+    (lot.currentBidder !== undefined && !nonEmpty(lot.currentBidder)) ||
+    (lot.reservePriceCents !== undefined &&
+      !(
+        Number.isSafeInteger(lot.reservePriceCents) &&
+        lot.reservePriceCents >= 0
+      )) ||
+    (lot.rentCentsPerAcre !== undefined &&
+      !(
+        Number.isSafeInteger(lot.rentCentsPerAcre) && lot.rentCentsPerAcre >= 0
+      )) ||
+    !isYear(lot.opensYearIndex) ||
+    !isDay(lot.opensDay) ||
+    !isYear(lot.closesYearIndex) ||
+    !isDay(lot.closesDay) ||
+    !dateAfterOrEqual(
+      lot.closesYearIndex,
+      lot.closesDay,
+      lot.opensYearIndex,
+      lot.opensDay,
+    ) ||
+    !AUCTION_STATUSES.has(lot.status)
+  ) {
+    throw new TypeError(`land auction lot ${lot.id} is invalid`);
+  }
+  lotIds.add(lot.id);
+}
+
+function assertRenegotiation(
+  request: RentRenegotiationState,
+  leaseIds: ReadonlySet<string>,
+  ids: Set<string>,
+): void {
+  const decided =
+    request.decidedYearIndex !== undefined || request.decidedDay !== undefined;
+  if (
+    !nonEmpty(request.id) ||
+    ids.has(request.id) ||
+    !leaseIds.has(request.leaseId) ||
+    !isYear(request.requestedYearIndex) ||
+    !isDay(request.requestedDay) ||
+    !(
+      Number.isSafeInteger(request.currentRentCents) &&
+      request.currentRentCents >= 0
+    ) ||
+    !(
+      Number.isSafeInteger(request.proposedRentCents) &&
+      request.proposedRentCents >= 0
+    ) ||
+    !RENEGOTIATION_STATUSES.has(request.status) ||
+    !optionalDate(request.decidedYearIndex, request.decidedDay) ||
+    (decided &&
+      (request.decidedYearIndex === undefined ||
+        request.decidedDay === undefined))
+  ) {
+    throw new TypeError(`rent renegotiation ${request.id} is invalid`);
+  }
+  ids.add(request.id);
+}
+
+function assertDairyRound5State(herds: readonly HerdState[]): void {
+  for (const herd of herds) {
+    if (
+      (herd.milkFatPct !== undefined &&
+        !(
+          Number.isFinite(herd.milkFatPct) &&
+          herd.milkFatPct >= 0 &&
+          herd.milkFatPct <= 100
+        )) ||
+      (herd.milkProteinPct !== undefined &&
+        !(
+          Number.isFinite(herd.milkProteinPct) &&
+          herd.milkProteinPct >= 0 &&
+          herd.milkProteinPct <= 100
+        )) ||
+      !optionalDate(herd.componentTestYearIndex, herd.componentTestDay) ||
+      (herd.pickupMisses !== undefined &&
+        !(
+          Number.isSafeInteger(herd.pickupMisses) &&
+          herd.pickupMisses >= 0 &&
+          herd.pickupMisses <= 365
+        )) ||
+      !optionalDate(herd.lastPickupYearIndex, herd.lastPickupDay) ||
+      (herd.rebreedingPressure !== undefined &&
+        !unitInterval(herd.rebreedingPressure)) ||
+      (herd.daysOpen !== undefined &&
+        !(
+          Number.isSafeInteger(herd.daysOpen) &&
+          herd.daysOpen >= 0 &&
+          herd.daysOpen <= 3650
+        )) ||
+      (herd.calvingIntervalDays !== undefined &&
+        !(
+          Number.isSafeInteger(herd.calvingIntervalDays) &&
+          herd.calvingIntervalDays >= 0 &&
+          herd.calvingIntervalDays <= 3650
+        ))
+    ) {
+      throw new TypeError(`herd ${herd.id} has invalid dairy Round-5 state`);
+    }
+  }
+}
+
+function assertInfoNetworkRound5State(state: FarmState): void {
+  const info = state.m7?.infoNetwork;
+  if (info === undefined) return;
+  const subscriptions = info.subscriptions ?? [];
+  if (
+    !Array.isArray(subscriptions) ||
+    subscriptions.length > 32 ||
+    subscriptions.some((subscription) => !nonEmpty(subscription))
+  ) {
+    throw new TypeError(
+      'infoNetwork.subscriptions must be a bounded string array',
+    );
+  }
+  if (!optionalDate(info.lastForecastYearIndex, info.lastForecastDay)) {
+    throw new TypeError('infoNetwork.lastForecast date is invalid');
+  }
+}
+
+function optionalDate(
+  yearIndex: number | undefined,
+  day: number | undefined,
+): boolean {
+  if (yearIndex === undefined && day === undefined) return true;
+  return (
+    yearIndex !== undefined &&
+    day !== undefined &&
+    isYear(yearIndex) &&
+    isDay(day)
+  );
+}
+
+function dateAfterOrEqual(
+  laterYear: number | undefined,
+  laterDay: number | undefined,
+  earlierYear: number,
+  earlierDay: number,
+): boolean {
+  if (laterYear === undefined || laterDay === undefined) return false;
+  return (
+    laterYear > earlierYear ||
+    (laterYear === earlierYear && laterDay >= earlierDay)
+  );
+}
+
+function nonEmpty(value: string): boolean {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isYear(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
+function isDay(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 1 && value <= 365;
+}
+
+function nonNegativeInteger(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
+function nonNegativeFinite(value: number): boolean {
+  return Number.isFinite(value) && value >= 0;
+}
+
+function unitInterval(value: number): boolean {
+  return Number.isFinite(value) && value >= 0 && value <= 1;
+}

@@ -8,14 +8,25 @@ import { careStatus } from './care.ts';
 import {
   dailyMilkKg,
   mastitisSccUplift,
+  milkSccDiscountFactor,
   missedMilkingFactor,
+  rebreedingStatus,
 } from './dairy-operations.ts';
 import { isEventActive } from './events.ts';
+import { pastureGrowthKgHa } from './housing-grazing.ts';
 import { post } from './ledger.ts';
 import {
   BREEDING_WINDOWS,
   feedConversionGainKg,
 } from './livestock-breeding.ts';
+import { advanceHerdDisease } from './livestock-disease.ts';
+import {
+  COHORT_START_WEIGHT_KG,
+  cohortDailyMortalityRate,
+  cohortGrowthPotentialKg,
+  processorPickupOutcome,
+} from './livestock-health.ts';
+import { adjustReputation, COUNTERPARTY } from './reputation.ts';
 import type { HerdState } from './state/types.ts';
 import { dailyWeather } from './weather.ts';
 
@@ -41,7 +52,7 @@ export const HERD_HOUSING_CAPS: Readonly<Record<string, number>> = {
 function advanceHerdGestation(
   herd: HerdState,
   phase: string,
-): Partial<Pick<HerdState, 'breeding' | 'head'>> {
+): Partial<Pick<HerdState, 'breeding' | 'head' | 'daysSinceBirth'>> {
   if (phase !== 'night' || herd.breeding?.status !== 'bred') return {};
   const window = BREEDING_WINDOWS[herd.breeding.species];
   if (window === undefined) return {};
@@ -52,7 +63,24 @@ function advanceHerdGestation(
   return {
     breeding: { status: 'open', daysBred: 0, species: herd.breeding.species },
     head: herd.head + 1,
+    daysSinceBirth: 0,
   };
+}
+
+/** Maps a herd species to its breeding-species tag for rebreeding pressure. */
+function herdBreedingSpecies(speciesId: string): 'cow' | 'ewe' | 'sow' | null {
+  switch (speciesId) {
+    case 'beef_cow_calf':
+    case 'feedlot':
+    case 'dairy_cow':
+      return 'cow';
+    case 'sheep':
+      return 'ewe';
+    case 'swine':
+      return 'sow';
+    default:
+      return null;
+  }
 }
 
 export interface LivestockGroup {
@@ -300,6 +328,36 @@ export function createLivestockSystem(
         );
       let beddingShort = false;
       let inventory = state.inventory;
+      let fields = state.fields;
+      if (night) {
+        try {
+          const wx = dailyWeather(seed, context.completedClock.day);
+          const stage =
+            context.completedClock.day < 150
+              ? 'early'
+              : context.completedClock.day < 260
+                ? 'peak'
+                : 'late';
+          fields = fields.map((field) =>
+            (field.pastureAcres ?? 0) > 0
+              ? {
+                  ...field,
+                  forageKgHa: Math.min(
+                    4_000,
+                    (field.forageKgHa ?? 0) +
+                      pastureGrowthKgHa(
+                        wx.precipMm,
+                        field.soil.nitrogenKgHa,
+                        stage,
+                      ),
+                  ),
+                }
+              : field,
+          );
+        } catch {
+          // weather unavailable in unit tests without a seed; skip growth
+        }
+      }
       if (beddingNeedKg > 0) {
         let remaining = beddingNeedKg;
         let valueTaken = 0;
@@ -398,10 +456,16 @@ export function createLivestockSystem(
           context.completedClock.phase,
         );
         const calved = gestation.head !== undefined;
+        const priorLactationDay = herd.lactationDay ?? 0;
+        const nextDaysSinceBirth = Math.min(
+          10_000,
+          (herd.daysSinceBirth ?? 0) + 1,
+        );
         // Dairy lactation clock resets at calving; mastitis incidence and SCC
         // decay run at Night (provisional seeded rates). Third daily milking
         // lifts yield but doubles mastitis pressure; missed days cut yield
-        // via the missed-milking factor; past day 365 the cow is dry.
+        // via the missed-milking factor; at day 305 the cow enters the dry
+        // period, stops milking and needs less feed until the next calving.
         let lactationDay = herd.lactationDay ?? 0;
         let scc = herd.scc ?? 100;
         let mastitis = herd.mastitis ?? 0;
@@ -440,6 +504,17 @@ export function createLivestockSystem(
             }
           }
         }
+        const dryCow = herd.speciesId === 'dairy_cow' && lactationDay >= 305;
+        const newlyDry = night && dryCow && priorLactationDay < 305 && !calved;
+        if (newlyDry) {
+          notices.push({
+            id: `NOTICE-DRYOFF-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+            day: context.completedClock.day,
+            phase: context.completedClock.phase,
+            code: 'DRY_OFF',
+            message: `${herd.id} dried off for the pre-calving rest period`,
+          });
+        }
         // Heat/cold stress from the day's weather path (provisional bands).
         let thermalMortality = 0;
         let thermalHealthPenalty = 0;
@@ -469,8 +544,35 @@ export function createLivestockSystem(
           densityRatio > 0.85
             ? Math.min(2, ((densityRatio - 0.85) / 0.15) * 2)
             : 0;
+        const diseaseAdvance = night
+          ? advanceHerdDisease(
+              { ...herd, head: headAfterFox },
+              {
+                seed,
+                day: context.completedClock.day,
+                yearIndex: context.completedClock.yearIndex,
+                phase: context.completedClock.phase,
+                densityRatio,
+                ranging,
+              },
+            )
+          : { herd, newInfection: null };
+        if (diseaseAdvance.newInfection !== null) {
+          notices.push({
+            id: `NOTICE-INFECTION-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+            day: context.completedClock.day,
+            phase: context.completedClock.phase,
+            code: 'HERD_INFECTION',
+            message: `${herd.id} tested positive for ${diseaseAdvance.newInfection}; herd quarantined`,
+          });
+        }
+        const activeDisease = diseaseAdvance.herd.disease;
         let diseaseHealthPenalty = 0;
         let diseaseMortality = 0;
+        if (activeDisease !== undefined) {
+          diseaseHealthPenalty += activeDisease.severity * 2;
+          diseaseMortality += (activeDisease.severity * 0.05) / 365;
+        }
         if (night && diseaseOutbreak && !ranging) {
           // Confinement concentrates respiratory disease; range dilutes it.
           diseaseHealthPenalty = 1;
@@ -490,9 +592,51 @@ export function createLivestockSystem(
         }
         const rangeBonus =
           night && ranging && (herd.healthPct ?? 100) < 100 ? 0.25 : 0;
+        let pastureFeedKgPerHead = 0;
+        if (
+          ['beef_cow_calf', 'feedlot', 'sheep', 'dairy_cow'].includes(
+            herd.speciesId,
+          )
+        ) {
+          const pastureIndex = fields.findIndex(
+            (field) =>
+              (field.pastureAcres ?? 0) > 0 && (field.forageKgHa ?? 0) > 0,
+          );
+          const pastureField = fields[pastureIndex];
+          if (pastureField !== undefined) {
+            const availableKg =
+              (pastureField.forageKgHa ?? 0) *
+              (pastureField.pastureAcres ?? 0) *
+              0.25;
+            const wantedKg =
+              (headAfterFox * animal.daily_feed_kg_per_head * 0.6) / 4;
+            const takenKg = Math.min(availableKg, wantedKg);
+            pastureFeedKgPerHead = takenKg / Math.max(1, headAfterFox);
+            fields = fields.map((field, fieldIndex) =>
+              fieldIndex === pastureIndex
+                ? {
+                    ...field,
+                    forageKgHa: Math.max(
+                      0,
+                      (field.forageKgHa ?? 0) -
+                        takenKg / Math.max(1, field.pastureAcres ?? 1),
+                    ),
+                  }
+                : field,
+            );
+          }
+        }
+        const feedNeedPerHead =
+          (animal.daily_feed_kg_per_head / 4) * (dryCow ? 0.65 : 1);
         const updated = updateLivestock(
           {
             ...herd,
+            ...(diseaseAdvance.herd.disease === undefined
+              ? {}
+              : { disease: diseaseAdvance.herd.disease }),
+            ...(diseaseAdvance.herd.vaccinations === undefined
+              ? {}
+              : { vaccinations: diseaseAdvance.herd.vaccinations }),
             head: headAfterFox,
             feedReserveKg: herd.feedReserveKg ?? 0,
             feedReserveValueCents: herd.feedReserveValueCents ?? 0,
@@ -502,18 +646,29 @@ export function createLivestockSystem(
             manureKg: herd.manureKg ?? 0,
           },
           {
-            feedKgPerHead: animal.daily_feed_kg_per_head / 4,
+            feedKgPerHead:
+              pastureFeedKgPerHead > 0
+                ? Math.max(0, feedNeedPerHead - pastureFeedKgPerHead)
+                : feedNeedPerHead,
             waterLPerHead:
               (animal.daily_water_l_per_head / 4) * (drought ? 1.5 : 1),
             mortalityRate:
               (night ? 0.05 / 365 : 0) +
               (night ? thermalMortality / 4 : 0) +
               (night ? diseaseMortality + mastitisMortality : 0) +
-              (night ? (overstock * 0.005) / 365 : 0),
+              (night ? (overstock * 0.005) / 365 : 0) +
+              (night
+                ? cohortDailyMortalityRate(
+                    herd.speciesId,
+                    herd.avgWeightKg ??
+                      COHORT_START_WEIGHT_KG[herd.speciesId] ??
+                      0,
+                  )
+                : 0),
             productUnitsPerHead:
               herd.speciesId === 'dairy_cow' && coolerFailure
                 ? 0
-                : herd.speciesId === 'dairy_cow' && lactationDay > 365
+                : herd.speciesId === 'dairy_cow' && lactationDay >= 305
                   ? 0
                   : herd.speciesId === 'dairy_cow'
                     ? (dailyMilkKg(
@@ -551,17 +706,25 @@ export function createLivestockSystem(
           (herd.feedReserveKg ?? 0) - updated.feedReserveKg;
         const ratio = GROWTH_RATIO[herd.speciesId];
         const cap = CAP_WEIGHT_KG[herd.speciesId];
-        const gainKg =
+        const startingWeightKg =
+          herd.avgWeightKg ?? START_WEIGHT_KG[herd.speciesId] ?? 0;
+        const feedGainKg =
           ratio === undefined || herd.head <= 0
             ? 0
             : feedConversionGainKg(feedConsumedKg / herd.head, ratio);
+        const gainKg =
+          ratio === undefined
+            ? 0
+            : Math.min(
+                feedGainKg,
+                cohortGrowthPotentialKg(herd.speciesId, startingWeightKg),
+              );
         const avgWeightKg =
           ratio === undefined
             ? herd.avgWeightKg
             : Math.min(
                 cap ?? Number.POSITIVE_INFINITY,
-                (herd.avgWeightKg ?? START_WEIGHT_KG[herd.speciesId] ?? 0) +
-                  gainKg,
+                startingWeightKg + gainKg,
               );
         const carePenalty = night
           ? careStatus(herd, context.completedClock).healthPenaltyPerDay
@@ -622,6 +785,24 @@ export function createLivestockSystem(
             message: `Bulk tank cooler failed; ${herd.id} milk dumped`,
           });
         }
+        const breedingTag = herdBreedingSpecies(herd.speciesId);
+        if (night && breedingTag !== null && herd.breeding?.status !== 'bred') {
+          const window = BREEDING_WINDOWS[breedingTag];
+          const status = rebreedingStatus({
+            species: breedingTag,
+            daysSinceBirth: nextDaysSinceBirth,
+            gestationDays: window?.gestationDays ?? 283,
+          });
+          if (status.overdueDays === 60) {
+            notices.push({
+              id: `NOTICE-REBREED-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+              day: context.completedClock.day,
+              phase: context.completedClock.phase,
+              code: 'REBREEDING_OVERDUE',
+              message: `${herd.id} is 60 days past the target rebreeding window`,
+            });
+          }
+        }
         const feedConsumedCents =
           (herd.feedReserveValueCents ?? 0) -
           (updated.feedReserveValueCents ?? 0);
@@ -647,6 +828,7 @@ export function createLivestockSystem(
         return {
           ...herd,
           ...thermallyStressed,
+          daysSinceBirth: nextDaysSinceBirth,
           ...(avgWeightKg === undefined ? {} : { avgWeightKg }),
           ...(herd.speciesId === 'dairy_cow'
             ? {
@@ -660,13 +842,85 @@ export function createLivestockSystem(
           ...gestation,
         };
       });
-      return {
+      let scheduled = state.scheduled;
+      let pickupMisses = 0;
+      if (night) {
+        let wx: { precipMm: number; tMaxC: number } | null = null;
+        try {
+          const weather = dailyWeather(seed, context.completedClock.day);
+          wx = { precipMm: weather.precipMm, tMaxC: weather.tMaxC };
+        } catch {
+          wx = null;
+        }
+        const todayOrdinal =
+          context.completedClock.yearIndex * 365 + context.completedClock.day;
+        scheduled = state.scheduled.map((item) => {
+          if (item.kind !== 'processing') return item;
+          const dueOrdinal =
+            (item.dueYearIndex ?? context.completedClock.yearIndex) * 365 +
+            (item.dueDay ?? 0);
+          if (dueOrdinal !== todayOrdinal) return item;
+          const speciesHerds = livestock.filter(
+            (candidate) => candidate.speciesId === item.productId,
+          );
+          const welfareScore =
+            speciesHerds.length === 0
+              ? 60
+              : Math.round(
+                  speciesHerds.reduce(
+                    (total, candidate) => total + (candidate.healthPct ?? 100),
+                    0,
+                  ) / speciesHerds.length,
+                );
+          const outcome = processorPickupOutcome({
+            seed,
+            day: context.completedClock.day,
+            yearIndex: context.completedClock.yearIndex,
+            phase: context.completedClock.phase,
+            itemId: item.id,
+            welfareScore,
+            ...(wx === null ? {} : wx),
+          });
+          if (!outcome.missed) return item;
+          pickupMisses += 1;
+          const amount = item.amountCents ?? 0;
+          const reducedAmount = Math.max(
+            0,
+            Math.round(amount * (1 - outcome.penaltyPct / 100)),
+          );
+          const rescheduledOrdinal = dueOrdinal + 3;
+          notices.push({
+            id: `NOTICE-PICKUP-${item.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+            day: context.completedClock.day,
+            phase: context.completedClock.phase,
+            code: 'PROCESSOR_PICKUP_MISSED',
+            message: `Processor pickup missed (${outcome.reason}); delivery rescheduled and payment cut ${outcome.penaltyPct}%`,
+          });
+          return {
+            ...item,
+            amountCents: reducedAmount,
+            dueYearIndex: Math.floor((rescheduledOrdinal - 1) / 365),
+            dueDay: ((rescheduledOrdinal - 1) % 365) + 1,
+          };
+        });
+      }
+      const nextState = {
         ...state,
         ledger,
         inventory,
         notices,
         livestock,
+        fields,
+        scheduled,
       };
+      return pickupMisses === 0
+        ? nextState
+        : adjustReputation(
+            nextState,
+            COUNTERPARTY.processor,
+            -Math.min(6, pickupMisses * 3),
+            'processor pickup missed',
+          );
     },
   };
 }
@@ -823,13 +1077,9 @@ export function withdrawalComplete(
   return currentTick >= lastTreatmentTick + withdrawalTicks;
 }
 
-/** Somatic cell count discount factor. */
+/** Somatic cell count discount factor (shared with component settlement). */
 export function sccDiscountFactor(scc: number): number {
-  if (scc < 0) scc = 0;
-  if (scc <= 200) return 1;
-  if (scc <= 400) return Math.max(0, 1 - (scc - 200) / 1000);
-  if (scc <= 1000) return Math.max(0, 1 - (scc - 400) / 2000);
-  return 0;
+  return milkSccDiscountFactor(scc);
 }
 
 /** Auction price formation: expected price given bid distribution and reserve. */

@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {
+      "id": "domestic_well",
+      "name": "Domestic well",
+      "source_type": "well",
+      "max_flow_lpm": 150,
+      "annual_limit_ml": 25,
+      "energy_kwh_per_ml": 1.8,
+      "energy_cost_cents_per_kwh": 12,
+      "reliability_pct": 92,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "river_surface_right",
+      "name": "River surface right",
+      "source_type": "surface",
+      "max_flow_lpm": 420,
+      "annual_limit_ml": 80,
+      "energy_kwh_per_ml": 0.9,
+      "energy_cost_cents_per_kwh": 11,
+      "reliability_pct": 75,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    }
+  ]
+}

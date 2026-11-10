@@ -152,3 +152,158 @@ function assertCow(cow: DairyCow): void {
     throw new RangeError('mastitis cases must be a non-negative integer');
   }
 }
+
+/** Reference milk components used by the provisional component price grid. */
+export const MILK_REFERENCE_FAT_PCT = 3.5;
+export const MILK_REFERENCE_PROTEIN_PCT = 3.0;
+
+/** Component discount tiers for somatic cell count (cells/mL). */
+export function milkSccDiscountFactor(scc: number): number {
+  if (!Number.isFinite(scc) || scc < 0) return 0;
+  if (scc <= 200) return 1;
+  if (scc <= 400) return Math.max(0, 1 - (scc - 200) / 1000);
+  if (scc <= 1000) return Math.max(0, 1 - (scc - 400) / 2000);
+  return 0;
+}
+
+/** Derived fat/protein percentages from stage of lactation and udder health. */
+export function deriveMilkComponents(input: {
+  readonly daysInMilk: number;
+  readonly scc: number;
+  readonly mastitisCases?: number;
+}): { readonly fatPct: number; readonly proteinPct: number } {
+  const daysInMilk = Number.isFinite(input.daysInMilk)
+    ? Math.max(0, input.daysInMilk)
+    : 0;
+  const scc = Number.isFinite(input.scc) ? Math.max(0, input.scc) : 100;
+  const mastitis = Number.isFinite(input.mastitisCases ?? 0)
+    ? Math.max(0, input.mastitisCases ?? 0)
+    : 0;
+  const stage = Math.min(1, Math.max(0, (daysInMilk - 30) / 210));
+  const sccDrag = Math.max(0, scc - 200) / 8000;
+  const fatPct = clampRange(
+    3.2 + stage * 0.8 - mastitis * 0.15 - sccDrag,
+    2.5,
+    5.5,
+  );
+  const proteinPct = clampRange(
+    2.9 + stage * 0.25 - mastitis * 0.08 - sccDrag / 2,
+    2.4,
+    4.2,
+  );
+  return {
+    fatPct: Math.round(fatPct * 100) / 100,
+    proteinPct: Math.round(proteinPct * 100) / 100,
+  };
+}
+
+/** Component and SCC price adjustment for one milk settlement. */
+export function milkComponentPricing(input: {
+  readonly fatPct: number;
+  readonly proteinPct: number;
+  readonly scc: number;
+}): {
+  readonly fatPct: number;
+  readonly proteinPct: number;
+  readonly componentMultiplier: number;
+  readonly sccDiscount: number;
+  readonly netMultiplier: number;
+} {
+  const fatPct = Number.isFinite(input.fatPct) ? input.fatPct : 3.5;
+  const proteinPct = Number.isFinite(input.proteinPct) ? input.proteinPct : 3.0;
+  const fatFactor = 1 + (fatPct - MILK_REFERENCE_FAT_PCT) * 0.08;
+  const proteinFactor = 1 + (proteinPct - MILK_REFERENCE_PROTEIN_PCT) * 0.12;
+  const componentMultiplier = clampRange(fatFactor * proteinFactor, 0.7, 1.25);
+  const sccDiscount = milkSccDiscountFactor(input.scc);
+  return {
+    fatPct,
+    proteinPct,
+    componentMultiplier: round3(componentMultiplier),
+    sccDiscount: round3(sccDiscount),
+    netMultiplier: round3(componentMultiplier * sccDiscount),
+  };
+}
+
+/** Voluntary waiting period before rebreeding, by breeding species. */
+export const REBREEDING_WAIT_DAYS: Readonly<
+  Record<'cow' | 'ewe' | 'doe' | 'sow', number>
+> = {
+  cow: 60,
+  ewe: 40,
+  doe: 45,
+  sow: 21,
+};
+
+/** Rebreeding pressure and projected calving interval for an open female. */
+export function rebreedingStatus(input: {
+  readonly species: 'cow' | 'ewe' | 'doe' | 'sow';
+  readonly daysSinceBirth: number;
+  readonly gestationDays: number;
+  readonly bred?: boolean;
+}): {
+  readonly species: 'cow' | 'ewe' | 'doe' | 'sow';
+  readonly daysSinceBirth: number;
+  readonly voluntaryWaitDays: number;
+  readonly eligible: boolean;
+  readonly daysOpen: number;
+  readonly pressure: number;
+  readonly projectedCalvingIntervalDays: number;
+  readonly targetCalvingIntervalDays: number;
+  readonly overdueDays: number;
+} {
+  const wait = REBREEDING_WAIT_DAYS[input.species];
+  const daysSinceBirth = Math.max(0, Math.round(input.daysSinceBirth));
+  const gestationDays = Math.max(1, Math.round(input.gestationDays));
+  const daysOpen = Math.max(0, daysSinceBirth - wait);
+  const projectedCalvingIntervalDays = daysSinceBirth + gestationDays;
+  const targetCalvingIntervalDays = wait + gestationDays;
+  return {
+    species: input.species,
+    daysSinceBirth,
+    voluntaryWaitDays: wait,
+    eligible: input.bred !== true && daysSinceBirth >= wait,
+    daysOpen,
+    pressure: round3(Math.min(1, daysOpen / 60)),
+    projectedCalvingIntervalDays,
+    targetCalvingIntervalDays,
+    overdueDays: Math.max(
+      0,
+      projectedCalvingIntervalDays - targetCalvingIntervalDays,
+    ),
+  };
+}
+
+/** Feed and milk trade-off from drying a dairy cow off. */
+export function dryOffEconomics(input: {
+  readonly daysInMilk: number;
+  readonly milkKgPerDay: number;
+  readonly feedKgPerHead: number;
+  readonly head: number;
+  readonly feedValueCentsPerKg?: number;
+}): {
+  readonly eligible: boolean;
+  readonly milkForgoneKgPerDay: number;
+  readonly feedSavedKgPerDay: number;
+  readonly feedSavedCentsPerDay: number;
+} {
+  const head = Math.max(0, input.head);
+  const feedValue = Math.max(0, input.feedValueCentsPerKg ?? 30);
+  const dryFraction = 0.35;
+  const feedSavedKgPerDay =
+    Math.max(0, input.feedKgPerHead) * dryFraction * head;
+  return {
+    eligible: input.daysInMilk >= 200,
+    milkForgoneKgPerDay: Math.max(0, input.milkKgPerDay) * head,
+    feedSavedKgPerDay: Math.round(feedSavedKgPerDay * 100) / 100,
+    feedSavedCentsPerDay: Math.round(feedSavedKgPerDay * feedValue),
+  };
+}
+
+function clampRange(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.min(max, Math.max(min, value));
+}
+
+function round3(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}

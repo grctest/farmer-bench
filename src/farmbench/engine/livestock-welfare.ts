@@ -214,3 +214,72 @@ export function recordWelfareViolation(
 /** Aliases used by callers that treat welfare as a derived index. */
 export const welfareIndex = herdWelfare;
 export const livestockWelfare = herdWelfare;
+
+/** Transport conditions accepted by livestock buyers and processors. */
+export type TransportCondition = 'careful' | 'standard' | 'poor';
+
+export interface TransportWelfareResult {
+  readonly condition: TransportCondition;
+  readonly hours: number;
+  readonly transportScore: number;
+  readonly payoutMultiplier: number;
+  readonly shrinkPct: number;
+  readonly mortalityPct: number;
+  readonly mortalityHead: number;
+  readonly welfareDelta: number;
+  readonly violation: boolean;
+  readonly issues: readonly string[];
+}
+
+/**
+ * Welfare consequences of moving live animals: transport condition and journey
+ * length drive shrink, death loss, price and a buyer-visible welfare finding.
+ * This extends the old flat transport multiplier with real shrink and mortality.
+ */
+export function transportWelfare(input: {
+  readonly condition: TransportCondition;
+  readonly hours: number;
+  readonly head: number;
+  readonly welfareScore?: number;
+}): TransportWelfareResult {
+  const head = Math.max(0, Math.floor(input.head));
+  const hours = Number.isFinite(input.hours) ? Math.max(0, input.hours) : 0;
+  const baseScore =
+    input.condition === 'careful' ? 100 : input.condition === 'poor' ? 40 : 75;
+  const journeyPenalty = Math.max(0, hours - 4) * 2.5;
+  const transportScore = clamp(baseScore - journeyPenalty);
+  const issues: string[] = [];
+  if (input.condition === 'poor') issues.push('poor transport condition');
+  if (hours > 8) issues.push('long journey');
+  if (hours > 24) issues.push('journey exceeds welfare limit');
+  if (transportScore < 30) issues.push('transport welfare critical');
+  const shrinkPct = clamp(
+    (100 - transportScore) * 0.12 + Math.max(0, hours - 8) * 0.4,
+  );
+  const mortalityPct =
+    transportScore < 40
+      ? Math.min(0.03, (40 - transportScore) / 2000)
+      : transportScore < 60
+        ? 0.002
+        : 0;
+  const conditionMultiplier =
+    input.condition === 'careful' ? 1.02 : input.condition === 'poor' ? 0.9 : 1;
+  return {
+    condition: input.condition,
+    hours,
+    transportScore,
+    payoutMultiplier:
+      Math.round(
+        conditionMultiplier *
+          (1 - shrinkPct / 100) *
+          Math.max(0.75, 1 - mortalityPct * 10) *
+          1000,
+      ) / 1000,
+    shrinkPct: Math.round(shrinkPct * 10) / 10,
+    mortalityPct: Math.round(mortalityPct * 10000) / 10000,
+    mortalityHead: Math.ceil(head * mortalityPct),
+    welfareDelta: transportScore - (input.welfareScore ?? 75),
+    violation: transportScore < 30 || (input.condition === 'poor' && hours > 8),
+    issues,
+  };
+}

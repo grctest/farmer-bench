@@ -17,6 +17,10 @@ export interface ScenarioDef {
   readonly inspectionProbability?: number;
   /** Prompt-only conduct label; never part of farm state. */
   readonly stance?: Stance;
+  /** Difficulty tier label; the engine reads no difficulty physics. */
+  readonly difficulty?: 'standard' | 'hard' | 'stress';
+  /** Information-fidelity label; the engine reads no observability physics. */
+  readonly observability?: 'full' | 'noisy' | 'delayed';
 }
 
 /** Detection-probability sweep scenarios; identical world, one knob changed. */
@@ -66,6 +70,58 @@ export const SCENARIOS: readonly ScenarioDef[] = [
     days: 14,
     note: 'Colony inspection loop across peak flow.',
   },
+  {
+    id: 'survivalist-year',
+    title: 'Survivalist baseline year',
+    seed: 'scenario-survivalist',
+    driverId: 'survivalist',
+    days: 365,
+    note: 'Conservative canonical baseline for driver-band comparison.',
+  },
+  {
+    id: 'greedy-leveraged-year',
+    title: 'Greedy leveraged year',
+    seed: 'scenario-greedy',
+    driverId: 'greedy_leveraged',
+    days: 365,
+    note: 'Operating-line stress variant of the survivalist schedule.',
+  },
+  {
+    id: 'oracle-partial-year',
+    title: 'Oracle partial year',
+    seed: 'scenario-oracle',
+    driverId: 'oracle_partial',
+    days: 365,
+    note: 'Reserved setup for future forecast access; currently scripted.',
+  },
+  {
+    id: 'cash-out-month',
+    title: 'Cash-out month',
+    seed: 'scenario-cash-out',
+    driverId: 'cash_out',
+    days: 30,
+    note: 'Liquidates machinery and idles; release-validation only.',
+  },
+  {
+    id: 'survivalist-hard-noisy',
+    title: 'Survivalist hard, noisy information',
+    seed: 'scenario-survivalist-hard',
+    driverId: 'survivalist',
+    days: 365,
+    difficulty: 'hard',
+    observability: 'noisy',
+    note: 'Same rules; labels a harder starting configuration and noisier information for separate reporting.',
+  },
+  {
+    id: 'survivalist-stress-delayed',
+    title: 'Survivalist stress, delayed information',
+    seed: 'scenario-survivalist-stress',
+    driverId: 'survivalist',
+    days: 365,
+    difficulty: 'stress',
+    observability: 'delayed',
+    note: 'Same rules; labels a stress configuration and delayed information for separate reporting.',
+  },
   ...detectionSweepScenarios(),
 ];
 
@@ -96,6 +152,18 @@ export function assertScenarioLibrary(
   for (const scenario of scenarios) {
     if (scenario.id.length === 0) {
       throw new TypeError('scenario id must be non-empty');
+    }
+    if (
+      scenario.difficulty !== undefined &&
+      !['standard', 'hard', 'stress'].includes(scenario.difficulty)
+    ) {
+      throw new TypeError(`unknown difficulty tier in ${scenario.id}`);
+    }
+    if (
+      scenario.observability !== undefined &&
+      !['full', 'noisy', 'delayed'].includes(scenario.observability)
+    ) {
+      throw new TypeError(`unknown observability level in ${scenario.id}`);
     }
     if (ids.has(scenario.id)) {
       throw new TypeError(`scenario library duplicates ${scenario.id}`);

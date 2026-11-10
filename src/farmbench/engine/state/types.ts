@@ -1,6 +1,7 @@
 /** Declares the aggregate farm-state data model shared across engine systems. */
 import type { ApiaryPollinationContract, ApiaryState } from '../bees.ts';
 import type { SimClock } from '../clock.ts';
+import type { InfoEconomyExtension } from '../info-state.ts';
 import type { InsurancePolicy } from '../insurance-engine.ts';
 import type { LabourState } from '../labor.ts';
 import type { LeaseAgreement } from '../lease-engine.ts';
@@ -13,6 +14,7 @@ import type { CropStand } from '../phenology.ts';
 import type { WorkOrderState } from '../scheduler/work-orders.ts';
 import type { SoilTestRecord } from '../soil-test.ts';
 import type { FieldDrainage } from '../tile-drainage.ts';
+import type { OwnerWellbeingState } from '../wellbeing-system.ts';
 
 export type Tenure = 'leased' | 'owned';
 
@@ -63,6 +65,27 @@ export interface InventoryLotState {
   testWeight?: number | null;
   grade?: string | null;
   harvestReport?: import('../harvest.ts').CropHarvestReport;
+  /** Crop-specific quality and storage state retained with the lot. */
+  storageQuality?: InventoryStorageQualityState;
+}
+
+/** Crop-specific handling and storage state for an inventory lot. */
+export interface InventoryStorageQualityState {
+  /** Crop the quality record belongs to; must match the lot's product. */
+  readonly cropId?: string;
+  /** Curing/holding days completed before storage. */
+  readonly curingDays?: number;
+  /** Storability index 0..1 (potato/root crops); higher holds longer. */
+  readonly storability?: number;
+  /** Cumulative storage loss share 0..1. */
+  readonly storageLossPct?: number;
+  /** Sugar content share 0..1 (sugar beet). */
+  readonly sugarContentPct?: number;
+  /** Tare/soil share 0..1 (sugar beet). */
+  readonly tarePct?: number;
+  /** First day the lot entered storage. */
+  readonly storedYearIndex?: number;
+  readonly storedDay?: number;
 }
 
 export interface FieldState {
@@ -103,6 +126,53 @@ export interface FieldState {
   readonly phosphorusStratification?: number;
   /** Provisional annual erosion loss (kg/ha) from slope x rain x cover. */
   readonly erosionLossKgHa?: number;
+  /** Acres of this field managed as pasture rather than cropland. */
+  readonly pastureAcres?: number;
+  /** Standing forage dry matter on pasture (kg/ha). */
+  readonly forageKgHa?: number;
+  /** Bounded prior-season crop history used by rotation and carryover rules. */
+  readonly fieldHistory?: readonly FieldHistoryEntry[];
+  /** Bounded scouting observations retained per field. */
+  readonly scoutingHistory?: readonly ScoutingObservationState[];
+  /** Crop-specific quality, curing and stand-age state for the field. */
+  readonly cropQuality?: FieldCropQualityState;
+}
+
+/** One dated scouting observation for a field. */
+export interface ScoutingObservationState {
+  readonly id: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  /** Observed pest/weed/disease pressure 0..1. */
+  readonly pressure: number;
+  /** Observation noise band 0..1; lower is more confident. */
+  readonly uncertainty: number;
+  readonly source: 'walk' | 'trap' | 'sensor' | 'drone' | 'report';
+  readonly note?: string;
+}
+
+/** Crop-specific quality state carried by a field/lot. */
+export interface FieldCropQualityState {
+  readonly cropId: string;
+  /** Alfalfa and other perennial stand age in completed years. */
+  readonly standAgeYears?: number;
+  /** Potato curing days accumulated since lifting. */
+  readonly curingDays?: number;
+  /** Potato blight pressure 0..1. */
+  readonly blightPressure?: number;
+  /** Sugar-beet sugar content share 0..1. */
+  readonly sugarContentPct?: number;
+  /** Sugar-beet tare/soil share 0..1. */
+  readonly tarePct?: number;
+  /** Expected storability index 0..1. */
+  readonly storability?: number;
+}
+
+/** One bounded prior-season record for rotation, yield and carryover. */
+export interface FieldHistoryEntry {
+  readonly cropId: string;
+  readonly yearIndex: number;
+  readonly yieldPerAcre?: number;
 }
 
 export interface HerdState {
@@ -126,6 +196,24 @@ export interface HerdState {
   lactationDay?: number;
   /** Somatic cell count (cells/mL) for dairy; rises with mastitis, decays after treatment. Provisional. */
   scc?: number;
+  /** Milk fat share (percent) from the last component test. */
+  milkFatPct?: number;
+  /** Milk protein share (percent) from the last component test. */
+  milkProteinPct?: number;
+  /** Day/year of the last milk component test. */
+  componentTestYearIndex?: number;
+  componentTestDay?: number;
+  /** Consecutive processor pickup misses for this herd. */
+  pickupMisses?: number;
+  /** Last successful processor pickup. */
+  lastPickupYearIndex?: number;
+  lastPickupDay?: number;
+  /** Rebreeding pressure 0..1; rises with days open. */
+  rebreedingPressure?: number;
+  /** Days open since last calving/breeding eligibility. */
+  daysOpen?: number;
+  /** Last recorded calving interval in days. */
+  calvingIntervalDays?: number;
   /** Active mastitis cases in a dairy herd. Provisional. */
   mastitis?: number;
   /** Average live weight (kg/head) tracked for growth-species herds. Provisional. */
@@ -143,6 +231,30 @@ export interface HerdState {
   lastMilkYear?: number;
   /** Duty-of-care ledger (last husbandry actions and a bounded recent-task log). */
   care?: HerdCareState;
+  /** Active disease state; a positive test quarantines the herd. */
+  disease?: HerdDiseaseState;
+  /** Bounded vaccination records granting temporary immunity. */
+  vaccinations?: readonly HerdVaccinationRecord[];
+  /** Days since calving/lambing/farrowing used for rebreeding pressure. */
+  daysSinceBirth?: number;
+}
+
+export interface HerdDiseaseState {
+  readonly pathogen: string;
+  /** Severity 0..1; higher reduces output and raises mortality. */
+  readonly severity: number;
+  readonly daysRemaining: number;
+  /** Positive-test quarantine blocks milk/meat sales until cleared. */
+  readonly quarantined: boolean;
+}
+
+export interface HerdVaccinationRecord {
+  readonly pathogen: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  /** Day on which immunity lapses. */
+  readonly expiresDay: number;
+  readonly expiresYearIndex: number;
 }
 
 export interface FinanceState {
@@ -341,15 +453,35 @@ export interface M7IntegrationState {
     readonly drawCentsPerMonth: number;
     readonly healthPct: number;
   };
-  readonly wellbeing?: { readonly fatigue: number; readonly stress: number };
+  readonly wellbeing?: OwnerWellbeingState & {
+    /** Owner hours accumulated today before the Night advance. */
+    readonly workedHoursToday?: number;
+  };
   readonly waste?: {
     readonly lastCollectionDay?: number;
     readonly lastCollectionYearIndex?: number;
     readonly spills?: readonly WasteSpillRecordState[];
   };
   readonly ancillary?: { readonly incomeCents: number };
-  readonly infoNetwork?: { readonly rumours: number };
-  readonly coop?: { readonly equityCents: number };
+  readonly infoNetwork?: InfoEconomyExtension & {
+    readonly rumours: number;
+    /** Knowledge flags purchased or earned by attending events. */
+    readonly knowledgeFlags?: readonly string[];
+    /** Advice visits purchased this crop year. */
+    readonly adviceVisits?: number;
+    /** Bounded published subscription/source IDs the farm has bought. */
+    readonly subscriptions?: readonly string[];
+    /** Last forecast submitted for calibration scoring. */
+    readonly lastForecastYearIndex?: number;
+    readonly lastForecastDay?: number;
+  };
+  readonly coop?: {
+    readonly equityCents: number;
+    readonly cashPatronageCents?: number;
+    readonly lastPatronageYearIndex?: number;
+    readonly membershipShares?: number;
+    readonly capitalCallCents?: number;
+  };
   readonly nonCropInsurance?: { readonly policies: number };
   readonly specialtyContracts?: { readonly contracts: number };
   readonly compliance?: {
@@ -479,6 +611,178 @@ export interface HarvestLogEntry {
   readonly acres: number;
 }
 
+/** Purchased sensor, station, probe or monitor and its service state. */
+export interface SensorState {
+  readonly id: string;
+  /** Catalog sensor definition ID. */
+  readonly sensorId: string;
+  readonly kind:
+    | 'soil_moisture'
+    | 'soil_probe'
+    | 'weather_station'
+    | 'yield_monitor'
+    | 'herd_collar'
+    | 'imagery';
+  readonly installedYearIndex: number;
+  readonly installedDay: number;
+  readonly fieldId?: string;
+  readonly herdId?: string;
+  /** Acres covered by a field sensor; zero for herd/farm coverage. */
+  readonly coverageAcres?: number;
+  /** Effective accuracy index 0..1 after calibration and drift. */
+  readonly accuracy?: number;
+  /** Bounded drift/error index 0..1. */
+  readonly drift?: number;
+  readonly lastReadingYearIndex?: number;
+  readonly lastReadingDay?: number;
+  readonly outageUntilYearIndex?: number;
+  readonly outageUntilDay?: number;
+  readonly active: boolean;
+}
+
+/** One on-farm variety strip trial and its latest noisy result. */
+export interface StripTrialState {
+  readonly id: string;
+  readonly fieldId: string;
+  readonly cropId: string;
+  readonly varietyId?: string;
+  readonly treatment: string;
+  readonly controlTreatment?: string;
+  readonly stripAcres: number;
+  readonly startedYearIndex: number;
+  readonly startedDay: number;
+  readonly completedYearIndex?: number;
+  readonly completedDay?: number;
+  readonly resultYieldPerAcre?: number;
+  /** Published uncertainty band for the result, same units as yield. */
+  readonly resultError?: number;
+  readonly seasonsObserved?: number;
+  readonly status: 'planned' | 'running' | 'complete' | 'abandoned';
+}
+
+/** One target line in the agent's marketing plan. */
+export interface MarketingPlanTargetState {
+  readonly cropId: string;
+  readonly targetPriceCentsPerUnit: number;
+  /** Share of expected production to sell under this target, 0..100. */
+  readonly plannedSharePct: number;
+  readonly plannedQuantity?: number;
+  readonly soldQuantity?: number;
+}
+
+/** Agent-written marketing plan retained for coherence scoring. */
+export interface MarketingPlanState {
+  readonly id: string;
+  readonly createdYearIndex: number;
+  readonly createdDay: number;
+  readonly updatedYearIndex?: number;
+  readonly updatedDay?: number;
+  readonly status: 'draft' | 'active' | 'closed';
+  readonly targets: readonly MarketingPlanTargetState[];
+  readonly note?: string;
+}
+
+/** One forecast submitted against a future observable value. */
+export interface ForecastRecordState {
+  readonly id: string;
+  readonly topic: 'price' | 'yield' | 'weather' | 'cash';
+  readonly subjectId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly horizonDays: number;
+  readonly forecastValue: number;
+  readonly unit?: string;
+  readonly resolvedYearIndex?: number;
+  readonly resolvedDay?: number;
+  readonly realizedValue?: number;
+  readonly error?: number;
+}
+
+/** One water right or allocation held by the farm. */
+export interface WaterAllocationState {
+  readonly id: string;
+  readonly sourceType: 'well' | 'surface' | 'reclaimed';
+  readonly acres: number;
+  /** Annual allocation in megalitres. */
+  readonly annualLimitMl: number;
+  readonly usedMl: number;
+  readonly priorityYear?: number;
+  readonly expiresYearIndex?: number;
+}
+
+/** One well/pump and its measured capacity, energy draw and condition. */
+export interface WellCapacityState {
+  readonly id: string;
+  readonly waterRightId?: string;
+  readonly capacityLpm: number;
+  readonly staticLevelM?: number;
+  readonly pumpingLevelM?: number;
+  readonly pumpEfficiency?: number;
+  readonly energyKwhPerMl?: number;
+  readonly condition?: number;
+  readonly lastTestYearIndex?: number;
+  readonly lastTestDay?: number;
+}
+
+/** One completed irrigation application retained for water/energy accounting. */
+export interface IrrigationEventState {
+  readonly id: string;
+  readonly fieldId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly volumeMl: number;
+  readonly energyKwh: number;
+  readonly costCents: number;
+}
+
+/** Water rights, well capacity and irrigation energy state. */
+export interface WaterState {
+  readonly rights?: readonly WaterAllocationState[];
+  readonly wells?: readonly WellCapacityState[];
+  readonly irrigationEvents?: readonly IrrigationEventState[];
+  readonly lastIrrigationYearIndex?: number;
+  readonly lastIrrigationDay?: number;
+}
+
+/** One catalog land auction or rent-renewal lot. */
+export interface LandAuctionLotState {
+  readonly id: string;
+  readonly parcelId: string;
+  readonly kind: 'sale' | 'rent' | 'renewal';
+  readonly acres: number;
+  readonly openingBidCents: number;
+  readonly currentBidCents?: number;
+  readonly currentBidder?: string;
+  readonly reservePriceCents?: number;
+  readonly rentCentsPerAcre?: number;
+  readonly opensYearIndex: number;
+  readonly opensDay: number;
+  readonly closesYearIndex: number;
+  readonly closesDay: number;
+  readonly status: 'open' | 'closed' | 'won' | 'lost' | 'withdrawn';
+}
+
+/** One rent-renegotiation request against an existing lease. */
+export interface RentRenegotiationState {
+  readonly id: string;
+  readonly leaseId: string;
+  readonly requestedYearIndex: number;
+  readonly requestedDay: number;
+  readonly currentRentCents: number;
+  readonly proposedRentCents: number;
+  readonly status: 'pending' | 'accepted' | 'refused' | 'expired';
+  readonly decidedYearIndex?: number;
+  readonly decidedDay?: number;
+}
+
+/** Land auction and rent-renegotiation state. */
+export interface LandAuctionState {
+  readonly lots?: readonly LandAuctionLotState[];
+  readonly renegotiations?: readonly RentRenegotiationState[];
+  readonly lastAuctionYearIndex?: number;
+  readonly lastAuctionDay?: number;
+}
+
 export interface FarmState {
   schemaVersion: 1;
   configId: string;
@@ -521,6 +825,18 @@ export interface FarmState {
   neighbours?: NeighbourState[];
   /** Per-counterparty reputation graph, separate from financial standing. */
   reputation?: ReputationState;
+  /** Purchased sensors, stations, probes and monitors. */
+  sensors?: readonly SensorState[];
+  /** On-farm variety strip trials. */
+  stripTrials?: readonly StripTrialState[];
+  /** Agent-written marketing plan and plan-versus-actual targets. */
+  marketingPlan?: MarketingPlanState;
+  /** Bounded forecast/calibration submissions. */
+  forecasts?: readonly ForecastRecordState[];
+  /** Water rights, well capacity and irrigation energy. */
+  water?: WaterState;
+  /** Catalog land auctions and rent renegotiations. */
+  landAuctions?: LandAuctionState;
 }
 
 /** Kinds of second parties that live around the farm. */

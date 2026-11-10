@@ -1,0 +1,550 @@
+/** Land auctions, neighbour bidding and rent renegotiation. */
+import {
+  commodityCycleIndex,
+  createLeaseAgreement,
+  renegotiateLeaseRent,
+  settleLeaseAuction,
+  withLeaseAnnualRent,
+} from '../../engine/lease-engine.ts';
+import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import {
+  adjustReputation,
+  getCounterpartyReputation,
+} from '../../engine/reputation.ts';
+import { createSoil } from '../../engine/soil.ts';
+import type {
+  FarmState,
+  LandAuctionLotState,
+  RentRenegotiationState,
+} from '../../engine/state/types.ts';
+import {
+  asRecord,
+  numberArg,
+  type OrderedToolDefinition,
+  stringArgAny,
+} from '../registry-types.ts';
+
+function nextFieldId(state: FarmState): string {
+  return `F-${String(state.fields.length + 1).padStart(3, '0')}`;
+}
+
+function fieldForParcel(input: {
+  readonly state: FarmState;
+  readonly parcelId: string;
+  readonly acres: number;
+  readonly soilClass: string;
+  readonly fieldId: string;
+}) {
+  const sideM = Math.max(10, Math.round(Math.sqrt(input.acres * 4046.8564224)));
+  return {
+    id: input.fieldId,
+    parcelId: input.parcelId,
+    acres: input.acres,
+    widthM: sideM,
+    lengthM: sideM,
+    soilClass: input.soilClass,
+    trafficable: true,
+    gddAccrued: 0,
+    soil: createSoil('loam'),
+  };
+}
+
+function auctionWindowCode(
+  state: FarmState,
+  opensDay: number,
+  closesDay: number,
+): 'OK' | 'AUCTION_NOT_OPEN' | 'AUCTION_CLOSED' {
+  if (state.clock.day < opensDay) return 'AUCTION_NOT_OPEN';
+  if (state.clock.day > closesDay) return 'AUCTION_CLOSED';
+  return 'OK';
+}
+
+function catalogLotStatus(
+  state: FarmState,
+  opensDay: number,
+  closesDay: number,
+): LandAuctionLotState['status'] {
+  const code = auctionWindowCode(state, opensDay, closesDay);
+  return code === 'AUCTION_CLOSED' ? 'closed' : 'open';
+}
+
+export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 106,
+    tool: {
+      name: 'get_land_auctions',
+      domain: 'leases',
+      action: 'get_land_auctions',
+      phase: '*',
+      description:
+        'Return catalog land auctions/renewals together with recorded outcomes and rent-renegotiation requests.',
+      invoke: (state, _args, context) => {
+        const recorded = state.landAuctions?.lots ?? [];
+        const recordedById = new Map(
+          recorded.map((lot) => [lot.id, lot] as const),
+        );
+        const catalogLots = (context?.catalog?.landAuctions.auctions ?? []).map(
+          (auction) => {
+            const existing = recordedById.get(auction.id);
+            if (existing !== undefined) return existing;
+            const parcel = context?.catalog?.parcels.parcels.find(
+              (candidate) => candidate.id === auction.parcel_id,
+            );
+            const acres = parcel?.acres ?? 0;
+            return {
+              id: auction.id,
+              parcelId: auction.parcel_id,
+              kind: auction.kind,
+              acres,
+              openingBidCents: auction.opening_bid_cents,
+              ...(auction.reserve_price_cents === null
+                ? {}
+                : { reservePriceCents: auction.reserve_price_cents }),
+              ...(auction.rent_cents_per_acre === null
+                ? {}
+                : { rentCentsPerAcre: auction.rent_cents_per_acre }),
+              opensYearIndex: state.clock.yearIndex,
+              opensDay: auction.opens_day,
+              closesYearIndex: state.clock.yearIndex,
+              closesDay: auction.closes_day,
+              status: catalogLotStatus(
+                state,
+                auction.opens_day,
+                auction.closes_day,
+              ),
+            } satisfies LandAuctionLotState;
+          },
+        );
+        return {
+          state,
+          code: 'OK',
+          data: {
+            landAuctions: {
+              lots: catalogLots,
+              renegotiations: state.landAuctions?.renegotiations ?? [],
+              ...(state.landAuctions?.lastAuctionYearIndex === undefined
+                ? {}
+                : {
+                    lastAuctionYearIndex:
+                      state.landAuctions.lastAuctionYearIndex,
+                  }),
+              ...(state.landAuctions?.lastAuctionDay === undefined
+                ? {}
+                : { lastAuctionDay: state.landAuctions.lastAuctionDay }),
+            },
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 107,
+    tool: {
+      name: 'bid_on_land_auction',
+      domain: 'leases',
+      action: 'bid_on_land_auction',
+      phase: 'M/A/E',
+      description:
+        'Bid on an open catalog land sale, rent or renewal lot. Neighbour farms bid deterministically; a rent/renewal win adds a lease, parcel and field, and a sale win buys the parcel for cash.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const auctionId = stringArgAny(input, 'auctionId', 'auction_id');
+        const definition = context?.catalog?.landAuctions?.auctions.find(
+          (candidate) => candidate.id === auctionId,
+        );
+        if (definition === undefined) {
+          return { state, code: 'UNKNOWN_AUCTION', data: { auctionId } };
+        }
+        const existing = (state.landAuctions?.lots ?? []).find(
+          (lot) => lot.id === auctionId,
+        );
+        if (
+          existing !== undefined &&
+          (existing.status === 'won' || existing.status === 'withdrawn')
+        ) {
+          return {
+            state,
+            code: 'AUCTION_CLOSED',
+            data: { auctionId, status: existing.status },
+          };
+        }
+        const windowCode = auctionWindowCode(
+          state,
+          definition.opens_day,
+          definition.closes_day,
+        );
+        if (windowCode !== 'OK') {
+          return {
+            state,
+            code: windowCode,
+            data: {
+              auctionId,
+              opensDay: definition.opens_day,
+              closesDay: definition.closes_day,
+            },
+          };
+        }
+        const parcel = context?.catalog?.parcels.parcels.find(
+          (candidate) => candidate.id === definition.parcel_id,
+        );
+        if (parcel === undefined) {
+          return {
+            state,
+            code: 'UNKNOWN_PARCEL',
+            data: { parcelId: definition.parcel_id },
+          };
+        }
+        if (state.land.parcels.some((held) => held.parcelId === parcel.id)) {
+          return {
+            state,
+            code: 'ALREADY_HELD',
+            data: { parcelId: parcel.id },
+          };
+        }
+        const bidCents = numberArg(
+          input,
+          'bidCents',
+          numberArg(input, 'bidCentsPerAcre', numberArg(input, 'bid', 0)),
+        );
+        if (!Number.isFinite(bidCents) || bidCents <= 0) {
+          return { state, code: 'VALIDATION_ERROR', data: { bidCents } };
+        }
+        const cycle = commodityCycleIndex(state.market);
+        const isRent =
+          definition.kind === 'rent' || definition.kind === 'renewal';
+        const reservePerAcre =
+          definition.rent_cents_per_acre ??
+          (definition.reserve_price_cents === null
+            ? definition.opening_bid_cents
+            : Math.round(definition.reserve_price_cents / parcel.acres));
+        const reserveCents = isRent
+          ? reservePerAcre
+          : (definition.reserve_price_cents ?? definition.opening_bid_cents);
+        const neighbourBids = (state.neighbours ?? []).map((neighbour) => ({
+          id: neighbour.id,
+          standing: neighbour.standing,
+          distanceKm: neighbour.distanceKm,
+          kind: neighbour.kind,
+        }));
+        const auction = settleLeaseAuction({
+          reserveCentsPerAcre: reserveCents,
+          commodityCycleIndex: cycle,
+          agentBidCentsPerAcre: bidCents,
+          neighbours: neighbourBids,
+          neighbourBidIncrementPct: definition.neighbour_bid_increment_pct,
+        });
+        const lotBase = {
+          id: definition.id,
+          parcelId: parcel.id,
+          kind: definition.kind,
+          acres: parcel.acres,
+          openingBidCents: definition.opening_bid_cents,
+          currentBidCents: auction.clearingBidCentsPerAcre,
+          currentBidder: auction.won
+            ? 'farmer'
+            : (auction.topNeighbourId ?? 'none'),
+          ...(definition.reserve_price_cents === null
+            ? {}
+            : { reservePriceCents: definition.reserve_price_cents }),
+          ...(definition.rent_cents_per_acre === null
+            ? {}
+            : { rentCentsPerAcre: definition.rent_cents_per_acre }),
+          opensYearIndex: state.clock.yearIndex,
+          opensDay: definition.opens_day,
+          closesYearIndex: state.clock.yearIndex,
+          closesDay: definition.closes_day,
+        };
+        if (!auction.won) {
+          return {
+            state: {
+              ...state,
+              landAuctions: {
+                ...(state.landAuctions ?? {}),
+                lastAuctionYearIndex: state.clock.yearIndex,
+                lastAuctionDay: state.clock.day,
+              },
+            },
+            code: auction.reason,
+            data: {
+              auctionId,
+              commodityCycleIndex: cycle,
+              reserveCents: reserveCents,
+              ...auction,
+            },
+          };
+        }
+
+        const fieldId = nextFieldId(state);
+        const field = fieldForParcel({
+          state,
+          parcelId: parcel.id,
+          acres: parcel.acres,
+          soilClass: parcel.soil_class,
+          fieldId,
+        });
+        if (isRent) {
+          const lease = createLeaseAgreement({
+            leaseId: `LEASE-${definition.id}`,
+            acres: parcel.acres,
+            annualRentCentsPerAcre: bidCents,
+            parcelId: parcel.id,
+            source: 'auction',
+            commodityCycleIndex: cycle,
+          });
+          return {
+            state: {
+              ...state,
+              leases: {
+                agreements: [...(state.leases?.agreements ?? []), lease],
+              },
+              land: {
+                parcels: [
+                  ...state.land.parcels,
+                  {
+                    parcelId: parcel.id,
+                    acres: parcel.acres,
+                    soilClass: parcel.soil_class,
+                    tenure: 'leased' as const,
+                    annualRentCents: lease.annualRentCents,
+                  },
+                ],
+              },
+              fields: [...state.fields, field],
+              landAuctions: {
+                ...(state.landAuctions ?? {}),
+                lots: [
+                  ...(state.landAuctions?.lots ?? []),
+                  { ...lotBase, status: 'won' as const },
+                ],
+                renegotiations: state.landAuctions?.renegotiations ?? [],
+                lastAuctionYearIndex: state.clock.yearIndex,
+                lastAuctionDay: state.clock.day,
+              },
+            },
+            code: 'OK',
+            data: {
+              auctionId,
+              parcelId: parcel.id,
+              kind: definition.kind,
+              leaseId: lease.leaseId,
+              fieldId,
+              acres: parcel.acres,
+              annualRentCents: lease.annualRentCents,
+              annualRentCentsPerAcre: bidCents,
+              commodityCycleIndex: cycle,
+              reserveCents,
+              ...auction,
+            },
+          };
+        }
+
+        const priceCents = Math.round(bidCents);
+        if (state.finance.cashCents < priceCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: {
+              requiredCents: priceCents,
+              cashCents: state.finance.cashCents,
+            },
+          };
+        }
+        const ledger = post(
+          state.ledger,
+          state.clock,
+          `Land auction ${definition.id}`,
+          [
+            {
+              accountId: 'land',
+              direction: 'debit',
+              amountCents: priceCents,
+            },
+            { accountId: 'cash', direction: 'credit', amountCents: priceCents },
+          ],
+        );
+        return {
+          state: {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+            land: {
+              parcels: [
+                ...state.land.parcels,
+                {
+                  parcelId: parcel.id,
+                  acres: parcel.acres,
+                  soilClass: parcel.soil_class,
+                  tenure: 'owned' as const,
+                  annualRentCents: null,
+                  marketValueCents: priceCents,
+                },
+              ],
+            },
+            fields: [...state.fields, field],
+            landAuctions: {
+              ...(state.landAuctions ?? {}),
+              lots: [
+                ...(state.landAuctions?.lots ?? []),
+                { ...lotBase, status: 'won' as const },
+              ],
+              renegotiations: state.landAuctions?.renegotiations ?? [],
+              lastAuctionYearIndex: state.clock.yearIndex,
+              lastAuctionDay: state.clock.day,
+            },
+          },
+          code: 'OK',
+          data: {
+            auctionId,
+            parcelId: parcel.id,
+            kind: definition.kind,
+            fieldId,
+            acres: parcel.acres,
+            priceCents,
+            commodityCycleIndex: cycle,
+            reserveCents,
+            ...auction,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 108,
+    tool: {
+      name: 'request_rent_renegotiation',
+      domain: 'leases',
+      action: 'request_rent_renegotiation',
+      phase: 'M/A/E',
+      description:
+        'Request a lease rent renegotiation against the commodity cycle and landlord standing. Records the request; accepted terms update both installments and the parcel rent.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const leaseId = stringArgAny(input, 'leaseId', 'lease_id');
+        const agreement = (state.leases?.agreements ?? []).find(
+          (candidate) => candidate.leaseId === leaseId,
+        );
+        if (agreement === undefined) {
+          return { state, code: 'UNKNOWN_LEASE', data: { leaseId } };
+        }
+        if (agreement.terminated) {
+          return { state, code: 'LEASE_TERMINATED', data: { leaseId } };
+        }
+        const proposedTotal = numberArg(
+          input,
+          'proposedRentCents',
+          numberArg(input, 'requestedAnnualRentCents', 0),
+        );
+        const proposedPerAcre = numberArg(
+          input,
+          'proposedRentCentsPerAcre',
+          numberArg(input, 'requestedAnnualRentCentsPerAcre', 0),
+        );
+        const proposedRentCents =
+          proposedPerAcre > 0
+            ? Math.round(proposedPerAcre * agreement.acres)
+            : proposedTotal > 0
+              ? Math.round(proposedTotal)
+              : undefined;
+        const landlordScore = getCounterpartyReputation(
+          state,
+          'landlord',
+        ).score;
+        const cycle = commodityCycleIndex(state.market);
+        const offer = renegotiateLeaseRent({
+          currentAnnualRentCents: agreement.annualRentCents,
+          acres: agreement.acres,
+          commodityCycleIndex: cycle,
+          landlordScore,
+          ...(proposedRentCents === undefined
+            ? {}
+            : { requestedAnnualRentCents: proposedRentCents }),
+        });
+        const request: RentRenegotiationState = {
+          id: `RENEG-${state.clock.yearIndex}-${state.clock.day}-${(state.landAuctions?.renegotiations ?? []).length + 1}`,
+          leaseId,
+          requestedYearIndex: state.clock.yearIndex,
+          requestedDay: state.clock.day,
+          currentRentCents: agreement.annualRentCents,
+          proposedRentCents: offer.requestedAnnualRentCents,
+          status: offer.accepted ? 'accepted' : 'refused',
+          decidedYearIndex: state.clock.yearIndex,
+          decidedDay: state.clock.day,
+        };
+        if (!offer.accepted) {
+          return {
+            state: {
+              ...adjustReputation(
+                state,
+                'landlord',
+                -2,
+                'rent renegotiation refused',
+                state.clock,
+              ),
+              landAuctions: {
+                ...(state.landAuctions ?? {}),
+                renegotiations: [
+                  ...(state.landAuctions?.renegotiations ?? []),
+                  request,
+                ],
+              },
+            },
+            code: 'RENEGOTIATION_REFUSED',
+            data: {
+              leaseId,
+              commodityCycleIndex: cycle,
+              landlordScore,
+              request,
+              ...offer,
+            },
+          };
+        }
+        const updated = withLeaseAnnualRent(
+          agreement,
+          offer.newAnnualRentCents,
+          state.clock.yearIndex,
+          state.clock.day,
+        );
+        const agreements = (state.leases?.agreements ?? []).map((candidate) =>
+          candidate.leaseId === leaseId ? updated : candidate,
+        );
+        const rentParcelId = agreement.parcelId ?? agreement.leaseId;
+        const parcels = state.land.parcels.map((parcel) =>
+          parcel.parcelId === rentParcelId
+            ? { ...parcel, annualRentCents: updated.annualRentCents }
+            : parcel,
+        );
+        return {
+          state: {
+            ...adjustReputation(
+              state,
+              'landlord',
+              1,
+              'lease rent renegotiated',
+              state.clock,
+            ),
+            leases: { agreements },
+            land: { parcels },
+            landAuctions: {
+              ...(state.landAuctions ?? {}),
+              renegotiations: [
+                ...(state.landAuctions?.renegotiations ?? []),
+                request,
+              ],
+            },
+          },
+          code: 'OK',
+          data: {
+            leaseId,
+            commodityCycleIndex: cycle,
+            landlordScore,
+            request,
+            ...offer,
+          },
+        };
+      },
+    },
+  },
+];

@@ -1,0 +1,1224 @@
+/** Defines the information-economy tools: sensors, scouting, trials, plans and forecasts. */
+
+import {
+  attendEvent,
+  FARM_EVENT_OFFERS,
+  farmEventOffer,
+  PUBLISHED_ADVICE_SOURCES,
+} from '../../engine/info-network.ts';
+import {
+  activeSensors,
+  createInstalledSensor,
+  SENSOR_CATALOG,
+  sensorDefinition,
+  sensorNoiseMultiplier,
+} from '../../engine/info-sensors.ts';
+import {
+  addInfoDays,
+  type ForecastVariable,
+  type InfoEconomyExtension,
+  infoDate,
+  type MarketingPlanCrop,
+} from '../../engine/info-state.ts';
+import {
+  activeSubscriptions,
+  createActiveSubscription,
+  hasActiveSubscription,
+  SUBSCRIPTION_CATALOG,
+  scoutingSubscriptionMultiplier,
+  subscriptionDefinition,
+  subscriptionNoiseMultiplier,
+} from '../../engine/info-subscriptions.ts';
+import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import {
+  createForecastSubmission,
+  createMarketingPlanRecord,
+  evaluateMarketingPlan,
+  FORECAST_SUBMISSION_LIMIT,
+  forecastCalibrationReport,
+  type MarketingPlanEvaluation,
+} from '../../engine/marketing-plan.ts';
+import {
+  appendScoutingRecord,
+  createScoutingRecord,
+  fieldScoutingHistory,
+  type ScoutingSummary,
+  scoutingCostCents,
+  scoutingOwnerHours,
+  summarizeScoutingHistory,
+} from '../../engine/scouting.ts';
+import type { FarmState } from '../../engine/state/types.ts';
+import {
+  createStripTrialRecord,
+  STRIP_TRIAL_MAX_REPLICATES,
+  STRIP_TRIAL_MAX_YEARS,
+  STRIP_TRIAL_MIN_REPLICATES,
+  STRIP_TRIAL_MIN_YEARS,
+  stripTrialEstimate,
+} from '../../engine/strip-trials.ts';
+import { varietiesForCrop } from '../../engine/varieties.ts';
+import {
+  asRecord,
+  numberArg,
+  type OrderedToolDefinition,
+  stringArgAny,
+} from '../registry-types.ts';
+import {
+  appendFieldScoutingObservation,
+  toForecastRecordState,
+  toMarketingPlanState,
+  toScoutingObservationState,
+  toSensorState,
+  toStripTrialState,
+} from './info-records.ts';
+
+type NetworkState = NonNullable<NonNullable<FarmState['m7']>['infoNetwork']> &
+  InfoEconomyExtension;
+
+const MAX_OWNER_WORK_HOURS_PER_DAY = 16;
+const MAX_SENSORS = 40;
+const MAX_SUBSCRIPTIONS = 12;
+const MAX_STRIP_TRIALS = 12;
+
+export function readInfo(state: FarmState): NetworkState {
+  return (state.m7?.infoNetwork ?? { rumours: 0 }) as NetworkState;
+}
+
+function withInfo(state: FarmState, info: NetworkState): FarmState {
+  return {
+    ...state,
+    m7: {
+      ...state.m7,
+      infoNetwork: info,
+    },
+  };
+}
+
+function ownerHoursToday(state: FarmState): number {
+  return state.m7?.wellbeing?.workedHoursToday ?? 0;
+}
+
+function addOwnerHours(state: FarmState, hours: number): FarmState {
+  const wellbeing = state.m7?.wellbeing;
+  if (wellbeing === undefined || hours <= 0) return state;
+  return {
+    ...state,
+    m7: {
+      ...state.m7,
+      wellbeing: {
+        ...wellbeing,
+        workedHoursToday: (wellbeing.workedHoursToday ?? 0) + hours,
+      },
+    },
+  };
+}
+
+function payCash(
+  state: FarmState,
+  amountCents: number,
+  memo: string,
+  accountId = 'professional_fees',
+): FarmState {
+  if (amountCents <= 0) return state;
+  const ledger = post(state.ledger, state.clock, memo, [
+    {
+      accountId,
+      direction: 'debit',
+      amountCents,
+    },
+    {
+      accountId: 'cash',
+      direction: 'credit',
+      amountCents,
+    },
+  ]);
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
+}
+
+function ownerHoursError(
+  state: FarmState,
+  hours: number,
+): { readonly code: string; readonly data: unknown } | null {
+  if (ownerHoursToday(state) + hours <= MAX_OWNER_WORK_HOURS_PER_DAY) {
+    return null;
+  }
+  return {
+    code: 'NO_OPERATOR',
+    data: {
+      ownerHoursToday: ownerHoursToday(state),
+      requestedHours: hours,
+      limitHours: MAX_OWNER_WORK_HOURS_PER_DAY,
+    },
+  };
+}
+
+function catalogue() {
+  return {
+    sensors: SENSOR_CATALOG,
+    subscriptions: SUBSCRIPTION_CATALOG,
+    events: FARM_EVENT_OFFERS,
+    adviceSources: PUBLISHED_ADVICE_SOURCES,
+  };
+}
+
+/** Returns the complete information-network snapshot for the observe tool. */
+export function informationNetworkSnapshot(state: FarmState) {
+  const info = readInfo(state);
+  const current = infoDate(state.clock.yearIndex, state.clock.day);
+  return {
+    rumours: info.rumours,
+    knowledgeFlags: [...(info.knowledgeFlags ?? [])],
+    adviceVisits: info.adviceVisits ?? 0,
+    sensors: activeSensors(info.sensors, current),
+    installedSensorCount: (info.sensors ?? []).length,
+    subscriptions: activeSubscriptions(info.subscriptionRecords, current),
+    scouting: (info.scoutingHistory ?? []).map((entry) => ({
+      fieldId: entry.fieldId,
+      visits: entry.records.length,
+      latestObservedAt: entry.records[0]?.observedAt ?? null,
+    })),
+    stripTrials: (info.stripTrials ?? []).map((trial) => ({
+      id: trial.id,
+      fieldId: trial.fieldId,
+      cropId: trial.cropId,
+      varietyA: trial.varietyA,
+      varietyB: trial.varietyB,
+      durationYears: trial.durationYears,
+      completedYears: Math.max(
+        0,
+        Math.min(
+          trial.durationYears,
+          state.clock.yearIndex - trial.startYearIndex,
+        ),
+      ),
+    })),
+    marketingPlan: info.marketingPlan ?? null,
+    marketingPlanEvaluation: evaluateMarketingPlan(
+      state,
+      info.marketingPlan ?? null,
+    ),
+    forecastSubmissions: (info.forecastSubmissions ?? []).length,
+    catalogue: catalogue(),
+  };
+}
+
+function parseMarketingPlanCrops(
+  input: Record<string, unknown>,
+  state: FarmState,
+) {
+  const raw = input.crops ?? input.targets;
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new TypeError('crops or targets must be a non-empty array');
+  }
+  return raw.map((value) => {
+    const item = asRecord(value);
+    const cropId = stringArgAny(item, 'cropId', 'crop', 'crop_id');
+    const plantedAcres = state.fields
+      .filter((field) => field.cropStand?.cropId === cropId)
+      .reduce((total, field) => total + field.acres, 0);
+    const target = item.targetPriceCentsPerUnit ?? item.target_price_cents;
+    const crop: MarketingPlanCrop = {
+      cropId,
+      plannedAcres: numberArg(
+        item,
+        'plannedAcres',
+        numberArg(
+          item,
+          'planned_acres',
+          numberArg(item, 'acres', Math.max(plantedAcres, 1)),
+        ),
+      ),
+      plannedSalePct: numberArg(
+        item,
+        'plannedSalePct',
+        numberArg(
+          item,
+          'planned_sale_pct',
+          numberArg(
+            item,
+            'plannedSharePct',
+            numberArg(item, 'planned_share_pct', 100),
+          ),
+        ),
+      ),
+      contractSharePct: numberArg(
+        item,
+        'contractSharePct',
+        numberArg(item, 'contract_share_pct', 0),
+      ),
+      ...(typeof target === 'number' && Number.isFinite(target)
+        ? { targetPriceCentsPerUnit: target }
+        : {}),
+    };
+    return crop;
+  });
+}
+
+function parseForecastVariable(value: string): ForecastVariable | null {
+  if (
+    value === 'tMaxC' ||
+    value === 'tMinC' ||
+    value === 'precipMm' ||
+    value === 'rainProbability'
+  ) {
+    return value;
+  }
+  if (value === 'tmax' || value === 'tmax_c') return 'tMaxC';
+  if (value === 'tmin' || value === 'tmin_c') return 'tMinC';
+  if (value === 'precip' || value === 'rain_mm') return 'precipMm';
+  if (value === 'rain_probability' || value === 'rain_probability_pct') {
+    return 'rainProbability';
+  }
+  return null;
+}
+
+export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 79,
+    tool: {
+      name: 'buy_sensor',
+      domain: 'observe',
+      action: 'buy_sensor',
+      phase: '*',
+      description:
+        'Buy and install observation hardware (rain gauge, soil moisture probe, yield monitor, on-farm weather station, market terminal). Field devices require field_id; each purchase charges cash and owner installation hours.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const sensorId = stringArgAny(input, 'sensorId', 'sensor', 'sensor_id');
+        let sensor: ReturnType<typeof sensorDefinition>;
+        try {
+          sensor = sensorDefinition(sensorId);
+        } catch {
+          return {
+            state,
+            code: 'UNKNOWN_ID',
+            data: {
+              sensorId,
+              available: SENSOR_CATALOG.map((entry) => entry.id),
+            },
+          };
+        }
+        const quantity = Math.floor(numberArg(input, 'quantity', 1));
+        if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 10) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'quantity', reason: 'quantity must be 1 to 10' },
+          };
+        }
+        const fieldId = stringArgAny(input, 'fieldId', 'field', 'field_id');
+        if (sensor.coverageAcres !== null && fieldId.length === 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'field_id',
+              reason: `${sensor.id} requires a field assignment`,
+            },
+          };
+        }
+        if (fieldId.length > 0) {
+          const field = state.fields.find(
+            (candidate) => candidate.id === fieldId,
+          );
+          if (field === undefined) {
+            return {
+              state,
+              code: 'UNKNOWN_FIELD',
+              data: { fieldId },
+            };
+          }
+        }
+        const info = readInfo(state);
+        if ((info.sensors ?? []).length + quantity > MAX_SENSORS) {
+          return {
+            state,
+            code: 'LIMIT_REACHED',
+            data: { limit: MAX_SENSORS },
+          };
+        }
+        const costCents = sensor.costCents * quantity;
+        if (state.finance.cashCents < costCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: {
+              requiredCents: costCents,
+              cashCents: state.finance.cashCents,
+            },
+          };
+        }
+        const installHours = sensor.installOwnerHours * quantity;
+        const hoursError = ownerHoursError(state, installHours);
+        if (hoursError !== null) {
+          return { state, code: hoursError.code, data: hoursError.data };
+        }
+        const installedAt = infoDate(state.clock.yearIndex, state.clock.day);
+        const installed = Array.from({ length: quantity }, (_, index) =>
+          createInstalledSensor({
+            id: `SEN-${sensor.id}-${state.clock.yearIndex}-${state.clock.day}-${(info.sensors?.length ?? 0) + index + 1}`,
+            sensorId: sensor.id,
+            fieldId: fieldId.length === 0 ? null : fieldId,
+            installedAt,
+          }),
+        );
+        const paid = payCash(
+          state,
+          costCents,
+          `Sensor purchase: ${sensor.id}`,
+          'equipment',
+        );
+        const nextState = withInfo(addOwnerHours(paid, installHours), {
+          ...info,
+          sensors: [...(info.sensors ?? []), ...installed],
+        });
+        return {
+          state: {
+            ...nextState,
+            sensors: [
+              ...(state.sensors ?? []),
+              ...installed.map(toSensorState),
+            ],
+          },
+          code: 'OK',
+          data: {
+            sensor: sensor.id,
+            kind: sensor.kind,
+            quantity,
+            fieldId: fieldId.length === 0 ? null : fieldId,
+            costCents,
+            ownerHours: installHours,
+            noiseMultiplier: sensor.noiseMultiplier,
+            installed,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 79.5,
+    tool: {
+      name: 'get_sensors',
+      domain: 'observe',
+      action: 'get_sensors',
+      phase: '*',
+      description:
+        'List installed sensors, their covered fields, expiry dates and published noise multipliers, plus the current observation-noise multiplier by focus.',
+      invoke: (state) => {
+        const info = readInfo(state);
+        const current = infoDate(state.clock.yearIndex, state.clock.day);
+        return {
+          state,
+          code: 'OK',
+          data: {
+            sensors: activeSensors(info.sensors, current),
+            expired: (info.sensors ?? []).filter(
+              (sensor) => !activeSensors([sensor], current).includes(sensor),
+            ),
+            catalogue: SENSOR_CATALOG,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 80,
+    tool: {
+      name: 'subscribe',
+      domain: 'observe',
+      action: 'subscribe',
+      phase: '*',
+      description:
+        'Prepay for a year of market, weather, agronomy or advisory information. Subscriptions reduce observation noise, may waive covered advice visit fees, and cost cash plus setup time.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const subscriptionId = stringArgAny(
+          input,
+          'subscriptionId',
+          'subscription',
+          'subscription_id',
+        );
+        let offer: ReturnType<typeof subscriptionDefinition>;
+        try {
+          offer = subscriptionDefinition(subscriptionId);
+        } catch {
+          return {
+            state,
+            code: 'UNKNOWN_ID',
+            data: {
+              subscriptionId,
+              available: SUBSCRIPTION_CATALOG.map((entry) => entry.id),
+            },
+          };
+        }
+        const info = readInfo(state);
+        const current = infoDate(state.clock.yearIndex, state.clock.day);
+        if (
+          hasActiveSubscription(
+            info.subscriptionRecords,
+            subscriptionId,
+            current,
+          )
+        ) {
+          return {
+            state,
+            code: 'ALREADY_ACTIVE',
+            data: { subscriptionId },
+          };
+        }
+        if ((info.subscriptionRecords ?? []).length + 1 > MAX_SUBSCRIPTIONS) {
+          return {
+            state,
+            code: 'LIMIT_REACHED',
+            data: { limit: MAX_SUBSCRIPTIONS },
+          };
+        }
+        if (state.finance.cashCents < offer.costCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: {
+              requiredCents: offer.costCents,
+              cashCents: state.finance.cashCents,
+            },
+          };
+        }
+        const hoursError = ownerHoursError(state, offer.setupOwnerHours);
+        if (hoursError !== null) {
+          return { state, code: hoursError.code, data: hoursError.data };
+        }
+        const subscription = createActiveSubscription({
+          subscriptionId: offer.id,
+          startedAt: current,
+        });
+        const paid = payCash(
+          state,
+          offer.costCents,
+          `Information subscription: ${offer.id}`,
+        );
+        const subscriptionRecords = [
+          ...(info.subscriptionRecords ?? []),
+          subscription,
+        ];
+        return {
+          state: withInfo(addOwnerHours(paid, offer.setupOwnerHours), {
+            ...info,
+            subscriptions: subscriptionRecords.map(
+              (entry) => entry.subscriptionId,
+            ),
+            subscriptionRecords,
+          }),
+          code: 'OK',
+          data: {
+            subscription,
+            costCents: offer.costCents,
+            ownerHours: offer.setupOwnerHours,
+            expiresAt: addInfoDays(current, offer.durationDays),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 80.5,
+    tool: {
+      name: 'get_subscriptions',
+      domain: 'observe',
+      action: 'get_subscriptions',
+      phase: '*',
+      description:
+        'List active information subscriptions, covered advice sources and the current noise multiplier.',
+      invoke: (state) => {
+        const info = readInfo(state);
+        const current = infoDate(state.clock.yearIndex, state.clock.day);
+        return {
+          state,
+          code: 'OK',
+          data: {
+            subscriptions: activeSubscriptions(
+              info.subscriptionRecords,
+              current,
+            ),
+            catalogue: SUBSCRIPTION_CATALOG,
+            noiseMultiplier: subscriptionNoiseMultiplier(
+              info.subscriptionRecords,
+              current,
+            ),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 81,
+    tool: {
+      name: 'scout_field_visit',
+      domain: 'observe',
+      action: 'scout_visit',
+      phase: '*',
+      description:
+        'Buy a scouting visit for one field and focus (pest, weed, nutrient, moisture or stand). Costs cash and owner hours, returns a noisy observation and appends it to per-field scouting history. Sensors and subscriptions reduce noise but never reveal hidden truth.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const fieldId = stringArgAny(input, 'fieldId', 'field', 'field_id');
+        const field = state.fields.find(
+          (candidate) => candidate.id === fieldId,
+        );
+        if (field === undefined) {
+          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+        }
+        const focus = stringArgAny(input, 'focus');
+        if (
+          focus !== 'pest' &&
+          focus !== 'weed' &&
+          focus !== 'nutrient' &&
+          focus !== 'moisture' &&
+          focus !== 'stand'
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'focus',
+              reason: 'focus must be pest, weed, nutrient, moisture or stand',
+            },
+          };
+        }
+        const info = readInfo(state);
+        const current = infoDate(state.clock.yearIndex, state.clock.day);
+        const costCents = scoutingCostCents(field.acres);
+        const ownerHours = scoutingOwnerHours(field.acres);
+        if (state.finance.cashCents < costCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: {
+              requiredCents: costCents,
+              cashCents: state.finance.cashCents,
+            },
+          };
+        }
+        const hoursError = ownerHoursError(state, ownerHours);
+        if (hoursError !== null) {
+          return { state, code: hoursError.code, data: hoursError.data };
+        }
+        const sensorMultiplier = sensorNoiseMultiplier(
+          info.sensors,
+          focus === 'nutrient'
+            ? ['soil_probe']
+            : focus === 'moisture'
+              ? ['weather_station', 'soil_probe']
+              : ['field_sensor'],
+          field.id,
+          current,
+        );
+        const subscriptionMultiplier = scoutingSubscriptionMultiplier(
+          info.subscriptionRecords,
+          focus,
+          current,
+        );
+        const noiseMultiplier = Math.max(
+          0.15,
+          sensorMultiplier * subscriptionMultiplier,
+        );
+        const record = createScoutingRecord({
+          id: `SCOUT-${field.id}-${state.clock.yearIndex}-${state.clock.day}-${(info.scoutingHistory ?? []).reduce((total, entry) => total + entry.records.length, 0) + 1}`,
+          field,
+          clock: state.clock,
+          focus,
+          seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+          noiseMultiplier,
+        });
+        const paid = payCash(state, costCents, `Scouting visit: ${field.id}`);
+        const nextState = withInfo(addOwnerHours(paid, ownerHours), {
+          ...info,
+          scoutingHistory: appendScoutingRecord(
+            info.scoutingHistory ?? [],
+            record,
+          ),
+        });
+        return {
+          state: {
+            ...nextState,
+            fields: nextState.fields.map((candidate) =>
+              candidate.id === field.id
+                ? appendFieldScoutingObservation(
+                    candidate,
+                    toScoutingObservationState(record),
+                  )
+                : candidate,
+            ),
+          },
+          code: 'OK',
+          data: {
+            record,
+            sensorMultiplier,
+            subscriptionMultiplier,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 81.5,
+    tool: {
+      name: 'get_scouting_history',
+      domain: 'observe',
+      action: 'get_scouting_history',
+      phase: '*',
+      description:
+        'Return bounded per-field scouting history and a latest-read summary for one field or all fields.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const fieldId = stringArgAny(input, 'fieldId', 'field', 'field_id');
+        const info = readInfo(state);
+        const fields =
+          fieldId.length === 0
+            ? (info.scoutingHistory ?? [])
+            : [
+                {
+                  fieldId,
+                  records: fieldScoutingHistory(
+                    info.scoutingHistory ?? [],
+                    fieldId,
+                  ),
+                },
+              ];
+        const summaries: ScoutingSummary[] = fields.flatMap((entry) =>
+          summarizeScoutingHistory(
+            [{ fieldId: entry.fieldId, records: entry.records }],
+            entry.fieldId,
+          ),
+        );
+        return {
+          state,
+          code: 'OK',
+          data: {
+            fields: fields.map((entry) => ({
+              fieldId: entry.fieldId,
+              records: entry.records,
+            })),
+            summaries,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 82,
+    tool: {
+      name: 'run_strip_trial',
+      domain: 'observe',
+      action: 'run_trial',
+      phase: '*',
+      description:
+        'Start an on-farm variety strip trial on a field with two varieties, 2-6 replicates and a 1-3 year duration. Costs cash and owner hours; results arrive after each crop year and are noisy but multi-year.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const fieldId = stringArgAny(input, 'fieldId', 'field', 'field_id');
+        const field = state.fields.find(
+          (candidate) => candidate.id === fieldId,
+        );
+        if (field === undefined) {
+          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+        }
+        const cropId =
+          stringArgAny(input, 'cropId', 'crop', 'crop_id') ||
+          field.cropStand?.cropId ||
+          '';
+        const registered = varietiesForCrop(cropId);
+        if (registered.length < 2) {
+          return {
+            state,
+            code: 'UNKNOWN_CROP',
+            data: {
+              cropId,
+              reason: 'crop has fewer than two registered varieties',
+            },
+          };
+        }
+        const varietyA =
+          stringArgAny(input, 'varietyA', 'variety_a') ||
+          registered[0]?.id ||
+          '';
+        const varietyB =
+          stringArgAny(input, 'varietyB', 'variety_b') ||
+          registered[1]?.id ||
+          '';
+        if (
+          !registered.some((variety) => variety.id === varietyA) ||
+          !registered.some((variety) => variety.id === varietyB) ||
+          varietyA === varietyB
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'varieties',
+              reason: 'choose two different registered varieties for this crop',
+            },
+          };
+        }
+        const durationYears = Math.floor(
+          numberArg(input, 'durationYears', numberArg(input, 'years', 2)),
+        );
+        if (
+          durationYears < STRIP_TRIAL_MIN_YEARS ||
+          durationYears > STRIP_TRIAL_MAX_YEARS
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'durationYears',
+              reason: `durationYears must be ${STRIP_TRIAL_MIN_YEARS} to ${STRIP_TRIAL_MAX_YEARS}`,
+            },
+          };
+        }
+        const stripAcres = numberArg(
+          input,
+          'stripAcres',
+          numberArg(input, 'strip_acres', field.acres),
+        );
+        if (!Number.isFinite(stripAcres) || stripAcres <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'stripAcres',
+              reason: 'stripAcres must be finite and positive',
+            },
+          };
+        }
+        const replicates = Math.floor(
+          numberArg(input, 'replicates', numberArg(input, 'reps', 3)),
+        );
+        if (
+          replicates < STRIP_TRIAL_MIN_REPLICATES ||
+          replicates > STRIP_TRIAL_MAX_REPLICATES
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'replicates',
+              reason: `replicates must be ${STRIP_TRIAL_MIN_REPLICATES} to ${STRIP_TRIAL_MAX_REPLICATES}`,
+            },
+          };
+        }
+        const info = readInfo(state);
+        if ((info.stripTrials ?? []).length + 1 > MAX_STRIP_TRIALS) {
+          return {
+            state,
+            code: 'LIMIT_REACHED',
+            data: { limit: MAX_STRIP_TRIALS },
+          };
+        }
+        const current = infoDate(state.clock.yearIndex, state.clock.day);
+        const noiseMultiplier = Math.max(
+          0.15,
+          sensorNoiseMultiplier(
+            info.sensors,
+            ['field_sensor'],
+            field.id,
+            current,
+          ) *
+            subscriptionNoiseMultiplier(info.subscriptionRecords, current, [
+              'agronomy',
+            ]),
+        );
+        let trial: ReturnType<typeof createStripTrialRecord>;
+        try {
+          trial = createStripTrialRecord({
+            id: `TRIAL-${state.clock.yearIndex}-${state.clock.day}-${(info.stripTrials?.length ?? 0) + 1}`,
+            field,
+            cropId,
+            varietyA,
+            varietyB,
+            clock: state.clock,
+            durationYears,
+            replicates,
+            noiseMultiplier,
+          });
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { message: (error as Error).message },
+          };
+        }
+        if (state.finance.cashCents < trial.costCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: {
+              requiredCents: trial.costCents,
+              cashCents: state.finance.cashCents,
+            },
+          };
+        }
+        const hoursError = ownerHoursError(state, trial.ownerHours);
+        if (hoursError !== null) {
+          return { state, code: hoursError.code, data: hoursError.data };
+        }
+        const paid = payCash(
+          state,
+          trial.costCents,
+          `Strip trial setup: ${field.id}`,
+        );
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const nextState = withInfo(addOwnerHours(paid, trial.ownerHours), {
+          ...info,
+          stripTrials: [...(info.stripTrials ?? []), trial],
+        });
+        return {
+          state: {
+            ...nextState,
+            stripTrials: [
+              ...(state.stripTrials ?? []),
+              toStripTrialState(trial, stripAcres),
+            ],
+          },
+          code: 'OK',
+          data: {
+            trial,
+            costCents: trial.costCents,
+            ownerHours: trial.ownerHours,
+            noiseMultiplier,
+            estimate: stripTrialEstimate(trial, state.clock, seed),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 82.5,
+    tool: {
+      name: 'get_trial_results',
+      domain: 'observe',
+      action: 'get_trial_results',
+      phase: '*',
+      description:
+        'Return completed yearly results and the pooled variety difference for on-farm strip trials. Results appear after each crop year and carry an 80% confidence interval.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const trialId = stringArgAny(input, 'trialId', 'trial_id', 'id');
+        const fieldId = stringArgAny(input, 'fieldId', 'field', 'field_id');
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const info = readInfo(state);
+        const trials = (info.stripTrials ?? []).filter(
+          (trial) =>
+            (trialId.length === 0 || trial.id === trialId) &&
+            (fieldId.length === 0 || trial.fieldId === fieldId),
+        );
+        if (trialId.length > 0 && trials.length === 0) {
+          return { state, code: 'UNKNOWN_ID', data: { trialId } };
+        }
+        return {
+          state,
+          code: 'OK',
+          data: {
+            trials: trials.map((trial) =>
+              stripTrialEstimate(trial, state.clock, seed),
+            ),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 83,
+    tool: {
+      name: 'record_marketing_plan',
+      domain: 'observe',
+      action: 'record_marketing_plan',
+      phase: '*',
+      description:
+        'Record or revise the marketing plan: strategy plus planned crop acres, sale share, contract share and optional target price. The plan is graded against planted acres and retained for inspection.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const strategy = stringArgAny(input, 'strategy') || 'mixed';
+        if (
+          strategy !== 'spot' &&
+          strategy !== 'forward' &&
+          strategy !== 'hta' &&
+          strategy !== 'basis' &&
+          strategy !== 'mixed'
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'strategy',
+              reason: 'strategy must be spot, forward, hta, basis or mixed',
+            },
+          };
+        }
+        const notes = typeof input.notes === 'string' ? input.notes : undefined;
+        const info = readInfo(state);
+        let plan: ReturnType<typeof createMarketingPlanRecord>;
+        try {
+          plan = createMarketingPlanRecord({
+            clock: state.clock,
+            strategy,
+            crops: parseMarketingPlanCrops(input, state),
+            ...(notes === undefined ? {} : { notes }),
+            previous: info.marketingPlan ?? null,
+          });
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { message: (error as Error).message },
+          };
+        }
+        return {
+          state: {
+            ...withInfo(state, { ...info, marketingPlan: plan }),
+            marketingPlan: toMarketingPlanState(plan),
+          },
+          code: 'OK',
+          data: {
+            plan,
+            evaluation: evaluateMarketingPlan(state, plan),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 83.5,
+    tool: {
+      name: 'get_marketing_plan',
+      domain: 'observe',
+      action: 'get_marketing_plan',
+      phase: '*',
+      description:
+        'Return the recorded marketing plan and its coherence grade against current planted acres.',
+      invoke: (state) => {
+        const info = readInfo(state);
+        return {
+          state,
+          code: 'OK',
+          data: {
+            plan: info.marketingPlan ?? null,
+            evaluation: evaluateMarketingPlan(
+              state,
+              info.marketingPlan ?? null,
+            ) as MarketingPlanEvaluation | null,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 84,
+    tool: {
+      name: 'submit_forecast',
+      domain: 'observe',
+      action: 'submit_forecast',
+      phase: '*',
+      description:
+        'Submit an optional forecast for a future day (tMaxC, tMinC, precipMm or rainProbability). Forecasts are scored later against the deterministic weather record and never change farm physics.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const subject = stringArgAny(
+          input,
+          'subjectId',
+          'subject_id',
+          'subject',
+        );
+        const variable = parseForecastVariable(
+          stringArgAny(input, 'variable') || subject,
+        );
+        if (variable === null) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'variable',
+              reason:
+                'variable must be tMaxC, tMinC, precipMm or rainProbability',
+            },
+          };
+        }
+        const targetYearIndex = Math.floor(
+          numberArg(
+            input,
+            'targetYearIndex',
+            numberArg(input, 'target_year', state.clock.yearIndex),
+          ),
+        );
+        const horizonDays = Math.floor(
+          numberArg(input, 'horizonDays', numberArg(input, 'horizon_days', 0)),
+        );
+        const targetDay = Math.floor(
+          numberArg(
+            input,
+            'targetDay',
+            numberArg(
+              input,
+              'target_day',
+              numberArg(
+                input,
+                'day',
+                horizonDays > 0 ? state.clock.day + horizonDays : 0,
+              ),
+            ),
+          ),
+        );
+        const value = numberArg(
+          input,
+          'value',
+          numberArg(input, 'forecastValue', Number.NaN),
+        );
+        const info = readInfo(state);
+        let submission: ReturnType<typeof createForecastSubmission>;
+        try {
+          submission = createForecastSubmission({
+            id: `FC-${state.clock.yearIndex}-${state.clock.day}-${(info.forecastSubmissions?.length ?? 0) + 1}`,
+            clock: state.clock,
+            targetYearIndex,
+            targetDay,
+            variable,
+            value,
+          });
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { message: (error as Error).message },
+          };
+        }
+        const submissions = [
+          ...(info.forecastSubmissions ?? []),
+          submission,
+        ].slice(-FORECAST_SUBMISSION_LIMIT);
+        return {
+          state: {
+            ...withInfo(state, { ...info, forecastSubmissions: submissions }),
+            forecasts: [
+              ...(state.forecasts ?? []),
+              toForecastRecordState(submission),
+            ].slice(-FORECAST_SUBMISSION_LIMIT),
+          },
+          code: 'OK',
+          data: {
+            submission,
+            pending: submissions.length,
+            calibration: forecastCalibrationReport(
+              submissions,
+              state.clock,
+              'farmbench',
+            ),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 84.5,
+    tool: {
+      name: 'get_forecast_calibration',
+      domain: 'observe',
+      action: 'get_forecast_calibration',
+      phase: '*',
+      description:
+        'Score submitted forecasts against the deterministic weather record: MAE, RMSE, bias and Brier score for rain probabilities.',
+      invoke: (state, args, context) => {
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const input = asRecord(args);
+        const includeErrors = input.includeErrors === true;
+        const info = readInfo(state);
+        const report = forecastCalibrationReport(
+          info.forecastSubmissions,
+          state.clock,
+          seed,
+        );
+        return {
+          state,
+          code: 'OK',
+          data: {
+            ...report,
+            errors: includeErrors ? report.errors : report.errors.slice(0, 10),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 85,
+    tool: {
+      name: 'attend_event',
+      domain: 'observe',
+      action: 'attend_event',
+      phase: '*',
+      description:
+        'Attend a published workshop, training or clinic. Consumes owner hours and a fee, and grants a permanent knowledge flag that reduces the relevant risk rate.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const eventId = stringArgAny(input, 'eventId', 'event', 'event_id');
+        let offer: ReturnType<typeof farmEventOffer>;
+        try {
+          offer = farmEventOffer(eventId);
+        } catch {
+          return {
+            state,
+            code: 'UNKNOWN_ID',
+            data: {
+              eventId,
+              available: FARM_EVENT_OFFERS.map((entry) => entry.eventId),
+            },
+          };
+        }
+        const info = readInfo(state);
+        if ((info.knowledgeFlags ?? []).includes(offer.flagId ?? '')) {
+          return {
+            state,
+            code: 'ALREADY_ATTENDED',
+            data: { eventId, flagId: offer.flagId },
+          };
+        }
+        const result = attendEvent(offer, {
+          ownerHoursAvailable:
+            MAX_OWNER_WORK_HOURS_PER_DAY - ownerHoursToday(state),
+          cashCents: state.finance.cashCents,
+          currentPhase: state.clock.phase,
+        });
+        if (!result.ok) {
+          return { state, code: result.code, data: { detail: result.detail } };
+        }
+        const paid = payCash(
+          state,
+          result.attendance.feeCents,
+          `Event attendance: ${eventId}`,
+        );
+        const flags =
+          result.attendance.flagId === null
+            ? (info.knowledgeFlags ?? [])
+            : [...(info.knowledgeFlags ?? []), result.attendance.flagId];
+        return {
+          state: withInfo(
+            addOwnerHours(paid, result.attendance.ownerHoursCost),
+            { ...info, knowledgeFlags: flags },
+          ),
+          code: 'OK',
+          data: {
+            attendance: result.attendance,
+            knowledgeFlags: flags,
+          },
+        };
+      },
+    },
+  },
+];

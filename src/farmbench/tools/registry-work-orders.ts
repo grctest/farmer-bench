@@ -24,6 +24,7 @@ import {
 } from '../engine/scheduler/work-orders.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { varietiesForCrop } from '../engine/varieties.ts';
+import { ownerWellbeingScore } from '../engine/wellbeing-system.ts';
 import {
   asRecord,
   numberArg,
@@ -1017,6 +1018,25 @@ export function activateOperationWorkOrder(
     ) === true;
   if (!operatorExists) {
     return { state, code: 'NO_OPERATOR', data: { operatorId } };
+  }
+  if (operatorId === 'W-owner') {
+    const wellbeing = state.m7?.wellbeing;
+    if (wellbeing !== undefined) {
+      const score = ownerWellbeingScore({
+        fatigue: wellbeing.fatigue,
+        sleepDebt: wellbeing.sleepDebt ?? 0,
+        stress: wellbeing.stress,
+        health: wellbeing.health ?? 100,
+        consecutiveWorkDays: wellbeing.consecutiveWorkDays ?? 0,
+      });
+      if (wellbeing.fatigue >= 90 || score < 30) {
+        return {
+          state,
+          code: 'OPERATOR_EXHAUSTED',
+          data: { operatorId, fatigue: wellbeing.fatigue, wellbeing: score },
+        };
+      }
+    }
   }
   // Fatigue + onboarding + certification enforcement (owner exempt from certs).
   if (operatorId !== 'W-owner') {

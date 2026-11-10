@@ -3,6 +3,11 @@ import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { SimClock } from './clock.ts';
 import { phaseWindow } from './clock.ts';
 import { binSpoilage } from './commercial-helpers.ts';
+import {
+  clampStanding,
+  deliveryWindowStandingDelta,
+} from './direct-channels.ts';
+import { deliveryDaysLate, deliveryWindowMissed } from './elevator.ts';
 import { isEventActive } from './events.ts';
 import { deliverDueInputOrders } from './input-market.ts';
 import { accountBalanceCents, post } from './ledger.ts';
@@ -19,6 +24,39 @@ import { getReputationScore, reputationPriceMultiplier } from './reputation.ts';
 import type { FarmState } from './state/types.ts';
 import { advanceWetHoldingClocks } from './storage-logistics.ts';
 import type { TickSystem } from './tick.ts';
+
+/**
+ * Physical-delivery enforcement is a run-level rule, not a new state field.
+ * The seam owner may add an explicit run config later; until then a run opts in
+ * by setting `configId` to a delivery-enabled id, carrying an elevator queue
+ * state, or supplying an explicit per-call override. Legacy runs stay direct.
+ */
+export function deliveryEnforcementEnabled(
+  state: FarmState,
+  override?: boolean,
+): boolean {
+  if (override === true) return true;
+  if (override === false) return false;
+  if (state.elevator !== undefined) return true;
+  if (state.configId.toLowerCase().includes('delivery')) return true;
+  const root = state as unknown as Record<string, unknown>;
+  if (root.deliveryEnforcement === true) return true;
+  const logistics = asRecordValue(root.logistics);
+  if (logistics?.enforceDelivery === true) return true;
+  const m7 = asRecordValue(root.m7);
+  if (asRecordValue(m7?.delivery)?.enforcement === true) return true;
+  if (asRecordValue(m7?.logistics)?.enforceDelivery === true) return true;
+  if (asRecordValue(m7?.marketSalePaths)?.deliveryEnforcement === true) {
+    return true;
+  }
+  return false;
+}
+
+function asRecordValue(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object'
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
 
 /** Creates the system that updates prices, deliveries, storage, and contract settlements. */
 export function createMarketSystem(
@@ -87,6 +125,7 @@ export function createMarketSystem(
       next = settleDueForwardContracts(next, clock, grainHandling);
       if (clock.phase === 'night') {
         next = settleDueProcessing(next, clock);
+        next = applyDeliveryWindowMisses(next, clock);
         next = enforceFuturesMaintenance(next, clock);
         let shrinkageCents = 0;
         const inventory = next.inventory.map((lot) => {
@@ -318,6 +357,69 @@ export function createMarketSystem(
         };
       }
       return deliverDueInputOrders(next);
+    },
+  };
+}
+
+/**
+ * Closes delivery bookings whose window has passed without a haul. A missed
+ * buyer window lowers that buyer's standing; the booking is removed so the
+ * penalty is charged once. Deterministic and state-only.
+ */
+export function applyDeliveryWindowMisses(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const missed = state.scheduled.filter(
+    (item) =>
+      item.kind === 'delivery' &&
+      (item.quantity ?? 0) > 1e-9 &&
+      deliveryWindowMissed(
+        item.dueDay,
+        item.dueYearIndex ?? clock.yearIndex,
+        clock.day,
+        clock.yearIndex,
+      ),
+  );
+  if (missed.length === 0) return state;
+
+  const prior = state.m7?.marketSalePaths;
+  const standing: Record<string, number> = {
+    ...(prior?.counterpartyStanding ?? {}),
+  };
+  const notices = [...state.notices];
+  for (const item of missed) {
+    const buyer = item.productId ?? 'elevator';
+    const daysLate = deliveryDaysLate(
+      item.dueDay,
+      item.dueYearIndex ?? clock.yearIndex,
+      clock.day,
+      clock.yearIndex,
+    );
+    const current = standing[buyer] ?? 70;
+    standing[buyer] = clampStanding(
+      current + deliveryWindowStandingDelta(daysLate),
+    );
+    notices.push({
+      id: `NOTICE-DELIVERY-MISSED-${clock.yearIndex}-${clock.day}-${item.id}`,
+      day: clock.day,
+      phase: clock.phase,
+      code: 'DELIVERY_WINDOW_MISSED',
+      message: `Delivery booking ${item.id} to ${buyer} missed its window by ${daysLate} day(s)`,
+    });
+  }
+  const missedIds = new Set(missed.map((item) => item.id));
+  return {
+    ...state,
+    scheduled: state.scheduled.filter((item) => !missedIds.has(item.id)),
+    notices,
+    m7: {
+      ...state.m7,
+      marketSalePaths: {
+        contracts: prior?.contracts ?? 0,
+        ...prior,
+        counterpartyStanding: standing,
+      },
     },
   };
 }

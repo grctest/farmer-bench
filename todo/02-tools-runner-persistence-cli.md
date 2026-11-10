@@ -25,20 +25,12 @@ Primary sources:
 
 ## Implementation pattern in this area
 
-Execution plumbing is relatively solid: batching, budgets, Reflection, idempotent
-calls, persistence and hash parity are covered. The weakest M6 areas are schema
-export, exhaustive per-tool and per-error coverage, docs-drift checks, secrecy
-boundaries, prompt/session contracts, activation parity, and multi-day transcripts.
+Execution plumbing, schema export and docs-drift checks are now solid. The
+remaining M6 work is breadth: exhaustive per-tool/per-error coverage, secrecy
+boundaries, prompt/session contracts, activation parity, and multi-day
+transcripts.
 
 ## Tasks
-
-### M6-01 — tool registry and schema export
-- **Acceptance:** registry emits JSON Schema for all registered tools.
-- **Ledger:** no dedicated ledger row.
-- **Code:** canonical registry, lookup, phase filtering, per-tool schema export helpers (name, description, domain, action, phase, titled input/output schemas) and registry fragments; duplicate `place_limit_order`/`schedule_delivery` entries removed; registry now carries 134 tools across 24 domain modules (community, certification, animal-care and market-channels added).
-- **Tests:** `tests/unit/tools/registry-schemas.test.ts` covers per-tool completeness, uniqueness, shape and determinism; `tests/unit/tools/reference-drift.test.ts` pins committed references to the registry.
-- **Gap:** input schemas remain permissive (`additionalProperties: true`) pending per-tool argument schemas.
-- **Audit:** **Complete**
 
 ### M6-02 — information tools
 - **Acceptance:** roughly 22 info tools return only agent-visible data; history filtering and pagination lose nothing.
@@ -55,14 +47,6 @@ boundaries, prompt/session contracts, activation parity, and multi-day transcrip
 - **Tests:** activation, progress, broken-machine rejection, weather-pause resume and harvest rotation, plus `holes-closure` spray/irrigate/terminate and `round2-holes` logistics/land/variety happy paths.
 - **Gap:** only sampled paths and errors are covered; there is no systematic per-tool/per-error matrix for tillage, planting, spraying, fertilizing, harvest, hauling, cancellation or reorder.
 - **Audit:** **Partial**
-
-### M6-04 — batch, round and Reflection budgets
-- **Acceptance:** behavior matches Plan 03 round counts.
-- **Ledger:** historical row claims **Complete**.
-- **Code:** 12-call batches, cached-call handling, Evening/Night transitions, three-round memory-only Reflection, phase budget diagnostics and persistence.
-- **Tests:** lockout, Reflection limit/no-tick close, quiet-day skipping, batch-as-one-round, call caps and cached-batch behavior.
-- **Gap:** none material for the stated acceptance.
-- **Audit:** **Complete**
 
 ### M6-05 — observations and day results
 - **Acceptance:** relevant facts, alerts and deadlines appear; current-day transcript is included; unchanged history is omitted; no hidden truncation.
@@ -87,14 +71,6 @@ boundaries, prompt/session contracts, activation parity, and multi-day transcrip
 - **Tests:** dispatcher, phase, persistence and scripted-driver parity tests.
 - **Gap:** no identical-state/schema determinism test and no explicit enterprise-activation test.
 - **Audit:** **Partial**
-
-### M6-08 — idempotency, payload limits and concurrency
-- **Acceptance:** duplicate call IDs never repeat mutations; concurrent writers are safely rejected.
-- **Ledger:** no dedicated ledger row.
-- **Code:** idempotency map, 64 KiB payload guard, batch rollback, failure counts and lockouts.
-- **Tests:** `tests/unit/runner/dispatcher-payload.test.ts` covers cached-envelope idempotency without re-applying, `PAYLOAD_TOO_LARGE` rejection and the limit boundary; persistence locking tests cover concurrent-writer rejection.
-- **Gap:** dispatcher sessions are single-threaded by construction, so persistence locking is the applicable concurrent-writer gate and is tested separately.
-- **Audit:** **Complete**
 
 ### M6-09 — model payload and secrecy boundary
 - **Acceptance:** prompts, schemas and payloads contain no secrets, raw seed or hidden state.
@@ -144,16 +120,8 @@ boundaries, prompt/session contracts, activation parity, and multi-day transcrip
 - **Gap:** disclosure exists but activation behavior is untested.
 - **Audit:** **Partial**
 
-## Area verdict
+## Remaining focus
 
-M6 is not one monolithic gate. Budgets, Reflection, idempotency, parity and
-persistence integration are in reasonable shape. The outstanding work is mostly
-test-matrix breadth: schemas, error paths, docs drift, secrecy, transcripts,
-activation and full crop-driver coverage.
-
-> **Progress update (2026-11-08, continued session):** M6-01 and M6-08 are now
-> **Complete** (per-tool schema descriptors with tests; duplicate tool names
-> `place_limit_order`/`schedule_delivery` removed; payload-limit and
-> idempotency tests). M6-09 and M6-10 move from **Missing** to **Partial**
-> (multi-seed secrecy fuzz plus schema checks; tool-reference drift test
-> running in CI).
+Budgets, idempotency, parity and persistence integration are in reasonable
+shape. The remaining work is test-matrix breadth: error paths, secrecy,
+transcripts, activation and full crop-driver coverage.

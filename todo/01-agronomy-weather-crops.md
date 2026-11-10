@@ -36,50 +36,10 @@ Primary sources:
 
 ## Implementation pattern in this area
 
-Agronomy is the clearest example of “real code, partial acceptance.” Weather,
-GDD, soil mass balance, harvest drydown, drying and several constraint checks
-have unit or property tests, but the plan’s calibration tables, per-crop curves,
-treatment wiring, specialty-crop chains, and source-backed rates are still missing.
-
-> **Progress update (2026-11-08, continued session):** M5-14 and M5-18 move
-> from **Missing** to **Partial** (`tile-drainage.ts`, `timing-curves.ts`).
-> M5-06 (vernalization/photoperiod integration), M5-09 (moisture-coupled
-> harvest loss), M5-10 (VPD drydown, heat damage, storage value, commercial
-> fees), M5-15 (`varieties.ts`) and M5-19 (`nutrient-timing.ts`) remain
-> **Partial** with narrowed gaps. No M5 task is **Complete** yet.
->
-> **Progress update (2026-11-08, batch 10, core wiring):** M5-06 is now wired
-> into the live tick (`agronomy.ts` applies vernalization chilling plus
-> photoperiod day length to winter wheat via `effectiveGddForDay`;
-> `dayLengthHours`/`chillingHoursSincePlanting` helpers; other crops keep
-> byte-identical behavior, golden hashes unaffected). M5-09 is now wired
-> into the harvest path (`crop-operations.ts` applies
-> `moistureCoupledHarvestLossPct` from profile moisture, safe-moisture max
-> and maturity delay instead of neutral factors; one dispatcher expectation
-> updated from 160 to 151.04 bu/ac at 24% moisture). Full suite: 636 green.
-> Remaining: per-crop curves, treatment economics, rotation behavior, tile
-> tick wiring, timing calibration, specialty crops.
->
-> **Progress update (2026-11-08, batch 11, core wiring):** planting neutrals
-> removed (`plantingFitness` from timing slopes, `seedQuality` from
-> germination; soil-class multiplier stays neutral pending calibration).
-> Full suite: 636 green.
->
-> **Progress update (2026-11-08, batch 12, core wiring):** M5-14 tile
-> installation and tick relief are live (`install_tile`, drainage state,
-> saturated-field reopening; registry now 99 tools with regenerated
-> references). Full suite: 636 green.
->
-> **Progress update (2026-11-09, Batch 19, day-to-day-farming closure):** no
-> status moves. Thermal/pest/physical/management channels are now wired into the
-> live tick (heat/frost stress, 21-day spray-history pest quality, waterlogging;
-> `failed` stands with zero NAV and `CROP_FAILED` harvest blocking),
-> `spray_field` unblocked with inventory + `sprayer_applicator` cert gating, new
-> `irrigate_field`/`terminate_crop` tools, cover-mix plant/terminate with N
-> credit, pumpkin repriced per lb and plantable, seed-SKU shop with
-> inventory-consuming planting. Still open: per-crop curves and calibration,
-> scouting/thresholds/resistance, tillage/residue/erosion consequences,
-> forage/hay chain, irrigation equipment/energy gating.
+Weather, GDD, soil mass balance, harvest drydown, drying, labels and several
+stress/quality constraints are tested. The remaining work is calibration,
+per-crop pest/disease epidemiology, treatment economics and residual
+rotation/specialty-storage detail.
 
 ## Tasks
 
@@ -256,9 +216,9 @@ treatment wiring, specialty-crop chains, and source-backed rates are still missi
 - **Gap:** blight, skin set/curing, canopy sugar, storage, protein rules, quality-linked payout and disease-interval inoculum are absent.
 - **Audit:** **Partial**
 
-## Area verdict
+## Remaining focus
 
-Do not treat the agronomy ledger rows as near-complete. The engine correctly
-models conserved quantities and several important gates, but Plan 04’s
-calibrated agronomy—per-crop curves, treatment economics, rotation behavior,
-tile, timing, and specialty crops—is still largely unimplemented.
+Conserved quantities and the main stress/gate mechanics are implemented. What
+remains is calibration and per-crop depth: pest/disease epidemiology, treatment
+economics, full rotation behavior, tile/timing edge cases, and residual
+specialty-crop/storage detail.

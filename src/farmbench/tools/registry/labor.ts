@@ -170,11 +170,31 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args) => {
         const input = asRecord(args);
         const workerId = stringArg(input, 'workerId');
+        const timeOff = numberArg(input, 'timeOffDays', 0);
+        const housing = stringArg(input, 'housing');
+        if (!Number.isSafeInteger(timeOff) || timeOff < 0 || timeOff > 60) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { timeOffDays: timeOff },
+          };
+        }
+        if (housing !== '' && housing !== 'provided' && housing !== 'none') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { housing, allowed: ['provided', 'none'] },
+          };
+        }
         const workers = (state.labour?.workers ?? []).map((worker) =>
           worker.id === workerId
             ? {
                 ...worker,
                 shiftHours: numberArg(input, 'shiftHours', worker.shiftHours),
+                ...(timeOff > 0 ? { timeOffDays: timeOff } : {}),
+                ...(housing === ''
+                  ? {}
+                  : { housing: housing as 'provided' | 'none' }),
               }
             : worker,
         );

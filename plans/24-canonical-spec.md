@@ -150,6 +150,14 @@ Counter-based, stateless draws: `u = H(seed_material, stream, day, phase, index)
 | `machinery` | Breakdowns, defect discovery |
 | `contractors` | Contractor capacity and rates |
 | `scenario` | Initial parcel/equipment condition variation |
+| `advice` | Paid advice observations and seeded reporting noise |
+| `sensors` | Sensor/station readings, noise, drift and outage draws |
+| `trials` | On-farm variety strip-trial results and multi-season noise |
+| `marketing` | Marketing-plan/forecast draws and plan-versus-actual scoring |
+| `water` | Well yield, pump reliability, water-right allocation and irrigation energy draws |
+| `land` | Land-auction neighbour bids and rent-renegotiation draws |
+| `dairy.pickup` | Processor pickup misses and milk-hauler reliability |
+| `crop.quality` | Specialty crop quality, curing, storability and storage-loss draws |
 
 Rules:
 - Adding a system MUST NOT change another stream's draws.

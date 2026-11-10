@@ -1,0 +1,110 @@
+[
+  {
+    "name": "get_water_status",
+    "description": "Return water rights, well capacity, annual use and recent irrigation energy.",
+    "domain": "water",
+    "action": "get_status",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_water_statusInput",
+      "description": "Return water rights, well capacity, annual use and recent irrigation energy.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_water_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "buy_water_right",
+    "description": "Acquire a catalog water right/allocation for a field. sourceId, fieldId and optional years; posts the purchase cost.",
+    "domain": "water",
+    "action": "buy_water_right",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "buy_water_rightInput",
+      "description": "Acquire a catalog water right/allocation for a field. sourceId, fieldId and optional years; posts the purchase cost.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "buy_water_rightOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "test_well",
+    "description": "Test a well/pump, record the test date and improve condition. wellId or fieldId; posts a service fee.",
+    "domain": "water",
+    "action": "test_well",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "test_wellInput",
+      "description": "Test a well/pump, record the test date and improve condition. wellId or fieldId; posts a service fee.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "test_wellOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

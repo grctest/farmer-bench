@@ -57,6 +57,10 @@ export {
   loadLabourMarketCatalog,
   parseLabourMarketCatalog,
 } from './catalog/labour.ts';
+export {
+  loadLandAuctionCatalog,
+  parseLandAuctionCatalog,
+} from './catalog/land-auctions.ts';
 export type {
   CatalogBundle,
   LoadedCatalogBundle,
@@ -104,15 +108,29 @@ export type {
   CropCatalog,
   CropDefinition,
   CropId,
+  LandAuctionCatalog,
+  LandAuctionDefinition,
   MarketCatalog,
   MarketChannel,
   RealismCatalog,
+  SensorCatalog,
+  SensorDefinition,
+  VarietyCatalog,
+  VarietyDefinition,
+  WaterCatalog,
+  WaterSourceDefinition,
 } from './catalog/schemas.ts';
 export {
   CROP_IDS,
   CropCatalogSchema,
   CropDefinitionSchema,
 } from './catalog/schemas.ts';
+export { loadSensorCatalog, parseSensorCatalog } from './catalog/sensors.ts';
+export {
+  loadVarietyCatalog,
+  parseVarietyCatalog,
+} from './catalog/varieties.ts';
+export { loadWaterCatalog, parseWaterCatalog } from './catalog/water.ts';
 export type {
   CalendarDate,
   CalendarMonth,

@@ -7,6 +7,7 @@ import {
   type LabelViolationReason,
   protectionProductLabel,
 } from '../engine/application-constraints.ts';
+import { nearestSensitiveNeighbour } from '../engine/community.ts';
 import { recordViolation } from '../engine/compliance.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { dailyWeather } from '../engine/weather.ts';
@@ -111,9 +112,28 @@ export function applySprayLabelChecks(input: {
     input.operatorId.length === 0 || input.operatorId === 'W-owner'
       ? true
       : operatorWorker?.certifications?.includes('sprayer_applicator') === true;
+  const towards = nearestSensitiveNeighbour(input.state);
+  const bearingDeg =
+    towards === undefined
+      ? null
+      : towards.bearing === 'north'
+        ? 0
+        : towards.bearing === 'east'
+          ? 90
+          : towards.bearing === 'south'
+            ? 180
+            : 270;
+  const directionDelta =
+    bearingDeg === null
+      ? 180
+      : Math.abs(
+          ((((weather.windDirectionDeg - bearingDeg + 540) % 360) + 360) %
+            360) -
+            180,
+        );
   const conditions = {
     windMph,
-    windTowardSensitive: false,
+    windTowardSensitive: directionDelta <= 45,
     inversion,
     hoursSinceRain,
     temperatureF,

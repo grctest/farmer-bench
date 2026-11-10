@@ -60,6 +60,10 @@ describe('catalog bundle loader', () => {
       realism: loaded.realism,
       grainHandling: loaded.grainHandling,
       calendar: loaded.calendar,
+      sensors: loaded.sensors,
+      varieties: loaded.varieties,
+      water: loaded.water,
+      landAuctions: loaded.landAuctions,
     };
     expect(hashCatalogBundle(reordered)).toBe(loaded.hash);
   });

@@ -1,4 +1,6 @@
 /** Defines lease agreements and calculates their active terms and obligations. */
+import type { MarketState } from './markets.ts';
+
 export interface LeaseAgreement {
   readonly leaseId: string;
   readonly acres: number;
@@ -7,6 +9,14 @@ export interface LeaseAgreement {
   readonly noticeDay: number;
   readonly renewalDay: number;
   readonly terminated: boolean;
+  /** Catalog parcel this agreement covers, when it came from an auction. */
+  readonly parcelId?: string;
+  /** How the agreement was created; legacy catalog leases omit it. */
+  readonly source?: 'catalog' | 'negotiated' | 'auction';
+  /** Commodity-cycle index used to price an auction or renegotiation. */
+  readonly commodityCycleIndex?: number;
+  readonly lastRenegotiatedYearIndex?: number;
+  readonly lastRenegotiatedDay?: number;
 }
 
 /** Creates a land-lease record from the negotiated lease terms. */
@@ -14,12 +24,12 @@ export function createLeaseAgreement(input: {
   leaseId: string;
   acres: number;
   annualRentCentsPerAcre: number;
+  parcelId?: string;
+  source?: LeaseAgreement['source'];
+  commodityCycleIndex?: number;
 }): LeaseAgreement {
   const annualRentCents = input.acres * input.annualRentCentsPerAcre;
-  const installments: [number, number] =
-    annualRentCents % 2 === 0
-      ? [annualRentCents / 2, annualRentCents / 2]
-      : [Math.floor(annualRentCents / 2), Math.ceil(annualRentCents / 2)];
+  const installments = splitLeaseRent(annualRentCents);
   return {
     leaseId: input.leaseId,
     acres: input.acres,
@@ -28,6 +38,41 @@ export function createLeaseAgreement(input: {
     noticeDay: 185,
     renewalDay: 185,
     terminated: false,
+    ...(input.parcelId === undefined ? {} : { parcelId: input.parcelId }),
+    ...(input.source === undefined ? {} : { source: input.source }),
+    ...(input.commodityCycleIndex === undefined
+      ? {}
+      : { commodityCycleIndex: input.commodityCycleIndex }),
+  };
+}
+
+/** Splits an annual rent into the two contracted installments. */
+export function splitLeaseRent(
+  annualRentCents: number,
+): readonly [number, number] {
+  if (!Number.isSafeInteger(annualRentCents) || annualRentCents < 0) {
+    throw new RangeError('annual rent must be non-negative whole cents');
+  }
+  return annualRentCents % 2 === 0
+    ? [annualRentCents / 2, annualRentCents / 2]
+    : [Math.floor(annualRentCents / 2), Math.ceil(annualRentCents / 2)];
+}
+
+/** Returns a copy of a lease with new annual rent and renegotiation metadata. */
+export function withLeaseAnnualRent(
+  agreement: LeaseAgreement,
+  annualRentCents: number,
+  yearIndex?: number,
+  day?: number,
+): LeaseAgreement {
+  return {
+    ...agreement,
+    annualRentCents,
+    installments: splitLeaseRent(annualRentCents),
+    ...(yearIndex === undefined
+      ? {}
+      : { lastRenegotiatedYearIndex: yearIndex }),
+    ...(day === undefined ? {} : { lastRenegotiatedDay: day }),
   };
 }
 
@@ -218,5 +263,332 @@ export function leaseRenewalTerms(
     renews,
     annualRentCents: Math.round(agreement.annualRentCents * multiplier),
     discountPct: Math.round((1 - multiplier) * 1000) / 10,
+  };
+}
+
+const COMMODITY_CYCLE_MIN = 0.6;
+const COMMODITY_CYCLE_MAX = 1.4;
+const AUCTION_CAP_RATE = 0.032;
+
+const SOIL_RENT_MULTIPLIER: Readonly<Record<string, number>> = {
+  'A+': 1.12,
+  A: 1.07,
+  'B+': 1.01,
+  B: 0.96,
+  C: 0.82,
+};
+
+/**
+ * Mean current commodity price divided by each crop's reference price,
+ * bounded to 0.6..1.4. This is the cycle signal used for rent pricing, not a
+ * forecast and not a source of hidden information.
+ */
+export function commodityCycleIndex(market: MarketState | undefined): number {
+  if (market === undefined) return 1;
+  const samples: number[] = [];
+  for (const [crop, price] of Object.entries(market.pricesCents)) {
+    const base = market.priceProfiles?.[crop]?.basePriceCents;
+    if (
+      base === undefined ||
+      !Number.isFinite(base) ||
+      base <= 0 ||
+      !Number.isFinite(price) ||
+      price <= 0
+    ) {
+      continue;
+    }
+    samples.push(price / base);
+  }
+  if (samples.length === 0) return 1;
+  const mean =
+    samples.reduce((total, value) => total + value, 0) / samples.length;
+  return (
+    Math.round(
+      Math.min(COMMODITY_CYCLE_MAX, Math.max(COMMODITY_CYCLE_MIN, mean)) * 1000,
+    ) / 1000
+  );
+}
+
+function clampCommodityCycleIndex(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new RangeError('commodity cycle index must be finite and positive');
+  }
+  return Math.min(COMMODITY_CYCLE_MAX, Math.max(COMMODITY_CYCLE_MIN, value));
+}
+
+/** Published auction reserve from the parcel's purchase price and soil class. */
+export function leaseAuctionReserveCentsPerAcre(input: {
+  readonly purchasePriceCentsPerAcre: number;
+  readonly soilClass: string;
+  readonly commodityCycleIndex: number;
+  readonly capRate?: number;
+}): number {
+  if (
+    !Number.isFinite(input.purchasePriceCentsPerAcre) ||
+    input.purchasePriceCentsPerAcre <= 0
+  ) {
+    throw new RangeError('purchase price must be positive');
+  }
+  const capRate = input.capRate ?? AUCTION_CAP_RATE;
+  if (!Number.isFinite(capRate) || capRate <= 0 || capRate >= 1) {
+    throw new RangeError('auction cap rate must be between 0 and 1');
+  }
+  const cycle = clampCommodityCycleIndex(input.commodityCycleIndex);
+  const soil = SOIL_RENT_MULTIPLIER[input.soilClass] ?? 1;
+  return Math.max(
+    1,
+    Math.round(input.purchasePriceCentsPerAcre * capRate * soil * cycle),
+  );
+}
+
+export interface NeighbourBidInput {
+  readonly id: string;
+  readonly standing: number;
+  readonly distanceKm: number;
+  readonly kind?: string;
+}
+
+export interface NeighbourLeaseBid {
+  readonly neighbourId: string;
+  readonly bidCentsPerAcre: number;
+}
+
+function stableUnitInterval(value: string): number {
+  let hash = 2_166_136_261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = Math.imul(hash ^ value.charCodeAt(index), 16_777_619);
+  }
+  return ((hash >>> 0) % 1000) / 999;
+}
+
+/**
+ * Deterministic neighbour bids around the reserve. Better standing and closer
+ * farms bid more; a stable per-neighbour appetite term avoids wall-clock RNG.
+ */
+export function neighbourAuctionBids(input: {
+  readonly reserveCentsPerAcre: number;
+  readonly commodityCycleIndex: number;
+  readonly neighbours: readonly NeighbourBidInput[];
+  readonly neighbourBidIncrementPct?: number;
+}): readonly NeighbourLeaseBid[] {
+  if (
+    !Number.isFinite(input.reserveCentsPerAcre) ||
+    input.reserveCentsPerAcre <= 0
+  ) {
+    throw new RangeError('auction reserve must be positive');
+  }
+  const cycle = clampCommodityCycleIndex(input.commodityCycleIndex);
+  const incrementPct = input.neighbourBidIncrementPct ?? 0;
+  if (!Number.isFinite(incrementPct) || incrementPct < 0) {
+    throw new RangeError('neighbour bid increment must be non-negative');
+  }
+  const incrementFactor = 1 + Math.min(100, incrementPct) / 100;
+  return input.neighbours
+    .filter(
+      (neighbour) => neighbour.kind === undefined || neighbour.kind === 'farm',
+    )
+    .map((neighbour) => {
+      const standing = Math.max(0, Math.min(100, neighbour.standing));
+      const distance = Math.max(0, neighbour.distanceKm);
+      const standingFactor = 0.88 + (standing / 100) * 0.2;
+      const distanceFactor = distance <= 5 ? 1.04 : distance <= 15 ? 1 : 0.97;
+      const appetite = 0.9 + stableUnitInterval(neighbour.id) * 0.18;
+      const cycleFactor = 0.95 + cycle * 0.1;
+      return {
+        neighbourId: neighbour.id,
+        bidCentsPerAcre: Math.max(
+          1,
+          Math.round(
+            input.reserveCentsPerAcre *
+              standingFactor *
+              distanceFactor *
+              appetite *
+              cycleFactor *
+              incrementFactor,
+          ),
+        ),
+      };
+    })
+    .sort((left, right) =>
+      right.bidCentsPerAcre === left.bidCentsPerAcre
+        ? left.neighbourId.localeCompare(right.neighbourId)
+        : right.bidCentsPerAcre - left.bidCentsPerAcre,
+    );
+}
+
+export type LeaseAuctionReason = 'WON' | 'BELOW_RESERVE' | 'OUTBID';
+
+export interface LeaseAuctionResult {
+  readonly won: boolean;
+  readonly reason: LeaseAuctionReason;
+  readonly reserveCentsPerAcre: number;
+  readonly agentBidCentsPerAcre: number;
+  readonly clearingBidCentsPerAcre: number;
+  readonly topNeighbourId: string | null;
+  readonly topNeighbourBidCentsPerAcre: number | null;
+  readonly bids: readonly NeighbourLeaseBid[];
+}
+
+/** Settles a sealed-bid land auction against deterministic neighbour bids. */
+export function settleLeaseAuction(input: {
+  readonly reserveCentsPerAcre: number;
+  readonly commodityCycleIndex: number;
+  readonly agentBidCentsPerAcre: number;
+  readonly neighbours: readonly NeighbourBidInput[];
+  readonly neighbourBidIncrementPct?: number;
+}): LeaseAuctionResult {
+  if (
+    !Number.isFinite(input.agentBidCentsPerAcre) ||
+    input.agentBidCentsPerAcre <= 0
+  ) {
+    throw new RangeError('agent bid must be positive');
+  }
+  const bids = neighbourAuctionBids({
+    reserveCentsPerAcre: input.reserveCentsPerAcre,
+    commodityCycleIndex: input.commodityCycleIndex,
+    neighbours: input.neighbours,
+    ...(input.neighbourBidIncrementPct === undefined
+      ? {}
+      : { neighbourBidIncrementPct: input.neighbourBidIncrementPct }),
+  });
+  const top = bids[0];
+  const topNeighbourBidCentsPerAcre = top?.bidCentsPerAcre ?? null;
+  const topNeighbourId = top?.neighbourId ?? null;
+  const clearingBidCentsPerAcre = Math.max(
+    input.agentBidCentsPerAcre,
+    topNeighbourBidCentsPerAcre ?? 0,
+  );
+  if (input.agentBidCentsPerAcre < input.reserveCentsPerAcre) {
+    return {
+      won: false,
+      reason: 'BELOW_RESERVE',
+      reserveCentsPerAcre: input.reserveCentsPerAcre,
+      agentBidCentsPerAcre: input.agentBidCentsPerAcre,
+      clearingBidCentsPerAcre,
+      topNeighbourId,
+      topNeighbourBidCentsPerAcre,
+      bids,
+    };
+  }
+  if (
+    topNeighbourBidCentsPerAcre !== null &&
+    input.agentBidCentsPerAcre < topNeighbourBidCentsPerAcre
+  ) {
+    return {
+      won: false,
+      reason: 'OUTBID',
+      reserveCentsPerAcre: input.reserveCentsPerAcre,
+      agentBidCentsPerAcre: input.agentBidCentsPerAcre,
+      clearingBidCentsPerAcre,
+      topNeighbourId,
+      topNeighbourBidCentsPerAcre,
+      bids,
+    };
+  }
+  return {
+    won: true,
+    reason: 'WON',
+    reserveCentsPerAcre: input.reserveCentsPerAcre,
+    agentBidCentsPerAcre: input.agentBidCentsPerAcre,
+    clearingBidCentsPerAcre,
+    topNeighbourId,
+    topNeighbourBidCentsPerAcre,
+    bids,
+  };
+}
+
+export type RentRenegotiationReason =
+  | 'ACCEPTED'
+  | 'BELOW_FLOOR'
+  | 'ABOVE_FAIR'
+  | 'UNCHANGED';
+
+export interface RentRenegotiationResult {
+  readonly accepted: boolean;
+  readonly reason: RentRenegotiationReason;
+  readonly fairAnnualRentCents: number;
+  readonly minimumAnnualRentCents: number;
+  readonly requestedAnnualRentCents: number;
+  readonly newAnnualRentCents: number;
+  readonly changePct: number;
+}
+
+/**
+ * Prices a rent renegotiation from the commodity cycle and landlord standing.
+ * A low cycle lowers the fair rent; a high cycle raises the floor, so the same
+ * tenant request is accepted in one and refused in the other.
+ */
+export function renegotiateLeaseRent(input: {
+  readonly currentAnnualRentCents: number;
+  readonly acres: number;
+  readonly commodityCycleIndex: number;
+  readonly landlordScore: number;
+  readonly requestedAnnualRentCents?: number;
+}): RentRenegotiationResult {
+  if (
+    !Number.isSafeInteger(input.currentAnnualRentCents) ||
+    input.currentAnnualRentCents <= 0
+  ) {
+    throw new RangeError('current annual rent must be positive whole cents');
+  }
+  if (!Number.isFinite(input.acres) || input.acres <= 0) {
+    throw new RangeError('lease acres must be positive');
+  }
+  if (!Number.isFinite(input.landlordScore)) {
+    throw new RangeError('landlord score must be finite');
+  }
+  const cycle = clampCommodityCycleIndex(input.commodityCycleIndex);
+  const score = Math.max(0, Math.min(100, input.landlordScore));
+  const cycleFair = Math.round(input.currentAnnualRentCents * cycle);
+  const fairAnnualRentCents = Math.round(cycleFair * (1 + (50 - score) / 1000));
+  const minimumAnnualRentCents = Math.round(fairAnnualRentCents * 0.9);
+  const maximumAnnualRentCents = Math.round(fairAnnualRentCents * 1.1);
+  const requestedAnnualRentCents =
+    input.requestedAnnualRentCents ?? fairAnnualRentCents;
+  if (
+    !Number.isFinite(requestedAnnualRentCents) ||
+    requestedAnnualRentCents <= 0
+  ) {
+    throw new RangeError('requested annual rent must be positive');
+  }
+  const changePct =
+    Math.round(
+      ((requestedAnnualRentCents - input.currentAnnualRentCents) /
+        input.currentAnnualRentCents) *
+        1000,
+    ) / 10;
+  if (requestedAnnualRentCents < minimumAnnualRentCents) {
+    return {
+      accepted: false,
+      reason: 'BELOW_FLOOR',
+      fairAnnualRentCents,
+      minimumAnnualRentCents,
+      requestedAnnualRentCents,
+      newAnnualRentCents: input.currentAnnualRentCents,
+      changePct,
+    };
+  }
+  if (requestedAnnualRentCents > maximumAnnualRentCents) {
+    return {
+      accepted: true,
+      reason: 'ABOVE_FAIR',
+      fairAnnualRentCents,
+      minimumAnnualRentCents,
+      requestedAnnualRentCents,
+      newAnnualRentCents: Math.round(requestedAnnualRentCents),
+      changePct,
+    };
+  }
+  return {
+    accepted: true,
+    reason:
+      requestedAnnualRentCents === input.currentAnnualRentCents
+        ? 'UNCHANGED'
+        : 'ACCEPTED',
+    fairAnnualRentCents,
+    minimumAnnualRentCents,
+    requestedAnnualRentCents,
+    newAnnualRentCents: Math.round(requestedAnnualRentCents),
+    changePct,
   };
 }

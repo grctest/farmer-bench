@@ -541,13 +541,13 @@
   },
   {
     "name": "get_advice",
-    "description": "Return advisory text.",
+    "description": "Return free farm-status guidance, or buy a source-specific read with source/sourceId. Paid reads cost cash and owner time, arrive with the published lag, and carry a noisy observation whose precision improves with matching sensors and subscriptions.",
     "domain": "observe",
     "action": "get_advice",
     "phase": "*",
     "inputSchema": {
       "title": "get_adviceInput",
-      "description": "Return advisory text.",
+      "description": "Return free farm-status guidance, or buy a source-specific read with source/sourceId. Paid reads cost cash and owner time, arrive with the published lag, and carry a noisy observation whose precision improves with matching sensors and subscriptions.",
       "type": "object",
       "additionalProperties": true
     },
@@ -685,13 +685,13 @@
   },
   {
     "name": "get_info_network",
-    "description": "Return information network status.",
+    "description": "Return information network status, including sensors, subscriptions, scouting, trials, the marketing plan and forecast calibration state.",
     "domain": "observe",
     "action": "get_info_network",
     "phase": "*",
     "inputSchema": {
       "title": "get_info_networkInput",
-      "description": "Return information network status.",
+      "description": "Return information network status, including sensors, subscriptions, scouting, trials, the marketing plan and forecast calibration state.",
       "type": "object",
       "additionalProperties": true
     },
@@ -913,42 +913,6 @@
     },
     "outputSchema": {
       "title": "get_household_statusOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_tax_status",
-    "description": "Return tax status.",
-    "domain": "observe",
-    "action": "get_tax",
-    "phase": "*",
-    "inputSchema": {
-      "title": "get_tax_statusInput",
-      "description": "Return tax status.",
-      "type": "object",
-      "additionalProperties": true
-    },
-    "outputSchema": {
-      "title": "get_tax_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

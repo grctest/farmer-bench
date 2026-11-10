@@ -7,7 +7,13 @@ import {
 } from '../../engine/care.ts';
 import { findNeighbour } from '../../engine/community.ts';
 import { accountBalanceCents, post } from '../../engine/ledger.ts';
-import { farmWelfare, herdWelfare } from '../../engine/livestock-welfare.ts';
+import { vaccinateHerd } from '../../engine/livestock-disease.ts';
+import {
+  farmWelfare,
+  herdWelfare,
+  recordWelfareViolation,
+  transportWelfare,
+} from '../../engine/livestock-welfare.ts';
 import { adjustReputation, COUNTERPARTY } from '../../engine/reputation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -147,7 +153,23 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
           spec.costCents,
           CARE_EXPENSE_ACCOUNT[rawTask] ?? 'professional_fees',
         );
-        const next = recordCareTask(paid, herdId, rawTask, state.clock);
+        let next = recordCareTask(paid, herdId, rawTask, state.clock);
+        let vaccinatedPathogen: string | undefined;
+        if (rawTask === 'vaccinate') {
+          vaccinatedPathogen = stringArg(input, 'pathogen') || 'respiratory';
+          next = {
+            ...next,
+            livestock: next.livestock.map((candidate) =>
+              candidate.id === herdId
+                ? vaccinateHerd(
+                    candidate,
+                    vaccinatedPathogen ?? 'respiratory',
+                    state.clock,
+                  )
+                : candidate,
+            ),
+          };
+        }
         return {
           state: next,
           code: 'OK',
@@ -158,6 +180,7 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
             hours: spec.hours,
             costCents: spec.costCents,
             healthDelta: spec.healthDelta,
+            ...(vaccinatedPathogen === undefined ? {} : { vaccinatedPathogen }),
             care: careStatus(
               next.livestock.find((candidate) => candidate.id === herdId) ??
                 herd,
@@ -231,10 +254,51 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
             data: { herdId, headCount, available: herd.head },
           };
         }
+        const transportConditionValue =
+          stringArg(input, 'transport') ||
+          stringArg(input, 'transportCondition') ||
+          'standard';
+        if (
+          transportConditionValue !== 'standard' &&
+          transportConditionValue !== 'careful' &&
+          transportConditionValue !== 'poor'
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              transportCondition: transportConditionValue,
+              allowed: ['careful', 'standard', 'poor'],
+            },
+          };
+        }
+        const transportHours = numberArg(
+          input,
+          'transportHours',
+          numberArg(input, 'hours', 4),
+        );
+        if (!Number.isFinite(transportHours) || transportHours < 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { transportHours },
+          };
+        }
+        const transport = transportWelfare({
+          condition: transportConditionValue,
+          hours: transportHours,
+          head: headCount,
+          welfareScore: herdWelfare(state, herd).score,
+        });
         const removed = removeHead(state, herdId, headCount);
-        const payoutCents = Math.round(removed.herdValueCents * 0.65);
+        const payoutCents = Math.round(
+          removed.herdValueCents * 0.65 * transport.payoutMultiplier,
+        );
+        const preSaleState = transport.violation
+          ? recordWelfareViolation(removed.state, herdId)
+          : removed.state;
         const sold = recordSale(
-          removed.state,
+          preSaleState,
           payoutCents,
           `Cull ${herdId} x${headCount}`,
         );
@@ -247,6 +311,13 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
             payoutCents,
             remainingHead: Math.max(0, herd.head - headCount),
             reason: stringArg(input, 'reason') || 'economic cull',
+            transportCondition: transport.condition,
+            transportHours: transport.hours,
+            transportScore: transport.transportScore,
+            transportShrinkPct: transport.shrinkPct,
+            transportMortalityHead: transport.mortalityHead,
+            welfareDelta: transport.welfareDelta,
+            welfareViolation: transport.violation,
           },
         };
       },

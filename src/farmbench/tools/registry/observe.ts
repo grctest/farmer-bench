@@ -5,6 +5,8 @@ import { communityReport } from '../../engine/community.ts';
 import { completedFertilizerApplications } from '../../engine/compliance.ts';
 import { buildFinancialReport } from '../../engine/financial-report.ts';
 import { householdDrawCentsPerDay } from '../../engine/household-system.ts';
+import { weatherSensorMultiplier } from '../../engine/info-sensors.ts';
+import type { InfoEconomyExtension } from '../../engine/info-state.ts';
 import { CHART_OF_ACCOUNTS } from '../../engine/ledger.ts';
 import { forwardOfferPriceCents } from '../../engine/marketing-contracts.ts';
 import {
@@ -39,6 +41,7 @@ import {
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
+import { informationNetworkSnapshot } from './info-economy.ts';
 
 const KG_HA_TO_LB_ACRE = 0.892179;
 const DAYS_PER_CROP_YEAR = 365;
@@ -280,15 +283,47 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const availableDays = Math.min(days, 365 - state.clock.day);
+        const info = state.m7?.infoNetwork as
+          | (NonNullable<NonNullable<FarmState['m7']>['infoNetwork']> &
+              InfoEconomyExtension)
+          | undefined;
+        const sensorMultiplier = weatherSensorMultiplier(info?.sensors, {
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+        });
         const forecasts = Array.from({ length: availableDays }, (_, index) => {
           const horizonDays = index + 1;
           const targetDay = state.clock.day + horizonDays;
-          return forecastWeatherWithConfidence(
+          const forecast = forecastWeatherWithConfidence(
             seed,
             targetDay,
             horizonDays,
             state.clock.day,
           );
+          if (sensorMultiplier >= 1) return forecast;
+          const tighten = (interval: {
+            readonly p10: number;
+            readonly p50: number;
+            readonly p90: number;
+          }) => {
+            const half = ((interval.p90 - interval.p10) / 2) * sensorMultiplier;
+            return {
+              p10: Math.max(0, interval.p50 - half),
+              p50: interval.p50,
+              p90: interval.p50 + half,
+            };
+          };
+          return {
+            ...forecast,
+            confidence: {
+              tMinC: tighten(forecast.confidence.tMinC),
+              tMaxC: tighten(forecast.confidence.tMaxC),
+              precipMm: tighten(forecast.confidence.precipMm),
+              et0Mm: tighten(forecast.confidence.et0Mm),
+              solarMj: tighten(forecast.confidence.solarMj),
+              windMs: tighten(forecast.confidence.windMs),
+            },
+          };
         });
         return {
           state,
@@ -790,28 +825,6 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
-    order: 54,
-    tool: {
-      name: 'get_advice',
-      domain: 'observe',
-      action: 'get_advice',
-      phase: '*',
-      description: 'Return advisory text.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: {
-          advice:
-            state.finance.cashCents < 0
-              ? 'Cash is negative; review spending and credit.'
-              : 'Monitor weather, fields, and equipment condition.',
-          cashCents: state.finance.cashCents,
-          fieldCount: state.fields.length,
-        },
-      }),
-    },
-  },
-  {
     order: 55,
     tool: {
       name: 'get_standing',
@@ -877,11 +890,12 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'observe',
       action: 'get_info_network',
       phase: '*',
-      description: 'Return information network status.',
+      description:
+        'Return information network status, including sensors, subscriptions, scouting, trials, the marketing plan and forecast calibration state.',
       invoke: (state) => ({
         state,
         code: 'OK',
-        data: { rumours: 0 },
+        data: informationNetworkSnapshot(state),
       }),
     },
   },

@@ -1,3 +1,4 @@
+// @intentional-unwired: public helper surface for calibration reports and tests.
 /**
  * Computes adjustments to machinery costs and performance from calibration.
  */

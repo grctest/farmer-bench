@@ -5,6 +5,10 @@ import {
 } from '../engine/certifications.ts';
 import { recordViolation } from '../engine/compliance.ts';
 import {
+  deriveMilkComponents,
+  milkComponentPricing,
+} from '../engine/dairy-operations.ts';
+import {
   matchingWithdrawalActive,
   residueTestOutcome,
   traceabilityComplete,
@@ -16,6 +20,11 @@ import {
   post,
 } from '../engine/ledger.ts';
 import type { BreedingSpecies } from '../engine/livestock-breeding.ts';
+import { herdQuarantined } from '../engine/livestock-disease.ts';
+import {
+  herdWelfare,
+  welfarePremiumMultiplier,
+} from '../engine/livestock-welfare.ts';
 import { recordSaleReputation } from '../engine/reputation.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
@@ -25,6 +34,31 @@ import {
   type ToolInvocationContext,
   type ToolInvocationResult,
 } from './registry-types.ts';
+
+/** Maps a livestock product to the herd species whose welfare prices it. */
+export function speciesForLivestockProduct(productId: string): string | null {
+  switch (productId) {
+    case 'eggs':
+    case 'spent-hens':
+      return 'layer';
+    case 'milk':
+      return 'dairy_cow';
+    case 'wool':
+    case 'lamb':
+      return 'sheep';
+    case 'pork':
+      return 'swine';
+    case 'beef-calf':
+    case 'cull-cow':
+      return 'beef_cow_calf';
+    case 'graded-carcass':
+      return 'feedlot';
+    case 'meat-chicken':
+      return 'broiler';
+    default:
+      return null;
+  }
+}
 
 /** Sells a livestock product and records the resulting inventory and revenue changes. */
 export function sellLivestockProduct(
@@ -169,9 +203,71 @@ export function sellLivestockProduct(
   });
   state = certificationOutcome.state;
   const certificationPremiumPct = certificationOutcome.premiumPct;
+  const productSpecies = speciesForLivestockProduct(productId);
+  const welfareHerds = productSpecies
+    ? state.livestock.filter((herd) => herd.speciesId === productSpecies)
+    : [];
+  if (welfareHerds.some((herd) => herdQuarantined(herd))) {
+    return {
+      state,
+      code: 'QUARANTINE_BLOCK',
+      data: {
+        productId,
+        species: productSpecies,
+        reason: 'herd is under a disease quarantine',
+      },
+    };
+  }
+  const welfareScore =
+    welfareHerds.length === 0
+      ? null
+      : Math.round(
+          welfareHerds.reduce(
+            (total, herd) =>
+              total + herdWelfare(state, herd).score * Math.max(1, herd.head),
+            0,
+          ) /
+            welfareHerds.reduce(
+              (total, herd) => total + Math.max(1, herd.head),
+              0,
+            ),
+        );
+  const welfareMultiplier =
+    welfareScore === null ? 1 : welfarePremiumMultiplier(welfareScore);
+  let milkPricing:
+    | {
+        readonly fatPct: number;
+        readonly proteinPct: number;
+        readonly componentMultiplier: number;
+        readonly sccDiscount: number;
+        readonly netMultiplier: number;
+      }
+    | undefined;
+  if (productId === 'milk' && welfareHerds.length > 0) {
+    const totalHead = welfareHerds.reduce(
+      (total, herd) => total + Math.max(1, herd.head),
+      0,
+    );
+    const average = (pick: (herd: (typeof welfareHerds)[number]) => number) =>
+      welfareHerds.reduce(
+        (total, herd) => total + pick(herd) * Math.max(1, herd.head),
+        0,
+      ) / totalHead;
+    const components = deriveMilkComponents({
+      daysInMilk: average((herd) => herd.lactationDay ?? 0),
+      scc: average((herd) => herd.scc ?? 100),
+      mastitisCases: average((herd) => herd.mastitis ?? 0),
+    });
+    milkPricing = milkComponentPricing({
+      ...components,
+      scc: average((herd) => herd.scc ?? 100),
+    });
+  }
   const revenueCents = Math.round(
     ((product.base_price.amount_cents * quantity) / unitsPerPriceUnit) *
-      (1 + certificationPremiumPct / 100),
+      (1 + certificationPremiumPct / 100) *
+      welfareMultiplier *
+      (milkPricing?.netMultiplier ?? 1),
   );
   if (!Number.isSafeInteger(revenueCents) || revenueCents <= 0) {
     return {
@@ -275,6 +371,16 @@ export function sellLivestockProduct(
       ...(certificationOutcome.fraudCaught
         ? { certificationFraudCaught: true }
         : {}),
+      ...(welfareScore === null ? {} : { welfareScore, welfareMultiplier }),
+      ...(milkPricing === undefined
+        ? {}
+        : {
+            milkFatPct: milkPricing.fatPct,
+            milkProteinPct: milkPricing.proteinPct,
+            milkComponentMultiplier: milkPricing.componentMultiplier,
+            milkSccDiscount: milkPricing.sccDiscount,
+            milkNetPriceMultiplier: milkPricing.netMultiplier,
+          }),
       ...(saleChannel.length > 0 ? { channel: saleChannel } : {}),
     },
   };

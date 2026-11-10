@@ -1,9 +1,41 @@
 /** Defines agent tools for applying to and managing farm support programs. */
+import { post } from '../../engine/ledger.ts';
+import {
+  acreageReportKey,
+  parseAcreageReportKey,
+} from '../../engine/programs.ts';
 import {
   asRecord,
+  numberArg,
   type OrderedToolDefinition,
   stringArg,
 } from '../registry-types.ts';
+
+/** Provisional cost-share programmes; rates and pools are low-confidence. */
+const COST_SHARE_PROGRAMS: Readonly<
+  Record<
+    string,
+    {
+      readonly rateCentsPerAcre: number;
+      readonly costSharePct: number;
+      readonly poolCents: number;
+      readonly lagDays: number;
+    }
+  >
+> = {
+  eqip: {
+    rateCentsPerAcre: 4_500,
+    costSharePct: 50,
+    poolCents: 5_000_000,
+    lagDays: 45,
+  },
+  csp: {
+    rateCentsPerAcre: 3_000,
+    costSharePct: 40,
+    poolCents: 3_000_000,
+    lagDays: 60,
+  },
+};
 
 /** Provisional PLC reference prices (cents/unit) by crop. */
 export const ARC_PLC_REFERENCE_CENTS: Readonly<Record<string, number>> = {
@@ -29,15 +61,107 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const programId = stringArg(input, 'programId');
         if (programId !== 'arc_plc') {
+          const baseProgram = programId.split(':')[0] ?? programId;
+          const definition = COST_SHARE_PROGRAMS[baseProgram];
+          if (definition === undefined) {
+            const applications = [
+              ...(state.programsState?.applications ?? []),
+              programId,
+            ];
+            const funds = { ...(state.programsState?.funds ?? {}) };
+            return {
+              state: { ...state, programsState: { applications, funds } },
+              code: 'OK',
+              data: { programId, status: 'submitted' },
+            };
+          }
+          const acres = numberArg(
+            input,
+            'acres',
+            numberArg(input, 'acresEnrolled', 0),
+          );
+          if (!Number.isFinite(acres) || acres <= 0) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { acres },
+            };
+          }
+          const eligibleCostCents = numberArg(
+            input,
+            'eligibleCostCents',
+            Math.round(acres * definition.rateCentsPerAcre),
+          );
+          const poolRemaining =
+            state.programsState?.funds[baseProgram] ?? definition.poolCents;
+          const requested = Math.min(
+            Math.round(acres * definition.rateCentsPerAcre),
+            Math.round((eligibleCostCents * definition.costSharePct) / 100),
+            poolRemaining,
+          );
+          if (requested <= 0) {
+            return {
+              state,
+              code: 'FUNDS_EXHAUSTED',
+              data: { programId: baseProgram, poolRemaining },
+            };
+          }
           const applications = [
             ...(state.programsState?.applications ?? []),
             programId,
           ];
-          const funds = { ...(state.programsState?.funds ?? {}) };
+          const funds = {
+            ...(state.programsState?.funds ?? {}),
+            [baseProgram]: poolRemaining - requested,
+          };
+          const dueDayRaw = state.clock.day + definition.lagDays;
+          const dueDay = ((dueDayRaw - 1) % 365) + 1;
+          const dueYearIndex =
+            state.clock.yearIndex + Math.floor((dueDayRaw - 1) / 365);
+          const item = {
+            id: `GRANT-${state.clock.yearIndex}-${state.clock.day}-${state.scheduled.length + 1}`,
+            dueDay,
+            dueYearIndex,
+            kind: 'grant_payment',
+            amountCents: requested,
+            productId: baseProgram,
+            quantity: acres,
+            unit: 'acre',
+          };
+          const ledger = post(
+            state.ledger,
+            state.clock,
+            `Grant receivable: ${programId}`,
+            [
+              {
+                accountId: 'receivables',
+                direction: 'debit',
+                amountCents: requested,
+              },
+              {
+                accountId: 'gov_payments',
+                direction: 'credit',
+                amountCents: requested,
+              },
+            ],
+          );
           return {
-            state: { ...state, programsState: { applications, funds } },
+            state: {
+              ...state,
+              ledger,
+              programsState: { applications, funds },
+              scheduled: [...state.scheduled, item],
+            },
             code: 'OK',
-            data: { programId, status: 'submitted' },
+            data: {
+              programId,
+              status: 'approved',
+              acres,
+              paymentCents: requested,
+              dueDay,
+              dueYearIndex,
+              reimbursementLagDays: definition.lagDays,
+            },
           };
         }
         const answers = (input.answers ?? input.Answers ?? {}) as Record<
@@ -67,9 +191,44 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             data: { deadlineDay: ARC_PLC_DEADLINE_DAY },
           };
         }
+        const filedAcresRaw =
+          answers.filedAcres ?? answers.filed_acres ?? input.filedAcres;
+        const filedAcres =
+          typeof filedAcresRaw === 'number' &&
+          Number.isFinite(filedAcresRaw) &&
+          filedAcresRaw > 0
+            ? filedAcresRaw
+            : null;
+        if (filedAcresRaw !== undefined && filedAcres === null) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              filedAcres: filedAcresRaw,
+              reason: 'filedAcres must be a positive number',
+            },
+          };
+        }
         const key = `arc_plc:${election}:${crop}`;
-        const applications = [...(state.programsState?.applications ?? [])];
+        let applications = [...(state.programsState?.applications ?? [])];
         if (!applications.includes(key)) applications.push(key);
+        if (filedAcres !== null) {
+          applications = applications.filter((application) => {
+            const parsed = parseAcreageReportKey(application);
+            return !(
+              parsed !== null &&
+              parsed.yearIndex === state.clock.yearIndex &&
+              parsed.crop === crop
+            );
+          });
+          applications.push(
+            acreageReportKey({
+              yearIndex: state.clock.yearIndex,
+              crop,
+              filedAcres,
+            }),
+          );
+        }
         return {
           state: {
             ...state,
@@ -79,7 +238,13 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             },
           },
           code: 'OK',
-          data: { programId, election, crop, status: 'elected' },
+          data: {
+            programId,
+            election,
+            crop,
+            status: 'elected',
+            ...(filedAcres === null ? {} : { filedAcres }),
+          },
         };
       },
     },

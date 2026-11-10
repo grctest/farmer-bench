@@ -7,14 +7,24 @@ import {
 } from './bees.ts';
 import { applyCropNutrientUptake } from './crop-nutrients.ts';
 import { advanceFieldCrop } from './crop-operations.ts';
+import {
+  advanceStoredCropQuality,
+  alfalfaStandAgeFactor,
+  fieldCropQuality,
+  potatoBlightPressure,
+  potatoBlightQuality,
+  refinedRotationQualityFactor,
+} from './crop-quality.ts';
 import { isEventActive } from './events.ts';
 import { advancePestPressure, pestQuality } from './pests.ts';
 import { type CropStand, effectiveGddForDay, gddForDay } from './phenology.ts';
 import {
   advanceWeedSeedbank,
+  applyNutrientFlux,
   decayHerbicideCarryover,
   erosionLossKgHaPerYear,
   isTrafficable,
+  phosphorusPotassiumRunoffKgHa,
   phQualityFactor,
   updatePhosphorusStratification,
   updateSoil,
@@ -27,6 +37,8 @@ import { dailyWeather, fieldWeather } from './weather.ts';
 import {
   frostStressFactor,
   heatStressFactor,
+  lodgingPercentFromWeather,
+  lodgingStressFactor,
   soilMemoryYieldFactor,
   waterloggingStressFactor,
 } from './yield.ts';
@@ -323,11 +335,40 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
         const fieldAirTemp = frost
           ? Math.min(-2, (localWeather.tMinC + localWeather.tMaxC) / 2)
           : (localWeather.tMinC + localWeather.tMaxC) / 2;
+        // Multi-year soil memory only starts once the field is managed; the
+        // untouched no-op starting fixture stays byte-identical.
+        const managedField =
+          field.cropStand !== undefined || field.residueKgHa !== undefined;
+        const slopePct = field.soilClass.startsWith('C')
+          ? 6
+          : field.soilClass.startsWith('B')
+            ? 3
+            : 1;
+        const coverPct =
+          (field.cropStand === undefined ? 0.1 : 0.6) +
+          Math.min(0.2, (field.residueKgHa ?? 0) / 20000);
         const soilAfterWeather = updateSoil(field.soil, {
           precipMm: drought ? 0 : localWeather.precipMm / 4,
           et0Mm: (localWeather.et0Mm * (drought ? 1.5 : 1)) / 4,
           airTempC: fieldAirTemp,
         });
+        const runoff = managedField
+          ? phosphorusPotassiumRunoffKgHa({
+              phosphorusKgHa: soilAfterWeather.phosphorusKgHa,
+              potassiumKgHa: soilAfterWeather.potassiumKgHa,
+              precipMm: drought ? 0 : localWeather.precipMm / 4,
+              slopePct,
+              coverPct,
+            })
+          : { phosphorusKgHa: 0, potassiumKgHa: 0 };
+        const soilAfterRunoff =
+          runoff.phosphorusKgHa > 0 || runoff.potassiumKgHa > 0
+            ? applyNutrientFlux(soilAfterWeather, {
+                applied: {},
+                cropUptake: {},
+                losses: runoff,
+              })
+            : soilAfterWeather;
         const cropGdd =
           field.cropStand === undefined || frost
             ? 0
@@ -357,13 +398,9 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
             field.cropStand.valuation.standLifeYears;
         const cropNutrients =
           field.cropStand !== undefined && !expiredPerennial
-            ? applyCropNutrientUptake(
-                soilAfterWeather,
-                field.cropStand,
-                cropGdd,
-              )
+            ? applyCropNutrientUptake(soilAfterRunoff, field.cropStand, cropGdd)
             : {
-                soil: soilAfterWeather,
+                soil: soilAfterRunoff,
                 nutrientQuality: 1,
                 soilUptakeKgHa: {
                   nitrogenKgHa: 0,
@@ -396,10 +433,6 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
                 cropNutrients.soil.temperatureC,
                 field.drainage,
               )));
-        // Multi-year soil memory only starts once the field is managed; the
-        // untouched no-op starting fixture stays byte-identical.
-        const managedField =
-          field.cropStand !== undefined || field.residueKgHa !== undefined;
         const weedControl = weededRecently(state.workOrders, field.id);
         const weedSeedbank = managedField
           ? advanceWeedSeedbank({
@@ -427,26 +460,36 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
               tillage: false,
             })
           : field.phosphorusStratification;
-        const slopePct = field.soilClass.startsWith('C')
-          ? 6
-          : field.soilClass.startsWith('B')
-            ? 3
-            : 1;
         const erosionLossKgHa = managedField
           ? erosionLossKgHaPerYear({
               slopePct,
               annualRainMm: 900 + localWeather.precipMm * 10,
-              coverPct:
-                (field.cropStand === undefined ? 0.1 : 0.6) +
-                Math.min(0.2, (field.residueKgHa ?? 0) / 20000),
+              coverPct,
               residueKgHa: field.residueKgHa ?? 0,
             })
           : field.erosionLossKgHa;
+        const blightPressure =
+          field.cropStand?.cropId === 'potato'
+            ? potatoBlightPressure({
+                tMinC: localWeather.tMinC,
+                tMaxC: localWeather.tMaxC,
+                precipMm: drought ? 0 : localWeather.precipMm,
+                stage: field.cropStand.stage,
+                priorPotatoSeasons:
+                  field.fieldHistory?.filter(
+                    (record) => record.cropId === 'potato',
+                  ).length ?? 0,
+              })
+            : undefined;
         const updated = {
           ...field,
           soil: cropNutrients.soil,
           trafficable,
           gddAccrued: field.gddAccrued + gdd,
+          ...(blightPressure === undefined ||
+          context.completedClock.phase !== 'night'
+            ? {}
+            : { cropQuality: fieldCropQuality('potato', blightPressure) }),
           ...(weedSeedbank === undefined ? {} : { weedSeedbank }),
           ...(herbicideCarryover === undefined ? {} : { herbicideCarryover }),
           ...(phosphorusStratification === undefined
@@ -491,7 +534,7 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
                 context.completedClock.yearIndex,
               );
         const pestQ =
-          field.cropStand === undefined
+          (field.cropStand === undefined
             ? 1
             : fieldPestQuality(
                 seed,
@@ -514,7 +557,20 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
                 ),
                 Math.min(0.5, (field.sprayApplications ?? 0) * 0.05),
                 field.weedSeedbank ?? 0,
-              );
+              )) *
+          (blightPressure === undefined
+            ? 1
+            : potatoBlightQuality(blightPressure));
+        const lodgingPct =
+          field.cropStand === undefined
+            ? 0
+            : lodgingPercentFromWeather({
+                windMs: localWeather.windMs,
+                precipMm: localWeather.precipMm,
+                cropId: field.cropStand.cropId,
+                stage: field.cropStand.stage,
+                nitrogenKgHa: cropNutrients.soil.nitrogenKgHa,
+              });
         const physicalQuality =
           (field.cropStand === undefined
             ? 1
@@ -523,6 +579,7 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
               ) *
               (1 - 0.2 * Math.max(0, Math.min(1, field.compaction ?? 0))) *
               (1 - Math.max(0, Math.min(0.5, field.sprayDamage ?? 0))) *
+              lodgingStressFactor(lodgingPct) *
               soilMemoryYieldFactor({
                 ...(weedSeedbank === undefined ? {} : { weedSeedbank }),
                 ...(herbicideCarryover === undefined
@@ -637,12 +694,31 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
           thermalQuality,
           pestQuality: pestQ,
           physicalQuality,
-          managementQuality: 1,
+          managementQuality:
+            field.cropStand === undefined
+              ? 1
+              : refinedRotationQualityFactor(
+                  field.fieldHistory,
+                  field.cropStand.cropId,
+                ) *
+                (field.cropStand.cropId === 'alfalfa'
+                  ? alfalfaStandAgeFactor(
+                      context.completedClock.yearIndex -
+                        field.cropStand.plantingYear +
+                        1,
+                    )
+                  : 1),
           pollinationFactor: pollination,
           soilNutrientUptakeKgHa: cropNutrients.soilUptakeKgHa,
         });
       });
-      return { ...state, fields };
+      const inventory =
+        context.completedClock.phase === 'night'
+          ? advanceStoredCropQuality(state.inventory, context.completedClock)
+          : state.inventory;
+      return inventory === state.inventory
+        ? { ...state, fields }
+        : { ...state, fields, inventory };
     },
   };
 }

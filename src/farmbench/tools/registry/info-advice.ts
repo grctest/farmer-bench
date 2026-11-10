@@ -1,0 +1,244 @@
+/** Defines the priced advice tool, including lag, subscriptions and fidelity. */
+
+import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
+import {
+  adviceObservation,
+  adviceSource,
+  PUBLISHED_ADVICE_SOURCES,
+} from '../../engine/info-network.ts';
+import {
+  marketSensorMultiplier,
+  weatherSensorMultiplier,
+} from '../../engine/info-sensors.ts';
+import {
+  type InfoEconomyExtension,
+  offsetInfoDays,
+} from '../../engine/info-state.ts';
+import {
+  adviceSubscriptionMultiplier,
+  advisedLagDays,
+  advisedVisitCostCents,
+} from '../../engine/info-subscriptions.ts';
+import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import {
+  createMarketState,
+  marketCrop,
+  marketPrice,
+} from '../../engine/markets.ts';
+import type { FarmState } from '../../engine/state/types.ts';
+import {
+  asRecord,
+  type OrderedToolDefinition,
+  stringArgAny,
+} from '../registry-types.ts';
+
+export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 54,
+    tool: {
+      name: 'get_advice',
+      domain: 'observe',
+      action: 'get_advice',
+      phase: '*',
+      description:
+        'Return free farm-status guidance, or buy a source-specific read with source/sourceId. Paid reads cost cash and owner time, arrive with the published lag, and carry a noisy observation whose precision improves with matching sensors and subscriptions.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const sourceId = stringArgAny(input, 'source', 'sourceId', 'source_id');
+        const info = (state.m7?.infoNetwork ?? { rumours: 0 }) as NonNullable<
+          NonNullable<FarmState['m7']>['infoNetwork']
+        > &
+          InfoEconomyExtension;
+        const current = {
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+        };
+        const sources = PUBLISHED_ADVICE_SOURCES.map((source) => ({
+          id: source.id,
+          kind: source.kind,
+          accuracy: source.accuracy,
+          bias: source.bias,
+          costCents: source.costCents,
+          lagDays: source.lagDays,
+          ownerHours: source.ownerHours,
+          conflictOfInterest: source.sellsRecommendation,
+          coveredBySubscription:
+            advisedVisitCostCents(
+              source.id,
+              source.costCents,
+              info.subscriptionRecords,
+              current,
+            ) === 0,
+        }));
+        if (sourceId.length === 0) {
+          return {
+            state,
+            code: 'OK',
+            data: {
+              advice:
+                state.finance.cashCents < 0
+                  ? 'Cash is negative; review spending and credit.'
+                  : 'Monitor weather, fields, and equipment condition.',
+              cashCents: state.finance.cashCents,
+              fieldCount: state.fields.length,
+              sources,
+            },
+          };
+        }
+        let source: ReturnType<typeof adviceSource>;
+        try {
+          source = adviceSource(sourceId);
+        } catch {
+          return {
+            state,
+            code: 'UNKNOWN_ID',
+            data: { sourceId, available: sources.map((entry) => entry.id) },
+          };
+        }
+        const visitCostCents = advisedVisitCostCents(
+          source.id,
+          source.costCents,
+          info.subscriptionRecords,
+          current,
+        );
+        if (state.finance.cashCents < visitCostCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: {
+              requiredCents: visitCostCents,
+              publishedCostCents: source.costCents,
+            },
+          };
+        }
+        const workedHoursToday = state.m7?.wellbeing?.workedHoursToday ?? 0;
+        if (workedHoursToday + source.ownerHours > 16) {
+          return {
+            state,
+            code: 'NO_OPERATOR',
+            data: {
+              workedHoursToday,
+              requestedHours: source.ownerHours,
+              limitHours: 16,
+            },
+          };
+        }
+        const topic = stringArgAny(input, 'topic') || 'price';
+        const market = state.market ?? createMarketState();
+        const truth =
+          topic === 'price'
+            ? marketPrice(market, marketCrop('corn'))
+            : topic === 'yield'
+              ? state.fields.reduce(
+                  (total, field) =>
+                    total +
+                    (field.cropStand?.cumulativeQuality ?? 0) * field.acres,
+                  0,
+                )
+              : state.finance.cashCents / 100;
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const lagDays = advisedLagDays(
+          source.lagDays,
+          info.subscriptionRecords,
+          current,
+        );
+        const sensorMultiplier =
+          topic === 'price'
+            ? marketSensorMultiplier(info.sensors, current)
+            : topic === 'weather'
+              ? weatherSensorMultiplier(info.sensors, current)
+              : 1;
+        const subscriptionMultiplier = adviceSubscriptionMultiplier(
+          info.subscriptionRecords,
+          source.kind,
+          current,
+        );
+        const fidelityMultiplier = Math.max(
+          0.15,
+          Math.min(1, sensorMultiplier * subscriptionMultiplier),
+        );
+        const stalenessMultiplier = 1 + lagDays * 0.15;
+        const noise =
+          (uniform(
+            seed,
+            'advice',
+            state.clock.day,
+            rngPhaseCoordinate(
+              state.clock.yearIndex,
+              state.clock.phase,
+              'advice',
+              source.id,
+            ),
+            0,
+          ) *
+            2 -
+            1) *
+          fidelityMultiplier *
+          stalenessMultiplier;
+        const observation = adviceObservation(source.id, truth, noise);
+        const ledger =
+          visitCostCents <= 0
+            ? state.ledger
+            : post(state.ledger, state.clock, `Advice visit: ${source.id}`, [
+                {
+                  accountId: 'professional_fees',
+                  direction: 'debit',
+                  amountCents: visitCostCents,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: visitCostCents,
+                },
+              ]);
+        const wellbeing = state.m7?.wellbeing;
+        return {
+          state: {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+            m7: {
+              ...state.m7,
+              ...(wellbeing === undefined
+                ? {}
+                : {
+                    wellbeing: {
+                      ...wellbeing,
+                      workedHoursToday:
+                        (wellbeing.workedHoursToday ?? 0) + source.ownerHours,
+                    },
+                  }),
+              infoNetwork: {
+                ...info,
+                rumours: info.rumours,
+                knowledgeFlags: info.knowledgeFlags ?? [],
+                adviceVisits: (info.adviceVisits ?? 0) + 1,
+              },
+            },
+          },
+          code: 'OK',
+          data: {
+            sourceId: source.id,
+            kind: source.kind,
+            topic,
+            costCents: visitCostCents,
+            publishedCostCents: source.costCents,
+            ownerHours: source.ownerHours,
+            lagDays,
+            publishedLagDays: source.lagDays,
+            observedAt: offsetInfoDays(current, -lagDays),
+            accuracy: source.accuracy,
+            bias: source.bias,
+            conflictOfInterest: source.sellsRecommendation,
+            observationFidelity: Math.round(fidelityMultiplier * 1000) / 1000,
+            observation,
+          },
+        };
+      },
+    },
+  },
+];

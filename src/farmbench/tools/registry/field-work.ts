@@ -7,6 +7,7 @@ import {
 import { clockAtTick } from '../../engine/clock.ts';
 import { isEventActive } from '../../engine/events.ts';
 import { post } from '../../engine/ledger.ts';
+import type { WorkOrderState } from '../../engine/scheduler/work-orders.ts';
 import type { SoilState } from '../../engine/soil.ts';
 import { createSoilTestRecord } from '../../engine/soil-test.ts';
 import type { FarmState } from '../../engine/state/types.ts';
@@ -16,6 +17,7 @@ import {
   tileInstallationCostCents,
   validateTileSystem,
 } from '../../engine/tile-drainage.ts';
+import { checkIrrigationFeasibility } from '../../engine/water-rights.ts';
 import { dailyWeather, fieldWeather } from '../../engine/weather.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 import { asRecord, numberArg, stringArgAny } from '../registry-types.ts';
@@ -64,8 +66,44 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'irrigate',
       phase: 'M/A/E',
       description:
-        'Create an irrigation work order applying mm of water (max 100 mm per order).',
-      invoke: (state, args) => createIrrigateWorkOrder(state, args),
+        'Create an irrigation work order applying mm of water (max 100 mm per order). Requires a water right covering the acres and available well capacity; pumping posts an electricity expense.',
+      invoke: (state, args, context) => {
+        const created = createIrrigateWorkOrder(state, args);
+        if (created.code !== 'OK') return created;
+        const order = created.data as WorkOrderState;
+        const field = created.state.fields.find(
+          (candidate) => candidate.id === order.fieldId,
+        );
+        const effectData = order.effectData;
+        if (field === undefined || effectData?.kind !== 'irrigate_field') {
+          return created;
+        }
+        const features = context?.catalog?.parcels.parcels.find(
+          (parcel) => parcel.id === field.parcelId,
+        )?.features;
+        const feasibility = checkIrrigationFeasibility({
+          ...(created.state.water === undefined
+            ? {}
+            : { water: created.state.water }),
+          field,
+          mm: effectData.mm,
+          acres: order.acres,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+          ...(features === undefined ? {} : { parcelFeatures: features }),
+        });
+        if (!feasibility.ok) {
+          return {
+            state,
+            code: feasibility.code,
+            data: feasibility.data,
+          };
+        }
+        return {
+          ...created,
+          state: { ...created.state, water: feasibility.water },
+        };
+      },
     },
   },
   {
@@ -461,6 +499,130 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           code: 'OK',
           data: { fieldId, costCents, system },
         };
+      },
+    },
+  },
+  {
+    order: 24,
+    tool: {
+      name: 'manage_pasture',
+      domain: 'field_work',
+      action: 'pasture',
+      phase: 'M/A/E',
+      description:
+        'Assign acres to pasture (action=assign), read standing forage (status), or cut hay/silage (action=cut, forage=hay|silage). Pasture is grazed by ruminant herds in the livestock tick.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const field = state.fields.find(
+          (candidate) => candidate.id === fieldId,
+        );
+        if (field === undefined) {
+          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+        }
+        const action = (
+          stringArgAny(input, 'action') || 'status'
+        ).toLowerCase();
+        if (action === 'status') {
+          return {
+            state,
+            code: 'OK',
+            data: {
+              fieldId,
+              pastureAcres: field.pastureAcres ?? 0,
+              forageKgHa: field.forageKgHa ?? 0,
+              forageKg: (field.forageKgHa ?? 0) * (field.pastureAcres ?? 0),
+            },
+          };
+        }
+        if (action === 'assign') {
+          const acres = numberArg(input, 'acres', field.acres);
+          if (!Number.isFinite(acres) || acres <= 0 || acres > field.acres) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { acres, fieldAcres: field.acres },
+            };
+          }
+          if (field.cropStand !== undefined) {
+            return {
+              state,
+              code: 'FIELD_HAS_CROP',
+              data: { fieldId },
+            };
+          }
+          return {
+            state: {
+              ...state,
+              fields: state.fields.map((candidate) =>
+                candidate.id === fieldId
+                  ? {
+                      ...candidate,
+                      pastureAcres: acres,
+                      forageKgHa: candidate.forageKgHa ?? 1_500,
+                    }
+                  : candidate,
+              ),
+            },
+            code: 'OK',
+            data: {
+              fieldId,
+              pastureAcres: acres,
+              forageKgHa: field.forageKgHa ?? 1_500,
+            },
+          };
+        }
+        if (action === 'cut') {
+          const forage = (stringArgAny(input, 'forage') || 'hay').toLowerCase();
+          if (forage !== 'hay' && forage !== 'silage') {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { forage, allowed: ['hay', 'silage'] },
+            };
+          }
+          const pastureAcres = field.pastureAcres ?? 0;
+          const standingKgHa = field.forageKgHa ?? 0;
+          const harvestedKg = Math.floor(standingKgHa * pastureAcres * 0.8);
+          if (pastureAcres <= 0 || harvestedKg < 100) {
+            return {
+              state,
+              code: 'INSUFFICIENT_FORAGE',
+              data: { fieldId, pastureAcres, standingKgHa },
+            };
+          }
+          const price =
+            context?.catalog?.products.products.find(
+              (product) => product.id === forage,
+            )?.base_price.amount_cents ?? (forage === 'hay' ? 18 : 6);
+          const lot = {
+            id: `L-PASTURE-${state.clock.yearIndex}-${state.clock.day}-${state.inventory.length + 1}`,
+            productId: forage,
+            quantity: harvestedKg,
+            unit: 'kg',
+            valueCents: harvestedKg * price,
+          };
+          return {
+            state: {
+              ...state,
+              inventory: [...state.inventory, lot],
+              fields: state.fields.map((candidate) =>
+                candidate.id === fieldId
+                  ? { ...candidate, forageKgHa: standingKgHa * 0.2 }
+                  : candidate,
+              ),
+            },
+            code: 'OK',
+            data: {
+              fieldId,
+              forage,
+              harvestedKg,
+              valueCents: lot.valueCents,
+              lotId: lot.id,
+            },
+          };
+        }
+        return { state, code: 'VALIDATION_ERROR', data: { action } };
       },
     },
   },

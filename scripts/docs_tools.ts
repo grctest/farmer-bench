@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readdir, unlink } from 'node:fs/promises';
 import {
   exportToolSchemas,
   listTools,
@@ -15,6 +15,27 @@ if (tools.length !== schemas.length) {
 const outputDirectory = 'docs/reference/tools';
 await mkdir(outputDirectory, { recursive: true });
 
+/** Pretty-printed JSON arrays are kept under the repo file-size limit. */
+const MAX_JSON_LINES = 1_000;
+
+function chunkSchemas<T>(entries: readonly T[]): T[][] {
+  const chunks: T[][] = [];
+  let current: T[] = [];
+  let currentLines = 2;
+  for (const entry of entries) {
+    const entryLines = JSON.stringify(entry, null, 2).split('\n').length + 1;
+    if (current.length > 0 && currentLines + entryLines > MAX_JSON_LINES) {
+      chunks.push(current);
+      current = [];
+      currentLines = 2;
+    }
+    current.push(entry);
+    currentLines += entryLines;
+  }
+  if (current.length > 0) chunks.push(current);
+  return chunks;
+}
+
 const schemasByDomain = new Map<string, (typeof schemas)[number][]>();
 const schemaLocations: { readonly domain: string; readonly index: number }[] =
   [];
@@ -30,17 +51,43 @@ for (const [index, tool] of tools.entries()) {
 }
 
 const files: string[] = [];
-const filesByDomain = new Map<string, string>();
+const locationByDomainIndex = new Map<
+  string,
+  { readonly file: string; readonly index: number }
+>();
 for (const [domain, domainSchemas] of schemasByDomain) {
-  const fileName = `${domain.replaceAll('_', '-')}.json`;
-  const filePath = `tools/${fileName}`;
-  if (files.includes(filePath)) {
-    throw new Error(`Tool domain filename collision: ${fileName}`);
+  const baseName = domain.replaceAll('_', '-');
+  const chunks = chunkSchemas(domainSchemas);
+  let globalDomainIndex = 0;
+  for (const [chunkIndex, chunk] of chunks.entries()) {
+    const fileName =
+      chunkIndex === 0
+        ? `${baseName}.json`
+        : `${baseName}-${chunkIndex + 1}.json`;
+    const filePath = `tools/${fileName}`;
+    if (files.includes(filePath)) {
+      throw new Error(`Tool domain filename collision: ${fileName}`);
+    }
+    await Bun.write(
+      `${outputDirectory}/${fileName}`,
+      `${JSON.stringify(chunk, null, 2)}\n`,
+    );
+    files.push(filePath);
+    for (const [index, _schema] of chunk.entries()) {
+      locationByDomainIndex.set(`${domain}:${globalDomainIndex}`, {
+        file: filePath,
+        index,
+      });
+      globalDomainIndex += 1;
+    }
   }
-  const output = JSON.stringify(domainSchemas, null, 2);
-  await Bun.write(`${outputDirectory}/${fileName}`, `${output}\n`);
-  files.push(filePath);
-  filesByDomain.set(domain, filePath);
+}
+
+// Remove stale shards from an earlier, larger run (they are not in the manifest).
+for (const fileName of await readdir(outputDirectory)) {
+  if (!/-\d+\.json$/.test(fileName)) continue;
+  if (files.includes(`tools/${fileName}`)) continue;
+  await unlink(`${outputDirectory}/${fileName}`);
 }
 
 const manifest = {
@@ -48,11 +95,11 @@ const manifest = {
   toolCount: schemas.length,
   files,
   order: schemaLocations.map(({ domain, index }) => {
-    const file = filesByDomain.get(domain);
-    if (file === undefined) {
+    const location = locationByDomainIndex.get(`${domain}:${index}`);
+    if (location === undefined) {
       throw new Error(`Missing schema file for tool domain: ${domain}`);
     }
-    return { file, index };
+    return location;
   }),
 };
 await Bun.write(

@@ -30,6 +30,8 @@ export interface AdviceSource {
   readonly costCents: number;
   /** Lag between the advice and the underlying event, in days. */
   readonly lagDays: number;
+  /** Owner hours consumed by requesting one read. */
+  readonly ownerHours: number;
   /** Whether the source sells what it recommends (conflict of interest). */
   readonly sellsRecommendation: boolean;
 }
@@ -49,6 +51,7 @@ export const PUBLISHED_ADVICE_SOURCES: readonly AdviceSource[] = [
     bias: 0.08,
     costCents: 0,
     lagDays: 1,
+    ownerHours: 0.25,
     sellsRecommendation: false,
   },
   {
@@ -58,6 +61,7 @@ export const PUBLISHED_ADVICE_SOURCES: readonly AdviceSource[] = [
     bias: 0.02,
     costCents: 0,
     lagDays: 3,
+    ownerHours: 0.25,
     sellsRecommendation: false,
   },
   {
@@ -67,6 +71,7 @@ export const PUBLISHED_ADVICE_SOURCES: readonly AdviceSource[] = [
     bias: 0.12,
     costCents: 15_000,
     lagDays: 1,
+    ownerHours: 1,
     sellsRecommendation: true,
   },
   {
@@ -76,6 +81,7 @@ export const PUBLISHED_ADVICE_SOURCES: readonly AdviceSource[] = [
     bias: 0.04,
     costCents: 25_000,
     lagDays: 1,
+    ownerHours: 1.5,
     sellsRecommendation: false,
   },
   {
@@ -85,6 +91,7 @@ export const PUBLISHED_ADVICE_SOURCES: readonly AdviceSource[] = [
     bias: 0.15,
     costCents: 0,
     lagDays: 2,
+    ownerHours: 0.5,
     sellsRecommendation: false,
   },
   {
@@ -94,6 +101,7 @@ export const PUBLISHED_ADVICE_SOURCES: readonly AdviceSource[] = [
     bias: 0.2,
     costCents: 0,
     lagDays: 0,
+    ownerHours: 0.25,
     sellsRecommendation: true,
   },
   {
@@ -103,6 +111,7 @@ export const PUBLISHED_ADVICE_SOURCES: readonly AdviceSource[] = [
     bias: 0.1,
     costCents: 50_000,
     lagDays: 1,
+    ownerHours: 0.25,
     sellsRecommendation: false,
   },
   {
@@ -112,6 +121,7 @@ export const PUBLISHED_ADVICE_SOURCES: readonly AdviceSource[] = [
     bias: 0.01,
     costCents: 2000,
     lagDays: 0,
+    ownerHours: 0,
     sellsRecommendation: false,
   },
 ];
@@ -357,6 +367,54 @@ export function attendEvent(
       recorded: true,
     },
   };
+}
+
+/** Published events the owner can attend for a knowledge flag. */
+export const FARM_EVENT_OFFERS: readonly FarmEventOffer[] = [
+  {
+    eventId: 'resistance_management_workshop',
+    ownerHours: 2,
+    feeCents: 4_000,
+    flagId: 'resistance_management_workshop',
+    phase: 'afternoon',
+  },
+  {
+    eventId: 'grain_rescue_training',
+    ownerHours: 3,
+    feeCents: 6_000,
+    flagId: 'grain_rescue_training',
+    phase: 'morning',
+  },
+  {
+    eventId: 'pesticide_licence_course',
+    ownerHours: 4,
+    feeCents: 9_000,
+    flagId: 'pesticide_licence',
+    phase: 'morning',
+  },
+  {
+    eventId: 'cdl_renewal_clinic',
+    ownerHours: 1,
+    feeCents: 2_500,
+    flagId: 'cdl_renewal',
+    phase: 'evening',
+  },
+  {
+    eventId: 'financial_management_course',
+    ownerHours: 3,
+    feeCents: 5_000,
+    flagId: 'financial_management_course',
+    phase: 'evening',
+  },
+];
+
+/** Looks up a published event offer by id. */
+export function farmEventOffer(eventId: string): FarmEventOffer {
+  const offer = FARM_EVENT_OFFERS.find((entry) => entry.eventId === eventId);
+  if (!offer) {
+    throw new RangeError(`unknown farm event: ${eventId}`);
+  }
+  return offer;
 }
 
 /** Published risk reduction granted by a knowledge flag, as a fraction. */

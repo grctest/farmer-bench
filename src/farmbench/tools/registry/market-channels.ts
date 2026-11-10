@@ -22,6 +22,10 @@ import {
   sellSpotLot,
 } from '../../engine/markets.ts';
 import {
+  sellLivestockProduct,
+  speciesForLivestockProduct,
+} from '../registry-livestock.ts';
+import {
   asRecord,
   numberArg,
   type OrderedToolDefinition,
@@ -193,9 +197,11 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const crop = stringArgAny(input, 'crop', 'cropId');
+        const livestockProduct = speciesForLivestockProduct(crop) !== null;
         if (
           !channel.crop_ids.includes('*') &&
-          !channel.crop_ids.includes(crop)
+          !channel.crop_ids.includes(crop) &&
+          !(livestockProduct && channel.channel_type === 'direct')
         ) {
           return {
             state,
@@ -246,8 +252,8 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         const lot = state.inventory.find(
           (candidate) =>
             candidate.productId === crop &&
-            candidate.quantity >= quantity - 1e-9 &&
-            candidate.quantity > 0,
+            candidate.quantity > 0 &&
+            (livestockProduct || candidate.quantity >= quantity - 1e-9),
         );
         if (lot === undefined) {
           const available = state.inventory
@@ -283,6 +289,133 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const standing = priorSales?.counterpartyStanding?.[channelId] ?? 70;
+        if (livestockProduct) {
+          const labourMinutes = channel.labour_minutes_per_unit ?? 0;
+          const labourCents = directLabourCostCents(labourMinutes, quantity);
+          if (labourCents > state.finance.cashCents) {
+            return {
+              state,
+              code: 'INSUFFICIENT_FUNDS',
+              data: { requiredCents: labourCents, labourCents },
+            };
+          }
+          // Reuse the ordinary livestock-product path so quarantine, residue
+          // testing, certification and welfare pricing stay identical.
+          const sold = sellLivestockProduct(
+            state,
+            { ...input, product: crop, qty: quantity },
+            context,
+          );
+          if (sold.code !== 'OK') return sold;
+          const soldData = sold.data as Record<string, unknown>;
+          const baseRevenue =
+            typeof soldData.revenueCents === 'number'
+              ? soldData.revenueCents
+              : 0;
+          const premiumPct = channelPremiumPct(channel.price_premium_pct);
+          const channelRevenue = Math.round(
+            baseRevenue * (1 + premiumPct / 100),
+          );
+          const adjustment = channelRevenue - baseRevenue;
+          let working = sold.state;
+          if (adjustment > 0) {
+            const ledger = post(
+              working.ledger,
+              working.clock,
+              `Direct-channel premium: ${channel.name}`,
+              [
+                {
+                  accountId: 'cash',
+                  direction: 'debit',
+                  amountCents: adjustment,
+                },
+                {
+                  accountId: 'livestock_sales',
+                  direction: 'credit',
+                  amountCents: adjustment,
+                },
+              ],
+            );
+            working = {
+              ...working,
+              ledger,
+              finance: {
+                ...working.finance,
+                cashCents: accountBalanceCents(ledger, 'cash'),
+              },
+            };
+          }
+          if (labourCents > 0) {
+            const ledger = post(
+              working.ledger,
+              working.clock,
+              `Direct-market labour: ${channel.name}`,
+              [
+                {
+                  accountId: 'labor',
+                  direction: 'debit',
+                  amountCents: labourCents,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: labourCents,
+                },
+              ],
+            );
+            working = {
+              ...working,
+              ledger,
+              finance: {
+                ...working.finance,
+                cashCents: accountBalanceCents(ledger, 'cash'),
+              },
+            };
+          }
+          const nextStanding = clampStanding(
+            standing + directStandingDelta(true, true),
+          );
+          working = {
+            ...working,
+            m7: {
+              ...working.m7,
+              marketSalePaths: {
+                contracts: working.m7?.marketSalePaths?.contracts ?? 0,
+                ...working.m7?.marketSalePaths,
+                directSales: {
+                  ...directSales,
+                  [key]: soldToday + quantity,
+                },
+                directSalesDay: working.clock.day,
+                directSalesYearIndex: working.clock.yearIndex,
+                counterpartyStanding: {
+                  ...(working.m7?.marketSalePaths?.counterpartyStanding ?? {}),
+                  [channelId]: nextStanding,
+                },
+              },
+            },
+          };
+          return {
+            state: working,
+            code: 'OK',
+            data: {
+              ...soldData,
+              channel: channelId,
+              crop,
+              quantity,
+              standing,
+              nextStanding,
+              labourCents,
+              channelPremiumPct: premiumPct,
+              grossChannelRevenueCents: channelRevenue,
+              revenueCents: channelRevenue - labourCents,
+              remainingCapacity:
+                capacity === undefined
+                  ? null
+                  : directCapacityRemaining(capacity, soldToday + quantity),
+            },
+          };
+        }
         const basePrice =
           marketPrice(state.market ?? createMarketState(), marketCrop(crop)) ||
           context?.catalog?.crops.crops.find(

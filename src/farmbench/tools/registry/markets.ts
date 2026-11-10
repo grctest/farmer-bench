@@ -6,17 +6,33 @@ import {
 } from '../../engine/certifications.ts';
 import { contractorRate } from '../../engine/commercial-helpers.ts';
 import { recordViolation } from '../../engine/compliance.ts';
+import {
+  clampStanding,
+  deliveryWindowStandingDelta,
+} from '../../engine/direct-channels.ts';
 import { mycotoxinRiskIndex } from '../../engine/drying.ts';
 import {
+  deliveryDaysLate,
+  deliveryWindowMissed,
+  ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
   elevatorDryingFeeCents,
+  elevatorQueueCost,
+  elevatorQueueWaitHours,
   elevatorScaleShrink,
+  queueIdleCostCents,
 } from '../../engine/elevator.ts';
 import {
   bulkDiscountCents,
   inputAvailability,
 } from '../../engine/input-market.ts';
 import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import { herdQuarantined } from '../../engine/livestock-disease.ts';
+import {
+  herdWelfare,
+  welfarePremiumMultiplier,
+} from '../../engine/livestock-welfare.ts';
 import { qualityAdjustedPriceCents } from '../../engine/market-sale-paths.ts';
+import { deliveryEnforcementEnabled } from '../../engine/market-system.ts';
 import {
   priceHtaContract,
   signForwardContract,
@@ -45,6 +61,11 @@ import {
   stringArg,
   stringArgAny,
 } from '../registry-types.ts';
+import {
+  bookedDeliveryBu,
+  rankHaulDestinations,
+  scheduleHaulBooking,
+} from './logistics.ts';
 
 export const marketsToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -91,6 +112,101 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             data: { crop, reason: 'no current spot quote is available' },
           };
         }
+        const requestedLotId = stringArgAny(input, 'lotId', 'lot_id');
+        const enforcementOverride =
+          typeof input.enforceDelivery === 'boolean'
+            ? input.enforceDelivery
+            : undefined;
+        const enforceDelivery = deliveryEnforcementEnabled(
+          state,
+          enforcementOverride,
+        );
+        const preflightLot =
+          requestedLotId.length > 0
+            ? state.inventory.find(
+                (candidate) => candidate.id === requestedLotId,
+              )
+            : (state.inventory.find(
+                (candidate) =>
+                  candidate.productId === crop &&
+                  candidate.quantity > 0 &&
+                  (!enforceDelivery ||
+                    candidate.storageStructureId === 'elevator'),
+              ) ??
+              state.inventory.find(
+                (candidate) =>
+                  candidate.productId === crop && candidate.quantity > 0,
+              ));
+        const rankedDestinations = enforceDelivery
+          ? rankHaulDestinations(
+              state,
+              context,
+              crop,
+              quantity,
+              typeof preflightLot?.moisturePct === 'number'
+                ? preflightLot.moisturePct
+                : 15,
+            )
+          : [];
+        const explicitDest = stringArgAny(
+          input,
+          'destination',
+          'dest',
+          'venue',
+          'buyer',
+        );
+        const deliveryDest =
+          explicitDest ||
+          rankedDestinations[0]?.buyerId ||
+          preflightLot?.storageStructureId ||
+          'elevator';
+        const delivered =
+          preflightLot !== undefined &&
+          (preflightLot.storageStructureId === 'elevator' ||
+            preflightLot.storageStructureId === deliveryDest);
+        if (enforceDelivery && preflightLot !== undefined && !delivered) {
+          const wantsSchedule =
+            input.scheduleHaul === true ||
+            input.schedule_haul === true ||
+            stringArgAny(input, 'truckId', 'truck_id').length > 0;
+          if (!wantsSchedule) {
+            return {
+              state,
+              code: 'DELIVERY_REQUIRED',
+              data: {
+                crop,
+                lotId: preflightLot.id,
+                quantity,
+                destination: deliveryDest,
+                reason:
+                  'spot sale requires the lot to be delivered (haul_load/settle_elevator) or scheduleHaul=true',
+              },
+            };
+          }
+          const result = scheduleHaulBooking(
+            state,
+            input,
+            preflightLot.id,
+            quantity,
+            deliveryDest,
+          );
+          if (result.code !== 'DELIVERY_SCHEDULED') return result;
+          return {
+            ...result,
+            data: {
+              ...(typeof result.data === 'object' && result.data !== null
+                ? result.data
+                : {}),
+              crop,
+              quantity,
+              rankedDestinations: rankedDestinations.map((offer) => ({
+                buyerId: offer.buyerId,
+                netRevenueCents: offer.netRevenueCents,
+                queueWaitHours: offer.queueWaitHours,
+              })),
+            },
+          };
+        }
         const certificationDefinitions: readonly CertificationDefinition[] =
           context?.catalog?.certifications.certifications ?? [];
         const certificationOutcome = resolveCertificationSale({
@@ -104,10 +220,19 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         state = certificationOutcome.state;
         const certificationPremiumPct = certificationOutcome.premiumPct;
         try {
-          const lot = state.inventory.find(
-            (candidate) =>
-              candidate.productId === crop && candidate.quantity > 0,
-          );
+          const lot =
+            requestedLotId.length > 0
+              ? state.inventory.find(
+                  (candidate) => candidate.id === requestedLotId,
+                )
+              : state.inventory.find(
+                  (candidate) =>
+                    candidate.productId === crop &&
+                    candidate.quantity > 0 &&
+                    (!enforceDelivery ||
+                      candidate.storageStructureId === 'elevator' ||
+                      candidate.storageStructureId === deliveryDest),
+                );
           const handlingProfile = context?.catalog?.grainHandling.profiles.find(
             (profile) =>
               profile.crop_id === crop || profile.crop_id === marketCrop,
@@ -203,6 +328,40 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           const effectivePrice = Math.round(
             qualityPrice * (1 + certificationPremiumPct / 100),
           );
+          let deliveryQueue: ReturnType<typeof elevatorQueueCost> | null = null;
+          let deliveryQueueWaitHours = 0;
+          let queuedBu = 0;
+          if (enforceDelivery && lot !== undefined) {
+            queuedBu = Math.max(
+              0,
+              bookedDeliveryBu(
+                state,
+                deliveryDest,
+                state.clock.day,
+                state.clock.yearIndex,
+              ) - quantity,
+            );
+            deliveryQueue = elevatorQueueCost(queuedBu, quantity);
+            deliveryQueueWaitHours = elevatorQueueWaitHours(
+              queuedBu,
+              ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
+            );
+            if (deliveryQueue.throughput.deferredOfferedBu > 1e-9) {
+              return {
+                state,
+                code: 'DELIVERY_DEFERRED',
+                data: {
+                  crop,
+                  lotId: lot.id,
+                  destination: deliveryDest,
+                  quantity,
+                  queuedBu,
+                  deferredBu: deliveryQueue.throughput.deferredOfferedBu,
+                  queueWaitHours: deliveryQueueWaitHours,
+                },
+              };
+            }
+          }
           const result = sellSpot(
             state,
             crop,
@@ -212,12 +371,88 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             dryingFeeCents,
             scaleSettlement.paidQuantityBu,
           );
+          let soldState = recordSaleReputation(
+            result.state,
+            'elevator',
+            result.revenueCents,
+          );
+          const queueCostCents =
+            deliveryQueue === null
+              ? 0
+              : queueIdleCostCents(deliveryQueueWaitHours);
+          if (queueCostCents > 0) {
+            const ledger = post(
+              soldState.ledger,
+              soldState.clock,
+              `Spot delivery queue idle: ${lot?.id ?? crop}`,
+              [
+                {
+                  accountId: 'marketing',
+                  direction: 'debit',
+                  amountCents: queueCostCents,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: queueCostCents,
+                },
+              ],
+            );
+            soldState = {
+              ...soldState,
+              ledger,
+              finance: {
+                ...soldState.finance,
+                cashCents: accountBalanceCents(ledger, 'cash'),
+              },
+            };
+          }
+          const dueDay = numberArg(input, 'deliveryDay', state.clock.day);
+          const dueYearIndex = numberArg(
+            input,
+            'deliveryYearIndex',
+            state.clock.yearIndex,
+          );
+          const missedWindow =
+            enforceDelivery &&
+            deliveryWindowMissed(
+              dueDay,
+              dueYearIndex,
+              state.clock.day,
+              state.clock.yearIndex,
+            );
+          const daysLate = missedWindow
+            ? deliveryDaysLate(
+                dueDay,
+                dueYearIndex,
+                state.clock.day,
+                state.clock.yearIndex,
+              )
+            : 0;
+          let standing: number | null = null;
+          if (missedWindow) {
+            const prior = soldState.m7?.marketSalePaths;
+            const current = prior?.counterpartyStanding?.[deliveryDest] ?? 70;
+            standing = clampStanding(
+              current + deliveryWindowStandingDelta(daysLate),
+            );
+            soldState = {
+              ...soldState,
+              m7: {
+                ...soldState.m7,
+                marketSalePaths: {
+                  contracts: prior?.contracts ?? 0,
+                  ...prior,
+                  counterpartyStanding: {
+                    ...(prior?.counterpartyStanding ?? {}),
+                    [deliveryDest]: standing,
+                  },
+                },
+              },
+            };
+          }
           return {
-            state: recordSaleReputation(
-              result.state,
-              'elevator',
-              result.revenueCents,
-            ),
+            state: soldState,
             code: 'OK',
             data: {
               priceCentsPerUnit: price,
@@ -239,6 +474,24 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               dryingFeeCents: result.dryingFeeCents,
               dryingFeeStatus,
               revenueCents: result.revenueCents,
+              ...(enforceDelivery
+                ? {
+                    buyer: deliveryDest,
+                    deliveredLotId: lot?.id ?? null,
+                    queuedBu,
+                    queueWaitHours: deliveryQueueWaitHours,
+                    queueCostCents,
+                    netRevenueCents: result.revenueCents - queueCostCents,
+                    deliveryWindowMissed: missedWindow,
+                    deliveryDaysLate: daysLate,
+                    ...(standing === null ? {} : { buyerStanding: standing }),
+                    rankedDestinations: rankedDestinations.map((offer) => ({
+                      buyerId: offer.buyerId,
+                      netRevenueCents: offer.netRevenueCents,
+                      queueWaitHours: offer.queueWaitHours,
+                    })),
+                  }
+                : {}),
             },
           };
         } catch (error) {
@@ -759,6 +1012,17 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             data: { species, headCount },
           };
         }
+        if (herdQuarantined(herd)) {
+          return {
+            state,
+            code: 'QUARANTINE_BLOCK',
+            data: {
+              species,
+              herdId: herd.id,
+              pathogen: herd.disease?.pathogen,
+            },
+          };
+        }
         const products = context?.catalog?.products.products ?? [];
         const priceFor = (id: string): number =>
           products.find((candidate) => candidate.id === id)?.base_price
@@ -794,7 +1058,38 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           payoutCents = perHead * headCount;
           payoutBasis = 'cull value per head';
         }
-        if (!Number.isSafeInteger(payoutCents) || payoutCents <= 0) {
+        const transportCondition =
+          stringArgAny(input, 'transport', 'transportCondition') || 'standard';
+        if (
+          transportCondition !== 'standard' &&
+          transportCondition !== 'careful' &&
+          transportCondition !== 'poor'
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              transportCondition,
+              allowed: ['standard', 'careful', 'poor'],
+            },
+          };
+        }
+        const transportMultiplier =
+          transportCondition === 'careful'
+            ? 1.02
+            : transportCondition === 'poor'
+              ? 0.9
+              : 1;
+        const welfare = herdWelfare(state, herd);
+        const welfareMultiplier =
+          welfarePremiumMultiplier(welfare.score) * transportMultiplier;
+        const welfareAdjustedPayoutCents = Math.round(
+          payoutCents * welfareMultiplier,
+        );
+        if (
+          !Number.isSafeInteger(welfareAdjustedPayoutCents) ||
+          welfareAdjustedPayoutCents <= 0
+        ) {
           return {
             state,
             code: 'INVALID_SALE',
@@ -813,7 +1108,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           id: `PROC-${state.clock.yearIndex}-${state.clock.day}-${state.scheduled.length + 1}`,
           dueDay: dueDay > 365 ? dueDay - 365 : dueDay,
           kind: 'processing',
-          amountCents: payoutCents,
+          amountCents: welfareAdjustedPayoutCents,
           dueYearIndex:
             dueDay > 365 ? state.clock.yearIndex + 1 : state.clock.yearIndex,
           productId: species,
@@ -828,12 +1123,12 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             {
               accountId: 'receivables',
               direction: 'debit',
-              amountCents: payoutCents,
+              amountCents: welfareAdjustedPayoutCents,
             },
             {
               accountId: 'livestock_sales',
               direction: 'credit',
-              amountCents: payoutCents,
+              amountCents: welfareAdjustedPayoutCents,
             },
           ],
         );
@@ -849,8 +1144,12 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             species,
             headCount,
             scheduledId: item.id,
-            payoutCents,
+            payoutCents: welfareAdjustedPayoutCents,
+            basePayoutCents: payoutCents,
             payoutBasis,
+            welfareScore: welfare.score,
+            welfareMultiplier,
+            transportCondition,
           },
         };
       },

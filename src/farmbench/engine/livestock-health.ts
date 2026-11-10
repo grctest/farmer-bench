@@ -1,4 +1,6 @@
 /** Tracks livestock treatments, withdrawal timelines, and sale eligibility. */
+import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import type { HerdState } from './state/types.ts';
 
 export interface TreatmentRecord {
   readonly id: string;
@@ -115,4 +117,146 @@ export function feedHazardHealthFactor(
   }
   if (hazardPpb <= tolerancePpb) return 1;
   return Math.max(0, 1 - (hazardPpb - tolerancePpb) / tolerancePpb);
+}
+
+/** Growth-species batches: biological daily gain ceilings by species. */
+export const COHORT_DAILY_GAIN_KG: Readonly<Record<string, number>> = {
+  broiler: 0.06,
+  feedlot: 1.5,
+  swine: 0.85,
+};
+
+/** Market weight (kg/head) and typical days on feed for growth-species batches. */
+export const COHORT_MARKET_WEIGHT_KG: Readonly<Record<string, number>> = {
+  broiler: 3.5,
+  feedlot: 650,
+  swine: 140,
+};
+
+export const COHORT_START_WEIGHT_KG: Readonly<Record<string, number>> = {
+  broiler: 0.05,
+  feedlot: 380,
+  swine: 60,
+};
+
+export const COHORT_DAYS_TO_MARKET: Readonly<Record<string, number>> = {
+  broiler: 63,
+  feedlot: 180,
+  swine: 120,
+};
+
+export interface CohortStatus {
+  readonly speciesId: string;
+  readonly stage: 'starter' | 'grower' | 'finisher';
+  readonly ageDays: number;
+  readonly avgWeightKg: number;
+  readonly targetWeightKg: number;
+  readonly dailyGainKg: number;
+  readonly daysToMarket: number;
+  readonly readyForMarket: boolean;
+  readonly dailyMortalityRate: number;
+}
+
+/** Daily biological gain ceiling for a broiler/feedlot/swine cohort. */
+export function cohortGrowthPotentialKg(
+  speciesId: string,
+  avgWeightKg: number,
+): number {
+  const ceiling = COHORT_DAILY_GAIN_KG[speciesId];
+  const target = COHORT_MARKET_WEIGHT_KG[speciesId];
+  if (ceiling === undefined || target === undefined) return 0;
+  const remaining = Math.max(0, target - Math.max(0, avgWeightKg));
+  return Math.min(ceiling, remaining);
+}
+
+/** Daily background mortality for a cohort; batches are not immortal. */
+export function cohortDailyMortalityRate(
+  speciesId: string,
+  avgWeightKg: number,
+): number {
+  const target = COHORT_MARKET_WEIGHT_KG[speciesId];
+  if (target === undefined) return 0;
+  const nearMarket = avgWeightKg >= target * 0.9 ? 1.3 : 1;
+  if (speciesId === 'broiler') return 0.0007 * nearMarket;
+  if (speciesId === 'feedlot') return 0.0002 * nearMarket;
+  if (speciesId === 'swine') return 0.0003 * nearMarket;
+  return 0;
+}
+
+/** Batch/cohort readout for broiler, feedlot and swine enterprises. */
+export function cohortStatus(herd: HerdState): CohortStatus | null {
+  const target = COHORT_MARKET_WEIGHT_KG[herd.speciesId];
+  const gain = COHORT_DAILY_GAIN_KG[herd.speciesId];
+  if (target === undefined || gain === undefined) return null;
+  const avgWeightKg =
+    herd.avgWeightKg ?? COHORT_START_WEIGHT_KG[herd.speciesId] ?? 0;
+  const share = avgWeightKg / target;
+  const stage: CohortStatus['stage'] =
+    share < 0.3 ? 'starter' : share < 0.75 ? 'grower' : 'finisher';
+  const dailyGainKg = cohortGrowthPotentialKg(herd.speciesId, avgWeightKg);
+  return {
+    speciesId: herd.speciesId,
+    stage,
+    ageDays: Math.max(0, Math.round(herd.daysSinceBirth ?? 0)),
+    avgWeightKg: Math.round(avgWeightKg * 100) / 100,
+    targetWeightKg: target,
+    dailyGainKg: Math.round(dailyGainKg * 1000) / 1000,
+    daysToMarket:
+      dailyGainKg <= 0
+        ? 0
+        : Math.ceil(Math.max(0, target - avgWeightKg) / dailyGainKg),
+    readyForMarket: avgWeightKg >= target * 0.98,
+    dailyMortalityRate: cohortDailyMortalityRate(herd.speciesId, avgWeightKg),
+  };
+}
+
+/** Buyer welfare floor mirrored from livestock-welfare to avoid an import cycle. */
+const PROCESSOR_WELFARE_MINIMUM = 50;
+
+/** Seeded processor pickup outcome: a missed truck delays and discounts pay. */
+export function processorPickupOutcome(input: {
+  readonly seed: string;
+  readonly day: number;
+  readonly yearIndex: number;
+  readonly phase: string;
+  readonly itemId: string;
+  readonly welfareScore?: number;
+  readonly precipMm?: number;
+  readonly tMaxC?: number;
+}): {
+  readonly missed: boolean;
+  readonly reason: 'OK' | 'WELFARE_REFUSAL' | 'WEATHER' | 'CAPACITY';
+  readonly penaltyPct: number;
+} {
+  const welfare = input.welfareScore ?? 75;
+  let missProbability = 0.03;
+  if (welfare < PROCESSOR_WELFARE_MINIMUM) missProbability += 0.04;
+  const weatherRisk = (input.precipMm ?? 0) > 10 || (input.tMaxC ?? 0) >= 35;
+  if (weatherRisk) missProbability += 0.02;
+  const draw = uniform(
+    input.seed,
+    'livestock',
+    input.day,
+    rngPhaseCoordinate(
+      input.yearIndex,
+      input.phase,
+      'processing_pickup',
+      input.itemId,
+    ),
+    0,
+  );
+  if (draw >= Math.min(1, missProbability)) {
+    return { missed: false, reason: 'OK', penaltyPct: 0 };
+  }
+  const reason =
+    welfare < PROCESSOR_WELFARE_MINIMUM
+      ? 'WELFARE_REFUSAL'
+      : weatherRisk
+        ? 'WEATHER'
+        : 'CAPACITY';
+  return {
+    missed: true,
+    reason,
+    penaltyPct: reason === 'WELFARE_REFUSAL' ? 15 : 10,
+  };
 }

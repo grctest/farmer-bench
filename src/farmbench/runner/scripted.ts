@@ -49,6 +49,14 @@ export async function runScriptedFarmYears(
   seed: string,
   years: number,
   executionPath: ScriptedExecutionPath = 'dispatcher',
+  prelude?: (
+    invoke: (
+      name: string,
+      args?: unknown,
+    ) => Promise<{
+      readonly code: string;
+    }>,
+  ) => Promise<void>,
 ): Promise<ScriptedRunResult> {
   if (!Number.isSafeInteger(years) || years < 1) {
     throw new RangeError('scripted farm years must be a positive safe integer');
@@ -59,6 +67,9 @@ export async function runScriptedFarmYears(
     executionPath === 'direct'
       ? invokeDirectTool(session, name, args)
       : invokeTool(session, name, args);
+  if (prelude !== undefined) {
+    await prelude((name, args) => Promise.resolve(invoke(name, args)));
+  }
   const field = run.state.fields[0];
   const machine = run.state.machinery.machines[0];
   const cropRotation = SCRIPTED_CROP_ROTATION.map((cropId) => {

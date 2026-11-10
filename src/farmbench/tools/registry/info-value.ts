@@ -1,0 +1,114 @@
+/** Defines the descriptive value-of-information portfolio tool. */
+
+import { activeSensors } from '../../engine/info-sensors.ts';
+import { infoDate } from '../../engine/info-state.ts';
+import { activeSubscriptions } from '../../engine/info-subscriptions.ts';
+import { forecastCalibrationReport } from '../../engine/marketing-plan.ts';
+import { stripTrialEstimate } from '../../engine/strip-trials.ts';
+import {
+  asRecord,
+  type OrderedToolDefinition,
+  stringArgAny,
+  type ToolDefinition,
+} from '../registry-types.ts';
+import { infoEconomyToolEntries, readInfo } from './info-economy.ts';
+
+function implementedTool(name: string): ToolDefinition {
+  const entry = infoEconomyToolEntries.find(
+    (candidate) => candidate.tool.name === name,
+  );
+  if (entry === undefined) {
+    throw new Error(`information-economy tool ${name} is not registered`);
+  }
+  return entry.tool;
+}
+
+const listSensors = implementedTool('get_sensors');
+const getTrialResults = implementedTool('get_trial_results');
+const recordMarketingPlan = implementedTool('record_marketing_plan');
+
+export const infoValueToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 96,
+    tool: {
+      ...listSensors,
+      name: 'list_sensors',
+      action: 'list_sensors',
+      description:
+        'List purchased sensors/stations and their coverage, accuracy and outage state.',
+    },
+  },
+  {
+    order: 99,
+    tool: {
+      ...getTrialResults,
+      name: 'get_strip_trials',
+      action: 'get_strip_trials',
+      description:
+        'Return recorded strip trials and their latest multi-year results.',
+    },
+  },
+  {
+    order: 100,
+    tool: {
+      ...recordMarketingPlan,
+      name: 'set_marketing_plan',
+      action: 'set_marketing_plan',
+      description:
+        'Create or update the marketing plan targets used for coherence scoring.',
+    },
+  },
+  {
+    order: 85.5,
+    tool: {
+      name: 'get_value_of_information',
+      domain: 'observe',
+      action: 'get_value_of_information',
+      phase: '*',
+      description:
+        'Summarize the information portfolio: installed sensors, active subscriptions, latest scouting precision by field and focus, trial confidence and forecast calibration. This is descriptive only.',
+      invoke: (state, args, context) => {
+        const info = readInfo(state);
+        const current = infoDate(state.clock.yearIndex, state.clock.day);
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const fieldId = stringArgAny(
+          args ? asRecord(args) : {},
+          'fieldId',
+          'field',
+          'field_id',
+        );
+        const histories =
+          fieldId.length === 0
+            ? (info.scoutingHistory ?? [])
+            : (info.scoutingHistory ?? []).filter(
+                (entry) => entry.fieldId === fieldId,
+              );
+        return {
+          state,
+          code: 'OK',
+          data: {
+            sensors: activeSensors(info.sensors, current),
+            subscriptions: activeSubscriptions(
+              info.subscriptionRecords,
+              current,
+            ),
+            scouting: histories.map((entry) => ({
+              fieldId: entry.fieldId,
+              visits: entry.records.length,
+              latest: entry.records[0] ?? null,
+            })),
+            trialEstimates: (info.stripTrials ?? []).map((trial) =>
+              stripTrialEstimate(trial, state.clock, seed),
+            ),
+            forecastCalibration: forecastCalibrationReport(
+              info.forecastSubmissions,
+              state.clock,
+              seed,
+            ),
+          },
+        };
+      },
+    },
+  },
+];

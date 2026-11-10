@@ -2,6 +2,8 @@
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { applyCommunityComplaintEvents } from './community.ts';
 import { INSPECTION_FINE_CENTS } from './compliance.ts';
+import { patronageSplitCents } from './coop.ts';
+import { coopPatronageCents } from './coop-system.ts';
 import { applyEffects } from './effects.ts';
 import {
   accrueInterest,
@@ -53,6 +55,21 @@ export function createFinanceSystem(
       }
       let next = applyCommunityComplaintEvents(state, clock);
       let paymentFailureCandidate: MandatoryPaymentFailureState | undefined;
+
+      // Structures wear from weather and use; monthly provisional decrement
+      // so repair_structure and upkeep deferral have a real consequence.
+      if (clock.day % 30 === 0) {
+        next = {
+          ...next,
+          structures: next.structures.map((structure) => ({
+            ...structure,
+            condition: Math.max(
+              0,
+              Math.round((structure.condition - 0.5) * 10) / 10,
+            ),
+          })),
+        };
+      }
 
       const householdCents = Math.round(
         state.finance.householdDrawCentsPerMonth / 30,
@@ -385,6 +402,77 @@ export function createFinanceSystem(
         }
       }
 
+      // Cooperative patronage: a member receives a cash/equity split on
+      // eligible delivered business once per crop year. The split helper keeps
+      // the cash and illiquid-equity legs from drifting apart.
+      if (clock.day === 365 && next.m7?.coop !== undefined) {
+        const coop = next.m7.coop;
+        if (coop.lastPatronageYearIndex !== clock.yearIndex) {
+          const eligibleCents = Math.max(
+            0,
+            accountBalanceCents(next.ledger, 'crop_sales') +
+              accountBalanceCents(next.ledger, 'livestock_sales'),
+          );
+          const totalPatronage = coopPatronageCents(eligibleCents, 0.005);
+          if (totalPatronage > 0) {
+            const split = patronageSplitCents(totalPatronage, 0.5);
+            next = applyEffects(
+              next,
+              [
+                {
+                  type: 'post',
+                  memo: 'Cooperative patronage',
+                  entries: [
+                    {
+                      accountId: 'cash',
+                      direction: 'debit',
+                      amountCents: split.cashCents,
+                    },
+                    {
+                      accountId: 'coop_patronage',
+                      direction: 'credit',
+                      amountCents: split.cashCents,
+                    },
+                  ],
+                },
+              ],
+              clock,
+            );
+            next = {
+              ...next,
+              m7: {
+                ...next.m7,
+                coop: {
+                  ...coop,
+                  equityCents: coop.equityCents + split.equityCents,
+                  cashPatronageCents:
+                    (coop.cashPatronageCents ?? 0) + split.cashCents,
+                  lastPatronageYearIndex: clock.yearIndex,
+                },
+              },
+              notices: [
+                ...next.notices,
+                {
+                  id: `NOTICE-COOP-PATRONAGE-${clock.yearIndex}`,
+                  day: clock.day,
+                  phase: clock.phase,
+                  code: 'COOP_PATRONAGE',
+                  message: `Cooperative patronage: ${split.cashCents}c cash, ${split.equityCents}c equity`,
+                },
+              ],
+            };
+          } else {
+            next = {
+              ...next,
+              m7: {
+                ...next.m7,
+                coop: { ...coop, lastPatronageYearIndex: clock.yearIndex },
+              },
+            };
+          }
+        }
+      }
+
       // Theft losses: one-time debit when a theft event triggers.
       for (const event of next.events) {
         if (event.eventId !== 'theft' || event.startTick !== clock.ticks) {
@@ -422,6 +510,62 @@ export function createFinanceSystem(
         );
       }
 
+      // Cost-share grant receipts: settle due scheduled grant payments from
+      // the receivable posted when the application was approved.
+      const dueGrantPayments = next.scheduled.filter(
+        (item) =>
+          item.kind === 'grant_payment' &&
+          item.amountCents !== null &&
+          item.amountCents > 0 &&
+          (item.dueYearIndex ?? clock.yearIndex) === clock.yearIndex &&
+          item.dueDay === clock.day,
+      );
+      if (dueGrantPayments.length > 0) {
+        for (const item of dueGrantPayments) {
+          const amountCents = item.amountCents ?? 0;
+          next = applyEffects(
+            next,
+            [
+              {
+                type: 'post',
+                memo: `Grant receipt: ${item.productId ?? item.id}`,
+                entries: [
+                  {
+                    accountId: 'cash',
+                    direction: 'debit',
+                    amountCents,
+                  },
+                  {
+                    accountId: 'receivables',
+                    direction: 'credit',
+                    amountCents,
+                  },
+                ],
+              },
+            ],
+            clock,
+          );
+          next = {
+            ...next,
+            notices: [
+              ...next.notices,
+              {
+                id: `NOTICE-GRANT-${item.id}`,
+                day: clock.day,
+                phase: clock.phase,
+                code: 'GRANT_PAYMENT',
+                message: `Cost-share payment received: ${item.productId ?? item.id}`,
+              },
+            ],
+          };
+        }
+        const settledIds = new Set(dueGrantPayments.map((item) => item.id));
+        next = {
+          ...next,
+          scheduled: next.scheduled.filter((item) => !settledIds.has(item.id)),
+        };
+      }
+
       // Inspection lottery: each uninspected violation draws a seeded 10%
       // nightly inspection; caught violations pay the kind's fine and are
       // marked inspected. The act is never blocked — only priced.
@@ -430,8 +574,21 @@ export function createFinanceSystem(
       const pendingViolations = next.m7?.compliance?.violations ?? [];
       if (pendingViolations.some((entry) => !entry.inspected)) {
         let caught = 0;
+        // Severity/history escalation: repeat offences are inspected more
+        // often and fined more heavily; the published base rate stays 10%.
+        const priorCounts = new Map<string, number>();
+        for (const entry of pendingViolations) {
+          if (entry.inspected) {
+            priorCounts.set(entry.kind, (priorCounts.get(entry.kind) ?? 0) + 1);
+          }
+        }
         const inspected = pendingViolations.map((entry) => {
           if (entry.inspected) return entry;
+          const repeat = priorCounts.get(entry.kind) ?? 0;
+          const adjustedProbability = Math.min(
+            1,
+            inspectionProbability * (1 + 0.15 * repeat),
+          );
           const draw = uniform(
             seed,
             'events',
@@ -444,11 +601,13 @@ export function createFinanceSystem(
             ),
             0,
           );
-          if (draw >= inspectionProbability) return entry;
+          if (draw >= adjustedProbability) return entry;
           caught += 1;
+          priorCounts.set(entry.kind, repeat + 1);
+          const fineMultiplier = 1 + 0.25 * repeat;
           const fineCents = Math.min(
             Math.max(0, next.finance.cashCents),
-            INSPECTION_FINE_CENTS[entry.kind],
+            Math.round(INSPECTION_FINE_CENTS[entry.kind] * fineMultiplier),
           );
           if (fineCents > 0) {
             next = applyEffects(

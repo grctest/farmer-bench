@@ -82,6 +82,15 @@ export function directStandingDelta(
   return deliveredOnTime ? 2 : -2;
 }
 
+/** Standing change for an elevator/buyer delivery window, scaled by days late. */
+export function deliveryWindowStandingDelta(daysLate: number): number {
+  if (!Number.isFinite(daysLate) || daysLate < 0) {
+    throw new RangeError('delivery days late must be finite and non-negative');
+  }
+  if (daysLate === 0) return 2;
+  return -Math.min(15, 5 + Math.ceil(daysLate));
+}
+
 /** Clamps standing into its published 0..100 band. */
 export function clampStanding(standing: number): number {
   return Math.max(0, Math.min(100, Math.round(standing)));

@@ -19,112 +19,7 @@ Primary sources:
 - `tests/property/`
 - `tests/golden/`
 
-> **Progress update (2026-11-08, continued session):** M0-03, M0-05, M0-09 and
-> M0-10 are now **Complete** (`CONTRIBUTING.md`, PR template, `ci.yml` gate,
-> `tests/unit/architecture.test.ts`). M2-04, M2-07, M2-08, M2-09, M2-10 and
-> M2-11 are now **Complete** (parse-time enforcement plus acceptance tests).
-> M3-01 and M4-02 remain **Partial** with narrowed gaps (canonical envelopes;
-> trial-balance/balance-sheet/cash-flow/period-close helpers).
->
-> **Progress update (2026-11-08, batch 6):** M2-20 moves from **Missing** to
-> **Partial** (`catalog/source-register.ts`: row validation, lookup, aggregate
-> coverage; populated URL/date/retrieval rows still open).
->
-> **Progress update (2026-11-08, batch 7):** M2-14 moves from **Missing** to
-> **Partial** (`catalog/provisional.ts`: owner+issue tagging, uniqueness,
-> untagged-gap reporting; estimate replacement itself still open).
-
-## M0 — repository, tooling, CI and CLI skeleton
-
-### M0-01 — Package, pinned runtime and lockfile
-- **Acceptance:** clean frozen-lockfile install.
-- **Ledger:** no direct ledger row.
-- **Code:** `package.json` pins Bun 1.3.14 and TypeScript 6.0.3; `bun.lock` is present.
-- **Tests:** install behavior is environmental rather than unit-tested.
-- **Gap:** no local reproducible-install verification artifact was reviewed.
-- **Audit:** **Complete**
-
-### M0-02 — TypeScript skeleton and CLI entry point
-- **Acceptance:** `farmbench --help` and `--version` work.
-- **Ledger:** no direct ledger row.
-- **Code:** `package.json` exposes the `farmbench` binary and CLI entry point.
-- **Tests:** CLI smoke coverage exists in `tests/unit/cli.test.ts`.
-- **Gap:** none material for the skeleton itself.
-- **Audit:** **Complete**
-
-### M0-03 — Biome, strict TypeScript and architecture boundaries
-- **Acceptance:** `lint`, `types`, and `arch` pass; forbidden imports fail.
-- **Ledger:** no direct ledger row.
-- **Code:** strict `tsconfig.json`, Biome configuration, and `scripts/check-architecture.ts`.
-- **Tests:** `tests/unit/architecture.test.ts` mirrors the script as a unit test.
-- **Gap:** none material.
-- **Audit:** **Complete**
-
-### M0-04 — Unit, property, metamorphic, golden, provider, runner, e2e and slow suites
-- **Acceptance:** `bun test` runs placeholder tests and coverage.
-- **Ledger:** no direct ledger row.
-- **Code:** tests are organized by unit, property, golden, provider, and runner suites.
-- **Tests:** suites themselves constitute the evidence.
-- **Gap:** suite-specific completeness is audited under the later tasks that own those tests.
-- **Audit:** **Complete**
-
-### M0-05 — Shared local and CI scripts
-- **Acceptance:** the same scripts run locally and in CI.
-- **Ledger:** no direct ledger row.
-- **Code:** `package.json` defines `check`, `lint`, `types`, `arch`, `test`, `golden`, `docs`, `run-smoke`, and related scripts.
-- **Tests:** `.github/workflows/ci.yml` runs install, lint, file-size, types, arch, catalog check, realities matrix, unit tests and CLI smoke.
-- **Gap:** golden-update and docs builds remain on their own workflows, matching the plan's suite-specific gates.
-- **Audit:** **Complete**
-
-### M0-06 — Validated `FARMBENCH_*` settings
-- **Acceptance:** settings defaults and invalid values are unit-tested.
-- **Ledger:** no direct ledger row.
-- **Code:** `src/farmbench/settings.ts`.
-- **Tests:** `tests/unit/settings.test.ts`.
-- **Gap:** none material for this task.
-- **Audit:** **Complete**
-
-### M0-07 — CLI skeleton, version, settings and logging
-- **Acceptance:** `--help` and `--version` exit cleanly without secrets.
-- **Ledger:** no direct ledger row.
-- **Code:** `src/farmbench/cli.ts`, `src/farmbench/settings.ts`, `src/farmbench/logging.ts`.
-- **Tests:** CLI smoke tests exist in `tests/unit/cli.test.ts`.
-- **Gap:** none material for the skeleton itself.
-- **Audit:** **Complete**
-
-### M0-08 — Local run-data setup, locking and safe paths
-- **Acceptance:** smoke test creates and reopens a temporary run without clobbering another.
-- **Ledger:** no direct ledger row.
-- **Code:** persistence run-directory, locking, and safe path handling.
-- **Tests:** `tests/unit/persistence/run-manager.test.ts` and `tests/unit/persistence/run-directory.test.ts`.
-- **Gap:** none material for the stated acceptance.
-- **Audit:** **Complete**
-
-### M0-09 — GitHub Actions CI
-- **Acceptance:** PR checks install the pinned runtime, run frozen install, lint, types, architecture, unit tests and CLI smoke; lint blocks merging.
-- **Ledger:** no direct ledger row.
-- **Code:** `.github/workflows/ci.yml` plus `golden-update.yml` and `realities-matrix.yml`.
-- **Tests:** the CI gate itself is the evidence; lint failure fails the check run.
-- **Gap:** GitHub execution is still unobserved in a static snapshot, as with all CI gates.
-- **Audit:** **Complete**
-
-### M0-10 — Changelog, contribution, ADR and PR template
-- **Acceptance:** required files exist and are referenced from the README.
-- **Ledger:** historical row claims **Complete**.
-- **Code:** `CHANGELOG.md`, `CONTRIBUTING.md`, `.github/PULL_REQUEST_TEMPLATE.md`, `docs/adr/0000-template.md`, and `docs/adr/0001-deterministic-engine.md` exist; the README links resolve.
-- **Tests:** no meaningful test applies.
-- **Gap:** none material.
-- **Audit:** **Complete**
-
 ## M1 — core primitives
-
-### M1-01 — typed IDs and round-trip validation
-- **Acceptance:** invalid mixing of ID types is rejected, with round-trip tests.
-- **Ledger:** no direct ledger row.
-- **Code:** `src/farmbench/core/ids.ts`.
-- **Tests:** `tests/unit/core/ids.test.ts`.
-- **Gap:** none material.
-- **Audit:** **Complete**
 
 ### M1-02 — units and conversions
 - **Acceptance:** round trips stay within tolerance and match plan tables 13 and 15.
@@ -134,14 +29,6 @@ Primary sources:
 - **Gap:** no test parses or compares the plan tables themselves.
 - **Audit:** **Partial**
 
-### M1-03 — money arithmetic
-- **Acceptance:** half-cent ties, exact allocations, and unsafe-integer rejection.
-- **Ledger:** no direct ledger row.
-- **Code:** `src/farmbench/core/money.ts`.
-- **Tests:** unit and property coverage.
-- **Gap:** none material.
-- **Audit:** **Complete**
-
 ### M1-04 — counter-based RNG
 - **Acceptance:** stable vectors, statistical tests, and cross-process reproducibility.
 - **Ledger:** historical row claims **Partial**.
@@ -149,30 +36,6 @@ Primary sources:
 - **Tests:** golden and stability tests exist.
 - **Gap:** the implementation uses BLAKE2 from `@noble/hashes`, rather than the `Bun.CryptoHasher` contemplated in the surrounding plan; statistical calibration and several stochastic domains remain open.
 - **Audit:** **Partial**
-
-### M1-05 — canonical JSON encoding and digests
-- **Acceptance:** ordering and digest behavior are vector-tested.
-- **Ledger:** no direct ledger row.
-- **Code:** `src/farmbench/core/canonical.ts`.
-- **Tests:** `tests/unit/core/canonical.test.ts` and golden coverage.
-- **Gap:** none material.
-- **Audit:** **Complete**
-
-### M1-06 — error-code enum and templates
-- **Acceptance:** every code in Plan 03 appears; a test compares the implementation with the document table.
-- **Ledger:** no direct ledger row.
-- **Code:** `src/farmbench/core/errors.ts`.
-- **Tests:** `tests/unit/core/errors.test.ts`.
-- **Gap:** none material for the stated document comparison.
-- **Audit:** **Complete**
-
-### M1-07 — calendar helpers
-- **Acceptance:** month/day mapping, daylight, seasons and weekday labels work.
-- **Ledger:** no direct ledger row.
-- **Code:** `src/farmbench/core/calendar.ts`.
-- **Tests:** `tests/unit/core/calendar.test.ts` and catalog calendar tests.
-- **Gap:** the tests validate expected anchors, but do not parse Plan 01 versus Plan 15 to detect drift.
-- **Audit:** **Complete**
 
 ## M2 — catalogs and rulesets
 
@@ -196,22 +59,6 @@ window/date, price-band, and provenance acceptance tests are often absent.
 - **Gap:** full commodity-by-livestock reference coverage and index-dynamics behavior are unproven.
 - **Audit:** **Partial**
 
-### M2-03 — equipment catalog
-- **Acceptance:** no orphan implements and every operation has a machine chain.
-- **Ledger:** no separate ledger row.
-- **Code:** equipment catalog and validation.
-- **Tests:** equipment tests check capabilities and orphans.
-- **Gap:** rates and provenance remain low-confidence, but that is not part of this acceptance gate.
-- **Audit:** **Complete**
-
-### M2-04 — parcels and soil fractions
-- **Acceptance:** parcel areas reconcile and soil fractions validate.
-- **Ledger:** no separate ledger row.
-- **Code:** parcel catalog, loader checks, `SOIL_CLASSES`, and `totalParcelAcres`.
-- **Tests:** `tests/unit/catalog/parcels.test.ts` and `tests/unit/catalog/parcels-areas.test.ts` cover starting-lease reconciliation, total-area sums, soil-class validity and rent/purchase terms.
-- **Gap:** soil fractions as a separate concept do not exist in the catalog; soil-class validity is the applicable check and is covered.
-- **Audit:** **Complete**
-
 ### M2-05 — animal production catalogs
 - **Acceptance:** filenames match animal IDs, rations reference real feeds, production curves behave monotonically where required.
 - **Ledger:** historical row claims **Partial**.
@@ -227,46 +74,6 @@ window/date, price-band, and provenance acceptance tests are often absent.
 - **Tests:** loader checks only; no catalog-specific apiary cross-reference test was found.
 - **Gap:** engine behavior is tested elsewhere, but catalog-level acceptance is absent.
 - **Audit:** **Partial**
-
-### M2-07 — market catalog
-- **Acceptance:** every crop has a sales channel; co-op and contract slot rules exist.
-- **Ledger:** no separate ledger row.
-- **Code:** market catalog, loader checks, per-crop channel enforcement and `assertChannelSlotRules`.
-- **Tests:** `tests/unit/catalog/markets.test.ts` covers every-crop channels, slot presence, stranded-crop rejection and unknown-crop rejection.
-- **Gap:** none material for the stated gate; throughput calibration belongs to M7-06/M7-18.
-- **Audit:** **Complete**
-
-### M2-08 — labour and wage catalog
-- **Acceptance:** wage bands pass sanity checks.
-- **Ledger:** no separate ledger row.
-- **Code:** labour catalog, loader checks and `assertWageBandSanity` (unique skills, positive minima, min ≤ max, owner limits).
-- **Tests:** `tests/unit/catalog/labour.test.ts` covers shipped-band sanity and all three rejection paths.
-- **Gap:** none material.
-- **Audit:** **Complete**
-
-### M2-09 — finance catalog
-- **Acceptance:** filing deadlines fall within the calendar.
-- **Ledger:** no separate ledger row.
-- **Code:** finance catalog loading plus `assertFinanceReferences` (unique IDs, 1–365 deadline containment).
-- **Tests:** `tests/unit/catalog/finance.test.ts` covers shipped deadlines, out-of-calendar rejection and duplicate-ID rejection.
-- **Gap:** none material.
-- **Audit:** **Complete**
-
-### M2-10 — event catalog
-- **Acceptance:** events reference valid systems and IDs; probability tables normalize.
-- **Ledger:** historical row claims **Partial**.
-- **Code:** event catalog, deterministic event rolls, `KNOWN_EVENT_SYSTEMS`, `assertEventReferences` and `totalAnnualHazard`.
-- **Tests:** `tests/unit/catalog/events.test.ts` covers shipped normalization, duplicate IDs, unknown systems, unnormalized probabilities and empty system lists; engine-level deterministic event tests also exist.
-- **Gap:** none material for the catalog gate; compound calibration belongs to M8-07.
-- **Audit:** **Complete**
-
-### M2-11 — document catalog
-- **Acceptance:** retrieval and word-count limits work.
-- **Ledger:** no separate ledger row.
-- **Code:** documents catalog, loader checks, `getDocument`, `countDocumentWords` and `MAX_DOCUMENT_WORDS` (5000).
-- **Tests:** `tests/unit/catalog/documents.test.ts` covers retrieval, word counting, unknown IDs, over-limit rejection and duplicate IDs.
-- **Gap:** none material.
-- **Audit:** **Complete**
 
 ### M2-12 — loader and cross-reference validation
 - **Acceptance:** corrupt cross-references fail with precise paths.
@@ -299,14 +106,6 @@ window/date, price-band, and provenance acceptance tests are often absent.
 - **Tests:** loader checks only; no band-validation or 365-day containment tests.
 - **Gap:** catalog-level acceptance is absent despite substantial downstream use.
 - **Audit:** **Partial**
-
-### M2-16 — calendar checkout table
-- **Acceptance:** nine fixed date anchors resolve exactly.
-- **Ledger:** no separate ledger row.
-- **Code:** calendar catalog and helpers.
-- **Tests:** all anchors and equality behavior are tested.
-- **Gap:** none material.
-- **Audit:** **Complete**
 
 ### M2-17 — extended-programme and chain catalogs
 - **Acceptance:** load and cross-reference tests; every programme document contains a trap row.
@@ -358,14 +157,6 @@ window/date, price-band, and provenance acceptance tests are often absent.
 - **Gap:** reference discipline is assumed rather than enforced by tests.
 - **Audit:** **Partial**
 
-### M3-03 — invariants
-- **Acceptance:** every invariant has passing and deliberately violating fixtures.
-- **Ledger:** no direct ledger row.
-- **Code:** state invariant registries and extras.
-- **Tests:** starting-state fixtures plus clock, duplicate-machine, negative-cash and capacity violations.
-- **Gap:** coverage may be incomplete across the very large registry, but the stated fixture pattern is demonstrated.
-- **Audit:** **Complete**
-
 ### M3-04 — clock, phases and calendar progression
 - **Acceptance:** 365×4 ticks, monotonic progression and correct season boundaries.
 - **Ledger:** no direct ledger row.
@@ -380,38 +171,6 @@ window/date, price-band, and provenance acceptance tests are often absent.
 - **Tests:** determinism and golden-hash tests exist.
 - **Gap:** current tests assert identical behavior, not controlled variation across seeds.
 - **Audit:** **Partial**
-
-### M3-06 — SQLite, WAL, migrations, crash recovery
-- **Acceptance:** write/read round trips, WAL, kill recovery with last committed snapshot and incomplete request intact.
-- **Ledger:** historical rows first claim **Partial**, then **Complete**.
-- **Code:** run-store commit paths, migrations and recovery.
-- **Tests:** unversioned/v1/v2 migrations, backfill, newer-schema rejection, WAL, signal-kill recovery.
-- **Gap:** the later complete row supersedes the earlier partial row.
-- **Audit:** **Complete**
-
-### M3-07 — archive manifests and checksums
-- **Acceptance:** tampering breaks verification; no engine re-execution.
-- **Ledger:** historical row claims **Complete**.
-- **Code:** manifest construction, sorting, hashes, export/import and verification.
-- **Tests:** modified-entry and added-file rejection, bundle round trips.
-- **Gap:** none material for this narrower manifest gate.
-- **Audit:** **Complete**
-
-### M3-08 — run manager locking and failure handling
-- **Acceptance:** concurrent writers refused; failed runs can be scored but not resumed.
-- **Ledger:** historical rows first claim **Partial**, then **Complete**.
-- **Code:** creation, read-only inspection, locks, finalization and failure paths.
-- **Tests:** concurrent-writer refusal, lock release, score persistence and stop-point scoring.
-- **Gap:** the later complete row supersedes the earlier partial row.
-- **Audit:** **Complete**
-
-### M3-09 — no-op facade and stable hashes
-- **Acceptance:** 1,460 phases complete with stable hashes.
-- **Ledger:** historical row claims **Complete**.
-- **Code:** run creation, phase advancement, snapshot/restore.
-- **Tests:** golden hash and continuation checks.
-- **Gap:** none material.
-- **Audit:** **Complete**
 
 ## M4 — effects, ledger and scheduler
 
@@ -439,14 +198,6 @@ window/date, price-band, and provenance acceptance tests are often absent.
 - **Gap:** tests do not compare against Plan 01/09 tables.
 - **Audit:** **Partial**
 
-### M4-04 — work-order lifecycle
-- **Acceptance:** state-machine and exactly-once reservation release property tests.
-- **Ledger:** historical row claims **Complete**.
-- **Code:** proposed, reserved, queued, active, paused, complete/cancelled/failed transitions.
-- **Tests:** lifecycle and release property coverage.
-- **Gap:** none material for the lifecycle itself; deadlines/preemption belong to M4-06.
-- **Audit:** **Complete**
-
 ### M4-05 — pass-distance physics
 - **Acceptance:** reference machine/field table matches within 2%.
 - **Ledger:** no direct ledger row.
@@ -463,29 +214,8 @@ window/date, price-band, and provenance acceptance tests are often absent.
 - **Gap:** deadline/preemption/fairness acceptance tests and nightly engine wiring remain absent.
 - **Audit:** **Partial**
 
-### M4-07 — command pipeline and dry runs
-- **Acceptance:** dummy command traverses all stages; dry runs leave state hashes unchanged.
-- **Ledger:** no direct ledger row under this ID, though later tool dry-run work depends on it.
-- **Code:** parse, authorize, resolve, validate, plan, apply, log, dry-run paths.
-- **Tests:** stage order, dry-run identity/hash, and failing-stage behavior are tested.
-- **Gap:** none material for the dummy-pipeline gate itself.
-- **Audit:** **Complete**
+## Remaining focus
 
-### M4-08 — tick orchestration and isolation
-- **Acceptance:** exact system order and per-system isolation are tested.
-- **Ledger:** historical row claims **Complete**.
-- **Code:** canonical 12-system order and `runTick`.
-- **Tests:** order, out-of-order rejection, duplicate/unknown rejection, isolation flags.
-- **Gap:** none material.
-- **Audit:** **Complete**
-
-## Area verdict
-
-Foundation work is now in good shape for execution, persistence, locking,
-archives, tick order, commands, scheduler lifecycle, deterministic startup, CI
-coverage, contributor documentation, and catalog-level acceptance for parcels,
-markets, labour, finance, events and documents. Source and provisional
-registers now exist as mechanics (M2-14/M2-20); populating them with sourced
-values and retrieval evidence is the remaining inventory work. The other
-remaining systemic gaps are
-canonical per-model serialization tests and statistical/property harnesses.
+The completed foundation tasks were removed. What remains is sourced catalog
+values and retrieval evidence (M2-14/M2-20), canonical per-model serialization
+tests, and broader statistical/property harnesses.

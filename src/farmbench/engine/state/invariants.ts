@@ -26,6 +26,7 @@ import {
   assertConditions,
   assertScheduledItems,
 } from './invariants-extra.ts';
+import { assertRound5State } from './invariants-round5.ts';
 import { assertWasteState } from './invariants-waste.ts';
 import {
   assertManureApplicationRecords,
@@ -60,6 +61,7 @@ export function assertStateInvariants(state: FarmState): void {
   assertReputation(state);
   assertCareLedgers(state);
   assertCertifications(state);
+  assertRound5State(state);
 }
 
 function assertComplianceState(state: FarmState): void {

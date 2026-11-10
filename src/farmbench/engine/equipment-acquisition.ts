@@ -1,3 +1,4 @@
+// @intentional-unwired: public acquisition helpers used by the machinery tools/tests.
 /** Handles machinery acquisition choices, including purchase and financed purchase. */
 import type { FarmState, MachineState } from './state/types.ts';
 

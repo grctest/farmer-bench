@@ -128,3 +128,49 @@ export function soilMemoryYieldFactor(inputs: SoilMemoryYieldInputs): number {
   const erosion = 1 - Math.min(0.15, (inputs.erosionLossKgHa ?? 0) / 20_000);
   return Math.max(0, Math.min(1, weed * carryover * phosphorus * erosion));
 }
+
+/** Provisional lodging susceptibility by crop (0..1). */
+const LODGING_SUSCEPTIBILITY: Readonly<Record<string, number>> = {
+  corn: 1,
+  corn_early: 1,
+  winter_wheat: 0.9,
+  barley: 0.85,
+  oats: 0.8,
+  sorghum: 0.7,
+  canola: 0.6,
+  sunflower: 0.5,
+  soybean: 0.35,
+  dry_bean: 0.4,
+};
+
+/**
+ * Lodging percentage from wind, rain and excess nitrogen at susceptible
+ * stages. Reuses the shared lodging stress curve; provisional magnitudes.
+ */
+export function lodgingPercentFromWeather(input: {
+  readonly windMs: number;
+  readonly precipMm: number;
+  readonly cropId?: string;
+  readonly stage?: string;
+  readonly nitrogenKgHa?: number;
+  readonly nitrogenDemandKgHa?: number;
+}): number {
+  if (!Number.isFinite(input.windMs) || input.windMs < 0) {
+    throw new RangeError('wind speed must be finite and non-negative');
+  }
+  if (!Number.isFinite(input.precipMm) || input.precipMm < 0) {
+    throw new RangeError('precipitation must be finite and non-negative');
+  }
+  if (input.stage !== 'grain_fill' && input.stage !== 'mature') {
+    return 0;
+  }
+  const susceptibility = LODGING_SUSCEPTIBILITY[input.cropId ?? ''] ?? 0.6;
+  const demand = Math.max(1, input.nitrogenDemandKgHa ?? 150);
+  const nitrogenRatio = Math.max(0, input.nitrogenKgHa ?? demand) / demand;
+  const nitrogenPush = 1 + Math.max(0, nitrogenRatio - 1) * 0.3;
+  const raw =
+    (Math.max(0, input.windMs - 7) * 8 + input.precipMm * 0.8) *
+    susceptibility *
+    nitrogenPush;
+  return Math.max(0, Math.min(100, raw));
+}

@@ -620,3 +620,132 @@ export type CommunityCatalog = Static<typeof CommunityCatalogSchema>;
 export type CommunityNeighbourDefinition = Static<
   typeof CommunityCatalogSchema
 >['neighbours'][number];
+
+const SENSOR_KIND_IDS = [
+  'soil_moisture',
+  'soil_probe',
+  'weather_station',
+  'yield_monitor',
+  'herd_collar',
+  'imagery',
+] as const;
+
+export const SensorDefinitionSchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1 }),
+    name: Type.String({ minLength: 1 }),
+    kind: Type.Union(SENSOR_KIND_IDS.map((kind) => Type.Literal(kind))),
+    install_days: Type.Integer({ minimum: 0, maximum: 365 }),
+    cost_cents: Type.Integer({ minimum: 0 }),
+    accuracy_pct: Type.Number({ minimum: 0, maximum: 100 }),
+    noise_pct: Type.Number({ minimum: 0, maximum: 100 }),
+    outage_probability_pct: Type.Number({ minimum: 0, maximum: 100 }),
+    coverage_acres: Type.Number({ minimum: 0 }),
+    supported_crop_ids: Type.Array(CropIdSchema, { uniqueItems: true }),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export const SensorCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    sensors: Type.Array(SensorDefinitionSchema),
+  },
+  { additionalProperties: false },
+);
+
+export type SensorCatalog = Static<typeof SensorCatalogSchema>;
+export type SensorDefinition = Static<typeof SensorDefinitionSchema>;
+
+export const VarietyDefinitionSchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1 }),
+    name: Type.String({ minLength: 1 }),
+    crop_id: CropIdSchema,
+    maturity_offset_days: Type.Integer({ minimum: -60, maximum: 60 }),
+    yield_potential_pct: Type.Number({ minimum: 0, maximum: 200 }),
+    disease_resistance_pct: Type.Number({ minimum: 0, maximum: 100 }),
+    seed_cost_premium_pct: Type.Number({ minimum: -100, maximum: 200 }),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export const VarietyCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    varieties: Type.Array(VarietyDefinitionSchema),
+  },
+  { additionalProperties: false },
+);
+
+export type VarietyCatalog = Static<typeof VarietyCatalogSchema>;
+export type VarietyDefinition = Static<typeof VarietyDefinitionSchema>;
+
+export const WaterSourceDefinitionSchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1 }),
+    name: Type.String({ minLength: 1 }),
+    source_type: Type.Union([
+      Type.Literal('well'),
+      Type.Literal('surface'),
+      Type.Literal('reclaimed'),
+    ]),
+    max_flow_lpm: Type.Number({ exclusiveMinimum: 0 }),
+    annual_limit_ml: Type.Number({ minimum: 0 }),
+    energy_kwh_per_ml: Type.Number({ minimum: 0 }),
+    energy_cost_cents_per_kwh: Type.Integer({ minimum: 0 }),
+    reliability_pct: Type.Number({ minimum: 0, maximum: 100 }),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export const WaterCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    sources: Type.Array(WaterSourceDefinitionSchema),
+  },
+  { additionalProperties: false },
+);
+
+export type WaterCatalog = Static<typeof WaterCatalogSchema>;
+export type WaterSourceDefinition = Static<typeof WaterSourceDefinitionSchema>;
+
+export const LandAuctionDefinitionSchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1 }),
+    parcel_id: Type.String({ minLength: 1 }),
+    kind: Type.Union([
+      Type.Literal('sale'),
+      Type.Literal('rent'),
+      Type.Literal('renewal'),
+    ]),
+    opening_bid_cents: Type.Integer({ minimum: 0 }),
+    reserve_price_cents: Type.Union([
+      Type.Integer({ minimum: 0 }),
+      Type.Null(),
+    ]),
+    rent_cents_per_acre: Type.Union([
+      Type.Integer({ minimum: 0 }),
+      Type.Null(),
+    ]),
+    opens_day: Type.Integer({ minimum: 1, maximum: 365 }),
+    closes_day: Type.Integer({ minimum: 1, maximum: 365 }),
+    neighbour_bid_increment_pct: Type.Number({ minimum: 0, maximum: 100 }),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export const LandAuctionCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    auctions: Type.Array(LandAuctionDefinitionSchema),
+  },
+  { additionalProperties: false },
+);
+
+export type LandAuctionCatalog = Static<typeof LandAuctionCatalogSchema>;
+export type LandAuctionDefinition = Static<typeof LandAuctionDefinitionSchema>;

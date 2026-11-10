@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "varieties": [
+    {
+      "id": "corn_early_95rm",
+      "name": "Corn early 95RM",
+      "crop_id": "corn",
+      "maturity_offset_days": -8,
+      "yield_potential_pct": 96,
+      "disease_resistance_pct": 55,
+      "seed_cost_premium_pct": -4,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "corn_full_110rm",
+      "name": "Corn full 110RM",
+      "crop_id": "corn",
+      "maturity_offset_days": 5,
+      "yield_potential_pct": 105,
+      "disease_resistance_pct": 45,
+      "seed_cost_premium_pct": 6,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "soybean_early_group_1",
+      "name": "Soybean early group 1",
+      "crop_id": "soybean",
+      "maturity_offset_days": -6,
+      "yield_potential_pct": 97,
+      "disease_resistance_pct": 60,
+      "seed_cost_premium_pct": -2,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "potato_russet_standard",
+      "name": "Potato russet standard",
+      "crop_id": "potato",
+      "maturity_offset_days": 0,
+      "yield_potential_pct": 100,
+      "disease_resistance_pct": 50,
+      "seed_cost_premium_pct": 0,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "alfalfa_high_quality",
+      "name": "Alfalfa high quality",
+      "crop_id": "alfalfa",
+      "maturity_offset_days": 2,
+      "yield_potential_pct": 102,
+      "disease_resistance_pct": 55,
+      "seed_cost_premium_pct": 3,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    }
+  ]
+}

@@ -80,6 +80,38 @@
         "source": "estimate",
         "confidence": "low"
       }
+    },
+    {
+      "id": "hay",
+      "name": "Hay",
+      "category": "feed",
+      "base_price": {
+        "amount_cents": 18,
+        "unit": "kg"
+      },
+      "price_index": "feed",
+      "supplier_id": "coop_standard",
+      "notes": "Provisional baled forage; produced from pasture or crop residue.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "silage",
+      "name": "Silage",
+      "category": "feed",
+      "base_price": {
+        "amount_cents": 6,
+        "unit": "kg"
+      },
+      "price_index": "feed",
+      "supplier_id": "coop_standard",
+      "notes": "Provisional fermented forage; produced from standing forage.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     }
   ]
 }

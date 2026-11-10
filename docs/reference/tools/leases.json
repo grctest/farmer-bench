@@ -142,5 +142,113 @@
         "code"
       ]
     }
+  },
+  {
+    "name": "get_land_auctions",
+    "description": "Return catalog land auctions/renewals together with recorded outcomes and rent-renegotiation requests.",
+    "domain": "leases",
+    "action": "get_land_auctions",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_land_auctionsInput",
+      "description": "Return catalog land auctions/renewals together with recorded outcomes and rent-renegotiation requests.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_land_auctionsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "bid_on_land_auction",
+    "description": "Bid on an open catalog land sale, rent or renewal lot. Neighbour farms bid deterministically; a rent/renewal win adds a lease, parcel and field, and a sale win buys the parcel for cash.",
+    "domain": "leases",
+    "action": "bid_on_land_auction",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "bid_on_land_auctionInput",
+      "description": "Bid on an open catalog land sale, rent or renewal lot. Neighbour farms bid deterministically; a rent/renewal win adds a lease, parcel and field, and a sale win buys the parcel for cash.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "bid_on_land_auctionOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "request_rent_renegotiation",
+    "description": "Request a lease rent renegotiation against the commodity cycle and landlord standing. Records the request; accepted terms update both installments and the parcel rent.",
+    "domain": "leases",
+    "action": "request_rent_renegotiation",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "request_rent_renegotiationInput",
+      "description": "Request a lease rent renegotiation against the commodity cycle and landlord standing. Records the request; accepted terms update both installments and the parcel rent.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "request_rent_renegotiationOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
   }
 ]

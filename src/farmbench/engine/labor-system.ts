@@ -10,6 +10,7 @@ import {
 import { safetyIncidentRate } from './safety-system.ts';
 import type { FarmState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
+import { advanceOwnerWellbeing } from './wellbeing-system.ts';
 
 /** Rolling morale target anchor for a newly hired worker. */
 const STARTING_MORALE = 75;
@@ -63,19 +64,70 @@ function rollInjury(
   };
 }
 
+/** Advances owner wellbeing even when no hired workers exist. */
+function advanceOwnerWellbeingTick(
+  state: FarmState,
+  clock: FarmState['clock'],
+  hoursByOperator: ReadonlyMap<string, number>,
+): FarmState {
+  const wellbeing = state.m7?.wellbeing;
+  if (wellbeing === undefined) return state;
+  if (clock.phase !== 'night') {
+    return {
+      ...state,
+      m7: {
+        ...state.m7,
+        wellbeing: {
+          ...wellbeing,
+          workedHoursToday:
+            (wellbeing.workedHoursToday ?? 0) +
+            (hoursByOperator.get('W-owner') ?? 0),
+        },
+      },
+    };
+  }
+  const accumulated = wellbeing.workedHoursToday ?? 0;
+  const advanced = advanceOwnerWellbeing(
+    {
+      fatigue: wellbeing.fatigue,
+      sleepDebt: wellbeing.sleepDebt ?? 0,
+      stress: wellbeing.stress,
+      health: wellbeing.health ?? 100,
+      consecutiveWorkDays: wellbeing.consecutiveWorkDays ?? 0,
+    },
+    {
+      hoursWorked: Math.max(0, Math.min(24, accumulated)),
+      restDay: accumulated < 0.5,
+    },
+  );
+  return {
+    ...state,
+    m7: {
+      ...state.m7,
+      wellbeing: { ...advanced, workedHoursToday: 0 },
+    },
+    notices: [
+      ...state.notices,
+      {
+        id: `NOTICE-WELLBEING-${clock.yearIndex}-${clock.day}`,
+        day: clock.day,
+        phase: clock.phase,
+        code: 'WELLBEING_STATUS',
+        message: 'Wellbeing status updated',
+      },
+    ],
+  };
+}
+
 /** Creates the daily workforce system that updates hours and settles night wages. */
 export function createLaborSystem(): TickSystem {
   return {
     name: 'labor',
     run: (state, context) => {
-      if (state.labour === undefined) {
-        return state;
-      }
       const clock = context.completedClock;
       const seed =
         typeof context.seed === 'string' ? context.seed : 'farmbench';
       const isNight = clock.phase === 'night';
-      let wagesPayable = state.labour.wagesPayableCents;
       // Fatigue couples to real field hours: each active/paused order bound to
       // the operator counts ~2h per phase tick (provisional).
       const hoursByOperator = new Map<string, number>();
@@ -93,6 +145,10 @@ export function createLaborSystem(): TickSystem {
           );
         }
       }
+      if (state.labour === undefined) {
+        return advanceOwnerWellbeingTick(state, clock, hoursByOperator);
+      }
+      let wagesPayable = state.labour.wagesPayableCents;
       let quits = 0;
       let injuries = 0;
       const notices = [...state.notices];
@@ -101,6 +157,20 @@ export function createLaborSystem(): TickSystem {
           return worker;
         }
         let injury = worker.injury;
+        if (isNight && (worker.timeOffDays ?? 0) > 0) {
+          const remaining = (worker.timeOffDays ?? 0) - 1;
+          const recovered = updateWorkerDay(worker, {
+            hoursWorked: 0,
+            overtimeAllowed: false,
+            overtimeMultiplier: 1,
+          });
+          return {
+            ...recovered,
+            ...(remaining > 0 ? { timeOffDays: remaining } : {}),
+            fatigue: Math.max(0, worker.fatigue - 12),
+            morale: Math.min(100, (worker.morale ?? STARTING_MORALE) + 5),
+          };
+        }
         if (isNight && injury !== undefined) {
           const remaining = injury.daysRemaining - 1;
           injury =
@@ -121,7 +191,8 @@ export function createLaborSystem(): TickSystem {
           stress,
         });
         const wagePressure =
-          updated.hourlyWageCents < PROVISIONAL_WAGE_FLOOR_CENTS ? -20 : 0;
+          (updated.hourlyWageCents < PROVISIONAL_WAGE_FLOOR_CENTS ? -20 : 0) +
+          (updated.housing === 'none' ? -10 : 0);
         const target = Math.max(
           0,
           Math.min(100, satisfaction * 100 + wagePressure),
@@ -242,22 +313,8 @@ export function createLaborSystem(): TickSystem {
             }),
         notices,
       };
+      next = advanceOwnerWellbeingTick(next, clock, hoursByOperator);
       const m7 = next.m7;
-      if (m7?.wellbeing !== undefined) {
-        next = {
-          ...next,
-          notices: [
-            ...next.notices,
-            {
-              id: `NOTICE-WELLBEING-${clock.yearIndex}-${clock.day}`,
-              day: clock.day,
-              phase: clock.phase,
-              code: 'WELLBEING_STATUS',
-              message: 'Wellbeing status updated',
-            },
-          ],
-        };
-      }
       if (m7?.household !== undefined) {
         next = {
           ...next,

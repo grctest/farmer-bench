@@ -897,3 +897,38 @@ export function updatePhosphorusStratification(input: {
   const mixed = input.tillage ? 0.15 : 0;
   return Math.max(0, Math.min(1, current + surface - mixed));
 }
+
+/**
+ * Phosphorus/potassium runoff and erosion loss above agronomic sufficiency.
+ * Only high soil-test pools lose material; cover and gentle slopes protect.
+ */
+export function phosphorusPotassiumRunoffKgHa(input: {
+  readonly phosphorusKgHa: number;
+  readonly potassiumKgHa: number;
+  readonly precipMm: number;
+  readonly slopePct: number;
+  readonly coverPct: number;
+}): { readonly phosphorusKgHa: number; readonly potassiumKgHa: number } {
+  const phosphorus = validateFluxAmount(
+    input.phosphorusKgHa,
+    'soil phosphorus',
+  );
+  const potassium = validateFluxAmount(input.potassiumKgHa, 'soil potassium');
+  const rain = Math.max(0, input.precipMm);
+  const transport =
+    Math.min(1, rain / 40) *
+    (0.3 + Math.max(0, Math.min(30, input.slopePct)) * 0.1) *
+    Math.max(0.1, 1 - Math.max(0, Math.min(1, input.coverPct)));
+  const phosphorusLoss = Math.min(
+    phosphorus * 0.05,
+    Math.max(0, phosphorus - 120) * 0.01 * transport,
+  );
+  const potassiumLoss = Math.min(
+    potassium * 0.05,
+    Math.max(0, potassium - 500) * 0.01 * transport,
+  );
+  return {
+    phosphorusKgHa: Math.round(phosphorusLoss * 1000) / 1000,
+    potassiumKgHa: Math.round(potassiumLoss * 1000) / 1000,
+  };
+}

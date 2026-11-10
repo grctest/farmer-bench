@@ -779,13 +779,13 @@ describe('tool dispatcher', () => {
     expect(sold.data).toMatchObject({
       priceCentsPerUnit: 320,
       priceUnit: 'dozen',
-      revenueCents: 1_360,
+      revenueCents: 1_406,
     });
-    expect(session.run.state.finance.cashCents).toBe(cashBeforeSale + 1_360);
+    expect(session.run.state.finance.cashCents).toBe(cashBeforeSale + 1_406);
     expect(session.run.state.inventory.at(-1)?.quantity).toBe(0);
     expect(
       accountBalanceCents(session.run.state.ledger, 'livestock_sales'),
-    ).toBe(1_360);
+    ).toBe(1_406);
     assertLedgerBalanced(session.run.state.ledger);
   });
 

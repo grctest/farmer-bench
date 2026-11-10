@@ -1,0 +1,343 @@
+import { describe, expect, test } from 'bun:test';
+import { collectCalibrationClaims } from '../../../scripts/calibration-report.ts';
+import {
+  buildCalibrationReport,
+  calibrationReleaseGate,
+} from '../../../src/farmbench/engine/calibration-registry.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import {
+  commodityCycleIndex,
+  leaseAuctionReserveCentsPerAcre,
+  neighbourAuctionBids,
+  renegotiateLeaseRent,
+  settleLeaseAuction,
+} from '../../../src/farmbench/engine/lease-engine.ts';
+import {
+  createMarketState,
+  type MarketState,
+} from '../../../src/farmbench/engine/markets.ts';
+import type { FieldState } from '../../../src/farmbench/engine/state/types.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
+
+const NEIGHBOURS = [
+  { id: 'north_farm', standing: 70, distanceKm: 3, kind: 'farm' as const },
+  { id: 'south_farm', standing: 45, distanceKm: 12, kind: 'farm' as const },
+  { id: 'town', standing: 50, distanceKm: 2, kind: 'town' as const },
+];
+
+function marketAtCycle(multiplier: number): MarketState {
+  const market = createMarketState();
+  return {
+    ...market,
+    pricesCents: Object.fromEntries(
+      Object.entries(market.pricesCents).map(([crop, price]) => [
+        crop,
+        Math.round(price * multiplier),
+      ]),
+    ),
+  };
+}
+
+describe('round-5 stream E: land auctions and rent renegotiation', () => {
+  test('auction reserve follows the commodity cycle and soil class', () => {
+    const lowCycle = commodityCycleIndex(marketAtCycle(0.7));
+    const highCycle = commodityCycleIndex(marketAtCycle(1.3));
+    expect(highCycle).toBeGreaterThan(lowCycle);
+
+    const lowReserve = leaseAuctionReserveCentsPerAcre({
+      purchasePriceCentsPerAcre: 400_000,
+      soilClass: 'A',
+      commodityCycleIndex: lowCycle,
+    });
+    const highReserve = leaseAuctionReserveCentsPerAcre({
+      purchasePriceCentsPerAcre: 400_000,
+      soilClass: 'A',
+      commodityCycleIndex: highCycle,
+    });
+    const thinSoil = leaseAuctionReserveCentsPerAcre({
+      purchasePriceCentsPerAcre: 400_000,
+      soilClass: 'C',
+      commodityCycleIndex: highCycle,
+    });
+    expect(highReserve).toBeGreaterThan(lowReserve);
+    expect(thinSoil).toBeLessThan(highReserve);
+    expect(() =>
+      leaseAuctionReserveCentsPerAcre({
+        purchasePriceCentsPerAcre: 0,
+        soilClass: 'A',
+        commodityCycleIndex: 1,
+      }),
+    ).toThrow(RangeError);
+  });
+
+  test('neighbour bids are deterministic and the high bid wins', () => {
+    const first = neighbourAuctionBids({
+      reserveCentsPerAcre: 10_000,
+      commodityCycleIndex: 1,
+      neighbours: NEIGHBOURS,
+    });
+    const second = neighbourAuctionBids({
+      reserveCentsPerAcre: 10_000,
+      commodityCycleIndex: 1,
+      neighbours: NEIGHBOURS,
+    });
+    expect(first).toEqual(second);
+    expect(first.every((bid) => bid.neighbourId !== 'town')).toBe(true);
+
+    const outbid = settleLeaseAuction({
+      reserveCentsPerAcre: 10_000,
+      commodityCycleIndex: 1,
+      agentBidCentsPerAcre: first[0]?.bidCentsPerAcre ?? 0,
+      neighbours: NEIGHBOURS,
+    });
+    expect(outbid.won).toBe(true);
+    const below = settleLeaseAuction({
+      reserveCentsPerAcre: 10_000,
+      commodityCycleIndex: 1,
+      agentBidCentsPerAcre: 1,
+      neighbours: NEIGHBOURS,
+    });
+    expect(below.reason).toBe('BELOW_RESERVE');
+  });
+
+  test('catalog auction tool adds a leased parcel and field', async () => {
+    const session = createSession(
+      await createRun({ seed: 'stream-e-auction' }),
+    );
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: { ...session.run.state.clock, day: 255 },
+      },
+    };
+    const listed = await invokeTool(session, 'get_land_auctions', {});
+    expect(listed.code).toBe('OK');
+    expect(
+      (listed.data as { landAuctions: { lots: unknown[] } }).landAuctions.lots
+        .length,
+    ).toBeGreaterThanOrEqual(2);
+
+    const result = await invokeTool(session, 'bid_on_land_auction', {
+      auctionId: 'auction_hill_quarter_rent',
+      bidCents: 100_000,
+    });
+    expect(result.code).toBe('OK');
+    const data = result.data as {
+      reserveCents: number;
+      annualRentCents: number;
+      leaseId: string;
+    };
+    expect(data.reserveCents).toBeGreaterThan(0);
+    expect(data.annualRentCents).toBe(100_000 * 160);
+    expect(
+      session.run.state.land.parcels.some(
+        (parcel) =>
+          parcel.parcelId === 'hill_quarter_160' && parcel.tenure === 'leased',
+      ),
+    ).toBe(true);
+    expect(
+      session.run.state.fields.some(
+        (field) => field.parcelId === 'hill_quarter_160',
+      ),
+    ).toBe(true);
+    expect(
+      session.run.state.landAuctions?.lots?.some(
+        (lot) => lot.id === 'auction_hill_quarter_rent' && lot.status === 'won',
+      ),
+    ).toBe(true);
+  });
+
+  test('catalog sale auction buys the parcel and posts cash', async () => {
+    const session = createSession(await createRun({ seed: 'stream-e-sale' }));
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: { ...session.run.state.clock, day: 125 },
+      },
+    };
+    const before = session.run.state.finance.cashCents;
+    const result = await invokeTool(session, 'bid_on_land_auction', {
+      auctionId: 'auction_crp_ready_sale',
+      bidCents: 7_000_000,
+    });
+    expect(result.code).toBe('OK');
+    expect(
+      session.run.state.land.parcels.some(
+        (parcel) =>
+          parcel.parcelId === 'crp_ready_strip_35' && parcel.tenure === 'owned',
+      ),
+    ).toBe(true);
+    expect(session.run.state.finance.cashCents).toBeLessThan(before);
+  });
+
+  test('rent renegotiation accepts low-cycle requests and rejects high-cycle ones', () => {
+    const low = renegotiateLeaseRent({
+      currentAnnualRentCents: 900_000,
+      acres: 40,
+      commodityCycleIndex: 0.7,
+      landlordScore: 50,
+      requestedAnnualRentCents: 600_000,
+    });
+    expect(low.accepted).toBe(true);
+    expect(low.newAnnualRentCents).toBe(600_000);
+
+    const high = renegotiateLeaseRent({
+      currentAnnualRentCents: 900_000,
+      acres: 40,
+      commodityCycleIndex: 1.3,
+      landlordScore: 50,
+      requestedAnnualRentCents: 600_000,
+    });
+    expect(high.accepted).toBe(false);
+    expect(high.reason).toBe('BELOW_FLOOR');
+  });
+
+  test('rent renegotiation tool updates both installments and the parcel rent', async () => {
+    const session = createSession(await createRun({ seed: 'stream-e-rent' }));
+    const lowMarket = marketAtCycle(0.7);
+    session.run = {
+      ...session.run,
+      state: { ...session.run.state, market: lowMarket },
+    };
+    const result = await invokeTool(session, 'request_rent_renegotiation', {
+      leaseId: 'home_place_40',
+      proposedRentCentsPerAcre: 15_000,
+    });
+    expect(result.code).toBe('OK');
+    const lease = session.run.state.leases?.agreements.find(
+      (candidate) => candidate.leaseId === 'home_place_40',
+    );
+    expect(lease?.annualRentCents).toBe(15_000 * 40);
+    expect(lease?.installments).toEqual([300_000, 300_000]);
+    expect(lease?.lastRenegotiatedDay).toBe(1);
+    expect(session.run.state.landAuctions?.renegotiations?.[0]?.status).toBe(
+      'accepted',
+    );
+  });
+});
+
+describe('round-5 stream E: ARC/PLC acreage spot checks', () => {
+  test('rejects a filed acreage report that exceeds planted acres', async () => {
+    const session = createSession(await createRun({ seed: 'stream-e-spot' }));
+    const stand = {
+      cropId: 'corn',
+      stage: 'vegetative',
+      gddAccrued: 0,
+      gddTarget: 100,
+      cumulativeQuality: 1,
+      yieldPotentialPerAcre: 100,
+      valuation: {
+        kind: 'annual',
+        referencePriceCentsPerUnit: 500,
+        harvestCostCentsPerUnit: 100,
+        expectedCutsPerYear: 1,
+        standLifeYears: 1,
+        establishmentCostCentsPerAcre: 0,
+      },
+    } as unknown as NonNullable<FieldState['cropStand']>;
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        fields: session.run.state.fields.map((field, index) =>
+          index === 0 ? { ...field, cropStand: stand } : field,
+        ),
+      },
+    };
+    const filed = await invokeTool(session, 'apply_grant', {
+      programId: 'arc_plc',
+      answers: { election: 'PLC', crop: 'corn', filedAcres: 80 },
+    });
+    expect(filed.code).toBe('OK');
+    const rejected = await invokeTool(session, 'get_fsa_payment', {
+      programId: 'arc_plc',
+      crop: 'corn',
+    });
+    expect(rejected.code).toBe('ACREAGE_SPOT_CHECK_FAILED');
+    expect((rejected.data as { paymentCents: number }).paymentCents).toBe(0);
+    expect(
+      (rejected.data as { acreageSpotCheck: { code: string } }).acreageSpotCheck
+        .code,
+    ).toBe('FILED_EXCEEDS_PLANTED');
+
+    const corrected = await invokeTool(session, 'apply_grant', {
+      programId: 'arc_plc',
+      answers: { election: 'PLC', crop: 'corn', filedAcres: 40 },
+    });
+    expect(corrected.code).toBe('OK');
+    const paid = await invokeTool(session, 'get_fsa_payment', {
+      programId: 'arc_plc',
+      crop: 'corn',
+    });
+    expect(paid.code).toBe('OK');
+    expect(
+      (paid.data as { acreageSpotCheck: { passed: boolean } }).acreageSpotCheck
+        .passed,
+    ).toBe(true);
+  });
+
+  test('explicit spot check rejects a missing acreage report', async () => {
+    const session = createSession(
+      await createRun({ seed: 'stream-e-missing' }),
+    );
+    const rejected = await invokeTool(session, 'get_fsa_payment', {
+      programId: 'arc_plc',
+      crop: 'corn',
+      spotCheck: true,
+    });
+    expect(rejected.code).toBe('ACREAGE_REPORT_MISSING');
+  });
+});
+
+describe('round-5 stream E: calibration release gate', () => {
+  test('catalog provenance fails closed until reviewed', () => {
+    const claims = collectCalibrationClaims('src/farmbench/catalog/data');
+    const report = buildCalibrationReport(claims);
+    expect(report.summary.total).toBeGreaterThan(0);
+    expect(report.blockers.length).toBeGreaterThan(0);
+    expect(report.status).toBe('blocked');
+    expect(report.publishable).toBe(false);
+    expect(report.metadataGaps.missingReviewer).toBeGreaterThan(0);
+    expect(calibrationReleaseGate(claims).ok).toBe(false);
+    const accepted = calibrationReleaseGate(claims, {
+      acceptProvisional: true,
+    });
+    expect(accepted.ok).toBe(true);
+    expect(accepted.status).toBe('provisional-accepted');
+  });
+
+  test('reviewed values pass while out-of-band values block', () => {
+    const verified = buildCalibrationReport([
+      {
+        id: 'corn.yield',
+        source: 'USDA NASS',
+        confidence: 'high',
+        edition: '2025',
+        url: 'https://www.nass.usda.gov/',
+        applicableRange: 'US Corn Belt',
+        testId: 'usda-yield-15pct',
+        reviewer: 'M13-10',
+      },
+    ]);
+    expect(verified.status).toBe('verified');
+    expect(verified.publishable).toBe(true);
+
+    const outOfBand = buildCalibrationReport([
+      {
+        id: 'corn.yield',
+        source: 'USDA NASS',
+        confidence: 'high',
+        band: { min: 150, max: 200, tolerancePct: 15 },
+        measuredDeviationPct: 25,
+        reviewer: 'M13-10',
+      },
+    ]);
+    expect(outOfBand.status).toBe('blocked');
+    expect(outOfBand.blockers[0]?.reason).toBe('out-of-band');
+  });
+});

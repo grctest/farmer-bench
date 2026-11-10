@@ -1,3 +1,4 @@
+// @intentional-unwired: public helper surface; the tool path records ancillary income directly.
 /**
  * Ancillary and off-farm income as time and liability trade-offs (08 §5).
  *

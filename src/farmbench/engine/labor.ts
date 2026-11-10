@@ -32,6 +32,10 @@ export interface WorkerState {
   /** Set when the worker resigns; wages accrued before this remain payable. */
   readonly resignedDay?: number;
   readonly resignedYearIndex?: number;
+  /** Approved days off; the worker is unavailable and recovers fatigue. */
+  readonly timeOffDays?: number;
+  /** Worker housing provided by the farm; absence lowers morale. Provisional. */
+  readonly housing?: 'provided' | 'none';
 }
 
 export interface LabourState {

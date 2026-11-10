@@ -1,18 +1,35 @@
 /** Implements the livestock action handlers exposed through the agent tool registry. */
+import {
+  dailyMilkKg,
+  deriveMilkComponents,
+  dryOffEconomics,
+  milkComponentPricing,
+  rebreedingStatus,
+} from '../engine/dairy-operations.ts';
 import { accountBalanceCents, post } from '../engine/ledger.ts';
-import { sccDiscountFactor } from '../engine/livestock.ts';
 import type { BreedingSpecies } from '../engine/livestock-breeding.ts';
 import { BREEDING_WINDOWS } from '../engine/livestock-breeding.ts';
 import {
+  clearHerdDisease,
+  herdQuarantined,
+} from '../engine/livestock-disease.ts';
+import {
   checkLivestockSaleAllowed,
+  cohortStatus,
   recordTreatment,
 } from '../engine/livestock-health.ts';
+import {
+  herdWelfare,
+  recordWelfareViolation,
+  transportWelfare,
+} from '../engine/livestock-welfare.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { breedingSpeciesForHerd } from './registry-livestock-sales.ts';
 import {
   asRecord,
   numberArg,
   stringArg,
+  stringArgAny,
   type ToolInvocationContext,
   type ToolInvocationResult,
 } from './registry-types.ts';
@@ -166,9 +183,18 @@ export function manageLivestock(
     const inventoryUnit =
       unitsPerPriceUnit === 12 ? 'egg' : product.base_price.unit;
     // Milk quality: withdrawal-active or high-SCC milk is dumped, not stored.
-    // SCC discounts apply below the dump threshold (provisional tiers).
+    // Below the dump threshold the bulk tank settles on fat/protein component
+    // values and an SCC discount (provisional provisional grid).
     let sccApplied: number | undefined;
-    let sccDiscountFactorApplied = 1;
+    let milkPricing:
+      | {
+          readonly fatPct: number;
+          readonly proteinPct: number;
+          readonly componentMultiplier: number;
+          readonly sccDiscount: number;
+          readonly netMultiplier: number;
+        }
+      | undefined;
     if (herd.speciesId === 'dairy_cow' && productId === 'milk') {
       const eligibility = checkLivestockSaleAllowed(
         herd.id,
@@ -199,13 +225,21 @@ export function manageLivestock(
           },
         };
       }
-      sccDiscountFactorApplied = sccDiscountFactor(sccApplied);
+      const components = deriveMilkComponents({
+        daysInMilk: herd.lactationDay ?? 0,
+        scc: sccApplied,
+        mastitisCases: herd.mastitis ?? 0,
+      });
+      milkPricing = milkComponentPricing({
+        ...components,
+        scc: sccApplied,
+      });
     }
     const valueCents = Math.max(
       0,
       Math.round(
         ((product.base_price.amount_cents * stockUnits) / unitsPerPriceUnit) *
-          sccDiscountFactorApplied,
+          (milkPricing?.netMultiplier ?? 1),
       ),
     );
     if (!Number.isSafeInteger(valueCents) || valueCents <= 0) {
@@ -259,9 +293,16 @@ export function manageLivestock(
         quantity: stockUnits,
         unit: inventoryUnit,
         valueCents,
-        ...(sccApplied === undefined
+        ...(sccApplied === undefined || milkPricing === undefined
           ? {}
-          : { scc: sccApplied, sccDiscountFactor: sccDiscountFactorApplied }),
+          : {
+              scc: sccApplied,
+              milkFatPct: milkPricing.fatPct,
+              milkProteinPct: milkPricing.proteinPct,
+              componentMultiplier: milkPricing.componentMultiplier,
+              sccDiscount: milkPricing.sccDiscount,
+              netPriceMultiplier: milkPricing.netMultiplier,
+            }),
       },
     };
   }
@@ -289,6 +330,97 @@ export function manageLivestock(
     };
     const next = { ...state, livestock };
     return { state: next, code: 'OK', data: livestock[index] };
+  }
+
+  if (action === 'dry_off') {
+    if (herd.speciesId !== 'dairy_cow') {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { herdId, reason: 'dry-off applies to dairy cows' },
+      };
+    }
+    const daysInMilk = herd.lactationDay ?? 0;
+    if (daysInMilk >= 305) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { herdId, reason: 'cow is already dry' },
+      };
+    }
+    const animal = context?.catalog?.animals.animals.find(
+      (candidate) => candidate.id === herd.speciesId,
+    );
+    const feedKgPerHead = animal?.daily_feed_kg_per_head ?? 22;
+    const feedValueCentsPerKg =
+      (herd.feedReserveKg ?? 0) > 0
+        ? Math.round(
+            (herd.feedReserveValueCents ?? 0) / (herd.feedReserveKg ?? 1),
+          )
+        : 30;
+    const economics = dryOffEconomics({
+      daysInMilk,
+      milkKgPerDay: dailyMilkKg(
+        {
+          id: herd.id,
+          daysInMilk,
+          peakYieldKg: 27,
+          somaticCellCount: herd.scc ?? 100,
+          mastitisCases: herd.mastitis ?? 0,
+        },
+        herd.milkingsPerDay ?? 2,
+      ),
+      feedKgPerHead,
+      head: herd.head,
+      feedValueCentsPerKg,
+    });
+    if (!economics.eligible) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          herdId,
+          reason: 'dry-off before 200 days in milk is not economical',
+          daysInMilk,
+        },
+      };
+    }
+    const livestock = [...state.livestock];
+    livestock[index] = {
+      ...herd,
+      lactationDay: 305,
+      productUnits: 0,
+      mastitis: Math.max(0, (herd.mastitis ?? 0) - 1),
+      scc: Math.min(herd.scc ?? 100, 300),
+    };
+    return {
+      state: { ...state, livestock },
+      code: 'OK',
+      data: {
+        herdId,
+        daysInMilk,
+        milkForgoneKgPerDay: economics.milkForgoneKgPerDay,
+        feedSavedKgPerDay: economics.feedSavedKgPerDay,
+        feedSavedCentsPerDay: economics.feedSavedCentsPerDay,
+        dryPeriodDays: 60,
+      },
+    };
+  }
+
+  if (action === 'cohort' || action === 'batch_status') {
+    const status = cohortStatus(herd);
+    if (status === null) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          herdId,
+          speciesId: herd.speciesId,
+          reason: 'cohort status applies to broiler/feedlot/swine batches',
+        },
+      };
+    }
+    return { state, code: 'OK', data: status };
   }
 
   if (action === 'breed') {
@@ -327,6 +459,27 @@ export function manageLivestock(
         data: { herdId, reason: 'herd is already bred' },
       };
     }
+    const rebreeding = rebreedingStatus({
+      species: expected,
+      daysSinceBirth: herd.daysSinceBirth ?? 9_999,
+      gestationDays: BREEDING_WINDOWS[expected]?.gestationDays ?? gestationDays,
+    });
+    if (herd.daysSinceBirth !== undefined && !rebreeding.eligible) {
+      return {
+        state,
+        code: 'REBREEDING_TOO_SOON',
+        data: {
+          herdId,
+          speciesId: herd.speciesId,
+          daysSinceBirth: herd.daysSinceBirth,
+          voluntaryWaitDays: rebreeding.voluntaryWaitDays,
+          daysUntilEligible: Math.max(
+            0,
+            rebreeding.voluntaryWaitDays - herd.daysSinceBirth,
+          ),
+        },
+      };
+    }
     const item = {
       id: `BREED-${herd.id}-${state.clock.yearIndex}-${state.clock.day}`,
       dueDay: state.clock.day + gestationDays,
@@ -355,6 +508,7 @@ export function manageLivestock(
         gestationDays,
         scheduledId: item.id,
         breedingSpecies: breeding,
+        rebreeding,
       },
     };
   }
@@ -374,6 +528,19 @@ export function manageLivestock(
       breeding?.status === 'bred'
         ? BREEDING_WINDOWS[breeding.species]
         : undefined;
+    const breedingTag = breedingSpeciesForHerd(herd.speciesId);
+    const rebreeding =
+      breedingTag === null
+        ? undefined
+        : rebreedingStatus({
+            species: breedingTag,
+            daysSinceBirth: herd.daysSinceBirth ?? 0,
+            gestationDays:
+              window?.gestationDays ??
+              BREEDING_WINDOWS[breedingTag]?.gestationDays ??
+              283,
+            bred: breeding?.status === 'bred',
+          });
     const ledger = post(
       state.ledger,
       state.clock,
@@ -403,6 +570,7 @@ export function manageLivestock(
               gestationDays: window.gestationDays,
               dueInDays: window.gestationDays - (breeding?.daysBred ?? 0),
             }),
+        ...(rebreeding === undefined ? {} : { rebreeding }),
       },
     };
   }
@@ -451,13 +619,14 @@ export function manageLivestock(
     livestock[index] = {
       ...herd,
       head: herd.head + 1,
+      daysSinceBirth: 0,
       breeding: {
         status: 'open' as const,
         daysBred: 0,
         species: breeding.species,
       },
       ...(herd.speciesId === 'dairy_cow'
-        ? { lactationDay: 0, mastitis: 0, scc: 80 }
+        ? { lactationDay: 0, mastitis: 0, scc: 80, missedMilkings: 0 }
         : {}),
     };
     return {
@@ -476,8 +645,9 @@ export function manageLivestock(
   }
 
   if (action === 'call_vet') {
-    // Farm visit: +10 health (capped at 100) for a flat $80 fee.
-    if ((herd.healthPct ?? 100) >= 100) {
+    // Farm visit: +10 health (capped at 100) for a flat $80 fee. A visit also
+    // clears an active disease/quarantine (the test-and-treat path).
+    if ((herd.healthPct ?? 100) >= 100 && herd.disease === undefined) {
       return {
         state,
         code: 'VALIDATION_ERROR',
@@ -498,7 +668,7 @@ export function manageLivestock(
     ]);
     const livestock = [...state.livestock];
     livestock[index] = {
-      ...herd,
+      ...clearHerdDisease(herd),
       healthPct: Math.min(100, (herd.healthPct ?? 0) + 10),
     };
     return {
@@ -512,7 +682,13 @@ export function manageLivestock(
         livestock,
       },
       code: 'OK',
-      data: { herdId, feeCents: FEE_CENTS },
+      data: {
+        herdId,
+        feeCents: FEE_CENTS,
+        ...(herd.disease === undefined
+          ? {}
+          : { clearedDisease: herd.disease.pathogen }),
+      },
     };
   }
 
@@ -616,6 +792,13 @@ export function manageLivestock(
     if (!Number.isFinite(shrinkPct) || shrinkPct < 0 || shrinkPct > 100) {
       return { state, code: 'VALIDATION_ERROR', data: { shrinkPct } };
     }
+    if (herdQuarantined(herd)) {
+      return {
+        state,
+        code: 'QUARANTINE_BLOCK',
+        data: { herdId, pathogen: herd.disease?.pathogen },
+      };
+    }
     const eligibility = checkLivestockSaleAllowed(
       herd.id,
       herd.treatments ?? [],
@@ -636,31 +819,77 @@ export function manageLivestock(
     if (!Number.isSafeInteger(revenueCents)) {
       return { state, code: 'VALIDATION_ERROR', data: { revenueCents } };
     }
+    const transportConditionValue =
+      stringArgAny(input, 'transport', 'transportCondition') || 'standard';
+    if (
+      transportConditionValue !== 'standard' &&
+      transportConditionValue !== 'careful' &&
+      transportConditionValue !== 'poor'
+    ) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          transportCondition: transportConditionValue,
+          allowed: ['careful', 'standard', 'poor'],
+        },
+      };
+    }
+    const transportHours = numberArg(
+      input,
+      'transportHours',
+      numberArg(input, 'hours', 4),
+    );
+    if (!Number.isFinite(transportHours) || transportHours < 0) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { transportHours },
+      };
+    }
+    const transport = transportWelfare({
+      condition: transportConditionValue,
+      hours: transportHours,
+      head,
+      welfareScore: herdWelfare(state, herd).score,
+    });
     const shrinkCents = Math.round((revenueCents * shrinkPct) / 100);
     const commissionCents = Math.round((revenueCents * commissionBps) / 10_000);
-    const netRevenueCents = revenueCents - shrinkCents - commissionCents;
+    const netRevenueBeforeTransport =
+      revenueCents - shrinkCents - commissionCents;
+    const netRevenueCents = Math.round(
+      netRevenueBeforeTransport * transport.payoutMultiplier,
+    );
     if (!Number.isSafeInteger(netRevenueCents) || netRevenueCents < 0) {
       return { state, code: 'VALIDATION_ERROR', data: { netRevenueCents } };
     }
+    const saleState = transport.violation
+      ? recordWelfareViolation(state, herd.id)
+      : state;
     const ledger =
       netRevenueCents === 0
-        ? state.ledger
-        : post(state.ledger, state.clock, `Sell ${head} ${herd.speciesId}`, [
-            {
-              accountId: 'cash',
-              direction: 'debit',
-              amountCents: netRevenueCents,
-            },
-            {
-              accountId: 'livestock_sales',
-              direction: 'credit',
-              amountCents: netRevenueCents,
-            },
-          ]);
-    const livestock = [...state.livestock];
+        ? saleState.ledger
+        : post(
+            saleState.ledger,
+            saleState.clock,
+            `Sell ${head} ${herd.speciesId}`,
+            [
+              {
+                accountId: 'cash',
+                direction: 'debit',
+                amountCents: netRevenueCents,
+              },
+              {
+                accountId: 'livestock_sales',
+                direction: 'credit',
+                amountCents: netRevenueCents,
+              },
+            ],
+          );
+    const livestock = [...saleState.livestock];
     livestock[index] = { ...herd, head: herd.head - head };
     return {
-      state: { ...state, ledger, livestock },
+      state: { ...saleState, ledger, livestock },
       code: 'OK',
       data: {
         herdId,
@@ -669,6 +898,13 @@ export function manageLivestock(
         shrinkCents,
         commissionCents,
         netRevenueCents,
+        transportCondition: transport.condition,
+        transportHours: transport.hours,
+        transportScore: transport.transportScore,
+        transportShrinkPct: transport.shrinkPct,
+        transportMortalityHead: transport.mortalityHead,
+        welfareDelta: transport.welfareDelta,
+        welfareViolation: transport.violation,
       },
     };
   }
@@ -682,4 +918,5 @@ export {
   buyLivestock,
   HERD_CAPACITY_CAPS,
   sellLivestockProduct,
+  speciesForLivestockProduct,
 } from './registry-livestock-sales.ts';

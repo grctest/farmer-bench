@@ -1,3 +1,4 @@
+// @intentional-unwired: public season-seed helper surface used by orchestration and tests.
 /** Handles operator-only season seeds and their public commitments. */
 
 /**

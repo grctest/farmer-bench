@@ -52,7 +52,7 @@ automation, public documentation workflow or benchmark-season execution.
 | ID | Acceptance focus | Implementation found | Test evidence | Remaining issue | Audit |
 |---|---|---|---|---|---|
 | M11-01 | Buildable docs and missing-API failure gate | TypeDoc command and generated API output plus `scripts/check-docs-coverage.ts` gate (63.6%, 60% ratchet) | None | No CI failure enforcement and coverage below full | **Partial** |
-| M11-02 | Committed generated tool/error/catalog references | Reference generator and committed JSON artifacts | None | No freshness/CI drift validation | **Partial** |
+| M11-02 | Committed generated tool/error/catalog references | Reference generator and committed JSON artifacts | None | Freshness is now covered by the committed reference-drift test; broader generated-artifact CI enforcement remains | **Partial** |
 | M11-03 | External methodology derived from plans and checked by examples | `validity/methodology.ts` six executable plan-referenced formula checks, all passing | None | No external document | **Partial** |
 | M11-04 | Dependency, secret, redaction and pinning audit with threat note | Minimal secret scan, logging redaction and pinned package manager | None | No audit report, threat model, dependency review or pinning tests | **Partial** |
 | M11-05 | Tag → install/build/test/smoke → publish source and release file | Stub release-manifest script plus `scripts/release-check.ts` version/changelog/manifest gate, passing | None | No workflow, install/build/smoke chain or dry-run evidence | **Partial** |
@@ -87,50 +87,9 @@ automation, public documentation workflow or benchmark-season execution.
 | M13-11 | Preserve results, require new runs for rule changes, fix reporting bugs from records | `validity/errata.ts` versioned correction register with rerun rule (no errata issued) | None found | No issued errata, versioning policy doc or planted-bug recovery test | **Partial** |
 | M13-12 | Schema-valid record with rules/catalog/scoring/build/runner/model/settings/horizon/commitment/bundle metadata | Sealed result schema, validators and sealer | None found | No population from runs, storage wiring or schema tests | **Partial** |
 
-## Area verdict
+## Remaining focus
 
-Most benchmark-evaluation work is still scaffolding and specifications. Plenty of
-plumbing exists for runs, bundles, validity checks and seasons, but the live
-provider loop, orchestration, calibration, adverse testing, report integration,
-release automation, documentation workflows, UI artifacts and external validation
-are absent.
-
-> **Progress update (2026-11-08, continued session):** M10-02/M10-03 narrow
-> their gaps (error taxonomy, usage breakdown, latency, tool-call surface,
-> timeouts, `listModels`/`preflight`; live contract tests still absent).
-> M10-04 moves from **Missing** to **Partial** (`providers/session.ts` full-day
-> loop with fresh per-phase context, recorded windows, tool-call JSON contract
-> and explicit failure entries; full recorded-day provider fixture still open).
->
-> **Progress update (2026-11-08, batch 4):** M10-07 moves from **Missing** to
-> **Partial** (`season/orchestration.ts`: declared-only execution with
-> bounded parallelism, run manifests, no-retry rule, per-model median NAV —
-> verified end-to-end with the mock adapter; run-manifest persistence, retry
-> rules documentation and median aggregation through the leaderboard path
-> still open).
->
-> **Progress update (2026-11-08, batch 7):** M11-09, M13-07 and M13-08 move
-> from **Missing** to **Partial** (`scripts/lint-plans.ts`: dead-reference,
-> task-ID and audit-status checks, passing on the live docs;
-> `providers/session.ts` `comparePromptParity` window comparison;
-> `validity/capabilities.ts` forbidden-capability matrix, all denied. PR CI
-> wiring, bundle comparison integration and enforcement tests still open).
->
-> **Progress update (2026-11-08, batch 8):** M10-05, M11-01, M12-04 and
-> M13-11 move from **Missing** to **Partial** (M10-05 was already built in
-> batch 3 — `buildDayPrompt` fresh context, recorded windows, truncation,
-> explicit failures — and is now recorded; `scripts/check-docs-coverage.ts`
-> API gate at 63.6% with a 60% ratchet; `runner/narrative.ts`
-> evidence-referenced run narratives; `validity/errata.ts` versioned
-> correction register with rerun rule. Contract tests, CI enforcement,
-> accuracy review and issued errata still open).
->
-> **Progress update (2026-11-08, batch 9):** M11-03, M11-05, M12-01 and
-> M12-02 move from **Missing** to **Partial** (`validity/methodology.ts` six
-> executable plan-referenced formula checks, all passing;
-> `scripts/release-check.ts` version/changelog/manifest gate, passing;
-> `runner/play.ts` briefing/call/advance routes, verified with history;
-> `runner/replay-cursor.ts` step/seek cursor with ledger, event and diff
-> views over committed snapshots plus a new `readSnapshotStates` reader.
-> External methodology document, release workflow chain, play client/mode
-> and visual viewer still open).
+Run, bundle and validity plumbing exists. What remains is the live
+provider/orchestration loop, pilot and external review, report integration,
+release automation, operator/catalog documentation, UI artifacts and full
+benchmark-season acceptance.

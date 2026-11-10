@@ -1,3 +1,4 @@
+// @intentional-unwired: public CLI/command helper surface.
 /** Defines and executes validated commands through planning, effects, and audit logging. */
 import { canonicalHash } from '../core/canonical.ts';
 import { applyEffects, type Effect, hashEffects } from './effects.ts';

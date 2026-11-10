@@ -10,6 +10,8 @@ export interface DailyWeather {
   readonly et0Mm: number;
   readonly solarMj: number;
   readonly windMs: number;
+  /** Direction the wind blows toward, degrees clockwise from north (0=N). */
+  readonly windDirectionDeg: number;
 }
 
 export interface ForecastInterval {
@@ -92,6 +94,9 @@ export function dailyWeather(seed: string, day: number): DailyWeather {
   const et0Mm = Math.max(0.5, (tMean + 10) / 5 + 0.5 * u1);
   const solarMj = Math.max(2, 8 + 12 * Math.sin((day / 365) * Math.PI));
   const windMs = 2 + 3 * uniform(seed, 'weather', day, 'day', 4);
+  const windDirectionDeg = Math.round(
+    uniform(seed, 'weather', day, 'day', 5) * 360,
+  );
   return {
     day,
     tMinC: Math.round(tMinC * 10) / 10,
@@ -100,6 +105,7 @@ export function dailyWeather(seed: string, day: number): DailyWeather {
     et0Mm: Math.round(et0Mm * 10) / 10,
     solarMj: Math.round(solarMj * 10) / 10,
     windMs: Math.round(windMs * 10) / 10,
+    windDirectionDeg,
   };
 }
 
@@ -146,6 +152,7 @@ export function forecastWeather(
     et0Mm: Math.max(0.1, Math.round((truth.et0Mm + tNoise * 0.2) * 10) / 10),
     solarMj: Math.max(1, Math.round((truth.solarMj + tNoise * 0.3) * 10) / 10),
     windMs: Math.max(0, Math.round((truth.windMs + tNoise * 0.1) * 10) / 10),
+    windDirectionDeg: truth.windDirectionDeg,
   };
 }
 

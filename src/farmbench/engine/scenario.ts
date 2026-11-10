@@ -259,6 +259,16 @@ export function buildStartingState(catalog: LoadedCatalogBundle): FarmState {
     notices: [],
     scheduled: [],
     workOrders: [],
+    m7: {
+      wellbeing: {
+        fatigue: 0,
+        sleepDebt: 0,
+        stress: 0,
+        health: 100,
+        consecutiveWorkDays: 0,
+        workedHoursToday: 0,
+      },
+    },
     neighbours,
     reputation: createReputationState([
       ...Object.values(COUNTERPARTY),

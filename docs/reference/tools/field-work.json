@@ -73,13 +73,13 @@
   },
   {
     "name": "irrigate_field",
-    "description": "Create an irrigation work order applying mm of water (max 100 mm per order).",
+    "description": "Create an irrigation work order applying mm of water (max 100 mm per order). Requires a water right covering the acres and available well capacity; pumping posts an electricity expense.",
     "domain": "field_work",
     "action": "irrigate",
     "phase": "M/A/E",
     "inputSchema": {
       "title": "irrigate_fieldInput",
-      "description": "Create an irrigation work order applying mm of water (max 100 mm per order).",
+      "description": "Create an irrigation work order applying mm of water (max 100 mm per order). Requires a water right covering the acres and available well capacity; pumping posts an electricity expense.",
       "type": "object",
       "additionalProperties": true
     },
@@ -373,6 +373,42 @@
     },
     "outputSchema": {
       "title": "apply_manureOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "manage_pasture",
+    "description": "Assign acres to pasture (action=assign), read standing forage (status), or cut hay/silage (action=cut, forage=hay|silage). Pasture is grazed by ruminant herds in the livestock tick.",
+    "domain": "field_work",
+    "action": "pasture",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "manage_pastureInput",
+      "description": "Assign acres to pasture (action=assign), read standing forage (status), or cut hay/silage (action=cut, forage=hay|silage). Pasture is grazed by ruminant herds in the livestock tick.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "manage_pastureOutput",
       "type": "object",
       "properties": {
         "ok": {

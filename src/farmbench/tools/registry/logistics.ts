@@ -1,13 +1,27 @@
 /** Defines agent tools for transporting, storing, and moving farm inventory. */
 import { mycotoxinRiskIndex } from '../../engine/drying.ts';
 import {
+  ELEVATOR_OPERATING_HOURS_PER_DAY,
+  ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
+  type ElevatorBuyerOffer,
+  type ElevatorBuyerTerms,
+  elevatorBuyerAlternatives,
   elevatorDryingFeeCents,
+  elevatorQueueCost,
+  elevatorQueueWaitHours,
   elevatorScaleShrink,
+  freightCostCents,
+  PROVISIONAL_ELEVATOR_DISTANCE_KM,
+  PROVISIONAL_FREIGHT_CENTS_PER_KM,
+  queueIdleCostCents,
+  truckCapacityBu,
+  truckLoadsForBushels,
 } from '../../engine/elevator.ts';
 import { accountBalanceCents, post } from '../../engine/ledger.ts';
 import { gradeDiscountCents } from '../../engine/market-sale-paths.ts';
 import {
   createMarketState,
+  marketCrop,
   marketPrice,
   sellSpotLot,
 } from '../../engine/markets.ts';
@@ -16,6 +30,8 @@ import {
   numberArg,
   type OrderedToolDefinition,
   stringArgAny,
+  type ToolInvocationContext,
+  type ToolInvocationResult,
 } from '../registry-types.ts';
 import { createOperationWorkOrder } from '../registry-work-orders.ts';
 
@@ -25,7 +41,82 @@ export const ELEVATOR_DAILY_BU_CAP = 5000;
 /** Provisional elevator handling fee (cents/bu) charged on haul delivery. */
 export const ELEVATOR_HANDLING_CENTS_PER_BU = 3;
 
-function bookedDeliveryBu(
+/** Provisional one-way distances for buyer destinations. */
+const HAUL_DISTANCE_KM: Readonly<Record<string, number>> = {
+  elevator: PROVISIONAL_ELEVATOR_DISTANCE_KM,
+  spot_elevator: PROVISIONAL_ELEVATOR_DISTANCE_KM,
+  coop_contract: 28,
+  processor: 42,
+  feed_mill: 24,
+  food_hub: 35,
+  direct_csa: 12,
+};
+
+/** Distance used for a haul; unknown destinations get the elevator distance. */
+export function haulDistanceKm(dest: string): number {
+  return HAUL_DISTANCE_KM[dest] ?? PROVISIONAL_ELEVATOR_DISTANCE_KM;
+}
+
+/**
+ * Builds comparable buyer terms for the crop from the market catalog and
+ * current booking queues, then ranks them with the existing elevator helper.
+ * This is what makes haul destination choice a net-revenue decision.
+ */
+export function rankHaulDestinations(
+  state: Parameters<typeof createOperationWorkOrder>[0],
+  context: ToolInvocationContext | undefined,
+  crop: string,
+  quantityBu: number,
+  moisturePct = 15,
+): readonly ElevatorBuyerOffer[] {
+  const market = state.market ?? createMarketState();
+  const price = marketPrice(market, marketCrop(crop));
+  if (!(price > 0) || !(quantityBu > 0)) return [];
+  const handling = context?.catalog?.grainHandling.profiles.find(
+    (profile) =>
+      profile.crop_id === crop || profile.crop_id === marketCrop(crop),
+  );
+  const dryingGate = handling?.elevator_drying_gate_pct ?? 15;
+  const severeGate = handling?.elevator_severe_moisture_pct ?? 22;
+  const dryingRate = handling?.elevator_drying_fee_cents_per_bu_per_point;
+  const dryingCents =
+    dryingRate === null || dryingRate === undefined
+      ? 8
+      : (dryingRate.min + dryingRate.max) / 2;
+  const loads = truckLoadsForBushels(quantityBu);
+  const channels = (context?.catalog?.markets.channels ?? []).filter(
+    (channel) =>
+      channel.channel_type !== 'direct' &&
+      (channel.crop_ids.includes(crop) ||
+        channel.crop_ids.includes('*') ||
+        channel.crop_ids.includes(marketCrop(crop))),
+  );
+  const buyers: ElevatorBuyerTerms[] = channels.map((channel) => ({
+    buyerId: channel.id,
+    priceCentsPerBu: price,
+    dryingGatePct: dryingGate,
+    severeGatePct: severeGate,
+    moistureDiscountCentsPerPoint: 0,
+    dryingFeeCentsPerBuPerPoint: dryingCents,
+    distanceKm: haulDistanceKm(channel.id),
+    unloadingRateBuPerHour: ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
+    operatingHoursPerDay: ELEVATOR_OPERATING_HOURS_PER_DAY,
+    queuedBu: bookedDeliveryBu(
+      state,
+      channel.id,
+      state.clock.day,
+      state.clock.yearIndex,
+    ),
+  }));
+  return elevatorBuyerAlternatives(
+    quantityBu,
+    moisturePct,
+    buyers,
+    PROVISIONAL_FREIGHT_CENTS_PER_KM * loads,
+  );
+}
+
+export function bookedDeliveryBu(
   state: Parameters<typeof createOperationWorkOrder>[0],
   dest: string,
   dueDay: number,
@@ -42,6 +133,79 @@ function bookedDeliveryBu(
     .reduce((total, item) => total + (item.quantity ?? 0), 0);
 }
 
+/** Books a delivery window and a haul work order without settling the sale. */
+export function scheduleHaulBooking(
+  state: Parameters<typeof createOperationWorkOrder>[0],
+  input: Record<string, unknown>,
+  lotId: string,
+  bushels: number,
+  dest: string,
+): ToolInvocationResult {
+  const fieldId =
+    stringArgAny(input, 'fieldId', 'field_id') || state.fields[0]?.id || '';
+  if (fieldId.length === 0) {
+    return {
+      state,
+      code: 'DELIVERY_REQUIRED',
+      data: { lotId, reason: 'scheduling a haul requires a fieldId' },
+    };
+  }
+  const dueDay = numberArg(input, 'deliveryDay', state.clock.day);
+  if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 365) {
+    return { state, code: 'VALIDATION_ERROR', data: { deliveryDay: dueDay } };
+  }
+  const dueYearIndex =
+    dueDay < state.clock.day
+      ? state.clock.yearIndex + 1
+      : state.clock.yearIndex;
+  const booked = bookedDeliveryBu(state, dest, dueDay, dueYearIndex);
+  if (booked + bushels > ELEVATOR_DAILY_BU_CAP + 1e-9) {
+    return {
+      state,
+      code: 'SLOT_FULL',
+      data: {
+        destination: dest,
+        deliveryDay: dueDay,
+        bushels,
+        booked,
+        capacityBu: ELEVATOR_DAILY_BU_CAP,
+      },
+    };
+  }
+  const booking = {
+    id: `DELIVERY-${state.scheduled.length + 1}`,
+    dueDay,
+    dueYearIndex,
+    kind: 'delivery',
+    amountCents: null,
+    productId: dest,
+    quantity: bushels,
+    unit: 'bu',
+  };
+  const result = createOperationWorkOrder(
+    { ...state, scheduled: [...state.scheduled, booking] },
+    'haul',
+    { ...input, fieldId },
+    { kind: 'haul_grain', lotId, bushels, dest },
+  );
+  if (result.code !== 'OK') return result;
+  return {
+    ...result,
+    code: 'DELIVERY_SCHEDULED',
+    data: {
+      ...(typeof result.data === 'object' && result.data !== null
+        ? result.data
+        : {}),
+      lotId,
+      bushels,
+      destination: dest,
+      deliveryDay: dueDay,
+      deliveryYearIndex: dueYearIndex,
+      bookingId: booking.id,
+    },
+  };
+}
+
 export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 18,
@@ -51,8 +215,8 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'haul',
       phase: 'M/A/E',
       description:
-        'Haul a grain lot to elevator storage. Requires a same-day delivery booking (schedule_delivery) covering the bushels; posts a handling fee and moves grain into elevator storage for settle_elevator.',
-      invoke: (state, args) => {
+        'Haul a grain lot to buyer storage. Requires a same-day delivery booking (schedule_delivery) covering the bushels; charges truck-load freight, reports the deterministic elevator queue, and moves grain into buyer storage for settle_elevator.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const field = state.fields.find((item) => item.id === fieldId);
@@ -95,7 +259,21 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             data: { lotId: lot.id, bushels, available: lot.quantity },
           };
         }
-        const dest = stringArgAny(input, 'dest', 'destination') || 'elevator';
+        const requestedDest = stringArgAny(input, 'dest', 'destination');
+        const ranked =
+          requestedDest.length === 0 || requestedDest === 'best'
+            ? rankHaulDestinations(
+                state,
+                context,
+                lot.productId,
+                bushels,
+                typeof lot.moisturePct === 'number' ? lot.moisturePct : 15,
+              )
+            : [];
+        const dest =
+          requestedDest.length > 0 && requestedDest !== 'best'
+            ? requestedDest
+            : (ranked[0]?.buyerId ?? 'elevator');
         const booked = bookedDeliveryBu(
           state,
           dest,
@@ -115,6 +293,23 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const truckLoads = truckLoadsForBushels(bushels);
+        const distanceKm = haulDistanceKm(dest);
+        const freightCents = freightCostCents(distanceKm, truckLoads);
+        if (state.finance.cashCents < freightCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { requiredCents: freightCents, freightCents },
+          };
+        }
+        const queuedBu = Math.max(0, booked - bushels);
+        const queue = elevatorQueueCost(queuedBu, bushels);
+        const queueWaitHours = elevatorQueueWaitHours(
+          queuedBu,
+          ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
+        );
+        const queueIdleCents = queueIdleCostCents(queueWaitHours);
         // Consume delivery bookings covering today's haul.
         let remaining = bushels;
         const scheduled = state.scheduled
@@ -137,7 +332,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             (item) => item.kind !== 'delivery' || (item.quantity ?? 0) > 1e-9,
           );
         const bookedState = { ...state, scheduled };
-        return createOperationWorkOrder(
+        const result = createOperationWorkOrder(
           bookedState,
           'haul',
           { ...input, fieldId },
@@ -148,6 +343,61 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             dest,
           },
         );
+        if (result.code !== 'OK') return result;
+        const orderId =
+          typeof result.data === 'object' &&
+          result.data !== null &&
+          typeof (result.data as { id?: unknown }).id === 'string'
+            ? (result.data as { id: string }).id
+            : 'haul';
+        const ledger = post(
+          result.state.ledger,
+          result.state.clock,
+          `Haul freight: ${orderId} to ${dest}`,
+          [
+            {
+              accountId: 'marketing',
+              direction: 'debit',
+              amountCents: freightCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: freightCents,
+            },
+          ],
+        );
+        return {
+          ...result,
+          state: {
+            ...result.state,
+            ledger,
+            finance: {
+              ...result.state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          },
+          data: {
+            ...(typeof result.data === 'object' && result.data !== null
+              ? result.data
+              : {}),
+            dest,
+            truckCapacityBu: truckCapacityBu(),
+            truckLoads,
+            distanceKm,
+            freightCents,
+            queuedBu,
+            queueWaitHours,
+            queueIdleCents,
+            acceptedBu: queue.throughput.acceptedOfferedBu,
+            deferredBu: queue.throughput.deferredOfferedBu,
+            rankedDestinations: ranked.map((offer) => ({
+              buyerId: offer.buyerId,
+              netRevenueCents: offer.netRevenueCents,
+              queueWaitHours: offer.queueWaitHours,
+            })),
+          },
+        };
       },
     },
   },
@@ -288,6 +538,35 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           lot.quantity,
           numberArg(input, 'quantityBu', lot.quantity),
         );
+        const queueDest = lot.storageStructureId ?? 'elevator';
+        const queuedBu = Math.max(
+          0,
+          bookedDeliveryBu(
+            state,
+            queueDest,
+            state.clock.day,
+            state.clock.yearIndex,
+          ) - quantity,
+        );
+        const queue = elevatorQueueCost(queuedBu, quantity);
+        const queueWaitHours = elevatorQueueWaitHours(
+          queuedBu,
+          ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
+        );
+        if (queue.throughput.deferredOfferedBu > 1e-9) {
+          return {
+            state,
+            code: 'DELIVERY_DEFERRED',
+            data: {
+              lotId,
+              dest: queueDest,
+              quantity,
+              queuedBu,
+              deferredBu: queue.throughput.deferredOfferedBu,
+              queueWaitHours,
+            },
+          };
+        }
         const handlingProfile = context?.catalog?.grainHandling.profiles.find(
           (profile) =>
             profile.crop_id === cropId || profile.crop_id === marketCrop,
@@ -361,6 +640,22 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           ]);
           cashCents = accountBalanceCents(ledger, 'cash');
         }
+        const queueCostCents = queueIdleCostCents(queueWaitHours);
+        if (queueCostCents > 0) {
+          ledger = post(ledger, state.clock, `Elevator queue idle: ${lot.id}`, [
+            {
+              accountId: 'marketing',
+              direction: 'debit',
+              amountCents: queueCostCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: queueCostCents,
+            },
+          ]);
+          cashCents = accountBalanceCents(ledger, 'cash');
+        }
         return {
           state: {
             ...sale.state,
@@ -379,7 +674,11 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             gradeDiscountCents: gradeDiscount,
             mycotoxinRisk: Math.round(risk),
             mycotoxinSuspect: suspect,
+            queuedBu,
+            queueWaitHours,
+            queueCostCents,
             revenueCents: discountedRevenue,
+            netRevenueCents: discountedRevenue - queueCostCents,
           },
         };
       },

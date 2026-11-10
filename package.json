@@ -12,11 +12,12 @@
   },
   "scripts": {
     "farmbench": "bun src/farmbench/cli.ts",
-    "check": "bun run lint && bun run file-size && bun run types && bun run arch && bun run catalog && bun run realities:check && bun run test",
+    "check": "bun run lint && bun run file-size && bun run types && bun run arch && bun run orphans && bun run catalog && bun run realities:check && bun run test",
     "file-size": "bun run scripts/check-file-length.ts",
     "lint": "biome check src tests scripts",
     "types": "tsc --noEmit",
     "arch": "bun run scripts/check-architecture.ts",
+    "orphans": "bun run scripts/check-orphan-modules.ts",
     "test": "bun test",
     "test:coverage": "bun test --coverage",
     "golden": "bun test tests/golden",
@@ -27,6 +28,7 @@
     "catalog:lint": "bun run scripts/catalog_lint.ts",
     "realities:matrix": "bun run scripts/realities_matrix.ts",
     "realities:check": "bun run scripts/realities_matrix.ts --check",
+    "calibration:report": "bun run scripts/calibration-report.ts",
     "run-smoke": "bun run farmbench smoke --seed 1",
     "security": "bun run scripts/check-security.ts",
     "validity:gates": "bun run scripts/validity-gates.ts"

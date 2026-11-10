@@ -125,6 +125,25 @@ export function applyCropNutrientUptake(
       burnFactor = Math.max(0.3, 1 - (ratio - 2.5) * 0.2);
     }
   }
+  // P/K excess is a lower-stakes burn than N: it cuts quality but not to the
+  // same floor. Provisional 10x trigger and 0.7 floor.
+  const totalPhosphorus =
+    cropPotentialNutrientUptakeKgHa(stand.cropId, 'phosphorus', yieldScale) ??
+    0;
+  const totalPotassium =
+    cropPotentialNutrientUptakeKgHa(stand.cropId, 'potassium', yieldScale) ?? 0;
+  const phosphorusBurn =
+    totalPhosphorus > 0 &&
+    soil.phosphorusKgHa > 2_000 &&
+    soil.phosphorusKgHa / totalPhosphorus > 10
+      ? Math.max(0.7, 1 - (soil.phosphorusKgHa / totalPhosphorus - 10) * 0.05)
+      : 1;
+  const potassiumBurn =
+    totalPotassium > 0 &&
+    soil.potassiumKgHa > 2_000 &&
+    soil.potassiumKgHa / totalPotassium > 10
+      ? Math.max(0.7, 1 - (soil.potassiumKgHa / totalPotassium - 10) * 0.05)
+      : 1;
   return {
     soil: updatedSoil,
     nutrientQuality:
@@ -132,7 +151,10 @@ export function applyCropNutrientUptake(
         sufficiency.nitrogen,
         sufficiency.phosphorus,
         sufficiency.potassium,
-      ) * burnFactor,
+      ) *
+      burnFactor *
+      phosphorusBurn *
+      potassiumBurn,
     soilUptakeKgHa: {
       nitrogenKgHa: soilUptake.nitrogen,
       phosphorusKgHa: soilUptake.phosphorus,

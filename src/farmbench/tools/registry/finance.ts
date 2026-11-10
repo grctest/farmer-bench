@@ -2,6 +2,7 @@
 import {
   COOP_EQUITY_HAIRCUT_PCT,
   coopEquityValueCents,
+  membershipShareCents,
 } from '../../engine/coop.ts';
 import { creditDecision } from '../../engine/credit.ts';
 import {
@@ -23,6 +24,11 @@ import {
   marketCrop,
   marketPrice,
 } from '../../engine/markets.ts';
+import {
+  acreageSpotCheck,
+  FSA_ACREAGE_SPOT_TOLERANCE_PCT,
+  filedAcreageFor,
+} from '../../engine/programs.ts';
 import { estimatedTaxDue, taxableIncome } from '../../engine/tax.ts';
 import { upkeepReserve } from '../../engine/upkeep.ts';
 import {
@@ -496,6 +502,26 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           const enrolled =
             electionEntry !== undefined &&
             state.clock.day <= ARC_PLC_DEADLINE_DAY;
+          if (
+            input.spotCheck === true &&
+            filedAcreageFor(
+              state.programsState?.applications ?? [],
+              state.clock.yearIndex,
+              crop,
+            ) === null
+          ) {
+            return {
+              state,
+              code: 'ACREAGE_REPORT_MISSING',
+              data: {
+                programId: 'arc_plc',
+                crop,
+                paymentCents: 0,
+                enrolled,
+                reason: 'no acreage report is on file for this crop year',
+              },
+            };
+          }
           if (!enrolled || referenceCents <= 0 || baseAcres <= 0) {
             return {
               state,
@@ -519,6 +545,76 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           const paymentCents = Math.round(
             shortfall * baseAcres * 0.85 * aphYield,
           );
+          const applications = state.programsState?.applications ?? [];
+          const filed = filedAcreageFor(
+            applications,
+            state.clock.yearIndex,
+            crop,
+          );
+          const plantedAcres = state.fields.reduce((total, field) => {
+            const stand = field.cropStand;
+            if (stand === undefined) return total;
+            return marketCrop(stand.cropId) === marketCrop(crop)
+              ? total + field.acres
+              : total;
+          }, 0);
+          const spotCheckRequested = input.spotCheck === true || filed !== null;
+          if (spotCheckRequested) {
+            if (filed === null) {
+              return {
+                state,
+                code: 'ACREAGE_REPORT_MISSING',
+                data: {
+                  programId: 'arc_plc',
+                  crop,
+                  paymentCents: 0,
+                  enrolled,
+                  plantedAcres,
+                  reason: 'no acreage report is on file for this crop year',
+                },
+              };
+            }
+            const verification = acreageSpotCheck({
+              filedAcres: filed.filedAcres,
+              plantedAcres,
+              tolerancePct: FSA_ACREAGE_SPOT_TOLERANCE_PCT,
+            });
+            if (!verification.passed) {
+              return {
+                state,
+                code: 'ACREAGE_SPOT_CHECK_FAILED',
+                data: {
+                  programId: 'arc_plc',
+                  crop,
+                  paymentCents: 0,
+                  enrolled,
+                  election: electionEntry?.split(':')[1],
+                  baseAcres,
+                  filedAcres: filed.filedAcres,
+                  plantedAcres,
+                  acreageSpotCheck: verification,
+                  reason: verification.code,
+                },
+              };
+            }
+            return {
+              state,
+              code: 'OK',
+              data: {
+                programId: 'arc_plc',
+                crop,
+                election: electionEntry?.split(':')[1],
+                baseAcres,
+                referenceCentsPerUnit: referenceCents,
+                spotCentsPerUnit: spot,
+                paymentCents,
+                enrolled,
+                filedAcres: filed.filedAcres,
+                plantedAcres,
+                acreageSpotCheck: verification,
+              },
+            };
+          }
           return {
             state,
             code: 'OK',
@@ -550,7 +646,8 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'finance',
       action: 'get_coop',
       phase: '*',
-      description: 'Return co-op equity value.',
+      description:
+        'Return co-op equity value; defaults to the farm state unless equityCents is supplied.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const haircutPct = numberArg(
@@ -558,14 +655,90 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           'haircutPct',
           COOP_EQUITY_HAIRCUT_PCT,
         );
-        const value = coopEquityValueCents(
-          numberArg(input, 'equityCents', 0),
-          haircutPct,
+        const equityCents = numberArg(
+          input,
+          'equityCents',
+          state.m7?.coop?.equityCents ?? 0,
         );
+        const value = coopEquityValueCents(equityCents, haircutPct);
         return {
           state,
           code: 'OK',
-          data: { valueCents: value, haircutPct },
+          data: {
+            valueCents: value,
+            haircutPct,
+            ...(input.equityCents === undefined
+              ? {
+                  equityCents,
+                  shares: state.m7?.coop?.membershipShares ?? 0,
+                }
+              : {}),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 36.1,
+    tool: {
+      name: 'join_coop',
+      domain: 'finance',
+      action: 'join_coop',
+      phase: 'M/A/E',
+      description:
+        'Buy one co-op membership share and join the patronage pool; equity enters NAV at the published haircut.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const shares = numberArg(input, 'shares', 1);
+        if (!Number.isSafeInteger(shares) || shares <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { shares },
+          };
+        }
+        const costCents = membershipShareCents(shares);
+        if (state.finance.cashCents < costCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { requiredCents: costCents },
+          };
+        }
+        const ledger = post(state.ledger, state.clock, 'Co-op membership', [
+          {
+            accountId: 'coop_equity',
+            direction: 'debit',
+            amountCents: costCents,
+          },
+          { accountId: 'cash', direction: 'credit', amountCents: costCents },
+        ]);
+        const prior = state.m7?.coop;
+        return {
+          state: {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+            m7: {
+              ...state.m7,
+              coop: {
+                equityCents: (prior?.equityCents ?? 0) + costCents,
+                membershipShares: (prior?.membershipShares ?? 0) + shares,
+                ...(prior?.cashPatronageCents === undefined
+                  ? {}
+                  : { cashPatronageCents: prior.cashPatronageCents }),
+              },
+            },
+          },
+          code: 'OK',
+          data: {
+            shares,
+            costCents,
+            equityCents: (prior?.equityCents ?? 0) + costCents,
+          },
         };
       },
     },

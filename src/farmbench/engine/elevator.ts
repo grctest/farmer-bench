@@ -8,6 +8,139 @@ export interface ScaleTicket {
 
 export const PROVISIONAL_ELEVATOR_DRYING_CENTS_PER_BU = 8;
 
+/** Published truck + trailer payload from 24 §10.2 (25 short tons). */
+export const TRUCK_PAYLOAD_SHORT_TONS = 25;
+export const POUNDS_PER_SHORT_TON = 2_000;
+export const TRUCK_PAYLOAD_LB = TRUCK_PAYLOAD_SHORT_TONS * POUNDS_PER_SHORT_TON;
+/** Corn test weight; soybean loads use 60 lb/bu in the same published rule. */
+export const DEFAULT_BUSHEL_WEIGHT_LB = 56;
+/** Provisional receiving rate implied by a 5,000 bu/day elevator and 10 h day. */
+export const ELEVATOR_UNLOADING_RATE_BU_PER_HOUR = 500;
+export const ELEVATOR_OPERATING_HOURS_PER_DAY = 10;
+/** Provisional idle/demurrage charge for a truck and driver waiting in queue. */
+export const TRUCK_QUEUE_IDLE_CENTS_PER_HOUR = 4_500;
+/** Provisional freight rate per truck per kilometre. */
+export const PROVISIONAL_FREIGHT_CENTS_PER_KM = 185;
+/** Provisional one-way distance to the local elevator. */
+export const PROVISIONAL_ELEVATOR_DISTANCE_KM = 18;
+
+/** Bushel payload of one truck at the published short-ton limit. */
+export function truckCapacityBu(
+  bushelWeightLb: number = DEFAULT_BUSHEL_WEIGHT_LB,
+): number {
+  if (!Number.isFinite(bushelWeightLb) || bushelWeightLb <= 0) {
+    throw new RangeError('bushel weight must be finite and positive');
+  }
+  return Math.round(TRUCK_PAYLOAD_LB / bushelWeightLb);
+}
+
+/** Number of truckloads needed for a grain quantity. */
+export function truckLoadsForBushels(
+  bushels: number,
+  bushelWeightLb: number = DEFAULT_BUSHEL_WEIGHT_LB,
+): number {
+  assertNonNegative(bushels, 'haul bushels');
+  const capacity = truckCapacityBu(bushelWeightLb);
+  if (bushels === 0) return 0;
+  return Math.ceil(bushels / capacity);
+}
+
+/** Freight bill for a haul after truck-capacity and distance effects. */
+export function freightCostCents(
+  distanceKm: number,
+  loads: number,
+  centsPerKm: number = PROVISIONAL_FREIGHT_CENTS_PER_KM,
+): number {
+  assertNonNegative(distanceKm, 'haul distance');
+  assertNonNegative(loads, 'truck loads');
+  assertNonNegative(centsPerKm, 'freight rate');
+  const cost = Math.round(distanceKm * loads * centsPerKm);
+  if (!Number.isSafeInteger(cost)) {
+    throw new RangeError('freight cost exceeds safe cents');
+  }
+  return cost;
+}
+
+/** Queue/demurrage cost for a truck waiting at the buyer. */
+export function queueIdleCostCents(
+  waitHours: number,
+  idleCentsPerHour: number = TRUCK_QUEUE_IDLE_CENTS_PER_HOUR,
+): number {
+  assertNonNegative(waitHours, 'queue wait hours');
+  assertNonNegative(idleCentsPerHour, 'queue idle rate');
+  const cost = Math.round(waitHours * idleCentsPerHour);
+  if (!Number.isSafeInteger(cost)) {
+    throw new RangeError('queue cost exceeds safe cents');
+  }
+  return cost;
+}
+
+/** Absolute crop-year day helper for delivery-window comparisons. */
+export function absoluteCropDay(day: number, yearIndex = 0): number {
+  if (!Number.isSafeInteger(day) || day < 1) {
+    throw new RangeError('delivery day must be a positive integer');
+  }
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('delivery year index must be non-negative');
+  }
+  return yearIndex * 365 + day;
+}
+
+/** True when goods arrived after the booked delivery day (window missed). */
+export function deliveryWindowMissed(
+  dueDay: number,
+  dueYearIndex: number,
+  deliveredDay: number,
+  deliveredYearIndex: number,
+): boolean {
+  return (
+    absoluteCropDay(deliveredDay, deliveredYearIndex) >
+    absoluteCropDay(dueDay, dueYearIndex)
+  );
+}
+
+/** Days late for a missed delivery, used to scale standing loss. */
+export function deliveryDaysLate(
+  dueDay: number,
+  dueYearIndex: number,
+  deliveredDay: number,
+  deliveredYearIndex: number,
+): number {
+  return Math.max(
+    0,
+    absoluteCropDay(deliveredDay, deliveredYearIndex) -
+      absoluteCropDay(dueDay, dueYearIndex),
+  );
+}
+
+/** Queue wait plus idle cost for one offered load. */
+export function elevatorQueueCost(
+  queuedBu: number,
+  offeredBu: number,
+  unloadingRateBuPerHour: number = ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
+  operatingHoursPerDay: number = ELEVATOR_OPERATING_HOURS_PER_DAY,
+  idleCentsPerHour: number = TRUCK_QUEUE_IDLE_CENTS_PER_HOUR,
+): {
+  readonly throughput: ReturnType<typeof elevatorQueueThroughput>;
+  readonly queueWaitHours: number;
+  readonly idleCostCents: number;
+} {
+  const throughput = elevatorQueueThroughput(
+    queuedBu,
+    offeredBu,
+    unloadingRateBuPerHour,
+    operatingHoursPerDay,
+  );
+  return {
+    throughput,
+    queueWaitHours: throughput.queueWaitHours,
+    idleCostCents: queueIdleCostCents(
+      throughput.queueWaitHours,
+      idleCentsPerHour,
+    ),
+  };
+}
+
 export interface ElevatorScaleShrink {
   readonly grossQuantityBu: number;
   readonly paidQuantityBu: number;
