@@ -115,7 +115,7 @@ export function createOperationWorkOrder(
       };
     }
   }
-  // REALISM (Agent C): zoneId/zones[] scope the order; legacy `acres` is
+  // REALISM (work-order coverage): zoneId/zones[] scope the order; legacy `acres` is
   // untouched when no zone keys are present.
   const zoneRequest = acresForZoneCreate(field, input);
   if (zoneRequest.error !== undefined) {
@@ -475,7 +475,7 @@ export function createFertilizerWorkOrder(
       data: { field: 'acres', reason: 'acres must be a number' },
     };
   }
-  // REALISM (Agent C): zoneId/zones[] scope inventory reservation to zone acres.
+  // REALISM (work-order coverage): zoneId/zones[] scope inventory reservation to zone acres.
   const fertilizerZones = acresForZoneCreate(field, input);
   if (fertilizerZones.error !== undefined) {
     return {
@@ -584,7 +584,7 @@ export function createFertilizerWorkOrder(
   }
   const spillKg =
     typeof spillRaw === 'number' && spillRaw > 0 ? spillRaw : null;
-  const priorSpills = spilledState.m7?.waste?.spills ?? [];
+  const priorSpills = spilledState.extendedSystems?.waste?.spills ?? [];
   const spillRecord =
     spillKg === null
       ? null
@@ -601,11 +601,11 @@ export function createFertilizerWorkOrder(
           reportingThresholdStatus: 'unconfigured' as const,
         };
   if (spillRecord !== null) {
-    const waste = spilledState.m7?.waste;
+    const waste = spilledState.extendedSystems?.waste;
     spilledState = {
       ...spilledState,
-      m7: {
-        ...spilledState.m7,
+      extendedSystems: {
+        ...spilledState.extendedSystems,
         waste: { ...waste, spills: [...priorSpills, spillRecord] },
       },
     };
@@ -698,7 +698,7 @@ export function createLimeWorkOrder(
       },
     };
   }
-  // REALISM (Agent C): zoneId/zones[] scope lime to zone acres.
+  // REALISM (work-order coverage): zoneId/zones[] scope lime to zone acres.
   const limeZones = acresForZoneCreate(field, input);
   if (limeZones.error !== undefined) {
     return { state, code: limeZones.error.code, data: limeZones.error.data };
@@ -744,10 +744,10 @@ export function createLimeWorkOrder(
   const limeSpreaderId = stringArgAny(input, 'spreaderId', 'spreader_id');
   const limeIncorporationRaw =
     input.incorporationPlanned ?? input.incorporation_planned;
-  // Chunk B (01): lime-capable spreader gate against the equipment catalog.
+  // lime-capable spreader gate against the equipment catalog.
   // A spreaderId naming a non-spreader (or unknown machine) is rejected with
   // a dedicated code; omitting it keeps the explicitly provisional legacy
-  // path (full pH credit without a capability check, pending M9-09 review)
+  // path (full pH credit without a capability check, pending external review)
   // and ships a logged warning on the order so the gap stays auditable.
   if (limeSpreaderId.length > 0) {
     const machine = state.machinery.machines.find(
@@ -857,7 +857,7 @@ export function createSprayWorkOrder(
       data: { field: 'rate_l_ac', reason: 'rate must be finite and positive' },
     };
   }
-  // REALISM (Agent C): zoneId/zones[] scope spray to zone acres.
+  // REALISM (work-order coverage): zoneId/zones[] scope spray to zone acres.
   const sprayZones = acresForZoneCreate(field, input);
   if (sprayZones.error !== undefined) {
     return { state, code: sprayZones.error.code, data: sprayZones.error.data };
@@ -1040,7 +1040,7 @@ export function createIrrigateWorkOrder(
       },
     };
   }
-  // REALISM (Agent C): zoneId/zones[] scope irrigation to zone acres.
+  // REALISM (work-order coverage): zoneId/zones[] scope irrigation to zone acres.
   const irrigateZones = acresForZoneCreate(field, input);
   if (irrigateZones.error !== undefined) {
     return {

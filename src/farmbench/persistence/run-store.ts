@@ -101,69 +101,69 @@ const MIGRATIONS = [
     version: 1,
     sql: `
 CREATE TABLE IF NOT EXISTS run_meta (
-  run_id TEXT PRIMARY KEY,
-  seed TEXT NOT NULL,
-  catalog_hash TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  status TEXT NOT NULL
+ run_id TEXT PRIMARY KEY,
+ seed TEXT NOT NULL,
+ catalog_hash TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ status TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS state_snapshot (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  run_id TEXT NOT NULL,
-  tick INTEGER NOT NULL,
-  state_json TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ run_id TEXT NOT NULL,
+ tick INTEGER NOT NULL,
+ state_json TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
 );
 CREATE TABLE IF NOT EXISTS ledger (
-  run_id TEXT NOT NULL,
-  posting_id TEXT NOT NULL,
-  tick INTEGER NOT NULL,
-  payload_json TEXT NOT NULL,
-  PRIMARY KEY (run_id, posting_id),
-  FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+ run_id TEXT NOT NULL,
+ posting_id TEXT NOT NULL,
+ tick INTEGER NOT NULL,
+ payload_json TEXT NOT NULL,
+ PRIMARY KEY (run_id, posting_id),
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
 );
 CREATE TABLE IF NOT EXISTS events (
-  run_id TEXT NOT NULL,
-  event_id TEXT NOT NULL,
-  start_tick INTEGER NOT NULL,
-  payload_json TEXT NOT NULL,
-  PRIMARY KEY (run_id, event_id),
-  FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+ run_id TEXT NOT NULL,
+ event_id TEXT NOT NULL,
+ start_tick INTEGER NOT NULL,
+ payload_json TEXT NOT NULL,
+ PRIMARY KEY (run_id, event_id),
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
 );
 CREATE TABLE IF NOT EXISTS tasks (
-  snapshot_id INTEGER NOT NULL,
-  run_id TEXT NOT NULL,
-  task_id TEXT NOT NULL,
-  status TEXT NOT NULL,
-  payload_json TEXT NOT NULL,
-  PRIMARY KEY (snapshot_id, task_id),
-  FOREIGN KEY (snapshot_id) REFERENCES state_snapshot(id),
-  FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+ snapshot_id INTEGER NOT NULL,
+ run_id TEXT NOT NULL,
+ task_id TEXT NOT NULL,
+ status TEXT NOT NULL,
+ payload_json TEXT NOT NULL,
+ PRIMARY KEY (snapshot_id, task_id),
+ FOREIGN KEY (snapshot_id) REFERENCES state_snapshot(id),
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
 );
 CREATE TABLE IF NOT EXISTS memory_snapshot (
-  snapshot_id INTEGER PRIMARY KEY,
-  run_id TEXT NOT NULL,
-  memory_json TEXT NOT NULL,
-  FOREIGN KEY (snapshot_id) REFERENCES state_snapshot(id),
-  FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+ snapshot_id INTEGER PRIMARY KEY,
+ run_id TEXT NOT NULL,
+ memory_json TEXT NOT NULL,
+ FOREIGN KEY (snapshot_id) REFERENCES state_snapshot(id),
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
 );
 CREATE TABLE IF NOT EXISTS day_log (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  run_id TEXT NOT NULL,
-  day INTEGER NOT NULL,
-  phase TEXT NOT NULL,
-  tick INTEGER NOT NULL,
-  payload_json TEXT NOT NULL,
-  FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ run_id TEXT NOT NULL,
+ day INTEGER NOT NULL,
+ phase TEXT NOT NULL,
+ tick INTEGER NOT NULL,
+ payload_json TEXT NOT NULL,
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
 );
 CREATE TABLE IF NOT EXISTS inference_request (
-  request_id TEXT PRIMARY KEY,
-  run_id TEXT NOT NULL,
-  started_at TEXT NOT NULL,
-  completed_at TEXT,
-  status TEXT NOT NULL CHECK (status IN ('started', 'completed', 'failed')),
-  FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+ request_id TEXT PRIMARY KEY,
+ run_id TEXT NOT NULL,
+ started_at TEXT NOT NULL,
+ completed_at TEXT,
+ status TEXT NOT NULL CHECK (status IN ('started', 'completed', 'failed')),
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
 );
 `,
   },
@@ -171,11 +171,11 @@ CREATE TABLE IF NOT EXISTS inference_request (
     version: 2,
     sql: `
 CREATE TABLE IF NOT EXISTS run_score (
-  run_id TEXT PRIMARY KEY,
-  outcome TEXT NOT NULL,
-  score_json TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+ run_id TEXT PRIMARY KEY,
+ outcome TEXT NOT NULL,
+ score_json TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
 );
 `,
   },

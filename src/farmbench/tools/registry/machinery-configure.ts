@@ -22,7 +22,7 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
     action: 'configure',
     phase: 'M/A/E',
     description:
-      'Attach an implement or header to a power unit (or preview the pairing): validates power, capability and header crop_scope, raising IMPLEMENT_INCOMPATIBLE on mismatch; stamps the pairing on the machine and charges field-edge switch time to the bound active order when one exists. Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit) add stamped weight for Chunk A compaction plus option price; unknown or capability-mismatched options are refused, not silently fitted. implementWeightKg stamps the Chunk A compaction input directly.',
+      'Attach an implement or header to a power unit (or preview the pairing): validates power, capability and header crop_scope, raising IMPLEMENT_INCOMPATIBLE on mismatch; stamps the pairing on the machine and charges field-edge switch time to the bound active order when one exists. Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit) add stamped weight for planting compaction plus option price; unknown or capability-mismatched options are refused, not silently fitted. implementWeightKg stamps the planting compaction input directly.',
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const machineId = stringArg(input, 'machineId');
@@ -166,8 +166,8 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
           data: { field: 'seedPlateId', reason: 'max 64 chars' },
         };
       }
-      // Factory options (Chunk D 01): validated ids that move capability
-      // (via a required attachment capability), stamped weight (Chunk A
+      // Factory options: validated ids that move capability
+      // (via a required attachment capability), stamped weight (planting
       // compaction seam) and price (posted now). Unknown ids and options
       // whose capability the bound attachment lacks are refused.
       const optionsRaw = input.options ?? input.optionIds ?? input.option_ids;
@@ -241,7 +241,7 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
         optionIds.length > 0
           ? factoryOptionsAdjustments(optionIds)
           : { weightKg: 0, priceCents: 0 };
-      // Implement weight stamps the Chunk A compaction input directly
+      // Implement weight stamps the planting compaction input directly
       // (machinePhysicsForOrder reads configure.implementWeightKg first).
       const weightRaw = input.implementWeightKg ?? input.implement_weight_kg;
       if (
@@ -331,7 +331,7 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
       const machines = [...state.machinery.machines];
       machines[index] = stamped;
       // Option price posts now through the existing ledger (equipment /
-      // cash); the weight is already stamped above for Chunk A.
+      // cash); the weight is already stamped above for planting.
       let priced: typeof state = state;
       if (optionsAdjust.priceCents > 0) {
         priced = applyEffects(state, [

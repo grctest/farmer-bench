@@ -120,6 +120,7 @@ export function rankHaulDestinations(
   );
 }
 
+/** Booked delivery bu. */
 export function bookedDeliveryBu(
   state: Parameters<typeof createOperationWorkOrder>[0],
   dest: string,
@@ -717,7 +718,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           maltingApplied && maltingRevenue !== null
             ? Math.max(0, maltingRevenue - dryingFeeCents - gradeDiscount)
             : discountedRevenue;
-        // Visible settlement math (08 §1.4, display-only): the same computed
+        // Visible settlement math: the same computed
         // shrink/drying/dockage figures printed line-by-line. No math change —
         // revenue above is untouched; the ticket mirrors it for agents.
         const gradeOnlyDiscountCents = Math.max(

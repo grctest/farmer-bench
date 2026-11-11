@@ -1,4 +1,4 @@
-/** Agent I: paginated zone/grid/herd observability + NAV breakdown helpers.
+/** reporting: paginated zone/grid/herd observability + NAV breakdown helpers.
  *
  * Surface-only: no new agronomy, no RNG, no state mutation. All functions are
  * pure readers over A–G truth (zones, gridRef, cohorts/individuals, lots,
@@ -10,7 +10,7 @@ import { growingCropValueCents } from './crop-valuation.ts';
 import type { CropStand } from './phenology.ts';
 import type { FarmState } from './state/types.ts';
 
-/** Max items per paginated observability call (24 §2.4). */
+/** Max items per paginated observability call. */
 export const OBS_PAGE_MAX = 25;
 
 /** Error codes surfaced by zone/head paginated tools (additive). */
@@ -115,7 +115,7 @@ export interface ZoneNavLine {
 /** Per-zone growing-crop values summing to the field growing total.
  *
  * When a field has no zones, emits one legacy-identical line (zoneId = fieldId).
- * When zones carry per-zone crop truth (Agent D extension with cropStand),
+ * When zones carry per-zone crop truth (per-zone cropping extension with cropStand),
  * values each zone stand directly; otherwise apportions the field stand by
  * acres × yieldPotentialPct so the sum equals the legacy field value.
  */
@@ -499,7 +499,7 @@ export function buildZoneAlerts(state: FarmState): readonly ZoneAlert[] {
   return alerts;
 }
 
-/** Sensor scoping note: sensors improve only covered zones/cells (HM-25 lite). */
+/** Sensor scoping note: sensors improve only covered zones and cells. */
 export function sensorScopeNote(
   sensors: readonly { readonly fieldId: string | null }[] | undefined,
   fieldId: string,

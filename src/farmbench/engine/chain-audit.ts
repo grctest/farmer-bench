@@ -26,6 +26,7 @@ export interface ChainAuditReport {
   readonly lastAuditDay: number | null;
 }
 
+/** Chain audit report. */
 export function chainAuditReport(state: FarmState): ChainAuditReport {
   const records = state.chainAudit?.records ?? [];
   const rows: ChainAuditRow[] = [];
@@ -77,6 +78,7 @@ export function chainAuditReport(state: FarmState): ChainAuditReport {
   };
 }
 
+/** Record chain audit. */
 export function recordChainAudit(
   state: FarmState,
   input: {

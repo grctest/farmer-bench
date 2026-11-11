@@ -119,7 +119,7 @@ const LIVESTOCK: HerdState[] = [
   },
 ];
 
-/** Builds the exact canonical starting farm frozen in 24 §4. */
+/** Builds the exact canonical starting farm frozen in */
 export function buildStartingState(catalog: LoadedCatalogBundle): FarmState {
   const leases = catalog.parcels.parcels.filter(
     (parcel) => parcel.starting_lease,
@@ -259,7 +259,7 @@ export function buildStartingState(catalog: LoadedCatalogBundle): FarmState {
     notices: [],
     scheduled: [],
     workOrders: [],
-    m7: {
+    extendedSystems: {
       wellbeing: {
         fatigue: 0,
         sleepDebt: 0,

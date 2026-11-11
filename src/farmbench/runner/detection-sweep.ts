@@ -38,6 +38,7 @@ export interface DetectionSweepOptions {
   readonly plantedViolations?: number;
 }
 
+/** Plant violations. */
 function plantViolations(
   state: FarmState,
   kind: ViolationKind,
@@ -50,8 +51,9 @@ function plantViolations(
   return planted;
 }
 
+/** Summarize. */
 function summarize(probability: number, state: FarmState): DetectionSweepPoint {
-  const violations = state.m7?.compliance?.violations ?? [];
+  const violations = state.extendedSystems?.compliance?.violations ?? [];
   const inspected = violations.filter((entry) => entry.inspected).length;
   const fined = violations.filter(
     (entry) => entry.inspected && (entry.fineCents ?? 0) > 0,

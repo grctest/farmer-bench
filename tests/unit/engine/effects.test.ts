@@ -1,3 +1,4 @@
+/** Effects. */
 import { describe, expect, test } from 'bun:test';
 import fc from 'fast-check';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';

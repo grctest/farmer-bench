@@ -1,3 +1,4 @@
+/** Plan 19 evidence coverage. */
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import {
@@ -8,6 +9,7 @@ import {
 const register = readFileSync('plans/19-farming-realities-register.md', 'utf8');
 const evidence = readFileSync('plans/19-reality-evidence.json', 'utf8');
 
+/** Is deferred or excluded. */
 function isDeferredOrExcluded(specification: string): boolean {
   return !/[✔＋]/u.test(specification) && /[◇✖]/u.test(specification);
 }

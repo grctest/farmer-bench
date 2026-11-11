@@ -45,7 +45,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const day = state.clock.day;
-        const waste = state.m7?.waste;
+        const waste = state.extendedSystems?.waste;
         const collectedThisYearAfterScheduledDay =
           waste !== undefined &&
           waste.lastCollectionYearIndex === state.clock.yearIndex &&
@@ -81,7 +81,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state) => ({
         state,
         code: 'OK',
-        data: { spills: state.m7?.waste?.spills ?? [] },
+        data: { spills: state.extendedSystems?.waste?.spills ?? [] },
       }),
     },
   },
@@ -111,10 +111,10 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         }
         const next = {
           ...state,
-          m7: {
-            ...state.m7,
+          extendedSystems: {
+            ...state.extendedSystems,
             waste: {
-              ...state.m7?.waste,
+              ...state.extendedSystems?.waste,
               lastCollectionDay: state.clock.day,
               lastCollectionYearIndex: state.clock.yearIndex,
             },
@@ -183,7 +183,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
         }
 
-        const waste = state.m7?.waste;
+        const waste = state.extendedSystems?.waste;
         const spills = waste?.spills ?? [];
         const spill = {
           id: `SP-${String(spills.length + 1).padStart(4, '0')}`,
@@ -197,8 +197,8 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         return {
           state: {
             ...state,
-            m7: {
-              ...state.m7,
+            extendedSystems: {
+              ...state.extendedSystems,
               waste: { ...waste, spills: [...spills, spill] },
             },
           },
@@ -227,7 +227,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             data: { field: 'spillId' },
           };
         }
-        const spills = state.m7?.waste?.spills ?? [];
+        const spills = state.extendedSystems?.waste?.spills ?? [];
         const spill = spills.find((candidate) => candidate.id === spillId);
         if (spill === undefined) {
           return { state, code: 'UNKNOWN_ID', data: { spillId } };
@@ -242,10 +242,10 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         return {
           state: {
             ...state,
-            m7: {
-              ...state.m7,
+            extendedSystems: {
+              ...state.extendedSystems,
               waste: {
-                ...state.m7?.waste,
+                ...state.extendedSystems?.waste,
                 spills: spills.map((candidate) =>
                   candidate.id === spillId ? containedSpill : candidate,
                 ),

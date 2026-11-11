@@ -1,3 +1,4 @@
+/** Nutrient recommendations. */
 import { describe, expect, test } from 'bun:test';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
@@ -22,7 +23,7 @@ describe('nutrient recommendations', () => {
       cropId: 'soybean',
       recommendation: 'no_routine_n',
       routineNitrogenRateLbNPerAcre: null,
-      source: 'Plan 04 §2',
+      source: 'agronomy nutrient guidance',
       evidenceStatus: 'provisional',
       limitation: expect.stringContaining('Exceptional soybean nitrogen needs'),
     });

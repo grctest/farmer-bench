@@ -1,3 +1,4 @@
+/** Soil nutrient properties. */
 import { describe, expect, test } from 'bun:test';
 import fc from 'fast-check';
 import {
@@ -24,6 +25,7 @@ const fraction = fc
   .integer({ min: 0, max: 1_000 })
   .map((value) => value / 1_000);
 
+/** Scale nutrients. */
 function scaleNutrients(
   nutrients: NutrientApplication,
   amount: number,
@@ -35,6 +37,7 @@ function scaleNutrients(
   };
 }
 
+/** Subtract nutrients. */
 function subtractNutrients(
   available: NutrientApplication,
   removed: NutrientApplication,
@@ -48,6 +51,7 @@ function subtractNutrients(
   };
 }
 
+/** Add nutrients. */
 function addNutrients(
   left: NutrientApplication,
   right: NutrientApplication,

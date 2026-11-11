@@ -1,3 +1,4 @@
+/** Documents catalog retrieval. */
 import { describe, expect, test } from 'bun:test';
 import {
   countDocumentWords,
@@ -7,7 +8,7 @@ import {
   parseDocumentsCatalog,
 } from '../../../src/farmbench/catalog/documents.ts';
 
-/** M2-11 acceptance: retrieval and word-count limits work. */
+/** Retrieval and word-count limits work. */
 describe('documents catalog retrieval', () => {
   test('retrieves shipped documents by id within the word-count limit', async () => {
     const catalog = await loadDocumentsCatalog();

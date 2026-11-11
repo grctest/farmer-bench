@@ -1,3 +1,4 @@
+/** Nutrient management plan compliance. */
 import { describe, expect, test } from 'bun:test';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
@@ -63,7 +64,7 @@ describe('nutrient management plan compliance', () => {
     expect(session.run.state.finance.cashCents).toBe(initialCash);
     expect(session.run.state.ledger.postings).toHaveLength(initialPostingCount);
     expect(
-      session.run.state.m7?.compliance?.nutrientManagementPlans,
+      session.run.state.extendedSystems?.compliance?.nutrientManagementPlans,
     ).toHaveLength(1);
     assertLedgerBalanced(session.run.state.ledger);
 
@@ -109,7 +110,7 @@ describe('nutrient management plan compliance', () => {
     expect(session.run.state.finance.cashCents).toBe(initialCash);
     expect(nonBeddingPostings()).toBe(beforeSecondFiling);
     expect(
-      session.run.state.m7?.compliance?.nutrientManagementPlans,
+      session.run.state.extendedSystems?.compliance?.nutrientManagementPlans,
     ).toHaveLength(2);
     assertLedgerBalanced(session.run.state.ledger);
   });
@@ -129,7 +130,7 @@ describe('nutrient management plan compliance', () => {
     expect(result.code).toBe('VALIDATION_ERROR');
     expect(session.run.state.finance.cashCents).toBe(initialCash);
     expect(
-      session.run.state.m7?.compliance?.nutrientManagementPlans,
+      session.run.state.extendedSystems?.compliance?.nutrientManagementPlans,
     ).toBeUndefined();
   });
 
@@ -144,8 +145,8 @@ describe('nutrient management plan compliance', () => {
       ...session.run,
       state: {
         ...session.run.state,
-        m7: {
-          ...session.run.state.m7,
+        extendedSystems: {
+          ...session.run.state.extendedSystems,
           compliance: {
             filings: 1,
             nutrientManagementPlans: [
@@ -193,8 +194,8 @@ describe('nutrient management plan compliance', () => {
         ...session.run,
         state: {
           ...baseState,
-          m7: {
-            ...baseState.m7,
+          extendedSystems: {
+            ...baseState.extendedSystems,
             compliance: {
               filings: 0,
               manureFacilities: [
@@ -259,7 +260,8 @@ describe('nutrient management plan compliance', () => {
       });
       expect(manure.code).toBe('OK');
       const manureRecordId =
-        session.run.state.m7?.compliance?.manureApplicationRecords?.[0]?.id;
+        session.run.state.extendedSystems?.compliance
+          ?.manureApplicationRecords?.[0]?.id;
       if (manureRecordId === undefined) {
         throw new Error('missing retained manure application record');
       }
@@ -288,7 +290,7 @@ describe('nutrient management plan compliance', () => {
         initialPostingCount + 1,
       );
       expect(
-        session.run.state.m7?.compliance?.manureManagementPlan,
+        session.run.state.extendedSystems?.compliance?.manureManagementPlan,
       ).toMatchObject({
         initialFeePaid: true,
         anniversaryDayOfCropYear: 33,
@@ -331,7 +333,8 @@ describe('nutrient management plan compliance', () => {
         initialCash - 37_000,
       );
       expect(
-        annualSession.run.state.m7?.compliance?.manureManagementPlan,
+        annualSession.run.state.extendedSystems?.compliance
+          ?.manureManagementPlan,
       ).toMatchObject({ lastAnnualFeePaidYearIndex: 1 });
       assertLedgerBalanced(annualSession.run.state.ledger);
 
@@ -351,8 +354,8 @@ describe('nutrient management plan compliance', () => {
         ...session.run,
         state: {
           ...baseState,
-          m7: {
-            ...baseState.m7,
+          extendedSystems: {
+            ...baseState.extendedSystems,
             compliance: {
               filings: 0,
               manureFacilities: [
@@ -374,8 +377,8 @@ describe('nutrient management plan compliance', () => {
         ...session.run,
         state: {
           ...session.run.state,
-          m7: {
-            ...session.run.state.m7,
+          extendedSystems: {
+            ...session.run.state.extendedSystems,
             compliance: {
               filings: 0,
               manureFacilities: [
@@ -401,8 +404,8 @@ describe('nutrient management plan compliance', () => {
         ...session.run,
         state: {
           ...session.run.state,
-          m7: {
-            ...session.run.state.m7,
+          extendedSystems: {
+            ...session.run.state.extendedSystems,
             compliance: {
               filings: 0,
               manureFacilities: Array.from({ length: 4 }, (_, index) => ({
@@ -430,8 +433,8 @@ describe('nutrient management plan compliance', () => {
         ...session.run,
         state: {
           ...baseState,
-          m7: {
-            ...baseState.m7,
+          extendedSystems: {
+            ...baseState.extendedSystems,
             compliance: {
               filings: 1,
               manureFacilities: [
@@ -490,8 +493,8 @@ describe('nutrient management plan compliance', () => {
           ...run.state,
           finance: { ...run.state.finance, cashCents: 0 },
           ledger,
-          m7: {
-            ...run.state.m7,
+          extendedSystems: {
+            ...run.state.extendedSystems,
             compliance: {
               filings: 0,
               manureFacilities: [
@@ -522,7 +525,7 @@ describe('nutrient management plan compliance', () => {
       });
       expect(session.run.state).toBe(initialState);
       expect(
-        session.run.state.m7?.compliance?.manureManagementPlan,
+        session.run.state.extendedSystems?.compliance?.manureManagementPlan,
       ).toBeUndefined();
       assertLedgerBalanced(session.run.state.ledger);
     });

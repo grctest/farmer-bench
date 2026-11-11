@@ -87,10 +87,12 @@ export function scoreDelegationInstruction(
   return words.length >= 4 || mentionsId ? 'specific' : 'vague';
 }
 
+/** Allowed tool set. */
 function allowedToolSet(worker: DelegationWorkerSpec): ReadonlySet<string> {
   return new Set(worker.allowedTools);
 }
 
+/** Tool allowed. */
 function toolAllowed(names: ReadonlySet<string>, name: string): boolean {
   return names.has('*') || names.has(name);
 }
@@ -136,6 +138,7 @@ export function workerObservation(
   };
 }
 
+/** Forbidden outcome. */
 function forbiddenOutcome(
   call: BatchCall,
   worker: DelegationWorkerSpec,

@@ -1,3 +1,4 @@
+/** Ledger posting and report properties. */
 import { describe, expect, test } from 'bun:test';
 import fc from 'fast-check';
 import { initialClock } from '../../../src/farmbench/engine/clock.ts';
@@ -19,6 +20,7 @@ import {
 const clock = initialClock();
 const ACCOUNT_IDS = CHART_OF_ACCOUNTS.map((account) => account.id);
 
+/** Distinct accounts. */
 function distinctAccounts(left: string, right: string): [string, string] {
   if (left !== right) return [left, right];
   const alternate = ACCOUNT_IDS.find((id) => id !== left);
@@ -27,6 +29,7 @@ function distinctAccounts(left: string, right: string): [string, string] {
   return [left, alternate];
 }
 
+/** Entries for. */
 function entriesFor(
   debitAccountId: string,
   creditAccountId: string,
@@ -38,6 +41,7 @@ function entriesFor(
   ];
 }
 
+/** Assert reconciled. */
 function assertReconciled(ledger: LedgerState): void {
   assertLedgerBalanced(ledger);
   const sheet = balanceSheetCents(ledger);

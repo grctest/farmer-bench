@@ -70,13 +70,13 @@ function advanceOwnerWellbeingTick(
   clock: FarmState['clock'],
   hoursByOperator: ReadonlyMap<string, number>,
 ): FarmState {
-  const wellbeing = state.m7?.wellbeing;
+  const wellbeing = state.extendedSystems?.wellbeing;
   if (wellbeing === undefined) return state;
   if (clock.phase !== 'night') {
     return {
       ...state,
-      m7: {
-        ...state.m7,
+      extendedSystems: {
+        ...state.extendedSystems,
         wellbeing: {
           ...wellbeing,
           workedHoursToday:
@@ -102,8 +102,8 @@ function advanceOwnerWellbeingTick(
   );
   return {
     ...state,
-    m7: {
-      ...state.m7,
+    extendedSystems: {
+      ...state.extendedSystems,
       wellbeing: { ...advanced, workedHoursToday: 0 },
     },
     notices: [
@@ -279,7 +279,7 @@ export function createLaborSystem(): TickSystem {
                 1000,
             ) / 1000;
 
-      const previousManagement = state.m7?.labourManagement;
+      const previousManagement = state.extendedSystems?.labourManagement;
       const labourManagement =
         previousManagement === undefined
           ? undefined
@@ -303,19 +303,20 @@ export function createLaborSystem(): TickSystem {
           workers,
           wagesPayableCents: wagesPayable,
         },
-        ...(labourManagement === undefined || state.m7 === undefined
+        ...(labourManagement === undefined ||
+        state.extendedSystems === undefined
           ? {}
           : {
-              m7: {
-                ...state.m7,
+              extendedSystems: {
+                ...state.extendedSystems,
                 labourManagement,
               },
             }),
         notices,
       };
       next = advanceOwnerWellbeingTick(next, clock, hoursByOperator);
-      const m7 = next.m7;
-      if (m7?.household !== undefined) {
+      const extendedSystems = next.extendedSystems;
+      if (extendedSystems?.household !== undefined) {
         next = {
           ...next,
           notices: [

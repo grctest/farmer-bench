@@ -1,3 +1,4 @@
+/** Lints the catalog economics and provenance report for missing gaps. */
 import {
   cropEconomicIndicators,
   provenanceGaps,

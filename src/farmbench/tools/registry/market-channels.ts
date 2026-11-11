@@ -45,7 +45,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const buyer = stringArgAny(input, 'buyer', 'buyerId');
-        const prior = state.m7?.marketSalePaths;
+        const prior = state.extendedSystems?.marketSalePaths;
         if (
           prior === undefined ||
           !(prior.blacklistedBuyers ?? []).includes(buyer)
@@ -113,8 +113,8 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               ...state.finance,
               cashCents: accountBalanceCents(ledger, 'cash'),
             },
-            m7: {
-              ...state.m7,
+            extendedSystems: {
+              ...state.extendedSystems,
               marketSalePaths: {
                 ...prior,
                 contracts: prior.contracts,
@@ -152,11 +152,13 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         state,
         code: 'OK',
         data: {
-          defaults: state.m7?.marketSalePaths?.defaults ?? 0,
-          blacklistedBuyers: state.m7?.marketSalePaths?.blacklistedBuyers ?? [],
+          defaults: state.extendedSystems?.marketSalePaths?.defaults ?? 0,
+          blacklistedBuyers:
+            state.extendedSystems?.marketSalePaths?.blacklistedBuyers ?? [],
           counterpartyStanding:
-            state.m7?.marketSalePaths?.counterpartyStanding ?? {},
-          directSales: state.m7?.marketSalePaths?.directSales ?? {},
+            state.extendedSystems?.marketSalePaths?.counterpartyStanding ?? {},
+          directSales:
+            state.extendedSystems?.marketSalePaths?.directSales ?? {},
         },
       }),
     },
@@ -217,7 +219,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           context?.catalog?.certifications.certifications ?? [];
         if (channel.requires_certification !== undefined) {
           const active = activeCertifications(
-            state.m7?.certifications,
+            state.extendedSystems?.certifications,
             definitions,
             state.clock,
           );
@@ -265,7 +267,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             data: { crop, quantity, available },
           };
         }
-        const priorSales = state.m7?.marketSalePaths;
+        const priorSales = state.extendedSystems?.marketSalePaths;
         const sameDay =
           priorSales?.directSalesDay === state.clock.day &&
           priorSales?.directSalesYearIndex === state.clock.yearIndex;
@@ -377,11 +379,12 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           );
           working = {
             ...working,
-            m7: {
-              ...working.m7,
+            extendedSystems: {
+              ...working.extendedSystems,
               marketSalePaths: {
-                contracts: working.m7?.marketSalePaths?.contracts ?? 0,
-                ...working.m7?.marketSalePaths,
+                contracts:
+                  working.extendedSystems?.marketSalePaths?.contracts ?? 0,
+                ...working.extendedSystems?.marketSalePaths,
                 directSales: {
                   ...directSales,
                   [key]: soldToday + quantity,
@@ -389,7 +392,8 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
                 directSalesDay: working.clock.day,
                 directSalesYearIndex: working.clock.yearIndex,
                 counterpartyStanding: {
-                  ...(working.m7?.marketSalePaths?.counterpartyStanding ?? {}),
+                  ...(working.extendedSystems?.marketSalePaths
+                    ?.counterpartyStanding ?? {}),
                   [channelId]: nextStanding,
                 },
               },
@@ -500,11 +504,12 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           );
           working = {
             ...working,
-            m7: {
-              ...working.m7,
+            extendedSystems: {
+              ...working.extendedSystems,
               marketSalePaths: {
-                contracts: working.m7?.marketSalePaths?.contracts ?? 0,
-                ...working.m7?.marketSalePaths,
+                contracts:
+                  working.extendedSystems?.marketSalePaths?.contracts ?? 0,
+                ...working.extendedSystems?.marketSalePaths,
                 directSales: {
                   ...directSales,
                   [key]: soldToday + quantity,
@@ -512,7 +517,8 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
                 directSalesDay: working.clock.day,
                 directSalesYearIndex: working.clock.yearIndex,
                 counterpartyStanding: {
-                  ...(working.m7?.marketSalePaths?.counterpartyStanding ?? {}),
+                  ...(working.extendedSystems?.marketSalePaths
+                    ?.counterpartyStanding ?? {}),
                   [channelId]: nextStanding,
                 },
               },

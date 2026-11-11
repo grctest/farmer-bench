@@ -1,3 +1,4 @@
+/** Calibration acceptance bands. */
 import { describe, expect, test } from 'bun:test';
 import { buildDefaultCalibrationObservations } from '../../../scripts/calibration-report.ts';
 import { REQUIRED_SOURCE_CONSTANT_IDS } from '../../../src/farmbench/catalog/source-register.ts';

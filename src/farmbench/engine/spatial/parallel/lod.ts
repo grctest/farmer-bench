@@ -1,5 +1,5 @@
 /**
- * Auto-LOD + maxGridMB guard (Agent H — realism/08 §1).
+ * Auto-LOD + maxGridMB guard (parallel execution — realism/).
  *
  * Pure helper; no engine system reads it in PRE (B wires later via RFC
  * 0001). Rule: if `estCells × layers × 4B > maxGridMB` escalate

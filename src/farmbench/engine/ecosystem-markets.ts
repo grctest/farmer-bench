@@ -251,6 +251,7 @@ export function ecosystemPermanenceClawback(input: {
   };
 }
 
+/** Add years. */
 function addYears(
   yearIndex: number,
   day: number,
@@ -259,6 +260,7 @@ function addYears(
   return { yearIndex: yearIndex + years, day };
 }
 
+/** Require acres. */
 function requireAcres(acres: number): number {
   if (!Number.isFinite(acres) || acres <= 0) {
     throw new RangeError('ecosystem acres must be positive');
@@ -266,10 +268,12 @@ function requireAcres(acres: number): number {
   return acres;
 }
 
+/** Is year. */
 function isYear(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 0;
 }
 
+/** Is day. */
 function isDay(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 1 && value <= 365;
 }

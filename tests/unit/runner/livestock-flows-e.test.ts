@@ -1,3 +1,4 @@
+/** Livestock tool depth (/02/03/05, ). */
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
@@ -5,7 +6,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
-describe('livestock tool depth (M8-01/02/03/05, B-12)', () => {
+describe('livestock tool depth (/02/03/05, )', () => {
   test('auction sells live animals through the auction path', async () => {
     const session = createSession(await createRun({ seed: 'auction-flow' }));
     const herd = session.run.state.livestock[0];
@@ -165,7 +166,7 @@ describe('livestock tool depth (M8-01/02/03/05, B-12)', () => {
   });
 });
 
-describe('get_genetics tool (B-12)', () => {
+describe('get_genetics tool ()', () => {
   test('returns herd structure and optional mating recommendations', async () => {
     const session = createSession(await createRun({ seed: 'genetics-tool' }));
     const herd = session.run.state.livestock[0];
@@ -229,7 +230,7 @@ describe('arrival standstill wired into purchase and sale', () => {
   });
 });
 
-describe('M8-03 product quarantine path', () => {
+describe('product quarantine path', () => {
   test('product sales are blocked while the source herd is quarantined', async () => {
     const session = createSession(
       await createRun({ seed: 'product-quarantine' }),

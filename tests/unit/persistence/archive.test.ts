@@ -1,3 +1,4 @@
+/** Run archive. */
 import { describe, expect, test } from 'bun:test';
 import {
   mkdirSync,

@@ -1,3 +1,4 @@
+/** Calendar catalog. */
 import { describe, expect, test } from 'bun:test';
 import {
   loadCalendarCatalog,

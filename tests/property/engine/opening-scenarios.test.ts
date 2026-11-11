@@ -1,3 +1,4 @@
+/** Seed-varied opening scenario pack (A2-03). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { endPhase, stateHash } from '../../../src/farmbench/engine/facade.ts';

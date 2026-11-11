@@ -1,5 +1,5 @@
 /**
- * Event breadth, magnitude and staging helpers (M8-07).
+ * Event breadth, magnitude and staging helpers.
  *
  * The catalog carries probabilities and durations; this module turns those
  * facts into observed magnitudes, staged disclosure and objective summaries.

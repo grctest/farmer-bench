@@ -210,6 +210,7 @@ export function complianceReputationDelta(
   );
 }
 
+/** Empty evaluation. */
 function emptyEvaluation(
   requirement: ComplianceFilingRequirement,
   dueDay: number,
@@ -227,6 +228,7 @@ function emptyEvaluation(
   };
 }
 
+/** Evaluation with penalty. */
 function evaluationWithPenalty(
   requirement: ComplianceFilingRequirement,
   dueDay: number,
@@ -248,12 +250,14 @@ function evaluationWithPenalty(
   };
 }
 
+/** Assert compliance day. */
 function assertComplianceDay(value: number, label: string): void {
   if (!Number.isSafeInteger(value) || value < 1 || value > 365) {
     throw new RangeError(`${label} must be a crop day from 1 to 365`);
   }
 }
 
+/** Assert optional filed day. */
 function assertOptionalFiledDay(value: number | null): void {
   if (value !== null) assertComplianceDay(value, 'filed day');
 }

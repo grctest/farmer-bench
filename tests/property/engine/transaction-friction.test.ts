@@ -1,3 +1,4 @@
+/** Transaction friction properties. */
 import { describe, expect, test } from 'bun:test';
 import fc from 'fast-check';
 import {
@@ -7,7 +8,7 @@ import {
   roundTripNetCents,
 } from '../../../src/farmbench/engine/transaction-friction.ts';
 
-describe('transaction friction properties (M7-41)', () => {
+describe('transaction friction properties', () => {
   test('every buy/sell round trip has a non-positive net result', () => {
     fc.assert(
       fc.property(

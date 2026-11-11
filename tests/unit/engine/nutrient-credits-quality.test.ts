@@ -1,3 +1,4 @@
+/** Soybean/cover N credits and corn-on-corn uplift. */
 import { describe, expect, test } from 'bun:test';
 import {
   applyCropNutrientUptake,

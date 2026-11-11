@@ -1,3 +1,4 @@
+/** Catalog bundle loader. */
 import { describe, expect, test } from 'bun:test';
 import {
   buildCatalogBundle,

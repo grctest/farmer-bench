@@ -1,11 +1,11 @@
 /**
- * Snapshot / restore / headland + bench (Agent B — realism/02 section 3).
+ * Snapshot / restore / headland + bench (spatial simulation — realism/02 section 3).
  *
  * Snapshot persists every raster plus dirty bits so the phase snapshot and
  * archive checksum cover the grid (see 12-architecture snapshot rules).
  * Headland handling: `zone acres < field acres` leaves cells unworked —
  * `headlandMask` marks them so roll-ups can exclude or down-weight them.
- * The Night-close bench (`benchNightClose`) reports ms + MB to Agent H.
+ * The Night-close bench (`benchNightClose`) reports ms + MB to parallel execution.
  */
 import { DirtyChunks, type GridRef, hashCells } from './grid.ts';
 import {
@@ -171,7 +171,7 @@ export interface NightCloseBench {
 /**
  * Benchmarks a Night close over `cells` worth of synthetic work: runs the
  * per-cell close arithmetic (`q_day = prod Q_c^s_c`) across every dirty
- * chunk and hashes the result. Reports ms + live MB to Agent H.
+ * chunk and hashes the result. Reports ms + live MB to parallel execution.
  */
 export function benchNightClose(
   field: FieldGrid,

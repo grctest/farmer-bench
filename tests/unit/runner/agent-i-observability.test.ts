@@ -1,3 +1,4 @@
+/** Agent I observability + scoring. */
 import { describe, expect, test } from 'bun:test';
 import {
   buildStripField,
@@ -15,6 +16,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+/** Set state. */
 function setState(
   session: ReturnType<typeof createSession>,
   state: FarmState,

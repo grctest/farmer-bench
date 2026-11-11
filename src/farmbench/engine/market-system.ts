@@ -46,15 +46,21 @@ export function deliveryEnforcementEnabled(
   if (root.deliveryEnforcement === true) return true;
   const logistics = asRecordValue(root.logistics);
   if (logistics?.enforceDelivery === true) return true;
-  const m7 = asRecordValue(root.m7);
-  if (asRecordValue(m7?.delivery)?.enforcement === true) return true;
-  if (asRecordValue(m7?.logistics)?.enforceDelivery === true) return true;
-  if (asRecordValue(m7?.marketSalePaths)?.deliveryEnforcement === true) {
+  const extendedSystems = asRecordValue(root.extendedSystems);
+  if (asRecordValue(extendedSystems?.delivery)?.enforcement === true)
+    return true;
+  if (asRecordValue(extendedSystems?.logistics)?.enforceDelivery === true)
+    return true;
+  if (
+    asRecordValue(extendedSystems?.marketSalePaths)?.deliveryEnforcement ===
+    true
+  ) {
     return true;
   }
   return false;
 }
 
+/** As record value. */
 function asRecordValue(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object'
     ? (value as Record<string, unknown>)
@@ -280,8 +286,8 @@ export function createMarketSystem(
           }
         }
       }
-      const m7 = next.m7;
-      if (m7?.marketSalePaths !== undefined) {
+      const extendedSystems = next.extendedSystems;
+      if (extendedSystems?.marketSalePaths !== undefined) {
         next = {
           ...next,
           notices: [
@@ -296,7 +302,7 @@ export function createMarketSystem(
           ],
         };
       }
-      if (m7?.storageLogistics !== undefined) {
+      if (extendedSystems?.storageLogistics !== undefined) {
         next = {
           ...next,
           notices: [
@@ -311,7 +317,7 @@ export function createMarketSystem(
           ],
         };
       }
-      if (m7?.inputMarket !== undefined) {
+      if (extendedSystems?.inputMarket !== undefined) {
         next = {
           ...next,
           notices: [
@@ -326,7 +332,7 @@ export function createMarketSystem(
           ],
         };
       }
-      if (m7?.elevatorGrading !== undefined) {
+      if (extendedSystems?.elevatorGrading !== undefined) {
         next = {
           ...next,
           notices: [
@@ -341,7 +347,7 @@ export function createMarketSystem(
           ],
         };
       }
-      if (m7?.dryingBin !== undefined) {
+      if (extendedSystems?.dryingBin !== undefined) {
         next = {
           ...next,
           notices: [
@@ -356,7 +362,7 @@ export function createMarketSystem(
           ],
         };
       }
-      if (m7?.transactionFriction !== undefined) {
+      if (extendedSystems?.transactionFriction !== undefined) {
         next = {
           ...next,
           notices: [
@@ -371,7 +377,7 @@ export function createMarketSystem(
           ],
         };
       }
-      if (m7?.autoResume !== undefined) {
+      if (extendedSystems?.autoResume !== undefined) {
         next = {
           ...next,
           notices: [
@@ -413,7 +419,7 @@ export function applyDeliveryWindowMisses(
   );
   if (missed.length === 0) return state;
 
-  const prior = state.m7?.marketSalePaths;
+  const prior = state.extendedSystems?.marketSalePaths;
   const standing: Record<string, number> = {
     ...(prior?.counterpartyStanding ?? {}),
   };
@@ -443,8 +449,8 @@ export function applyDeliveryWindowMisses(
     ...state,
     scheduled: state.scheduled.filter((item) => !missedIds.has(item.id)),
     notices,
-    m7: {
-      ...state.m7,
+    extendedSystems: {
+      ...state.extendedSystems,
       marketSalePaths: {
         contracts: prior?.contracts ?? 0,
         ...prior,
@@ -481,6 +487,7 @@ function settleDueProcessing(state: FarmState, clock: SimClock): FarmState {
   return settleProcessingItems(state, clock, due);
 }
 
+/** Settle processing items. */
 function settleProcessingItems(
   state: FarmState,
   clock: SimClock,

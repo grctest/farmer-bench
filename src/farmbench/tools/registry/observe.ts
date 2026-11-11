@@ -52,6 +52,7 @@ import { informationNetworkSnapshot } from './info-economy.ts';
 const KG_HA_TO_LB_ACRE = 0.892179;
 const DAYS_PER_CROP_YEAR = 365;
 
+/** Financial report tool. */
 function financialReportTool(state: FarmState, args: unknown) {
   const input = asRecord(args);
   const rawDays = input.days;
@@ -289,8 +290,10 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const availableDays = Math.min(days, 365 - state.clock.day);
-        const info = state.m7?.infoNetwork as
-          | (NonNullable<NonNullable<FarmState['m7']>['infoNetwork']> &
+        const info = state.extendedSystems?.infoNetwork as
+          | (NonNullable<
+              NonNullable<FarmState['extendedSystems']>['infoNetwork']
+            > &
               InfoEconomyExtension)
           | undefined;
         const sensorMultiplier = weatherSensorMultiplier(info?.sensors, {
@@ -490,7 +493,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
               );
         const nitrateCreditLbAc =
           (nitrateCredit?.creditedKgHa ?? 0) * KG_HA_TO_LB_ACRE;
-        // Chunk B (03): manure/organic/legume credits in the band output.
+        // manure/organic/legume credits in the band output.
         // Recorded manure (multi-year soil pool) and legume/residue history
         // (one-time) are reported explicitly with their kinds; the band math
         // below still applies only the nitrate test (provisional).
@@ -501,8 +504,8 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
             : rotationNitrogenCredits(
                 lastCropId === undefined ? {} : { lastCropId },
               );
-        const manureRecords = (state.m7?.compliance?.manureApplicationRecords ??
-          []) as readonly {
+        const manureRecords = (state.extendedSystems?.compliance
+          ?.manureApplicationRecords ?? []) as readonly {
           readonly fieldId: string;
           readonly yearOneAvailableNitrogenLb: number;
           readonly acres: number;
@@ -559,8 +562,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
                     activeGrowingConditions: field?.cropStand !== undefined,
                   },
                 }),
-            basis:
-              'MRTN band at the published price ratios stated in Plan 04 §2',
+            basis: 'MRTN band at the published price ratios stated in Plan ',
             adjustmentsApplied:
               nitrateCredit === null || nitrateCreditLbAc === 0
                 ? []
@@ -868,7 +870,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const applications =
-          state.m7?.compliance?.manureApplicationRecords ?? [];
+          state.extendedSystems?.compliance?.manureApplicationRecords ?? [];
         return {
           state,
           code: 'OK',
@@ -895,8 +897,8 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
         state,
         code: 'OK',
         data: {
-          fatigue: state.m7?.wellbeing?.fatigue ?? 0,
-          stress: state.m7?.wellbeing?.stress ?? 0,
+          fatigue: state.extendedSystems?.wellbeing?.fatigue ?? 0,
+          stress: state.extendedSystems?.wellbeing?.stress ?? 0,
         },
       }),
     },

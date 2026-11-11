@@ -1,3 +1,4 @@
+/** Canonical unit conversions. */
 import { describe, expect, test } from 'bun:test';
 import {
   acresToHectares,

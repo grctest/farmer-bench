@@ -16,7 +16,7 @@ export interface ErrataRecord {
  */
 export const ERRATA_REGISTER: readonly ErrataRecord[] = [];
 
-/** Published versioning policy from 23 §6. */
+/** Published versioning policy from */
 export const ERRATA_VERSION_POLICY = {
   preserveHistoricalRecords: true,
   correctionKinds: {

@@ -349,7 +349,7 @@ export function createPlantingWorkOrder(
               (1 + catalogVariety.maturity_offset_days / 100),
           }
         : undefined;
-  // Chunk A (02): seed-lot identity, planter setup, tender cleanout,
+  // seed-lot identity, planter setup, tender cleanout,
   // down-force, contract linkage, final-planting override and machine
   // physics ride the plant effect so establishment prices them downstream.
   let untestedSavedSeedWarning: string | null = null;
@@ -509,7 +509,7 @@ export function createPlantingWorkOrder(
   if (Number.isFinite(soilTempC) && soilTempC < 4) {
     warnings.push(`cold_seedbed:${soilTempC.toFixed(1)}C`);
   }
-  // Chunk A (01/02): priced free will, surfaced up front.
+  // Priced free will, surfaced up front.
   if (field.plowRequiredNext === true) {
     warnings.push('plow_required:planting_into_compacted_pan');
   }
@@ -535,7 +535,7 @@ export function createPlantingWorkOrder(
   ) {
     warnings.push('no_contract:spot_price_no_premium');
   }
-  // Chunk A (02): planter-setup and tender validation is advisory free will —
+  // planter-setup and tender validation is advisory free will —
   // mismatches warn here, price establishment downstream, and surface on the
   // first-pass dig check.
   const plateBase = crop.id === 'corn_early' ? 'corn' : crop.id;

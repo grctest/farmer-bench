@@ -1,5 +1,5 @@
 /**
- * Deterministic Night-close sharding (Agent H — realism/08 §2).
+ * Deterministic Night-close sharding (parallel execution — realism/).
  *
  * Pure engine surface only: single-threaded reference (`nightCloseSync`)
  * and the inline sharded path (`nightCloseShardedInline`, workers=1
@@ -9,7 +9,7 @@
  * engine behavior unchanged).
  *
  * - Shards addressed by `(fieldId, chunkId)` / `(herdId, range)`; shard
- *   count fixed per run; merge sorts by key (see `shards.ts`).
+ * count fixed per run; merge sorts by key (see `shards.ts`).
  * - No RNG here except addressed draws passed as args; no wall-clock.
  */
 import { gridShardSum, herdShardSum, referenceNightClose } from './kernels.ts';
@@ -48,6 +48,7 @@ export function nightCloseSync(input: NightCloseInput): NightCloseResult {
   };
 }
 
+/** Field id at. */
 function fieldIdAt(input: NightCloseInput, i: number): string {
   return input.fieldIds?.[i] ?? `field-${i}`;
 }

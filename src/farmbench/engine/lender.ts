@@ -1,6 +1,6 @@
 /**
  * Lender relationship: review packages, borrowing base, covenants, liens and
- * rollover (08 §9.1).
+ * rollover.
  *
  * Credit here is a relationship with duties, not only a rate table. The lender
  * opens a review window, asks for a package, re-prices the line when the

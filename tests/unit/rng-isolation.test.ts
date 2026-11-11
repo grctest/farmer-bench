@@ -1,12 +1,13 @@
+/** Randomness isolation tests: new streams must not change existing streams. */
 import { describe, expect, test } from 'bun:test';
 import { RNG_STREAMS, uniform } from '../../src/farmbench/core/rng.ts';
 
 /**
- * PRE gate (Plan 24 §2.3 test #3): adding a draw to a new stream must not
- * change another stream's outputs. Reserved realism streams are unwired —
- * this test locks the isolation property before Agents B/F wire behavior.
+ * Adding a draw to a new stream must not change another stream's outputs.
+ * Reserved realism streams are unwired — this test locks the isolation
+ * property before spatial and livestock systems wire behavior.
  */
-describe('RNG isolation (PRE gate)', () => {
+describe('RNG isolation', () => {
   test('reserved realism streams are registered', () => {
     for (const stream of [
       'grid.soil',

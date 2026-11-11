@@ -17,7 +17,8 @@ export function activeDomains(state: FarmState): readonly string[] {
     domains.push('storage');
   }
   if (
-    state.m7?.compliance?.manureManagementPlan?.initialFiledAt !== undefined
+    state.extendedSystems?.compliance?.manureManagementPlan?.initialFiledAt !==
+    undefined
   ) {
     domains.push('manure');
   }

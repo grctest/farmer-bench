@@ -1,3 +1,4 @@
+/** Fixed crop-year calendar. */
 import { describe, expect, test } from 'bun:test';
 import {
   calendarDateFromRunDay,

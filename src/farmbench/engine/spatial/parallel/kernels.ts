@@ -1,13 +1,13 @@
 /**
- * Pure SoA tick kernels (Agent H — realism/08 §2).
+ * Pure SoA tick kernels (parallel execution — realism/).
  *
- * These are the parallelizable hot kernels Agent B (grid) and Agent F
+ * These are the parallelizable hot kernels spatial simulation (grid) and livestock
  * (herd) own semantically; H provides the worker-ready pure form:
  *
  * - SoA + typed arrays everywhere; no per-cell/per-head objects.
  * - No allocation in the tick loop: callers pass scratch/out buffers.
  * - No RNG inside except addressed draws via explicit `(seed, stream,
- *   day, phase, index)` args — never `Math.random`, never iteration order.
+ * day, phase, index)` args — never `Math.random`, never iteration order.
  * - Float reduction order is the caller's responsibility (sorted merge).
  *
  * Mirrors the PRE `tick-bench` synthetic Night-close so bench numbers are

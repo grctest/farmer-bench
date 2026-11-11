@@ -39,47 +39,47 @@ import { VERSION } from './version.ts';
 const HELP = `FarmBench ${VERSION}
 
 Usage:
-  farmbench --help
-  farmbench --version
-  farmbench smoke [--seed <value>]
-  farmbench run [--seed <value>] [--driver <noop_loop|scripted_farm_year>] [--years <count>]
-                [--observability <full|noisy|delayed|missing>]
-                [--perturbation <baseline|reworded|renamed|reordered|units>]
-                [--execution-path <direct|dispatcher>]
-                [--ruleset <standard|realism_v1>] [--cellM <1|5|10>]
-                [--livestock-detail <herd|cohort|individual>]
-  farmbench catalog check
-  farmbench leaderboard <season-id>
-  farmbench archive-run <dir>
-  farmbench export-run <dir> <bundle.tar.gz>
-  farmbench import-run <bundle.tar.gz> <destination>
-  farmbench replay <dir>
-  farmbench report <dir>
-  farmbench timeline <dir>
-  farmbench verify-run <dir>
-  farmbench verify-bundle <bundle.tar.gz>
-  farmbench play [--seed <value>] [--commands <json> | --script <file>]
-  farmbench models [--provider <all|mock|openrouter|ollama>] [--model <id>]
-  farmbench season [--season <id>] [--provider <mock|scripted|openrouter|ollama>] [--model <key>]... [--seed <seed>]... [--runs <n>] [--days <n>] [--report <path>]
-  farmbench human-baseline <capture|report|scenarios> [...]
+ farmbench --help
+ farmbench --version
+ farmbench smoke [--seed <value>]
+ farmbench run [--seed <value>] [--driver <noop_loop|scripted_farm_year>] [--years <count>]
+ [--observability <full|noisy|delayed|missing>]
+ [--perturbation <baseline|reworded|renamed|reordered|units>]
+ [--execution-path <direct|dispatcher>]
+ [--ruleset <standard|realism_v1>] [--cellM <1|5|10>]
+ [--livestock-detail <herd|cohort|individual>]
+ farmbench catalog check
+ farmbench leaderboard <season-id>
+ farmbench archive-run <dir>
+ farmbench export-run <dir> <bundle.tar.gz>
+ farmbench import-run <bundle.tar.gz> <destination>
+ farmbench replay <dir>
+ farmbench report <dir>
+ farmbench timeline <dir>
+ farmbench verify-run <dir>
+ farmbench verify-bundle <bundle.tar.gz>
+ farmbench play [--seed <value>] [--commands <json> | --script <file>]
+ farmbench models [--provider <all|mock|openrouter|ollama>] [--model <id>]
+ farmbench season [--season <id>] [--provider <mock|scripted|openrouter|ollama>] [--model <key>]... [--seed <seed>]... [--runs <n>] [--days <n>] [--report <path>]
+ farmbench human-baseline <capture|report|scenarios> [...]
 
 Commands:
-  smoke           Run a deterministic one-day clock/CLI smoke test (not a scored simulation)
-  run             Run deterministic no-op or scripted farm years (not an AI evaluation)
-  play            Open the human play loop or replay a command script
-  models          List configured provider models and preflight state without running a season
-  season          Run a committed model season, then write its manifest and report
-  human-baseline  Capture, summarise or list human curriculum baselines separately
-  catalog check   Load and validate all catalogs, then print counts and the content hash
-  leaderboard     Rebuild and print a schema-validated season leaderboard
-  archive-run     Score-finalized run, then write state and checksum manifests
-  export-run      Export a checksum-verified run as a gzip-compressed tar bundle
-  import-run      Verify and import a run bundle into a new directory
-  replay          Display saved run metadata, score, and chronological day logs
-  timeline        Regenerate a chronological timeline from saved day logs and events
-  report          Regenerate a minimal report from a saved run score
-  verify-run      Verify the state manifest and archive file checksums
-  verify-bundle   Verify a portable run bundle without extracting it
+ smoke Run a deterministic one-day clock/CLI smoke test (not a scored simulation)
+ run Run deterministic no-op or scripted farm years (not an AI evaluation)
+ play Open the human play loop or replay a command script
+ models List configured provider models and preflight state without running a season
+ season Run a committed model season, then write its manifest and report
+ human-baseline Capture, summarise or list human curriculum baselines separately
+ catalog check Load and validate all catalogs, then print counts and the content hash
+ leaderboard Rebuild and print a schema-validated season leaderboard
+ archive-run Score-finalized run, then write state and checksum manifests
+ export-run Export a checksum-verified run as a gzip-compressed tar bundle
+ import-run Verify and import a run bundle into a new directory
+ replay Display saved run metadata, score, and chronological day logs
+ timeline Regenerate a chronological timeline from saved day logs and events
+ report Regenerate a minimal report from a saved run score
+ verify-run Verify the state manifest and archive file checksums
+ verify-bundle Verify a portable run bundle without extracting it
 `;
 
 /** Routes supported CLI commands while keeping output and errors injectable for tests. */
@@ -936,6 +936,7 @@ async function runTimeline(
   }
 }
 
+/** Run report. */
 async function runReport(
   dir: string,
   writeOutput: (text: string) => void,
@@ -987,6 +988,7 @@ async function runReport(
   }
 }
 
+/** Run replay. */
 async function runReplay(
   dir: string,
   writeOutput: (text: string) => void,

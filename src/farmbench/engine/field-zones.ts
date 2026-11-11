@@ -1,9 +1,9 @@
-/** Agent A: field management zones — types, roll-ups, builder, history, loader/invariant validators.
+/** field zones: field zones — types, roll-ups, builder, history, loader/invariant validators.
  *
  * Scope: zones only. Contracts in `state/realism-contracts.ts` are read-only
  * (RFC to change); this module composes them without editing them. Grid truth
- * belongs to Agent B, per-pass coverage/progress to Agent C, per-zone planting
- * to Agent D, presentation to Agent I.
+ * belongs to spatial simulation, per-pass coverage/progress to work-order coverage, per-zone planting
+ * to per-zone cropping, presentation to reporting.
  */
 
 import type { SoilState } from './soil.ts';
@@ -21,7 +21,7 @@ export const FIELD_ZONES_MIN = 1;
 export const FIELD_ZONES_MAX = 6;
 export const ZONE_YIELD_POTENTIAL_MIN = 0;
 export const ZONE_YIELD_POTENTIAL_MAX = 200;
-/** Tolerance matching invariants-frontier zone-acres checks. */
+/** Tolerance matching invariants-advanced-systems zone-acres checks. */
 export const ZONE_ACRES_TOLERANCE = 0.01;
 
 const DRAINAGE_CLASSES = new Set(['poor', 'moderate', 'good', 'excessive']);
@@ -385,6 +385,7 @@ export interface ZonedHistoryEntry extends FieldHistoryEntry {
   readonly zoneId: string;
 }
 
+/** Zone history key. */
 export function zoneHistoryKey(fieldId: string, zoneId: string): string {
   if (fieldId.length === 0 || zoneId.length === 0) {
     throw new RangeError('field and zone ids must not be empty');

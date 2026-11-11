@@ -48,7 +48,7 @@ export interface HerdMovementRecordState {
   readonly yearIndex: number;
   readonly day: number;
   readonly note?: string;
-  /** Per-head movement ledger (Agent F); absent = whole-group move. Paginated. */
+  /** Per-head movement ledger (livestock); absent = whole-group move. Paginated. */
   readonly animalIds?: readonly string[];
 }
 

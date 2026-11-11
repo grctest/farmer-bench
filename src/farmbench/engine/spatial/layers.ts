@@ -1,5 +1,5 @@
 /**
- * SoA raster layers (Agent B — realism/02 section 1).
+ * SoA raster layers (spatial simulation — realism/02 section 1).
  *
  * One `Float32Array` per layer per field (Structure of Arrays), indexed by
  * `grid.cellIndex` row-major order. Layers:

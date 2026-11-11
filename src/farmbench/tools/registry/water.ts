@@ -9,6 +9,7 @@ import { asRecord, numberArg, stringArgAny } from '../registry-types.ts';
 
 const WELL_TEST_COST_CENTS = 25_000;
 
+/** Source to engine. */
 function sourceToEngine(source: {
   readonly id: string;
   readonly source_type: 'well' | 'surface' | 'reclaimed';

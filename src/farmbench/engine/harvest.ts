@@ -217,7 +217,7 @@ export function combineSettingsInBounds(input: CombineSettingsInput): boolean {
   return true;
 }
 
-/* ---------------- Chunk C: header, rock trap, forage ------------------ */
+/* ---------------- header, rock trap, forage ------------------ */
 
 /** Field-loss share when the wrong header runs a crop (provisional). */
 export const HEADER_MISMATCH_LOSS_PCT = 18;

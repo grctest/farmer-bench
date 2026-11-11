@@ -1,5 +1,5 @@
 /**
- * Cooperative and processor equity: patronage, membership and failure (08 §9.3).
+ * Cooperative and processor equity: patronage, membership and failure.
  *
  * Elevators and co-ops pay patronage as part cash (taxable when received) and
  * part allocated equity that is retired years later. Equity is illiquid and

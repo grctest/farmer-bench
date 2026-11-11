@@ -1,4 +1,4 @@
-/** Machinery auction tools: listings, seeded settlement, reserves and relists (Chunk D 06). */
+/** Machinery auction tools: listings, seeded settlement, reserves and relists . */
 import { applyEffects } from '../../engine/effects.ts';
 import { accountBalanceCents } from '../../engine/ledger.ts';
 import {

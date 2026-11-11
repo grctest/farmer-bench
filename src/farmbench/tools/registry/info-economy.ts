@@ -74,7 +74,9 @@ import {
   toStripTrialState,
 } from './info-records.ts';
 
-type NetworkState = NonNullable<NonNullable<FarmState['m7']>['infoNetwork']> &
+type NetworkState = NonNullable<
+  NonNullable<FarmState['extendedSystems']>['infoNetwork']
+> &
   InfoEconomyExtension;
 
 const MAX_OWNER_WORK_HOURS_PER_DAY = 16;
@@ -82,31 +84,35 @@ const MAX_SENSORS = 40;
 const MAX_SUBSCRIPTIONS = 12;
 const MAX_STRIP_TRIALS = 12;
 
+/** Read info. */
 export function readInfo(state: FarmState): NetworkState {
-  return (state.m7?.infoNetwork ?? { rumours: 0 }) as NetworkState;
+  return (state.extendedSystems?.infoNetwork ?? { rumours: 0 }) as NetworkState;
 }
 
+/** With info. */
 function withInfo(state: FarmState, info: NetworkState): FarmState {
   return {
     ...state,
-    m7: {
-      ...state.m7,
+    extendedSystems: {
+      ...state.extendedSystems,
       infoNetwork: info,
     },
   };
 }
 
+/** Owner hours today. */
 function ownerHoursToday(state: FarmState): number {
-  return state.m7?.wellbeing?.workedHoursToday ?? 0;
+  return state.extendedSystems?.wellbeing?.workedHoursToday ?? 0;
 }
 
+/** Add owner hours. */
 function addOwnerHours(state: FarmState, hours: number): FarmState {
-  const wellbeing = state.m7?.wellbeing;
+  const wellbeing = state.extendedSystems?.wellbeing;
   if (wellbeing === undefined || hours <= 0) return state;
   return {
     ...state,
-    m7: {
-      ...state.m7,
+    extendedSystems: {
+      ...state.extendedSystems,
       wellbeing: {
         ...wellbeing,
         workedHoursToday: (wellbeing.workedHoursToday ?? 0) + hours,
@@ -115,6 +121,7 @@ function addOwnerHours(state: FarmState, hours: number): FarmState {
   };
 }
 
+/** Pay cash. */
 function payCash(
   state: FarmState,
   amountCents: number,
@@ -144,6 +151,7 @@ function payCash(
   };
 }
 
+/** Owner hours error. */
 function ownerHoursError(
   state: FarmState,
   hours: number,
@@ -161,6 +169,7 @@ function ownerHoursError(
   };
 }
 
+/** Catalogue. */
 function catalogue() {
   return {
     sensors: SENSOR_CATALOG,
@@ -211,6 +220,7 @@ export function informationNetworkSnapshot(state: FarmState) {
   };
 }
 
+/** Parse marketing plan crops. */
 function parseMarketingPlanCrops(
   input: Record<string, unknown>,
   state: FarmState,
@@ -263,6 +273,7 @@ function parseMarketingPlanCrops(
   });
 }
 
+/** Parse forecast variable. */
 function parseForecastVariable(value: string): ForecastVariable | null {
   if (
     value === 'tMaxC' ||

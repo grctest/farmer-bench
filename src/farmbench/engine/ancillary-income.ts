@@ -1,6 +1,6 @@
 // @intentional-unwired: public helper surface; the tool path records ancillary income directly.
 /**
- * Ancillary and off-farm income as time and liability trade-offs (08 §5).
+ * Ancillary and off-farm income as time and liability trade-offs.
  *
  * Every source here consumes owner or worker hours, machine hours or risk, and
  * none may exceed a published per-phase cap, so ancillary income can buffer a
@@ -177,6 +177,7 @@ export function ancillaryDominanceGuard(
   return grossCents >= phaseAncillaryCapCents(phase);
 }
 
+/** Require non negative. */
 function requireNonNegative(value: number, name: string): void {
   if (!Number.isFinite(value) || value < 0) {
     throw new RangeError(`${name} must be a finite non-negative amount`);

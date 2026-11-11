@@ -1,3 +1,4 @@
+/** State invariants. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -73,8 +74,8 @@ describe('state invariants', () => {
     }
     const valid = {
       ...state,
-      m7: {
-        ...state.m7,
+      extendedSystems: {
+        ...state.extendedSystems,
         waste: {
           spills: [
             {
@@ -98,8 +99,8 @@ describe('state invariants', () => {
     const state = buildStartingState(catalog);
     const bad = {
       ...state,
-      m7: {
-        ...state.m7,
+      extendedSystems: {
+        ...state.extendedSystems,
         waste: {
           spills: [
             {

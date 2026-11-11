@@ -89,7 +89,7 @@ export function activateOperationWorkOrder(
   if (machine.condition <= 0 || machine.outOfService === true) {
     return { state, code: 'MACHINE_OUT_OF_SERVICE', data: { machineId } };
   }
-  // Grounded-until-serviced (09 §B9.2): a machine below condition 40 cannot
+  // Grounded-until-serviced: a machine below condition 40 cannot
   // be bound to work until it sees the workshop.
   if (machineGrounded(machine)) {
     return {
@@ -102,7 +102,7 @@ export function activateOperationWorkOrder(
       },
     };
   }
-  // Lead-time gate (09 §B9.1): a machine ordered for delivery next month
+  // Lead-time gate: a machine ordered for delivery next month
   // cannot harvest this month.
   if (!machineDelivered(machine, state.clock.yearIndex, state.clock.day)) {
     return {
@@ -115,7 +115,7 @@ export function activateOperationWorkOrder(
       },
     };
   }
-  // Attach/change binding (09 §B9.1): optional attachmentId/headerId args
+  // Attach/change binding: optional attachmentId/headerId args
   // bind an implement or header to the power unit with power/header
   // validation. Switching at the field edge costs time (extra switch
   // distance on the order). Wrong combinations raise IMPLEMENT_INCOMPATIBLE.
@@ -132,7 +132,7 @@ export function activateOperationWorkOrder(
     return { state, code: 'NO_OPERATOR', data: { operatorId } };
   }
   if (operatorId === 'W-owner') {
-    const wellbeing = state.m7?.wellbeing;
+    const wellbeing = state.extendedSystems?.wellbeing;
     if (wellbeing !== undefined) {
       const score = ownerWellbeingScore({
         fatigue: wellbeing.fatigue,
@@ -229,7 +229,7 @@ export function activateOperationWorkOrder(
       };
     }
   }
-  // Road discipline (09 §B9.4): implement widths over 8.5 ft need a
+  // Road discipline: implement widths over 8.5 ft need a
   // permit/escort, and spring-thaw frost law grounds heavy road moves.
   // Bridge weight limits need catalog mass data (seam request); width and
   // frost timing are enforced here. Trucks on legal farm loads stay exempt.

@@ -1,3 +1,4 @@
+/** Command pipeline. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
@@ -9,6 +10,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 
 const catalog = await loadCatalogBundle();
 
+/** Make command. */
 function makeCommand(order: string[]): CommandDefinition<number, string> {
   return {
     name: 'test_command',

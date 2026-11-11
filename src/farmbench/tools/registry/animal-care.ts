@@ -60,6 +60,7 @@ function seasonalMonth(day: number): number {
   return Math.min(12, Math.max(1, Math.floor((day - 1) / 30.4) + 1));
 }
 
+/** Pay cost. */
 function payCost(
   state: FarmState,
   memo: string,
@@ -81,6 +82,7 @@ function payCost(
   };
 }
 
+/** Remove head. */
 function removeHead(
   state: FarmState,
   herdId: string,
@@ -131,6 +133,7 @@ function removeHead(
   return { state: { ...state, livestock }, herdValueCents };
 }
 
+/** Record sale. */
 function recordSale(state: FarmState, amountCents: number, memo: string) {
   if (amountCents <= 0) return state;
   const ledger = post(state.ledger, state.clock, memo, [
@@ -147,6 +150,7 @@ function recordSale(state: FarmState, amountCents: number, memo: string) {
   };
 }
 
+/** Record herd movement in state. */
 function recordHerdMovementInState(
   state: FarmState,
   herdId: string,

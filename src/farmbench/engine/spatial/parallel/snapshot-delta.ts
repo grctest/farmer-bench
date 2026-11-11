@@ -1,5 +1,5 @@
 /**
- * Snapshot delta + compression for grids (Agent H — realism/08 §2).
+ * Snapshot delta + compression for grids (parallel execution — realism/).
  *
  * Stores only dirty chunks per tick; clean/fallow chunks are skipped by
  * reference. Encoding is deterministic: chunks sorted ascending, raw
@@ -116,6 +116,7 @@ export function decodeDelta(
   return out;
 }
 
+/** Hash bytes. */
 function hashBytes(bytes: Uint8Array): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < bytes.length; i += 1) {

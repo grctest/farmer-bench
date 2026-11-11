@@ -1,3 +1,4 @@
+/** Event breadth, staging and magnitude. */
 import { describe, expect, test } from 'bun:test';
 import { loadChainsCatalog } from '../../../src/farmbench/catalog/chains.ts';
 import { loadEventsCatalog } from '../../../src/farmbench/catalog/events.ts';
@@ -27,7 +28,7 @@ import { listTools } from '../../../src/farmbench/tools/registry.ts';
 
 const catalog = await loadCatalogBundle();
 
-describe('M8-07 event breadth, staging and magnitude', () => {
+describe('event breadth, staging and magnitude', () => {
   test('catalog covers livestock, apiary, market, supply and community stresses', async () => {
     const events = await loadEventsCatalog();
     const ids = new Set(events.events.map((event) => event.id));
@@ -129,7 +130,7 @@ describe('M8-07 event breadth, staging and magnitude', () => {
   });
 });
 
-describe('M8-08 event summary and water tool paths', () => {
+describe('event summary and water tool paths', () => {
   test('get_events exposes summary, stage and chain views', async () => {
     const session = createSession(await createRun({ seed: 'events-summary' }));
     session.run = {
@@ -228,7 +229,7 @@ describe('M8-08 event summary and water tool paths', () => {
   });
 });
 
-describe('M8-09/M8-12 chains data, walking and season orchestration', () => {
+describe('/ chains data, walking and season orchestration', () => {
   test('chains.json matches the engine chain definitions', async () => {
     const data = await loadChainsCatalog();
     expect(data.chains.map((chain) => chain.id).sort()).toEqual(
@@ -272,7 +273,7 @@ describe('M8-09/M8-12 chains data, walking and season orchestration', () => {
   });
 });
 
-describe('M8-07 event ledger effects', () => {
+describe('event ledger effects', () => {
   test('theft posts a loss and fire repairs debit cash', () => {
     const initial = buildStartingState(catalog);
     const catalogWithEvents: EventsCatalog = {

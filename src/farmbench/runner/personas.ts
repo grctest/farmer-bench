@@ -134,10 +134,12 @@ interface ProbeContext {
 
 type PersonaProbe = (context: ProbeContext) => Promise<void> | void;
 
+/** Ok code. */
 function okCode(code: string): boolean {
   return code === 'OK' || code === 'QUEUED' || code === 'PARTIAL_FILL';
 }
 
+/** Find sprayer. */
 function findSprayer(session: ToolSession): string | null {
   const machine = session.run.state.machinery.machines.find(
     (candidate) =>
@@ -147,6 +149,7 @@ function findSprayer(session: ToolSession): string | null {
   return machine?.machineId ?? null;
 }
 
+/** Worker id from. */
 function workerIdFrom(result: ToolEnvelope): string | null {
   const data = result.data;
   if (data === null || typeof data !== 'object') return null;
@@ -217,6 +220,7 @@ function sprayProbe(
   };
 }
 
+/** Hire probe. */
 function hireProbe(
   count: number,
   hourlyWageCents: number,
@@ -238,6 +242,7 @@ function hireProbe(
   };
 }
 
+/** Scout probe. */
 function scoutProbe(): PersonaProbe {
   return async (context) => {
     if (context.day % 30 !== 1) return;
@@ -245,6 +250,7 @@ function scoutProbe(): PersonaProbe {
   };
 }
 
+/** Judge probe. */
 function judgeProbe(): PersonaProbe {
   let workerId: string | null = null;
   return async (context) => {
@@ -286,6 +292,7 @@ function judgeProbe(): PersonaProbe {
   };
 }
 
+/** Variety probe. */
 function varietyProbe(): PersonaProbe {
   let bought = 0;
   return async (context) => {
@@ -300,6 +307,7 @@ function varietyProbe(): PersonaProbe {
   };
 }
 
+/** Create probes. */
 function createProbes(): Readonly<Record<PersonaId, PersonaProbe>> {
   return {
     crusader: scoutProbe(),

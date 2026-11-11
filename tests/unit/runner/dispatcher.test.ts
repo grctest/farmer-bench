@@ -1,3 +1,4 @@
+/** Tool dispatcher. */
 import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -35,7 +36,7 @@ describe('tool dispatcher', () => {
     });
 
     expect(result.code).toBe('NOT_COLLECTED');
-    expect(session.run.state.m7?.waste).toBeUndefined();
+    expect(session.run.state.extendedSystems?.waste).toBeUndefined();
   });
 
   test('waste status reflects collection completed on its scheduled day', async () => {
@@ -56,7 +57,7 @@ describe('tool dispatcher', () => {
       collected: true,
     });
     expect(collection.code).toBe('OK');
-    expect(session.run.state.m7?.waste).toEqual({
+    expect(session.run.state.extendedSystems?.waste).toEqual({
       lastCollectionDay: collectionDay,
       lastCollectionYearIndex: yearIndex,
     });
@@ -144,7 +145,9 @@ describe('tool dispatcher', () => {
       fieldId,
     });
     expect(invalid.code).toBe('VALIDATION_ERROR');
-    expect(invalidSession.run.state.m7?.waste?.spills).toBeUndefined();
+    expect(
+      invalidSession.run.state.extendedSystems?.waste?.spills,
+    ).toBeUndefined();
 
     const recorded = await invokeTool(session, 'record_spill', {
       material: 'pesticide_rinsate',
@@ -153,7 +156,7 @@ describe('tool dispatcher', () => {
       fieldId,
     });
     expect(recorded.code).toBe('OK');
-    const spill = session.run.state.m7?.waste?.spills?.[0];
+    const spill = session.run.state.extendedSystems?.waste?.spills?.[0];
     if (spill === undefined) {
       throw new Error('spill was not recorded');
     }
@@ -174,7 +177,8 @@ describe('tool dispatcher', () => {
       spillId: spill.id,
     });
     expect(contained.code).toBe('OK');
-    const containedAt = session.run.state.m7?.waste?.spills?.[0]?.containedAt;
+    const containedAt =
+      session.run.state.extendedSystems?.waste?.spills?.[0]?.containedAt;
     expect(containedAt).toEqual(session.run.state.clock);
 
     const duplicate = await invokeTool(session, 'contain_spill', {
@@ -186,9 +190,9 @@ describe('tool dispatcher', () => {
       collected: true,
     });
     expect(collection.code).toBe('OK');
-    expect(session.run.state.m7?.waste?.spills?.[0]?.containedAt).toEqual(
-      containedAt,
-    );
+    expect(
+      session.run.state.extendedSystems?.waste?.spills?.[0]?.containedAt,
+    ).toEqual(containedAt);
   });
 
   test('uses the farm day and validates scheduled waste collection day', async () => {
@@ -240,19 +244,19 @@ describe('tool dispatcher', () => {
 
     const missing = await invokeTool(session, 'collect_waste', {});
     expect(missing.code).toBe('VALIDATION_ERROR');
-    expect(session.run.state.m7?.waste).toBeUndefined();
+    expect(session.run.state.extendedSystems?.waste).toBeUndefined();
 
     const invalid = await invokeTool(session, 'collect_waste', {
       collected: 'true',
     });
     expect(invalid.code).toBe('VALIDATION_ERROR');
-    expect(session.run.state.m7?.waste).toBeUndefined();
+    expect(session.run.state.extendedSystems?.waste).toBeUndefined();
 
     const collected = await invokeTool(session, 'collect_waste', {
       collected: true,
     });
     expect(collected.code).toBe('OK');
-    expect(session.run.state.m7?.waste?.lastCollectionDay).toBe(
+    expect(session.run.state.extendedSystems?.waste?.lastCollectionDay).toBe(
       session.run.state.clock.day,
     );
   });

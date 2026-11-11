@@ -1,3 +1,4 @@
+/** Model payload secrecy boundary. */
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
@@ -14,7 +15,7 @@ const FORBIDDEN_KEYS = [
 
 const FORBIDDEN_PATTERNS = [/sk-or-[A-Za-z0-9]+/, /sk-ant-[A-Za-z0-9]+/];
 
-/** M6-09/M6-11 acceptance: prompts, schemas, and payloads leak no secrets or hidden state. */
+/** Prompts, schemas and payloads leak no secrets or hidden state. */
 describe('model payload secrecy boundary', () => {
   test('tool schemas contain no secrets or hidden-state keys', () => {
     const encoded = JSON.stringify(exportToolSchemas());

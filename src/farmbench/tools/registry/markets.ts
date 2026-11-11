@@ -423,15 +423,15 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             : 0;
           let standing: number | null = null;
           if (missedWindow) {
-            const prior = soldState.m7?.marketSalePaths;
+            const prior = soldState.extendedSystems?.marketSalePaths;
             const current = prior?.counterpartyStanding?.[deliveryDest] ?? 70;
             standing = clampStanding(
               current + deliveryWindowStandingDelta(daysLate),
             );
             soldState = {
               ...soldState,
-              m7: {
-                ...soldState.m7,
+              extendedSystems: {
+                ...soldState.extendedSystems,
                 marketSalePaths: {
                   contracts: prior?.contracts ?? 0,
                   ...prior,
@@ -549,7 +549,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'place_limit',
       phase: 'M/A/E',
       description:
-        'Place a limit order. EXPERIMENTAL: resting limit/STOP fills have no intraday price-path seam yet (spot closes + forward/HTA/basis/min-price only), so fills are not simulated — do not rely on fills; parked per 08 §4.',
+        'Place a limit order. EXPERIMENTAL: resting limit/STOP fills have no intraday price-path seam yet (spot closes + forward/HTA/basis/min-price only), so fills are not simulated — do not rely on fills; parked per ',
       invoke: (state, args) => {
         const input = asRecord(args);
         const item = {

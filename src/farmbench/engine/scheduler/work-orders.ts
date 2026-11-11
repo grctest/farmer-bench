@@ -93,9 +93,9 @@ export type WorkOrderEffectData =
       readonly rotorSpeedRpm?: number;
       readonly sieveOpeningMm?: number;
       readonly maturityAtCut?: number;
-      /** Foundation seam (06): rock-trap engagement; damage stays in Chunk C. */
+      /** Foundation seam (06): rock-trap engagement; damage stays in crop protection. */
       readonly rockTrapEngaged?: boolean;
-      /** Frost-harvest gate (08 §1.2): explicit override + bounded quality risk. */
+      /** Frost-harvest gate: explicit override + bounded quality risk. */
       readonly frostOverride?: boolean;
       readonly frostQualityRisk?: number;
     }
@@ -166,13 +166,13 @@ export const FOUNDATION_EFFECT_WHITELISTS = {
   maxInstructionTextLength: 500,
 } as const;
 
-/** One zone slice of a multi-zone work order (Agent C owner, realism-only). */
+/** One zone slice of a multi-zone work order (work-order coverage owner, realism-only). */
 export interface WorkOrderZone {
   readonly id: string;
   readonly acres: number;
 }
 
-/** One covered run rectangle on the abstract coverage grid (Agent C owner). */
+/** One covered run rectangle on the abstract coverage grid (work-order coverage owner). */
 export interface CoverageRun {
   readonly r0: number;
   readonly r1: number;
@@ -180,7 +180,7 @@ export interface CoverageRun {
   readonly c1: number;
 }
 
-/** Acres-accurate coverage truth for a zoned order (Agent C owner). */
+/** Acres-accurate coverage truth for a zoned order (work-order coverage owner). */
 export interface WorkOrderCoverage {
   readonly cellM: number;
   readonly doneRuns: readonly CoverageRun[];
@@ -192,17 +192,17 @@ export interface WorkOrderState {
   readonly operation: WorkOrderOperation;
   readonly fieldId: string;
   readonly acres: number;
-  /** REALISM (Agent C): single-zone scope; absent in `standard`. */
+  /** REALISM (work-order coverage): single-zone scope; absent in `standard`. */
   readonly zoneId?: string;
-  /** REALISM (Agent C): single-zone acres; absent in `standard`. */
+  /** REALISM (work-order coverage): single-zone acres; absent in `standard`. */
   readonly zoneAcres?: number;
-  /** REALISM (Agent C): ordered zone plan; absent in `standard`/legacy orders. */
+  /** REALISM (work-order coverage): ordered zone plan; absent in `standard`/legacy orders. */
   readonly zones?: readonly WorkOrderZone[];
-  /** REALISM (Agent C): coverage truth; absent in `standard`/legacy orders. */
+  /** REALISM (work-order coverage): coverage truth; absent in `standard`/legacy orders. */
   readonly coverage?: WorkOrderCoverage;
-  /** REALISM (Agent C): per-zone 0..100; absent in `standard`/legacy orders. */
+  /** REALISM (work-order coverage): per-zone 0..100; absent in `standard`/legacy orders. */
   readonly zoneProgress?: Readonly<Record<string, number>>;
-  /** REALISM (Agent C): idempotent per-zone commit bits; absent until first zone commit. */
+  /** REALISM (work-order coverage): idempotent per-zone commit bits; absent until first zone commit. */
   readonly committedZones?: readonly string[];
   readonly machineId: string | null;
   readonly operatorId: string | null;
@@ -228,7 +228,7 @@ export interface WorkOrderState {
   readonly lastProgressHours?: number;
   readonly pausedReason: string | null;
   readonly pausedDay: number | null;
-  /** Published resume gates; absent when the order carries none (09 §2 rule 5). */
+  /** Published resume gates; absent when the order carries none. */
   readonly resumeConditions?: ResumeConditions;
   /** Set once the machine hold expired and the binding was released. */
   readonly stale?: boolean;
@@ -247,12 +247,12 @@ export interface CreateWorkOrderInput {
   readonly machineId?: string | null;
   readonly operatorId?: string | null;
   readonly effectData?: WorkOrderEffectData;
-  /** REALISM (Agent C): single-zone scope. */
+  /** REALISM (work-order coverage): single-zone scope. */
   readonly zoneId?: string;
   readonly zoneAcres?: number;
-  /** REALISM (Agent C): ordered multi-zone plan (ids + acres). */
+  /** REALISM (work-order coverage): ordered multi-zone plan (ids + acres). */
   readonly zones?: readonly WorkOrderZone[];
-  /** REALISM (Agent C): coverage cell size in metres (default 10). */
+  /** REALISM (work-order coverage): coverage cell size in metres (default 10). */
   readonly cellM?: number;
 }
 
@@ -342,7 +342,7 @@ export function createWorkOrder(input: CreateWorkOrderInput): WorkOrderState {
 }
 
 /**
- * Normalises zone create input (Agent C, realism-only).
+ * Normalises zone create input (work-order coverage, realism-only).
  *
  * Legacy orders omit every zone key and keep byte-identical behaviour.
  * A single `zoneId` becomes a one-entry `zones` plan; an explicit `zones`
@@ -689,7 +689,7 @@ export function commitZone(
   };
 }
 
-/** Presentation view for Agent I (read-only; never mutates the order). */
+/** Presentation view for reporting (read-only; never mutates the order). */
 export function workOrderCoverageView(order: WorkOrderState): {
   readonly zoneId: string | null;
   readonly zones: readonly WorkOrderZone[] | null;

@@ -97,7 +97,7 @@ export interface BaselineReleaseGate {
 /**
  * Release gate: the survivalist heuristic must beat the null and cash-out
  * operator baselines on every supplied seed. Baselines never enter the
- * leaderboard (14 §1, M9-12).
+ * leaderboard.
  */
 export function evaluateBaselineReleaseGate(input: {
   readonly baselines: readonly OperatorBaseline[];

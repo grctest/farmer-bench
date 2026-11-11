@@ -1,3 +1,4 @@
+/** Verifies golden test vectors are current and reports stale hashes. */
 interface CommitChange {
   readonly hash: string;
   readonly message: string;
@@ -13,6 +14,7 @@ interface GoldenUpdateInput {
 const GOLDEN_PATH_PREFIX = 'tests/golden/';
 const GOLDEN_UPDATE_TRAILER = /^Golden-Update:\s*true\s*$/im;
 
+/** Validate golden update. */
 export function validateGoldenUpdate(input: GoldenUpdateInput): string[] {
   if (!input.changedPaths.some((path) => path.startsWith(GOLDEN_PATH_PREFIX))) {
     return [];
@@ -44,6 +46,7 @@ export function validateGoldenUpdate(input: GoldenUpdateInput): string[] {
   return issues;
 }
 
+/** Has comparability entry. */
 function hasComparabilityEntry(changelog: string): boolean {
   const lines = changelog.split(/\r?\n/);
   const unreleasedIndex = lines.findIndex((line) =>
@@ -67,6 +70,7 @@ function hasComparabilityEntry(changelog: string): boolean {
   );
 }
 
+/** Git. */
 function git(args: readonly string[]): string {
   const result = Bun.spawnSync({
     cmd: ['git', ...args],
@@ -82,14 +86,17 @@ function git(args: readonly string[]): string {
   return new TextDecoder().decode(result.stdout);
 }
 
+/** Nul separated. */
 function nulSeparated(value: string): string[] {
   return value.split('\0').filter((entry) => entry.length > 0);
 }
 
+/** Line separated. */
 function lineSeparated(value: string): string[] {
   return value.split(/\r?\n/).filter((entry) => entry.length > 0);
 }
 
+/** Parse refs. */
 function parseRefs(args: readonly string[]): {
   readonly base: string;
   readonly head: string;
@@ -119,6 +126,7 @@ function parseRefs(args: readonly string[]): {
   return { base, head };
 }
 
+/** Main. */
 function main(): void {
   const { base, head } = parseRefs(Bun.argv.slice(2));
   const range = `${base}...${head}`;

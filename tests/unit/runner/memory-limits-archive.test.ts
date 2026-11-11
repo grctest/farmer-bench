@@ -1,3 +1,4 @@
+/** Memory limits and archival policy. */
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {

@@ -52,11 +52,13 @@ export function parseObservabilityLevel(value: unknown): ObservabilityLevel {
   return value;
 }
 
+/** Unit draw. */
 function unitDraw(key: string): number {
   const digest = canonicalHash({ observability: key });
   return Number.parseInt(digest.slice(0, 13), 16) / 2 ** 52;
 }
 
+/** Noise. */
 function noise(key: string, magnitude: number): number {
   return (unitDraw(key) * 2 - 1) * magnitude;
 }
@@ -75,6 +77,7 @@ function observationKey(observation: Observation, level: ObservabilityLevel) {
   ].join(':');
 }
 
+/** Transform fields. */
 function transformFields(
   observation: Observation,
   baseKey: string,
@@ -96,6 +99,7 @@ function transformFields(
   }));
 }
 
+/** Transform herds. */
 function transformHerds(
   observation: Observation,
   baseKey: string,
@@ -138,6 +142,7 @@ function withoutRecord<T extends { readonly id: string }>(
   );
 }
 
+/** Ambiguous alerts. */
 function ambiguousAlerts(
   observation: Observation,
   baseKey: string,

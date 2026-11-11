@@ -88,10 +88,10 @@ export function barleyProteinPctFromNitrogen(input: {
 }
 
 /**
- * Chunk B (03): P/K response and MRTN band calibration hooks. The Liebig
+ * P/K response and MRTN band calibration hooks. The Liebig
  * P/K sufficiency response and the corn MRTN bands are live in settlement
  * and recommendations, but every magnitude stays provisional pending the
- * external M9-09 review — no calibrated rate table is implied.
+ * external external review — no calibrated rate table is implied.
  */
 export function nutrientCalibrationHooks(): {
   readonly phosphorusResponse: {
@@ -105,7 +105,7 @@ export function nutrientCalibrationHooks(): {
   readonly mrtnBand: {
     readonly mechanism: 'price_ratio_band';
     readonly evidenceStatus: 'provisional';
-    readonly review: 'M9-09';
+    readonly review: 'external-review-pending';
   };
 } {
   return {
@@ -120,7 +120,7 @@ export function nutrientCalibrationHooks(): {
     mrtnBand: {
       mechanism: 'price_ratio_band',
       evidenceStatus: 'provisional',
-      review: 'M9-09',
+      review: 'external-review-pending',
     },
   };
 }
@@ -205,7 +205,7 @@ export function applyCropNutrientUptake(
   });
   // Salt/fertilizer burn: soil N far above the crop's total demand scorches
   // roots and cuts quality, down to the N floor. Thresholds are owned by
-  // spatial-nutrients-spray-health.ts (Agent E) and scoped per cell there;
+  // spatial-nutrients-spray-health.ts (spatial systems) and scoped per cell there;
   // this scalar wrapper keeps the identical magnitudes for `standard`.
   const totalNitrogen =
     cropPotentialNutrientUptakeKgHa(stand.cropId, 'nitrogen', yieldScale) ?? 0;

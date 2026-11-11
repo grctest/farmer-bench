@@ -1,3 +1,4 @@
+/** Leaderboard results. */
 import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -17,6 +18,7 @@ import {
   writeRunResultRecord,
 } from '../../../src/farmbench/runner/results.ts';
 
+/** Result. */
 function result(
   modelKey: string,
   runId: string,
@@ -34,6 +36,7 @@ function result(
   );
 }
 
+/** Score. */
 function score(
   terminalNavCents: number,
   outcome: FarmOutcome,
@@ -49,6 +52,7 @@ function score(
   };
 }
 
+/** Nav. */
 function nav(total: number) {
   return {
     cash: total,

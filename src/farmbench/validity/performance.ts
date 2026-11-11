@@ -96,7 +96,7 @@ export interface PerformanceSuiteResult {
 }
 
 /**
- * Measures the hot paths named by 17 §4.7 with the shipped catalogs. The first
+ * Measures the hot paths named by with the shipped catalogs. The first
  * call includes catalog loading; repeated calls still exercise state creation.
  */
 export async function runPerformanceSuite(): Promise<PerformanceSuiteResult> {

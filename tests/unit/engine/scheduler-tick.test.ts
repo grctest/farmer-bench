@@ -1,3 +1,4 @@
+/** Scheduler wired into tick. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { advancePhase } from '../../../src/farmbench/engine/clock.ts';

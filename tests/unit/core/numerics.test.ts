@@ -1,3 +1,4 @@
+/** Numeric helpers. */
 import { describe, expect, test } from 'bun:test';
 import {
   assertFiniteNumber,

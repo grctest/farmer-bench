@@ -1,3 +1,4 @@
+/** RNG statistical calibration. */
 import { describe, expect, test } from 'bun:test';
 import {
   bernoulli,
@@ -11,14 +12,17 @@ import {
   uniform,
 } from '../../../src/farmbench/core/rng.ts';
 
+/** Samples. */
 function samples(count: number, draw: (index: number) => number): number[] {
   return Array.from({ length: count }, (_, index) => draw(index));
 }
 
+/** Mean. */
 function mean(values: readonly number[]): number {
   return values.reduce((total, value) => total + value, 0) / values.length;
 }
 
+/** Variance. */
 function variance(values: readonly number[]): number {
   const average = mean(values);
   return (

@@ -1,5 +1,5 @@
 /**
- * Farm waste, disposal and environmental housekeeping duties (09 §13).
+ * Farm waste, disposal and environmental housekeeping duties.
  *
  * Each duty costs time or money and sits underneath safety and neighbour
  * relations: collections that are not made leave waste on the farm, spills and
@@ -227,6 +227,7 @@ export function wasteDutyTotalCents(kinds: readonly WasteDutyKind[]): number {
   return kinds.reduce((total, kind) => total + wasteDutyCostCents(kind), 0);
 }
 
+/** Require day. */
 function requireDay(value: number, name: string): void {
   if (!Number.isSafeInteger(value) || value < 0) {
     throw new RangeError(`${name} must be a non-negative safe integer`);

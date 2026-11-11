@@ -14,6 +14,7 @@ const BARRELS = new Set([
   'src/farmbench/engine/index.ts',
 ]);
 
+/** Walk. */
 function walk(dir: string): string[] {
   const entries = readdirSync(dir, { withFileTypes: true });
   const files: string[] = [];

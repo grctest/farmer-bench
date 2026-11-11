@@ -1,5 +1,5 @@
 /**
- * Live-animal auction and processor delivery flows (M8-05).
+ * Live-animal auction and processor delivery flows.
  *
  * Auctions add commission, weigh shrink, reserve price and transport welfare to
  * the realised price. Processor deliveries add a slot queue with finite daily

@@ -38,7 +38,7 @@ const DateWindowSchema = Type.Object(
   { additionalProperties: false },
 );
 
-/** Canonical crop IDs from 24 §3.2; filenames and registry keys must match. */
+/** Canonical crop IDs; filenames and registry keys must match. */
 export const CROP_IDS = [
   'corn',
   'corn_early',

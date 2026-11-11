@@ -1,3 +1,4 @@
+/** Market catalog channels. */
 import { describe, expect, test } from 'bun:test';
 import {
   loadMarketCatalog,
@@ -5,7 +6,7 @@ import {
 } from '../../../src/farmbench/catalog/markets.ts';
 import { CROP_IDS } from '../../../src/farmbench/catalog/schemas.ts';
 
-/** M2-07 acceptance: every crop has a sales channel; co-op/contract slot rules exist. */
+/** Every crop has a sales channel; cooperative and contract slot rules exist. */
 describe('market catalog channels', () => {
   test('every canonical crop has at least one sales channel with slots', async () => {
     const catalog = await loadMarketCatalog();

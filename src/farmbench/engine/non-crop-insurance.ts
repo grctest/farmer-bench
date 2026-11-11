@@ -1,5 +1,5 @@
 /**
- * Non-crop insurance portfolio: policies, coinsurance, lapses and renewals (08 §4).
+ * Non-crop insurance portfolio: policies, coinsurance, lapses and renewals.
  *
  * The crop plan is only one policy. Each non-crop policy is a contract with a
  * premium, a deductible, exclusions, a notice clock and a records requirement.
@@ -162,7 +162,7 @@ export interface UnderwriterInspection {
 
 /**
  * An underwriter inspection raises the premium and can exclude a risk when
- * upkeep debt is high or records are missing (09 §10 upkeep debt).
+ * upkeep debt is high or records are missing.
  */
 export function underwriterInspection(
   upkeepDebtCents: number,

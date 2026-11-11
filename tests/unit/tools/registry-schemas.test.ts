@@ -1,10 +1,11 @@
+/** Tool registry schema export. */
 import { describe, expect, test } from 'bun:test';
 import {
   exportToolSchemas,
   listTools,
 } from '../../../src/farmbench/tools/registry.ts';
 
-/** M6-01 acceptance: registry emits JSON Schema for all registered tools. */
+/** Registry emits JSON Schema for all registered tools. */
 describe('tool registry schema export', () => {
   test('emits one valid JSON-Schema descriptor per tool with stable identity', () => {
     const tools = listTools();

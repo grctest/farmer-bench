@@ -1,3 +1,4 @@
+/** Regenerates the golden no-operation run vectors for regression testing. */
 import {
   createRun,
   endPhase,

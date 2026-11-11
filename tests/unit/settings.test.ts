@@ -1,3 +1,4 @@
+/** Settings. */
 import { describe, expect, test } from 'bun:test';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';

@@ -1,3 +1,4 @@
+/** Within-day memory scratchpad. */
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -8,6 +9,7 @@ import {
   type ToolSession,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+/** Create memory session. */
 async function createMemorySession(
   seed: string,
   persistedStates: FarmState[],

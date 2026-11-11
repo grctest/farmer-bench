@@ -1,5 +1,5 @@
 /**
- * Credit products, underwriting prerequisites and processing lags (08 §3).
+ * Credit products, underwriting prerequisites and processing lags.
  *
  * The point of this module is that a cheaper product is never free to obtain:
  * a rating-C farm reaches government direct pricing only after a documented

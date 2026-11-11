@@ -5,7 +5,7 @@ export interface CornMRTNNitrogenBand {
   readonly previousCropId: 'corn' | 'soybean';
   readonly minimumRateLbNPerAcre: number;
   readonly maximumRateLbNPerAcre: number;
-  readonly source: 'Plan 04 §2';
+  readonly source: 'agronomy nutrient guidance';
   readonly evidenceStatus: 'provisional';
 }
 
@@ -13,7 +13,7 @@ export interface SoybeanNitrogenGuidance {
   readonly cropId: 'soybean';
   readonly recommendation: 'no_routine_n';
   readonly routineNitrogenRateLbNPerAcre: null;
-  readonly source: 'Plan 04 §2';
+  readonly source: 'agronomy nutrient guidance';
   readonly evidenceStatus: 'provisional';
   readonly limitation: string;
 }
@@ -23,20 +23,20 @@ const CORN_MRTN_BANDS = {
   corn: { minimumRateLbNPerAcre: 190, maximumRateLbNPerAcre: 200 },
 } as const;
 
-/** Returns the plan's no-routine-N guidance without implying a calibrated zero rate. */
+/** Returns soybean no-routine nitrogen guidance without implying a calibrated zero rate. */
 export function soybeanNitrogenGuidance(): SoybeanNitrogenGuidance {
   return {
     cropId: 'soybean',
     recommendation: 'no_routine_n',
     routineNitrogenRateLbNPerAcre: null,
-    source: 'Plan 04 §2',
+    source: 'agronomy nutrient guidance',
     evidenceStatus: 'provisional',
     limitation:
       'Exceptional soybean nitrogen needs are not modeled. This guidance does not cover P/K/pH recommendations or inoculant needs on new ground.',
   };
 }
 
-/** Returns the documented corn MRTN band, or null for unsupported rotations. */
+/** Returns the corn MRTN band for the rotation, or null for unsupported rotations. */
 export function cornMRTNNitrogenBand(
   previousCropId: string,
 ): CornMRTNNitrogenBand | null {
@@ -55,20 +55,20 @@ export function cornMRTNNitrogenBand(
     cropId: 'corn',
     previousCropId: supportedPreviousCropId,
     ...rates,
-    source: 'Plan 04 §2',
+    source: 'agronomy nutrient guidance',
     evidenceStatus: 'provisional',
   };
 }
 
-/** Soybean N credit carried to the next corn crop (plan table, lb N/ac). */
+/** Soybean nitrogen credit carried to the next corn crop (lb N/ac). */
 export const SOYBEAN_NITROGEN_CREDIT_LB_AC = 23;
 
-/** Preceding-cover N credit for oilseed-radish/cover mixes (plan table, lb N/ac). */
+/** Preceding-cover nitrogen credit for oilseed-radish and cover mixes (lb N/ac). */
 export const COVER_CROP_NITROGEN_CREDIT_LB_AC = 38;
 
 /**
  * Corn-after-corn N uplift over the corn-after-soy band midpoint (lb N/ac).
- * The documented bands (190-200 vs 140-150) differ by 50 lb; the uplift keeps
+ * The corn bands (190-200 vs 140-150) differ by 50 lb; the uplift keeps
  * corn-after-soy and corn-after-corn recommendations distinct at order time.
  */
 export const CORN_ON_CORN_N_UPLIFT_LB_AC = 50;
@@ -110,7 +110,7 @@ export interface CornNitrogenRecommendation {
   readonly creditLbNPerAcre: number;
   readonly recommendedLbNPerAcre: number;
   readonly cornOnCornUpliftApplied: boolean;
-  readonly source: 'Plan 04 §2';
+  readonly source: 'agronomy nutrient guidance';
   readonly evidenceStatus: 'provisional';
 }
 
@@ -145,7 +145,7 @@ export function cornNitrogenRecommendation(input: {
     creditLbNPerAcre: credits.totalLbNPerAcre,
     recommendedLbNPerAcre,
     cornOnCornUpliftApplied: band.previousCropId === 'corn',
-    source: 'Plan 04 §2',
+    source: 'agronomy nutrient guidance',
     evidenceStatus: 'provisional',
   };
 }

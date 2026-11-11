@@ -1,3 +1,4 @@
+/** Per-model canonical round trips. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { stateHash } from '../../../src/farmbench/engine/facade.ts';
@@ -104,7 +105,7 @@ function reverseKeys<T>(value: T): T {
   return value;
 }
 
-describe('per-model canonical round trips (M3-01)', () => {
+describe('per-model canonical round trips', () => {
   test('every domain model survives canonical encode/decode and hashes stably', () => {
     for (const kind of Object.keys(models) as StateModelKind[]) {
       const payload = models[kind];
@@ -123,7 +124,7 @@ describe('per-model canonical round trips (M3-01)', () => {
   });
 });
 
-describe('catalog reference discipline (M3-02)', () => {
+describe('catalog reference discipline', () => {
   test('opening state holds IDs and values but no catalog object references', () => {
     expect(sharedCatalogReferences(state, loaded)).toEqual([]);
     expect(() => assertNoCatalogReferences(state, loaded)).not.toThrow();

@@ -573,6 +573,7 @@ export function observationDelta(
   };
 }
 
+/** Obligation deadline. */
 function obligationDeadline(
   obligation: ObligationState,
   yearIndex: number,
@@ -588,6 +589,7 @@ function obligationDeadline(
   };
 }
 
+/** Previous day result. */
 function previousDayResult(state: FarmState): DayResultObservation | undefined {
   const currentAbsoluteDay =
     state.clock.yearIndex * DAYS_PER_CROP_YEAR + state.clock.day - 1;
@@ -717,6 +719,7 @@ function previousDayResult(state: FarmState): DayResultObservation | undefined {
   };
 }
 
+/** Scheduled deadline. */
 function scheduledDeadline(
   item: ScheduledItemState,
   yearIndex: number,
@@ -765,6 +768,7 @@ function recordChanges<T extends { readonly id: string }>(
   return { added, changed, removedIds };
 }
 
+/** Alert priority. */
 function alertPriority(alert: AlertObservation): number {
   if (alert.severity === 'high') return 0;
   if (alert.severity === 'medium') return 1;
@@ -772,6 +776,7 @@ function alertPriority(alert: AlertObservation): number {
   return 3;
 }
 
+/** By id. */
 function byId(left: { readonly id: string }, right: { readonly id: string }) {
   return left.id.localeCompare(right.id);
 }

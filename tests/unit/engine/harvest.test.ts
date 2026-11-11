@@ -1,3 +1,4 @@
+/** Harvest quality. */
 import { describe, expect, test } from 'bun:test';
 import {
   drydownMoisture,

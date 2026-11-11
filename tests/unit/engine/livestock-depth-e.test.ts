@@ -1,3 +1,4 @@
+/** Reserve quality, freezing, condition and mortality. */
 import { describe, expect, test } from 'bun:test';
 import { loadRealismCatalogs } from '../../../src/farmbench/catalog/realism.ts';
 import {
@@ -52,7 +53,7 @@ import {
 } from '../../../src/farmbench/engine/livestock-reserves.ts';
 import type { HerdState } from '../../../src/farmbench/engine/state/types.ts';
 
-describe('M8-01 reserve quality, freezing, condition and mortality', () => {
+describe('reserve quality, freezing, condition and mortality', () => {
   test('cheap feed and frozen water reduce usable reserves', () => {
     expect(feedQualityFromValue(10)).toBeLessThan(feedQualityFromValue(45));
     expect(waterQualityFromTest(10, 0.2)).toBeGreaterThan(
@@ -163,7 +164,7 @@ describe('M8-01 reserve quality, freezing, condition and mortality', () => {
   });
 });
 
-describe('M8-02 species curves, age classes and reproduction', () => {
+describe('species curves, age classes and reproduction', () => {
   test('age classes follow the species time to market', () => {
     expect(ageClassForAge('broiler', 1)).toBe('neonate');
     expect(ageClassForAge('broiler', 20)).toBe('grower');
@@ -233,7 +234,7 @@ describe('M8-02 species curves, age classes and reproduction', () => {
   });
 });
 
-describe('B-12 genetics and herd structure', () => {
+describe('genetics and herd structure', () => {
   const sire = {
     id: 'S1',
     role: 'sire' as const,
@@ -297,7 +298,7 @@ describe('B-12 genetics and herd structure', () => {
   });
 });
 
-describe('M8-04 grazing and overstocking acceptance', () => {
+describe('grazing and overstocking acceptance', () => {
   test('overstocking raises condition and mortality penalties', () => {
     expect(overstockingConditionPenalty(1, 1)).toBe(0);
     const penalty = overstockingConditionPenalty(2, 1);
@@ -333,7 +334,7 @@ describe('M8-04 grazing and overstocking acceptance', () => {
   });
 });
 
-describe('M8-05 auction and processor delivery flows', () => {
+describe('auction and processor delivery flows', () => {
   test('auction respects reserve, commission and shrink', () => {
     const bids = auctionBidsFromPrice({
       head: 10,
@@ -411,7 +412,7 @@ describe('M8-05 auction and processor delivery flows', () => {
   });
 });
 
-describe('M8-10 disease, biosecurity and calibration inputs', () => {
+describe('disease, biosecurity and calibration inputs', () => {
   test('vaccination records accumulate and disease trend clears on treatment', () => {
     let herd: HerdState = {
       id: 'H-DZ',

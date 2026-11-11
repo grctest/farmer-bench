@@ -245,6 +245,7 @@ export function neighbourReputationKey(neighbourId: string): string {
   return `neighbour:${neighbourId}`;
 }
 
+/** Clamp standing. */
 function clampStanding(standing: number): number {
   if (!Number.isFinite(standing)) return COMMUNITY_DEFAULT_STANDING;
   return Math.max(

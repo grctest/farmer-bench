@@ -1,3 +1,4 @@
+/** Work-order zones & coverage (Agent C). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
@@ -33,6 +34,7 @@ const field = { acres: 40, widthM: 200, lengthM: 809 };
 const implement = { implementWidthM: 6, speedKmh: 6, baseEfficiency: 0.8 };
 const legacyPlan = planOperation(field, implement);
 
+/** Zoned order. */
 function zonedOrder(id: string, zoneAcres: readonly number[]) {
   const multi = planMultiZoneOperation(field, zoneAcres, implement);
   const plan = {
@@ -356,6 +358,7 @@ describe('work-order zones & coverage (Agent C)', () => {
 
 const catalog = await loadCatalogBundle();
 
+/** Build starting state for zones. */
 function buildStartingStateForZones() {
   return buildStartingState(catalog);
 }

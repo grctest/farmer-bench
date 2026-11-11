@@ -166,11 +166,11 @@ export function winterisationDue(
 
 /* ------------------------------------------------------------------ */
 /* 09 machinery gaps: calibration debits that bite through field work. */
-/*                                                                     */
-/* Never-calibrated (or lapsed) kit changes seeding error, applied     */
-/* rate, overlap and fuel burn. Each applier maps an overdue debit to  */
-/* a bounded multiplier or error share; the machinery tick applies     */
-/* them to active work, and calibrate_equipment clears them by kind.    */
+/* */
+/* Never-calibrated (or lapsed) kit changes seeding error, applied */
+/* rate, overlap and fuel burn. Each applier maps an overdue debit to */
+/* a bounded multiplier or error share; the machinery tick applies */
+/* them to active work, and calibrate_equipment clears them by kind. */
 /* ------------------------------------------------------------------ */
 
 /** Seeding population error when the planter debit is overdue (12%). */

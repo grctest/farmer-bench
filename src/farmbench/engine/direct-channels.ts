@@ -1,5 +1,5 @@
 /**
- * Direct, CSA and food-hub sale channels (backlog item 10, Stream B).
+ * Direct, CSA and food-hub sale channels .
  *
  * These channels trade price for effort, volume and reliability. A direct
  * buyer pays a premium over the elevator, but has a daily capacity, needs

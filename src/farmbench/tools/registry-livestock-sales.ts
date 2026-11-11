@@ -168,14 +168,14 @@ export function sellLivestockProduct(
     traceable: testedLot !== undefined && traceabilityComplete(testedLot),
   });
   if (residueTest.tested && !residueTest.passed) {
-    const prior = state.m7?.marketSalePaths;
+    const prior = state.extendedSystems?.marketSalePaths;
     const buyerStanding = prior?.counterpartyStanding?.livestock_buyer ?? 70;
     const rejected = recordViolation(state, { kind: 'residue_test' });
     return {
       state: {
         ...rejected,
-        m7: {
-          ...rejected.m7,
+        extendedSystems: {
+          ...rejected.extendedSystems,
           marketSalePaths: {
             contracts: prior?.contracts ?? 0,
             ...prior,

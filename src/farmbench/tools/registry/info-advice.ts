@@ -45,8 +45,10 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const sourceId = stringArgAny(input, 'source', 'sourceId', 'source_id');
-        const info = (state.m7?.infoNetwork ?? { rumours: 0 }) as NonNullable<
-          NonNullable<FarmState['m7']>['infoNetwork']
+        const info = (state.extendedSystems?.infoNetwork ?? {
+          rumours: 0,
+        }) as NonNullable<
+          NonNullable<FarmState['extendedSystems']>['infoNetwork']
         > &
           InfoEconomyExtension;
         const current = {
@@ -111,7 +113,8 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const workedHoursToday = state.m7?.wellbeing?.workedHoursToday ?? 0;
+        const workedHoursToday =
+          state.extendedSystems?.wellbeing?.workedHoursToday ?? 0;
         if (workedHoursToday + source.ownerHours > 16) {
           return {
             state,
@@ -192,7 +195,7 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
                   amountCents: visitCostCents,
                 },
               ]);
-        const wellbeing = state.m7?.wellbeing;
+        const wellbeing = state.extendedSystems?.wellbeing;
         return {
           state: {
             ...state,
@@ -201,8 +204,8 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
               ...state.finance,
               cashCents: accountBalanceCents(ledger, 'cash'),
             },
-            m7: {
-              ...state.m7,
+            extendedSystems: {
+              ...state.extendedSystems,
               ...(wellbeing === undefined
                 ? {}
                 : {

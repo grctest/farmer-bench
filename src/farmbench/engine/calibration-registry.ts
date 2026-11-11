@@ -99,6 +99,7 @@ export function calibrationClaimComplete(claim: CalibrationClaim): boolean {
   );
 }
 
+/** Claim blockers. */
 function claimBlockers(claim: CalibrationClaim): CalibrationBlocker[] {
   const blockers: CalibrationBlocker[] = [];
   if (claim.id.length === 0) {

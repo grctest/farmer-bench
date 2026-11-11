@@ -351,6 +351,7 @@ function validateStrike(
   }
 }
 
+/** Require positive quantity. */
 function requirePositiveQuantity(quantity: number): number {
   if (!Number.isFinite(quantity) || quantity <= 0) {
     throw new RangeError('option quantity must be positive');
@@ -358,10 +359,12 @@ function requirePositiveQuantity(quantity: number): number {
   return quantity;
 }
 
+/** Is year. */
 function isYear(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 0;
 }
 
+/** Is day. */
 function isDay(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 1 && value <= 365;
 }

@@ -1,3 +1,4 @@
+/** Phenology. */
 import { describe, expect, test } from 'bun:test';
 import { harvestToInventory } from '../../../src/farmbench/engine/harvest.ts';
 import {

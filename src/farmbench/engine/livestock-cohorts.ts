@@ -1,10 +1,10 @@
 /**
- * Per-head livestock truth (Agent F): cohorts + individuals behind
+ * Per-head livestock truth (livestock): cohorts + individuals behind
  * `livestock.detail`, with legacy-identical `herd` behavior.
  *
  * Design:
  * - `detail:"herd"` = legacy exactly: cohorts/individuals stay absent/empty,
- *   all math is the existing head×rate path. Nothing here runs on that path.
+ * all math is the existing head×rate path. Nothing here runs on that path.
  * - `"cohort"` = pens/subgroups with aggregate state + pen-scoped SEIR.
  * - `"individual"` = per-head AnimalState table + cohort roll-ups.
  *
@@ -25,7 +25,7 @@
  * - `health.treatment` — precision dosing draws
  * - `breeding.conception` — per-head conception/dystocia draws
  * - `dairy` — per-cow mastitis/SCC draws (herd-level stream reuse is
- *   avoided: per-cow draws use herd.individual so `dairy` stream is untouched)
+ * avoided: per-cow draws use herd.individual so `dairy` stream is untouched)
  */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
@@ -44,7 +44,7 @@ import {
 import type {
   GeneticsRecordState,
   GeneticsState,
-} from './state/frontier-state.ts';
+} from './state/advanced-systems-state.ts';
 import type { AnimalState, CohortState } from './state/realism-contracts.ts';
 import type { HerdState } from './state/types.ts';
 
@@ -83,6 +83,7 @@ export function isFullTableSpecies(speciesId: string): boolean {
   );
 }
 
+/** Stable animal id. */
 function stableAnimalId(herdId: string, headIdx: number): string {
   return `${herdId}-A${String(headIdx + 1).padStart(4, '0')}`;
 }
@@ -92,6 +93,7 @@ export function nextStableAnimalId(herdId: string, tableSize: number): string {
   return stableAnimalId(herdId, tableSize);
 }
 
+/** Phase idx. */
 function phaseIdx(phase: string): number {
   switch (phase) {
     case 'morning':
@@ -105,6 +107,7 @@ function phaseIdx(phase: string): number {
   }
 }
 
+/** Tick ordinal. */
 function tickOrdinal(yearIndex: number, day: number, phase: string): number {
   return yearIndex * 1_460 + (day - 1) * 4 + phaseIdx(phase);
 }
@@ -206,7 +209,7 @@ export interface IndividualTable {
  * Materializes the per-head table. Full table when head ≤ 2,500 or for
  * mammals/breeders always (mammal caps are ≤100 so always full in practice);
  * layers/broilers above 2,500 get SENTINEL_SAMPLE_CAP sentinels + a
- * distribution fallback (documented choice per 06 §1).
+ * distribution fallback (documented choice).
  */
 export function ensureIndividuals(
   herd: HerdState,
@@ -1102,9 +1105,9 @@ export function calveAnimals(
  * Unified sale gate: legacy group withdrawal + per-head withdrawal.
  * - No individuals: legacy group check only.
  * - animalIds given: scoped check (treated subset blocks with
- *   WITHDRAWAL_ACTIVE; clean subset passes).
+ * WITHDRAWAL_ACTIVE; clean subset passes).
  * - No scope but individuals carry mixed withdrawal: COHORT_MIXED_WITHDRAWAL
- *   so the caller must select clean animals explicitly.
+ * so the caller must select clean animals explicitly.
  */
 export function saleGateForHerd(
   herd: HerdState,

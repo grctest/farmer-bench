@@ -1,3 +1,4 @@
+/** Field harvest moisture. */
 import { describe, expect, test } from 'bun:test';
 import { estimateFieldHarvestMoisturePct } from '../../../src/farmbench/engine/harvest-moisture.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';

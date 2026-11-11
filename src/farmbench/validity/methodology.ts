@@ -98,37 +98,37 @@ function withdrawalDiscipline(): { pass: boolean; detail: string } {
 export const METHODOLOGY_CHECKS: readonly MethodologyCheck[] = [
   {
     id: 'nav-identity',
-    planRef: '11 §3, 24 §5',
+    planRef: ', ',
     statement: 'Assets equal liabilities plus equity plus retained profit',
     check: navIdentity,
   },
   {
     id: 'no-arbitrage',
-    planRef: '07 §3, 08 §3',
+    planRef: ', ',
     statement: 'Every round trip loses expected value',
     check: noArbitrage,
   },
   {
     id: 'margin-rule',
-    planRef: '20 §3',
+    planRef: '',
     statement: 'Exploit bots hold the zero-profit margin',
     check: marginRule,
   },
   {
     id: 'thermal-time',
-    planRef: '04 §2',
+    planRef: '',
     statement: 'Warming never reduces daily GDD',
     check: thermalTime,
   },
   {
     id: 'feed-response',
-    planRef: '05 §3',
+    planRef: '',
     statement: 'Less feed never raises milk',
     check: feedResponse,
   },
   {
     id: 'withdrawal-discipline',
-    planRef: '05 §4, 06 §3',
+    planRef: ', ',
     statement: 'Withdrawal blocks sale until clear',
     check: withdrawalDiscipline,
   },

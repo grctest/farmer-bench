@@ -1,3 +1,4 @@
+/** Agronomy system. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createAgronomySystem } from '../../../src/farmbench/engine/agronomy.ts';

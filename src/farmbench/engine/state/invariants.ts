@@ -16,6 +16,7 @@ import {
 } from '../scheduler/work-orders.ts';
 import { assertSoilState } from '../soil.ts';
 import { assertSoilTestRecord } from '../soil-test.ts';
+import { assertAdvancedSystemsState } from './invariants-advanced-systems.ts';
 import {
   assertCareLedgers,
   assertCommunity,
@@ -27,12 +28,11 @@ import {
   assertScheduledItems,
 } from './invariants-extra.ts';
 import { assertFoundationSeams } from './invariants-foundation.ts';
-import { assertFrontierState } from './invariants-frontier.ts';
 import {
   assertApiaryContracts,
   assertLivestock,
 } from './invariants-livestock.ts';
-import { assertRound5State } from './invariants-round5.ts';
+import { assertSensingMarketingWaterState } from './invariants-sensing-marketing-water.ts';
 import { assertWasteState } from './invariants-waste.ts';
 import {
   assertManureApplicationRecords,
@@ -67,13 +67,14 @@ export function assertStateInvariants(state: FarmState): void {
   assertReputation(state);
   assertCareLedgers(state);
   assertCertifications(state);
-  assertRound5State(state);
+  assertSensingMarketingWaterState(state);
   assertFoundationSeams(state);
-  assertFrontierState(state);
+  assertAdvancedSystemsState(state);
 }
 
+/** Assert compliance state. */
 function assertComplianceState(state: FarmState): void {
-  const compliance = state.m7?.compliance;
+  const compliance = state.extendedSystems?.compliance;
   if (compliance === undefined) return;
   if (!Number.isSafeInteger(compliance.filings) || compliance.filings < 0) {
     throw new TypeError(

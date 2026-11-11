@@ -1,3 +1,4 @@
+/** Grain-handling catalog. */
 import { describe, expect, test } from 'bun:test';
 import {
   loadGrainHandlingCatalog,

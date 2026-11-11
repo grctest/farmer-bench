@@ -1,3 +1,4 @@
+/** Season manager. */
 import { describe, expect, test } from 'bun:test';
 import {
   archiveSeasonAttempt,
@@ -11,6 +12,7 @@ import {
   startSeasonAttempt,
 } from '../../../src/farmbench/season/manager.ts';
 
+/** Seeded attempts. */
 function seededAttempts() {
   const commitment = commitSeasonSeedSet({
     seasonId: 'season-1',

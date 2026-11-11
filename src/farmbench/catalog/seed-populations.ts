@@ -32,9 +32,10 @@ export interface SeedCountRow {
 const PROVISIONAL_SEED_COUNT_PROVENANCE = {
   source: 'estimate',
   confidence: 'low' as const,
-  note: 'Broad seed-count estimate for population acceptance only; B2 owns sourced replacement.',
+  note: 'Broad seed-count estimate for population acceptance only; a sourced replacement is still needed.',
 };
 
+/** Seed count row. */
 function seedCountRow(
   cropId: CropId,
   seedsPerPound: number,
@@ -51,7 +52,7 @@ function seedCountRow(
 /**
  * Provisional seed counts per pound. Count-based crops still use their
  * seeds/ac rates; the table exists so lb/ac and bu/ac rates can be checked as
- * populations. Broad estimates only: B2 owns sourced replacement, and these
+ * populations. Broad estimates only: a sourced replacement is still needed, and these
  * rows are not a substitute for a source-register seed-count band.
  */
 const SEED_COUNT_ROWS: readonly SeedCountRow[] = [
@@ -88,7 +89,7 @@ const SEED_BUSHEL_CROP: Readonly<Record<string, BushelCrop>> = {
 
 /**
  * Provisional per-crop population bands. These are broad acceptance guardrails
- * for catalog sanity, not calibrated optimum populations; B2 replaces them with
+ * for catalog sanity, not calibrated optimum populations; a later review replaces them with
  * sourced bands before publication.
  */
 const SEED_POPULATION_BANDS: Readonly<Record<CropId, SeedPopulationBand>> = {

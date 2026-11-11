@@ -1,3 +1,4 @@
+/** Lints plan documents for cross-references, task IDs and audit statuses. */
 const plansGlob = new Bun.Glob('plans/*.md');
 const holesFile = 'docs/implementation-holes.md';
 

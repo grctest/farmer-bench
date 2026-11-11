@@ -16,6 +16,19 @@ import type { SoilTestRecord } from '../soil-test.ts';
 import type { FieldDrainage } from '../tile-drainage.ts';
 import type { OwnerWellbeingState } from '../wellbeing-system.ts';
 import type {
+  ChainAuditState,
+  ClimateState,
+  CompetitorArenaState,
+  DelegationState,
+  EcosystemMarketState,
+  GeneticsState,
+  HumanBaselineState,
+  NegotiationState,
+  OptionsState,
+  RunConfigState,
+  SupplyShockState,
+} from './advanced-systems-state.ts';
+import type {
   ApiarySeamState,
   BreedingInputsState,
   CombineSettingsState,
@@ -41,19 +54,6 @@ import type {
   WeedSeedBankState,
   WorkerSeamState,
 } from './foundation-seams.ts';
-import type {
-  ChainAuditState,
-  ClimateState,
-  CompetitorArenaState,
-  DelegationState,
-  EcosystemMarketState,
-  GeneticsState,
-  HumanBaselineState,
-  NegotiationState,
-  OptionsState,
-  RunConfigState,
-  SupplyShockState,
-} from './frontier-state.ts';
 
 export type Tenure = 'leased' | 'owned';
 
@@ -97,7 +97,7 @@ export interface MachineState {
   readonly fuelCapacityL?: number;
   readonly winterDiesel?: boolean;
   readonly combineSettings?: CombineSettingsState;
-  /** Foundation seam (06): rock-trap state; damage/downtime stays in Chunk C. */
+  /** Foundation seam: rock-trap state; damage and downtime stay in crop protection. */
   readonly rockTrap?: RockTrapState;
   /** Foundation seam (09): repair-as-time days with the yard-vs-dealer split. */
   readonly repairTimeDays?: number;
@@ -193,7 +193,7 @@ export interface FieldState {
   readonly plantBackRequiredDays?: number;
   /** Weed seedbank pressure 0..1; escapes raise it, controls lower it. Provisional. */
   readonly weedSeedbank?: number;
-  /** Foundation seam (04): per-species seed counts; pressure stays derived in Chunk C. */
+  /** Foundation seam (04): per-species seed counts; pressure stays derived in crop protection. */
   readonly weedSeedBankState?: readonly WeedSeedBankState[];
   /** Herbicide carryover risk 0..1; decays with time and organic matter. Provisional. */
   readonly herbicideCarryover?: number;
@@ -223,14 +223,14 @@ export interface FieldState {
   /** REALISM (PRE) reserved: grid ref; absent in standard. */
   readonly gridRef?: import('./realism-contracts.ts').GridRef;
   /**
-   * REALISM (Agent E owner): per-zone soil truth keyed by zone id.
+   * REALISM (spatial systems owner): per-zone soil truth keyed by zone id.
    * Absent in `standard` (legacy field soil is the truth there); in
    * `realism_v1` a present entry overrides the field mean for that zone.
    * Canonical JSON omits absent keys, so `standard` hashes are unchanged.
    */
   readonly zoneSoils?: Readonly<Record<string, import('../soil.ts').SoilState>>;
   /**
-   * REALISM (Agent E owner): per-zone spray/pest truth keyed by zone id
+   * REALISM (spatial systems owner): per-zone spray/pest truth keyed by zone id
    * (damage, seedbank, passes, annual rates, MOA resistance, REI/PHI).
    * Absent in `standard`.
    */
@@ -238,8 +238,8 @@ export interface FieldState {
     Record<string, import('../spatial-nutrients-spray-health.ts').ZonePlot>
   >;
   /**
-   * REALISM (Agent E owner): per-zone application log for NMP/label audits
-   * (product, rate, date, wind, PHI/REI). Surfaced by Agent I. Absent in
+   * REALISM (spatial systems owner): per-zone application log for NMP/label audits
+   * (product, rate, date, wind, PHI/REI). Surfaced by reporting. Absent in
    * `standard`.
    */
   readonly zoneApplicationLogs?: Readonly<
@@ -552,7 +552,7 @@ export interface ScheduledItemState {
   unit?: string;
   inventoryLotId?: string;
   supplierId?: string;
-  /** Chunk A (02): named seed lot minted at order time; lands on the inventory lot at delivery. */
+  /** named seed lot minted at order time; lands on the inventory lot at delivery. */
   readonly seedLot?: SeedLotState;
 }
 
@@ -664,7 +664,8 @@ export interface ManureManagementPlanState {
   readonly filings?: readonly ManureManagementPlanFiling[];
 }
 
-export interface M7IntegrationState {
+/** Extended farm-management systems integrated after the core simulation (household, waste, cooperatives, compliance, labour, information economy and related optional subsystems). */
+export interface ExtendedSystemsState {
   readonly household?: {
     readonly drawCentsPerMonth: number;
     readonly healthPct: number;
@@ -1004,7 +1005,7 @@ export interface LandAuctionState {
   readonly lastAuctionDay?: number;
 }
 
-/** Re-exported frontier seam state; the declarations live in frontier-state.ts. */
+/** Re-exported advanced-systems state; the declarations live in advanced-systems-state.ts. */
 export type {
   ChainAuditRecordState,
   ChainAuditState,
@@ -1037,7 +1038,7 @@ export type {
   SpatialConfig,
   SupplyShockRecordState,
   SupplyShockState,
-} from './frontier-state.ts';
+} from './advanced-systems-state.ts';
 
 export interface FarmState {
   schemaVersion: 1;
@@ -1075,7 +1076,8 @@ export interface FarmState {
   memory?: MemoryState;
   /** Season harvest records (for insurance indemnity and ARC/PLC verification). */
   harvestLog?: readonly HarvestLogEntry[];
-  m7?: M7IntegrationState;
+  /** Optional extended farm-management systems (household, waste, cooperatives, compliance, labour, information economy and related subsystems). Absent when those systems are not in use. */
+  extendedSystems?: ExtendedSystemsState;
   evidence?: EvidenceState;
   /** First-class neighbours and community organisations. Relationships are not assets. */
   neighbours?: NeighbourState[];
@@ -1120,15 +1122,15 @@ export interface FarmState {
   readonly apiarySeams?: readonly ApiarySeamState[];
   readonly taskAssignments?: readonly TaskAssignmentState[];
   readonly instructionAudits?: readonly InstructionAuditState[];
-  /** Foundation seam (09): machinery auction listings; settlement stays in Chunk D. */
+  /** Foundation seam (09): machinery auction listings; settlement stays in machinery. */
   readonly machineAuctions?: readonly MachineAuctionListingState[];
-  /** Foundation seam (07): named ration specs; imbalance curves stay in Chunk E. */
+  /** Foundation seam (07): named ration specs; imbalance curves stay in livestock. */
   readonly rationSpecs?: readonly RationSpecState[];
   /** Foundation seam (07/08): treatment-group health episodes. */
   readonly healthEpisodes?: readonly HealthEpisodeState[];
   /** Foundation seam (10): tick-level labour reserve/bond. */
   readonly labourReserve?: LabourReserveState;
-  /** Foundation seam (11): planned hive moves; colony stress stays in Chunk F. */
+  /** Foundation seam (11): planned hive moves; colony stress stays in apiary. */
   readonly hiveMovePlans?: readonly HiveMovePlanState[];
 }
 

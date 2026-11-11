@@ -1,8 +1,8 @@
 /**
- * Idempotent per-zone completion (Agent C, realism/03).
+ * Idempotent per-zone completion (work-order coverage, realism/03).
  *
  * Till/mulch/roll/weed/stone_pick/bale_straw mutate field-level scalars in
- * `crop-operations.ts` (Agent D owner). C must not edit those functions, so
+ * `crop-operations.ts` (per-zone cropping owner). C must not edit those functions, so
  * this module applies the C-owned proportional interim: each zone commits
  * `factor^(zoneAcres/orderAcres)` of the legacy whole-field multiplier, which
  * composes (multiplicatively, order-independently) to exactly the legacy

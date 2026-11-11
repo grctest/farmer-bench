@@ -137,7 +137,7 @@ export function pollinationContribution(colony: ColonyState): number {
 }
 
 /**
- * Bumper-flow oversupply (Chunk F 08). Honey the buyer channel cannot take
+ * Bumper-flow oversupply. Honey the buyer channel cannot take
  * in the week either waits in booked dry storage (carryover cost per
  * lb-week) or sells late at an oversupply discount. A bumper flow above
  * buyer capacity without storage planning discounts the crop.

@@ -1,3 +1,4 @@
+/** Tax. */
 import { describe, expect, test } from 'bun:test';
 import {
   fundsExhausted,

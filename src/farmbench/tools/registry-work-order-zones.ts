@@ -1,5 +1,5 @@
 /**
- * Zone request parsing + planning for work-order creates (Agent C, 03).
+ * Zone request parsing + planning for work-order creates (work-order coverage, 03).
  *
  * Accepts `zoneId | zones[] | acres` on any operation-work-order create:
  * - `zoneId: string` (+ optional `zoneAcres | zone_acres`) scopes one zone.
@@ -7,7 +7,7 @@
  * - otherwise the legacy `acres` (default whole field) path is untouched.
  *
  * Zone acres resolve from explicit input first, then `field.zones`
- * (Agent A, realism) or `field.managementZones` (legacy). Sums over
+ * (field zones, realism) or `field.managementZones` (legacy). Sums over
  * `field.acres` are rejected with CAPACITY_EXCEEDED, matching the legacy
  * over-acres rule; unknown ids report UNKNOWN_ZONE.
  */
@@ -39,6 +39,7 @@ export interface ResolvedZoneRequest {
   readonly error?: { readonly code: string; readonly data: unknown };
 }
 
+/** Resolve zone request. */
 export function resolveZoneRequest(
   field: ZoneFieldLike,
   input: Record<string, unknown>,

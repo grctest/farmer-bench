@@ -1,3 +1,4 @@
+/** Task instruction discipline (). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import type { WorkerState } from '../../../src/farmbench/engine/labor.ts';
@@ -26,6 +27,7 @@ import {
 
 const catalog = await loadCatalogBundle();
 
+/** Worker. */
 function worker(overrides: Partial<WorkerState> = {}): WorkerState {
   return {
     id: 'W-7',
@@ -41,7 +43,7 @@ function worker(overrides: Partial<WorkerState> = {}): WorkerState {
   };
 }
 
-describe('task instruction discipline (Chunk F)', () => {
+describe('task instruction discipline ()', () => {
   test('precise wording passes; short, targetless or stop-rule-less wording is vague', () => {
     const precise = scoreTaskInstruction({
       instructionText:
@@ -97,7 +99,7 @@ describe('task instruction discipline (Chunk F)', () => {
   });
 });
 
-describe('planChore bindings (Chunk F)', () => {
+describe('planChore bindings ()', () => {
   test('rejects unknown chores, unwritten orders, weak skill and unsupervised night stock work', () => {
     const state = buildStartingState(catalog);
     const base = {
@@ -205,7 +207,7 @@ describe('planChore bindings (Chunk F)', () => {
   });
 });
 
-describe('reliability and no-shows (Chunk F)', () => {
+describe('reliability and no-shows ()', () => {
   test('attendance rolls are deterministic on the reliability stream', () => {
     expect(
       rollTaskAttendance({
@@ -281,7 +283,7 @@ describe('reliability and no-shows (Chunk F)', () => {
   });
 });
 
-describe('contractor cancellation term (Chunk F)', () => {
+describe('contractor cancellation term ()', () => {
   test('the documented penalty is 25% of the locked cost', () => {
     expect(CONTRACTOR_SPEC_CANCELLATION_PCT).toBe(0.25);
     expect(contractorSpecPenaltyCents(10_000)).toBe(2500);
@@ -290,7 +292,7 @@ describe('contractor cancellation term (Chunk F)', () => {
   });
 });
 
-describe('overhead reserve capacity (Chunk F)', () => {
+describe('overhead reserve capacity ()', () => {
   test('the reserve is never zero by default and always holds a slot back', () => {
     const state = buildStartingState(catalog);
     const reserve = overheadReserveHoursForState(state);
@@ -303,7 +305,7 @@ describe('overhead reserve capacity (Chunk F)', () => {
   });
 });
 
-describe('behind-the-machine verification (Chunk F)', () => {
+describe('behind-the-machine verification ()', () => {
   test('check kinds map to their operations', () => {
     expect(checkKindForOperation('plant')).toBe('dig_check');
     expect(checkKindForOperation('spray')).toBe('coverage_check');

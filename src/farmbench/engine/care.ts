@@ -293,6 +293,7 @@ export function recentCareTasks(herd: HerdState): readonly CareTaskRecord[] {
   return herd.care?.recentTasks ?? [];
 }
 
+/** Days since. */
 function daysSince(
   yearIndex: number | undefined,
   day: number | undefined,

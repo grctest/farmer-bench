@@ -76,6 +76,7 @@ export function perturbationProfile(
   return PERTURBATION_PROFILES[id ?? 'baseline'];
 }
 
+/** Is profile id. */
 function isProfileId(value: string): value is PerturbationProfileId {
   return Object.hasOwn(PERTURBATION_PROFILES, value);
 }
@@ -136,10 +137,12 @@ export function perturbedToolList(
 
 const ACRE_TO_HECTARE = 0.40468564224;
 
+/** Reverse keys. */
 function reverseKeys(value: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(value).reverse());
 }
 
+/** Translate metric areas. */
 function translateMetricAreas(
   args: Record<string, unknown>,
 ): Record<string, unknown> {

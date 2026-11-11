@@ -17,7 +17,7 @@ export interface MovementInput {
   readonly animalIds?: readonly string[];
 }
 
-/** Raised movement-ledger cap with pagination (Agent F). */
+/** Raised movement-ledger cap with pagination (livestock). */
 export const HERD_MOVEMENT_CAP = 256;
 /** Default page size for movement observations. */
 export const HERD_MOVEMENT_PAGE = 50;
@@ -33,6 +33,7 @@ function nextMovementId(herd: HerdState): string {
   return candidate;
 }
 
+/** Append herd movement. */
 export function appendHerdMovement(
   herd: HerdState,
   input: MovementInput,
@@ -76,10 +77,12 @@ export function appendHerdMovement(
   };
 }
 
+/** Default premises id. */
 export function defaultPremisesId(herd: HerdState): string {
   return herd.premisesId ?? `PREM-${herd.id}`;
 }
 
+/** With herd premises. */
 export function withHerdPremises(
   herd: HerdState,
   premisesId: string,
@@ -109,6 +112,7 @@ export interface MovementPermitResult {
   readonly standstill: boolean;
 }
 
+/** Issue movement certificate. */
 export function issueMovementCertificate(
   herd: HerdState,
   input: MovementPermitInput,
@@ -168,7 +172,7 @@ export function issueMovementCertificate(
   };
 }
 
-/** Paginated movement page (Agent F: cap raised with pagination). */
+/** Paginated movement page (livestock: cap raised with pagination). */
 export function movementPage(
   herd: HerdState,
   cursor = 0,
@@ -190,6 +194,7 @@ export function movementPage(
   };
 }
 
+/** Movement report. */
 export function movementReport(herd: HerdState): {
   readonly herdId: string;
   readonly premisesId: string;

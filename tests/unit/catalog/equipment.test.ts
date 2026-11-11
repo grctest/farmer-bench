@@ -1,3 +1,4 @@
+/** Equipment catalog. */
 import { describe, expect, test } from 'bun:test';
 import {
   EQUIPMENT_OPERATIONS,

@@ -85,7 +85,7 @@ export interface CatalogBundle {
   readonly varieties: VarietyCatalog;
   readonly water: WaterCatalog;
   readonly landAuctions: LandAuctionCatalog;
-  /** Skeleton frontier catalogs; optional so older callers remain valid. */
+  /** Skeleton advanced-systems catalogs; optional so older callers remain valid. */
   readonly runModes?: RunModesCatalog;
   readonly negotiation?: NegotiationCatalog;
   readonly options?: OptionsCatalog;
@@ -318,7 +318,7 @@ function validateCrossReferences(bundle: CatalogBundle): void {
   assertSupplyShockReferences(bundle.supplyShocks, bundle.products);
 }
 
-/** Requires exactly the 24 §3.2 crop registry, with no duplicates or omissions. */
+/** Requires exactly the canonical crop registry, with no duplicates or omissions. */
 function assertCanonicalCropRegistry(crops: CropCatalog): void {
   const expected = new Set<string>(CROP_IDS);
   const seen = new Set<string>();

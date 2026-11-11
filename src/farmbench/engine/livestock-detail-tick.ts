@@ -1,5 +1,5 @@
 /**
- * Detail-gated per-head tick advancement (Agent F §2).
+ * Detail-gated per-head tick advancement.
  *
  * `detail:"herd"` returns the herd untouched (legacy-identical hashes).
  * `"cohort"` ensures pen aggregates; `"individual"` additionally
@@ -24,7 +24,7 @@ import {
   nextStableAnimalId,
 } from './livestock-cohorts.ts';
 import { REPRODUCTION_CURVES, weightAtAgeKg } from './livestock-growth.ts';
-import type { GeneticsState } from './state/frontier-state.ts';
+import type { GeneticsState } from './state/advanced-systems-state.ts';
 import type { AnimalState, CohortState } from './state/realism-contracts.ts';
 import type { HerdState } from './state/types.ts';
 

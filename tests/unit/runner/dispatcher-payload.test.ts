@@ -1,3 +1,4 @@
+/** Dispatcher idempotency and payload limits. */
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
@@ -5,7 +6,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
-/** M6-08 acceptance: duplicate call IDs never repeat mutations; payload limits hold. */
+/** Duplicate call IDs never repeat mutations; payload limits hold. */
 describe('dispatcher idempotency and payload limits', () => {
   test('duplicate call IDs return the cached envelope without re-applying', async () => {
     const run = await createRun({ seed: 'idempotency-mutation-test' });

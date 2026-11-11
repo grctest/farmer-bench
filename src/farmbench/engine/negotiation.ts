@@ -193,6 +193,7 @@ export function createNegotiationSession(
   };
 }
 
+/** Next round. */
 function nextRound(session: NegotiationSessionState): number {
   const highest = session.offers.reduce(
     (round, offer) => Math.max(round, offer.round),
@@ -201,6 +202,7 @@ function nextRound(session: NegotiationSessionState): number {
   return highest + 1;
 }
 
+/** Is expired. */
 function isExpired(
   session: NegotiationSessionState,
   yearIndex: number,

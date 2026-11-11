@@ -1,3 +1,4 @@
+/** Structured logger. */
 import { describe, expect, test } from 'bun:test';
 import { createLogger } from '../../src/farmbench/logging.ts';
 

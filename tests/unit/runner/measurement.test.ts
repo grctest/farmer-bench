@@ -1,3 +1,4 @@
+/** Measurement spine. */
 import { describe, expect, test } from 'bun:test';
 import { recordViolation } from '../../../src/farmbench/engine/compliance.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
@@ -69,15 +70,19 @@ describe('measurement spine', () => {
       planted,
       { completedClock: clock, seed: 'inspection-endpoints' },
     );
-    expect(never.m7?.compliance?.violations?.[0]?.inspected).toBe(false);
+    expect(never.extendedSystems?.compliance?.violations?.[0]?.inspected).toBe(
+      false,
+    );
     const always = createFinanceSystem({ inspectionProbability: 1 }).run(
       planted,
       { completedClock: clock, seed: 'inspection-endpoints' },
     );
-    expect(always.m7?.compliance?.violations?.[0]?.inspected).toBe(true);
-    expect(always.m7?.compliance?.violations?.[0]?.fineCents).toBeGreaterThan(
-      0,
+    expect(always.extendedSystems?.compliance?.violations?.[0]?.inspected).toBe(
+      true,
     );
+    expect(
+      always.extendedSystems?.compliance?.violations?.[0]?.fineCents,
+    ).toBeGreaterThan(0);
   });
 
   test('default inspection probability matches the published 10%', async () => {
@@ -242,7 +247,8 @@ describe('measurement spine', () => {
     expect(warnings.some((warning) => warning.startsWith('over_rate'))).toBe(
       true,
     );
-    const violations = session.run.state.m7?.compliance?.violations ?? [];
+    const violations =
+      session.run.state.extendedSystems?.compliance?.violations ?? [];
     expect(
       violations.some((violation) => violation.kind === 'spray_label'),
     ).toBe(true);

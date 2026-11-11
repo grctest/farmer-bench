@@ -232,10 +232,10 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           state: {
             ...seamState,
             ledger,
-            m7: {
-              ...state.m7,
+            extendedSystems: {
+              ...state.extendedSystems,
               labourManagement: {
-                ...state.m7?.labourManagement,
+                ...state.extendedSystems?.labourManagement,
                 workers: labour.workers.length,
                 lastUpdateYearIndex: state.clock.yearIndex,
                 lastUpdateDay: state.clock.day,
@@ -597,16 +597,19 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           kind === 'records_filing' &&
           plan.attendance !== 'no_show' &&
           filingTarget.length > 0 &&
-          (next.m7?.certifications?.applications ?? []).some(
+          (next.extendedSystems?.certifications?.applications ?? []).some(
             (application) => application.id === filingTarget,
           )
         ) {
           try {
             const certifications = recordCertificationPractice(
-              next.m7?.certifications,
+              next.extendedSystems?.certifications,
               filingTarget,
             );
-            next = { ...next, m7: { ...next.m7, certifications } };
+            next = {
+              ...next,
+              extendedSystems: { ...next.extendedSystems, certifications },
+            };
             filedApplicationId = filingTarget;
           } catch {
             filedApplicationId = undefined;
@@ -806,7 +809,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         // Uncovered: the emergency costs stock or product within the tick.
-        // Provisional task-cover odds (08 §1.5): same-day night/lambing cover
+        // Provisional task-cover odds: same-day night/lambing cover
         // halves unattended night-calving loss; logged in the response.
         const lossCoverFactor =
           emergency === 'night_calving'
@@ -835,7 +838,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           ],
         };
         if (emergency === 'night_calving' && outcome.stockLostHead > 0) {
-          // Eyes save stock (08 §1.5, provisional): same-day night/lambing
+          // Eyes save stock: same-day night/lambing
           // cover halves the unattended-loss odds at this call site only.
           const target =
             (herdId.length > 0

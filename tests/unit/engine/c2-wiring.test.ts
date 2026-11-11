@@ -1,3 +1,4 @@
+/** C2-01 storm tile blowouts and repair. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { uniform } from '../../../src/farmbench/core/rng.ts';
@@ -26,6 +27,7 @@ import {
 
 const catalog = await loadCatalogBundle();
 
+/** Base order. */
 function baseOrder(
   state: Awaited<ReturnType<typeof createRun>>['state'],
   input: {
@@ -127,6 +129,7 @@ describe('C2-01 storm tile blowouts and repair', () => {
 });
 
 describe('C2-02 planter depth, target population and replant', () => {
+  /** Planted yield. */
   async function plantedYield(effect: {
     readonly planterDepthIn?: number;
     readonly targetPopulationPerAcre?: number;
@@ -238,6 +241,7 @@ describe('C2-02 planter depth, target population and replant', () => {
 });
 
 describe('C2-03 spray drift complaints from actual execution', () => {
+  /** Sprayed. */
   async function sprayed(neighbourBearing: 'east' | 'west') {
     const run = await createRun({ seed: 'c2-drift' });
     const field = run.state.fields[0];
@@ -420,6 +424,7 @@ describe('C2-06 climate regimes persist and roll into history', () => {
 void fieldLocationFromId;
 
 describe('C2-04 variety ordering and strip-trial linkage', () => {
+  /** Invoke. */
   function invoke(
     name: string,
     state: Awaited<ReturnType<typeof createRun>>['state'],

@@ -660,7 +660,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const equityCents = numberArg(
           input,
           'equityCents',
-          state.m7?.coop?.equityCents ?? 0,
+          state.extendedSystems?.coop?.equityCents ?? 0,
         );
         const value = coopEquityValueCents(equityCents, haircutPct);
         return {
@@ -672,7 +672,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             ...(input.equityCents === undefined
               ? {
                   equityCents,
-                  shares: state.m7?.coop?.membershipShares ?? 0,
+                  shares: state.extendedSystems?.coop?.membershipShares ?? 0,
                 }
               : {}),
           },
@@ -715,7 +715,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           },
           { accountId: 'cash', direction: 'credit', amountCents: costCents },
         ]);
-        const prior = state.m7?.coop;
+        const prior = state.extendedSystems?.coop;
         return {
           state: {
             ...state,
@@ -724,8 +724,8 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               ...state.finance,
               cashCents: accountBalanceCents(ledger, 'cash'),
             },
-            m7: {
-              ...state.m7,
+            extendedSystems: {
+              ...state.extendedSystems,
               coop: {
                 equityCents: (prior?.equityCents ?? 0) + costCents,
                 membershipShares: (prior?.membershipShares ?? 0) + shares,
@@ -860,11 +860,12 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               cashCents: accountBalanceCents(ledger, 'cash'),
             },
             ledger,
-            m7: {
-              ...state.m7,
+            extendedSystems: {
+              ...state.extendedSystems,
               ancillary: {
                 incomeCents:
-                  (state.m7?.ancillary?.incomeCents ?? 0) + recordedCents,
+                  (state.extendedSystems?.ancillary?.incomeCents ?? 0) +
+                  recordedCents,
               },
             },
           },

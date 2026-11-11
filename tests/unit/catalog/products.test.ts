@@ -1,3 +1,4 @@
+/** Input product catalog. */
 import { describe, expect, test } from 'bun:test';
 import {
   loadProductCatalog,

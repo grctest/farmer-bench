@@ -1,3 +1,4 @@
+/** Prior-day observation results. */
 import { describe, expect, test } from 'bun:test';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';

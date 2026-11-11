@@ -328,6 +328,7 @@ export function advanceFinancialLifecycles(
   };
 }
 
+/** Push notice. */
 function pushNotice(
   notices: FarmState['notices'],
   ids: Set<string>,

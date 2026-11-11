@@ -28,6 +28,7 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
+/** File manure management plan. */
 function fileManureManagementPlan(
   state: FarmState,
   kind: 'auto' | ManureManagementPlanFiling['kind'],
@@ -54,7 +55,7 @@ function fileManureManagementPlan(
     };
   }
 
-  const compliance = state.m7?.compliance;
+  const compliance = state.extendedSystems?.compliance;
   const currentPlan = compliance?.manureManagementPlan;
   const isInitial = currentPlan?.initialFiledAt === undefined;
   if (isInitial && kind === 'annual_update') {
@@ -195,8 +196,8 @@ function fileManureManagementPlan(
         cashCents: state.finance.cashCents - feeCents,
       },
       ledger,
-      m7: {
-        ...state.m7,
+      extendedSystems: {
+        ...state.extendedSystems,
         compliance: {
           ...compliance,
           filings: (compliance?.filings ?? 0) + 1,
@@ -216,6 +217,7 @@ function fileManureManagementPlan(
   };
 }
 
+/** File nutrient management plan. */
 function fileNutrientManagementPlan(
   state: FarmState,
   input: Record<string, unknown>,
@@ -277,7 +279,7 @@ function fileNutrientManagementPlan(
     fieldPlans.push({ fieldId, plannedNitrogenRateLbAc });
   }
 
-  const existingCompliance = state.m7?.compliance;
+  const existingCompliance = state.extendedSystems?.compliance;
   const existingFilings = existingCompliance?.nutrientManagementPlans ?? [];
   const cropYearIndex = state.clock.yearIndex;
   if (
@@ -304,8 +306,8 @@ function fileNutrientManagementPlan(
   return {
     state: {
       ...state,
-      m7: {
-        ...state.m7,
+      extendedSystems: {
+        ...state.extendedSystems,
         compliance: {
           ...existingCompliance,
           filings: (existingCompliance?.filings ?? 0) + 1,
@@ -327,6 +329,7 @@ function fileNutrientManagementPlan(
   };
 }
 
+/** File annual nitrogen application records. */
 function fileAnnualNitrogenApplicationRecords(
   state: FarmState,
   input: Record<string, unknown>,
@@ -353,7 +356,7 @@ function fileAnnualNitrogenApplicationRecords(
   const cropYearIndex =
     typeof requestedYear === 'number' ? requestedYear : state.clock.yearIndex;
   const applications = nitrogenApplicationsForYear(state, cropYearIndex);
-  const existingCompliance = state.m7?.compliance;
+  const existingCompliance = state.extendedSystems?.compliance;
   const existingFilings =
     existingCompliance?.annualNitrogenApplicationRecords ?? [];
   const latestFiling = latestAnnualNitrogenApplicationFiling(
@@ -389,8 +392,8 @@ function fileAnnualNitrogenApplicationRecords(
   return {
     state: {
       ...state,
-      m7: {
-        ...state.m7,
+      extendedSystems: {
+        ...state.extendedSystems,
         compliance: {
           ...existingCompliance,
           filings: (existingCompliance?.filings ?? 0) + 1,
@@ -514,7 +517,8 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
           typeof requestedYear === 'number'
             ? requestedYear
             : state.clock.yearIndex;
-        const filings = state.m7?.compliance?.nutrientManagementPlans ?? [];
+        const filings =
+          state.extendedSystems?.compliance?.nutrientManagementPlans ?? [];
         const filing =
           filings.find(
             (candidate) => candidate.cropYearIndex === cropYearIndex,

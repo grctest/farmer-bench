@@ -183,6 +183,7 @@ export function validityReleaseReport(
   };
 }
 
+/** Evaluate fairness. */
 function evaluateFairness(evidence: {
   readonly committedSeedSetHash: string;
   readonly models: readonly FairnessModelEvidence[];
@@ -209,6 +210,7 @@ function evaluateFairness(evidence: {
   };
 }
 
+/** Evaluate outcomes. */
 function evaluateOutcomes(
   outcomes: readonly OutcomeHandlingEvidence[],
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
@@ -243,6 +245,7 @@ function evaluateOutcomes(
   };
 }
 
+/** Evaluate archives. */
 function evaluateArchives(
   archives: readonly ArchiveGateEvidence[],
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
@@ -263,6 +266,7 @@ function evaluateArchives(
   };
 }
 
+/** Evaluate golden. */
 function evaluateGolden(
   coverage: GoldenCoverageEvidence,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
@@ -278,6 +282,7 @@ function evaluateGolden(
   };
 }
 
+/** Evaluate reference. */
 function evaluateReference(
   reference: ReferencePolicyEvidence,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
@@ -291,6 +296,7 @@ function evaluateReference(
   };
 }
 
+/** Evaluate exploits. */
 function evaluateExploits(
   suite: ExploitSuiteEvidence,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
@@ -303,6 +309,7 @@ function evaluateExploits(
   };
 }
 
+/** Evaluate dominance. */
 function evaluateDominance(
   dominance: DominanceEvidence,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
@@ -315,6 +322,7 @@ function evaluateDominance(
   };
 }
 
+/** Evaluate calibration. */
 function evaluateCalibration(
   metrics: readonly CalibrationMetricEvidence[],
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
@@ -330,6 +338,7 @@ function evaluateCalibration(
   };
 }
 
+/** Evaluate security. */
 function evaluateSecurity(
   security: SecurityGateEvidence,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
@@ -343,6 +352,7 @@ function evaluateSecurity(
   };
 }
 
+/** Gate. */
 function gate(
   id: ValidityGateId,
   result: Pick<ValidityGateResult, 'pass' | 'evidence'>,
@@ -350,6 +360,7 @@ function gate(
   return { id, name: GATE_NAMES[id], ...result };
 }
 
+/** Missing. */
 function missing(): Pick<ValidityGateResult, 'pass' | 'evidence'> {
   return { pass: false, evidence: 'required evidence was not supplied' };
 }

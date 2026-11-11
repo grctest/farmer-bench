@@ -654,6 +654,7 @@ export function assertSoilTestRecord(
   }
 }
 
+/** Measure composite. */
 function measureComposite(input: {
   readonly soil: SoilState;
   readonly seed: string;
@@ -769,6 +770,7 @@ function measureComposite(input: {
   };
 }
 
+/** Apply nutrient error. */
 function applyNutrientError(input: {
   readonly value: number;
   readonly seed: string;
@@ -814,6 +816,7 @@ function meanPreservingLogNormal(
   );
 }
 
+/** Pool kg ha to ppm. */
 function poolKgHaToPpm(poolKgHa: number, bulkDensityKgM3: number): number {
   return (poolKgHa * 10_000) / (SOIL_TEST_SAMPLE_DEPTH_CM * bulkDensityKgM3);
 }
@@ -886,6 +889,7 @@ function validateSamplingConditions(
   }
 }
 
+/** Soil test warnings match conditions. */
 function soilTestWarningsMatchConditions(
   conditions: SoilTestSamplingConditions,
   warnings: readonly SoilTestConditionWarning[],
@@ -919,6 +923,7 @@ function soilTestWarningsMatchConditions(
   return sameAnalyteNames(invalidatedAnalytes, expectedInvalidated);
 }
 
+/** Same analyte names. */
 function sameAnalyteNames(
   left: readonly (SoilTestAnalyteName | 'all')[],
   right: readonly (SoilTestAnalyteName | 'all')[],
@@ -929,6 +934,7 @@ function sameAnalyteNames(
   );
 }
 
+/** Soil test grid locations. */
 function soilTestGridLocations(
   count: number,
   widthM: number,
@@ -950,6 +956,7 @@ function soilTestGridLocations(
   });
 }
 
+/** Required positive dimension. */
 function requiredPositiveDimension(
   value: number | undefined,
   name: string,
@@ -962,6 +969,7 @@ function requiredPositiveDimension(
   return value;
 }
 
+/** Interpolate soil test analyte. */
 function interpolateSoilTestAnalyte(
   composites: readonly SoilTestComposite[],
   analyte: SoilTestAnalyteName,
@@ -989,6 +997,7 @@ function interpolateSoilTestAnalyte(
   return weightedTotal / weightTotal;
 }
 
+/** Is valid soil test warning. */
 function isValidSoilTestWarning(
   value: unknown,
 ): value is SoilTestConditionWarning {
@@ -1011,6 +1020,7 @@ function isValidSoilTestWarning(
   );
 }
 
+/** Is soil test analyte name. */
 function isSoilTestAnalyteName(value: unknown): value is SoilTestAnalyteName {
   return (
     typeof value === 'string' &&
@@ -1018,6 +1028,7 @@ function isSoilTestAnalyteName(value: unknown): value is SoilTestAnalyteName {
   );
 }
 
+/** Is valid soil test analytes. */
 function isValidSoilTestAnalytes(value: SoilTestAnalytes): boolean {
   return (
     Number.isFinite(value.ph) &&
@@ -1039,6 +1050,7 @@ function isValidSoilTestAnalytes(value: SoilTestAnalytes): boolean {
   );
 }
 
+/** Assert soil test date. */
 function assertSoilTestDate(date: SoilTestDate): void {
   if (
     !Number.isSafeInteger(date.yearIndex) ||
@@ -1051,6 +1063,7 @@ function assertSoilTestDate(date: SoilTestDate): void {
   }
 }
 
+/** To absolute run day. */
 function toAbsoluteRunDay(date: SoilTestDate): number {
   assertSoilTestDate(date);
   return date.yearIndex * 365 + date.day;

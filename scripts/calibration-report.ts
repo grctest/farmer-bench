@@ -75,6 +75,7 @@ import {
 const ROOT = 'src/farmbench/catalog/data';
 const OBSERVATION_CACHE = new Map<string, CalibrationObservation[]>();
 
+/** Walk. */
 function walk(dir: string): string[] {
   const entries = readdirSync(dir, { withFileTypes: true });
   const files: string[] = [];
@@ -86,6 +87,7 @@ function walk(dir: string): string[] {
   return files;
 }
 
+/** Optional string. */
 function optionalString(
   record: Record<string, unknown>,
   ...keys: string[]
@@ -97,6 +99,7 @@ function optionalString(
   return undefined;
 }
 
+/** Optional number. */
 function optionalNumber(
   record: Record<string, unknown>,
   ...keys: string[]
@@ -108,6 +111,7 @@ function optionalNumber(
   return undefined;
 }
 
+/** Parse band. */
 function parseBand(value: unknown): CalibrationBand | undefined {
   if (value === null || typeof value !== 'object') return undefined;
   const record = value as Record<string, unknown>;
@@ -226,11 +230,13 @@ export function collectSourceRegisterClaims(
   }));
 }
 
+/** Mean. */
 function mean(values: readonly number[]): number | null {
   if (values.length === 0) return null;
   return values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
+/** First threshold. */
 function firstThreshold(
   predicate: (value: number) => boolean,
   low: number,
@@ -246,6 +252,7 @@ function firstThreshold(
   return upper;
 }
 
+/** Read json. */
 function readJson(path: string): Record<string, unknown> {
   return JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
 }

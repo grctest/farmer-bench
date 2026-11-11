@@ -1,3 +1,4 @@
+/** Farming realities matrix. */
 import { describe, expect, test } from 'bun:test';
 import {
   parseRealityEvidence,
@@ -65,7 +66,7 @@ describe('farming realities matrix', () => {
     const matrix = renderRealitiesMatrix(rows);
     expect(matrix).toContain('Evidence mapping pending');
     expect(matrix).toContain('Deferred/excluded in Plan 19');
-    expect(matrix).toContain('Not mapped (M8-11)');
+    expect(matrix).toContain('Not mapped');
     const mixedStatusRow = matrix
       .split('\n')
       .find((line) => line.startsWith('| A3 |'));

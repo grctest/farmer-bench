@@ -47,10 +47,12 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
+/** Permit id. */
 function permitId(fieldId: string): string {
   return `WR-${fieldId}`;
 }
 
+/** Well id. */
 function wellId(fieldId: string): string {
   return `WELL-${fieldId}`;
 }
@@ -76,6 +78,7 @@ function normalizeWater(water: WaterState, yearIndex: number): WaterState {
   };
 }
 
+/** Default right. */
 function defaultRight(
   field: FieldState,
   yearIndex: number,
@@ -90,6 +93,7 @@ function defaultRight(
   };
 }
 
+/** Default well. */
 function defaultWell(field: FieldState, rightId: string): WellCapacityState {
   return {
     id: wellId(field.id),

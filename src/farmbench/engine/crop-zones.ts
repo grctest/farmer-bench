@@ -1,28 +1,24 @@
-/** Per-zone multicrop stands, strips, phenology, lots and rotation (Agent D).
+/** Per-zone multicrop stands, strips, phenology, lots and rotation.
 
-Builds on Agent A zones + Agent C work-order coverage. Operates on the
-`ZoneState` contract shape without editing PRE-frozen files: callers pass
+Builds on field zones and work-order coverage. Operates on the
+`ZoneState` contract shape without editing frozen files: callers pass
 zones through as {@link ZoneWithCrop} (an intersection of the frozen
-`ZoneState` with {@link ZoneCropExtension}). At runtime this is exactly the
-shape RFC 0001 proposes to fold into `ZoneState`.
-
-Spec map: plans 02 §§3-4 (field/crop entities, lots), 04 §§1/6/8 (lifecycle,
-daily quality integral, strategy + replant/abandon), 24 §§3/7/8 (crop
-registry + GDD targets, yield integral, nutrient removal). Realism 04 §§1/6/8.
+`ZoneState` with {@link ZoneCropExtension}). At runtime this matches the
+zone-shape proposal to fold into `ZoneState`.
 
 Lot rules (authoritative for this module):
 - One `CommodityLot` per harvested zone: `L-{fieldId}-{zoneId}-{cropId}`.
 - Quantity (bu) = round(yieldPerAcre * zoneAcres * quantityFactor), where
-  yieldPerAcre = yieldPotentialPerAcre * cumulativeQuality * harvestEfficiency
-  - delaySpoilagePerDay * daysDelayed (floored at 0).
+ yieldPerAcre = yieldPotentialPerAcre * cumulativeQuality * harvestEfficiency
+ - delaySpoilagePerDay * daysDelayed (floored at 0).
 - Grade ladder: PHI violation -> `sample`; moisture above safe -> `high
-  moisture`; test weight below floor -> `light test weight`; cracked grain
-  above 8% -> `sample`; else `harvestGrade()` (>=58 US No. 1, >=54 US No. 2).
-  Two zones with different quality/moisture histories therefore grade
-  distinctly by construction.
+ moisture`; test weight below floor -> `light test weight`; cracked grain
+ above 8% -> `sample`; else `harvestGrade()` (>=58 US No. 1, >=54 US No. 2).
+ Two zones with different quality/moisture histories therefore grade
+ distinctly by construction.
 - Value = quantity * (referencePriceCentsPerUnit * valueFactor - dockage).
-  Moisture/storage handling stays in harvest/drying; this module prices the
-  lot, it does not dry it.
+ Moisture/storage handling stays in harvest/drying; this module prices the
+ lot, it does not dry it.
  */
 
 import {
@@ -52,7 +48,7 @@ import {
 } from './timing-curves.ts';
 import { biologicalYield, yieldPotential } from './yield.ts';
 
-/** Per-zone planting/management params owned by Agent D. */
+/** Per-zone planting/management params owned by per-zone cropping. */
 export interface ZoneCropExtension {
   readonly cropStand?: CropStand;
   readonly plantingDay?: number;
@@ -87,7 +83,7 @@ export type ZoneCropErrorCode =
   | 'MIXED_FIELD_USE_ZONE_TOOL'
   | 'VALIDATION_ERROR';
 
-/** Canonical per-crop GDD targets (°C-days) from plan 24 §3.3. */
+/** Canonical per-crop GDD targets (°C-days). */
 export const ZONE_GDD_TARGETS: Readonly<Record<string, number>> = {
   corn: 1425,
   corn_early: 1250,
@@ -106,7 +102,7 @@ export const ZONE_GDD_TARGETS: Readonly<Record<string, number>> = {
   cover_mix: 750,
 };
 
-/** Base temperatures (°C) from plan 24 §3.3. */
+/** Base temperatures (°C). */
 export const ZONE_GDD_BASE_C: Readonly<Record<string, number>> = {
   corn: 10,
   corn_early: 10,
@@ -125,7 +121,7 @@ export const ZONE_GDD_BASE_C: Readonly<Record<string, number>> = {
   cover_mix: 5,
 };
 
-/** Legume N credits (lb/ac) for rotation planning (plan 04 §2, 24 §8). */
+/** Legume N credits (lb/ac) for rotation planning. */
 export const LEGUME_N_CREDIT_LB_AC: Readonly<Record<string, number>> = {
   soybean: 23,
   alfalfa: 60,
@@ -161,7 +157,7 @@ export interface StripBuildResult {
 /**
  * Splits a field into 2..6 adjacent strips. Each strip links its neighbour
  * via `companionZoneId` and records `stripWidthM`. True within-row mixing is
- * explicitly deferred (non-goal in realism 04 §1): adjacency is the V1
+ * explicitly deferred as a non-goal: adjacency is the V1
  * representation. Acres must sum to <= fieldAcres; the remainder is headland.
  */
 export function buildStripField(input: {
@@ -361,7 +357,7 @@ export function validateZonePlant(
  * Plants a zone stand. Zone-scoped `ZONE_OCCUPIED` replaces the legacy
  * whole-field `FIELD_OCCUPIED`; a neighbor zone planting never blocks this
  * zone. Yield potential folds catalog max × soil fitness × planting date ×
- * seed quality × population × zone yield factor (04 §6, 24 §7.1).
+ * seed quality × population × zone yield factor.
  */
 export function plantZone(
   zones: readonly ZoneWithCrop[],
@@ -440,7 +436,7 @@ export function plantZone(
 }
 
 /**
- * Trait × chemistry gate (04 §6 catastrophic-mistake mechanic, zone-scoped).
+ * Trait × chemistry gate.
  * Spraying a non-tolerant stand with its blocked chemistry destroys the zone
  * stand (returns failed); tolerant stands pass through unaffected.
  */
@@ -619,7 +615,7 @@ export function canReplantZone(
 }
 
 /**
- * Terminates a cover stand on one zone (04 §5): clears the stand, credits
+ * Terminates a cover stand on one zone: clears the stand, credits
  * soil nitrogen, and marks the zone terminated. Neighbor zones are untouched.
  */
 export function terminateZoneCover(
@@ -647,7 +643,7 @@ export function terminateZoneCover(
 }
 
 /**
- * Abandons a failed zone (04 §7): the crop scores harvested-at-zero, sunk
+ * Abandons a failed zone: the crop scores harvested-at-zero, sunk
  * cost stays sunk, and the zone goes fallow with N/plow state persisting in
  * `priorCropHistory`. Other zones continue growing.
  */
@@ -678,7 +674,7 @@ export function abandonZone(
 /**
  * Replants a failed/terminated/fallow zone while neighbors continue.
  * Refuses with `NO_REPLANT_WINDOW` when remaining GDD cannot finish the crop
- * (04 §7: the engine refuses only when maturity is impossible before frost).
+ *.
  */
 export function replantZone(
   zones: readonly ZoneWithCrop[],

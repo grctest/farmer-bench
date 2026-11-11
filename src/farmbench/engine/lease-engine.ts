@@ -185,18 +185,21 @@ export function remainingContractedLeaseRentCents(
   return (firstPaid ? 0 : firstAmount) + (secondPaid ? 0 : secondAmount);
 }
 
+/** Assert crop day. */
 function assertCropDay(value: number, label: string): void {
   if (!Number.isSafeInteger(value) || value < 1 || value > 365) {
     throw new RangeError(`${label} must be an integer from 1 to 365`);
   }
 }
 
+/** Assert rent cents. */
 function assertRentCents(value: number, label: string): void {
   if (!Number.isSafeInteger(value) || value < 0) {
     throw new RangeError(`${label} must be non-negative whole cents`);
   }
 }
 
+/** Validated installment days. */
 function validatedInstallmentDays(
   days: readonly [number, number],
 ): readonly [number, number] {
@@ -443,6 +446,7 @@ export function commodityCycleIndex(market: MarketState | undefined): number {
   );
 }
 
+/** Clamp commodity cycle index. */
 function clampCommodityCycleIndex(value: number): number {
   if (!Number.isFinite(value) || value <= 0) {
     throw new RangeError('commodity cycle index must be finite and positive');
@@ -487,6 +491,7 @@ export interface NeighbourLeaseBid {
   readonly bidCentsPerAcre: number;
 }
 
+/** Stable unit interval. */
 function stableUnitInterval(value: string): number {
   let hash = 2_166_136_261;
   for (let index = 0; index < value.length; index += 1) {

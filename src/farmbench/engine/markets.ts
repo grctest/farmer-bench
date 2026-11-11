@@ -38,7 +38,7 @@ export interface FuturesPosition {
   readonly marginCents: number;
 }
 
-/** Initial margin as a share of position notional. Provisional (24 §10.2). */
+/** Initial margin as a share of position notional. Provisional. */
 export const FUTURES_INITIAL_MARGIN_RATE = 0.08;
 
 /** Maintenance margin share; breaching it forces liquidation. Provisional. */

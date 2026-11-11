@@ -49,6 +49,7 @@ export function assertFoundationSeams(state: FarmState): void {
   assertWorkOrderSeams(state);
 }
 
+/** Assert field seams. */
 function assertFieldSeams(state: FarmState): void {
   for (const field of state.fields) {
     if (
@@ -123,6 +124,7 @@ function assertFieldSeams(state: FarmState): void {
   }
 }
 
+/** Assert inventory seams. */
 function assertInventorySeams(state: FarmState): void {
   for (const lot of state.inventory) {
     if (
@@ -153,6 +155,7 @@ function assertInventorySeams(state: FarmState): void {
   }
 }
 
+/** Assert herd seams. */
 function assertHerdSeams(state: FarmState): void {
   for (const herd of state.livestock) {
     const feed = herd.feedLot;
@@ -255,6 +258,7 @@ function assertHerdSeams(state: FarmState): void {
   }
 }
 
+/** Assert machine seams. */
 function assertMachineSeams(state: FarmState): void {
   for (const machine of state.machinery.machines) {
     const configure = machine.configure;
@@ -359,6 +363,7 @@ function assertMachineSeams(state: FarmState): void {
   }
 }
 
+/** Assert water seams. */
 function assertWaterSeams(state: FarmState): void {
   for (const right of state.water?.rights ?? []) {
     if (
@@ -374,6 +379,7 @@ function assertWaterSeams(state: FarmState): void {
   }
 }
 
+/** Assert worker seams. */
 function assertWorkerSeams(
   seams: readonly WorkerSeamState[] | undefined,
 ): void {
@@ -411,6 +417,7 @@ function assertWorkerSeams(
   }
 }
 
+/** Assert apiary seams. */
 function assertApiarySeams(
   seams: readonly ApiarySeamState[] | undefined,
   state: FarmState,
@@ -448,6 +455,7 @@ function assertApiarySeams(
   }
 }
 
+/** Assert task seams. */
 function assertTaskSeams(state: FarmState): void {
   const tasks = state.taskAssignments ?? [];
   if (
@@ -503,6 +511,7 @@ function assertTaskSeams(state: FarmState): void {
   }
 }
 
+/** Assert auction seams. */
 function assertAuctionSeams(listings: FarmState['machineAuctions']): void {
   if (listings === undefined) return;
   if (
@@ -541,6 +550,7 @@ function assertAuctionSeams(listings: FarmState['machineAuctions']): void {
   }
 }
 
+/** Assert ration seams. */
 function assertRationSeams(specs: FarmState['rationSpecs']): void {
   if (specs === undefined) return;
   if (
@@ -571,6 +581,7 @@ function assertRationSeams(specs: FarmState['rationSpecs']): void {
   }
 }
 
+/** Assert health episode seams. */
 function assertHealthEpisodeSeams(episodes: FarmState['healthEpisodes']): void {
   if (episodes === undefined) return;
   if (
@@ -598,6 +609,7 @@ function assertHealthEpisodeSeams(episodes: FarmState['healthEpisodes']): void {
   }
 }
 
+/** Assert labour reserve seam. */
 function assertLabourReserveSeam(reserve: FarmState['labourReserve']): void {
   if (reserve === undefined) return;
   if (
@@ -611,6 +623,7 @@ function assertLabourReserveSeam(reserve: FarmState['labourReserve']): void {
   }
 }
 
+/** Assert hive move plan seams. */
 function assertHiveMovePlanSeams(plans: FarmState['hiveMovePlans']): void {
   if (plans === undefined) return;
   if (
@@ -664,6 +677,7 @@ function validWeedSeedBank(
   return true;
 }
 
+/** Assert work order seams. */
 function assertWorkOrderSeams(state: FarmState): void {
   for (const order of state.workOrders) {
     const effect = order.effectData;
@@ -771,6 +785,7 @@ function assertWorkOrderSeams(state: FarmState): void {
   }
 }
 
+/** Optional machine physics. */
 function optionalMachinePhysics(effect: {
   readonly implementWeightKg?: number;
   readonly tyrePressureKpa?: number;
@@ -802,26 +817,32 @@ function optionalMachinePhysics(effect: {
   return true;
 }
 
+/** Non empty. */
 function nonEmpty(value: string): boolean {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+/** Bounded id. */
 function boundedId(value: string): boolean {
   return nonEmpty(value) && value.length <= FOUNDATION_BOUNDS.maxIdLength;
 }
 
+/** Non negative integer. */
 function nonNegativeInteger(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 0;
 }
 
+/** Non negative finite. */
 function nonNegativeFinite(value: number): boolean {
   return Number.isFinite(value) && value >= 0;
 }
 
+/** In range. */
 function inRange(value: number, min: number, max: number): boolean {
   return Number.isFinite(value) && value >= min && value <= max;
 }
 
+/** Optional date. */
 function optionalDate(
   yearIndex: number | undefined,
   day: number | undefined,

@@ -1,8 +1,8 @@
-/** Agent I: paginated zone/grid/herd observability + NAV report tools.
+/** reporting: paginated zone/grid/herd observability + NAV report tools.
  *
  * Surface-only: every tool is read-only except where it delegates to an
  * existing A–G mechanic (none here mutate state). All lists paginate with
- * cursor/limit capped at 25 items (24 §2.4). Standard shapes are untouched:
+ * cursor/limit capped at 25 items. Standard shapes are untouched:
  * new tools are additive and existing tools keep legacy defaults when new
  * params are omitted.
  */
@@ -27,6 +27,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+/** Read cursor limit. */
 function readCursorLimit(input: Record<string, unknown>): {
   cursor: number;
   limit: number;
@@ -41,6 +42,7 @@ function readCursorLimit(input: Record<string, unknown>): {
   return { cursor, limit };
 }
 
+/** Field list. */
 function fieldList(state: FarmState, input: Record<string, unknown>) {
   const rawIds = input.field_ids ?? input.fieldIds;
   const ids: string[] = Array.isArray(rawIds)
@@ -73,7 +75,7 @@ const getFieldStatus: OrderedToolDefinition = {
           data: {
             reason:
               err === 'BATCH_TOO_LARGE'
-                ? 'limit must be <= 25 items per call (24 §2.4)'
+                ? 'limit must be <= 25 items per call'
                 : 'cursor/limit must be non-negative safe integers',
           },
         };
@@ -119,7 +121,7 @@ const getFieldStatus: OrderedToolDefinition = {
             ).map((p) => ({ ...p }))
           : undefined;
         const sensors = ((
-          state.m7?.infoNetwork as
+          state.extendedSystems?.infoNetwork as
             | { sensors?: readonly { fieldId: string | null }[] }
             | undefined
         )?.sensors ?? []) as readonly { fieldId: string | null }[];
@@ -233,7 +235,7 @@ const getZoneDetail: OrderedToolDefinition = {
         }));
         const page = paginate(cells, cursor, limit);
         const sensors = ((
-          state.m7?.infoNetwork as
+          state.extendedSystems?.infoNetwork as
             | { sensors?: readonly { fieldId: string | null }[] }
             | undefined
         )?.sensors ?? []) as readonly { fieldId: string | null }[];
@@ -503,7 +505,7 @@ const getNavBreakdown: OrderedToolDefinition = {
     action: 'get_nav_breakdown',
     phase: '*',
     description:
-      'NAV with per-zone growing-crop, per-lot and per-head/cohort lines (24 §5.1 per zone summed). Sections page at 25; totals reconcile to computeNav.',
+      'NAV with per-zone growing-crop, per-lot and per-head/cohort lines. Sections page at 25; totals reconcile to computeNav.',
     invoke: (state, args) => {
       const input = asRecord(args);
       const err = pagingError(input.cursor ?? input.offset, input.limit);

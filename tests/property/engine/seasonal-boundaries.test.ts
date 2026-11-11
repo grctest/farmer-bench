@@ -1,3 +1,4 @@
+/** Seasonal and clock boundaries. */
 import { describe, expect, test } from 'bun:test';
 import fc from 'fast-check';
 import {
@@ -16,7 +17,7 @@ import {
 
 const TICKS_PER_YEAR = 365 * PHASES.length;
 
-describe('seasonal and clock boundaries (M3-04)', () => {
+describe('seasonal and clock boundaries', () => {
   test('clockAtTick agrees with iterative phase advancement for a full year', () => {
     let clock = initialClock();
     for (let tick = 0; tick <= TICKS_PER_YEAR; tick += 1) {

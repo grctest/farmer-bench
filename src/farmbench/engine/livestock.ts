@@ -467,7 +467,7 @@ export function createLivestockSystem(
             context.completedClock.day,
           )
         : 1;
-      // Agent F detail mode: `herd` keeps the legacy path; cohort/individual additionally advances per-head state (never rewriting herd aggregates).
+      // livestock detail mode: `herd` keeps the legacy path; cohort/individual additionally advances per-head state (never rewriting herd aggregates).
       const livestockDetail: LivestockDetail =
         state.runConfig?.livestock?.detail ?? 'herd';
       let detailGenetics = state.genetics;
@@ -1108,7 +1108,7 @@ export function createLivestockSystem(
           dystocia?.calfLost === true && calved ? birthGain : 0,
         );
 
-        /** Applies Agent F detail state; legacy `herd` returns untouched. */
+        /** Applies livestock detail state; legacy `herd` returns untouched. */
         function applyDetail(
           base: HerdState,
           gain: number,
@@ -1206,7 +1206,7 @@ export function createLivestockSystem(
           };
         });
       }
-      // Agent F: the genetics ledger is revived per-head inside
+      // livestock: the genetics ledger is revived per-head inside
       // advanceHerdDetail (birth rows carry sire/dam + EPDs, deaths mark
       // matched records and tag movement animalIds). Gated behind
       // livestock.detail: `herd` stays legacy-exact (hashes unchanged).

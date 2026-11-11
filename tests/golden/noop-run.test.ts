@@ -1,3 +1,4 @@
+/** No-op crop-year replay. */
 import { describe, expect, test } from 'bun:test';
 import type { Phase } from '../../src/farmbench/engine/clock.ts';
 import {
@@ -24,6 +25,7 @@ const golden = (await Bun.file(
   new URL('./noop-run.json', import.meta.url),
 ).json()) as NoopGolden;
 
+/** Is hash chunk. */
 function isHashChunk(value: unknown): value is string[] {
   return (
     Array.isArray(value) &&

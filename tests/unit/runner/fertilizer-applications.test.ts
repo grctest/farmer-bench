@@ -1,3 +1,4 @@
+/** Fertilizer application history. */
 import { describe, expect, test } from 'bun:test';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
@@ -7,6 +8,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+/** Fertilizer order. */
 function fertilizerOrder(
   id: string,
   lastProgressTick: number | null,
@@ -209,7 +211,8 @@ describe('fertilizer application history', () => {
     });
     expect(futureFiling.code).toBe('VALIDATION_ERROR');
     expect(
-      session.run.state.m7?.compliance?.annualNitrogenApplicationRecords,
+      session.run.state.extendedSystems?.compliance
+        ?.annualNitrogenApplicationRecords,
     ).toBeUndefined();
 
     const filing = await invokeTool(session, 'file_report', {

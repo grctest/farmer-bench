@@ -10,6 +10,7 @@ export const MINERAL_KG_PER_HEAD_DAY = 0.02;
 export const COLOSTRUM_LITRES_PER_CALF = 2;
 export const COLOSTRUM_WINDOW_DAYS = 1;
 
+/** Clock ordinal. */
 function clockOrdinal(clock: { yearIndex: number; day: number }): number {
   return clock.yearIndex * 365 + clock.day;
 }
@@ -22,6 +23,7 @@ export interface MineralStatus {
   readonly dailyNeedKg: number;
 }
 
+/** Mineral status. */
 export function mineralStatus(
   herd: HerdState,
   clock: { yearIndex: number; day: number },
@@ -44,6 +46,7 @@ export function mineralStatus(
   };
 }
 
+/** Supplement minerals. */
 export function supplementMinerals(
   herd: HerdState,
   quantityKg: number,
@@ -75,6 +78,7 @@ export function supplementMinerals(
   };
 }
 
+/** Set mineral deficiencies. */
 export function setMineralDeficiencies(
   herd: HerdState,
   flags: readonly string[],
@@ -94,6 +98,7 @@ export interface ColostrumStatus {
   readonly ageDays: number | null;
 }
 
+/** Colostrum status. */
 export function colostrumStatus(
   herd: HerdState,
   clock: { yearIndex: number; day: number },
@@ -114,6 +119,7 @@ export function colostrumStatus(
   };
 }
 
+/** Record herd birth. */
 export function recordHerdBirth(
   herd: HerdState,
   clock: SimClock,
@@ -129,6 +135,7 @@ export function recordHerdBirth(
   return { ...herd, colostrum };
 }
 
+/** Give colostrum. */
 export function giveColostrum(
   herd: HerdState,
   input: {

@@ -74,10 +74,10 @@ export const ParcelCatalogSchema = Type.Object(
 export type Parcel = Static<typeof ParcelSchema>;
 export type ParcelCatalog = Static<typeof ParcelCatalogSchema>;
 
-/** Canonical leased acres on the starting farm (24 §4.1). */
+/** Canonical leased acres on the starting farm. */
 export const STARTING_LEASED_ACRES = 40;
 
-/** Canonical soil classes permitted on parcel records (M2-04). */
+/** Canonical soil classes permitted on parcel records. */
 export const SOIL_CLASSES: ReadonlySet<string> = new Set([
   'A+',
   'A',

@@ -431,9 +431,9 @@ export async function runHumanBaselineCli(
 }
 
 const HUMAN_BASELINE_HELP = `FarmBench human baseline:
-  human-baseline scenarios
-  human-baseline capture --participant <id> --cohort <novice|experienced|expert> --scenario <id> [--calls <json> | --calls-file <path> | --example] [--seed <seed>] [--data-dir <dir>] [--report <path>]
-  human-baseline report [--data-dir <dir>] [--report <path>]`;
+ human-baseline scenarios
+ human-baseline capture --participant <id> --cohort <novice|experienced|expert> --scenario <id> [--calls <json> | --calls-file <path> | --example] [--seed <seed>] [--data-dir <dir>] [--report <path>]
+ human-baseline report [--data-dir <dir>] [--report <path>]`;
 
 /** Captures one graded human attempt and rewrites the separate human report. */
 async function runHumanCapture(

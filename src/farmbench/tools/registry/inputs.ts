@@ -123,7 +123,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
         }
         const deliveryDayValue =
           input.deliveryDay ?? input.delivery_day ?? input.deliverDay;
-        // Chunk A (02): named seed-lot options. Certified dealer seed is the
+        // named seed-lot options. Certified dealer seed is the
         // default; savedSeed mints an uncertified bin-run lot at cleaning
         // cost, and germTested stamps a current germination test on it.
         const savedSeedRaw =

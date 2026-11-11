@@ -1,3 +1,4 @@
+/** Weather generator. */
 import { describe, expect, test } from 'bun:test';
 import {
   dailyWeather,

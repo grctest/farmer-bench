@@ -1,3 +1,4 @@
+/** Queue discipline. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
@@ -29,6 +30,7 @@ const plan = planOperation(
   { implementWidthM: 6, speedKmh: 6, baseEfficiency: 0.8 },
 );
 
+/** Order. */
 function order(
   id: string,
   options: {
@@ -56,7 +58,7 @@ function order(
   );
 }
 
-describe('queue discipline (M4-06)', () => {
+describe('queue discipline', () => {
   test('orders sort by priority, due day, age, then stable id', () => {
     const orders = [
       order('Z', { priority: 0, dueDay: null, createdTick: 5 }),

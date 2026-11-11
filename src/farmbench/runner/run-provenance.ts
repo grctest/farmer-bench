@@ -37,6 +37,7 @@ export interface RunProvenanceOptions {
   readonly rulesetId?: RulesetId;
 }
 
+/** Unique profile ids. */
 function uniqueProfileIds(ids: readonly string[]): readonly string[] {
   return [...new Set(ids.filter((id) => id.length > 0))];
 }

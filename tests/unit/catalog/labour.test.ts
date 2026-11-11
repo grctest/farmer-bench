@@ -1,3 +1,4 @@
+/** Labour catalog wage bands. */
 import { describe, expect, test } from 'bun:test';
 import {
   loadLabourMarketCatalog,
@@ -6,7 +7,7 @@ import {
 
 const input = await loadLabourMarketCatalog();
 
-/** M2-08 acceptance: wage bands pass sanity checks. */
+/** Wage bands pass sanity checks. */
 describe('labour catalog wage bands', () => {
   test('shipped bands are positive with min <= max and unique skills', () => {
     const catalog = parseLabourMarketCatalog(structuredClone(input));

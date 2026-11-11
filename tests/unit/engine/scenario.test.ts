@@ -1,3 +1,4 @@
+/** Canonical starting farm. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {

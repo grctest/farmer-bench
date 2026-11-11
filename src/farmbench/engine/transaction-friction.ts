@@ -1,6 +1,5 @@
 /**
- * Prices the frictions that keep buy/sell round trips loss-making (20 §2 rows
- * 1, 2 and 6).
+ * Prices the frictions that keep buy/sell round trips loss-making.
  *
  * Three arbitrage attempts are modelled here: buying inputs or grain and
  * reselling them immediately, flipping a used machine for more than it cost,
@@ -305,12 +304,14 @@ export function deliveryLagDays(
   return Math.ceil(quantity / dailyCapacity);
 }
 
+/** Require finite non negative. */
 function requireFiniteNonNegative(value: number, name: string): void {
   if (!Number.isFinite(value) || value < 0) {
     throw new RangeError(`${name} must be a finite non-negative amount`);
   }
 }
 
+/** Require percent. */
 function requirePercent(value: number, name: string): void {
   if (!Number.isFinite(value) || value < 0 || value > 1) {
     throw new RangeError(`${name} must be a fraction between 0 and 1`);

@@ -76,7 +76,7 @@ export const DIG_MIN_SKILL = 0.5;
 /**
  * Agent-measured context for standalone audits. Feed audits name no field
  * operation, so the agent reports the ration it counted; bin probes carry
- * the metered grain moisture. Chunk F consumes these readings here instead
+ * the metered grain moisture. labour consumes these readings here instead
  * of building a parallel verification engine.
  */
 export interface VerifyAuditReadings {
@@ -301,11 +301,11 @@ export function evaluateVerificationCheck(input: {
         effect.downForcePsi !== undefined &&
         (effect.downForcePsi < 40 || effect.downForcePsi > 150)
       ) {
-        // Chunk A (02): out-of-band down-force sidewalls wet slots or leaves
+        // out-of-band down-force sidewalls wet slots or leaves
         // seed on top in hard ground — the dig finds it first.
         reasons.push('down_force_out_of_band');
       }
-      // Chunk A (02): a plate/meter naming a different crop singulates badly
+      // a plate/meter naming a different crop singulates badly
       // and an unverified tender contaminates the first acres — both are
       // visible in the first-pass dig. Missing setup stays neutral free will.
       if (
@@ -409,7 +409,7 @@ function calibrationFindingForCheck(checkKind: VerifyCheckKind): string | null {
 }
 
 /**
- * Chunk A (02): plate/meter match rule shared with
+ * plate/meter match rule shared with
  * plateMeterEstablishmentFactor — a token matches when it names the planted
  * crop. Kept local so verification stays dependency-free.
  */

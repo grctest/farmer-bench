@@ -1,5 +1,5 @@
 /**
- * Models the farm information network: rumour, advice and events (09 §12).
+ * Models the farm information network: rumour, advice and events.
  *
  * Nothing here changes engine state. Rumours and advice are observations with a
  * source tag and a published reliability band, so an agent that treats them as

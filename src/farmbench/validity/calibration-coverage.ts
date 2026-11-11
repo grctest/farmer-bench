@@ -17,7 +17,7 @@ export const CALIBRATION_SOURCE_EXCLUSIONS: readonly CalibrationSourceExclusion[
     {
       sourceId: 'floor-priced-seed-cost-share',
       reason:
-        'A2 ledger-floor fallback; the share is the fallback itself rather than an independently observable quantity.',
+        'ledger-floor fallback; the share is the fallback itself rather than an independently observable quantity.',
     },
     {
       sourceId: 'driver-nav-band-ratio',

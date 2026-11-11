@@ -1,3 +1,4 @@
+/** Fertilizer work orders. */
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { assertLedgerBalanced } from '../../../src/farmbench/engine/ledger.ts';

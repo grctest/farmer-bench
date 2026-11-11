@@ -1,3 +1,4 @@
+/** Memory patches. */
 import { describe, expect, test } from 'bun:test';
 import {
   applyMemoryPatch,

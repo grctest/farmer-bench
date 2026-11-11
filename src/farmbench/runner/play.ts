@@ -42,13 +42,13 @@ export interface PlayCliOptions {
 
 /** Human-readable command list shared by the play loop and main CLI. */
 export const PLAY_HELP = `FarmBench play commands:
-  brief             show the current farm briefing
-  tools             list tools available in this phase
-  call <json>       invoke {"name":"tool","args":{...}} or a JSON array of calls
-  phase             advance one phase
-  day               advance to the next morning
-  help              show this help
-  quit              leave play mode`;
+ brief show the current farm briefing
+ tools list tools available in this phase
+ call <json> invoke {"name":"tool","args":{...}} or a JSON array of calls
+ phase advance one phase
+ day advance to the next morning
+ help show this help
+ quit leave play mode`;
 
 /** Starts a human play session from a seed. */
 export async function startPlayDay(seed: string): Promise<PlaySession> {
@@ -161,6 +161,7 @@ export function parsePlayCommand(line: string): PlayCommand {
   }
 }
 
+/** Parse play calls. */
 function parsePlayCalls(payload: string): PlayCommand {
   if (payload.length === 0) {
     return { kind: 'invalid', message: 'call requires JSON input' };

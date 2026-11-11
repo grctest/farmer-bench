@@ -1,3 +1,4 @@
+/** Provider-day observability and perturbation. */
 import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,6 +17,7 @@ import type {
 } from '../../../src/farmbench/providers/types.ts';
 import { createSession } from '../../../src/farmbench/runner/dispatcher.ts';
 
+/** Responding adapter. */
 function respondingAdapter(
   text: (request: ProviderRequest) => string,
 ): ProviderAdapter {

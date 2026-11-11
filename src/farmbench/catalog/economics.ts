@@ -19,7 +19,7 @@ const NITROGEN_PRODUCT_ID = 'fertilizer-n';
  * Provisional seed-cost share for SKUs priced at the one-cent-per-seed ledger
  * floor. Whole-cent pricing cannot represent realistic sub-cent seed costs, so
  * the margin table uses the same 10%-of-gross fallback as the live planting
- * estimate instead of the floor price. B2 owns replacing this with sourced seed
+ * estimate instead of the floor price. A sourced replacement is still needed
  * SKU prices; input purchases still use the catalog floor until then.
  */
 const FLOOR_PRICED_SEED_COST_SHARE = 0.1;

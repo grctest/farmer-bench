@@ -39,6 +39,7 @@ const FIELDS = 2;
 const LAYERS = 3;
 const HERD = 1_500;
 
+/** Arg. */
 function arg(name: string, fallback: string): string {
   const i = process.argv.indexOf(name);
   if (i === -1) return fallback;
@@ -47,9 +48,11 @@ function arg(name: string, fallback: string): string {
     throw new Error(`${name} requires a value`);
   return v;
 }
+/** Flag. */
 function flag(name: string): boolean {
   return process.argv.includes(name);
 }
+/** Pct. */
 function pct(sorted: number[], p: number): number {
   if (sorted.length === 0) return 0;
   return (
@@ -58,6 +61,7 @@ function pct(sorted: number[], p: number): number {
     ] ?? 0
   );
 }
+/** Stats. */
 function stats(s: number[]) {
   const sorted = [...s].sort((a, b) => a - b);
   return {
@@ -69,6 +73,7 @@ function stats(s: number[]) {
   };
 }
 
+/** Build rasters. */
 function buildRasters(seed: string): Float32Array[] {
   const out: Float32Array[] = [];
   for (let f = 0; f < FIELDS; f += 1) {
@@ -87,6 +92,7 @@ function buildRasters(seed: string): Float32Array[] {
   }
   return out;
 }
+/** Build herd. */
 function buildHerd(seed: string, head: number): Float64Array {
   const w = new Float64Array(head);
   for (let i = 0; i < head; i += 1) {
@@ -123,6 +129,7 @@ gridShardSum({
 });
 herdShardSum({ weights: herd, start: 0, end: herd.length });
 const prof: { name: string; ms: number }[] = [];
+/** Time section. */
 async function timeSection(
   name: string,
   fn: () => void | Promise<void>,

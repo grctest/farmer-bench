@@ -1,3 +1,4 @@
+/** Dry runs never mutate farm state. */
 import { describe, expect, test } from 'bun:test';
 import { createRun, stateHash } from '../../../src/farmbench/engine/facade.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';

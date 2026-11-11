@@ -1,3 +1,4 @@
+/** G2 run-config and competitor integration. */
 import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -27,8 +28,8 @@ import {
 import {
   collectDominanceEvidence,
   collectExploitSuiteEvidence,
+  runAdvancedSystemsExploitChecks,
   runExploitBotSuite,
-  runFrontierExploitChecks,
 } from '../../../src/farmbench/validity/exploits.ts';
 import { validityReleaseReport } from '../../../src/farmbench/validity/gates.ts';
 
@@ -149,7 +150,7 @@ describe('G2 run-config and competitor integration', () => {
 
 describe('G2 exploit, dominance and validity evidence', () => {
   test('frontier probes cover options, NPCs, delegation, difficulty and observability', () => {
-    const probe = runFrontierExploitChecks();
+    const probe = runAdvancedSystemsExploitChecks();
     expect(probe.results).toHaveLength(5);
     expect(probe.marginHeld).toBe(true);
     expect(probe.violations).toEqual([]);
@@ -165,7 +166,7 @@ describe('G2 exploit, dominance and validity evidence', () => {
     expect(dominance.obviousRiskFreeDominant).toBe(false);
 
     expect(
-      runFrontierExploitChecks({
+      runAdvancedSystemsExploitChecks({
         option: {
           kind: 'call',
           strikeCentsPerUnit: 100,
@@ -176,7 +177,7 @@ describe('G2 exploit, dominance and validity evidence', () => {
       }).violations,
     ).toEqual(['option-immediate-exercise']);
     expect(
-      runFrontierExploitChecks({
+      runAdvancedSystemsExploitChecks({
         delegation: {
           allowedTools: ['get_fields'],
           requestedTools: ['sell_spot'],
@@ -185,12 +186,12 @@ describe('G2 exploit, dominance and validity evidence', () => {
       }).violations,
     ).toEqual(['delegation-tool-boundary']);
     expect(
-      runFrontierExploitChecks({
+      runAdvancedSystemsExploitChecks({
         difficulty: { baselineNavCents: 10, configuredNavCents: 11 },
       }).violations,
     ).toEqual(['difficulty-score-neutrality']);
     expect(
-      runFrontierExploitChecks({
+      runAdvancedSystemsExploitChecks({
         observability: {
           hiddenStateVisible: true,
           stateChangedByObservation: false,

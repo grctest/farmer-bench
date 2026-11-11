@@ -12,7 +12,7 @@ export interface PhaseWindow {
   readonly maxRounds: number;
 }
 
-/** Phase windows and provisional action budgets from 24 §2.1 and §2.4. */
+/** Phase windows and provisional action budgets. */
 export const PHASE_WINDOWS: Readonly<Record<Phase, PhaseWindow>> = {
   morning: {
     phase: 'morning',

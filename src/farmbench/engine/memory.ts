@@ -13,6 +13,7 @@ export type MemorySection = (typeof MEMORY_SECTIONS)[number];
 
 const memorySectionSet: ReadonlySet<string> = new Set(MEMORY_SECTIONS);
 
+/** Is memory section. */
 export function isMemorySection(value: string): value is MemorySection {
   return memorySectionSet.has(value);
 }
@@ -53,6 +54,7 @@ function appendArchiveEntry(
   };
 }
 
+/** Memory entry character count. */
 function memoryEntryCharacterCount(entry: MemoryEntry): number {
   let total = 0;
   for (const value of Object.values(entry)) {
@@ -159,14 +161,17 @@ const memoryEntryFields: Readonly<
   notes: { required: ['text'], optional: [] },
 };
 
+/** Is record. */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+/** Is positive safe integer. */
 function isPositiveSafeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
+/** Is string array. */
 function isStringArray(value: unknown): value is readonly string[] {
   return (
     Array.isArray(value) &&
@@ -174,6 +179,7 @@ function isStringArray(value: unknown): value is readonly string[] {
   );
 }
 
+/** Is valid entry field. */
 function isValidEntryField(
   section: MemorySection,
   field: string,
@@ -197,6 +203,7 @@ function isValidEntryField(
   return typeof value === 'string' && value.length > 0;
 }
 
+/** Parse memory entry. */
 function parseMemoryEntry(
   section: MemorySection,
   input: unknown,
@@ -253,6 +260,7 @@ function parseMemoryEntry(
   return { ok: true, entry };
 }
 
+/** Parse memory entry patch. */
 function parseMemoryEntryPatch(input: unknown): EntryPatchValidationResult {
   if (!isRecord(input)) {
     return {

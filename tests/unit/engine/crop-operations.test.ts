@@ -1,3 +1,4 @@
+/** Perennial crop lifecycle. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { poundsPerAcreToKilogramsPerHectare } from '../../../src/farmbench/core/units.ts';

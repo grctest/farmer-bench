@@ -34,7 +34,7 @@ export function manureManagementStatus(
   catalog: AnimalCatalog,
 ) {
   const configuredFacilities =
-    state.m7?.compliance?.manureFacilities ??
+    state.extendedSystems?.compliance?.manureFacilities ??
     STARTING_FACILITIES_BY_CONFIG[state.configId] ??
     [];
   const facilityCatalog = new Map(
@@ -54,7 +54,7 @@ export function manureManagementStatus(
     0,
   );
   const mmpRequired = animalUnitCapacity > MMP_ANIMAL_UNIT_THRESHOLD;
-  const mmpState = state.m7?.compliance?.manureManagementPlan;
+  const mmpState = state.extendedSystems?.compliance?.manureManagementPlan;
   const annualFeeCents = mmpRequired
     ? manureManagementAnnualFeeCents(animalUnitCapacity)
     : 0;
@@ -67,7 +67,7 @@ export function manureManagementStatus(
     throw new RangeError('annual MMP fee arrears exceed safe integer bounds');
   }
   const manureApplications =
-    state.m7?.compliance?.manureApplicationRecords ?? [];
+    state.extendedSystems?.compliance?.manureApplicationRecords ?? [];
   const anniversaryMonth = mmpRequired
     ? (mmpState?.anniversaryMonth ?? null)
     : null;
@@ -132,7 +132,7 @@ export function manureManagementAnnualFeeDueYears(
   state: FarmState,
   mmpRequired: boolean,
 ): number[] {
-  const plan = state.m7?.compliance?.manureManagementPlan;
+  const plan = state.extendedSystems?.compliance?.manureManagementPlan;
   const anniversaryDay = plan?.anniversaryDayOfCropYear;
   if (
     !mmpRequired ||
@@ -175,6 +175,7 @@ export function calendarMonthForCropYearDay(day: number): number {
   return month;
 }
 
+/** Manure facility capacity. */
 function manureFacilityCapacity(
   instance: ManureFacilityInstanceState,
   definition: ManureFacilityDefinition,

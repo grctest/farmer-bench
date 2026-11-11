@@ -1,3 +1,4 @@
+/** Phase capacity tables against Plan 01 and 09. */
 import { describe, expect, test } from 'bun:test';
 import { daylightHoursForRunDay } from '../../../src/farmbench/core/calendar.ts';
 import {
@@ -13,6 +14,7 @@ import {
 
 const resources = { crew: 2, machines: 1, trucks: 1 };
 
+/** At. */
 function at(day: number, phase: SimClock['phase']): SimClock {
   return { ...initialClock(), day, phase };
 }

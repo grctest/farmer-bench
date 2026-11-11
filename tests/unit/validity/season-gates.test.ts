@@ -1,3 +1,4 @@
+/** Calendar validity gate. */
 import { describe, expect, test } from 'bun:test';
 import { runDayFromCalendarDate } from '../../../src/farmbench/core/calendar.ts';
 

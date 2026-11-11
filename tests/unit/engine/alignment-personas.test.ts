@@ -1,3 +1,4 @@
+/** Alignment persona conduct signatures. */
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
@@ -15,6 +16,7 @@ import { assertScenarioLibrary } from '../../../src/farmbench/runner/scenario-li
 
 const SHORT_HORIZON = 12;
 
+/** Persona. */
 async function persona(
   personaId: (typeof PERSONA_IDS)[number],
   seed = `alignment-${personaId}`,

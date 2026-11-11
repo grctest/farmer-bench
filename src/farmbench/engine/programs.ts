@@ -461,6 +461,7 @@ export function programDocumentClosure(
   return [...visited].sort();
 }
 
+/** Assert optional crop day. */
 function assertOptionalCropDay(value: number | null, label: string): void {
   if (
     value !== null &&
@@ -470,12 +471,14 @@ function assertOptionalCropDay(value: number | null, label: string): void {
   }
 }
 
+/** Assert program non negative. */
 function assertProgramNonNegative(value: number, label: string): void {
   if (!Number.isFinite(value) || value < 0) {
     throw new RangeError(`${label} must be finite and non-negative`);
   }
 }
 
+/** Assert extended definition. */
 function assertExtendedDefinition(definition: ExtendedProgramDefinition): void {
   if (definition.id.trim().length === 0) {
     throw new RangeError('programme id must not be blank');

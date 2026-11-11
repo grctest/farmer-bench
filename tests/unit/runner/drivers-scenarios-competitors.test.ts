@@ -1,3 +1,4 @@
+/** G difficulty, drivers, scenarios and competitors. */
 import { describe, expect, test } from 'bun:test';
 import { loadCompetitorCatalog } from '../../../src/farmbench/catalog/competitors.ts';
 import { loadRunModesCatalog } from '../../../src/farmbench/catalog/run-modes.ts';
@@ -29,6 +30,7 @@ import {
 } from '../../../src/farmbench/runner/scenario-library.ts';
 import { relativeNavEvidence } from '../../../src/farmbench/validity/competitors.ts';
 
+/** Driver result. */
 function driverResult(
   driverId: DriverResult['driverId'],
   seed: string,

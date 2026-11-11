@@ -1,3 +1,4 @@
+/** Spatial weather and climate regimes. */
 import { describe, expect, test } from 'bun:test';
 import {
   cropYieldBand,

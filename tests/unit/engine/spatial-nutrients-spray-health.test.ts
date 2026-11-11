@@ -44,6 +44,7 @@ import {
 } from '../../../src/farmbench/engine/spatial-nutrients-spray-health.ts';
 import { waterloggingStressFactor } from '../../../src/farmbench/engine/yield.ts';
 
+/** Corn stand. */
 function cornStand() {
   return createCropStand({
     cropId: 'corn',
@@ -60,6 +61,7 @@ function cornStand() {
   });
 }
 
+/** Zone. */
 function zone(
   id: string,
   acres: number,

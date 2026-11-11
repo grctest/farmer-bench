@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-/** Mirrors scripts/check-architecture.ts so the boundary is covered by a unit test (M0-03). */
+/** Mirrors scripts/check-architecture.ts so the boundary is covered by a unit test. */
 describe('architecture boundaries', () => {
   test('engine files do not import tools, providers, runner, observe, or persistence', async () => {
     const glob = new Bun.Glob('src/farmbench/engine/**/*.ts');

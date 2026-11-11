@@ -29,7 +29,7 @@ export function parseFinanceCatalog(value: unknown): FinanceCatalog {
 
 const DAYS_PER_YEAR = 365;
 
-/** Enforces unique IDs and that filing deadlines fall within the calendar (M2-09). */
+/** Enforces unique IDs and that filing deadlines fall within the calendar. */
 function assertFinanceReferences(catalog: FinanceCatalog): void {
   assertUniqueIds(
     catalog.loans.map((loan) => loan.id),

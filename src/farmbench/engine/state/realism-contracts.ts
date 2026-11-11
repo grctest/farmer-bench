@@ -1,8 +1,8 @@
-/** Frozen realism contracts (Agent PRE — read-only; changes via RFC). */
-import type { SpatialCellM } from './frontier-state.ts';
+/** Frozen realism contracts (frozen contracts — read-only; changes via RFC). */
+import type { SpatialCellM } from './advanced-systems-state.ts';
 
 /**
- * Sub-field agronomic unit (Agent A owner). 1..6 per field in realism_v1;
+ * Sub-field agronomic unit (field zones owner). 1..6 per field in realism_v1;
  * a legacy field maps logically to one zone covering field.acres.
  */
 export interface ZoneState {
@@ -22,12 +22,12 @@ export interface ZoneState {
   readonly diseaseLevel?: number;
   readonly lastScoutedYearIndex?: number;
   readonly lastScoutedDay?: number;
-  /** Per-operation completion 0..100 (Agent C owner). */
+  /** Per-operation completion 0..100 (work-order coverage owner). */
   readonly progress?: Readonly<Record<string, number>>;
   readonly prescriptionId?: string;
 }
 
-/** Raster grid reference for a field (Agent B owner). */
+/** Raster grid reference for a field (spatial simulation owner). */
 export interface GridRef {
   readonly fieldId: string;
   readonly cellM: SpatialCellM;
@@ -40,8 +40,8 @@ export interface GridRef {
 }
 
 /**
- * Per-pass work coverage over a grid chunk (Agent C owner).
- * Logical contract only; hot paths use SoA typed arrays (Agent H).
+ * Per-pass work coverage over a grid chunk (work-order coverage owner).
+ * Logical contract only; hot paths use SoA typed arrays (parallel execution).
  */
 export interface CoverageMask {
   readonly gridFieldId: string;
@@ -53,7 +53,7 @@ export interface CoverageMask {
   readonly coveragePct: number;
 }
 
-/** One pen/subgroup aggregate (Agent F owner). */
+/** One pen/subgroup aggregate (livestock owner). */
 export interface CohortState {
   readonly id: string;
   readonly herdId: string;
@@ -67,7 +67,7 @@ export interface CohortState {
   readonly animalIds?: readonly string[];
 }
 
-/** One animal's tracked state (Agent F owner). */
+/** One animal's tracked state (livestock owner). */
 export interface AnimalState {
   readonly id: string;
   readonly herdId: string;

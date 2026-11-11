@@ -1,6 +1,7 @@
 /** Builds the canonical tool catalog and exposes lookup, phase filtering, and schema export. */
 import type { FarmState } from '../engine/state/types.ts';
 import { withDryRun } from './dry-run.ts';
+import { advancedSystemsToolEntries } from './registry/advanced-systems.ts';
 import { animalCareToolEntries } from './registry/animal-care.ts';
 import { apiaryToolEntries } from './registry/apiary.ts';
 import { beesToolEntries } from './registry/bees.ts';
@@ -13,7 +14,6 @@ import { eventsToolEntries } from './registry/events.ts';
 import { fieldWorkToolEntries } from './registry/field-work.ts';
 import { financeToolEntries } from './registry/finance.ts';
 import { foundationToolEntries } from './registry/foundation.ts';
-import { frontierToolEntries } from './registry/frontier.ts';
 import { infoAdviceToolEntries } from './registry/info-advice.ts';
 import { infoEconomyToolEntries } from './registry/info-economy.ts';
 import { infoValueToolEntries } from './registry/info-value.ts';
@@ -133,7 +133,7 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...apiaryToolEntries,
   ...waterToolEntries,
   ...landAuctionsToolEntries,
-  ...frontierToolEntries,
+  ...advancedSystemsToolEntries,
   ...foundationToolEntries,
 ];
 

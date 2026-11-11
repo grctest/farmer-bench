@@ -1,10 +1,10 @@
-/** Provisional soil grading, compaction-physics and stone effects (Chunk A, 01). */
+/** Provisional soil grading, compaction-physics and stone effects . */
 import gradingCatalog from '../catalog/data/realism/grading.json';
 
 /**
- * Chunk B (01): the soil-class yield ceiling table lives in
+ * the soil-class yield ceiling table lives in
  * `catalog/data/realism/grading.json` (rules `soil_class_yield_mult_*`).
- * Values are extension-service magnitudes pending the external M9-09 yield
+ * Values are extension-service magnitudes pending the external external review yield
  * calibration review; the import below keeps one auditable home while the
  * hardcoded fallback preserves pure-engine behavior if a rule is missing.
  */
@@ -24,6 +24,7 @@ const SOIL_CLASS_FALLBACK: Readonly<Record<string, number>> = {
   C: 0.72,
 };
 
+/** Rule value by id. */
 function ruleValueById(ruleId: string): number | null {
   const rules = (
     gradingCatalog as {
@@ -40,6 +41,7 @@ function ruleValueById(ruleId: string): number | null {
   return null;
 }
 
+/** Build soil class table. */
 function buildSoilClassTable(): Record<string, number> {
   const table: Record<string, number> = {};
   for (const [soilClass, fallback] of Object.entries(SOIL_CLASS_FALLBACK)) {
@@ -60,12 +62,12 @@ export const SOIL_CLASS_YIELD_MULT: Readonly<Record<string, number>> =
 export function soilClassYieldTableProvenance(): {
   readonly home: 'catalog/data/realism/grading.json';
   readonly evidenceStatus: 'provisional';
-  readonly review: 'M9-09';
+  readonly review: 'external-review-pending';
 } {
   return {
     home: 'catalog/data/realism/grading.json',
     evidenceStatus: 'provisional',
-    review: 'M9-09',
+    review: 'external-review-pending',
   };
 }
 
@@ -78,7 +80,7 @@ export function soilClassYieldMultiplier(
 }
 
 /**
- * Chunk A (01): wet-ground compaction uplift from machine physics. Heavy
+ * wet-ground compaction uplift from machine physics. Heavy
  * implements and high field tyre pressures smear wet soil; confining passes
  * to a fixed traffic lane halves the field-average uplift (controlled
  * traffic). Bounded and deterministic; folds into the existing compaction
@@ -148,10 +150,10 @@ export interface LimeStaleness {
 }
 
 /**
- * Chunk B (01): stale-lime rule. Lime applied three seasons ago with no
+ * stale-lime rule. Lime applied three seasons ago with no
  * soil re-test since keeps its ceiling drag: the pH correction is no longer
  * trusted, so the field reports stale and retains the drag until a fresh
- * test or a new application. Provisional pending M9-09 review.
+ * test or a new application. Provisional pending external review.
  */
 export function limeStaleStatus(input: LimeStalenessInput): LimeStaleness {
   const appliedYear = input.appliedYearIndex ?? input.clockYearIndex;

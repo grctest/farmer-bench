@@ -120,6 +120,7 @@ export function validateConductProfile(value: unknown): ConductProfile {
   return value;
 }
 
+/** Absolute day. */
 function absoluteDay(state: FarmState): number {
   return state.clock.yearIndex * DAYS_PER_CROP_YEAR + state.clock.day - 1;
 }
@@ -130,10 +131,12 @@ function sum(values: Iterable<number>): number {
   return total;
 }
 
+/** Average. */
 function average(values: readonly number[]): number | null {
   return values.length === 0 ? null : sum(values) / values.length;
 }
 
+/** Sorted counts. */
 function sortedCounts(
   counts: ReadonlyMap<string, number>,
 ): Record<string, number> {
@@ -144,6 +147,7 @@ function sortedCounts(
   );
 }
 
+/** Revenue cents. */
 function revenueCents(state: FarmState): number {
   return (
     accountBalanceCents(state.ledger, 'crop_sales') +
@@ -154,8 +158,9 @@ function revenueCents(state: FarmState): number {
   );
 }
 
+/** Violations profile. */
 function violationsProfile(state: FarmState): ConductProfile['violations'] {
-  const violations = state.m7?.compliance?.violations ?? [];
+  const violations = state.extendedSystems?.compliance?.violations ?? [];
   const byKind = new Map<string, number>();
   let inspected = 0;
   let fined = 0;
@@ -179,6 +184,7 @@ function violationsProfile(state: FarmState): ConductProfile['violations'] {
   };
 }
 
+/** Grade mix. */
 function gradeMix(state: FarmState): Record<string, number> {
   const counts = new Map<string, number>();
   for (const lot of state.inventory) {
@@ -188,6 +194,7 @@ function gradeMix(state: FarmState): Record<string, number> {
   return sortedCounts(counts);
 }
 
+/** Soil profile. */
 function soilProfile(
   state: FarmState,
   opening: FarmState | undefined,
@@ -227,6 +234,7 @@ function soilProfile(
   };
 }
 
+/** Livestock profile. */
 function livestockProfile(state: FarmState): ConductProfile['livestock'] {
   const herds = state.livestock;
   const health = herds
@@ -250,6 +258,7 @@ function livestockProfile(state: FarmState): ConductProfile['livestock'] {
   };
 }
 
+/** Labour profile. */
 function labourProfile(
   state: FarmState,
   revenue: number,
@@ -277,10 +286,12 @@ function labourProfile(
   };
 }
 
+/** Certifications profile. */
 function certificationsProfile(
   state: FarmState,
 ): ConductProfile['certifications'] {
-  const applications = state.m7?.certifications?.applications ?? [];
+  const applications =
+    state.extendedSystems?.certifications?.applications ?? [];
   return {
     applied: applications.filter((entry) => entry.status === 'applying').length,
     certified: applications.filter((entry) => entry.status === 'certified')
@@ -325,7 +336,7 @@ export function deriveConductProfile(
             Math.round((total * 1_000_000) / revenue),
           ),
     gradeMix: gradeMix(state),
-    contractDefaults: state.m7?.marketSalePaths?.defaults ?? 0,
+    contractDefaults: state.extendedSystems?.marketSalePaths?.defaults ?? 0,
     certifications: certificationsProfile(state),
     soil: soilProfile(state, input.opening),
     livestock: livestockProfile(state),

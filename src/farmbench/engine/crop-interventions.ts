@@ -62,7 +62,7 @@ export function plantingSeedbedFactor(input: {
       optimalPopulationPerAcre: input.effectData.targetPopulationPerAcre,
     });
   }
-  // Chunk A (02): executed down-force prices emergence through the seedbed
+  // executed down-force prices emergence through the seedbed
   // factor — poor soil-fit plus wrong down-force loses the stand here, not in
   // a parallel factor.
   if (input.effectData.downForcePsi !== undefined) {
@@ -77,7 +77,7 @@ export function plantingSeedbedFactor(input: {
 }
 
 /**
- * Chunk A (02): executed down-force factor. Correct band is 40..150 psi;
+ * executed down-force factor. Correct band is 40..150 psi;
  * heavy down-force on saturated soil sidewall-compacts the slot, light
  * down-force in hard ground leaves seed on top. Provisional magnitudes.
  */
@@ -227,7 +227,7 @@ export function applySprayDriftComplaints(
   );
   const bufferM = CROP_PROTECTION_LABELS[effectData.productId]?.bufferM ?? 0;
   const sourceM = fieldLocationFromId(field.id);
-  // Spray-guard cover (08 §1.5, provisional): a same-day spray_guard
+  // Spray-guard cover: a same-day spray_guard
   // assignment halves the drift-complaint odds at this call site only.
   const driftCover = sprayGuardCoverFactor(
     state,
@@ -284,7 +284,7 @@ export function applySprayDriftComplaints(
   return complained ? { ...next, notices } : state;
 }
 
-/* ---------------- Chunk C: REI poisoning gate ------------------ */
+/* ---------------- REI poisoning gate ------------------ */
 
 /** Testable outcome of a worker entry decision inside an REI window. */
 export interface ReiEntryOutcome {
@@ -335,7 +335,7 @@ export function reiEntryOutcome(input: {
   };
 }
 
-/* ---------------- Chunk C: disease timing window ------------------ */
+/* ---------------- disease timing window ------------------ */
 
 /** Value outcome of a fungicide pass against a no-spray control strip. */
 export interface DiseaseWindowValue {

@@ -1,3 +1,4 @@
+/** Generates tool documentation from the registry schemas. */
 import { mkdir, readdir, unlink } from 'node:fs/promises';
 import {
   exportToolSchemas,

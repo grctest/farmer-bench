@@ -1,3 +1,4 @@
+/** E2-01 persisted herd condition, feed/water and movement state. */
 import { describe, expect, test } from 'bun:test';
 import { loadAnimalCatalog } from '../../../src/farmbench/catalog/animals.ts';
 import { loadApiaryCatalog } from '../../../src/farmbench/catalog/apiary.ts';
@@ -68,6 +69,7 @@ const catalog = {
   events,
 } as unknown as LoadedCatalogBundle;
 
+/** Tool. */
 function tool(name: string) {
   const entry = foundationToolEntries.find(
     (candidate) => candidate.tool.name === name,
@@ -76,6 +78,7 @@ function tool(name: string) {
   return entry.tool;
 }
 
+/** With inventory. */
 function withInventory(
   state: FarmState,
   productId: string,

@@ -1,3 +1,4 @@
+/** Golden update gate. */
 import { describe, expect, test } from 'bun:test';
 import { validateGoldenUpdate } from '../../../scripts/check-golden-updates.ts';
 

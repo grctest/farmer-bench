@@ -197,6 +197,7 @@ export function stripTrialEstimate(
   };
 }
 
+/** Trial year result. */
 function trialYearResult(
   trial: StripTrialRecord,
   yearIndex: number,
@@ -286,10 +287,12 @@ function trialYearResult(
   };
 }
 
+/** Mean. */
 function mean(values: readonly number[]): number {
   return values.reduce((total, value) => total + value, 0) / values.length;
 }
 
+/** Sample standard deviation. */
 function sampleStandardDeviation(values: readonly number[]): number {
   if (values.length < 2) return 0;
   const average = mean(values);
@@ -299,6 +302,7 @@ function sampleStandardDeviation(values: readonly number[]): number {
   return Math.sqrt(variance);
 }
 
+/** Stable hash. */
 function stableHash(value: string): number {
   let hash = 0;
   for (let index = 0; index < value.length; index += 1) {
@@ -307,6 +311,7 @@ function stableHash(value: string): number {
   return hash;
 }
 
+/** Round to. */
 function roundTo(value: number, places: number): number {
   const factor = 10 ** places;
   return Math.round(value * factor) / factor;

@@ -126,7 +126,7 @@ const PLACEHOLDER_TOOLS: readonly FoundationPlaceholder[] = [
 ];
 
 /**
- * get_herd_status(detail=herd|cohort|individual, cursor, limit) contract (Agent F).
+ * get_herd_status(detail=herd|cohort|individual, cursor, limit) contract (livestock).
  * - herd: legacy exactly (no cohorts/animals keys beyond counts).
  * - cohort: pens/subgroups with aggregate state + herdMeans roll-up.
  * - individual: per-head table + cohort roll-ups, paginated via cursor/limit.
@@ -202,6 +202,7 @@ function herdStatus(
     });
 }
 
+/** Apiary quality. */
 function apiaryQuality(state: FarmState, colonyId: string) {
   const entries = state.apiary.filter(
     (entry) => colonyId.length === 0 || entry.colony.id === colonyId,
@@ -238,6 +239,7 @@ function apiaryQuality(state: FarmState, colonyId: string) {
   });
 }
 
+/** Run config report. */
 function runConfigReport(state: FarmState) {
   const provenance = runProvenanceFromState(state);
   return {
@@ -249,6 +251,7 @@ function runConfigReport(state: FarmState) {
   };
 }
 
+/** Shared market report. */
 function sharedMarketReport(state: FarmState) {
   const arena = state.competitors;
   const summary = competitorArenaSummary(arena);
@@ -260,6 +263,7 @@ function sharedMarketReport(state: FarmState) {
   };
 }
 
+/** Elevator slot report. */
 function elevatorSlotReport(state: FarmState, day?: number) {
   const slots = (state.competitors?.elevatorSlots ?? []).filter(
     (slot) => day === undefined || slot.day === day,
@@ -281,6 +285,7 @@ function elevatorSlotReport(state: FarmState, day?: number) {
   };
 }
 
+/** Invoke e2. */
 function invokeE2(
   name: string,
   state: FarmState,
@@ -320,7 +325,7 @@ function invokeE2(
         data: {
           reason:
             typeof limit === 'number' && limit > 25
-              ? 'paginated herd detail capped at 25 items per call (24 §2.4); use cursor'
+              ? 'paginated herd detail capped at 25 items per call; use cursor'
               : 'limit must be a positive safe integer',
         },
       };

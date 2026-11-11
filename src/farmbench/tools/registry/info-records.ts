@@ -1,4 +1,4 @@
-/** Maps rich information-economy records onto the Round-5 state seams. */
+/** Maps rich information-economy records onto the sensing, marketing and water state. */
 
 import type {
   ForecastSubmission,
@@ -17,6 +17,7 @@ import type {
   StripTrialState,
 } from '../../engine/state/types.ts';
 
+/** Clamp unit. */
 function clampUnit(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
@@ -47,6 +48,7 @@ export function toSensorState(sensor: InstalledSensor): SensorState {
   };
 }
 
+/** Scouting pressure. */
 function scoutingPressure(record: ScoutingRecord): number {
   const values = record.observation.values;
   if (record.focus === 'pest') {

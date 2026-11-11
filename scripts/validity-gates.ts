@@ -8,8 +8,8 @@ import {
 } from '../src/farmbench/validity/evidence.ts';
 import {
   collectDominanceEvidence,
+  runAdvancedSystemsExploitChecks,
   runExploitBotSuite,
-  runFrontierExploitChecks,
 } from '../src/farmbench/validity/exploits.ts';
 import {
   type ValidityEvidence,
@@ -39,6 +39,7 @@ also reports the automatically collected gate evidence.
 checks plus verified run archives and calibration evidence. Externally-derived
 sections can be supplied with --base and still fail closed when absent.`;
 
+/** Main. */
 async function main(args: readonly string[]): Promise<number> {
   const positional = args.filter((arg) => !arg.startsWith('--'));
   const pretty = args.includes('--pretty');
@@ -88,11 +89,12 @@ async function main(args: readonly string[]): Promise<number> {
   }
 }
 
+/** Run self check. */
 async function runSelfCheck(): Promise<{
   readonly kind: 'validity_self_check';
   readonly metamorphic: ReturnType<typeof runMetamorphicSuite>;
   readonly exploits: ReturnType<typeof runExploitBotSuite>;
-  readonly frontierExploits: ReturnType<typeof runFrontierExploitChecks>;
+  readonly frontierExploits: ReturnType<typeof runAdvancedSystemsExploitChecks>;
   readonly dominance: ReturnType<typeof collectDominanceEvidence>;
   readonly capabilities: ReturnType<typeof capabilityEnforcementReport>;
   readonly performance: Awaited<ReturnType<typeof runPerformanceSuite>>;
@@ -105,7 +107,7 @@ async function runSelfCheck(): Promise<{
   assertMetamorphicCoverage();
   const metamorphic = runMetamorphicSuite();
   const exploits = runExploitBotSuite();
-  const frontierExploits = runFrontierExploitChecks();
+  const frontierExploits = runAdvancedSystemsExploitChecks();
   const dominance = collectDominanceEvidence();
   const capabilities = capabilityEnforcementReport({
     declaredToolsOnly: true,
@@ -133,6 +135,7 @@ async function runSelfCheck(): Promise<{
   };
 }
 
+/** Argument value. */
 function argumentValue(
   args: readonly string[],
   name: string,
@@ -141,6 +144,7 @@ function argumentValue(
   return index >= 0 ? args[index + 1] : undefined;
 }
 
+/** Argument values. */
 function argumentValues(args: readonly string[], name: string): string[] {
   const values: string[] = [];
   for (let index = 0; index < args.length; index += 1) {
@@ -152,6 +156,7 @@ function argumentValues(args: readonly string[], name: string): string[] {
   return values;
 }
 
+/** Run collection. */
 async function runCollection(
   args: readonly string[],
   pretty: boolean,

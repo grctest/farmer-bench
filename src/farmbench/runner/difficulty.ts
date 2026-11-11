@@ -29,7 +29,7 @@ export interface DifficultyTierConfig {
   readonly description: string;
 }
 
-/** Canonical tiers from 16 HM-58 / 24 §12. All values are provisional. */
+/** Canonical difficulty tiers. All values are provisional. */
 export const DIFFICULTY_TIER_CONFIGS: Readonly<
   Record<DifficultyTier, DifficultyTierConfig>
 > = {

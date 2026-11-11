@@ -87,7 +87,7 @@ export interface PestProfile {
   readonly susceptibleStages?: readonly string[];
 }
 
-/** Common Central-Iowa pest, disease and weed profiles (plan 04 §2). */
+/** Common Central-Iowa pest, disease and weed profiles (plan ). */
 export const PEST_PROFILES: Readonly<Record<string, PestProfile>> = {
   corn_rootworm: {
     id: 'corn_rootworm',

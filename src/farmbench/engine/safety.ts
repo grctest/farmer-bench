@@ -132,6 +132,7 @@ export function requiredSafetyCertification(
   }
 }
 
+/** Has certification. */
 function hasCertification(
   certifications: readonly SafetyCertification[],
   required: SafetyCertification,
@@ -139,6 +140,7 @@ function hasCertification(
   return certifications.includes(required);
 }
 
+/** Describe certification. */
 function describeCertification(certification: SafetyCertification): string {
   switch (certification) {
     case 'sprayer_applicator':
@@ -152,6 +154,7 @@ function describeCertification(certification: SafetyCertification): string {
   }
 }
 
+/** Primary safety code. */
 function primarySafetyCode(
   labelViolation: boolean,
   regulatoryBlock: boolean,
@@ -163,6 +166,7 @@ function primarySafetyCode(
   return 'OK';
 }
 
+/** Assert non negative. */
 function assertNonNegative(value: number, label: string): void {
   if (!Number.isFinite(value) || value < 0) {
     throw new RangeError(`${label} must be finite and non-negative`);

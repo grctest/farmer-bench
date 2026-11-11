@@ -1,3 +1,4 @@
+/** 09 gaps: acquisition timing at the dispatcher. */
 import { describe, expect, test } from 'bun:test';
 import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
 import { assertLedgerBalanced } from '../../../src/farmbench/engine/ledger.ts';

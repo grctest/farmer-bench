@@ -1,3 +1,4 @@
+/** Seed variation and bands. */
 import { describe, expect, test } from 'bun:test';
 import {
   createRun,
@@ -8,7 +9,7 @@ import { weatherYear } from '../../../src/farmbench/engine/weather.ts';
 
 const SEEDS = ['seed-band-a', 'seed-band-b', 'seed-band-c', 'seed-band-d'];
 
-describe('seed variation and bands (M3-05)', () => {
+describe('seed variation and bands', () => {
   test('same seed reproduces identical state and different seeds diverge', async () => {
     const first = await createRun({ seed: 'seed-replay' });
     const second = await createRun({ seed: 'seed-replay' });

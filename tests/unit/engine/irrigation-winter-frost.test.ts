@@ -1,3 +1,4 @@
+/** Growth-stage irrigation weighting. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
@@ -20,6 +21,7 @@ import { createPlantingWorkOrder } from '../../../src/farmbench/tools/registry-w
 
 const catalog = await loadCatalogBundle();
 
+/** Corn stand at. */
 function cornStandAt(stage: CropStand['stage']): CropStand {
   return {
     ...createCropStand({
@@ -39,6 +41,7 @@ function cornStandAt(stage: CropStand['stage']): CropStand {
   };
 }
 
+/** Irrigate order. */
 function irrigateOrder(
   state: Awaited<ReturnType<typeof createRun>>['state'],
   id: string,
@@ -79,6 +82,7 @@ function irrigateOrder(
   };
 }
 
+/** Watered state. */
 function wateredState(
   state: Awaited<ReturnType<typeof createRun>>['state'],
   stand: CropStand,

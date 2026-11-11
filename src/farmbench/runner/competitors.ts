@@ -1,6 +1,6 @@
 /**
  * Deterministic NPC competitor farms and the shared market, labour,
- * contractor and elevator arena (16 HM-27/HM-50, B-08).
+ * contractor and elevator arena.
  *
  * Competitors are pure scripted actors: the same catalog and seed always
  * produce the same nav path. They never read the agent seed, random state or

@@ -1,3 +1,4 @@
+/** Run store persistence. */
 import { Database } from 'bun:sqlite';
 import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';

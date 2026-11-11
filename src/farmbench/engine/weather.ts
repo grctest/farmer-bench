@@ -192,7 +192,7 @@ export interface FieldLocation {
 }
 
 /**
- * Published microclimate attributes for a field (04 §2, 10 spatial weather).
+ * Published microclimate attributes for a field.
  * All effects are additive on top of the regional weather path and default to
  * neutral so unprofiled fields keep their historical weather series.
  */
@@ -209,7 +209,7 @@ export interface FieldWeatherProfile {
   readonly locationM?: FieldLocation;
 }
 
-/** Multi-year climate regimes layered over the monthly normals (Plan 16 HM-53). */
+/** Multi-year climate regimes layered over the monthly normals. */
 export type ClimateRegime = 'neutral' | 'drought' | 'wet' | 'heat' | 'cool';
 
 /** Applies per-field spatial variability to a regional daily weather value. */
@@ -509,7 +509,7 @@ export interface FrostHarvestGate {
 }
 
 /**
- * Forecast-aware harvest frost gate for tender crops (Chunk B 05.3, helper
+ * Forecast-aware harvest frost gate for tender crops (helper
  * only). Lifting frost-damaged tubers/beans/pods into the bin discounts the
  * grade instead of killing a stand, so the gate warns with an explicit
  * override and a bounded quality risk rather than blocking the pass. Shares
@@ -814,7 +814,7 @@ export interface CompoundDisasterStep {
   readonly note?: string;
 }
 
-/** A scripted multi-event crisis with phased recovery pressure (Plan 16 HM-55). */
+/** A scripted multi-event crisis with phased recovery pressure. */
 export interface CompoundDisasterCampaign {
   readonly id: string;
   readonly name: string;

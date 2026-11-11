@@ -19,6 +19,7 @@ import {
   type ToolInvocationContext,
 } from '../registry-types.ts';
 
+/** Definitions from. */
 function definitionsFrom(
   context?: ToolInvocationContext,
 ): readonly CertificationDefinition[] {
@@ -54,7 +55,9 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
             data: { certificationId },
           };
         }
-        const existing = (state.m7?.certifications?.applications ?? []).find(
+        const existing = (
+          state.extendedSystems?.certifications?.applications ?? []
+        ).find(
           (application) =>
             application.certificationId === certificationId &&
             certificationStatus(application, definition, state.clock) !==
@@ -84,7 +87,7 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const application = createCertificationApplication({
-          id: `CERT-${state.clock.yearIndex}-${state.clock.day}-${(state.m7?.certifications?.applications ?? []).length + 1}`,
+          id: `CERT-${state.clock.yearIndex}-${state.clock.day}-${(state.extendedSystems?.certifications?.applications ?? []).length + 1}`,
           definition,
           clock: state.clock,
           acres: acresValue,
@@ -115,7 +118,7 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
         );
         const certifications: CertificationState = {
           applications: [
-            ...(state.m7?.certifications?.applications ?? []),
+            ...(state.extendedSystems?.certifications?.applications ?? []),
             application,
           ],
         };
@@ -127,7 +130,7 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
               ...state.finance,
               cashCents: accountBalanceCents(ledger, 'cash'),
             },
-            m7: { ...state.m7, certifications },
+            extendedSystems: { ...state.extendedSystems, certifications },
           },
           code: 'OK',
           data: {
@@ -166,11 +169,14 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
         );
         try {
           const certifications = recordCertificationPractice(
-            state.m7?.certifications,
+            state.extendedSystems?.certifications,
             applicationId,
           );
           return {
-            state: { ...state, m7: { ...state.m7, certifications } },
+            state: {
+              ...state,
+              extendedSystems: { ...state.extendedSystems, certifications },
+            },
             code: 'OK',
             data: {
               applicationId,
@@ -201,7 +207,8 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
         'Read certification status, transition remaining, premium, records filed and audit history.',
       invoke: (state, _args, context) => {
         const definitions = definitionsFrom(context);
-        const applications = state.m7?.certifications?.applications ?? [];
+        const applications =
+          state.extendedSystems?.certifications?.applications ?? [];
         return {
           state,
           code: 'OK',
@@ -255,7 +262,7 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
               };
             }),
             active: activeCertifications(
-              state.m7?.certifications,
+              state.extendedSystems?.certifications,
               definitions,
               state.clock,
             ).map(({ definition }) => definition.id),

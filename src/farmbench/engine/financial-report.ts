@@ -141,6 +141,7 @@ export function buildFinancialReport(
   };
 }
 
+/** Totals for window. */
 function totalsForWindow(
   ledger: LedgerState,
   fromAbsoluteDay: number,
@@ -210,6 +211,7 @@ function totalsForWindow(
   };
 }
 
+/** Is included account. */
 function isIncludedAccount(
   account: AccountDefinition,
   category?: string,
@@ -224,6 +226,7 @@ function isIncludedAccount(
   return account.id === category;
 }
 
+/** Crop year date. */
 function cropYearDate(absoluteDay: number) {
   return {
     yearIndex: Math.floor(absoluteDay / DAYS_PER_CROP_YEAR),

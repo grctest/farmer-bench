@@ -1,3 +1,4 @@
+/** Parcel areas and soils. */
 import { describe, expect, test } from 'bun:test';
 import {
   loadParcelCatalog,
@@ -6,7 +7,7 @@ import {
   totalParcelAcres,
 } from '../../../src/farmbench/catalog/parcels.ts';
 
-/** M2-04 acceptance: parcel areas reconcile and soil classes validate. */
+/** Parcel areas reconcile and soil classes validate. */
 describe('parcel areas and soils', () => {
   test('starting-lease acres reconcile and total acres stay positive', async () => {
     const catalog = await loadParcelCatalog();

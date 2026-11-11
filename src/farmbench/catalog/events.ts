@@ -43,7 +43,7 @@ export const KNOWN_EVENT_SYSTEMS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Enforces M2-10 acceptance: unique IDs, valid systems/IDs, and normalized
+ * Enforces unique IDs, valid systems/IDs, and normalized
  * probability tables (each annual probability in [0, 1] with finite duration).
  */
 function assertEventReferences(catalog: EventsCatalog): void {

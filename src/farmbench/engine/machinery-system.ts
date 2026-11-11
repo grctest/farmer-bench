@@ -215,8 +215,8 @@ export function createMachinerySystem(
           ],
         };
       }
-      const m7 = next.m7;
-      if (m7?.calibration !== undefined) {
+      const extendedSystems = next.extendedSystems;
+      if (extendedSystems?.calibration !== undefined) {
         next = {
           ...next,
           notices: [
@@ -231,7 +231,7 @@ export function createMachinerySystem(
           ],
         };
       }
-      if (m7?.equipmentAcquisition !== undefined) {
+      if (extendedSystems?.equipmentAcquisition !== undefined) {
         next = {
           ...next,
           notices: [
@@ -315,7 +315,7 @@ function regimeFuelUplift(
     tyresOverdue: overdue('tyres'),
   });
   // Configured weight pulls harder: option/ballast mass moves fuel burn
-  // through the same draw (Chunk A compaction shape reused, not forked).
+  // through the same draw (planting compaction shape reused, not forked).
   const weight = machineWeightFuelUpliftPct({
     ...(machine.configure?.implementWeightKg !== undefined
       ? { implementWeightKg: machine.configure.implementWeightKg }
@@ -516,7 +516,7 @@ function applyCalibrationConsequences(
         code: 'SPRAYER_UNCALIBRATED',
         message:
           `Uncalibrated sprayer over-applies by ${(errorPct * 100).toFixed(0)}% ` +
-          `with ${(overlap * 100).toFixed(1)}% overlap waste (09 §B9.3)`,
+          `with ${(overlap * 100).toFixed(1)}% overlap waste`,
       });
     }
     if (order.operation === 'plant' && overdue('planter')) {
@@ -528,7 +528,7 @@ function applyCalibrationConsequences(
         code: 'PLANTER_UNCALIBRATED',
         message:
           `Uncalibrated planter seeds with ${(errorPct * 100).toFixed(0)}% population ` +
-          `error; uneven-emergence penalty ${(unevenEmergencePenaltyPct(errorPct) * 100).toFixed(2)}% (09 §B9.3)`,
+          `error; uneven-emergence penalty ${(unevenEmergencePenaltyPct(errorPct) * 100).toFixed(2)}%`,
       });
     }
     if (overdue('tyres')) {
@@ -538,7 +538,7 @@ function applyCalibrationConsequences(
         phase: clock.phase,
         code: 'TYRES_UNCALIBRATED',
         message:
-          'Soft/wrong-pressure tyres raise fuel burn and compaction risk (09 §B9.3)',
+          'Soft/wrong-pressure tyres raise fuel burn and compaction risk',
       });
     }
   }
@@ -640,7 +640,7 @@ function applyCombineLoss(state: FarmState, clock: SimClock): FarmState {
         code: 'COMBINE_SETTINGS_LOSS',
         message:
           `Combine settings cost ${(lossPct * 100).toFixed(1)}% rotor loss and ` +
-          `${(dockPct * 100).toFixed(1)}% cracked-grain dockage (09 §B9.3)`,
+          `${(dockPct * 100).toFixed(1)}% cracked-grain dockage`,
       },
     );
   }
@@ -659,7 +659,7 @@ function addNoticeOnce(
 }
 
 /**
- * Night-tick delivery arrivals (Chunk D 02): lead-time machines whose
+ * Night-tick delivery arrivals: lead-time machines whose
  * available ordinal is today surface a MACHINE_DELIVERED notice on the
  * Night tick. Arrival itself stays predicate-based (`machineDelivered`
  * gates activation); the Night tick is where the yard learns about it.
@@ -683,7 +683,7 @@ function applyDeliveryNotices(state: FarmState, clock: SimClock): FarmState {
 }
 
 /**
- * Cold-snap gelling note (Chunk D 05): summer-grade fuel working a freezing
+ * Cold-snap gelling note: summer-grade fuel working a freezing
  * day flags FUEL_GELLING_RISK. Winter grade clears it; the breakdown uplift
  * for the same condition is applied in the fuel draw above.
  */
@@ -716,12 +716,13 @@ function applyFuelColdNotice(state: FarmState, clock: SimClock): FarmState {
       code: 'FUEL_GELLING_RISK',
       message:
         `Summer-grade diesel in ${machine.machineId} risks gelling on a ` +
-        `freezing day (09 §6); winter grade protects cold starts`,
+        `freezing day; winter grade protects cold starts`,
     });
   }
   return next;
 }
 
+/** Run scheduled maintenance. */
 function runScheduledMaintenance(state: FarmState): FarmState {
   let next = state;
   const scheduledMachineIds = next.machinery.machines

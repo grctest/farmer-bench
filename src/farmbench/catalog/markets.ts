@@ -69,7 +69,7 @@ export function parseMarketCatalog(value: unknown): MarketCatalog {
 }
 
 /**
- * Enforces M2-07 slot rules: every channel declares at least one delivery slot,
+ * Enforces slot rules: every channel declares at least one delivery slot,
  * and co-op/contract channels declare explicit slot throughput.
  */
 function assertChannelSlotRules(catalog: MarketCatalog): void {

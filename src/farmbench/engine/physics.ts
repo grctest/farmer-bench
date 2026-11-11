@@ -26,7 +26,7 @@ export interface OperationPlan {
 
 const ACRES_PER_HECTARE = 2.4710538147;
 
-/** Computes pass geometry, area rate, and time from 24 §6.1. */
+/** Computes pass geometry, area rate, and time from */
 export function planOperation(
   field: FieldGeometry,
   operation: OperationPhysics,
@@ -98,7 +98,7 @@ export function planOperation(
 }
 
 /**
- * Zone planner (Agent C, realism/03 additive; 24 §6 stays canonical).
+ * Zone planner (work-order coverage, realism/03 additive; stays canonical).
  *
  * A zone is a length-preserving strip of its field: same `lengthM`, width
  * scaled by `zoneAcres / field.acres`. Same formulas as `planOperation` on

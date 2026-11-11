@@ -63,6 +63,7 @@ function competitorState(
   };
 }
 
+/** Elevator slots. */
 function elevatorSlots(
   catalog: CompetitorCatalog,
   yearIndex: number,

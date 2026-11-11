@@ -32,6 +32,7 @@ import {
   type ToolInvocationResult,
 } from './registry-types.ts';
 
+/** Manage livestock followups. */
 export function manageLivestockFollowups(
   state: FarmState,
   args: unknown,

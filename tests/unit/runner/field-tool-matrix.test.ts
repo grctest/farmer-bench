@@ -1,3 +1,4 @@
+/** Field tool happy/queued/error matrix. */
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
@@ -10,10 +11,12 @@ import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
 const DAY_60 = 60;
 
+/** State at. */
 function stateAt(state: FarmState, day: number): FarmState {
   return { ...state, clock: { ...state.clock, day } };
 }
 
+/** With inventory. */
 function withInventory(
   state: FarmState,
   input: {
@@ -32,6 +35,7 @@ function withInventory(
   };
 }
 
+/** Tool invoke. */
 function toolInvoke(
   name: string,
   state: FarmState,

@@ -1,3 +1,4 @@
+/** Observation leakage. */
 import { describe, expect, test } from 'bun:test';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
@@ -18,6 +19,7 @@ import {
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 
 describe('observation leakage', () => {
+  /** Completed order. */
   function completedOrder(id: string, tick: number) {
     const plan = planOperation(
       { acres: 40, widthM: 200, lengthM: 809 },
@@ -48,7 +50,7 @@ describe('observation leakage', () => {
     expect(Object.keys(observation)).not.toContain('futureWeather');
     expect(Object.keys(observation)).not.toContain('rawSeed');
     expect(Object.keys(observation)).not.toContain('memory');
-    expect(Object.keys(observation)).not.toContain('m7');
+    expect(Object.keys(observation)).not.toContain('extendedSystems');
     expect(Object.keys(observation)).not.toContain('evidence');
     expect(Object.keys(observation)).not.toContain('noticeCodes');
   });

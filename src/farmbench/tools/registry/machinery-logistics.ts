@@ -78,7 +78,7 @@ export const calibrateToolEntry: OrderedToolDefinition = {
         };
       }
       const kind = kindRaw as (typeof CALIBRATION_KINDS)[number];
-      // Worker hours through the existing labour path (Chunk D 04): a named
+      // Worker hours through the existing labour path: a named
       // hired hand accrues pay + fatigue for the ritual; the owner default
       // is unpriced but recorded. Unknown or unavailable hands fail closed.
       const workerIdRaw = stringArgAny(
@@ -287,7 +287,7 @@ export const refuelToolEntry: OrderedToolDefinition = {
         };
       }
       // Yard source: draw the tank down FIFO, then schedule next-morning
-      // delivery for any shortfall (09 §6: the "forgot diesel" dependency).
+      // delivery for any shortfall.
       const yardStock = yardDieselLitres(state);
       const fromYard = Math.min(fill, yardStock);
       const shortfall = fill - fromYard;
@@ -413,7 +413,7 @@ function pendingFuelLitres(
     .reduce((total, item) => total + (item.quantity ?? 0), 0);
 }
 
-/** Next-morning arrival for a fuel order placed now (09 §6). */
+/** Next-morning arrival for a fuel order placed now. */
 function nextMorning(
   yearIndex: number,
   day: number,

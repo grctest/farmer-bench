@@ -1,3 +1,4 @@
+/** Scripted capacity gate: scheduled work respects machine and labour capacity. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { advancePhase } from '../../../src/farmbench/engine/clock.ts';
@@ -18,7 +19,7 @@ import {
 
 const catalog = await loadCatalogBundle();
 
-describe('M4 scripted capacity gate', () => {
+describe('scripted capacity gate', () => {
   test('a tillage work order consumes capacity and posts balanced fuel costs', () => {
     const state = buildStartingState(catalog);
     const field = state.fields[0];

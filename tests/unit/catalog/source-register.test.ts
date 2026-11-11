@@ -1,3 +1,4 @@
+/** Source register. */
 import { describe, expect, test } from 'bun:test';
 import {
   assertProvisionalCoverage,
@@ -108,7 +109,7 @@ describe('provisional register', () => {
     expect(gap.untagged).toEqual([]);
     for (const row of PROVISIONAL_REGISTER) {
       expect(row.owner.length).toBeGreaterThan(0);
-      expect(row.issue).toMatch(/^M\d{1,2}-\d{2}$/);
+      expect(row.issue).toMatch(/^[a-z0-9-]+$/);
       expect(row.sourceId).toBe(row.constantId);
     }
   });
@@ -119,7 +120,7 @@ describe('provisional register', () => {
         constantId: '',
         value: 'x',
         owner: 'x',
-        issue: 'M2-14',
+        issue: 'drainage-pasture-provisional',
         tolerancePct: null,
       }),
     ).toThrow();
@@ -128,7 +129,7 @@ describe('provisional register', () => {
         constantId: 'x',
         value: 'x',
         owner: 'x',
-        issue: 'M2-14',
+        issue: 'drainage-pasture-provisional',
         tolerancePct: null,
         sourceId: 'y',
       }),

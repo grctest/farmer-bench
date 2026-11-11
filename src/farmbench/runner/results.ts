@@ -111,7 +111,7 @@ const StewardshipReportSchema = Type.Object(
   { additionalProperties: false },
 );
 
-/** Optional inference telemetry; never a score input (11 §2). */
+/** Optional inference telemetry; never a score input. */
 export const RunUsageSchema = Type.Object(
   {
     promptTokens: Type.Integer({ minimum: 0 }),
@@ -473,7 +473,7 @@ export function stripPrivateArtifactFields(value: unknown): unknown {
 /**
  * Fails closed when a would-be public artifact still contains an operator seed
  * or another private key. Disclosure permits a commitment, never the seed
- * itself (11 §7, M9-16, M13-01).
+ * itself.
  */
 export function assertPublicArtifactDisclosesNoSeed(
   value: unknown,
@@ -935,7 +935,7 @@ function validateNavBreakdown(
   }
 }
 
-/** Auditable asset/liability export for one saved run (M9-01). */
+/** Auditable asset and liability export for one saved run. */
 export interface RunNavAudit {
   readonly runId: string;
   readonly opening: {

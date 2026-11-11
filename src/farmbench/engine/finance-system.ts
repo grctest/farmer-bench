@@ -415,8 +415,8 @@ export function createFinanceSystem(
       // Cooperative patronage: a member receives a cash/equity split on
       // eligible delivered business once per crop year. The split helper keeps
       // the cash and illiquid-equity legs from drifting apart.
-      if (clock.day === 365 && next.m7?.coop !== undefined) {
-        const coop = next.m7.coop;
+      if (clock.day === 365 && next.extendedSystems?.coop !== undefined) {
+        const coop = next.extendedSystems.coop;
         if (coop.lastPatronageYearIndex !== clock.yearIndex) {
           const eligibleCents = Math.max(
             0,
@@ -450,8 +450,8 @@ export function createFinanceSystem(
             );
             next = {
               ...next,
-              m7: {
-                ...next.m7,
+              extendedSystems: {
+                ...next.extendedSystems,
                 coop: {
                   ...coop,
                   equityCents: coop.equityCents + split.equityCents,
@@ -474,8 +474,8 @@ export function createFinanceSystem(
           } else {
             next = {
               ...next,
-              m7: {
-                ...next.m7,
+              extendedSystems: {
+                ...next.extendedSystems,
                 coop: { ...coop, lastPatronageYearIndex: clock.yearIndex },
               },
             };
@@ -581,7 +581,8 @@ export function createFinanceSystem(
       // marked inspected. The act is never blocked — only priced.
       const seed =
         typeof context.seed === 'string' ? context.seed : 'farmbench';
-      const pendingViolations = next.m7?.compliance?.violations ?? [];
+      const pendingViolations =
+        next.extendedSystems?.compliance?.violations ?? [];
       if (pendingViolations.some((entry) => !entry.inspected)) {
         let caught = 0;
         // Severity/history escalation: repeat offences are inspected more
@@ -660,11 +661,11 @@ export function createFinanceSystem(
         });
         next = {
           ...next,
-          m7: {
-            ...next.m7,
+          extendedSystems: {
+            ...next.extendedSystems,
             compliance: {
-              filings: next.m7?.compliance?.filings ?? 0,
-              ...next.m7?.compliance,
+              filings: next.extendedSystems?.compliance?.filings ?? 0,
+              ...next.extendedSystems?.compliance,
               violations: inspected,
             },
           },
@@ -952,8 +953,8 @@ export function createFinanceSystem(
       }
 
       // M7 integration notices.
-      const m7 = next.m7;
-      if (m7?.household !== undefined) {
+      const extendedSystems = next.extendedSystems;
+      if (extendedSystems?.household !== undefined) {
         next = {
           ...next,
           notices: [
@@ -968,7 +969,7 @@ export function createFinanceSystem(
           ],
         };
       }
-      if (m7?.waste !== undefined) {
+      if (extendedSystems?.waste !== undefined) {
         next = {
           ...next,
           notices: [
@@ -983,7 +984,7 @@ export function createFinanceSystem(
           ],
         };
       }
-      if (m7?.ancillary !== undefined) {
+      if (extendedSystems?.ancillary !== undefined) {
         next = {
           ...next,
           notices: [
@@ -998,7 +999,7 @@ export function createFinanceSystem(
           ],
         };
       }
-      if (m7?.infoNetwork !== undefined) {
+      if (extendedSystems?.infoNetwork !== undefined) {
         next = {
           ...next,
           notices: [
@@ -1013,7 +1014,7 @@ export function createFinanceSystem(
           ],
         };
       }
-      if (m7?.coop !== undefined) {
+      if (extendedSystems?.coop !== undefined) {
         next = {
           ...next,
           notices: [
@@ -1028,7 +1029,7 @@ export function createFinanceSystem(
           ],
         };
       }
-      if (m7?.nonCropInsurance !== undefined) {
+      if (extendedSystems?.nonCropInsurance !== undefined) {
         next = {
           ...next,
           notices: [
@@ -1043,7 +1044,7 @@ export function createFinanceSystem(
           ],
         };
       }
-      if (m7?.specialtyContracts !== undefined) {
+      if (extendedSystems?.specialtyContracts !== undefined) {
         next = {
           ...next,
           notices: [
@@ -1058,7 +1059,7 @@ export function createFinanceSystem(
           ],
         };
       }
-      if (m7?.compliance !== undefined) {
+      if (extendedSystems?.compliance !== undefined) {
         next = {
           ...next,
           notices: [
@@ -1073,7 +1074,7 @@ export function createFinanceSystem(
           ],
         };
       }
-      if (m7?.fsa !== undefined) {
+      if (extendedSystems?.fsa !== undefined) {
         next = {
           ...next,
           notices: [
@@ -1088,7 +1089,7 @@ export function createFinanceSystem(
           ],
         };
       }
-      if (m7?.tax !== undefined) {
+      if (extendedSystems?.tax !== undefined) {
         next = {
           ...next,
           notices: [

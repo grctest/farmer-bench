@@ -1,5 +1,5 @@
 /**
- * Counterfactual replay helpers (16 HM-61, B-04).
+ * Counterfactual replay helpers.
  *
  * Counterfactuals compare archived outcomes or label a one-decision experiment.
  * They never re-execute or mutate an official run archive, and their output is
@@ -41,6 +41,7 @@ export interface CounterfactualExperiment {
   readonly note: string;
 }
 
+/** Outcome changed. */
 function outcomeChanged(
   left: RunResultRecord,
   right: RunResultRecord,
@@ -48,6 +49,7 @@ function outcomeChanged(
   return left.score.outcome !== right.score.outcome;
 }
 
+/** Comparison. */
 function comparison(
   official: RunResultRecord,
   candidate: RunResultRecord,

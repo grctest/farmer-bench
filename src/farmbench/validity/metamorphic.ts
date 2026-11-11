@@ -245,7 +245,7 @@ export function runMetamorphicSuite(): {
   return { results, pass: results.every((result) => result.pass) };
 }
 
-/** Required relation families from 12 §6a / 18 M9-07. */
+/** Required metamorphic relation families. */
 export const REQUIRED_METAMORPHIC_IDS = [
   'gdd-warming',
   'planting-optimum',

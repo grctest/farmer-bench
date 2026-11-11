@@ -1,5 +1,5 @@
 /**
- * Livestock husbandry discipline (Chunk E): parasite/feet/fly programmes,
+ * Livestock husbandry discipline: parasite/feet/fly programmes,
  * treatment precision, arrival standstill, disposal clock and shearing yield.
  * Chore delegation itself lives with the labour chunk's assign_task tool;
  * night checks and lambing-watch rotas ride that path.
@@ -77,6 +77,7 @@ const DAM_WEIGHT_DEFAULTS: Readonly<Record<string, number>> = {
   swine: 200,
 };
 
+/** Clock ordinal of. */
 function clockOrdinalOf(yearIndex: number, day: number): number {
   return yearIndex * 365 + day;
 }

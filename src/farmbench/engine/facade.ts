@@ -111,6 +111,7 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
   };
 }
 
+/** Merge run config. */
 function mergeRunConfig(
   base: RunConfigState,
   override: RunConfigState | undefined,

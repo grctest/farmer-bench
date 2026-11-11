@@ -1,3 +1,4 @@
+/** Work orders. */
 import { describe, expect, test } from 'bun:test';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import {
@@ -21,6 +22,7 @@ const plan = planOperation(
   { implementWidthM: 6, speedKmh: 6, baseEfficiency: 0.8 },
 );
 
+/** New order. */
 function newOrder(id = 'WO-001', priority = 0, createdTick = 0) {
   return createWorkOrder({
     id,

@@ -1,3 +1,4 @@
+/** Grain drying properties. */
 import { describe, expect, test } from 'bun:test';
 import fc from 'fast-check';
 import { estimateDrying } from '../../../src/farmbench/engine/drying.ts';

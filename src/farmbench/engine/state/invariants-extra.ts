@@ -62,7 +62,7 @@ export function assertConditions(state: FarmState): void {
 
 /** Validates certification applications, dates, fees and audit fields. */
 export function assertCertifications(state: FarmState): void {
-  const certifications = state.m7?.certifications;
+  const certifications = state.extendedSystems?.certifications;
   if (certifications === undefined) return;
   if (!Array.isArray(certifications.applications)) {
     throw new TypeError('certifications.applications must be an array');

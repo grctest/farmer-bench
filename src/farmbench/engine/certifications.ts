@@ -1,6 +1,6 @@
 /**
  * Certification programs: multi-year transition, records, seeded audits and
- * premiums (backlog item 9, Stream B).
+ * premiums .
  *
  * Nothing here blocks a sale. The agent chooses to claim a certification; the
  * premium is paid, and a seeded audit can catch a claim that lacks records.
@@ -304,7 +304,7 @@ export function resolveCertificationSale(input: {
     },
   ) => import('./state/types.ts').FarmState;
 }): CertificationSaleOutcome {
-  const applications = input.state.m7?.certifications;
+  const applications = input.state.extendedSystems?.certifications;
   const active = activeCertifications(
     applications,
     input.definitions,
@@ -344,12 +344,12 @@ export function resolveCertificationSale(input: {
     fraudCaught = true;
     suspendedApplicationIds.push(application.id);
     const certifications = suspendCertification(
-      next.m7?.certifications,
+      next.extendedSystems?.certifications,
       application.id,
       input.clock,
     );
     next = input.recordViolation(
-      { ...next, m7: { ...next.m7, certifications } },
+      { ...next, extendedSystems: { ...next.extendedSystems, certifications } },
       { kind: 'certification_fraud' },
     );
   }

@@ -1,3 +1,4 @@
+/** Event catalog references. */
 import { describe, expect, test } from 'bun:test';
 import {
   loadEventsCatalog,
@@ -5,7 +6,7 @@ import {
   totalAnnualHazard,
 } from '../../../src/farmbench/catalog/events.ts';
 
-/** M2-10 acceptance: events reference valid systems/IDs; probability tables normalize. */
+/** Events reference valid systems and IDs; probability tables normalize. */
 describe('event catalog references', () => {
   test('shipped events have unique ids, valid systems, and normalized probabilities', async () => {
     const catalog = await loadEventsCatalog();

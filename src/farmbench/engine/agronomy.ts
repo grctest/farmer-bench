@@ -715,7 +715,7 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
                   context.completedClock.ticks,
                 ),
                 driftRecently(
-                  state.m7?.compliance?.violations,
+                  state.extendedSystems?.compliance?.violations,
                   field.id,
                   context.completedClock.yearIndex,
                   context.completedClock.day,

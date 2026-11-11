@@ -1,3 +1,4 @@
+/** Split-N growth-stage efficacy. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-operations.ts';
@@ -218,6 +219,7 @@ describe('spreader uniformity and product handling', () => {
 });
 
 describe('split-vs-upfront settling', () => {
+  /** Nitrogen order. */
   function nitrogenOrder(
     state: Awaited<ReturnType<typeof createRun>>['state'],
     id: string,
@@ -254,6 +256,7 @@ describe('split-vs-upfront settling', () => {
     };
   }
 
+  /** Settle total. */
   async function settleTotal(
     stages: ('pre_plant' | 'side_dress')[],
     rateLbPerAcre = 100,

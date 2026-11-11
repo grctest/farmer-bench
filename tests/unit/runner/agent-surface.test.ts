@@ -1,3 +1,4 @@
+/** Current-day transcript and date-resolved briefings. */
 import { describe, expect, test } from 'bun:test';
 import { activeDomains } from '../../../src/farmbench/engine/active-domains.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
@@ -32,8 +33,15 @@ import {
   translatePerturbedCall,
 } from '../../../src/farmbench/runner/perturbation.ts';
 
-const FORBIDDEN_KEYS = ['rngState', 'rawSeed', 'futureWeather', 'memory', 'm7'];
+const FORBIDDEN_KEYS = [
+  'rngState',
+  'rawSeed',
+  'futureWeather',
+  'memory',
+  'extendedSystems',
+];
 
+/** Keys of. */
 function keysOf(value: unknown): string[] {
   const keys: string[] = [];
   const walk = (item: unknown) => {

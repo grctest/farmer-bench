@@ -452,7 +452,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             expectedLossPct: Math.round((1 - quality) * 100),
             recentlyTreated: treated,
             outbreakActive: outbreak,
-            // Chunk B (05): the applied water-value weight at this stage,
+            // the applied water-value weight at this stage,
             // so the same mm can be aimed at the peak window.
             irrigation: irrigationWindowAdvice(stand.cropId, stand.stage),
             ...(epidemiology === undefined ? {} : { epidemiology }),
@@ -1085,6 +1085,7 @@ function pestEpidemiologyAdvice(input: {
   };
 }
 
+/** Soil test sampling conditions. */
 function soilTestSamplingConditions(
   state: FarmState,
   fieldId: string,
@@ -1130,7 +1131,7 @@ function soilTestSamplingConditions(
     .filter((days) => days >= 0)
     .sort((left, right) => left - right)[0];
   const daysSinceManureApplication = (
-    state.m7?.compliance?.manureApplicationRecords ?? []
+    state.extendedSystems?.compliance?.manureApplicationRecords ?? []
   )
     .filter((application) => application.fieldId === fieldId)
     .map((application) => {

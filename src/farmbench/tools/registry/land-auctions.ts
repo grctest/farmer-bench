@@ -24,10 +24,12 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+/** Next field id. */
 function nextFieldId(state: FarmState): string {
   return `F-${String(state.fields.length + 1).padStart(3, '0')}`;
 }
 
+/** Field for parcel. */
 function fieldForParcel(input: {
   readonly state: FarmState;
   readonly parcelId: string;
@@ -49,6 +51,7 @@ function fieldForParcel(input: {
   };
 }
 
+/** Auction window code. */
 function auctionWindowCode(
   state: FarmState,
   opensDay: number,
@@ -59,6 +62,7 @@ function auctionWindowCode(
   return 'OK';
 }
 
+/** Catalog lot status. */
 function catalogLotStatus(
   state: FarmState,
   opensDay: number,

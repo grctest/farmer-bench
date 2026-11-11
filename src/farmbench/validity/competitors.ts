@@ -1,4 +1,4 @@
-/** Competitor-arena evidence for relative-NAV reporting (B-08). */
+/** Competitor-arena evidence for relative net-asset-value reporting. */
 
 export type {
   CompetitorArena,

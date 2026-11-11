@@ -641,15 +641,15 @@ export {
   validityEvidenceComplete,
 } from './validity/evidence.ts';
 export type {
-  FrontierExploitCheckId,
-  FrontierExploitInput,
-  FrontierExploitResult,
+  AdvancedSystemsExploitCheckId,
+  AdvancedSystemsExploitInput,
+  AdvancedSystemsExploitResult,
 } from './validity/exploits.ts';
 export {
+  ADVANCED_SYSTEMS_EXPLOIT_CHECK_IDS,
   collectDominanceEvidence,
   collectExploitSuiteEvidence,
-  FRONTIER_EXPLOIT_CHECK_IDS,
-  runFrontierExploitChecks,
+  runAdvancedSystemsExploitChecks,
 } from './validity/exploits.ts';
 export type {
   ArchiveGateEvidence,

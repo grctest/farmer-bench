@@ -1,3 +1,4 @@
+/** Information tools leak only agent-visible data. */
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
@@ -12,6 +13,7 @@ const SENSITIVE_KEYS = [
   'privateKey',
 ];
 
+/** Collect keys. */
 function collectKeys(value: unknown, keys: string[] = []): string[] {
   if (Array.isArray(value)) {
     for (const item of value) collectKeys(item, keys);

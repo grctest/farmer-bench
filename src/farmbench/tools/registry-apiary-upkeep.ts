@@ -22,6 +22,7 @@ import {
 
 const SITE_KINDS = new Set<string>(HIVE_SITE_KINDS);
 
+/** Bounded id. */
 function boundedId(value: string): boolean {
   return value.trim().length > 0 && value.length <= 64;
 }

@@ -1,5 +1,5 @@
 /**
- * Advisor reports and counterparty standing (M7-13, 03 16c).
+ * Advisor reports and counterparty standing.
  *
  * The agent-facing surfaces behind `get_advice` and `get_standing`: guidance is
  * derived from the settled cash position and the farm's field/equipment scale,

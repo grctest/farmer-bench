@@ -1,7 +1,7 @@
 /**
  * Bounded, JSON-safe state records for the farm information economy.
  *
- * These records extend the existing `m7.infoNetwork` block without adding a
+ * These records extend the existing `extendedSystems.infoNetwork` block without adding a
  * second information system. Every field is optional so older snapshots remain
  * valid, and every list is capped by the helpers that write it.
  */
@@ -141,7 +141,7 @@ export interface ForecastSubmission {
   readonly value: number;
 }
 
-/** Optional information-economy fields merged onto `m7.infoNetwork`. */
+/** Optional information-economy fields merged onto `extendedSystems.infoNetwork`. */
 export interface InfoEconomyExtension {
   readonly sensors?: readonly InstalledSensor[];
   readonly subscriptionRecords?: readonly ActiveSubscription[];

@@ -1,3 +1,4 @@
+/** Field-operation physics. */
 import { describe, expect, test } from 'bun:test';
 import {
   fuelLitres,
@@ -9,7 +10,7 @@ import {
 const field = { acres: 160, widthM: 402.3, lengthM: 1_610 };
 
 describe('field-operation physics', () => {
-  test('matches the canonical 24 §6.2 reference examples', () => {
+  test('matches the canonical reference examples', () => {
     const planter6 = planOperation(field, {
       implementWidthM: 6,
       speedKmh: 6,

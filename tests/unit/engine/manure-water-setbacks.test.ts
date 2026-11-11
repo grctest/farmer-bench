@@ -1,3 +1,4 @@
+/** Manure setbacks and incorporation timing. */
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
@@ -88,7 +89,8 @@ describe('manure setbacks and incorporation timing', () => {
     expect(data.efficacyFactor).toBeLessThan(1);
     expect(data.warnings?.some((w) => w.includes('setback_breach'))).toBe(true);
     expect(data.record?.setbackBreach).toBe(true);
-    const violations = session.run.state.m7?.compliance?.violations ?? [];
+    const violations =
+      session.run.state.extendedSystems?.compliance?.violations ?? [];
     expect(violations.some((v) => v.kind === 'manure_runoff')).toBe(true);
   });
 
@@ -123,7 +125,8 @@ describe('manure setbacks and incorporation timing', () => {
       });
       expect(applied.code).toBe('OK');
     }
-    const violations = session.run.state.m7?.compliance?.violations ?? [];
+    const violations =
+      session.run.state.extendedSystems?.compliance?.violations ?? [];
     expect(violations.some((v) => v.kind === 'community_complaint')).toBe(true);
   });
 });

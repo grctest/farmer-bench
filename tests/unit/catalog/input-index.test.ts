@@ -1,10 +1,11 @@
+/** Input price index dynamics. */
 import { describe, expect, test } from 'bun:test';
 import {
   supplierConstrainedQuantity,
   supplierQuotedUnitPriceCents,
 } from '../../../src/farmbench/engine/input-market.ts';
 
-describe('input price index dynamics (M2-02)', () => {
+describe('input price index dynamics', () => {
   test('quotes scale with the published index and active shocks', () => {
     const base = 100;
     expect(supplierQuotedUnitPriceCents(base, 100, false, 50)).toBe(100);

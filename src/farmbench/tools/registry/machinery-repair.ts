@@ -1,4 +1,4 @@
-/** Machinery repair tools: dealer/yard repair-as-time plus structures (Chunk D 03). */
+/** Machinery repair tools: dealer and yard repair-as-time plus structures. */
 import { applyEffects } from '../../engine/effects.ts';
 import { updateWorkerDay } from '../../engine/labor.ts';
 import {
@@ -17,7 +17,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
-/** Yard-repair crew labour in hours (parts + labour + skill gate, Chunk D 03). */
+/** Yard-repair crew labour in hours (parts, labour and skill gate). */
 const REPAIR_YARD_LABOUR_HOURS = 4;
 
 export const repairToolEntries: readonly OrderedToolDefinition[] = [
@@ -72,7 +72,7 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const vendor = vendorRaw as 'yard' | 'dealer';
-        // Yard-vs-dealer split (Chunk D 03): the yard needs a stocked wear
+        // Yard-versus-dealer split: the yard needs a stocked wear
         // part plus crew labour behind a skill gate; the dealer needs cash
         // and runs the longer queue.
         const workerId = stringArgAny(
@@ -149,7 +149,7 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
                     : candidate,
                 );
         }
-        // Repair as time, not just cash (09 §B9.2): the dealer queue and a
+        // Repair as time, not just cash: the dealer queue and a
         // parts lead time gate the return to service; express halves the wait
         // at +50% cost. A stocked spare-parts inventory skips the parts delay.
         // A zero-gain restart of a dead machine still books a minimal visit.

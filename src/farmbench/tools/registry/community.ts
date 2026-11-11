@@ -30,6 +30,7 @@ function neighbourPriceCents(standing: number, basePriceCents: number): number {
   );
 }
 
+/** Apply cash ledger. */
 function applyCashLedger(
   state: FarmState,
   memo: string,

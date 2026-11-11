@@ -61,7 +61,7 @@ export const VERIFY_CHECK_KINDS = [
 ] as const;
 export type VerifyCheckKind = (typeof VERIFY_CHECK_KINDS)[number];
 
-/** Grain-lot quality grades for the settlement degrade ladder (Chunk C 04). */
+/** Grain-lot quality grades for the settlement degrade ladder . */
 export const QUALITY_GRADES = ['standard', 'feed', 'malt', 'food'] as const;
 export type QualityGrade = (typeof QUALITY_GRADES)[number];
 
@@ -333,7 +333,7 @@ export interface InstructionAuditState {
   readonly vagueFlag?: boolean;
 }
 
-/** One species line in a field's weed seed bank (Chunk C 01). Counts are seeds/m². */
+/** One species line in a field's weed seed bank . Counts are seeds/m². */
 export interface WeedSeedBankState {
   readonly speciesId: string;
   readonly seedsPerSqM?: number;
@@ -341,7 +341,7 @@ export interface WeedSeedBankState {
   readonly lastUpdateDay?: number;
 }
 
-/** Rock-trap state on a combine (Chunk C 07). Chunk C owns damage/downtime. */
+/** Rock-trap state on a combine . crop protection owns damage/downtime. */
 export interface RockTrapState {
   readonly engaged?: boolean;
   readonly lastDamageYearIndex?: number;
@@ -349,7 +349,7 @@ export interface RockTrapState {
   readonly damageCostCents?: number;
 }
 
-/** One machinery auction listing (Chunk D 06). Settlement math stays in Chunk D. */
+/** One machinery auction listing . Settlement math stays in machinery. */
 export interface MachineAuctionListingState {
   readonly id: string;
   readonly machineId: string;
@@ -361,7 +361,7 @@ export interface MachineAuctionListingState {
   readonly relistCostCents?: number;
 }
 
-/** One named ration spec (Chunk E 01). Imbalance curves stay in Chunk E. */
+/** One named ration spec . Imbalance curves stay in livestock. */
 export interface RationSpecState {
   readonly rationId: string;
   readonly speciesId?: string;
@@ -370,7 +370,7 @@ export interface RationSpecState {
   readonly note?: string;
 }
 
-/** One treatment-group health episode (Chunk E 05/08). Pen moves stay observable here. */
+/** One treatment-group health episode . Pen moves stay observable here. */
 export interface HealthEpisodeState {
   readonly id: string;
   readonly herdId?: string;
@@ -382,7 +382,7 @@ export interface HealthEpisodeState {
   readonly endedDay?: number;
 }
 
-/** Tick-level labour reserve / bond (Chunk F 02). Draws stay in Chunk F. */
+/** Tick-level labour reserve / bond. Draws stay in labour. */
 export interface LabourReserveState {
   readonly onCallHead?: number;
   readonly bondCents?: number;
@@ -390,7 +390,7 @@ export interface LabourReserveState {
   readonly lastDrawDay?: number;
 }
 
-/** One planned hive move (Chunk F 07). Colony stress stays in Chunk F. */
+/** One planned hive move . Colony stress stays in apiary. */
 export interface HiveMovePlanState {
   readonly id: string;
   readonly colonyId?: string;

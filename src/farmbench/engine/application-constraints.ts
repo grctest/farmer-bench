@@ -1,5 +1,5 @@
 /**
- * Label and application constraint engine (04 §2 "Application constraints").
+ * Label and application constraint engine.
  *
  * Every constraint here refuses the action with `LABEL_VIOLATION` rather than
  * quietly degrading: wind and drift, inversions, rainfast, temperature bands,
@@ -111,6 +111,7 @@ export interface LabelCheck {
 
 const OK: LabelCheck = { allowed: true };
 
+/** Refuse. */
 function refuse(reason: LabelViolationReason, detail: string): LabelCheck {
   return { allowed: false, code: LABEL_VIOLATION_CODE, reason, detail };
 }
@@ -419,12 +420,14 @@ export function checkApplicationLabel(
   return OK;
 }
 
+/** Assert finite. */
 function assertFinite(value: number, name: string): void {
   if (!Number.isFinite(value)) {
     throw new RangeError(`${name} must be finite`);
   }
 }
 
+/** Assert integer. */
 function assertInteger(value: number, name: string): void {
   if (!Number.isSafeInteger(value)) {
     throw new RangeError(`${name} must be a safe integer`);
@@ -1097,7 +1100,7 @@ export function scoutingEfficacyFactor(hasScouting: boolean): number {
   return hasScouting ? 1 : 0.7;
 }
 
-/* ---------------- Chunk C: weed ladder economics ------------------ */
+/* ---------------- weed ladder economics ------------------ */
 
 /** Priced weed-ladder economics per tool per acre (provisional magnitudes). */
 export interface WeedToolEconomics {
@@ -1184,7 +1187,7 @@ export function weedSeedBankEntryAfterControl(input: {
   return Math.round(input.seedsPerSqM * (share / base) * 1000) / 1000;
 }
 
-/* ---------------- Chunk C: per-chemistry resistance ------------------ */
+/* ---------------- per-chemistry resistance ------------------ */
 
 /** Chemistry repeat that trips the rotation penalty (mirrors the helper). */
 export const RESISTANCE_SAME_MODE_TRIP = 2;

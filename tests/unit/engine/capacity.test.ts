@@ -1,3 +1,4 @@
+/** Phase capacity. */
 import { describe, expect, test } from 'bun:test';
 import { initialClock } from '../../../src/farmbench/engine/clock.ts';
 import {

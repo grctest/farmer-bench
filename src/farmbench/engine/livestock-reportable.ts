@@ -15,6 +15,7 @@ export type ReportablePathogen = (typeof REPORTABLE_PATHOGENS)[number];
 export const REPORTABLE_STANDSTILL_DAYS = 30;
 export const DEPOPULATION_INDEMNITY_RATE = 0.5;
 
+/** Is reportable pathogen. */
 export function isReportablePathogen(
   value: string,
 ): value is ReportablePathogen {
@@ -35,6 +36,7 @@ export interface StandstillOrderResult {
   readonly reason: string;
 }
 
+/** Order standstill. */
 export function orderStandstill(
   herd: HerdState,
   input: StandstillOrderInput,
@@ -76,6 +78,7 @@ export interface StandstillStatus {
   readonly movementBlocked: boolean;
 }
 
+/** Standstill status. */
 export function standstillStatus(herd: HerdState): StandstillStatus {
   const disease = herd.disease;
   if (disease === undefined || disease.quarantined !== true) {
@@ -111,6 +114,7 @@ export interface DepopulationPlan {
   readonly reason: string;
 }
 
+/** Depopulation plan. */
 export function depopulationPlan(
   herd: HerdState,
   input: DepopulationInput,

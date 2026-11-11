@@ -1,3 +1,4 @@
+/** Crop nutrient lifecycle. */
 import { describe, expect, test } from 'bun:test';
 import {
   applyCropNutrientUptake,

@@ -1,3 +1,4 @@
+/** Finance system lease obligations. */
 import { describe, expect, test } from 'bun:test';
 import {
   createRun,
@@ -17,6 +18,7 @@ import { bankruptcyReason } from '../../../src/farmbench/engine/scoring.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+/** With cash. */
 function withCash(state: FarmState, cashCents: number): FarmState {
   const reductionCents = state.finance.cashCents - cashCents;
   const ledger = post(state.ledger, state.clock, 'Test cash reduction', [

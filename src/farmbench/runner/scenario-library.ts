@@ -323,7 +323,7 @@ export function assertScenarioRulesImmutable(
   assertScenarioLibrary(scenarios);
 }
 
-/** Deterministic 200-seed sweep for one scenario (21 §5, M9-17). */
+/** Deterministic 200-seed sweep for one scenario. */
 export function scenarioSeedSet(
   scenarioId: string,
   count = 200,

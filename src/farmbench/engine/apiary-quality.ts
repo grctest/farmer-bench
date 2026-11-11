@@ -1,5 +1,5 @@
 /**
- * Apiary quality, economics and geography (M8-06).
+ * Apiary quality, economics and geography .
  *
  * Adds honey grading, extraction labour, dry-storage keepability, a richer
  * forage index, buyer standing and placement geography on top of the colony

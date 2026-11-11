@@ -301,6 +301,7 @@ export function reserveQualityReport(input: {
   };
 }
 
+/** Round days. */
 function roundDays(value: number): number {
   return Number.isFinite(value) ? Math.round(value * 10) / 10 : 999;
 }
@@ -312,6 +313,7 @@ function assertCondition(value: number): number {
   return value;
 }
 
+/** Clamp01. */
 function clamp01(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(1, value));

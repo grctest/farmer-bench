@@ -1,3 +1,4 @@
+/** Livestock. */
 import { describe, expect, test } from 'bun:test';
 import { rollEvents } from '../../../src/farmbench/engine/events.ts';
 import {

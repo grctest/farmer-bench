@@ -106,7 +106,7 @@ const RESIDUE_FACTOR_BY_CROP: Readonly<Record<string, number>> = {
   cover_mix: 0.4,
 };
 
-/** Bushel weights (lb/bu) for residue mass conversion (24 §1.3). */
+/** Bushel weights (lb/bu) for residue mass conversion. */
 const BUSHEL_LB: Readonly<Record<string, number>> = {
   corn: 56,
   corn_early: 56,
@@ -118,14 +118,14 @@ const BUSHEL_LB: Readonly<Record<string, number>> = {
   canola: 50,
 };
 
-/** Root crops whose harvest sets the plough-required flag (01 §1.1). */
+/** Root crops whose harvest sets the plough-required flag. */
 const PLOW_REQUIRED_AFTER_CROPS: ReadonlySet<string> = new Set([
   'potato',
   'sugar_beet',
 ]);
 
 /**
- * Chunk A (02): bounded seed-lot establishment factor from germination,
+ * bounded seed-lot establishment factor from germination,
  * vigor, purity, storage and age. Ungraded bulk (no lot) is neutral.
  * Provisional magnitudes; bounded 0.4..1.
  */
@@ -174,7 +174,7 @@ export function seedLotEstablishmentFactor(
 }
 
 /**
- * Chunk A (02): planter setup factor. A plate/meter naming a different crop
+ * planter setup factor. A plate/meter naming a different crop
  * (e.g. a soybean plate while planting corn) singulates badly; missing setup
  * is neutral free will. Provisional 0.7/0.9 magnitudes.
  */
@@ -196,7 +196,7 @@ export function plateMeterEstablishmentFactor(
 }
 
 /**
- * Chunk A (02): executed down-force factor (defined in crop-interventions so
+ * executed down-force factor (defined in crop-interventions so
  * the seedbed factor owns emergence; re-exported here for existing callers).
  */
 export { downForceEstablishmentFactor } from './crop-interventions.ts';
@@ -307,6 +307,7 @@ function midpoint(range: {
   return (range.min + range.max) / 2;
 }
 
+/** Apply crop work order completion. */
 export function applyCropWorkOrderCompletion(
   state: FarmState,
   order: WorkOrderState,
@@ -413,8 +414,8 @@ export function applyCropWorkOrderCompletion(
     ) {
       throw new TypeError(`crop ${crop.id} has no compatible reference price`);
     }
-    // Chunk B (01): soil-class ceiling from catalog/data/realism/grading.json
-    // via soilClassYieldMultiplier (provisional pending M9-09 review).
+    // soil-class ceiling from catalog/data/realism/grading.json
+    // via soilClassYieldMultiplier (provisional pending external review).
     const soilClassMultiplier = soilClassYieldMultiplier(field.soilClass);
     const timing = timingSlopeForCrop(crop.id);
     // Herbicide carryover from a recent label application can injure the
@@ -424,7 +425,7 @@ export function applyCropWorkOrderCompletion(
         ? 1
         : plantingDateYieldFactor(timing.crop, completedClock.day)) *
       (1 - 0.15 * Math.max(0, Math.min(1, field.herbicideCarryover ?? 0)));
-    // Chunk A (02): planting after the published final date is committable
+    // planting after the published final date is committable
     // free will but voids insurance coverage for the field (extra fitness
     // penalty unless a finalPlantingOverride was booked).
     const lateInsuranceFactor =
@@ -441,7 +442,7 @@ export function applyCropWorkOrderCompletion(
         : varietiesForCrop(crop.id).find(
             (candidate) => candidate.id === effectData.varietyId,
           );
-    // Chunk A (02): seed-lot identity. A named lot prices germination, vigor,
+    // seed-lot identity. A named lot prices germination, vigor,
     // purity, storage and age into seedQuality; ungraded bulk stays neutral.
     const seedLot =
       effectData.seedLotId === undefined
@@ -464,7 +465,7 @@ export function applyCropWorkOrderCompletion(
         Math.round(germinationBase * seedLotFactor * 10_000) / 10_000,
       ),
     );
-    // Chunk A (02): planter setup + executed down-force. Wrong plates cost
+    // planter setup + executed down-force. Wrong plates cost
     // emergence through the priced setup factor; down-force rides the
     // seedbed factor (poor soil-fit + wrong setting loses the stand there).
     const setupFactor =
@@ -473,7 +474,7 @@ export function applyCropWorkOrderCompletion(
         effectData.seedPlateId,
         effectData.meterSetting,
       ) * (effectData.tenderCleanoutVerified === false ? 0.97 : 1);
-    // Chunk A (01): mulch-before-cultivate leg. Mulch recorded before the most
+    // mulch-before-cultivate leg. Mulch recorded before the most
     // recent tillage earns +2.5% on stubble crops; wrong order earns nothing.
     const mulchOrdinal =
       field.lastMulchYearIndex !== undefined && field.lastMulchDay !== undefined
@@ -493,7 +494,7 @@ export function applyCropWorkOrderCompletion(
       rollInWindow: false,
       priorBonusPct: 0,
     });
-    // Chunk A (01): skipping the plough on flagged ground costs stand health.
+    // skipping the plough on flagged ground costs stand health.
     const plowPenaltyFactor = field.plowRequiredNext === true ? 0.85 : 1;
     const annualYieldPotentialPerAcre = isCoverCrop
       ? 0
@@ -585,7 +586,7 @@ export function applyCropWorkOrderCompletion(
     });
     void soilCredit;
     const fields = [...state.fields];
-    // Chunk A (01): lane-aware compaction. Effect physics win; machine
+    // lane-aware compaction. Effect physics win; machine
     // configure is the fallback; saturated uplift folds into compaction.
     const fallbackPhysics = machinePhysicsForOrder(state, order);
     const uplift = compactionUplift({
@@ -759,20 +760,20 @@ export function applyCropWorkOrderCompletion(
     yearIndex: completedClock.yearIndex,
     day: completedClock.day,
   });
-  // Chunk A (01): stones are priced. Root crops lifted from stony ground
+  // stones are priced. Root crops lifted from stony ground
   // suffer bruise dockage; the picker pass (not the roller) prevents it.
   const stoneDockage = STONE_SENSITIVE_CROPS.has(crop.id)
     ? stoneBruiseDockagePct(field.stoneLoad)
     : 0;
-  // Chunk A (02): contract-gated crops without an open buyer/co-op contract
+  // contract-gated crops without an open buyer/co-op contract
   // fall back visibly to feed/spot (no contract premium, no hard gate).
   const contractCovered =
     contractSettlementMode(crop.id, hasOpenContractForCrop(state, crop.id)) ===
     'contract';
   const contractFactor = contractCovered ? 1 : CONTRACT_FALLBACK_FACTOR;
-  // Chunk A (02): malting N→protein wiring. The recorded N program feeds
+  // malting N→protein wiring. The recorded N program feeds
   // maltingBarleyQuality; over-fed barley fails spec and settles as feed.
-  // Chunk C (06): missing protein spec rejects the malting claim to feed.
+  // missing protein spec rejects the malting claim to feed.
   let maltingFactor = 1;
   let maltingGrade: string | null = null;
   let maltingProteinPct: number | undefined;
@@ -804,7 +805,7 @@ export function applyCropWorkOrderCompletion(
       maltingGrade = 'feed';
     }
   }
-  // Chunk C (06): combine settings convert to rotor loss and cracked grain.
+  // combine settings convert to rotor loss and cracked grain.
   // Moisture/test-weight grading stays the floor; this only adds loss on top.
   const combineLoss =
     effectData.kind === 'harvest_crop'
@@ -830,7 +831,7 @@ export function applyCropWorkOrderCompletion(
         )
       : { rotorLossPct: 0, crackedGrainPct: 0, dockageCentsPerBu: 0 };
   const combineQuantityFactor = 1 - combineLoss.rotorLossPct / 100;
-  // Chunk C (04): disease-timing economics reuse the grade path. Head timing
+  // disease-timing economics reuse the grade path. Head timing
   // on wheat/barley, protectant windows on potato, bloom bee-hazard losses.
   let diseaseFactor = 1;
   let diseaseGrade: string | null = null;
@@ -888,7 +889,7 @@ export function applyCropWorkOrderCompletion(
       coloniesForaging: false,
     });
   }
-  // Chunk C (06): forage maturity to feed value. Late alfalfa cuts trade
+  // forage maturity to feed value. Late alfalfa cuts trade
   // tonnage for stemmy low-value hay through the reserve quality path.
   let forageFactor = 1;
   if (crop.id === 'alfalfa') {
@@ -924,7 +925,7 @@ export function applyCropWorkOrderCompletion(
     unit: stand.yieldUnit,
     moisturePct: harvestMoisturePct,
     // Provisional test weight from stand quality; drives grade-linked payout.
-    // Calibrated per-crop test-weight curves are open (M5-20).
+    // Calibrated per-crop test-weight curves are open.
     grade: phiViolated
       ? 'sample'
       : (crackedDowngrade ??
@@ -975,7 +976,7 @@ export function applyCropWorkOrderCompletion(
   );
   const carriedResidueKgHa =
     (field.residueKgHa ?? 0) * 0.2 + harvestResidueKgHa;
-  // Chunk A (01): root-crop harvest sets the plough-required flag; skipping
+  // root-crop harvest sets the plough-required flag; skipping
   // the inversion pass before the next crop costs stand health at planting.
   const setsPlowFlag =
     PLOW_REQUIRED_AFTER_CROPS.has(crop.id) &&
@@ -1023,7 +1024,7 @@ export function applyCropWorkOrderCompletion(
       harvestedYieldPerAcre,
     );
   }
-  // Chunk A (01): seeded harvester damage on stony root-crop ground. Stones
+  // seeded harvester damage on stony root-crop ground. Stones
   // the picker would have removed chip knives/discs; the bill lands here.
   let ledger = state.ledger;
   if (STONE_SENSITIVE_CROPS.has(crop.id) && (field.stoneLoad ?? 0) > 0) {

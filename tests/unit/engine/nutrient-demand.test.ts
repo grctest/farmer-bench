@@ -1,3 +1,4 @@
+/** Nutrient demand curves. */
 import { describe, expect, test } from 'bun:test';
 import { poundsPerAcreToKilogramsPerHectare } from '../../../src/farmbench/core/units.ts';
 import {

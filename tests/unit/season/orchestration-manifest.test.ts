@@ -1,3 +1,4 @@
+/** Season manifest auto-write. */
 import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,6 +11,7 @@ import {
 import { readSeasonManifest } from '../../../src/farmbench/season/manifests.ts';
 import { orchestrateSeason } from '../../../src/farmbench/season/orchestration.ts';
 
+/** Plan. */
 function plan(modelKeys: readonly string[]) {
   const commitment = commitSeasonSeedSet({
     seasonId: 'auto-season',

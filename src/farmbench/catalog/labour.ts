@@ -27,7 +27,7 @@ export function parseLabourMarketCatalog(value: unknown): LabourMarketCatalog {
   return catalog;
 }
 
-/** Enforces wage-band sanity: unique skills, positive bands, and min <= max (M2-08). */
+/** Enforces wage-band sanity: unique skills, positive bands, and min <= max. */
 function assertWageBandSanity(catalog: LabourMarketCatalog): void {
   const skills = new Set<string>();
   for (const [index, band] of catalog.wage_bands.entries()) {

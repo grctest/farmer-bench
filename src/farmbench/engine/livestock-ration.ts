@@ -1,5 +1,5 @@
 /**
- * Species ration discipline (Chunk E): complete multi-input rations, broiler
+ * Species ration discipline: complete multi-input rations, broiler
  * phase changes, dairy TMR completeness, feed hazards, sudden-switch
  * acidosis, species cross-use, water sizing and thermal micro-environments.
  *
@@ -888,10 +888,10 @@ export function cullPriceCurve(input: {
 }
 
 /**
- * Poison-plant / forage-quality risk on the Chunk B pasture record (fields
+ * Poison-plant / forage-quality risk on the pasture record (fields
  * pasture acres + forage, not a parallel record): overstocked, unscouted
  * pasture in weed season carries ragwort/hemlock pressure. Returns a daily
- * health penalty curve; scouting transects (Chunk C/F path) zero it.
+ * health penalty curve; scouting transects zero it.
  */
 export function pasturePoisonRisk(input: {
   readonly overstocked?: boolean;

@@ -1,5 +1,5 @@
 /**
- * Per-cell weather field (Agent B — realism/02 section 2).
+ * Per-cell weather field (spatial simulation — realism/02 section 2).
  *
  * `fieldWeather(fieldId, day)` stays the day-level authority (weather.ts);
  * this module adds the sub-field layer: `cellDelta(fieldId, chunkId,

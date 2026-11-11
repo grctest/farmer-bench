@@ -130,7 +130,7 @@ export const LATE_ARRIVAL_HOURS_LOSS = 0.25;
 export const FARM_CDL_EXEMPT_MILES = 150;
 /** Kilometres per statute mile. */
 export const KM_PER_MILE = 1.609344;
-/** Documented contractor cancellation term: 25% of a locked booking (09 §4). */
+/** Documented contractor cancellation term: 25% of a locked booking. */
 export const CONTRACTOR_SPEC_CANCELLATION_PCT = 0.25;
 /** Night-check morale cost: unsocial hours without thanks wear people down. */
 export const NIGHT_TASK_MORALE_COST = 2;
@@ -138,7 +138,7 @@ export const NIGHT_TASK_MORALE_COST = 2;
 export const NOSHOW_MORALE_COST = 3;
 
 /**
- * Task-kind odds coupling (08 §1.5, provisional). Assigned eyes save stock:
+ * Task-kind odds coupling. Assigned eyes save stock:
  * a same-day night_check or lambing_watch halves the unattended-loss odds;
  * a same-day spray_guard halves the drift-complaint odds. Coefficients are
  * provisional, multiplicative when both night covers are present, and logged

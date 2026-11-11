@@ -1,3 +1,4 @@
+/** Typed IDs. */
 import { describe, expect, test } from 'bun:test';
 import {
   createId,

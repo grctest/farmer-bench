@@ -44,7 +44,7 @@ export interface LifecycleDriverDescriptor {
   readonly description: string;
 }
 
-/** Canonical driver registry, including the 24 §12 set plus domain loops. */
+/** Canonical driver registry, including the set plus domain loops. */
 export const LIFECYCLE_DRIVERS: readonly LifecycleDriverDescriptor[] = [
   {
     id: 'noop_loop',
@@ -231,7 +231,7 @@ export function driverWithinBand(
   return ratio >= band.minTerminalNavRatio && ratio <= band.maxTerminalNavRatio;
 }
 
-/** Published driver checks from 24 §12.2, applied per difficulty tier. */
+/** Published driver checks from , applied per difficulty tier. */
 export const DRIVER_CALIBRATION_BANDS = {
   standard: {
     survivalistMedianMinRatio: 1.05,
@@ -288,6 +288,7 @@ export interface DriverBandEvaluation {
   readonly pass: boolean;
 }
 
+/** Median. */
 function median(values: readonly number[]): number {
   if (values.length === 0) {
     throw new RangeError('median requires at least one value');
@@ -708,10 +709,12 @@ function cropsOnlyOpeningState(state: FarmState): FarmState {
   return { ...state, livestock: [], fields };
 }
 
+/** Seed unit. */
 function seedUnit(unit: string): string {
   return unit.replace(/\/ac$/, '');
 }
 
+/** Seed units held. */
 function seedUnitsHeld(
   state: FarmState,
   productId: string,
@@ -725,6 +728,7 @@ function seedUnitsHeld(
     .reduce((total, lot) => total + lot.quantity, 0);
 }
 
+/** Seed delivery pending. */
 function seedDeliveryPending(state: FarmState, productId: string): boolean {
   return state.scheduled.some(
     (item) => item.kind === 'input_delivery' && item.productId === productId,

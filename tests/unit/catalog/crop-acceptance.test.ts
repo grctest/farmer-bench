@@ -1,3 +1,4 @@
+/** Crop catalog acceptance. */
 import { describe, expect, test } from 'bun:test';
 import { loadCropCatalog } from '../../../src/farmbench/catalog/crops.ts';
 import {
@@ -57,13 +58,14 @@ const EXPECTED_PRICES: Readonly<
   cover_mix: { amount_cents: 0, unit: 'none' },
 };
 
+/** Crop by id. */
 function cropById(id: string) {
   const crop = bundle.crops.crops.find((entry) => entry.id === id);
   if (crop === undefined) throw new Error(`missing crop ${id}`);
   return crop;
 }
 
-describe('crop catalog acceptance (M2-01, M2-19)', () => {
+describe('crop catalog acceptance', () => {
   test('canola planting window contains its optimal sub-window', () => {
     const canola = cropById('canola');
     expect(canola.planting.window).toEqual({
@@ -186,7 +188,7 @@ describe('crop catalog acceptance (M2-01, M2-19)', () => {
   });
 });
 
-describe('catalog margin and break-even indicators (M2-13)', () => {
+describe('catalog margin and break-even indicators', () => {
   test('computes corn seed, nitrogen, margin, break-even and seed share', () => {
     const corn = cropById('corn');
     const indicators = cropEconomicIndicators(

@@ -1,3 +1,4 @@
+/** Pass-distance physics reference tables. */
 import { describe, expect, test } from 'bun:test';
 import fc from 'fast-check';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
@@ -16,8 +17,8 @@ import {
 const catalog = await loadCatalogBundle();
 const field160 = { acres: 160, widthM: 400, lengthM: 1618.742 };
 
-describe('pass-distance physics reference tables (M4-05)', () => {
-  test('Plan 24 §6.2 examples match area rate and time within 2%', () => {
+describe('pass-distance physics reference tables', () => {
+  test('reference examples match area rate and time within 2%', () => {
     const examples = [
       {
         operation: { implementWidthM: 6, speedKmh: 6, baseEfficiency: 0.8 },
@@ -83,7 +84,7 @@ describe('pass-distance physics reference tables (M4-05)', () => {
   });
 });
 
-describe('trafficability integration (M4-05)', () => {
+describe('trafficability integration', () => {
   test('a non-trafficable field pauses work without progress and keeps the machine', () => {
     fc.assert(
       fc.property(fc.integer({ min: 0, max: 10 }), (fieldHours) => {

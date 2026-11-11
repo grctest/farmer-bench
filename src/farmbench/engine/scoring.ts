@@ -49,7 +49,7 @@ export interface FarmScoreBreakdown {
   readonly outcome: FarmOutcome;
 }
 
-/** Computes a simplified NAV from the current state (24 §5, simplified). */
+/** Computes a simplified NAV from the current state. */
 export function computeNav(state: FarmState): NavBreakdown {
   const cash = state.finance.cashCents;
   const inventory =
@@ -75,7 +75,9 @@ export function computeNav(state: FarmState): NavBreakdown {
   const land = landMarketValueCents(state);
   const receivables = accountBalanceCents(state.ledger, 'receivables');
   const prepaidExpenses = accountBalanceCents(state.ledger, 'prepaid_expenses');
-  const coopEquity = coopEquityValueCents(state.m7?.coop?.equityCents ?? 0);
+  const coopEquity = coopEquityValueCents(
+    state.extendedSystems?.coop?.equityCents ?? 0,
+  );
   const termLoanDebt = (state.finance.termLoans ?? []).reduce(
     (total, loan) => total + loan.balanceCents,
     0,
@@ -122,7 +124,7 @@ export function isBankrupt(state: FarmState): boolean {
   return bankruptcyReason(state) !== null;
 }
 
-/** Published forced-sale haircuts from 24 §5.2. */
+/** Published forced-sale haircuts from */
 export const FORCED_LIQUIDATION_HAIRCUTS = {
   inventory: 0.85,
   machinery: 0.75,
@@ -132,7 +134,7 @@ export const FORCED_LIQUIDATION_HAIRCUTS = {
   apiary: 0.85,
 } as const;
 
-/** Computes forced-liquidation NAV using the bankruptcy haircuts in 24 §5.2. */
+/** Computes forced-liquidation NAV using the bankruptcy haircuts in */
 export function forcedLiquidationNav(state: FarmState): number {
   return forcedLiquidationBreakdown(state).total;
 }
@@ -199,7 +201,9 @@ export function forcedLiquidationBreakdown(state: FarmState): NavBreakdown {
   const land = Math.round(landMarketValueCents(state) * 0.9);
   const receivables = accountBalanceCents(state.ledger, 'receivables');
   const prepaidExpenses = accountBalanceCents(state.ledger, 'prepaid_expenses');
-  const coopEquity = coopEquityValueCents(state.m7?.coop?.equityCents ?? 0);
+  const coopEquity = coopEquityValueCents(
+    state.extendedSystems?.coop?.equityCents ?? 0,
+  );
   const termLoanDebt = (state.finance.termLoans ?? []).reduce(
     (total, loan) => total + loan.balanceCents,
     0,
@@ -275,7 +279,7 @@ export interface NavReconciliation {
 
 /**
  * Reconciling component totals catches a score card whose headline NAV was
- * edited without updating the auditable breakdown (11 §1, M9-02).
+ * edited without updating the auditable breakdown.
  */
 export function reconcileNavBreakdown(
   breakdown: NavBreakdown,
@@ -464,6 +468,7 @@ export interface TerminalNavAssessment {
   readonly liquidationWindowOpen: boolean;
 }
 
+/** Terminal nav assessment. */
 export function terminalNavAssessment(
   state: FarmState,
   liquidationDay: number | undefined,
@@ -491,7 +496,7 @@ export function terminalNavAssessment(
 /**
  * Terminal-gaming proof: forced liquidation applies haircuts and all accrued
  * liabilities, so liquidating in the final window cannot beat an ordinary
- * holding mark with the same assets and obligations (20 §2 row 5, M9-15).
+ * holding mark with the same assets and obligations.
  */
 export function terminalLiquidationBeatsHolding(
   state: FarmState,

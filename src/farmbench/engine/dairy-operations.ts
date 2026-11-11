@@ -299,11 +299,13 @@ export function dryOffEconomics(input: {
   };
 }
 
+/** Clamp range. */
 function clampRange(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
   return Math.min(max, Math.max(min, value));
 }
 
+/** Round3. */
 function round3(value: number): number {
   return Math.round(value * 1000) / 1000;
 }

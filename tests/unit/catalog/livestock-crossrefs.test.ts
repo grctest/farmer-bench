@@ -1,3 +1,4 @@
+/** Livestock ration and commodity references. */
 import { describe, expect, test } from 'bun:test';
 import { loadAnimalCatalog } from '../../../src/farmbench/catalog/animals.ts';
 import { loadProductCatalog } from '../../../src/farmbench/catalog/products.ts';
@@ -17,7 +18,7 @@ const products = await loadProductCatalog();
 const productIds = new Set(products.products.map((product) => product.id));
 const serviceProducts = new Set(['pollination']);
 
-describe('livestock ration and commodity references (M2-02, M2-05)', () => {
+describe('livestock ration and commodity references', () => {
   test('every ration line resolves to a priced feed product', () => {
     const feedIds = new Set(
       products.products

@@ -236,9 +236,9 @@ function applyManure(
       herdId,
     });
   }
-  const priorRunoffBreaches = (flagged.m7?.compliance?.violations ?? []).filter(
-    (violation) => violation.kind === 'manure_runoff',
-  ).length;
+  const priorRunoffBreaches = (
+    flagged.extendedSystems?.compliance?.violations ?? []
+  ).filter((violation) => violation.kind === 'manure_runoff').length;
   if (priorRunoffBreaches >= 3) {
     manureWarnings.push('repeat_runoff:escalated_to_neighbour_complaint');
     flagged = recordViolation(flagged, {
@@ -248,10 +248,10 @@ function applyManure(
     });
   }
 
-  const compliance = flagged.m7?.compliance;
+  const compliance = flagged.extendedSystems?.compliance;
   const priorRecords = compliance?.manureApplicationRecords ?? [];
   const scaled = scaleNutrientsByEfficacy(calculation, efficacyFactor);
-  // Chunk B (03): the record keeps GROSS (pre-runoff) nutrients with the
+  // the record keeps GROSS (pre-runoff) nutrients with the
   // efficacy factor explicit, so the ledger stays invariant-clean
   // (applied == yearOneAvailable - volatilized) and MRTN consumers apply the
   // factor exactly once. The SCALED values settle into the soil above.
@@ -300,8 +300,8 @@ function applyManure(
       ...flagged,
       fields,
       livestock,
-      m7: {
-        ...flagged.m7,
+      extendedSystems: {
+        ...flagged.extendedSystems,
         compliance: {
           ...compliance,
           filings: compliance?.filings ?? 0,

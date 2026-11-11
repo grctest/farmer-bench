@@ -9,10 +9,12 @@ import type {
   InventoryStorageQualityState,
 } from './state/types.ts';
 
+/** Clamp. */
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
+/** Assert finite. */
 function assertFinite(value: number, label: string): void {
   if (!Number.isFinite(value)) {
     throw new RangeError(`${label} must be finite`);

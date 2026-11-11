@@ -198,6 +198,7 @@ export function farmMeetsWelfareStandard(state: FarmState): boolean {
   return farmWelfare(state).belowStandardCount === 0;
 }
 
+/** Clamp. */
 function clamp(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(100, Math.round(value)));

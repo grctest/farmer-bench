@@ -1,3 +1,4 @@
+/** 09 gaps: acquisition lead times and used-market immediacy. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
@@ -41,6 +42,7 @@ import {
 
 const catalog = await loadCatalogBundle();
 
+/** Equipment. */
 function equipment(id: string) {
   const found = catalog.equipment.machines.find((item) => item.id === id);
   if (found === undefined) throw new Error(`missing equipment ${id}`);

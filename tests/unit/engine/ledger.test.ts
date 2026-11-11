@@ -1,3 +1,4 @@
+/** Double-entry ledger. */
 import { describe, expect, test } from 'bun:test';
 import { initialClock } from '../../../src/farmbench/engine/clock.ts';
 import {

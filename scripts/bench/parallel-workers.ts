@@ -22,6 +22,7 @@ import {
 
 export type { NightCloseInput, NightCloseResult };
 
+/** Field id at. */
 function fieldIdAt(input: NightCloseInput, i: number): string {
   return input.fieldIds?.[i] ?? `field-${i}`;
 }
@@ -81,6 +82,7 @@ export async function nightCloseParallel(
   };
 }
 
+/** Run bounded. */
 async function runBounded(
   tasks: readonly (() => Promise<void>)[],
   limit: number,
@@ -99,6 +101,7 @@ async function runBounded(
   await Promise.all(runners);
 }
 
+/** Run grid in worker. */
 function runGridInWorker(msg: {
   readonly kind: 'grid';
   readonly key: string;
@@ -110,6 +113,7 @@ function runGridInWorker(msg: {
   return runInWorker(msg);
 }
 
+/** Run herd in worker. */
 function runHerdInWorker(msg: {
   readonly kind: 'herd';
   readonly key: string;
@@ -120,6 +124,7 @@ function runHerdInWorker(msg: {
   return runInWorker(msg);
 }
 
+/** Run in worker. */
 function runInWorker(msg: unknown): Promise<number> {
   return new Promise((resolve, reject) => {
     let worker: Worker;

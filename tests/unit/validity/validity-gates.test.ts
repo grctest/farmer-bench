@@ -1,7 +1,8 @@
+/** Validity gates: scripted runs complete, determinism holds and evidence is bounded. */
 import { describe, expect, test } from 'bun:test';
 import { runScriptedFarmYear } from '../../../src/farmbench/runner/scripted.ts';
 
-describe('M13 validity gates', () => {
+describe('validity gates', () => {
   test('V1: scripted runs complete without engine errors across seeds', async () => {
     for (const seed of ['v1', 'v2', 'v3']) {
       const result = await runScriptedFarmYear(`validity-${seed}`);

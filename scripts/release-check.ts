@@ -72,11 +72,13 @@ export async function runReleaseCheck(
   return { ok: failures.length === 0, failures };
 }
 
+/** Read json. */
 async function readJson(path: string): Promise<Record<string, unknown>> {
   const parsed: unknown = Bun.JSONC.parse(await readFile(path, 'utf8'));
   return asRecord(parsed);
 }
 
+/** As record. */
 function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object'
     ? (value as Record<string, unknown>)

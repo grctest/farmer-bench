@@ -1,3 +1,4 @@
+/** Soil-test model. */
 import { describe, expect, test } from 'bun:test';
 import { initialClock } from '../../../src/farmbench/engine/clock.ts';
 import { createSoil } from '../../../src/farmbench/engine/soil.ts';

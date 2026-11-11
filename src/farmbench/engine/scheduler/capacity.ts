@@ -73,7 +73,7 @@ export const MIN_OVERHEAD_RESERVE_HOURS_PER_DAY = 0.5;
 
 /**
  * Published daily overhead reserve for a farm. Rises with headcount, fleet
- * and livestock (09 §10 via `overheadReserveHours`) and is clamped to a
+ * and livestock and is clamped to a
  * positive minimum so booking at 100% of nominal is never free.
  */
 export function overheadReserveHoursForState(

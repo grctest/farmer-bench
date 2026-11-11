@@ -1,3 +1,4 @@
+/** Work-order lifecycle properties. */
 import { describe, expect, test } from 'bun:test';
 import fc from 'fast-check';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
@@ -20,6 +21,7 @@ const operationPlan = planOperation(
   { implementWidthM: 6, speedKmh: 6, baseEfficiency: 0.8 },
 );
 
+/** Active order. */
 function activeOrder(): WorkOrderState {
   const proposed = createWorkOrder({
     id: 'WO-PROPERTY',

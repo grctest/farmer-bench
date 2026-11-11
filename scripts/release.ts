@@ -81,6 +81,7 @@ export async function runReleaseWorkflow(
   return result;
 }
 
+/** Read revision. */
 async function readRevision(cwd: string): Promise<string> {
   try {
     const child = Bun.spawn(['git', 'rev-parse', 'HEAD'], {
@@ -95,6 +96,7 @@ async function readRevision(cwd: string): Promise<string> {
   }
 }
 
+/** Write release json. */
 async function writeReleaseJson(
   cwd: string,
   result: ReleaseWorkflowResult,

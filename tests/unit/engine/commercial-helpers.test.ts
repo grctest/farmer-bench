@@ -1,3 +1,4 @@
+/** Extended-systems helpers. */
 import { describe, expect, test } from 'bun:test';
 import {
   binSpoilage,
@@ -9,7 +10,7 @@ import {
   upkeepReserveCents,
 } from '../../../src/farmbench/engine/commercial-helpers.ts';
 
-describe('m7 helpers', () => {
+describe('extended-systems helpers', () => {
   test('contractor rate ceiling and unavailability', () => {
     expect(contractorRate(100, 100)).toBe(100);
     expect(contractorRate(100, 10)).toBeLessThanOrEqual(250);

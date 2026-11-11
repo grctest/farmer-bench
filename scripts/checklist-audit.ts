@@ -1,5 +1,5 @@
 /**
- * Plan 14 farming-year checklist parser and action-completeness audit (M8-09).
+ * Farming-year checklist parser and action-completeness audit.
  *
  * Every checklist bullet must resolve to at least one registered public tool
  * (or a documented Night automation). The parser is exported so unit tests can

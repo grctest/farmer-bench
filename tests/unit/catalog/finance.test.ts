@@ -1,10 +1,11 @@
+/** Finance catalog deadlines. */
 import { describe, expect, test } from 'bun:test';
 import {
   loadFinanceCatalog,
   parseFinanceCatalog,
 } from '../../../src/farmbench/catalog/finance.ts';
 
-/** M2-09 acceptance: filing deadlines fall within the calendar. */
+/** Filing deadlines fall within the calendar. */
 describe('finance catalog deadlines', () => {
   test('shipped programme deadlines fall within the 1-365 calendar', async () => {
     const catalog = await loadFinanceCatalog();

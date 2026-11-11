@@ -1,5 +1,5 @@
 /**
- * Specialty contracts, identity preservation and seed-technology IP (07 §2).
+ * Specialty contracts, identity preservation and seed-technology IP.
  *
  * These programmes pay for documentation and discipline: an approved seed SKU,
  * isolation, cleanout hours, sampling inside an off-type tolerance, refuge

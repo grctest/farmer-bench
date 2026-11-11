@@ -1,3 +1,4 @@
+/** Money primitives. */
 import { describe, expect, test } from 'bun:test';
 import {
   addSafeIntegers,

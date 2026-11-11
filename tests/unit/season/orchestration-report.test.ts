@@ -1,3 +1,4 @@
+/** Season orchestration and reporting. */
 import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,6 +20,7 @@ import {
   writeSeasonReport,
 } from '../../../src/farmbench/season/reports.ts';
 
+/** Attempts. */
 function attempts(modelKeys: readonly string[]) {
   const commitment = commitSeasonSeedSet({
     seasonId: 'season-h',
@@ -33,6 +35,7 @@ function attempts(modelKeys: readonly string[]) {
   });
 }
 
+/** Quiet adapter. */
 function quietAdapter(): ScriptedProvider {
   return new ScriptedProvider(() => ({ calls: [] }));
 }

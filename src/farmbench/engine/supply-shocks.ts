@@ -554,6 +554,7 @@ export function revalidateSupplyShockExposure(input: {
   };
 }
 
+/** Append shock notices. */
 function appendShockNotices(
   state: FarmState,
   clock: SupplyShockClock,
@@ -590,6 +591,7 @@ function appendShockNotices(
   return { ...state, notices };
 }
 
+/** Product ids for categories. */
 function productIdsForCategories(
   products: ProductCatalog,
   categories: readonly string[],
@@ -600,6 +602,7 @@ function productIdsForCategories(
     .map((product) => product.id);
 }
 
+/** Unique shock id. */
 function uniqueShockId(
   yearIndex: number,
   definitionId: string,
@@ -616,6 +619,7 @@ function uniqueShockId(
   return id;
 }
 
+/** Days until expiry. */
 function daysUntilExpiry(
   record: SupplyShockRecordState,
   clock: SupplyShockClock,
@@ -627,6 +631,7 @@ function daysUntilExpiry(
   );
 }
 
+/** Is on or after. */
 function isOnOrAfter(
   yearIndex: number,
   day: number,
@@ -636,6 +641,7 @@ function isOnOrAfter(
   return absoluteDay(yearIndex, day) >= absoluteDay(clockYearIndex, clockDay);
 }
 
+/** Absolute day. */
 function absoluteDay(yearIndex: number, day: number): number {
   return yearIndex * 365 + (day - 1);
 }
@@ -652,10 +658,12 @@ function addDays(
   };
 }
 
+/** Is year. */
 function isYear(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 0;
 }
 
+/** Is day. */
 function isDay(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 1 && value <= 365;
 }

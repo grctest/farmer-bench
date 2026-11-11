@@ -131,17 +131,17 @@ export function refuelTank(
 }
 
 /* ------------------------------------------------------------------ */
-/* 09 machinery gaps: acquisition lead times, used market, configure,  */
-/* repair-as-time, fuel logistics, combine setup, auction economics.    */
+/* 09 machinery gaps: acquisition lead times, used market, configure, */
+/* repair-as-time, fuel logistics, combine setup, auction economics. */
 /* ------------------------------------------------------------------ */
 
-/** Condition below which a machine is grounded until serviced (09 §B9.2). */
+/** Condition below which a machine is grounded until serviced. */
 export const GROUNDED_CONDITION = 40;
 
-/** Condition a used-market machine arrives in (09 §B9.1: ~58). */
+/** Condition a used-market machine arrives in. */
 export const USED_MACHINE_CONDITION = 58;
 
-/** Service interval for road distance (09 §4: 500 km or 100 engine-hours). */
+/** Service interval for road distance. */
 export const MACHINE_SERVICE_DISTANCE_KM = 500;
 
 /** Fallback lead times (days) when the catalog carries no lead_time_days. */
@@ -337,7 +337,7 @@ export function headerCoversCrop(
 
 /* ---------------- repair as time, not just cash ----------------- */
 
-/** Express repair price multiplier (09 §4: +50% for −1 day). */
+/** Express repair price multiplier. */
 export const REPAIR_EXPRESS_MULTIPLIER = 1.5;
 
 /** Dealer parts delay in days: stocked is same-repair, ordered takes days. */
@@ -414,9 +414,9 @@ export function readyTickAfterDays(currentTick: number, days: number): number {
 /* ---------------- factory options -------------------- */
 
 /**
- * Factory options for `configure_machine` and the buy/lease path (Chunk D
- * 01). Options move capability (via a required attachment capability that
- * fails closed), stamped weight (which feeds Chunk A's compaction inputs
+ * Factory options for `configure_machine` and the buy and lease path.
+ * Options move capability (via a required attachment capability that
+ * fails closed), stamped weight (which feeds planting compaction inputs
  * through the existing `configure.implementWeightKg` seam — no second
  * compaction model), and price (charged through the existing ledger).
  */
@@ -551,7 +551,7 @@ export function fuelDeliveryCostCents(litres: number): number {
 
 /* ---------------- fuel as logistics ----------------------------- */
 
-/** Yard diesel tank capacity in litres (09 §6). */
+/** Yard diesel tank capacity in litres. */
 export const YARD_TANK_CAPACITY_L = 2000;
 
 /** Delivered-diesel price and fee components (cents per litre). */
@@ -617,7 +617,7 @@ export function coldStartFailureRisk(
 
 /* ---------------- combine settings that bite -------------------- */
 
-/** Published combine setting windows (09 §B9.3: settings change with crop). */
+/** Published combine setting windows. */
 export const COMBINE_SETTING_WINDOWS = {
   minConcaveMm: 4,
   maxConcaveMm: 20,
@@ -690,7 +690,7 @@ export function crackedGrainDockPct(settings: CombineSettingsInput): number {
 /** Road width limit in metres: implements over 8.5 ft need a permit/escort. */
 export const ROAD_MAX_WIDTH_M = 2.6;
 
-/** Spring-thaw frost-law window (09 §8: about Days 10–60). */
+/** Spring-thaw frost-law window. */
 export const FROST_LAW_START_DAY = 10;
 export const FROST_LAW_END_DAY = 60;
 
@@ -707,7 +707,7 @@ export const DEFAULT_ROAD_WIDTH_M = 2.5;
 
 /* ---------------- auction economics ----------------------------- */
 
-/** Auction commission rate and flat transport cost (09 §B9.1). */
+/** Auction commission rate and flat transport cost. */
 export const AUCTION_COMMISSION_RATE = 0.03;
 export const AUCTION_TRANSPORT_CENTS = 15_000;
 
@@ -726,7 +726,7 @@ export const AUCTION_MIN_AGE_FACTOR = 0.4;
 
 /**
  * Provisional machine age in whole years from engine hours (1,000 h/yr).
- * A true acquisition-date field is a Wave 0 follow-up seam request; until
+ * A true acquisition-date field is a follow-up seam request; until
  * it lands, hours proxy age so worn high-hour machines cannot realise book.
  */
 export function machineAgeYears(engineHours: number | null): number {

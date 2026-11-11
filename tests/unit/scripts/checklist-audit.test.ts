@@ -1,3 +1,4 @@
+/** Plan 14 farming-year checklist audit. */
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import {
@@ -12,7 +13,7 @@ const markdown = readFileSync(
   'utf8',
 );
 
-describe('Plan 14 farming-year checklist audit (M8-09)', () => {
+describe('Plan 14 farming-year checklist audit', () => {
   test('parses sectioned checklist items and rejects an empty/absent section', () => {
     const items = parseFarmingYearChecklist(markdown);
     expect(items.length).toBeGreaterThan(50);

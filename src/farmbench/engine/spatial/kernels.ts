@@ -1,23 +1,23 @@
 /**
- * Pure per-cell kernels (Agent B — realism/02 section 2).
+ * Pure per-cell kernels (spatial simulation — realism/02 section 2).
  *
  * Every kernel is a pure function of its scalar inputs: no RNG, no
  * `Math.random`, no wall-clock, no iteration order. Ports of the scalar
  * oracles with identical math at uniform input:
  *
  * - `waterCellTick` — `updateSoilWithFlux` (soil.ts) water branch, plus a
- *   per-cell tile/drainage modifier raster and a compaction infiltration
- *   penalty. At compaction 0 and tile factor 1 the arithmetic is the same
- *   operation sequence as the scalar, so a uniform 1-zone field matches the
- *   legacy scalar within float-summation epsilon (see EPSILON note below).
+ * per-cell tile/drainage modifier raster and a compaction infiltration
+ * penalty. At compaction 0 and tile factor 1 the arithmetic is the same
+ * operation sequence as the scalar, so a uniform 1-zone field matches the
+ * legacy scalar within float-summation epsilon (see EPSILON note below).
  * - `nutrientCellTick` — `applyCropNutrientUptake` (crop-nutrients.ts)
- *   Liebig minimum + salt burn, evaluated **per cell**. This fixes the
- *   whole-field mean bug (crop-nutrients.ts:210-216) where one hot mean
- *   burned the entire field.
+ * Liebig minimum + salt burn, evaluated **per cell**. This fixes the
+ * whole-field mean bug (crop-nutrients.ts:210-216) where one hot mean
+ * burned the entire field.
  * - `sprayDepositCell` — deposit = rate x nozzle x coverage x wind-drift;
- *   `sprayDamage` when deposit exceeds 1.5x the label rate.
+ * `sprayDamage` when deposit exceeds 1.5x the label rate.
  * - `accumulateQualityTick` / `closeDayCell` — 24 section 7.1: tick samples
- *   accumulate per cell and close to one `q_day` per cell at Night only.
+ * accumulate per cell and close to one `q_day` per cell at Night only.
  *
  * EPSILON: per-cell arithmetic is identical to the scalar oracle, so a
  * single cell matches bit-near (Float32 rounding of the same op sequence,
@@ -112,6 +112,7 @@ export interface NutrientCellResult {
   readonly burnFactorK: number;
 }
 
+/** Sufficiency. */
 function sufficiency(actual: number, demand: number): number {
   return demand === 0 ? 1 : Math.min(1, actual / demand);
 }

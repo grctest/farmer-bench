@@ -334,7 +334,7 @@ export function applyLimeWorkOrder(
       `lime work order ${order.id} exceeded reserved inventory by ${remaining} t`,
     );
   }
-  // Chunk A (01): lime incorporation order. Surface-applied lime without an
+  // lime incorporation order. Surface-applied lime without an
   // incorporation pass sits on top: it earns only ~30% of the pH correction
   // now and waits pending; the tillage incorporation pass takes full credit.
   const pendingIncorporation = effectData.incorporationPlanned === false;
@@ -793,7 +793,7 @@ export function applyFieldOperationCompletion(
     return { ...state, fields };
   }
   if (order.operation === 'till') {
-    // Chunk A (01): lane-aware compaction. Tillage loosens (relief) but wet
+    // lane-aware compaction. Tillage loosens (relief) but wet
     // passes with heavy implements smear; controlled-traffic lanes confine it.
     const physics = machinePhysicsForOrder(state, order);
     const uplift = compactionUplift({
@@ -806,7 +806,7 @@ export function applyFieldOperationCompletion(
         : (field.compaction ?? 0);
     const relieved = wetBase * 0.7;
     const compacted = Math.min(1, relieved + uplift);
-    // Chunk A (01): tillage incorporates pending lime toward full credit.
+    // tillage incorporates pending lime toward full credit.
     const incorporatesLime =
       field.lime?.status === 'applied_pending_incorporation';
     const incorporatedSoil = incorporatesLime
@@ -883,7 +883,7 @@ export function applyFieldOperationCompletion(
     return { ...state, fields };
   }
   if (order.operation === 'stone_pick') {
-    // Chunk A (01): picking removes one stone-load class (0..3 bounded).
+    // picking removes one stone-load class (0..3 bounded).
     // Driving over a young stand to fix a job that should have been done
     // first costs stand health.
     const picked = Math.max(0, Math.min(3, field.stoneLoad ?? 0) - 1);
@@ -917,10 +917,10 @@ export function applyFieldOperationCompletion(
     return { ...state, fields };
   }
   if (order.operation === 'roll') {
-    // Chunk A (01): the roller only handles small stones; the yield leg
+    // the roller only handles small stones; the yield leg
     // needs a post-sowing pass inside its window on fit soil. Rolling wet
     // ground caps/crusts the surface and costs emergence.
-    // Chunk B (01): the roll leg is single-use per stand. The pass stamps
+    // the roll leg is single-use per stand. The pass stamps
     // lastRollYearIndex/Day unconditionally, so a leg is earned only when no
     // roll has been recorded since this stand was planted; repeat passes
     // still settle residue but cannot double-dip the yield leg.

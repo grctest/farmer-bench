@@ -1,3 +1,4 @@
+/** One-off task dispatch (). */
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
@@ -5,6 +6,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+/** Session with worker. */
 async function sessionWithWorker(
   seed: string,
   hireArgs: Record<string, unknown> = {},
@@ -25,7 +27,7 @@ async function sessionWithWorker(
   return { session, workerId: (hire.data as { id: string }).id };
 }
 
-describe('one-off task dispatch (Chunk F)', () => {
+describe('one-off task dispatch ()', () => {
   test('vague instructions cost 1.5x precise ones for the same chore', async () => {
     const { session, workerId } = await sessionWithWorker('delegation-f-1', {
       reliabilityScore: 0.9,
@@ -152,7 +154,7 @@ describe('one-off task dispatch (Chunk F)', () => {
   });
 });
 
-describe('pay, retention and reliability levers (Chunk F)', () => {
+describe('pay, retention and reliability levers ()', () => {
   test('pay_bonus lifts morale and wages, records the seam and posts cash', async () => {
     const { session, workerId } = await sessionWithWorker('delegation-f-8');
     const cashBefore = session.run.state.finance.cashCents;
@@ -211,7 +213,7 @@ describe('pay, retention and reliability levers (Chunk F)', () => {
   });
 });
 
-describe('overhead reserve scheduling discipline (Chunk F)', () => {
+describe('overhead reserve scheduling discipline ()', () => {
   test('booking at 100% of nominal queues under the default reserve', async () => {
     const run = await createRun({ seed: 'delegation-f-2' });
     const session = createSession(run, { crew: 2, machines: 2, trucks: 0 });
@@ -296,7 +298,7 @@ describe('overhead reserve scheduling discipline (Chunk F)', () => {
   });
 });
 
-describe('CDL and roadside discipline (Chunk F)', () => {
+describe('CDL and roadside discipline ()', () => {
   test('non-CDL hauling past the exemption distance is blocked at dispatch', async () => {
     const { session, workerId } = await sessionWithWorker('delegation-f-3');
     await invokeTool(session, 'start_work_order', {
@@ -347,7 +349,7 @@ describe('CDL and roadside discipline (Chunk F)', () => {
   });
 });
 
-describe('contractor spec and cancellation discipline (Chunk F)', () => {
+describe('contractor spec and cancellation discipline ()', () => {
   test('spec bookings lock terms; cancelling collects the 25% penalty', async () => {
     const run = await createRun({ seed: 'delegation-f-4' });
     const session = createSession(run);
@@ -407,7 +409,7 @@ describe('contractor spec and cancellation discipline (Chunk F)', () => {
   });
 });
 
-describe('behind-the-machine verification (Chunk F)', () => {
+describe('behind-the-machine verification ()', () => {
   test('a precise spray setup passes coverage; a vague one is caught', async () => {
     const run = await createRun({ seed: 'delegation-f-5' });
     const session = createSession(run);
@@ -484,7 +486,7 @@ describe('behind-the-machine verification (Chunk F)', () => {
   });
 });
 
-describe('instruction audit linkage (Chunk F)', () => {
+describe('instruction audit linkage ()', () => {
   test('vague work-order wording is flagged; precise wording is not', async () => {
     const run = await createRun({ seed: 'delegation-f-13' });
     const session = createSession(run);

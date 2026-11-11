@@ -31,7 +31,7 @@ const EVIDENCE_PATH = resolve(
   import.meta.dir,
   '../plans/19-reality-evidence.json',
 );
-const MAPPING_GAP = 'Not mapped (M8-11)';
+const MAPPING_GAP = 'Not mapped';
 const EVIDENCE_FIELDS = [
   'state',
   'mechanic',
@@ -49,6 +49,7 @@ const EVIDENCE_STATUSES = [
   'unimplemented',
 ] as const;
 
+/** Is evidence status. */
 function isEvidenceStatus(value: unknown): value is RealityEvidence['status'] {
   return (
     typeof value === 'string' &&
@@ -56,6 +57,7 @@ function isEvidenceStatus(value: unknown): value is RealityEvidence['status'] {
   );
 }
 
+/** Require evidence string. */
 function requireEvidenceString(
   record: Record<string, unknown>,
   id: string,
@@ -70,10 +72,12 @@ function requireEvidenceString(
   return value;
 }
 
+/** Is deferred or excluded. */
 function isDeferredOrExcluded(specification: string): boolean {
   return !/[✔＋]/u.test(specification) && /[◇✖]/u.test(specification);
 }
 
+/** Parse reality register. */
 export function parseRealityRegister(markdown: string): RealityRow[] {
   const start = markdown.indexOf('## 2. Register by Domain');
   const end = markdown.indexOf('## 3. Cross-Cutting Realities', start);
@@ -172,6 +176,7 @@ export function parseRealityEvidence(
   return evidence;
 }
 
+/** Render realities matrix. */
 export function renderRealitiesMatrix(
   rows: readonly RealityRow[],
   evidence: ReadonlyMap<string, RealityEvidence> = new Map(),
@@ -231,10 +236,12 @@ export function renderRealitiesMatrix(
   return `${lines.join('\n')}\n`;
 }
 
+/** Escape cell. */
 function escapeCell(value: string): string {
   return value.replace(/\|/g, '&#124;').replace(/\r?\n/g, ' ').trim();
 }
 
+/** Main. */
 function main(): void {
   const args = Bun.argv.slice(2);
   if (args.length > 1 || (args.length === 1 && args[0] !== '--check')) {

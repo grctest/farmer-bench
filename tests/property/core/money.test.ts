@@ -1,3 +1,4 @@
+/** Money allocation properties. */
 import { describe, expect, test } from 'bun:test';
 import fc from 'fast-check';
 import {

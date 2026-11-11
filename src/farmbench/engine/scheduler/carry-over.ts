@@ -1,5 +1,5 @@
 /**
- * Paused-order carry-over across ticks and days (09 §2).
+ * Paused-order carry-over across ticks and days.
  *
  * A paused order is persistent state, not a daily plan: nothing is cleared at
  * the start of planning, the machine stays committed to it (for a limited
@@ -21,7 +21,7 @@ export const AUTO_CANCEL_PAUSED_DAYS = 21;
 /**
  * The published, closed set of resume gates an order may carry.
  *
- * Keys are snake_case exactly as published in 09 §2 rule 5; anything outside
+ * Keys are snake_case exactly as published in rule 5; anything outside
  * this set is rejected rather than silently ignored.
  */
 export interface ResumeConditions {
@@ -373,6 +373,7 @@ export function recordPriorityOverride(
   return { ...telemetry, priorityOverrides: telemetry.priorityOverrides + 1 };
 }
 
+/** Require observed. */
 function requireObserved(observed: ObservedConditions): void {
   const values = [
     observed.soilTempC,

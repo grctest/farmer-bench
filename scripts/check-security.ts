@@ -86,6 +86,7 @@ export async function auditSecurity(
   };
 }
 
+/** Read json. */
 async function readJson(path: string): Promise<Record<string, unknown>> {
   const parsed: unknown = Bun.JSONC.parse(await readFile(path, 'utf8'));
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -94,6 +95,7 @@ async function readJson(path: string): Promise<Record<string, unknown>> {
   return parsed as Record<string, unknown>;
 }
 
+/** Audit lockfile. */
 function auditLockfile(
   lock: Record<string, unknown>,
   packageJson: Record<string, unknown>,
@@ -178,6 +180,7 @@ function auditLockfile(
   return dependencyCount;
 }
 
+/** Audit dependency pins. */
 function auditDependencyPins(
   packageJson: Record<string, unknown>,
   findings: SecurityFinding[],
@@ -200,6 +203,7 @@ function auditDependencyPins(
   }
 }
 
+/** Audit redaction. */
 function auditRedaction(findings: SecurityFinding[]): void {
   const secret = 'security-audit-redaction-token';
   const lines: string[] = [];
@@ -218,6 +222,7 @@ function auditRedaction(findings: SecurityFinding[]): void {
   }
 }
 
+/** As record. */
 function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object'
     ? (value as Record<string, unknown>)

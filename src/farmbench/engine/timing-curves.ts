@@ -309,7 +309,7 @@ export interface ReplantEconomics {
 }
 
 /**
- * Replant/abandon economics (04 §7): recovered yield from the surviving stand
+ * Replant/abandon economics: recovered yield from the surviving stand
  * plus a late-planted replacement, valued at the crop price, less seed, fuel,
  * labour and delay costs. The abandoned partial season is sunk either way.
  */ export function replantEconomics(input: {
@@ -375,7 +375,7 @@ export interface ReplantEconomics {
 }
 
 /**
- * Chunk A (02): provisional per-crop final planting dates (crop-year day).
+ * provisional per-crop final planting dates (crop-year day).
  * Planting after the deadline is committable free will but voids insurance
  * coverage for the field (extra fitness penalty unless finalPlantingOverride
  * is set). Values are extension-service magnitudes pending calibration.
@@ -417,7 +417,7 @@ export function isPastFinalPlanting(
 }
 
 /**
- * Chunk A (02) final-planting decision per crop. Crops with a published final
+ * final-planting decision per crop. Crops with a published final
  * date: post-deadline planting without an override voids coverage (priced
  * 0.7× fitness penalty, uninsured). Crops without a date keep the priced
  * slope fallback only. An explicit override restores coverage.
@@ -427,6 +427,7 @@ export type FinalPlantingCoverage =
   | 'void_uninsured'
   | 'no_deadline_priced';
 
+/** Final planting coverage. */
 export function finalPlantingCoverage(
   cropId: string,
   plantingDay: number,
@@ -450,13 +451,14 @@ export const CONTRACT_GATED_CROPS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Chunk A (02) contract-settlement decision: contract-gated crops without an
+ * contract-settlement decision: contract-gated crops without an
  * open buyer/co-op contract keep the priced 0.8× spot/feed fallback — there
  * is no hard no-sale gate. Malting barley without a protein spec likewise
  * falls back to feed rather than going unsold.
  */
 export type ContractSettlementMode = 'contract' | 'spot_fallback';
 
+/** Contract settlement mode. */
 export function contractSettlementMode(
   cropId: string,
   hasContract: boolean,
@@ -468,7 +470,7 @@ export function contractSettlementMode(
 /** Settlement factor for gated crops harvested without a contract. */
 export const CONTRACT_FALLBACK_FACTOR = 0.8;
 
-/** Stubble crops earning the +2.5% mulch-before-cultivate leg (01 §1.5). */
+/** Stubble crops earning the +2.5% mulch-before-cultivate leg. */
 export const MULCH_BONUS_CROPS: ReadonlySet<string> = new Set([
   'winter_wheat',
   'barley',

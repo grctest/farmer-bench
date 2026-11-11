@@ -28,6 +28,7 @@ interface MemoryReferenceIndex {
   readonly openIds: ReadonlySet<string>;
 }
 
+/** Memory reference index. */
 function memoryReferenceIndex(state: FarmState): MemoryReferenceIndex {
   const knownIds = new Set<string>();
   const openIds = new Set<string>();
@@ -75,6 +76,7 @@ function memoryReferenceIndex(state: FarmState): MemoryReferenceIndex {
   return { knownIds, openIds };
 }
 
+/** Unknown memory references. */
 function unknownMemoryReferences(
   entries: MemoryEntryPatch,
   knownIds: ReadonlySet<string>,
@@ -119,6 +121,7 @@ type MemoryReadQuery =
       readonly reason: string;
     };
 
+/** Parse memory read query. */
 function parseMemoryReadQuery(input: unknown): MemoryReadQuery {
   if (input === undefined) {
     return {
@@ -251,6 +254,7 @@ function parseMemoryReadQuery(input: unknown): MemoryReadQuery {
   };
 }
 
+/** Read memory. */
 function readMemory(
   memory: MemoryState,
   query: Extract<MemoryReadQuery, { readonly ok: true }>,

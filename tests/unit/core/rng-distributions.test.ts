@@ -1,3 +1,4 @@
+/** Counter RNG distributions. */
 import { describe, expect, test } from 'bun:test';
 import {
   bernoulli,

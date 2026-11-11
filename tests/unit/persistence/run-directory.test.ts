@@ -1,3 +1,4 @@
+/** Run directories. */
 import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -16,6 +17,7 @@ afterEach(async () => {
   }
 });
 
+/** Create temporary root. */
 async function createTemporaryRoot(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'farmbench-test-'));
   temporaryRoots.push(root);

@@ -1,3 +1,4 @@
+/** Generates the release manifest with version, hashes and catalog fingerprints. */
 const manifest = {
   name: 'farmbench',
   version: '0.1.0',

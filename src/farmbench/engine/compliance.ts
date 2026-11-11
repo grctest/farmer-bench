@@ -77,7 +77,8 @@ export function latestAnnualNitrogenApplicationFiling(
   state: FarmState,
   cropYearIndex: number,
 ): AnnualNitrogenApplicationRecordFiling | null {
-  const filings = state.m7?.compliance?.annualNitrogenApplicationRecords ?? [];
+  const filings =
+    state.extendedSystems?.compliance?.annualNitrogenApplicationRecords ?? [];
   return filings
     .filter((filing) => filing.cropYearIndex === cropYearIndex)
     .reduce<AnnualNitrogenApplicationRecordFiling | null>(
@@ -113,6 +114,7 @@ export function applicationRecordMatchesHistory(
   );
 }
 
+/** Filing penalty cents. */
 export function filingPenaltyCents(
   daysLate: number,
   dailyPenaltyCents: number,
@@ -178,7 +180,7 @@ export function recordViolation(
   },
 ): FarmState {
   const entry = {
-    id: `VIOL-${state.clock.yearIndex}-${state.clock.day}-${(state.m7?.compliance?.violations ?? []).length + 1}`,
+    id: `VIOL-${state.clock.yearIndex}-${state.clock.day}-${(state.extendedSystems?.compliance?.violations ?? []).length + 1}`,
     ...violation,
     yearIndex: state.clock.yearIndex,
     day: state.clock.day,
@@ -186,12 +188,15 @@ export function recordViolation(
   };
   return {
     ...state,
-    m7: {
-      ...state.m7,
+    extendedSystems: {
+      ...state.extendedSystems,
       compliance: {
-        filings: state.m7?.compliance?.filings ?? 0,
-        ...state.m7?.compliance,
-        violations: [...(state.m7?.compliance?.violations ?? []), entry],
+        filings: state.extendedSystems?.compliance?.filings ?? 0,
+        ...state.extendedSystems?.compliance,
+        violations: [
+          ...(state.extendedSystems?.compliance?.violations ?? []),
+          entry,
+        ],
       },
     },
   };

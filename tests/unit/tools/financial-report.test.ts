@@ -1,3 +1,4 @@
+/** Get_financial_report tool. */
 import { describe, expect, test } from 'bun:test';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
@@ -8,6 +9,7 @@ import {
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+/** State with report entries. */
 async function stateWithReportEntries(): Promise<FarmState> {
   const run = await createRun({ seed: 'financial-report' });
   let ledger = createLedgerState();
@@ -30,6 +32,7 @@ async function stateWithReportEntries(): Promise<FarmState> {
   };
 }
 
+/** Invoke report. */
 function invokeReport(state: FarmState, args: unknown) {
   const tool = findTool('get_financial_report');
   if (tool === undefined) {

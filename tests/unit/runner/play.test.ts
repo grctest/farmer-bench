@@ -1,3 +1,4 @@
+/** Human play entrypoint. */
 import { describe, expect, test } from 'bun:test';
 import {
   parsePlayCommand,

@@ -17,6 +17,7 @@ const FIELDS = 2;
 const LAYERS = 3;
 const HERD = 1_500;
 
+/** Parse arg. */
 function parseArg(name: string, fallback: string): string {
   const index = process.argv.indexOf(name);
   if (index === -1) return fallback;
@@ -27,6 +28,7 @@ function parseArg(name: string, fallback: string): string {
   return value;
 }
 
+/** Percentile. */
 function percentile(sorted: number[], p: number): number {
   if (sorted.length === 0) return 0;
   const rank = Math.min(
@@ -36,6 +38,7 @@ function percentile(sorted: number[], p: number): number {
   return sorted[rank] ?? 0;
 }
 
+/** Stats. */
 function stats(samples: number[]): {
   readonly n: number;
   readonly p50: number;
@@ -76,6 +79,7 @@ function buildRasters(seed: string): Float32Array[] {
   return rasters;
 }
 
+/** Build herd. */
 function buildHerd(seed: string): Float64Array {
   const weights = new Float64Array(HERD);
   for (let i = 0; i < HERD; i += 1) {

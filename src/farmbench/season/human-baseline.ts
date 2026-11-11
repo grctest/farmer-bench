@@ -57,6 +57,7 @@ export interface CurriculumGrade {
   readonly terminalNavCents: number;
 }
 
+/** Has plant work order. */
 function hasPlantWorkOrder(state: FarmState): boolean {
   return state.workOrders.some(
     (order) =>
@@ -64,6 +65,7 @@ function hasPlantWorkOrder(state: FarmState): boolean {
   );
 }
 
+/** Has harvest work order. */
 function hasHarvestWorkOrder(state: FarmState): boolean {
   return state.workOrders.some(
     (order) =>
@@ -238,6 +240,7 @@ export async function runCurriculumAttempt(
   };
 }
 
+/** Compute terminal nav. */
 function computeTerminalNav(state: FarmState): number {
   return computeNav(state).total;
 }
@@ -370,6 +373,7 @@ export function buildHumanBaselineReport(
   };
 }
 
+/** Summarize. */
 function summarize(
   records: readonly HumanBaselineRecord[],
 ): HumanCohortSummary {

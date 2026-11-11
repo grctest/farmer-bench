@@ -8,7 +8,7 @@ export interface ScaleTicket {
 
 export const PROVISIONAL_ELEVATOR_DRYING_CENTS_PER_BU = 8;
 
-/** Published truck + trailer payload from 24 §10.2 (25 short tons). */
+/** Published truck + trailer payload from (25 short tons). */
 export const TRUCK_PAYLOAD_SHORT_TONS = 25;
 export const POUNDS_PER_SHORT_TON = 2_000;
 export const TRUCK_PAYLOAD_LB = TRUCK_PAYLOAD_SHORT_TONS * POUNDS_PER_SHORT_TON;
@@ -493,12 +493,14 @@ export function selectElevatorBuyer(
   );
 }
 
+/** Assert non negative. */
 function assertNonNegative(value: number, label: string): void {
   if (!Number.isFinite(value) || value < 0) {
     throw new RangeError(`${label} must be finite and non-negative`);
   }
 }
 
+/** Assert buyer terms. */
 function assertBuyerTerms(buyer: ElevatorBuyerTerms): void {
   if (buyer.buyerId.trim().length === 0) {
     throw new RangeError('buyer id must not be blank');
@@ -516,7 +518,7 @@ function assertBuyerTerms(buyer: ElevatorBuyerTerms): void {
   }
 }
 
-/* ---------------- Chunk C: bin downgrade + ticket ------------------ */
+/* ---------------- bin downgrade + ticket ------------------ */
 
 /** Elevator grade ladder for bin-mixing downgrades (best first). */
 export const BIN_GRADE_LADDER = [
@@ -680,6 +682,7 @@ export function storageCarryVsSpot(input: {
   };
 }
 
+/** Assert percentage. */
 function assertPercentage(value: number, label: string): void {
   if (!Number.isFinite(value) || value < 0 || value > 100) {
     throw new RangeError(`${label} must be between 0 and 100`);

@@ -76,12 +76,12 @@ export function runScheduler(
     machineId: string | null;
   }[] = [];
   const completedMachineIds: string[] = [];
-  // REALISM (Agent C): per-zone field effects accumulate here as zones
+  // REALISM (work-order coverage): per-zone field effects accumulate here as zones
   // complete during the advance loop. Legacy orders never touch it, so
   // `standard` behaviour is bit-identical.
   let zoneFieldState: FarmState | null = null;
   const nonActiveOrders = orders.filter((order) => order.status !== 'active');
-  // Reserve note (10 §B10.2): the overhead reserve is enforced once at booking
+  // Reserve note: the overhead reserve is enforced once at booking
   // time in activate_work_order, which holds a crew slot back so booking at
   // 100% of nominal queues instead of silently succeeding. This auto-dispatch
   // path deliberately does not re-apply it: it only advances already-bound
@@ -148,7 +148,7 @@ export function runScheduler(
       ...advanceWorkOrder(order, productiveHours, completedClock.ticks),
       lastProgressHours: hours,
     };
-    // REALISM (Agent C): zone-complete commits fire in zone order as the
+    // REALISM (work-order coverage): zone-complete commits fire in zone order as the
     // advance crosses each boundary. Commit bits make replay idempotent;
     // done runs are never rewritten by pause/resume.
     let committed: WorkOrderState = advanced;
@@ -366,7 +366,7 @@ function resumeWeatherPausedOrders(
   const operatorIds = availableOperatorIds(state, fieldHours);
   const byId = new Map(orders.map((order) => [order.id, order]));
 
-  // REALISM (Agent C): zone-blocked orders auto-resume like weather pauses:
+  // REALISM (work-order coverage): zone-blocked orders auto-resume like weather pauses:
   // same machine-held, operator-released, trafficability-gated path, so done
   // zones are never redone after a wet-spot pause.
   for (const order of sortWorkOrders(
@@ -558,7 +558,7 @@ export function createSchedulerSystem(
         }
       }
       for (const progressed of result.progressed) {
-        // REALISM (Agent C): zoned C-owned ops (till/mulch/roll/weed/...) were
+        // REALISM (work-order coverage): zoned C-owned ops (till/mulch/roll/weed/...) were
         // already applied per zone via idempotent commits during the advance
         // loop; re-applying the whole-field completion would double-count.
         // Legacy orders and D/E-gated ops still use the completion hooks.

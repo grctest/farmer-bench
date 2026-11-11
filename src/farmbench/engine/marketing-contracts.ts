@@ -93,7 +93,8 @@ export function signForwardContract(
     };
   }
 
-  const blacklistedBuyers = state.m7?.marketSalePaths?.blacklistedBuyers ?? [];
+  const blacklistedBuyers =
+    state.extendedSystems?.marketSalePaths?.blacklistedBuyers ?? [];
   if (blacklistedBuyers.includes(input.buyer.trim())) {
     return {
       state,
@@ -570,13 +571,13 @@ export function settleDueForwardContracts(
         spotPriceCents: spotPrice,
         penaltyPct: 0.05,
       });
-      const prior = next.m7?.marketSalePaths;
+      const prior = next.extendedSystems?.marketSalePaths;
       const currentStanding =
         prior?.counterpartyStanding?.[contract.buyer] ?? 70;
       next = {
         ...next,
-        m7: {
-          ...next.m7,
+        extendedSystems: {
+          ...next.extendedSystems,
           marketSalePaths: {
             contracts: prior?.contracts ?? 0,
             ...prior,
@@ -635,9 +636,9 @@ export function settleDueForwardContracts(
   };
 }
 
-/* ---------------- Chunk C: roll / cancel / force majeure ------------------
+/* ---------------- roll / cancel / force majeure ------------------
  *
- * NOTE (Chunk C): limit/STOP fill engine is parked — markets.ts carries spot
+ * NOTE: limit/STOP fill engine is parked — markets.ts carries spot
  * closes and forward/HTA/basis/min-price rails only, with no intraday
  * price-path seam for resting-stop fills. Parked for integration/follow-up.
  */

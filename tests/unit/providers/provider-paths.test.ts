@@ -1,3 +1,4 @@
+/** Provider-neutral helpers and mock adapter paths. */
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { MockProvider } from '../../../src/farmbench/providers/mock.ts';
@@ -29,6 +30,7 @@ import {
 } from '../../../src/farmbench/providers/types.ts';
 import { createSession } from '../../../src/farmbench/runner/dispatcher.ts';
 
+/** Open router. */
 function openRouter(
   response: unknown,
   models: unknown = { data: [] },

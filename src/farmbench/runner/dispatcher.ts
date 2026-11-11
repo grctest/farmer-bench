@@ -46,10 +46,12 @@ const TERMINAL_WORK_ORDER_STATUSES = new Set([
   'failed',
 ]);
 
+/** Session phase. */
 function sessionPhase(session: ToolSession): SessionPhase {
   return session.reflectionPhase ? 'reflection' : session.run.state.clock.phase;
 }
 
+/** Clear run scratchpad. */
 function clearRunScratchpad(run: FarmRun): FarmRun {
   const memory = run.state.memory;
   if (memory === undefined || memory.scratchpad.length === 0) return run;
@@ -65,12 +67,14 @@ function clearRunScratchpad(run: FarmRun): FarmRun {
   };
 }
 
+/** Max rounds for phase. */
 function maxRoundsForPhase(phase: SessionPhase): number {
   return phase === 'reflection'
     ? MAX_REFLECTION_ROUNDS
     : PHASE_WINDOWS[phase].maxRounds;
 }
 
+/** With current round metadata. */
 function withCurrentRoundMetadata(
   result: ToolEnvelope,
   session: ToolSession,
@@ -187,6 +191,7 @@ export function createSession(
   };
 }
 
+/** Remember reflection resolution. */
 function rememberReflectionResolution(session: ToolSession): void {
   if (session.reflectionDay === null || session.reflectionYearIndex === null) {
     return;
@@ -197,6 +202,7 @@ function rememberReflectionResolution(session: ToolSession): void {
   };
 }
 
+/** Should include yesterday. */
 function shouldIncludeYesterday(session: ToolSession): boolean {
   if (sessionPhase(session) !== 'morning') return false;
   const current = session.run.state.clock;
@@ -214,10 +220,12 @@ function shouldIncludeYesterday(session: ToolSession): boolean {
   );
 }
 
+/** Phase round key. */
 function phaseRoundKey(yearIndex: number, day: number, phase: SessionPhase) {
   return `${yearIndex}:${day}:${phase}`;
 }
 
+/** Phase rounds used. */
 function phaseRoundsUsed(
   session: ToolSession,
   phase: SessionPhase,
@@ -227,6 +235,7 @@ function phaseRoundsUsed(
   return session.roundsByPhase.get(phaseRoundKey(yearIndex, day, phase)) ?? 0;
 }
 
+/** Work order diagnostics. */
 function workOrderDiagnostics(state: FarmState) {
   return {
     queuedWorkOrderIds: state.workOrders
@@ -238,6 +247,7 @@ function workOrderDiagnostics(state: FarmState) {
   };
 }
 
+/** Charge session round. */
 export function chargeSessionRound(session: ToolSession): void {
   const phase = sessionPhase(session);
   const yearIndex =
@@ -261,10 +271,12 @@ const ROUTINE_POSTING_PREFIXES = [
   'Insurance premium ',
 ] as const;
 
+/** Serialized value changed. */
 function serializedValueChanged(left: unknown, right: unknown): boolean {
   return JSON.stringify(left ?? null) !== JSON.stringify(right ?? null);
 }
 
+/** Has non routine posting. */
 function hasNonRoutinePosting(previous: FarmState, next: FarmState): boolean {
   const previousIds = new Set(
     previous.ledger.postings.map((posting) => posting.id),
@@ -278,6 +290,7 @@ function hasNonRoutinePosting(previous: FarmState, next: FarmState): boolean {
   );
 }
 
+/** Record reflection activity. */
 export function recordReflectionActivity(
   session: ToolSession,
   previous: FarmState,
@@ -314,6 +327,7 @@ export function recordReflectionActivity(
   }
 }
 
+/** Available tools for session. */
 function availableToolsForSession(session: ToolSession) {
   const phase = sessionPhase(session);
   const tools = availableToolsForState(session.run.state, phase);
@@ -397,6 +411,7 @@ function advanceSessionPhase(
   return advanced;
 }
 
+/** Persist reflection resolution. */
 function persistReflectionResolution(
   session: ToolSession,
   triggerTool: 'end_phase' | 'end_day',
@@ -442,6 +457,7 @@ function persistReflectionResolution(
   );
 }
 
+/** Advance interactive phase. */
 function advanceInteractivePhase(
   session: ToolSession,
   run: FarmRun,
@@ -508,6 +524,7 @@ function envelope(
   };
 }
 
+/** Rejected tool envelope. */
 function rejectedToolEnvelope(
   session: ToolSession,
   code: string,
@@ -518,6 +535,7 @@ function rejectedToolEnvelope(
   return envelope(session, false, code, data);
 }
 
+/** Close phase at round limit. */
 function closePhaseAtRoundLimit(
   session: ToolSession,
 ): ToolEnvelope['phaseClosed'] | undefined {
@@ -578,6 +596,7 @@ function closePhaseAtRoundLimit(
   };
 }
 
+/** Envelope after budget closure. */
 function envelopeAfterBudgetClosure(
   session: ToolSession,
   result: ToolEnvelope,
@@ -616,6 +635,7 @@ export function invokeTool(
   );
 }
 
+/** Invoke tool internal. */
 async function invokeToolInternal(
   session: ToolSession,
   name: string,
@@ -643,6 +663,7 @@ async function invokeToolInternal(
   return final;
 }
 
+/** Current day transcript. */
 function currentDayTranscript(session: ToolSession): TranscriptObservation[] {
   const clock = session.run.state.clock;
   return session.transcript.filter((entry) => {
@@ -654,6 +675,7 @@ function currentDayTranscript(session: ToolSession): TranscriptObservation[] {
   });
 }
 
+/** Observation with session context. */
 function observationWithSessionContext(
   session: ToolSession,
   name: string,
@@ -675,6 +697,7 @@ function observationWithSessionContext(
   });
 }
 
+/** Record transcript entry. */
 function recordTranscriptEntry(
   session: ToolSession,
   entry: TranscriptObservation,
@@ -682,6 +705,7 @@ function recordTranscriptEntry(
   session.transcript.push(entry);
 }
 
+/** Invoke tool core. */
 async function invokeToolCore(
   session: ToolSession,
   name: string,

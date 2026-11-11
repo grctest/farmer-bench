@@ -1,5 +1,5 @@
 /**
- * Models the regional custom-hire contractor market (09 §2).
+ * Models the regional custom-hire contractor market.
  *
  * Crew capacity is a physical pool: it is seeded per run, drawn down by NPC
  * bookings as the seasonal window approaches, and can never be bought away by

@@ -1,8 +1,9 @@
+/** Advisor and standing tools. */
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
-describe('M7-13 advisor and standing tools', () => {
+describe('advisor and standing tools', () => {
   test('get_advice derives guidance from the settled cash position', async () => {
     const tool = findTool('get_advice');
     if (tool === undefined) throw new TypeError('get_advice not registered');

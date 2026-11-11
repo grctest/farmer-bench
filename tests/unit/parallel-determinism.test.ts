@@ -1,3 +1,4 @@
+/** H determinism across worker counts. */
 import { describe, expect, test } from 'bun:test';
 import { nightCloseParallel } from '../../scripts/bench/parallel-workers.ts';
 import { uniform } from '../../src/farmbench/core/rng.ts';
@@ -16,6 +17,7 @@ import {
   encodeDelta,
 } from '../../src/farmbench/engine/spatial/parallel/snapshot-delta.ts';
 
+/** Fixtures. */
 function fixtures() {
   const cells = 8192;
   const layers = 3;

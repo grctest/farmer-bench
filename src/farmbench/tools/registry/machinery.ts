@@ -46,7 +46,7 @@ const PROVISIONAL_EQUIPMENT_LOAN_RATE_BPS = 800;
 const PROVISIONAL_EQUIPMENT_LOAN_TERM_DAYS = 365;
 
 /**
- * Parses factory option ids shared by the buy/lease path (Chunk D 01).
+ * Parses factory option ids shared by the buy and lease path.
  * Options move price and stamped weight; unknown ids fail closed.
  */
 function parseAcquisitionOptions(
@@ -81,7 +81,7 @@ function parseAcquisitionOptions(
   return { ok: true, ids };
 }
 
-/** Depth of the undelivered queue after an acquisition (Chunk D 02). */
+/** Depth of the undelivered queue after an acquisition. */
 function deliveryQueuePosition(state: FarmState, leadTimeDays: number): number {
   const pending = state.machinery.machines.filter(
     (machine) =>
@@ -143,7 +143,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'buy',
       phase: 'M/A/E',
       description:
-        'Buy catalog-listed equipment, optionally with term financing. New large/specialist kit carries the catalog lead time (used listings deliver immediately). Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit) add to the purchase price and stamp weight for Chunk A compaction; the queue position on the order record shows the delivery queue depth.',
+        'Buy catalog-listed equipment, optionally with term financing. New large/specialist kit carries the catalog lead time (used listings deliver immediately). Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit) add to the purchase price and stamp weight for planting compaction; the queue position on the order record shows the delivery queue depth.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const equipmentId = stringArg(input, 'equipmentId');
@@ -160,7 +160,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             data: { equipmentId },
           };
         }
-        // Used-market immediacy (09 §B9.1): used listings mint at ~52.5% of
+        // Used-market immediacy: used listings mint at ~52.5% of
         // new with a pre-worn condition and arrive the same tick.
         const used = input.used === true;
         const usedPrice = equipment.used_price_cents;
@@ -171,8 +171,8 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             data: { equipmentId },
           };
         }
-        // Factory options (Chunk D 01): unknown ids fail closed; the price
-        // folds into the purchase and the weight stamps the Chunk A seam.
+        // Factory options: unknown ids fail closed; the price
+        // folds into the purchase and the weight stamps the planting seam.
         const parsedOptions = parseAcquisitionOptions(input);
         if (!parsedOptions.ok) {
           return { state, code: parsedOptions.code, data: parsedOptions.data };
@@ -270,7 +270,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         // Delivery date: ordering a class-9 in October means it arrives for
-        // next year, not October (09 §B9.1). Used kit is yard-immediate.
+        // next year, not October. Used kit is yard-immediate.
         const availableOrdinal =
           dayOrdinal(state.clock.yearIndex, state.clock.day) + leadTimeDays;
         const availableYearIndex = Math.floor((availableOrdinal - 1) / 365);
@@ -374,7 +374,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         const grossCents = Math.round(
           machine.resaleValueCents * (machine.condition / 100) * 0.75,
         );
-        // Auction economics (09 §B9.1): the yard-counted gross is optimistic;
+        // Auction economics: the yard-counted gross is optimistic;
         // settlement nets the 3% commission and transport maths.
         const settlement = auctionSettlement(grossCents);
         const proceeds = settlement.netCents;
@@ -507,7 +507,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'lease',
       phase: 'M/A/E',
       description:
-        'Lease catalog equipment for 12 months: first month due now, 11 monthly payments scheduled. Large/specialist kit observes the catalog lead time before delivery. Factory options spread evenly across the 12 payments and stamp weight for Chunk A compaction.',
+        'Lease catalog equipment for 12 months: first month due now, 11 monthly payments scheduled. Large/specialist kit observes the catalog lead time before delivery. Factory options spread evenly across the 12 payments and stamp weight for planting compaction.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const equipmentId = stringArg(input, 'equipmentId');

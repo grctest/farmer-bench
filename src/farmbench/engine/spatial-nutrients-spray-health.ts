@@ -1,11 +1,11 @@
 /**
- * Spatial nutrients, spray & health (Agent E — half-field truth).
+ * Spatial nutrients, spray & health (spatial systems — half-field truth).
  *
  * Zone/cell overloads for the field-scalar legacy path. Every threshold below
  * is intentionally identical to the legacy scalar it scopes per cell/zone;
  * see `spatialNutrientSprayThresholdTable()`. Any retune must go through
  * `catalog/data/realism/calibration.json` + source-register provenance with a
- * calibration-review flag (19 §4) — never a silent edit here.
+ * calibration-review flag — never a silent edit here.
  *
  * Legacy scalar wrappers (`fertilizer.ts`, `crop-nutrients.ts`,
  * `crop-operations.ts`) keep their exact behaviour for `standard`; the
@@ -90,7 +90,7 @@ export const SPRAY_OVER_RATE_TRIGGER = 1.5;
 export const SPRAY_BURN_SLOPE = 0.4;
 /** Spray damage cap (0..0.5 legacy). */
 export const SPRAY_DAMAGE_CAP = 0.5;
-/** Inter-zone pest spillover cap per tick (HM-14 lite, anti-chaos). */
+/** Inter-zone pest spillover cap per tick (anti-chaos cap). */
 export const INTER_ZONE_SPILLOVER_CAP = 0.05;
 
 /** One locked threshold row for the delivery table. */
@@ -161,7 +161,7 @@ export function spatialNutrientSprayThresholdTable(): readonly ThresholdRow[] {
     {
       name: 'Weed ladder',
       value: 'small→mechanical, medium→hoe (row crops), large→herbicide',
-      legacySource: 'application-constraints.ts weedToolDecision (04 §6)',
+      legacySource: 'application-constraints.ts weedToolDecision',
       scope: 'per cell weed stage',
     },
     {
@@ -173,7 +173,7 @@ export function spatialNutrientSprayThresholdTable(): readonly ThresholdRow[] {
     {
       name: 'q_day close',
       value: 'Π Qc^sc at Night only; zone=cell-mean; field=zone-weighted',
-      legacySource: '24 §7 daily quality integral',
+      legacySource: ' daily quality integral',
       scope: 'per cell → zone → field',
     },
   ];
@@ -215,7 +215,7 @@ export interface ZoneApplicationLogEntry {
   readonly depositLPerAcre?: number;
 }
 
-/** Six accumulators sampled per tick, closed to q_day at Night (24 §7). */
+/** Six accumulators sampled per tick, closed to q_day at Night. */
 export interface CellQualityAccumulators {
   readonly water: number;
   readonly nutrient: number;
@@ -465,6 +465,7 @@ export function fertilizerZoneApplication(
   return fertilizerNutrientApplication(productId, rateLbPerAcre, 1);
 }
 
+/** Apply fertilizer to zones. */
 export function applyFertilizerToZones(
   zones: readonly ZonePlot[],
   input: {
@@ -630,7 +631,7 @@ export function sprayOutcomeForCell(input: {
       : subLabelRateOutcome(deposit, label.maxRateLPerAcre);
   const scouting = input.scoutingFactor ?? 1;
   // Coverage chain mirrors the legacy scalar: setup × scout × sub-label,
-  // minus drift steal. Weed-stage gates chemistry vs steel per 04 §6.
+  // minus drift steal. Weed-stage gates chemistry vs steel per
   const tool = input.tool ?? 'herbicide';
   const decision = weedToolDecision({ tool, stage, cropId: input.cropId });
   const stageGate = tool === 'herbicide' ? 1 : decision.efficacy;
@@ -857,6 +858,7 @@ export function bufferMaskBlocked(
 
 /* ---------------- Manure / lime per zone -------------------------------- */
 
+/** Apply manure to zones. */
 export function applyManureToZones(
   zones: readonly ZonePlot[],
   input: {
@@ -968,6 +970,7 @@ export function applyManureToZones(
   };
 }
 
+/** Apply lime to zones. */
 export function applyLimeToZones(
   zones: readonly ZonePlot[],
   input: {
@@ -1013,7 +1016,7 @@ export function applyLimeToZones(
 /* ---------------- Health per cell/zone ---------------------------------- */
 
 /**
- * q_day for one cell (24 §7): Π Qc^sc. Closed at Night only by the caller;
+ * q_day for one cell: Π Qc^sc. Closed at Night only by the caller;
  * tick samples are diagnostics, never separate multipliers.
  */
 export function qDayForCell(
@@ -1067,7 +1070,7 @@ export function qDayRollup(input: {
 }
 
 /**
- * Zone-to-zone pest/disease spillover (HM-14 lite): seeded draws, capped per
+ * Zone-to-zone pest and disease spillover: seeded draws, capped per
  * tick in per-tick hazard form. Caller supplies the seeded uniform draw.
  */
 export function spreadPestZoneToZone(input: {
@@ -1093,6 +1096,7 @@ export function spreadPestZoneToZone(input: {
 
 /* ---------------- Helpers shared with legacy wrappers ------------------- */
 
+/** Is row crop id. */
 export function isRowCropId(cropId: string): boolean {
   return isRowCrop(cropId);
 }

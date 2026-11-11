@@ -1,3 +1,4 @@
+/** G scoring and validity acceptance. */
 import { describe, expect, test } from 'bun:test';
 import { canonicalHash } from '../../../src/farmbench/core/canonical.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
@@ -65,6 +66,7 @@ import {
   indexRetainedEvidence,
 } from '../../../src/farmbench/validity/retention.ts';
 
+/** Nav. */
 function nav(total: number) {
   return {
     cash: total,
@@ -86,6 +88,7 @@ function nav(total: number) {
   };
 }
 
+/** Record. */
 function record(runId: string, total: number) {
   return createRunResultRecord(
     { seasonId: 'season', runId, provider: 'p', modelKey: 'm' },

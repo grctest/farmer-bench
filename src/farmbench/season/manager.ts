@@ -323,6 +323,7 @@ export function assertSeasonCloseable(
   return summary;
 }
 
+/** Update attempt. */
 function updateAttempt(
   attempts: readonly SeasonModelAttempt[],
   runId: string,
@@ -339,6 +340,7 @@ function updateAttempt(
   );
 }
 
+/** Validate seed set. */
 function validateSeedSet(seeds: readonly string[]): string[] {
   if (seeds.length === 0) {
     throw new RangeError('a season requires at least one seed');
@@ -354,6 +356,7 @@ function validateSeedSet(seeds: readonly string[]): string[] {
   return [...unique];
 }
 
+/** Validate model keys. */
 function validateModelKeys(modelKeys: readonly string[]): string[] {
   if (modelKeys.length === 0) {
     throw new RangeError('a season requires at least one model');
@@ -369,6 +372,7 @@ function validateModelKeys(modelKeys: readonly string[]): string[] {
   return [...unique];
 }
 
+/** Assert non blank text. */
 function assertNonBlankText(value: string, label: string): void {
   if (typeof value !== 'string' || value.trim().length === 0) {
     throw new RangeError(`${label} must be a non-empty string`);

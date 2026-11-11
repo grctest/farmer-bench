@@ -15,6 +15,7 @@ import {
 } from '../../src/farmbench/engine/livestock-cohorts.ts';
 import type { HerdState } from '../../src/farmbench/engine/state/types.ts';
 
+/** Parse arg. */
 function parseArg(name: string, fallback: string): string {
   const index = process.argv.indexOf(name);
   if (index === -1) return fallback;
@@ -25,6 +26,7 @@ function parseArg(name: string, fallback: string): string {
   return value;
 }
 
+/** Percentile. */
 function percentile(sorted: number[], p: number): number {
   if (sorted.length === 0) return 0;
   const rank = Math.min(

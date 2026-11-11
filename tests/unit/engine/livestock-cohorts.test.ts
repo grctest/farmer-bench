@@ -31,13 +31,14 @@ import {
 import { advanceHerdDetail } from '../../../src/farmbench/engine/livestock-detail-tick.ts';
 import { movementPage } from '../../../src/farmbench/engine/livestock-movements.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import type { GeneticsRecordState } from '../../../src/farmbench/engine/state/frontier-state.ts';
+import type { GeneticsRecordState } from '../../../src/farmbench/engine/state/advanced-systems-state.ts';
 import type {
   FarmState,
   HerdState,
 } from '../../../src/farmbench/engine/state/types.ts';
 import { buyLivestock } from '../../../src/farmbench/tools/registry-livestock-sales.ts';
 
+/** Layer herd. */
 function layerHerd(head: number): HerdState {
   return {
     id: 'H-001',

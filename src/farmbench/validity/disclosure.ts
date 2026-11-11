@@ -1,5 +1,5 @@
 /**
- * Seed commitment, disclosure and prompt-parity evidence (M9-16, M13-01).
+ * Seed commitment, disclosure and prompt-parity evidence.
  *
  * The operator holds the season seed. Public artifacts may carry a commitment
  * and hashes, but never the seed itself or provider credentials.

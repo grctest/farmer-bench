@@ -248,6 +248,7 @@ export function createReputationState(
   };
 }
 
+/** Clamp score. */
 function clampScore(score: number): number {
   if (!Number.isFinite(score)) return DEFAULT_REPUTATION_SCORE;
   return Math.max(

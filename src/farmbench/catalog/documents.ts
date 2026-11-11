@@ -27,7 +27,7 @@ export function parseDocumentsCatalog(value: unknown): DocumentsCatalog {
   return catalog;
 }
 
-/** Maximum retrievable document body in words (M2-11 acceptance gate). */
+/** Maximum retrievable document body in words. */
 export const MAX_DOCUMENT_WORDS = 5000;
 
 /** Counts whitespace-separated words in a document body. */

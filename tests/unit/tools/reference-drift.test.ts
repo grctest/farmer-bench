@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { listTools } from '../../../src/farmbench/tools/registry.ts';
 
 /**
- * M6-10/M11-02 acceptance: committed tool references must match the registry.
+ * Committed tool references must match the registry.
  * Fails when `bun run docs:tools` has not been re-run after registry changes.
  */
 describe('tool reference drift', () => {

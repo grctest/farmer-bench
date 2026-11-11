@@ -1,3 +1,4 @@
+/** OpenRouter adapter contract. */
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { MockProvider } from '../../../src/farmbench/providers/mock.ts';
@@ -26,6 +27,7 @@ import {
 } from '../../../src/farmbench/providers/types.ts';
 import { createSession } from '../../../src/farmbench/runner/dispatcher.ts';
 
+/** Open router client. */
 function openRouterClient(
   response: unknown,
   models: unknown = { data: [{ id: 'm', context_length: 8192 }] },

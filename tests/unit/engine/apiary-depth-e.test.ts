@@ -1,3 +1,4 @@
+/** Apiary quality and economics. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
@@ -14,7 +15,7 @@ import { manageBees } from '../../../src/farmbench/tools/registry-livestock.ts';
 
 const catalog = await loadCatalogBundle();
 
-describe('M8-06 apiary quality and economics', () => {
+describe('apiary quality and economics', () => {
   test('honey grades respond to moisture, purity, crystallization and residue', () => {
     expect(honeyGrade({ moisturePct: 17, floralPurityPct: 95 }).grade).toBe(
       'A',

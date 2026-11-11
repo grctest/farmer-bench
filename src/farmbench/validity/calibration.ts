@@ -149,7 +149,7 @@ export type CalibrationDomain =
   | 'finance'
   | 'realism';
 
-/** B2 pass-2 domains added after the options/markets/events wave landed. */
+/** Domains added after options, markets and events landed. */
 export const B2_CALIBRATION_DOMAINS: readonly CalibrationDomain[] = [
   'options',
   'negotiation',
@@ -1027,7 +1027,7 @@ export const CALIBRATION_DEVIATION_REVIEWS: readonly CalibrationDeviationReview[
       rationale:
         'The packet GDD table prints Celsius base/upper temperatures but an unlabelled maturity target. The 2450-2700 target equals about 1361-1500 C-days under the Fahrenheit convention; the catalog value of 1425 C-days is inside that range. Keep the engine value and treat the original band as a Fahrenheit-labelled packet row.',
       owner: 'agronomy',
-      issue: 'M5-06',
+      issue: 'crop-phenology-unverified',
     },
     {
       bandId: 'soybean-gdd-to-maturity',
@@ -1036,7 +1036,7 @@ export const CALIBRATION_DEVIATION_REVIEWS: readonly CalibrationDeviationReview[
       rationale:
         'The packet soybean target of 2200-2500 converts to about 1222-1389 C-days. The catalog value of 1200 C-days is within the recorded tolerance of the converted lower bound, so the deviation is a unit-convention artifact rather than a separate value error.',
       owner: 'agronomy',
-      issue: 'M5-06',
+      issue: 'crop-phenology-unverified',
     },
     {
       bandId: 'soil-denitrification-onset',
@@ -1045,7 +1045,7 @@ export const CALIBRATION_DEVIATION_REVIEWS: readonly CalibrationDeviationReview[
       rationale:
         'The packet near-saturation trigger of about 0.85 WFPS is an upper-bound loss condition, while the engine deliberately starts anaerobic loss at 0.60 WFPS. Accept the earlier engine onset as conservative and keep 0.60 in the provisional inventory; the source band remains the near-saturation reference.',
       owner: 'agronomy',
-      issue: 'M5-05',
+      issue: 'soil-chemistry-unverified',
       seamRequest:
         'C2/agronomy: if the packet near-saturation rule is intended as the sole trigger, align dailyDenitrificationLossKgHa and update this band; otherwise publish 0.60 as the onset threshold.',
     },
@@ -1056,7 +1056,7 @@ export const CALIBRATION_DEVIATION_REVIEWS: readonly CalibrationDeviationReview[
       rationale:
         'The packet gives two late phases (0.4%/day after May 20 and 1.2%/day after June 5). The engine single slope of 0.7%/day sits between them, so accept it as a blended late-season slope and keep the band record for the phase-specific follow-up.',
       owner: 'agronomy',
-      issue: 'M5-18',
+      issue: 'planting-timing-unverified',
     },
   ];
 

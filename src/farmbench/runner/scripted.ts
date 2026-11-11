@@ -421,7 +421,7 @@ export async function runScriptedFarmYears(
 
       // A failed stand (drought/heat/frost/drown/hail) is cleared and replanted
       // while the catalog planting window is still open. This is the scripted
-      // driver's response to the Round-3 kill gates, not an engine fallback.
+      // driver's response to the kill gates, not an engine fallback.
       const pendingTermination = session.run.state.workOrders.some(
         (order) =>
           order.fieldId === field.id &&

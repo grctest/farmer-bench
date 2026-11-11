@@ -4,7 +4,7 @@ import type { FarmState } from './types.ts';
 
 /** Validates waste collection dates and spill records. */
 export function assertWasteState(state: FarmState): void {
-  const waste = state.m7?.waste;
+  const waste = state.extendedSystems?.waste;
   if (waste === undefined) return;
   if (
     (waste.lastCollectionDay !== undefined &&
@@ -53,6 +53,7 @@ export function assertWasteState(state: FarmState): void {
   }
 }
 
+/** Is spill clock valid. */
 function isSpillClockValid(state: FarmState, clock: SimClock): boolean {
   if (
     !Number.isSafeInteger(clock.yearIndex) ||

@@ -13,6 +13,7 @@ import {
 } from '../registry-types.ts';
 import { infoEconomyToolEntries, readInfo } from './info-economy.ts';
 
+/** Implemented tool. */
 function implementedTool(name: string): ToolDefinition {
   const entry = infoEconomyToolEntries.find(
     (candidate) => candidate.tool.name === name,

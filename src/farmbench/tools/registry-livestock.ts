@@ -363,7 +363,7 @@ export function manageLivestock(
         },
       };
     }
-    // Dairy mechanization gate: milking requires a parlor (canonical §4.3 gap
+    // Dairy mechanization gate: milking requires a parlor (canonical gap
     // now blocking instead of unmodeled).
     if (herd.speciesId === 'dairy_cow' && productId === 'milk') {
       const hasParlor = state.machinery.machines.some(

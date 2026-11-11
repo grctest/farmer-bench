@@ -1,5 +1,5 @@
 /**
- * Upkeep ledger and overhead reserve (09 §10).
+ * Upkeep ledger and overhead reserve.
  *
  * Real farms lose 15-30% of available hours to work that is not field work, so
  * the reserve is deducted from worker capacity before anything is scheduled.
@@ -280,12 +280,14 @@ export function upkeepDebtLevels(
   ) as Record<UpkeepCategory, UpkeepDebtLevel>;
 }
 
+/** Assert non negative. */
 function assertNonNegative(value: number, name: string): void {
   if (!Number.isFinite(value) || value < 0) {
     throw new RangeError(`${name} must be finite and non-negative`);
   }
 }
 
+/** Assert integer. */
 function assertInteger(value: number, name: string): void {
   if (!Number.isSafeInteger(value)) {
     throw new RangeError(`${name} must be a safe integer`);

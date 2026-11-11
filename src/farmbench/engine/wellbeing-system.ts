@@ -1,5 +1,5 @@
 /**
- * Models owner wellbeing: fatigue, sleep debt, stress and health (09 §11.1).
+ * Models owner wellbeing: fatigue, sleep debt, stress and health.
  *
  * Owner labour is unpriced but not free. Sustaining the owner above the
  * published sustainable load raises slips and injuries, which is the priced
@@ -269,6 +269,7 @@ export function createOwnerWellbeing(
   };
 }
 
+/** Validate wellbeing. */
 function validateWellbeing(state: OwnerWellbeingState): void {
   const values = [state.fatigue, state.sleepDebt, state.stress, state.health];
   if (

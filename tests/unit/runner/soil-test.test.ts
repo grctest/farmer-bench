@@ -1,3 +1,4 @@
+/** Soil-test tools. */
 import { describe, expect, test } from 'bun:test';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
@@ -9,6 +10,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+/** Completed fertilizer order. */
 function completedFertilizerOrder(): WorkOrderState {
   return {
     id: 'WO-RECENT-FERTILIZER',

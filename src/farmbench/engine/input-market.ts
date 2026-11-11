@@ -88,12 +88,14 @@ export function supplierRequiresCashOnDelivery(
   return rating === 'C' || rating === 'D';
 }
 
+/** Require non negative amount. */
 function requireNonNegativeAmount(value: number, label: string): void {
   if (!Number.isFinite(value) || value < 0) {
     throw new RangeError(`${label} must be finite and non-negative`);
   }
 }
 
+/** Require safe cents. */
 function requireSafeCents(value: number, label: string): void {
   if (!Number.isSafeInteger(value) || value < 0) {
     throw new RangeError(`${label} must be non-negative whole cents`);
@@ -129,7 +131,7 @@ export const INPUT_STOCK_CAPS: Readonly<Record<string, number>> = {
   utility: 1_000_000,
 };
 
-/** Seed-lot identity options for a seed order (Chunk A 02 §1). */
+/** Seed-lot identity options for a seed order. */
 export interface SeedLotOrderOptions {
   /** Farm-saved bin-run seed: uncertified, shed-stored, cleaning-cost priced. */
   readonly savedSeed?: boolean;
@@ -319,7 +321,7 @@ export function placeInputOrder(
       data: { quantity, unitPriceCents },
     };
   }
-  // Chunk A (02): farm-saved seed skips the dealer bag and pays a provisional
+  // farm-saved seed skips the dealer bag and pays a provisional
   // cleaning-cost share of list instead. The share applies to gross (not the
   // integer-cents unit floor) so the cheap-seed gamble is real: lower upfront
   // cost against untested establishment risk at planting.
@@ -351,7 +353,7 @@ export function placeInputOrder(
 
   const orderId = `PO-${String(state.ledger.postings.length + 1).padStart(6, '0')}`;
   const inventoryLotId = `L-${orderId}`;
-  // Chunk A (02): seed orders mint a named lot (germination/vigor/purity/
+  // seed orders mint a named lot (germination/vigor/purity/
   // storage/age) so bin-run vs certified seed is auditable at planting.
   let orderedSeedLot: SeedLotState | undefined;
   if (product.category === 'seed') {

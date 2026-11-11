@@ -1,3 +1,4 @@
+/** Catalog cross-reference matrix. */
 import { describe, expect, test } from 'bun:test';
 import {
   buildCatalogBundle,
@@ -6,6 +7,7 @@ import {
 
 const loaded = await loadCatalogBundle();
 
+/** Mutated. */
 function mutated(): typeof loaded {
   return structuredClone(loaded);
 }

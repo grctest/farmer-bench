@@ -1,3 +1,4 @@
+/** Pest pressure. */
 import { describe, expect, test } from 'bun:test';
 import {
   advancePestPressure,

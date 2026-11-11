@@ -1,5 +1,5 @@
 /**
- * Grid truth-engine indexing (Agent B — realism/02).
+ * Grid truth-engine indexing (spatial simulation — realism/02).
  *
  * Square-metre raster truth per field: `GridRef` maps metres to cells,
  * cells to 64x64-cell chunks, and chunks to dirty bits. All math is pure

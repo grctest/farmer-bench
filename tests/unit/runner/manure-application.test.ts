@@ -1,3 +1,4 @@
+/** Manure application tools. */
 import { describe, expect, test } from 'bun:test';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
@@ -63,7 +64,7 @@ describe('manure application tools', () => {
       soilBefore.potassiumKgHa,
     );
     assertStateInvariants(session.run.state);
-    const compliance = session.run.state.m7?.compliance;
+    const compliance = session.run.state.extendedSystems?.compliance;
     const record = compliance?.manureApplicationRecords?.[0];
     if (compliance === undefined || record === undefined) {
       throw new Error('missing retained manure application');
@@ -71,8 +72,8 @@ describe('manure application tools', () => {
     expect(() =>
       assertStateInvariants({
         ...session.run.state,
-        m7: {
-          ...session.run.state.m7,
+        extendedSystems: {
+          ...session.run.state.extendedSystems,
           compliance: {
             ...compliance,
             manureApplicationRecords: [
@@ -181,7 +182,8 @@ describe('manure application tools', () => {
       expect(
         (result.data as { efficacyFactor: number }).efficacyFactor,
       ).toBeLessThanOrEqual(0.5);
-      const violations = session.run.state.m7?.compliance?.violations ?? [];
+      const violations =
+        session.run.state.extendedSystems?.compliance?.violations ?? [];
       expect(violations.some((entry) => entry.kind === 'manure_window')).toBe(
         true,
       );

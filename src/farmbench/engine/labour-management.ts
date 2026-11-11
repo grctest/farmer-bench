@@ -136,7 +136,7 @@ export function moraleBand(morale: number): MoraleBand {
 }
 
 /**
- * Tick-level labour reserve and night-emergency cover (Chunk F 02). The
+ * Tick-level labour reserve and night-emergency cover. The
  * dairy cannot wait for morning: night calvings, burst pipes and cooler
  * failures draw on a rostered on-call head plus a funded overtime bond
  * within the tick. Without coverage the emergency costs stock or product.
@@ -290,7 +290,7 @@ export function resolveNightEmergency(input: {
 }
 
 /**
- * Season error discipline (Chunk F 04). Trained, reliable, supervised crews
+ * Season error discipline. Trained, reliable, supervised crews
  * make fewer mistakes than day-hire churn; the expectation is deterministic
  * so a season plan can price it before committing.
  */
@@ -338,7 +338,7 @@ export function expectedSeasonErrors(
 }
 
 /**
- * Audit linkage (Chunk F 06). Records filing, input receipts and application
+ * Audit linkage. Records filing, input receipts and application
  * logs compile into one inspection-ready packet; an inspection always audits,
  * so a filed farm keeps its certification premium and an unfiled farm loses
  * it on the existing certification path.
@@ -362,7 +362,8 @@ export function compileInspectionPacket(
   readonly ready: boolean;
 } {
   const entries: InspectionPacketEntry[] = [];
-  for (const application of state.m7?.certifications?.applications ?? []) {
+  for (const application of state.extendedSystems?.certifications
+    ?.applications ?? []) {
     const definition = definitions.find(
       (candidate) => candidate.id === application.certificationId,
     );
@@ -407,9 +408,9 @@ export function applyCertificationInspection(
 } {
   const passedApplicationIds: string[] = [];
   const suspendedApplicationIds: string[] = [];
-  let certifications = state.m7?.certifications;
+  let certifications = state.extendedSystems?.certifications;
   for (const { application, definition } of activeCertifications(
-    state.m7?.certifications,
+    state.extendedSystems?.certifications,
     definitions,
     clock,
   )) {
@@ -432,7 +433,10 @@ export function applyCertificationInspection(
   return {
     state: {
       ...state,
-      m7: { ...state.m7, certifications: nextCertifications },
+      extendedSystems: {
+        ...state.extendedSystems,
+        certifications: nextCertifications,
+      },
     },
     passedApplicationIds,
     suspendedApplicationIds,
