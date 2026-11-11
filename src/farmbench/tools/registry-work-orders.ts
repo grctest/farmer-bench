@@ -16,12 +16,14 @@ import { DEFAULT_CAPACITY_RESOURCES } from '../engine/scheduler/capacity.ts';
 import {
   createWorkOrder,
   FOUNDATION_EFFECT_WHITELISTS,
-  type SprayReadBack,
-  type SprayStopRule,
   WORK_ORDER_OPERATIONS,
   type WorkOrderEffectData,
 } from '../engine/scheduler/work-orders.ts';
 import { prescriptionRatePerAcre } from '../engine/soil.ts';
+import {
+  extractSprayTicketFields,
+  sprayTicketEffectFields,
+} from '../engine/spray-ticket-terms.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
   appendInstructionAudit,
@@ -815,124 +817,6 @@ export function createLimeWorkOrder(
   };
 }
 
-/** Parses the optional T10 spray stop cutoff; malformed cutoffs refuse. */
-function parseSprayStopRule(raw: unknown): {
-  readonly rule?: SprayStopRule;
-  readonly error?: { readonly code: string; readonly data: unknown };
-} {
-  if (raw === undefined || raw === null) return {};
-  if (typeof raw !== 'object' || Array.isArray(raw)) {
-    return {
-      error: {
-        code: 'VALIDATION_ERROR',
-        data: {
-          field: 'stopRule',
-          reason: 'ticket stop rule must be an object',
-        },
-      },
-    };
-  }
-  const record = raw as Record<string, unknown>;
-  const windRaw =
-    record.windKphMax ?? record.wind_kph_max ?? record.windMaxKph ?? undefined;
-  const rainRaw =
-    record.rainRisk ?? record.rain_risk ?? record.rainMmMax ?? undefined;
-  if (
-    (windRaw !== undefined &&
-      (typeof windRaw !== 'number' || !Number.isFinite(windRaw))) ||
-    (rainRaw !== undefined &&
-      (typeof rainRaw !== 'number' || !Number.isFinite(rainRaw)))
-  ) {
-    return {
-      error: {
-        code: 'VALIDATION_ERROR',
-        data: {
-          field: 'stopRule',
-          reason: 'ticket stop cutoffs must be finite',
-        },
-      },
-    };
-  }
-  if (
-    (typeof windRaw === 'number' && windRaw < 0) ||
-    (typeof rainRaw === 'number' && rainRaw < 0)
-  ) {
-    return {
-      error: {
-        code: 'VALIDATION_ERROR',
-        data: {
-          field: 'stopRule',
-          reason: 'ticket stop cutoffs must be non-negative',
-        },
-      },
-    };
-  }
-  if (windRaw === undefined && rainRaw === undefined) return {};
-  return {
-    rule: {
-      ...(typeof windRaw === 'number' ? { windKphMax: windRaw } : {}),
-      ...(typeof rainRaw === 'number' ? { rainRisk: rainRaw } : {}),
-    },
-  };
-}
-
-/** Parses the optional T10 operator read-back; malformed read-backs refuse. */
-function parseSprayReadBack(raw: unknown): {
-  readonly readBack?: SprayReadBack;
-  readonly error?: { readonly code: string; readonly data: unknown };
-} {
-  if (raw === undefined || raw === null) return {};
-  if (typeof raw === 'boolean') return { readBack: { confirmed: raw } };
-  if (typeof raw !== 'object' || Array.isArray(raw)) {
-    return {
-      error: {
-        code: 'VALIDATION_ERROR',
-        data: {
-          field: 'readBack',
-          reason: 'ticket read-back must be a boolean or object',
-        },
-      },
-    };
-  }
-  const record = raw as Record<string, unknown>;
-  const confirmed = record.confirmed;
-  if (typeof confirmed !== 'boolean') {
-    return {
-      error: {
-        code: 'VALIDATION_ERROR',
-        data: {
-          field: 'readBack',
-          reason: 'ticket read-back needs a confirmed boolean',
-        },
-      },
-    };
-  }
-  const dayRaw = record.day ?? record.atDay ?? record.at_day ?? undefined;
-  if (
-    dayRaw !== undefined &&
-    (!Number.isSafeInteger(dayRaw) || (dayRaw as number) < 1)
-  ) {
-    return {
-      error: {
-        code: 'VALIDATION_ERROR',
-        data: { field: 'readBack', reason: 'read-back day must be a day' },
-      },
-    };
-  }
-  const byRaw = record.operatorId ?? record.by ?? record.operator_id ?? '';
-  const by =
-    typeof byRaw === 'string' && byRaw.trim().length > 0
-      ? byRaw.trim()
-      : undefined;
-  return {
-    readBack: {
-      confirmed,
-      ...(typeof dayRaw === 'number' ? { day: dayRaw } : {}),
-      ...(by === undefined ? {} : { operatorId: by }),
-    },
-  };
-}
-
 /** Creates a crop-protection spray work order backed by delivered inventory. */
 export function createSprayWorkOrder(
   state: FarmState,
@@ -1017,52 +901,8 @@ export function createSprayWorkOrder(
     input.expiredStockOverride === true ||
     input.expired_stock_override === true;
   // T10 spray ticket (all optional): blank tickets book and run untouched.
-  const mapRefRaw = stringArgAny(input, 'mapRef', 'map_ref');
-  const mapRef = mapRefRaw.trim().length === 0 ? undefined : mapRefRaw.trim();
-  const rateCardRaw = stringArgAny(input, 'rateCardId', 'rate_card_id');
-  const rateCardId =
-    rateCardRaw.trim().length === 0 ? undefined : rateCardRaw.trim();
-  const bufferRaw =
-    input.bufferM ?? input.buffer_m ?? input.buffer ?? undefined;
-  if (
-    bufferRaw !== undefined &&
-    (typeof bufferRaw !== 'number' || !Number.isFinite(bufferRaw))
-  ) {
-    return {
-      state,
-      code: 'VALIDATION_ERROR',
-      data: { field: 'bufferM', reason: 'ticket buffer must be finite' },
-    };
-  }
-  const bufferM =
-    typeof bufferRaw === 'number' && bufferRaw >= 0 ? bufferRaw : undefined;
-  if (typeof bufferRaw === 'number' && bufferRaw < 0) {
-    return {
-      state,
-      code: 'VALIDATION_ERROR',
-      data: { field: 'bufferM', reason: 'ticket buffer must be non-negative' },
-    };
-  }
-  const stopRuleParsed = parseSprayStopRule(
-    input.stopRule ?? input.stop_rule ?? undefined,
-  );
-  if (stopRuleParsed.error !== undefined) {
-    return {
-      state,
-      code: stopRuleParsed.error.code,
-      data: stopRuleParsed.error.data,
-    };
-  }
-  const readBackParsed = parseSprayReadBack(
-    input.readBack ?? input.read_back ?? undefined,
-  );
-  if (readBackParsed.error !== undefined) {
-    return {
-      state,
-      code: readBackParsed.error.code,
-      data: readBackParsed.error.data,
-    };
-  }
+  const ticketParsed = extractSprayTicketFields(input);
+  if (ticketParsed.error !== undefined) return { state, ...ticketParsed.error };
   for (const [label, value, min, max] of [
     ['pressurePsi', pressurePsi, 15, 120],
     ['boomHeightM', boomHeightM, 0.3, 1.5],
@@ -1168,15 +1008,7 @@ export function createSprayWorkOrder(
       ...(tankMixIds === undefined ? {} : { tankMixIds }),
       ...(typeof waterVolumeLPerAc !== 'number' ? {} : { waterVolumeLPerAc }),
       ...(expiredStockOverride ? { expiredStockOverride: true } : {}),
-      ...(mapRef === undefined ? {} : { mapRef }),
-      ...(bufferM === undefined ? {} : { bufferM }),
-      ...(stopRuleParsed.rule === undefined
-        ? {}
-        : { stopRule: stopRuleParsed.rule }),
-      ...(rateCardId === undefined ? {} : { rateCardId }),
-      ...(readBackParsed.readBack === undefined
-        ? {}
-        : { readBack: readBackParsed.readBack }),
+      ...sprayTicketEffectFields(ticketParsed.ticket),
     },
   );
   if (created.code !== 'OK' && created.code !== 'QUEUED') return created;

@@ -68,9 +68,7 @@ describe('RNG isolation', () => {
       const coord = JSON.stringify([0, phase, entityType, entityId]);
       const first = uniform('s', stream, 5, coord, 0);
       expect(uniform('s', stream, 5, coord, 0)).toBe(first);
-      expect(
-        uniform('s', stream, 5, `${coord}|other`, 0),
-      ).not.toBe(first);
+      expect(uniform('s', stream, 5, `${coord}|other`, 0)).not.toBe(first);
     }
   });
 });

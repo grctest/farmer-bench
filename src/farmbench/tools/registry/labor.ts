@@ -187,7 +187,10 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const surgeMultiplier = hireSurgeMultiplier(seasonPhase);
-        const HIRING_COST_CENTS = hiringCostCents(seasonPhase, reliabilityScore);
+        const HIRING_COST_CENTS = hiringCostCents(
+          seasonPhase,
+          reliabilityScore,
+        );
         // T11 comp flag: covered hands (default) bill the deductible on
         // injury; uncovered hands bill the full claim schedule.
         const compRaw =

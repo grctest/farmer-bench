@@ -293,7 +293,7 @@ describe('stop rules bite via the existing complaint path', () => {
       ],
     };
     const violationsBefore =
-      downwind.extendedSystems?.compliance?.violations.length ?? 0;
+      downwind.extendedSystems?.compliance?.violations?.length ?? 0;
     const priced = priceSprayStopBreach({
       state: downwind,
       order,
@@ -307,10 +307,10 @@ describe('stop rules bite via the existing complaint path', () => {
     expect(priced.reasons).toContain('wind');
     expect(priced.stopCostHours).toBeGreaterThan(0);
     const violationsAfter =
-      priced.state.extendedSystems?.compliance?.violations.length ?? 0;
+      priced.state.extendedSystems?.compliance?.violations?.length ?? 0;
     expect(violationsAfter).toBe(violationsBefore + 1);
     expect(
-      priced.state.extendedSystems?.compliance?.violations.at(-1),
+      priced.state.extendedSystems?.compliance?.violations?.at(-1),
     ).toMatchObject({ kind: 'spray_drift', fieldId: field.id });
     // The worked-through pass rides the existing drift-complaint path.
     expect(priced.state.neighbours?.[0]?.complaints).toBe(1);

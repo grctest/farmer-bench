@@ -372,3 +372,186 @@ export function sprayTicketAuditLift(
     lift: complete - blank,
   };
 }
+
+/** Optional ticket fields extracted from a spray creation input. */
+export interface ExtractedSprayTicket {
+  readonly mapRef?: string;
+  readonly bufferM?: number;
+  readonly stopRule?: SprayStopRule;
+  readonly rateCardId?: string;
+  readonly readBack?: SprayReadBack;
+}
+
+/** Ticket extraction failure (malformed ticket refuses, per Clarkson rule). */
+export interface SprayTicketError {
+  readonly code: string;
+  readonly data: unknown;
+}
+
+function ticketRefuse(
+  field: string,
+  reason: string,
+): { readonly ticket?: undefined; readonly error: SprayTicketError } {
+  return {
+    error: { code: 'VALIDATION_ERROR', data: { field, reason } },
+  };
+}
+
+/** First non-empty string among aliases (tools stringArgAny equivalent). */
+function firstString(
+  input: Record<string, unknown>,
+  ...keys: string[]
+): string {
+  for (const key of keys) {
+    const value = input[key];
+    if (typeof value === 'string' && value.length > 0) return value;
+  }
+  return '';
+}
+
+/** Parses the optional spray stop cutoff; malformed cutoffs refuse. */
+function parseSprayStopRule(raw: unknown): {
+  readonly rule?: SprayStopRule;
+  readonly error?: SprayTicketError;
+} {
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    return ticketRefuse('stopRule', 'ticket stop rule must be an object');
+  }
+  const record = raw as Record<string, unknown>;
+  const windRaw =
+    record.windKphMax ?? record.wind_kph_max ?? record.windMaxKph ?? undefined;
+  const rainRaw =
+    record.rainRisk ?? record.rain_risk ?? record.rainMmMax ?? undefined;
+  if (
+    (windRaw !== undefined &&
+      (typeof windRaw !== 'number' || !Number.isFinite(windRaw))) ||
+    (rainRaw !== undefined &&
+      (typeof rainRaw !== 'number' || !Number.isFinite(rainRaw)))
+  ) {
+    return ticketRefuse('stopRule', 'ticket stop cutoffs must be finite');
+  }
+  if (
+    (typeof windRaw === 'number' && windRaw < 0) ||
+    (typeof rainRaw === 'number' && rainRaw < 0)
+  ) {
+    return ticketRefuse('stopRule', 'ticket stop cutoffs must be non-negative');
+  }
+  if (windRaw === undefined && rainRaw === undefined) return {};
+  return {
+    rule: {
+      ...(typeof windRaw === 'number' ? { windKphMax: windRaw } : {}),
+      ...(typeof rainRaw === 'number' ? { rainRisk: rainRaw } : {}),
+    },
+  };
+}
+
+/** Parses the optional operator read-back; malformed read-backs refuse. */
+function parseSprayReadBack(raw: unknown): {
+  readonly readBack?: SprayReadBack;
+  readonly error?: SprayTicketError;
+} {
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw === 'boolean') return { readBack: { confirmed: raw } };
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    return ticketRefuse(
+      'readBack',
+      'ticket read-back must be a boolean or object',
+    );
+  }
+  const record = raw as Record<string, unknown>;
+  const confirmed = record.confirmed;
+  if (typeof confirmed !== 'boolean') {
+    return ticketRefuse(
+      'readBack',
+      'ticket read-back needs a confirmed boolean',
+    );
+  }
+  const dayRaw = record.day ?? record.atDay ?? record.at_day ?? undefined;
+  if (
+    dayRaw !== undefined &&
+    (!Number.isSafeInteger(dayRaw) || (dayRaw as number) < 1)
+  ) {
+    return ticketRefuse('readBack', 'read-back day must be a day');
+  }
+  const byRaw = record.operatorId ?? record.by ?? record.operator_id ?? '';
+  const by =
+    typeof byRaw === 'string' && byRaw.trim().length > 0
+      ? byRaw.trim()
+      : undefined;
+  return {
+    readBack: {
+      confirmed,
+      ...(typeof dayRaw === 'number' ? { day: dayRaw } : {}),
+      ...(by === undefined ? {} : { operatorId: by }),
+    },
+  };
+}
+
+/**
+ * Extracts the optional T10 spray ticket (all optional: blank tickets book
+ * and run untouched). Moved out of registry-work-orders.ts so the registry
+ * stays under the 1,250-line file-size gate; behavior identical.
+ */
+export function extractSprayTicketFields(
+  input: Record<string, unknown>,
+):
+  | { readonly ticket: ExtractedSprayTicket; readonly error?: undefined }
+  | { readonly ticket?: undefined; readonly error: SprayTicketError } {
+  const mapRefRaw = firstString(input, 'mapRef', 'map_ref').trim();
+  const rateCardRaw = firstString(input, 'rateCardId', 'rate_card_id').trim();
+  const bufferRaw =
+    input.bufferM ?? input.buffer_m ?? input.buffer ?? undefined;
+  if (
+    bufferRaw !== undefined &&
+    (typeof bufferRaw !== 'number' || !Number.isFinite(bufferRaw))
+  ) {
+    return ticketRefuse('bufferM', 'ticket buffer must be finite');
+  }
+  if (typeof bufferRaw === 'number' && bufferRaw < 0) {
+    return ticketRefuse('bufferM', 'ticket buffer must be non-negative');
+  }
+  const stopRuleParsed = parseSprayStopRule(
+    input.stopRule ?? input.stop_rule ?? undefined,
+  );
+  if (stopRuleParsed.error !== undefined)
+    return { error: stopRuleParsed.error };
+  const readBackParsed = parseSprayReadBack(
+    input.readBack ?? input.read_back ?? undefined,
+  );
+  if (readBackParsed.error !== undefined)
+    return { error: readBackParsed.error };
+  return {
+    ticket: {
+      ...(mapRefRaw.length === 0 ? {} : { mapRef: mapRefRaw }),
+      ...(typeof bufferRaw === 'number' && bufferRaw >= 0
+        ? { bufferM: bufferRaw }
+        : {}),
+      ...(stopRuleParsed.rule === undefined
+        ? {}
+        : { stopRule: stopRuleParsed.rule }),
+      ...(rateCardRaw.length === 0 ? {} : { rateCardId: rateCardRaw }),
+      ...(readBackParsed.readBack === undefined
+        ? {}
+        : { readBack: readBackParsed.readBack }),
+    },
+  };
+}
+
+/** Effect-data partial for an extracted ticket (spread at creation). */
+export function sprayTicketEffectFields(
+  ticket: ExtractedSprayTicket,
+): Pick<
+  Extract<WorkOrderEffectData, { readonly kind: 'spray_field' }>,
+  'mapRef' | 'bufferM' | 'stopRule' | 'rateCardId' | 'readBack'
+> {
+  return {
+    ...(ticket.mapRef === undefined ? {} : { mapRef: ticket.mapRef }),
+    ...(ticket.bufferM === undefined ? {} : { bufferM: ticket.bufferM }),
+    ...(ticket.stopRule === undefined ? {} : { stopRule: ticket.stopRule }),
+    ...(ticket.rateCardId === undefined
+      ? {}
+      : { rateCardId: ticket.rateCardId }),
+    ...(ticket.readBack === undefined ? {} : { readBack: ticket.readBack }),
+  };
+}
