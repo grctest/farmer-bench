@@ -8,7 +8,13 @@ export type TimingCropId =
   | 'sorghum'
   | 'sunflower'
   | 'canola'
-  | 'barley';
+  | 'barley'
+  | 'potato'
+  | 'sugar_beet'
+  | 'dry_bean'
+  | 'pumpkin'
+  | 'alfalfa'
+  | 'cover_mix';
 
 export interface PlantingSlope {
   readonly optimalDay: number;
@@ -69,6 +75,54 @@ export const PLANTING_SLOPES: Readonly<Record<TimingCropId, PlantingSlope>> = {
     optimalDay: 105,
     lossPerDayEarly: 0.002,
     lossPerDayLate: 0.005,
+    minSoilTempC: 4,
+  },
+  potato: {
+    // Provisional: mid-Apr optimal window midpoint; 45 F (7 C) seedbed gate
+    // per Idaho Extension potato planting guidance.
+    optimalDay: 105,
+    lossPerDayEarly: 0.003,
+    lossPerDayLate: 0.008,
+    minSoilTempC: 7,
+  },
+  sugar_beet: {
+    // Provisional: early-Apr optimal window midpoint; cool-season gate —
+    // germinates near 40 F, early planting risks frost/bolting, late loses sugar.
+    optimalDay: 100,
+    lossPerDayEarly: 0.002,
+    lossPerDayLate: 0.008,
+    minSoilTempC: 5,
+  },
+  dry_bean: {
+    // Provisional: late-May optimal window midpoint; warm-season legume gate
+    // matching soybean.
+    optimalDay: 150,
+    lossPerDayEarly: 0.003,
+    lossPerDayLate: 0.007,
+    minSoilTempC: 10,
+  },
+  pumpkin: {
+    // Provisional: late-May optimal window midpoint; warm cucurbit gate
+    // matching sorghum (extension guidance: 60 F+ soil).
+    optimalDay: 142,
+    lossPerDayEarly: 0.003,
+    lossPerDayLate: 0.006,
+    minSoilTempC: 12,
+  },
+  alfalfa: {
+    // Provisional: no published optimal window — mid late-Aug seeding window;
+    // cool-season perennial gate; gentle slopes (establishment, not grain fill).
+    optimalDay: 237,
+    lossPerDayEarly: 0.001,
+    lossPerDayLate: 0.004,
+    minSoilTempC: 5,
+  },
+  cover_mix: {
+    // Provisional: no published optimal window — mid-Sep establishment target;
+    // cereal rye/clover/radish establish in cool soil; gentle slopes.
+    optimalDay: 258,
+    lossPerDayEarly: 0.001,
+    lossPerDayLate: 0.003,
     minSoilTempC: 4,
   },
 };
@@ -226,6 +280,14 @@ const PLANTER_DEPTH: Readonly<
   sunflower: { optimalIn: 1.75, lossPerIn: 0.22 },
   canola: { optimalIn: 0.75, lossPerIn: 0.3 },
   barley: { optimalIn: 1.5, lossPerIn: 0.2 },
+  // Provisional depths: potato hilled deep and depth-tolerant; sugar beet and
+  // alfalfa shallow small seed and depth-sensitive; dry bean/pumpkin mid-range.
+  potato: { optimalIn: 4, lossPerIn: 0.12 },
+  sugar_beet: { optimalIn: 1, lossPerIn: 0.25 },
+  dry_bean: { optimalIn: 1.5, lossPerIn: 0.22 },
+  pumpkin: { optimalIn: 1, lossPerIn: 0.2 },
+  alfalfa: { optimalIn: 0.5, lossPerIn: 0.3 },
+  cover_mix: { optimalIn: 0.75, lossPerIn: 0.2 },
 };
 
 /**

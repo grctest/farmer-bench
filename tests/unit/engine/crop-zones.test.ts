@@ -442,13 +442,13 @@ describe('per-zone PHI and trait gates', () => {
     expect(pass.ok).toBe(true);
   });
 
-  test('cold soil refuses planting per zone', () => {
+  test('cold soil warns-and-books per zone', () => {
     const { zones } = buildStripField({
       fieldId: 'F-005',
       fieldAcres: 80,
       strips: [{ acres: 40 }, { acres: 40 }],
     });
-    const cold = validateZonePlant(zones, {
+    const input = {
       fieldId: 'F-005',
       zoneId: 'Z-01',
       cropId: 'corn',
@@ -457,7 +457,14 @@ describe('per-zone PHI and trait gates', () => {
       zoneAcres: 40,
       soilTempC: 4,
       catalogMaxYield: 220,
-    });
-    expect(cold.error).toBe('SOIL_TEMP_TOO_COLD');
+    } as const;
+    const cold = validateZonePlant(zones, { ...input });
+    if (cold.error !== undefined)
+      throw new Error(`expected booking, saw ${cold.error}`);
+    expect(cold.warnings).toEqual(['cold_seedbed:4.0C']);
+    const booked = plantZone(zones, { ...input });
+    expect(booked.find((zone) => zone.id === 'Z-01')?.cropStand?.cropId).toBe(
+      'corn',
+    );
   });
 });

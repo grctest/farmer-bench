@@ -39,12 +39,11 @@ import {
 } from './phenology.ts';
 import type { ZoneState } from './state/realism-contracts.ts';
 import {
-  PLANTING_SLOPES,
   plantingDateYieldFactor,
   populationYieldFactor,
   replantFeasible,
   soilTemperatureGate,
-  type TimingCropId,
+  timingSlopeForCrop,
 } from './timing-curves.ts';
 import { biologicalYield, yieldPotential } from './yield.ts';
 
@@ -245,6 +244,8 @@ export interface ZonePlantInput {
 export interface ZonePlantResult {
   readonly zone: ZoneWithCrop;
   readonly error?: undefined;
+  /** Non-blocking agronomic advisories (e.g. `cold_seedbed:<T>C`). */
+  readonly warnings?: readonly string[];
 }
 
 export interface ZonePlantError {
@@ -282,20 +283,18 @@ export function validateZonePlant(
       detail: `zone ${input.zoneId} already carries ${zone.cropStand?.cropId}`,
     };
   }
-  const timingCrop = PLANTING_SLOPES[input.cropId as TimingCropId];
-  if (timingCrop !== undefined) {
-    try {
-      if (!soilTemperatureGate(input.cropId as TimingCropId, input.soilTempC)) {
-        return {
-          error: 'SOIL_TEMP_TOO_COLD',
-          detail: `${input.cropId} needs soil >= ${timingCrop.minSoilTempC}C, saw ${input.soilTempC}C`,
-        };
-      }
-    } catch {
-      return { error: 'VALIDATION_ERROR', detail: 'soil temperature invalid' };
-    }
-  } else if (!Number.isFinite(input.soilTempC)) {
+  // Cold seedbed warns-and-books (mirrors the field path's `cold_seedbed`
+  // vocabulary); only a non-finite temperature is a validation error.
+  if (!Number.isFinite(input.soilTempC)) {
     return { error: 'VALIDATION_ERROR', detail: 'soil temperature invalid' };
+  }
+  const timingCrop = timingSlopeForCrop(input.cropId);
+  const warnings: string[] = [];
+  if (
+    timingCrop !== null &&
+    !soilTemperatureGate(timingCrop.crop, input.soilTempC)
+  ) {
+    warnings.push(`cold_seedbed:${input.soilTempC.toFixed(1)}C`);
   }
   if (
     input.plantBackUntilYear !== undefined &&
@@ -350,6 +349,7 @@ export function validateZonePlant(
         ? {}
         : { stripWidthM: input.stripWidthM }),
     },
+    ...(warnings.length === 0 ? {} : { warnings }),
   };
 }
 
@@ -367,11 +367,9 @@ export function plantZone(
   if (validated.error !== undefined) {
     throw new TypeError(`${validated.error}: ${validated.detail}`);
   }
-  const slope = PLANTING_SLOPES[input.cropId as TimingCropId];
+  const slope = timingSlopeForCrop(input.cropId);
   const plantingFitness =
-    slope === undefined
-      ? 1
-      : plantingDateYieldFactor(input.cropId as TimingCropId, input.day);
+    slope === null ? 1 : plantingDateYieldFactor(slope.crop, input.day);
   const seedQuality = input.seedQuality ?? 1;
   const populationFactor = input.populationFactor ?? 1;
   const zoneFactor =

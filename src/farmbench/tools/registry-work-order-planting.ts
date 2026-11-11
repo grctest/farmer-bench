@@ -14,6 +14,7 @@ import {
   finalPlantingDayForCrop,
   isPastFinalPlanting,
   replantEconomics,
+  timingSlopeForCrop,
 } from '../engine/timing-curves.ts';
 import { varietiesForCrop } from '../engine/varieties.ts';
 import { frostPlantingGate } from '../engine/water-rights.ts';
@@ -509,7 +510,10 @@ export function createPlantingWorkOrder(
   const warnings: string[] = [];
   // Best-effort agronomic warnings (non-blocking to preserve legacy drivers):
   // cold seedbed and off-window planting reduce germination/fitness downstream.
-  if (Number.isFinite(soilTempC) && soilTempC < 4) {
+  // Per-crop seedbed gate from the planting-slopes table (flat 4 C fallback
+  // for crops without a published gate): cold soil warns, never blocks.
+  const coldGateC = timingSlopeForCrop(crop.id)?.slope.minSoilTempC ?? 4;
+  if (Number.isFinite(soilTempC) && soilTempC < coldGateC) {
     warnings.push(`cold_seedbed:${soilTempC.toFixed(1)}C`);
   }
   // Priced free will, surfaced up front.
