@@ -210,6 +210,16 @@ export interface FieldState {
   readonly lastForageCutDay?: number;
   /** Bounded prior-season crop history used by rotation and carryover rules. */
   readonly fieldHistory?: readonly FieldHistoryEntry[];
+  /**
+   * REALISM (§A owner): per-zone crop history keyed by zone id.
+   * Present only in `realism_v1`; absent in `standard` (legacy fieldHistory
+   * is the truth there). When present, `fieldHistory` is the legacy merge
+   * of these per-zone series (latest record per year, bounded to 4).
+   * Canonical JSON omits absent keys, so `standard` hashes are unchanged.
+   */
+  readonly zoneHistories?: Readonly<
+    Record<string, readonly FieldHistoryEntry[]>
+  >;
   /** Bounded scouting observations retained per field. */
   readonly scoutingHistory?: readonly ScoutingObservationState[];
   /** Crop-specific quality, curing and stand-age state for the field. */

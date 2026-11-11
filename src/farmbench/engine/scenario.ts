@@ -2,12 +2,18 @@
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { initialClock } from './clock.ts';
 import { createNeighbourState } from './community.ts';
+import { assertFieldZones } from './field-zones.ts';
 import { createLeaseAgreement } from './lease-engine.ts';
 import { createLedgerState, post } from './ledger.ts';
 import { createMarketState, marketCrop } from './markets.ts';
 import { COUNTERPARTY, createReputationState } from './reputation.ts';
 import { createSoil } from './soil.ts';
+import type {
+  RulesetId,
+  SpatialCellM,
+} from './state/advanced-systems-state.ts';
 import { assertStateInvariants } from './state/invariants.ts';
+import type { GridRef, ZoneState } from './state/realism-contracts.ts';
 import type {
   FarmState,
   FieldState,
@@ -119,8 +125,153 @@ const LIVESTOCK: HerdState[] = [
   },
 ];
 
+/** Single-zone realism attach: one zone covering the full field. */
+export function buildSingleZoneForField(input: {
+  readonly fieldId: string;
+  readonly acres: number;
+  readonly soilClass?: string;
+}): ZoneState[] {
+  if (!Number.isFinite(input.acres) || input.acres <= 0) {
+    throw new RangeError('field acres must be finite and positive');
+  }
+  const zones: ZoneState[] = [
+    {
+      id: 'Z-01',
+      acres: Math.round(input.acres * 1000) / 1000,
+      ...(input.soilClass === undefined ? {} : { soilClass: input.soilClass }),
+      yieldPotentialPct: 100,
+    },
+  ];
+  assertFieldZones(input.fieldId, input.acres, zones);
+  return zones;
+}
+
+/**
+ * Clone-half split for `realism_v1`: two zones in the single F-001 field
+ * covering the same acres (first half floored, remainder on Z-02).
+ * The `standard` 2-field path stays in lifecycle-drivers; this is the
+ * realism replacement (same acres, headland remainder preserved).
+ */
+export function buildCloneHalfZonesForField(input: {
+  readonly fieldId: string;
+  readonly acres: number;
+  readonly soilClass?: string;
+}): ZoneState[] {
+  if (!Number.isFinite(input.acres) || input.acres <= 0) {
+    throw new RangeError('field acres must be finite and positive');
+  }
+  const half = Math.floor(input.acres / 2);
+  const first = Math.max(1, half);
+  const remainder = Math.round((input.acres - first) * 1000) / 1000;
+  const second = Math.max(0, remainder);
+  const zones: ZoneState[] =
+    second <= 0
+      ? [
+          {
+            id: 'Z-01',
+            acres: Math.round(input.acres * 1000) / 1000,
+            ...(input.soilClass === undefined
+              ? {}
+              : { soilClass: input.soilClass }),
+            yieldPotentialPct: 100,
+          },
+        ]
+      : [
+          {
+            id: 'Z-01',
+            acres: first,
+            ...(input.soilClass === undefined
+              ? {}
+              : { soilClass: input.soilClass }),
+            yieldPotentialPct: 100,
+          },
+          {
+            id: 'Z-02',
+            acres: second,
+            ...(input.soilClass === undefined
+              ? {}
+              : { soilClass: input.soilClass }),
+            yieldPotentialPct: 100,
+          },
+        ];
+  assertFieldZones(input.fieldId, input.acres, zones);
+  return zones;
+}
+
+/**
+ * Attaches realism zone truth to a field: explicit zones + gridRef +
+ * per-zone soil truth (each zone clones the field mean until §B/§C diverge
+ * them). Zone-less input maps to the implicit 1-zone convention.
+ */
+export function attachRealismZonesToField(
+  field: FieldState,
+  zones: readonly ZoneState[],
+  cellM?: SpatialCellM,
+): FieldState {
+  assertFieldZones(field.id, field.acres, [...zones]);
+  const zoneSoils: Record<string, FieldState['soil']> = {};
+  for (const zone of zones) {
+    zoneSoils[zone.id] = { ...field.soil };
+  }
+  return {
+    ...field,
+    zones: zones.map((zone) => ({ ...zone })),
+    gridRef: buildGridRefForField({
+      fieldId: field.id,
+      widthM: field.widthM,
+      lengthM: field.lengthM,
+      ...(cellM === undefined ? {} : { cellM }),
+    }),
+    zoneSoils,
+  };
+}
+
+/** Options for realism zone attach on the canonical opening. */
+export interface StartingStateOptions {
+  /** When `realism_v1`, F-001 carries explicit zones + gridRef + zoneSoils. */
+  readonly rulesetId?: RulesetId;
+  /** Grid cell size for the stored gridRef (raster alloc deferred to §B). */
+  readonly cellM?: SpatialCellM;
+}
+
+/**
+ * Builds the grid reference stored on a realism field. Ref only — no raster
+ * allocation (deferred to §B tick wiring).
+ */
+export function buildGridRefForField(input: {
+  readonly fieldId: string;
+  readonly widthM: number;
+  readonly lengthM: number;
+  readonly cellM?: SpatialCellM;
+}): GridRef {
+  const cellM = input.cellM ?? 1;
+  if (cellM !== 1 && cellM !== 5 && cellM !== 10) {
+    throw new RangeError('grid cellM must be one of 1, 5, 10.');
+  }
+  if (
+    !Number.isFinite(input.widthM) ||
+    input.widthM <= 0 ||
+    !Number.isFinite(input.lengthM) ||
+    input.lengthM <= 0
+  ) {
+    throw new RangeError('field dimensions must be finite and positive');
+  }
+  return {
+    fieldId: input.fieldId,
+    cellM,
+    originEastingM: 0,
+    originNorthingM: 0,
+    widthCells: Math.max(1, Math.ceil(input.widthM / cellM)),
+    heightCells: Math.max(1, Math.ceil(input.lengthM / cellM)),
+    chunkCells: 64,
+  };
+}
+
 /** Builds the exact canonical starting farm frozen in */
-export function buildStartingState(catalog: LoadedCatalogBundle): FarmState {
+export function buildStartingState(
+  catalog: LoadedCatalogBundle,
+  options: StartingStateOptions = {},
+): FarmState {
   const leases = catalog.parcels.parcels.filter(
     (parcel) => parcel.starting_lease,
   );
@@ -197,19 +348,33 @@ export function buildStartingState(catalog: LoadedCatalogBundle): FarmState {
     },
   ]);
 
-  const fields: FieldState[] = [
-    {
-      id: 'F-001',
-      parcelId: lease.id,
-      acres: 40,
-      widthM: 200,
-      lengthM: 809,
-      soilClass: lease.soil_class,
-      trafficable: true,
-      gddAccrued: 0,
-      soil: createSoil('loam'),
-    },
-  ];
+  const baseField: FieldState = {
+    id: 'F-001',
+    parcelId: lease.id,
+    acres: 40,
+    widthM: 200,
+    lengthM: 809,
+    soilClass: lease.soil_class,
+    trafficable: true,
+    gddAccrued: 0,
+    soil: createSoil('loam'),
+  };
+  // Standard emits no zones key (implicit 1-zone mapping preserved).
+  // Realism attaches explicit 1-zone truth + gridRef + zoneSoils.
+  const fields: FieldState[] =
+    options.rulesetId === 'realism_v1'
+      ? [
+          attachRealismZonesToField(
+            baseField,
+            buildSingleZoneForField({
+              fieldId: baseField.id,
+              acres: baseField.acres,
+              soilClass: baseField.soilClass,
+            }),
+            options.cellM,
+          ),
+        ]
+      : [baseField];
 
   const neighbours = catalog.community.neighbours.map((neighbour) =>
     createNeighbourState({

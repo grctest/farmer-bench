@@ -1,5 +1,6 @@
 /** Bounded field crop-history records used by rotation and carryover rules. */
 import { ROTATION_INTERVAL_YEARS } from './crop-quality.ts';
+import type { FieldHistoryEntry, FieldState } from './state/types.ts';
 
 export interface FieldHistoryRecord {
   readonly cropId: string;
@@ -124,4 +125,216 @@ export function rotationDiversityIndex(
     0,
     Math.min(1, (distinct - 1) / Math.max(1, records.length - 1)),
   );
+}
+
+/**
+ * Zone-keyed history store (§A persistence).
+ *
+ * Keyed by `(fieldId, zoneId)` via `zoneHistoryKey`; each series is bounded
+ * to the most recent four seasons like the field store. Legacy field-level
+ * history is the merge of the zone series (latest record per year wins).
+ * No tick wiring here — pure store helpers only.
+ */
+
+/** Zone history key: `fieldId:zoneId`. */
+export function zoneHistoryKey(fieldId: string, zoneId: string): string {
+  if (fieldId.length === 0 || zoneId.length === 0) {
+    throw new RangeError('field and zone ids must not be empty');
+  }
+  return `${fieldId}:${zoneId}`;
+}
+
+/** Per-(field, zone) bounded history series. */
+export type ZonedHistoryStore = Readonly<
+  Record<string, readonly FieldHistoryRecord[]>
+>;
+
+/** History for one zone; empty series when the zone has no records. */
+export function historyForZone(
+  store: ZonedHistoryStore | undefined,
+  fieldId: string,
+  zoneId: string,
+): readonly FieldHistoryRecord[] {
+  if (store === undefined) return [];
+  return store[zoneHistoryKey(fieldId, zoneId)] ?? [];
+}
+
+/** History for one zone id within a field's `zoneHistories` map. */
+export function historyForFieldZone(
+  zoneHistories: FieldState['zoneHistories'],
+  zoneId: string,
+): readonly FieldHistoryEntry[] {
+  if (zoneHistories === undefined) return [];
+  return zoneHistories[zoneId] ?? [];
+}
+
+/**
+ * Appends a record to one zone series, keeping the most recent four.
+ * Pure; caller owns the store.
+ */
+export function withZonedHistory(
+  store: ZonedHistoryStore | undefined,
+  fieldId: string,
+  zoneId: string,
+  cropId: string,
+  yearIndex: number,
+  yieldPerAcre?: number,
+): ZonedHistoryStore {
+  if (cropId.length === 0) {
+    throw new RangeError('zone history entry needs a crop id');
+  }
+  if (!Number.isInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError(
+      'zone history year index must be a non-negative integer',
+    );
+  }
+  const key = zoneHistoryKey(fieldId, zoneId);
+  const next = [
+    ...(store?.[key] ?? []),
+    {
+      cropId,
+      yearIndex,
+      ...(yieldPerAcre === undefined ? {} : { yieldPerAcre }),
+    },
+  ].slice(-4);
+  return { ...(store ?? {}), [key]: next };
+}
+
+/**
+ * Legacy field-level merge of per-zone series: latest record per year wins,
+ * bounded to the most recent four seasons.
+ */
+export function mergeZonedStoreToFieldHistory(
+  store: ZonedHistoryStore | undefined,
+  fieldId: string,
+  zoneIds: readonly string[],
+): FieldHistoryRecord[] {
+  const series: FieldHistoryRecord[] = [];
+  for (const zoneId of zoneIds) {
+    series.push(...historyForZone(store, fieldId, zoneId));
+  }
+  const latest = new Map<number, FieldHistoryRecord>();
+  for (const record of [...series].sort((a, b) => a.yearIndex - b.yearIndex)) {
+    latest.set(record.yearIndex, record);
+  }
+  return [...latest.values()]
+    .sort((a, b) => a.yearIndex - b.yearIndex)
+    .slice(-4);
+}
+
+/** Merges a field's `zoneHistories` map to legacy field history. */
+export function mergeFieldZoneHistoriesToField(
+  zoneHistories: FieldState['zoneHistories'],
+): FieldHistoryEntry[] {
+  const series: FieldHistoryEntry[] = [];
+  for (const records of Object.values(zoneHistories ?? {})) {
+    series.push(...records);
+  }
+  const latest = new Map<number, FieldHistoryEntry>();
+  for (const record of [...series].sort((a, b) => a.yearIndex - b.yearIndex)) {
+    latest.set(record.yearIndex, record);
+  }
+  return [...latest.values()]
+    .sort((a, b) => a.yearIndex - b.yearIndex)
+    .slice(-4);
+}
+
+/**
+ * Records a harvest on a field, keyed by zone when `zoneId` names a zone in
+ * `field.zones`. The zone series appends the record and `fieldHistory`
+ * refreshes as the legacy merge of all zone series; without a zone id (or
+ * on a zone-less legacy field) this degrades to `withFieldHistory`.
+ */
+export function withFieldAndZoneHistory<
+  T extends Pick<FieldState, 'fieldHistory' | 'zoneHistories' | 'zones'>,
+>(
+  field: T,
+  cropId: string,
+  yearIndex: number,
+  yieldPerAcre: number,
+  zoneId?: string,
+): T {
+  const zoneKnown =
+    zoneId !== undefined &&
+    (field.zones ?? []).some((zone) => zone.id === zoneId);
+  if (!zoneKnown || zoneId === undefined) {
+    return withFieldHistory(field, cropId, yearIndex, yieldPerAcre);
+  }
+  const zoneHistories = {
+    ...(field.zoneHistories ?? {}),
+    [zoneId]: [
+      ...((field.zoneHistories?.[zoneId] ??
+        []) as readonly FieldHistoryEntry[]),
+      { cropId, yearIndex, yieldPerAcre },
+    ].slice(-4),
+  };
+  return {
+    ...field,
+    zoneHistories,
+    fieldHistory: mergeFieldZoneHistoriesToField(zoneHistories),
+  };
+}
+
+/**
+ * Rotation penalty isolated to a single zone's series. Delegates to
+ * `rotationAcceptance` (same thresholds); reads the zone store instead of
+ * the field store.
+ */
+export function rotationPenaltyForZoneHistory(
+  history: readonly FieldHistoryRecord[] | undefined,
+  cropId: string,
+  currentYearIndex: number,
+): {
+  readonly penaltyFactor: number;
+  readonly consecutiveYears: number;
+  readonly reasons: readonly string[];
+} {
+  const acceptance = rotationAcceptance({
+    history,
+    cropId,
+    currentYearIndex,
+  });
+  return {
+    penaltyFactor: acceptance.penaltyFactor,
+    consecutiveYears: acceptance.consecutiveYears,
+    reasons: acceptance.reasons,
+  };
+}
+
+/** Rotation penalty for one zone within a keyed store. */
+export function rotationPenaltyForZonedStore(
+  store: ZonedHistoryStore | undefined,
+  fieldId: string,
+  zoneId: string,
+  cropId: string,
+  currentYearIndex: number,
+): {
+  readonly penaltyFactor: number;
+  readonly consecutiveYears: number;
+  readonly reasons: readonly string[];
+} {
+  return rotationPenaltyForZoneHistory(
+    historyForZone(store, fieldId, zoneId),
+    cropId,
+    currentYearIndex,
+  );
+}
+
+/** Rotation penalty for one zone within a field's `zoneHistories` map. */
+export function rotationPenaltyForFieldZone(
+  field: Pick<FieldState, 'fieldHistory' | 'zoneHistories' | 'zones'>,
+  zoneId: string,
+  cropId: string,
+  currentYearIndex: number,
+): {
+  readonly penaltyFactor: number;
+  readonly consecutiveYears: number;
+  readonly reasons: readonly string[];
+} {
+  const zoned = historyForFieldZone(field.zoneHistories, zoneId);
+  // Zoned fields isolate per zone (empty series = new ground); zone-less
+  // legacy fields read the field store.
+  const hasZones = (field.zones ?? []).length > 0;
+  const history = hasZones ? zoned : field.fieldHistory;
+  return rotationPenaltyForZoneHistory(history, cropId, currentYearIndex);
 }

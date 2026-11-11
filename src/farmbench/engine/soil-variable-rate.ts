@@ -1,4 +1,11 @@
 /** Variable-rate prescriptions and management zones (split from soil.ts). */
+
+import type { ZoneState } from './state/realism-contracts.ts';
+import type {
+  FieldState,
+  ManagementPrescriptionState,
+  ManagementZoneState,
+} from './state/types.ts';
 /** Weighted prescription rate per acre for one product across zones. */
 export function prescriptionRatePerAcre(input: {
   readonly prescriptions:
@@ -285,5 +292,305 @@ export function applyVariableRatePrescription(input: {
         ? 0
         : Math.round(((totalAppliedKg - targetKg) / targetKg) * 1000) / 10,
     faults: faultList,
+  };
+}
+
+/**
+ * VRA persistence (§A): write `buildManagementZones()` output into live
+ * `field.zones` (+ `managementZones` mirror for legacy readers) and key
+ * `field.prescriptions` to zones. No tick wiring — pure persist helpers.
+ */
+
+/** kg/ha → lb/ac conversion used for prescription lines. */
+export const KG_HA_TO_LB_AC = 0.892179;
+
+/** kg/ha rate for one zone from a prescription line set. */
+export function kgHaToLbAc(kgHa: number): number {
+  if (!Number.isFinite(kgHa) || kgHa < 0) {
+    throw new RangeError('kg/ha rate must be finite and non-negative');
+  }
+  return Math.round(kgHa * KG_HA_TO_LB_AC * 1000) / 1000;
+}
+
+/** Canonical zone id for a VRA-persisted zone index (`Z-01` style). */
+export function vraZoneIdForIndex(index: number): string {
+  if (!Number.isSafeInteger(index) || index < 0) {
+    throw new RangeError('zone index must be a non-negative safe integer');
+  }
+  return `Z-${String(index + 1).padStart(2, '0')}`;
+}
+
+/**
+ * Per-zone `rateKgHa` from a built prescription, keyed by zone id.
+ * `variableRatePrescription` already carries per-zone rates; this is the
+ * live-state reader form (§A acceptance: VRA returns per-zone rates).
+ */
+export function prescriptionRatesByZone(
+  prescription: VariableRatePrescription,
+): Readonly<Record<string, number>> {
+  const rates: Record<string, number> = {};
+  for (const zone of prescription.zones) {
+    rates[zone.zoneId] = zone.rateKgHa;
+  }
+  return rates;
+}
+
+/**
+ * Per-zone planned rates for one product from live `field.prescriptions`,
+ * keyed by zone id. Returns null when the field carries no planned lines
+ * for the product (caller falls back to a manual rate).
+ */
+export function fieldPrescriptionRatesByZone(
+  field: Pick<FieldState, 'prescriptions'>,
+  productId: string,
+): Readonly<Record<string, number>> | null {
+  const lines = (field.prescriptions ?? []).filter(
+    (line) => line.productId === productId && line.status !== 'failed',
+  );
+  if (lines.length === 0) return null;
+  const rates: Record<string, number> = {};
+  for (const line of lines) {
+    rates[line.zoneId] = line.ratePerAcre;
+  }
+  return rates;
+}
+
+/**
+ * Converts built management zones to live `ZoneState` entries with stable
+ * `Z-01`-style ids. Acres are equal shares corrected so the sum never
+ * exceeds the field (remainder is headland). Inline validation mirrors
+ * `assertFieldZones` without importing the zones module (cycle-free).
+ */
+export function managementZonesToFieldZones(input: {
+  readonly fieldAcres: number;
+  readonly managementZones: readonly ManagementZone[];
+  readonly soilClass?: string;
+}): ZoneState[] {
+  if (!Number.isFinite(input.fieldAcres) || input.fieldAcres <= 0) {
+    throw new RangeError('field acres must be finite and positive');
+  }
+  const count = input.managementZones.length;
+  if (count < 1 || count > 6) {
+    throw new TypeError('management zones must list 1..6 zones');
+  }
+  const share = Math.floor((input.fieldAcres / count) * 1000) / 1000;
+  const zones: ZoneState[] = input.managementZones.map((mz, index) => {
+    const last = index === count - 1;
+    const acres = last
+      ? Math.round((input.fieldAcres - share * (count - 1)) * 1000) / 1000
+      : share;
+    if (!Number.isFinite(acres) || acres <= 0) {
+      throw new TypeError('management zone acres must be positive');
+    }
+    const yieldPotentialPct = Math.round(
+      Math.max(70, Math.min(120, 75 + mz.phosphorusKgHa * 0.6)),
+    );
+    return {
+      id: vraZoneIdForIndex(index),
+      acres,
+      ...(input.soilClass === undefined ? {} : { soilClass: input.soilClass }),
+      yieldPotentialPct,
+    };
+  });
+  const total = zones.reduce((sum, zone) => sum + zone.acres, 0);
+  if (total > input.fieldAcres + 0.01) {
+    throw new TypeError('realism zone acres exceed field acres');
+  }
+  const ids = new Set(zones.map((zone) => zone.id));
+  if (ids.size !== zones.length) {
+    throw new TypeError('realism zone ids must be unique');
+  }
+  return zones;
+}
+
+/** Built management zones mirrored to the legacy `managementZones` shape. */
+export function managementZonesToLegacy(
+  managementZones: readonly ManagementZone[],
+  soilClass?: string,
+): ManagementZoneState[] {
+  return managementZones.map((mz, index) => ({
+    id: vraZoneIdForIndex(index),
+    name: `${vraZoneIdForIndex(index)} (${mz.sampleCount} samples)`,
+    acres: mz.acres,
+    ...(soilClass === undefined ? {} : { soilClass }),
+    yieldPotentialPct: Math.round(
+      Math.max(70, Math.min(120, 75 + mz.phosphorusKgHa * 0.6)),
+    ),
+    sampleCount: mz.sampleCount,
+    phosphorusKgHa: mz.phosphorusKgHa,
+    potassiumKgHa: mz.potassiumKgHa,
+    ph: mz.ph,
+    organicMatterPct: mz.organicMatterPct,
+  }));
+}
+
+/** One nutrient prescription converted to live prescription lines. */
+export function prescriptionToFieldLines(
+  prescription: VariableRatePrescription,
+  productId: string,
+  nutrientTag: 'P' | 'K' | 'N',
+): ManagementPrescriptionState[] {
+  if (productId.length === 0) {
+    throw new RangeError('product id must not be empty');
+  }
+  return prescription.zones.map((zone) => ({
+    id: `RX-${nutrientTag}-${zone.zoneId}`,
+    zoneId: zone.zoneId,
+    productId,
+    ratePerAcre: kgHaToLbAc(zone.rateKgHa),
+    unit: 'lb/ac',
+    status: 'planned' as const,
+  }));
+}
+
+export interface PersistVariableRateInput {
+  readonly samples: readonly SoilSample[];
+  readonly maxZones?: number;
+  readonly nutrients?: readonly PrescriptionNutrient[];
+  readonly soilClass?: string;
+}
+
+export interface PersistVariableRateResult {
+  readonly managementZones: readonly ManagementZone[];
+  readonly zones: readonly ZoneState[];
+  readonly legacyZones: readonly ManagementZoneState[];
+  readonly prescriptions: readonly ManagementPrescriptionState[];
+  readonly variableRate: Readonly<
+    Record<
+      string,
+      {
+        readonly prescription: VariableRatePrescription;
+        readonly application: VariableRateApplication;
+      }
+    >
+  >;
+}
+
+/**
+ * Builds management zones from soil samples and converts them to live
+ * field truth: `ZoneState[]` (realism) + prescription lines keyed to those
+ * zone ids. Returns the pieces; `applyVariableRateToField` writes them.
+ */
+export function buildVariableRatePersistence(
+  fieldAcres: number,
+  input: PersistVariableRateInput,
+): PersistVariableRateResult {
+  const managementZones = buildManagementZones({
+    acres: fieldAcres,
+    samples: [...input.samples],
+    maxZones: input.maxZones ?? 3,
+  });
+  // Rebalance to Z-01-style ids so prescriptions key to live zones.
+  const rebalanced: ManagementZone[] = managementZones.map((mz, index) => ({
+    ...mz,
+    id: vraZoneIdForIndex(index),
+  }));
+  const nutrients = input.nutrients ?? ['phosphorus', 'potassium'];
+  if (nutrients.length === 0) {
+    throw new RangeError('at least one nutrient is required');
+  }
+  const zones = managementZonesToFieldZones({
+    fieldAcres,
+    managementZones: rebalanced,
+    ...(input.soilClass === undefined ? {} : { soilClass: input.soilClass }),
+  });
+  const productFor: Record<PrescriptionNutrient, string> = {
+    phosphorus: 'fertilizer-p2o5',
+    potassium: 'fertilizer-k2o',
+    nitrogen: 'fertilizer-n',
+  };
+  const tagFor: Record<PrescriptionNutrient, 'P' | 'K' | 'N'> = {
+    phosphorus: 'P',
+    potassium: 'K',
+    nitrogen: 'N',
+  };
+  const prescriptions: ManagementPrescriptionState[] = [];
+  const variableRate: Record<
+    string,
+    {
+      readonly prescription: VariableRatePrescription;
+      readonly application: VariableRateApplication;
+    }
+  > = {};
+  for (const nutrient of nutrients) {
+    const prescription = variableRatePrescription({
+      zones: rebalanced,
+      nutrient,
+    });
+    // Rewrite zone ids to the persisted Z-01 style (same order, same acres).
+    const aligned: VariableRatePrescription = {
+      ...prescription,
+      zones: prescription.zones.map((line, index) => ({
+        ...line,
+        zoneId: zones[index]?.id ?? line.zoneId,
+      })),
+    };
+    prescriptions.push(
+      ...prescriptionToFieldLines(
+        aligned,
+        productFor[nutrient],
+        tagFor[nutrient],
+      ),
+    );
+    variableRate[nutrient] = {
+      prescription: aligned,
+      application: applyVariableRatePrescription({ prescription: aligned }),
+    };
+  }
+  return {
+    managementZones: rebalanced,
+    zones,
+    legacyZones: managementZonesToLegacy(rebalanced, input.soilClass),
+    prescriptions,
+    variableRate,
+  };
+}
+
+/**
+ * Writes built VRA output into a live field. Realism mode sets `zones` +
+ * `prescriptions` (plus the `managementZones` mirror for legacy readers);
+ * standard mode sets `managementZones` + `prescriptions` only so the
+ * `standard` path still emits no `zones` key.
+ */
+export function applyVariableRateToField(
+  field: FieldState,
+  persisted: Pick<
+    PersistVariableRateResult,
+    'zones' | 'legacyZones' | 'prescriptions'
+  >,
+  mode: 'realism' | 'standard' = 'realism',
+): FieldState {
+  if (mode === 'standard') {
+    return {
+      ...field,
+      managementZones: persisted.legacyZones.map((zone) => ({ ...zone })),
+      prescriptions: persisted.prescriptions.map((line) => ({ ...line })),
+    };
+  }
+  return {
+    ...field,
+    zones: persisted.zones.map((zone) => ({ ...zone })),
+    managementZones: persisted.legacyZones.map((zone) => ({ ...zone })),
+    prescriptions: persisted.prescriptions.map((line) => ({ ...line })),
+  };
+}
+
+/**
+ * One-shot persist: builds VRA output from samples and writes it to the
+ * field. Realism sets zones; standard keeps the legacy management-zone
+ * shape with no `zones` key.
+ */
+export function persistVariableRateToField(
+  field: FieldState,
+  input: PersistVariableRateInput,
+  mode: 'realism' | 'standard' = 'realism',
+): {
+  readonly field: FieldState;
+  readonly variableRate: PersistVariableRateResult['variableRate'];
+} {
+  const built = buildVariableRatePersistence(field.acres, input);
+  return {
+    field: applyVariableRateToField(field, built, mode),
+    variableRate: built.variableRate,
   };
 }
