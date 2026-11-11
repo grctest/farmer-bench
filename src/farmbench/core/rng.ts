@@ -62,6 +62,9 @@ export const RNG_STREAMS = [
   'grid.weather_noise',
   'herd.individual',
   'pen.health',
+  'disposal.avian',
+  'upkeep.neglect',
+  'labor.market',
 ] as const;
 
 export type RNGStream = (typeof RNG_STREAMS)[number];

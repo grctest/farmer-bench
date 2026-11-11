@@ -15,6 +15,9 @@ describe('RNG isolation', () => {
       'herd.individual',
       'pen.health',
       'spray.coverage',
+      'disposal.avian',
+      'upkeep.neglect',
+      'labor.market',
     ] as const) {
       expect((RNG_STREAMS as readonly string[]).includes(stream)).toBe(true);
     }
@@ -30,6 +33,9 @@ describe('RNG isolation', () => {
         'grid.weather_noise',
         'herd.individual',
         'pen.health',
+        'disposal.avian',
+        'upkeep.neglect',
+        'labor.market',
       ] as const) {
         uniform(seed, stream, 12, 'morning', 0);
       }
@@ -48,5 +54,23 @@ describe('RNG isolation', () => {
     expect(
       uniform('s', 'herd.individual', 5, 'bench|herd-0|head-8', 0),
     ).not.toBe(a);
+  });
+
+  test('wave-1 provisional streams draw stably on phase coordinates', () => {
+    // T7/T8/T11 draw on their own streams via rngPhaseCoordinate; lock the
+    // addressing shape before those workstreams wire behavior.
+    const cases = [
+      ['disposal.avian', 'night', 'outbreak', 'flock-0'],
+      ['upkeep.neglect', 'night', 'lay-up', 'machine-0'],
+      ['labor.market', 'night', 'injury', 'worker-0'],
+    ] as const;
+    for (const [stream, phase, entityType, entityId] of cases) {
+      const coord = JSON.stringify([0, phase, entityType, entityId]);
+      const first = uniform('s', stream, 5, coord, 0);
+      expect(uniform('s', stream, 5, coord, 0)).toBe(first);
+      expect(
+        uniform('s', stream, 5, `${coord}|other`, 0),
+      ).not.toBe(first);
+    }
   });
 });
