@@ -491,3 +491,300 @@ export function trainWorker(
     },
   };
 }
+
+/**
+ * T11 hiring-market, payroll-deadline and workers-comp interface. Pure and
+ * seeded: the market tightens in the published crunch windows (09 §1), so
+ * peak hiring costs more for the worse hands that are left; payroll carries
+ * a weekly deadline with a compounding late penalty; workers-comp prices a
+ * payroll-rated premium against medical-plus-wage-replacement claims.
+ */
+
+/** Published $50 base hiring cost, surged in crunch windows. */
+export const HIRE_MARKET_BASE_COST_CENTS = 5_000;
+
+/** Weekly candidate-pool size band off peak (09 §1: 12–16, weekly refresh). */
+export const HIRE_MARKET_OFFPEAK_POOL_MIN = 12;
+export const HIRE_MARKET_OFFPEAK_POOL_MAX = 16;
+
+/** Weekly candidate-pool size band in a crunch window (pools tighten). */
+export const HIRE_MARKET_PEAK_POOL_MIN = 6;
+export const HIRE_MARKET_PEAK_POOL_MAX = 9;
+
+/**
+ * Crunch-window surge multipliers on hiring cost and wage asks
+ * (09 §1: season-end crunch adds +25–40% to new hires).
+ */
+export const HIRE_SURGE_MULTIPLIERS: Readonly<Record<string, number>> = {
+  planting: 1.35,
+  harvest: 1.4,
+  calving: 1.25,
+};
+
+/** Extra upcharge per reliability point below 0.85 (peak desperation premium). */
+export const HIRE_MARKET_LOW_RELIABILITY_UPCHARGE = 0.5;
+
+/** Payroll deadline: wages are due within this many days of accrual. */
+export const PAYROLL_DEADLINE_DAYS = 7;
+
+/** Daily compounding rate on overdue payroll (late payroll compounds). */
+export const PAYROLL_LATE_RATE_PER_DAY = 0.02;
+
+/** Workers-comp premium rate on payroll (part of the 15–25% burden, 09 §1). */
+export const WORKERS_COMP_PREMIUM_RATE = 0.06;
+
+/** Farm-paid deductible per covered comp claim; the insurer funds the rest. */
+export const WORKERS_COMP_DEDUCTIBLE_CENTS = 5_000;
+
+/** Medical schedule per comp-claim severity. */
+export const WORKERS_COMP_MEDICAL_CENTS = {
+  minor: 15_000,
+  major: 60_000,
+} as const;
+
+/** Share of the daily wage replaced per lost day on a comp claim. */
+export const WORKERS_COMP_WAGE_REPLACEMENT_SHARE = 2 / 3;
+
+/** Comp-claim severity priced by the injury hook. */
+export type WorkersCompSeverity = 'minor' | 'major';
+
+/** One seeded hire-market candidate (worse hands linger in crunch windows). */
+export interface HireMarketCandidate {
+  readonly skill: number;
+  readonly reliabilityScore: number;
+  readonly wageAskCents: number;
+}
+
+/** Returns true when the season phase is a hiring crunch window. */
+export function isPeakHirePhase(seasonPhase: string): boolean {
+  return Object.hasOwn(HIRE_SURGE_MULTIPLIERS, seasonPhase);
+}
+
+/** Surge multiplier for a season phase (1 off peak). */
+export function hireSurgeMultiplier(seasonPhase: string): number {
+  return HIRE_SURGE_MULTIPLIERS[seasonPhase] ?? 1;
+}
+
+/** Seeded weekly candidate-pool size: 12–16 off peak, 6–9 in a crunch. */
+export function hireMarketPoolSize(
+  seed: string,
+  seasonPhase: string,
+  weekIndex: number,
+): number {
+  if (typeof seed !== 'string' || seed.length === 0) {
+    throw new RangeError('hire-market seed must be a non-empty string');
+  }
+  if (!Number.isSafeInteger(weekIndex) || weekIndex < 0) {
+    throw new RangeError(
+      'hire-market week index must be a non-negative integer',
+    );
+  }
+  const draw = uniform(
+    seed,
+    'labor.market',
+    weekIndex,
+    `hire-pool:${seasonPhase}`,
+    0,
+  );
+  if (isPeakHirePhase(seasonPhase)) {
+    return (
+      HIRE_MARKET_PEAK_POOL_MIN +
+      Math.floor(
+        draw * (HIRE_MARKET_PEAK_POOL_MAX - HIRE_MARKET_PEAK_POOL_MIN + 1),
+      )
+    );
+  }
+  return (
+    HIRE_MARKET_OFFPEAK_POOL_MIN +
+    Math.floor(
+      draw * (HIRE_MARKET_OFFPEAK_POOL_MAX - HIRE_MARKET_OFFPEAK_POOL_MIN + 1),
+    )
+  );
+}
+
+/** Reliability upcharge factor: hands below 0.85 name a higher price. */
+function reliabilityUpcharge(reliabilityScore: number, rate: number): number {
+  return 1 + Math.max(0, 0.85 - reliabilityScore) * rate;
+}
+
+/** Validates a reliability score against the published 0.6–0.98 hiring band. */
+function requireHireReliability(reliabilityScore: number): void {
+  if (
+    !Number.isFinite(reliabilityScore) ||
+    reliabilityScore < 0.6 ||
+    reliabilityScore > 0.98
+  ) {
+    throw new RangeError('reliability score must be within [0.6, 0.98]');
+  }
+}
+
+/**
+ * One-off hiring cost for a hand of the given reliability in the given
+ * season phase. Peak windows surge the base $50, and the worse the hand
+ * the larger the desperation premium — peak hiring costs more for worse
+ * hands by construction.
+ */
+export function hiringCostCents(
+  seasonPhase: string,
+  reliabilityScore: number,
+): number {
+  requireHireReliability(reliabilityScore);
+  const surge = hireSurgeMultiplier(seasonPhase);
+  const upcharge = isPeakHirePhase(seasonPhase)
+    ? reliabilityUpcharge(
+        reliabilityScore,
+        HIRE_MARKET_LOW_RELIABILITY_UPCHARGE,
+      )
+    : 1;
+  return Math.round(HIRE_MARKET_BASE_COST_CENTS * surge * upcharge);
+}
+
+/**
+ * Wage ask for a base wage in a season phase. Mirrors the hiring-cost
+ * curve so peak wage bids also cost more for worse hands.
+ */
+export function hireMarketWageAskCents(
+  baseWageCents: number,
+  seasonPhase: string,
+  reliabilityScore: number,
+): number {
+  if (!Number.isSafeInteger(baseWageCents) || baseWageCents <= 0) {
+    throw new RangeError('base wage must be a positive safe integer');
+  }
+  requireHireReliability(reliabilityScore);
+  const surge = hireSurgeMultiplier(seasonPhase);
+  const upcharge = isPeakHirePhase(seasonPhase)
+    ? reliabilityUpcharge(reliabilityScore, 0.4)
+    : 1;
+  return Math.max(1, Math.round(baseWageCents * surge * upcharge));
+}
+
+/**
+ * Seeded candidate for one pool slot. Crunch pools skew to lower skill
+ * and reliability (the good hands are gone) while surge pricing lifts
+ * their asks above off-peak good hands.
+ */
+export function hireMarketCandidate(
+  seed: string,
+  seasonPhase: string,
+  weekIndex: number,
+  slot: number,
+): HireMarketCandidate {
+  if (typeof seed !== 'string' || seed.length === 0) {
+    throw new RangeError('hire-market seed must be a non-empty string');
+  }
+  if (!Number.isSafeInteger(weekIndex) || weekIndex < 0) {
+    throw new RangeError(
+      'hire-market week index must be a non-negative integer',
+    );
+  }
+  if (!Number.isSafeInteger(slot) || slot < 0) {
+    throw new RangeError('hire-market slot must be a non-negative integer');
+  }
+  const peak = isPeakHirePhase(seasonPhase);
+  const coordinate = `hire-candidate:${seasonPhase}`;
+  const skillDraw = uniform(
+    seed,
+    'labor.market',
+    weekIndex,
+    coordinate,
+    slot * 3,
+  );
+  const reliabilityDraw = uniform(
+    seed,
+    'labor.market',
+    weekIndex,
+    coordinate,
+    slot * 3 + 1,
+  );
+  const skill = peak
+    ? Math.round((0.3 + skillDraw * 0.9) * 100) / 100
+    : Math.round((0.5 + skillDraw * 1.2) * 100) / 100;
+  const clampedSkill = Math.max(0.3, Math.min(2, skill));
+  const reliabilityScore =
+    Math.round(
+      (peak ? 0.6 + reliabilityDraw * 0.25 : 0.68 + reliabilityDraw * 0.3) *
+        1000,
+    ) / 1000;
+  const clampedReliability = Math.max(0.6, Math.min(0.98, reliabilityScore));
+  const baseWage = Math.round(1500 + clampedSkill * 600);
+  return {
+    skill: clampedSkill,
+    reliabilityScore: clampedReliability,
+    wageAskCents: hireMarketWageAskCents(
+      baseWage,
+      seasonPhase,
+      clampedReliability,
+    ),
+  };
+}
+
+/**
+ * Compounding late-payroll penalty on the overdue wage bill. Each extra
+ * day costs more than the last (convex in days overdue).
+ */
+export function payrollPenaltyCents(
+  overdueCents: number,
+  overdueDays: number,
+): number {
+  if (!Number.isSafeInteger(overdueCents) || overdueCents < 0) {
+    throw new RangeError('overdue wages must be a non-negative safe integer');
+  }
+  if (!Number.isSafeInteger(overdueDays) || overdueDays < 0) {
+    throw new RangeError('overdue days must be a non-negative integer');
+  }
+  if (overdueDays === 0 || overdueCents === 0) return 0;
+  const growth = (1 + PAYROLL_LATE_RATE_PER_DAY) ** overdueDays - 1;
+  return Math.round(overdueCents * growth);
+}
+
+/** Workers-comp premium on a payroll base (quoted alongside the pay run). */
+export function workersCompPremiumCents(payrollCents: number): number {
+  if (!Number.isSafeInteger(payrollCents) || payrollCents < 0) {
+    throw new RangeError('payroll must be a non-negative safe integer');
+  }
+  return Math.round(payrollCents * WORKERS_COMP_PREMIUM_RATE);
+}
+
+/**
+ * Workers-comp claim for an injury: scheduled medical plus wage
+ * replacement for the lost days. Uncovered claims price above the
+ * premium on average by construction (see the market test).
+ */
+export function workersCompClaimCents(
+  severity: WorkersCompSeverity,
+  dailyWageCents: number,
+  daysLost: number,
+): number {
+  if (severity !== 'minor' && severity !== 'major') {
+    throw new RangeError('comp-claim severity must be minor or major');
+  }
+  if (!Number.isSafeInteger(dailyWageCents) || dailyWageCents < 0) {
+    throw new RangeError('daily wage must be a non-negative safe integer');
+  }
+  if (!Number.isSafeInteger(daysLost) || daysLost <= 0) {
+    throw new RangeError('days lost must be a positive integer');
+  }
+  const medical = WORKERS_COMP_MEDICAL_CENTS[severity];
+  const replacement = Math.round(
+    dailyWageCents * daysLost * WORKERS_COMP_WAGE_REPLACEMENT_SHARE,
+  );
+  return medical + replacement;
+}
+
+/**
+ * Farm-paid share of a claim. Covered claims cost the deductible (the
+ * insurer funds the rest); uncovered claims cost the full schedule.
+ * Never drawn from the labour-reserve bond — the bond funds overtime
+ * draws only.
+ */
+export function workersCompFarmCostCents(
+  claimCents: number,
+  covered: boolean,
+): number {
+  if (!Number.isSafeInteger(claimCents) || claimCents < 0) {
+    throw new RangeError('claim must be a non-negative safe integer');
+  }
+  if (covered) return Math.min(WORKERS_COMP_DEDUCTIBLE_CENTS, claimCents);
+  return claimCents;
+}

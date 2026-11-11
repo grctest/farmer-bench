@@ -727,6 +727,15 @@ export interface ExtendedSystemsState {
     readonly injuries?: number;
     readonly lastUpdateYearIndex?: number;
     readonly lastUpdateDay?: number;
+    /**
+     * T11 Night snapshot: payroll overdue days, assessed late penalty,
+     * comp premium quoted on the wage bill, and comp claims posted.
+     * All optional; absent when the wage bill is clear.
+     */
+    readonly payrollOverdueDays?: number;
+    readonly payrollPenaltyCents?: number;
+    readonly compPremiumCents?: number;
+    readonly compClaimsCents?: number;
   };
   readonly marketSalePaths?: {
     readonly contracts: number;

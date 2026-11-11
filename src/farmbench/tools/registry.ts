@@ -20,6 +20,7 @@ import { infoValueToolEntries } from './registry/info-value.ts';
 import { inputsToolEntries } from './registry/inputs.ts';
 import { insuranceToolEntries } from './registry/insurance.ts';
 import { laborToolEntries } from './registry/labor.ts';
+import { laborPayrollToolEntries } from './registry/labor-payroll.ts';
 import { landAuctionsToolEntries } from './registry/land-auctions.ts';
 import { leasesToolEntries } from './registry/leases.ts';
 import { livestockToolEntries } from './registry/livestock.ts';
@@ -125,6 +126,7 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...beesToolEntries,
   ...machineryToolEntries,
   ...laborToolEntries,
+  ...laborPayrollToolEntries,
   ...inputsToolEntries,
   ...clockToolEntries,
   ...livestockToolEntries,

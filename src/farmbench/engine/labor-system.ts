@@ -4,9 +4,16 @@ import type { WorkerInjuryState, WorkerState } from './labor.ts';
 import { settleWorkerPay, updateWorkerDay } from './labor.ts';
 import {
   jobSatisfaction,
+  PAYROLL_DEADLINE_DAYS,
   payrollDepositCents,
+  payrollPenaltyCents,
   retentionOfferCents,
+  type WorkersCompSeverity,
+  workersCompClaimCents,
+  workersCompFarmCostCents,
+  workersCompPremiumCents,
 } from './labour-management.ts';
+import { accountBalanceCents, post } from './ledger.ts';
 import { safetyIncidentRate } from './safety-system.ts';
 import type { FarmState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
@@ -26,6 +33,16 @@ function workerStress(worker: WorkerState): number {
   let stress = worker.shiftHours > 10 ? 10 : 0;
   if (worker.injury !== undefined) stress += 20;
   return stress;
+}
+
+/** Whole days from a (year, day) stamp to a later (year, day) stamp. */
+function daysBetweenStamps(
+  fromYear: number,
+  fromDay: number,
+  toYear: number,
+  toDay: number,
+): number {
+  return (toYear - fromYear) * 365 + (toDay - fromDay);
 }
 
 /** Rolls one injury hazard for a heavily scheduled worker. */
@@ -152,6 +169,13 @@ export function createLaborSystem(): TickSystem {
       let quits = 0;
       let injuries = 0;
       const notices = [...state.notices];
+      const compClaims: {
+        readonly workerId: string;
+        readonly serious: boolean;
+        readonly dailyWageCents: number;
+        readonly daysLost: number;
+        readonly covered: boolean;
+      }[] = [];
       const workers = state.labour.workers.map((worker) => {
         if (!worker.employed) {
           return worker;
@@ -203,9 +227,24 @@ export function createLaborSystem(): TickSystem {
         );
         morale = Math.max(0, Math.min(100, morale));
 
+        // T11 injury hook: eligibility replays the day's worked hours from
+        // accrued pay (the Night snapshot settles after this roll), so
+        // heavily scheduled hands face the hazard here. The roll, the
+        // claim posting and the snapshot below all stay Night-only per
+        // 24 §2.2; the QUIT lottery underneath is untouched.
+        const approxDayHours =
+          updated.hourlyWageCents > 0
+            ? Math.min(24, updated.payAccruedCents / updated.hourlyWageCents)
+            : 0;
         const rolledInjury =
           isNight && injury === undefined
-            ? rollInjury(updated, rawHours, seed, clock.day, clock.yearIndex)
+            ? rollInjury(
+                updated,
+                approxDayHours,
+                seed,
+                clock.day,
+                clock.yearIndex,
+              )
             : undefined;
         if (rolledInjury !== undefined) {
           injury = rolledInjury;
@@ -216,6 +255,18 @@ export function createLaborSystem(): TickSystem {
             phase: clock.phase,
             code: 'WORKER_INJURY',
             message: `${worker.id} injured (${rolledInjury.kind}); wages remain payable`,
+          });
+          // T11 comp-claim input: priced and posted in the Night snapshot
+          // below, never from the reserve bond.
+          const seam = state.workerSeams?.find(
+            (entry) => entry.workerId === worker.id,
+          );
+          compClaims.push({
+            workerId: worker.id,
+            serious: rolledInjury.severity === 'serious',
+            dailyWageCents: updated.hourlyWageCents * updated.shiftHours,
+            daysLost: rolledInjury.daysRemaining,
+            covered: seam?.workersCompCovered ?? true,
           });
         }
 
@@ -280,6 +331,91 @@ export function createLaborSystem(): TickSystem {
             ) / 1000;
 
       const previousManagement = state.extendedSystems?.labourManagement;
+      // T11 Night snapshot (Night-only per 24 §2.2): payroll deadline aging
+      // plus the injury comp-claim hook. Wages accrue to wagesPayable above;
+      // the late penalty is quoted here and posted by finance; comp claims
+      // post here to insurance/cash as their own ledger line. The reserve
+      // bond is never touched: it funds overtime draws only.
+      let ledger = state.ledger;
+      let financeCashCents = state.finance.cashCents;
+      let compClaimsCents = 0;
+      let payrollDueDay = state.labour.payrollDueDay;
+      let payrollDueYearIndex = state.labour.payrollDueYearIndex;
+      let payrollOverdueDays = state.labour.payrollOverdueDays ?? 0;
+      if (isNight) {
+        for (const claim of compClaims) {
+          const severity: WorkersCompSeverity = claim.serious
+            ? 'major'
+            : 'minor';
+          const claimCents = workersCompClaimCents(
+            severity,
+            claim.dailyWageCents,
+            claim.daysLost,
+          );
+          const farmCostCents = workersCompFarmCostCents(
+            claimCents,
+            claim.covered,
+          );
+          if (farmCostCents > 0) {
+            ledger = post(
+              ledger,
+              clock,
+              `Workers-comp claim ${claim.workerId} ${severity} (${claim.covered ? 'covered' : 'uncovered'})`,
+              [
+                {
+                  accountId: 'insurance',
+                  direction: 'debit',
+                  amountCents: farmCostCents,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: farmCostCents,
+                },
+              ],
+            );
+            compClaimsCents += farmCostCents;
+            notices.push({
+              id: `NOTICE-COMP-${claim.workerId}-${clock.yearIndex}-${clock.day}`,
+              day: clock.day,
+              phase: clock.phase,
+              code: 'WORKER_COMP_CLAIM',
+              message:
+                `${claim.workerId} comp claim ${severity} ` +
+                `(${claim.covered ? 'covered' : 'uncovered'}): ${farmCostCents}c`,
+            });
+          }
+        }
+        if (compClaimsCents > 0) {
+          financeCashCents = accountBalanceCents(ledger, 'cash');
+        }
+        if (wagesPayable > 0) {
+          if (
+            payrollDueDay === undefined ||
+            payrollDueYearIndex === undefined
+          ) {
+            payrollDueDay = clock.day;
+            payrollDueYearIndex = clock.yearIndex;
+          }
+          payrollOverdueDays = Math.max(
+            0,
+            daysBetweenStamps(
+              payrollDueYearIndex,
+              payrollDueDay,
+              clock.yearIndex,
+              clock.day,
+            ) - PAYROLL_DEADLINE_DAYS,
+          );
+        } else {
+          payrollDueDay = undefined;
+          payrollDueYearIndex = undefined;
+          payrollOverdueDays = 0;
+        }
+      }
+      const payrollPenaltyQuoteCents = payrollPenaltyCents(
+        wagesPayable,
+        payrollOverdueDays,
+      );
       const labourManagement =
         previousManagement === undefined
           ? undefined
@@ -295,6 +431,10 @@ export function createLaborSystem(): TickSystem {
               injuries,
               lastUpdateYearIndex: clock.yearIndex,
               lastUpdateDay: clock.day,
+              payrollOverdueDays,
+              payrollPenaltyCents: payrollPenaltyQuoteCents,
+              compPremiumCents: workersCompPremiumCents(wagesPayable),
+              compClaimsCents,
             };
 
       let next: FarmState = {
@@ -302,7 +442,22 @@ export function createLaborSystem(): TickSystem {
         labour: {
           workers,
           wagesPayableCents: wagesPayable,
+          ...(payrollDueDay === undefined ? {} : { payrollDueDay }),
+          ...(payrollDueYearIndex === undefined ? {} : { payrollDueYearIndex }),
+          payrollOverdueDays,
+          ...(state.labour.payrollPenaltyAssessedCents === undefined
+            ? {}
+            : {
+                payrollPenaltyAssessedCents:
+                  state.labour.payrollPenaltyAssessedCents,
+              }),
         },
+        ...(compClaimsCents === 0
+          ? {}
+          : {
+              ledger,
+              finance: { ...state.finance, cashCents: financeCashCents },
+            }),
         ...(labourManagement === undefined ||
         state.extendedSystems === undefined
           ? {}

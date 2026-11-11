@@ -5,6 +5,9 @@ import type { WorkerState } from '../../engine/labor.ts';
 import {
   applyCertificationInspection,
   compileInspectionPacket,
+  HIRE_MARKET_BASE_COST_CENTS,
+  hireSurgeMultiplier,
+  hiringCostCents,
   MAX_WORKER_SKILL,
   NIGHT_EMERGENCY_HOURS,
   NIGHT_EMERGENCY_KINDS,
@@ -169,7 +172,38 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             data: { field: 'cdlExemptMiles' },
           };
         }
-        const HIRING_COST_CENTS = 5000;
+        // T11 crunch hiring: the season phase selects the surge band
+        // (planting/harvest/calving); anything else prices off peak so
+        // existing calls keep the $50 base exactly.
+        const seasonPhase =
+          stringArg(input, 'seasonPhase') ||
+          stringArg(input, 'season_phase') ||
+          'normal';
+        if (seasonPhase.length > 32) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'seasonPhase', reason: 'max 32 chars' },
+          };
+        }
+        const surgeMultiplier = hireSurgeMultiplier(seasonPhase);
+        const HIRING_COST_CENTS = hiringCostCents(seasonPhase, reliabilityScore);
+        // T11 comp flag: covered hands (default) bill the deductible on
+        // injury; uncovered hands bill the full claim schedule.
+        const compRaw =
+          input.workersComp ??
+          input.workers_comp ??
+          input.workersCompCovered ??
+          input.compCovered;
+        if (compRaw !== undefined && typeof compRaw !== 'boolean') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'workersComp', reason: 'must be a boolean' },
+          };
+        }
+        const workersCompCovered =
+          typeof compRaw === 'boolean' ? compRaw : true;
         if (state.finance.cashCents < HIRING_COST_CENTS) {
           return {
             state,
@@ -207,6 +241,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             workerId: worker.id,
             reliabilityScore,
             noShowProb,
+            workersCompCovered,
             ...(escalationContact.length === 0 ? {} : { escalationContact }),
             ...(Number.isFinite(cdlExemptMiles) ? { cdlExemptMiles } : {}),
           },
@@ -214,7 +249,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         const ledger = post(
           state.ledger,
           state.clock,
-          `Hire worker ${worker.id}`,
+          `Hire worker ${worker.id} (${seasonPhase} x${surgeMultiplier})`,
           [
             {
               accountId: 'labor',
@@ -250,9 +285,13 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             ...worker,
             hiringCostCents: HIRING_COST_CENTS,
+            hiringBaseCents: HIRE_MARKET_BASE_COST_CENTS,
+            seasonPhase,
+            surgeMultiplier,
             onboardingDays: skill >= 0.8 ? 0 : 14,
             reliabilityScore,
             noShowProb,
+            workersCompCovered,
             ...(escalationContact.length === 0 ? {} : { escalationContact }),
           },
         };

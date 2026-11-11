@@ -41,6 +41,16 @@ export interface WorkerState {
 export interface LabourState {
   readonly workers: readonly WorkerState[];
   readonly wagesPayableCents: number;
+  /**
+   * T11 payroll deadline tracking. The due date is stamped on the first
+   * Night with an unpaid wage bill; overdue days count Nights past the
+   * deadline; assessed penalty cents prevent double-posting the
+   * compounding late charge. All optional so existing saves validate.
+   */
+  readonly payrollDueDay?: number;
+  readonly payrollDueYearIndex?: number;
+  readonly payrollOverdueDays?: number;
+  readonly payrollPenaltyAssessedCents?: number;
 }
 
 export interface WorkerDayInput {

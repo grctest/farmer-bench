@@ -15,6 +15,7 @@ import {
 } from './finance.ts';
 import { advanceFinancialLifecycles } from './financial-lifecycle.ts';
 import { createInsurancePolicy, indemnityCents } from './insurance-engine.ts';
+import { payrollPenaltyCents } from './labour-management.ts';
 import { createLeaseAgreement } from './lease-engine.ts';
 import { accountBalanceCents } from './ledger.ts';
 import { applyPropertyTax } from './property-tax.ts';
@@ -145,6 +146,74 @@ export function createFinanceSystem(
                 phase: clock.phase,
                 code: 'INSURANCE_PREMIUM_DUE',
                 message: `Insurance premium due for ${policy.policyId}`,
+              },
+            ],
+          };
+        }
+      }
+
+      // T11 payroll deadline: the overdue wage bill compounds a nightly
+      // late penalty (Night-only per 24 §2.2). The penalty posts to
+      // fines/cash as its own ledger line — never from the labour-reserve
+      // bond, which funds overtime draws only. Incremental against the
+      // assessed total so a growing bill compounds without double-posting.
+      const wagesPayableCents = next.labour?.wagesPayableCents ?? 0;
+      const payrollOverdueDays = next.labour?.payrollOverdueDays ?? 0;
+      const payrollAssessedCents =
+        next.labour?.payrollPenaltyAssessedCents ?? 0;
+      if (wagesPayableCents > 0 && payrollOverdueDays > 0) {
+        const cumulativeCents = payrollPenaltyCents(
+          wagesPayableCents,
+          payrollOverdueDays,
+        );
+        const incrementalCents = Math.max(
+          0,
+          cumulativeCents - payrollAssessedCents,
+        );
+        if (incrementalCents > 0) {
+          next = applyEffects(
+            next,
+            [
+              {
+                type: 'post',
+                memo: `Payroll late penalty (day ${clock.day}, ${payrollOverdueDays}d overdue)`,
+                entries: [
+                  {
+                    accountId: 'fines',
+                    direction: 'debit',
+                    amountCents: incrementalCents,
+                  },
+                  {
+                    accountId: 'cash',
+                    direction: 'credit',
+                    amountCents: incrementalCents,
+                  },
+                ],
+              },
+            ],
+            clock,
+          );
+          next = {
+            ...next,
+            ...(next.labour === undefined
+              ? {}
+              : {
+                  labour: {
+                    ...next.labour,
+                    payrollPenaltyAssessedCents:
+                      payrollAssessedCents + incrementalCents,
+                  },
+                }),
+            notices: [
+              ...next.notices,
+              {
+                id: `NOTICE-PAYROLL-LATE-${clock.yearIndex}-${clock.day}`,
+                day: clock.day,
+                phase: clock.phase,
+                code: 'PAYROLL_LATE_PENALTY',
+                message:
+                  `Payroll ${payrollOverdueDays}d overdue; ` +
+                  `late penalty ${incrementalCents}c`,
               },
             ],
           };

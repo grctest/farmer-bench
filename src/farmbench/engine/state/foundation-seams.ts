@@ -294,6 +294,13 @@ export interface WorkerSeamState {
   readonly raisePct?: number;
   readonly escalationContact?: string;
   readonly cdlExemptMiles?: number;
+  /**
+   * T11 workers-comp coverage flag. True (default) means the farm carries
+   * comp for this hand: injuries cost the deductible. False means an
+   * injury bills the full claim schedule to the farm. Contractor bookings
+   * never read or write this seam.
+   */
+  readonly workersCompCovered?: boolean;
 }
 
 /** Hive-move / stand / extraction seam per colony (ApiaryState itself is untouched). */

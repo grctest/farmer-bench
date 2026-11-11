@@ -1,0 +1,209 @@
+/** Agent tools for payroll settlement and workers-comp coverage flags. */
+import { workersCompPremiumCents } from '../../engine/labour-management.ts';
+import { post } from '../../engine/ledger.ts';
+import { upsertWorkerSeam } from '../../engine/task-assignments.ts';
+import {
+  asRecord,
+  numberArg,
+  type OrderedToolDefinition,
+  stringArg,
+} from '../registry-types.ts';
+
+export const laborPayrollToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 49.9,
+    tool: {
+      name: 'pay_payroll',
+      domain: 'labor',
+      action: 'pay',
+      phase: 'M/A/E',
+      description:
+        'Pay down the accrued wage bill before the 7-day deadline. Wages post to labor and the comp premium on covered hands posts to insurance as a distinct line; overdue bills compound a nightly fines penalty in finance (never from the reserve bond).',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const wagesPayable = state.labour?.wagesPayableCents ?? 0;
+        if (state.labour === undefined || wagesPayable <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'no wages payable' },
+          };
+        }
+        const amountCents = numberArg(
+          input,
+          'amountCents',
+          numberArg(input, 'amount_cents', wagesPayable),
+        );
+        if (
+          !Number.isSafeInteger(amountCents) ||
+          amountCents <= 0 ||
+          amountCents > wagesPayable
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { amountCents, wagesPayable },
+          };
+        }
+        const seams = state.workerSeams ?? [];
+        const coveredHands = (state.labour?.workers ?? []).filter(
+          (worker) =>
+            worker.employed &&
+            (seams.find((seam) => seam.workerId === worker.id)
+              ?.workersCompCovered ??
+              true),
+        ).length;
+        const premiumCents =
+          coveredHands > 0 ? workersCompPremiumCents(amountCents) : 0;
+        const totalCents = amountCents + premiumCents;
+        if (totalCents > state.finance.cashCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { requiredCents: totalCents },
+          };
+        }
+        let ledger = post(
+          state.ledger,
+          state.clock,
+          `Payroll wages paid (day ${state.clock.day})`,
+          [
+            {
+              accountId: 'labor',
+              direction: 'debit',
+              amountCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents,
+            },
+          ],
+        );
+        if (premiumCents > 0) {
+          ledger = post(
+            ledger,
+            state.clock,
+            `Workers-comp premium on payroll (day ${state.clock.day})`,
+            [
+              {
+                accountId: 'insurance',
+                direction: 'debit',
+                amountCents: premiumCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: premiumCents,
+              },
+            ],
+          );
+        }
+        const remaining = wagesPayable - amountCents;
+        return {
+          state: {
+            ...state,
+            labour: {
+              workers: state.labour?.workers ?? [],
+              wagesPayableCents: remaining,
+              ...(remaining > 0
+                ? {
+                    ...(state.labour?.payrollDueDay === undefined
+                      ? {}
+                      : { payrollDueDay: state.labour.payrollDueDay }),
+                    ...(state.labour?.payrollDueYearIndex === undefined
+                      ? {}
+                      : {
+                          payrollDueYearIndex: state.labour.payrollDueYearIndex,
+                        }),
+                    ...(state.labour?.payrollOverdueDays === undefined
+                      ? {}
+                      : {
+                          payrollOverdueDays: state.labour.payrollOverdueDays,
+                        }),
+                    ...(state.labour?.payrollPenaltyAssessedCents === undefined
+                      ? {}
+                      : {
+                          payrollPenaltyAssessedCents:
+                            state.labour.payrollPenaltyAssessedCents,
+                        }),
+                  }
+                : {}),
+            },
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: state.finance.cashCents - totalCents,
+            },
+          },
+          code: 'OK',
+          data: {
+            paidCents: amountCents,
+            premiumCents,
+            remainingPayableCents: remaining,
+            coveredHands,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 49.95,
+    tool: {
+      name: 'set_workers_comp',
+      domain: 'labor',
+      action: 'comp',
+      phase: 'M/A/E',
+      description:
+        'Set the workers-comp coverage flag for one hired hand. Covered injuries cost the deductible; uncovered injuries bill the full claim schedule. Contractor bookings carry their own insurance and never touch this flag.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const workerId =
+          stringArg(input, 'workerId') || stringArg(input, 'worker_id');
+        if (workerId === 'CONTRACTOR') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              workerId,
+              reason: 'contractors carry their own insurance',
+            },
+          };
+        }
+        const worker = (state.labour?.workers ?? []).find(
+          (candidate) => candidate.id === workerId,
+        );
+        if (worker === undefined) {
+          return { state, code: 'UNKNOWN_WORKER', data: { workerId } };
+        }
+        if (!worker.employed) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { workerId, reason: 'worker is not employed' },
+          };
+        }
+        const coveredRaw =
+          input.covered ??
+          input.workersComp ??
+          input.workers_comp ??
+          input.workersCompCovered;
+        if (typeof coveredRaw !== 'boolean') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'covered', reason: 'must be a boolean' },
+          };
+        }
+        return {
+          state: upsertWorkerSeam(state, {
+            workerId,
+            workersCompCovered: coveredRaw,
+          }),
+          code: 'OK',
+          data: { workerId, workersCompCovered: coveredRaw },
+        };
+      },
+    },
+  },
+];
