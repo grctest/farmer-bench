@@ -324,13 +324,23 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'scout',
       phase: '*',
       description:
-        'Scout pest pressure (weeds/insects/disease) with a provisional economic threshold: treat when expected yield loss exceeds ~15% and no recent control is active.',
+        'Scout pest pressure (weeds/insects/disease) with a provisional economic threshold: treat when expected yield loss exceeds ~15% and no recent control is active. Optional zoneId scopes the read to one zone (ZONE_NOT_FOUND when unknown); sensors tighten only covered zones.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const field = state.fields.find((item) => item.id === fieldId);
         if (field === undefined) {
           return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+        }
+        // REALISM: I — additive zone scoping (read-only; mechanics unchanged).
+        const zoneId = stringArgAny(input, 'zoneId', 'zone_id');
+        const zones = (field.zones ?? []) as readonly {
+          readonly id: string;
+          readonly pestLevel?: number;
+          readonly diseaseLevel?: number;
+        }[];
+        if (zoneId.length > 0 && !zones.some((z) => z.id === zoneId)) {
+          return { state, code: 'ZONE_NOT_FOUND', data: { fieldId, zoneId } };
         }
         const stand = field.cropStand;
         if (stand === undefined) {
@@ -432,6 +442,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           code: 'OK',
           data: {
             fieldId,
+            ...(zoneId.length === 0 ? {} : { zoneId }),
             cropId: stand.cropId,
             stage: stand.stage,
             weeds: Math.round(components.weeds * 100) / 100,
@@ -466,7 +477,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'soil_test',
       phase: '*',
       description:
-        'Submit a routine soil test (pH, P/K, nitrate-N, ammonium-N, and organic matter). sampling_mode may be standard or precision_grid (2.5-acre cells); each composite costs $15 and returns seeded results after 1-3 business days.',
+        'Submit a routine soil test (pH, P/K, nitrate-N, ammonium-N, and organic matter). sampling_mode may be standard or precision_grid (2.5-acre cells); each composite costs $15 and returns seeded results after 1-3 business days. Optional zoneId scopes the read to one zone (validated, echoed; fee + lab delay unchanged).',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -491,6 +502,20 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               field: 'field_id',
               reason: 'field does not exist',
             },
+          };
+        }
+        // REALISM: I — additive zone scoping (fee + lab delay unchanged).
+        const soilZoneId = stringArgAny(input, 'zoneId', 'zone_id');
+        if (
+          soilZoneId.length > 0 &&
+          !((field.zones ?? []) as readonly { id: string }[]).some(
+            (z) => z.id === soilZoneId,
+          )
+        ) {
+          return {
+            state,
+            code: 'ZONE_NOT_FOUND',
+            data: { fieldId, zoneId: soilZoneId },
           };
         }
         if (context?.seed === undefined || context.seed.length === 0) {
@@ -583,6 +608,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             testId,
             fieldId,
+            ...(soilZoneId.length === 0 ? {} : { zoneId: soilZoneId }),
             samplingMode: test.samplingMode,
             compositeCount: test.composites.length,
             compositeAreasAcres: test.composites.map(

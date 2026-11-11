@@ -1,0 +1,90 @@
+/**
+ * Herd care state (split from `types.ts` for the 1,250-line file-size gate).
+ * Pure move with re-exports; no behavior change (POST hardening).
+ */
+
+/** Feed-quality reading retained for ration checks and reports. */
+export interface HerdFeedQualityState {
+  /** Overall usable-feed share 0..1. */
+  readonly qualityScore: number;
+  readonly crudeProteinPct?: number;
+  readonly digestibilityPct?: number;
+  readonly sourceId?: string;
+  readonly testedYearIndex?: number;
+  readonly testedDay?: number;
+}
+
+/** Water-quality reading and frozen share retained for husbandry checks. */
+export interface HerdWaterQualityState {
+  /** Drinkable share after nitrate/salinity discount, 0..1. */
+  readonly qualityScore: number;
+  /** Frozen share of the water reserve, 0..1. */
+  readonly frozenFraction: number;
+  readonly nitratePpm?: number;
+  readonly salinityPpt?: number;
+  readonly heated?: boolean;
+  /** Drinker spaces available at fill time (trough/flow sizing). */
+  readonly troughSpaces?: number;
+  /** Peak flow available at fill time (L/min). */
+  readonly flowLpm?: number;
+  readonly testedYearIndex?: number;
+  readonly testedDay?: number;
+}
+
+/** One premises movement or identity event for a herd. */
+export interface HerdMovementRecordState {
+  readonly id: string;
+  readonly kind:
+    | 'purchase'
+    | 'sale'
+    | 'processing'
+    | 'transfer'
+    | 'birth'
+    | 'death';
+  readonly head: number;
+  readonly counterpartyId?: string;
+  readonly premisesId?: string;
+  readonly certificateId?: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly note?: string;
+  /** Per-head movement ledger (Agent F); absent = whole-group move. Paginated. */
+  readonly animalIds?: readonly string[];
+}
+
+/** Colostrum reserve and newborn-handling status for a herd. */
+export interface HerdColostrumState {
+  readonly reserveL?: number;
+  readonly calvesFed?: number;
+  readonly calvesMissed?: number;
+  readonly lastFedYearIndex?: number;
+  readonly lastFedDay?: number;
+  readonly lastBirthYearIndex?: number;
+  readonly lastBirthDay?: number;
+}
+
+/** Mineral supplement inventory and current deficiency flags. */
+export interface HerdMineralState {
+  readonly inventoryKg?: number;
+  readonly lastSupplementedYearIndex?: number;
+  readonly lastSupplementedDay?: number;
+  readonly deficiencyFlags?: readonly string[];
+}
+
+export interface HerdDiseaseState {
+  readonly pathogen: string;
+  /** Severity 0..1; higher reduces output and raises mortality. */
+  readonly severity: number;
+  readonly daysRemaining: number;
+  /** Positive-test quarantine blocks milk/meat sales until cleared. */
+  readonly quarantined: boolean;
+}
+
+export interface HerdVaccinationRecord {
+  readonly pathogen: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  /** Day on which immunity lapses. */
+  readonly expiresDay: number;
+  readonly expiresYearIndex: number;
+}

@@ -8,6 +8,11 @@ The engine now has an initial catalog-backed seasonal crop lifecycle through the
 
 Implementation status and acceptance gates are tracked in the [programming plan](plans/18-programming-todo-plan.md); [canonical-spec.md](plans/24-canonical-spec.md) is authoritative for engine behavior. See the [planning index](plans/README.md) for the design and evaluation protocol.
 
+## Rulesets
+
+- `standard` (default): legacy whole-field/herd behavior. This is the leaderboard default until an explicit promotion vote; see [docs/rulesets.md](docs/rulesets.md).
+- `realism_v1` (opt-in): sub-field spatial truth (up to 6 zones/field + 1 m grid reference) and cohort/individual livestock detail, gated behind `--ruleset realism_v1` (with `--cellM 1|5|10` and `--livestock-detail herd|cohort|individual` overrides). `standard` runs are bit-identical with or without the realism code present: absent zone/grid/cohort keys are legacy-identical by contract (`realism/contracts.md`). Never mix rulesets on one leaderboard.
+
 ## Requirements
 
 - Bun 1.3.14 or newer

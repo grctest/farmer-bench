@@ -1,6 +1,12 @@
 /** Computes net asset value from farm assets, debt, and opening balance records. */
 import { assertSafeInteger } from '../../core/money.ts';
-import { computeNav, type FarmOutcome, scoreFarmRun } from '../scoring.ts';
+import {
+  computeDetailedNav,
+  computeNav,
+  type DetailedNavBreakdown,
+  type FarmOutcome,
+  scoreFarmRun,
+} from '../scoring.ts';
 import type { FarmState } from './types.ts';
 
 /** Computes operating NAV from the canonical score breakdown in 24 §5. */
@@ -39,3 +45,10 @@ export function terminalNavCents(
 ): number {
   return assessNavAcrossStates(state, state, outcome).terminalCents;
 }
+
+// REALISM: I begin (detailed per-zone/lot/head report; totals reconcile)
+export type { DetailedNavBreakdown };
+export function detailedNavSync(state: FarmState): DetailedNavBreakdown {
+  return computeDetailedNav(state);
+}
+// REALISM: I end

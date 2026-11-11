@@ -97,6 +97,64 @@ export function planOperation(
   };
 }
 
+/**
+ * Zone planner (Agent C, realism/03 additive; 24 §6 stays canonical).
+ *
+ * A zone is a length-preserving strip of its field: same `lengthM`, width
+ * scaled by `zoneAcres / field.acres`. Same formulas as `planOperation` on
+ * that geometry, so a single zone covering the whole field plans
+ * byte-identically to the legacy whole-field plan. Multi-zone orders plan
+ * each zone in input order; the machine stays bound across zones.
+ */
+export function planZoneOperation(
+  field: FieldGeometry,
+  zoneAcres: number,
+  operation: OperationPhysics,
+): OperationPlan {
+  if (
+    !Number.isFinite(zoneAcres) ||
+    zoneAcres <= 0 ||
+    !Number.isFinite(field.acres) ||
+    zoneAcres - field.acres > 1e-9
+  ) {
+    throw new RangeError(
+      'zone acres must be finite, positive, and <= field acres',
+    );
+  }
+  const zoneWidthM = (field.widthM * zoneAcres) / field.acres;
+  return planOperation(
+    { acres: zoneAcres, widthM: zoneWidthM, lengthM: field.lengthM },
+    operation,
+  );
+}
+
+export interface MultiZonePlan {
+  readonly zonePlans: readonly OperationPlan[];
+  readonly distanceKm: number;
+  readonly timeHours: number;
+  readonly areaRateAcH: number;
+}
+
+/** Ordered per-zone plans plus summed distance/time (zone order preserved). */
+export function planMultiZoneOperation(
+  field: FieldGeometry,
+  zoneAcres: readonly number[],
+  operation: OperationPhysics,
+): MultiZonePlan {
+  if (zoneAcres.length === 0) {
+    throw new RangeError('multi-zone plans need at least one zone');
+  }
+  const zonePlans = zoneAcres.map((acres) =>
+    planZoneOperation(field, acres, operation),
+  );
+  const distanceKm = zonePlans.reduce((sum, plan) => sum + plan.distanceKm, 0);
+  const timeHours = zonePlans.reduce((sum, plan) => sum + plan.timeHours, 0);
+  const totalAcres = zoneAcres.reduce((sum, acres) => sum + acres, 0);
+  const areaRateAcH =
+    timeHours > 0 ? totalAcres / timeHours : (zonePlans[0]?.areaRateAcH ?? 0);
+  return { zonePlans, distanceKm, timeHours, areaRateAcH };
+}
+
 /** Computes field-work fuel from time, burn rate, and load. */
 export function fuelLitres(
   plan: OperationPlan,

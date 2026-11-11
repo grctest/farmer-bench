@@ -187,3 +187,12 @@ function assertHerd(herd: GrazingHerd): void {
     throw new RangeError('herd intake parameters are out of range');
   }
 }
+
+/**
+ * Free-range vs confinement welfare rates (POST-exported drift guards).
+ * Provisional estimates pending M13-10 external review — see
+ * `catalog/data/realism/calibration.json` + source-register rows.
+ */
+export const FOX_RAID_TAKE_SHARE = 0.03;
+export const CONFINED_OUTBREAK_MORTALITY_PER_DAY = 0.02 / 365;
+export const RANGE_HEALTH_BONUS = 0.25;

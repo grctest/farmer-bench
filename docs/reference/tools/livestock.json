@@ -108,6 +108,42 @@
     }
   },
   {
+    "name": "milk_test",
+    "description": "Lab milk quality per cow plus tank aggregate: fat, protein, SCC, residue. Treated/withdrawal cows are reported dumped per head; tank sums saleable cows only.",
+    "domain": "livestock",
+    "action": "milk_test",
+    "phase": "*",
+    "inputSchema": {
+      "title": "milk_testInput",
+      "description": "Lab milk quality per cow plus tank aggregate: fat, protein, SCC, residue. Treated/withdrawal cows are reported dumped per head; tank sums saleable cows only.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "milk_testOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "husbandry_task",
     "description": "Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Records the ledger, applies its health effect and pays its published cost. Accepts optional instructionText scored into the instruction audit trail.",
     "domain": "livestock",
@@ -289,13 +325,13 @@
   },
   {
     "name": "get_herd_status",
-    "description": "Return herd condition, feed/water quality, frozen water, premises, colostrum, mineral and standstill status.",
+    "description": "Return herd condition, feed/water quality, frozen waterers, premises, colostrum, mineral and standstill status. detail=herd|cohort|individual with cursor/limit (detail pages capped at 25). Thresholds: pen health warn <70 / critical <40; withdrawal blocks sale (WITHDRAWAL_ACTIVE / COHORT_MIXED_WITHDRAWAL); SCC discount tiers 200k/400k.",
     "domain": "livestock",
     "action": "get_status",
     "phase": "*",
     "inputSchema": {
       "title": "get_herd_statusInput",
-      "description": "Return herd condition, feed/water quality, frozen water, premises, colostrum, mineral and standstill status.",
+      "description": "Return herd condition, feed/water quality, frozen waterers, premises, colostrum, mineral and standstill status. detail=herd|cohort|individual with cursor/limit (detail pages capped at 25). Thresholds: pen health warn <70 / critical <40; withdrawal blocks sale (WITHDRAWAL_ACTIVE / COHORT_MIXED_WITHDRAWAL); SCC discount tiers 200k/400k.",
       "type": "object",
       "additionalProperties": true
     },

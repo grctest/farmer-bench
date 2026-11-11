@@ -1,0 +1,305 @@
+/** Parasite-programme actions (split from registry-livestock-husbandry for file-size limits). */
+
+import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { accountBalanceCents, post } from '../engine/ledger.ts';
+import { recordTreatment } from '../engine/livestock-health.ts';
+import { drenchEfficacy } from '../engine/livestock-husbandry.ts';
+import type { FarmState, HerdState } from '../engine/state/types.ts';
+import {
+  numberArg,
+  stringArg,
+  type ToolInvocationContext,
+  type ToolInvocationResult,
+} from './registry-types.ts';
+
+/**
+ * Handles FEC/drench/footbath/fly-control/housing-check/programme-status.
+ * Returns null when the action is not a parasite action (pure move, POST).
+ */
+export function handleParasiteActions(
+  state: FarmState,
+  input: Record<string, unknown>,
+  action: string,
+  herd: HerdState,
+  herdId: string,
+  index: number,
+  context?: ToolInvocationContext,
+): ToolInvocationResult | null {
+  if (action === 'fec_test') {
+    // FEC-driven drench plan: the lab tells the burden before the gun.
+    const FEE_CENTS = 2500;
+    if (state.finance.cashCents < FEE_CENTS) {
+      return {
+        state,
+        code: 'INSUFFICIENT_FUNDS',
+        data: { requiredCents: FEE_CENTS },
+      };
+    }
+    const seedValue =
+      typeof context?.seed === 'string' ? context.seed : 'farmbench';
+    const draw = uniform(
+      seedValue,
+      'livestock',
+      state.clock.day,
+      rngPhaseCoordinate(
+        state.clock.yearIndex,
+        state.clock.phase,
+        'fec_test',
+        herd.id,
+      ),
+      2,
+    );
+    // Burden scales with condition: thriving herds carry few worms.
+    const burden = Math.max(
+      0,
+      Math.round(draw * 1500 * (1 - (herd.healthPct ?? 100) / 200)),
+    );
+    const ledger = post(state.ledger, state.clock, `FEC test: ${herd.id}`, [
+      { accountId: 'veterinary', direction: 'debit', amountCents: FEE_CENTS },
+      { accountId: 'cash', direction: 'credit', amountCents: FEE_CENTS },
+    ]);
+    const livestock = [...state.livestock];
+    livestock[index] = {
+      ...herd,
+      parasiteProgramme: {
+        ...(herd.parasiteProgramme ?? {}),
+        lastFecYearIndex: state.clock.yearIndex,
+        lastFecDay: state.clock.day,
+        fecEpg: burden,
+      },
+    };
+    return {
+      state: {
+        ...state,
+        ledger,
+        finance: {
+          ...state.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+        livestock,
+      },
+      code: 'OK',
+      data: {
+        herdId,
+        fecEpg: burden,
+        drenchAdvised: burden >= 200,
+        feeCents: FEE_CENTS,
+      },
+    };
+  }
+
+  if (action === 'drench') {
+    const product = stringArg(input, 'product') || 'wormer';
+    if (product.length === 0 || product.length > 64) {
+      return { state, code: 'VALIDATION_ERROR', data: { product } };
+    }
+    // Refugia strategy: the caller may hold back a share of the mob
+    // untreated to dilute resistant alleles (0..0.5 of head).
+    const refugiaShare = numberArg(
+      input,
+      'refugiaShare',
+      numberArg(input, 'refugia_share', Number.NaN),
+    );
+    const FEE_CENTS = 1500;
+    if (state.finance.cashCents < FEE_CENTS) {
+      return {
+        state,
+        code: 'INSUFFICIENT_FUNDS',
+        data: { requiredCents: FEE_CENTS },
+      };
+    }
+    const programme = herd.parasiteProgramme;
+    const clockOrdinal = state.clock.yearIndex * 365 + state.clock.day;
+    const daysSinceFec =
+      programme?.lastFecYearIndex === undefined ||
+      programme.lastFecDay === undefined
+        ? null
+        : clockOrdinal -
+          (programme.lastFecYearIndex * 365 + programme.lastFecDay);
+    const result = drenchEfficacy({
+      daysSinceFec,
+      fecEpg: programme?.fecEpg ?? null,
+      product,
+      lastDrenchProduct: programme?.drenchPlanId ?? null,
+      ...(Number.isFinite(refugiaShare) && refugiaShare > 0
+        ? { refugiaShare: Math.max(0, Math.min(0.5, refugiaShare)) }
+        : {}),
+    });
+    const ledger = post(state.ledger, state.clock, `Drench: ${herd.id}`, [
+      { accountId: 'veterinary', direction: 'debit', amountCents: FEE_CENTS },
+      { accountId: 'cash', direction: 'credit', amountCents: FEE_CENTS },
+    ]);
+    const record = recordTreatment(herd.id, product, state.clock.ticks, 48);
+    const livestock = [...state.livestock];
+    livestock[index] = {
+      ...herd,
+      treatments: [...(herd.treatments ?? []), record],
+      healthPct: Math.min(
+        100,
+        (herd.healthPct ?? 100) + Math.round(result.efficacy * 2),
+      ),
+      parasiteProgramme: {
+        ...(herd.parasiteProgramme ?? {}),
+        drenchPlanId: product.slice(0, 64),
+      },
+    };
+    return {
+      state: {
+        ...state,
+        ledger,
+        finance: {
+          ...state.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+        livestock,
+      },
+      code: result.resistanceRisk ? 'RESISTANCE_RISK' : 'OK',
+      data: {
+        herdId,
+        product,
+        efficacy: result.efficacy,
+        resistanceRisk: result.resistanceRisk,
+        withdrawalTicks: 48,
+        note: result.note,
+      },
+    };
+  }
+
+  if (action === 'footbath') {
+    const chemical = stringArg(input, 'chemical') || 'footbath-cu';
+    if (chemical.length === 0 || chemical.length > 64) {
+      return { state, code: 'VALIDATION_ERROR', data: { chemical } };
+    }
+    const FEE_CENTS = 1000;
+    if (state.finance.cashCents < FEE_CENTS) {
+      return {
+        state,
+        code: 'INSUFFICIENT_FUNDS',
+        data: { requiredCents: FEE_CENTS },
+      };
+    }
+    const rotated =
+      herd.parasiteProgramme?.footbathRotationId !== undefined &&
+      herd.parasiteProgramme.footbathRotationId !== chemical;
+    const ledger = post(state.ledger, state.clock, `Footbath: ${herd.id}`, [
+      { accountId: 'veterinary', direction: 'debit', amountCents: FEE_CENTS },
+      { accountId: 'cash', direction: 'credit', amountCents: FEE_CENTS },
+    ]);
+    const livestock = [...state.livestock];
+    livestock[index] = {
+      ...herd,
+      healthPct: Math.min(100, (herd.healthPct ?? 100) + 1),
+      parasiteProgramme: {
+        ...(herd.parasiteProgramme ?? {}),
+        footbathRotationId: chemical,
+      },
+    };
+    return {
+      state: {
+        ...state,
+        ledger,
+        finance: {
+          ...state.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+        livestock,
+      },
+      code: 'OK',
+      data: { herdId, chemical, rotated, feeCents: FEE_CENTS },
+    };
+  }
+
+  if (action === 'fly_control') {
+    // Summer fly programme: prevention before strike.
+    const windowId = `FLY-${state.clock.yearIndex}-summer`;
+    const feeCents = Math.max(500, herd.head * 50);
+    if (state.finance.cashCents < feeCents) {
+      return {
+        state,
+        code: 'INSUFFICIENT_FUNDS',
+        data: { requiredCents: feeCents },
+      };
+    }
+    const ledger = post(state.ledger, state.clock, `Fly control: ${herd.id}`, [
+      { accountId: 'veterinary', direction: 'debit', amountCents: feeCents },
+      { accountId: 'cash', direction: 'credit', amountCents: feeCents },
+    ]);
+    const livestock = [...state.livestock];
+    livestock[index] = {
+      ...herd,
+      parasiteProgramme: {
+        ...(herd.parasiteProgramme ?? {}),
+        flyControlWindowId: windowId,
+      },
+    };
+    return {
+      state: {
+        ...state,
+        ledger,
+        finance: {
+          ...state.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+        livestock,
+      },
+      code: 'OK',
+      data: { herdId, flyControlWindowId: windowId, feeCents },
+    };
+  }
+
+  if (action === 'housing_check') {
+    // Lice/mange/mite check at housing: the winter itch audit.
+    const livestock = [...state.livestock];
+    livestock[index] = {
+      ...herd,
+      healthPct: Math.min(100, (herd.healthPct ?? 100) + 0.5),
+      parasiteProgramme: {
+        ...(herd.parasiteProgramme ?? {}),
+        housingCheckYearIndex: state.clock.yearIndex,
+        housingCheckDay: state.clock.day,
+      },
+    };
+    return {
+      state: { ...state, livestock },
+      code: 'OK',
+      data: {
+        herdId,
+        housingCheckYearIndex: state.clock.yearIndex,
+        housingCheckDay: state.clock.day,
+      },
+    };
+  }
+
+  if (action === 'programme_status') {
+    const programme = herd.parasiteProgramme;
+    const clockOrdinal = state.clock.yearIndex * 365 + state.clock.day;
+    return {
+      state,
+      code: 'OK',
+      data: {
+        herdId,
+        speciesId: herd.speciesId,
+        enrolled: programme !== undefined,
+        lastFec:
+          programme?.lastFecYearIndex === undefined ||
+          programme.lastFecDay === undefined
+            ? null
+            : clockOrdinal -
+              (programme.lastFecYearIndex * 365 + programme.lastFecDay),
+        fecEpg: programme?.fecEpg ?? null,
+        drenchPlanId: programme?.drenchPlanId ?? null,
+        footbathRotationId: programme?.footbathRotationId ?? null,
+        flyControlWindowId: programme?.flyControlWindowId ?? null,
+        housingCheck:
+          programme?.housingCheckYearIndex === undefined ||
+          programme.housingCheckDay === undefined
+            ? null
+            : clockOrdinal -
+              (programme.housingCheckYearIndex * 365 +
+                programme.housingCheckDay),
+      },
+    };
+  }
+
+  return null;
+}

@@ -1,6 +1,7 @@
 /** Husbandry follow-up actions for herd state, movement, orders, minerals and colostrum. */
 import { recordChainAudit } from '../engine/chain-audit.ts';
 import { accountBalanceCents, post } from '../engine/ledger.ts';
+import { moveAnimals, parseAnimalScope } from '../engine/livestock-cohorts.ts';
 import {
   defaultPremisesId,
   issueMovementCertificate,
@@ -83,8 +84,24 @@ export function manageLivestockFollowups(
       'buyerId',
     );
     const permitCertificateId = stringArg(input, 'certificateId');
+    // Batch by default; individual opt-in via animalIds[]/tag/cohortId.
+    const scope = parseAnimalScope(input, herd);
+    if (scope.error !== undefined) {
+      return {
+        state,
+        code:
+          scope.error.code === 'ANIMAL_NOT_FOUND'
+            ? 'ANIMAL_NOT_FOUND'
+            : 'VALIDATION_ERROR',
+        data: { herdId, ...scope.error.detail },
+      };
+    }
     const permit = issueMovementCertificate(herd, {
-      head: numberArg(input, 'head', numberArg(input, 'headCount', herd.head)),
+      head: numberArg(
+        input,
+        'head',
+        numberArg(input, 'headCount', scope.animalIds?.length ?? herd.head),
+      ),
       yearIndex: state.clock.yearIndex,
       day: state.clock.day,
       ...(toPremisesId === '' ? {} : { toPremisesId }),
@@ -107,8 +124,35 @@ export function manageLivestockFollowups(
         },
       };
     }
+    const toCohort =
+      typeof input.toCohortId === 'string'
+        ? (input.toCohortId as string)
+        : typeof input.cohortId === 'string'
+          ? (input.cohortId as string)
+          : undefined;
+    let movedHerd = permit.herd;
+    if (
+      scope.animalIds !== undefined &&
+      herd.individuals !== undefined &&
+      toCohort !== undefined
+    ) {
+      movedHerd = {
+        ...movedHerd,
+        individuals: moveAnimals(herd.individuals, scope.animalIds, toCohort),
+      };
+    }
     const livestock = [...state.livestock];
-    livestock[index] = permit.herd;
+    if (scope.animalIds === undefined) {
+      livestock[index] = movedHerd;
+    } else {
+      const taggedIds: readonly string[] = scope.animalIds;
+      livestock[index] = {
+        ...movedHerd,
+        movements: (movedHerd.movements ?? []).map((m, i, arr) =>
+          i === arr.length - 1 ? { ...m, animalIds: taggedIds } : m,
+        ),
+      };
+    }
     return {
       state: recordChainAudit(
         { ...state, livestock },
@@ -127,9 +171,15 @@ export function manageLivestockFollowups(
         head: numberArg(
           input,
           'head',
-          numberArg(input, 'headCount', herd.head),
+          numberArg(input, 'headCount', scope.animalIds?.length ?? herd.head),
         ),
-        premisesId: defaultPremisesId(permit.herd),
+        premisesId: defaultPremisesId(movedHerd),
+        ...(scope.cohortId === undefined ? {} : { cohortId: scope.cohortId }),
+        ...(toCohort === undefined ? {} : { toCohortId: toCohort }),
+        ...(scope.animalIds === undefined
+          ? {}
+          : { animalIds: scope.animalIds }),
+        ...(scope.tag === undefined ? {} : { tag: scope.tag }),
       },
     };
   }

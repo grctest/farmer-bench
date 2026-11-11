@@ -1,0 +1,148 @@
+/**
+ * Threaded Night-close runner (Agent H bench support, POST-hardened).
+ *
+ * Lives in `scripts/bench/` — not `engine/` — so the architecture gate
+ * (engine free of `node:`/`bun:` imports) holds. Semantics are identical to
+ * the pre-POST engine `nightCloseParallel`: `workers = 0` → sync fallback,
+ * `workers = 1` → inline sharded path, `workers >= 2` → one `Worker` per
+ * shard with sorted-merge recombination (bit-identical across counts).
+ */
+import { Worker } from 'node:worker_threads';
+import {
+  type NightCloseInput,
+  type NightCloseResult,
+  nightCloseShardedInline,
+  nightCloseSync,
+  recombineNightClose,
+} from '../../src/farmbench/engine/spatial/parallel/pool.ts';
+import {
+  planGridShards,
+  planHerdShards,
+} from '../../src/farmbench/engine/spatial/parallel/shards.ts';
+
+export type { NightCloseInput, NightCloseResult };
+
+function fieldIdAt(input: NightCloseInput, i: number): string {
+  return input.fieldIds?.[i] ?? `field-${i}`;
+}
+
+/**
+ * Sharded Night-close. `workers = 0` → sync fallback (no threads).
+ * `workers = 1` → inline (no threads). `workers >= 2` → worker threads.
+ */
+export async function nightCloseParallel(
+  input: NightCloseInput,
+  workers: number,
+): Promise<NightCloseResult> {
+  if (!Number.isSafeInteger(workers) || workers < 0 || workers > 64) {
+    throw new RangeError('workers must be an integer in 0..64');
+  }
+  if (workers === 0) return nightCloseSync(input);
+  if (workers === 1) return nightCloseShardedInline(input);
+
+  const partials: { readonly key: string; readonly value: number }[] = [];
+  const herdId = input.herdId ?? 'herd-0';
+  const tasks: (() => Promise<void>)[] = [];
+
+  input.rasters.forEach((raster, fi) => {
+    const fieldId = fieldIdAt(input, fi);
+    for (const shard of planGridShards(fieldId, raster.length, workers)) {
+      const msg = {
+        kind: 'grid' as const,
+        key: shard.key,
+        raster: raster.slice(shard.startCell, shard.endCell),
+        layers: input.layers,
+        start: 0,
+        end: shard.endCell - shard.startCell,
+      };
+      tasks.push(async () => {
+        partials.push({ key: shard.key, value: await runGridInWorker(msg) });
+      });
+    }
+  });
+  for (const shard of planHerdShards(herdId, input.herd.length, workers)) {
+    const msg = {
+      kind: 'herd' as const,
+      key: shard.key,
+      weights: input.herd.slice(shard.start, shard.end),
+      start: 0,
+      end: shard.end - shard.start,
+    };
+    tasks.push(async () => {
+      partials.push({ key: shard.key, value: await runHerdInWorker(msg) });
+    });
+  }
+
+  await runBounded(tasks, workers);
+  return {
+    value: recombineNightClose(input, partials),
+    workers,
+    fallback: false,
+  };
+}
+
+async function runBounded(
+  tasks: readonly (() => Promise<void>)[],
+  limit: number,
+): Promise<void> {
+  let next = 0;
+  const runners = Array.from(
+    { length: Math.min(limit, tasks.length) },
+    async () => {
+      while (next < tasks.length) {
+        const task = tasks[next];
+        next += 1;
+        await task?.();
+      }
+    },
+  );
+  await Promise.all(runners);
+}
+
+function runGridInWorker(msg: {
+  readonly kind: 'grid';
+  readonly key: string;
+  readonly raster: Float32Array;
+  readonly layers: number;
+  readonly start: number;
+  readonly end: number;
+}): Promise<number> {
+  return runInWorker(msg);
+}
+
+function runHerdInWorker(msg: {
+  readonly kind: 'herd';
+  readonly key: string;
+  readonly weights: Float64Array;
+  readonly start: number;
+  readonly end: number;
+}): Promise<number> {
+  return runInWorker(msg);
+}
+
+function runInWorker(msg: unknown): Promise<number> {
+  return new Promise((resolve, reject) => {
+    let worker: Worker;
+    try {
+      worker = new Worker(
+        new URL('./parallel-worker-entry.ts', import.meta.url),
+      );
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    const done = (error?: unknown) => {
+      void worker.terminate();
+      if (error !== undefined) reject(error);
+    };
+    worker.once(
+      'message',
+      (reply: { readonly key: string; readonly value: number }) => {
+        resolve(reply.value);
+        done();
+      },
+    );
+    worker.once('error', done);
+    worker.postMessage(msg);
+  });
+}

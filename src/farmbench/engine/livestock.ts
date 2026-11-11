@@ -14,22 +14,25 @@ import {
 import { isEventActive } from './events.ts';
 import {
   ANIMAL_UNITS,
+  CONFINED_OUTBREAK_MORTALITY_PER_DAY,
+  FOX_RAID_TAKE_SHARE,
   overstockingConditionPenalty,
   overstockingMortalityUplift,
   pastureGrowthKgHa,
+  RANGE_HEALTH_BONUS,
   stockingDensityAuHa,
 } from './housing-grazing.ts';
 import { post } from './ledger.ts';
 import {
+  advanceHerdGestation,
   BREEDING_WINDOWS,
   feedConversionGainKg,
+  herdBreedingSpecies,
 } from './livestock-breeding.ts';
+import type { LivestockDetail } from './livestock-cohorts.ts';
 import { bodyConditionScore } from './livestock-depth.ts';
+import { advanceHerdDetail } from './livestock-detail-tick.ts';
 import { advanceHerdDisease } from './livestock-disease.ts';
-import {
-  advanceReproduction,
-  REPRODUCTION_CURVES,
-} from './livestock-growth.ts';
 import {
   COHORT_START_WEIGHT_KG,
   cohortDailyMortalityRate,
@@ -68,62 +71,6 @@ export const HERD_HOUSING_CAPS: Readonly<Record<string, number>> = {
   swine: 100,
   dairy_cow: 40,
 };
-
-/**
- * Advances one bred herd by a day at the night tick; calving adds one head
- * and reopens the group. Day-only herds and open groups pass through.
- */
-function advanceHerdGestation(
-  herd: HerdState,
-  phase: string,
-): Partial<Pick<HerdState, 'breeding' | 'head' | 'daysSinceBirth'>> {
-  if (phase !== 'night' || herd.breeding?.status !== 'bred') return {};
-  const window = BREEDING_WINDOWS[herd.breeding.species];
-  if (window === undefined) return {};
-  const curve = REPRODUCTION_CURVES[herd.breeding.species];
-  if (curve === undefined) {
-    const daysBred = herd.breeding.daysBred + 1;
-    if (daysBred < window.gestationDays) {
-      return { breeding: { ...herd.breeding, daysBred } };
-    }
-    return {
-      breeding: { status: 'open', daysBred: 0, species: herd.breeding.species },
-      head: herd.head + 1,
-      daysSinceBirth: 0,
-    };
-  }
-  const transition = advanceReproduction({
-    species: herd.breeding.species,
-    stage: 'pregnant',
-    daysBred: herd.breeding.daysBred,
-    ageDays: window.minAgeDays + 1,
-    conditionScore: Math.max(2.5, Math.min(5, (herd.healthPct ?? 100) / 20)),
-  });
-  if (transition.calvedHead > 0) {
-    return {
-      breeding: { status: 'open', daysBred: 0, species: herd.breeding.species },
-      head: herd.head + transition.calvedHead,
-      daysSinceBirth: 0,
-    };
-  }
-  return { breeding: { ...herd.breeding, daysBred: transition.daysBred } };
-}
-
-/** Maps a herd species to its breeding-species tag for rebreeding pressure. */
-function herdBreedingSpecies(speciesId: string): 'cow' | 'ewe' | 'sow' | null {
-  switch (speciesId) {
-    case 'beef_cow_calf':
-    case 'feedlot':
-    case 'dairy_cow':
-      return 'cow';
-    case 'sheep':
-      return 'ewe';
-    case 'swine':
-      return 'sow';
-    default:
-      return null;
-  }
-}
 
 export interface LivestockGroup {
   readonly id: string;
@@ -520,14 +467,16 @@ export function createLivestockSystem(
             context.completedClock.day,
           )
         : 1;
+      // Agent F detail mode: `herd` keeps the legacy path; cohort/individual additionally advances per-head state (never rewriting herd aggregates).
+      const livestockDetail: LivestockDetail =
+        state.runConfig?.livestock?.detail ?? 'herd';
+      let detailGenetics = state.genetics;
       const livestock = state.livestock.map((herd) => {
         const animal = animalById.get(herd.speciesId);
         if (animal === undefined) {
           throw new TypeError(`unknown livestock species: ${herd.speciesId}`);
         }
-        // Free-range poultry face fox raids (provisional: 3% of the flock per
-        // Night tick while the event is active). Confined flocks are safe.
-        // Predator-proofed coops and lambing paddocks hold off the raid.
+        // Ranging fox raids take FOX_RAID_TAKE_SHARE/Night (provisional); confined safe, proofing holds.
         let headAfterFox = herd.head;
         const foxProofed = herd.predatorProofed === true;
         if (
@@ -537,7 +486,7 @@ export function createLivestockSystem(
           (herd.housing ?? 'confined') === 'range' &&
           !foxProofed
         ) {
-          const taken = Math.max(1, Math.ceil(herd.head * 0.03));
+          const taken = Math.max(1, Math.ceil(herd.head * FOX_RAID_TAKE_SHARE));
           headAfterFox = Math.max(0, herd.head - taken);
           notices.push({
             id: `NOTICE-FOX-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
@@ -776,7 +725,7 @@ export function createLivestockSystem(
         if (night && diseaseOutbreak && !ranging) {
           // Confinement concentrates respiratory disease; range dilutes it.
           diseaseHealthPenalty = 1;
-          diseaseMortality = 0.02 / 365;
+          diseaseMortality = CONFINED_OUTBREAK_MORTALITY_PER_DAY;
           notices.push({
             id: `NOTICE-DISEASE-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
             day: context.completedClock.day,
@@ -791,7 +740,9 @@ export function createLivestockSystem(
           mastitisMortality = 0.02 / 365;
         }
         const rangeBonus =
-          night && ranging && (herd.healthPct ?? 100) < 100 ? 0.25 : 0;
+          night && ranging && (herd.healthPct ?? 100) < 100
+            ? RANGE_HEALTH_BONUS
+            : 0;
         let pastureFeedKgPerHead = 0;
         if (
           ['beef_cow_calf', 'feedlot', 'sheep', 'dairy_cow'].includes(
@@ -1131,26 +1082,67 @@ export function createLivestockSystem(
                 note: 'overnight losses',
               })
             : finalHerd;
-        if (!calved) return withDeaths;
+        if (!calved) return applyDetail(withDeaths, 0, 0);
         const withBirth = recordHerdBirth(withDeaths, context.completedClock);
-        if (dystocia?.calfLost === true) {
-          return appendHerdMovement(withBirth, {
-            kind: 'death',
-            head: 1,
+        const calvedBase =
+          dystocia?.calfLost === true
+            ? appendHerdMovement(withBirth, {
+                kind: 'death',
+                head: 1,
+                yearIndex: context.completedClock.yearIndex,
+                day: context.completedClock.day,
+                premisesId: withBirth.premisesId ?? `PREM-${herd.id}`,
+                note: 'calf lost to dystocia',
+              })
+            : appendHerdMovement(withBirth, {
+                kind: 'birth',
+                head: gestation.head ?? 1,
+                yearIndex: context.completedClock.yearIndex,
+                day: context.completedClock.day,
+                premisesId: withBirth.premisesId ?? `PREM-${herd.id}`,
+                note: `calving recorded for ${herd.id}`,
+              });
+        return applyDetail(
+          calvedBase,
+          calved ? birthGain : 0,
+          dystocia?.calfLost === true && calved ? birthGain : 0,
+        );
+
+        /** Applies Agent F detail state; legacy `herd` returns untouched. */
+        function applyDetail(
+          base: HerdState,
+          gain: number,
+          stillborn: number,
+        ): HerdState {
+          if (livestockDetail === 'herd') return base;
+          // Per-head gain scaling mirrors the herd feed-sufficiency math.
+          const need =
+            Math.max(0, feedNeedPerHead - pastureFeedKgPerHead) *
+            Math.max(1, headAfterFox);
+          const advanced = advanceHerdDetail(base, detailGenetics, {
+            seed,
             yearIndex: context.completedClock.yearIndex,
             day: context.completedClock.day,
-            premisesId: withBirth.premisesId ?? `PREM-${herd.id}`,
-            note: 'calf lost to dystocia',
+            phase: context.completedClock.phase,
+            night,
+            detail: livestockDetail,
+            diseaseActive: activeDisease !== undefined,
+            newInfection: diseaseAdvance.newInfection !== null,
+            birthGain: gain,
+            stillborn,
+            deaths,
+            milkingsPerDay: milkings,
+            ...(herd.breedingInputs?.sireId === undefined
+              ? {}
+              : { sireId: herd.breedingInputs.sireId }),
+            feedShare:
+              need <= 0
+                ? 1
+                : Math.min(1, ((herd.feedReserveKg ?? 0) * feedQuality) / need),
           });
+          detailGenetics = advanced.genetics;
+          return advanced.herd;
         }
-        return appendHerdMovement(withBirth, {
-          kind: 'birth',
-          head: gestation.head ?? 1,
-          yearIndex: context.completedClock.yearIndex,
-          day: context.completedClock.day,
-          premisesId: withBirth.premisesId ?? `PREM-${herd.id}`,
-          note: `calving recorded for ${herd.id}`,
-        });
       });
       let scheduled = state.scheduled;
       let pickupMisses = 0;
@@ -1214,6 +1206,11 @@ export function createLivestockSystem(
           };
         });
       }
+      // Agent F: the genetics ledger is revived per-head inside
+      // advanceHerdDetail (birth rows carry sire/dam + EPDs, deaths mark
+      // matched records and tag movement animalIds). Gated behind
+      // livestock.detail: `herd` stays legacy-exact (hashes unchanged).
+      const genetics = detailGenetics;
       const nextState = {
         ...state,
         ledger,
@@ -1222,6 +1219,7 @@ export function createLivestockSystem(
         livestock,
         fields,
         scheduled,
+        ...(genetics === state.genetics ? {} : { genetics }),
       };
       return pickupMisses === 0
         ? nextState

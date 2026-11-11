@@ -59,6 +59,8 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
     options.observability !== undefined ||
     options.perturbationProfile !== undefined ||
     options.rulesetId !== undefined ||
+    options.spatial !== undefined ||
+    options.livestockDetail !== undefined ||
     (options.profileIds !== undefined && options.profileIds.length > 0);
   let state = buildStartingState(catalog);
   if (explicitConfig) {
@@ -67,6 +69,10 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
         ...(options.rulesetId === undefined
           ? {}
           : { rulesetId: options.rulesetId }),
+        ...(options.spatial === undefined ? {} : { spatial: options.spatial }),
+        ...(options.livestockDetail === undefined
+          ? {}
+          : { livestockDetail: options.livestockDetail }),
         ...(options.difficulty === undefined
           ? {}
           : { difficulty: options.difficulty }),

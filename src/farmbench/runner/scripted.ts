@@ -29,6 +29,9 @@ export type ScriptedExecutionPath = 'direct' | 'dispatcher';
 export interface ScriptedRunOptions {
   readonly catalog?: LoadedCatalogBundle;
   readonly difficulty?: DifficultyTier;
+  readonly rulesetId?: import('../engine/state/types.ts').RulesetId;
+  readonly spatial?: Partial<import('../engine/state/types.ts').SpatialConfig>;
+  readonly livestockDetail?: import('../engine/state/types.ts').LivestockDetail;
   readonly transformState?: (state: FarmState) => FarmState;
   /** Information fidelity carried by the scripted session (not engine physics). */
   readonly observability?: ObservabilityLevel;
@@ -81,6 +84,13 @@ export async function runScriptedFarmYears(
     ...(options.difficulty === undefined
       ? {}
       : { difficulty: options.difficulty }),
+    ...(options.rulesetId === undefined
+      ? {}
+      : { rulesetId: options.rulesetId }),
+    ...(options.spatial === undefined ? {} : { spatial: options.spatial }),
+    ...(options.livestockDetail === undefined
+      ? {}
+      : { livestockDetail: options.livestockDetail }),
   });
   const run =
     options.transformState === undefined

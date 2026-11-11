@@ -1,0 +1,173 @@
+/**
+ * Idempotent per-zone completion (Agent C, realism/03).
+ *
+ * Till/mulch/roll/weed/stone_pick/bale_straw mutate field-level scalars in
+ * `crop-operations.ts` (Agent D owner). C must not edit those functions, so
+ * this module applies the C-owned proportional interim: each zone commits
+ * `factor^(zoneAcres/orderAcres)` of the legacy whole-field multiplier, which
+ * composes (multiplicatively, order-independently) to exactly the legacy
+ * result at 100%. Plant/fertilize/spray/harvest/irrigate are D/E-gated: C
+ * records coverage truth + the commit bit + the ZONE_COMPLETE event and
+ * applies no agronomic effect.
+ *
+ * Idempotency: `commitZone` is checked first; re-committing a zone is a
+ * strict no-op returning the identical state reference.
+ */
+import type { SimClock } from '../clock.ts';
+import type { FarmState } from '../state/types.ts';
+import {
+  commitZone,
+  isZoneComplete,
+  type WorkOrderState,
+} from './work-orders.ts';
+
+export const ZONE_COMMITTABLE_OPS = [
+  'till',
+  'mulch',
+  'roll',
+  'weed',
+  'stone_pick',
+  'bale_straw',
+] as const;
+
+export type ZoneCommittableOp = (typeof ZONE_COMMITTABLE_OPS)[number];
+
+/** True when C owns the per-zone field effect for this operation. */
+export function isZoneCommittableOp(operation: string): boolean {
+  return (ZONE_COMMITTABLE_OPS as readonly string[]).includes(operation);
+}
+
+/** Proportional factor so per-zone commits compose to the legacy multiplier. */
+export function zoneFactor(legacyFactor: number, fraction: number): number {
+  if (legacyFactor <= 0) return legacyFactor;
+  return legacyFactor ** fraction;
+}
+
+export interface ZoneCommitResult {
+  readonly state: FarmState;
+  readonly committed: boolean;
+  readonly event: {
+    readonly type: 'emit';
+    readonly code: 'ZONE_COMPLETE';
+    readonly message: string;
+  } | null;
+}
+
+/**
+ * Commits one completed zone: stamps the idempotent bit and, for
+ * C-owned ops, applies the proportional field effect. D/E-gated ops only
+ * record the bit. Unknown fields leave state unchanged (bit still commits).
+ */
+export function applyZoneCompletion(
+  state: FarmState,
+  order: WorkOrderState,
+  zoneId: string,
+  completedClock: SimClock,
+): ZoneCommitResult {
+  if (!isZoneComplete(order, zoneId)) {
+    throw new TypeError(`cannot commit incomplete zone ${zoneId}`);
+  }
+  if (order.committedZones?.includes(zoneId) === true) {
+    return { state, committed: false, event: null };
+  }
+  const zone = order.zones?.find((candidate) => candidate.id === zoneId);
+  const fraction =
+    zone !== undefined && order.acres > 0 ? zone.acres / order.acres : 1;
+  let next = state;
+  if (isZoneCommittableOp(order.operation)) {
+    next = applyProportionalFieldEffect(next, order, fraction, completedClock);
+  }
+  const event = {
+    type: 'emit' as const,
+    code: 'ZONE_COMPLETE' as const,
+    message: `${order.id} zone ${zoneId} complete`,
+  };
+  void commitZone;
+  return { state: next, committed: true, event };
+}
+
+/** Field-level proportional interim for C-owned tillage/residue ops. */
+function applyProportionalFieldEffect(
+  state: FarmState,
+  order: WorkOrderState,
+  fraction: number,
+  completedClock: SimClock,
+): FarmState {
+  const fieldIndex = state.fields.findIndex(
+    (field) => field.id === order.fieldId,
+  );
+  const field = state.fields[fieldIndex];
+  if (field === undefined) return state;
+  const fields = [...state.fields];
+  const stamp = {
+    lastTillageYearIndex: undefined as number | undefined,
+    lastTillageDay: undefined as number | undefined,
+  };
+  void stamp;
+  switch (order.operation) {
+    case 'till': {
+      const incorporatesLime =
+        field.lime?.status === 'applied_pending_incorporation';
+      fields[fieldIndex] = {
+        ...field,
+        residueKgHa: (field.residueKgHa ?? 0) * zoneFactor(0.5, fraction),
+        weedSeedbank: (field.weedSeedbank ?? 0.15) * zoneFactor(0.9, fraction),
+        phosphorusStratification:
+          (field.phosphorusStratification ?? 0.2) * zoneFactor(0.7, fraction),
+        lastTillageYearIndex: completedClock.yearIndex,
+        lastTillageDay: completedClock.day,
+        ...(incorporatesLime
+          ? { lime: { ...field.lime, status: 'incorporated' as const } }
+          : {}),
+      };
+      return { ...state, fields };
+    }
+    case 'mulch': {
+      fields[fieldIndex] = {
+        ...field,
+        residueKgHa: (field.residueKgHa ?? 0) * zoneFactor(0.6, fraction),
+        lastMulchYearIndex: completedClock.yearIndex,
+        lastMulchDay: completedClock.day,
+      };
+      return { ...state, fields };
+    }
+    case 'roll': {
+      fields[fieldIndex] = {
+        ...field,
+        residueKgHa: (field.residueKgHa ?? 0) * zoneFactor(0.9, fraction),
+        lastRollYearIndex: completedClock.yearIndex,
+        lastRollDay: completedClock.day,
+      };
+      return { ...state, fields };
+    }
+    case 'weed': {
+      fields[fieldIndex] = {
+        ...field,
+        weedSeedbank: (field.weedSeedbank ?? 0.15) * zoneFactor(0.5, fraction),
+      };
+      return { ...state, fields };
+    }
+    case 'stone_pick': {
+      // Stone classes are integral: only the final zone drops a class, so
+      // partial commits never over-pick. Idempotent via the commit bit.
+      const isFinal =
+        (order.committedZones?.length ?? 0) + 1 >= (order.zones?.length ?? 1);
+      if (!isFinal) return state;
+      fields[fieldIndex] = {
+        ...field,
+        stoneLoad: Math.max(0, Math.min(3, field.stoneLoad ?? 0) - 1),
+      };
+      return { ...state, fields };
+    }
+    case 'bale_straw': {
+      // Baling removes all residue: only the final zone bales.
+      const isFinal =
+        (order.committedZones?.length ?? 0) + 1 >= (order.zones?.length ?? 1);
+      if (!isFinal) return state;
+      fields[fieldIndex] = { ...field, residueKgHa: 0 };
+      return { ...state, fields };
+    }
+    default:
+      return state;
+  }
+}

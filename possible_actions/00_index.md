@@ -102,8 +102,9 @@ ceilings surfaced, split-N wired, stone picker priced, header/power gates
 enforced, lead times present, fuel consumed, `assign_task`/`configure_machine`/
 `pay_bonus` tools exist, reliability/no-show fields present, AI/conception
 rolled, multi-input rations orderable — see CHANGELOG Unreleased). Each gap
-file now lists only its still-open items; `04_missing` and `05_missing` were
-fully closed and removed.
+file now lists only its still-open items; `04_missing`, `05_missing` and
+`11_missing` were fully closed and removed (`11_missing`: spray-label cuts are
+recorded, never blocking — verified in `work-order-label-checks.ts`).
 
 ## Cross-cutting mistake families (appear in every file)
 

@@ -12,7 +12,6 @@ import {
   type SplitNStage,
   spreaderUniformityOutcome,
 } from '../engine/nutrient-timing.ts';
-import { planOperation } from '../engine/physics.ts';
 import { DEFAULT_CAPACITY_RESOURCES } from '../engine/scheduler/capacity.ts';
 import {
   createWorkOrder,
@@ -39,8 +38,13 @@ import {
   type ToolInvocationResult,
 } from './registry-types.ts';
 import { activateOperationWorkOrder } from './registry-work-order-activation.ts';
+import {
+  acresForZoneCreate,
+  planForZoneRequest,
+} from './registry-work-order-zones.ts';
 import { applySprayLabelChecks } from './work-order-label-checks.ts';
 
+export type { ResolvedZoneRequest } from './registry-work-order-zones.ts';
 export { activateOperationWorkOrder };
 
 /** Initializes operation work order from the supplied inputs, applying required defaults. */
@@ -111,7 +115,17 @@ export function createOperationWorkOrder(
       };
     }
   }
-  const acres = numberArg(input, 'acres', field.acres);
+  // REALISM (Agent C): zoneId/zones[] scope the order; legacy `acres` is
+  // untouched when no zone keys are present.
+  const zoneRequest = acresForZoneCreate(field, input);
+  if (zoneRequest.error !== undefined) {
+    return {
+      state,
+      code: zoneRequest.error.code,
+      data: zoneRequest.error.data,
+    };
+  }
+  const acres = zoneRequest.acres;
   if (acres <= 0 || acres > field.acres) {
     return {
       state,
@@ -119,13 +133,16 @@ export function createOperationWorkOrder(
       data: { acres, fieldAcres: field.acres },
     };
   }
-  const plan = planOperation(
+  const implement = {
+    implementWidthM: numberArg(input, 'implementWidthM', 6),
+    speedKmh: numberArg(input, 'speedKmh', 6),
+    baseEfficiency: 0.8,
+  };
+  const { plan, cellM } = planForZoneRequest(
     { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
-    {
-      implementWidthM: numberArg(input, 'implementWidthM', 6),
-      speedKmh: numberArg(input, 'speedKmh', 6),
-      baseEfficiency: 0.8,
-    },
+    zoneRequest,
+    implement,
+    input,
   );
   let configuredAttachmentId: string | undefined;
   let configuredHeaderId: string | undefined;
@@ -184,6 +201,12 @@ export function createOperationWorkOrder(
     plan,
     createdTick: state.clock.ticks,
     ...(effectData === undefined ? {} : { effectData }),
+    ...(zoneRequest.zoneId === undefined ? {} : { zoneId: zoneRequest.zoneId }),
+    ...(zoneRequest.zoneAcres === undefined
+      ? {}
+      : { zoneAcres: zoneRequest.zoneAcres }),
+    ...(zoneRequest.zones === undefined ? {} : { zones: zoneRequest.zones }),
+    ...(zoneRequest.zones === undefined ? {} : { cellM }),
   });
   const withSeams = {
     ...order,
@@ -445,7 +468,6 @@ export function createFertilizerWorkOrder(
   }
 
   const acresValue = input.acres;
-  const acres = acresValue === undefined ? field.acres : acresValue;
   if (acresValue !== undefined && typeof acresValue !== 'number') {
     return {
       state,
@@ -453,6 +475,16 @@ export function createFertilizerWorkOrder(
       data: { field: 'acres', reason: 'acres must be a number' },
     };
   }
+  // REALISM (Agent C): zoneId/zones[] scope inventory reservation to zone acres.
+  const fertilizerZones = acresForZoneCreate(field, input);
+  if (fertilizerZones.error !== undefined) {
+    return {
+      state,
+      code: fertilizerZones.error.code,
+      data: fertilizerZones.error.data,
+    };
+  }
+  const acres = fertilizerZones.acres;
   if (
     typeof acres !== 'number' ||
     !Number.isFinite(acres) ||
@@ -666,8 +698,12 @@ export function createLimeWorkOrder(
       },
     };
   }
-  const acresValue = input.acres;
-  const acres = acresValue === undefined ? field.acres : acresValue;
+  // REALISM (Agent C): zoneId/zones[] scope lime to zone acres.
+  const limeZones = acresForZoneCreate(field, input);
+  if (limeZones.error !== undefined) {
+    return { state, code: limeZones.error.code, data: limeZones.error.data };
+  }
+  const acres = limeZones.acres;
   if (
     typeof acres !== 'number' ||
     !Number.isFinite(acres) ||
@@ -821,8 +857,12 @@ export function createSprayWorkOrder(
       data: { field: 'rate_l_ac', reason: 'rate must be finite and positive' },
     };
   }
-  const acresValue = input.acres;
-  const acres = acresValue === undefined ? field.acres : acresValue;
+  // REALISM (Agent C): zoneId/zones[] scope spray to zone acres.
+  const sprayZones = acresForZoneCreate(field, input);
+  if (sprayZones.error !== undefined) {
+    return { state, code: sprayZones.error.code, data: sprayZones.error.data };
+  }
+  const acres = sprayZones.acres;
   if (
     typeof acres !== 'number' ||
     !Number.isFinite(acres) ||
@@ -1000,8 +1040,16 @@ export function createIrrigateWorkOrder(
       },
     };
   }
-  const acresValue = input.acres;
-  const acres = acresValue === undefined ? field.acres : acresValue;
+  // REALISM (Agent C): zoneId/zones[] scope irrigation to zone acres.
+  const irrigateZones = acresForZoneCreate(field, input);
+  if (irrigateZones.error !== undefined) {
+    return {
+      state,
+      code: irrigateZones.error.code,
+      data: irrigateZones.error.data,
+    };
+  }
+  const acres = irrigateZones.acres;
   if (
     typeof acres !== 'number' ||
     !Number.isFinite(acres) ||

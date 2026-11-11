@@ -3,6 +3,11 @@
 // intentionally. breedingReady, advanceGestation, and cullValueCents have no
 // engine/tool callers (the live tick advances gestation via
 // advanceHerdGestation in livestock.ts, and sales take caller-set prices).
+import {
+  advanceReproduction,
+  REPRODUCTION_CURVES,
+} from './livestock-growth.ts';
+import type { HerdState } from './state/types.ts';
 
 export type BreedingStatus = 'open' | 'bred' | 'dry' | 'lactating';
 
@@ -154,5 +159,64 @@ function assertFemale(female: BreedingFemale): void {
   }
   if (!Number.isSafeInteger(female.daysBred) || female.daysBred < 0) {
     throw new RangeError('days bred must be a non-negative integer');
+  }
+}
+
+/**
+ * Advances one bred herd by a day at the night tick; calving adds head and
+ * reopens the group. Day-only herds and open groups pass through. (Moved
+ * from livestock.ts; the live tick calls it from there.)
+ */
+export function advanceHerdGestation(
+  herd: HerdState,
+  phase: string,
+): Partial<Pick<HerdState, 'breeding' | 'head' | 'daysSinceBirth'>> {
+  if (phase !== 'night' || herd.breeding?.status !== 'bred') return {};
+  const window = BREEDING_WINDOWS[herd.breeding.species];
+  if (window === undefined) return {};
+  const curve = REPRODUCTION_CURVES[herd.breeding.species];
+  if (curve === undefined) {
+    const daysBred = herd.breeding.daysBred + 1;
+    if (daysBred < window.gestationDays) {
+      return { breeding: { ...herd.breeding, daysBred } };
+    }
+    return {
+      breeding: { status: 'open', daysBred: 0, species: herd.breeding.species },
+      head: herd.head + 1,
+      daysSinceBirth: 0,
+    };
+  }
+  const transition = advanceReproduction({
+    species: herd.breeding.species,
+    stage: 'pregnant',
+    daysBred: herd.breeding.daysBred,
+    ageDays: window.minAgeDays + 1,
+    conditionScore: Math.max(2.5, Math.min(5, (herd.healthPct ?? 100) / 20)),
+  });
+  if (transition.calvedHead > 0) {
+    return {
+      breeding: { status: 'open', daysBred: 0, species: herd.breeding.species },
+      head: herd.head + transition.calvedHead,
+      daysSinceBirth: 0,
+    };
+  }
+  return { breeding: { ...herd.breeding, daysBred: transition.daysBred } };
+}
+
+/** Maps a herd species to its breeding-species tag for rebreeding pressure. */
+export function herdBreedingSpecies(
+  speciesId: string,
+): 'cow' | 'ewe' | 'sow' | null {
+  switch (speciesId) {
+    case 'beef_cow_calf':
+    case 'feedlot':
+    case 'dairy_cow':
+      return 'cow';
+    case 'sheep':
+      return 'ewe';
+    case 'swine':
+      return 'sow';
+    default:
+      return null;
   }
 }

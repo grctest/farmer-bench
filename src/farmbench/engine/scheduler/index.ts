@@ -13,6 +13,8 @@ import {
   activateWorkOrder,
   advanceWorkOrder,
   cancelWorkOrder,
+  commitZone,
+  newlyCompletedZones,
   pauseWorkOrder,
   preemptForHigherPriority,
   reserveWorkOrder,
@@ -24,6 +26,7 @@ import {
 import { assertStateInvariants } from '../state/invariants.ts';
 import type { FarmState } from '../state/types.ts';
 import { nightlyOperatorRelease, releaseStaleMachine } from './carry-over.ts';
+import { applyZoneCompletion, isZoneCommittableOp } from './zone-commit.ts';
 
 export interface SchedulerResult {
   readonly state: FarmState;
@@ -73,6 +76,10 @@ export function runScheduler(
     machineId: string | null;
   }[] = [];
   const completedMachineIds: string[] = [];
+  // REALISM (Agent C): per-zone field effects accumulate here as zones
+  // complete during the advance loop. Legacy orders never touch it, so
+  // `standard` behaviour is bit-identical.
+  let zoneFieldState: FarmState | null = null;
   const nonActiveOrders = orders.filter((order) => order.status !== 'active');
   // Reserve note (10 §B10.2): the overhead reserve is enforced once at booking
   // time in activate_work_order, which holds a crew slot back so booking at
@@ -141,13 +148,37 @@ export function runScheduler(
       ...advanceWorkOrder(order, productiveHours, completedClock.ticks),
       lastProgressHours: hours,
     };
-    byId.set(order.id, advanced);
-    progressed.push({ order: advanced, hours, machineId: order.machineId });
-    if (advanced.status === 'complete' && order.machineId !== null) {
+    // REALISM (Agent C): zone-complete commits fire in zone order as the
+    // advance crosses each boundary. Commit bits make replay idempotent;
+    // done runs are never rewritten by pause/resume.
+    let committed: WorkOrderState = advanced;
+    if (advanced.zones !== undefined) {
+      for (const zoneId of newlyCompletedZones(order, advanced)) {
+        const base: FarmState = zoneFieldState ?? {
+          ...state,
+          workOrders: [...state.workOrders],
+        };
+        const result = applyZoneCompletion(
+          base,
+          committed,
+          zoneId,
+          completedClock,
+        );
+        zoneFieldState = result.state;
+        committed = commitZone(committed, zoneId);
+        byId.set(order.id, committed);
+        if (result.event !== null) {
+          effects.push(result.event);
+        }
+      }
+    }
+    byId.set(order.id, committed);
+    progressed.push({ order: committed, hours, machineId: order.machineId });
+    if (committed.status === 'complete' && order.machineId !== null) {
       completedMachineIds.push(order.machineId);
     }
 
-    if (advanced.status === 'complete') {
+    if (committed.status === 'complete') {
       effects.push({
         type: 'emit',
         code: 'WORK_ORDER_COMPLETE',
@@ -248,7 +279,12 @@ export function runScheduler(
   }
 
   const nextOrders = workingOrders.map((order) => byId.get(order.id) ?? order);
-  let next: FarmState = { ...state, workOrders: nextOrders };
+  // Zone commits already updated field scalars; carry those fields forward so
+  // per-zone effects are not lost when the work-order list is reconciled.
+  let next: FarmState =
+    zoneFieldState === null
+      ? { ...state, workOrders: nextOrders }
+      : { ...zoneFieldState, workOrders: nextOrders };
 
   if (effects.length > 0) {
     next = applyEffects(next, effects);
@@ -330,8 +366,15 @@ function resumeWeatherPausedOrders(
   const operatorIds = availableOperatorIds(state, fieldHours);
   const byId = new Map(orders.map((order) => [order.id, order]));
 
+  // REALISM (Agent C): zone-blocked orders auto-resume like weather pauses:
+  // same machine-held, operator-released, trafficability-gated path, so done
+  // zones are never redone after a wet-spot pause.
   for (const order of sortWorkOrders(
-    orders.filter((candidate) => candidate.status === 'paused_weather'),
+    orders.filter(
+      (candidate) =>
+        candidate.status === 'paused_weather' ||
+        candidate.status === 'paused_zone_blocked',
+    ),
   )) {
     if (availableCrew === 0) {
       break;
@@ -515,7 +558,17 @@ export function createSchedulerSystem(
         }
       }
       for (const progressed of result.progressed) {
-        if (progressed.order.status === 'complete') {
+        // REALISM (Agent C): zoned C-owned ops (till/mulch/roll/weed/...) were
+        // already applied per zone via idempotent commits during the advance
+        // loop; re-applying the whole-field completion would double-count.
+        // Legacy orders and D/E-gated ops still use the completion hooks.
+        if (
+          progressed.order.status === 'complete' &&
+          !(
+            progressed.order.zones !== undefined &&
+            isZoneCommittableOp(progressed.order.operation)
+          )
+        ) {
           next = applyFieldOperationCompletion(
             next,
             progressed.order,

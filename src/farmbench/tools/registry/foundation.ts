@@ -10,7 +10,16 @@ import {
   publicCompetitorRows,
 } from '../../engine/competitor-arena.ts';
 import {
+  ANIMAL_PAGE_LIMIT,
+  dairyPerCow,
+  ensureCohorts,
+  ensureIndividuals,
+  herdMeans,
+  paginate,
+} from '../../engine/livestock-cohorts.ts';
+import {
   defaultPremisesId,
+  movementPage,
   movementReport,
 } from '../../engine/livestock-movements.ts';
 import {
@@ -48,7 +57,7 @@ const PLACEHOLDER_TOOLS: readonly FoundationPlaceholder[] = [
     domain: 'livestock',
     action: 'get_status',
     description:
-      'Return herd condition, feed/water quality, frozen water, premises, colostrum, mineral and standstill status.',
+      'Return herd condition, feed/water quality, frozen waterers, premises, colostrum, mineral and standstill status. detail=herd|cohort|individual with cursor/limit (detail pages capped at 25). Thresholds: pen health warn <70 / critical <40; withdrawal blocks sale (WITHDRAWAL_ACTIVE / COHORT_MIXED_WITHDRAWAL); SCC discount tiers 200k/400k.',
   },
   {
     order: 131,
@@ -116,13 +125,27 @@ const PLACEHOLDER_TOOLS: readonly FoundationPlaceholder[] = [
   },
 ];
 
-function herdStatus(state: FarmState, herdId: string) {
+/**
+ * get_herd_status(detail=herd|cohort|individual, cursor, limit) contract (Agent F).
+ * - herd: legacy exactly (no cohorts/animals keys beyond counts).
+ * - cohort: pens/subgroups with aggregate state + herdMeans roll-up.
+ * - individual: per-head table + cohort roll-ups, paginated via cursor/limit.
+ */
+function herdStatus(
+  state: FarmState,
+  herdId: string,
+  detail = 'herd',
+  cursor = 0,
+  limit: number = ANIMAL_PAGE_LIMIT,
+) {
+  const resolvedDetail =
+    detail === 'cohort' || detail === 'individual' ? detail : 'herd';
   return state.livestock
     .filter((herd) => herdId.length === 0 || herd.id === herdId)
     .map((herd) => {
       const feedReserveKg = herd.feedReserveKg ?? 0;
       const feedReserveValueCents = herd.feedReserveValueCents ?? 0;
-      return {
+      const base = {
         herdId: herd.id,
         speciesId: herd.speciesId,
         head: herd.head,
@@ -147,6 +170,34 @@ function herdStatus(state: FarmState, herdId: string) {
         colostrum: colostrumStatus(herd, state.clock),
         minerals: mineralStatus(herd, state.clock),
         standstill: standstillStatus(herd),
+      };
+      if (resolvedDetail === 'herd') return base;
+      const cohorts = ensureCohorts(herd);
+      const means = herdMeans(herd, cohorts);
+      if (resolvedDetail === 'cohort') {
+        return { ...base, detail: 'cohort' as const, cohorts, means };
+      }
+      const table = ensureIndividuals(herd);
+      const page = paginate(table.animals, cursor, limit);
+      const dairy =
+        herd.speciesId === 'dairy_cow'
+          ? dairyPerCow(table.animals, { currentTick: state.clock.ticks })
+          : undefined;
+      return {
+        ...base,
+        detail: 'individual' as const,
+        cohorts,
+        means,
+        animals: page.rows,
+        animalsTotal: page.total,
+        animalsCursor: page.nextCursor,
+        sentinel: table.sentinel,
+        ...(table.distribution === undefined
+          ? {}
+          : { distribution: table.distribution }),
+        ...(dairy === undefined
+          ? {}
+          : { tankLbDay: dairy.tankLbDay, dumpedLbDay: dairy.dumpedLbDay }),
       };
     });
 }
@@ -239,21 +290,68 @@ function invokeE2(
   const input = asRecord(args);
   if (name === 'get_herd_status') {
     const herdId = stringArgAny(input, 'herdId', 'herd_id');
+    const rawDetail = typeof input.detail === 'string' ? input.detail : 'herd';
+    const detail =
+      rawDetail === 'cohort' || rawDetail === 'individual' ? rawDetail : 'herd';
+    const cursor =
+      typeof input.cursor === 'number'
+        ? input.cursor
+        : typeof input.offset === 'number'
+          ? (input.offset as number)
+          : 0;
+    const limit =
+      typeof input.limit === 'number'
+        ? (input.limit as number)
+        : ANIMAL_PAGE_LIMIT;
+    // REALISM: I — round-budget guard on paginated detail (herd unchanged).
+    if (
+      detail !== 'herd' &&
+      (typeof limit !== 'number' ||
+        !Number.isSafeInteger(limit) ||
+        limit <= 0 ||
+        limit > 25)
+    ) {
+      return {
+        state,
+        code:
+          typeof limit === 'number' && limit > 25
+            ? 'BATCH_TOO_LARGE'
+            : 'VALIDATION_ERROR',
+        data: {
+          reason:
+            typeof limit === 'number' && limit > 25
+              ? 'paginated herd detail capped at 25 items per call (24 §2.4); use cursor'
+              : 'limit must be a positive safe integer',
+        },
+      };
+    }
     return {
       state,
       code: 'OK',
-      data: { herds: herdStatus(state, herdId) },
+      data: { herds: herdStatus(state, herdId, detail, cursor, limit) },
     };
   }
   if (name === 'get_livestock_movements') {
     const herdId = stringArgAny(input, 'herdId', 'herd_id');
+    const cursor = typeof input.cursor === 'number' ? input.cursor : 0;
+    const limit =
+      typeof input.limit === 'number' ? (input.limit as number) : 50;
     return {
       state,
       code: 'OK',
       data: {
         herds: state.livestock
           .filter((herd) => herdId.length === 0 || herd.id === herdId)
-          .map(movementReport),
+          .map((herd) => {
+            const report = movementReport(herd);
+            const page = movementPage(herd, cursor, limit);
+            return {
+              ...report,
+              page: page.movements,
+              nextCursor: page.nextCursor,
+              total: page.total,
+            };
+          }),
       },
     };
   }

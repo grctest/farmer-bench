@@ -46,6 +46,8 @@ Usage:
                 [--observability <full|noisy|delayed|missing>]
                 [--perturbation <baseline|reworded|renamed|reordered|units>]
                 [--execution-path <direct|dispatcher>]
+                [--ruleset <standard|realism_v1>] [--cellM <1|5|10>]
+                [--livestock-detail <herd|cohort|individual>]
   farmbench catalog check
   farmbench leaderboard <season-id>
   farmbench archive-run <dir>
@@ -214,6 +216,20 @@ export async function runCli(
       const provenance = hasExplicitRunProvenance(labels)
         ? mergeRunProvenance(undefined, labels)
         : undefined;
+      const { parseRulesetId, parseSpatialCellM, parseLivestockDetail } =
+        await import('./engine/run-config.ts');
+      const rulesetId =
+        options.ruleset === undefined
+          ? undefined
+          : parseRulesetId(options.ruleset);
+      const spatial =
+        options.cellM === undefined
+          ? undefined
+          : { cellM: parseSpatialCellM(options.cellM) };
+      const livestockDetail =
+        options.livestockDetail === undefined
+          ? undefined
+          : parseLivestockDetail(options.livestockDetail);
       const result =
         options.driver === 'scripted_farm_year'
           ? await (await import('./runner/scripted.ts')).runScriptedFarmYears(
@@ -223,6 +239,9 @@ export async function runCli(
               undefined,
               {
                 ...(observability === undefined ? {} : { observability }),
+                ...(rulesetId === undefined ? {} : { rulesetId }),
+                ...(spatial === undefined ? {} : { spatial }),
+                ...(livestockDetail === undefined ? {} : { livestockDetail }),
                 ...(provenance === undefined
                   ? {}
                   : {
@@ -237,6 +256,9 @@ export async function runCli(
               ...(observability === undefined ? {} : { observability }),
               ...(perturbation === undefined ? {} : { perturbation }),
               executionPath: options.executionPath,
+              ...(rulesetId === undefined ? {} : { rulesetId }),
+              ...(spatial === undefined ? {} : { spatial }),
+              ...(livestockDetail === undefined ? {} : { livestockDetail }),
             });
       writeOutput(
         JSON.stringify(
@@ -397,6 +419,9 @@ function parseRunOptions(
   readonly observability?: ObservabilityLevel;
   readonly perturbation?: PerturbationProfileId;
   readonly executionPath: 'direct' | 'dispatcher';
+  readonly ruleset?: string;
+  readonly cellM?: string;
+  readonly livestockDetail?: string;
 } | null {
   let seed = '1';
   let driver: 'noop_loop' | 'scripted_farm_year' = 'noop_loop';
@@ -404,6 +429,9 @@ function parseRunOptions(
   let observability: ObservabilityLevel | undefined;
   let perturbation: PerturbationProfileId | undefined;
   let executionPath: 'direct' | 'dispatcher' = 'dispatcher';
+  let ruleset: string | undefined;
+  let cellM: string | undefined;
+  let livestockDetail: string | undefined;
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (
@@ -412,7 +440,10 @@ function parseRunOptions(
       argument !== '--years' &&
       argument !== '--observability' &&
       argument !== '--perturbation' &&
-      argument !== '--execution-path'
+      argument !== '--execution-path' &&
+      argument !== '--ruleset' &&
+      argument !== '--cellM' &&
+      argument !== '--livestock-detail'
     ) {
       writeError(`Unknown run option: ${argument}`);
       return null;
@@ -460,6 +491,26 @@ function parseRunOptions(
         return null;
       }
       executionPath = value;
+    } else if (argument === '--ruleset') {
+      if (value !== 'standard' && value !== 'realism_v1') {
+        writeError('--ruleset must be either "standard" or "realism_v1".');
+        return null;
+      }
+      ruleset = value;
+    } else if (argument === '--cellM') {
+      if (value !== '1' && value !== '5' && value !== '10') {
+        writeError('--cellM must be one of 1, 5, 10.');
+        return null;
+      }
+      cellM = value;
+    } else if (argument === '--livestock-detail') {
+      if (value !== 'herd' && value !== 'cohort' && value !== 'individual') {
+        writeError(
+          '--livestock-detail must be one of herd, cohort, individual.',
+        );
+        return null;
+      }
+      livestockDetail = value;
     } else if (/^[0-9]+$/.test(value)) {
       years = Number(value);
       if (!Number.isSafeInteger(years) || years < 1) {
@@ -479,6 +530,9 @@ function parseRunOptions(
     ...(observability === undefined ? {} : { observability }),
     ...(perturbation === undefined ? {} : { perturbation }),
     executionPath,
+    ...(ruleset === undefined ? {} : { ruleset }),
+    ...(cellM === undefined ? {} : { cellM }),
+    ...(livestockDetail === undefined ? {} : { livestockDetail }),
   };
 }
 

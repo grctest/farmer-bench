@@ -11,17 +11,114 @@ import { post } from './ledger.ts';
 import type {
   DifficultyTier,
   FarmState,
+  LivestockDetail,
   ObservabilityLevel,
   PerturbationProfileId,
+  RulesetId,
   RunConfigState,
+  SpatialCellM,
+  SpatialConfig,
 } from './state/types.ts';
 
 export interface RunConfigSelection {
-  readonly rulesetId?: string;
+  readonly rulesetId?: RulesetId;
+  readonly spatial?: Partial<SpatialConfig>;
+  readonly livestockDetail?: LivestockDetail;
   readonly difficulty?: DifficultyTier;
   readonly observability?: ObservabilityLevel;
   readonly perturbationProfile?: PerturbationProfileId;
   readonly profileIds?: readonly string[];
+}
+
+/** Legacy-identical spatial defaults for `standard` (no zones, no grid). */
+export const STANDARD_SPATIAL: SpatialConfig = {
+  cellM: 10,
+  zonesEnabled: false,
+  gridEnabled: false,
+};
+
+/** Full-fidelity defaults for `realism_v1` (zones + 1m grid). */
+export const REALISM_SPATIAL: SpatialConfig = {
+  cellM: 1,
+  zonesEnabled: true,
+  gridEnabled: true,
+};
+
+const VALID_RULESETS: ReadonlySet<string> = new Set(['standard', 'realism_v1']);
+const VALID_LIVESTOCK: ReadonlySet<string> = new Set([
+  'herd',
+  'cohort',
+  'individual',
+]);
+
+/** Parses a ruleset id, failing closed on unknown values. */
+export function parseRulesetId(value: string): RulesetId {
+  if (!VALID_RULESETS.has(value)) {
+    throw new RangeError(`--ruleset must be one of standard, realism_v1.`);
+  }
+  return value as RulesetId;
+}
+
+/** Parses a grid cell size in metres. */
+export function parseSpatialCellM(value: string): SpatialCellM {
+  const parsed = Number(value);
+  if (parsed !== 1 && parsed !== 5 && parsed !== 10) {
+    throw new RangeError('--cellM must be one of 1, 5, 10.');
+  }
+  return parsed;
+}
+
+/** Parses a livestock fidelity level. */
+export function parseLivestockDetail(value: string): LivestockDetail {
+  if (!VALID_LIVESTOCK.has(value)) {
+    throw new RangeError(
+      '--livestock-detail must be one of herd, cohort, individual.',
+    );
+  }
+  return value as LivestockDetail;
+}
+
+/**
+ * Resolves spatial config with legacy-identical defaults:
+ * `standard` forces zones/grid off; `realism_v1` defaults to 1m + enabled.
+ * An explicit cellM is honored in both rulesets but changes no behavior yet
+ * (no engine system reads spatial config in PRE).
+ */
+export function resolveSpatialConfig(
+  ruleset: RulesetId,
+  override?: Partial<SpatialConfig>,
+): SpatialConfig {
+  const base = ruleset === 'realism_v1' ? REALISM_SPATIAL : STANDARD_SPATIAL;
+  const cellM = override?.cellM ?? base.cellM;
+  if (cellM !== 1 && cellM !== 5 && cellM !== 10) {
+    throw new RangeError('spatial.cellM must be one of 1, 5, 10.');
+  }
+  if (ruleset === 'standard') {
+    return { cellM, zonesEnabled: false, gridEnabled: false };
+  }
+  return {
+    cellM,
+    zonesEnabled: override?.zonesEnabled ?? base.zonesEnabled,
+    gridEnabled: override?.gridEnabled ?? base.gridEnabled,
+  };
+}
+
+/** Resolves livestock fidelity with legacy-identical default (`herd`). */
+export function resolveLivestockDetail(
+  ruleset: RulesetId,
+  override?: LivestockDetail,
+): LivestockDetail {
+  if (override !== undefined) {
+    if (!VALID_LIVESTOCK.has(override)) {
+      throw new RangeError(
+        'livestock.detail must be herd, cohort or individual.',
+      );
+    }
+    // PRE allows the flag to be recorded; engine ignores non-herd detail.
+    // Standard stays herd even if overridden? No — record it, behavior same.
+    return override;
+  }
+  return ruleset === 'realism_v1' ? 'cohort' : 'herd';
 }
 
 const FALLBACK_SHOCK_MULTIPLIER: Readonly<Record<DifficultyTier, number>> = {
@@ -75,6 +172,15 @@ export function resolveRunConfig(
   catalog: LoadedCatalogBundle,
   selection: RunConfigSelection = {},
 ): RunConfigState {
+  const rulesetId: RulesetId = selection.rulesetId ?? 'standard';
+  if (!VALID_RULESETS.has(rulesetId)) {
+    throw new RangeError(`unknown ruleset: ${rulesetId}`);
+  }
+  const spatial = resolveSpatialConfig(rulesetId, selection.spatial);
+  const livestockDetail = resolveLivestockDetail(
+    rulesetId,
+    selection.livestockDetail,
+  );
   const difficulty = selection.difficulty ?? 'standard';
   const tier = catalog.runModes?.difficulty_tiers.find(
     (candidate) => candidate.id === difficulty,
@@ -101,7 +207,9 @@ export function resolveRunConfig(
     ]),
   ];
   return {
-    rulesetId: selection.rulesetId ?? 'standard',
+    rulesetId,
+    spatial,
+    livestock: { detail: livestockDetail },
     difficulty,
     observability,
     ...(selection.perturbationProfile === undefined

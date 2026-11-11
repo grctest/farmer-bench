@@ -72,6 +72,114 @@
     }
   },
   {
+    "name": "get_field_status",
+    "description": "Paginated field status with per-zone soil/stand/prescription summary. Accepts field_ids[]; include_zones adds zone rows. Cursor pages at 25 items; sensor-covered zones note tighter reads.",
+    "domain": "observe",
+    "action": "get_field_status",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_field_statusInput",
+      "description": "Paginated field status with per-zone soil/stand/prescription summary. Accepts field_ids[]; include_zones adds zone rows. Cursor pages at 25 items; sensor-covered zones note tighter reads.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_field_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_zone_detail",
+    "description": "Paginated per-zone detail: soil/stand/prescription/progress plus sensor scope. zoneId required; fieldId scopes the lookup. Cells page at 25.",
+    "domain": "observe",
+    "action": "get_zone_detail",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_zone_detailInput",
+      "description": "Paginated per-zone detail: soil/stand/prescription/progress plus sensor scope. zoneId required; fieldId scopes the lookup. Cells page at 25.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_zone_detailOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_grid_status",
+    "description": "Grid geometry + work-order coverage per field, paginated. Never dumps the full raster; cells page at 25 with dirty-zone highlights.",
+    "domain": "observe",
+    "action": "get_grid_status",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_grid_statusInput",
+      "description": "Grid geometry + work-order coverage per field, paginated. Never dumps the full raster; cells page at 25 with dirty-zone highlights.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_grid_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "get_inventory",
     "description": "Return inventory lots.",
     "domain": "observe",
@@ -180,6 +288,42 @@
     }
   },
   {
+    "name": "get_zone_alerts",
+    "description": "Briefing deltas ZONE_COMPLETE / ZONE_STRESS_ALERT / PEN_HEALTH_ALERT / WITHDRAWAL_ACTIVE with cause chains. Paginated at 25.",
+    "domain": "observe",
+    "action": "get_zone_alerts",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_zone_alertsInput",
+      "description": "Briefing deltas ZONE_COMPLETE / ZONE_STRESS_ALERT / PEN_HEALTH_ALERT / WITHDRAWAL_ACTIVE with cause chains. Paginated at 25.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_zone_alertsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "get_weather_forecast",
     "description": "Return daily forecasts and approximate central 80% confidence bands for up to seven days.",
     "domain": "observe",
@@ -265,6 +409,78 @@
     },
     "outputSchema": {
       "title": "get_financial_reportOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_nav_breakdown",
+    "description": "NAV with per-zone growing-crop, per-lot and per-head/cohort lines (24 §5.1 per zone summed). Sections page at 25; totals reconcile to computeNav.",
+    "domain": "observe",
+    "action": "get_nav_breakdown",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_nav_breakdownInput",
+      "description": "NAV with per-zone growing-crop, per-lot and per-head/cohort lines (24 §5.1 per zone summed). Sections page at 25; totals reconcile to computeNav.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_nav_breakdownOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_crop_guide",
+    "description": "Reference bulletin: stages, GDD targets, planting windows, intercrop strip options and zone harvest thresholds. Mechanics only, no agronomic judgment.",
+    "domain": "observe",
+    "action": "get_crop_guide",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_crop_guideInput",
+      "description": "Reference bulletin: stages, GDD targets, planting windows, intercrop strip options and zone harvest thresholds. Mechanics only, no agronomic judgment.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_crop_guideOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -697,222 +913,6 @@
     },
     "outputSchema": {
       "title": "get_info_networkOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_coop_status",
-    "description": "Return co-op status.",
-    "domain": "observe",
-    "action": "get_coop",
-    "phase": "*",
-    "inputSchema": {
-      "title": "get_coop_statusInput",
-      "description": "Return co-op status.",
-      "type": "object",
-      "additionalProperties": true
-    },
-    "outputSchema": {
-      "title": "get_coop_statusOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_soybean_nitrogen_guidance",
-    "description": "Return provisional Plan 04 guidance that soybeans normally need no N; exceptional needs and other nutrient recommendations are not modeled.",
-    "domain": "observe",
-    "action": "get_soybean_nitrogen_guidance",
-    "phase": "*",
-    "inputSchema": {
-      "title": "get_soybean_nitrogen_guidanceInput",
-      "description": "Return provisional Plan 04 guidance that soybeans normally need no N; exceptional needs and other nutrient recommendations are not modeled.",
-      "type": "object",
-      "additionalProperties": true
-    },
-    "outputSchema": {
-      "title": "get_soybean_nitrogen_guidanceOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_variety_ranking",
-    "description": "Rank registered seed varieties for a crop by expected yield after discounting maturity shortfall and cold risk (varieties.ts tradeoff; provisional ratings).",
-    "domain": "observe",
-    "action": "get_variety_ranking",
-    "phase": "*",
-    "inputSchema": {
-      "title": "get_variety_rankingInput",
-      "description": "Rank registered seed varieties for a crop by expected yield after discounting maturity shortfall and cold risk (varieties.ts tradeoff; provisional ratings).",
-      "type": "object",
-      "additionalProperties": true
-    },
-    "outputSchema": {
-      "title": "get_variety_rankingOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_owner_status",
-    "description": "Return owner status.",
-    "domain": "observe",
-    "action": "get_owner",
-    "phase": "*",
-    "inputSchema": {
-      "title": "get_owner_statusInput",
-      "description": "Return owner status.",
-      "type": "object",
-      "additionalProperties": true
-    },
-    "outputSchema": {
-      "title": "get_owner_statusOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_market_offers",
-    "description": "Return spot/forward prices and buyer delivery slots by crop.",
-    "domain": "observe",
-    "action": "get_market_offers",
-    "phase": "*",
-    "inputSchema": {
-      "title": "get_market_offersInput",
-      "description": "Return spot/forward prices and buyer delivery slots by crop.",
-      "type": "object",
-      "additionalProperties": true
-    },
-    "outputSchema": {
-      "title": "get_market_offersOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_household_status",
-    "description": "Return household status.",
-    "domain": "observe",
-    "action": "get_household",
-    "phase": "*",
-    "inputSchema": {
-      "title": "get_household_statusInput",
-      "description": "Return household status.",
-      "type": "object",
-      "additionalProperties": true
-    },
-    "outputSchema": {
-      "title": "get_household_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

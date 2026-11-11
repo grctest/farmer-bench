@@ -17,6 +17,10 @@ import type {
   ObligationState,
   ScheduledItemState,
 } from './state/types.ts';
+// REALISM: I begin (observability surfacing; pure readers only)
+import { buildZoneAlerts } from './zone-observability.ts';
+
+// REALISM: I end
 
 const DAYS_PER_CROP_YEAR = 365;
 const TERMINAL_WORK_ORDER_STATUSES = new Set([
@@ -44,7 +48,13 @@ export type HerdObservation = Pick<HerdState, 'id' | 'speciesId' | 'head'> &
 export type WorkOrderObservation = Pick<
   WorkOrderState,
   'id' | 'operation' | 'fieldId' | 'status' | 'progressPct' | 'pausedReason'
->;
+> & {
+  // REALISM: I begin (additive; absent in standard)
+  readonly zoneId?: string;
+  readonly zoneProgress?: Readonly<Record<string, number>>;
+  readonly doneAcres?: number;
+  // REALISM: I end
+};
 
 export interface AlertObservation {
   readonly id: string;
@@ -269,6 +279,40 @@ export function buildObservation(
         status: order.status,
         progressPct: order.progressPct,
         pausedReason: order.pausedReason,
+        // REALISM: I begin (additive zone truth; absent in standard)
+        ...((
+          order as WorkOrderState & {
+            readonly zoneId?: string;
+            readonly zoneProgress?: Readonly<Record<string, number>>;
+            readonly zoneAcres?: number;
+            readonly coverage?: { readonly doneAcres: number };
+          }
+        ).zoneId === undefined
+          ? {}
+          : {
+              zoneId: (order as { readonly zoneId?: string }).zoneId,
+            }),
+        ...((order as { readonly zoneProgress?: unknown }).zoneProgress ===
+        undefined
+          ? {}
+          : {
+              zoneProgress: (
+                order as {
+                  readonly zoneProgress: Readonly<Record<string, number>>;
+                }
+              ).zoneProgress,
+            }),
+        ...((order as { readonly coverage?: { readonly doneAcres: number } })
+          .coverage === undefined
+          ? {}
+          : {
+              doneAcres: (
+                order as {
+                  readonly coverage: { readonly doneAcres: number };
+                }
+              ).coverage.doneAcres,
+            }),
+        // REALISM: I end
       }),
     )
     .sort(byId);
@@ -300,6 +344,25 @@ export function buildObservation(
     (left, right) =>
       alertPriority(left) - alertPriority(right) || byId(left, right),
   );
+  // REALISM: I begin (additive briefing deltas with cause chains; empty in standard)
+  const zoneAlerts: AlertObservation[] = buildZoneAlerts(state).map(
+    (alert) => ({
+      id: alert.id,
+      kind: 'event' as const,
+      message: `[${alert.type}] ${alert.message} Cause: ${alert.causeChain.join(' <- ')}`,
+      severity:
+        alert.severity === 'critical'
+          ? 'high'
+          : alert.severity === 'warn'
+            ? 'medium'
+            : 'low',
+    }),
+  );
+  const allAlerts = [...alerts, ...zoneAlerts].sort(
+    (left, right) =>
+      alertPriority(left) - alertPriority(right) || byId(left, right),
+  );
+  // REALISM: I end
   const deadlines = [
     ...state.obligations.map((obligation) =>
       obligationDeadline(obligation, clock.yearIndex, clock.day),
@@ -394,7 +457,7 @@ export function buildObservation(
     fields,
     herds,
     workOrders,
-    alerts,
+    alerts: allAlerts,
     deadlines,
     ...(yesterday === undefined ? {} : { yesterday }),
     activity: {

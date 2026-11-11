@@ -30,6 +30,7 @@ import { marketChannelsToolEntries } from './registry/market-channels.ts';
 import { marketsToolEntries } from './registry/markets.ts';
 import { specialtyMarketToolEntries } from './registry/markets-specialty.ts';
 import { memoryToolEntries } from './registry/memory.ts';
+import { observabilityToolEntries } from './registry/observability.ts';
 import { observeToolEntries } from './registry/observe.ts';
 import { operationsToolEntries } from './registry/operations.ts';
 import { programsToolEntries } from './registry/programs.ts';
@@ -99,6 +100,7 @@ export type FoundationPlaceholderToolName =
 
 const orderedTools: readonly OrderedToolDefinition[] = [
   ...observeToolEntries,
+  ...observabilityToolEntries,
   ...infoAdviceToolEntries,
   ...infoEconomyToolEntries,
   ...infoValueToolEntries,

@@ -10,6 +10,7 @@ import {
   ecosystemNavCents,
   verifyEcosystemCredits,
 } from '../../engine/ecosystem-markets.ts';
+import { describeFieldZones } from '../../engine/field-zones.ts';
 import { accountBalanceCents, post } from '../../engine/ledger.ts';
 import { createMarketState, marketPrice } from '../../engine/markets.ts';
 import {
@@ -72,14 +73,6 @@ const PLACEHOLDER_TOOLS: readonly FrontierPlaceholder[] = [
     action: 'get_regime',
     description:
       'Placeholder for active and historical multi-year climate regimes.',
-  },
-  {
-    order: 115,
-    name: 'get_management_zones',
-    domain: 'management_zones',
-    action: 'get_zones',
-    description:
-      'Placeholder for field management zones and variable-rate prescription maps.',
   },
   {
     order: 116,
@@ -946,6 +939,109 @@ const settleEcosystemTool: OrderedToolDefinition = {
   },
 };
 
+const managementZonesTool: OrderedToolDefinition = {
+  order: 115,
+  tool: {
+    name: 'get_management_zones',
+    domain: 'management_zones',
+    action: 'get_zones',
+    phase: '*',
+    description:
+      'Report realism field zones: per-zone acres/share, roll-up yield factor, scalars and prescriptions. Zones page at 25 via cursor/limit.',
+    invoke: (state: FarmState, args) => {
+      const input = asRecord(args);
+      const rawField = input.fieldId ?? input.field_id;
+      const fieldId =
+        typeof rawField === 'string' && rawField.length > 0
+          ? rawField
+          : undefined;
+      if (rawField !== undefined && fieldId === undefined) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            field: 'fieldId',
+            reason: 'field id must be a non-empty string',
+          },
+        };
+      }
+      if (
+        fieldId !== undefined &&
+        !state.fields.some((f) => f.id === fieldId)
+      ) {
+        return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+      }
+      // REALISM: I — additive pagination (fields roll-up unchanged).
+      const rawCursor = input.cursor ?? input.offset;
+      const rawLimit = input.limit;
+      const cursor =
+        rawCursor === undefined
+          ? 0
+          : typeof rawCursor === 'number' &&
+              Number.isSafeInteger(rawCursor) &&
+              rawCursor >= 0
+            ? rawCursor
+            : -1;
+      const limit =
+        rawLimit === undefined
+          ? 25
+          : typeof rawLimit === 'number' &&
+              Number.isSafeInteger(rawLimit) &&
+              rawLimit > 0
+            ? rawLimit
+            : -1;
+      if (cursor < 0 || limit <= 0) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { reason: 'cursor/limit must be non-negative safe integers' },
+        };
+      }
+      if (limit > 25) {
+        return {
+          state,
+          code: 'BATCH_TOO_LARGE',
+          data: { limit, max: 25, reason: 'zones page at 25 (24 §2.4)' },
+        };
+      }
+      const described = describeFieldZones(state, fieldId);
+      const flat = described.fields.flatMap((f) => {
+        const field = state.fields.find((c) => c.id === f.fieldId);
+        const prescriptions = (
+          (field?.prescriptions ?? []) as readonly {
+            readonly id: string;
+            readonly zoneId: string;
+            readonly productId: string;
+            readonly ratePerAcre: number;
+            readonly status: string;
+          }[]
+        ).map((p) => ({ ...p }));
+        return f.zones.map((z) => ({
+          fieldId: f.fieldId,
+          zoneId: z.id,
+          acres: z.acres,
+          sharePct: z.sharePct,
+          yieldPotentialPct: z.yieldPotentialPct ?? 100,
+          soilClass: z.soilClass ?? field?.soilClass ?? null,
+          prescriptions: prescriptions.filter((p) => p.zoneId === z.id),
+        }));
+      });
+      const rows = flat.slice(cursor, cursor + limit);
+      return {
+        state,
+        code: 'OK',
+        data: {
+          ...described,
+          zones: rows,
+          total: flat.length,
+          nextCursor:
+            cursor + rows.length < flat.length ? cursor + rows.length : null,
+        },
+      };
+    },
+  },
+};
+
 const geneticsTool: OrderedToolDefinition = {
   order: 116,
   tool: {
@@ -988,6 +1084,7 @@ export const frontierToolEntries: readonly OrderedToolDefinition[] = [
   makeNegotiationOfferTool,
   geneticsTool,
   competitorsTool,
+  managementZonesTool,
   optionsTool,
   openOptionTool,
   settleOptionTool,
@@ -998,7 +1095,9 @@ export const frontierToolEntries: readonly OrderedToolDefinition[] = [
   supplyShocksTool,
   ...PLACEHOLDER_TOOLS.filter(
     (entry) =>
-      entry.name !== 'get_genetics' && entry.name !== 'get_competitors',
+      entry.name !== 'get_genetics' &&
+      entry.name !== 'get_competitors' &&
+      entry.name !== 'get_management_zones',
   ).map((entry) => ({
     order: entry.order,
     tool: {

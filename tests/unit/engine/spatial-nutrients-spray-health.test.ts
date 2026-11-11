@@ -1,0 +1,446 @@
+/**
+ * Agent E fixtures: half-field truth for nutrients, spray and health.
+ *
+ * Proves the legacy whole-field mean bug is gone: a burnt/sprayed half
+ * degrades while the clean half stays within legacy tolerance, and 1-zone
+ * uniform input reproduces the legacy scalar.
+ */
+import { describe, expect, test } from 'bun:test';
+import { applyCropNutrientUptake } from '../../../src/farmbench/engine/crop-nutrients.ts';
+import { fertilizerNutrientApplication } from '../../../src/farmbench/engine/fertilizer.ts';
+import { cropPotentialNutrientUptakeKgHa } from '../../../src/farmbench/engine/nutrient-demand.ts';
+import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
+import {
+  createSoil,
+  updateSoil,
+  waterStress,
+} from '../../../src/farmbench/engine/soil.ts';
+import {
+  applyCropNutrientUptakeToCell,
+  applyFertilizerToZones,
+  applyLimeToZones,
+  applyManureToZones,
+  applySprayToZones,
+  bufferMaskBlocked,
+  cellSoilAfterWeather,
+  moaForProduct,
+  N_BURN_FLOOR,
+  N_BURN_RATIO_TRIGGER,
+  PK_BURN_FLOOR,
+  PK_BURN_RATIO_TRIGGER,
+  qDayForCell,
+  qDayRollup,
+  SPRAY_DAMAGE_CAP,
+  SPRAY_OVER_RATE_TRIGGER,
+  spatialNutrientSprayThresholdTable,
+  sprayDamageForDeposit,
+  sprayDepositLPerAcre,
+  sprayOutcomeForCell,
+  spreadPestZoneToZone,
+  waterloggingFactorForCell,
+  waterStressForCell,
+  type ZonePlot,
+  zoneLabelCheck,
+} from '../../../src/farmbench/engine/spatial-nutrients-spray-health.ts';
+import { waterloggingStressFactor } from '../../../src/farmbench/engine/yield.ts';
+
+function cornStand() {
+  return createCropStand({
+    cropId: 'corn',
+    baseTempC: 10,
+    gddTarget: 1425,
+    plantingDay: 100,
+    plantingYear: 0,
+    populationFactor: 1,
+    seedQuality: 1,
+    soilClassMultiplier: 1,
+    plantingFitness: 1,
+    yieldPotentialPerAcre: 200,
+    yieldUnit: 'bu',
+  });
+}
+
+function zone(
+  id: string,
+  acres: number,
+  overrides?: Partial<ZonePlot>,
+): ZonePlot {
+  return {
+    id,
+    acres,
+    soil: createSoil('silt_loam'),
+    weedSeedbank: 0.15,
+    sprayDamage: 0,
+    ...overrides,
+  };
+}
+
+describe('threshold table (V1 locked, identical to legacy)', () => {
+  test('publishes every scoped threshold with legacy provenance', () => {
+    const table = spatialNutrientSprayThresholdTable();
+    const byName = new Map(table.map((row) => [row.name, row]));
+    expect(byName.get('N burn trigger')?.value).toContain(
+      String(N_BURN_RATIO_TRIGGER),
+    );
+    expect(byName.get('P/K burn trigger')?.value).toContain(
+      String(PK_BURN_RATIO_TRIGGER),
+    );
+    expect(byName.get('Spray damage trigger')?.value).toContain(
+      String(SPRAY_OVER_RATE_TRIGGER),
+    );
+    expect(N_BURN_RATIO_TRIGGER).toBe(2.5);
+    expect(N_BURN_FLOOR).toBe(0.3);
+    expect(PK_BURN_RATIO_TRIGGER).toBe(10);
+    expect(PK_BURN_FLOOR).toBe(0.7);
+    expect(SPRAY_OVER_RATE_TRIGGER).toBe(1.5);
+    expect(SPRAY_DAMAGE_CAP).toBe(0.5);
+  });
+});
+
+describe('half-burn fixture: 3xN half / 1x half', () => {
+  test('burnt half degrades, clean half matches legacy scalar', () => {
+    const stand = cornStand();
+    const totalN = cropPotentialNutrientUptakeKgHa('corn', 'nitrogen', 1) ?? 0;
+    expect(totalN).toBeGreaterThan(0);
+    const base = createSoil('silt_loam');
+    // Scale the N pools proportionally so the nitrate+ammonium invariant holds.
+    const burnFactorN = (totalN * 3) / base.nitrogenKgHa;
+    const burntSoil = {
+      ...base,
+      nitrogenKgHa: totalN * 3,
+      nitrateNitrogenKgHa: base.nitrateNitrogenKgHa * burnFactorN,
+      ammoniumNitrogenKgHa: base.ammoniumNitrogenKgHa * burnFactorN,
+    };
+    const burnt = applyCropNutrientUptakeToCell(burntSoil, stand, 10);
+    const clean = applyCropNutrientUptakeToCell(base, stand, 10);
+    const legacyClean = applyCropNutrientUptake(base, stand, 10);
+    // Burnt half degrades via the 2.5x trigger: 1-(3-2.5)*0.2 = 0.9.
+    expect(burnt.nutrientQuality).toBeLessThan(clean.nutrientQuality - 0.05);
+    expect(burnt.nutrientQuality).toBeCloseTo(clean.nutrientQuality * 0.9, 6);
+    // Clean half is within legacy tolerance (identical math, same input).
+    expect(clean.nutrientQuality).toBeCloseTo(legacyClean.nutrientQuality, 9);
+    expect(clean.soil.nitrogenKgHa).toBeCloseTo(
+      legacyClean.soil.nitrogenKgHa,
+      9,
+    );
+  });
+});
+
+describe('partial fertilize no longer dilutes the clean half', () => {
+  test('full rate lands on covered zones only', () => {
+    const zones = [zone('Z-01', 20), zone('Z-02', 20)];
+    const beforeB = zones[1]?.soil.nitrogenKgHa ?? NaN;
+    const { zones: next } = applyFertilizerToZones(zones, {
+      fieldId: 'F-001',
+      workOrderId: 'WO-001',
+      productId: 'fertilizer-n',
+      rateLbPerAcre: 150,
+      targetZoneIds: ['Z-01'],
+      yearIndex: 0,
+      day: 100,
+    });
+    const fullRate = fertilizerNutrientApplication('fertilizer-n', 150, 1);
+    const diluted = fertilizerNutrientApplication('fertilizer-n', 150, 0.5);
+    const gainA =
+      (next[0]?.soil.nitrogenKgHa ?? 0) - (zones[0]?.soil.nitrogenKgHa ?? 0);
+    expect(gainA).toBeCloseTo(fullRate.nitrogenKgHa ?? 0, 9);
+    expect(gainA).not.toBeCloseTo(diluted.nitrogenKgHa ?? -1, 6);
+    // Clean half untouched — the old mean-dilution bug would have moved it.
+    expect(next[1]?.soil.nitrogenKgHa).toBeCloseTo(beforeB, 12);
+  });
+
+  test('application log records product, rate and date per zone', () => {
+    const { log } = applyFertilizerToZones([zone('Z-01', 20)], {
+      fieldId: 'F-001',
+      workOrderId: 'WO-002',
+      productId: 'fertilizer-n',
+      rateLbPerAcre: 150,
+      targetZoneIds: ['Z-01'],
+      yearIndex: 0,
+      day: 100,
+    });
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({
+      zoneId: 'Z-01',
+      productId: 'fertilizer-n',
+      ratePerAcre: 150,
+      rateUnit: 'lb/ac',
+      day: 100,
+    });
+  });
+});
+
+describe('half-spray fixture: 2x label on one half', () => {
+  test('damage isolates to the sprayed half', () => {
+    const zones = [zone('Z-01', 20), zone('Z-02', 20)];
+    const { zones: next, log } = applySprayToZones(zones, {
+      fieldId: 'F-001',
+      workOrderId: 'WO-010',
+      productId: 'herbicide-broadleaf',
+      rateLPerAcre: 5.0,
+      targetZoneIds: ['Z-01'],
+      yearIndex: 0,
+      day: 120,
+      scouted: true,
+    });
+    // 5.0/2.5 = 2.0x label → (2.0-1.5)*0.4 = 0.2 damage on Z-01 only.
+    expect(next[0]?.sprayDamage).toBeCloseTo(0.2, 6);
+    expect(next[1]?.sprayDamage).toBe(0);
+    expect(next[1]?.weedSeedbank).toBe(zones[1]?.weedSeedbank);
+    expect(log[0]).toMatchObject({
+      zoneId: 'Z-01',
+      productId: 'herbicide-broadleaf',
+      rateUnit: 'L/ac',
+      moa: moaForProduct('herbicide-broadleaf'),
+    });
+    expect(log[0]?.phiUntilDay).toBe(120 + 30);
+    expect(log[0]?.reiUntilTick).toBeDefined();
+  });
+
+  test('deposit = rate x calib x drift at nominal equals the rate', () => {
+    expect(sprayDepositLPerAcre({ rateLPerAcre: 2.0 })).toBeCloseTo(2.0, 12);
+    expect(
+      sprayDepositLPerAcre({
+        rateLPerAcre: 2.0,
+        calibrationErrorPct: 0.1,
+        setupFactor: 0.9,
+        driftLossFactor: 0.2,
+      }),
+    ).toBeCloseTo(2.0 * 1.1 * 0.9 * 0.8, 12);
+  });
+
+  test('per-cell damage matches the legacy trigger and curve', () => {
+    expect(
+      sprayDamageForDeposit({
+        depositLPerAcre: 2.5,
+        labelMaxRateLPerAcre: 2.5,
+      }),
+    ).toBe(0);
+    expect(
+      sprayDamageForDeposit({
+        depositLPerAcre: 5.0,
+        labelMaxRateLPerAcre: 2.5,
+      }),
+    ).toBeCloseTo(0.2, 12);
+  });
+});
+
+describe('missed-window half: weed-stage efficacy per cell', () => {
+  test('small weeds suit steel, large weeds force herbicide', () => {
+    const small = sprayOutcomeForCell({
+      rateLPerAcre: 0,
+      productId: 'herbicide-broadleaf',
+      seedbank: 0.1,
+      cropId: 'corn',
+      tool: 'weeder',
+    });
+    expect(small.weedStage).toBe('small');
+    const missed = sprayOutcomeForCell({
+      rateLPerAcre: 2.5,
+      productId: 'herbicide-broadleaf',
+      seedbank: 0.8,
+      cropId: 'corn',
+      tool: 'weeder',
+    });
+    expect(missed.weedStage).toBe('large');
+    // Steel over large weeds is off-label: efficacy collapses vs herbicide.
+    const rescued = sprayOutcomeForCell({
+      rateLPerAcre: 2.5,
+      productId: 'herbicide-broadleaf',
+      seedbank: 0.8,
+      cropId: 'corn',
+      tool: 'herbicide',
+    });
+    expect(missed.efficacyFactor).toBeLessThan(rescued.efficacyFactor);
+    expect(missed.efficacyFactor).toBe(0);
+  });
+});
+
+describe('REI/PHI/buffers/MOA per zone', () => {
+  test('annual-rate ceiling binds the sprayed zone only', () => {
+    // herbicide-broadleaf annual max 5.0 L/ac; Z-01 already at 5.0.
+    const refused = zoneLabelCheck({
+      productId: 'herbicide-broadleaf',
+      rateLPerAcre: 1.0,
+      zoneAnnualAppliedLPerAcre: 5.0,
+      windMph: 3,
+      hoursSinceRain: 24,
+      temperatureF: 70,
+      day: 130,
+      plantBackElapsedDays: 30,
+    });
+    expect(refused.allowed).toBe(false);
+    expect(refused.reason).toBe('ANNUAL_RATE');
+    const clean = zoneLabelCheck({
+      productId: 'herbicide-broadleaf',
+      rateLPerAcre: 1.0,
+      zoneAnnualAppliedLPerAcre: 0,
+      windMph: 3,
+      hoursSinceRain: 24,
+      temperatureF: 70,
+      day: 130,
+      plantBackElapsedDays: 30,
+    });
+    expect(clean.allowed).toBe(true);
+  });
+
+  test('buffer masks block only the riparian zone', () => {
+    expect(bufferMaskBlocked(10, 15)).toBe(true);
+    expect(bufferMaskBlocked(30, 15)).toBe(false);
+    expect(bufferMaskBlocked(undefined, 15)).toBe(false);
+  });
+
+  test('resistance tracks per zone x MOA', () => {
+    const { zones: next } = applySprayToZones(
+      [zone('Z-01', 20), zone('Z-02', 20)],
+      {
+        fieldId: 'F-001',
+        workOrderId: 'WO-011',
+        productId: 'herbicide-broadleaf',
+        rateLPerAcre: 1.0,
+        targetZoneIds: ['Z-01'],
+        yearIndex: 0,
+        day: 121,
+        scouted: true,
+      },
+    );
+    // 1.0/2.5 = 0.4x label → under-dosed → +0.15 resistance on Z-01 only.
+    expect(next[0]?.resistanceByMoa?.herbicide).toBeCloseTo(0.15, 9);
+    expect(next[1]?.resistanceByMoa?.herbicide ?? 0).toBe(0);
+  });
+});
+
+describe('manure/lime per zone with setbacks and winter ban', () => {
+  test('manure N-P-K lands on covered zones; breach and ban cut efficacy', () => {
+    const zones = [zone('Z-01', 20), zone('Z-02', 20)];
+    const beforeB = zones[1]?.soil.nitrogenKgHa ?? NaN;
+    const ok = applyManureToZones(zones, {
+      fieldId: 'F-001',
+      workOrderId: 'WO-020',
+      speciesId: 'dairy_cow',
+      manureKg: 5000,
+      targetZoneIds: ['Z-01'],
+      targetAcres: 20,
+      fieldAcres: 40,
+      applicationMethod: 'immediate_incorporation',
+      yearIndex: 0,
+      day: 100,
+      distanceToWaterM: 100,
+      distanceToWellM: 100,
+      distanceToHouseM: 200,
+    });
+    expect(ok.setbackBreach).toBe(false);
+    expect(ok.winterBan).toBe(false);
+    expect(ok.efficacyFactor).toBe(1);
+    expect(ok.zones[0]?.soil.nitrogenKgHa).toBeGreaterThan(
+      zones[0]?.soil.nitrogenKgHa ?? 0,
+    );
+    expect(ok.zones[1]?.soil.nitrogenKgHa).toBeCloseTo(beforeB, 12);
+    // N credit flows to the covered zone: OM ticks up there only.
+    expect(ok.zones[0]?.soil.organicMatterPct).toBeGreaterThan(
+      zones[0]?.soil.organicMatterPct ?? 0,
+    );
+
+    const banned = applyManureToZones(zones, {
+      fieldId: 'F-001',
+      workOrderId: 'WO-021',
+      speciesId: 'dairy_cow',
+      manureKg: 5000,
+      targetZoneIds: ['Z-01'],
+      targetAcres: 20,
+      fieldAcres: 40,
+      applicationMethod: 'surface_broadcast',
+      yearIndex: 0,
+      day: 300,
+      distanceToWaterM: 5,
+      distanceToWellM: 100,
+      distanceToHouseM: 200,
+      hoursToIncorporation: 200,
+    });
+    expect(banned.setbackBreach).toBe(true);
+    expect(banned.winterBan).toBe(true);
+    expect(banned.efficacyFactor).toBeLessThan(1);
+  });
+
+  test('lime pH correction scopes to covered zones', () => {
+    const before = createSoil('silt_loam').ph;
+    const { zones: next } = applyLimeToZones(
+      [zone('Z-01', 20), zone('Z-02', 20)],
+      {
+        fieldId: 'F-001',
+        workOrderId: 'WO-022',
+        tonsPerAcre: 2,
+        targetZoneIds: ['Z-01'],
+        incorporationPlanned: true,
+        yearIndex: 0,
+        day: 90,
+      },
+    );
+    expect(next[0]?.soil.ph).toBeGreaterThan(before);
+    expect(next[1]?.soil.ph).toBeCloseTo(before, 12);
+  });
+});
+
+describe('health per cell/zone (24 Section 7)', () => {
+  test('zone q_day is the cell mean; field is zone-weighted', () => {
+    const q = (v: number) =>
+      qDayForCell({
+        water: v,
+        nutrient: v,
+        thermal: v,
+        pest: v,
+        physical: v,
+        management: v,
+      });
+    // Uniform v across six accumulators with uniform weights → q_day = v.
+    expect(q(0.5)).toBeCloseTo(0.5, 12);
+    const rolled = qDayRollup({
+      cellsByZone: { 'Z-01': [0.5, 0.5], 'Z-02': [1.0, 1.0] },
+      zoneAcres: { 'Z-01': 20, 'Z-02': 20 },
+    });
+    expect(rolled.byZone['Z-01']).toBeCloseTo(0.5, 9);
+    expect(rolled.byZone['Z-02']).toBeCloseTo(1.0, 9);
+    expect(rolled.field).toBeCloseTo(0.75, 9);
+  });
+
+  test('inter-zone spillover is capped and seeded', () => {
+    const calm = spreadPestZoneToZone({
+      fromPressure: 1,
+      toPressure: 0.2,
+      seededDraw01: 0.99,
+      windAlignment01: 1,
+    });
+    expect(calm - 0.2).toBeLessThanOrEqual(0.05 + 1e-9);
+    const still = spreadPestZoneToZone({
+      fromPressure: 0,
+      toPressure: 0.2,
+      seededDraw01: 0.01,
+    });
+    expect(still).toBeCloseTo(0.2, 12);
+  });
+});
+
+describe('1-zone equivalence with legacy', () => {
+  test('single uniform zone reproduces the scalar within tolerance', () => {
+    const stand = cornStand();
+    const soil = createSoil('silt_loam');
+    const cell = applyCropNutrientUptakeToCell(soil, stand, 5);
+    const scalar = applyCropNutrientUptake(soil, stand, 5);
+    expect(cell.nutrientQuality).toBeCloseTo(scalar.nutrientQuality, 9);
+    expect(cell.soil.nitrogenKgHa).toBeCloseTo(scalar.soil.nitrogenKgHa, 9);
+  });
+
+  test('per-cell water/leaching matches updateSoil; tile modifier scopes per cell', () => {
+    const soil = createSoil('silt_loam');
+    const update = { precipMm: 10, et0Mm: 2, airTempC: 15 };
+    expect(cellSoilAfterWeather(soil, update).waterMm).toBeCloseTo(
+      updateSoil(soil, update).waterMm,
+      12,
+    );
+    // Undrained saturations stress; a drained cell with the same saturation
+    // takes the legacy tile-relief path instead of the raw curve.
+    expect(waterloggingFactorForCell(0.5)).toBe(1);
+    expect(waterloggingFactorForCell(0.5)).toBe(waterloggingStressFactor(0.5));
+    expect(waterStressForCell(soil)).toBeCloseTo(waterStress(soil), 12);
+  });
+});

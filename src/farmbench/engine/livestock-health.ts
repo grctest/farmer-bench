@@ -14,6 +14,8 @@ export interface TreatmentRecord {
   readonly product: string;
   readonly startedTick: number;
   readonly withdrawalTicks: number;
+  /** Precision-dosed individuals; absent/empty = whole-group treatment. */
+  readonly animalIds?: readonly string[];
 }
 
 export interface SaleEligibility {
@@ -29,6 +31,7 @@ export function recordTreatment(
   product: string,
   startedTick: number,
   withdrawalTicks: number,
+  animalIds?: readonly string[],
 ): TreatmentRecord {
   if (groupId.length === 0 || product.length === 0) {
     throw new RangeError('treatment group and product must be non-empty');
@@ -39,12 +42,16 @@ export function recordTreatment(
   if (!Number.isSafeInteger(withdrawalTicks) || withdrawalTicks < 0) {
     throw new RangeError('withdrawal ticks must be a non-negative integer');
   }
+  if (animalIds !== undefined && animalIds.length > 100) {
+    throw new RangeError('treatment animalIds exceeds the 100/head cap');
+  }
   return {
     id: `TRT-${groupId}-${startedTick}`,
     groupId,
     product,
     startedTick,
     withdrawalTicks,
+    ...(animalIds === undefined ? {} : { animalIds: [...animalIds] }),
   };
 }
 
@@ -70,11 +77,16 @@ export function isWithdrawalComplete(
 /**
  * Sale eligibility for a group: blocked with WITHDRAWAL_BLOCKED while any
  * treatment withdrawal is outstanding, otherwise OK.
+ *
+ * Per-head refinement (Agent F): a treatment with `animalIds[]` blocks only
+ * those animals. Whole-group callers keep legacy behavior; pass
+ * `animalIds` to scope the check to an individual/batch subset.
  */
 export function checkLivestockSaleAllowed(
   groupId: string,
   records: readonly TreatmentRecord[],
   currentTick: number,
+  animalIds?: readonly string[],
 ): SaleEligibility {
   if (groupId.length === 0) {
     throw new RangeError('group id must be non-empty');
@@ -83,6 +95,14 @@ export function checkLivestockSaleAllowed(
   let blocking: string | null = null;
   for (const record of records) {
     if (record.groupId !== groupId) continue;
+    if (
+      animalIds !== undefined &&
+      record.animalIds !== undefined &&
+      record.animalIds.length > 0
+    ) {
+      const wanted = new Set(animalIds);
+      if (!record.animalIds.some((id) => wanted.has(id))) continue;
+    }
     const left = withdrawalTicksRemaining(record, currentTick);
     if (left > remaining) {
       remaining = left;

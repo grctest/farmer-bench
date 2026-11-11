@@ -876,6 +876,118 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     testId: 'insurance-loss-ratio-band',
     owner: 'finance',
   },
+  {
+    constantId: 'realism-hail-swath-geometry',
+    source: 'internal_grid_weather_model',
+    citation:
+      'Agent B spatial/weather-field.ts; seeded swath half-width 0.05+0.15u, peak 0.35+0.65u',
+    tolerancePct: 50,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'fraction of field width',
+    edition:
+      'POST realism hardening review (2026-11-11); M13-10 external review flagged',
+    applicableRange: 'realism_v1 grid hail/drift swaths',
+    testId: 'weather-swath-determinism',
+    owner: 'realism-grid',
+  },
+  {
+    constantId: 'realism-drift-exposure-factor',
+    source: 'internal_grid_weather_model',
+    citation:
+      'Agent B spatial/weather-field.ts; downwind-edge drift exposure below 0.08 x downwind fraction',
+    tolerancePct: 50,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'probability',
+    edition:
+      'POST realism hardening review (2026-11-11); M13-10 external review flagged',
+    applicableRange: 'realism_v1 spray drift adjacency proxy',
+    testId: 'half-spray-damage-isolation',
+    owner: 'realism-agronomy',
+  },
+  {
+    constantId: 'realism-fox-raid-take-rate',
+    source: 'internal_husbandry_model',
+    citation:
+      'livestock.ts free-range fox raids; provisional ceil(head x 0.03) per Night tick',
+    tolerancePct: 50,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'share of flock/night',
+    edition:
+      'POST realism hardening review (2026-11-11); M13-10 external review flagged',
+    applicableRange: 'free-range poultry fox-raid events',
+    testId: 'predator-proofing-holds-off-fox-raid',
+    owner: 'realism-livestock',
+  },
+  {
+    constantId: 'realism-confined-outbreak-mortality',
+    source: 'internal_husbandry_model',
+    citation:
+      'livestock.ts confinement respiratory outbreak; mortality 0.02/365 per head-day, penalty 1',
+    tolerancePct: 50,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'deaths/head/day',
+    edition:
+      'POST realism hardening review (2026-11-11); M13-10 external review flagged',
+    applicableRange: 'confined-herd disease outbreaks',
+    testId: 'half-flock-exposure-divergence',
+    owner: 'realism-livestock',
+  },
+  {
+    constantId: 'realism-range-health-bonus',
+    source: 'internal_husbandry_model',
+    citation:
+      'livestock.ts ranging Night health bonus 0.25 while healthPct < 100',
+    tolerancePct: 50,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'health points/night',
+    edition:
+      'POST realism hardening review (2026-11-11); M13-10 external review flagged',
+    applicableRange: 'ranging herds below full health',
+    testId: 'free-range-vs-indoor-divergence',
+    owner: 'realism-livestock',
+  },
+  {
+    constantId: 'realism-zone-planting-bounds',
+    source: 'internal_zone_crop_model',
+    citation:
+      'Agent D crop-zones.ts; populationFactor 0.2..1.5, rowSpacingM 0.15..1.0, frost day 290, GDD/day 12',
+    tolerancePct: 25,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'mixed planting bounds',
+    edition:
+      'POST realism hardening review (2026-11-11); M13-10 external review flagged',
+    applicableRange: 'realism_v1 per-zone planting validation',
+    testId: 'zone-strip-lifecycle',
+    owner: 'realism-cropping',
+  },
+  {
+    constantId: 'realism-zone-safe-moisture-pct',
+    source: 'internal_zone_crop_model',
+    citation:
+      'Agent D crop-zones.ts; safe storage moisture ceiling 15.5% for grade gating',
+    tolerancePct: 10,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: '% moisture',
+    edition:
+      'POST realism hardening review (2026-11-11); M13-10 external review flagged',
+    applicableRange: 'strip-demo harvest grade gating',
+    testId: 'zone-strip-lifecycle',
+    owner: 'realism-cropping',
+  },
 ];
 
 /**
@@ -943,6 +1055,13 @@ export const REQUIRED_SOURCE_CONSTANT_IDS: readonly string[] = [
   'auction-average-neighbour-increment-pct',
   'insurance-average-coverage-pct',
   'insurance-target-loss-ratio',
+  'realism-hail-swath-geometry',
+  'realism-drift-exposure-factor',
+  'realism-fox-raid-take-rate',
+  'realism-confined-outbreak-mortality',
+  'realism-range-health-bonus',
+  'realism-zone-planting-bounds',
+  'realism-zone-safe-moisture-pct',
 ];
 
 /** Validates one source row before it enters the register. */

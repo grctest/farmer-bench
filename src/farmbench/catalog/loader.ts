@@ -595,6 +595,15 @@ function assertManagementZoneReferences(
   if (zones === undefined) return;
   const cropIds = new Set(crops.crops.map((crop) => crop.id));
   for (const [index, template] of zones.templates.entries()) {
+    if (
+      !Number.isFinite(template.yield_potential_pct) ||
+      template.yield_potential_pct < 0 ||
+      template.yield_potential_pct > 200
+    ) {
+      throw new TypeError(
+        `management-zones.templates[${index}].yield_potential_pct must be 0..200`,
+      );
+    }
     for (const cropId of template.preferred_crop_ids) {
       if (!cropIds.has(cropId)) {
         throw new TypeError(

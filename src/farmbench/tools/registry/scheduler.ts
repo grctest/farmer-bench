@@ -254,7 +254,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       action: 'verify',
       phase: 'M/A/E',
       description:
-        'Run a behind-the-machine check (dig_check, stand_count, coverage_check, spray_card, loss_check, bin_probe, feed_audit, calibration_check) against a prior order on the same field. Consumes machine condition and the original machine settings; a precise setup passes, a vague one is caught with rework hours. Findings carry priced downstream effects: reseeds, drift records, ration corrections, spoilage response and uniformity fixes. Feed audits read rationComponentsFed/Expected; bin probes read grainMoisturePct.',
+        'Run a behind-the-machine check (dig_check, stand_count, coverage_check, spray_card, loss_check, bin_probe, feed_audit, calibration_check) against a prior order on the same field. Optional zoneId scopes to one zone (ZONE_NOT_FOUND when unknown). Consumes machine condition and the original machine settings; a precise setup passes, a vague one is caught with rework hours. Findings carry priced downstream effects: reseeds, drift records, ration corrections, spoilage response and uniformity fixes. Feed audits read rationComponentsFed/Expected; bin probes read grainMoisturePct.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const priorId = stringArgAny(
@@ -267,6 +267,23 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         const prior = state.workOrders.find((order) => order.id === priorId);
         if (prior === undefined) {
           return { state, code: 'UNKNOWN_WORK_ORDER', data: { id: priorId } };
+        }
+        // REALISM: I — additive per-zone scoping (read-only validation).
+        const verifyZoneId = stringArgAny(input, 'zoneId', 'zone_id');
+        if (verifyZoneId.length > 0) {
+          const verifyField = state.fields.find(
+            (candidate) => candidate.id === prior.fieldId,
+          );
+          const known = (
+            (verifyField?.zones ?? []) as readonly { id: string }[]
+          ).some((z) => z.id === verifyZoneId);
+          if (!known) {
+            return {
+              state,
+              code: 'ZONE_NOT_FOUND',
+              data: { fieldId: prior.fieldId, zoneId: verifyZoneId },
+            };
+          }
         }
         const rawCheck = stringArgAny(
           input,
@@ -624,6 +641,20 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             orderId: verifyId,
             priorOrderId: prior.id,
             fieldId: prior.fieldId,
+            ...(verifyZoneId.length === 0 ? {} : { zoneId: verifyZoneId }),
+            ...((
+              prior as unknown as {
+                zoneProgress?: Readonly<Record<string, number>>;
+              }
+            ).zoneProgress === undefined
+              ? {}
+              : {
+                  zoneProgress: (
+                    prior as unknown as {
+                      zoneProgress: Readonly<Record<string, number>>;
+                    }
+                  ).zoneProgress,
+                }),
             checkKind,
             finding: outcome.finding,
             reasons: outcome.reasons,

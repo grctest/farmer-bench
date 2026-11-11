@@ -1,0 +1,149 @@
+/**
+ * Per-cell weather field (Agent B — realism/02 section 2).
+ *
+ * `fieldWeather(fieldId, day)` stays the day-level authority (weather.ts);
+ * this module adds the sub-field layer: `cellDelta(fieldId, chunkId,
+ * cellIdx, day, phase)` returns small deterministic +/-T/precip deltas plus
+ * hail/drift swath masks. All draws use the `weather` stream only, keyed by
+ * `(seed, weather, day, grid/<field>/chunk/<chunk>, cellSalt)` — worker
+ * count and scheduling can never change a cell's weather.
+ *
+ * @intentional-unwired: POST hardening — deterministic cell deltas/swaths
+ * are reserved for the realism_v1 grid tick and not yet consumed by any tick
+ * or tool. Wiring them in would be a feature; tracked as deferred work in
+ * the POST close-out (realism/bench/POST-close-out.md).
+ */
+import { uniform } from '../../core/rng.ts';
+import type { GridRef } from './grid.ts';
+import { cellRngIndex, chunkPhase } from './grid.ts';
+
+/**
+ * Swath/drift magnitudes (POST-exported drift guards; values unchanged).
+ * Provisional estimates pending M13-10 external review — see
+ * `catalog/data/realism/calibration.json` + source-register rows.
+ */
+export const HAIL_SWATH_HALFWIDTH_BASE_U = 0.05;
+export const HAIL_SWATH_HALFWIDTH_SPAN_U = 0.15;
+export const HAIL_SWATH_PEAK_BASE = 0.35;
+export const HAIL_SWATH_PEAK_SPAN = 0.65;
+export const DRIFT_EXPOSURE_FACTOR = 0.08;
+
+export interface CellWeatherDelta {
+  /** Additive temperature delta, C (small, deterministic). */
+  readonly tempDeltaC: number;
+  /** Multiplicative precip factor centred on 1. */
+  readonly precipFactor: number;
+  /** 0..1 hail swath intensity for this cell (0 = outside swath). */
+  readonly hailSwath01: number;
+  /** 0..1 spray-drift exposure for this cell (0 = no drift). */
+  readonly driftExposure01: number;
+}
+
+export interface SwathGeometry {
+  /** Swath centre as a fraction across the field width (0..1). */
+  readonly centreU: number;
+  /** Swath half-width as a fraction of field width. */
+  readonly halfWidthU: number;
+  /** Peak intensity 0..1. */
+  readonly peak: number;
+  /** Whether any swath exists this day. */
+  readonly active: boolean;
+}
+
+/**
+ * Deterministic hail-swath geometry for a field/day. A hail day is drawn
+ * once per field/day (salt 40); the swath is a seeded cross-field band so
+ * neighbouring cells correlate spatially instead of speckling.
+ */
+export function hailSwathForDay(
+  seed: string,
+  fieldId: string,
+  day: number,
+  hailProbability: number,
+): SwathGeometry {
+  if (!Number.isInteger(day) || day < 1 || day > 365) {
+    throw new RangeError('day must be between 1 and 365');
+  }
+  const phase = `grid/${fieldId}/swath`;
+  const roll = uniform(seed, 'weather', day, phase, 40);
+  if (roll >= hailProbability) {
+    return { centreU: 0.5, halfWidthU: 0, peak: 0, active: false };
+  }
+  return {
+    centreU: uniform(seed, 'weather', day, phase, 41),
+    halfWidthU:
+      HAIL_SWATH_HALFWIDTH_BASE_U +
+      HAIL_SWATH_HALFWIDTH_SPAN_U * uniform(seed, 'weather', day, phase, 42),
+    peak:
+      HAIL_SWATH_PEAK_BASE +
+      HAIL_SWATH_PEAK_SPAN * uniform(seed, 'weather', day, phase, 43),
+    active: true,
+  };
+}
+
+/**
+ * Per-cell weather delta + swath masks. Temperature noise is +/-0.5 C,
+ * precip noise is x[0.9, 1.1]; both are smooth per-cell draws from the
+ * weather stream. Hail intensity falls off linearly from the swath centre;
+ * drift exposure is a downwind-edge mask drawn per day (salt 44/45).
+ */
+export function cellDelta(
+  grid: GridRef,
+  chunkId: number,
+  idx: number,
+  seed: string,
+  day: number,
+  phase: string,
+  swath: SwathGeometry,
+  windU: number,
+): CellWeatherDelta {
+  if (phase.length === 0) throw new RangeError('phase must not be empty');
+  const chunkKey = chunkPhase(grid, chunkId);
+  const salt = cellRngIndex(grid, idx, 10);
+  const tempDeltaC =
+    (uniform(seed, 'weather', day, `${chunkKey}/${phase}/t`, salt) - 0.5) * 1.0;
+  const precipFactor =
+    0.9 + 0.2 * uniform(seed, 'weather', day, `${chunkKey}/${phase}/p`, salt);
+  const col = idx % grid.cols;
+  const u = grid.cols <= 1 ? 0.5 : col / (grid.cols - 1);
+  let hailSwath01 = 0;
+  if (swath.active && swath.halfWidthU > 0) {
+    const dist = Math.abs(u - swath.centreU) / swath.halfWidthU;
+    hailSwath01 = Math.max(0, 1 - dist) * swath.peak;
+  }
+  const driftRoll = uniform(
+    seed,
+    'weather',
+    day,
+    `${chunkKey}/${phase}/d`,
+    salt,
+  );
+  const downwind = windU >= 0 ? u : 1 - u;
+  const driftExposure01 =
+    driftRoll < DRIFT_EXPOSURE_FACTOR * downwind
+      ? Math.min(1, 0.3 + downwind * 0.7)
+      : 0;
+  return { tempDeltaC, precipFactor, hailSwath01, driftExposure01 };
+}
+
+/**
+ * Applies one tick of cell weather to running moisture/temperature inputs.
+ * Pure helper: converts a day-level precip/temp slice into per-cell inputs
+ * for `waterCellTick` (precip x cell factor) and thermal quality (T + delta).
+ */
+export function cellWeatherInputs(
+  dayPrecipMm: number,
+  dayTMinC: number,
+  dayTMaxC: number,
+  delta: CellWeatherDelta,
+): {
+  readonly precipMm: number;
+  readonly tMinC: number;
+  readonly tMaxC: number;
+} {
+  return {
+    precipMm: Math.max(0, dayPrecipMm * delta.precipFactor),
+    tMinC: Math.round((dayTMinC + delta.tempDeltaC) * 10) / 10,
+    tMaxC: Math.round((dayTMaxC + delta.tempDeltaC) * 10) / 10,
+  };
+}

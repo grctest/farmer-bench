@@ -218,6 +218,36 @@ export interface FieldState {
   readonly managementZones?: readonly ManagementZoneState[];
   /** Optional variable-rate prescription maps keyed to management zones. */
   readonly prescriptions?: readonly ManagementPrescriptionState[];
+  /** REALISM (PRE) reserved: 1..6 zones in realism_v1; absent in standard. */
+  readonly zones?: readonly import('./realism-contracts.ts').ZoneState[];
+  /** REALISM (PRE) reserved: grid ref; absent in standard. */
+  readonly gridRef?: import('./realism-contracts.ts').GridRef;
+  /**
+   * REALISM (Agent E owner): per-zone soil truth keyed by zone id.
+   * Absent in `standard` (legacy field soil is the truth there); in
+   * `realism_v1` a present entry overrides the field mean for that zone.
+   * Canonical JSON omits absent keys, so `standard` hashes are unchanged.
+   */
+  readonly zoneSoils?: Readonly<Record<string, import('../soil.ts').SoilState>>;
+  /**
+   * REALISM (Agent E owner): per-zone spray/pest truth keyed by zone id
+   * (damage, seedbank, passes, annual rates, MOA resistance, REI/PHI).
+   * Absent in `standard`.
+   */
+  readonly zoneSpray?: Readonly<
+    Record<string, import('../spatial-nutrients-spray-health.ts').ZonePlot>
+  >;
+  /**
+   * REALISM (Agent E owner): per-zone application log for NMP/label audits
+   * (product, rate, date, wind, PHI/REI). Surfaced by Agent I. Absent in
+   * `standard`.
+   */
+  readonly zoneApplicationLogs?: Readonly<
+    Record<
+      string,
+      readonly import('../spatial-nutrients-spray-health.ts').ZoneApplicationLogEntry[]
+    >
+  >;
   /** Foundation seams (01/04/05): stones, plough flag, lime, REI, water setbacks, prep passes. */
   readonly stoneLoad?: number;
   readonly plowRequiredNext?: boolean;
@@ -314,6 +344,9 @@ export interface FieldHistoryEntry {
   readonly yieldPerAcre?: number;
 }
 
+// REALISM contracts live in ./realism-contracts.ts (PRE frozen, RFC-only).
+// `standard` leaves them absent, which is legacy-identical because canonical
+// JSON omits absent keys.
 export interface HerdState {
   id: string;
   speciesId: string;
@@ -395,6 +428,13 @@ export interface HerdState {
   readonly brooderTempC?: number;
   readonly creepZoneWarmed?: boolean;
   readonly predatorProofed?: boolean;
+  /** REALISM (PRE) reserved hooks; per-head truth in cohorts/individuals. */
+  readonly ageDays?: number;
+  readonly sireId?: string;
+  readonly damId?: string;
+  /** REALISM (PRE) reserved: absent/empty in standard. */
+  readonly cohorts?: readonly import('./realism-contracts.ts').CohortState[];
+  readonly individuals?: readonly import('./realism-contracts.ts').AnimalState[];
   /** Foundation seam (07): windbreak/shelter/barn thermal state; open is worst. */
   readonly shelterKind?: 'open' | 'windbreak' | 'shelter' | 'barn';
   /** Foundation seam (08): lambing-kit inputs (pens + iodine) ready. */
@@ -407,89 +447,26 @@ export interface HerdState {
   readonly aiTechnicianId?: string;
 }
 
-/** Feed-quality reading retained for ration checks and reports. */
-export interface HerdFeedQualityState {
-  /** Overall usable-feed share 0..1. */
-  readonly qualityScore: number;
-  readonly crudeProteinPct?: number;
-  readonly digestibilityPct?: number;
-  readonly sourceId?: string;
-  readonly testedYearIndex?: number;
-  readonly testedDay?: number;
-}
+/** Feed/water quality, movement, colostrum, mineral, disease state (see herd-care-state.ts). */
+import type {
+  HerdColostrumState,
+  HerdDiseaseState,
+  HerdFeedQualityState,
+  HerdMineralState,
+  HerdMovementRecordState,
+  HerdVaccinationRecord,
+  HerdWaterQualityState,
+} from './herd-care-state.ts';
 
-/** Water-quality reading and frozen share retained for husbandry checks. */
-export interface HerdWaterQualityState {
-  /** Drinkable share after nitrate/salinity discount, 0..1. */
-  readonly qualityScore: number;
-  /** Frozen share of the water reserve, 0..1. */
-  readonly frozenFraction: number;
-  readonly nitratePpm?: number;
-  readonly salinityPpt?: number;
-  readonly heated?: boolean;
-  /** Drinker spaces available at fill time (trough/flow sizing). */
-  readonly troughSpaces?: number;
-  /** Peak flow available at fill time (L/min). */
-  readonly flowLpm?: number;
-  readonly testedYearIndex?: number;
-  readonly testedDay?: number;
-}
-
-/** One premises movement or identity event for a herd. */
-export interface HerdMovementRecordState {
-  readonly id: string;
-  readonly kind:
-    | 'purchase'
-    | 'sale'
-    | 'processing'
-    | 'transfer'
-    | 'birth'
-    | 'death';
-  readonly head: number;
-  readonly counterpartyId?: string;
-  readonly premisesId?: string;
-  readonly certificateId?: string;
-  readonly yearIndex: number;
-  readonly day: number;
-  readonly note?: string;
-}
-
-/** Colostrum reserve and newborn-handling status for a herd. */
-export interface HerdColostrumState {
-  readonly reserveL?: number;
-  readonly calvesFed?: number;
-  readonly calvesMissed?: number;
-  readonly lastFedYearIndex?: number;
-  readonly lastFedDay?: number;
-  readonly lastBirthYearIndex?: number;
-  readonly lastBirthDay?: number;
-}
-
-/** Mineral supplement inventory and current deficiency flags. */
-export interface HerdMineralState {
-  readonly inventoryKg?: number;
-  readonly lastSupplementedYearIndex?: number;
-  readonly lastSupplementedDay?: number;
-  readonly deficiencyFlags?: readonly string[];
-}
-
-export interface HerdDiseaseState {
-  readonly pathogen: string;
-  /** Severity 0..1; higher reduces output and raises mortality. */
-  readonly severity: number;
-  readonly daysRemaining: number;
-  /** Positive-test quarantine blocks milk/meat sales until cleared. */
-  readonly quarantined: boolean;
-}
-
-export interface HerdVaccinationRecord {
-  readonly pathogen: string;
-  readonly yearIndex: number;
-  readonly day: number;
-  /** Day on which immunity lapses. */
-  readonly expiresDay: number;
-  readonly expiresYearIndex: number;
-}
+export type {
+  HerdColostrumState,
+  HerdDiseaseState,
+  HerdFeedQualityState,
+  HerdMineralState,
+  HerdMovementRecordState,
+  HerdVaccinationRecord,
+  HerdWaterQualityState,
+} from './herd-care-state.ts';
 
 export interface FinanceState {
   cashCents: number;
@@ -1043,6 +1020,8 @@ export type {
   GeneticsState,
   HumanBaselineRecordState,
   HumanBaselineState,
+  LivestockConfig,
+  LivestockDetail,
   NegotiationOfferState,
   NegotiationSessionState,
   NegotiationState,
@@ -1051,8 +1030,11 @@ export type {
   OptionsPositionState,
   OptionsState,
   PerturbationProfileId,
+  RulesetId,
   RunConfigState,
   SharedElevatorSlotState,
+  SpatialCellM,
+  SpatialConfig,
   SupplyShockRecordState,
   SupplyShockState,
 } from './frontier-state.ts';

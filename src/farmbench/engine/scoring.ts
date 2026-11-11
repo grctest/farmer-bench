@@ -7,6 +7,13 @@ import {
 } from './crop-valuation.ts';
 import { accountBalanceCents } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
+// REALISM: I begin (per-zone/lot/head breakdown readers; totals unchanged)
+import {
+  livestockNavLines,
+  lotNavLines,
+  zoneGrowingLines,
+} from './zone-observability.ts';
+// REALISM: I end
 
 export interface NavBreakdown {
   readonly cash: number;
@@ -308,6 +315,36 @@ function cropAssetValues(state: FarmState): {
 } {
   return state.fields.reduce(
     (total, field) => {
+      // REALISM: I — zone stands are the finer truth when present (no double
+      // count with the field stand; standard fields without zones are legacy).
+      const zones = (field.zones ?? []) as readonly {
+        readonly acres: number;
+        readonly cropStand?: {
+          readonly stage: string;
+          readonly valuation?: { readonly kind: string };
+        };
+      }[];
+      const zoneStands = zones.filter(
+        (z) =>
+          z.cropStand !== undefined &&
+          z.cropStand.stage !== 'failed' &&
+          z.cropStand.valuation !== undefined,
+      );
+      if (zoneStands.length > 0) {
+        for (const z of zoneStands) {
+          const zs = z.cropStand as Parameters<typeof growingCropValueCents>[0];
+          if (zs.valuation?.kind === 'perennial') {
+            total.perennial += perennialStandValueCents(
+              zs,
+              z.acres,
+              state.clock.yearIndex,
+            );
+          } else {
+            total.growing += growingCropValueCents(zs, z.acres);
+          }
+        }
+        return total;
+      }
       const stand = field.cropStand;
       if (stand === undefined) {
         return total;
@@ -494,3 +531,55 @@ export function bankruptcyReason(state: FarmState): string | null {
   }
   return null;
 }
+
+// REALISM: I begin (per-zone/lot/head NAV report; computeNav totals unchanged)
+export interface DetailedNavBreakdown extends NavBreakdown {
+  readonly zoneLines: readonly {
+    readonly fieldId: string;
+    readonly zoneId: string;
+    readonly acres: number;
+    readonly cropId: string | null;
+    readonly progressFraction: number;
+    readonly valueCents: number;
+    readonly cause: string;
+  }[];
+  readonly lotLines: readonly {
+    readonly lotId: string;
+    readonly productId: string;
+    readonly fieldId: string | null;
+    readonly zoneId: string | null;
+    readonly quantity: number;
+    readonly unit: string;
+    readonly grade: string | null;
+    readonly moisturePct: number | null;
+    readonly valueCents: number;
+  }[];
+  readonly headLines: readonly {
+    readonly herdId: string;
+    readonly cohortId: string | null;
+    readonly animalId: string | null;
+    readonly head: number;
+    readonly valueCents: number;
+    readonly basis: string;
+  }[];
+}
+
+/** NAV with per-zone/per-lot/per-head lines for audit reports.
+ *
+ * Totals reconcile exactly to computeNav: zone lines sum to growingCrops,
+ * lot lines are informational slices of inventory lots, head lines sum to
+ * livestock. Standard shapes unchanged (computeNav untouched).
+ */
+export function computeDetailedNav(state: FarmState): DetailedNavBreakdown {
+  const base = computeNav(state);
+  const zones = zoneGrowingLines(state);
+  const lots = lotNavLines(state);
+  const heads = livestockNavLines(state);
+  return {
+    ...base,
+    zoneLines: zones.lines,
+    lotLines: lots.lines,
+    headLines: heads.lines,
+  };
+}
+// REALISM: I end

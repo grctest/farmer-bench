@@ -3,9 +3,199 @@
   "domain": "calibration",
   "rules": [
     {
-      "id": "calibration_rule_1",
-      "description": "Provisional rule for calibration",
+      "id": "zone-max-per-field",
+      "description": "Structural (confidence: high): max 6 ZoneState entries per FieldState (realism/contracts.md §1; enforced by invariants-frontier).",
+      "value": 6
+    },
+    {
+      "id": "grid-chunk-cells",
+      "description": "Structural (confidence: high): GridRef chunk edge 64 cells (realism/contracts.md §2).",
+      "value": 64
+    },
+    {
+      "id": "zone-acres-headland-tolerance",
+      "description": "Structural (confidence: high): sum(zone.acres) <= field.acres + 0.01; remainder is headland (contracts §1).",
+      "value": 0.01
+    },
+    {
+      "id": "herd-max-cohorts",
+      "description": "Structural (confidence: high): max 64 CohortState entries per HerdState (contracts §4).",
+      "value": 64
+    },
+    {
+      "id": "herd-max-individuals",
+      "description": "Structural (confidence: high): max 5000 AnimalState entries per HerdState (contracts §5).",
+      "value": 5000
+    },
+    {
+      "id": "n-burn-ratio-trigger",
+      "description": "Legacy-identical (confidence: medium): N burn starts above 2.5x crop demand; shared burnFactorsForSoil keeps standard magnitudes (CHANGELOG provisional fertilizer burn).",
+      "value": 2.5
+    },
+    {
+      "id": "n-burn-slope",
+      "description": "Legacy-identical (confidence: medium): N burn quality slope 0.2 toward the 0.3 floor.",
+      "value": 0.2
+    },
+    {
+      "id": "n-burn-floor",
+      "description": "Legacy-identical (confidence: medium): N burn quality floor 0.3.",
+      "value": 0.3
+    },
+    {
+      "id": "pk-burn-ratio-trigger",
+      "description": "Legacy-identical (confidence: medium): P/K burn starts above 10x demand with 2000 kg/ha soil minimum.",
+      "value": 10
+    },
+    {
+      "id": "pk-burn-floor",
+      "description": "Legacy-identical (confidence: medium): P/K burn quality floor 0.7.",
+      "value": 0.7
+    },
+    {
+      "id": "pk-burn-slope",
+      "description": "Legacy-identical (confidence: medium): P/K burn quality slope 0.05.",
+      "value": 0.05
+    },
+    {
+      "id": "pk-burn-min-soil-kgha",
+      "description": "Legacy-identical (confidence: medium): P/K burn needs 2000 kg/ha soil pool before the ratio binds.",
+      "value": 2000
+    },
+    {
+      "id": "q-day-category-weights",
+      "description": "Canonical (confidence: medium): six quality categories default to uniform 1/6 weights summing to 1 (plan 24 §7.1).",
+      "value": "water/nutrient/thermal/pest/physical/management = 1/6 each"
+    },
+    {
+      "id": "spray-deposit-nominal-identity",
+      "description": "Legacy-identical (confidence: medium): deposit = rate x calibration x setup x drift retention equals the label rate exactly at nominal calibration/setup/drift.",
       "value": true
+    },
+    {
+      "id": "zone-gdd-targets-c-days",
+      "description": "Canonical (confidence: medium): per-crop GDD targets mirror plan 24 §3.3; corn 1425 / soybean 1200 retained by B2 review (calibration_review.json).",
+      "value": "corn 1425, corn_early 1250, soybean 1200, winter_wheat 1650, oats 1100, sorghum 1300, sunflower 1200, canola 1100, pumpkin 1100, dry_bean 1100, barley 1100, potato 1350, sugar_beet 1550, alfalfa 1000, cover_mix 750"
+    },
+    {
+      "id": "zone-gdd-base-c",
+      "description": "Canonical (confidence: medium): per-crop base temperatures mirror plan 24 §3.3.",
+      "value": "corn/corn_early/soybean/sorghum/pumpkin/dry_bean 10, winter_wheat 0, oats/barley/alfalfa/canola/sugar_beet/cover_mix 5, sunflower 6, potato 7"
+    },
+    {
+      "id": "legume-n-credit-lb-ac",
+      "description": "Canonical (confidence: medium): rotation N credits from plan 04 §2 / 24 §8.",
+      "value": "soybean 23, alfalfa 60, cover_mix 30, dry_bean 15"
+    },
+    {
+      "id": "hail-swath-halfwidth-u",
+      "description": "Estimate (confidence: low; flagged for M13-10 external review): seeded hail-swath half-width fraction 0.05 + 0.15u of field width.",
+      "value": "0.05 + 0.15u"
+    },
+    {
+      "id": "hail-swath-peak",
+      "description": "Estimate (confidence: low; flagged for M13-10 external review): seeded hail-swath peak intensity 0.35 + 0.65u.",
+      "value": "0.35 + 0.65u"
+    },
+    {
+      "id": "drift-exposure-factor",
+      "description": "Estimate (confidence: low; flagged for M13-10 external review): downwind-edge drift exposure draws below 0.08 x downwind fraction (farm-wide adjacency proxy).",
+      "value": 0.08
+    },
+    {
+      "id": "fox-raid-take-per-night",
+      "description": "Estimate (confidence: low; flagged for M13-10 external review): free-range fox raid takes ceil(head x 0.03) per Night tick while the event is active (min 1).",
+      "value": 0.03
+    },
+    {
+      "id": "confined-outbreak-mortality-per-day",
+      "description": "Estimate (confidence: low; flagged for M13-10 external review): confined respiratory outbreak mortality 0.02/365 per head-day with health penalty 1.",
+      "value": "0.02/365"
+    },
+    {
+      "id": "range-health-bonus-per-night",
+      "description": "Estimate (confidence: low; flagged for M13-10 external review): ranging Night health bonus 0.25 while healthPct < 100.",
+      "value": 0.25
+    },
+    {
+      "id": "default-frost-day",
+      "description": "Estimate (confidence: low; flagged for M13-10 external review): replant-window frost-kill day default 290 (mid-Oct) when no weather path is supplied.",
+      "value": 290
+    },
+    {
+      "id": "default-gdd-per-day",
+      "description": "Estimate (confidence: low; flagged for M13-10 external review): mean late-season GDD per day 12 when no weather path is supplied.",
+      "value": 12
+    },
+    {
+      "id": "zone-safe-moisture-pct",
+      "description": "Estimate (confidence: low; flagged for M13-10 external review): safe storage moisture ceiling 15.5% for grade gating.",
+      "value": 15.5
+    },
+    {
+      "id": "population-factor-bounds",
+      "description": "Estimate (confidence: low; flagged for M13-10 external review): zone planting population factor must be within 0.2..1.5 (1 = catalog rate).",
+      "value": "0.2..1.5"
+    },
+    {
+      "id": "row-spacing-bounds-m",
+      "description": "Estimate (confidence: low; flagged for M13-10 external review): zone row spacing must be within 0.15..1.0 m.",
+      "value": "0.15..1.0"
+    },
+    {
+      "id": "realism-tick-budget-p95-ms",
+      "description": "Engineering budget (confidence: medium): full-fidelity Night-close p95 <= 500ms (realism/08; POST gate evidence in realism/bench/bench.json).",
+      "value": 500
+    },
+    {
+      "id": "max-grid-mb-default",
+      "description": "Engineering budget (confidence: medium): auto-LOD maxGridMB default 256; 12-layer full fidelity ~14.8MB fits at 1m.",
+      "value": 256
+    },
+    {
+      "id": "parallel-workers-range",
+      "description": "Engineering budget (confidence: medium): Night-close sharding supports 0..64 workers with sorted-merge determinism.",
+      "value": "0..64"
+    },
+    {
+      "id": "sentinel-sample-cap",
+      "description": "Engineering budget (confidence: medium): flocks above the full-individual cap use 250 sentinels + distribution fallback.",
+      "value": 250
+    },
+    {
+      "id": "full-individual-table-cap",
+      "description": "Engineering budget (confidence: medium): full per-head tables up to 2500 head.",
+      "value": 2500
+    },
+    {
+      "id": "animal-ids-per-op-cap",
+      "description": "Engineering budget (confidence: medium): per-op animalIds[] scope cap 100 (paginated).",
+      "value": 100
+    },
+    {
+      "id": "animal-page-limit",
+      "description": "Engineering budget (confidence: medium): animal observation page limit 50.",
+      "value": 50
+    },
+    {
+      "id": "obs-page-max",
+      "description": "Engineering budget (confidence: medium): zone/grid/herd observation page max 25 (round-budget guard).",
+      "value": 25
+    },
+    {
+      "id": "pedigree-depth-cap",
+      "description": "Engineering budget (confidence: medium): pedigree ancestor walk bounded to 4 generations.",
+      "value": 4
+    },
+    {
+      "id": "genetics-ledger-cap",
+      "description": "Engineering budget (confidence: medium): genetics ledger bounded to 2000 records (dead archived first).",
+      "value": 2000
+    },
+    {
+      "id": "movement-record-cap",
+      "description": "Engineering budget (confidence: medium): premises movement ledger bounded to 256 records.",
+      "value": 256
     }
   ],
   "provenance": { "source": "estimate", "confidence": "low" }

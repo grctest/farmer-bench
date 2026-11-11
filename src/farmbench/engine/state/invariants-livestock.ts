@@ -119,7 +119,7 @@ function assertHerdDepth(herd: FarmState['livestock'][number]): void {
     throw new TypeError(`herd ${herd.id} has invalid shelter/lambing seam`);
   }
   const movements = herd.movements ?? [];
-  if (!Array.isArray(movements) || movements.length > 64) {
+  if (!Array.isArray(movements) || movements.length > 256) {
     throw new TypeError(`herd ${herd.id} movements must be a bounded array`);
   }
   const movementIds = new Set<string>();
@@ -149,7 +149,13 @@ function assertHerdDepth(herd: FarmState['livestock'][number]): void {
         movement.premisesId.trim().length === 0) ||
       (movement.certificateId !== undefined &&
         movement.certificateId.trim().length === 0) ||
-      (movement.note !== undefined && movement.note.length > 2_000)
+      (movement.note !== undefined && movement.note.length > 2_000) ||
+      (movement.animalIds !== undefined &&
+        (!Array.isArray(movement.animalIds) ||
+          movement.animalIds.length > 500 ||
+          movement.animalIds.some(
+            (id: string) => typeof id !== 'string' || id.trim().length === 0,
+          )))
     ) {
       throw new TypeError(`herd ${herd.id} movement ${movement.id} is invalid`);
     }

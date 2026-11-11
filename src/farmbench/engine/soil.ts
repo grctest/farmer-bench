@@ -509,12 +509,17 @@ export function applyNutrientFlux(
   for (const field of NUTRIENT_FIELDS) {
     const available = soil[field] + applied[field];
     const removed = cropUptake[field] + losses[field];
-    if (!Number.isFinite(available) || removed > available) {
+    // POST hardening: uptake+losses built as fractions of the available pool
+    // can exceed it by 1 ulp in floating point (e.g. lossFraction 1 after a
+    // fractional uptake). Tolerate a 1e-9 relative excess and clamp to zero
+    // instead of throwing; genuine over-draws still fail closed.
+    const tolerance = 1e-9 * Math.max(1, Math.abs(available));
+    if (!Number.isFinite(available) || removed > available + tolerance) {
       throw new RangeError(
         `nutrient ${field} flux exceeds available soil pool`,
       );
     }
-    updated[field] = available - removed;
+    updated[field] = Math.max(0, available - removed);
   }
 
   const nitrogenRemoved = cropUptake.nitrogenKgHa + losses.nitrogenKgHa;

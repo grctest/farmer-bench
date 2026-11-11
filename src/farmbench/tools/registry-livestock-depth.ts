@@ -499,6 +499,15 @@ export function getGeneticsStatus(
           maxPairs: numberArg(input, 'maxPairs', 5),
         })
       : [];
+  const ledger = (state.genetics?.records ?? []).filter(
+    (r) => herdId.length === 0 || r.herdId === herd.id,
+  );
+  const cursor = Math.max(0, Math.floor(numberArg(input, 'cursor', 0)));
+  const limit = Math.max(
+    1,
+    Math.min(200, Math.floor(numberArg(input, 'limit', 50))),
+  );
+  const page = ledger.slice(cursor, cursor + limit);
   return {
     state,
     code: 'OK',
@@ -512,7 +521,11 @@ export function getGeneticsStatus(
       avgWeightKg: herd.avgWeightKg ?? null,
       goal,
       recommendations,
-      note: 'EPDs and mating recommendations are derived; persistent per-animal pedigrees are not stored in this state schema.',
+      ledger: page,
+      ledgerTotal: ledger.length,
+      ledgerCursor: cursor + limit < ledger.length ? cursor + limit : null,
+      activeHead: ledger.filter((r) => r.status === 'active').length,
+      pedigreeDepthCap: 4,
     },
   };
 }

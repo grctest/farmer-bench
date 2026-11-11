@@ -5,6 +5,10 @@ import {
   milkComponentPricing,
 } from '../engine/dairy-operations.ts';
 import { accountBalanceCents, post } from '../engine/ledger.ts';
+import {
+  parseAnimalScope,
+  saleGateForHerd,
+} from '../engine/livestock-cohorts.ts';
 import { herdQuarantined } from '../engine/livestock-disease.ts';
 import { checkLivestockSaleAllowed } from '../engine/livestock-health.ts';
 import { arrivalStandstill } from '../engine/livestock-husbandry.ts';
@@ -58,16 +62,60 @@ export function manageLivestock(
   const herd = state.livestock[index];
 
   if (action === 'inspect') {
+    if (herd === undefined) {
+      return { state, code: 'OK', data: state.livestock };
+    }
+    const scope = parseAnimalScope(input, herd);
+    if (scope.error !== undefined) {
+      return {
+        state,
+        code:
+          scope.error.code === 'ANIMAL_NOT_FOUND'
+            ? 'ANIMAL_NOT_FOUND'
+            : 'VALIDATION_ERROR',
+        data: { herdId, ...scope.error.detail },
+      };
+    }
+    if (
+      scope.animalIds === undefined &&
+      scope.cohortId === undefined &&
+      scope.tag === undefined
+    ) {
+      return { state, code: 'OK', data: herd };
+    }
+    const individuals = (herd.individuals ?? []).filter(
+      (a) =>
+        (scope.animalIds === undefined || scope.animalIds.includes(a.id)) &&
+        (scope.tag === undefined || a.tag === scope.tag) &&
+        (scope.cohortId === undefined || a.cohortId === scope.cohortId),
+    );
+    const cohorts = (herd.cohorts ?? []).filter(
+      (c) => scope.cohortId === undefined || c.id === scope.cohortId,
+    );
     return {
       state,
       code: 'OK',
-      data: herd === undefined ? state.livestock : herd,
+      data: { ...herd, cohorts, individuals, scope },
     };
   }
   if (action === 'processor_queue') return manageProcessorQueue(state, args);
 
   if (herd === undefined) {
     return { state, code: 'UNKNOWN_ID', data: { herdId } };
+  }
+  // Batch-by-default actions accept cohortId?/animalIds?/tag? scoping.
+  if (action === 'feed' || action === 'water' || action === 'shear') {
+    const scope = parseAnimalScope(input, herd);
+    if (scope.error !== undefined) {
+      return {
+        state,
+        code:
+          scope.error.code === 'ANIMAL_NOT_FOUND'
+            ? 'ANIMAL_NOT_FOUND'
+            : 'VALIDATION_ERROR',
+        data: { herdId, ...scope.error.detail },
+      };
+    }
   }
 
   if (action === 'feed') {
@@ -370,6 +418,24 @@ export function manageLivestock(
             blockingTreatmentId: eligibility.blockingTreatmentId,
           },
         };
+      }
+      // Per-cow withdrawal: treated cows' milk is dumped per head; a batch
+      // with mixed withdrawal is blocked until clean cows are selected.
+      {
+        const rawIds = Array.isArray(input.animalIds)
+          ? (input.animalIds as unknown[]).filter(
+              (v): v is string => typeof v === 'string',
+            )
+          : undefined;
+        const gate = saleGateForHerd(
+          herd,
+          herd.treatments ?? [],
+          state.clock.ticks,
+          rawIds,
+        );
+        if (!gate.allowed) {
+          return { state, code: gate.code, data: { herdId, ...gate } };
+        }
       }
       sccApplied = herd.scc ?? 100;
       if (sccApplied > 400) {
@@ -840,6 +906,32 @@ export function manageLivestock(
           blockingTreatmentId: eligibility.blockingTreatmentId,
         },
       };
+    }
+    {
+      const rawIds = Array.isArray(input.animalIds)
+        ? (input.animalIds as unknown[]).filter(
+            (v): v is string => typeof v === 'string',
+          )
+        : undefined;
+      const gate = saleGateForHerd(
+        herd,
+        herd.treatments ?? [],
+        state.clock.ticks,
+        rawIds,
+      );
+      if (!gate.allowed) {
+        return { state, code: gate.code, data: { herdId, ...gate } };
+      }
+      if (rawIds !== undefined) {
+        const known = new Set((herd.individuals ?? []).map((a) => a.id));
+        if (known.size > 0 && rawIds.some((id) => !known.has(id))) {
+          return {
+            state,
+            code: 'ANIMAL_NOT_FOUND',
+            data: { herdId, missing: rawIds.filter((id) => !known.has(id)) },
+          };
+        }
+      }
     }
     const revenueCents = head * priceCentsPerHead;
     if (!Number.isSafeInteger(revenueCents)) {

@@ -7,6 +7,7 @@ import type {
   DifficultyTier,
   FarmState,
   PerturbationProfileId,
+  RulesetId,
   RunConfigState,
 } from '../engine/state/types.ts';
 import type { ObservabilityLevel } from './observability.ts';
@@ -21,7 +22,7 @@ export const DEFAULT_OBSERVABILITY: ObservabilityLevel = 'full';
 export const DEFAULT_PERTURBATION: PerturbationProfileId = 'baseline';
 
 export interface RunProvenance {
-  readonly rulesetId: string;
+  readonly rulesetId: RulesetId;
   readonly difficulty: DifficultyTier;
   readonly observabilityLevel: ObservabilityLevel;
   readonly perturbationProfile: PerturbationProfileId;
@@ -33,7 +34,7 @@ export interface RunProvenanceOptions {
   readonly difficulty?: DifficultyTier;
   readonly observabilityLevel?: ObservabilityLevel;
   readonly perturbationProfile?: PerturbationProfileId;
-  readonly rulesetId?: string;
+  readonly rulesetId?: RulesetId;
 }
 
 function uniqueProfileIds(ids: readonly string[]): readonly string[] {
@@ -44,8 +45,10 @@ function uniqueProfileIds(ids: readonly string[]): readonly string[] {
 export function runProvenanceFromConfig(
   config: RunConfigState | undefined,
 ): RunProvenance {
+  const rulesetId: RulesetId =
+    config?.rulesetId === 'realism_v1' ? 'realism_v1' : 'standard';
   return {
-    rulesetId: config?.rulesetId ?? 'standard',
+    rulesetId,
     difficulty: config?.difficulty ?? DEFAULT_DIFFICULTY,
     observabilityLevel: config?.observability ?? DEFAULT_OBSERVABILITY,
     perturbationProfile: config?.perturbationProfile ?? DEFAULT_PERTURBATION,

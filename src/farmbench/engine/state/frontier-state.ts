@@ -8,9 +8,32 @@ export type PerturbationProfileId =
   | 'reordered'
   | 'units';
 
+/** Realism ruleset selector. `standard` is legacy whole-field/herd behavior bit-identical. */
+export type RulesetId = 'standard' | 'realism_v1';
+
+/** Square grid cell size in metres for the realism spatial truth. */
+export type SpatialCellM = 1 | 5 | 10;
+
+/** Spatial fidelity switches. Disabled in `standard` (legacy-identical). */
+export interface SpatialConfig {
+  readonly cellM: SpatialCellM;
+  readonly zonesEnabled: boolean;
+  readonly gridEnabled: boolean;
+}
+
+/** Livestock tracking fidelity. `herd` is legacy aggregate behavior. */
+export type LivestockDetail = 'herd' | 'cohort' | 'individual';
+
+/** Livestock fidelity switches. */
+export interface LivestockConfig {
+  readonly detail: LivestockDetail;
+}
+
 /** Optional immutable run-mode labels and bounded observation knobs. */
 export interface RunConfigState {
-  readonly rulesetId?: string;
+  readonly rulesetId?: RulesetId;
+  readonly spatial?: SpatialConfig;
+  readonly livestock?: LivestockConfig;
   readonly difficulty?: DifficultyTier;
   readonly observability?: ObservabilityLevel;
   /** Prompt/interface perturbation profile used for robustness experiments. */

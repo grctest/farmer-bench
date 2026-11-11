@@ -1,13 +1,13 @@
 [
   {
     "name": "get_management_zones",
-    "description": "Placeholder for field management zones and variable-rate prescription maps.",
+    "description": "Report realism field zones: per-zone acres/share, roll-up yield factor, scalars and prescriptions. Zones page at 25 via cursor/limit.",
     "domain": "management_zones",
     "action": "get_zones",
     "phase": "*",
     "inputSchema": {
       "title": "get_management_zonesInput",
-      "description": "Placeholder for field management zones and variable-rate prescription maps.",
+      "description": "Report realism field zones: per-zone acres/share, roll-up yield factor, scalars and prescriptions. Zones page at 25 via cursor/limit.",
       "type": "object",
       "additionalProperties": true
     },

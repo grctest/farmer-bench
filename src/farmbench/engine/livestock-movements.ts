@@ -13,7 +13,14 @@ export interface MovementInput {
   readonly certificateId?: string;
   readonly note?: string;
   readonly id?: string;
+  /** Per-head ids for the movement ledger (capped, paginated in reads). */
+  readonly animalIds?: readonly string[];
 }
+
+/** Raised movement-ledger cap with pagination (Agent F). */
+export const HERD_MOVEMENT_CAP = 256;
+/** Default page size for movement observations. */
+export const HERD_MOVEMENT_PAGE = 50;
 
 function nextMovementId(herd: HerdState): string {
   const used = new Set((herd.movements ?? []).map((row) => row.id));
@@ -42,6 +49,9 @@ export function appendHerdMovement(
   ) {
     throw new RangeError('movement date is invalid');
   }
+  if (input.animalIds !== undefined && input.animalIds.length > 500) {
+    throw new RangeError('movement animalIds exceeds the 500/head cap');
+  }
   const record: HerdMovementRecordState = {
     id: input.id ?? nextMovementId(herd),
     kind: input.kind,
@@ -56,10 +66,13 @@ export function appendHerdMovement(
       ? {}
       : { certificateId: input.certificateId }),
     ...(input.note === undefined ? {} : { note: input.note }),
+    ...(input.animalIds === undefined
+      ? {}
+      : { animalIds: [...input.animalIds] }),
   };
   return {
     ...herd,
-    movements: [...(herd.movements ?? []), record].slice(-64),
+    movements: [...(herd.movements ?? []), record].slice(-HERD_MOVEMENT_CAP),
   };
 }
 
@@ -152,6 +165,28 @@ export function issueMovementCertificate(
     certificateId,
     reason: null,
     standstill: false,
+  };
+}
+
+/** Paginated movement page (Agent F: cap raised with pagination). */
+export function movementPage(
+  herd: HerdState,
+  cursor = 0,
+  limit: number = HERD_MOVEMENT_PAGE,
+): {
+  readonly movements: readonly HerdMovementRecordState[];
+  readonly nextCursor: number | null;
+  readonly total: number;
+} {
+  const rows = herd.movements ?? [];
+  const safeCursor = Math.max(0, Math.floor(cursor));
+  const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
+  const page = rows.slice(safeCursor, safeCursor + safeLimit);
+  return {
+    movements: page,
+    nextCursor:
+      safeCursor + safeLimit < rows.length ? safeCursor + safeLimit : null,
+    total: rows.length,
   };
 }
 

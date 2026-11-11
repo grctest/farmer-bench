@@ -39,6 +39,7 @@ export const WORK_ORDER_STATUSES = [
   'active',
   'paused_weather',
   'paused_operator',
+  'paused_zone_blocked',
   'complete',
   'cancelled',
   'failed',
@@ -165,11 +166,44 @@ export const FOUNDATION_EFFECT_WHITELISTS = {
   maxInstructionTextLength: 500,
 } as const;
 
+/** One zone slice of a multi-zone work order (Agent C owner, realism-only). */
+export interface WorkOrderZone {
+  readonly id: string;
+  readonly acres: number;
+}
+
+/** One covered run rectangle on the abstract coverage grid (Agent C owner). */
+export interface CoverageRun {
+  readonly r0: number;
+  readonly r1: number;
+  readonly c0: number;
+  readonly c1: number;
+}
+
+/** Acres-accurate coverage truth for a zoned order (Agent C owner). */
+export interface WorkOrderCoverage {
+  readonly cellM: number;
+  readonly doneRuns: readonly CoverageRun[];
+  readonly doneAcres: number;
+}
+
 export interface WorkOrderState {
   readonly id: string;
   readonly operation: WorkOrderOperation;
   readonly fieldId: string;
   readonly acres: number;
+  /** REALISM (Agent C): single-zone scope; absent in `standard`. */
+  readonly zoneId?: string;
+  /** REALISM (Agent C): single-zone acres; absent in `standard`. */
+  readonly zoneAcres?: number;
+  /** REALISM (Agent C): ordered zone plan; absent in `standard`/legacy orders. */
+  readonly zones?: readonly WorkOrderZone[];
+  /** REALISM (Agent C): coverage truth; absent in `standard`/legacy orders. */
+  readonly coverage?: WorkOrderCoverage;
+  /** REALISM (Agent C): per-zone 0..100; absent in `standard`/legacy orders. */
+  readonly zoneProgress?: Readonly<Record<string, number>>;
+  /** REALISM (Agent C): idempotent per-zone commit bits; absent until first zone commit. */
+  readonly committedZones?: readonly string[];
   readonly machineId: string | null;
   readonly operatorId: string | null;
   /** Foundation seam (10): instruction wording + audit link, traceable without parsing. */
@@ -213,6 +247,13 @@ export interface CreateWorkOrderInput {
   readonly machineId?: string | null;
   readonly operatorId?: string | null;
   readonly effectData?: WorkOrderEffectData;
+  /** REALISM (Agent C): single-zone scope. */
+  readonly zoneId?: string;
+  readonly zoneAcres?: number;
+  /** REALISM (Agent C): ordered multi-zone plan (ids + acres). */
+  readonly zones?: readonly WorkOrderZone[];
+  /** REALISM (Agent C): coverage cell size in metres (default 10). */
+  readonly cellM?: number;
 }
 
 const ALLOWED: Readonly<Record<WorkOrderStatus, readonly WorkOrderStatus[]>> = {
@@ -223,12 +264,14 @@ const ALLOWED: Readonly<Record<WorkOrderStatus, readonly WorkOrderStatus[]>> = {
     'queued',
     'paused_weather',
     'paused_operator',
+    'paused_zone_blocked',
     'complete',
     'cancelled',
     'failed',
   ],
   paused_weather: ['active', 'cancelled', 'failed'],
   paused_operator: ['active', 'cancelled', 'failed'],
+  paused_zone_blocked: ['active', 'cancelled', 'failed'],
   complete: [],
   cancelled: [],
   failed: [],
@@ -249,11 +292,36 @@ export function createWorkOrder(input: CreateWorkOrderInput): WorkOrderState {
   ) {
     throw new RangeError('work order due day must be a positive day or null');
   }
+  const zones = normaliseZoneInput(input);
+  const zoneProgress =
+    zones === undefined
+      ? undefined
+      : Object.fromEntries(zones.map((zone) => [zone.id, 0]));
+  const firstZone: WorkOrderZone | undefined =
+    zones !== undefined && zones.length === 1 ? zones[0] : undefined;
+  const resolvedZoneId: string | undefined = input.zoneId ?? firstZone?.id;
+  const resolvedZoneAcres: number | undefined =
+    input.zoneAcres ?? firstZone?.acres;
   return {
     id: input.id,
     operation: input.operation,
     fieldId: input.fieldId,
     acres: input.acres,
+    ...(zones === undefined ? {} : { zones }),
+    ...(resolvedZoneId === undefined ? {} : { zoneId: resolvedZoneId }),
+    ...(resolvedZoneAcres === undefined
+      ? {}
+      : { zoneAcres: resolvedZoneAcres }),
+    ...(zones === undefined
+      ? {}
+      : {
+          coverage: {
+            cellM: input.cellM ?? 10,
+            doneRuns: [],
+            doneAcres: 0,
+          },
+        }),
+    ...(zoneProgress === undefined ? {} : { zoneProgress }),
     machineId: input.machineId ?? null,
     operatorId: input.operatorId ?? null,
     priority: input.priority ?? 0,
@@ -271,6 +339,55 @@ export function createWorkOrder(input: CreateWorkOrderInput): WorkOrderState {
     pausedDay: null,
     ...(input.effectData === undefined ? {} : { effectData: input.effectData }),
   };
+}
+
+/**
+ * Normalises zone create input (Agent C, realism-only).
+ *
+ * Legacy orders omit every zone key and keep byte-identical behaviour.
+ * A single `zoneId` becomes a one-entry `zones` plan; an explicit `zones`
+ * list is validated (positive acres, sum <= order acres) and frozen in order.
+ */
+function normaliseZoneInput(
+  input: CreateWorkOrderInput,
+): WorkOrderZone[] | undefined {
+  if (input.zones !== undefined) {
+    if (input.zones.length === 0) {
+      throw new RangeError('work order zones must be non-empty when supplied');
+    }
+    const seen = new Set<string>();
+    let total = 0;
+    for (const zone of input.zones) {
+      if (zone.id.length === 0) {
+        throw new RangeError('work order zone ids must be non-empty');
+      }
+      if (seen.has(zone.id)) {
+        throw new RangeError(`duplicate work order zone: ${zone.id}`);
+      }
+      seen.add(zone.id);
+      if (!Number.isFinite(zone.acres) || zone.acres <= 0) {
+        throw new RangeError('work order zone acres must be positive');
+      }
+      total += zone.acres;
+    }
+    if (total - input.acres > 1e-9) {
+      throw new RangeError('work order zone acres must not exceed order acres');
+    }
+    return input.zones.map((zone) => ({ id: zone.id, acres: zone.acres }));
+  }
+  if (input.zoneId !== undefined) {
+    if (input.zoneId.length === 0) {
+      throw new RangeError('work order zoneId must be non-empty');
+    }
+    const acres = input.zoneAcres ?? input.acres;
+    if (!Number.isFinite(acres) || acres <= 0 || acres - input.acres > 1e-9) {
+      throw new RangeError(
+        'work order zone acres must be positive and <= order acres',
+      );
+    }
+    return [{ id: input.zoneId, acres }];
+  }
+  return undefined;
 }
 
 /** Binds a machine and operator and moves a proposed order to reserved. */
@@ -323,19 +440,29 @@ export function queueWorkOrder(
   };
 }
 
-/** Pauses an active order; weather pauses release the operator. */
+/**
+ * Pauses an active order; weather and zone-blocked pauses release the
+ * operator but keep the machine and all done coverage. Operator pauses keep
+ * both bindings.
+ */
 export function pauseWorkOrder(
   order: WorkOrderState,
-  kind: 'weather' | 'operator',
+  kind: 'weather' | 'operator' | 'zone_blocked',
   reason: string,
   day: number,
 ): WorkOrderState {
-  const status = kind === 'weather' ? 'paused_weather' : 'paused_operator';
+  const status =
+    kind === 'weather'
+      ? 'paused_weather'
+      : kind === 'zone_blocked'
+        ? 'paused_zone_blocked'
+        : 'paused_operator';
   assertTransition(order, status);
   return {
     ...order,
     status,
-    operatorId: kind === 'weather' ? null : order.operatorId,
+    operatorId:
+      kind === 'weather' || kind === 'zone_blocked' ? null : order.operatorId,
     pausedReason: reason,
     pausedDay: day,
   };
@@ -347,7 +474,11 @@ export function resumeWorkOrder(
   operatorId: string,
   tick: number,
 ): WorkOrderState {
-  if (order.status !== 'paused_weather' && order.status !== 'paused_operator') {
+  if (
+    order.status !== 'paused_weather' &&
+    order.status !== 'paused_operator' &&
+    order.status !== 'paused_zone_blocked'
+  ) {
     throw new TypeError(`cannot resume a ${order.status} work order`);
   }
   if (order.machineId === null) {
@@ -394,7 +525,16 @@ export function failWorkOrder(
   };
 }
 
-/** Advances an active order by field hours and completes it at 100%. */
+/**
+ * Advances an active order by field hours and completes it at 100%.
+ *
+ * Legacy orders (no `zones`/`coverage`) use the original acres-math
+ * bit-identically. Zoned orders derive `progressPct = doneAcres/orderAcres*100`
+ * from coverage truth: `hours × areaRate` fills the earliest incomplete zone
+ * first, appends/extends that zone's `doneRuns` rectangle, and updates
+ * `doneAcres`/`zoneProgress`. `remainingDistanceKm` is derived from uncovered
+ * work in both paths. Done coverage survives pause/resume untouched.
+ */
 export function advanceWorkOrder(
   order: WorkOrderState,
   hours: number,
@@ -406,23 +546,209 @@ export function advanceWorkOrder(
   if (!Number.isFinite(hours) || hours < 0) {
     throw new RangeError('work order hours must be non-negative');
   }
-  const workedAcres = Math.min(
-    order.acres * (1 - order.progressPct / 100),
-    hours * order.areaRateAcH,
-  );
-  const progressPct = Math.min(
-    100,
-    order.progressPct + (workedAcres / order.acres) * 100,
-  );
+  if (order.zones === undefined || order.coverage === undefined) {
+    const workedAcres = Math.min(
+      order.acres * (1 - order.progressPct / 100),
+      hours * order.areaRateAcH,
+    );
+    const progressPct = Math.min(
+      100,
+      order.progressPct + (workedAcres / order.acres) * 100,
+    );
+    const remainingDistanceKm = order.totalDistanceKm * (1 - progressPct / 100);
+    const next: WorkOrderState = {
+      ...order,
+      progressPct,
+      remainingDistanceKm,
+      lastProgressTick: tick,
+      lastProgressHours: hours,
+    };
+    return progressPct >= 100 ? completeWorkOrder(next) : next;
+  }
+  let remainingAcres = hours * order.areaRateAcH;
+  if (!(remainingAcres > 0)) {
+    assertCoverageInvariants(order);
+    return { ...order, lastProgressTick: tick, lastProgressHours: hours };
+  }
+  const zones = order.zones;
+  const zoneProgress: Record<string, number> = {
+    ...(order.zoneProgress ?? {}),
+  };
+  for (const zone of zones) {
+    zoneProgress[zone.id] ??= 0;
+  }
+  let doneAcres = order.coverage.doneAcres;
+  const orderRemaining = Math.max(0, order.acres - doneAcres);
+  remainingAcres = Math.min(remainingAcres, orderRemaining);
+  const applied = remainingAcres;
+  for (const zone of zones) {
+    if (remainingAcres <= 0) break;
+    const done = (zoneProgress[zone.id] ?? 0) / 100;
+    const zoneRemaining = Math.max(0, zone.acres * (1 - done));
+    if (zoneRemaining <= 0) continue;
+    const fill = Math.min(zoneRemaining, remainingAcres);
+    remainingAcres -= fill;
+    doneAcres += fill;
+    zoneProgress[zone.id] = Math.min(
+      100,
+      (zoneProgress[zone.id] ?? 0) + (fill / zone.acres) * 100,
+    );
+  }
+  void applied;
+  // Snap float residue at the boundary so a fully-worked order completes
+  // exactly like the legacy path (1-zone ≡ legacy).
+  if (order.acres - doneAcres < 1e-9) {
+    doneAcres = order.acres;
+    for (const zone of zones) zoneProgress[zone.id] = 100;
+  }
+  const doneRuns: CoverageRun[] = zones.map((zone, index) => ({
+    r0: index,
+    r1: index + 1,
+    c0: 0,
+    c1: Math.round(zoneProgress[zone.id] ?? 0),
+  }));
+  const progressPct = Math.min(100, (doneAcres / order.acres) * 100);
   const remainingDistanceKm = order.totalDistanceKm * (1 - progressPct / 100);
   const next: WorkOrderState = {
     ...order,
+    coverage: {
+      cellM: order.coverage.cellM,
+      doneRuns: doneRuns.filter((run) => run.c1 > 0),
+      doneAcres,
+    },
+    zoneProgress,
     progressPct,
     remainingDistanceKm,
     lastProgressTick: tick,
     lastProgressHours: hours,
   };
+  assertCoverageInvariants(next);
   return progressPct >= 100 ? completeWorkOrder(next) : next;
+}
+
+/** Coverage grid columns (per-mille bands per zone row). */
+export const COVERAGE_GRID_COLS = 100;
+
+/** Done acres: coverage truth when present, legacy pct-derived otherwise. */
+export function doneAcresOf(order: WorkOrderState): number {
+  if (order.coverage !== undefined) return order.coverage.doneAcres;
+  return (order.progressPct / 100) * order.acres;
+}
+
+/** Derived progress invariant: `doneAcres / orderAcres * 100`. */
+export function derivedProgressPct(order: WorkOrderState): number {
+  if (order.coverage === undefined) return order.progressPct;
+  return Math.min(100, (order.coverage.doneAcres / order.acres) * 100);
+}
+
+/** Per-zone 0..100 (0 when the zone is unknown). */
+export function zoneProgressOf(order: WorkOrderState, zoneId: string): number {
+  return order.zoneProgress?.[zoneId] ?? 0;
+}
+
+/** True when a zone reached 100%. */
+export function isZoneComplete(order: WorkOrderState, zoneId: string): boolean {
+  return zoneProgressOf(order, zoneId) >= 100;
+}
+
+/** True when the order's coverage reached its acres. */
+export function isOrderCoverageComplete(order: WorkOrderState): boolean {
+  if (order.coverage === undefined) return order.progressPct >= 100;
+  return order.coverage.doneAcres >= order.acres - 1e-9;
+}
+
+/** Zones that completed between two order snapshots (ordered, deterministic). */
+export function newlyCompletedZones(
+  prev: WorkOrderState,
+  next: WorkOrderState,
+): string[] {
+  const zones = next.zones ?? prev.zones ?? [];
+  return zones
+    .filter(
+      (zone) => !isZoneComplete(prev, zone.id) && isZoneComplete(next, zone.id),
+    )
+    .map((zone) => zone.id);
+}
+
+/**
+ * Idempotent zone commit: records the commit bit for a completed zone.
+ * Re-committing returns the identical state (same reference when already
+ * committed) so resume/replay can never double-apply.
+ */
+export function commitZone(
+  order: WorkOrderState,
+  zoneId: string,
+): WorkOrderState {
+  if (!isZoneComplete(order, zoneId)) {
+    throw new TypeError(`cannot commit incomplete zone ${zoneId}`);
+  }
+  if (order.committedZones?.includes(zoneId) === true) return order;
+  return {
+    ...order,
+    committedZones: [...(order.committedZones ?? []), zoneId],
+  };
+}
+
+/** Presentation view for Agent I (read-only; never mutates the order). */
+export function workOrderCoverageView(order: WorkOrderState): {
+  readonly zoneId: string | null;
+  readonly zones: readonly WorkOrderZone[] | null;
+  readonly zoneProgress: Readonly<Record<string, number>> | null;
+  readonly doneAcres: number;
+  readonly doneRuns: readonly CoverageRun[] | null;
+  readonly committedZones: readonly string[];
+} {
+  return {
+    zoneId: order.zoneId ?? order.zones?.[0]?.id ?? null,
+    zones: order.zones ?? null,
+    zoneProgress: order.zoneProgress ?? null,
+    doneAcres: doneAcresOf(order),
+    doneRuns: order.coverage?.doneRuns ?? null,
+    committedZones: order.committedZones ?? [],
+  };
+}
+
+/** Enforces `0<=pct<=100`, `doneAcres<=orderAcres`, runs sorted + non-overlapping. */
+export function assertCoverageInvariants(order: WorkOrderState): void {
+  if (order.coverage === undefined) return;
+  const { doneAcres, doneRuns } = order.coverage;
+  if (
+    !Number.isFinite(doneAcres) ||
+    doneAcres < 0 ||
+    doneAcres - order.acres > 1e-9
+  ) {
+    throw new RangeError('coverage doneAcres must be within [0, orderAcres]');
+  }
+  const derived = (doneAcres / order.acres) * 100;
+  if (Math.abs(derived - order.progressPct) > 1e-6 && order.acres > 0) {
+    throw new RangeError('progressPct must equal doneAcres/orderAcres*100');
+  }
+  let prevKey = -1;
+  for (const run of doneRuns) {
+    if (
+      !Number.isInteger(run.r0) ||
+      !Number.isInteger(run.r1) ||
+      !Number.isInteger(run.c0) ||
+      !Number.isInteger(run.c1) ||
+      run.r0 < 0 ||
+      run.r1 <= run.r0 ||
+      run.c0 < 0 ||
+      run.c1 <= run.c0 ||
+      run.c1 > COVERAGE_GRID_COLS
+    ) {
+      throw new RangeError('coverage runs must be valid non-empty rectangles');
+    }
+    const key = run.r0 * COVERAGE_GRID_COLS + run.c0;
+    if (key <= prevKey) {
+      throw new RangeError('coverage runs must be sorted and non-overlapping');
+    }
+    prevKey = key;
+  }
+  for (const [zoneId, pct] of Object.entries(order.zoneProgress ?? {})) {
+    if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
+      throw new RangeError(`zone progress for ${zoneId} must be within 0..100`);
+    }
+  }
 }
 
 /** Completes a fully progressed order and releases both bindings. */
@@ -582,7 +908,8 @@ export function boundMachineIds(orders: readonly WorkOrderState[]): string[] {
         (order.status === 'reserved' ||
           order.status === 'active' ||
           order.status === 'paused_weather' ||
-          order.status === 'paused_operator'),
+          order.status === 'paused_operator' ||
+          order.status === 'paused_zone_blocked'),
     )
     .map((order) => order.machineId as string);
 }

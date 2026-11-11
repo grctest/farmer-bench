@@ -1,5 +1,221 @@
 [
   {
+    "name": "get_coop_status",
+    "description": "Return co-op status.",
+    "domain": "observe",
+    "action": "get_coop",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_coop_statusInput",
+      "description": "Return co-op status.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_coop_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_soybean_nitrogen_guidance",
+    "description": "Return provisional Plan 04 guidance that soybeans normally need no N; exceptional needs and other nutrient recommendations are not modeled.",
+    "domain": "observe",
+    "action": "get_soybean_nitrogen_guidance",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_soybean_nitrogen_guidanceInput",
+      "description": "Return provisional Plan 04 guidance that soybeans normally need no N; exceptional needs and other nutrient recommendations are not modeled.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_soybean_nitrogen_guidanceOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_variety_ranking",
+    "description": "Rank registered seed varieties for a crop by expected yield after discounting maturity shortfall and cold risk (varieties.ts tradeoff; provisional ratings).",
+    "domain": "observe",
+    "action": "get_variety_ranking",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_variety_rankingInput",
+      "description": "Rank registered seed varieties for a crop by expected yield after discounting maturity shortfall and cold risk (varieties.ts tradeoff; provisional ratings).",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_variety_rankingOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_owner_status",
+    "description": "Return owner status.",
+    "domain": "observe",
+    "action": "get_owner",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_owner_statusInput",
+      "description": "Return owner status.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_owner_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_market_offers",
+    "description": "Return spot/forward prices and buyer delivery slots by crop.",
+    "domain": "observe",
+    "action": "get_market_offers",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_market_offersInput",
+      "description": "Return spot/forward prices and buyer delivery slots by crop.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_market_offersOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_household_status",
+    "description": "Return household status.",
+    "domain": "observe",
+    "action": "get_household",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_household_statusInput",
+      "description": "Return household status.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_household_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "get_tax_status",
     "description": "Return tax status.",
     "domain": "observe",

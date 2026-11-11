@@ -22,6 +22,7 @@ import {
   post,
 } from '../engine/ledger.ts';
 import type { BreedingSpecies } from '../engine/livestock-breeding.ts';
+import { appendGeneticsRecord } from '../engine/livestock-cohorts.ts';
 import { herdQuarantined } from '../engine/livestock-disease.ts';
 import {
   appendHerdMovement,
@@ -613,11 +614,24 @@ export function buyLivestock(
       }),
     ];
   }
+  let genetics = state.genetics;
+  for (let i = 0; i < head; i += 1) {
+    genetics = appendGeneticsRecord(genetics, {
+      id: `${herdId}-P${state.clock.yearIndex}-${state.clock.day}-${i + 1}`,
+      herdId,
+      speciesId,
+      role: 'replacement',
+      bornYearIndex: state.clock.yearIndex,
+      bornDay: state.clock.day,
+      status: 'active',
+    });
+  }
   return {
     state: {
       ...state,
       livestock,
       ledger,
+      ...(genetics === undefined ? {} : { genetics }),
       finance: {
         ...state.finance,
         cashCents: state.finance.cashCents - costCents,

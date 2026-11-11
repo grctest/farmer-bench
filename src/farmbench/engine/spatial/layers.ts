@@ -1,0 +1,282 @@
+/**
+ * SoA raster layers (Agent B — realism/02 section 1).
+ *
+ * One `Float32Array` per layer per field (Structure of Arrays), indexed by
+ * `grid.cellIndex` row-major order. Layers:
+ * N/P/K (kg/ha), pH, OM (%), moistureMm, compaction01, emergence01,
+ * gddAccum, sprayDeposit (x label rate), weedSeedbank01, damage01, plus six
+ * tick-level quality accumulators closed to `q_day` per cell at Night only
+ * (24 section 7.1).
+ */
+import { uniform } from '../../core/rng.ts';
+import {
+  type CellM,
+  cellRngIndex,
+  cellsOfChunk,
+  chunkPhase,
+  createGridRef,
+  type GridRef,
+} from './grid.ts';
+
+export const QUALITY_CHANNELS = [
+  'water',
+  'nutrient',
+  'thermal',
+  'pest',
+  'physical',
+  'management',
+] as const;
+
+export type QualityChannel = (typeof QUALITY_CHANNELS)[number];
+
+/** Layer names in allocation order (q-channels last). */
+export const LAYER_NAMES = [
+  'nitrogenKgHa',
+  'phosphorusKgHa',
+  'potassiumKgHa',
+  'ph',
+  'organicMatterPct',
+  'moistureMm',
+  'compaction01',
+  'emergence01',
+  'gddAccum',
+  'sprayDeposit',
+  'weedSeedbank01',
+  'damage01',
+  'qWater',
+  'qNutrient',
+  'qThermal',
+  'qPest',
+  'qPhysical',
+  'qManagement',
+] as const;
+
+export type LayerName = (typeof LAYER_NAMES)[number];
+
+export const QUALITY_LAYER: Readonly<Record<QualityChannel, LayerName>> = {
+  water: 'qWater',
+  nutrient: 'qNutrient',
+  thermal: 'qThermal',
+  pest: 'qPest',
+  physical: 'qPhysical',
+  management: 'qManagement',
+};
+
+export interface AllocSoils {
+  readonly nitrogenKgHa: number;
+  readonly phosphorusKgHa: number;
+  readonly potassiumKgHa: number;
+  readonly ph: number;
+  readonly organicMatterPct: number;
+  readonly moistureMm: number;
+  readonly fieldCapacityMm: number;
+  readonly wiltingPointMm: number;
+}
+
+/** A field's full raster store: SoA Float32 layers + shared soil scalars. */
+export interface FieldGrid {
+  readonly grid: GridRef;
+  readonly layers: Record<LayerName, Float32Array>;
+  /** Per-tick weight accumulators for the Night close (thermal uses GDD). */
+  readonly tickWeight: Float32Array;
+  readonly tickWeightThermal: Float32Array;
+  readonly runningDayQ: Record<QualityChannel, Float32Array>;
+  /** Closed daily quality per cell for the current day. */
+  qDay: Float32Array;
+  fieldCapacityMm: number;
+  wiltingPointMm: number;
+}
+
+/** Allocates zeroed rasters for a field. No RNG here (see `seedSoils`). */
+export function allocFieldGrid(
+  fieldId: string,
+  widthM: number,
+  heightM: number,
+  cellM: CellM,
+  soils: AllocSoils,
+): FieldGrid {
+  const grid = createGridRef(fieldId, widthM, heightM, cellM);
+  const layers = {} as Record<LayerName, Float32Array>;
+  for (const name of LAYER_NAMES) {
+    layers[name] = new Float32Array(grid.cells);
+  }
+  layers['nitrogenKgHa'].fill(soils.nitrogenKgHa);
+  layers['phosphorusKgHa'].fill(soils.phosphorusKgHa);
+  layers['potassiumKgHa'].fill(soils.potassiumKgHa);
+  layers['ph'].fill(soils.ph);
+  layers['organicMatterPct'].fill(soils.organicMatterPct);
+  layers['moistureMm'].fill(soils.moistureMm);
+  const runningDayQ = {} as Record<QualityChannel, Float32Array>;
+  for (const channel of QUALITY_CHANNELS) {
+    runningDayQ[channel] = new Float32Array(grid.cells);
+  }
+  return {
+    grid,
+    layers,
+    tickWeight: new Float32Array(grid.cells),
+    tickWeightThermal: new Float32Array(grid.cells),
+    runningDayQ,
+    qDay: new Float32Array(grid.cells).fill(1),
+    fieldCapacityMm: soils.fieldCapacityMm,
+    wiltingPointMm: soils.wiltingPointMm,
+  };
+}
+
+/**
+ * Seeds per-cell soil noise at scenario build. Draws are keyed by
+ * `(grid.soil, day 0, chunk phase, cell index + salt)` — never by iteration
+ * order, never `Math.random`. Uniform input, so every chunk is reproducible
+ * alone or under any worker sharding.
+ */
+export function seedSoils(
+  field: FieldGrid,
+  seed: string,
+  nitrogenSpreadKgHa: number,
+  moistureSpreadMm: number,
+): void {
+  const { grid, layers } = field;
+  for (let chunkId = 0; chunkId < grid.chunks; chunkId += 1) {
+    const phase = chunkPhase(grid, chunkId);
+    for (const idx of cellsOfChunk(grid, chunkId)) {
+      const saltBase = cellRngIndex(grid, idx, 0);
+      const nNoise = uniform(seed, 'grid.soil', 0, phase, saltBase + 1) - 0.5;
+      const mNoise = uniform(seed, 'grid.soil', 0, phase, saltBase + 2) - 0.5;
+      const nLayer = layers['nitrogenKgHa'];
+      const mLayer = layers['moistureMm'];
+      nLayer[idx] = (nLayer[idx] ?? 0) + nNoise * 2 * nitrogenSpreadKgHa;
+      mLayer[idx] = Math.max(
+        0,
+        (mLayer[idx] ?? 0) + mNoise * 2 * moistureSpreadMm,
+      );
+    }
+  }
+}
+
+/** Reads one cell of every layer (diagnostics / roll-up input). */
+export function readCell(
+  field: FieldGrid,
+  idx: number,
+): Record<LayerName, number> {
+  if (!Number.isInteger(idx) || idx < 0 || idx >= field.grid.cells) {
+    throw new RangeError('cell index is outside the grid');
+  }
+  const out = {} as Record<LayerName, number>;
+  for (const name of LAYER_NAMES) {
+    out[name] = field.layers[name][idx] ?? 0;
+  }
+  return out;
+}
+
+/** Zone described as row-major cell-range strips (V1 rectangles). */
+export interface ZoneStrip {
+  readonly startRow: number;
+  readonly startCol: number;
+  readonly rows: number;
+  readonly cols: number;
+}
+
+/** Mean of a layer over zone strips (cells outside the grid are skipped). */
+export function zoneMean(
+  field: FieldGrid,
+  layer: LayerName,
+  strips: ReadonlyArray<ZoneStrip>,
+): number {
+  const data = field.layers[layer];
+  let sum = 0;
+  let count = 0;
+  for (const strip of strips) {
+    for (let r = 0; r < strip.rows; r += 1) {
+      const row = strip.startRow + r;
+      if (row < 0 || row >= field.grid.rows) continue;
+      for (let c = 0; c < strip.cols; c += 1) {
+        const col = strip.startCol + c;
+        if (col < 0 || col >= field.grid.cols) continue;
+        sum += data[row * field.grid.cols + col] ?? 0;
+        count += 1;
+      }
+    }
+  }
+  if (count === 0) {
+    throw new RangeError('zone covers no grid cells');
+  }
+  return sum / count;
+}
+
+/**
+ * Field roll-up: acres-weighted mean of zone means (02 section 2).
+ * Zones carry their acreage; weights need not sum to the field.
+ */
+export function fieldRollup(
+  zoneMeans: ReadonlyArray<number>,
+  zoneAcres: ReadonlyArray<number>,
+): number {
+  if (zoneMeans.length !== zoneAcres.length || zoneMeans.length === 0) {
+    throw new RangeError('zone means and acres must be non-empty and aligned');
+  }
+  let sum = 0;
+  let acres = 0;
+  for (let i = 0; i < zoneMeans.length; i += 1) {
+    const acresI = zoneAcres[i] ?? 0;
+    sum += (zoneMeans[i] ?? 0) * acresI;
+    acres += acresI;
+  }
+  if (acres <= 0) throw new RangeError('total zone acres must be positive');
+  return sum / acres;
+}
+
+/** Mean of a layer over the whole field (1-zone roll-up). */
+export function fieldMean(field: FieldGrid, layer: LayerName): number {
+  const data = field.layers[layer];
+  let sum = 0;
+  for (let i = 0; i < data.length; i += 1) sum += data[i] ?? 0;
+  return data.length === 0 ? 0 : sum / data.length;
+}
+
+/**
+ * LOD resample: box-average a layer to a coarser cell size. Same code path
+ * as the live grid (different stride only), used for the 5m/10m fallback
+ * and for observer thumbnails. Target must be an integer multiple of source.
+ */
+export function resampleLayer(
+  data: Float32Array,
+  srcRows: number,
+  srcCols: number,
+  factor: number,
+): {
+  readonly data: Float32Array;
+  readonly rows: number;
+  readonly cols: number;
+} {
+  if (!Number.isInteger(factor) || factor < 1) {
+    throw new RangeError('LOD factor must be a positive integer');
+  }
+  if (data.length !== srcRows * srcCols) {
+    throw new RangeError('layer dimensions do not match data length');
+  }
+  const rows = Math.ceil(srcRows / factor);
+  const cols = Math.ceil(srcCols / factor);
+  const out = new Float32Array(rows * cols);
+  const count = new Float32Array(rows * cols);
+  for (let r = 0; r < srcRows; r += 1) {
+    for (let c = 0; c < srcCols; c += 1) {
+      const o = Math.floor(r / factor) * cols + Math.floor(c / factor);
+      out[o] = (out[o] ?? 0) + (data[r * srcCols + c] ?? 0);
+      count[o] = (count[o] ?? 0) + 1;
+    }
+  }
+  for (let i = 0; i < out.length; i += 1) {
+    out[i] = (out[i] ?? 0) / Math.max(1, count[i] ?? 1);
+  }
+  return { data: out, rows, cols };
+}
+
+/** Approximate live memory of one field grid in bytes. */
+export function gridMemoryBytes(field: FieldGrid): number {
+  let bytes = 0;
+  for (const name of LAYER_NAMES) bytes += field.layers[name].byteLength;
+  bytes += field.tickWeight.byteLength + field.tickWeightThermal.byteLength;
+  for (const channel of QUALITY_CHANNELS) {
+    bytes += field.runningDayQ[channel].byteLength;
+  }
+  return bytes + field.qDay.byteLength;
+}

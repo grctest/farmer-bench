@@ -7,6 +7,11 @@ import {
 } from '../../engine/care.ts';
 import { findNeighbour } from '../../engine/community.ts';
 import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import {
+  appendGeneticsRecord,
+  parseAnimalScope,
+  saleGateForHerd,
+} from '../../engine/livestock-cohorts.ts';
 import { vaccinateHerd } from '../../engine/livestock-disease.ts';
 import {
   disposalClock,
@@ -22,7 +27,7 @@ import {
   transportWelfare,
 } from '../../engine/livestock-welfare.ts';
 import { adjustReputation, COUNTERPARTY } from '../../engine/reputation.ts';
-import type { FarmState } from '../../engine/state/types.ts';
+import type { FarmState, HerdState } from '../../engine/state/types.ts';
 import {
   appendInstructionAudit,
   nextAuditId,
@@ -89,7 +94,22 @@ function removeHead(
   const unitValue = Math.round(herd.valueCents / Math.max(1, herd.head));
   const herdValueCents = Math.min(herd.valueCents, unitValue * headCount);
   const remaining = herd.head - headCount;
-  const livestock =
+  const sourceIndividuals = herd.individuals;
+  let culledIndividuals: HerdState['individuals'] | undefined;
+  if (sourceIndividuals !== undefined && sourceIndividuals.length > 0) {
+    const sorted = [...sourceIndividuals].sort((a, b) =>
+      a.id.localeCompare(b.id),
+    );
+    let n = headCount;
+    culledIndividuals = sorted.map((a) => {
+      if (n > 0 && a.status === 'active') {
+        n -= 1;
+        return { ...a, status: 'sold' as const };
+      }
+      return a;
+    });
+  }
+  const livestock: HerdState[] =
     remaining <= 0
       ? state.livestock.filter((_, position) => position !== index)
       : state.livestock.map((candidate, position) =>
@@ -102,6 +122,9 @@ function removeHead(
                   ((herd.productUnits ?? 0) * remaining) /
                     Math.max(1, herd.head),
                 ),
+                ...(culledIndividuals === undefined
+                  ? {}
+                  : { individuals: culledIndividuals }),
               }
             : candidate,
         );
@@ -131,6 +154,7 @@ function recordHerdMovementInState(
     readonly kind: 'sale' | 'death' | 'transfer';
     readonly head: number;
     readonly note: string;
+    readonly animalIds?: readonly string[];
   },
 ): FarmState {
   return {
@@ -144,6 +168,9 @@ function recordHerdMovementInState(
             day: state.clock.day,
             premisesId: candidate.premisesId ?? `PREM-${candidate.id}`,
             note: movement.note,
+            ...(movement.animalIds === undefined
+              ? {}
+              : { animalIds: movement.animalIds }),
           })
         : candidate,
     ),
@@ -169,6 +196,17 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
         );
         if (herd === undefined) {
           return { state, code: 'UNKNOWN_HERD', data: { herdId } };
+        }
+        const scope = parseAnimalScope(input, herd);
+        if (scope.error !== undefined) {
+          return {
+            state,
+            code:
+              scope.error.code === 'ANIMAL_NOT_FOUND'
+                ? 'ANIMAL_NOT_FOUND'
+                : 'VALIDATION_ERROR',
+            data: { herdId, ...scope.error.detail },
+          };
         }
         const rawTask =
           stringArg(input, 'task') ||
@@ -369,6 +407,13 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
             hours: spec.hours,
             costCents: spec.costCents,
             healthDelta: spec.healthDelta,
+            ...(scope.cohortId === undefined
+              ? {}
+              : { cohortId: scope.cohortId }),
+            ...(scope.animalIds === undefined
+              ? {}
+              : { animalIds: scope.animalIds }),
+            ...(scope.tag === undefined ? {} : { tag: scope.tag }),
             ...(vaccinatedPathogen === undefined ? {} : { vaccinatedPathogen }),
             ...(auditId === undefined ? {} : { auditId }),
             ...(woolLb === 0
@@ -453,6 +498,28 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
             data: { herdId, headCount, available: herd.head },
           };
         }
+        {
+          const scope = parseAnimalScope(input, herd);
+          if (scope.error !== undefined) {
+            return {
+              state,
+              code:
+                scope.error.code === 'ANIMAL_NOT_FOUND'
+                  ? 'ANIMAL_NOT_FOUND'
+                  : 'VALIDATION_ERROR',
+              data: { herdId, ...scope.error.detail },
+            };
+          }
+          const gate = saleGateForHerd(
+            herd,
+            herd.treatments ?? [],
+            state.clock.ticks,
+            scope.animalIds,
+          );
+          if (!gate.allowed) {
+            return { state, code: gate.code, data: { herdId, ...gate } };
+          }
+        }
         const transportConditionValue =
           stringArg(input, 'transport') ||
           stringArg(input, 'transportCondition') ||
@@ -493,16 +560,30 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
         const payoutCents = Math.round(
           removed.herdValueCents * 0.65 * transport.payoutMultiplier,
         );
+        const cullScope = parseAnimalScope(input, herd);
         const movementState = recordHerdMovementInState(removed.state, herdId, {
           kind: 'sale',
           head: headCount,
           note: 'economic cull',
+          ...(cullScope.animalIds === undefined
+            ? {}
+            : { animalIds: cullScope.animalIds }),
         });
         const preSaleState = transport.violation
           ? recordWelfareViolation(movementState, herdId)
           : movementState;
+        let genetics = preSaleState.genetics;
+        for (let i = 0; i < headCount; i += 1) {
+          genetics = appendGeneticsRecord(genetics, {
+            id: `${herdId}-C${preSaleState.clock.yearIndex}-${preSaleState.clock.day}-${i + 1}`,
+            herdId,
+            speciesId: herd.speciesId,
+            role: 'offspring',
+            status: 'culled',
+          });
+        }
         const sold = recordSale(
-          preSaleState,
+          genetics === undefined ? preSaleState : { ...preSaleState, genetics },
           payoutCents,
           `Cull ${herdId} x${headCount}`,
         );
@@ -569,6 +650,17 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
             data: { reason: 'euthanasia requires a recorded reason' },
           };
         }
+        const euthScope = parseAnimalScope(input, herd);
+        if (euthScope.error !== undefined) {
+          return {
+            state,
+            code:
+              euthScope.error.code === 'ANIMAL_NOT_FOUND'
+                ? 'ANIMAL_NOT_FOUND'
+                : 'VALIDATION_ERROR',
+            data: { herdId, ...euthScope.error.detail },
+          };
+        }
         const vetFeeCents = 15_000;
         const disposalCents = 2_500 * headCount;
         const costCents = vetFeeCents + disposalCents;
@@ -591,6 +683,9 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
             kind: 'death',
             head: headCount,
             note: `euthanasia: ${reason}`,
+            ...(euthScope.animalIds === undefined
+              ? {}
+              : { animalIds: euthScope.animalIds }),
           }),
           herdId,
           'dispose',
@@ -606,6 +701,13 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
             vetFeeCents,
             disposalCents,
             costCents,
+            ...(euthScope.cohortId === undefined
+              ? {}
+              : { cohortId: euthScope.cohortId }),
+            ...(euthScope.animalIds === undefined
+              ? {}
+              : { animalIds: euthScope.animalIds }),
+            ...(euthScope.tag === undefined ? {} : { tag: euthScope.tag }),
           },
         };
       },
@@ -645,6 +747,18 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
             data: { herdId, headCount, available: herd.head },
           };
         }
+        // Batch by default; individual opt-in via animalIds[]/tag/cohortId.
+        const rehomeScope = parseAnimalScope(input, herd);
+        if (rehomeScope.error !== undefined) {
+          return {
+            state,
+            code:
+              rehomeScope.error.code === 'ANIMAL_NOT_FOUND'
+                ? 'ANIMAL_NOT_FOUND'
+                : 'VALIDATION_ERROR',
+            data: { herdId, ...rehomeScope.error.detail },
+          };
+        }
         const recipientId = stringArgAny(
           input,
           'neighbourId',
@@ -681,6 +795,9 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
           kind: 'transfer',
           head: headCount,
           note: 'rehomed',
+          ...(rehomeScope.animalIds === undefined
+            ? {}
+            : { animalIds: rehomeScope.animalIds }),
         });
         next = recipient
           ? {
@@ -713,6 +830,13 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
             feeCents,
             recipientId: recipient?.id ?? null,
             remainingHead: Math.max(0, herd.head - headCount),
+            ...(rehomeScope.cohortId === undefined
+              ? {}
+              : { cohortId: rehomeScope.cohortId }),
+            ...(rehomeScope.animalIds === undefined
+              ? {}
+              : { animalIds: rehomeScope.animalIds }),
+            ...(rehomeScope.tag === undefined ? {} : { tag: rehomeScope.tag }),
           },
         };
       },

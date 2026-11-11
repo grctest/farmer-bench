@@ -162,12 +162,153 @@ export function assertFrontierState(state: FarmState): void {
   assertEcosystemMarkets(state.ecosystemMarkets, state);
   assertSupplyShocks(state.supplyShocks, state);
   assertChainAudit(state.chainAudit);
+  assertRealismContracts(state);
 }
+
+/**
+ * REALISM (PRE): structural checks for reserved contracts only.
+ * No behavior; standard states pass trivially because fields are absent.
+ */
+function assertRealismContracts(state: FarmState): void {
+  for (const field of state.fields) {
+    const zones = field.zones;
+    if (zones !== undefined) {
+      if (!Array.isArray(zones) || zones.length < 1 || zones.length > 6) {
+        throw new TypeError(`field ${field.id} zones must list 1..6 zones`);
+      }
+      const ids = new Set<string>();
+      let acres = 0;
+      for (const zone of zones) {
+        if (
+          !nonEmpty(zone.id) ||
+          ids.has(zone.id) ||
+          !isPositiveFinite(zone.acres) ||
+          !optionalPercent(zone.slopePct) ||
+          (zone.drainageClass !== undefined &&
+            !DRAINAGE_CLASSES.has(zone.drainageClass)) ||
+          (zone.yieldPotentialPct !== undefined &&
+            !(
+              Number.isFinite(zone.yieldPotentialPct) &&
+              zone.yieldPotentialPct >= 0 &&
+              zone.yieldPotentialPct <= 200
+            )) ||
+          (zone.parentZoneId !== undefined && !nonEmpty(zone.parentZoneId)) ||
+          !optionalNonNegative(zone.weedSeedbank, 1) ||
+          !optionalUnitInterval(zone.sprayDamage) ||
+          !optionalUnitInterval(zone.pestLevel) ||
+          !optionalUnitInterval(zone.diseaseLevel) ||
+          !optionalDate(zone.lastScoutedYearIndex, zone.lastScoutedDay) ||
+          (zone.progress !== undefined &&
+            (typeof zone.progress !== 'object' ||
+              Object.values(
+                zone.progress as Readonly<Record<string, number>>,
+              ).some(
+                (value: unknown) =>
+                  typeof value !== 'number' ||
+                  !Number.isFinite(value) ||
+                  value < 0 ||
+                  value > 100,
+              )))
+        ) {
+          throw new TypeError(`field ${field.id} zone ${zone.id} is invalid`);
+        }
+        ids.add(zone.id);
+        acres += zone.acres;
+      }
+      if (acres > field.acres + 0.01) {
+        throw new TypeError(
+          `field ${field.id} realism zone acres exceed field acres`,
+        );
+      }
+    }
+    const grid = field.gridRef;
+    if (grid !== undefined) {
+      if (
+        grid.fieldId !== field.id ||
+        ![1, 5, 10].includes(grid.cellM) ||
+        !Number.isFinite(grid.originEastingM) ||
+        !Number.isFinite(grid.originNorthingM) ||
+        !isBoundedInteger(grid.widthCells, 1, 10_000) ||
+        !isBoundedInteger(grid.heightCells, 1, 10_000) ||
+        grid.chunkCells !== 64
+      ) {
+        throw new TypeError(`field ${field.id} gridRef is invalid`);
+      }
+    }
+  }
+  for (const herd of state.livestock) {
+    const cohorts = herd.cohorts;
+    if (cohorts !== undefined) {
+      if (!Array.isArray(cohorts) || cohorts.length > 64) {
+        throw new TypeError(`herd ${herd.id} cohorts must list at most 64`);
+      }
+      const ids = new Set<string>();
+      for (const cohort of cohorts) {
+        if (
+          !nonEmpty(cohort.id) ||
+          ids.has(cohort.id) ||
+          cohort.herdId !== herd.id ||
+          !isNonNegativeInteger(cohort.head) ||
+          !optionalNonNegative(cohort.avgWeightKg, 5_000) ||
+          !optionalPercent(cohort.healthPct)
+        ) {
+          throw new TypeError(`herd ${herd.id} cohort ${cohort.id} is invalid`);
+        }
+        ids.add(cohort.id);
+      }
+    }
+    const individuals = herd.individuals;
+    if (individuals !== undefined) {
+      if (!Array.isArray(individuals) || individuals.length > 5_000) {
+        throw new TypeError(
+          `herd ${herd.id} individuals must list at most 5000`,
+        );
+      }
+      const ids = new Set<string>();
+      for (const animal of individuals) {
+        if (
+          !nonEmpty(animal.id) ||
+          ids.has(animal.id) ||
+          animal.herdId !== herd.id ||
+          (animal.ageDays !== undefined &&
+            !isBoundedInteger(animal.ageDays, 0, 20_000)) ||
+          !optionalNonNegative(animal.weightKg, 5_000) ||
+          (animal.status !== undefined &&
+            !['active', 'sold', 'dead', 'culled'].includes(animal.status))
+        ) {
+          throw new TypeError(`herd ${herd.id} animal ${animal.id} is invalid`);
+        }
+        ids.add(animal.id);
+      }
+    }
+  }
+}
+
+const RULESETS: ReadonlySet<string> = new Set(['standard', 'realism_v1']);
+const LIVESTOCK_DETAILS: ReadonlySet<string> = new Set([
+  'herd',
+  'cohort',
+  'individual',
+]);
 
 function assertRunConfig(config: RunConfigState | undefined): void {
   if (config === undefined) return;
+  const spatial = config.spatial;
+  const livestock = config.livestock;
+  const spatialOk =
+    spatial === undefined ||
+    ((spatial.cellM === 1 || spatial.cellM === 5 || spatial.cellM === 10) &&
+      typeof spatial.zonesEnabled === 'boolean' &&
+      typeof spatial.gridEnabled === 'boolean' &&
+      // Legacy-identical: standard must never enable zones/grid.
+      (config.rulesetId !== 'standard' ||
+        (spatial.zonesEnabled === false && spatial.gridEnabled === false)));
+  const livestockOk =
+    livestock === undefined || LIVESTOCK_DETAILS.has(livestock.detail);
   if (
-    (config.rulesetId !== undefined && !nonEmpty(config.rulesetId)) ||
+    (config.rulesetId !== undefined && !RULESETS.has(config.rulesetId)) ||
+    !spatialOk ||
+    !livestockOk ||
     (config.difficulty !== undefined && !DIFFICULTIES.has(config.difficulty)) ||
     (config.observability !== undefined &&
       !OBSERVABILITY_LEVELS.has(config.observability)) ||

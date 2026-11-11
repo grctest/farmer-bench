@@ -433,13 +433,13 @@
   },
   {
     "name": "hire_contractor",
-    "description": "Book regional contractor capacity (combine_harvest/spraying/hauling/tiling/baling/trucking) for a field; capacity-checked via the contractor market, work recorded as a completed contractor order with real field effect for harvest/spray. Pass startDay (or bookOnly) to lock a future window with written spec terms (boundary, grade, dates, rate) under the documented 25% cancellation term instead of immediate use.",
+    "description": "Book regional contractor capacity (combine_harvest/spraying/hauling/tiling/baling/trucking/till/plant/drill) for a field; capacity-checked via the contractor market, work recorded as a completed contractor order with real field effect for harvest/spray/till (plant/drill immediate use records the pass — real planting goes through the plant work path with seed). Pass startDay (or bookOnly) to lock a future window with written spec terms (boundary, grade, dates, rate) under the documented 25% cancellation term instead of immediate use.",
     "domain": "machinery",
     "action": "hire_contractor",
     "phase": "M/A/E",
     "inputSchema": {
       "title": "hire_contractorInput",
-      "description": "Book regional contractor capacity (combine_harvest/spraying/hauling/tiling/baling/trucking) for a field; capacity-checked via the contractor market, work recorded as a completed contractor order with real field effect for harvest/spray. Pass startDay (or bookOnly) to lock a future window with written spec terms (boundary, grade, dates, rate) under the documented 25% cancellation term instead of immediate use.",
+      "description": "Book regional contractor capacity (combine_harvest/spraying/hauling/tiling/baling/trucking/till/plant/drill) for a field; capacity-checked via the contractor market, work recorded as a completed contractor order with real field effect for harvest/spray/till (plant/drill immediate use records the pass — real planting goes through the plant work path with seed). Pass startDay (or bookOnly) to lock a future window with written spec terms (boundary, grade, dates, rate) under the documented 25% cancellation term instead of immediate use.",
       "type": "object",
       "additionalProperties": true
     },

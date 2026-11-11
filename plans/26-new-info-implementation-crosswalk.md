@@ -97,3 +97,23 @@ No claim family below currently meets the `integrated` definition. The source-ve
 - **Plan 19 is a separate unfinished part of roadmap item 1.** The current evidence matrix reports 211 realities: 147 linked active realities, 47 active realities still unmapped, and 17 deferred/excluded. A populated mapping can still contain explicit gaps and is not acceptance. Each active reality still needs state, mechanic, observation/tool, cost/time, event, outcome/metric, test and calibration evidence, or a reviewed deferral/exclusion.
 
 **Exit not yet met:** this crosswalk classifies the packet's material claim families, but 47 active Plan 19 reality mappings remain and duplicate/source ambiguities are unresolved. Do not start roadmap item 2 as though roadmap item 1 were complete.
+
+## Realism ruleset crosswalk (Agent POST, 2026-11-11)
+
+`ruleset_id: realism_v1` rollout surface. `standard` remains the leaderboard
+default until an explicit promotion vote. Statuses use the same
+integrated/partial/absent/deferred scale; evidence in
+`realism/bench/POST-gates.json` and `realism/bench/POST-close-out.md`.
+
+| ID | Ruleset surface | Source / contract | Confidence | Relevant implementation and tests | Status and remaining gap |
+|---|---|---|---|---|---|
+| R1 | Zone model (≤6 zones/field, headland remainder, zone soil/spray/application state) | `realism/contracts.md` §1; plans/24 §2 | Medium (structural; agronomy provisional) | `field-zones.ts`, `spatial-nutrients-spray-health.ts`, `types.ts` zone fields; `field-zones.test.ts`, half-burn/half-spray fixtures | **partial** — zone truth + per-zone tools/ledger execute; true mixed-row intercrop and arbitrary polygons deferred |
+| R2 | Grid truth (1 m raster basis, 64-cell chunks, LOD, snapshot deltas) | contracts §2; realism/02 | Medium (determinism proven; weather deltas unwired) | `spatial/grid.ts`, `kernels.ts`, `layers.ts`, `parallel/*`; `parallel-determinism.test.ts` | **partial** — kernels + deterministic sharding execute; per-cell weather deltas (`weather-field.ts`) intentionally unwired |
+| R3 | Work orders per zone/pass (progress, partial completion, zone commit) | contracts §3; realism/03 | Medium | `scheduler/zone-commit.ts`, `registry-work-order-zones.ts`; `work-orders-zones.test.ts` | **partial** — zone-scoped orders + idempotent commits execute; machine-capacity interactions at zone granularity deferred |
+| R4 | Multicrop strips/trials/rotation per zone | RFC 0001 (accepted interim); realism/04 | Medium | `crop-zones.ts` (`ZoneWithCrop` intersection); `crop-zones.test.ts` | **partial** — strip builder + per-zone lifecycle execute; verbatim `ZoneState` fold-in deferred |
+| R5 | Spatial nutrients/spray/health (half-field burn/drift/pest per cell/zone) | realism/05; plans/24 §7–§8 | Low (estimates flagged M13-10) | `spatial-nutrients-spray-health.ts`; half-burn + 2x-spray fixtures | **partial** — no silent retunes (shared scalars); drift/swath geometry provisional |
+| R6 | Cohorts/individuals, genetics, health machine | contracts §4–§5; realism/06 | Low–medium | `livestock-cohorts.ts`, `livestock-detail-tick.ts`; `livestock-cohorts.test.ts` | **partial** — per-head state + withdrawal + pedigree execute; external rate sourcing deferred (M13-10) |
+| R7 | Housing/grazing (free-range vs indoor, paddocks, welfare, manure/pen) | realism/07 | Low | `livestock.ts` range/confined paths, `housing-grazing.ts` (partially unwired) | **partial** — fox-raid/proofing divergence tested; dedicated range-vs-confined pair fixture is a follow-up |
+| R8 | Performance (workers, SoA, budgets, CI gates) | realism/08 | Medium | `spatial/parallel/*`, `scripts/bench/*`; bench.json + POST-gates.json | **partial** — determinism + budgets PASS; persistent pool + `tick-bench --budget` + `bench.yml` deferred (RFC 0002) |
+| R9 | Observability/tools/scoring (zone/grid/herd tools, paginated obs, split-lot NAV) | realism/09 | Medium | `zone-observability.ts`, `registry/observability.ts`, `scoring.ts` readers; `agent-i-observability.test.ts` | **partial** — additive readers, totals unchanged; context-budget caps documented |
+| R10 | Migration + goldens + rollout | realism/10 (this entry) | High (mechanical) | `POST-gates.json`, golden manifest 1-line catalog-hash refresh, `docs/rulesets.md` | **integrated** — gates green, goldens minimal-diff, `standard` default unchanged |

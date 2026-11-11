@@ -125,6 +125,15 @@ export function resumeConditionsMet(
   return true;
 }
 
+/** True for any paused status (weather, operator, or zone-blocked). */
+export function isPaused(order: WorkOrderState): boolean {
+  return (
+    order.status === 'paused_weather' ||
+    order.status === 'paused_operator' ||
+    order.status === 'paused_zone_blocked'
+  );
+}
+
 /** Returns how many days an order has been paused (0 when not paused). */
 export function pausedDays(order: WorkOrderState, currentDay: number): number {
   if (!Number.isSafeInteger(currentDay) || currentDay < 0) {
@@ -136,7 +145,7 @@ export function pausedDays(order: WorkOrderState, currentDay: number): number {
 
 /** Reports whether a paused order has passed the machine-hold window. */
 export function isStale(order: WorkOrderState, currentDay: number): boolean {
-  if (order.status !== 'paused_weather' && order.status !== 'paused_operator') {
+  if (!isPaused(order)) {
     return false;
   }
   return pausedDays(order, currentDay) > MACHINE_HOLD_DAYS;
@@ -163,7 +172,7 @@ export function releaseStaleMachine(
  * while machine bindings persist until the hold expires.
  */
 export function nightlyOperatorRelease(order: WorkOrderState): WorkOrderState {
-  if (order.status !== 'paused_weather' && order.status !== 'paused_operator') {
+  if (!isPaused(order)) {
     return order;
   }
   if (order.operatorId === null) return order;
@@ -186,12 +195,7 @@ export function reorderWorkOrder(
 export function sortPausedOrdersForResume(
   orders: readonly WorkOrderState[],
 ): WorkOrderState[] {
-  return sortWorkOrders(
-    orders.filter(
-      (order) =>
-        order.status === 'paused_weather' || order.status === 'paused_operator',
-    ),
-  );
+  return sortWorkOrders(orders.filter((order) => isPaused(order)));
 }
 
 /**
@@ -259,7 +263,7 @@ export function autoResumeDecision(
   order: WorkOrderState,
   context: ResumeDecisionContext,
 ): ResumeDecision {
-  if (order.status !== 'paused_weather' && order.status !== 'paused_operator') {
+  if (!isPaused(order)) {
     throw new TypeError(`cannot re-validate a ${order.status} work order`);
   }
   const sunkCostCents = Math.max(

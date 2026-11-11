@@ -40,6 +40,10 @@ import {
   updatePhosphorusStratification,
   withOrganicMatter,
 } from './soil.ts';
+import {
+  SPRAY_OVER_RATE_TRIGGER,
+  sprayDamageForDeposit,
+} from './spatial-nutrients-spray-health.ts';
 import type { FarmState } from './state/types.ts';
 import { ROLL_WINDOW_DAYS } from './timing-curves.ts';
 import {
@@ -637,15 +641,17 @@ export function applySprayWorkOrder(
                 (subLabel.underDosed ? 0.1 : 0),
             ),
           }),
-      ...(overRate <= 1.5 && largeWeedPenalty <= 0
+      ...(overRate <= SPRAY_OVER_RATE_TRIGGER && largeWeedPenalty <= 0
         ? {}
         : {
-            sprayDamage: Math.min(
-              0.5,
-              Math.max(0, field.sprayDamage ?? 0) +
-                (overRate > 1.5 ? (overRate - 1.5) * 0.4 : 0) +
-                largeWeedPenalty,
-            ),
+            sprayDamage: sprayDamageForDeposit({
+              depositLPerAcre: effectData.rateLPerAcre,
+              labelMaxRateLPerAcre: label?.maxRateLPerAcre,
+              ...(field.sprayDamage === undefined
+                ? {}
+                : { priorDamage: field.sprayDamage }),
+              largeWeedPenalty,
+            }),
           }),
       // Under-dosed and streaky sprays leave the seedbank standing: the
       // escape compounds instead of clearing, so retreatment is forced.

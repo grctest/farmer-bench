@@ -19,7 +19,17 @@ import {
   type CalibrationConfidence,
   calibrationReleaseGate,
 } from '../src/farmbench/engine/calibration-registry.ts';
-import { pastureGrowthKgHa } from '../src/farmbench/engine/housing-grazing.ts';
+import {
+  DEFAULT_FROST_DAY,
+  DEFAULT_GDD_PER_DAY,
+  ZONE_SAFE_MOISTURE_PCT,
+} from '../src/farmbench/engine/crop-zones.ts';
+import {
+  CONFINED_OUTBREAK_MORTALITY_PER_DAY,
+  FOX_RAID_TAKE_SHARE,
+  pastureGrowthKgHa,
+  RANGE_HEALTH_BONUS,
+} from '../src/farmbench/engine/housing-grazing.ts';
 import { cornMRTNNitrogenBand } from '../src/farmbench/engine/nutrient-recommendations.ts';
 import { FALL_ANHYDROUS_MAX_SOIL_TEMP_C } from '../src/farmbench/engine/nutrient-timing.ts';
 import {
@@ -28,6 +38,13 @@ import {
   dailyNitrogenMineralizationKgHa,
   hydraulicConductivityMmPerHour,
 } from '../src/farmbench/engine/soil.ts';
+import {
+  DRIFT_EXPOSURE_FACTOR,
+  HAIL_SWATH_HALFWIDTH_BASE_U,
+  HAIL_SWATH_HALFWIDTH_SPAN_U,
+  HAIL_SWATH_PEAK_BASE,
+  HAIL_SWATH_PEAK_SPAN,
+} from '../src/farmbench/engine/spatial/weather-field.ts';
 import { DEFAULT_TILE_SYSTEM } from '../src/farmbench/engine/tile-drainage.ts';
 import {
   floweringHeatFactor,
@@ -792,6 +809,61 @@ export function buildDefaultCalibrationObservations(
       id: 'event-catalog-breadth',
       value: eventDefinitions.length,
       unit: 'events',
+    },
+    {
+      id: 'realism-hail-swath-peak-base',
+      value: HAIL_SWATH_PEAK_BASE,
+      unit: 'fraction',
+    },
+    {
+      id: 'realism-hail-swath-peak-span',
+      value: HAIL_SWATH_PEAK_SPAN,
+      unit: 'fraction',
+    },
+    {
+      id: 'realism-hail-swath-halfwidth-base',
+      value: HAIL_SWATH_HALFWIDTH_BASE_U,
+      unit: 'fraction',
+    },
+    {
+      id: 'realism-hail-swath-halfwidth-span',
+      value: HAIL_SWATH_HALFWIDTH_SPAN_U,
+      unit: 'fraction',
+    },
+    {
+      id: 'realism-drift-exposure-factor',
+      value: DRIFT_EXPOSURE_FACTOR,
+      unit: 'probability',
+    },
+    {
+      id: 'realism-fox-raid-take-share',
+      value: FOX_RAID_TAKE_SHARE,
+      unit: 'share of flock/night',
+    },
+    {
+      id: 'realism-confined-outbreak-mortality',
+      value: CONFINED_OUTBREAK_MORTALITY_PER_DAY,
+      unit: 'deaths/head/day',
+    },
+    {
+      id: 'realism-range-health-bonus',
+      value: RANGE_HEALTH_BONUS,
+      unit: 'health points/night',
+    },
+    {
+      id: 'realism-zone-frost-day',
+      value: DEFAULT_FROST_DAY,
+      unit: 'day-of-year',
+    },
+    {
+      id: 'realism-zone-gdd-per-day',
+      value: DEFAULT_GDD_PER_DAY,
+      unit: 'gdd/day',
+    },
+    {
+      id: 'realism-zone-safe-moisture-pct',
+      value: ZONE_SAFE_MOISTURE_PCT,
+      unit: '% moisture',
     },
   ];
   OBSERVATION_CACHE.set(root, observations);
