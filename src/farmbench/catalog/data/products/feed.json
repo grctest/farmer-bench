@@ -82,6 +82,54 @@
       }
     },
     {
+      "id": "broiler-starter",
+      "name": "Broiler starter ration",
+      "category": "feed",
+      "base_price": {
+        "amount_cents": 55,
+        "unit": "kg"
+      },
+      "price_index": "feed",
+      "supplier_id": "coop_standard",
+      "notes": "Provisional phased broiler ration, starter phase (0-21 d, high protein).",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "broiler-grower",
+      "name": "Broiler grower ration",
+      "category": "feed",
+      "base_price": {
+        "amount_cents": 50,
+        "unit": "kg"
+      },
+      "price_index": "feed",
+      "supplier_id": "coop_standard",
+      "notes": "Provisional phased broiler ration, grower phase (22-42 d).",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "broiler-finisher",
+      "name": "Broiler finisher ration",
+      "category": "feed",
+      "base_price": {
+        "amount_cents": 45,
+        "unit": "kg"
+      },
+      "price_index": "feed",
+      "supplier_id": "coop_standard",
+      "notes": "Provisional phased broiler ration, finisher phase (43 d+).",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
       "id": "hay",
       "name": "Hay",
       "category": "feed",

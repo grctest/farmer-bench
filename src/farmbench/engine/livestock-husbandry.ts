@@ -199,6 +199,7 @@ export function herdDiscipline(
       clockOrdinal: input.clockOrdinal,
       wetMonth: weather.precipMm > 3,
       flySeason: weather.tMaxC >= 27,
+      shornSheep: shearReliefActive(herd, input.clockOrdinal),
     });
     healthPenalty += penalties.healthPenaltyPerDay;
     mortalityRate += penalties.mortalityRate;
@@ -309,12 +310,24 @@ export function herdDiscipline(
 
   // Heat stress: intake slides from 32 C before mortality bands bite.
   // Appetite is the leading indicator; the death curve lags it.
+  // Sheep-gated shear relief: a shorn fleece dumps heat, recovering half
+  // the intake loss (other species take the unrelieved intake exactly).
   if (weather.tMaxC >= 32) {
     const intake = heatIntakeFactor(weather.tMaxC);
-    gainMultiplier *= intake;
-    yieldMultiplier *= intake;
+    const shorn =
+      herd.speciesId === 'sheep' && shearReliefActive(herd, input.clockOrdinal);
+    const effective =
+      shorn && intake < 1
+        ? Math.round(
+            (1 - (1 - intake) * (1 - SHEAR_HEAT_RECOVERY_SHARE)) * 1000,
+          ) / 1000
+        : intake;
+    gainMultiplier *= effective;
+    yieldMultiplier *= effective;
     notices.push(
-      `heat stress at ${weather.tMaxC} C: intake down to ${intake}x before fertility or lives move`,
+      shorn
+        ? `heat stress at ${weather.tMaxC} C: intake down to ${effective}x (shorn fleece off) before fertility or lives move`
+        : `heat stress at ${weather.tMaxC} C: intake down to ${effective}x before fertility or lives move`,
     );
   }
 
@@ -398,6 +411,8 @@ export interface ParasiteProgrammeInput {
   readonly clockOrdinal: number;
   readonly wetMonth: boolean;
   readonly flySeason: boolean;
+  /** Recent shearing (sheep-gated tick relief; ignored for other species). */
+  readonly shornSheep?: boolean;
 }
 
 /** FEC validity window (days): blind drenching past this is resistance farming. */
@@ -440,10 +455,16 @@ export function programmePenalties(
     notices.push('no FEC-driven drench plan: barber-pole builds silently');
   }
   if (input.flySeason && input.flyWindowId !== input.currentFlyWindowId) {
-    const strike = input.speciesId === 'sheep' ? 0.4 : 0.2;
+    // Sheep-gated shear relief: a shorn fleece cuts strike habitat, so the
+    // no-fly-control penalty eases (other species are byte-identical).
+    const shorn = input.speciesId === 'sheep' && input.shornSheep === true;
+    const strike = input.speciesId === 'sheep' ? (shorn ? 0.15 : 0.4) : 0.2;
     healthPenaltyPerDay += strike;
-    mortalityRate += input.speciesId === 'sheep' ? 0.001 : 0.0004;
+    mortalityRate += input.speciesId === 'sheep' ? (shorn ? 0 : 0.001) : 0.0004;
     notices.push('fly control not set for the season: strike and stress');
+    if (shorn) {
+      notices.push('shorn fleece off: strike habitat down, pressure eased');
+    }
   }
   if (input.wetMonth && ruminant) {
     const daysSinceFootbath =
@@ -916,6 +937,29 @@ export const WOOL_LB_PER_SHEEP_SHEARING = 8;
 
 /** Heat-season months when an unshorn fleece costs condition. */
 export const SHEAR_HEAT_RELIEF_MONTHS = [6, 7, 8];
+
+/** Days after shearing that heat/fly tick relief applies (sheep only). */
+export const SHEAR_RELIEF_DAYS = 120;
+
+/** Share of the heat-intake loss a shorn fleece recovers. */
+export const SHEAR_HEAT_RECOVERY_SHARE = 0.5;
+
+/**
+ * True when a sheep herd was shorn within the relief window. Sheep-gated:
+ * every other species returns false so non-sheep discipline math stays
+ * byte-identical.
+ */
+export function shearReliefActive(
+  herd: Pick<HerdState, 'speciesId' | 'care'>,
+  clockOrdinal: number,
+): boolean {
+  if (herd.speciesId !== 'sheep') return false;
+  const yearIndex = herd.care?.lastShearYearIndex;
+  const day = herd.care?.lastShearDay;
+  if (yearIndex === undefined || day === undefined) return false;
+  const elapsed = clockOrdinal - (yearIndex * 365 + day);
+  return elapsed >= 0 && elapsed <= SHEAR_RELIEF_DAYS;
+}
 
 /**
  * Wool yield from shearing a sheep flock. shearing before heat also cuts

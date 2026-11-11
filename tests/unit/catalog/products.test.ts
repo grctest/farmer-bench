@@ -17,7 +17,7 @@ describe('input product catalog', () => {
       'diesel',
       'feed',
     ]);
-    expect(catalog.products).toHaveLength(51);
+    expect(catalog.products).toHaveLength(54);
     expect(
       catalog.products.find((product) => product.id === 'honey_extracted'),
     ).toMatchObject({

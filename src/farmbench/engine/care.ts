@@ -178,6 +178,18 @@ export interface CareStatus {
   readonly reasons: readonly string[];
 }
 
+/** Days since the last shearing, or null when never recorded. */
+export function daysSinceShear(
+  herd: HerdState,
+  clock: SimClock,
+): number | null {
+  return daysSince(
+    herd.care?.lastShearYearIndex,
+    herd.care?.lastShearDay,
+    clock,
+  );
+}
+
 /** Derives staleness and neglect from the stored ledger only. */
 export function careStatus(herd: HerdState, clock: SimClock): CareStatus {
   const lastFedDays = daysSinceFed(herd, clock);
@@ -272,6 +284,12 @@ export function recordCareTask(
       ? {
           lastInspectionYearIndex: clock.yearIndex,
           lastInspectionDay: clock.day,
+        }
+      : {}),
+    ...(task === 'shear'
+      ? {
+          lastShearYearIndex: clock.yearIndex,
+          lastShearDay: clock.day,
         }
       : {}),
     recentTasks: [...prior.recentTasks, record].slice(-MAX_CARE_TASK_RECORDS),

@@ -24,7 +24,7 @@
       "name": "Broiler",
       "units": "300-2,500/batch",
       "housing": "brooder/pen",
-      "feed": ["layer-ration"],
+      "feed": ["broiler-starter", "broiler-grower", "broiler-finisher"],
       "cycle": "~9 wk",
       "products": ["meat-chicken", "manure"],
       "daily_feed_kg_per_head": 0.11,

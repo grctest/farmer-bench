@@ -5,7 +5,8 @@
  *
  * All helpers are pure and catalog-free: rations reference the shipped feed
  * SKUs only (layer-ration, cattle-grain, soy-meal, fodder-roots,
- * mineral-mix, tmr-ration, hay, silage). Callers persist outcomes on
+ * mineral-mix, tmr-ration, hay, silage, broiler-starter, broiler-grower,
+ * broiler-finisher). Callers persist outcomes on
  * the existing foundation seams (feedLot, waterQuality, brooderTempC,
  * creepZoneWarmed, predatorProofed).
  */
@@ -20,6 +21,9 @@ export const RATION_PRODUCTS = [
   'tmr-ration',
   'hay',
   'silage',
+  'broiler-starter',
+  'broiler-grower',
+  'broiler-finisher',
 ] as const;
 
 export type RationProduct = (typeof RATION_PRODUCTS)[number];
@@ -39,7 +43,8 @@ export interface SpeciesRation {
  * Documented complete rations per species. Swine need base grain + protein
  * + roots + mineral (the "forgot soy" trap); dairy needs a TMR (mixed
  * ration or all four components); ruminants need forage plus mineral;
- * layers need pellets.
+ * layers need pellets; broilers need the phased starter/grower/finisher
+ * programme (single-phase or layer-ration feeding is substitute-only).
  */
 export const SPECIES_RATIONS: Readonly<Record<string, SpeciesRation>> = {
   layer: {
@@ -49,8 +54,8 @@ export const SPECIES_RATIONS: Readonly<Record<string, SpeciesRation>> = {
   },
   broiler: {
     speciesId: 'broiler',
-    required: ['cattle-grain', 'soy-meal'],
-    substitutes: ['layer-ration'],
+    required: ['broiler-starter', 'broiler-grower', 'broiler-finisher'],
+    substitutes: ['cattle-grain', 'soy-meal', 'layer-ration'],
   },
   beef_cow_calf: {
     speciesId: 'beef_cow_calf',

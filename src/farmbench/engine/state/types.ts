@@ -1198,5 +1198,8 @@ export interface HerdCareState {
   readonly lastVetDay?: number;
   readonly lastInspectionYearIndex?: number;
   readonly lastInspectionDay?: number;
+  /** Last shearing (sheep tick relief seam; informational only). */
+  readonly lastShearYearIndex?: number;
+  readonly lastShearDay?: number;
   readonly recentTasks: readonly CareTaskRecord[];
 }
