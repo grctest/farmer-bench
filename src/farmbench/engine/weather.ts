@@ -799,7 +799,6 @@ export type CompoundDisasterKind =
   | 'drought'
   | 'heat_wave'
   | 'power_outage'
-  | 'road_closure'
   | 'price_spike'
   | 'fuel_shortage';
 
@@ -844,11 +843,11 @@ export const COMPOUND_DISASTER_CAMPAIGNS: Readonly<
         note: 'grain fans, wells and shop tools lose power',
       },
       {
-        kind: 'road_closure',
+        kind: 'flood',
         offsetDays: 1,
         durationDays: 2,
         severity: 0.7,
-        note: 'debris and flooding close the county road',
+        note: 'debris and field flooding stall cleanup',
       },
       {
         kind: 'price_spike',
@@ -876,10 +875,11 @@ export const COMPOUND_DISASTER_CAMPAIGNS: Readonly<
         severity: 0.4,
       },
       {
-        kind: 'road_closure',
+        kind: 'power_outage',
         offsetDays: 3,
         durationDays: 3,
         severity: 0.6,
+        note: 'storm damage keeps the well pump and dryer dark',
       },
     ],
   },

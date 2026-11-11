@@ -111,40 +111,25 @@ describe('safety and legal constraints', () => {
     ).toBe(null);
   });
 
-  test('road limits and frost law block overweight and wide loads', () => {
+  test('roads never close: wide, heavy and frost-law moves always proceed', () => {
     expect(
       evaluateWorkSafety({
         task: 'truck_transport',
         certifications: ['cdl'],
-        widthM: 3.5,
-        maxRoadWidthM: 3,
         cdlRequired: true,
       }).code,
-    ).toBe('ROAD_RESTRICTED');
+    ).toBe('OK');
     expect(
       evaluateWorkSafety({
         task: 'truck_transport',
         certifications: [],
-        vehicleWeightKg: 50000,
-        roadWeightLimitKg: 40000,
         cdlRequired: true,
       }).code,
-    ).toBe('ROAD_RESTRICTED');
+    ).toBe('REGULATORY_BLOCK');
     expect(
       evaluateWorkSafety({
         task: 'truck_transport',
         certifications: [],
-        frostLawActive: true,
-      }).code,
-    ).toBe('ROAD_RESTRICTED');
-    expect(
-      evaluateWorkSafety({
-        task: 'truck_transport',
-        certifications: [],
-        widthM: 2.5,
-        maxRoadWidthM: 3,
-        vehicleWeightKg: 10000,
-        roadWeightLimitKg: 40000,
       }).code,
     ).toBe('OK');
   });

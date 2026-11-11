@@ -771,9 +771,7 @@ function assertWorkOrderSeams(state: FarmState): void {
             !inRange(effect.maturityAtCut, 0, 1)))) ||
       (effect.kind === 'haul_grain' &&
         ((effect.cdlExemptMiles !== undefined &&
-          !nonNegativeFinite(effect.cdlExemptMiles)) ||
-          (effect.roadRestrictedOverride !== undefined &&
-            typeof effect.roadRestrictedOverride !== 'boolean'))) ||
+          !nonNegativeFinite(effect.cdlExemptMiles)))) ||
       (effect.kind === 'repair_tile' &&
         ((effect.toolingId !== undefined && !boundedId(effect.toolingId)) ||
           (effect.partsStatus !== undefined &&

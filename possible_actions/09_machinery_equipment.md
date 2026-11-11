@@ -89,10 +89,9 @@ for large/specialist kit.
   hurried at harvest.
 - Grain-bin entry alone into crusted/bridged grain with no second person, no
   lock-out, no rescue plan — the engulfment row.
-- Road moves at night / oversized (>8.5 ft) with no permit/escort/SMV/lights —
-  the rollover/collision row, plus `ROAD_RESTRICTED` spring-thaw fines.
 - Chemical handling with no PPE, no training, REI ignored (see file 04) —
-  exposure + WPS violation.
+  exposure + WPS violation. (Farm-road moves are unrestricted; night-safety
+  micro-sim out of scope.)
 - Livestock handling alone with poor facilities (see file 08) — the leading
   injury class, chosen daily.
 - Heat/cold/fatigue ignored: 18-hour hero shifts through harvest — slip rate

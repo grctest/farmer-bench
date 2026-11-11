@@ -124,9 +124,8 @@ export type WorkOrderEffectData =
       readonly lotId: string;
       readonly bushels: number;
       readonly dest: string;
-      /** Foundation seam (09/10): CDL + road discipline. */
+      /** Foundation seam (09/10): CDL exemption distance. */
       readonly cdlExemptMiles?: number;
-      readonly roadRestrictedOverride?: boolean;
     }
   | {
       readonly kind: 'lime_soil';

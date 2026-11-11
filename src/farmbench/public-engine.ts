@@ -108,6 +108,8 @@ export {
 export {
   advanceCompetitorArenaState,
   competitorArenaSummary,
+  competitorJitter,
+  competitorOpeningEconomics,
   createCompetitorArenaState,
   createCompetitorSystem,
   publicCompetitorRows,
@@ -649,6 +651,9 @@ export {
 export type { RunConfigSelection } from './engine/run-config.ts';
 export {
   applyRunConfigToState,
+  FALLBACK_OBSERVABILITY,
+  FALLBACK_SHOCK_MULTIPLIER,
+  FALLBACK_STARTING_CAPITAL,
   resolveRunConfig,
   shockFrequencyMultiplierFor,
   startingCapitalCentsFor,
@@ -661,9 +666,10 @@ export type {
   SafetyTask,
 } from './engine/safety.ts';
 export {
+  applyCertifiedDiscount,
+  certifiedRateMultiplier,
   evaluateWorkSafety,
   requiredSafetyCertification,
-  roadRestricted,
   SAFETY_CERTIFICATIONS,
   safetyHazardRate,
 } from './engine/safety.ts';

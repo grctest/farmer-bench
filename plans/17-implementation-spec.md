@@ -199,7 +199,7 @@ Number handling: state uses IEEE 754 binary64 numbers. Canonical serialization u
 
 Each system is a module exposing `run(state, ctx): Effect[]` plus optional `observe(state): Record<string, unknown>`. Tick order is a fixed list in `tick.ts`, tested to match [01-game-loop.md](01-game-loop.md):
 
-Canonical order is frozen in [24 §2.2](24-canonical-spec.md); this list must match it exactly.
+Canonical order is frozen in [24 §2.2](24-canonical-spec.md); this list must match it exactly. In `realism_v1` (ADR 0002, see 27) steps 3–5 additionally accumulate zone/cell coverage with idempotent per-zone commit, evaluate per-cell kernels with per-zone close, and advance cohort/individual SEIR/growth/per-cow dairy at gated detail — thresholds unchanged, scope narrowed.
 
 ```
 1. clock/window resolve → weather slice for the window just completed
@@ -242,7 +242,7 @@ Intent lifecycle for physical tasks: `proposed → reserved → queued | active 
 - Money: sum of ledger postings equals change in account balances; accounts balance to zero across the double-entry set.
 - Inventory: no negative quantities; lot quantities equal sum of source minus sinks.
 - Capacity: reserved hours per resource per phase ≤ phase capacity; no machine bound to two active tasks.
-- Spatial: work-order covered area ≤ field area; crop on a field only in one active planting.
+- Spatial: work-order covered area ≤ field area; crop on a field only in one active planting (`standard`). In `realism_v1` (ADR 0002): `sum(zoneAcres) <= fieldAcres` with headland remainder; multiple zone stands allowed with heterogeneous-field tool gating (see 27 §§2, 5).
 - Time: day/phase/tick monotonic; scheduled items are not in the past.
 - Referential: all IDs resolve; removed entities are not referenced by active tasks.
 - Hash: state hash recomputed from canonical encoding equals the stored hash.

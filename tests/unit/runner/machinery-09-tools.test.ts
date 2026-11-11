@@ -349,7 +349,7 @@ describe('09 gaps: auction economics and calibration ritual at the dispatcher', 
       machineId: 'chisel_plow_12ft',
       operatorId: 'W-owner',
     });
-    expect(wide.code).toBe('ROAD_RESTRICTED');
+    expect(wide.code).toBe('OK');
 
     const startedTruck = await invokeTool(session, 'start_work_order', {
       operation: 'transport_machine',

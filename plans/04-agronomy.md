@@ -36,7 +36,7 @@ GDD accrues **every tick** (01 §Resolution), using that window's temperature ba
 
 ## 2. Soil
 
-Per-field: **N, P, K (lb/ac), pH, organic matter, erosion index, compaction, seedbank.**
+Per-field: **N, P, K (lb/ac), pH, organic matter, erosion index, compaction, seedbank.** In `realism_v1` these are per-zone via `zoneSoils` override with acres-weighted roll-up to the field mean (see 27 §§2–3, 6); grid kernels evaluate water/nutrient/burn per cell with identical thresholds to the scalar rules below.
 
 ### Soil information is sampled, not omniscient
 
@@ -196,7 +196,7 @@ Pivot (high capex, low labor), moving sprinkler, handline (labor-heavy). Pump en
 
 ## 5. Field Operations Physics (Work Orders)
 
-Fieldwork is simulated as **real machine passes**, not abstract "hours banked in an afternoon."
+Fieldwork is simulated as **real machine passes**, not abstract "hours banked in an afternoon." In `realism_v1` passes are also rasterized to zone/cell coverage (`spatial/coverage.ts`, `scheduler/zone-commit.ts`): interrupted jobs keep done zones/cells, resume without redo, and till/mulch/roll/weed/stone_pick/bale_straw commit proportional field effects per zone (see 27 §4).
 
 ### Geometry → distance
 
@@ -297,7 +297,7 @@ Post-harvest mulching of stubble (grains, corn, sunflowers, soybeans) before til
 
 **Correction to the first draft:** final yield is *not* a one-shot product of end-state multipliers. From the day of planting to the day the combine finishes, the engine accumulates a **daily quality ledger** for the stand. Bad days cannot be averaged away by a good harvest morning; good management every day is what compounds.
 
-**Ticks vs. days:** quality is sampled every tick but **closed into one value per day at the Night tick** (24 §7). Four identical stressed ticks equal one stressed day, not four days of damage. The earlier "per-day (per-tick)" wording conflated the two and is superseded.
+**Ticks vs. days:** quality is sampled every tick but **closed into one value per day at the Night tick** (24 §7). Four identical stressed ticks equal one stressed day, not four days of damage. The earlier "per-day (per-tick)" wording conflated the two and is superseded. In `realism_v1` the six accumulators close per cell and roll up to per-zone `q_day`, so half-field stress no longer averages away (see 27 §§3, 6).
 
 ### Establishment (set once, at planting)
 
@@ -364,7 +364,7 @@ It forces **sustained competence**: you cannot coast half the season and "make i
 
 ## 7. Harvest Mechanics (work-order flavor)
 
-1. `harvest_field` (any phase, when trafficable) starts the harvest work order: combine + operator + fuel + pass-distance math (§5).
+1. `harvest_field` (any phase, when trafficable) starts the harvest work order: combine + operator + fuel + pass-distance math (§5). In `realism_v1` harvest completes per zone with separate maturity/PHI gates and delivers one `CommodityLot L-{field}-{zone}-{crop}` per zone with its own grade/moisture/dock (see 27 §5).
 2. As ticks complete passes, **partial loads** can be trucked to silo/elevator (haul work orders; 07) — real harvests trickle, they don't teleport at phase end.
 3. Wet grain routes through the dryer (fuel per bushel) to safe storage moisture.
 4. If capacity is missing, grain waits — quality clock keeps ticking.

@@ -98,6 +98,8 @@ No claim family below currently meets the `integrated` definition. The source-ve
 
 **Exit not yet met:** this crosswalk classifies the packet's material claim families, but 47 active Plan 19 reality mappings remain and duplicate/source ambiguities are unresolved. Do not start roadmap item 2 as though roadmap item 1 were complete.
 
+> Realism note: `realism_v1` mechanics are specified in [27-realism-impacts.md](27-realism-impacts.md) (authored 2026-11-11, superseding this section's R-table as the living reference; the rows below are retained as the original POST snapshot). Per [ADR 0002](../docs/adr/0002-realism-v1-ruleset.md), 24 remains authoritative for `standard`; 27 is authoritative for `realism_v1` variants.
+
 ## Realism ruleset crosswalk (Agent POST, 2026-11-11)
 
 `ruleset_id: realism_v1` rollout surface. `standard` remains the leaderboard

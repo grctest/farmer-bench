@@ -25,6 +25,7 @@ export type {
   CropProvenanceGap,
 } from './catalog/economics.ts';
 export {
+  FLOOR_PRICED_SEED_COST_SHARE,
   grossRevenueCentsPerAcre,
   provenanceGaps,
 } from './catalog/economics.ts';
@@ -127,8 +128,10 @@ export {
 } from './catalog/schemas.ts';
 export { loadSensorCatalog, parseSensorCatalog } from './catalog/sensors.ts';
 export {
+  applyPremiumMultiplier,
   loadVarietyCatalog,
   parseVarietyCatalog,
+  varietySeedCostCentsPerAcre,
 } from './catalog/varieties.ts';
 export { loadWaterCatalog, parseWaterCatalog } from './catalog/water.ts';
 export type {
@@ -416,6 +419,11 @@ export {
   runDispatcherNoopYear,
   runDispatcherNoopYears,
 } from './runner/dispatcher-scripted.ts';
+export type { FailureClass } from './runner/failure-classification.ts';
+export {
+  classifyFailure,
+  isNoActionResponse,
+} from './runner/failure-classification.ts';
 export type {
   DriverBand,
   DriverBandCheck,

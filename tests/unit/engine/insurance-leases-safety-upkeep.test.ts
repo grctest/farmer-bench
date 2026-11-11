@@ -23,7 +23,6 @@ import {
   leaseTerminatedByNotice,
 } from '../../../src/farmbench/engine/lease-engine.ts';
 import {
-  roadRestricted,
   safetyHazardRate,
 } from '../../../src/farmbench/engine/safety.ts';
 import { upkeepReserve } from '../../../src/farmbench/engine/upkeep.ts';
@@ -83,7 +82,6 @@ describe('extended-systems advanced', () => {
     expect(safeStorageMoisture(14, 15)).toBe(true);
     expect(wetBinSpoilageBu(100, 2, 0.01)).toBeGreaterThan(0);
     expect(safetyHazardRate(true, 0.1)).toBe(0.05);
-    expect(roadRestricted(3, 2.5)).toBe(true);
     expect(upkeepReserve(1000, 0.05, true).debtCents).toBe(50);
     expect(creditDecision('C', 1000, 'government_direct').approved).toBe(false);
   });

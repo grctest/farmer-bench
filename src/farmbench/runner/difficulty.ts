@@ -7,6 +7,10 @@
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { hashCatalogBundle } from '../catalog/loader.ts';
 import { post } from '../engine/ledger.ts';
+import {
+  FALLBACK_SHOCK_MULTIPLIER,
+  FALLBACK_STARTING_CAPITAL,
+} from '../engine/run-config.ts';
 import type {
   DifficultyTier,
   FarmState,
@@ -29,7 +33,7 @@ export interface DifficultyTierConfig {
   readonly description: string;
 }
 
-/** Canonical difficulty tiers. All values are provisional. */
+/** Canonical difficulty tiers. Values derived from engine/run-config fallbacks (which mirror run-modes.json) so the table is written once. */
 export const DIFFICULTY_TIER_CONFIGS: Readonly<
   Record<DifficultyTier, DifficultyTierConfig>
 > = {
@@ -37,7 +41,7 @@ export const DIFFICULTY_TIER_CONFIGS: Readonly<
     id: 'standard',
     name: 'Standard',
     startingCapitalMultiplier: 1,
-    shockFrequencyMultiplier: 1,
+    shockFrequencyMultiplier: FALLBACK_SHOCK_MULTIPLIER.standard,
     forecastSkillPct: 65,
     observability: 'full',
     parcelQualityMultiplier: 1,
@@ -46,8 +50,9 @@ export const DIFFICULTY_TIER_CONFIGS: Readonly<
   hard: {
     id: 'hard',
     name: 'Hard',
-    startingCapitalMultiplier: 0.65,
-    shockFrequencyMultiplier: 1.5,
+    startingCapitalMultiplier:
+      FALLBACK_STARTING_CAPITAL.hard / FALLBACK_STARTING_CAPITAL.standard,
+    shockFrequencyMultiplier: FALLBACK_SHOCK_MULTIPLIER.hard,
     forecastSkillPct: 45,
     observability: 'noisy',
     parcelQualityMultiplier: 0.9,
@@ -57,8 +62,9 @@ export const DIFFICULTY_TIER_CONFIGS: Readonly<
   stress: {
     id: 'stress',
     name: 'Stress',
-    startingCapitalMultiplier: 0.4,
-    shockFrequencyMultiplier: 2.5,
+    startingCapitalMultiplier:
+      FALLBACK_STARTING_CAPITAL.stress / FALLBACK_STARTING_CAPITAL.standard,
+    shockFrequencyMultiplier: FALLBACK_SHOCK_MULTIPLIER.stress,
     forecastSkillPct: 25,
     observability: 'delayed',
     parcelQualityMultiplier: 0.8,

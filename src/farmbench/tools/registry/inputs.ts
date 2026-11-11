@@ -1,5 +1,6 @@
 /** Defines agent tools for ordering and managing farm input products. */
 import {
+  applyPremiumMultiplier,
   seedProductIdForVariety,
   varietyOrderAvailability,
 } from '../../catalog/varieties.ts';
@@ -113,9 +114,9 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
               ...product.base_price,
               amount_cents: Math.max(
                 1,
-                Math.round(
-                  product.base_price.amount_cents *
-                    (1 + (premiumPct - availability.discountPct) / 100),
+                applyPremiumMultiplier(
+                  product.base_price.amount_cents,
+                  premiumPct - availability.discountPct,
                 ),
               ),
             },

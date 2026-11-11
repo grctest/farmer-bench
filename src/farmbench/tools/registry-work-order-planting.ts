@@ -1,5 +1,8 @@
 /** Planting work-order creation (split from registry-work-orders.ts). */
-import { varietyIdFromSeedProductId } from '../catalog/varieties.ts';
+import {
+  varietyIdFromSeedProductId,
+  varietySeedCostCentsPerAcre,
+} from '../catalog/varieties.ts';
 import { plantBackMet } from '../engine/application-constraints.ts';
 import { recordViolation } from '../engine/compliance.ts';
 import { cropOrdinal } from '../engine/crop-operations.ts';
@@ -314,10 +317,10 @@ export function createPlantingWorkOrder(
     variety !== undefined
       ? Math.round(variety.seedCostCentsPerAcre * field.acres)
       : catalogVariety !== undefined
-        ? Math.round(
-            provisionalSeedCost *
-              (1 + catalogVariety.seed_cost_premium_pct / 100),
-          )
+        ? varietySeedCostCentsPerAcre({
+            variety: catalogVariety,
+            baseSeedCostCentsPerAcre: provisionalSeedCost,
+          })
         : null;
   const seedCostCents =
     seedInventoryConsumed !== null

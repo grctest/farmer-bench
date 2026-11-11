@@ -685,27 +685,10 @@ export function crackedGrainDockPct(settings: CombineSettingsInput): number {
   return Math.round((Math.min(4, dock) / 100) * 10_000) / 10_000;
 }
 
-/* ---------------- road discipline ----------------------------- */
-
-/** Road width limit in metres: implements over 8.5 ft need a permit/escort. */
-export const ROAD_MAX_WIDTH_M = 2.6;
-
-/** Spring-thaw frost-law window. */
-export const FROST_LAW_START_DAY = 10;
-export const FROST_LAW_END_DAY = 60;
-
-/** Whether spring-thaw road restrictions are active on a crop-year day. */
-export function frostLawActive(day: number): boolean {
-  if (!Number.isSafeInteger(day) || day < 1 || day > 365) {
-    throw new RangeError('day must be between 1 and 365');
-  }
-  return day >= FROST_LAW_START_DAY && day <= FROST_LAW_END_DAY;
-}
-
-/** Legal fallback width (m) for road moves when the catalog is silent. */
-export const DEFAULT_ROAD_WIDTH_M = 2.5;
-
 /* ---------------- auction economics ----------------------------- */
+
+/** Fallback transport width (m) for machine moves when the catalog is silent. */
+export const DEFAULT_TRANSPORT_WIDTH_M = 2.5;
 
 /** Auction commission rate and flat transport cost. */
 export const AUCTION_COMMISSION_RATE = 0.03;

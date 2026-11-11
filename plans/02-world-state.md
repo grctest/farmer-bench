@@ -55,6 +55,8 @@ State is conceptually one document (`FarmState`) persisted per phase snapshot; c
 
 **Entity: `Field`**
 
+The legacy model below is the `standard` ruleset truth (whole-field scalars, one active crop). In `realism_v1` (see 27) each field carries 1–6 `zones[]` (`ZoneState`: acres with `sum <= field.acres`, headland remainder; soilClass/slope/drainage/yieldPotentialPct; per-zone soil override, weedSeedbank, sprayDamage, pest/disease, lastScouted, per-operation `progress`, prescriptionId) plus an optional `gridRef` (1/5/10 m raster, 64-cell chunks). Per-zone soil, scouting, history, and progress are authoritative in `realism_v1`; top-level field scalars remain as acres-weighted roll-ups for backward-compat observers.
+
 | Field | Notes |
 |---|---|
 | `field_id`, `acres` | |
@@ -80,7 +82,7 @@ State is conceptually one document (`FarmState`) persisted per phase snapshot; c
 | `pending_lab_results[]` | Soil/forage/grain samples awaiting results (1–3 days) |
 | `active_work_orders[]` | Backrefs to orders bound to this field |
 
-**Entity: `Soil` (per field)**
+**Entity: `Soil` (per field; per zone in `realism_v1` via `zoneSoils` override)**
 
 | Field | Notes |
 |---|---|
@@ -128,9 +130,9 @@ State is conceptually one document (`FarmState`) persisted per phase snapshot; c
 
 ---
 
-## 4. Crops (per field — one active crop at a time; sequential crops follow the catalog calendar)
+## 4. Crops (per field — one active crop at a time in `standard`; per zone in `realism_v1`, see 27 §5)
 
-Represented *in* the field entity, plus:
+Represented *in* the field entity (plus per-zone `ZoneCropExtension`: cropStand, plantingDay/Year, populationFactor, seedSku/Lot, rowSpacing/stripWidth, companionZoneId, standStatus, PHI, soilTempCAtPlant, priorCropHistory), plus:
 
 | Field | Notes |
 |---|---|
@@ -168,9 +170,11 @@ Represented *in* the field entity, plus:
 
 ---
 
-## 6. Livestock (herds, per species-group)
+## 6. Livestock (herds, per species-group; cohorts/individuals in `realism_v1`, see 27 §7)
 
 **Entity: `Herd`**
+
+The `standard` rows below remain authoritative for whole-herd behavior. In `realism_v1` each herd optionally carries `cohorts[]` (≤64 pens/subgroups: housingId, rationId, ageClass, head, avgWeightKg, healthPct) and `individuals[]` (≤5000: tag, sex, ageDays, weightKg, BCS, sire/dam, SEIR healthStatus + diseaseId/injuryId, withdrawalUntil, lactation/milk/SCC, status). Detail level `herd|cohort|individual` is run-config gated; `herd` detail leaves aggregates untouched (legacy hashes).
 
 | Field | Notes |
 |---|---|
@@ -238,6 +242,8 @@ See 06-bees for rules and the crop-yield coupling.
 | `implements[]` | Own condition; width class; separate assets |
 
 **Entity: `WorkOrder` — the unit of real fieldwork (NEW central concept)**
+
+In `realism_v1` (see 27 §4) orders carry zone coverage: `zoneId?/zoneAcres?/zones[]`, `coverage {cellM, doneRuns[], doneAcres}`, `zoneProgress`, `committedZones[]`; `progress_pct` is derived as `doneAcres/orderAcres × 100`. Zone completion commits idempotently with `ZONE_COMPLETE`; till/mulch/roll/weed/stone_pick/bale_straw apply proportional field effects per zone, while plant/fertilize/spray/harvest record coverage for zone-gated agronomy.
 
 | Field | Notes |
 |---|---|

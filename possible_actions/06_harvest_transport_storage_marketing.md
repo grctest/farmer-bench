@@ -58,10 +58,8 @@ becomes money — or dockage.
 
 - No cart/truck plan: combine tank fills, combine waits, field hours evaporate
   while the only truck is 31 km away at the wrong elevator.
-- Sending the loaded truck down the spring-restricted county road / weak bridge —
-  `ROAD_RESTRICTED`, fine, or the bridge story nobody wants.
 - Overloading trucks past limits to "save trips" — scale-ticket trouble +
-  safety risk.
+  safety risk. (Farm roads never close: no frost-law/width restrictions.)
 - Booking the elevator at peak without checking hours/queue — the truck sits in
   line while the combine sits full.
 - Field-to-field machine moves with no travel booking — the "quick move" eats

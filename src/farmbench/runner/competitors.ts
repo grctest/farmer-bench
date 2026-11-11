@@ -11,7 +11,9 @@ import type {
   CompetitorCatalog,
   CompetitorDefinition,
 } from '../catalog/schemas.ts';
-import { canonicalHash } from '../core/canonical.ts';
+import { competitorOpeningEconomics } from '../engine/competitor-arena.ts';
+
+export { competitorJitter } from '../engine/competitor-arena.ts';
 
 export type CompetitorBehaviour = CompetitorDefinition['behaviour'];
 
@@ -37,21 +39,12 @@ export interface CompetitorArena {
   readonly competitors: readonly CompetitorFarm[];
 }
 
-/** Deterministic zero-centered jitter in [-1, 1] from stable input text. */
-function jitter(key: string): number {
-  const digest = canonicalHash({ competitorJitter: key });
-  return (Number.parseInt(digest.slice(0, 12), 16) / 2 ** 48) * 2 - 1;
-}
-
 function competitorFarm(
   definition: CompetitorDefinition,
   seed: string,
 ): CompetitorFarm {
-  const noise = jitter(`${seed}:${definition.id}`);
-  const navCents = Math.max(
-    0,
-    Math.round(definition.starting_nav_cents * (1 + noise * 0.02)),
-  );
+  const opening = competitorOpeningEconomics(definition, seed);
+  const navCents = opening.navCents;
   return {
     id: definition.id,
     name: definition.name,
@@ -61,11 +54,9 @@ function competitorFarm(
     labourCrew: definition.labour_crew,
     machineCount: definition.machine_count,
     contractorCapacityPct: definition.contractor_capacity_pct,
-    standing: Math.round(50 + noise * 5),
+    standing: opening.standing,
     navCents,
-    cashCents: Math.round(
-      navCents * (definition.behaviour === 'aggressive' ? 0.12 : 0.22),
-    ),
+    cashCents: opening.cashCents,
     lastActionDay: 0,
   };
 }

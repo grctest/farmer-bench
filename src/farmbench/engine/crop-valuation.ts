@@ -1,8 +1,10 @@
 /** Estimates crop-stand value from its production potential and applicable prices. */
+import { FLOOR_PRICED_SEED_COST_SHARE } from '../catalog/economics.ts';
 import type { CropStand } from './phenology.ts';
 
 export const PROVISIONAL_HARVEST_COST_RATE = 0.2;
-export const PROVISIONAL_SEED_COST_SHARE = 0.1;
+/** Single-sourced 10%-of-gross fallback; alias kept for existing importers. */
+export const PROVISIONAL_SEED_COST_SHARE = FLOOR_PRICED_SEED_COST_SHARE;
 export const PROVISIONAL_GROWING_CROP_HAIRCUT = 0.85;
 
 /** Calculates the seed expense for a provisional crop planting plan. */

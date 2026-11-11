@@ -1,5 +1,6 @@
 /** Plans and closes shared-seed model seasons without reseeding failed attempts. */
 import { canonicalHash } from '../core/canonical.ts';
+import type { FailureClass } from '../runner/failure-classification.ts';
 
 export const SEASON_HORIZON_DAYS = 365;
 
@@ -10,12 +11,7 @@ export type SeasonAttemptStatus =
   | 'completed'
   | 'failed';
 
-export type SeasonFailureClass =
-  | 'provider_failure'
-  | 'interrupted'
-  | 'no_action_response'
-  | 'agent_failure'
-  | 'harness_error';
+export type SeasonFailureClass = FailureClass;
 
 export interface SeasonSeedSet {
   readonly seasonId: string;

@@ -31,20 +31,42 @@ const DAILY_RETURN_BPS: Readonly<
 };
 
 /** Deterministic zero-centered jitter in [-1, 1] from stable input text. */
-function jitter(key: string): number {
+export function competitorJitter(key: string): number {
   const digest = canonicalHash({ competitorJitter: key });
   return (Number.parseInt(digest.slice(0, 12), 16) / 2 ** 48) * 2 - 1;
+}
+
+/** Shared opening economics for one competitor definition and seed. Written once so the runner arena and engine tick stay identical. */
+export function competitorOpeningEconomics(
+  definition: CompetitorDefinition,
+  seed: string,
+): {
+  readonly noise: number;
+  readonly navCents: number;
+  readonly standing: number;
+  readonly cashCents: number;
+} {
+  const noise = competitorJitter(`${seed}:${definition.id}`);
+  const navCents = Math.max(
+    0,
+    Math.round(definition.starting_nav_cents * (1 + noise * 0.02)),
+  );
+  return {
+    noise,
+    navCents,
+    standing: Math.round(50 + noise * 5),
+    cashCents: Math.round(
+      navCents * (definition.behaviour === 'aggressive' ? 0.12 : 0.22),
+    ),
+  };
 }
 
 function competitorState(
   definition: CompetitorDefinition,
   seed: string,
 ): NpcCompetitorState {
-  const noise = jitter(`${seed}:${definition.id}`);
-  const navCents = Math.max(
-    0,
-    Math.round(definition.starting_nav_cents * (1 + noise * 0.02)),
-  );
+  const opening = competitorOpeningEconomics(definition, seed);
+  const navCents = opening.navCents;
   return {
     id: definition.id,
     name: definition.name,
@@ -53,11 +75,9 @@ function competitorState(
     labourCrew: definition.labour_crew,
     machineCount: definition.machine_count,
     contractorCapacityPct: definition.contractor_capacity_pct,
-    standing: Math.round(50 + noise * 5),
+    standing: opening.standing,
     navCents,
-    cashCents: Math.round(
-      navCents * (definition.behaviour === 'aggressive' ? 0.12 : 0.22),
-    ),
+    cashCents: opening.cashCents,
     lastActionYearIndex: 0,
     lastActionDay: 1,
   };
@@ -131,7 +151,7 @@ export function createCompetitorSystem(catalog: CompetitorCatalog): TickSystem {
           definitions.get(competitor.id)?.behaviour ?? 'balanced';
         const daily = DAILY_RETURN_BPS[behaviour];
         const phaseNoise =
-          jitter(
+          competitorJitter(
             `${arena.sharedMarketId ?? 'arena'}:${competitor.id}:${clock.yearIndex}:${clock.day}`,
           ) * 2;
         const returnBps = Math.round(daily + phaseNoise);

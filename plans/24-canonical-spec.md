@@ -1,8 +1,8 @@
 # 24 — Canonical Specification (Gate 0 / Gate 1 Freeze)
 
-**Status:** implementation-freeze candidate. This document resolves the Gate 0 (constitution) and Gate 1 (domain correctness) contradictions identified in the pre-implementation audit. Where this document and another plan disagree, **this document is authoritative** until an ADR supersedes it.
+**Status:** implementation-freeze candidate. This document resolves the Gate 0 (constitution) and Gate 1 (domain correctness) contradictions identified in the pre-implementation audit. Where this document and another plan disagree, **this document is authoritative** until an ADR supersedes it. **ADR 0002** supersedes the listed sections for the opt-in `realism_v1` ruleset only (zones, grid, coverage, multi-crop, per-cell nutrients/spray, per-head livestock — see 27); `standard` semantics are unchanged.
 
-**Scope:** units and numerics; clock/tick order; event and finance timing; RNG streams; IDs and registries; starting farm and opening NAV; NAV and bankruptcy; field-operation physics; yield integral and pollination; nutrient mass balance; insurance; market/logistics contracts; the dairy subsystem; driver taxonomy and calibration bands; the `standard` scenario; and the closure matrix for P0/P1/P2 audit findings.
+**Scope:** units and numerics; clock/tick order; event and finance timing; RNG streams; IDs and registries; starting farm and opening NAV; NAV and bankruptcy; field-operation physics; yield integral and pollination; nutrient mass balance; insurance; market/logistics contracts; the dairy subsystem; driver taxonomy and calibration bands; the `standard` scenario; and the closure matrix for P0/P1/P2 audit findings. `realism_v1` variants (run config `ruleset_id`, `spatial{cellM,zonesEnabled,gridEnabled}`, `livestock{detail}`; per-zone/cell/head evaluation with unchanged thresholds) are specified in [27-realism-impacts.md](27-realism-impacts.md).
 
 **Not in scope (deferred):** leaderboard run count, seed publication policy, baseline publication, and other evaluation-protocol choices in 23. Those remain open and do not block Gate 0/1 implementation.
 
@@ -101,16 +101,19 @@ TICK at end of phase p (Morning / Afternoon / Evening / Night):
     - promote scheduled/staged events whose trigger tick is now
     - apply instant event effects that change conditions before work
     - queue Morning-reveal notices for staged events
- 3. Scheduler
-    - advance active work orders against available field hours and trafficability
-    - consume fuel and wear for hours actually worked
-    - execute queued non-work-order tasks in deterministic priority order
-    - pause/resume/cancel orders per published rules
- 4. Agronomy
-    - soil water/temperature, GDD accrual, stress accumulators, pest/weed/disease
-    - accumulate tick quality; close the daily quality ledger at the Night tick
- 5. Livestock (including dairy)
-    - feed/water draw, health, production, growth, breeding, milking, manure
+  3. Scheduler
+     - advance active work orders against available field hours and trafficability
+     - consume fuel and wear for hours actually worked
+     - execute queued non-work-order tasks in deterministic priority order
+     - pause/resume/cancel orders per published rules
+     - (`realism_v1` only, ADR 0002: accumulate zone/cell coverage, idempotent per-zone commit with `ZONE_COMPLETE`; see 27 §4)
+  4. Agronomy
+     - soil water/temperature, GDD accrual, stress accumulators, pest/weed/disease
+     - accumulate tick quality; close the daily quality ledger at the Night tick
+     - (`realism_v1` only: per-cell kernels with identical thresholds, per-zone close and roll-up; see 27 §§3, 6)
+  5. Livestock (including dairy)
+     - feed/water draw, health, production, growth, breeding, milking, manure
+     - (`realism_v1` only: cohort/individual SEIR, growth, per-cow dairy, genetics ledger at gated detail; see 27 §7)
  6. Apiary
     - colony state, pollination contribution, honey flow
  7. Machinery
@@ -144,6 +147,10 @@ Counter-based, stateless draws: `u = H(seed_material, stream, day, phase, index)
 | Stream | Used by |
 |---|---|
 | `weather` | Day-level weather path, phase slices, spatial field variation |
+| `grid.soil` | (`realism_v1`, ADR 0002) initial grid soil seeding, keyed by `(fieldId, chunkId, cellIdx)` |
+| `grid.weather_noise` | (`realism_v1`, ADR 0002) per-cell weather deltas, same keying; weather deltas reserved |
+| `herd.individual` | (`realism_v1`, ADR 0002) per-head livestock draws, keyed by `(herdId, headIdx)` |
+| `pen.health` | (`realism_v1`, ADR 0002) pen-scoped disease draws |
 | `events` | Event hazard, severity, staging |
 | `markets` | Price steps, basis, demand, contract fills |
 | `agronomy.pest` | Pest/weed/disease pressure and scouting noise |
@@ -221,7 +228,7 @@ Rules:
 
 ### 3.1 Stable ID conventions
 
-Typed string IDs: `F-###` field, `M-###` machine, `I-###` implement/header, `W-###` worker, `H-###` herd, `L-###` lot, `B-###` bin, `P-###` parcel, `C-###` contract, `WO-###` work order, `POL-###` insurance policy, `DOC-###` document. IDs are stable across a run and never encode the seed.
+Typed string IDs: `F-###` field, `M-###` machine, `I-###` implement/header, `W-###` worker, `H-###` herd, `L-###` lot, `B-###` bin, `P-###` parcel, `C-###` contract, `WO-###` work order, `POL-###` insurance policy, `DOC-###` document. IDs are stable across a run and never encode the seed. In `realism_v1` (ADR 0002): `Z-##` zone within field, per-animal IDs within herd, grid chunk/cell indices within field; lots per harvested zone (`L-{field}-{zone}-{crop}`).
 
 ### 3.2 Crop registry (15 entries, no reductions)
 

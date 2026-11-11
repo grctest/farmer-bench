@@ -1,12 +1,20 @@
 /** Evaluates safety risks and computes incidents or mitigation effects for farm work. */
-/** Calculates the likelihood of a safety hazard under current conditions. */
-export function safetyHazardRate(certified: boolean, baseRate: number): number {
-  return certified ? baseRate * 0.5 : baseRate;
+/** Certified-operator discount factor shared with the recurring safety tick. */
+export function certifiedRateMultiplier(certified: boolean): number {
+  return certified ? 0.5 : 1;
 }
 
-/** Checks whether a road restriction prevents the requested equipment movement. */
-export function roadRestricted(widthM: number, maxWidthM: number): boolean {
-  return widthM > maxWidthM;
+/** Applies the certified-operator discount to a base hazard rate. Written once. */
+export function applyCertifiedDiscount(
+  baseRate: number,
+  certified: boolean,
+): number {
+  return baseRate * certifiedRateMultiplier(certified);
+}
+
+/** Calculates the likelihood of a safety hazard under current conditions. */
+export function safetyHazardRate(certified: boolean, baseRate: number): number {
+  return applyCertifiedDiscount(baseRate, certified);
 }
 
 export type SafetyCertification =
@@ -21,20 +29,11 @@ export type SafetyTask =
   | 'truck_transport'
   | 'equipment_operation';
 
-export type SafetyGateCode =
-  | 'OK'
-  | 'LABEL_VIOLATION'
-  | 'REGULATORY_BLOCK'
-  | 'ROAD_RESTRICTED';
+export type SafetyGateCode = 'OK' | 'LABEL_VIOLATION' | 'REGULATORY_BLOCK';
 
 export interface SafetyGateInput {
   readonly task: SafetyTask;
   readonly certifications: readonly SafetyCertification[];
-  readonly widthM?: number;
-  readonly maxRoadWidthM?: number;
-  readonly frostLawActive?: boolean;
-  readonly vehicleWeightKg?: number;
-  readonly roadWeightLimitKg?: number;
   readonly distanceKm?: number;
   readonly cdlRequired?: boolean;
 }
@@ -51,12 +50,13 @@ export const SAFETY_CERTIFICATIONS: readonly SafetyCertification[] = [
   'wps_handler',
 ];
 
-/** Checks task certification, dimensions, frost law and weight limits. */
+/** Checks task certification. Road limits are intentionally unmodeled: farm
+ * roads never close for width, weight or frost law — wide and heavy moves
+ * always proceed. */
 export function evaluateWorkSafety(input: SafetyGateInput): SafetyGate {
   const reasons: string[] = [];
   let labelViolation = false;
   let regulatoryBlock = false;
-  let roadRestrictedMovement = false;
 
   const certification = requiredSafetyCertification(input);
   if (
@@ -74,44 +74,12 @@ export function evaluateWorkSafety(input: SafetyGateInput): SafetyGate {
     reasons.push(`${input.task} needs ${describeCertification(certification)}`);
   }
 
-  const widthM = input.widthM;
-  if (widthM !== undefined) {
-    assertNonNegative(widthM, 'equipment width');
-    if (input.maxRoadWidthM === undefined) {
-      throw new RangeError('a road width limit is needed for movement checks');
-    }
-    assertNonNegative(input.maxRoadWidthM, 'road width limit');
-    if (roadRestricted(widthM, input.maxRoadWidthM)) {
-      roadRestrictedMovement = true;
-      reasons.push('equipment exceeds the road width limit');
-    }
-  }
-  if (input.frostLawActive === true) {
-    roadRestrictedMovement = true;
-    reasons.push('spring frost-law restrictions are active');
-  }
-  const weightKg = input.vehicleWeightKg;
-  if (weightKg !== undefined) {
-    assertNonNegative(weightKg, 'vehicle weight');
-    if (input.roadWeightLimitKg === undefined) {
-      throw new RangeError('a road weight limit is needed for movement checks');
-    }
-    assertNonNegative(input.roadWeightLimitKg, 'road weight limit');
-    if (weightKg > input.roadWeightLimitKg) {
-      roadRestrictedMovement = true;
-      reasons.push('vehicle exceeds the road weight limit');
-    }
-  }
   if (input.distanceKm !== undefined) {
     assertNonNegative(input.distanceKm, 'hauling distance');
   }
 
   return {
-    code: primarySafetyCode(
-      labelViolation,
-      regulatoryBlock,
-      roadRestrictedMovement,
-    ),
+    code: primarySafetyCode(labelViolation, regulatoryBlock),
     reasons,
   };
 }
@@ -158,9 +126,7 @@ function describeCertification(certification: SafetyCertification): string {
 function primarySafetyCode(
   labelViolation: boolean,
   regulatoryBlock: boolean,
-  roadRestrictedMovement: boolean,
 ): SafetyGateCode {
-  if (roadRestrictedMovement) return 'ROAD_RESTRICTED';
   if (regulatoryBlock) return 'REGULATORY_BLOCK';
   if (labelViolation) return 'LABEL_VIOLATION';
   return 'OK';

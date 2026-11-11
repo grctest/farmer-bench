@@ -1,11 +1,13 @@
 /** Runs recurring safety risk and incident processing in the simulation. */
+import { applyCertifiedDiscount } from './safety.ts';
+
 /** Returns the incident rate used to model farm safety events. */
 export function safetyIncidentRate(
   certified: boolean,
   baseRate: number,
   fatigue: number,
 ): number {
-  return (certified ? baseRate * 0.5 : baseRate) * (1 + fatigue / 100);
+  return applyCertifiedDiscount(baseRate, certified) * (1 + fatigue / 100);
 }
 
 /** Checks whether the road width meets the applicable equipment-access limit. */

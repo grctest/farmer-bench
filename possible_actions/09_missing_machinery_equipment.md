@@ -22,12 +22,10 @@ Unreleased). Only the items below remain open.
   (`MACHINE_SERVICE_INTERVAL_HOURS`, `engine/machinery.ts`,
   `hoursUntilService` in `get_machinery_status`); no 500 km element.
 - **Safety split.** Uncertified spray is hard-blocked (`NOT_CERTIFIED`,
-  owner exempt); RUP label cuts are warnings + inspection-lottery only. No
-  PTO/guard/PPE/lock-up/key tools; the `nightLights` flag
-  (`scheduler/capacity.ts`) has no setter. Rest days are voluntary
-  (`timeOffDays`, `engine/labor-system.ts`; owner `restDayRecommended`,
-  `engine/wellbeing-system.ts`), never mandated; solo bin entry is
-  assignable.
+  owner exempt); RUP label cuts are warnings + inspection-lottery only.
+  Rest days are voluntary (`timeOffDays`, `engine/labor-system.ts`; owner
+  `restDayRecommended`, `engine/wellbeing-system.ts`), never mandated.
+  (PTO/guard/key/night-lights micro-sim explicitly out of scope — T9 cut.)
 - **Upkeep ledger.** Engine has categories/defer/debt
   (`engine/upkeep.ts`) and the overhead reserve is deducted from schedulable
   crew, but no defer tool exists in the dispatcher and `get_upkeep` returns
@@ -36,6 +34,6 @@ Unreleased). Only the items below remain open.
 
 ## Missing
 
-- **Wash/clean, fire kit, lay-up, key control.** No fuel-grade/cold-start
-  mechanic beyond winter diesel, no clean/extinguisher/lay-up/key tools; no
-  chaff/fire/battery events (generic safety notices only).
+- **Wash/clean, fire kit, lay-up.** No clean/extinguisher/lay-up tools; no
+  chaff/fire/battery neglect events (generic safety notices only). Tracked
+  by T8b (key control out of scope with T9).

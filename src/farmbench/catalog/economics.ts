@@ -21,8 +21,11 @@ const NITROGEN_PRODUCT_ID = 'fertilizer-n';
  * the margin table uses the same 10%-of-gross fallback as the live planting
  * estimate instead of the floor price. A sourced replacement is still needed
  * SKU prices; input purchases still use the catalog floor until then.
+ *
+ * Single source for the 10%-of-gross fallback shared with
+ * engine/crop-valuation.ts.
  */
-const FLOOR_PRICED_SEED_COST_SHARE = 0.1;
+export const FLOOR_PRICED_SEED_COST_SHARE = 0.1;
 
 export type CropProvenanceField = (typeof PROVENANCE_FIELDS)[number];
 

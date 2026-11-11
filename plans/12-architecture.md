@@ -24,6 +24,8 @@
 
 ## 2. Package Layout (proposed conceptual sketch; coordinate details with 17 §2)
 
+> `realism_v1` additions (see 27): `engine/field-zones.ts`, `engine/crop-zones.ts`, `engine/spatial/{grid,layers,kernels,coverage,io,weather-field,parallel/*}`, `engine/spatial-nutrients-spray-health.ts`, `engine/livestock-cohorts.ts`, `engine/livestock-detail-tick.ts`, `engine/scheduler/zone-commit.ts`, `engine/state/realism-contracts.ts`, `engine/state/advanced-systems-state.ts` (run-config), `tools/registry-work-order-zones.ts`, bench harnesses under `scripts/bench/`.
+
 ```
 farmbench/
 ├── package.json
@@ -138,7 +140,9 @@ Rule-based lifecycle drivers (14) call the same engine and tool dispatcher witho
 | `tasks`          | Phase task queue, capacity reservations, queue/start/complete/cancel timestamps                                                                                                                                                                 |
 | `lab_results`    | Soil/forage/grain samples awaiting or returning results                                                                                                                                                                                         |
 | `agent_memory`   | Day-indexed snapshots of the memory state (+ archive), auto-records, and the day's scratchpad (diagnostics only)                                                                                                                                |
-| `metrics_daily`  | NAV, cash, herd/field aggregates per day (charts)                                                                                                                                                                                               |
+| `metrics_daily`  | NAV, cash, herd/field aggregates per day (charts) — plus `realism_v1` zone/lot/head detail lines (see 27 §10)                                                                                                                                     |
+
+> `realism_v1` persists `Field.zones[]/gridRef/zoneSoils/zoneSpray`, `Herd.cohorts[]/individuals[]`, and `runConfig{rulesetId, spatial, livestock}` alongside the tables above; grid SoA rasters snapshot via chunk deltas.
 | `transcript`     | Full LLM conversation archive (outside SQLite as JSONL — see §7)                                                                                                                                                                                |
 
 Each run archive has a manifest with per-file checksums for integrity verification. These checksums verify the saved evidence; they do not promise bit-for-bit re-execution across CPUs.

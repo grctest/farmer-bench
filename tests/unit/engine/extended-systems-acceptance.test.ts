@@ -118,7 +118,6 @@ import {
 } from '../../../src/farmbench/engine/reputation.ts';
 import {
   evaluateWorkSafety,
-  roadRestricted,
   safetyHazardRate,
 } from '../../../src/farmbench/engine/safety.ts';
 import {
@@ -781,9 +780,8 @@ describe('grading, storage, safety, calibration and upkeep', () => {
     ).toBe('done');
   });
 
-  test('safety, WPS and road rules gate work with explicit codes', () => {
+  test('safety and WPS gate work with explicit codes; roads never close', () => {
     expect(safetyHazardRate(true, 0.1)).toBe(0.05);
-    expect(roadRestricted(3, 2.5)).toBe(true);
     expect(
       evaluateWorkSafety({
         task: 'pesticide_handling',
@@ -799,21 +797,15 @@ describe('grading, storage, safety, calibration and upkeep', () => {
     expect(
       evaluateWorkSafety({
         task: 'truck_transport',
-        certifications: [],
-        cdlRequired: true,
-        vehicleWeightKg: 40_000,
-        roadWeightLimitKg: 36_000,
-        widthM: 3,
-        maxRoadWidthM: 2.5,
+        certifications: ['cdl'],
       }),
-    ).toMatchObject({ code: 'ROAD_RESTRICTED' });
+    ).toMatchObject({ code: 'OK' });
     expect(
       evaluateWorkSafety({
         task: 'equipment_operation',
         certifications: ['equipment_training'],
-        frostLawActive: true,
       }).code,
-    ).toBe('ROAD_RESTRICTED');
+    ).toBe('OK');
   });
 
   test('calibration intervals and idle-machine tool calls stay safe', async () => {

@@ -34,8 +34,6 @@ you actually get. Every mistake below is something a keen farmer does
   stand/ceiling penalty at emergence.
 - Using the subsoiler as a cheap plough substitute where inversion was actually
   required (heavy residue / sod), leaving trash on top to hairpin the planter.
-- Tilling across the slope / up-and-down instead of on contour, inviting gully
-  erosion in the first spring storm.
 - Working ground that is too dry and powdery, destroying structure and losing
   the little moisture there was.
 - Delegation: "cultivate Field 4 today" with no implement specified — employee
@@ -149,8 +147,6 @@ order + verified result.
   it smears (wet) or powders (dust-dry). One fit day beats three unfit passes.
 - Minimum effective tillage: cultivator where it suffices, chisel where
   compaction needs it, plough/subsoiler only where residue or pan demands it.
-- Till on contour, not up-and-down slope; leave buffer strips at ditches and
-  watercourses.
 - Keep a stale-seedbed/burndown option in the plan for weedy or volunteer-heavy
   ground instead of burying the problem with steel.
 - Log every pass (field, implement, date, conditions) — the record that proves

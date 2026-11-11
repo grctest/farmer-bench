@@ -2,6 +2,8 @@
 
 **Scope of this doc:** advanced mechanics that are too expensive or specialized for the current design, recorded as structured candidates for possible later evaluation. Multi-year continuation, persistent soil state, and basic rotation/carryover are intended system capabilities and are not deferred here. Each item has an ID, a functional description, the benchmark capability it tests, its dependencies and a complexity estimate.
 
+> Implementation status: HM-23 (management zones), HM-40 (genetics/herd structure), and HM-67 (spatial grid) are now `partial (realism_v1)` — zone/cohort types, grid kernels, per-zone coverage/commit, per-zone multi-crop, and per-head livestock are implemented behind `ruleset_id` (see 27). HM-24/25/41/42/44/45 are touched (VRA validate-only, zone scouting, per-cow dairy, pen-isolated disease) but remain backlog. Hooks in §13 (`field.zones[]`, herd `age_days/sire_id/dam_id`, `ruleset_id`) are now real state/config, not placeholders.
+
 **How to use this doc**
 - Items are grouped by domain. IDs (`HM-xx`) are stable and are referenced by [14-lifecycle-roadmap.md](14-lifecycle-roadmap.md).
 - §12 gives a prioritisation table and the criteria for promoting an item into a ruleset.

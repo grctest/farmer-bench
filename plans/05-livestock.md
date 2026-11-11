@@ -23,7 +23,7 @@ planned species: **chickens (layers/broilers), beef cattle (cow-calf + finishers
 
 ## 2. Herd Entity & Life States
 
-Each `Herd` (species-group) tracks: head counts by bucket (`juveniles`, `females`, `males`, `finishers`), avg weight/age, hunger tier, health, productivity, housing, breeding timers, feed reserve days.
+Each `Herd` (species-group) tracks: head counts by bucket (`juveniles`, `females`, `males`, `finishers`), avg weight/age, hunger tier, health, productivity, housing, breeding timers, feed reserve days. In `realism_v1` (see 27 §7) herds optionally carry `cohorts[]` pens/subgroups and `individuals[]` per-head state (tag, sex, ageDays, weightKg, BCS, sire/dam, SEIR healthStatus + diseaseId/injuryId, withdrawalUntil, lactation/milk/SCC); detail `herd|cohort|individual` is run-config gated with `herd` legacy-identical. Outbreaks isolate per pen, treatment/withdrawal and dairy lactation resolve per head, and genetics append a bounded pedigree ledger.
 
 **Age buckets advance every tick:**
 
@@ -119,7 +119,7 @@ Dairy is a complete enterprise: it has its own state, daily mechanics, quality g
 
 ### State
 
-Per dairy herd: `head`, `lactating_head`, `dry_head`, `days_in_milk`, `days_pregnant`, `bcs` (1–9), `milk_lb_day`, `milk_fat_pct`, `milk_protein_pct`, `scc` (cells/mL), `bulk_tank_temp_c`, `withdrawal_until_day`, `mastitis_cases`, `lameness_cases`, `manure_storage_t`, `feed_reserve_ticks`, `water_reserve_ticks`, `parlor_capacity`, `bulk_tank_capacity_l`, `cooling_ok`.
+Per dairy herd: `head`, `lactating_head`, `dry_head`, `days_in_milk`, `days_pregnant`, `bcs` (1–9), `milk_lb_day`, `milk_fat_pct`, `milk_protein_pct`, `scc` (cells/mL), `bulk_tank_temp_c`, `withdrawal_until_day`, `mastitis_cases`, `lameness_cases`, `manure_storage_t`, `feed_reserve_ticks`, `water_reserve_ticks`, `parlor_capacity`, `bulk_tank_capacity_l`, `cooling_ok`. In `realism_v1` lactation, SCC, mastitis, withdrawal dumps, and calving resolve per cow with tank aggregation (see 27 §7).
 
 ### Daily mechanics
 
@@ -279,6 +279,8 @@ daily_cost = Σ herds (ration × feed_price) + housing_upkeep + bedding/litter
 ---
 
 ## 8. Pasture & Grazing (sheep/cattle)
+
+> Implementation note (`realism_v1`, see 27 §8): paddock entities and pasture growth/rest/degradation mechanics remain open stubs — only herd-level `housing: confined|range`, shelter/predator flags, and bedding demand are wired. The rotation/degradation rules below remain the design target, not current behavior.
 
 - Pasture capacity (acres × forage growth from weather); forage grows Mar–Oct on a GDD-driven curve (published shape), stalls in winter (hay feeding required).
 - `move_herd` rotation: resets parasite load on that paddock, allows regrowth — but needs fencing (structure) and labor.

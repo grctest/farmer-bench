@@ -121,19 +121,23 @@ export function resolveLivestockDetail(
   return ruleset === 'realism_v1' ? 'cohort' : 'herd';
 }
 
-const FALLBACK_SHOCK_MULTIPLIER: Readonly<Record<DifficultyTier, number>> = {
+export const FALLBACK_SHOCK_MULTIPLIER: Readonly<
+  Record<DifficultyTier, number>
+> = {
   standard: 1,
   hard: 1.5,
   stress: 2.5,
 };
 
-const FALLBACK_STARTING_CAPITAL: Readonly<Record<DifficultyTier, number>> = {
+export const FALLBACK_STARTING_CAPITAL: Readonly<
+  Record<DifficultyTier, number>
+> = {
   standard: 10_000_000,
   hard: 6_500_000,
   stress: 4_000_000,
 };
 
-const FALLBACK_OBSERVABILITY: Readonly<
+export const FALLBACK_OBSERVABILITY: Readonly<
   Record<
     ObservabilityLevel,
     {

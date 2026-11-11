@@ -20,7 +20,6 @@ import {
   crackedGrainDockPct,
   dayOrdinal,
   equipmentLeadTimeDays,
-  frostLawActive,
   headerCoversCrop,
   isPeakRepairSeason,
   machineDelivered,
@@ -370,8 +369,6 @@ describe('09 gaps: fuel as logistics', () => {
     expect(coldStartFailureRisk(false, true)).toBe(0.25);
     expect(coldStartFailureRisk(true, true)).toBe(0);
     expect(coldStartFailureRisk(false, false)).toBe(0);
-    expect(frostLawActive(30)).toBe(true);
-    expect(frostLawActive(100)).toBe(false);
   });
 
   test('a machine that runs dry stalls the work order instead of burning cash', () => {

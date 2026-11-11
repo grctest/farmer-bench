@@ -1,5 +1,6 @@
 /** Evaluates filing, licensing, label, and regulatory requirements for farm actions. */
 import { clockAtTick } from './clock.ts';
+import { compliancePenaltyCents } from './compliance-system.ts';
 import { isNitrogenFertilizerProductId } from './fertilizer.ts';
 import type {
   AnnualNitrogenApplicationRecordFiling,
@@ -114,14 +115,8 @@ export function applicationRecordMatchesHistory(
   );
 }
 
-/** Filing penalty cents. */
-export function filingPenaltyCents(
-  daysLate: number,
-  dailyPenaltyCents: number,
-  capCents: number,
-): number {
-  return Math.min(capCents, Math.max(0, daysLate) * dailyPenaltyCents);
-}
+/** Filing penalty cents. Single-sourced via compliance-system to avoid drift. */
+export const filingPenaltyCents = compliancePenaltyCents;
 
 /** Every rule cut the inspection lottery can price. */
 export type ViolationKind =

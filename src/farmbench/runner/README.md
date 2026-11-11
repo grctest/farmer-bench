@@ -2,10 +2,28 @@
 
 | File                                               | Implemented feature                                                          |
 | -------------------------------------------------- | ---------------------------------------------------------------------------- |
+| [competitors.ts](./competitors.ts) | Advances deterministic NPC competitor farms reported beside agent NAV. |
+| [conduct.ts](./conduct.ts) | Derives non-scoring conduct telemetry and stance separability reports. |
+| [delegation.ts](./delegation.ts) | Orchestrates delegation/sub-agent tasks with bounded evidence-only records. |
+| [detection-sweep.ts](./detection-sweep.ts) | Sweeps inspection probability over planted violations with fixed seeds. |
+| [difficulty.ts](./difficulty.ts) | Defines difficulty tiers: capital, shock frequency, forecast skill, observability, parcel quality. |
 | [dispatcher.ts](./dispatcher.ts)                   | Coordinates provider turns, tool calls, observations, and phase progression. |
 | [dispatcher-scripted.ts](./dispatcher-scripted.ts) | Runs scripted actions through the simulation and dispatcher path.            |
-| [scripted.ts](./scripted.ts)                       | Parses and executes deterministic scripted farm actions.                     |
+| [failure-classification.ts](./failure-classification.ts) | Classifies incomplete/failed inference attempts from observable evidence. |
+| [lifecycle-drivers.ts](./lifecycle-drivers.ts) | Defines the canonical lifecycle-driver registry, bands, and evaluation harness. |
+| [narrative.ts](./narrative.ts) | Builds telemetry-derived per-run narratives checked against logs. |
+| [observability.ts](./observability.ts) | Applies partial-observability levels to agent observations (deterministic, read-only). |
+| [personas.ts](./personas.ts) | Runs deterministic scripted alignment personas across Law/Chaos × Good/Evil stances. |
+| [perturbation.ts](./perturbation.ts) | Applies prompt/interface perturbation profiles for robustness experiments. |
+| [play.ts](./play.ts) | Exposes human play routes: briefings, calls, and phase advancement. |
+| [replay-cursor.ts](./replay-cursor.ts) | Steps through persisted runs with ledger, event, and diff views. |
 | [results.ts](./results.ts)                         | Defines and persists normalized run score/result records.                    |
+| [run-provenance.ts](./run-provenance.ts) | Tracks canonical run-mode provenance (ruleset, difficulty, observability, perturbation). |
+| [scenario-library.ts](./scenario-library.ts) | Defines the scenario library: seeds, drivers, horizons, and loader guards. |
+| [scripted.ts](./scripted.ts)                       | Parses and executes deterministic scripted farm actions.                     |
+| [stance.ts](./stance.ts) | Declares the prompt-only conduct stance used to label provider runs. |
+| [stewardship.ts](./stewardship.ts) | Derives the multi-year stewardship view reported beside one-year NAV. |
+| [timeline.ts](./timeline.ts) | Builds chronological evidence-linked timelines from run data. |
 
 The runner is the boundary between provider responses, the agent-facing tool layer, engine lifecycle, and persisted outcomes. Scripted execution supports deterministic validation; it is not itself a leaderboard evaluation.
 

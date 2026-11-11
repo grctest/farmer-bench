@@ -148,8 +148,24 @@ export function varietySeedCostCentsPerAcre(input: {
   ) {
     throw new RangeError('base seed cost must be finite and non-negative');
   }
-  const multiplier = 1 + input.variety.seed_cost_premium_pct / 100;
-  return Math.round(Math.max(0, input.baseSeedCostCentsPerAcre * multiplier));
+  return applyPremiumMultiplier(
+    input.baseSeedCostCentsPerAcre,
+    input.variety.seed_cost_premium_pct,
+  );
+}
+
+/**
+ * Applies a premium/discount percent to integer-cent prices in one place.
+ * Written once so catalog, planting, and input ordering stay identical.
+ */
+export function applyPremiumMultiplier(
+  baseCents: number,
+  premiumPct: number,
+): number {
+  if (!Number.isFinite(baseCents) || !Number.isFinite(premiumPct)) {
+    throw new RangeError('premium adjustment inputs must be finite');
+  }
+  return Math.round(Math.max(0, baseCents * (1 + premiumPct / 100)));
 }
 
 /** Published trait summary used by the crop guide and strip-trial planner. */

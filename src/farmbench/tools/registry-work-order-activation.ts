@@ -10,12 +10,10 @@ import { recordViolation } from '../engine/compliance.ts';
 import {
   type ConfigureCheck,
   checkMachineConfigure,
-  DEFAULT_ROAD_WIDTH_M,
-  frostLawActive,
+  DEFAULT_TRANSPORT_WIDTH_M,
   headerCoversCrop,
   machineDelivered,
   machineGrounded,
-  ROAD_MAX_WIDTH_M,
 } from '../engine/machinery.ts';
 import {
   type CapacityResources,
@@ -229,42 +227,7 @@ export function activateOperationWorkOrder(
       };
     }
   }
-  // Road discipline: implement widths over 8.5 ft need a
-  // permit/escort, and spring-thaw frost law grounds heavy road moves.
-  // Bridge weight limits need catalog mass data (seam request); width and
-  // frost timing are enforced here. Trucks on legal farm loads stay exempt.
-  if (order.operation === 'haul' || order.operation === 'transport_machine') {
-    const widthM = binding.transportWidthM;
-    if (widthM > ROAD_MAX_WIDTH_M) {
-      return {
-        state,
-        code: 'ROAD_RESTRICTED',
-        data: {
-          id,
-          machineId,
-          widthM,
-          maxRoadWidthM: ROAD_MAX_WIDTH_M,
-          reason: 'wide load needs a permit or escort',
-        },
-      };
-    }
-    if (
-      order.operation === 'transport_machine' &&
-      frostLawActive(state.clock.day) &&
-      binding.transportKind !== 'truck'
-    ) {
-      return {
-        state,
-        code: 'ROAD_RESTRICTED',
-        data: {
-          id,
-          machineId,
-          reason: 'spring-thaw frost law: heavy road moves restricted',
-          frostLaw: true,
-        },
-      };
-    }
-  }
+  // Farm roads never close: width, weight and frost-law moves always proceed.
   // REI gate: a field inside its re-entry interval is closed to people.
   // Dispatch that binds a worker inside the window needs supervisor override
   // with logged consent; otherwise the entry is blocked as a safety cut.
@@ -790,7 +753,7 @@ function resolveMachineBinding(
     transportWidthM:
       attachmentRec?.working_width_m ??
       boundEquip?.working_width_m ??
-      DEFAULT_ROAD_WIDTH_M,
+      DEFAULT_TRANSPORT_WIDTH_M,
     ...(boundEquip?.kind !== undefined
       ? { transportKind: boundEquip.kind }
       : {}),
