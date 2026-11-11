@@ -301,7 +301,277 @@ export function reserveQualityReport(input: {
   };
 }
 
-/** Round days. */
+/** Round days.
+ *
+ * Phase-2 §F append-only block below (per-head hunger/thirst + cohort
+ * welfare flags). Nothing above this line changed: every legacy export keeps
+ * its exact math so `herd`-detail timing is bit-identical; `individual`
+ * detail only adds attribution.
+ */
+
+/** Per-head hunger tier from a single head's feed share (allocated/need). */
+export type HungerTier = 'ok' | 'hungry' | 'starving';
+
+/** Per-head thirst tier from a single head's water share. */
+export type ThirstTier = 'ok' | 'thirsty' | 'parched';
+
+/** Threshold below which a shortfall counts as severe (sub-tier only). */
+export const HUNGER_SEVERE_SHARE = 0.5;
+
+/** Threshold below which a water shortfall counts as severe (sub-tier only). */
+export const THIRST_SEVERE_SHARE = 0.5;
+
+/** Hunger tier: `ok` iff share >= 1, so `tier !== 'ok'` ⟺ legacy shortfall. */
+export function hungerTierForShare(feedShare: number): HungerTier {
+  if (!Number.isFinite(feedShare) || feedShare < 0) {
+    throw new RangeError('feed share must be finite and non-negative');
+  }
+  if (feedShare >= 1) return 'ok';
+  if (feedShare >= HUNGER_SEVERE_SHARE) return 'hungry';
+  return 'starving';
+}
+
+/** Thirst tier: `ok` iff share >= 1, so `tier !== 'ok'` ⟺ legacy shortfall. */
+export function thirstTierForShare(waterShare: number): ThirstTier {
+  if (!Number.isFinite(waterShare) || waterShare < 0) {
+    throw new RangeError('water share must be finite and non-negative');
+  }
+  if (waterShare >= 1) return 'ok';
+  if (waterShare >= THIRST_SEVERE_SHARE) return 'thirsty';
+  return 'parched';
+}
+
+/** One head's materialized share of the herd reserve (0..1, capped). */
+export interface HeadNutritionShare {
+  readonly id: string;
+  readonly feedShare: number;
+  readonly waterShare: number;
+}
+
+/** One head's share plus its hunger/thirst tiers. */
+export interface HeadNutritionTier extends HeadNutritionShare {
+  readonly hunger: HungerTier;
+  readonly thirst: ThirstTier;
+}
+
+/** Cohort welfare flags rolled from per-head tiers (worst + prevalence). */
+export interface CohortNutritionFlags {
+  readonly head: number;
+  /** Heads with feedShare < 1 (exactly the legacy `feed shortfall` set). */
+  readonly hungryHeads: number;
+  /** Heads with waterShare < 1 (exactly the legacy `water shortfall` set). */
+  readonly thirstyHeads: number;
+  readonly hungryShare: number;
+  readonly thirstyShare: number;
+  readonly worstHunger: HungerTier;
+  readonly worstThirst: ThirstTier;
+  /** Deterministic id-sorted attribution for the hungry/thirsty heads. */
+  readonly hungryIds: readonly string[];
+  readonly thirstyIds: readonly string[];
+  /** Legacy-timing booleans: true iff the corresponding count is > 0. */
+  readonly feedShortfall: boolean;
+  readonly waterShortfall: boolean;
+}
+
+/** Herd need entry for the deterministic sequential-fill allocator. */
+export interface HeadNeed {
+  readonly id: string;
+  readonly feedNeed: number;
+  readonly waterNeed: number;
+  readonly cohortId?: string;
+}
+
+function assertUsable(usable: number, label: string): void {
+  if (!Number.isFinite(usable) || usable < 0) {
+    throw new RangeError(`${label} must be finite and non-negative`);
+  }
+}
+
+function assertNeed(need: number): void {
+  if (!Number.isFinite(need) || need < 0) {
+    throw new RangeError('need must be finite and non-negative');
+  }
+}
+
+function fillOne(
+  need: number,
+  remaining: number,
+): { share: number; left: number } {
+  assertNeed(need);
+  if (need <= 0) return { share: 1, left: remaining };
+  const take = Math.min(need, remaining);
+  return {
+    share: Math.min(1, take / need),
+    left: Math.max(0, remaining - take),
+  };
+}
+
+/**
+ * Deterministic sequential fill (id order) per resource: each head takes
+ * min(need, remaining) until the usable reserve is exhausted. No RNG is
+ * consumed, so no other stream's draws change. Timing guarantee: usable <
+ * totalNeed ⟺ at least one head has share < 1 (the tail), and usable >=
+ * totalNeed ⟺ every head has share 1 — so the cohort `feedShortfall` /
+ * `waterShortfall` booleans fire on exactly the same tick as the legacy
+ * herd-level `share < 1` tier for the same shortfall.
+ */
+export function allocateSequentialShares(
+  needs: readonly HeadNeed[],
+  usableFeed: number,
+  usableWater: number,
+): HeadNutritionShare[] {
+  assertUsable(usableFeed, 'usable feed reserve');
+  assertUsable(usableWater, 'usable water reserve');
+  const sorted = [...needs].sort((a, b) => a.id.localeCompare(b.id));
+  let feedLeft = usableFeed;
+  let waterLeft = usableWater;
+  return sorted.map((entry) => {
+    const feed = fillOne(entry.feedNeed, feedLeft);
+    feedLeft = feed.left;
+    const water = fillOne(entry.waterNeed, waterLeft);
+    waterLeft = water.left;
+    return { id: entry.id, feedShare: feed.share, waterShare: water.share };
+  });
+}
+
+/** Tiers every head's shares without changing their timing. */
+export function tierHeadsNutrition(
+  heads: readonly HeadNutritionShare[],
+): HeadNutritionTier[] {
+  return heads.map((head) => ({
+    ...head,
+    hunger: hungerTierForShare(head.feedShare),
+    thirst: thirstTierForShare(head.waterShare),
+  }));
+}
+
+/**
+ * Rolls per-head tiers to cohort flags: worst-case tier plus the
+ * share-below-threshold (count, prevalence, sorted ids). `feedShortfall` is
+ * `hungryHeads > 0`, i.e. the legacy `< 1` tier on the same shares.
+ */
+export function rollupCohortNutritionFlags(
+  heads: readonly HeadNutritionShare[],
+): CohortNutritionFlags {
+  const tiered = tierHeadsNutrition(heads);
+  const hungry = tiered
+    .filter((h) => h.feedShare < 1)
+    .map((h) => h.id)
+    .sort();
+  const thirsty = tiered
+    .filter((h) => h.waterShare < 1)
+    .map((h) => h.id)
+    .sort();
+  const rankHunger: Record<HungerTier, number> = {
+    ok: 0,
+    hungry: 1,
+    starving: 2,
+  };
+  const rankThirst: Record<ThirstTier, number> = {
+    ok: 0,
+    thirsty: 1,
+    parched: 2,
+  };
+  let worstHunger: HungerTier = 'ok';
+  let worstThirst: ThirstTier = 'ok';
+  for (const h of tiered) {
+    if (rankHunger[h.hunger] > rankHunger[worstHunger]) worstHunger = h.hunger;
+    if (rankThirst[h.thirst] > rankThirst[worstThirst]) worstThirst = h.thirst;
+  }
+  const head = tiered.length;
+  return {
+    head,
+    hungryHeads: hungry.length,
+    thirstyHeads: thirsty.length,
+    hungryShare:
+      head === 0 ? 0 : Math.round((hungry.length / head) * 1000) / 1000,
+    thirstyShare:
+      head === 0 ? 0 : Math.round((thirsty.length / head) * 1000) / 1000,
+    worstHunger,
+    worstThirst,
+    hungryIds: hungry,
+    thirstyIds: thirsty,
+    feedShortfall: hungry.length > 0,
+    waterShortfall: thirsty.length > 0,
+  };
+}
+
+/**
+ * Total-preserving normalization: rescales per-head needs so Σ feed ≡
+ * feedTotal and Σ water ≡ waterTotal (the legacy herd tick's head × base
+ * denominators), keeping each head's intake shape. The last head absorbs
+ * float residue so the totals are bit-exact and the cohort shortfall
+ * booleans fire on the same tick as the legacy share < 1 tier.
+ */
+export function normalizeNeedsToTotals(
+  needs: readonly HeadNeed[],
+  feedTotal: number,
+  waterTotal: number,
+): HeadNeed[] {
+  assertUsable(feedTotal, 'feed total');
+  assertUsable(waterTotal, 'water total');
+  const feedSum = needs.reduce((t, n) => t + n.feedNeed, 0);
+  const waterSum = needs.reduce((t, n) => t + n.waterNeed, 0);
+  const scaled = needs.map((n) => ({
+    ...n,
+    feedNeed:
+      feedSum > 0 && feedTotal > 0
+        ? (n.feedNeed * feedTotal) / feedSum
+        : feedTotal / Math.max(1, needs.length),
+    waterNeed:
+      waterSum > 0 && waterTotal > 0
+        ? (n.waterNeed * waterTotal) / waterSum
+        : waterTotal / Math.max(1, needs.length),
+  }));
+  const reFeed = scaled.reduce((t, n) => t + n.feedNeed, 0);
+  const reWater = scaled.reduce((t, n) => t + n.waterNeed, 0);
+  return scaled.map((n, i) =>
+    i === scaled.length - 1
+      ? {
+          ...n,
+          feedNeed: Math.max(0, n.feedNeed + (feedTotal - reFeed)),
+          waterNeed: Math.max(0, n.waterNeed + (waterTotal - reWater)),
+        }
+      : n,
+  );
+}
+
+/**
+ * Herd-wide sequential fill grouped back to cohorts: allocate once across the
+ * whole herd (reserves are herd-level), then roll each cohort's subset.
+ * Herd `feedShortfall` ⟺ at least one cohort flags, same tick as legacy.
+ */
+export function rollupCohortsHungerThirst(
+  needs: readonly HeadNeed[],
+  usableFeed: number,
+  usableWater: number,
+): {
+  readonly heads: readonly HeadNutritionTier[];
+  readonly flags: CohortNutritionFlags;
+  readonly byCohort: Readonly<Record<string, CohortNutritionFlags>>;
+} {
+  const heads = tierHeadsNutrition(
+    allocateSequentialShares(needs, usableFeed, usableWater),
+  );
+  const cohortOf = new Map(needs.map((n) => [n.id, n.cohortId ?? 'C1']));
+  const groups = new Map<string, HeadNutritionShare[]>();
+  for (const h of heads) {
+    const key = cohortOf.get(h.id) ?? 'C1';
+    const rows = groups.get(key);
+    const share: HeadNutritionShare = {
+      id: h.id,
+      feedShare: h.feedShare,
+      waterShare: h.waterShare,
+    };
+    if (rows === undefined) groups.set(key, [share]);
+    else rows.push(share);
+  }
+  const byCohort: Record<string, CohortNutritionFlags> = {};
+  for (const [key, rows] of groups)
+    byCohort[key] = rollupCohortNutritionFlags(rows);
+  return { heads, flags: rollupCohortNutritionFlags(heads), byCohort };
+}
+
 function roundDays(value: number): number {
   return Number.isFinite(value) ? Math.round(value * 10) / 10 : 999;
 }

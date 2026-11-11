@@ -27,6 +27,7 @@
  * - `dairy` — per-cow mastitis/SCC draws (herd-level stream reuse is
  * avoided: per-cow draws use herd.individual so `dairy` stream is untouched)
  */
+
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
   dailyMilkKg,
@@ -41,6 +42,10 @@ import {
   SPECIES_GROWTH_CURVES,
   weightAtAgeKg,
 } from './livestock-growth.ts';
+import {
+  normalizeNeedsToTotals,
+  rollupCohortsHungerThirst,
+} from './livestock-reserves.ts';
 import type {
   GeneticsRecordState,
   GeneticsState,
@@ -1216,4 +1221,30 @@ export function saleGateForHerd(
     withdrawalTicksRemaining: 0,
     blockingTreatmentId: null,
   };
+}
+
+export function rollupCohortHungerThirst(
+  animals: readonly AnimalState[],
+  opts: {
+    readonly baseFeedKgPerHead: number;
+    readonly baseWaterLPerHead: number;
+    readonly usableFeedKg: number;
+    readonly usableWaterL: number;
+  },
+) {
+  const baseFeed = opts.baseFeedKgPerHead;
+  const raw = animals.map((a) => {
+    const feedNeed = rationIntakeKgPerHead(a, baseFeed);
+    const waterNeed =
+      baseFeed > 0 && feedNeed > 0
+        ? (opts.baseWaterLPerHead * feedNeed) / baseFeed
+        : opts.baseWaterLPerHead;
+    return { id: a.id, feedNeed, waterNeed, cohortId: a.cohortId ?? 'C1' };
+  });
+  const fixed = normalizeNeedsToTotals(
+    raw,
+    animals.length * baseFeed,
+    animals.length * opts.baseWaterLPerHead,
+  );
+  return rollupCohortsHungerThirst(fixed, opts.usableFeedKg, opts.usableWaterL);
 }
