@@ -32,6 +32,21 @@ export const WORK_ORDER_OPERATIONS = [
 
 export type WorkOrderOperation = (typeof WORK_ORDER_OPERATIONS)[number];
 
+/** Stop cutoff carried on a spray ticket (T10): exceeding it means stop. */
+export interface SprayStopRule {
+  /** Stop when field wind exceeds this speed (kph). */
+  readonly windKphMax?: number;
+  /** Stop when observed rainfall exceeds this amount (mm). */
+  readonly rainRisk?: number;
+}
+
+/** Operator read-back carried on a spray ticket (T10): confirmed + when/by. */
+export interface SprayReadBack {
+  readonly confirmed: boolean;
+  readonly day?: number;
+  readonly operatorId?: string;
+}
+
 export const WORK_ORDER_STATUSES = [
   'proposed',
   'reserved',
@@ -110,6 +125,12 @@ export type WorkOrderEffectData =
       readonly tankMixIds?: readonly string[];
       readonly waterVolumeLPerAc?: number;
       readonly expiredStockOverride?: boolean;
+      /** T10 spray ticket (all optional): map/buffer/stop-rule/rate-card/read-back. */
+      readonly mapRef?: string;
+      readonly bufferM?: number;
+      readonly stopRule?: SprayStopRule;
+      readonly rateCardId?: string;
+      readonly readBack?: SprayReadBack;
     }
   | {
       readonly kind: 'irrigate_field';

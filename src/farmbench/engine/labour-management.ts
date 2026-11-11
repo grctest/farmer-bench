@@ -1,4 +1,6 @@
 /** Implements workforce actions such as hiring, assignment, training, and dismissal. */
+
+import { uniform } from '../core/rng.ts';
 import {
   activeCertifications,
   type CertificationDefinition,
@@ -8,6 +10,10 @@ import {
 } from './certifications.ts';
 import type { SimClock } from './clock.ts';
 import type { WorkerState } from './labor.ts';
+import {
+  type SprayTicketAuditInput,
+  sprayTicketAuditLift,
+} from './spray-ticket-terms.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Adds a worker to the farm workforce with the requested terms. */
@@ -357,9 +363,17 @@ export function compileInspectionPacket(
   state: FarmState,
   definitions: readonly CertificationDefinition[],
   clock: SimClock,
+  sprayTickets?: readonly SprayTicketAuditInput[] | undefined,
 ): {
   readonly entries: readonly InspectionPacketEntry[];
   readonly ready: boolean;
+  readonly spray: {
+    readonly total: number;
+    readonly complete: number;
+    readonly readBackConfirmed: number;
+    readonly zoned: number;
+    readonly lift: number;
+  };
 } {
   const entries: InspectionPacketEntry[] = [];
   for (const application of state.extendedSystems?.certifications
@@ -393,6 +407,10 @@ export function compileInspectionPacket(
     entries,
     ready:
       entries.length > 0 && entries.every((entry) => entry.recordsComplete),
+    // T10 (read-only addition): spray tickets ride along for the audit —
+    // complete tickets lift the packet, blank ones drag it. The cert
+    // pass/fail core above is untouched.
+    spray: sprayTicketAuditLift(sprayTickets ?? []),
   };
 }
 

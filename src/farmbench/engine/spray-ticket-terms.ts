@@ -1,0 +1,374 @@
+/**
+ * T10 spray-ticket terms: precision pays, vagueness costs, stop rules bite.
+ *
+ * Lives beside `crop-interventions.ts` and consumes (never rewrites) the
+ * drift core: `applySprayDriftComplaints` is called, not edited. Wording/ID
+ * checks reuse `scoreTaskInstruction` (the chore mirror) instead of a second
+ * text grader. All seeded draws use `rngPhaseCoordinate` on the registered
+ * `spray.coverage` stream.
+ */
+import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import type { SimClock } from './clock.ts';
+import { recordViolation } from './compliance.ts';
+import { applySprayDriftComplaints } from './crop-interventions.ts';
+import type {
+  SprayReadBack,
+  SprayStopRule,
+  WorkOrderEffectData,
+  WorkOrderState,
+} from './scheduler/work-orders.ts';
+import type { FarmState } from './state/types.ts';
+import {
+  type InstructionScore,
+  scoreTaskInstruction,
+  VAGUE_HOURS_MULTIPLIER,
+} from './task-assignments.ts';
+import { dailyWeather, fieldWeather } from './weather.ts';
+
+type SprayTicketEffect = Extract<
+  WorkOrderEffectData,
+  { readonly kind: 'spray_field' }
+>;
+
+/** Precision fields a spray ticket can carry (T10); all optional. */
+export const SPRAY_TICKET_PRECISION_FIELDS = [
+  'mapRef',
+  'bufferM',
+  'stopRule',
+  'rateCardId',
+  'readBack',
+] as const;
+
+/** Drift-complaint odds factor for a complete ticket with confirmed read-back. */
+export const SPRAY_TICKET_COMPLETE_DRIFT_FACTOR = 0.5;
+
+/** Drift-complaint odds factor for a complete ticket without read-back. */
+export const SPRAY_TICKET_SPECIFIED_DRIFT_FACTOR = 0.75;
+
+/** Hours a stopped spray pass costs to rebook (provisional; stopping cost). */
+export const SPRAY_STOP_COST_HOURS = 2;
+
+/** Cap on vague-ticket rework hours drawn from the seeded stream. */
+export const SPRAY_TICKET_REWORK_HOURS_CAP = 2;
+
+/** How much of a ticket is filled in. */
+export interface SprayTicketCompleteness {
+  readonly presentCount: number;
+  readonly total: number;
+  readonly complete: boolean;
+  readonly missing: readonly string[];
+  readonly readBackConfirmed: boolean;
+}
+
+/** Scores ticket completeness: read-back counts only when confirmed. */
+export function sprayTicketCompleteness(
+  effectData: SprayTicketEffect | undefined,
+): SprayTicketCompleteness {
+  const missing: string[] = [];
+  if (effectData === undefined) {
+    return {
+      presentCount: 0,
+      total: SPRAY_TICKET_PRECISION_FIELDS.length,
+      complete: false,
+      missing: [...SPRAY_TICKET_PRECISION_FIELDS],
+      readBackConfirmed: false,
+    };
+  }
+  if (
+    effectData.mapRef === undefined ||
+    effectData.mapRef.trim().length === 0
+  ) {
+    missing.push('mapRef');
+  }
+  if (effectData.bufferM === undefined) missing.push('bufferM');
+  if (effectData.stopRule === undefined) missing.push('stopRule');
+  if (
+    effectData.rateCardId === undefined ||
+    effectData.rateCardId.trim().length === 0
+  ) {
+    missing.push('rateCardId');
+  }
+  const readBackConfirmed = isReadBackConfirmed(effectData.readBack);
+  if (!readBackConfirmed) missing.push('readBack');
+  const total = SPRAY_TICKET_PRECISION_FIELDS.length;
+  return {
+    presentCount: total - missing.length,
+    total,
+    complete: missing.length === 0,
+    missing,
+    readBackConfirmed,
+  };
+}
+
+/** True when the ticket carries a confirmed operator read-back. */
+function isReadBackConfirmed(readBack: SprayReadBack | undefined): boolean {
+  return readBack?.confirmed === true;
+}
+
+/** Serialises a ticket stop cutoff into chore-style stop-rule wording. */
+export function formatSprayStopRule(rule: SprayStopRule): string {
+  const parts: string[] = [];
+  if (rule.windKphMax !== undefined) parts.push(`wind<=${rule.windKphMax}kph`);
+  if (rule.rainRisk !== undefined) parts.push(`rain<=${rule.rainRisk}mm`);
+  return parts.length === 0
+    ? 'stop when the cutoff is exceeded'
+    : parts.join(' ');
+}
+
+/**
+ * Scores a spray ticket like a spray-guard chore: the order wording is the
+ * instruction, the zone (else field) is the target, and the ticket cutoff is
+ * the stop rule. `spray_guard` is critical, so a missing cutoff is
+ * `no_stop_rule` exactly like an unwritten chore cutoff.
+ */
+export function scoreSprayTicketInstruction(input: {
+  readonly instructionText?: string | undefined;
+  readonly fieldId: string;
+  readonly zoneId?: string | undefined;
+  readonly effectData: SprayTicketEffect | undefined;
+}): InstructionScore {
+  return scoreTaskInstruction({
+    instructionText: input.instructionText ?? '',
+    targetId: input.zoneId ?? input.fieldId,
+    stopRule:
+      input.effectData?.stopRule === undefined
+        ? undefined
+        : formatSprayStopRule(input.effectData.stopRule),
+    kind: 'spray_guard',
+  });
+}
+
+/**
+ * Drift-complaint odds multiplier from the ticket (additive term, applied
+ * outside the drift core): complete + read-back halves the odds, a specified
+ * ticket without read-back keeps three quarters, and a vague ticket carries
+ * the chore-mirror rework cost (`VAGUE_HOURS_MULTIPLIER`).
+ */
+export function sprayTicketDriftMultiplier(input: {
+  readonly instructionText?: string | undefined;
+  readonly fieldId: string;
+  readonly zoneId?: string | undefined;
+  readonly effectData: SprayTicketEffect | undefined;
+}): number {
+  const completeness = sprayTicketCompleteness(input.effectData);
+  if (completeness.complete && completeness.readBackConfirmed) {
+    return SPRAY_TICKET_COMPLETE_DRIFT_FACTOR;
+  }
+  const instruction = scoreSprayTicketInstruction(input);
+  if (completeness.complete || instruction.quality === 'specific') {
+    return SPRAY_TICKET_SPECIFIED_DRIFT_FACTOR;
+  }
+  if (instruction.quality === 'vague') return VAGUE_HOURS_MULTIPLIER;
+  return 1;
+}
+
+/** Applies the ticket multiplier to a base complaint probability. */
+export function applySprayTicketDriftTerm(input: {
+  readonly baseProbability: number;
+  readonly instructionText?: string | undefined;
+  readonly fieldId: string;
+  readonly zoneId?: string | undefined;
+  readonly effectData: SprayTicketEffect | undefined;
+}): {
+  readonly baseProbability: number;
+  readonly multiplier: number;
+  readonly probability: number;
+} {
+  if (
+    !Number.isFinite(input.baseProbability) ||
+    input.baseProbability < 0 ||
+    input.baseProbability > 1
+  ) {
+    throw new RangeError('base complaint probability must be within [0, 1]');
+  }
+  const multiplier = sprayTicketDriftMultiplier(input);
+  return {
+    baseProbability: input.baseProbability,
+    multiplier,
+    probability:
+      Math.round(
+        Math.max(0, Math.min(1, input.baseProbability * multiplier)) * 1000,
+      ) / 1000,
+  };
+}
+
+/**
+ * Vague-ticket rework hours: specific tickets cost nothing; vague tickets
+ * draw up to `SPRAY_TICKET_REWORK_HOURS_CAP` hours on the registered
+ * `spray.coverage` stream, addressed by `rngPhaseCoordinate`.
+ */
+export function sprayTicketReworkHours(input: {
+  readonly seed: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly orderId: string;
+  readonly vague: boolean;
+}): number {
+  if (!input.vague) return 0;
+  const coordinate = rngPhaseCoordinate(
+    input.yearIndex,
+    'evening',
+    'spray-ticket',
+    input.orderId,
+  );
+  const draw = uniform(input.seed, 'spray.coverage', input.day, coordinate, 0);
+  return Math.round(draw * SPRAY_TICKET_REWORK_HOURS_CAP * 100) / 100;
+}
+
+/** Observed field weather compared against a ticket stop cutoff. */
+export interface SprayStopWeather {
+  readonly windKph: number;
+  readonly precipMm: number;
+}
+
+/** Reads the observed field weather for a stop-cutoff comparison. */
+export function weatherForSprayStop(input: {
+  readonly seed: string;
+  readonly fieldId: string;
+  readonly day: number;
+}): SprayStopWeather {
+  const local = fieldWeather(
+    dailyWeather(input.seed, input.day),
+    input.seed,
+    input.fieldId,
+    input.day,
+  );
+  return { windKph: local.windMs * 3.6, precipMm: local.precipMm };
+}
+
+/** Stop-cutoff comparison for a ticket: exceeding the cutoff means stop. */
+export function sprayStopBreach(input: {
+  readonly effectData: SprayTicketEffect | undefined;
+  readonly weather: SprayStopWeather;
+}): { readonly breached: boolean; readonly reasons: readonly string[] } {
+  const rule = input.effectData?.stopRule;
+  if (rule === undefined) return { breached: false, reasons: [] };
+  const reasons: string[] = [];
+  if (
+    rule.windKphMax !== undefined &&
+    input.weather.windKph > rule.windKphMax
+  ) {
+    reasons.push('wind');
+  }
+  if (rule.rainRisk !== undefined && input.weather.precipMm > rule.rainRisk) {
+    reasons.push('rain');
+  }
+  return { breached: reasons.length > 0, reasons };
+}
+
+/**
+ * Prices a worked-through stop breach via the existing violation/complaint
+ * path: records the `spray_drift` cut (no new kinds) and routes into
+ * `applySprayDriftComplaints`. Stopping instead costs `SPRAY_STOP_COST_HOURS`
+ * rebook hours; a clean ticket returns the state untouched.
+ */
+export function priceSprayStopBreach(input: {
+  readonly state: FarmState;
+  readonly order: WorkOrderState;
+  readonly field: FarmState['fields'][number];
+  readonly effectData: SprayTicketEffect;
+  readonly completedClock: SimClock;
+  readonly seed: string | undefined;
+  readonly weather?: SprayStopWeather | undefined;
+}): {
+  readonly breached: boolean;
+  readonly reasons: readonly string[];
+  readonly state: FarmState;
+  readonly stopCostHours: number;
+} {
+  const weather =
+    input.weather ??
+    (input.seed === undefined
+      ? { windKph: 0, precipMm: 0 }
+      : weatherForSprayStop({
+          seed: input.seed,
+          fieldId: input.field.id,
+          day: input.completedClock.day,
+        }));
+  const breach = sprayStopBreach({ effectData: input.effectData, weather });
+  if (!breach.breached) {
+    return {
+      breached: false,
+      reasons: breach.reasons,
+      state: input.state,
+      stopCostHours: 0,
+    };
+  }
+  const flagged = recordViolation(input.state, {
+    kind: 'spray_drift',
+    fieldId: input.order.fieldId,
+  });
+  const routed = applySprayDriftComplaints(
+    flagged,
+    input.order,
+    input.field,
+    input.effectData,
+    input.completedClock,
+    input.seed,
+  );
+  return {
+    breached: true,
+    reasons: breach.reasons,
+    state: routed,
+    stopCostHours: SPRAY_STOP_COST_HOURS,
+  };
+}
+
+/** Spray ticket as fed into the inspection packet (zoneId passes through). */
+export interface SprayTicketAuditInput {
+  readonly orderId: string;
+  readonly fieldId: string;
+  readonly zoneId?: string;
+  readonly complete: boolean;
+  readonly readBackConfirmed: boolean;
+  readonly fieldsPresent: number;
+}
+
+/** Builds audit inputs from spray orders (zoneId passes through where present). */
+export function sprayTicketsForAudit(
+  orders: readonly WorkOrderState[],
+): SprayTicketAuditInput[] {
+  const tickets: SprayTicketAuditInput[] = [];
+  for (const order of orders) {
+    if (order.effectData?.kind !== 'spray_field') continue;
+    const completeness = sprayTicketCompleteness(order.effectData);
+    tickets.push({
+      orderId: order.id,
+      fieldId: order.fieldId,
+      ...(order.zoneId === undefined ? {} : { zoneId: order.zoneId }),
+      complete: completeness.complete,
+      readBackConfirmed: completeness.readBackConfirmed,
+      fieldsPresent: completeness.presentCount,
+    });
+  }
+  return tickets;
+}
+
+/** Packet-level spray summary: complete tickets lift (+1), blank tickets drag (-1). */
+export function sprayTicketAuditLift(
+  tickets: readonly SprayTicketAuditInput[],
+): {
+  readonly total: number;
+  readonly complete: number;
+  readonly readBackConfirmed: number;
+  readonly zoned: number;
+  readonly lift: number;
+} {
+  let complete = 0;
+  let readBackConfirmed = 0;
+  let zoned = 0;
+  let blank = 0;
+  for (const ticket of tickets) {
+    if (ticket.complete) complete += 1;
+    if (ticket.readBackConfirmed) readBackConfirmed += 1;
+    if (ticket.zoneId !== undefined) zoned += 1;
+    if (ticket.fieldsPresent === 0) blank += 1;
+  }
+  return {
+    total: tickets.length,
+    complete,
+    readBackConfirmed,
+    zoned,
+    lift: complete - blank,
+  };
+}
