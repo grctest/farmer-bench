@@ -880,7 +880,9 @@ describe('tool dispatcher', () => {
     expect(session.run.state.fields[0]?.cropStand).toMatchObject({
       cropId: 'alfalfa',
       // Soil-class ceiling (01): F-001 is class B (0.85), so 1.5 -> 1.275.
-      yieldPotentialPerAcre: 1.275,
+      // T2 repricing: alfalfa optimal day 237, planted day 60 -> early by
+      // 177d x 0.001/d = 0.823 factor -> 1.275 * 0.823 = 1.049325.
+      yieldPotentialPerAcre: 1.0493249999999998,
       valuation: {
         kind: 'perennial',
         expectedCutsPerYear: 4,
