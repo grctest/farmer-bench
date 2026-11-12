@@ -15,11 +15,7 @@ import {
   parseAnimalScope,
 } from '../engine/livestock-cohorts.ts';
 import { clearHerdDisease } from '../engine/livestock-disease.ts';
-import {
-  checkLivestockSaleAllowed,
-  cohortStatus,
-  recordTreatment,
-} from '../engine/livestock-health.ts';
+import { cohortStatus, recordTreatment } from '../engine/livestock-health.ts';
 import { assessTreatmentPrecision } from '../engine/livestock-husbandry.ts';
 import { appendHerdMovement } from '../engine/livestock-movements.ts';
 import { recordHerdBirth } from '../engine/livestock-nutrition.ts';

@@ -1,0 +1,61 @@
+/**
+ * T8 Night deferred-upkeep accrual (split from `finance-system.ts` for the
+ * 1,250-line file-size gate). Pure move; no behavior change (POST hardening).
+ */
+import type { SimClock } from './clock.ts';
+import { applyEffects } from './effects.ts';
+import type { FarmState } from './state/types.ts';
+import { upkeepDebtByCategory } from './upkeep.ts';
+
+/** T8 Night deferred-upkeep accrual (realism_v1 only, observer posting). */
+export function applyUpkeepDeferredAccrual(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const items = state.upkeep?.items ?? [];
+  if (items.length === 0) return state;
+  const totals = upkeepDebtByCategory(items);
+  const totalPoints = Object.values(totals).reduce(
+    (total, points) => total + points,
+    0,
+  );
+  if (totalPoints <= 0) return state;
+  // 100c per debt point per week (deferralTradeoff rate), prorated daily.
+  const accrualCents = Math.round((totalPoints * 100) / 7);
+  if (accrualCents <= 0) return state;
+  const posted = applyEffects(
+    state,
+    [
+      {
+        type: 'post',
+        memo: 'Upkeep deferred accrual',
+        entries: [
+          {
+            accountId: 'repairs',
+            direction: 'debit',
+            amountCents: accrualCents,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: accrualCents,
+          },
+        ],
+      },
+    ],
+    clock,
+  );
+  return {
+    ...posted,
+    notices: [
+      ...posted.notices,
+      {
+        id: `NOTICE-UPKEEP-ACCRUAL-${clock.yearIndex}-${clock.day}`,
+        day: clock.day,
+        phase: clock.phase,
+        code: 'UPKEEP_DEBT_ACCRUAL',
+        message: `Deferred upkeep accrues ${accrualCents} cents on ${totalPoints} debt points`,
+      },
+    ],
+  };
+}

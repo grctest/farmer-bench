@@ -217,13 +217,13 @@
   },
   {
     "name": "place_limit_order",
-    "description": "Place a limit order. EXPERIMENTAL: resting limit/STOP fills have no intraday price-path seam yet (spot closes + forward/HTA/basis/min-price only), so fills are not simulated — do not rely on fills; parked per 08 §4.",
+    "description": "Place a limit order. EXPERIMENTAL: resting limit/STOP fills have no intraday price-path seam yet (spot closes + forward/HTA/basis/min-price only), so fills are not simulated — do not rely on fills; parked per ",
     "domain": "markets",
     "action": "place_limit",
     "phase": "M/A/E",
     "inputSchema": {
       "title": "place_limit_orderInput",
-      "description": "Place a limit order. EXPERIMENTAL: resting limit/STOP fills have no intraday price-path seam yet (spot closes + forward/HTA/basis/min-price only), so fills are not simulated — do not rely on fills; parked per 08 §4.",
+      "description": "Place a limit order. EXPERIMENTAL: resting limit/STOP fills have no intraday price-path seam yet (spot closes + forward/HTA/basis/min-price only), so fills are not simulated — do not rely on fills; parked per ",
       "type": "object",
       "additionalProperties": true
     },

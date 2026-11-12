@@ -856,8 +856,13 @@ export function machineryNeglectUpliftWithLedger(
   if (rulesetId !== 'realism_v1') {
     return machineryNeglectUpliftPct(machine);
   }
-  if (!Number.isFinite(ledgerMachineryDebtPoints) || ledgerMachineryDebtPoints < 0) {
-    throw new RangeError('ledger machinery debt points must be finite and non-negative');
+  if (
+    !Number.isFinite(ledgerMachineryDebtPoints) ||
+    ledgerMachineryDebtPoints < 0
+  ) {
+    throw new RangeError(
+      'ledger machinery debt points must be finite and non-negative',
+    );
   }
   const overdueHours = Math.max(
     0,
@@ -896,8 +901,9 @@ export function recordMachineDistanceKm(
   }
   if (rulesetId !== 'realism_v1') return machine;
   if (hours === 0) return machine;
-  const next = Math.round(
-    ((machine.odometerKm ?? 0) + hours * MACHINE_ODOMETER_KM_PER_HOUR) * 100,
-  ) / 100;
+  const next =
+    Math.round(
+      ((machine.odometerKm ?? 0) + hours * MACHINE_ODOMETER_KM_PER_HOUR) * 100,
+    ) / 100;
   return { ...machine, odometerKm: next };
 }

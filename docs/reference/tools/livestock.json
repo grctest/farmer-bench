@@ -108,6 +108,78 @@
     }
   },
   {
+    "name": "create_housing",
+    "description": "Create a named housing entry (freerange/pasture/confinement/freestall/brooder/pen) with capacity, condition and optional acres/bedding/ventilation.",
+    "domain": "livestock",
+    "action": "create",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "create_housingInput",
+      "description": "Create a named housing entry (freerange/pasture/confinement/freestall/brooder/pen) with capacity, condition and optional acres/bedding/ventilation.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "create_housingOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "move_herd",
+    "description": "Move a whole herd into a housing entry. Fails HOUSING_FULL over capacity, FENCE_DOWN through a broken paddock fence.",
+    "domain": "livestock",
+    "action": "move",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "move_herdInput",
+      "description": "Move a whole herd into a housing entry. Fails HOUSING_FULL over capacity, FENCE_DOWN through a broken paddock fence.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "move_herdOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "milk_test",
     "description": "Lab milk quality per cow plus tank aggregate: fat, protein, SCC, residue. Treated/withdrawal cows are reported dumped per head; tank sums saleable cows only.",
     "domain": "livestock",
@@ -121,6 +193,78 @@
     },
     "outputSchema": {
       "title": "milk_testOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "fence_check",
+    "description": "Inspect a paddock fence (FENCE_DOWN when broken); pass repair:true to mend it.",
+    "domain": "livestock",
+    "action": "fence_check",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "fence_checkInput",
+      "description": "Inspect a paddock fence (FENCE_DOWN when broken); pass repair:true to mend it.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "fence_checkOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "rotate_pasture",
+    "description": "Rotate a herd onto a rested paddock (optional housing move). Gates destination fence/capacity; rests the vacated paddock.",
+    "domain": "livestock",
+    "action": "rotate",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "rotate_pastureInput",
+      "description": "Rotate a herd onto a rested paddock (optional housing move). Gates destination fence/capacity; rests the vacated paddock.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "rotate_pastureOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -159,8 +159,10 @@ describe('T7 clock blind-spot close: natural deaths start the clock', () => {
   test('care-less herds write death movements that start the disposal clock', () => {
     const herd = herdById(baseState(), 'H-001');
     expect(herd.care).toBeUndefined();
+    // Merge-index law §1.6: the care-less extension is gated behind
+    // realism_v1 so the standard path stays bit-identical.
     const after = tickLivestock(
-      starved(baseState(), 'H-001'),
+      starved(realism(baseState()), 'H-001'),
       'chunk-t7-death',
     );
     const updated = herdById(after, 'H-001');

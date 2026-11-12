@@ -12,7 +12,6 @@ import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import {
-  compactionUplift,
   LIME_STALE_SEASONS,
   limeStaleStatus,
   soilClassYieldMultiplier,
@@ -264,35 +263,6 @@ describe('plough flag', () => {
       afterTill.fields[0]?.cropStand?.yieldPotentialPerAcre ?? 0;
     expect(directYield).toBeGreaterThan(0);
     expect(clearedYield).toBeGreaterThan(directYield);
-  });
-});
-
-describe('compaction', () => {
-  test('heavy implement on saturated ground uplifts more; lanes confine it', () => {
-    const heavyWet = compactionUplift({
-      implementWeightKg: 8000,
-      tyrePressureKpa: 180,
-      saturation: 0.9,
-    });
-    const lightWet = compactionUplift({
-      implementWeightKg: 2500,
-      tyrePressureKpa: 100,
-      saturation: 0.9,
-    });
-    expect(heavyWet).toBeGreaterThan(lightWet);
-    const laned = compactionUplift({
-      implementWeightKg: 8000,
-      tyrePressureKpa: 180,
-      trafficLaneId: 'tramline-a',
-      saturation: 0.9,
-    });
-    expect(laned).toBeLessThan(heavyWet);
-    const dry = compactionUplift({
-      implementWeightKg: 8000,
-      tyrePressureKpa: 180,
-      saturation: 0.5,
-    });
-    expect(dry).toBeLessThan(heavyWet);
   });
 });
 

@@ -7,7 +7,7 @@ These files hold provenance-tagged parameters for operational rules that do not 
 | [calibration.json](./calibration.json)                 | Equipment calibration.                      |
 | [calibration_review.json](./calibration_review.json)   | B2 deviation decisions and acceptance.      |
 | [community.json](./community.json)                     | Community and cooperative context.          |
-| [events.json](./events.json) | Event magnitude and staging multipliers. |
+| [events.json](./events.json)                           | Event magnitude and staging multipliers.    |
 | [grading.json](./grading.json)                         | Commodity grades and quality adjustments.   |
 | [husbandry.json](./husbandry.json)                     | Livestock care and husbandry.               |
 | [insurance.json](./insurance.json)                     | Crop insurance parameters.                  |

@@ -37,13 +37,13 @@
   },
   {
     "name": "buy_machine",
-    "description": "Buy catalog-listed equipment, optionally with term financing. New large/specialist kit carries the catalog lead time (used listings deliver immediately). Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit) add to the purchase price and stamp weight for Chunk A compaction; the queue position on the order record shows the delivery queue depth.",
+    "description": "Buy catalog-listed equipment, optionally with term financing. New large/specialist kit carries the catalog lead time (used listings deliver immediately). Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit) add to the purchase price and stamp weight for planting compaction; the queue position on the order record shows the delivery queue depth.",
     "domain": "machinery",
     "action": "buy",
     "phase": "M/A/E",
     "inputSchema": {
       "title": "buy_machineInput",
-      "description": "Buy catalog-listed equipment, optionally with term financing. New large/specialist kit carries the catalog lead time (used listings deliver immediately). Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit) add to the purchase price and stamp weight for Chunk A compaction; the queue position on the order record shows the delivery queue depth.",
+      "description": "Buy catalog-listed equipment, optionally with term financing. New large/specialist kit carries the catalog lead time (used listings deliver immediately). Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit) add to the purchase price and stamp weight for planting compaction; the queue position on the order record shows the delivery queue depth.",
       "type": "object",
       "additionalProperties": true
     },
@@ -325,13 +325,13 @@
   },
   {
     "name": "configure_machine",
-    "description": "Attach an implement or header to a power unit (or preview the pairing): validates power, capability and header crop_scope, raising IMPLEMENT_INCOMPATIBLE on mismatch; stamps the pairing on the machine and charges field-edge switch time to the bound active order when one exists. Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit) add stamped weight for Chunk A compaction plus option price; unknown or capability-mismatched options are refused, not silently fitted. implementWeightKg stamps the Chunk A compaction input directly.",
+    "description": "Attach an implement or header to a power unit (or preview the pairing): validates power, capability and header crop_scope, raising IMPLEMENT_INCOMPATIBLE on mismatch; stamps the pairing on the machine and charges field-edge switch time to the bound active order when one exists. Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit) add stamped weight for planting compaction plus option price; unknown or capability-mismatched options are refused, not silently fitted. implementWeightKg stamps the planting compaction input directly.",
     "domain": "machinery",
     "action": "configure",
     "phase": "M/A/E",
     "inputSchema": {
       "title": "configure_machineInput",
-      "description": "Attach an implement or header to a power unit (or preview the pairing): validates power, capability and header crop_scope, raising IMPLEMENT_INCOMPATIBLE on mismatch; stamps the pairing on the machine and charges field-edge switch time to the bound active order when one exists. Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit) add stamped weight for Chunk A compaction plus option price; unknown or capability-mismatched options are refused, not silently fitted. implementWeightKg stamps the Chunk A compaction input directly.",
+      "description": "Attach an implement or header to a power unit (or preview the pairing): validates power, capability and header crop_scope, raising IMPLEMENT_INCOMPATIBLE on mismatch; stamps the pairing on the machine and charges field-edge switch time to the bound active order when one exists. Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit) add stamped weight for planting compaction plus option price; unknown or capability-mismatched options are refused, not silently fitted. implementWeightKg stamps the planting compaction input directly.",
       "type": "object",
       "additionalProperties": true
     },
@@ -361,13 +361,13 @@
   },
   {
     "name": "lease_machine",
-    "description": "Lease catalog equipment for 12 months: first month due now, 11 monthly payments scheduled. Large/specialist kit observes the catalog lead time before delivery. Factory options spread evenly across the 12 payments and stamp weight for Chunk A compaction.",
+    "description": "Lease catalog equipment for 12 months: first month due now, 11 monthly payments scheduled. Large/specialist kit observes the catalog lead time before delivery. Factory options spread evenly across the 12 payments and stamp weight for planting compaction.",
     "domain": "machinery",
     "action": "lease",
     "phase": "M/A/E",
     "inputSchema": {
       "title": "lease_machineInput",
-      "description": "Lease catalog equipment for 12 months: first month due now, 11 monthly payments scheduled. Large/specialist kit observes the catalog lead time before delivery. Factory options spread evenly across the 12 payments and stamp weight for Chunk A compaction.",
+      "description": "Lease catalog equipment for 12 months: first month due now, 11 monthly payments scheduled. Large/specialist kit observes the catalog lead time before delivery. Factory options spread evenly across the 12 payments and stamp weight for planting compaction.",
       "type": "object",
       "additionalProperties": true
     },

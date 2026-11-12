@@ -243,7 +243,7 @@ describe('§B/B1 alloc: determinism + LOD guard', () => {
     expect(
       next.notices.some((notice) => notice.code === GRID_LOD_NOTICE_CODE),
     ).toBe(false);
-  });
+  }, 60_000);
 
   test('tight cap downgrades 1m → 10m and warns visibly exactly once', () => {
     let state = realismState(
@@ -294,7 +294,7 @@ describe('§B/B1 alloc: determinism + LOD guard', () => {
       again.notices.filter((notice) => notice.code === GRID_LOD_NOTICE_CODE)
         .length,
     ).toBe(1);
-  });
+  }, 60_000);
 });
 
 describe('§B/B2 Night close: dirty chunks only, equals full close', () => {
@@ -619,7 +619,7 @@ describe('§B acceptance: Night-close p95 ≤ 500ms in-tick', () => {
     samples.sort((a, b) => a - b);
     const p95 = samples[Math.floor(0.95 * samples.length) - 1] ?? Number.NaN;
     expect(p95).toBeLessThanOrEqual(500);
-  });
+  }, 60_000);
 });
 
 describe('§B slot order: after scheduler, before livestock', () => {

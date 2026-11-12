@@ -433,13 +433,13 @@
   },
   {
     "name": "get_nav_breakdown",
-    "description": "NAV with per-zone growing-crop, per-lot and per-head/cohort lines (24 §5.1 per zone summed). Sections page at 25; totals reconcile to computeNav.",
+    "description": "NAV with per-zone growing-crop, per-lot and per-head/cohort lines. Sections page at 25; totals reconcile to computeNav.",
     "domain": "observe",
     "action": "get_nav_breakdown",
     "phase": "*",
     "inputSchema": {
       "title": "get_nav_breakdownInput",
-      "description": "NAV with per-zone growing-crop, per-lot and per-head/cohort lines (24 §5.1 per zone summed). Sections page at 25; totals reconcile to computeNav.",
+      "description": "NAV with per-zone growing-crop, per-lot and per-head/cohort lines. Sections page at 25; totals reconcile to computeNav.",
       "type": "object",
       "additionalProperties": true
     },
@@ -481,6 +481,42 @@
     },
     "outputSchema": {
       "title": "get_crop_guideOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_herd_guide",
+    "description": "Reference bulletin: free-range vs indoor/pasture vs confinement housing economics (disease, predation, feed, egg premium, cost, welfare). Provisional estimates flagged M13-10; no sensors.",
+    "domain": "observe",
+    "action": "get_herd_guide",
+    "phase": "*",
+    "inputSchema": {
+      "title": "get_herd_guideInput",
+      "description": "Reference bulletin: free-range vs indoor/pasture vs confinement housing economics (disease, predation, feed, egg premium, cost, welfare). Provisional estimates flagged M13-10; no sensors.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "get_herd_guideOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -877,42 +913,6 @@
     },
     "outputSchema": {
       "title": "get_wellbeing_statusOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_info_network",
-    "description": "Return information network status, including sensors, subscriptions, scouting, trials, the marketing plan and forecast calibration state.",
-    "domain": "observe",
-    "action": "get_info_network",
-    "phase": "*",
-    "inputSchema": {
-      "title": "get_info_networkInput",
-      "description": "Return information network status, including sensors, subscriptions, scouting, trials, the marketing plan and forecast calibration state.",
-      "type": "object",
-      "additionalProperties": true
-    },
-    "outputSchema": {
-      "title": "get_info_networkOutput",
       "type": "object",
       "properties": {
         "ok": {

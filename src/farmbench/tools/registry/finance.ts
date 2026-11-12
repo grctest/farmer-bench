@@ -35,12 +35,13 @@ import { estimatedTaxDue, taxableIncome } from '../../engine/tax.ts';
 import {
   deferUpkeepItem,
   UPKEEP_CATEGORIES,
+  type UpkeepCategory,
+  type UpkeepItem,
   upkeepDebtByCategory,
   upkeepDebtLevels,
   upkeepReserve,
-  type UpkeepCategory,
-  type UpkeepItem,
 } from '../../engine/upkeep.ts';
+import { compareUpkeepLedgers } from '../../engine/upkeep-compare.ts';
 import {
   asRecord,
   numberArg,
@@ -414,9 +415,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         }
         const category = stringArg(input, 'category') as UpkeepCategory;
         if (
-          !(
-            UPKEEP_CATEGORIES as readonly string[]
-          ).includes(category as string)
+          !(UPKEEP_CATEGORIES as readonly string[]).includes(category as string)
         ) {
           return {
             state,
@@ -426,7 +425,11 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         }
         const hours = numberArg(input, 'hours', 0);
         const materialsCostCents = Math.round(
-          numberArg(input, 'materialsCostCents', numberArg(input, 'costCents', 0)),
+          numberArg(
+            input,
+            'materialsCostCents',
+            numberArg(input, 'costCents', 0),
+          ),
         );
         const debtPoints = numberArg(input, 'debtPoints', 0);
         const dueStartDay = Math.round(numberArg(input, 'dueStartDay', 1));
@@ -496,13 +499,17 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'finance',
       action: 'get_upkeep',
       phase: '*',
-      description: 'Return upkeep reserve estimate.',
+      description:
+        'Return upkeep reserve estimate and, under realism_v1, the debt ledger with a vs-clean comparison.',
       invoke: (state) => {
         const assetValueCents =
           state.machinery.machines.reduce((t, m) => t + m.resaleValueCents, 0) +
           state.structures.reduce((t, s) => t + s.resaleValueCents, 0);
-        const reserveCents = upkeepReserve(assetValueCents, 0.05, false)
-          .reserveCents;
+        const reserveCents = upkeepReserve(
+          assetValueCents,
+          0.05,
+          false,
+        ).reserveCents;
         if (state.runConfig?.rulesetId !== 'realism_v1') {
           return {
             state,
@@ -523,6 +530,9 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               .length,
             debtByCategory: upkeepDebtByCategory(items),
             debtLevels: upkeepDebtLevels(items),
+            // T8 comparator (information only): ledger drift vs a clean
+            // (zero-debt) baseline through the consumed upkeep maths.
+            debtVsClean: compareUpkeepLedgers(items, []),
           },
         };
       },

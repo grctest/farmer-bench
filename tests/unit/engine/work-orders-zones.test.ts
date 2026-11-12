@@ -21,8 +21,8 @@ import {
   encodeMaskRuns,
   isZoneComplete,
   newlyCompletedZones,
-  permilleBandsForProgress,
   pauseWorkOrder,
+  permilleBandsForProgress,
   rasterizeOrderCoverage,
   reserveWorkOrder,
   resumeWorkOrder,
@@ -597,7 +597,7 @@ describe('work-order cell masks (Phase 2 §C)', () => {
 
   test('multi-zone mask completes zone-by-zone with merged cell runs', () => {
     const rate = legacyPlan.areaRateAcH;
-    let order = zonedOrder('WO-C-MULTI', [10, 10, 20]);
+    const order = zonedOrder('WO-C-MULTI', [10, 10, 20]);
     const part = advanceWorkOrder(order, 5 / rate, 1);
     expect(part.zoneProgress?.['Z-1']).toBeCloseTo(50, 9);
     expect(newlyCompletedZones(order, part)).toEqual([]);
@@ -662,9 +662,9 @@ describe('work-order cell masks (Phase 2 §C)', () => {
       // 40 acres at 1 m is ~161k cells, above the 100k cap.
       expect(coverageGridForOrder(huge)).toBeNull();
       const advanced = advanceWorkOrder(huge, 20 / huge.areaRateAcH, 1);
-      expect(warnings.some((w) => w.includes(WORK_ORDER_MASK_FALLBACK_NOTE))).toBe(
-        true,
-      );
+      expect(
+        warnings.some((w) => w.includes(WORK_ORDER_MASK_FALLBACK_NOTE)),
+      ).toBe(true);
       expect(advanced.coverage?.doneRuns).toEqual(
         permilleBandsForProgress(
           advanced.zones ?? [],

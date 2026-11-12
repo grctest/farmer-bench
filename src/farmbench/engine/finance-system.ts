@@ -2,7 +2,6 @@
 
 import type { EcosystemProgram } from '../catalog/schemas.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
-import type { SimClock } from './clock.ts';
 import { applyCommunityComplaintEvents } from './community.ts';
 import { INSPECTION_FINE_CENTS } from './compliance.ts';
 import { patronageSplitCents } from './coop.ts';
@@ -26,7 +25,7 @@ import { computeNav } from './scoring.ts';
 import type { FarmState, MandatoryPaymentFailureState } from './state/types.ts';
 import { estimatedTaxDue } from './tax.ts';
 import type { TickSystem } from './tick.ts';
-import { upkeepDebtByCategory, upkeepReserve } from './upkeep.ts';
+import { upkeepReserve } from './upkeep.ts';
 
 /** Published default nightly inspection probability. */
 export const DEFAULT_INSPECTION_PROBABILITY = 0.1;
@@ -1231,58 +1230,8 @@ export function createFinanceSystem(
   };
 }
 
-/** T8 Night deferred-upkeep accrual (realism_v1 only, observer posting). */
-function applyUpkeepDeferredAccrual(
-  state: FarmState,
-  clock: SimClock,
-): FarmState {
-  const items = state.upkeep?.items ?? [];
-  if (items.length === 0) return state;
-  const totals = upkeepDebtByCategory(items);
-  const totalPoints = Object.values(totals).reduce(
-    (total, points) => total + points,
-    0,
-  );
-  if (totalPoints <= 0) return state;
-  // 100c per debt point per week (deferralTradeoff rate), prorated daily.
-  const accrualCents = Math.round((totalPoints * 100) / 7);
-  if (accrualCents <= 0) return state;
-  const posted = applyEffects(
-    state,
-    [
-      {
-        type: 'post',
-        memo: 'Upkeep deferred accrual',
-        entries: [
-          {
-            accountId: 'repairs',
-            direction: 'debit',
-            amountCents: accrualCents,
-          },
-          {
-            accountId: 'cash',
-            direction: 'credit',
-            amountCents: accrualCents,
-          },
-        ],
-      },
-    ],
-    clock,
-  );
-  return {
-    ...posted,
-    notices: [
-      ...posted.notices,
-      {
-        id: `NOTICE-UPKEEP-ACCRUAL-${clock.yearIndex}-${clock.day}`,
-        day: clock.day,
-        phase: clock.phase,
-        code: 'UPKEEP_DEBT_ACCRUAL',
-        message: `Deferred upkeep accrues ${accrualCents} cents on ${totalPoints} debt points`,
-      },
-    ],
-  };
-}
+/** T8 Night deferred-upkeep accrual lives in `finance-upkeep.ts` (gate split). */
+import { applyUpkeepDeferredAccrual } from './finance-upkeep.ts';
 
 /** Calculates the unpaid portion of a scheduled debt payment. */
 function paymentShortfallCents(state: FarmState, amountCents: number): number {

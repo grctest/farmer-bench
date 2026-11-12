@@ -2,9 +2,7 @@
 import { selectStripTrialVarieties } from '../../catalog/varieties.ts';
 
 import {
-  attendEvent,
   FARM_EVENT_OFFERS,
-  farmEventOffer,
   PUBLISHED_ADVICE_SOURCES,
 } from '../../engine/info-network.ts';
 import {
@@ -64,6 +62,7 @@ import {
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
+import { infoEventsToolEntries } from './info-events.ts';
 import {
   appendFieldScoutingObservation,
   paginateScoutingFields,
@@ -79,7 +78,8 @@ type NetworkState = NonNullable<
 > &
   InfoEconomyExtension;
 
-const MAX_OWNER_WORK_HOURS_PER_DAY = 16;
+/** Shared with split registry modules (`info-events.ts`, `info-value.ts`). */
+export const MAX_OWNER_WORK_HOURS_PER_DAY = 16;
 const MAX_SENSORS = 40;
 const MAX_SUBSCRIPTIONS = 12;
 const MAX_STRIP_TRIALS = 12;
@@ -90,7 +90,7 @@ export function readInfo(state: FarmState): NetworkState {
 }
 
 /** With info. */
-function withInfo(state: FarmState, info: NetworkState): FarmState {
+export function withInfo(state: FarmState, info: NetworkState): FarmState {
   return {
     ...state,
     extendedSystems: {
@@ -101,12 +101,12 @@ function withInfo(state: FarmState, info: NetworkState): FarmState {
 }
 
 /** Owner hours today. */
-function ownerHoursToday(state: FarmState): number {
+export function ownerHoursToday(state: FarmState): number {
   return state.extendedSystems?.wellbeing?.workedHoursToday ?? 0;
 }
 
 /** Add owner hours. */
-function addOwnerHours(state: FarmState, hours: number): FarmState {
+export function addOwnerHours(state: FarmState, hours: number): FarmState {
   const wellbeing = state.extendedSystems?.wellbeing;
   if (wellbeing === undefined || hours <= 0) return state;
   return {
@@ -122,7 +122,7 @@ function addOwnerHours(state: FarmState, hours: number): FarmState {
 }
 
 /** Pay cash. */
-function payCash(
+export function payCash(
   state: FarmState,
   amountCents: number,
   memo: string,
@@ -1190,69 +1190,6 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
       },
     },
   },
-  {
-    order: 85,
-    tool: {
-      name: 'attend_event',
-      domain: 'observe',
-      action: 'attend_event',
-      phase: '*',
-      description:
-        'Attend a published workshop, training or clinic. Consumes owner hours and a fee, and grants a permanent knowledge flag that reduces the relevant risk rate.',
-      invoke: (state, args) => {
-        const input = asRecord(args);
-        const eventId = stringArgAny(input, 'eventId', 'event', 'event_id');
-        let offer: ReturnType<typeof farmEventOffer>;
-        try {
-          offer = farmEventOffer(eventId);
-        } catch {
-          return {
-            state,
-            code: 'UNKNOWN_ID',
-            data: {
-              eventId,
-              available: FARM_EVENT_OFFERS.map((entry) => entry.eventId),
-            },
-          };
-        }
-        const info = readInfo(state);
-        if ((info.knowledgeFlags ?? []).includes(offer.flagId ?? '')) {
-          return {
-            state,
-            code: 'ALREADY_ATTENDED',
-            data: { eventId, flagId: offer.flagId },
-          };
-        }
-        const result = attendEvent(offer, {
-          ownerHoursAvailable:
-            MAX_OWNER_WORK_HOURS_PER_DAY - ownerHoursToday(state),
-          cashCents: state.finance.cashCents,
-          currentPhase: state.clock.phase,
-        });
-        if (!result.ok) {
-          return { state, code: result.code, data: { detail: result.detail } };
-        }
-        const paid = payCash(
-          state,
-          result.attendance.feeCents,
-          `Event attendance: ${eventId}`,
-        );
-        const flags =
-          result.attendance.flagId === null
-            ? (info.knowledgeFlags ?? [])
-            : [...(info.knowledgeFlags ?? []), result.attendance.flagId];
-        return {
-          state: withInfo(
-            addOwnerHours(paid, result.attendance.ownerHoursCost),
-            { ...info, knowledgeFlags: flags },
-          ),
-          code: 'OK',
-          data: {
-            attendance: result.attendance,
-            knowledgeFlags: flags,
-          },
-        };
-      },
-    },
-  },
+  // Event-attendance tools live in `info-events.ts` (file-size gate split).
+  ...infoEventsToolEntries,
 ];

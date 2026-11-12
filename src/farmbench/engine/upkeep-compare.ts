@@ -13,11 +13,11 @@
  */
 import {
   UPKEEP_CATEGORIES,
-  upkeepDebtByCategory,
-  upkeepDebtLevel,
   type UpkeepCategory,
   type UpkeepDebtLevel,
   type UpkeepItem,
+  upkeepDebtByCategory,
+  upkeepDebtLevel,
 } from './upkeep.ts';
 
 export interface UpkeepComparison {
@@ -75,5 +75,8 @@ export function compareUpkeepLedgers(
 /** Total deferred debt points across a ledger (convenience roll-up). */
 export function totalUpkeepDebtPoints(items: readonly UpkeepItem[]): number {
   const totals = upkeepDebtByCategory(items);
-  return UPKEEP_CATEGORIES.reduce((total, category) => total + totals[category], 0);
+  return UPKEEP_CATEGORIES.reduce(
+    (total, category) => total + totals[category],
+    0,
+  );
 }

@@ -288,6 +288,78 @@
     }
   },
   {
+    "name": "pay_payroll",
+    "description": "Pay down the accrued wage bill before the 7-day deadline. Wages post to labor and the comp premium on covered hands posts to insurance as a distinct line; overdue bills compound a nightly fines penalty in finance (never from the reserve bond).",
+    "domain": "labor",
+    "action": "pay",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "pay_payrollInput",
+      "description": "Pay down the accrued wage bill before the 7-day deadline. Wages post to labor and the comp premium on covered hands posts to insurance as a distinct line; overdue bills compound a nightly fines penalty in finance (never from the reserve bond).",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "pay_payrollOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "set_workers_comp",
+    "description": "Set the workers-comp coverage flag for one hired hand. Covered injuries cost the deductible; uncovered injuries bill the full claim schedule. Contractor bookings carry their own insurance and never touch this flag.",
+    "domain": "labor",
+    "action": "comp",
+    "phase": "M/A/E",
+    "inputSchema": {
+      "title": "set_workers_compInput",
+      "description": "Set the workers-comp coverage flag for one hired hand. Covered injuries cost the deductible; uncovered injuries bill the full claim schedule. Contractor bookings carry their own insurance and never touch this flag.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "outputSchema": {
+      "title": "set_workers_compOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "train_worker",
     "description": "Train a hired worker: $125 cost, +0.1 skill (cap 2.0), and optionally earns a named certification. Competence is earned rather than assumed at hire.",
     "domain": "labor",

@@ -803,16 +803,17 @@ function applyMachineLayUp(state: FarmState, clock: SimClock): FarmState {
         ],
       },
     ]);
-    const laid = (posted.machinery.machines as FarmState['machinery']['machines']).map(
-      (candidate) =>
-        candidate.machineId === machine.machineId
-          ? {
-              ...candidate,
-              laidUp: true,
-              layUpYearIndex: clock.yearIndex,
-              layUpDay: clock.day,
-            }
-          : candidate,
+    const laid = (
+      posted.machinery.machines as FarmState['machinery']['machines']
+    ).map((candidate) =>
+      candidate.machineId === machine.machineId
+        ? {
+            ...candidate,
+            laidUp: true,
+            layUpYearIndex: clock.yearIndex,
+            layUpDay: clock.day,
+          }
+        : candidate,
     );
     next = addNoticeOnce(
       { ...posted, machinery: { machines: laid } },

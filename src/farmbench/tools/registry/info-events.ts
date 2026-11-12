@@ -1,0 +1,87 @@
+/** Event-attendance tools (split from `info-economy.ts` for the file-size gate). */
+import {
+  attendEvent,
+  FARM_EVENT_OFFERS,
+  farmEventOffer,
+} from '../../engine/info-network.ts';
+import {
+  asRecord,
+  type OrderedToolDefinition,
+  stringArgAny,
+} from '../registry-types.ts';
+import {
+  addOwnerHours,
+  MAX_OWNER_WORK_HOURS_PER_DAY,
+  ownerHoursToday,
+  payCash,
+  readInfo,
+  withInfo,
+} from './info-economy.ts';
+
+export const infoEventsToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 85,
+    tool: {
+      name: 'attend_event',
+      domain: 'observe',
+      action: 'attend_event',
+      phase: '*',
+      description:
+        'Attend a published workshop, training or clinic. Consumes owner hours and a fee, and grants a permanent knowledge flag that reduces the relevant risk rate.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const eventId = stringArgAny(input, 'eventId', 'event', 'event_id');
+        let offer: ReturnType<typeof farmEventOffer>;
+        try {
+          offer = farmEventOffer(eventId);
+        } catch {
+          return {
+            state,
+            code: 'UNKNOWN_ID',
+            data: {
+              eventId,
+              available: FARM_EVENT_OFFERS.map((entry) => entry.eventId),
+            },
+          };
+        }
+        const info = readInfo(state);
+        if ((info.knowledgeFlags ?? []).includes(offer.flagId ?? '')) {
+          return {
+            state,
+            code: 'ALREADY_ATTENDED',
+            data: { eventId, flagId: offer.flagId },
+          };
+        }
+        const result = attendEvent(offer, {
+          ownerHoursAvailable:
+            MAX_OWNER_WORK_HOURS_PER_DAY - ownerHoursToday(state),
+          cashCents: state.finance.cashCents,
+          currentPhase: state.clock.phase,
+        });
+        if (!result.ok) {
+          return { state, code: result.code, data: { detail: result.detail } };
+        }
+        const paid = payCash(
+          state,
+          result.attendance.feeCents,
+          `Event attendance: ${eventId}`,
+        );
+        const flags =
+          result.attendance.flagId === null
+            ? (info.knowledgeFlags ?? [])
+            : [...(info.knowledgeFlags ?? []), result.attendance.flagId];
+        return {
+          state: withInfo(
+            addOwnerHours(paid, result.attendance.ownerHoursCost),
+            { ...info, knowledgeFlags: flags },
+          ),
+          code: 'OK',
+          data: {
+            attendance: result.attendance,
+            knowledgeFlags: flags,
+          },
+        };
+      },
+    },
+  },
+];

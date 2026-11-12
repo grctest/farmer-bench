@@ -1,13 +1,13 @@
 [
   {
     "name": "end_phase",
-    "description": "End the current phase and advance the simulation clock; reflect=true requests a Reflection window.",
+    "description": "End the current phase and advance the simulation clock; reflect=true requests a Reflection window. wake_in_days=1-30 requests a multi-day sleep (engine simulates skipped days); interrupt=critical|none controls early wake. Single-phase sleeps are unchanged; 2-round quiet-day floor preserved.",
     "domain": "clock",
     "action": "end_phase",
     "phase": "*",
     "inputSchema": {
       "title": "end_phaseInput",
-      "description": "End the current phase and advance the simulation clock; reflect=true requests a Reflection window.",
+      "description": "End the current phase and advance the simulation clock; reflect=true requests a Reflection window. wake_in_days=1-30 requests a multi-day sleep (engine simulates skipped days); interrupt=critical|none controls early wake. Single-phase sleeps are unchanged; 2-round quiet-day floor preserved.",
       "type": "object",
       "additionalProperties": true
     },

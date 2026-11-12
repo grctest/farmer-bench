@@ -37,13 +37,13 @@
   },
   {
     "name": "spray_field",
-    "description": "Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac; operator needs sprayer_applicator cert at activation. Optional setup: nozzleId, pressurePsi (15-120), boomHeightM (0.3-1.5), waterVolumeLPerAc (20-400), tankMixIds (max 4 compatible only), expiredStockOverride. Under-rate trains resistance; streaky setup loses efficacy.",
+    "description": "Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac; operator needs sprayer_applicator cert at activation. Optional setup: nozzleId, pressurePsi (15-120), boomHeightM (0.3-1.5), waterVolumeLPerAc (20-400), tankMixIds (max 4 compatible only), expiredStockOverride. Optional ticket: mapRef, bufferM (>=0), stopRule {windKphMax, rainRisk}, rateCardId, readBack {confirmed, day, operatorId}. Under-rate trains resistance; streaky setup loses efficacy.",
     "domain": "field_work",
     "action": "spray",
     "phase": "M/A/E",
     "inputSchema": {
       "title": "spray_fieldInput",
-      "description": "Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac; operator needs sprayer_applicator cert at activation. Optional setup: nozzleId, pressurePsi (15-120), boomHeightM (0.3-1.5), waterVolumeLPerAc (20-400), tankMixIds (max 4 compatible only), expiredStockOverride. Under-rate trains resistance; streaky setup loses efficacy.",
+      "description": "Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac; operator needs sprayer_applicator cert at activation. Optional setup: nozzleId, pressurePsi (15-120), boomHeightM (0.3-1.5), waterVolumeLPerAc (20-400), tankMixIds (max 4 compatible only), expiredStockOverride. Optional ticket: mapRef, bufferM (>=0), stopRule {windKphMax, rainRisk}, rateCardId, readBack {confirmed, day, operatorId}. Under-rate trains resistance; streaky setup loses efficacy.",
       "type": "object",
       "additionalProperties": true
     },
@@ -289,13 +289,13 @@
   },
   {
     "name": "variable_rate_apply",
-    "description": "Validate per-zone rates against planned prescriptions (E rates) without mutating state. zoneRates[] capped at 25; returns per-zone applied plan to feed fertilise_field per zone.",
+    "description": "Persist approved per-zone rates as VRA plans feeding per-zone fertilise_field. zoneRates[] capped at 25; idempotent replay; every applied rate is audited in zoneApplicationLogs[].",
     "domain": "field_work",
     "action": "variable_rate",
     "phase": "M/A/E",
     "inputSchema": {
       "title": "variable_rate_applyInput",
-      "description": "Validate per-zone rates against planned prescriptions (E rates) without mutating state. zoneRates[] capped at 25; returns per-zone applied plan to feed fertilise_field per zone.",
+      "description": "Persist approved per-zone rates as VRA plans feeding per-zone fertilise_field. zoneRates[] capped at 25; idempotent replay; every applied rate is audited in zoneApplicationLogs[].",
       "type": "object",
       "additionalProperties": true
     },

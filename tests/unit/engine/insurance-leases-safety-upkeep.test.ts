@@ -22,9 +22,7 @@ import {
   cropShareSettlement,
   leaseTerminatedByNotice,
 } from '../../../src/farmbench/engine/lease-engine.ts';
-import {
-  safetyHazardRate,
-} from '../../../src/farmbench/engine/safety.ts';
+import { safetyHazardRate } from '../../../src/farmbench/engine/safety.ts';
 import { upkeepReserve } from '../../../src/farmbench/engine/upkeep.ts';
 
 describe('extended-systems advanced', () => {

@@ -11,34 +11,34 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
+import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import {
-  machineOdometerKm,
   MACHINE_ODOMETER_KM_PER_HOUR,
+  machineOdometerKm,
   machineryNeglectUpliftPct,
   machineryNeglectUpliftWithLedger,
   recordMachineDistanceKm,
 } from '../../../src/farmbench/engine/machinery.ts';
 import {
-  MACHINE_LAY_UP_COST_CENTS,
   createMachinerySystem,
+  MACHINE_LAY_UP_COST_CENTS,
 } from '../../../src/farmbench/engine/machinery-system.ts';
-import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import {
+  deferredDebtPoints,
+  deferUpkeepItem,
+  neglectUpliftPct,
+  UPKEEP_CATEGORIES,
+  type UpkeepItem,
+  upkeepDebtByCategory,
+  upkeepDebtLevels,
+  upkeepReserve,
+} from '../../../src/farmbench/engine/upkeep.ts';
 import {
   compareUpkeepLedgers,
   totalUpkeepDebtPoints,
 } from '../../../src/farmbench/engine/upkeep-compare.ts';
-import {
-  deferUpkeepItem,
-  deferredDebtPoints,
-  neglectUpliftPct,
-  UPKEEP_CATEGORIES,
-  upkeepDebtByCategory,
-  upkeepDebtLevels,
-  upkeepReserve,
-  type UpkeepItem,
-} from '../../../src/farmbench/engine/upkeep.ts';
 import {
   BURST_PIPE_REPAIR_COST_CENTS,
   burstPipeOutcome,
@@ -49,7 +49,9 @@ import { financeToolEntries } from '../../../src/farmbench/tools/registry/financ
 const catalog = await loadCatalogBundle();
 
 function tool(name: string) {
-  const entry = financeToolEntries.find((candidate) => candidate.tool.name === name);
+  const entry = financeToolEntries.find(
+    (candidate) => candidate.tool.name === name,
+  );
   if (entry === undefined) throw new Error(`missing finance tool ${name}`);
   return entry.tool;
 }
@@ -64,7 +66,10 @@ function realism(state: FarmState): FarmState {
   };
 }
 
-function deferredItem(id: string, category: 'machinery' | 'structures' = 'machinery'): UpkeepItem {
+function deferredItem(
+  id: string,
+  category: 'machinery' | 'structures' = 'machinery',
+): UpkeepItem {
   return {
     id,
     kind: 'upkeep',
@@ -108,8 +113,9 @@ describe('T8 ledger shape: additive observer, absent in standard opens', () => {
       deferredFromDay: state.clock.day,
     });
     // Consumed math agrees: deferUpkeepItem stamps the same day.
+    const { deferredFromDay: _cleared, ...dueItem } = items[0] as UpkeepItem;
     const direct = deferUpkeepItem(
-      { ...(items[0] as UpkeepItem), status: 'due', deferredFromDay: undefined },
+      { ...dueItem, status: 'due' },
       state.clock.day,
     );
     expect(direct.status).toBe('deferred');
@@ -156,14 +162,20 @@ describe('T8 proxy preserved: upkeepReserve + neglect proxy byte-identical', () 
     if (machine === undefined) throw new Error('no starting machine');
     const proxy = machineryNeglectUpliftPct(machine);
     // Empty ledger in realism resolves to the proxy exactly.
-    expect(machineryNeglectUpliftWithLedger(machine, 0, 'realism_v1')).toBe(proxy);
+    expect(machineryNeglectUpliftWithLedger(machine, 0, 'realism_v1')).toBe(
+      proxy,
+    );
     // Absent key reads as zero debt too.
     const items = state.upkeep?.items ?? [];
     expect(items).toEqual([]);
     expect(upkeepDebtByCategory(items).machinery).toBe(0);
     // Standard resolver never touches the ledger.
-    expect(machineryNeglectUpliftWithLedger(machine, 999, undefined)).toBe(proxy);
-    expect(machineryNeglectUpliftWithLedger(machine, 999, 'standard')).toBe(proxy);
+    expect(machineryNeglectUpliftWithLedger(machine, 999, undefined)).toBe(
+      proxy,
+    );
+    expect(machineryNeglectUpliftWithLedger(machine, 999, 'standard')).toBe(
+      proxy,
+    );
   });
 });
 
@@ -244,7 +256,9 @@ describe('T8 Night wiring: realism-only deferred accrual', () => {
         accountBalanceCents(standardNext.ledger, 'repairs'),
     ).toBe(expected);
     expect(
-      realismNext.notices.some((notice) => notice.code === 'UPKEEP_DEBT_ACCRUAL'),
+      realismNext.notices.some(
+        (notice) => notice.code === 'UPKEEP_DEBT_ACCRUAL',
+      ),
     ).toBe(true);
   });
 
@@ -267,7 +281,11 @@ describe('T8 debt-driven odds: ledger debt lifts breakdowns in realism only', ()
     const machine = state.machinery.machines[0];
     if (machine === undefined) throw new Error('no starting machine');
     const proxy = machineryNeglectUpliftPct(machine);
-    const withDebt = machineryNeglectUpliftWithLedger(machine, 20, 'realism_v1');
+    const withDebt = machineryNeglectUpliftWithLedger(
+      machine,
+      20,
+      'realism_v1',
+    );
     expect(withDebt).toBeGreaterThanOrEqual(proxy);
     expect(withDebt - proxy).toBeCloseTo(neglectUpliftPct(20, 'breakdown'), 10);
     // Deferred points accrue weekly and round up.
@@ -350,14 +368,18 @@ describe('T8 lay-up events: winter storage costs, Night, realism-only', () => {
 
 describe('T8 comparator: delta ledger formula', () => {
   test('delta is a-minus-b per category; divergence sums absolute deltas', () => {
-    const a = [deferredItem('A-1', 'machinery'), deferredItem('A-2', 'structures')];
+    const a = [
+      deferredItem('A-1', 'machinery'),
+      deferredItem('A-2', 'structures'),
+    ];
     const b = [deferredItem('B-1', 'machinery')];
     const compared = compareUpkeepLedgers(a, b);
     expect(compared.deltaByCategory.machinery).toBe(0);
     expect(compared.deltaByCategory.structures).toBe(12);
     expect(compared.totalDivergence).toBe(
       UPKEEP_CATEGORIES.reduce(
-        (total, category) => total + Math.abs(compared.deltaByCategory[category]),
+        (total, category) =>
+          total + Math.abs(compared.deltaByCategory[category]),
         0,
       ),
     );

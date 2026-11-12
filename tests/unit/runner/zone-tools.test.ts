@@ -558,8 +558,8 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
       catalogMaxYield: 220,
     });
     // Verbatim fold: a ZoneWithCrop is directly assignable to ZoneState.
-    const asContract: readonly NonNullable<
-      FarmState['fields'][number]['zones']
+    const asContract: Readonly<
+      NonNullable<FarmState['fields'][number]['zones']>
     > = planted;
     setState(session, withZones(session, asContract, 120));
     expect(() => assertStateInvariants(session.run.state)).not.toThrow();

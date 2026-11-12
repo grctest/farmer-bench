@@ -1068,11 +1068,11 @@ export function createLivestockSystem(
           ...(calved ? { head: updated.head + birthGain } : {}),
           ...(dystocia?.calfLost === true ? { head: updated.head } : {}),
         };
-        // Death bookkeeping for every herd with overnight losses (T7
-        // blind-spot close): a bounded death record starts the clock.
+        // T7: care-less death writes run only under realism_v1 (index §1.6).
         const deaths = Math.max(0, headAfterFox - updated.head);
+        const realismLedger = state.runConfig?.rulesetId === 'realism_v1';
         const withDeaths =
-          night && deaths > 0
+          night && deaths > 0 && (herd.care !== undefined || realismLedger)
             ? appendHerdMovement(finalHerd, {
                 kind: 'death',
                 head: deaths,

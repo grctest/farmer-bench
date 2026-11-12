@@ -2,8 +2,8 @@
 
 import type { FertilizerProductId } from '../fertilizer.ts';
 import type { OperationPlan } from '../physics.ts';
-import { DirtyChunks, createGridRef, type GridRef } from '../spatial/grid.ts';
 import { rasterizePasses, workedFraction } from '../spatial/coverage.ts';
+import { createGridRef, DirtyChunks, type GridRef } from '../spatial/grid.ts';
 import type {
   GrowthStageAtApplication,
   VerifyCheckKind,
@@ -958,8 +958,7 @@ export function assertCoverageInvariants(order: WorkOrderState): void {
     ) {
       throw new RangeError('coverage runs must be valid non-empty rectangles');
     }
-    const ordered =
-      run.r0 > prevR0 || (run.r0 === prevR0 && run.c0 > prevC0);
+    const ordered = run.r0 > prevR0 || (run.r0 === prevR0 && run.c0 > prevC0);
     if (!ordered && prevR0 !== -1) {
       throw new RangeError('coverage runs must be sorted and non-overlapping');
     }
