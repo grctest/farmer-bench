@@ -5,6 +5,7 @@ import {
   runLifecycleDriver,
 } from '../runner/lifecycle-drivers.ts';
 
+/** Structured operator baseline exchanged between baselines callers. */
 export interface OperatorBaseline {
   readonly driverId: LifecycleDriverId;
   readonly seed: string;
@@ -13,6 +14,7 @@ export interface OperatorBaseline {
   readonly outcome: string;
 }
 
+/** Structured beatability exchanged between baselines callers. */
 export interface Beatability {
   readonly driverId: LifecycleDriverId;
   readonly baselineNavCents: number;
@@ -88,6 +90,7 @@ export function compareBaselines(
   });
 }
 
+/** Structured baseline release gate exchanged between baselines callers. */
 export interface BaselineReleaseGate {
   readonly pass: boolean;
   readonly baselineIds: readonly LifecycleDriverId[];

@@ -14,6 +14,7 @@ export function filingDeadlineMet(filedDay: number, dueDay: number): boolean {
   return filedDay <= dueDay;
 }
 
+/** Named compliance filing id variant used across compliance system. */
 export type ComplianceFilingId =
   | 'acreage_report'
   | 'insurance_sales_closing'
@@ -24,6 +25,7 @@ export type ComplianceFilingId =
   | 'property_tax_installment_2'
   | 'lease_notice';
 
+/** Named compliance filing outcome variant used across compliance system. */
 export type ComplianceFilingOutcome =
   | 'coverage_reduced_or_voided'
   | 'programme_payment_forfeited'
@@ -31,8 +33,10 @@ export type ComplianceFilingOutcome =
   | 'penalty_interest'
   | 'lease_auto_renews';
 
+/** Named compliance filing state variant used across compliance system. */
 export type ComplianceFilingState = 'upcoming' | 'on_time' | 'late' | 'missing';
 
+/** Structured compliance filing requirement exchanged between compliance system callers. */
 export interface ComplianceFilingRequirement {
   readonly id: ComplianceFilingId;
   readonly name: string;
@@ -44,6 +48,7 @@ export interface ComplianceFilingRequirement {
   readonly missedOutcome: ComplianceFilingOutcome;
 }
 
+/** Shared compliance filing requirements constant used across compliance system calculations. */
 export const COMPLIANCE_FILING_REQUIREMENTS: readonly ComplianceFilingRequirement[] =
   [
     {
@@ -118,11 +123,13 @@ export const COMPLIANCE_FILING_REQUIREMENTS: readonly ComplianceFilingRequiremen
     },
   ];
 
+/** Structured compliance filing input exchanged between compliance system callers. */
 export interface ComplianceFilingInput {
   readonly filedDay: number | null;
   readonly applicationDay?: number | null;
 }
 
+/** Structured compliance filing evaluation exchanged between compliance system callers. */
 export interface ComplianceFilingEvaluation {
   readonly filingId: ComplianceFilingId;
   readonly dueDay: number;

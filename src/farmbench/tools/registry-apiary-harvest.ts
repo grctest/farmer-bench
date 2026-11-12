@@ -9,7 +9,7 @@ import {
 } from '../engine/apiary-quality.ts';
 import { activePollinationContractColonyIds } from '../engine/bees.ts';
 import { recordChainAudit } from '../engine/chain-audit.ts';
-import { accountBalanceCents, post } from '../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../engine/ledger.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
   asRecord,
@@ -211,16 +211,21 @@ export function harvestApiaryHoney(
       ].slice(-64),
     };
   });
-  const ledger = post(state.ledger, state.clock, 'Harvest extracted honey', [
-    { accountId: 'inventory', direction: 'debit', amountCents: valueCents },
-    {
-      accountId: 'livestock_sales',
-      direction: 'credit',
-      amountCents: valueCents,
-    },
-    { accountId: 'labor', direction: 'debit', amountCents: labour.costCents },
-    { accountId: 'cash', direction: 'credit', amountCents: labour.costCents },
-  ]);
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    'Harvest extracted honey',
+    [
+      { accountId: 'inventory', direction: 'debit', amountCents: valueCents },
+      {
+        accountId: 'livestock_sales',
+        direction: 'credit',
+        amountCents: valueCents,
+      },
+      { accountId: 'labor', direction: 'debit', amountCents: labour.costCents },
+      { accountId: 'cash', direction: 'credit', amountCents: labour.costCents },
+    ],
+  );
   const nextState = recordChainAudit(
     {
       ...state,

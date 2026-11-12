@@ -22,6 +22,7 @@ export {
   difficultyTierConfig,
 } from './difficulty.ts';
 
+/** Structured scenario def exchanged between scenario library callers. */
 export interface ScenarioDef {
   readonly id: string;
   readonly title: string;
@@ -348,6 +349,7 @@ export function scenarioSeedSet(
   };
 }
 
+/** Structured scenario run result exchanged between scenario library callers. */
 export interface ScenarioRunResult {
   readonly scenario: ScenarioDef;
   readonly seed: string;

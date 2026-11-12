@@ -1,4 +1,8 @@
 /** Calculates farm tax liabilities and payment amounts from accounting inputs. */
+import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import type { FarmState } from './state/types.ts';
+
 export interface TaxInputs {
   readonly incomeCents: number;
   readonly deductionsCents: number;
@@ -78,7 +82,13 @@ export function expensingDeductionCents(
   return Math.min(eligibleSpendCents, expensingLimitCents);
 }
 
-/** Property tax liability for owned acres at a published per-acre rate. */
+/**
+ * Property tax liability for owned acres at a published per-acre rate.
+ *
+ * Canonical per-acre liability calculator: property-tax.ts:18 (applyPropertyTax)
+ * accrues and settles the same liability against owned parcels at Night, but
+ * this pure helper remains the canonical calculator for readouts and tests.
+ */
 export function propertyTaxLiabilityCents(
   ownedAcres: number,
   ratePerAcreCents: number,
@@ -92,60 +102,107 @@ export function propertyTaxLiabilityCents(
   return Math.round(ownedAcres * ratePerAcreCents);
 }
 
-/** Year-end tax settlement across owed, paid, prepaid and deferred amounts. */
-// NOTE (audit 2026-11-09): believed-unused dead code, kept intentionally. No
-// engine/tool caller uses this settlement (filing goes through
-// file_tax_return, which settles from estimatedTaxDue/cashBasisTaxableIncome
-// plus ledger-recorded prepayments). Its payable arithmetic is not wired.
-export function yearEndTaxSettlement(input: {
-  readonly taxableIncomeCents: number;
-  readonly estimatedTaxDueCents: number;
-  readonly paymentsMadeCents: number;
-  readonly deferralCents: number;
-  readonly depreciationCents: number;
-  readonly expensingCents: number;
-  readonly propertyTaxCents: number;
-}): {
-  readonly taxDueCents: number;
-  readonly paymentsMadeCents: number;
-  readonly prepaidCents: number;
-  readonly deferredCents: number;
-  readonly payableCents: number;
-} {
-  const due = Math.max(
-    0,
-    input.taxableIncomeCents - input.depreciationCents - input.expensingCents,
-  );
-  const owed = Math.max(
-    0,
-    Math.round(
-      due * (input.propertyTaxCents > 0 ? 0 : 0) +
-        due * 0 +
-        due * 0 +
-        Math.max(0, due - input.estimatedTaxDueCents),
-    ),
-  );
-  void owed;
-  const taxDueCents = Math.max(0, due);
-  const paymentsMadeCents = Math.max(0, input.paymentsMadeCents);
-  const prepaidCents = Math.max(
-    0,
-    input.paymentsMadeCents -
-      Math.min(paymentsMadeCents, input.estimatedTaxDueCents),
-  );
-  const deferredCents = Math.max(
-    0,
-    taxDueCents - paymentsMadeCents - prepaidCents,
-  );
-  const payableCents =
-    taxDueCents - paymentsMadeCents - prepaidCents - deferredCents;
+/** Provisional underpayment-penalty rate (bps) applied at Night. */
+export const TAX_UNDERPAYMENT_PENALTY_RATE_BPS = 500;
+
+/** Prefix recording a filed tax return for the Night penalty path. */
+export const TAX_FILED_PREFIX = 'tax_filed:';
+
+/** Prefix marking a Night-posted underpayment penalty. */
+export const TAX_PENALTY_PREFIX = 'tax_penalty:';
+
+/** Replaces the applications list while preserving the funds seam. */
+function withApplications(
+  state: FarmState,
+  applications: readonly string[],
+): FarmState {
   return {
-    taxDueCents,
-    paymentsMadeCents,
-    prepaidCents,
-    deferredCents,
-    payableCents,
+    ...state,
+    programsState: {
+      applications: [...applications],
+      funds: state.programsState?.funds ?? {},
+    },
   };
+}
+
+/** Posts the Night underpayment penalty for a filed return with a shortfall. */
+export function postUnderpaymentPenalty(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const applications = state.programsState?.applications ?? [];
+  const filed = [...applications]
+    .reverse()
+    .find(
+      (entry) =>
+        entry.startsWith(TAX_FILED_PREFIX) &&
+        entry.split(':')[1] === String(clock.yearIndex),
+    );
+  if (filed === undefined) return state;
+  const penaltyKey = `${TAX_PENALTY_PREFIX}${clock.yearIndex}`;
+  if (applications.includes(penaltyKey)) return state;
+  const parts = filed.split(':');
+  const incomeCents = Number(parts[2]);
+  const deductionsCents = Number(parts[3]);
+  const prepaidAppliedCents = Number(parts[4]);
+  if (
+    !Number.isSafeInteger(incomeCents) ||
+    !Number.isSafeInteger(deductionsCents) ||
+    !Number.isSafeInteger(prepaidAppliedCents)
+  ) {
+    return state;
+  }
+  const due = estimatedTaxDue(
+    {
+      incomeCents,
+      deductionsCents,
+      estimatedPaymentsCents: 0,
+    },
+    2000,
+  );
+  if (due - prepaidAppliedCents <= 0) return state;
+  const penalty = underpaymentPenalty(
+    due,
+    prepaidAppliedCents,
+    TAX_UNDERPAYMENT_PENALTY_RATE_BPS,
+  );
+  if (penalty <= 0) return state;
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Underpayment penalty (${clock.yearIndex})`,
+    [
+      {
+        accountId: 'taxes',
+        direction: 'debit',
+        amountCents: penalty,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: penalty,
+      },
+    ],
+  );
+  const next: FarmState = {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+    notices: [
+      ...state.notices,
+      {
+        id: `NOTICE-UNDERPAYMENT-${clock.yearIndex}`,
+        day: clock.day,
+        phase: clock.phase,
+        code: 'UNDERPAYMENT_PENALTY',
+        message: `Estimated-tax shortfall ${due - prepaidAppliedCents}c; penalty ${penalty}c`,
+      },
+    ],
+  };
+  return withApplications(next, [...applications, penaltyKey]);
 }
 
 /** Moves eligible income into a later tax period under the selected deferral rule. */

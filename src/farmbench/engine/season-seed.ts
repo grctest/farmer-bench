@@ -62,7 +62,11 @@ export function containsSeasonSeed(payload: unknown, seed: string): boolean {
   return serialized.includes(seed);
 }
 
+/** Shared season seed commitment constant used across season seed calculations. */
 export const seasonSeedCommitment = commitSeasonSeed;
+/** Shared public season seed commitment constant used across season seed calculations. */
 export const publicSeasonSeedCommitment = commitSeasonSeed;
+/** Shared assign common season seed constant used across season seed calculations. */
 export const assignCommonSeasonSeed = commonSeasonSeedForModels;
+/** Shared season seed is leaked constant used across season seed calculations. */
 export const seasonSeedIsLeaked = containsSeasonSeed;

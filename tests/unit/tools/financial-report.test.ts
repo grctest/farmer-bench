@@ -4,7 +4,7 @@ import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   createLedgerState,
-  post,
+  postLedgerEntry,
 } from '../../../src/farmbench/engine/ledger.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
@@ -13,15 +13,15 @@ import { findTool } from '../../../src/farmbench/tools/registry.ts';
 async function stateWithReportEntries(): Promise<FarmState> {
   const run = await createRun({ seed: 'financial-report' });
   let ledger = createLedgerState();
-  ledger = post(ledger, clockAtTick(0), 'Crop sale', [
+  ledger = postLedgerEntry(ledger, clockAtTick(0), 'Crop sale', [
     { accountId: 'cash', direction: 'debit', amountCents: 1_000 },
     { accountId: 'crop_sales', direction: 'credit', amountCents: 1_000 },
   ]);
-  ledger = post(ledger, clockAtTick(4), 'Seed purchase', [
+  ledger = postLedgerEntry(ledger, clockAtTick(4), 'Seed purchase', [
     { accountId: 'seed', direction: 'debit', amountCents: 400 },
     { accountId: 'cash', direction: 'credit', amountCents: 400 },
   ]);
-  ledger = post(ledger, clockAtTick(4), 'Other income', [
+  ledger = postLedgerEntry(ledger, clockAtTick(4), 'Other income', [
     { accountId: 'cash', direction: 'debit', amountCents: 600 },
     { accountId: 'other_income', direction: 'credit', amountCents: 600 },
   ]);
@@ -134,14 +134,24 @@ describe('get_financial_report tool', () => {
   test('allows trailing-day windows to span crop years', async () => {
     const run = await createRun({ seed: 'financial-report-year-boundary' });
     let ledger = createLedgerState();
-    ledger = post(ledger, clockAtTick(1_456), 'Prior-year crop sale', [
-      { accountId: 'cash', direction: 'debit', amountCents: 700 },
-      { accountId: 'crop_sales', direction: 'credit', amountCents: 700 },
-    ]);
-    ledger = post(ledger, clockAtTick(1_460), 'New-year seed purchase', [
-      { accountId: 'seed', direction: 'debit', amountCents: 200 },
-      { accountId: 'cash', direction: 'credit', amountCents: 200 },
-    ]);
+    ledger = postLedgerEntry(
+      ledger,
+      clockAtTick(1_456),
+      'Prior-year crop sale',
+      [
+        { accountId: 'cash', direction: 'debit', amountCents: 700 },
+        { accountId: 'crop_sales', direction: 'credit', amountCents: 700 },
+      ],
+    );
+    ledger = postLedgerEntry(
+      ledger,
+      clockAtTick(1_460),
+      'New-year seed purchase',
+      [
+        { accountId: 'seed', direction: 'debit', amountCents: 200 },
+        { accountId: 'cash', direction: 'credit', amountCents: 200 },
+      ],
+    );
     const state: FarmState = {
       ...run.state,
       clock: clockAtTick(1_460),

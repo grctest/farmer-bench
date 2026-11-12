@@ -16,25 +16,40 @@ export const ID_PREFIXES = {
 
 declare const farmBenchIdBrand: unique symbol;
 
+/** Branded run-local identifier string tagged with its entity kind. */
 export type BrandedId<K extends keyof typeof ID_PREFIXES> = string & {
   readonly [farmBenchIdBrand]: K;
 };
 
+/** Branded run-local identifier for a field (prefix `F`). */
 export type FieldId = BrandedId<'field'>;
+/** Branded run-local identifier for a machine (prefix `M`). */
 export type MachineId = BrandedId<'machine'>;
+/** Branded run-local identifier for an implement (prefix `I`). */
 export type ImplementId = BrandedId<'implement'>;
+/** Branded run-local identifier for a worker (prefix `W`). */
 export type WorkerId = BrandedId<'worker'>;
+/** Branded run-local identifier for a livestock herd (prefix `H`). */
 export type HerdId = BrandedId<'herd'>;
+/** Branded run-local identifier for an inventory lot (prefix `L`). */
 export type LotId = BrandedId<'lot'>;
+/** Branded run-local identifier for a storage bin (prefix `B`). */
 export type BinId = BrandedId<'bin'>;
+/** Branded run-local identifier for a land parcel (prefix `P`). */
 export type ParcelId = BrandedId<'parcel'>;
+/** Branded run-local identifier for a contract (prefix `C`). */
 export type ContractId = BrandedId<'contract'>;
+/** Branded run-local identifier for a work order (prefix `WO`). */
 export type WorkOrderId = BrandedId<'workOrder'>;
+/** Branded run-local identifier for a policy (prefix `POL`). */
 export type PolicyId = BrandedId<'policy'>;
+/** Branded run-local identifier for a document (prefix `DOC`). */
 export type DocumentId = BrandedId<'document'>;
 
+/** Union of entity kinds that can own a branded run-local identifier. */
 export type IdKind = keyof typeof ID_PREFIXES;
 
+/** Registry of branded identifier types keyed by entity kind. */
 export interface FarmBenchIdTypes {
   readonly field: FieldId;
   readonly machine: MachineId;
@@ -50,6 +65,7 @@ export interface FarmBenchIdTypes {
   readonly document: DocumentId;
 }
 
+/** Named id for variant used across ids. */
 export type IdFor<K extends IdKind> = FarmBenchIdTypes[K];
 
 /** Creates the canonical zero-padded ID for a stable, run-local sequence number. */

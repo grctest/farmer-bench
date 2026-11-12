@@ -13,6 +13,7 @@ import {
   parseResumeConditions,
   pausedDays,
   predictedClearTick,
+  reassignStaleMachine,
   recordIdlePausedHours,
   recordPriorityOverride,
   recordResume,
@@ -399,5 +400,28 @@ describe('paused-order carry-over', () => {
     expect(tool.invoke(state, { id: 'missing', priority: 1 }).code).toBe(
       'UNKNOWN_WORK_ORDER',
     );
+  });
+
+  test('a stale machine-less pause rebinds a free machine for resume', () => {
+    const released = releaseStaleMachine(
+      paused('e', 'weather', 10),
+      10 + MACHINE_HOLD_DAYS + 1,
+    );
+    expect(released.machineId).toBeNull();
+    const rebound = reassignStaleMachine(
+      released,
+      'M-fresh',
+      10 + MACHINE_HOLD_DAYS + 1,
+    );
+    expect(rebound.machineId).toBe('M-fresh');
+    expect(rebound.stale).toBe(true);
+    expect(rebound.status).toBe('paused_weather');
+    // A pause that still holds its machine, or is not stale yet, is untouched.
+    expect(
+      reassignStaleMachine(paused('f', 'weather', 10), 'M-fresh', 11),
+    ).toEqual(paused('f', 'weather', 10));
+    expect(() =>
+      reassignStaleMachine(order('active-x'), 'M-fresh', 30),
+    ).toThrow(/cannot reassign/);
   });
 });

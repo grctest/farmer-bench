@@ -1,19 +1,22 @@
 /** Models breeding readiness, gestation, calving, culling, and feed conversion. */
-// NOTE (audit 2026-11-09): believed-unused dead code in this file, kept
-// intentionally. breedingReady, advanceGestation, and cullValueCents have no
-// engine/tool callers (the live tick advances gestation via
-// advanceHerdGestation in livestock.ts, and sales take caller-set prices).
+// NOTE (audit 2026-11-09): believed-unused dead code, kept intentionally.
+// advanceGestation has no engine/tool callers (the live tick advances
+// gestation via advanceHerdGestation in livestock.ts). breedingReady gates
+// the breed tool, cullValueCents (via defaultCullPriceCentsPerHead) prices
+// the default cull/sale path, and sales take caller-set prices otherwise.
 import {
   advanceReproduction,
   REPRODUCTION_CURVES,
 } from './livestock-growth.ts';
 import type { HerdState } from './state/types.ts';
 
+/** Named breeding status variant used across livestock breeding. */
 export type BreedingStatus = 'open' | 'bred' | 'dry' | 'lactating';
 
 /** Species with modeled breeding windows. */
 export type BreedingSpecies = 'cow' | 'ewe' | 'doe' | 'sow';
 
+/** Structured breeding female exchanged between livestock breeding callers. */
 export interface BreedingFemale {
   readonly id: string;
   readonly ageDays: number;
@@ -22,6 +25,7 @@ export interface BreedingFemale {
   readonly daysBred: number;
 }
 
+/** Structured breeding window exchanged between livestock breeding callers. */
 export interface BreedingWindow {
   readonly minAgeDays: number;
   readonly minConditionScore: number;
@@ -95,6 +99,63 @@ export function cullValueCents(
   }
   const conditionFactor = 0.6 + ((conditionScore - 1) / 4) * 0.4;
   return Math.round(weightKg * priceCentsPerKg * conditionFactor);
+}
+
+/**
+ * Provisional default live weights (kg/head) for cull pricing when the herd
+ * carries no weighed average. Mirrors the processing-payout defaults.
+ */
+export const DEFAULT_CULL_WEIGHT_KG: Readonly<Record<string, number>> = {
+  dairy_cow: 600,
+  beef_cow_calf: 600,
+  feedlot: 500,
+  sheep: 80,
+  swine: 100,
+  broiler: 2,
+  layer: 2,
+};
+
+/**
+ * Provisional default cull price (cents/kg) by species, anchored to catalog
+ * meat/cull prices (cull-cow per head over 600 kg; graded carcass, pork,
+ * lamb and meat-chicken per lb; spent hens per head over 2 kg).
+ */
+export const DEFAULT_CULL_PRICE_CENTS_PER_KG: Readonly<Record<string, number>> =
+  {
+    dairy_cow: 233,
+    beef_cow_calf: 233,
+    feedlot: 463,
+    sheep: 397,
+    swine: 165,
+    broiler: 287,
+    layer: 75,
+  };
+
+/**
+ * Default per-head cull/sale price from the cull value: weighed average (or
+ * the species default weight) at the caller or species-default price per kg
+ * with the herd condition discount. Unknown species price at zero, which
+ * callers reject through their normal price validation.
+ */
+export function defaultCullPriceCentsPerHead(input: {
+  readonly speciesId: string;
+  readonly avgWeightKg?: number;
+  readonly priceCentsPerKg?: number;
+  readonly conditionScore?: number;
+}): number {
+  const weightKg =
+    Number.isFinite(input.avgWeightKg) && (input.avgWeightKg ?? 0) > 0
+      ? (input.avgWeightKg ?? 0)
+      : (DEFAULT_CULL_WEIGHT_KG[input.speciesId] ?? 0);
+  const priceCentsPerKg =
+    Number.isFinite(input.priceCentsPerKg) && (input.priceCentsPerKg ?? 0) >= 0
+      ? (input.priceCentsPerKg ?? 0)
+      : (DEFAULT_CULL_PRICE_CENTS_PER_KG[input.speciesId] ?? 0);
+  const conditionScore = Number.isFinite(input.conditionScore)
+    ? Math.max(1, Math.min(5, input.conditionScore ?? 3))
+    : 3;
+  if (!(weightKg > 0) || !(priceCentsPerKg >= 0)) return 0;
+  return cullValueCents(weightKg, priceCentsPerKg, conditionScore);
 }
 
 /**

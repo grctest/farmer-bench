@@ -12,17 +12,20 @@ import {
   splitUsage,
 } from './types.ts';
 
+/** Minimal structural facade over the Ollama chat client used by the provider. */
 export interface OllamaClient {
   chat(input: Record<string, unknown>): Promise<unknown>;
   list(): Promise<unknown>;
 }
 
+/** Optional client override and context-length fallback for local Ollama runs. */
 export interface OllamaProviderOptions {
   readonly client?: OllamaClient;
   /** Effective `num_ctx` when the server does not advertise a context length. */
   readonly effectiveContextTokens?: number;
 }
 
+/** Local Ollama LLM provider adapter implementing the shared provider contract. */
 export class OllamaProvider implements ProviderAdapter {
   readonly name = 'ollama';
   private readonly client: OllamaClient;

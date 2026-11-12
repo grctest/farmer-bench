@@ -1,3 +1,11 @@
+/**
+ * Architecture boundary check: forbids engine imports of outer layers.
+ *
+ * The engine must stay dependency-free of tools, providers, runner
+ * observation, and persistence code so simulation stays deterministic and
+ * importable without agent I/O. Fails the check on the first forbidden
+ * specifier found; passes silently otherwise.
+ */
 const engineFiles = new Bun.Glob('src/farmbench/engine/**/*.ts');
 let checkedFiles = 0;
 

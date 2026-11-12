@@ -21,6 +21,7 @@ export const SCOUTING_CENTS_PER_ACRE = 25;
 
 /** Minimum and maximum owner hours for one scouting visit. */
 export const SCOUTING_MIN_OWNER_HOURS = 0.5;
+/** Shared scouting max owner hours constant used across scouting calculations. */
 export const SCOUTING_MAX_OWNER_HOURS = 4;
 
 /** Maximum retained scouting records per field. */

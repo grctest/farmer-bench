@@ -13,6 +13,7 @@ import {
   stringArg,
 } from '../registry-types.ts';
 
+/** Shared events tool entries constant used across events calculations. */
 export const eventsToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 5,

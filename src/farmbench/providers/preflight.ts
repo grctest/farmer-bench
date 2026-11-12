@@ -8,6 +8,7 @@ import {
   redactProviderText,
 } from './types.ts';
 
+/** Structured provider preflight result exchanged between preflight callers. */
 export interface ProviderPreflightResult {
   readonly ok: boolean;
   readonly errors: readonly string[];
@@ -24,6 +25,7 @@ export interface ProviderPreflightResult {
   };
 }
 
+/** Structured provider preflight options exchanged between preflight callers. */
 export interface ProviderPreflightOptions {
   /** Overrides the probe request while keeping model verification. */
   readonly request?: ProviderRequest;
@@ -213,5 +215,7 @@ function diagnostic(
   return `${classified.code}: ${redactProviderText(classified.message, secrets)}`;
 }
 
+/** Shared provider preflight constant used across preflight calculations. */
 export const providerPreflight = preflightProvider;
+/** Shared check provider constant used across preflight calculations. */
 export const checkProvider = preflightProvider;

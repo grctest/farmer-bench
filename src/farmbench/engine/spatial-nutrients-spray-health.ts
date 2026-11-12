@@ -286,6 +286,7 @@ export function burnFactorsForSoil(input: {
   return { burnFactor, phosphorusBurn, potassiumBurn };
 }
 
+/** Structured cell uptake result exchanged between spatial nutrients spray health callers. */
 export interface CellUptakeResult {
   readonly soil: SoilState;
   readonly nutrientQuality: number;
@@ -575,6 +576,7 @@ export function sprayDamageForDeposit(input: {
   );
 }
 
+/** Structured cell spray result exchanged between spatial nutrients spray health callers. */
 export interface CellSprayResult {
   readonly depositLPerAcre: number;
   readonly overRate: number;
@@ -668,6 +670,7 @@ export function sprayOutcomeForCell(input: {
   };
 }
 
+/** Structured zone spray input exchanged between spatial nutrients spray health callers. */
 export interface ZoneSprayInput {
   readonly fieldId: string;
   readonly workOrderId: string;
@@ -1036,16 +1039,23 @@ export function qDayForCell(
   if (Math.abs(total - 1) > 1e-6) {
     throw new RangeError('sensitivities must sum to 1');
   }
-  let q = 1;
+  // Geometric quality blend: each channel contributes value^weight so a single
+  // failed channel drives the product (and the stand) toward zero.
+  let blendedQuality = 1;
   keys.forEach((key, index) => {
     const value = Math.max(0, Math.min(1, acc[key]));
     const weight = weights[index] ?? 0;
-    q *= value ** weight;
+    blendedQuality *= value ** weight;
   });
-  return Math.max(0, Math.min(1, q));
+  return Math.max(0, Math.min(1, blendedQuality));
 }
 
-/** Zone q_day = cell-mean; field q_day = acres-weighted zone means. */
+/**
+ * Rolls per-cell daily quality (`q_day`) into zone and field means.
+ *
+ * Each zone mean is the arithmetic mean of its cells; the field mean weights
+ * zone means by zone acres. Empty inputs default to 1 (no quality penalty).
+ */
 export function qDayRollup(input: {
   readonly cellsByZone: Readonly<Record<string, readonly number[]>>;
   readonly zoneAcres: Readonly<Record<string, number>>;
@@ -1054,8 +1064,8 @@ export function qDayRollup(input: {
   readonly field: number;
 } {
   const byZone: Record<string, number> = {};
-  let weighted = 0;
-  let acres = 0;
+  let weightedQualitySum = 0;
+  let totalZoneAcres = 0;
   for (const [zoneId, cells] of Object.entries(input.cellsByZone)) {
     const mean =
       cells.length === 0
@@ -1063,10 +1073,13 @@ export function qDayRollup(input: {
         : cells.reduce((sum, value) => sum + value, 0) / cells.length;
     byZone[zoneId] = Math.round(mean * 1e6) / 1e6;
     const zoneAcres = input.zoneAcres[zoneId] ?? 0;
-    weighted += mean * zoneAcres;
-    acres += zoneAcres;
+    weightedQualitySum += mean * zoneAcres;
+    totalZoneAcres += zoneAcres;
   }
-  return { byZone, field: acres <= 0 ? 1 : weighted / acres };
+  return {
+    byZone,
+    field: totalZoneAcres <= 0 ? 1 : weightedQualitySum / totalZoneAcres,
+  };
 }
 
 /**

@@ -18,6 +18,7 @@ export {
 import type { CompetitorArena } from '../runner/competitors.ts';
 import { relativeNavRanking } from '../runner/competitors.ts';
 
+/** Structured relative nav evidence exchanged between competitors callers. */
 export interface RelativeNavEvidence {
   readonly farmNavCents: number;
   readonly farmRank: number;

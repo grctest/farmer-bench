@@ -5,7 +5,7 @@ import {
   accountBalanceCents,
   assertLedgerBalanced,
   createLedgerState,
-  post,
+  postLedgerEntry,
   profitAndLossCents,
 } from '../../../src/farmbench/engine/ledger.ts';
 
@@ -22,7 +22,7 @@ describe('double-entry ledger', () => {
 
   test('posts balanced entries and computes income', () => {
     let ledger = createLedgerState();
-    ledger = post(ledger, clock, 'Opening balance', [
+    ledger = postLedgerEntry(ledger, clock, 'Opening balance', [
       { accountId: 'cash', direction: 'debit', amountCents: 10_000_000 },
       {
         accountId: 'owner_equity',
@@ -30,11 +30,11 @@ describe('double-entry ledger', () => {
         amountCents: 10_000_000,
       },
     ]);
-    ledger = post(ledger, clock, 'Sell corn', [
+    ledger = postLedgerEntry(ledger, clock, 'Sell corn', [
       { accountId: 'cash', direction: 'debit', amountCents: 500_000 },
       { accountId: 'crop_sales', direction: 'credit', amountCents: 500_000 },
     ]);
-    ledger = post(ledger, clock, 'Buy seed', [
+    ledger = postLedgerEntry(ledger, clock, 'Buy seed', [
       { accountId: 'seed', direction: 'debit', amountCents: 120_000 },
       { accountId: 'cash', direction: 'credit', amountCents: 120_000 },
     ]);
@@ -54,25 +54,25 @@ describe('double-entry ledger', () => {
   test('rejects unbalanced, unknown, repeated, and non-positive entries', () => {
     const ledger = createLedgerState();
     expect(() =>
-      post(ledger, clock, 'Unbalanced', [
+      postLedgerEntry(ledger, clock, 'Unbalanced', [
         { accountId: 'cash', direction: 'debit', amountCents: 100 },
         { accountId: 'crop_sales', direction: 'credit', amountCents: 99 },
       ]),
     ).toThrow(/not balanced/);
     expect(() =>
-      post(ledger, clock, 'Unknown', [
+      postLedgerEntry(ledger, clock, 'Unknown', [
         { accountId: 'cash', direction: 'debit', amountCents: 100 },
         { accountId: 'nope', direction: 'credit', amountCents: 100 },
       ]),
     ).toThrow(/unknown ledger account/);
     expect(() =>
-      post(ledger, clock, 'Repeated', [
+      postLedgerEntry(ledger, clock, 'Repeated', [
         { accountId: 'cash', direction: 'debit', amountCents: 100 },
         { accountId: 'cash', direction: 'credit', amountCents: 100 },
       ]),
     ).toThrow(/repeats account/);
     expect(() =>
-      post(ledger, clock, 'Zero', [
+      postLedgerEntry(ledger, clock, 'Zero', [
         { accountId: 'cash', direction: 'debit', amountCents: 0 },
         { accountId: 'crop_sales', direction: 'credit', amountCents: 0 },
       ]),

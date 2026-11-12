@@ -163,9 +163,9 @@ describe('agronomy and environment properties', () => {
       fc.property(
         fc.integer({ min: 1_000, max: 60_000 }),
         fc.integer({ min: 1_000, max: 60_000 }),
-        (a, b) => {
-          const low = Math.min(a, b);
-          const high = Math.max(a, b);
+        (firstPopulation, secondPopulation) => {
+          const low = Math.min(firstPopulation, secondPopulation);
+          const high = Math.max(firstPopulation, secondPopulation);
           const atOptimum = populationYieldFactor({
             populationPerAcre: 33_000,
             optimalPopulationPerAcre: 33_000,
@@ -220,54 +220,59 @@ describe('agronomy and environment properties', () => {
 
   test('variable-rate prescriptions conserve product without faults', () => {
     fc.assert(
-      fc.property(fraction, fraction, fraction, (a, b, c) => {
-        const samples = [
-          {
-            id: 'S1',
-            phosphorusKgHa: 5 + a * 50,
-            potassiumKgHa: 80 + a * 200,
-            ph: 6,
-          },
-          {
-            id: 'S2',
-            phosphorusKgHa: 5 + b * 50,
-            potassiumKgHa: 80 + b * 200,
-            ph: 6.2,
-          },
-          {
-            id: 'S3',
-            phosphorusKgHa: 5 + c * 50,
-            potassiumKgHa: 80 + c * 200,
-            ph: 6.4,
-          },
-        ];
-        const zones = buildManagementZones({
-          acres: 120,
-          samples,
-          maxZones: 3,
-        });
-        const prescription = variableRatePrescription({
-          zones,
-          nutrient: 'phosphorus',
-        });
-        const applied = applyVariableRatePrescription({ prescription });
-        expect(applied.errorPct).toBeCloseTo(0, 6);
-        const clogged = applyVariableRatePrescription({
-          prescription,
-          controller: { cloggedZoneId: zones[0]?.id ?? '' },
-        });
-        expect(clogged.totalAppliedKg).toBeLessThanOrEqual(
-          applied.totalAppliedKg,
-        );
-      }),
+      fc.property(
+        fraction,
+        fraction,
+        fraction,
+        (firstFraction, secondFraction, thirdFraction) => {
+          const samples = [
+            {
+              id: 'S1',
+              phosphorusKgHa: 5 + firstFraction * 50,
+              potassiumKgHa: 80 + firstFraction * 200,
+              ph: 6,
+            },
+            {
+              id: 'S2',
+              phosphorusKgHa: 5 + secondFraction * 50,
+              potassiumKgHa: 80 + secondFraction * 200,
+              ph: 6.2,
+            },
+            {
+              id: 'S3',
+              phosphorusKgHa: 5 + thirdFraction * 50,
+              potassiumKgHa: 80 + thirdFraction * 200,
+              ph: 6.4,
+            },
+          ];
+          const zones = buildManagementZones({
+            acres: 120,
+            samples,
+            maxZones: 3,
+          });
+          const prescription = variableRatePrescription({
+            zones,
+            nutrient: 'phosphorus',
+          });
+          const applied = applyVariableRatePrescription({ prescription });
+          expect(applied.errorPct).toBeCloseTo(0, 6);
+          const clogged = applyVariableRatePrescription({
+            prescription,
+            controller: { cloggedZoneId: zones[0]?.id ?? '' },
+          });
+          expect(clogged.totalAppliedKg).toBeLessThanOrEqual(
+            applied.totalAppliedKg,
+          );
+        },
+      ),
     );
   });
 
   test('zone yield weighting stays inside the zone bounds', () => {
     fc.assert(
-      fc.property(fraction, fraction, (a, b) => {
-        const low = 60 + a * 40;
-        const high = 100 + b * 40;
+      fc.property(fraction, fraction, (lowFraction, highFraction) => {
+        const low = 60 + lowFraction * 40;
+        const high = 100 + highFraction * 40;
         const factor = managementZoneYieldFactor([
           { acres: 80, yieldPotentialPct: low },
           { acres: 80, yieldPotentialPct: high },

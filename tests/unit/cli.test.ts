@@ -298,6 +298,95 @@ describe('CLI', () => {
     }
   });
 
+  test('timeline merges transcripts and summarizes events; report passes links', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'farmbench-timeline-'));
+    const dir = join(root, 'run');
+    try {
+      mkdirSync(dir);
+      const run = await createRun({ seed: 'timeline-report-test' });
+      const store = openRunStore(join(dir, 'run.sqlite'));
+      store.createRun(
+        {
+          runId: 'timeline-run-id',
+          seed: run.seed,
+          catalogHash: run.catalogHash,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'running',
+        },
+        run.state,
+      );
+      store.appendDayLog('timeline-run-id', 1, 'morning', 0, {
+        note: 'timeline-day',
+      });
+      finishRun(store, 'timeline-run-id');
+      store.close();
+
+      const output: string[] = [];
+      expect(
+        await runCli(
+          ['timeline', dir],
+          (text) => output.push(text),
+          () => {},
+        ),
+      ).toBe(0);
+      const timeline = JSON.parse(output[0] ?? '{}');
+      expect(timeline).toMatchObject({
+        kind: 'run_timeline',
+        runId: 'timeline-run-id',
+      });
+      expect(Array.isArray(timeline.timeline)).toBe(true);
+      // Event summaries ride the CLI timeline path without a transcript file.
+      expect(Array.isArray(timeline.eventSummaries)).toBe(true);
+      expect(timeline.transcriptPath).toBeUndefined();
+
+      writeFileSync(
+        join(dir, 'transcript.json'),
+        JSON.stringify([
+          {
+            tick: 0,
+            yearIndex: 0,
+            day: 1,
+            phase: 'morning',
+            round: 1,
+            promptFingerprint: 'fp-1',
+            toolCalls: ['get_observation'],
+            errorCode: null,
+          },
+        ]),
+      );
+      expect(
+        await runCli(
+          ['timeline', dir],
+          (text) => output.push(text),
+          () => {},
+        ),
+      ).toBe(0);
+      const withTranscript = JSON.parse(output[1] ?? '{}');
+      expect(withTranscript.transcriptPath).toBe(join(dir, 'transcript.json'));
+      expect(withTranscript.transcriptRounds).toBe(1);
+      expect(
+        withTranscript.timeline.some(
+          (entry: { kind: string }) => entry.kind === 'transcript',
+        ),
+      ).toBe(true);
+
+      expect(
+        await runCli(
+          ['report', dir],
+          (text) => output.push(text),
+          () => {},
+        ),
+      ).toBe(0);
+      const report = JSON.parse(output[2] ?? '{}');
+      expect(report.links).toMatchObject({
+        archivePath: join(dir, 'archive.json'),
+        transcriptPath: join(dir, 'transcript.json'),
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test('reports invalid commands without throwing', async () => {
     const errors: string[] = [];
     expect(

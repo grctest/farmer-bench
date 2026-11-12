@@ -1,0 +1,171 @@
+/** Specialty settlement postings, licence block, contract docs, input COD/ETA. */
+import { describe, expect, test } from 'bun:test';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { plantingBlocked } from '../../../src/farmbench/engine/specialty-contracts.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
+import { SPECIALTY_CONTRACT_DOC_ROWS } from '../../../src/farmbench/tools/registry/observe.ts';
+
+/** Evening-phase session for M/A/E tools. */
+function eveningSession(run: Awaited<ReturnType<typeof createRun>>) {
+  return createSession({
+    ...run,
+    state: { ...run.state, clock: { ...run.state.clock, phase: 'evening' } },
+  });
+}
+
+describe('specialty settlement wiring', () => {
+  test('posts a cash/crop_sales ledger memo on settle', async () => {
+    const session = eveningSession(await createRun({ seed: 'specialty-memo' }));
+    const cashBefore = session.run.state.finance.cashCents;
+    const settled = await invokeTool(session, 'settle_specialty_contract', {
+      contractKind: 'ip_corn',
+      quantity: 100,
+      priceCentsPerUnit: 500,
+    });
+    expect(settled.code).toBe('OK');
+    const data = settled.data as Record<string, unknown>;
+    expect(data.payableCents).toBe(50_000);
+    expect(data.settlementCents).toBe(50_000);
+    expect(data.slotConsumed).toBeUndefined();
+    expect(session.run.state.finance.cashCents).toBe(cashBefore + 50_000);
+    expect(
+      session.run.state.ledger.postings.some((posting) =>
+        posting.memo.startsWith('Specialty settlement'),
+      ),
+    ).toBe(true);
+  });
+
+  test('consumes one processor delivery slot when buyer and slot are given', async () => {
+    const session = eveningSession(await createRun({ seed: 'specialty-slot' }));
+    const settled = await invokeTool(session, 'settle_specialty_contract', {
+      contractKind: 'ip_corn',
+      quantity: 100,
+      priceCentsPerUnit: 500,
+      buyer: 'specialty_processor',
+      deliverySlot: 'morning',
+    });
+    expect(settled.code).toBe('OK');
+    expect((settled.data as Record<string, unknown>).slotConsumed).toEqual({
+      buyer: 'specialty_processor',
+      slot: 'morning',
+    });
+    expect(
+      session.run.state.extendedSystems?.marketSalePaths?.directSales?.[
+        'slot:specialty_processor:morning'
+      ],
+    ).toBe(1);
+  });
+
+  test('saved trait seed refuses settlement as PLANTING_BLOCKED', async () => {
+    expect(plantingBlocked(true)).toBe(true);
+    expect(plantingBlocked(false)).toBe(false);
+    const session = eveningSession(
+      await createRun({ seed: 'specialty-block' }),
+    );
+    const refused = await invokeTool(session, 'settle_specialty_contract', {
+      contractKind: 'ip_corn',
+      quantity: 100,
+      priceCentsPerUnit: 500,
+      usedSavedTraitSeed: true,
+    });
+    expect(refused.code).toBe('PLANTING_BLOCKED');
+    // Nothing posts on refusal.
+    expect(session.run.state.ledger.postings.length).toBe(
+      (await createRun({ seed: 'specialty-block' })).state.ledger.postings
+        .length,
+    );
+  });
+
+  test('get_market_offers carries the specialty contract doc rows', async () => {
+    const session = eveningSession(await createRun({ seed: 'specialty-docs' }));
+    const offers = await invokeTool(session, 'get_market_offers', {});
+    expect(offers.code).toBe('OK');
+    expect(
+      (offers.data as Record<string, unknown>).specialtyContractDocs,
+    ).toEqual(SPECIALTY_CONTRACT_DOC_ROWS);
+    expect(SPECIALTY_CONTRACT_DOC_ROWS.length).toBeGreaterThan(0);
+    expect(
+      SPECIALTY_CONTRACT_DOC_ROWS.every(
+        (row) => row.required && row.document.length > 0,
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('input COD and ETA revision', () => {
+  test('COD-required suppliers return COD_REQUIRED instead of INSUFFICIENT_FUNDS', async () => {
+    const base = eveningSession(await createRun({ seed: 'input-cod' }));
+    const broke = (rating: string) => ({
+      ...base.run.state,
+      finance: { ...base.run.state.finance, cashCents: 0 },
+      programsState: { applications: [`credit_rating:${rating}`], funds: {} },
+    });
+    // feed_mill requires cash on delivery below rating C; a C-rated farm
+    // with no cash cover gets COD_REQUIRED.
+    const codSession = createSession({
+      ...base.run,
+      state: broke('C'),
+    });
+    const cod = await invokeTool(codSession, 'order_input', {
+      product: 'cattle-grain',
+      quantity: 100,
+      supplier: 'feed_mill',
+    });
+    expect(cod.code).toBe('COD_REQUIRED');
+    expect((cod.data as Record<string, unknown>).codRequired).toBe(true);
+    // A B-rated farm against the same supplier keeps the plain funds code.
+    const plainSession = createSession({
+      ...base.run,
+      state: broke('B'),
+    });
+    const plain = await invokeTool(plainSession, 'order_input', {
+      product: 'cattle-grain',
+      quantity: 100,
+      supplier: 'feed_mill',
+    });
+    expect(plain.code).toBe('INSUFFICIENT_FUNDS');
+  });
+
+  test('shock-rationed orders carry an ETA-revision notice', async () => {
+    const base = eveningSession(await createRun({ seed: 'input-eta-notice' }));
+    const shocked = createSession({
+      ...base.run,
+      state: {
+        ...base.run.state,
+        finance: { ...base.run.state.finance, cashCents: 10_000_000 },
+        supplyShocks: {
+          records: [
+            {
+              id: 'SHOCK-1',
+              shockId: 'fertilizer_crunch',
+              category: 'fertilizer',
+              status: 'active',
+              startedYearIndex: 0,
+              startedDay: 1,
+              expiresYearIndex: 1,
+              expiresDay: 1,
+              severity: 0.8,
+              rationingPct: 50,
+            },
+          ],
+        },
+      },
+    });
+    const noticesBefore = shocked.run.state.notices.length;
+    const ordered = await invokeTool(shocked, 'order_input', {
+      product: 'fertilizer-n',
+      quantity: 100,
+    });
+    expect(ordered.code).toBe('PARTIAL_FILL');
+    expect((ordered.data as Record<string, unknown>).rationingPct).toBe(50);
+    expect(shocked.run.state.notices.length).toBeGreaterThan(noticesBefore);
+    expect(
+      shocked.run.state.notices.some(
+        (notice) => notice.code === 'INPUT_ETA_REVISED',
+      ),
+    ).toBe(true);
+  });
+});

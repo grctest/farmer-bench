@@ -14,7 +14,7 @@ import {
   resolveNightEmergency,
   setLabourReserve,
 } from '../../engine/labour-management.ts';
-import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   appendInstructionAudit,
   appendTaskAssignment,
@@ -42,6 +42,7 @@ function clampMorale(morale: number): number {
   return Math.max(0, Math.min(100, Math.round(morale)));
 }
 
+/** Shared labor tool entries constant used across labor calculations. */
 export const laborToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 47,
@@ -55,7 +56,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const existing = state.labour?.workers ?? [];
-        if (existing.filter((w) => w.employed).length >= 10) {
+        if (existing.filter((worker) => worker.employed).length >= 10) {
           return { state, code: 'HEADCOUNT_EXCEEDED', data: { max: 10 } };
         }
         const role = stringArg(input, 'role') || 'operator';
@@ -83,8 +84,8 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         // Validate against the widest catalog band (1500-3200) when catalog is present.
         const bands = context?.catalog?.labour?.wage_bands;
         if (bands !== undefined) {
-          const min = Math.min(...bands.map((b) => b.min_cents_per_hour));
-          const max = Math.max(...bands.map((b) => b.max_cents_per_hour));
+          const min = Math.min(...bands.map((band) => band.min_cents_per_hour));
+          const max = Math.max(...bands.map((band) => band.max_cents_per_hour));
           if (!Number.isSafeInteger(wage) || wage < min || wage > max) {
             return {
               state,
@@ -225,7 +226,9 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           hiredYearIndex: state.clock.yearIndex,
           morale: 75,
         };
-        if (existing.some((w) => w.id === worker.id)) {
+        if (
+          existing.some((candidateWorker) => candidateWorker.id === worker.id)
+        ) {
           return { state, code: 'DUPLICATE_WORKER', data: { id: worker.id } };
         }
         const labour = {
@@ -246,7 +249,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             ...(Number.isFinite(cdlExemptMiles) ? { cdlExemptMiles } : {}),
           },
         );
-        const ledger = post(
+        const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
           `Hire worker ${worker.id} (${seasonPhase} x${surgeMultiplier})`,
@@ -399,7 +402,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         const workerId =
           stringArg(input, 'workerId') || stringArg(input, 'worker_id');
         const index = (state.labour?.workers ?? []).findIndex(
-          (w) => w.id === workerId,
+          (worker) => worker.id === workerId,
         );
         if (index < 0) {
           return { state, code: 'UNKNOWN_WORKER', data: { workerId } };
@@ -411,8 +414,9 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             data: { reason: 'cannot fire the owner' },
           };
         }
-        const workers = (state.labour?.workers ?? []).map((w, i) =>
-          i === index ? { ...w, employed: false } : w,
+        const workers = (state.labour?.workers ?? []).map(
+          (worker, workerIndex) =>
+            workerIndex === index ? { ...worker, employed: false } : worker,
         );
         return {
           state: {
@@ -801,7 +805,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           lastDrawDay: state.clock.day,
         };
         if (outcome.covered) {
-          const ledger = post(
+          const ledger = postLedgerEntry(
             state.ledger,
             state.clock,
             `Night emergency ${emergency} covered by reserve`,
@@ -918,7 +922,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         if (emergency === 'burst_pipe' && outcome.repairBillCents > 0) {
-          const ledger = post(
+          const ledger = postLedgerEntry(
             next.ledger,
             next.clock,
             'Burst pipe repair after uncovered night emergency',
@@ -1098,18 +1102,23 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         }
         const ledger =
           bonusCents > 0
-            ? post(state.ledger, state.clock, `Retention bonus ${workerId}`, [
-                {
-                  accountId: 'labor',
-                  direction: 'debit',
-                  amountCents: bonusCents,
-                },
-                {
-                  accountId: 'cash',
-                  direction: 'credit',
-                  amountCents: bonusCents,
-                },
-              ])
+            ? postLedgerEntry(
+                state.ledger,
+                state.clock,
+                `Retention bonus ${workerId}`,
+                [
+                  {
+                    accountId: 'labor',
+                    direction: 'debit',
+                    amountCents: bonusCents,
+                  },
+                  {
+                    accountId: 'cash',
+                    direction: 'credit',
+                    amountCents: bonusCents,
+                  },
+                ],
+              )
             : state.ledger;
         const updatedWorker: WorkerState = {
           ...worker,
@@ -1153,6 +1162,99 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             morale: updatedWorker.morale ?? 75,
             moraleGain,
             costCents: bonusCents,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 49.55,
+    tool: {
+      name: 'pay_payroll',
+      domain: 'labor',
+      action: 'payroll',
+      phase: 'M/A/E',
+      description:
+        'Pay down accrued wages payable to cash now (partial or full). The nightly tick already settles the bill automatically; this is the manual same-day handle.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        if (state.labour === undefined) {
+          return { state, code: 'NO_PAYROLL', data: { wagesPayableCents: 0 } };
+        }
+        const payable = state.labour.wagesPayableCents;
+        if (payable <= 0) {
+          return {
+            state,
+            code: 'NO_PAYROLL',
+            data: { wagesPayableCents: payable },
+          };
+        }
+        const amountCents = numberArg(
+          input,
+          'amountCents',
+          numberArg(input, 'amount_cents', payable),
+        );
+        if (
+          !Number.isSafeInteger(amountCents) ||
+          amountCents <= 0 ||
+          amountCents > payable
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { amountCents, wagesPayableCents: payable },
+          };
+        }
+        if (amountCents > state.finance.cashCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { requiredCents: amountCents },
+          };
+        }
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          'Manual payroll payment',
+          [
+            {
+              accountId: 'labor',
+              direction: 'debit',
+              amountCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents,
+            },
+          ],
+        );
+        const remaining = payable - amountCents;
+        const { payrollDueDay, payrollDueYearIndex, ...restLabour } =
+          state.labour;
+        void payrollDueDay;
+        void payrollDueYearIndex;
+        return {
+          state: {
+            ...state,
+            labour:
+              remaining === 0
+                ? {
+                    ...restLabour,
+                    wagesPayableCents: 0,
+                    payrollOverdueDays: 0,
+                  }
+                : { ...state.labour, wagesPayableCents: remaining },
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          },
+          code: 'OK',
+          data: {
+            paidCents: amountCents,
+            remainingCents: remaining,
           },
         };
       },

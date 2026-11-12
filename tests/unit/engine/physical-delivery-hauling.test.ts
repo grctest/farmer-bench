@@ -2,11 +2,13 @@
 import { describe, expect, test } from 'bun:test';
 import {
   deliveryWindowMissed,
+  elevatorBuyerAlternatives,
   elevatorQueueCost,
   elevatorQueueThroughput,
   elevatorQueueWaitHours,
   freightCostCents,
   queueIdleCostCents,
+  selectElevatorBuyer,
   truckCapacityBu,
   truckLoadsForBushels,
 } from '../../../src/farmbench/engine/elevator.ts';
@@ -124,6 +126,40 @@ describe('physical delivery and hauling', () => {
     expect(queueIdleCostCents(2)).toBe(9_000);
     expect(deliveryWindowMissed(10, 0, 11, 0)).toBe(true);
     expect(deliveryWindowMissed(10, 0, 10, 0)).toBe(false);
+  });
+
+  test('selectElevatorBuyer matches the top ranked buyer alternative', () => {
+    const buyers = [
+      {
+        buyerId: 'near',
+        priceCentsPerBu: 500,
+        dryingGatePct: 15,
+        severeGatePct: 22,
+        moistureDiscountCentsPerPoint: 0,
+        dryingFeeCentsPerBuPerPoint: 8,
+        distanceKm: 10,
+        unloadingRateBuPerHour: 500,
+        operatingHoursPerDay: 10,
+        queuedBu: 0,
+      },
+      {
+        buyerId: 'far',
+        priceCentsPerBu: 500,
+        dryingGatePct: 15,
+        severeGatePct: 22,
+        moistureDiscountCentsPerPoint: 0,
+        dryingFeeCentsPerBuPerPoint: 8,
+        distanceKm: 100,
+        unloadingRateBuPerHour: 500,
+        operatingHoursPerDay: 10,
+        queuedBu: 0,
+      },
+    ] as const;
+    const ranked = elevatorBuyerAlternatives(1_000, 15, [...buyers], 185);
+    const best = selectElevatorBuyer(1_000, 15, [...buyers], 185);
+    expect(best).toEqual(ranked[0] ?? null);
+    expect(best?.buyerId).toBe('near');
+    expect(selectElevatorBuyer(1_000, 15, [], 185)).toBeNull();
   });
 
   test('haul_load charges freight and reports the deterministic queue', async () => {

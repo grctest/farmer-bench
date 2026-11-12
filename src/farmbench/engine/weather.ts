@@ -6,6 +6,7 @@ import type { ClimateRegimeState, ClimateState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
 import { FROST_TENDER_CROPS } from './water-rights.ts';
 
+/** Structured daily weather exchanged between weather callers. */
 export interface DailyWeather {
   readonly day: number;
   readonly tMinC: number;
@@ -18,12 +19,14 @@ export interface DailyWeather {
   readonly windDirectionDeg: number;
 }
 
+/** Structured forecast interval exchanged between weather callers. */
 export interface ForecastInterval {
   readonly p10: number;
   readonly p50: number;
   readonly p90: number;
 }
 
+/** Structured weather forecast exchanged between weather callers. */
 export interface WeatherForecast {
   readonly targetDay: number;
   readonly horizonDays: number;
@@ -229,8 +232,8 @@ export function fieldWeather(
   if (fieldId.length === 0) {
     throw new RangeError('fieldId must not be empty');
   }
-  const u = uniform(seed, 'weather', day, fieldId, 0);
-  const tempOffset = (u - 0.5) * 2;
+  const temperatureNoiseDraw = uniform(seed, 'weather', day, fieldId, 0);
+  const tempOffset = (temperatureNoiseDraw - 0.5) * 2;
   let precipFactor = 0.8 + 0.4 * uniform(seed, 'weather', day, fieldId, 1);
   let tMinC = weather.tMinC + tempOffset;
   let tMaxC = weather.tMaxC + tempOffset;
@@ -501,6 +504,7 @@ export function frostPocketRisk(input: {
   return Math.max(0, Math.min(1, low / 10 + pocket / 6 + wet * 0.2));
 }
 
+/** Structured frost harvest gate exchanged between weather callers. */
 export interface FrostHarvestGate {
   readonly gated: boolean;
   readonly requiresOverride: boolean;

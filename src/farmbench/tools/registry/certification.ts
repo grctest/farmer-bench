@@ -9,7 +9,7 @@ import {
   createCertificationApplication,
   recordCertificationPractice,
 } from '../../engine/certifications.ts';
-import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import type { CertificationState } from '../../engine/state/types.ts';
 import {
   asRecord,
@@ -26,6 +26,7 @@ function definitionsFrom(
   return context?.catalog?.certifications.certifications ?? [];
 }
 
+/** Shared certification tool entries constant used across certification calculations. */
 export const certificationToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 75,
@@ -99,7 +100,7 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
             data: { requiredCents: application.feeCents },
           };
         }
-        const ledger = post(
+        const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
           `Certification fee: ${definition.name}`,

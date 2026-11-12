@@ -14,10 +14,12 @@ export const STRIP_TRIAL_CENTS_PER_ACRE_REPLICATE = 40;
 
 /** Minimum and maximum allowed replicates. */
 export const STRIP_TRIAL_MIN_REPLICATES = 2;
+/** Shared strip trial max replicates constant used across strip trials calculations. */
 export const STRIP_TRIAL_MAX_REPLICATES = 6;
 
 /** Minimum and maximum trial duration in crop years. */
 export const STRIP_TRIAL_MIN_YEARS = 1;
+/** Shared strip trial max years constant used across strip trials calculations. */
 export const STRIP_TRIAL_MAX_YEARS = 3;
 
 /** Returns the cash cost of a trial. */

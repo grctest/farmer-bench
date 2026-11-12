@@ -6,8 +6,10 @@ import type {
   NegotiationSessionState,
 } from './state/types.ts';
 
+/** Named negotiation direction variant used across negotiation. */
 export type NegotiationDirection = 'farmer_buys' | 'farmer_sells';
 
+/** Structured negotiation open input exchanged between negotiation callers. */
 export interface NegotiationOpenInput {
   readonly seed: string;
   readonly sessionId: string;
@@ -21,6 +23,7 @@ export interface NegotiationOpenInput {
   readonly openedDay: number;
 }
 
+/** Structured negotiation round input exchanged between negotiation callers. */
 export interface NegotiationRoundInput {
   readonly session: NegotiationSessionState;
   readonly profile: NegotiationProfile;
@@ -33,6 +36,7 @@ export interface NegotiationRoundInput {
   readonly day: number;
 }
 
+/** Structured negotiation round result exchanged between negotiation callers. */
 export interface NegotiationRoundResult {
   readonly session: NegotiationSessionState;
   readonly code: 'ACCEPTED' | 'COUNTERED' | 'REFUSED' | 'EXPIRED' | 'INVALID';

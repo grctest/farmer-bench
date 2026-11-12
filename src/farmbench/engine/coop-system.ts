@@ -1,4 +1,9 @@
 /** Settles cooperative patronage distributions and related member obligations. */
+import type { SimClock } from './clock.ts';
+import { coopFailureExposure } from './coop.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import type { FarmState } from './state/types.ts';
+
 /** Calculates a member?s cooperative patronage distribution from eligible business. */
 export function coopPatronageCents(
   netIncomeCents: number,
@@ -10,4 +15,155 @@ export function coopPatronageCents(
 /** Estimates the member loss caused by cooperative failure. */
 export function coopFailureLossCents(equityCents: number): number {
   return equityCents;
+}
+
+/** Scheduled-item kind for a pending co-op capital call. */
+export const COOP_CAPITAL_CALL_KIND = 'coop_capital_call';
+
+/** Prefix flagging a co-op failure event for a crop year. */
+export const COOP_FAILURE_PREFIX = 'coop_failure:';
+
+/** Prefix marking a written-down co-op failure. */
+export const COOP_FAILURE_WRITTEN_PREFIX = 'coop_failure_written:';
+
+/** Replaces the applications list while preserving the funds seam. */
+function withApplications(
+  state: FarmState,
+  applications: readonly string[],
+): FarmState {
+  return {
+    ...state,
+    programsState: {
+      applications: [...applications],
+      funds: state.programsState?.funds ?? {},
+    },
+  };
+}
+
+/** Settles scheduled co-op capital calls as cash into co-op equity. */
+export function settleDueCoopCapitalCalls(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const due = state.scheduled.filter(
+    (item) =>
+      item.kind === COOP_CAPITAL_CALL_KIND &&
+      (item.dueYearIndex ?? clock.yearIndex) === clock.yearIndex &&
+      item.dueDay === clock.day &&
+      (item.amountCents ?? 0) > 0,
+  );
+  if (due.length === 0) return state;
+  const coop = state.extendedSystems?.coop;
+  if (coop === undefined) return state;
+  let next = state;
+  for (const item of due) {
+    const callCents = item.amountCents ?? 0;
+    const ledger = postLedgerEntry(
+      next.ledger,
+      clock,
+      `Co-op capital call ${item.id}`,
+      [
+        {
+          accountId: 'coop_equity',
+          direction: 'debit',
+          amountCents: callCents,
+        },
+        {
+          accountId: 'cash',
+          direction: 'credit',
+          amountCents: callCents,
+        },
+      ],
+    );
+    next = {
+      ...next,
+      ledger,
+      finance: {
+        ...next.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      scheduled: next.scheduled.filter(
+        (scheduledItem) => scheduledItem.id !== item.id,
+      ),
+      extendedSystems: {
+        ...next.extendedSystems,
+        coop: {
+          ...coop,
+          capitalCallCents: (coop.capitalCallCents ?? 0) + callCents,
+        },
+      },
+      notices: [
+        ...next.notices,
+        {
+          id: `NOTICE-COOP-CAPITAL-${item.id}`,
+          day: clock.day,
+          phase: clock.phase,
+          code: 'COOP_CAPITAL_CALL',
+          message: `Co-op capital call posted: ${callCents}c`,
+        },
+      ],
+    };
+  }
+  return next;
+}
+
+/** Writes down co-op equity on a recorded failure event plus a loss notice. */
+export function writeDownCoopFailure(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const coop = state.extendedSystems?.coop;
+  if (coop === undefined || coop.equityCents <= 0) return state;
+  const applications = state.programsState?.applications ?? [];
+  const failures = applications.filter(
+    (entry) =>
+      entry.startsWith(COOP_FAILURE_PREFIX) &&
+      entry === `${COOP_FAILURE_PREFIX}${clock.yearIndex}`,
+  );
+  if (failures.length === 0) return state;
+  const writtenKey = `${COOP_FAILURE_WRITTEN_PREFIX}${clock.yearIndex}`;
+  if (applications.includes(writtenKey)) return state;
+  const exposure = coopFailureExposure({
+    equityCents: coop.equityCents,
+    unpaidCheckCents:
+      state.programsState?.funds?.[`coop_unpaid_check_${clock.yearIndex}`] ?? 0,
+  });
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Co-op failure write-down (${clock.yearIndex})`,
+    [
+      {
+        accountId: 'losses',
+        direction: 'debit',
+        amountCents: exposure.equityLostCents,
+      },
+      {
+        accountId: 'coop_equity',
+        direction: 'credit',
+        amountCents: exposure.equityLostCents,
+      },
+    ],
+  );
+  const next: FarmState = {
+    ...state,
+    ledger,
+    notices: [
+      ...state.notices,
+      {
+        id: `NOTICE-COOP-FAILURE-${clock.yearIndex}`,
+        day: clock.day,
+        phase: clock.phase,
+        code: 'COOP_FAILURE',
+        message: `Co-op failure: equity ${exposure.equityLostCents}c written down, total exposure ${exposure.totalExposureCents}c`,
+      },
+    ],
+  };
+  return {
+    ...withApplications(next, [...applications, writtenKey]),
+    extendedSystems: {
+      ...next.extendedSystems,
+      coop: { ...coop, equityCents: 0 },
+    },
+  };
 }

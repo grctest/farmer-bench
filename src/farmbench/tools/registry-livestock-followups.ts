@@ -1,7 +1,7 @@
 /** Husbandry follow-up actions for herd state, movement, orders, minerals and colostrum. */
 import { recordChainAudit } from '../engine/chain-audit.ts';
 import { recordViolation } from '../engine/compliance.ts';
-import { accountBalanceCents, post } from '../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../engine/ledger.ts';
 import { moveAnimals, parseAnimalScope } from '../engine/livestock-cohorts.ts';
 import {
   defaultPremisesId,
@@ -15,6 +15,7 @@ import {
   colostrumStatus,
   giveColostrum,
   mineralStatus,
+  setMineralDeficiencies,
   supplementMinerals,
 } from '../engine/livestock-nutrition.ts';
 import {
@@ -158,8 +159,11 @@ export function manageLivestockFollowups(
       const taggedIds: readonly string[] = scope.animalIds;
       livestock[index] = {
         ...movedHerd,
-        movements: (movedHerd.movements ?? []).map((m, i, arr) =>
-          i === arr.length - 1 ? { ...m, animalIds: taggedIds } : m,
+        movements: (movedHerd.movements ?? []).map(
+          (movement, movementIndex, allMovements) =>
+            movementIndex === allMovements.length - 1
+              ? { ...movement, animalIds: taggedIds }
+              : movement,
         ),
       };
     }
@@ -368,7 +372,7 @@ export function manageLivestockFollowups(
     }
     const ledger =
       plan.indemnityCents > 0
-        ? post(
+        ? postLedgerEntry(
             state.ledger,
             state.clock,
             `Depopulation indemnity: ${herd.id}`,
@@ -508,7 +512,7 @@ export function manageLivestockFollowups(
       );
       const ledger =
         poisoning.vetCostCents > 0
-          ? post(
+          ? postLedgerEntry(
               state.ledger,
               state.clock,
               `Copper toxicity treatment: ${herdId}`,
@@ -603,6 +607,61 @@ export function manageLivestockFollowups(
   }
 
   if (
+    action === 'set_mineral_deficiencies' ||
+    action === 'set_deficiencies' ||
+    action === 'record_deficiencies'
+  ) {
+    // Vet-assessment write path: records observed mineral deficiency flags
+    // on the herd (supplementing clears them again). No inventory moves.
+    const rawFlags = Array.isArray(input.deficiencyFlags)
+      ? input.deficiencyFlags
+      : Array.isArray(input.flags)
+        ? input.flags
+        : Array.isArray(input.deficiencies)
+          ? input.deficiencies
+          : undefined;
+    if (rawFlags === undefined) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { herdId, reason: 'deficiencyFlags array is required' },
+      };
+    }
+    const flags = rawFlags.filter(
+      (flag): flag is string =>
+        typeof flag === 'string' && flag.trim().length > 0 && flag.length <= 64,
+    );
+    if (flags.length !== rawFlags.length) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { herdId, reason: 'deficiency flags must be non-empty strings' },
+      };
+    }
+    const flagged = setMineralDeficiencies(herd, flags);
+    const livestock = [...state.livestock];
+    livestock[index] = flagged;
+    return {
+      state: recordChainAudit(
+        { ...state, livestock },
+        {
+          chainId: 'livestock-herd',
+          dutyId: 'health',
+          status: 'complete',
+          evidenceTool: 'manage_livestock',
+          note: `mineral deficiencies recorded: ${flags.join(', ') || 'none'}`,
+        },
+      ),
+      code: 'OK',
+      data: {
+        herdId,
+        deficiencyFlags: flagged.minerals?.deficiencyFlags ?? [],
+        minerals: mineralStatus(flagged, state.clock),
+      },
+    };
+  }
+
+  if (
     action === 'colostrum' ||
     action === 'give_colostrum' ||
     action === 'feed_colostrum'
@@ -691,7 +750,7 @@ export function manageLivestockFollowups(
     }
     const ledger =
       feeCents > 0
-        ? post(state.ledger, state.clock, `Shelter: ${herd.id}`, [
+        ? postLedgerEntry(state.ledger, state.clock, `Shelter: ${herd.id}`, [
             { accountId: 'repairs', direction: 'debit', amountCents: feeCents },
             { accountId: 'cash', direction: 'credit', amountCents: feeCents },
           ])
@@ -736,14 +795,19 @@ export function manageLivestockFollowups(
     }
     const ledger =
       feeCents > 0
-        ? post(state.ledger, state.clock, `Lambing kit: ${herd.id}`, [
-            {
-              accountId: 'veterinary',
-              direction: 'debit',
-              amountCents: feeCents,
-            },
-            { accountId: 'cash', direction: 'credit', amountCents: feeCents },
-          ])
+        ? postLedgerEntry(
+            state.ledger,
+            state.clock,
+            `Lambing kit: ${herd.id}`,
+            [
+              {
+                accountId: 'veterinary',
+                direction: 'debit',
+                amountCents: feeCents,
+              },
+              { accountId: 'cash', direction: 'credit', amountCents: feeCents },
+            ],
+          )
         : state.ledger;
     const complications = lambingComplicationRate({
       kitReady,
@@ -797,7 +861,7 @@ export function manageLivestockFollowups(
     }
     const ledger =
       budget.totalCents > 0
-        ? post(
+        ? postLedgerEntry(
             state.ledger,
             state.clock,
             `Orphan ${budget.option}: ${herd.id}`,

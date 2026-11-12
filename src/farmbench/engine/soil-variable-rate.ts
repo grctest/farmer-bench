@@ -123,6 +123,7 @@ export function buildManagementZones(input: {
   return zones;
 }
 
+/** Named prescription nutrient variant used across soil variable rate. */
 export type PrescriptionNutrient = 'nitrogen' | 'phosphorus' | 'potassium';
 /** Build-to-sufficiency P rate (kg P2O5-equivalent elemental P) by soil test. */
 export function phosphorusRecommendationKgHa(soilTestKgHa: number): number {
@@ -218,6 +219,7 @@ export interface VariableRateController {
   /** Response lag means the first zone gets the previous rate. */
   readonly lagZones?: number;
 }
+/** Structured variable rate application exchanged between soil variable rate callers. */
 export interface VariableRateApplication {
   readonly zones: readonly {
     readonly zoneId: string;
@@ -443,6 +445,7 @@ export function prescriptionToFieldLines(
   }));
 }
 
+/** Structured persist variable rate input exchanged between soil variable rate callers. */
 export interface PersistVariableRateInput {
   readonly samples: readonly SoilSample[];
   readonly maxZones?: number;
@@ -450,6 +453,7 @@ export interface PersistVariableRateInput {
   readonly soilClass?: string;
 }
 
+/** Structured persist variable rate result exchanged between soil variable rate callers. */
 export interface PersistVariableRateResult {
   readonly managementZones: readonly ManagementZone[];
   readonly zones: readonly ZoneState[];

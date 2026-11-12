@@ -203,7 +203,9 @@ describe('event summary and water tool paths', () => {
     });
     expect(treated.code).toBe('OK');
     expect(
-      session.run.state.structures.find((s) => s.id === 'water_system'),
+      session.run.state.structures.find(
+        (structure) => structure.id === 'water_system',
+      ),
     ).toBeDefined();
     session.run = {
       ...session.run,
@@ -223,8 +225,9 @@ describe('event summary and water tool paths', () => {
     });
     expect(repaired.code).toBe('OK');
     expect(
-      session.run.state.structures.find((s) => s.id === 'water_system')
-        ?.condition,
+      session.run.state.structures.find(
+        (structure) => structure.id === 'water_system',
+      )?.condition,
     ).toBe(100);
   });
 });

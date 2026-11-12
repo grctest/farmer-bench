@@ -9,6 +9,7 @@ const FERTILIZER_PRODUCTS = {
   'fertilizer-k2o': 'potassium',
 } as const;
 
+/** Named fertilizer product id variant used across fertilizer. */
 export type FertilizerProductId = keyof typeof FERTILIZER_PRODUCTS;
 
 /** Narrows a product ID to one of the catalogued nutrient-basis fertilizers. */

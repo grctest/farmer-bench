@@ -15,8 +15,10 @@ import type {
   WorkOrderObservation,
 } from '../engine/observe.ts';
 
+/** Named observability level variant used across observability. */
 export type ObservabilityLevel = 'full' | 'noisy' | 'delayed' | 'missing';
 
+/** Shared observability levels constant used across observability calculations. */
 export const OBSERVABILITY_LEVELS: readonly ObservabilityLevel[] = [
   'full',
   'noisy',
@@ -24,12 +26,14 @@ export const OBSERVABILITY_LEVELS: readonly ObservabilityLevel[] = [
   'missing',
 ] as const;
 
+/** Structured observability config exchanged between observability callers. */
 export interface ObservabilityConfig {
   readonly level: ObservabilityLevel;
   /** Run seed used only to make the visual perturbation deterministic. */
   readonly seed?: string;
 }
 
+/** Structured observability options exchanged between observability callers. */
 export interface ObservabilityOptions {
   readonly level?: ObservabilityLevel;
   readonly seed?: string;

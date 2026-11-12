@@ -17,6 +17,7 @@ import {
 } from '../providers/session.ts';
 import { assertPublicArtifactDisclosesNoSeed } from '../runner/results.ts';
 
+/** Structured seed disclosure input exchanged between disclosure callers. */
 export interface SeedDisclosureInput {
   readonly seed: string;
   readonly salt?: string;
@@ -24,6 +25,7 @@ export interface SeedDisclosureInput {
   readonly publicArtifacts: readonly unknown[];
 }
 
+/** Structured seed disclosure report exchanged between disclosure callers. */
 export interface SeedDisclosureReport {
   readonly commitmentValid: boolean;
   readonly seedAbsent: boolean;
@@ -74,6 +76,7 @@ export function buildSeedDisclosure(
   };
 }
 
+/** Structured prompt parity gate exchanged between disclosure callers. */
 export interface PromptParityGate {
   readonly parity: PromptParityReport;
   readonly firstTranscriptHash: string;
@@ -95,6 +98,7 @@ export function promptParityGate(
   };
 }
 
+/** Structured fairness settings input exchanged between disclosure callers. */
 export interface FairnessSettingsInput {
   readonly modelKey: string;
   readonly seedSetHash: string;

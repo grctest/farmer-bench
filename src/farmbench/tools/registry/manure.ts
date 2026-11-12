@@ -323,6 +323,7 @@ function applyManure(
   };
 }
 
+/** Shared manure tool entries constant used across manure calculations. */
 export const manureToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 19,

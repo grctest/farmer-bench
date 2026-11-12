@@ -6,19 +6,31 @@ import type { SimClock } from './clock.ts';
 import type { SoilTexture } from './soil.ts';
 import { createSoil, type SoilState, soilTestPpmToKgHa } from './soil.ts';
 
+/** Shared soil test cost cents per composite constant used across soil test calculations. */
 export const SOIL_TEST_COST_CENTS_PER_COMPOSITE = 1_500;
+/** Shared soil test sample depth cm constant used across soil test calculations. */
 export const SOIL_TEST_SAMPLE_DEPTH_CM = 15;
+/** Shared soil test cores per composite constant used across soil test calculations. */
 export const SOIL_TEST_CORES_PER_COMPOSITE = 15;
+/** Shared soil test max acres per composite constant used across soil test calculations. */
 export const SOIL_TEST_MAX_ACRES_PER_COMPOSITE = 20;
+/** Shared soil test grid cores per composite constant used across soil test calculations. */
 export const SOIL_TEST_GRID_CORES_PER_COMPOSITE = 7;
+/** Shared soil test max acres per grid composite constant used across soil test calculations. */
 export const SOIL_TEST_MAX_ACRES_PER_GRID_COMPOSITE = 2.5;
+/** Shared soil test nitrate half life days constant used across soil test calculations. */
 export const SOIL_TEST_NITRATE_HALF_LIFE_DAYS = 30;
+/** Shared soil test condition uncertainty multiplier constant used across soil test calculations. */
 export const SOIL_TEST_CONDITION_UNCERTAINTY_MULTIPLIER = 2;
+/** Shared soil test idw rows constant used across soil test calculations. */
 export const SOIL_TEST_IDW_ROWS = 5;
+/** Shared soil test idw columns constant used across soil test calculations. */
 export const SOIL_TEST_IDW_COLUMNS = 5;
 
+/** Named soil test sampling mode variant used across soil test. */
 export type SoilTestSamplingMode = 'standard' | 'precision_grid';
 
+/** Named soil test analyte name variant used across soil test. */
 export type SoilTestAnalyteName =
   | 'ph'
   | 'phosphorusPpm'
@@ -36,6 +48,7 @@ const SOIL_TEST_ANALYTE_NAMES: readonly SoilTestAnalyteName[] = [
   'ammoniumNitrogenPpm',
 ];
 
+/** Structured soil test condition warning exchanged between soil test callers. */
 export interface SoilTestConditionWarning {
   readonly code: 'data_reliability_warning';
   readonly cause:
@@ -47,6 +60,7 @@ export interface SoilTestConditionWarning {
   readonly message: string;
 }
 
+/** Structured soil test sampling conditions exchanged between soil test callers. */
 export interface SoilTestSamplingConditions {
   readonly daysSinceFertilizerApplication?: number | null;
   readonly daysSinceManureApplication?: number | null;
@@ -56,6 +70,7 @@ export interface SoilTestSamplingConditions {
   readonly precipitationHistoryDays?: number;
 }
 
+/** Shared soil test methods constant used across soil test calculations. */
 export const SOIL_TEST_METHODS = {
   ph: '1:1 soil-water suspension',
   phosphorus: 'Mehlich-3, reported as elemental P ppm',
@@ -65,6 +80,7 @@ export const SOIL_TEST_METHODS = {
   organicMatter: 'Loss-on-ignition at 360 C',
 } as const;
 
+/** Shared soil test error model constant used across soil test calculations. */
 export const SOIL_TEST_ERROR_MODEL = {
   status: 'provisional',
   provenance:
@@ -102,11 +118,13 @@ const LEGACY_SOIL_TEST_ERROR_MODEL = {
     'Independent mean-preserving lognormal nutrient errors and additive normal pH errors',
 } as const;
 
+/** Structured soil test date exchanged between soil test callers. */
 export interface SoilTestDate {
   readonly yearIndex: number;
   readonly day: number;
 }
 
+/** Structured soil test analytes exchanged between soil test callers. */
 export interface SoilTestAnalytes {
   readonly ph: number;
   readonly phosphorusPpm: number;
@@ -116,6 +134,7 @@ export interface SoilTestAnalytes {
   readonly ammoniumNitrogenPpm?: number;
 }
 
+/** Structured soil test composite exchanged between soil test callers. */
 export interface SoilTestComposite {
   readonly compositeIndex: number;
   readonly areaAcres: number;
@@ -123,6 +142,7 @@ export interface SoilTestComposite {
   readonly location?: { readonly xM: number; readonly yM: number };
 }
 
+/** Structured soil test record exchanged between soil test callers. */
 export interface SoilTestRecord {
   readonly id: string;
   readonly sampledAt: SoilTestDate;
@@ -141,6 +161,7 @@ export interface SoilTestRecord {
   readonly samplingConditions?: SoilTestSamplingConditions;
 }
 
+/** Structured soil class coarse estimate exchanged between soil test callers. */
 export interface SoilClassCoarseEstimate {
   readonly status: 'provisional';
   readonly basis: 'soil_texture_initial_conditions';
@@ -418,6 +439,7 @@ export function soilTestAgeDays(
   );
 }
 
+/** Structured soil test nitrate credit exchanged between soil test callers. */
 export interface SoilTestNitrateCredit {
   readonly measuredKgHa: number;
   readonly freshnessFactor: number;
@@ -470,6 +492,7 @@ export function soilTestNitrateCredit(
   };
 }
 
+/** Structured soil test idw surface point exchanged between soil test callers. */
 export interface SoilTestIdwSurfacePoint {
   readonly xM: number;
   readonly yM: number;

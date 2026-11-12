@@ -58,7 +58,7 @@ function fieldList(state: FarmState, input: Record<string, unknown>) {
     ids.length > 0 ? ids : single.length > 0 ? [single] : undefined;
   return wanted === undefined
     ? state.fields
-    : state.fields.filter((f) => wanted.includes(f.id));
+    : state.fields.filter((field) => wanted.includes(field.id));
 }
 
 const getFieldStatus: OrderedToolDefinition = {
@@ -98,7 +98,9 @@ const getFieldStatus: OrderedToolDefinition = {
       }
       const described = describeFieldZones(state);
       const rows = fields.map((field) => {
-        const detail = described.fields.find((d) => d.fieldId === field.id);
+        const detail = described.fields.find(
+          (candidateField) => candidateField.fieldId === field.id,
+        );
         const zones = includeZones
           ? (
               (field.zones ?? []) as readonly {
@@ -107,11 +109,11 @@ const getFieldStatus: OrderedToolDefinition = {
                 readonly cropId?: string;
                 readonly yieldPotentialPct?: number;
               }[]
-            ).map((z) => ({
-              zoneId: z.id,
-              acres: z.acres,
-              cropId: z.cropId ?? null,
-              yieldPotentialPct: z.yieldPotentialPct ?? 100,
+            ).map((zone) => ({
+              zoneId: zone.id,
+              acres: zone.acres,
+              cropId: zone.cropId ?? null,
+              yieldPotentialPct: zone.yieldPotentialPct ?? 100,
             }))
           : undefined;
         const prescriptions = includeZones
@@ -123,7 +125,7 @@ const getFieldStatus: OrderedToolDefinition = {
                 readonly ratePerAcre: number;
                 readonly status: string;
               }[]
-            ).map((p) => ({ ...p }))
+            ).map((prescription) => ({ ...prescription }))
           : undefined;
         const sensors = ((
           state.extendedSystems?.infoNetwork as
@@ -195,7 +197,7 @@ const getZoneDetail: OrderedToolDefinition = {
       }
       const fields =
         fieldId.length > 0
-          ? state.fields.filter((f) => f.id === fieldId)
+          ? state.fields.filter((field) => field.id === fieldId)
           : state.fields;
       if (fieldId.length > 0 && fields.length === 0) {
         return { state, code: 'UNKNOWN_ID', data: { fieldId } };
@@ -212,7 +214,7 @@ const getZoneDetail: OrderedToolDefinition = {
           readonly lastScoutedDay?: number;
           readonly progress?: Readonly<Record<string, number>>;
         }[];
-        const zone = zones.find((z) => z.id === zoneId);
+        const zone = zones.find((zone) => zone.id === zoneId);
         if (zone === undefined) continue;
         const prescriptions = (
           (field.prescriptions ?? []) as readonly {
@@ -222,7 +224,7 @@ const getZoneDetail: OrderedToolDefinition = {
             readonly ratePerAcre: number;
             readonly status: string;
           }[]
-        ).filter((p) => p.zoneId === zoneId);
+        ).filter((prescription) => prescription.zoneId === zoneId);
         const gridRef = field.gridRef as
           | {
               readonly widthCells: number;
@@ -234,8 +236,8 @@ const getZoneDetail: OrderedToolDefinition = {
           gridRef !== undefined
             ? gridRef.widthCells * gridRef.heightCells
             : Math.max(1, Math.round(zone.acres * 2));
-        const cells = Array.from({ length: totalCells }, (_, i) => ({
-          cellIdx: i,
+        const cells = Array.from({ length: totalCells }, (_, cellIndex) => ({
+          cellIdx: cellIndex,
           zoneId,
         }));
         const page = paginate(cells, cursor, limit);
@@ -313,7 +315,7 @@ const getGridStatus: OrderedToolDefinition = {
       const fieldId = stringArgAny(input, 'fieldId', 'field_id');
       const fields =
         fieldId.length > 0
-          ? state.fields.filter((f) => f.id === fieldId)
+          ? state.fields.filter((field) => field.id === fieldId)
           : state.fields;
       if (fields.length === 0) {
         return { state, code: 'UNKNOWN_ID', data: { fieldId } };
@@ -327,20 +329,24 @@ const getGridStatus: OrderedToolDefinition = {
               readonly chunkCells: number;
             }
           | undefined;
-        const orders = state.workOrders.filter((o) => o.fieldId === field.id);
+        const orders = state.workOrders.filter(
+          (workOrder) => workOrder.fieldId === field.id,
+        );
         const dirtyZones = [
           ...new Set(
-            orders.flatMap((o) => {
-              const zp = (
-                o as unknown as {
+            orders.flatMap((order) => {
+              const zoneProgress = (
+                order as unknown as {
                   zoneProgress?: Readonly<Record<string, number>>;
                 }
               ).zoneProgress;
-              return zp === undefined
+              return zoneProgress === undefined
                 ? []
-                : Object.entries(zp)
-                    .filter(([, pct]) => pct > 0 && pct < 100)
-                    .map(([z]) => z);
+                : Object.entries(zoneProgress)
+                    .filter(
+                      ([, progressPct]) => progressPct > 0 && progressPct < 100,
+                    )
+                    .map(([zoneId]) => zoneId);
             }),
           ),
         ];
@@ -348,12 +354,16 @@ const getGridStatus: OrderedToolDefinition = {
           fieldId: field.id,
           grid: gridRef ?? null,
           activeOrders: orders
-            .filter((o) => o.status !== 'complete' && o.status !== 'cancelled')
-            .map((o) => ({
-              id: o.id,
-              operation: o.operation,
-              status: o.status,
-              progressPct: o.progressPct,
+            .filter(
+              (workOrder) =>
+                workOrder.status !== 'complete' &&
+                workOrder.status !== 'cancelled',
+            )
+            .map((workOrder) => ({
+              id: workOrder.id,
+              operation: workOrder.operation,
+              status: workOrder.status,
+              progressPct: workOrder.progressPct,
             })),
           dirtyZones,
         };
@@ -401,7 +411,7 @@ const variableRateApply: OrderedToolDefinition = {
       const fieldId = stringArgAny(input, 'fieldId', 'field_id');
       const field =
         fieldId.length > 0
-          ? state.fields.find((f) => f.id === fieldId)
+          ? state.fields.find((field) => field.id === fieldId)
           : undefined;
       if (fieldId.length > 0 && field === undefined) {
         return { state, code: 'UNKNOWN_ID', data: { fieldId } };
@@ -442,9 +452,9 @@ const variableRateApply: OrderedToolDefinition = {
               : Number.NaN;
         const scopeField =
           field ??
-          state.fields.find((f) =>
-            ((f.zones ?? []) as readonly { id: string }[]).some(
-              (z) => z.id === zoneId,
+          state.fields.find((candidateField) =>
+            ((candidateField.zones ?? []) as readonly { id: string }[]).some(
+              (zone) => zone.id === zoneId,
             ),
           );
         if (zoneId.length === 0 || scopeField === undefined) {
@@ -458,7 +468,7 @@ const variableRateApply: OrderedToolDefinition = {
         }
         const zoneKnown = (
           (scopeField.zones ?? []) as readonly { id: string }[]
-        ).some((z) => z.id === zoneId);
+        ).some((zone) => zone.id === zoneId);
         if (!zoneKnown) {
           results.push({
             ok: false,
@@ -483,13 +493,17 @@ const variableRateApply: OrderedToolDefinition = {
             zoneId: string;
             productId: string;
           }[]
-        ).filter((p) => p.zoneId === zoneId && p.productId === productId);
+        ).filter(
+          (prescription) =>
+            prescription.zoneId === zoneId &&
+            prescription.productId === productId,
+        );
         approved.push({
           fieldId: scopeField.id,
           zoneId,
           productId,
           ratePerAcre: rate,
-          prescriptionIds: planned.map((p) => p.id),
+          prescriptionIds: planned.map((plan) => plan.id),
         });
         results.push({
           ok: true,
@@ -498,7 +512,7 @@ const variableRateApply: OrderedToolDefinition = {
           zoneId,
           productId,
           ratePerAcre: rate,
-          prescriptionIds: planned.map((p) => p.id),
+          prescriptionIds: planned.map((plan) => plan.id),
           note:
             planned.length > 0
               ? 'matches planned E prescription; apply via fertilise_field for this zone'
@@ -506,7 +520,7 @@ const variableRateApply: OrderedToolDefinition = {
         });
       }
       const failed = results.filter(
-        (r) => (r as { ok?: boolean }).ok === false,
+        (result) => (result as { ok?: boolean }).ok === false,
       ).length;
       if (approved.length === 0) {
         return {
@@ -520,7 +534,9 @@ const variableRateApply: OrderedToolDefinition = {
       // same rate/day reuses the prescription + log line instead of duplicating.
       const { yearIndex, day } = state.clock;
       const nextFields = state.fields.map((candidate) => {
-        const mine = approved.filter((a) => a.fieldId === candidate.id);
+        const mine = approved.filter(
+          (candidateField) => candidateField.fieldId === candidate.id,
+        );
         if (mine.length === 0) return candidate;
         // Invariant-safe: prescriptions key to managementZones, so mirror
         // realism zones when the legacy mirror is absent.
@@ -534,13 +550,15 @@ const variableRateApply: OrderedToolDefinition = {
           candidate.managementZones !== undefined &&
           candidate.managementZones.length > 0
             ? candidate.managementZones
-            : zonesForMirror.map((z) => ({
-                id: z.id,
-                acres: z.acres,
-                ...(z.cropId === undefined ? {} : { cropId: z.cropId }),
-                ...(z.yieldPotentialPct === undefined
+            : zonesForMirror.map((mirrorZone) => ({
+                id: mirrorZone.id,
+                acres: mirrorZone.acres,
+                ...(mirrorZone.cropId === undefined
                   ? {}
-                  : { yieldPotentialPct: z.yieldPotentialPct }),
+                  : { cropId: mirrorZone.cropId }),
+                ...(mirrorZone.yieldPotentialPct === undefined
+                  ? {}
+                  : { yieldPotentialPct: mirrorZone.yieldPotentialPct }),
               }));
         const prescriptions = [...(candidate.prescriptions ?? [])];
         const logs: Record<string, readonly ZoneApplicationLogEntry[]> = {};
@@ -552,7 +570,9 @@ const variableRateApply: OrderedToolDefinition = {
         for (const plan of mine) {
           const workOrderId = `VRA-${candidate.id}-${yearIndex}-${day}-${plan.zoneId}-${plan.productId}`;
           const existingIdx = prescriptions.findIndex(
-            (p) => p.zoneId === plan.zoneId && p.productId === plan.productId,
+            (prescription) =>
+              prescription.zoneId === plan.zoneId &&
+              prescription.productId === plan.productId,
           );
           if (existingIdx >= 0) {
             const existing = prescriptions[existingIdx] as {
@@ -582,7 +602,8 @@ const variableRateApply: OrderedToolDefinition = {
             }
           } else if (
             !prescriptions.some(
-              (p) => p.id === `RX-VRA-${plan.zoneId}-${plan.productId}`,
+              (prescription) =>
+                prescription.id === `RX-VRA-${plan.zoneId}-${plan.productId}`,
             )
           ) {
             prescriptions.push({
@@ -622,13 +643,17 @@ const variableRateApply: OrderedToolDefinition = {
         }
         for (const plan of mine) {
           const line = prescriptions.find(
-            (p) => p.zoneId === plan.zoneId && p.productId === plan.productId,
+            (prescription) =>
+              prescription.zoneId === plan.zoneId &&
+              prescription.productId === plan.productId,
           );
           if (line !== undefined) plan.prescriptionIds = [line.id];
         }
         return {
           ...candidate,
-          managementZones: managementZones.map((z) => ({ ...z })),
+          managementZones: managementZones.map((managementZone) => ({
+            ...managementZone,
+          })),
           prescriptions,
           zoneApplicationLogs: logs,
         };
@@ -647,9 +672,10 @@ const variableRateApply: OrderedToolDefinition = {
       const enriched = (results as Record<string, unknown>[]).map((row) => {
         if ((row as { ok?: boolean }).ok !== true) return row;
         const match = approved.find(
-          (a) =>
-            a.zoneId === (row as { zoneId?: string }).zoneId &&
-            a.productId === (row as { productId?: string }).productId,
+          (candidateField) =>
+            candidateField.zoneId === (row as { zoneId?: string }).zoneId &&
+            candidateField.productId ===
+              (row as { productId?: string }).productId,
         );
         if (match === undefined) return row;
         return { ...row, prescriptionIds: match.prescriptionIds };
@@ -770,7 +796,7 @@ const getZoneAlerts: OrderedToolDefinition = {
       const { cursor, limit } = readCursorLimit(input);
       const type = typeof input.type === 'string' ? input.type : undefined;
       const all = buildZoneAlerts(state).filter(
-        (a) => type === undefined || a.type === type,
+        (alert) => type === undefined || alert.type === type,
       );
       const page = paginate(all, cursor, limit);
       return {
@@ -800,8 +826,8 @@ const milkTest: OrderedToolDefinition = {
       const herdId = stringArgAny(input, 'herdId', 'herd_id');
       const herd =
         herdId.length > 0
-          ? state.livestock.find((h) => h.id === herdId)
-          : (state.livestock.find((h) => h.speciesId === 'dairy_cow') ??
+          ? state.livestock.find((herd) => herd.id === herdId)
+          : (state.livestock.find((herd) => herd.speciesId === 'dairy_cow') ??
             state.livestock[0]);
       if (herd === undefined) {
         return { state, code: 'UNKNOWN_ID', data: { herdId } };
@@ -824,18 +850,20 @@ const milkTest: OrderedToolDefinition = {
       const perCow =
         individuals.length > 0
           ? dairyPerCow(
-              individuals.map((a) => ({
-                id: a.id,
+              individuals.map((animal) => ({
+                id: animal.id,
                 herdId: herd.id,
-                ...(a.cohortId === undefined ? {} : { cohortId: a.cohortId }),
-                ...(a.lactationDay === undefined
+                ...(animal.cohortId === undefined
                   ? {}
-                  : { lactationDay: a.lactationDay }),
-                ...(a.milkLbDay === undefined
+                  : { cohortId: animal.cohortId }),
+                ...(animal.lactationDay === undefined
                   ? {}
-                  : { milkLbDay: a.milkLbDay }),
-                ...(a.scc === undefined ? {} : { scc: a.scc }),
-                status: (a.status ?? 'active') as
+                  : { lactationDay: animal.lactationDay }),
+                ...(animal.milkLbDay === undefined
+                  ? {}
+                  : { milkLbDay: animal.milkLbDay }),
+                ...(animal.scc === undefined ? {} : { scc: animal.scc }),
+                status: (animal.status ?? 'active') as
                   | 'active'
                   | 'sold'
                   | 'dead'
@@ -897,9 +925,9 @@ const getCropGuide: OrderedToolDefinition = {
       const crop = stringArgAny(input, 'crop', 'cropId', 'crop_id') || 'corn';
       void context;
       const gddTarget = ZONE_GDD_TARGETS[crop] ?? null;
-      const strips = state.fields.flatMap((f) =>
+      const strips = state.fields.flatMap((field) =>
         (
-          (f.zones ?? []) as readonly {
+          (field.zones ?? []) as readonly {
             readonly id: string;
             readonly acres: number;
             readonly cropId?: string;
@@ -907,13 +935,13 @@ const getCropGuide: OrderedToolDefinition = {
             readonly companionZoneId?: string;
             readonly cropStand?: { readonly cropId: string };
           }[]
-        ).map((z) => ({
-          id: z.id,
-          acres: z.acres,
-          stripWidthM: z.stripWidthM,
-          cropStand: z.cropStand,
-          cropId: z.cropId,
-          companionZoneId: z.companionZoneId,
+        ).map((zone) => ({
+          id: zone.id,
+          acres: zone.acres,
+          stripWidthM: zone.stripWidthM,
+          cropStand: zone.cropStand,
+          cropId: zone.cropId,
+          companionZoneId: zone.companionZoneId,
         })),
       );
       return {
@@ -936,19 +964,21 @@ const getCropGuide: OrderedToolDefinition = {
             strips:
               strips.length > 0
                 ? stripGuideText(
-                    strips.map((s) => ({
-                      id: s.id,
-                      acres: s.acres,
-                      ...(s.stripWidthM === undefined
+                    strips.map((strip) => ({
+                      id: strip.id,
+                      acres: strip.acres,
+                      ...(strip.stripWidthM === undefined
                         ? {}
-                        : { stripWidthM: s.stripWidthM }),
-                      ...(s.cropStand === undefined
+                        : { stripWidthM: strip.stripWidthM }),
+                      ...(strip.cropStand === undefined
                         ? {}
-                        : { cropStand: s.cropStand as never }),
-                      ...(s.cropId === undefined ? {} : { cropId: s.cropId }),
-                      ...(s.companionZoneId === undefined
+                        : { cropStand: strip.cropStand as never }),
+                      ...(strip.cropId === undefined
                         ? {}
-                        : { companionZoneId: s.companionZoneId }),
+                        : { cropId: strip.cropId }),
+                      ...(strip.companionZoneId === undefined
+                        ? {}
+                        : { companionZoneId: strip.companionZoneId }),
                     })),
                   )
                 : null,
@@ -979,6 +1009,7 @@ const getCropGuide: OrderedToolDefinition = {
   },
 };
 
+/** Shared observability tool entries constant used across observability calculations. */
 export const observabilityToolEntries: readonly OrderedToolDefinition[] = [
   getFieldStatus,
   getZoneDetail,

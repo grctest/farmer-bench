@@ -12,11 +12,13 @@ import {
   splitUsage,
 } from './types.ts';
 
+/** Structured scripted tool call exchanged between scripted callers. */
 export interface ScriptedToolCall {
   readonly name: string;
   readonly args?: unknown;
 }
 
+/** Structured scripted turn exchanged between scripted callers. */
 export interface ScriptedTurn {
   readonly calls?: readonly ScriptedToolCall[];
   readonly text?: string;
@@ -30,6 +32,7 @@ export interface ScriptedTurn {
   };
 }
 
+/** Named scripted step variant used across scripted. */
 export type ScriptedStep =
   | ScriptedTurn
   | ((
@@ -37,6 +40,7 @@ export type ScriptedStep =
       index: number,
     ) => ScriptedTurn | Promise<ScriptedTurn>);
 
+/** Structured scripted provider options exchanged between scripted callers. */
 export interface ScriptedProviderOptions {
   readonly name?: string;
   readonly models?: readonly ProviderModel[];

@@ -5,7 +5,7 @@ import {
   isColonyReservedForPollination,
   resolveHoneyOversupply,
 } from '../engine/bees.ts';
-import { accountBalanceCents, post } from '../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../engine/ledger.ts';
 import {
   type ApiarySeamState,
   HIVE_SITE_KINDS,
@@ -336,7 +336,7 @@ export function manageApiaryUpkeep(
       data: { requiredCents: feeCents },
     };
   }
-  const ledger = post(
+  const ledger = postLedgerEntry(
     state.ledger,
     state.clock,
     `Stand upkeep colony ${colonyId}`,

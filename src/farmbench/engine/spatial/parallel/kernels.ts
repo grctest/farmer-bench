@@ -21,6 +21,7 @@ export interface GridKernelArgs {
   readonly end: number;
 }
 
+/** Structured herd kernel args exchanged between kernels callers. */
 export interface HerdKernelArgs {
   readonly weights: Float64Array;
   readonly start: number;
@@ -32,11 +33,11 @@ export function gridShardSum(args: GridKernelArgs): number {
   const { raster, layers, start, end } = args;
   let acc = 0;
   // Stride by layer to mimic multi-layer Night close (B: q_day close).
-  for (let i = start; i < end; i += layers) {
+  for (let cellIndex = start; cellIndex < end; cellIndex += layers) {
     acc +=
-      (raster[i] ?? 0) * 0.5 +
-      (raster[i + 1] ?? 0) * 0.3 +
-      (raster[i + 2] ?? 0) * 0.2;
+      (raster[cellIndex] ?? 0) * 0.5 +
+      (raster[cellIndex + 1] ?? 0) * 0.3 +
+      (raster[cellIndex + 2] ?? 0) * 0.2;
   }
   return acc;
 }
@@ -45,7 +46,8 @@ export function gridShardSum(args: GridKernelArgs): number {
 export function herdShardSum(args: HerdKernelArgs): number {
   const { weights, start, end } = args;
   let acc = 0;
-  for (let i = start; i < end; i += 1) acc += weights[i] ?? 0;
+  for (let weightIndex = start; weightIndex < end; weightIndex += 1)
+    acc += weights[weightIndex] ?? 0;
   return acc;
 }
 
@@ -64,7 +66,8 @@ export function referenceNightClose(
   for (const raster of rasters)
     acc += gridShardSum({ raster, layers, start: 0, end: raster.length });
   let herdSum = 0;
-  for (let i = 0; i < herd.length; i += 1) herdSum += herd[i] ?? 0;
+  for (let headIndex = 0; headIndex < herd.length; headIndex += 1)
+    herdSum += herd[headIndex] ?? 0;
   const fields = rasters.length === 0 ? 1 : rasters.length;
   return (
     acc / (cellsPerField * fields) + herdSum / Math.max(1, herd.length) / 1000
@@ -73,15 +76,15 @@ export function referenceNightClose(
 
 /** FNV-1a 32-bit hash over float bits — deterministic raster fingerprint. */
 export function hashF32(values: Float32Array | readonly number[]): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < values.length; i += 1) {
-    const v = values[i] ?? 0;
+  let fnvHash = 0x811c9dc5;
+  for (let valueIndex = 0; valueIndex < values.length; valueIndex += 1) {
+    const cellValue = values[valueIndex] ?? 0;
     const bits = new DataView(new ArrayBuffer(4));
-    bits.setFloat32(0, v, true);
-    h ^= bits.getUint32(0, true);
-    h = Math.imul(h, 0x01000193) >>> 0;
+    bits.setFloat32(0, cellValue, true);
+    fnvHash ^= bits.getUint32(0, true);
+    fnvHash = Math.imul(fnvHash, 0x01000193) >>> 0;
   }
-  return h.toString(16).padStart(8, '0');
+  return fnvHash.toString(16).padStart(8, '0');
 }
 
 /** Deterministic checksum of one Night-close scalar (6dp canonical). */

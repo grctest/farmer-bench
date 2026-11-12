@@ -97,3 +97,55 @@ export function familyObligationOwnerHours(
   }
   return Math.round(hours * 100) / 100;
 }
+
+/** One family obligation that consumes owner hours on a crop-year day. */
+export interface HouseholdObligation {
+  readonly ownerHours: number;
+  readonly day: number;
+}
+
+/**
+ * Nightly household seam persisted in extendedSystems (additive, optional).
+ * Records what the household drew, what off-farm income covered, and the
+ * gated family-obligation hours for the day. Absent when household wiring
+ * has never run.
+ */
+export interface HouseholdSeam {
+  readonly drawCents: number;
+  readonly coverCents: number;
+  readonly obligationHours: number;
+  readonly offFarmIncomeCents: number;
+  readonly ownerAvailable: boolean;
+  readonly day: number;
+  readonly yearIndex: number;
+  readonly obligations: readonly HouseholdObligation[];
+}
+
+/** Extended-systems augmentation for the nightly household seam (additive). */
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    readonly householdSeam?: HouseholdSeam;
+  }
+}
+
+/**
+ * Gates family-obligation owner hours against the available day crew.
+ *
+ * Obligations can only consume owner hours the crew actually has; the excess
+ * is deferred, never silently worked. Provisional day-crew model: the owner
+ * plus every employed worker contributes one 8h shift.
+ */
+export function gateObligationHours(
+  obligationHours: number,
+  employedWorkers: number,
+): number {
+  if (!Number.isFinite(obligationHours) || obligationHours < 0) {
+    throw new RangeError('obligation hours must be finite and non-negative');
+  }
+  if (!Number.isSafeInteger(employedWorkers) || employedWorkers < 0) {
+    throw new RangeError('employed workers must be a non-negative integer');
+  }
+  return (
+    Math.round(Math.min(obligationHours, (1 + employedWorkers) * 8) * 100) / 100
+  );
+}

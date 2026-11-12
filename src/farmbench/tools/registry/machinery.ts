@@ -10,7 +10,7 @@ import {
 } from '../../engine/crop-operations.ts';
 import { applyEffects } from '../../engine/effects.ts';
 import { issueTermLoan } from '../../engine/finance.ts';
-import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   auctionSettlement,
   dayOrdinal,
@@ -90,6 +90,7 @@ function deliveryQueuePosition(state: FarmState, leadTimeDays: number): number {
   return pending + (leadTimeDays > 0 ? 1 : 0);
 }
 
+/** Shared machinery tool entries constant used across machinery calculations. */
 export const machineryToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 43,
@@ -590,20 +591,20 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         let dueYearIndex = state.clock.yearIndex;
         let dueDay = state.clock.day;
         const scheduled = [...state.scheduled];
-        for (let m = 2; m <= 12; m += 1) {
+        for (let monthNumber = 2; monthNumber <= 12; monthNumber += 1) {
           dueDay += 30;
           while (dueDay > 365) {
             dueDay -= 365;
             dueYearIndex += 1;
           }
           scheduled.push({
-            id: `LEASE-${machineId}-${m}`,
+            id: `LEASE-${machineId}-${monthNumber}`,
             dueDay,
             dueYearIndex,
             kind: 'lease_payment',
             amountCents: monthlyCents,
             productId: machineId,
-            quantity: m,
+            quantity: monthNumber,
             unit: 'month',
           });
         }
@@ -705,14 +706,23 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
-          const ledger = post(state.ledger, state.clock, 'Hire contractor', [
-            {
-              accountId: 'contractor_expense',
-              direction: 'debit',
-              amountCents: costCents,
-            },
-            { accountId: 'cash', direction: 'credit', amountCents: costCents },
-          ]);
+          const ledger = postLedgerEntry(
+            state.ledger,
+            state.clock,
+            'Hire contractor',
+            [
+              {
+                accountId: 'contractor_expense',
+                direction: 'debit',
+                amountCents: costCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: costCents,
+              },
+            ],
+          );
           return {
             state: {
               ...state,
@@ -744,7 +754,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             data: { service, validServices },
           };
         }
-        const field = state.fields.find((f) => f.id === fieldId);
+        const field = state.fields.find((field) => field.id === fieldId);
         if (field === undefined) {
           return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
         }
@@ -1051,7 +1061,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           effectNote =
             service === 'drill' ? 'drilled_recorded' : 'planted_recorded';
         }
-        const ledger = post(
+        const ledger = postLedgerEntry(
           next.ledger,
           next.clock,
           `Contractor ${service} ${field.id}`,
@@ -1144,7 +1154,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             data: { requiredCents: penaltyCents },
           };
         }
-        const ledger = post(
+        const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
           `Contractor cancellation ${bookingId}`,
@@ -1169,7 +1179,9 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               cashCents: state.finance.cashCents - penaltyCents,
             },
             ledger,
-            scheduled: state.scheduled.filter((_, i) => i !== index),
+            scheduled: state.scheduled.filter(
+              (_, scheduledIndex) => scheduledIndex !== index,
+            ),
           },
           code: 'OK',
           data: {

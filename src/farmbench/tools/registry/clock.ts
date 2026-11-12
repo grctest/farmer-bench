@@ -7,6 +7,7 @@ import {
 } from '../../engine/observe.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 
+/** Shared clock tool entries constant used across clock calculations. */
 export const clockToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 78,

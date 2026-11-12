@@ -5,7 +5,7 @@ import {
   CALIBRATION_WORKER_HOURS,
 } from '../../engine/calibration.ts';
 import { updateWorkerDay } from '../../engine/labor.ts';
-import { post } from '../../engine/ledger.ts';
+import { postLedgerEntry } from '../../engine/ledger.ts';
 import {
   DIESEL_PRICE_CENTS_PER_L,
   dayOrdinal,
@@ -24,6 +24,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+/** Shared calibrate tool entry constant used across machinery logistics calculations. */
 export const calibrateToolEntry: OrderedToolDefinition = {
   order: 69,
   tool: {
@@ -167,6 +168,7 @@ export const calibrateToolEntry: OrderedToolDefinition = {
   },
 };
 
+/** Shared refuel tool entry constant used across machinery logistics calculations. */
 export const refuelToolEntry: OrderedToolDefinition = {
   order: 73,
   tool: {
@@ -240,7 +242,7 @@ export const refuelToolEntry: OrderedToolDefinition = {
             },
           };
         }
-        const ledger = post(
+        const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
           `Refuel ${machineId} (pump)`,
@@ -341,7 +343,7 @@ export const refuelToolEntry: OrderedToolDefinition = {
         },
       };
       if (consumedValueCents > 0) {
-        const ledger = post(
+        const ledger = postLedgerEntry(
           next.ledger,
           next.clock,
           `Refuel ${machineId} (yard)`,
@@ -474,14 +476,19 @@ function scheduleFuelDelivery(
   const discountRate = fuelBulkDiscountRate(litres);
   const id = `FUEL-${machineId}-${state.clock.ticks}`;
   const lotId = `FUEL-LOT-${state.clock.ticks}-${machineId}`;
-  const ledger = post(state.ledger, state.clock, `Order fuel delivery ${id}`, [
-    {
-      accountId: 'prepaid_expenses',
-      direction: 'debit',
-      amountCents: costCents,
-    },
-    { accountId: 'cash', direction: 'credit', amountCents: costCents },
-  ]);
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Order fuel delivery ${id}`,
+    [
+      {
+        accountId: 'prepaid_expenses',
+        direction: 'debit',
+        amountCents: costCents,
+      },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+  );
   return {
     state: {
       ...state,

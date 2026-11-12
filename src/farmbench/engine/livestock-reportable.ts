@@ -1,6 +1,7 @@
 /** Reportable livestock disease standstill and depopulation decisions. */
 import type { HerdDiseaseState, HerdState } from './state/types.ts';
 
+/** Shared reportable pathogens constant used across livestock reportable calculations. */
 export const REPORTABLE_PATHOGENS = [
   'foot_and_mouth',
   'tuberculosis',
@@ -11,9 +12,12 @@ export const REPORTABLE_PATHOGENS = [
   'high_path_ai',
 ] as const;
 
+/** Named reportable pathogen variant used across livestock reportable. */
 export type ReportablePathogen = (typeof REPORTABLE_PATHOGENS)[number];
 
+/** Shared reportable standstill days constant used across livestock reportable calculations. */
 export const REPORTABLE_STANDSTILL_DAYS = 30;
+/** Shared depopulation indemnity rate constant used across livestock reportable calculations. */
 export const DEPOPULATION_INDEMNITY_RATE = 0.5;
 
 /** Is reportable pathogen. */
@@ -23,12 +27,14 @@ export function isReportablePathogen(
   return (REPORTABLE_PATHOGENS as readonly string[]).includes(value);
 }
 
+/** Structured standstill order input exchanged between livestock reportable callers. */
 export interface StandstillOrderInput {
   readonly pathogen: string;
   readonly standstillDays?: number;
   readonly severity?: number;
 }
 
+/** Structured standstill order result exchanged between livestock reportable callers. */
 export interface StandstillOrderResult {
   readonly herd: HerdState;
   readonly reportable: boolean;
@@ -71,6 +77,7 @@ export function orderStandstill(
   };
 }
 
+/** Structured standstill status exchanged between livestock reportable callers. */
 export interface StandstillStatus {
   readonly active: boolean;
   readonly pathogen: string | null;
@@ -100,12 +107,14 @@ export function standstillStatus(herd: HerdState): StandstillStatus {
   };
 }
 
+/** Structured depopulation input exchanged between livestock reportable callers. */
 export interface DepopulationInput {
   readonly headCount: number;
   readonly reason: string;
   readonly indemnityRate?: number;
 }
 
+/** Structured depopulation plan exchanged between livestock reportable callers. */
 export interface DepopulationPlan {
   readonly allowed: boolean;
   readonly headCount: number;

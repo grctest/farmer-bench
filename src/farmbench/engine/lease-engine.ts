@@ -1,6 +1,12 @@
 /** Defines lease agreements and calculates their active terms and obligations. */
+import type { SimClock } from './clock.ts';
+import { applyEffects } from './effects.ts';
+import { landlordStandingDelta, leaseInstallments } from './leases.ts';
 import type { MarketState } from './markets.ts';
+import { adjustReputation } from './reputation.ts';
+import type { FarmState } from './state/types.ts';
 
+/** Structured lease agreement exchanged between lease engine callers. */
 export interface LeaseAgreement {
   readonly leaseId: string;
   readonly acres: number;
@@ -46,16 +52,26 @@ export function createLeaseAgreement(input: {
   };
 }
 
-/** Splits an annual rent into the two contracted installments. */
+/**
+ * Splits an annual rent into the two contracted installments. Canonical
+ * wrapper over leases.ts leaseInstallments for the even path (identical
+ * halves); the odd path keeps the existing floor/ceil split because
+ * leaseInstallments rejects odd totals.
+ */
 export function splitLeaseRent(
   annualRentCents: number,
 ): readonly [number, number] {
   if (!Number.isSafeInteger(annualRentCents) || annualRentCents < 0) {
     throw new RangeError('annual rent must be non-negative whole cents');
   }
-  return annualRentCents % 2 === 0
-    ? [annualRentCents / 2, annualRentCents / 2]
-    : [Math.floor(annualRentCents / 2), Math.ceil(annualRentCents / 2)];
+  if (annualRentCents % 2 === 0) {
+    return leaseInstallments({
+      acres: 1,
+      annualRentCentsPerAcre: annualRentCents,
+      installmentDays: [1, 215],
+    });
+  }
+  return [Math.floor(annualRentCents / 2), Math.ceil(annualRentCents / 2)];
 }
 
 /** Returns a copy of a lease with new annual rent and renegotiation metadata. */
@@ -90,12 +106,14 @@ export const LEASE_TERM_START_DAY = 1;
 /** Last calendar day of a one-year lease term. */
 export const LEASE_TERM_END_DAY = 365;
 
+/** Structured lease term window exchanged between lease engine callers. */
 export interface LeaseTermWindow {
   readonly yearIndex: number;
   readonly startDay: number;
   readonly endDay: number;
 }
 
+/** Structured lease rights window exchanged between lease engine callers. */
 export interface LeaseRightsWindow extends LeaseTermWindow {
   /** Possession and crop rights persist through the end of the contracted term. */
   readonly possessionThroughTerm: boolean;
@@ -233,6 +251,7 @@ export function cropShareSettlement(
 /** Lease payment structures recognized by the settlement helper. */
 export type LeaseStructure = 'fixed' | 'flex' | 'crop_share';
 
+/** Structured lease structure settlement input exchanged between lease engine callers. */
 export interface LeaseStructureSettlementInput {
   readonly structure: LeaseStructure;
   readonly annualRentCents: number;
@@ -369,6 +388,7 @@ export function leaseRenewsAutomatically(noticeDay: number | null): boolean {
   return noticeDay === null || noticeDay > 185;
 }
 
+/** Shared lease auto renews constant used across lease engine calculations. */
 export const leaseAutoRenews = leaseRenewsAutomatically;
 
 /** Rent multiplier a landlord offers from the tenant's reputation score. */
@@ -479,6 +499,7 @@ export function leaseAuctionReserveCentsPerAcre(input: {
   );
 }
 
+/** Structured neighbour bid input exchanged between lease engine callers. */
 export interface NeighbourBidInput {
   readonly id: string;
   readonly standing: number;
@@ -486,6 +507,7 @@ export interface NeighbourBidInput {
   readonly kind?: string;
 }
 
+/** Structured neighbour lease bid exchanged between lease engine callers. */
 export interface NeighbourLeaseBid {
   readonly neighbourId: string;
   readonly bidCentsPerAcre: number;
@@ -555,8 +577,10 @@ export function neighbourAuctionBids(input: {
     );
 }
 
+/** Named lease auction reason variant used across lease engine. */
 export type LeaseAuctionReason = 'WON' | 'BELOW_RESERVE' | 'OUTBID';
 
+/** Structured lease auction result exchanged between lease engine callers. */
 export interface LeaseAuctionResult {
   readonly won: boolean;
   readonly reason: LeaseAuctionReason;
@@ -636,12 +660,14 @@ export function settleLeaseAuction(input: {
   };
 }
 
+/** Named rent renegotiation reason variant used across lease engine. */
 export type RentRenegotiationReason =
   | 'ACCEPTED'
   | 'BELOW_FLOOR'
   | 'ABOVE_FAIR'
   | 'UNCHANGED';
 
+/** Structured rent renegotiation result exchanged between lease engine callers. */
 export interface RentRenegotiationResult {
   readonly accepted: boolean;
   readonly reason: RentRenegotiationReason;
@@ -761,6 +787,232 @@ export function closeExpiredLandAuctions(
       ? { ...lot, status: 'closed' as const }
       : lot,
   );
+}
+
+/** Scheduled-item kind for a pending crop-share/flex lease settlement. */
+export const CROP_SHARE_KIND = 'crop_share_settlement';
+
+/** Settles due crop-share/flex lease settlements via the lease engine. */
+export function settleDueCropShare(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const due = state.scheduled.filter(
+    (item) =>
+      item.kind === CROP_SHARE_KIND &&
+      (item.dueYearIndex ?? clock.yearIndex) === clock.yearIndex &&
+      item.dueDay === clock.day,
+  );
+  if (due.length === 0) return state;
+  let next = state;
+  for (const item of due) {
+    const leaseId = item.productId;
+    const agreement = (next.leases?.agreements ?? []).find(
+      (candidate) => candidate.leaseId === leaseId,
+    );
+    if (agreement === undefined || leaseId === undefined) continue;
+    const funds = next.programsState?.funds ?? {};
+    if (item.unit === 'flex') {
+      const settlement = leaseStructureSettlement({
+        structure: 'flex',
+        annualRentCents: item.amountCents ?? 0,
+        commodityCycleIndex: funds[`cropshare_${item.id}_cycle`] ?? 1,
+        flexSharePct: funds[`cropshare_${item.id}_flexPct`] ?? 50,
+      });
+      if (settlement.landlordCents <= 0) continue;
+      next = applyEffects(
+        next,
+        [
+          {
+            type: 'post',
+            memo: `Flex lease settlement ${leaseId}`,
+            entries: [
+              {
+                accountId: 'rent',
+                direction: 'debit',
+                amountCents: settlement.landlordCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: settlement.landlordCents,
+              },
+            ],
+          },
+        ],
+        clock,
+      );
+    } else {
+      const revenueCents = item.amountCents ?? 0;
+      const sharePct = funds[`cropshare_${item.id}_sharePct`];
+      const inputCents = funds[`cropshare_${item.id}_inputCents`] ?? 0;
+      if (
+        sharePct === undefined ||
+        !(sharePct > 0 && sharePct < 1) ||
+        revenueCents <= 0
+      ) {
+        continue;
+      }
+      const { landlordCents } = cropShareSettlement(
+        revenueCents,
+        sharePct,
+        inputCents,
+      );
+      // Bushels delivered x share settle as a crop_sales split: the tenant
+      // keeps the sale, the landlord's share leaves as rent.
+      next = applyEffects(
+        next,
+        [
+          {
+            type: 'post',
+            memo: `Crop-share delivery ${leaseId}: ${item.quantity ?? 0}bu x share`,
+            entries: [
+              {
+                accountId: 'cash',
+                direction: 'debit',
+                amountCents: revenueCents,
+              },
+              {
+                accountId: 'crop_sales',
+                direction: 'credit',
+                amountCents: revenueCents,
+              },
+            ],
+          },
+          ...(landlordCents > 0
+            ? [
+                {
+                  type: 'post' as const,
+                  memo: `Crop-share landlord ${leaseId}`,
+                  entries: [
+                    {
+                      accountId: 'rent',
+                      direction: 'debit' as const,
+                      amountCents: landlordCents,
+                    },
+                    {
+                      accountId: 'cash',
+                      direction: 'credit' as const,
+                      amountCents: landlordCents,
+                    },
+                  ],
+                },
+              ]
+            : []),
+        ],
+        clock,
+      );
+    }
+    const cleanedFunds = { ...(next.programsState?.funds ?? {}) };
+    for (const key of Object.keys(cleanedFunds)) {
+      if (key.startsWith(`cropshare_${item.id}_`)) delete cleanedFunds[key];
+    }
+    next = {
+      ...next,
+      programsState: {
+        applications: [...(next.programsState?.applications ?? [])],
+        funds: cleanedFunds,
+      },
+      scheduled: next.scheduled.filter(
+        (scheduledItem) => scheduledItem.id !== item.id,
+      ),
+      notices: [
+        ...next.notices,
+        {
+          id: `NOTICE-CROP-SHARE-${item.id}`,
+          day: clock.day,
+          phase: clock.phase,
+          code: 'CROP_SHARE_SETTLED',
+          message: `Lease ${leaseId} settlement posted (${item.unit === 'flex' ? 'flex' : 'crop-share'})`,
+        },
+      ],
+    };
+  }
+  return next;
+}
+
+/** Day-185 renewal: terms via leaseRenewalTerms, auto-renew +1yr on miss. */
+export function renewLeasesOnNoticeDay(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  if (clock.day !== 185) return state;
+  const agreements = state.leases?.agreements ?? [];
+  if (agreements.length === 0) return state;
+  const applications = state.programsState?.applications ?? [];
+  if (
+    !agreements.some(
+      (agreement) =>
+        agreement.parcelId !== undefined ||
+        applications.some((entry) =>
+          entry.startsWith(`lease_notice:${agreement.leaseId}:`),
+        ),
+    )
+  ) {
+    return state;
+  }
+  let next = state;
+  let updated = [...agreements];
+  let changed = false;
+  for (const agreement of agreements) {
+    if (agreement.terminated) continue;
+    const noticeEntry = applications.find((entry) =>
+      entry.startsWith(`lease_notice:${agreement.leaseId}:`),
+    );
+    const noticeDay =
+      noticeEntry === undefined ? null : Number(noticeEntry.split(':')[2]);
+    if (
+      agreement.parcelId === undefined &&
+      (noticeDay === null || !Number.isSafeInteger(noticeDay))
+    ) {
+      continue;
+    }
+    const timely =
+      noticeDay === null || !Number.isSafeInteger(noticeDay) ? null : noticeDay;
+    const renews = leaseRenewsAutomatically(timely);
+    const landlordScore =
+      next.reputation?.counterparties?.[`lease:${agreement.leaseId}`]?.score ??
+      50;
+    const terms = leaseRenewalTerms(agreement, landlordScore, timely);
+    const delta = landlordStandingDelta(
+      next.finance.cashCents >= 0,
+      !agreement.terminated,
+    );
+    if (delta !== 0) {
+      next = adjustReputation(
+        next,
+        `lease:${agreement.leaseId}`,
+        delta,
+        'lease standing',
+      );
+    }
+    if (renews) {
+      updated = updated.map((candidate) =>
+        candidate.leaseId === agreement.leaseId
+          ? {
+              ...candidate,
+              noticeDay: candidate.noticeDay + 365,
+              renewalDay: candidate.renewalDay + 365,
+            }
+          : candidate,
+      );
+      changed = true;
+    }
+    next = {
+      ...next,
+      notices: [
+        ...next.notices,
+        {
+          id: `NOTICE-LEASE-RENEWAL-${agreement.leaseId}-${clock.yearIndex}`,
+          day: clock.day,
+          phase: clock.phase,
+          code: 'LEASE_RENEWAL',
+          message: `Lease ${agreement.leaseId} renewal: ${terms.renews ? `renews at ${terms.annualRentCents}c` : 'refused'} (discount ${terms.discountPct}%)`,
+        },
+      ],
+    };
+  }
+  return changed ? { ...next, leases: { agreements: updated } } : next;
 }
 
 /** Expires pending rent renegotiations after the published decision window. */

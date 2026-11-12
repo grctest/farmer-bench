@@ -4,7 +4,7 @@ import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   createLedgerState,
-  post,
+  postLedgerEntry,
 } from '../../../src/farmbench/engine/ledger.ts';
 import {
   buildObservation,
@@ -57,7 +57,7 @@ describe('observation leakage', () => {
 
   test('summarizes current-day activity, active alerts, and near-term deadlines', async () => {
     const run = await createRun({ seed: 'observation-summary-test' });
-    const priorPosting = post(
+    const priorPosting = postLedgerEntry(
       createLedgerState(),
       clockAtTick(0),
       'Prior-day posting',
@@ -66,7 +66,7 @@ describe('observation leakage', () => {
         { accountId: 'other_income', direction: 'credit', amountCents: 100 },
       ],
     );
-    const todayLedger = post(
+    const todayLedger = postLedgerEntry(
       priorPosting,
       clockAtTick(4),
       'Current-day posting',

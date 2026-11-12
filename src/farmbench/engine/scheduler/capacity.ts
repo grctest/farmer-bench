@@ -4,6 +4,7 @@ import { type Phase, phaseWindow, type SimClock } from '../clock.ts';
 import type { FarmState } from '../state/types.ts';
 import { overheadReserveHours } from '../upkeep.ts';
 
+/** Structured capacity resources exchanged between capacity callers. */
 export interface CapacityResources {
   readonly crew: number;
   readonly machines: number;
@@ -18,12 +19,14 @@ export interface CapacityResources {
   readonly overheadReserveHours?: number;
 }
 
+/** Shared default capacity resources constant used across capacity calculations. */
 export const DEFAULT_CAPACITY_RESOURCES: CapacityResources = {
   crew: 2,
   machines: 1,
   trucks: 1,
 };
 
+/** Structured phase capacity exchanged between capacity callers. */
 export interface PhaseCapacity {
   readonly phase: Phase;
   readonly windowHours: number;

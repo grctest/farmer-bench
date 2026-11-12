@@ -2,6 +2,7 @@
 import { buyLivestock, manageLivestock } from '../registry-livestock.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 
+/** Shared livestock tool entries constant used across livestock calculations. */
 export const livestockToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 81,

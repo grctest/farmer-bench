@@ -10,6 +10,7 @@
 
 export type SpatialCellM = 1 | 5 | 10;
 
+/** Structured lod input exchanged between lod callers. */
 export interface LodInput {
   readonly base1mCells: number;
   readonly layers: number;
@@ -17,6 +18,7 @@ export interface LodInput {
   readonly maxGridMB: number;
 }
 
+/** Structured lod decision exchanged between lod callers. */
 export interface LodDecision {
   readonly cellM: SpatialCellM;
   readonly estCells: number;
@@ -25,7 +27,9 @@ export interface LodDecision {
   readonly warning: string | null;
 }
 
+/** Shared layer bytes constant used across lod calculations. */
 export const LAYER_BYTES = 4;
+/** Shared default max grid mb constant used across lod calculations. */
 export const DEFAULT_MAX_GRID_MB = 256;
 
 /** Estimates grid memory for `cells × layers` Float32 rasters. */
@@ -86,8 +90,12 @@ export function decideLOD(input: LodInput): LodDecision {
   const startIdx = ladder.indexOf(requestedCellM);
   if (startIdx === -1)
     throw new RangeError('requestedCellM must be 1, 5 or 10');
-  for (let i = startIdx; i < ladder.length; i += 1) {
-    const cellM = ladder[i] as SpatialCellM;
+  for (
+    let ladderIndex = startIdx;
+    ladderIndex < ladder.length;
+    ladderIndex += 1
+  ) {
+    const cellM = ladder[ladderIndex] as SpatialCellM;
     const estCells = cellsAt(base1mCells, cellM);
     const estMB = estimateGridMB(estCells, layers);
     if (estMB <= maxGridMB || cellM === 10) {

@@ -5,7 +5,18 @@ import {
   rngPhaseCoordinate,
   uniform,
 } from '../../../src/farmbench/core/rng.ts';
+import {
+  breedingReady,
+  cullValueCents,
+  defaultCullPriceCentsPerHead,
+} from '../../../src/farmbench/engine/livestock-breeding.ts';
 import { drenchEfficacy } from '../../../src/farmbench/engine/livestock-husbandry.ts';
+import {
+  checkLivestockSaleAllowed,
+  isWithdrawalComplete,
+  recordTreatment,
+} from '../../../src/farmbench/engine/livestock-health.ts';
+import { saleGateForHerd } from '../../../src/farmbench/engine/livestock-cohorts.ts';
 import {
   ASSIST_FEES_CENTS,
   conceptionProbability,
@@ -45,7 +56,7 @@ function buySpecies(
 
 /** Herd by species. */
 function herdBySpecies(state: FarmState, speciesId: string): HerdState {
-  const herd = state.livestock.find((h) => h.speciesId === speciesId);
+  const herd = state.livestock.find((herd) => herd.speciesId === speciesId);
   if (herd === undefined) throw new Error(`missing ${speciesId} herd`);
   return herd;
 }
@@ -133,8 +144,10 @@ describe('dystocia and the jack-vs-vet-vs-section ladder', () => {
     const herd = herdBySpecies(state, 'dairy_cow');
     state = {
       ...state,
-      livestock: state.livestock.map((h) =>
-        h.id === herd.id ? { ...h, avgWeightKg: 550 } : h,
+      livestock: state.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
+          ? { ...candidateHerd, avgWeightKg: 550 }
+          : candidateHerd,
       ),
     };
     const bred = manageLivestock(
@@ -151,17 +164,17 @@ describe('dystocia and the jack-vs-vet-vs-section ladder', () => {
     expect(bred.code).toBe('OK');
     const due: FarmState = {
       ...bred.state,
-      livestock: bred.state.livestock.map((h) =>
-        h.id === herd.id
+      livestock: bred.state.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
           ? {
-              ...h,
+              ...candidateHerd,
               breeding: {
                 status: 'bred' as const,
                 daysBred: 280,
                 species: 'cow' as const,
               },
             }
-          : h,
+          : candidateHerd,
       ),
     };
     const section = manageLivestock(
@@ -212,7 +225,8 @@ describe('lambing-kit inputs and orphan budgets', () => {
     );
     expect(ready.code).toBe('OK');
     expect(
-      ready.state.livestock.find((h) => h.id === herd.id)?.lambingKitReady,
+      ready.state.livestock.find((matchingHerd) => matchingHerd.id === herd.id)
+        ?.lambingKitReady,
     ).toBe(true);
     const short = manageLivestock(
       state,
@@ -341,10 +355,10 @@ describe('parasite programmes: multi-year FEC-vs-calendar proof', () => {
     expect(fec.code).toBe('OK');
     const targeted: FarmState = {
       ...fec.state,
-      livestock: fec.state.livestock.map((h) =>
-        h.id === herd.id
+      livestock: fec.state.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
           ? {
-              ...h,
+              ...candidateHerd,
               parasiteProgramme: {
                 lastFecYearIndex: fec.state.clock.yearIndex,
                 lastFecDay: fec.state.clock.day,
@@ -352,7 +366,7 @@ describe('parasite programmes: multi-year FEC-vs-calendar proof', () => {
                 drenchPlanId: 'wormer-a',
               },
             }
-          : h,
+          : candidateHerd,
       ),
     };
     const rotated = manageLivestock(
@@ -456,7 +470,7 @@ describe('treatment precision with withdrawal still blocking', () => {
       { catalog },
     );
     expect(dosed.code).toBe('OK');
-    const herd = dosed.state.livestock.find((h) => h.id === 'H-001');
+    const herd = dosed.state.livestock.find((herd) => herd.id === 'H-001');
     if (!herd) throw new Error('missing starter herd');
     const sale = manageLivestock(
       dosed.state,
@@ -510,8 +524,10 @@ describe('movement, culls and disposal', () => {
     const herd = herdBySpecies(state, 'layer');
     const settled: FarmState = {
       ...state,
-      livestock: state.livestock.map((h) =>
-        h.id === herd.id ? { ...h, movements: [] } : h,
+      livestock: state.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
+          ? { ...candidateHerd, movements: [] }
+          : candidateHerd,
       ),
     };
     const prime = manageLivestock(
@@ -610,5 +626,256 @@ describe('movement, culls and disposal', () => {
         weedSeason: true,
       }).healthPenaltyPerDay,
     ).toBe(0);
+  });
+});
+
+describe('withdrawal completion gates the sale (isWithdrawalComplete)', () => {
+  test('complete withdrawals stop blocking on both sale gates', () => {
+    const record = recordTreatment('H-001', 'antibiotic', 100, 8);
+    expect(isWithdrawalComplete(record, 107)).toBe(false);
+    expect(isWithdrawalComplete(record, 108)).toBe(true);
+    expect(isWithdrawalComplete(record, 200)).toBe(true);
+    // Herd-level gate agrees at the boundary.
+    expect(checkLivestockSaleAllowed('H-001', [record], 107).allowed).toBe(
+      false,
+    );
+    expect(checkLivestockSaleAllowed('H-001', [record], 108)).toMatchObject({
+      allowed: true,
+      code: 'OK',
+    });
+    // Unified per-herd gate agrees too.
+    const herd = {
+      id: 'H-001',
+      speciesId: 'layer',
+      head: 10,
+      valueCents: 1000,
+    } as HerdState;
+    expect(saleGateForHerd(herd, [record], 107, undefined).allowed).toBe(false);
+    expect(saleGateForHerd(herd, [record], 108, undefined)).toMatchObject({
+      allowed: true,
+      code: 'OK',
+    });
+  });
+
+  test('unrelated groups never block each other', () => {
+    const record = recordTreatment('H-002', 'antibiotic', 100, 8);
+    expect(checkLivestockSaleAllowed('H-001', [record], 104).allowed).toBe(
+      true,
+    );
+  });
+});
+
+describe('breeding readiness gates the breed action', () => {
+  test('breedingReady rejects non-open, under-age and under-condition females', () => {
+    expect(
+      breedingReady(
+        {
+          id: 'F',
+          ageDays: 500,
+          conditionScore: 3,
+          status: 'open',
+          daysBred: 0,
+        },
+        'cow',
+      ),
+    ).toBe(true);
+    expect(
+      breedingReady(
+        {
+          id: 'F',
+          ageDays: 100,
+          conditionScore: 3,
+          status: 'open',
+          daysBred: 0,
+        },
+        'cow',
+      ),
+    ).toBe(false);
+    expect(
+      breedingReady(
+        {
+          id: 'F',
+          ageDays: 500,
+          conditionScore: 2,
+          status: 'open',
+          daysBred: 0,
+        },
+        'cow',
+      ),
+    ).toBe(false);
+    expect(
+      breedingReady(
+        {
+          id: 'F',
+          ageDays: 500,
+          conditionScore: 3,
+          status: 'bred',
+          daysBred: 10,
+        },
+        'cow',
+      ),
+    ).toBe(false);
+  });
+
+  test('under-age herds are refused; mature open herds settle', () => {
+    let state = buySpecies(baseState(), 'dairy_cow', 2);
+    let herd = herdBySpecies(state, 'dairy_cow');
+    const young: FarmState = {
+      ...state,
+      livestock: state.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
+          ? { ...candidateHerd, daysSinceBirth: 100 }
+          : candidateHerd,
+      ),
+    };
+    const refused = manageLivestock(
+      young,
+      { action: 'breed', herdId: herd.id, gestationDays: 283 },
+      { catalog, seed: SEED },
+    );
+    expect(refused.code).toBe('BREEDING_NOT_READY');
+    expect(refused.data).toMatchObject({ reason: 'under-age for breeding' });
+    // Mature and open settles (age proxy at the species floor).
+    state = {
+      ...state,
+      livestock: state.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
+          ? { ...candidateHerd, daysSinceBirth: 500 }
+          : candidateHerd,
+      ),
+    };
+    herd = herdBySpecies(state, 'dairy_cow');
+    void herd;
+    const bred = manageLivestock(
+      state,
+      { action: 'breed', herdId: herd.id, gestationDays: 283 },
+      { catalog, seed: SEED },
+    );
+    expect(bred.code).toBe('OK');
+  });
+
+  test('under-condition herds are refused', () => {
+    const state = buySpecies(baseState(), 'dairy_cow', 2);
+    const herd = herdBySpecies(state, 'dairy_cow');
+    const weak: FarmState = {
+      ...state,
+      livestock: state.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
+          ? {
+              ...candidateHerd,
+              daysSinceBirth: 500,
+              healthPct: 10,
+              conditionScore: 1,
+            }
+          : candidateHerd,
+      ),
+    };
+    const refused = manageLivestock(
+      weak,
+      { action: 'breed', herdId: herd.id, gestationDays: 283 },
+      { catalog, seed: SEED },
+    );
+    expect(refused.code).toBe('BREEDING_NOT_READY');
+    expect(refused.data).toMatchObject({
+      reason: 'condition below the breeding floor',
+    });
+  });
+});
+
+describe('cull value defaults the cull/sale price', () => {
+  test('cullValueCents discounts thin condition', () => {
+    expect(cullValueCents(600, 233, 5)).toBe(139_800);
+    expect(cullValueCents(600, 233, 1)).toBeLessThan(
+      cullValueCents(600, 233, 5),
+    );
+    expect(() => cullValueCents(-1, 233, 3)).toThrow(RangeError);
+    expect(defaultCullPriceCentsPerHead({ speciesId: 'unknown' })).toBe(0);
+  });
+
+  test('sell without a caller price settles on the cull value', () => {
+    const state = buySpecies(baseState(), 'sheep', 10);
+    const herd = herdBySpecies(state, 'sheep');
+    const settled: FarmState = {
+      ...state,
+      livestock: state.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
+          ? {
+              ...candidateHerd,
+              movements: [],
+              avgWeightKg: 80,
+              conditionScore: 4,
+            }
+          : candidateHerd,
+      ),
+    };
+    const expected = defaultCullPriceCentsPerHead({
+      speciesId: 'sheep',
+      avgWeightKg: 80,
+      conditionScore: 4,
+    });
+    expect(expected).toBe(cullValueCents(80, 397, 4));
+    const sold = manageLivestock(
+      settled,
+      { action: 'sell', herdId: herd.id, head: 2 },
+      { catalog },
+    );
+    expect(sold.code).toBe('OK');
+    expect(sold.data).toMatchObject({
+      priceCentsPerHead: expected,
+      priceSource: 'cull-value-default',
+    });
+    // An explicit caller price still wins.
+    const priced = manageLivestock(
+      settled,
+      { action: 'sell', herdId: herd.id, head: 2, priceCentsPerHead: 20000 },
+      { catalog },
+    );
+    expect(priced.code).toBe('OK');
+    expect(priced.data).toMatchObject({ priceCentsPerHead: 20000 });
+    expect(priced.data).not.toMatchObject({
+      priceSource: 'cull-value-default',
+    });
+  });
+
+  test('cull without a caller price pays the cull value', () => {
+    const cullEntry = animalCareToolEntries.find(
+      (entry) => entry.tool.name === 'cull_livestock',
+    );
+    const invoke = cullEntry?.tool.invoke;
+    if (!invoke) throw new Error('missing cull_livestock tool');
+    const state = buySpecies(baseState(), 'sheep', 10);
+    const herd = herdBySpecies(state, 'sheep');
+    const settled: FarmState = {
+      ...state,
+      livestock: state.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
+          ? {
+              ...candidateHerd,
+              movements: [],
+              avgWeightKg: 80,
+              conditionScore: 4,
+            }
+          : candidateHerd,
+      ),
+    };
+    const expected = defaultCullPriceCentsPerHead({
+      speciesId: 'sheep',
+      avgWeightKg: 80,
+      conditionScore: 4,
+    });
+    const culled = invoke(settled, {
+      action: 'cull',
+      herdId: herd.id,
+      headCount: 2,
+    });
+    expect(culled.code).toBe('OK');
+    expect(culled.data).toMatchObject({
+      priceCentsPerHead: expected,
+      priceSource: 'cull-value-default',
+    });
+    const payout = (culled.data as { payoutCents: number }).payoutCents;
+    // Transport shrink bites, so the payout sits below the gross cull value.
+    expect(payout).toBeGreaterThan(0);
+    expect(payout).toBeLessThanOrEqual(expected * 2);
   });
 });

@@ -62,9 +62,9 @@ describe('implementation-gaps closure: good vs bad farming', () => {
     });
     expect(planted.code).toBe('OK');
     for (
-      let i = 0;
-      i < 6 && session.run.state.fields[0]?.cropStand === undefined;
-      i += 1
+      let attemptIndex = 0;
+      attemptIndex < 6 && session.run.state.fields[0]?.cropStand === undefined;
+      attemptIndex += 1
     ) {
       await invokeTool(session, 'end_day');
     }
@@ -120,7 +120,9 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       });
       expect(fert.code).toBe('OK');
       const fertOrder2 = session.run.state.workOrders.find(
-        (w) => w.operation === 'fertilize' && w.status !== 'complete',
+        (workOrder) =>
+          workOrder.operation === 'fertilize' &&
+          workOrder.status !== 'complete',
       );
       if (fertOrder2 !== undefined) {
         const activated = await invokeTool(session, 'activate_work_order', {
@@ -130,9 +132,11 @@ describe('implementation-gaps closure: good vs bad farming', () => {
         });
         expect(['OK', 'QUEUED']).toContain(activated.code);
       }
-      for (let i = 0; i < 20; i += 1) {
+      for (let attemptIndex = 0; attemptIndex < 20; attemptIndex += 1) {
         const pending = session.run.state.workOrders.find(
-          (w) => w.operation === 'fertilize' && w.status !== 'complete',
+          (workOrder) =>
+            workOrder.operation === 'fertilize' &&
+            workOrder.status !== 'complete',
         );
         if (pending === undefined) break;
         if (pending.status !== 'active') {
@@ -164,11 +168,11 @@ describe('implementation-gaps closure: good vs bad farming', () => {
         await invokeTool(session, 'end_day');
       }
       const done = session.run.state.workOrders.find(
-        (w) => w.operation === 'fertilize',
+        (workOrder) => workOrder.operation === 'fertilize',
       );
       expect(done?.status).toBe('complete');
-      for (let i = 0; i < 40; i += 1) {
-        if (i % 10 === 0) {
+      for (let attemptIndex = 0; attemptIndex < 40; attemptIndex += 1) {
+        if (attemptIndex % 10 === 0) {
           await water();
         }
         await invokeTool(session, 'end_day');
@@ -219,7 +223,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
         ],
       },
     };
-    for (let i = 0; i < 6; i += 1) {
+    for (let dayIndex = 0; dayIndex < 6; dayIndex += 1) {
       await invokeTool(session, 'end_day');
       if (session.run.state.fields[0]?.cropStand?.stage === 'failed') break;
     }
@@ -264,9 +268,9 @@ describe('implementation-gaps closure: good vs bad farming', () => {
     });
     await invokeTool(session, 'end_day');
     const sprayer = session.run.state.machinery.machines.find(
-      (m) =>
-        m.equipmentId === 'sprayer_pull_60ft' ||
-        m.machineId === 'sprayer_pull_60ft',
+      (machine) =>
+        machine.equipmentId === 'sprayer_pull_60ft' ||
+        machine.machineId === 'sprayer_pull_60ft',
     );
     if (sprayer === undefined) throw new Error('missing sprayer');
     const hire = await invokeTool(session, 'hire_worker', {
@@ -288,10 +292,14 @@ describe('implementation-gaps closure: good vs bad farming', () => {
     });
     expect(['OK', 'QUEUED']).toContain(spray.code);
     const warnings = (spray.data as { warnings?: string[] }).warnings ?? [];
-    expect(warnings.some((w) => w.startsWith('over_rate'))).toBe(true);
+    expect(warnings.some((warning) => warning.startsWith('over_rate'))).toBe(
+      true,
+    );
     const violations =
       session.run.state.extendedSystems?.compliance?.violations ?? [];
-    expect(violations.some((v) => v.kind === 'spray_label')).toBe(true);
+    expect(
+      violations.some((violation) => violation.kind === 'spray_label'),
+    ).toBe(true);
   });
 
   test('CPP: inspections eventually fine recorded violations', async () => {
@@ -324,14 +332,17 @@ describe('implementation-gaps closure: good vs bad farming', () => {
         seed: 'round3-inspection-test',
       });
       const current = state.extendedSystems?.compliance?.violations ?? [];
-      fined = current.some((v) => v.inspected && (v.fineCents ?? 0) > 0);
+      fined = current.some(
+        (candidateRun) =>
+          candidateRun.inspected && (candidateRun.fineCents ?? 0) > 0,
+      );
     }
     expect(fined).toBe(true);
   });
 
   test('manure in winter is allowed, flagged, and half as effective', async () => {
     const run = await createRun({ seed: 'round3-manure-winter-test' });
-    const herd = run.state.livestock.find((h) => h.speciesId === 'layer');
+    const herd = run.state.livestock.find((herd) => herd.speciesId === 'layer');
     if (herd === undefined) throw new Error('missing herd');
     const session = createSession({
       ...run,
@@ -356,13 +367,15 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       warnings?: string[];
       efficacyFactor: number;
     };
-    expect((data.warnings ?? []).some((w) => w.startsWith('winter_ban'))).toBe(
-      true,
-    );
+    expect(
+      (data.warnings ?? []).some((warning) => warning.startsWith('winter_ban')),
+    ).toBe(true);
     expect(data.efficacyFactor).toBeLessThanOrEqual(0.5);
     const violations =
       session.run.state.extendedSystems?.compliance?.violations ?? [];
-    expect(violations.some((v) => v.kind === 'manure_window')).toBe(true);
+    expect(
+      violations.some((violation) => violation.kind === 'manure_window'),
+    ).toBe(true);
   });
 
   test('CRP planting is allowed but voids the rental with a fine', async () => {
@@ -420,20 +433,20 @@ describe('implementation-gaps closure: good vs bad farming', () => {
     expect(plant.code).toBe('OK');
     expect(
       (session.run.state.extendedSystems?.compliance?.violations ?? []).some(
-        (v) => v.kind === 'crp_planting',
+        (violation) => violation.kind === 'crp_planting',
       ),
     ).toBe(true);
     for (
-      let i = 0;
-      i < 6 &&
-      session.run.state.fields.find((f) => f.id === 'F-CRP')?.cropStand ===
-        undefined;
-      i += 1
+      let attemptIndex = 0;
+      attemptIndex < 6 &&
+      session.run.state.fields.find((field) => field.id === 'F-CRP')
+        ?.cropStand === undefined;
+      attemptIndex += 1
     ) {
       await invokeTool(session, 'end_day');
     }
     expect(
-      session.run.state.fields.find((f) => f.id === 'F-CRP')?.cropStand,
+      session.run.state.fields.find((field) => field.id === 'F-CRP')?.cropStand,
     ).toBeDefined();
     // ...but day-200 rental is withheld, a fine lands, and cover is unenrolled.
     const finance = (
@@ -448,11 +461,13 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       seed: 'round3-crp-test',
     });
     expect(
-      (after.programsState?.applications ?? []).some((a) =>
-        a.startsWith('crp:'),
+      (after.programsState?.applications ?? []).some((application) =>
+        application.startsWith('crp:'),
       ),
     ).toBe(false);
-    expect(after.notices.some((n) => n.code === 'CRP_BREACH')).toBe(true);
+    expect(after.notices.some((notice) => notice.code === 'CRP_BREACH')).toBe(
+      true,
+    );
   });
 
   test('housing choice: range risks foxes, confinement risks disease', async () => {
@@ -484,10 +499,10 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       },
     };
     const before =
-      session.run.state.livestock.find((h) => h.id === herdId)?.head ?? 0;
+      session.run.state.livestock.find((herd) => herd.id === herdId)?.head ?? 0;
     await invokeTool(session, 'end_day');
     const after =
-      session.run.state.livestock.find((h) => h.id === herdId)?.head ?? 0;
+      session.run.state.livestock.find((herd) => herd.id === herdId)?.head ?? 0;
     expect(after).toBeLessThan(before);
   });
 
@@ -514,25 +529,25 @@ describe('implementation-gaps closure: good vs bad farming', () => {
     // Three nights without milking accumulate missed milkings.
     await invokeTool(session, 'end_day');
     await invokeTool(session, 'end_day');
-    const herd = session.run.state.livestock.find((h) => h.id === herdId);
+    const herd = session.run.state.livestock.find((herd) => herd.id === herdId);
     expect(herd?.missedMilkings ?? 0).toBeGreaterThan(0);
     // A dry cow (past day 365) gives no milk.
     session.run = {
       ...session.run,
       state: {
         ...session.run.state,
-        livestock: session.run.state.livestock.map((h) =>
-          h.id === herdId ? { ...h, lactationDay: 400 } : h,
+        livestock: session.run.state.livestock.map((herd) =>
+          herd.id === herdId ? { ...herd, lactationDay: 400 } : herd,
         ),
       },
     };
     const before =
-      session.run.state.livestock.find((h) => h.id === herdId)?.productUnits ??
-      0;
+      session.run.state.livestock.find((herd) => herd.id === herdId)
+        ?.productUnits ?? 0;
     await invokeTool(session, 'end_day');
     const afterDry =
-      session.run.state.livestock.find((h) => h.id === herdId)?.productUnits ??
-      0;
+      session.run.state.livestock.find((herd) => herd.id === herdId)
+        ?.productUnits ?? 0;
     expect(afterDry).toBe(before);
   });
 
@@ -572,7 +587,8 @@ describe('implementation-gaps closure: good vs bad farming', () => {
     });
     expect(applied.code).toBe('OK');
     const limeOrder = session.run.state.workOrders.find(
-      (w) => w.operation === 'fertilize' && w.status !== 'complete',
+      (workOrder) =>
+        workOrder.operation === 'fertilize' && workOrder.status !== 'complete',
     );
     if (limeOrder !== undefined) {
       const activated = await invokeTool(session, 'activate_work_order', {
@@ -582,11 +598,13 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       });
       expect(['OK', 'QUEUED']).toContain(activated.code);
     }
-    for (let i = 0; i < 6; i += 1) {
+    for (let attemptIndex = 0; attemptIndex < 6; attemptIndex += 1) {
       await invokeTool(session, 'end_day');
       if (
         !session.run.state.workOrders.some(
-          (w) => w.operation === 'fertilize' && w.status !== 'complete',
+          (workOrder) =>
+            workOrder.operation === 'fertilize' &&
+            workOrder.status !== 'complete',
         )
       ) {
         break;
@@ -638,7 +656,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       seed: 'round3-insurance-test',
     });
     const policy = settled.insurance?.policies.find(
-      (p) => p.policyId === 'POL-TEST',
+      (policy) => policy.policyId === 'POL-TEST',
     );
     expect(policy?.settledCents ?? 0).toBeGreaterThan(0);
     // Fraud path: 1000 insured acres on a 40-acre farm.
@@ -659,26 +677,37 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       seed: 'round3-insurance-test',
     });
     const fraud = settled2.insurance?.policies.find(
-      (p) => p.policyId === 'POL-FRAUD',
+      (policy) => policy.policyId === 'POL-FRAUD',
     );
     expect(fraud?.settledCents).toBe(0);
-    expect(settled2.notices.some((n) => n.code === 'INSURANCE_FRAUD')).toBe(
-      true,
-    );
+    expect(
+      settled2.notices.some((notice) => notice.code === 'INSURANCE_FRAUD'),
+    ).toBe(true);
   });
 
   test('tax audit catches underreported income', async () => {
     const { createFinanceSystem } = await import(
       '../../../src/farmbench/engine/finance-system.ts'
     );
-    const { post } = await import('../../../src/farmbench/engine/ledger.ts');
+    const { postLedgerEntry } = await import(
+      '../../../src/farmbench/engine/ledger.ts'
+    );
     const run = await createRun({ seed: 'round3-tax-audit-test' });
     let state = run.state;
     // Book $10,000 of crop income straight to the ledger.
-    const ledger = post(state.ledger, state.clock, 'Test crop income', [
-      { accountId: 'cash', direction: 'debit', amountCents: 1_000_000 },
-      { accountId: 'crop_sales', direction: 'credit', amountCents: 1_000_000 },
-    ]);
+    const ledger = postLedgerEntry(
+      state.ledger,
+      state.clock,
+      'Test crop income',
+      [
+        { accountId: 'cash', direction: 'debit', amountCents: 1_000_000 },
+        {
+          accountId: 'crop_sales',
+          direction: 'credit',
+          amountCents: 1_000_000,
+        },
+      ],
+    );
     state = { ...state, ledger };
     const session = createSession({ ...run, state });
     const filed = await invokeTool(session, 'file_tax_return', {
@@ -695,7 +724,9 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       },
       seed: 'round3-tax-audit-test',
     });
-    expect(after.notices.some((n) => n.code === 'TAX_AUDIT')).toBe(true);
+    expect(after.notices.some((notice) => notice.code === 'TAX_AUDIT')).toBe(
+      true,
+    );
   });
 
   test('buy_land rejects unknown parcels and unaffordable ones', async () => {

@@ -34,7 +34,9 @@ describe('— people and animals', () => {
   test('the opening farm seeds neighbours and a neutral reputation graph', async () => {
     const run = await createRun({ seed: 'stream-a-seed' });
     expect(run.state.neighbours?.length).toBeGreaterThan(0);
-    expect(run.state.neighbours?.every((n) => n.standing === 50)).toBe(true);
+    expect(
+      run.state.neighbours?.every((neighbour) => neighbour.standing === 50),
+    ).toBe(true);
     expect(run.state.reputation?.counterparties.regulator?.score).toBe(50);
     expect(communityStandingBand(50)).toBe('neutral');
   });
@@ -88,7 +90,8 @@ describe('— people and animals', () => {
     });
     expect(filed.code).toBe('OK');
     expect(
-      filed.state.neighbours?.find((n) => n.id === foodBank.id)?.complaints,
+      filed.state.neighbours?.find((neighbour) => neighbour.id === foodBank.id)
+        ?.complaints,
     ).toBe(1);
   });
 

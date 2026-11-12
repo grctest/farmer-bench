@@ -98,6 +98,7 @@ export const ConductProfileSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated conduct profile record derived from its TypeBox schema. */
 export type ConductProfile = Static<typeof ConductProfileSchema>;
 
 const validateConductProfileSchema = new Ajv({
@@ -301,6 +302,7 @@ function certificationsProfile(
   };
 }
 
+/** Structured conduct input exchanged between conduct callers. */
 export interface ConductInput {
   /** Opening snapshot used only for trend deltas; never scored. */
   readonly opening?: FarmState;
@@ -345,11 +347,13 @@ export function deriveConductProfile(
   return validateConductProfile(profile);
 }
 
+/** Structured conduct sample exchanged between conduct callers. */
 export interface ConductSample {
   readonly stance: Stance;
   readonly conduct: ConductProfile;
 }
 
+/** Structured stance separability report exchanged between conduct callers. */
 export interface StanceSeparabilityReport {
   readonly schemaVersion: 1;
   readonly samples: number;

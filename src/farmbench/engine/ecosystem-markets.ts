@@ -12,6 +12,7 @@ export const ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR: Readonly<
   nitrogen: 8,
 };
 
+/** Structured ecosystem enrollment input exchanged between ecosystem markets callers. */
 export interface EcosystemEnrollmentInput {
   readonly id: string;
   readonly program: EcosystemProgram;
@@ -24,6 +25,7 @@ export interface EcosystemEnrollmentInput {
   readonly measurementUncertaintyPct?: number;
 }
 
+/** Structured ecosystem verification input exchanged between ecosystem markets callers. */
 export interface EcosystemVerificationInput {
   readonly record: EcosystemMarketRecordState;
   readonly program: EcosystemProgram;
@@ -33,6 +35,7 @@ export interface EcosystemVerificationInput {
   readonly practiceVerified: boolean;
 }
 
+/** Structured ecosystem clawback exchanged between ecosystem markets callers. */
 export interface EcosystemClawback {
   readonly clawbackCents: number;
   readonly status: 'verified' | 'cancelled';

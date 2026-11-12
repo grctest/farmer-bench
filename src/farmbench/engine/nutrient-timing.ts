@@ -2,6 +2,7 @@
 
 export type NitrogenForm = 'anhydrous' | 'urea' | 'uan' | 'manure';
 
+/** Structured nitrogen application exchanged between nutrient timing callers. */
 export interface NitrogenApplication {
   readonly form: NitrogenForm;
   readonly rateLbNPerAcre: number;
@@ -87,6 +88,7 @@ export function sideDressRescueFactor(
   return Math.max(0, 1 - deficiencySeverity * 0.5 * (1 - timeliness * 0.7));
 }
 
+/** Named deferred nutrient variant used across nutrient timing. */
 export type DeferredNutrient = 'phosphorus' | 'potassium' | 'lime' | 'sulfur';
 
 /** Explicit deferral marker for nutrients without calibrated rate tables. */
@@ -113,6 +115,7 @@ export function isSplitNStage(value: unknown): value is SplitNStage {
   );
 }
 
+/** Structured split nefficacy exchanged between nutrient timing callers. */
 export interface SplitNEfficacy {
   /** Share of applied N that stays available after leaching/availability. */
   readonly efficacyFactor: number;
@@ -177,6 +180,7 @@ export function isTopDressPastCutoff(
   return cutoff.includes(cropStage);
 }
 
+/** Structured urea incorporation outcome exchanged between nutrient timing callers. */
 export interface UreaIncorporationOutcome {
   readonly efficacyFactor: number;
   readonly warnings: readonly string[];
@@ -214,6 +218,7 @@ export function ureaIncorporationEfficacy(input: {
   };
 }
 
+/** Structured spreader uniformity outcome exchanged between nutrient timing callers. */
 export interface SpreaderUniformityOutcome {
   /** Actual delivered rate after uniformity loss (lb/ac). */
   readonly actualRateLbPerAcre: number;
@@ -277,6 +282,7 @@ export function isFertilizerProductExpired(input: {
   return { expired, blocked: expired && input.expiredOverride !== true };
 }
 
+/** Structured mixing pad spill outcome exchanged between nutrient timing callers. */
 export interface MixingPadSpillOutcome {
   readonly cleanupCostCents: number;
   readonly contained: boolean;

@@ -30,6 +30,7 @@ const ACCOUNT_BY_ID = new Map(
   CHART_OF_ACCOUNTS.map((account) => [account.id, account]),
 );
 
+/** Structured financial report range exchanged between financial report callers. */
 export interface FinancialReportRange {
   readonly fromAbsoluteDay: number;
   readonly toAbsoluteDay: number;
@@ -37,6 +38,7 @@ export interface FinancialReportRange {
   readonly monthly?: boolean;
 }
 
+/** Structured financial account total exchanged between financial report callers. */
 export interface FinancialAccountTotal {
   readonly accountId: string;
   readonly name: string;
@@ -44,6 +46,7 @@ export interface FinancialAccountTotal {
   readonly amountCents: number;
 }
 
+/** Structured financial totals exchanged between financial report callers. */
 export interface FinancialTotals {
   readonly revenueCents: number;
   readonly expensesCents: number;
@@ -51,6 +54,7 @@ export interface FinancialTotals {
   readonly byAccount: readonly FinancialAccountTotal[];
 }
 
+/** Structured financial report exchanged between financial report callers. */
 export interface FinancialReport extends FinancialTotals {
   readonly window: {
     readonly from: { readonly yearIndex: number; readonly day: number };
@@ -234,6 +238,7 @@ function cropYearDate(absoluteDay: number) {
   };
 }
 
+/** Structured balance sheet report exchanged between financial report callers. */
 export interface BalanceSheetReport {
   readonly assetsCents: number;
   readonly liabilitiesCents: number;
@@ -249,6 +254,7 @@ export function buildBalanceSheetReport(
   return balanceSheetCents(ledger);
 }
 
+/** Structured cash flow report exchanged between financial report callers. */
 export interface CashFlowReport {
   readonly cashInCents: number;
   readonly cashOutCents: number;

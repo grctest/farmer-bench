@@ -291,23 +291,25 @@ describe('T2 field path: per-day pricing + per-crop cold warning', () => {
     const sorghumCold = plantCold('sorghum', 6);
     expect(['OK', 'QUEUED']).toContain(sorghumCold.code);
     expect(
-      sorghumCold.warnings.some((w) => w.startsWith('cold_seedbed:')),
+      sorghumCold.warnings.some((warning) =>
+        warning.startsWith('cold_seedbed:'),
+      ),
     ).toBe(true);
     // Winter wheat gate is 4 C: 6 C soil stays silent.
     const wheatWarm = plantCold('winter_wheat', 6);
-    expect(wheatWarm.warnings.some((w) => w.startsWith('cold_seedbed:'))).toBe(
-      false,
-    );
+    expect(
+      wheatWarm.warnings.some((warning) => warning.startsWith('cold_seedbed:')),
+    ).toBe(false);
     // Corn gate is 10 C: warns at 6 C, silent at 12 C, books in both cases.
     const cornCold = plantCold('corn', 6);
     expect(['OK', 'QUEUED']).toContain(cornCold.code);
-    expect(cornCold.warnings.some((w) => w.startsWith('cold_seedbed:'))).toBe(
-      true,
-    );
+    expect(
+      cornCold.warnings.some((warning) => warning.startsWith('cold_seedbed:')),
+    ).toBe(true);
     const cornWarm = plantCold('corn', 12);
-    expect(cornWarm.warnings.some((w) => w.startsWith('cold_seedbed:'))).toBe(
-      false,
-    );
+    expect(
+      cornWarm.warnings.some((warning) => warning.startsWith('cold_seedbed:')),
+    ).toBe(false);
   });
 });
 

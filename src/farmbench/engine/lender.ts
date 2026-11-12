@@ -7,6 +7,9 @@
  * package is thin, re-checks published covenants at the review dates, and can
  * refuse to roll the operating line over at Day 275.
  */
+import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import type { FarmState } from './state/types.ts';
 
 /** Day the annual operating-loan review window opens. */
 export const REVIEW_WINDOW_OPEN_DAY = 1;
@@ -313,6 +316,79 @@ export function covenantRemedy(breachCount: number): CovenantRemedy {
   };
 }
 
+/** Prefix marking a filed lender review document in programsState.applications. */
+export const LENDER_FILED_DOC_PREFIX = 'lender_doc:';
+
+/** Prefix marking a pledged-collateral record in programsState.applications. */
+export const COLLATERAL_PLEDGE_PREFIX = 'collateral_pledge:';
+
+/** Prefix marking a recorded lien release (lender consent) in applications. */
+export const LIEN_RELEASE_PREFIX = 'lien_release:';
+
+/** Prefix marking an open covenant breach in programsState.applications. */
+export const COVENANT_BREACH_PREFIX = 'covenant_breach_open:';
+
+/** Prefix marking a recorded covenant waiver in programsState.applications. */
+export const COVENANT_WAIVER_PREFIX = 'covenant_waiver:';
+
+/** Prefix marking the lender cure deadline in programsState.applications. */
+export const LENDER_CURE_BY_PREFIX = 'lender_cure_by:';
+
+/** Filed lender review documents named by their `lender_doc:` application keys. */
+export function lenderFiledDocuments(
+  applications: readonly string[],
+): string[] {
+  return applications
+    .filter((entry) => entry.startsWith(LENDER_FILED_DOC_PREFIX))
+    .map((entry) => entry.slice(LENDER_FILED_DOC_PREFIX.length))
+    .filter((document) => document.length > 0);
+}
+
+/** Reports whether a collateral id carries a recorded pledge. */
+export function isCollateralPledged(
+  applications: readonly string[],
+  collateralId: string,
+): boolean {
+  return applications.includes(`${COLLATERAL_PLEDGE_PREFIX}${collateralId}`);
+}
+
+/** Reports whether the lender has released its lien on a collateral id. */
+export function hasLienRelease(
+  applications: readonly string[],
+  collateralId: string,
+): boolean {
+  return applications.includes(`${LIEN_RELEASE_PREFIX}${collateralId}`);
+}
+
+/** Open covenant-breach markers for a crop year. */
+export function openCovenantBreaches(
+  applications: readonly string[],
+  yearIndex?: number,
+): string[] {
+  return applications.filter(
+    (entry) =>
+      entry.startsWith(COVENANT_BREACH_PREFIX) &&
+      (yearIndex === undefined ||
+        entry.startsWith(`${COVENANT_BREACH_PREFIX}${yearIndex}:`)),
+  );
+}
+
+/**
+ * Sale guard for grain/equipment/livestock sell tools: pledged collateral
+ * without a recorded lien release is refused with SALE_REQUIRES_LIEN_RELEASE.
+ * Nothing pledges collateral in the current catalogue, so the guard is a
+ * no-op until a pledge writer exists.
+ */
+export function lienSaleGuard(
+  applications: readonly string[],
+  collateralId: string,
+): PledgedSaleCheck {
+  return pledgedSaleAllowed(
+    isCollateralPledged(applications, collateralId),
+    hasLienRelease(applications, collateralId),
+  );
+}
+
 /** Result of a sale of pledged collateral. */
 export interface PledgedSaleCheck {
   readonly allowed: boolean;
@@ -377,4 +453,204 @@ export function operatingLineRollover(input: {
     };
   }
   return { rollsForward: true, dueDay: OPERATING_LINE_DUE_DAY };
+}
+
+/** Replaces the applications list while preserving the funds seam. */
+function withApplications(
+  state: FarmState,
+  applications: readonly string[],
+): FarmState {
+  return {
+    ...state,
+    programsState: {
+      applications: [...applications],
+      funds: state.programsState?.funds ?? {},
+    },
+  };
+}
+
+/** Builds published covenant inputs from live farm state (documented proxies). */
+export function covenantInputsFromState(
+  state: FarmState,
+  navCents: number,
+): CovenantInputs {
+  const applications = state.programsState?.applications ?? [];
+  const cashCents = state.finance.cashCents;
+  return {
+    // Immediately available working capital (documented proxy).
+    workingCapitalCents: cashCents,
+    debtCents: state.finance.debtCents,
+    navCents,
+    currentAssetsCents:
+      cashCents +
+      accountBalanceCents(state.ledger, 'receivables') +
+      accountBalanceCents(state.ledger, 'inventory') +
+      accountBalanceCents(state.ledger, 'prepaid_expenses'),
+    currentLiabilitiesCents:
+      state.finance.debtCents +
+      accountBalanceCents(state.ledger, 'accounts_payable') +
+      accountBalanceCents(state.ledger, 'taxes_payable'),
+    capexCents: state.programsState?.funds?.capex_cents ?? 0,
+    newDebtWithoutConsent: applications.includes('new_debt_without_consent'),
+    insuranceMaintained: (state.insurance?.policies?.length ?? 0) > 0,
+    collateralSoldWithoutConsent: applications.includes(
+      'collateral_sold_without_consent',
+    ),
+  };
+}
+
+/**
+ * Covenant Night check (day >= 306 with a filed lender package): evaluates
+ * covenantResults, posts the waiver-request fee on first breach (bumping the
+ * line spread per BREACH step-up), cures by COVENANT_CHECK_DAY (306), and
+ * defaults an uncured breach past the deadline. covenantBreached stays the
+ * read-only surface for get_lender_status.
+ */
+export function checkLenderCovenants(
+  state: FarmState,
+  clock: SimClock,
+  navCents: number,
+): FarmState {
+  if (clock.day < COVENANT_CHECK_DAY) return state;
+  const applications = state.programsState?.applications ?? [];
+  if (lenderFiledDocuments(applications).length === 0) return state;
+  const results = covenantResults(covenantInputsFromState(state, navCents));
+  const breaches = results.filter((result) => result.breached);
+  const yearBreaches = breaches.map(
+    (result) =>
+      `${COVENANT_BREACH_PREFIX}${clock.yearIndex}:${result.covenant}`,
+  );
+  const kept = applications.filter(
+    (entry) =>
+      !entry.startsWith(`${COVENANT_BREACH_PREFIX}${clock.yearIndex}:`),
+  );
+  if (breaches.length === 0) {
+    return kept.length === applications.length
+      ? state
+      : withApplications(state, kept);
+  }
+  const waiverKey = `${COVENANT_WAIVER_PREFIX}${clock.yearIndex}`;
+  let next =
+    kept.length === applications.length ? state : withApplications(state, kept);
+  if (!(next.programsState?.applications ?? []).includes(waiverKey)) {
+    const remedy = covenantRemedy(breaches.length);
+    const ledger = postLedgerEntry(
+      next.ledger,
+      clock,
+      `Covenant waiver request (${clock.yearIndex})`,
+      [
+        {
+          accountId: 'professional_fees',
+          direction: 'debit',
+          amountCents: remedy.waiverFeeCents,
+        },
+        {
+          accountId: 'cash',
+          direction: 'credit',
+          amountCents: remedy.waiverFeeCents,
+        },
+      ],
+    );
+    next = {
+      ...next,
+      ledger,
+      finance: {
+        ...next.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      programsState: {
+        applications: [
+          ...(next.programsState?.applications ?? []),
+          waiverKey,
+          `${LENDER_CURE_BY_PREFIX}${clock.yearIndex}:${remedy.cureByDay}`,
+          ...yearBreaches,
+        ],
+        funds: {
+          ...(next.programsState?.funds ?? {}),
+          lender_spread_step_up_pts:
+            (next.programsState?.funds?.lender_spread_step_up_pts ?? 0) +
+            remedy.rateStepUpPts,
+        },
+      },
+      notices: [
+        ...next.notices,
+        {
+          id: `NOTICE-COVENANT-WAIVER-${clock.yearIndex}`,
+          day: clock.day,
+          phase: clock.phase,
+          code: 'COVENANT_WAIVER',
+          message: `Covenant breach waived for a ${remedy.waiverFeeCents}c fee; cure by day ${remedy.cureByDay}`,
+        },
+      ],
+    };
+    return next;
+  }
+  if (
+    clock.day > COVENANT_CHECK_DAY &&
+    next.finance.defaultedLoanId === undefined
+  ) {
+    return {
+      ...withApplications(next, [
+        ...(next.programsState?.applications ?? []),
+        ...yearBreaches,
+      ]),
+      finance: { ...next.finance, defaultedLoanId: 'COVENANT' },
+      notices: [
+        ...next.notices,
+        {
+          id: `NOTICE-COVENANT-DEFAULT-${clock.yearIndex}`,
+          day: clock.day,
+          phase: clock.phase,
+          code: 'COVENANT_DEFAULT',
+          message: `Uncured covenant breach past day ${COVENANT_CHECK_DAY}; line in default`,
+        },
+      ],
+    };
+  }
+  return withApplications(next, [
+    ...(next.programsState?.applications ?? []),
+    ...yearBreaches,
+  ]);
+}
+
+/**
+ * Day-275 rollover: packages the filed-docs status with open breaches; when
+ * the line does not roll forward the operating line freezes at current debt
+ * so the farm repays from sales.
+ */
+export function rolloverOperatingLine(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  if (clock.day !== OPERATING_LINE_DUE_DAY) return state;
+  const applications = state.programsState?.applications ?? [];
+  const filed = lenderFiledDocuments(applications);
+  if (filed.length === 0) return state;
+  const decision = operatingLineRollover({
+    day: clock.day,
+    packageStatus: lenderPackageStatus(filed),
+    openBreaches: openCovenantBreaches(applications).length,
+  });
+  if (decision.rollsForward) return state;
+  const frozen = Math.min(
+    state.finance.operatingLineCents,
+    state.finance.debtCents,
+  );
+  return {
+    ...withApplications(state, [
+      ...applications,
+      `line_frozen:${clock.yearIndex}`,
+    ]),
+    finance: { ...state.finance, operatingLineCents: frozen },
+    notices: [
+      ...state.notices,
+      {
+        id: `NOTICE-LINE-FROZEN-${clock.yearIndex}`,
+        day: clock.day,
+        phase: clock.phase,
+        code: 'OPERATING_LINE_FROZEN',
+        message: `Operating line did not roll (${decision.reason}); frozen at ${frozen}c — repay from sales`,
+      },
+    ],
+  };
 }

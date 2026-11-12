@@ -20,21 +20,28 @@ function fixtures() {
     new Float32Array(cells * layers),
   ];
   for (const [f, r] of rasters.entries()) {
-    for (let i = 0; i < r.length; i += 1) {
-      r[i] = uniform(
+    for (let cellIndex = 0; cellIndex < r.length; cellIndex += 1) {
+      r[cellIndex] = uniform(
         'pool-seed',
-        i % 2 === 0 ? 'grid.soil' : 'grid.weather_noise',
+        cellIndex % 2 === 0 ? 'grid.soil' : 'grid.weather_noise',
         1,
-        `p|field-${f}|chunk-${i % 8}`,
-        i % 997,
+        `p|field-${f}|chunk-${cellIndex % 8}`,
+        cellIndex % 997,
       );
     }
   }
   const herd = new Float64Array(256);
-  for (let i = 0; i < herd.length; i += 1) {
-    herd[i] =
+  for (let headIndex = 0; headIndex < herd.length; headIndex += 1) {
+    herd[headIndex] =
       50 +
-      uniform('pool-seed', 'herd.individual', 1, `p|herd-0|head-${i}`, 0) * 600;
+      uniform(
+        'pool-seed',
+        'herd.individual',
+        1,
+        `p|herd-0|head-${headIndex}`,
+        0,
+      ) *
+        600;
   }
   return { rasters, herd, cells, layers };
 }
@@ -62,10 +69,10 @@ describe('persistent pool determinism', () => {
     const ref = nightCloseSync(input).value;
     const pool = new PersistentNightClosePool(4);
     for (let tick = 0; tick < 3; tick += 1) {
-      const r = await pool.run(input);
-      expect(checksumScalar(r.value)).toBe(checksumScalar(ref));
-      expect(r.workers).toBe(4);
-      expect(r.fallback).toBe(false);
+      const poolResult = await pool.run(input);
+      expect(checksumScalar(poolResult.value)).toBe(checksumScalar(ref));
+      expect(poolResult.workers).toBe(4);
+      expect(poolResult.fallback).toBe(false);
     }
     await pool.close();
     // Close is idempotent; run-after-close throws.

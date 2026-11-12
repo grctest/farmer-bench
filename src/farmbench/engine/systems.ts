@@ -21,12 +21,14 @@ import { createSchedulerSystem } from './scheduler/index.ts';
 import type { TickSystem } from './tick.ts';
 import { createClimateSystem } from './weather.ts';
 
+/** Structured standard system resources exchanged between systems callers. */
 export interface StandardSystemResources {
   readonly crew: number;
   readonly machines: number;
   readonly trucks: number;
 }
 
+/** Structured standard system options exchanged between systems callers. */
 export interface StandardSystemOptions {
   readonly resources?: StandardSystemResources;
   readonly animals?: AnimalCatalog;

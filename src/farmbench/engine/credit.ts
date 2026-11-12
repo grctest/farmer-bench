@@ -6,6 +6,9 @@
  * commercial credit denial is on record, a filed cash-flow projection and farm
  * plan, and the published processing lag. Everything else is priced by rating.
  */
+import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import type { FarmState } from './state/types.ts';
 
 /** Published credit tiers, best to worst. */
 export type CreditRating = 'A' | 'B' | 'C' | 'D';
@@ -56,6 +59,13 @@ const RATING_SPREAD_PCT: Readonly<Record<'A' | 'B' | 'C', number>> = {
 
 /** Emergency micro-loan cap in cents ($5,000). */
 export const EMERGENCY_MICRO_LOAN_CAP_CENTS = 500_000;
+
+/**
+ * Term-loan id prefix marking emergency micro-loan draws. The finance Night
+ * pass accrues the flat per-period charge on loans carrying this prefix;
+ * `request_emergency_micro` is the only writer.
+ */
+export const EMERGENCY_MICRO_LOAN_PREFIX = 'EMERG-MICRO-';
 
 /** Flat interest charged per 10-day emergency micro-loan period. */
 export const EMERGENCY_MICRO_PERIOD_PCT = 0.08;
@@ -297,6 +307,36 @@ export function ratingFromSignals(signals: CreditSignals): CreditRating {
   return 'A';
 }
 
+/** Forced-distress ledger fee posted after persistent overdraft at the line. */
+export const OVERDRAFT_DISTRESS_FEE_CENTS = 10_000;
+
+/** Consecutive negativeCashDays required before the distress fee fires. */
+export const OVERDRAFT_DISTRESS_DAYS = 3;
+
+/** Prefix recording the farm's current credit rating for rating events. */
+export const CREDIT_RATING_PREFIX = 'credit_rating:';
+
+/** Reads the current credit rating from the applications seam (default B). */
+export function creditRatingFromApplications(
+  applications: readonly string[],
+): CreditRating {
+  for (let index = applications.length - 1; index >= 0; index -= 1) {
+    const entry = applications[index];
+    if (entry?.startsWith(CREDIT_RATING_PREFIX) === true) {
+      const rating = (entry as string).slice(CREDIT_RATING_PREFIX.length);
+      if (
+        rating === 'A' ||
+        rating === 'B' ||
+        rating === 'C' ||
+        rating === 'D'
+      ) {
+        return rating;
+      }
+    }
+  }
+  return 'B';
+}
+
 /** Applies a rating-damaging or rating-improving event to a rating. */
 export function applyRatingEvent(
   rating: CreditRating,
@@ -327,6 +367,89 @@ export interface CreditAvailability {
   readonly available: boolean;
   readonly reason?: string;
   readonly lagDays: number;
+}
+
+/** Replaces the applications list while preserving the funds seam. */
+function withApplications(
+  state: FarmState,
+  applications: readonly string[],
+): FarmState {
+  return {
+    ...state,
+    programsState: {
+      applications: [...applications],
+      funds: state.programsState?.funds ?? {},
+    },
+  };
+}
+
+/**
+ * Overdraft-to-distress Night gate: cash below zero with debt at the line for
+ * OVERDRAFT_DISTRESS_DAYS consecutive negativeCashDays posts a forced-distress
+ * ledger fee and applies the overdraft rating event (previously the counter
+ * only counted days).
+ */
+export function applyOverdraftDistress(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  if (
+    !(
+      state.finance.cashCents < 0 &&
+      state.finance.debtCents >= state.finance.operatingLineCents
+    )
+  ) {
+    return state;
+  }
+  if ((state.finance.negativeCashDays ?? 0) < OVERDRAFT_DISTRESS_DAYS) {
+    return state;
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    'Forced-distress fee: persistent overdraft at the line limit',
+    [
+      {
+        accountId: 'fines',
+        direction: 'debit',
+        amountCents: OVERDRAFT_DISTRESS_FEE_CENTS,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: OVERDRAFT_DISTRESS_FEE_CENTS,
+      },
+    ],
+  );
+  let next: FarmState = {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
+  const applications = next.programsState?.applications ?? [];
+  next = withApplications(next, [
+    ...applications.filter((entry) => !entry.startsWith(CREDIT_RATING_PREFIX)),
+    `${CREDIT_RATING_PREFIX}${applyRatingEvent(
+      creditRatingFromApplications(applications),
+      'overdraft',
+    )}`,
+  ]);
+  return {
+    ...next,
+    notices: [
+      ...next.notices,
+      {
+        id: `NOTICE-OVERDRAFT-DISTRESS-${clock.yearIndex}-${clock.day}`,
+        day: clock.day,
+        phase: clock.phase,
+        code: 'OVERDRAFT_DISTRESS',
+        message: `Persistent overdraft at the line limit; distress fee ${OVERDRAFT_DISTRESS_FEE_CENTS}c and rating downgrade`,
+      },
+    ],
+  };
 }
 
 /** Checks a product's hard prerequisites without running full underwriting. */

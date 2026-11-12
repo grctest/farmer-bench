@@ -90,8 +90,8 @@ function findInjuryNight(
   rate: number,
   fromDay: number,
 ): { seed: string; day: number } {
-  for (let s = 0; s < 64; s += 1) {
-    const seed = `${seedPrefix}-${s}`;
+  for (let seedIndex = 0; seedIndex < 64; seedIndex += 1) {
+    const seed = `${seedPrefix}-${seedIndex}`;
     for (let day = fromDay; day <= 365; day += 1) {
       const draw = uniform(
         seed,
@@ -219,8 +219,8 @@ describe('T11 hire_worker: caps, bands and comp flag preserved', () => {
 
   test('10-head cap, wage bands and reliability range are untouched', () => {
     let state = baseState();
-    for (let i = 1; i <= 10; i += 1) {
-      state = hire(state, `W-${i}`);
+    for (let workerIndex = 1; workerIndex <= 10; workerIndex += 1) {
+      state = hire(state, `W-${workerIndex}`);
     }
     const over = invokeLabor(state, 'hire_worker', {
       workerId: 'W-11',
@@ -304,8 +304,14 @@ describe('T11 payroll deadline: late payroll compounds at Night', () => {
       increments.push(cumulative - prior);
       prior = cumulative;
     }
-    for (let i = 1; i < increments.length; i += 1) {
-      expect(increments[i]).toBeGreaterThan(increments[i - 1] ?? 0);
+    for (
+      let incrementIndex = 1;
+      incrementIndex < increments.length;
+      incrementIndex += 1
+    ) {
+      expect(increments[incrementIndex]).toBeGreaterThan(
+        increments[incrementIndex - 1] ?? 0,
+      );
     }
   });
 

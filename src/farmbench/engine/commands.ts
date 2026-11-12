@@ -4,11 +4,13 @@ import { canonicalHash } from '../core/canonical.ts';
 import { applyEffects, type Effect, hashEffects } from './effects.ts';
 import type { FarmState } from './state/types.ts';
 
+/** Structured command plan exchanged between commands callers. */
 export interface CommandPlan<Data> {
   readonly effects: readonly Effect[];
   readonly data: Data;
 }
 
+/** Structured command definition exchanged between commands callers. */
 export interface CommandDefinition<Input, Data> {
   readonly name: string;
   readonly parse: (raw: unknown) => Input;
@@ -18,10 +20,12 @@ export interface CommandDefinition<Input, Data> {
   readonly plan: (state: FarmState, input: Input) => CommandPlan<Data>;
 }
 
+/** Structured command options exchanged between commands callers. */
 export interface CommandOptions {
   readonly dryRun?: boolean;
 }
 
+/** Structured command log entry exchanged between commands callers. */
 export interface CommandLogEntry {
   readonly command: string;
   readonly dryRun: boolean;
@@ -31,6 +35,7 @@ export interface CommandLogEntry {
   readonly stateHashAfter: string;
 }
 
+/** Structured command result exchanged between commands callers. */
 export interface CommandResult<Data> {
   readonly ok: true;
   readonly code: 'OK';
@@ -38,6 +43,7 @@ export interface CommandResult<Data> {
   readonly dryRun: boolean;
 }
 
+/** Structured command execution exchanged between commands callers. */
 export interface CommandExecution<Data> {
   readonly state: FarmState;
   readonly result: CommandResult<Data>;

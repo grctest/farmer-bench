@@ -182,14 +182,14 @@ describe('field-zones history', () => {
     expect(za.length).toBe(2);
     const merged = mergeZonedHistoryToField([...za, ...zb]);
     expect(merged.length).toBe(2);
-    expect(merged.map((r) => r.yearIndex)).toEqual([0, 1]);
+    expect(merged.map((record) => record.yearIndex)).toEqual([0, 1]);
     // Bounded: 5 appends keep the last 4 for the zone series.
     let long = za;
-    for (let y = 2; y < 6; y += 1) {
+    for (let yearIndex = 2; yearIndex < 6; yearIndex += 1) {
       long = appendZonedHistory(long, {
         zoneId: 'Z-01',
         cropId: 'corn',
-        yearIndex: y,
+        yearIndex: yearIndex,
       });
     }
     expect(long.length).toBe(4);

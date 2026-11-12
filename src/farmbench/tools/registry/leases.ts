@@ -1,7 +1,12 @@
 /** Defines agent tools for leasing and managing farm land agreements. */
 
-import { createLeaseAgreement } from '../../engine/lease-engine.ts';
-import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import {
+  CROP_SHARE_KIND,
+  createLeaseAgreement,
+  cropShareSettlement,
+  leaseStructureSettlement,
+} from '../../engine/lease-engine.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { createSoil } from '../../engine/soil.ts';
 import {
   asRecord,
@@ -15,6 +20,7 @@ import {
 /** Provisional CRP rental payment (cents/acre/year). */
 export const CRP_PAYMENT_CENTS_PER_ACRE = 15000;
 
+/** Shared leases tool entries constant used across leases calculations. */
 export const leasesToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 28,
@@ -88,7 +94,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const ledger = post(
+        const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
           `Buy land ${parcel.id}`,
@@ -148,6 +154,171 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             acres: parcel.acres,
             priceCents,
             fieldId,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 29.5,
+    tool: {
+      name: 'settle_crop_share',
+      domain: 'leases',
+      action: 'settle_crop_share',
+      phase: 'M/A/E',
+      description:
+        'Schedule a crop-share or flex lease settlement; the Night pass delivers bushels x share as a crop_sales split (crop-share) or posts flex rent.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const leaseId =
+          stringArg(input, 'leaseId') || stringArg(input, 'lease_id');
+        const agreement = (state.leases?.agreements ?? []).find(
+          (candidate) => candidate.leaseId === leaseId,
+        );
+        if (agreement === undefined) {
+          return {
+            state,
+            code: 'UNKNOWN_LEASE',
+            data: { leaseId },
+          };
+        }
+        const structure = stringArg(input, 'structure') || 'crop_share';
+        if (structure !== 'crop_share' && structure !== 'flex') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { structure, reason: 'structure must be crop_share or flex' },
+          };
+        }
+        const id = `CS-${state.clock.yearIndex}-${state.clock.day}-${state.scheduled.length + 1}`;
+        if (structure === 'flex') {
+          const cycle = numberArg(input, 'commodityCycleIndex', 1);
+          const flexPct = numberArg(input, 'flexSharePct', 50);
+          let landlordCents = 0;
+          try {
+            landlordCents = leaseStructureSettlement({
+              structure: 'flex',
+              annualRentCents: agreement.annualRentCents,
+              commodityCycleIndex: cycle,
+              flexSharePct: flexPct,
+            }).landlordCents;
+          } catch (error) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { message: (error as Error).message },
+            };
+          }
+          if (landlordCents <= 0) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { reason: 'flex settlement is empty' },
+            };
+          }
+          return {
+            state: {
+              ...state,
+              scheduled: [
+                ...state.scheduled,
+                {
+                  id,
+                  dueDay: state.clock.day,
+                  dueYearIndex: state.clock.yearIndex,
+                  kind: CROP_SHARE_KIND,
+                  amountCents: agreement.annualRentCents,
+                  productId: leaseId,
+                  quantity: 0,
+                  unit: 'flex',
+                },
+              ],
+              programsState: {
+                applications: [...(state.programsState?.applications ?? [])],
+                funds: {
+                  ...(state.programsState?.funds ?? {}),
+                  [`cropshare_${id}_cycle`]: cycle,
+                  [`cropshare_${id}_flexPct`]: flexPct,
+                },
+              },
+            },
+            code: 'OK',
+            data: {
+              scheduledId: id,
+              leaseId,
+              structure,
+              landlordCents,
+            },
+          };
+        }
+        const bushels = numberArg(
+          input,
+          'bushels',
+          numberArg(input, 'quantity', 0),
+        );
+        const priceCentsPerUnit = numberArg(
+          input,
+          'priceCentsPerUnit',
+          numberArg(input, 'price', 0),
+        );
+        const landlordSharePct = numberArg(input, 'landlordSharePct', 0.25);
+        const inputCostCents = Math.round(
+          numberArg(input, 'inputCostCents', 0),
+        );
+        if (
+          !Number.isFinite(bushels) ||
+          bushels <= 0 ||
+          !Number.isSafeInteger(priceCentsPerUnit) ||
+          priceCentsPerUnit <= 0 ||
+          !(landlordSharePct > 0 && landlordSharePct < 1) ||
+          !Number.isSafeInteger(inputCostCents) ||
+          inputCostCents < 0
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { bushels, priceCentsPerUnit, landlordSharePct },
+          };
+        }
+        const revenueCents = Math.round(bushels * priceCentsPerUnit);
+        const settlement = cropShareSettlement(
+          revenueCents,
+          landlordSharePct,
+          inputCostCents,
+        );
+        return {
+          state: {
+            ...state,
+            scheduled: [
+              ...state.scheduled,
+              {
+                id,
+                dueDay: state.clock.day,
+                dueYearIndex: state.clock.yearIndex,
+                kind: CROP_SHARE_KIND,
+                amountCents: revenueCents,
+                productId: leaseId,
+                quantity: bushels,
+                unit: 'bu',
+              },
+            ],
+            programsState: {
+              applications: [...(state.programsState?.applications ?? [])],
+              funds: {
+                ...(state.programsState?.funds ?? {}),
+                [`cropshare_${id}_sharePct`]: landlordSharePct,
+                [`cropshare_${id}_inputCents`]: inputCostCents,
+              },
+            },
+          },
+          code: 'OK',
+          data: {
+            scheduledId: id,
+            leaseId,
+            structure,
+            bushels,
+            revenueCents,
+            landlordCents: settlement.landlordCents,
+            tenantCents: settlement.tenantCents,
           },
         };
       },

@@ -98,11 +98,17 @@ export function lodgingStressFactor(lodgingPct: number): number {
   return Math.max(0, 1 - lodgingPct / 100);
 }
 
+/** Shared water stress constant used across yield calculations. */
 export const waterStress = waterStressFactor;
+/** Shared nitrogen stress constant used across yield calculations. */
 export const nitrogenStress = nitrogenStressFactor;
+/** Shared heat stress constant used across yield calculations. */
 export const heatStress = heatStressFactor;
+/** Shared frost stress constant used across yield calculations. */
 export const frostStress = frostStressFactor;
+/** Shared waterlogging stress constant used across yield calculations. */
 export const waterloggingStress = waterloggingStressFactor;
+/** Shared lodging stress constant used across yield calculations. */
 export const lodgingStress = lodgingStressFactor;
 
 /** Inputs for the multi-year soil-memory yield factor. */
@@ -238,7 +244,9 @@ export function centralBand(
  * impossible. Wrong order or out-of-window earns nothing.
  */
 export const MULCH_BONUS_LEG = 0.025;
+/** Shared roll bonus leg constant used across yield calculations. */
 export const ROLL_BONUS_LEG = 0.025;
+/** Shared max establishment bonus constant used across yield calculations. */
 export const MAX_ESTABLISHMENT_BONUS = 0.05;
 
 /** Establishment bonus pct. */

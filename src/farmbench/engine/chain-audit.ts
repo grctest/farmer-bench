@@ -2,6 +2,7 @@
 import { LIFECYCLE_CHAINS } from './lifecycle-chains.ts';
 import type { ChainAuditRecordState, FarmState } from './state/types.ts';
 
+/** Structured chain audit row exchanged between chain audit callers. */
 export interface ChainAuditRow {
   readonly chainId: string;
   readonly dutyId: string;
@@ -13,6 +14,7 @@ export interface ChainAuditRow {
   readonly note?: string;
 }
 
+/** Structured chain audit report exchanged between chain audit callers. */
 export interface ChainAuditReport {
   readonly rows: readonly ChainAuditRow[];
   readonly records: readonly ChainAuditRecordState[];

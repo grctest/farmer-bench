@@ -9,7 +9,7 @@ import {
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   assertLedgerBalanced,
-  post,
+  postLedgerEntry,
 } from '../../../src/farmbench/engine/ledger.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
@@ -327,7 +327,7 @@ describe('perennial crop lifecycle', () => {
       soil: createSoil('clay'),
     };
     const inventoryValueCents = 5_500;
-    const ledger = post(
+    const ledger = postLedgerEntry(
       run.state.ledger,
       run.state.clock,
       'Receive fertilizer',

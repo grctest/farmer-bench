@@ -10,6 +10,7 @@ import { uniform } from '../../core/rng.ts';
 import { buildStartingState } from '../scenario.ts';
 import type { FarmState, MachineState } from './types.ts';
 
+/** Structured opening scenario exchanged between opening scenarios callers. */
 export interface OpeningScenario {
   readonly id: string;
   readonly title: string;

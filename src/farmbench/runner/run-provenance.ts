@@ -21,6 +21,7 @@ export const DEFAULT_OBSERVABILITY: ObservabilityLevel = 'full';
 /** Default prompt/interface profile preserves canonical call semantics. */
 export const DEFAULT_PERTURBATION: PerturbationProfileId = 'baseline';
 
+/** Structured run provenance exchanged between run provenance callers. */
 export interface RunProvenance {
   readonly rulesetId: RulesetId;
   readonly difficulty: DifficultyTier;

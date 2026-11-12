@@ -5,6 +5,7 @@ export interface PestPressure {
   readonly disease: number;
 }
 
+/** Structured pest update exchanged between pests callers. */
 export interface PestUpdate {
   readonly untreatedWeedGrowth: number;
   readonly untreatedInsectGrowth: number;

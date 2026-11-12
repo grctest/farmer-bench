@@ -1,6 +1,6 @@
 /** Agent tools for payroll settlement and workers-comp coverage flags. */
 import { workersCompPremiumCents } from '../../engine/labour-management.ts';
-import { post } from '../../engine/ledger.ts';
+import { postLedgerEntry } from '../../engine/ledger.ts';
 import { upsertWorkerSeam } from '../../engine/task-assignments.ts';
 import {
   asRecord,
@@ -9,6 +9,7 @@ import {
   stringArg,
 } from '../registry-types.ts';
 
+/** Shared labor payroll tool entries constant used across labor payroll calculations. */
 export const laborPayrollToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 49.9,
@@ -63,7 +64,7 @@ export const laborPayrollToolEntries: readonly OrderedToolDefinition[] = [
             data: { requiredCents: totalCents },
           };
         }
-        let ledger = post(
+        let ledger = postLedgerEntry(
           state.ledger,
           state.clock,
           `Payroll wages paid (day ${state.clock.day})`,
@@ -81,7 +82,7 @@ export const laborPayrollToolEntries: readonly OrderedToolDefinition[] = [
           ],
         );
         if (premiumCents > 0) {
-          ledger = post(
+          ledger = postLedgerEntry(
             ledger,
             state.clock,
             `Workers-comp premium on payroll (day ${state.clock.day})`,

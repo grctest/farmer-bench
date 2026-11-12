@@ -20,17 +20,20 @@ import {
 } from '../engine/physics.ts';
 import { stringArgAny } from './registry-types.ts';
 
+/** Structured zone acres like exchanged between registry work order zones callers. */
 export interface ZoneAcresLike {
   readonly id: string;
   readonly acres: number;
 }
 
+/** Structured zone field like exchanged between registry work order zones callers. */
 export interface ZoneFieldLike {
   readonly acres: number;
   readonly zones?: readonly ZoneAcresLike[];
   readonly managementZones?: readonly ZoneAcresLike[];
 }
 
+/** Structured resolved zone request exchanged between registry work order zones callers. */
 export interface ResolvedZoneRequest {
   readonly acres: number;
   readonly zoneId?: string;
@@ -198,6 +201,7 @@ export function acresForZoneCreate(
   );
 }
 
+/** Structured zone plan result exchanged between registry work order zones callers. */
 export interface ZonePlanResult {
   readonly plan: OperationPlan;
   readonly cellM: 1 | 5 | 10;

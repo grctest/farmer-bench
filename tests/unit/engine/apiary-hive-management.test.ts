@@ -28,7 +28,7 @@ function baseState(): FarmState {
 /** Establish. */
 function establish(state: FarmState, count: number): FarmState {
   let next = state;
-  for (let i = 0; i < count; i += 1) {
+  for (let hiveIndex = 0; hiveIndex < count; hiveIndex += 1) {
     const result = manageBees(next, { action: 'establish' }, { catalog });
     expect(result.code).toBe('OK');
     next = result.state;
@@ -178,12 +178,12 @@ describe('livestock-hive interaction', () => {
     expect(hazard.livestock[0]?.healthPct ?? 100).toBeLessThan(
       control.livestock[0]?.healthPct ?? 100,
     );
-    expect(hazard.notices.some((n) => n.code === 'HIVE_STOCK_HAZARD')).toBe(
-      true,
-    );
-    expect(control.notices.some((n) => n.code === 'HIVE_STOCK_HAZARD')).toBe(
-      false,
-    );
+    expect(
+      hazard.notices.some((notice) => notice.code === 'HIVE_STOCK_HAZARD'),
+    ).toBe(true);
+    expect(
+      control.notices.some((notice) => notice.code === 'HIVE_STOCK_HAZARD'),
+    ).toBe(false);
   });
 
   test('stock-proof siting avoids the hazard', () => {
@@ -204,9 +204,9 @@ describe('livestock-hive interaction', () => {
     const beforeHerd = placed.state.livestock[0]?.healthPct ?? 0;
     const after = tickApiary(placed.state);
     expect(after.livestock[0]?.healthPct).toBe(beforeHerd);
-    expect(after.notices.some((n) => n.code === 'HIVE_STOCK_HAZARD')).toBe(
-      false,
-    );
+    expect(
+      after.notices.some((notice) => notice.code === 'HIVE_STOCK_HAZARD'),
+    ).toBe(false);
   });
 });
 
@@ -410,9 +410,9 @@ describe('beekeeper and spray coordination fallout', () => {
       (neighbour) => neighbour.kind === 'beekeeper',
     )?.standing;
     expect(beekeeperAfter).toBeLessThan(beekeeperBefore ?? 50);
-    expect(after.notices.some((n) => n.code === 'BEEKEEPER_FALLOUT')).toBe(
-      true,
-    );
+    expect(
+      after.notices.some((notice) => notice.code === 'BEEKEEPER_FALLOUT'),
+    ).toBe(true);
   });
 });
 
@@ -570,7 +570,7 @@ describe('shearing is committable and rewarded', () => {
     expect(shorn.code).toBe('OK');
     expect((shorn.data as { woolLb: number }).woolLb).toBe(80);
     expect(
-      shorn.state.livestock.find((h) => h.id === 'H-SH')?.productUnits,
+      shorn.state.livestock.find((herd) => herd.id === 'H-SH')?.productUnits,
     ).toBe(80);
     expect((shorn.data as { heatRelief: boolean }).heatRelief).toBe(true);
   });

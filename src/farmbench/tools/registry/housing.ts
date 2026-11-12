@@ -6,18 +6,61 @@
  * fence_check, rotate_pasture. Capacity overflow fails with HOUSING_FULL;
  * moves through a broken paddock fence fail with FENCE_DOWN.
  */
+
+import { restPaddock as restGrazingPaddock } from '../../engine/grazing.ts';
 import {
   checkHousingCapacity,
   FENCE_DOWN,
   getHousingGuide,
   HOUSING_FULL,
+  type PaddockState as HousingPaddockState,
   type HousingState,
   housingOccupancy,
   isFenceDown,
   isHousingKind,
-  restPaddock,
   validateHousingState,
 } from '../../engine/housing.ts';
+
+/**
+ * Rests a housing-shaped paddock through grazing's richer restPaddock (7
+ * rest days on the move clock): exponential parasite decay, regrowth toward
+ * the ceiling, and ceiling recovery past the required rest. Housing state
+ * carries no ceiling, so the ceiling anchors at current forage (a rest
+ * preserves standing cover rather than growing beyond it); the crop-year day
+ * comes from the move clock and defaults to mid-season when out of range.
+ */
+function restHousingPaddock(
+  paddock: HousingPaddockState,
+  clockDay: number,
+): HousingPaddockState {
+  const cropYearDay =
+    Number.isSafeInteger(clockDay) && clockDay >= 1 && clockDay <= 365
+      ? clockDay
+      : 150;
+  const rested = restGrazingPaddock(
+    {
+      id: paddock.id,
+      acres: paddock.acres,
+      forageKgHa: paddock.forageKgHa,
+      forageCeilingKgHa: Math.max(1, paddock.forageKgHa),
+      forageCeilingMaxKgHa: Math.max(1, paddock.forageKgHa),
+      restDays: paddock.restDays,
+      residualCm: paddock.residualCm ?? 12,
+      parasiteLoad: paddock.parasiteLoad ?? 0,
+      fenceOk: paddock.fenceOk ?? true,
+      waterHeated: false,
+    },
+    { days: 7, cropYearDay },
+  ).paddock;
+  return {
+    ...paddock,
+    restDays: rested.restDays,
+    forageKgHa: Math.round(rested.forageKgHa * 1000) / 1000,
+    residualCm: Math.round(rested.residualCm * 1000) / 1000,
+    parasiteLoad: Math.round(rested.parasiteLoad * 1000) / 1000,
+  };
+}
+
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
@@ -76,7 +119,7 @@ function invokeCreateHousing(
     numberArg(input, 'capacity', Number.NaN),
   );
   const condition = numberArg(input, 'condition', 80);
-  const existing = (state.housings ?? []).some((h) => h.id === id);
+  const existing = (state.housings ?? []).some((housing) => housing.id === id);
   if (existing) {
     return {
       state,
@@ -154,13 +197,17 @@ function invokeMoveHerd(state: FarmState, args: unknown): ToolInvocationResult {
   if (found === null) {
     return { state, code: 'UNKNOWN_ID', data: { herdId } };
   }
-  const housing = (state.housings ?? []).find((h) => h.id === housingId);
+  const housing = (state.housings ?? []).find(
+    (housing) => housing.id === housingId,
+  );
   if (housing === undefined) {
     return { state, code: 'UNKNOWN_ID', data: { housingId } };
   }
   const paddockId = stringArgAny(input, 'paddockId', 'paddock_id');
   if (paddockId.length > 0) {
-    const paddock = (state.paddocks ?? []).find((p) => p.id === paddockId);
+    const paddock = (state.paddocks ?? []).find(
+      (paddock) => paddock.id === paddockId,
+    );
     if (paddock === undefined) {
       return { state, code: 'UNKNOWN_ID', data: { paddockId } };
     }
@@ -209,7 +256,9 @@ function invokeFenceCheck(
 ): ToolInvocationResult {
   const input = asRecord(args);
   const paddockId = stringArgAny(input, 'paddockId', 'paddock_id');
-  const index = (state.paddocks ?? []).findIndex((p) => p.id === paddockId);
+  const index = (state.paddocks ?? []).findIndex(
+    (paddock) => paddock.id === paddockId,
+  );
   if (index < 0 || paddockId.length === 0) {
     return { state, code: 'UNKNOWN_ID', data: { paddockId } };
   }
@@ -226,8 +275,8 @@ function invokeFenceCheck(
     };
   }
   if (isFenceDown(paddock) && repair) {
-    const paddocks = (state.paddocks ?? []).map((p, i) =>
-      i === index ? { ...p, fenceOk: true } : p,
+    const paddocks = (state.paddocks ?? []).map((paddock, paddockIndex) =>
+      paddockIndex === index ? { ...paddock, fenceOk: true } : paddock,
     );
     return {
       state: { ...state, paddocks },
@@ -266,7 +315,7 @@ function invokeRotatePasture(
     return { state, code: 'UNKNOWN_ID', data: { herdId } };
   }
   const paddocks = state.paddocks ?? [];
-  const toIndex = paddocks.findIndex((p) => p.id === toPaddockId);
+  const toIndex = paddocks.findIndex((paddock) => paddock.id === toPaddockId);
   if (toIndex < 0 || toPaddockId.length === 0) {
     return { state, code: 'UNKNOWN_ID', data: { paddockId: toPaddockId } };
   }
@@ -300,13 +349,18 @@ function invokeRotatePasture(
     ),
   };
   const nextPaddocks = (next.paddocks ?? [])
-    .map((p, i) => (i === toIndex ? grazed : p))
-    .map((p) =>
+    .map((paddock, paddockIndex) =>
+      paddockIndex === toIndex ? grazed : paddock,
+    )
+    // The vacated paddock rests through grazing's richer restPaddock
+    // (ceiling/parasite/recovery + regrowth), adapted from the
+    // housing-shaped paddock. The destination bout above stays a restart.
+    .map((paddock) =>
       fromPaddockId.length > 0 &&
       fromPaddockId !== toPaddockId &&
-      p.id === fromPaddockId
-        ? restPaddock(p, 7)
-        : p,
+      paddock.id === fromPaddockId
+        ? restHousingPaddock(paddock, state.clock.day)
+        : paddock,
     );
   return {
     state: { ...next, paddocks: nextPaddocks },
@@ -322,6 +376,7 @@ function invokeRotatePasture(
   };
 }
 
+/** Shared housing tool entries constant used across housing calculations. */
 export const housingToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 7.6,

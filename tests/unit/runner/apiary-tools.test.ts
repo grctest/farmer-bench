@@ -161,6 +161,13 @@ describe('apiary tools', () => {
       syrupReserveValueCents: 1_800,
       valueCents: 21_800,
     });
+    // Feed ETA readout: reserve over the catalog daily ration.
+    const nectarDays = 240 - 60 + 1;
+    const dailyRationKg = (15 / ((365 - nectarDays) * 4)) * 4;
+    expect(fed.data).toMatchObject({
+      feedEtaTicks: Math.floor(15 / dailyRationKg),
+      beeFeedTicksRemaining: Math.floor(15 / dailyRationKg),
+    });
     expect(
       fed.state.ledger.accounts.reduce(
         (total, account) => total + account.debitsCents,
@@ -226,7 +233,30 @@ describe('apiary tools', () => {
       withdrawalDays: 56,
       discardedHoneyKg: 2,
       chemicalResidueViolation: true,
+      // Forced treatment condemns the standing honey: balanced loss entry
+      // plus the 5-point honey-buyer standing hit.
+      condemnedHoneyKg: 2,
+      standingHit: 5,
     });
+    expect(treated.data).toMatchObject({
+      condemnedValueCents: Math.round(2 * 2.2046226218487757 * 500),
+    });
+    const standing = (treated.data as { buyerStanding: unknown }).buyerStanding;
+    expect(standing).toMatchObject({ score: 49, band: 'watch' });
+    // Balanced condemnation posting: losses debit equals inventory credit.
+    const losses = treated.state.ledger.accounts.find(
+      (account) => account.accountId === 'losses',
+    );
+    expect(losses?.debitsCents).toBe(Math.round(2 * 2.2046226218487757 * 500));
+    const totalDebits = treated.state.ledger.accounts.reduce(
+      (total, account) => total + account.debitsCents,
+      0,
+    );
+    const totalCredits = treated.state.ledger.accounts.reduce(
+      (total, account) => total + account.creditsCents,
+      0,
+    );
+    expect(totalDebits).toBe(totalCredits);
     expect(treated.state.apiary[0]).toMatchObject({
       colony: { honeyKg: 0, chemicalResidueViolation: true },
       miteTreatment: {

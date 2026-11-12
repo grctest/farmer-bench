@@ -55,6 +55,7 @@ function buildSoilClassTable(): Record<string, number> {
   return table;
 }
 
+/** Shared soil class yield mult constant used across soil grading calculations. */
 export const SOIL_CLASS_YIELD_MULT: Readonly<Record<string, number>> =
   buildSoilClassTable();
 
@@ -132,6 +133,7 @@ export function stoneDamageProbability(stoneLoad: number | undefined): number {
 /** Seasons before lime without a re-test goes stale (provisional). */
 export const LIME_STALE_SEASONS = 3;
 
+/** Structured lime staleness input exchanged between soil grading callers. */
 export interface LimeStalenessInput {
   readonly status: string | undefined;
   readonly appliedYearIndex?: number;
@@ -142,6 +144,7 @@ export interface LimeStalenessInput {
   readonly clockDay: number;
 }
 
+/** Structured lime staleness exchanged between soil grading callers. */
 export interface LimeStaleness {
   readonly stale: boolean;
   readonly ceilingDragRetained: boolean;

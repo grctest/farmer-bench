@@ -18,7 +18,10 @@ export function parseCommunityCatalog(value: unknown): CommunityCatalog {
   if (!validate(value)) {
     const details =
       validate.errors
-        ?.map((e) => `${e.instancePath || '/'} ${e.message ?? 'is invalid'}`)
+        ?.map(
+          (validationError) =>
+            `${validationError.instancePath || '/'} ${validationError.message ?? 'is invalid'}`,
+        )
         .join('; ') ?? 'unknown schema validation error';
     throw new TypeError(`Invalid community catalog: ${details}`);
   }

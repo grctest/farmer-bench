@@ -20,7 +20,7 @@ import {
   truckCapacityBu,
   truckLoadsForBushels,
 } from '../../engine/elevator.ts';
-import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { gradeDiscountCents } from '../../engine/market-sale-paths.ts';
 import {
   createMarketState,
@@ -211,6 +211,7 @@ export function scheduleHaulBooking(
   };
 }
 
+/** Shared logistics tool entries constant used across logistics calculations. */
 export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 18,
@@ -355,7 +356,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           typeof (result.data as { id?: unknown }).id === 'string'
             ? (result.data as { id: string }).id
             : 'haul';
-        const ledger = post(
+        const ledger = postLedgerEntry(
           result.state.ledger,
           result.state.clock,
           `Haul freight: ${orderId} to ${dest}`,
@@ -688,30 +689,44 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         let ledger = sale.state.ledger;
         let cashCents = accountBalanceCents(ledger, 'cash');
         if (adjustment > 0) {
-          ledger = post(ledger, state.clock, `Grade dockage: ${lot.id}`, [
-            { accountId: 'cash', direction: 'credit', amountCents: adjustment },
-            {
-              accountId: 'marketing',
-              direction: 'debit',
-              amountCents: adjustment,
-            },
-          ]);
+          ledger = postLedgerEntry(
+            ledger,
+            state.clock,
+            `Grade dockage: ${lot.id}`,
+            [
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: adjustment,
+              },
+              {
+                accountId: 'marketing',
+                direction: 'debit',
+                amountCents: adjustment,
+              },
+            ],
+          );
           cashCents = accountBalanceCents(ledger, 'cash');
         }
         const queueCostCents = queueIdleCostCents(queueWaitHours);
         if (queueCostCents > 0) {
-          ledger = post(ledger, state.clock, `Elevator queue idle: ${lot.id}`, [
-            {
-              accountId: 'marketing',
-              direction: 'debit',
-              amountCents: queueCostCents,
-            },
-            {
-              accountId: 'cash',
-              direction: 'credit',
-              amountCents: queueCostCents,
-            },
-          ]);
+          ledger = postLedgerEntry(
+            ledger,
+            state.clock,
+            `Elevator queue idle: ${lot.id}`,
+            [
+              {
+                accountId: 'marketing',
+                direction: 'debit',
+                amountCents: queueCostCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: queueCostCents,
+              },
+            ],
+          );
           cashCents = accountBalanceCents(ledger, 'cash');
         }
         const finalRevenue =

@@ -2,6 +2,7 @@
 import { forcedTreatmentCondemnsLot } from '../../engine/operational-rule-helpers.ts';
 import { asRecord, type OrderedToolDefinition } from '../registry-types.ts';
 
+/** Shared bees tool entries constant used across bees calculations. */
 export const beesToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 41,

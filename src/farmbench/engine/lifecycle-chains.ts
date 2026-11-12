@@ -8,6 +8,7 @@ export interface ChainDuty {
   readonly consequence: string;
 }
 
+/** Structured lifecycle chain exchanged between lifecycle chains callers. */
 export interface LifecycleChain {
   readonly id: string;
   readonly title: string;
@@ -17,8 +18,10 @@ export interface LifecycleChain {
   readonly duties: readonly ChainDuty[];
 }
 
+/** Named chain season stage variant used across lifecycle chains. */
 export type ChainSeasonStage = 'dormant' | 'open' | 'closing' | 'closed';
 
+/** Structured chain notice exchanged between lifecycle chains callers. */
 export interface ChainNotice {
   readonly id: string;
   readonly code: 'CHAIN_WINDOW_OPEN' | 'CHAIN_WINDOW_CLOSING';
@@ -84,6 +87,7 @@ export function lifecycleChainNotices(
   return notices;
 }
 
+/** Structured chain walk exchanged between lifecycle chains callers. */
 export interface ChainWalk {
   readonly chainId: string;
   readonly covered: readonly string[];

@@ -1,5 +1,6 @@
 /** Encodes supported values as canonical JSON and hashes them for stable run identity. */
 const TYPE_TAG = '$farmbenchType';
+/** Shared canonical version constant used across canonical calculations. */
 export const CANONICAL_VERSION = 1;
 
 /** Serializes supported state values with stable ordering and strict JSON semantics. */

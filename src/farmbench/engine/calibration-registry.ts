@@ -11,6 +11,7 @@ export interface CalibrationBand {
   readonly tolerancePct?: number;
 }
 
+/** Structured calibration claim exchanged between calibration registry callers. */
 export interface CalibrationClaim {
   /** Stable path to the catalog value, e.g. seed.json.products[0].base_price. */
   readonly id: string;
@@ -34,6 +35,7 @@ export interface CalibrationClaim {
   readonly reviewer?: string;
 }
 
+/** Structured calibration summary exchanged between calibration registry callers. */
 export interface CalibrationSummary {
   readonly total: number;
   readonly low: number;
@@ -42,12 +44,14 @@ export interface CalibrationSummary {
   readonly incomplete: number;
 }
 
+/** Named calibration release status variant used across calibration registry. */
 export type CalibrationReleaseStatus =
   | 'verified'
   | 'provisional'
   | 'provisional-accepted'
   | 'blocked';
 
+/** Named calibration blocker reason variant used across calibration registry. */
 export type CalibrationBlockerReason =
   | 'missing-id'
   | 'missing-source'
@@ -55,12 +59,14 @@ export type CalibrationBlockerReason =
   | 'low-confidence'
   | 'out-of-band';
 
+/** Structured calibration blocker exchanged between calibration registry callers. */
 export interface CalibrationBlocker {
   readonly id: string;
   readonly reason: CalibrationBlockerReason;
   readonly detail: string;
 }
 
+/** Structured calibration report exchanged between calibration registry callers. */
 export interface CalibrationReport {
   readonly summary: CalibrationSummary;
   readonly status: CalibrationReleaseStatus;
@@ -77,11 +83,13 @@ export interface CalibrationReport {
   };
 }
 
+/** Structured calibration gate options exchanged between calibration registry callers. */
 export interface CalibrationGateOptions {
   /** Explicit operator acceptance of a low-confidence/provisional report. */
   readonly acceptProvisional?: boolean;
 }
 
+/** Structured calibration gate result exchanged between calibration registry callers. */
 export interface CalibrationGateResult {
   readonly ok: boolean;
   readonly status: CalibrationReleaseStatus;

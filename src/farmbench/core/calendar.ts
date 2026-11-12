@@ -3,6 +3,7 @@ export const CROP_YEAR_MONTHS = [
   3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2,
 ] as const;
 const MONTH_LENGTHS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+/** Shared weekdays constant used across calendar calculations. */
 export const WEEKDAYS = [
   'Monday',
   'Tuesday',
@@ -14,10 +15,14 @@ export const WEEKDAYS = [
 ] as const;
 const DAYLIGHT_LATITUDE_RADIANS = (42 * Math.PI) / 180;
 
+/** Named calendar month variant used across calendar. */
 export type CalendarMonth = (typeof CROP_YEAR_MONTHS)[number];
+/** Named season variant used across calendar. */
 export type Season = 'spring' | 'summer' | 'fall' | 'winter';
+/** Named weekday variant used across calendar. */
 export type Weekday = (typeof WEEKDAYS)[number];
 
+/** Structured calendar date exchanged between calendar callers. */
 export interface CalendarDate {
   readonly month: CalendarMonth;
   readonly day: number;

@@ -4,7 +4,7 @@ import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   assertLedgerBalanced,
-  post,
+  postLedgerEntry,
 } from '../../../src/farmbench/engine/ledger.ts';
 import { manureManagementAnnualFeeCents } from '../../../src/farmbench/engine/manure-management.ts';
 import {
@@ -479,14 +479,19 @@ describe('nutrient management plan compliance', () => {
     test('does not record or charge an initial filing without sufficient cash', async () => {
       const run = await createRun({ seed: 'mmp-insufficient-cash-test' });
       const cashCents = run.state.finance.cashCents;
-      const ledger = post(run.state.ledger, run.state.clock, 'Test cash use', [
-        {
-          accountId: 'professional_fees',
-          direction: 'debit',
-          amountCents: cashCents,
-        },
-        { accountId: 'cash', direction: 'credit', amountCents: cashCents },
-      ]);
+      const ledger = postLedgerEntry(
+        run.state.ledger,
+        run.state.clock,
+        'Test cash use',
+        [
+          {
+            accountId: 'professional_fees',
+            direction: 'debit',
+            amountCents: cashCents,
+          },
+          { accountId: 'cash', direction: 'credit', amountCents: cashCents },
+        ],
+      );
       const session = createSession({
         ...run,
         state: {

@@ -97,6 +97,7 @@ export const FOUNDATION_PLACEHOLDER_TOOL_SCHEMAS = {
   },
 } as const;
 
+/** Named foundation placeholder tool name variant used across registry. */
 export type FoundationPlaceholderToolName =
   keyof typeof FOUNDATION_PLACEHOLDER_TOOL_SCHEMAS;
 
@@ -148,6 +149,7 @@ const DRY_RUN_DOMAINS: ReadonlySet<string> = new Set([
   'finance',
 ]);
 
+/** Shared tool registry constant used across registry calculations. */
 export const TOOL_REGISTRY: readonly ToolDefinition[] = [...orderedTools]
   .sort((left, right) => left.order - right.order)
   .map(({ tool }) =>

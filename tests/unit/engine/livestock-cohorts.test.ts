@@ -66,8 +66,10 @@ describe('livestock cohorts & individuals', () => {
     expect(table.sentinel).toBe(false);
     expect(table.animals).toHaveLength(120);
     const mean =
-      table.animals.reduce((t, a) => t + (a.weightKg ?? 0), 0) /
-      table.animals.length;
+      table.animals.reduce(
+        (runningTotal, animal) => runningTotal + (animal.weightKg ?? 0),
+        0,
+      ) / table.animals.length;
     expect(Math.abs(mean - (herd.avgWeightKg ?? 0))).toBeLessThan(0.011);
   });
 
@@ -79,9 +81,9 @@ describe('livestock cohorts & individuals', () => {
     ]);
     expect(herdMeans(herd, cohorts).head).toBe(100);
     const table = ensureIndividuals(herd, { seed: 'pen-seed' });
-    const animals = table.animals.map((a, i) => ({
-      ...a,
-      cohortId: i < 50 ? 'H-001-PENA' : 'H-001-PENB',
+    const animals = table.animals.map((animal, animalIndex) => ({
+      ...animal,
+      cohortId: animalIndex < 50 ? 'H-001-PENA' : 'H-001-PENB',
     }));
     const next = advanceAnimalsSeir(animals, {
       seed: 'pen-seed',
@@ -90,8 +92,12 @@ describe('livestock cohorts & individuals', () => {
       phase: 'night',
       penPressure: { 'H-001-PENA': 0.9, 'H-001-PENB': 0 },
     });
-    const rollA = cohortHealth(next.filter((a) => a.cohortId === 'H-001-PENA'));
-    const rollB = cohortHealth(next.filter((a) => a.cohortId === 'H-001-PENB'));
+    const rollA = cohortHealth(
+      next.filter((animal) => animal.cohortId === 'H-001-PENA'),
+    );
+    const rollB = cohortHealth(
+      next.filter((animal) => animal.cohortId === 'H-001-PENB'),
+    );
     expect(rollA.exposed + rollA.infected).toBeGreaterThan(0);
     expect(rollB.exposed + rollB.infected).toBe(0);
     expect(rollB.healthy).toBe(50);
@@ -107,11 +113,13 @@ describe('livestock cohorts & individuals', () => {
       phase: 'night',
       penPressure: { '*': 0.3 },
     } as const;
-    const a = advanceAnimalsSeir(table.animals, input);
+    const orderedResult = advanceAnimalsSeir(table.animals, input);
     const shuffled = [...table.animals].reverse();
-    const b = advanceAnimalsSeir(shuffled, input);
-    expect(a.map((x) => `${x.id}:${x.healthStatus}`)).toEqual(
-      b.map((x) => `${x.id}:${x.healthStatus}`),
+    const shuffledResult = advanceAnimalsSeir(shuffled, input);
+    expect(
+      orderedResult.map((animal) => `${animal.id}:${animal.healthStatus}`),
+    ).toEqual(
+      shuffledResult.map((animal) => `${animal.id}:${animal.healthStatus}`),
     );
   });
 
@@ -122,13 +130,13 @@ describe('livestock cohorts & individuals', () => {
       head: 4,
       valueCents: 800_000,
       healthPct: 95,
-      individuals: [1, 2, 3, 4].map((i) => ({
-        id: `H-D1-A${String(i).padStart(4, '0')}`,
+      individuals: [1, 2, 3, 4].map((individualId) => ({
+        id: `H-D1-A${String(individualId).padStart(4, '0')}`,
         herdId: 'H-D1',
         cohortId: 'H-D1-C1',
         healthStatus: 'healthy' as const,
         status: 'active' as const,
-        ...(i === 1
+        ...(individualId === 1
           ? { withdrawalUntilDay: 200, withdrawalUntilYearIndex: 0 }
           : {}),
       })),
@@ -154,15 +162,15 @@ describe('livestock cohorts & individuals', () => {
       head: 3,
       valueCents: 600_000,
       healthPct: 95,
-      individuals: [1, 2, 3].map((i) => ({
-        id: `H-D2-A${String(i).padStart(4, '0')}`,
+      individuals: [1, 2, 3].map((individualId) => ({
+        id: `H-D2-A${String(individualId).padStart(4, '0')}`,
         herdId: 'H-D2',
         cohortId: 'H-D2-C1',
         lactationDay: 100,
         scc: 120,
         healthStatus: 'healthy' as const,
         status: 'active' as const,
-        ...(i === 3
+        ...(individualId === 3
           ? { withdrawalUntilDay: 300, withdrawalUntilYearIndex: 5 }
           : {}),
       })),
@@ -171,7 +179,7 @@ describe('livestock cohorts & individuals', () => {
       currentTick: 5 * 1_460 + 10 * 4,
     });
     expect(result.cows).toHaveLength(3);
-    const dumped = result.cows.filter((c) => c.saleBlocked);
+    const dumped = result.cows.filter((cow) => cow.saleBlocked);
     expect(dumped).toHaveLength(1);
     expect(dumped[0]?.blockReason).toBe('WITHDRAWAL');
     expect(result.tankLbDay).toBeGreaterThan(0);
@@ -179,7 +187,11 @@ describe('livestock cohorts & individuals', () => {
       Math.abs(
         result.tankLbDay +
           result.dumpedLbDay -
-          result.cows.reduce((t, c) => t + c.milkLbDay + c.dumpedLbDay, 0),
+          result.cows.reduce(
+            (runningTotal, cow) =>
+              runningTotal + cow.milkLbDay + cow.dumpedLbDay,
+            0,
+          ),
       ),
     ).toBeLessThan(0.01);
   });
@@ -187,13 +199,15 @@ describe('livestock cohorts & individuals', () => {
   test('pedigree walk is bounded by the depth cap; inbreeding is bounded', () => {
     const records: GeneticsRecordState[] = [];
     // 8-generation chain; walk must stop at the cap.
-    for (let g = 0; g < 8; g += 1) {
+    for (let recordIndex = 0; recordIndex < 8; recordIndex += 1) {
       records.push({
-        id: `A${g}`,
+        id: `A${recordIndex}`,
         herdId: 'H-G1',
         speciesId: 'beef_cow_calf',
-        role: g === 0 ? 'sire' : 'offspring',
-        ...(g === 0 ? {} : { sireId: `A${g - 1}`, damId: 'D0' }),
+        role: recordIndex === 0 ? 'sire' : 'offspring',
+        ...(recordIndex === 0
+          ? {}
+          : { sireId: `A${recordIndex - 1}`, damId: 'D0' }),
         status: 'active',
       });
     }
@@ -215,13 +229,17 @@ describe('livestock cohorts & individuals', () => {
     let state:
       | { readonly records?: readonly GeneticsRecordState[] }
       | undefined;
-    for (let i = 0; i < GENETICS_LEDGER_CAP + 50; i += 1) {
+    for (
+      let recordIndex = 0;
+      recordIndex < GENETICS_LEDGER_CAP + 50;
+      recordIndex += 1
+    ) {
       state = appendGeneticsRecord(state, {
-        id: `G${i}`,
+        id: `G${recordIndex}`,
         herdId: 'H-G2',
         speciesId: 'layer',
         role: 'offspring',
-        status: i < 100 ? 'dead' : 'active',
+        status: recordIndex < 100 ? 'dead' : 'active',
       });
     }
     expect((state?.records ?? []).length).toBe(GENETICS_LEDGER_CAP);
@@ -237,7 +255,7 @@ describe('livestock cohorts & individuals', () => {
 
   test('animalIds cap and pagination hold', () => {
     expect(ANIMAL_IDS_PER_OP_CAP).toBe(100);
-    const rows = Array.from({ length: 120 }, (_, i) => i);
+    const rows = Array.from({ length: 120 }, (_, rowIndex) => rowIndex);
     const p1 = paginate(rows, 0, 50);
     expect(p1.rows).toHaveLength(50);
     expect(p1.nextCursor).toBe(50);
@@ -249,12 +267,12 @@ describe('livestock cohorts & individuals', () => {
       speciesId: 'layer',
       head: 10,
       valueCents: 8000,
-      movements: Array.from({ length: 10 }, (_, i) => ({
-        id: `MV-${i}`,
+      movements: Array.from({ length: 10 }, (_, movementIndex) => ({
+        id: `MV-${movementIndex}`,
         kind: 'purchase' as const,
         head: 1,
         yearIndex: 0,
-        day: i + 1,
+        day: movementIndex + 1,
       })),
     };
     const page = movementPage(herd, 0, 4);
@@ -264,8 +282,8 @@ describe('livestock cohorts & individuals', () => {
   });
 
   test('per-head calving produces newborn records with sire/dam + EPDs', () => {
-    const dams = [1, 2].map((i) => ({
-      id: `H-C1-A${String(i).padStart(4, '0')}`,
+    const dams = [1, 2].map((individualId) => ({
+      id: `H-C1-A${String(individualId).padStart(4, '0')}`,
       herdId: 'H-C1',
       cohortId: 'H-C1-C1',
       healthStatus: 'healthy' as const,
@@ -335,9 +353,9 @@ describe('livestock cohorts & individuals', () => {
       feedShare: 1,
     });
     expect(grown).toHaveLength(table.animals.length);
-    for (const [i, animal] of grown.entries()) {
+    for (const [animalIndex, animal] of grown.entries()) {
       expect(
-        (animal.ageDays ?? 0) - (table.animals[i]?.ageDays ?? 0),
+        (animal.ageDays ?? 0) - (table.animals[animalIndex]?.ageDays ?? 0),
       ).toBeCloseTo(0.25, 5);
     }
     const starved = advanceAnimalsGrowth(table.animals, {
@@ -345,11 +363,15 @@ describe('livestock cohorts & individuals', () => {
       feedShare: 0,
     });
     const gained = grown.reduce(
-      (t, a, i) => t + ((a.weightKg ?? 0) - (table.animals[i]?.weightKg ?? 0)),
+      (runningTotal, animal, animalIndex) =>
+        runningTotal +
+        ((animal.weightKg ?? 0) - (table.animals[animalIndex]?.weightKg ?? 0)),
       0,
     );
     const starvedGain = starved.reduce(
-      (t, a, i) => t + ((a.weightKg ?? 0) - (table.animals[i]?.weightKg ?? 0)),
+      (runningTotal, animal, animalIndex) =>
+        runningTotal +
+        ((animal.weightKg ?? 0) - (table.animals[animalIndex]?.weightKg ?? 0)),
       0,
     );
     expect(gained).toBeGreaterThanOrEqual(starvedGain);
@@ -372,9 +394,9 @@ describe('livestock cohorts & individuals', () => {
       day: 100,
       phase: 'night',
     });
-    for (const [i, animal] of next.entries()) {
+    for (const [animalIndex, animal] of next.entries()) {
       expect(animal.lactationDay).toBe(
-        (table.animals[i]?.lactationDay ?? 0) + 1,
+        (table.animals[animalIndex]?.lactationDay ?? 0) + 1,
       );
     }
   });
@@ -392,8 +414,8 @@ describe('livestock cohorts & individuals', () => {
       cohorts: [
         { id: 'H-C2-C1', herdId: 'H-C2', housingId: 'confined', head: 2 },
       ],
-      individuals: [1, 2].map((i) => ({
-        id: `H-C2-A${String(i).padStart(4, '0')}`,
+      individuals: [1, 2].map((individualId) => ({
+        id: `H-C2-A${String(individualId).padStart(4, '0')}`,
         herdId: 'H-C2',
         cohortId: 'H-C2-C1',
         sex: 'female' as const,
@@ -429,15 +451,17 @@ describe('livestock cohorts & individuals', () => {
       deaths: 0,
       sireId: 'SIRE-9',
     });
-    const newborns = (result.herd.individuals ?? []).filter((a) =>
-      a.id.includes('-NB'),
+    const newborns = (result.herd.individuals ?? []).filter((animal) =>
+      animal.id.includes('-NB'),
     );
     expect(newborns).toHaveLength(2);
     expect(newborns[0]?.sireId).toBe('SIRE-9');
     expect(newborns[0]?.damId).toBeDefined();
     const records = result.genetics?.records ?? [];
     expect(records.length).toBeGreaterThanOrEqual(2);
-    const birth = (result.herd.movements ?? []).find((m) => m.kind === 'birth');
+    const birth = (result.herd.movements ?? []).find(
+      (movement) => movement.kind === 'birth',
+    );
     expect(birth?.animalIds).toHaveLength(2);
     expect(result.herd.cohorts?.[0]?.head).toBe(4);
   });
@@ -487,8 +511,8 @@ describe('livestock cohorts & individuals', () => {
         ...herd,
         cohorts: undefined,
         individuals: undefined,
-        movements: (herd.movements ?? []).map((m) => ({
-          ...m,
+        movements: (herd.movements ?? []).map((movement) => ({
+          ...movement,
           animalIds: undefined,
         })),
       })),
@@ -501,7 +525,8 @@ describe('livestock cohorts & individuals', () => {
       // The starter farm may already run the species: parity only needs the
       // same base head for both detail runs.
       const baseHead =
-        base.livestock.find((h) => h.speciesId === speciesId)?.head ?? head;
+        base.livestock.find((herd) => herd.speciesId === speciesId)?.head ??
+        head;
       expect(baseHead).toBeGreaterThanOrEqual(head);
       void HERD_HOUSING_CAPS;
       const run = (detail: 'herd' | 'individual'): FarmState => {

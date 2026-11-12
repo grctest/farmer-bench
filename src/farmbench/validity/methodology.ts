@@ -2,7 +2,7 @@
 import {
   balanceSheetCents,
   createLedgerState,
-  post,
+  postLedgerEntry,
 } from '../engine/ledger.ts';
 import { milkResponseToFeedKg } from '../engine/livestock-breeding.ts';
 import {
@@ -13,6 +13,7 @@ import { gddForDay } from '../engine/phenology.ts';
 import { roundTripNetCents } from '../engine/transaction-friction.ts';
 import { evaluateExploitBots } from './exploits.ts';
 
+/** Structured methodology check exchanged between methodology callers. */
 export interface MethodologyCheck {
   readonly id: string;
   readonly planRef: string;
@@ -23,7 +24,7 @@ export interface MethodologyCheck {
 /** NAV identity: assets equal liabilities plus equity plus retained profit. */
 function navIdentity(): { pass: boolean; detail: string } {
   let ledger = createLedgerState();
-  ledger = post(
+  ledger = postLedgerEntry(
     ledger,
     { day: 1, phase: 'morning', ticks: 0 },
     'methodology sale',

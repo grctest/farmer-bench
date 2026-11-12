@@ -1,12 +1,16 @@
 /** Livestock and dairy depth: cohorts, lactation, feed, health and housing at scale. */
 import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   deriveMilkComponents,
   dryOffEconomics,
+  milkAndBlock,
   milkComponentPricing,
   rebreedingStatus,
+  shouldDryOff,
 } from '../../../src/farmbench/engine/dairy-operations.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
 import {
   cohortStatus,
   processorPickupOutcome,
@@ -21,6 +25,8 @@ import {
   createSession,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
+
+const catalog = await loadCatalogBundle();
 
 const PARLOR = {
   machineId: 'M-PARLOR',
@@ -203,7 +209,7 @@ describe('— livestock and dairy depth', () => {
       state: {
         ...session.run.state,
         livestock: session.run.state.livestock.map((herd) =>
-          herd.id === 'H-D01' ? { ...herd, daysSinceBirth: 70 } : herd,
+          herd.id === 'H-D01' ? { ...herd, daysSinceBirth: 500 } : herd,
         ),
       },
     };
@@ -216,7 +222,7 @@ describe('— livestock and dairy depth', () => {
       rebreeding: { eligible: boolean; daysOpen: number };
     };
     expect(data.rebreeding.eligible).toBe(true);
-    expect(data.rebreeding.daysOpen).toBe(10);
+    expect(data.rebreeding.daysOpen).toBe(440);
   });
 
   test('dry-off stops milk and reports feed savings', async () => {
@@ -239,9 +245,245 @@ describe('— livestock and dairy depth', () => {
     };
     expect(data.feedSavedKgPerDay).toBeGreaterThan(0);
     expect(data.milkForgoneKgPerDay).toBeGreaterThan(0);
-    const herd = session.run.state.livestock.find((h) => h.id === 'H-D01');
+    const herd = session.run.state.livestock.find(
+      (herd) => herd.id === 'H-D01',
+    );
     expect(herd?.lactationDay).toBe(305);
     expect(herd?.productUnits).toBe(0);
+  });
+
+  test('shouldDryOff keeps the tick parity threshold at day 305', () => {
+    expect(shouldDryOff(0)).toBe(false);
+    expect(shouldDryOff(244)).toBe(false);
+    expect(shouldDryOff(304)).toBe(false);
+    expect(shouldDryOff(305)).toBe(true);
+    expect(shouldDryOff(400)).toBe(true);
+    // Explicit dry-period planning dries off earlier (60-day dry period).
+    expect(shouldDryOff(244, 60)).toBe(false);
+    expect(shouldDryOff(245, 60)).toBe(true);
+    expect(() => shouldDryOff(-1)).toThrow(RangeError);
+  });
+
+  test('milk collect dumps on the unified block reasons', async () => {
+    /** Collect with overrides. */
+    async function collectWith(overrides: Partial<HerdState>) {
+      const session = createSession(
+        await createRun({ seed: 'stream-c-block' }),
+      );
+      session.run = {
+        ...session.run,
+        state: stateWithDairy(session.run.state, {
+          productUnits: 100,
+          ...overrides,
+        }),
+      };
+      const result = await invokeTool(session, 'manage_livestock', {
+        action: 'collect',
+        herdId: 'H-D01',
+        product: 'milk',
+      });
+      return { result, state: session.run.state };
+    }
+    // High SCC dumps the held milk with the unified SCC reason.
+    const sccDumped = await collectWith({ scc: 450 });
+    expect(sccDumped.result.code).toBe('SCC_DUMPED');
+    expect(sccDumped.result.data).toMatchObject({
+      blockReason: 'SCC',
+      dumpedUnits: 100,
+    });
+    expect(
+      sccDumped.state.livestock.find((herd) => herd.id === 'H-D01')
+        ?.productUnits,
+    ).toBe(0);
+    // Clean milk still collects with component pricing.
+    const clean = await collectWith({ scc: 150 });
+    expect(clean.result.code).toBe('OK');
+    expect(
+      clean.state.livestock.find((herd) => herd.id === 'H-D01')?.productUnits,
+    ).toBe(0);
+  });
+
+  test('milk collect and sell share the withdrawal block reason', async () => {
+    const session = createSession(await createRun({ seed: 'stream-c-wd' }));
+    session.run = {
+      ...session.run,
+      state: stateWithDairy(session.run.state, { productUnits: 100 }),
+    };
+    const treated = await invokeTool(session, 'manage_livestock', {
+      action: 'treat',
+      herdId: 'H-D01',
+      product: 'antibiotic',
+      doseMgPerKg: 5,
+      weightKg: 600,
+      route: 'oral',
+    });
+    expect(treated.code).toBe('OK');
+    const herd = session.run.state.livestock.find(
+      (herd) => herd.id === 'H-D01',
+    );
+    expect(herd?.treatments?.length).toBeGreaterThan(0);
+    const blocked = await invokeTool(session, 'manage_livestock', {
+      action: 'collect',
+      herdId: 'H-D01',
+      product: 'milk',
+    });
+    expect(blocked.code).toBe('WITHDRAWAL_BLOCKED');
+    // Per-head gate reports the unified withdrawal reason first.
+    expect(blocked.data).toMatchObject({ herdId: 'H-D01' });
+    // The direct gate agrees with the unified milking gate.
+    const direct = milkAndBlock(
+      {
+        id: 'H-D01',
+        daysInMilk: 150,
+        peakYieldKg: 27,
+        somaticCellCount: 150,
+        mastitisCases: 0,
+      },
+      { withdrawalActive: true },
+    );
+    expect(direct.saleBlocked).toBe(true);
+    expect(direct.blockReason).toBe('WITHDRAWAL');
+  });
+
+  test('milk sales refuse withdrawal and high-SCC milk like collect does', async () => {
+    /** Sell with overrides. */
+    async function sellWith(overrides: Partial<HerdState>) {
+      const session = createSession(
+        await createRun({ seed: 'stream-c-ssale' }),
+      );
+      const state = stateWithDairy(session.run.state, overrides);
+      session.run = {
+        ...session.run,
+        state: {
+          ...state,
+          inventory: [
+            ...state.inventory,
+            {
+              id: 'L-MILK-BLOCK',
+              productId: 'milk',
+              quantity: 500,
+              unit: 'lb',
+              valueCents: 21_000,
+            },
+          ],
+        },
+      };
+      return invokeTool(session, 'sell_product', { product: 'milk', qty: 100 });
+    }
+    const sccBlocked = await sellWith({ scc: 450 });
+    expect(sccBlocked.code).toBe('SCC_DUMPED');
+    expect(sccBlocked.data).toMatchObject({
+      productId: 'milk',
+      blockReason: 'SCC',
+    });
+    const session = createSession(await createRun({ seed: 'stream-c-wsale' }));
+    session.run = {
+      ...session.run,
+      state: stateWithDairy(session.run.state, {}),
+    };
+    const treated = await invokeTool(session, 'manage_livestock', {
+      action: 'treat',
+      herdId: 'H-D01',
+      product: 'antibiotic',
+      doseMgPerKg: 5,
+      weightKg: 600,
+      route: 'oral',
+    });
+    expect(treated.code).toBe('OK');
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        inventory: [
+          ...session.run.state.inventory,
+          {
+            id: 'L-MILK-WD',
+            productId: 'milk',
+            quantity: 500,
+            unit: 'lb',
+            valueCents: 21_000,
+          },
+        ],
+      },
+    };
+    const withdrawalBlocked = await invokeTool(session, 'sell_product', {
+      product: 'milk',
+      qty: 100,
+    });
+    expect(withdrawalBlocked.code).toBe('WITHDRAWAL_BLOCKED');
+    expect(withdrawalBlocked.data).toMatchObject({
+      productId: 'milk',
+      blockReason: 'WITHDRAWAL',
+    });
+  });
+
+  test('tick milk is monotone in ration: less feed never raises milk', async () => {
+    const system = createLivestockSystem(catalog.animals);
+    const { buildStartingState } = await import(
+      '../../../src/farmbench/engine/scenario.ts'
+    );
+    /** Tick milk for a reserve level. */
+    function tickMilk(feedReserveKg: number): number {
+      const starting = buildStartingState(catalog);
+      const state: FarmState = {
+        ...starting,
+        livestock: [dairyHerd({ productUnits: 0, feedReserveKg })],
+      };
+      const next = system.run(state, {
+        completedClock: { ...state.clock, phase: 'night' as const },
+        seed: 'stream-c-monotone',
+      }) as FarmState;
+      return (
+        next.livestock.find((herd) => herd.id === 'H-D01')?.productUnits ?? 0
+      );
+    }
+    const none = tickMilk(0);
+    const quarter = tickMilk(5);
+    const half = tickMilk(11);
+    const full = tickMilk(100);
+    expect(none).toBe(0);
+    expect(quarter).toBeLessThanOrEqual(half);
+    expect(half).toBeLessThanOrEqual(full);
+    expect(full).toBeGreaterThan(0);
+  });
+
+  test('tick dry-off stays at day 305 with a pre-calving notice', async () => {
+    const { buildStartingState } = await import(
+      '../../../src/farmbench/engine/scenario.ts'
+    );
+    const system = createLivestockSystem(catalog.animals);
+    /** Tick a dairy herd at a lactation day. */
+    function tickAt(lactationDay: number) {
+      const starting = buildStartingState(catalog);
+      const state: FarmState = {
+        ...starting,
+        livestock: [
+          dairyHerd({
+            lactationDay,
+            productUnits: 0,
+            feedReserveKg: 500,
+            feedReserveValueCents: 15_000,
+            waterReserveL: 1000,
+          }),
+        ],
+      };
+      return system.run(state, {
+        completedClock: { ...state.clock, phase: 'night' as const },
+        seed: 'stream-c-dryoff',
+      }) as FarmState;
+    }
+    const milking = tickAt(303);
+    expect(
+      milking.livestock.find((herd) => herd.id === 'H-D01')?.productUnits ?? 0,
+    ).toBeGreaterThan(0);
+    expect(milking.notices.some((notice) => notice.code === 'DRY_OFF')).toBe(
+      false,
+    );
+    const dry = tickAt(304);
+    expect(
+      dry.livestock.find((herd) => herd.id === 'H-D01')?.productUnits ?? 0,
+    ).toBe(0);
+    expect(dry.notices.some((notice) => notice.code === 'DRY_OFF')).toBe(true);
   });
 
   test('a missed processor pickup reschedules and discounts the receivable', async () => {

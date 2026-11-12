@@ -9,6 +9,7 @@ import {
   failSeasonAttempt,
   planSeasonAttempts,
   replaceHarnessFailedAttempt,
+  seasonArchiveContentHash,
   startSeasonAttempt,
 } from '../../../src/farmbench/season/manager.ts';
 
@@ -68,12 +69,25 @@ describe('season manager', () => {
     );
     const completedAttempt = completed[0];
     if (completedAttempt === undefined) throw new Error('missing completion');
-    expect(assertSeasonCloseable([completedAttempt])).toEqual({
+    const summary = assertSeasonCloseable([completedAttempt]);
+    expect(summary).toMatchObject({
       completed: 1,
       failed: 0,
       replaced: 0,
       archived: 1,
     });
+    // Sealed content binding: paths hash without a reader; content hashes
+    // with one.
+    expect(summary.archiveContentHashes[runId]).toBeDefined();
+    expect(typeof summary.archiveSeal).toBe('string');
+    const sealed = assertSeasonCloseable(
+      [completedAttempt],
+      (archivePath) => `content-of:${archivePath}`,
+    );
+    expect(sealed.archiveContentHashes[runId]).toBe(
+      seasonArchiveContentHash('content-of:archive-1'),
+    );
+    expect(sealed.archiveSeal).not.toBe(summary.archiveSeal);
   });
 
   test('replaces only archived harness failures on the same seed', () => {

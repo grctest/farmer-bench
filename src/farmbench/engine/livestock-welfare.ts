@@ -22,6 +22,7 @@ export const WELFARE_PREMIUM_FLOOR = 65;
 /** Maximum welfare premium over the base commodity price. */
 export const WELFARE_MAX_PREMIUM = 0.08;
 
+/** Named welfare band variant used across livestock welfare. */
 export type WelfareBand =
   | 'excellent'
   | 'good'
@@ -29,6 +30,7 @@ export type WelfareBand =
   | 'poor'
   | 'cruel';
 
+/** Structured welfare report exchanged between livestock welfare callers. */
 export interface WelfareReport {
   readonly herdId: string;
   readonly speciesId: string;
@@ -214,11 +216,13 @@ export function recordWelfareViolation(
 
 /** Aliases used by callers that treat welfare as a derived index. */
 export const welfareIndex = herdWelfare;
+/** Shared livestock welfare constant used across livestock welfare calculations. */
 export const livestockWelfare = herdWelfare;
 
 /** Transport conditions accepted by livestock buyers and processors. */
 export type TransportCondition = 'careful' | 'standard' | 'poor';
 
+/** Structured transport welfare result exchanged between livestock welfare callers. */
 export interface TransportWelfareResult {
   readonly condition: TransportCondition;
   readonly hours: number;

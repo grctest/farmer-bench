@@ -462,6 +462,7 @@ export interface ProtectionLabel {
   readonly restrictedUse?: boolean;
 }
 
+/** Shared crop protection labels constant used across application constraints calculations. */
 export const CROP_PROTECTION_LABELS: Readonly<Record<string, ProtectionLabel>> =
   {
     'herbicide-broadleaf': {
@@ -572,6 +573,7 @@ export type WeedStage = 'small' | 'medium' | 'large';
 
 /** Weed-stage thresholds on the 0..1 seedbank/pressure index (provisional). */
 export const WEED_STAGE_SMALL_MAX = 0.25;
+/** Shared weed stage medium max constant used across application constraints calculations. */
 export const WEED_STAGE_MEDIUM_MAX = 0.5;
 
 /** Crops planted in rows where a row hoe can run (provisional). */
@@ -888,12 +890,10 @@ export function firstTankMixConflict(
   if (tankMixIds === undefined || tankMixIds.length === 0) return null;
   if (tankMixIds.length > 4) return tankMixIds[4] ?? 'tank_mix_overflow';
   const all = [productId, ...tankMixIds];
-  for (let i = 0; i < all.length; i += 1) {
-    for (let j = i + 1; j < all.length; j += 1) {
-      const a = all[i];
-      const b = all[j];
-      if (a !== undefined && b !== undefined && tankMixIncompatible(a, b)) {
-        return b;
+  for (const [firstIndex, firstProductId] of all.entries()) {
+    for (const secondProductId of all.slice(firstIndex + 1)) {
+      if (tankMixIncompatible(firstProductId, secondProductId)) {
+        return secondProductId;
       }
     }
   }

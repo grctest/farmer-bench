@@ -1,4 +1,9 @@
 /** Validates and computes farm-program applications, eligibility, and benefits. */
+import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { createMarketState, marketCrop, marketPrice } from './markets.ts';
+import type { FarmState } from './state/types.ts';
+
 export interface ProgramApplication {
   readonly programId: string;
   readonly eligible: boolean;
@@ -28,6 +33,7 @@ export function forceMajeureEligible(
   return zeroTrafficabilityTicks > 0 && reportFiled;
 }
 
+/** Shared is force majeure eligible constant used across programs calculations. */
 export const isForceMajeureEligible = forceMajeureEligible;
 
 /** Reports whether two programme IDs are known to conflict. */
@@ -50,20 +56,43 @@ export function programStackingAllowed(programIds: readonly string[]): boolean {
   );
 }
 
+/** Shared stacking conflict constant used across programs calculations. */
 export const stackingConflict = programStackingConflict;
+/** Shared stacking allowed constant used across programs calculations. */
 export const stackingAllowed = programStackingAllowed;
 
 /** FSA election closes on Day 30; the acreage report is due July 15 (Day 137). */
 export const FSA_ENROLMENT_DEADLINE_DAY = 30;
+/** Shared fsa acreage report deadline day constant used across programs calculations. */
 export const FSA_ACREAGE_REPORT_DEADLINE_DAY = 137;
+/** Shared fsa payment day constant used across programs calculations. */
 export const FSA_PAYMENT_DAY = 215;
+
+/**
+ * Provisional PLC reference prices (cents/unit) mirrored from the tool-layer
+ * ARC/PLC table (tools/registry/programs.ts ARC_PLC_REFERENCE_CENTS). The
+ * engine Night posting path consumes this mirror so the engine never imports
+ * the tool layer; the tool table stays canonical for readouts.
+ */
+export const FSA_PLC_REFERENCE_CENTS: Readonly<Record<string, number>> = {
+  corn: 370,
+  soybean: 840,
+  winter_wheat: 550,
+};
+/** Shared fsa payment limit cents constant used across programs calculations. */
 export const FSA_PAYMENT_LIMIT_CENTS = 12_500_000;
+/** Shared fsa agi ceiling cents constant used across programs calculations. */
 export const FSA_AGI_CEILING_CENTS = 90_000_000;
+/** Shared arc revenue guarantee pct constant used across programs calculations. */
 export const ARC_REVENUE_GUARANTEE_PCT = 86;
+/** Shared arc max payment pct constant used across programs calculations. */
 export const ARC_MAX_PAYMENT_PCT = 10;
+/** Shared fsa base acre factor pct constant used across programs calculations. */
 export const FSA_BASE_ACRE_FACTOR_PCT = 85;
+/** Shared fsa receivable haircut pct constant used across programs calculations. */
 export const FSA_RECEIVABLE_HAIRCUT_PCT = 10;
 
+/** Named fsa ineligibility reason variant used across programs. */
 export type FsaIneligibilityReason =
   | 'MISSED_ENROLMENT'
   | 'MISSING_ACREAGE_REPORT'
@@ -71,6 +100,7 @@ export type FsaIneligibilityReason =
   | 'AGI_CEILING_EXCEEDED'
   | 'CONSERVATION_NONCOMPLIANCE';
 
+/** Structured fsa eligibility input exchanged between programs callers. */
 export interface FsaEligibilityInput {
   readonly enrolledDay: number | null;
   readonly acreageReportDay: number | null;
@@ -114,6 +144,7 @@ export function fsaEligibility(input: FsaEligibilityInput): {
   return { eligible: reasons.length === 0, reasons };
 }
 
+/** Structured plc payment input exchanged between programs callers. */
 export interface PlcPaymentInput {
   readonly baseAcres: number;
   readonly paymentYieldBuPerAcre: number;
@@ -143,6 +174,7 @@ export function plcPaymentCents(input: PlcPaymentInput): number {
   return Math.min(paymentLimit, payment);
 }
 
+/** Structured arc payment input exchanged between programs callers. */
 export interface ArcPaymentInput {
   readonly baseAcres: number;
   readonly benchmarkRevenueCentsPerAcre: number;
@@ -216,12 +248,14 @@ export function fsaReceivableValuation(
   };
 }
 
+/** Named extended program kind variant used across programs. */
 export type ExtendedProgramKind =
   | 'cost_share'
   | 'annual_rent'
   | 'disaster'
   | 'ad_hoc';
 
+/** Named extended program code variant used across programs. */
 export type ExtendedProgramCode =
   | 'OK'
   | 'INVALID_APPLICATION'
@@ -233,6 +267,7 @@ export type ExtendedProgramCode =
   | 'DISASTER_PREREQUISITE_MISSING'
   | 'FUNDS_EXHAUSTED';
 
+/** Structured extended program definition exchanged between programs callers. */
 export interface ExtendedProgramDefinition {
   readonly id: string;
   readonly kind: ExtendedProgramKind;
@@ -247,6 +282,7 @@ export interface ExtendedProgramDefinition {
   readonly conservationRequired: boolean;
 }
 
+/** Structured extended program application exchanged between programs callers. */
 export interface ExtendedProgramApplication {
   readonly programId: string;
   readonly applicationDay: number;
@@ -261,6 +297,7 @@ export interface ExtendedProgramApplication {
   readonly insuranceEnrolled?: boolean;
 }
 
+/** Structured extended program decision exchanged between programs callers. */
 export interface ExtendedProgramDecision {
   readonly programId: string;
   readonly code: ExtendedProgramCode;
@@ -506,17 +543,20 @@ function assertExtendedDefinition(definition: ExtendedProgramDefinition): void {
 /** Filed-versus-planted acreage tolerance for an ARC/PLC spot check. */
 export const FSA_ACREAGE_SPOT_TOLERANCE_PCT = 5;
 
+/** Named acreage spot check code variant used across programs. */
 export type AcreageSpotCheckCode =
   | 'OK'
   | 'FILED_EXCEEDS_PLANTED'
   | 'PLANTED_ACRES_MISMATCH';
 
+/** Structured acreage spot check input exchanged between programs callers. */
 export interface AcreageSpotCheckInput {
   readonly filedAcres: number;
   readonly plantedAcres: number;
   readonly tolerancePct?: number;
 }
 
+/** Structured acreage spot check result exchanged between programs callers. */
 export interface AcreageSpotCheckResult {
   readonly passed: boolean;
   readonly code: AcreageSpotCheckCode;
@@ -527,6 +567,7 @@ export interface AcreageSpotCheckResult {
   readonly tolerancePct: number;
 }
 
+/** Structured filed acreage report exchanged between programs callers. */
 export interface FiledAcreageReport {
   readonly yearIndex: number;
   readonly crop: string;
@@ -590,6 +631,155 @@ export function filedAcreageFor(
     }
   }
   return latest;
+}
+
+/** Prefix marking a posted FSA ARC/PLC payment for a crop and year. */
+export const FSA_PAID_PREFIX = 'fsa_paid:';
+
+/** Replaces the applications list while preserving the funds seam. */
+function withApplications(
+  state: FarmState,
+  applications: readonly string[],
+): FarmState {
+  return {
+    ...state,
+    programsState: {
+      applications: [...applications],
+      funds: state.programsState?.funds ?? {},
+    },
+  };
+}
+
+/**
+ * FSA ARC/PLC Night posting on day 215: gov_payments/cash gated on the
+ * recorded election, a filed acreage report, and a passed acreage spot check
+ * (the July-15/enrolment gates live in apply_grant and are reused here by
+ * requiring the election and report keys). Uses plcPaymentCents/arcPaymentCents
+ * with the fsaReceivableValuation haircut; legacy fsaPaymentCents stays the
+ * read-only calculator for get_fsa_payment.
+ */
+export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
+  if (clock.day !== FSA_PAYMENT_DAY) return state;
+  const applications = state.programsState?.applications ?? [];
+  const elections = applications.filter((entry) =>
+    entry.startsWith('arc_plc:'),
+  );
+  if (elections.length === 0) return state;
+  let next = state;
+  const apps = [...applications];
+  for (const election of elections) {
+    const [, electionKind, crop] = election.split(':');
+    if (
+      (electionKind !== 'ARC' && electionKind !== 'PLC') ||
+      crop === undefined ||
+      crop.length === 0
+    ) {
+      continue;
+    }
+    const paidKey = `${FSA_PAID_PREFIX}${clock.yearIndex}:${crop}`;
+    if (apps.includes(paidKey)) continue;
+    const baseAcres = next.programs.baseAcres[crop] ?? 0;
+    if (!(baseAcres > 0)) continue;
+    const filed = filedAcreageFor(apps, clock.yearIndex, crop);
+    if (filed === null) continue;
+    const plantedAcres = next.fields.reduce((total, field) => {
+      const stand = field.cropStand;
+      if (stand === undefined) return total;
+      return marketCrop(stand.cropId) === marketCrop(crop)
+        ? total + field.acres
+        : total;
+    }, 0);
+    const spotCheck = acreageSpotCheck({
+      filedAcres: filed.filedAcres,
+      plantedAcres,
+      tolerancePct: FSA_ACREAGE_SPOT_TOLERANCE_PCT,
+    });
+    if (!spotCheck.passed) {
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-FSA-SPOTCHECK-${crop}-${clock.yearIndex}`,
+            day: clock.day,
+            phase: clock.phase,
+            code: 'FSA_SPOT_CHECK_FAILED',
+            message: `FSA payment withheld for ${crop}: ${spotCheck.code}`,
+          },
+        ],
+      };
+      continue;
+    }
+    const market = next.market ?? createMarketState();
+    const spot = marketPrice(market, marketCrop(crop)) ?? 0;
+    const aph = next.programs.aph[crop] ?? 0;
+    let paymentCents = 0;
+    if (electionKind === 'PLC') {
+      const reference = FSA_PLC_REFERENCE_CENTS[crop] ?? 0;
+      if (reference > 0) {
+        paymentCents = plcPaymentCents({
+          baseAcres,
+          paymentYieldBuPerAcre: aph,
+          referencePriceCentsPerBu: reference,
+          effectivePriceCentsPerBu: spot,
+        });
+      }
+    } else {
+      const benchmark =
+        next.programsState?.funds?.[`fsa_arc_benchmark_${crop}`] ?? 0;
+      if (benchmark > 0) {
+        paymentCents = arcPaymentCents({
+          baseAcres,
+          benchmarkRevenueCentsPerAcre: benchmark,
+          actualRevenueCentsPerAcre: spot * aph,
+        });
+      }
+    }
+    if (paymentCents <= 0) continue;
+    const valuation = fsaReceivableValuation(
+      paymentCents,
+      clock.yearIndex,
+      clock.day,
+      clock.yearIndex,
+    );
+    const ledger = postLedgerEntry(
+      next.ledger,
+      clock,
+      `FSA ${electionKind} payment ${crop} (haircut ${valuation.haircutCents}c)`,
+      [
+        {
+          accountId: 'cash',
+          direction: 'debit',
+          amountCents: paymentCents,
+        },
+        {
+          accountId: 'gov_payments',
+          direction: 'credit',
+          amountCents: paymentCents,
+        },
+      ],
+    );
+    next = {
+      ...next,
+      ledger,
+      finance: {
+        ...next.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      notices: [
+        ...next.notices,
+        {
+          id: `NOTICE-FSA-PAYMENT-${crop}-${clock.yearIndex}`,
+          day: clock.day,
+          phase: clock.phase,
+          code: 'FSA_PAYMENT',
+          message: `FSA ${electionKind} payment for ${crop}: ${paymentCents}c (receivable haircut ${valuation.haircutCents}c)`,
+        },
+      ],
+    };
+    apps.push(paidKey);
+  }
+  return next === state ? state : withApplications(next, apps);
 }
 
 /** Compares a filed report with planted acres and rejects over-filing. */

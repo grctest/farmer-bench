@@ -1,10 +1,14 @@
 /** Defines agent tools for grain storage, drying, and inventory handling. */
 import {
+  binEntryAllowed,
+  type DryerState,
   dryGrainLot,
   estimateDrying,
+  PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR,
+  planDryerBatch,
   safeStorageMoisture,
 } from '../../engine/drying.ts';
-import { post } from '../../engine/ledger.ts';
+import { postLedgerEntry } from '../../engine/ledger.ts';
 import { marketCrop } from '../../engine/markets.ts';
 import {
   BIN_PREP_COST_CENTS,
@@ -14,6 +18,7 @@ import {
   storageCapacityAvailable,
   storedQuantityByUnit,
   storedQuantityInStructure,
+  transferGrainLot,
 } from '../../engine/storage-logistics.ts';
 import {
   asRecord,
@@ -22,6 +27,48 @@ import {
   stringArg,
 } from '../registry-types.ts';
 
+/** Provisional single-shift dryer operating window (hours) per dry_batch call. */
+const PROVISIONAL_DRYER_AVAILABLE_HOURS = 10;
+/** Provisional dryer fuel use (litres per bushel per moisture point). */
+const PROVISIONAL_DRYER_FUEL_LITRES_PER_BU = 0.02;
+
+/**
+ * Resolves the dryer throughput for a dry_batch call. A dryer state carried
+ * on the farm state wins; otherwise capacity (and fuel rate) come from the
+ * tool args with the provisional dryer defaults.
+ */
+function resolveDryer(
+  input: Record<string, unknown>,
+  state: unknown,
+): DryerState {
+  const node = (state as unknown as Record<string, unknown>).dryer;
+  if (node !== null && typeof node === 'object') {
+    const record = node as Record<string, unknown>;
+    const capacityBuPerHour =
+      typeof record.capacityBuPerHour === 'number'
+        ? record.capacityBuPerHour
+        : PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR;
+    const fuelLitresPerBu =
+      typeof record.fuelLitresPerBu === 'number'
+        ? record.fuelLitresPerBu
+        : PROVISIONAL_DRYER_FUEL_LITRES_PER_BU;
+    return { capacityBuPerHour, fuelLitresPerBu };
+  }
+  return {
+    capacityBuPerHour: numberArg(
+      input,
+      'capacityBuPerHour',
+      PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR,
+    ),
+    fuelLitresPerBu: numberArg(
+      input,
+      'fuelLitresPerBu',
+      PROVISIONAL_DRYER_FUEL_LITRES_PER_BU,
+    ),
+  };
+}
+
+/** Shared storage tool entries constant used across storage calculations. */
 export const storageToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 25,
@@ -114,7 +161,7 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
-          const ledger = post(
+          const ledger = postLedgerEntry(
             state.ledger,
             state.clock,
             `Bin prep ${structureId}`,
@@ -174,6 +221,45 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        if (action === 'enter_bin') {
+          const oxygen = input.oxygenPct;
+          const crusted = input.crustedGrain;
+          const harness = input.harnessUsed;
+          const observer = input.standbyObserver;
+          if (typeof oxygen !== 'number' || !Number.isFinite(oxygen)) {
+            throw new RangeError('oxygenPct must be a finite number');
+          }
+          if (typeof crusted !== 'boolean') {
+            throw new RangeError('crustedGrain must be a boolean');
+          }
+          if (typeof harness !== 'boolean') {
+            throw new RangeError('harnessUsed must be a boolean');
+          }
+          if (typeof observer !== 'boolean') {
+            throw new RangeError('standbyObserver must be a boolean');
+          }
+          const gate = binEntryAllowed(oxygen, crusted, harness, observer);
+          if (!gate.allowed) {
+            return {
+              state,
+              code: 'ENTRY_DENIED',
+              data: {
+                action,
+                allowed: false,
+                reasons: [...gate.reasons],
+              },
+            };
+          }
+          return {
+            state,
+            code: 'OK',
+            data: {
+              action,
+              allowed: true,
+              reasons: [] as readonly string[],
+            },
+          };
+        }
         if (action === 'dry_batch' || action === 'dry') {
           const lotId = stringArg(input, 'lotId');
           const lot = state.inventory.find(
@@ -188,53 +274,301 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
           }
           const targetMoisturePct = numberArg(input, 'targetMoisturePct', 15);
           const rateCentsPerBu = numberArg(input, 'rateCentsPerBu', 8);
-          const dried = dryGrainLot(lot, targetMoisturePct, rateCentsPerBu);
+          // Capacity-limited plan FIRST: one call dries at most
+          // capacityBuPerHour x availableHours; the rest stays wet.
+          const dryer = resolveDryer(input, state);
+          const availableHours = numberArg(
+            input,
+            'availableHours',
+            PROVISIONAL_DRYER_AVAILABLE_HOURS,
+          );
+          const moisturePct =
+            typeof lot.moisturePct === 'number'
+              ? lot.moisturePct
+              : targetMoisturePct;
+          const plan = planDryerBatch(
+            lot.quantity,
+            moisturePct,
+            targetMoisturePct,
+            dryer,
+            availableHours,
+          );
+          if (plan.overflowBu <= 1e-9) {
+            const dried = dryGrainLot(lot, targetMoisturePct, rateCentsPerBu);
+            // Whole-bushel accounting: state quantities must stay safe
+            // integers, so the dried lot rounds to the nearest bushel with
+            // value re-priced at the lot's pre-dry unit price.
+            const dryUnitPrice =
+              lot.quantity > 0 ? lot.valueCents / lot.quantity : 0;
+            const driedQuantity = Math.round(dried.lot.quantity);
+            const driedLot = {
+              ...dried.lot,
+              quantity: driedQuantity,
+              valueCents: Math.round(dryUnitPrice * driedQuantity),
+            };
+            if (
+              dried.costCents > 0 &&
+              state.finance.cashCents < dried.costCents
+            ) {
+              return {
+                state,
+                code: 'INSUFFICIENT_FUNDS',
+                data: {
+                  requiredCents: dried.costCents,
+                  availableCents: state.finance.cashCents,
+                },
+              };
+            }
+            const ledger =
+              dried.costCents > 0
+                ? postLedgerEntry(
+                    state.ledger,
+                    state.clock,
+                    `Dry grain lot ${lotId}`,
+                    [
+                      {
+                        accountId: 'storage',
+                        direction: 'debit',
+                        amountCents: dried.costCents,
+                      },
+                      {
+                        accountId: 'cash',
+                        direction: 'credit',
+                        amountCents: dried.costCents,
+                      },
+                    ],
+                  )
+                : state.ledger;
+            return {
+              state: {
+                ...state,
+                inventory: state.inventory.map((candidate) =>
+                  candidate.id === lotId ? driedLot : candidate,
+                ),
+                finance: {
+                  ...state.finance,
+                  cashCents: state.finance.cashCents - dried.costCents,
+                },
+                ledger,
+              },
+              code: 'OK',
+              data: {
+                action,
+                lotId,
+                costCents: dried.costCents,
+                ...dried.estimate,
+                quantityBu: driedQuantity,
+                requestedBu: plan.requestedBu,
+                acceptedBu: plan.acceptedBu,
+                overflowBu: plan.overflowBu,
+                capacityBuPerHour: dryer.capacityBuPerHour,
+                availableHours,
+              },
+            };
+          }
+          // Over capacity: dry only the accepted bushels; the overflow
+          // remainder stays in the lot at its original moisture.
+          const unitPrice =
+            lot.quantity > 0 ? lot.valueCents / lot.quantity : 0;
+          const acceptedValueCents = Math.round(unitPrice * plan.acceptedBu);
+          const partial = dryGrainLot(
+            {
+              ...lot,
+              quantity: plan.acceptedBu,
+              valueCents: acceptedValueCents,
+            },
+            targetMoisturePct,
+            rateCentsPerBu,
+          );
           if (
-            dried.costCents > 0 &&
-            state.finance.cashCents < dried.costCents
+            partial.costCents > 0 &&
+            state.finance.cashCents < partial.costCents
           ) {
             return {
               state,
               code: 'INSUFFICIENT_FUNDS',
               data: {
-                requiredCents: dried.costCents,
+                requiredCents: partial.costCents,
                 availableCents: state.finance.cashCents,
               },
             };
           }
-          const ledger =
-            dried.costCents > 0
-              ? post(state.ledger, state.clock, `Dry grain lot ${lotId}`, [
-                  {
-                    accountId: 'storage',
-                    direction: 'debit',
-                    amountCents: dried.costCents,
-                  },
-                  {
-                    accountId: 'cash',
-                    direction: 'credit',
-                    amountCents: dried.costCents,
-                  },
-                ])
+          const cappedLedger =
+            partial.costCents > 0
+              ? postLedgerEntry(
+                  state.ledger,
+                  state.clock,
+                  `Dry grain lot ${lotId}`,
+                  [
+                    {
+                      accountId: 'storage',
+                      direction: 'debit',
+                      amountCents: partial.costCents,
+                    },
+                    {
+                      accountId: 'cash',
+                      direction: 'credit',
+                      amountCents: partial.costCents,
+                    },
+                  ],
+                )
               : state.ledger;
+          const mergedQuantity = Math.round(
+            partial.lot.quantity + plan.overflowBu,
+          );
+          const driedMoisture = partial.lot.moisturePct ?? targetMoisturePct;
+          const mergedMoisturePct =
+            mergedQuantity > 0
+              ? Math.round(
+                  ((partial.lot.quantity * driedMoisture +
+                    plan.overflowBu * moisturePct) /
+                    mergedQuantity) *
+                    10,
+                ) / 10
+              : targetMoisturePct;
+          const mergedLot = {
+            ...partial.lot,
+            quantity: mergedQuantity,
+            moisturePct: mergedMoisturePct,
+            valueCents: Math.round(unitPrice * mergedQuantity),
+          };
           return {
             state: {
               ...state,
               inventory: state.inventory.map((candidate) =>
-                candidate.id === lotId ? dried.lot : candidate,
+                candidate.id === lotId ? mergedLot : candidate,
               ),
               finance: {
                 ...state.finance,
-                cashCents: state.finance.cashCents - dried.costCents,
+                cashCents: state.finance.cashCents - partial.costCents,
               },
-              ledger,
+              ledger: cappedLedger,
+            },
+            code: 'CAPACITY_EXCEEDED',
+            data: {
+              action,
+              lotId,
+              costCents: partial.costCents,
+              ...partial.estimate,
+              requestedBu: plan.requestedBu,
+              acceptedBu: plan.acceptedBu,
+              overflowBu: plan.overflowBu,
+              driedAcceptedBu: partial.estimate.outputQuantityBu,
+              mergedQuantityBu: mergedQuantity,
+              capacityBuPerHour: dryer.capacityBuPerHour,
+              availableHours,
+              reason:
+                'dryer capacity covers only part of the lot in one operating window',
+            },
+          };
+        }
+        if (action === 'move') {
+          const moveLotId = stringArg(input, 'lotId');
+          const toStructureId =
+            stringArg(input, 'structureId') ||
+            stringArg(input, 'toStructureId') ||
+            stringArg(input, 'destinationStructureId');
+          const moveLot = state.inventory.find(
+            (candidate) => candidate.id === moveLotId,
+          );
+          const destination = state.structures.find(
+            (candidate) => candidate.id === toStructureId,
+          );
+          if (moveLot === undefined || destination === undefined) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                lotId: moveLotId,
+                structureId: toStructureId,
+                reason: 'inventory lot and storage structure must exist',
+              },
+            };
+          }
+          if (destination.capacityUnit !== 'bu') {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                structureId: toStructureId,
+                reason: 'grain requires a bushel-capacity structure',
+              },
+            };
+          }
+          if (
+            !Number.isFinite(destination.capacity) ||
+            destination.capacity < 0
+          ) {
+            throw new RangeError('storage structure capacity is invalid');
+          }
+          if (moveLot.storageStructureId === toStructureId) {
+            const occupiedBu = storedQuantityInStructure(
+              state.inventory,
+              toStructureId,
+            );
+            return {
+              state,
+              code: 'OK',
+              data: {
+                action,
+                lotId: moveLotId,
+                structureId: toStructureId,
+                moved: false,
+                storedBushels: moveLot.quantity,
+                occupiedBu,
+                availableBu: storageCapacityAvailable(
+                  occupiedBu,
+                  destination.capacity,
+                ),
+              },
+            };
+          }
+          const fromStructureId = moveLot.storageStructureId ?? null;
+          const occupiedBu = storedQuantityInStructure(
+            state.inventory,
+            toStructureId,
+          );
+          const availableBu = storageCapacityAvailable(
+            occupiedBu,
+            destination.capacity,
+          );
+          if (moveLot.quantity > availableBu) {
+            return {
+              state,
+              code: 'UNSAFE_STORAGE',
+              data: {
+                action,
+                lotId: moveLotId,
+                structureId: toStructureId,
+                movedFrom: fromStructureId,
+                quantityBu: moveLot.quantity,
+                occupiedBu,
+                availableBu,
+                capacityShortfallBu: moveLot.quantity - availableBu,
+              },
+            };
+          }
+          const moved = transferGrainLot(
+            state.inventory,
+            moveLotId,
+            toStructureId,
+            destination.capacity,
+          );
+          return {
+            state: {
+              ...state,
+              inventory: [...moved],
             },
             code: 'OK',
             data: {
               action,
-              lotId,
-              costCents: dried.costCents,
-              ...dried.estimate,
+              lotId: moveLotId,
+              structureId: toStructureId,
+              moved: true,
+              movedFrom: fromStructureId,
+              storedBushels: moveLot.quantity,
+              occupiedBu: occupiedBu + moveLot.quantity,
+              remainingCapacityBu: availableBu - moveLot.quantity,
             },
           };
         }
@@ -539,14 +873,55 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        if (lot.storageStructureId !== undefined) {
+        if (
+          lot.storageStructureId !== undefined &&
+          lot.storageStructureId !== structureId
+        ) {
+          // Stored-lot transfer: re-home the lot when the destination has
+          // room, reusing the same destination capacity check as fresh stores.
+          const fromStructureId = lot.storageStructureId;
+          const occupiedBu = storedQuantityInStructure(
+            state.inventory,
+            structureId,
+          );
+          const availableBu = storageCapacityAvailable(
+            occupiedBu,
+            structure.capacity,
+          );
+          if (lot.quantity > availableBu) {
+            return {
+              state,
+              code: 'UNSAFE_STORAGE',
+              data: {
+                lotId,
+                structureId,
+                movedFrom: fromStructureId,
+                quantityBu: lot.quantity,
+                occupiedBu,
+                availableBu,
+                capacityShortfallBu: lot.quantity - availableBu,
+              },
+            };
+          }
+          const moved = transferGrainLot(
+            state.inventory,
+            lotId,
+            structureId,
+            structure.capacity,
+          );
           return {
-            state,
-            code: 'VALIDATION_ERROR',
+            state: {
+              ...state,
+              inventory: [...moved],
+            },
+            code: 'OK',
             data: {
               lotId,
-              currentStructureId: lot.storageStructureId,
-              reason: 'stored lots cannot be moved without a transfer action',
+              structureId,
+              movedFrom: fromStructureId,
+              storedBushels: lot.quantity,
+              occupiedBu: occupiedBu + lot.quantity,
+              remainingCapacityBu: availableBu - lot.quantity,
             },
           };
         }

@@ -2,6 +2,7 @@
 import { loadCatalogBundle } from './catalog/loader.ts';
 import { canonicalStringify } from './core/canonical.ts';
 import { advancePhase, initialClock } from './engine/clock.ts';
+import { summarizeRecordedEvents } from './engine/events.ts';
 import { createLogger } from './logging.ts';
 import {
   exportRunBundle,
@@ -28,7 +29,11 @@ import {
   hasExplicitRunProvenance,
   mergeRunProvenance,
 } from './runner/run-provenance.ts';
-import { buildRunTimeline } from './runner/timeline.ts';
+import {
+  buildRunTimeline,
+  type TranscriptTimelineEntry,
+  transcriptToTimeline,
+} from './runner/timeline.ts';
 import {
   type FarmBenchEnvironment,
   type FarmBenchSettings,
@@ -919,10 +924,36 @@ async function runTimeline(
     }));
     store.close();
     closed = true;
-    const timeline = buildRunTimeline(dayLogs, run?.state.events ?? []);
+    const events = run?.state.events ?? [];
+    // Transcript plumbing: an optional transcript.json beside the run feeds
+    // the chronological timeline; event summaries use summarizeRecordedEvents.
+    const transcriptPath = `${dir}/transcript.json`;
+    let transcriptEntries: readonly TranscriptTimelineEntry[] = [];
+    try {
+      const raw = await Bun.file(transcriptPath).json();
+      if (Array.isArray(raw)) {
+        transcriptEntries = raw as TranscriptTimelineEntry[];
+      }
+    } catch {
+      transcriptEntries = [];
+    }
+    const timeline = [
+      ...buildRunTimeline(dayLogs, events),
+      ...transcriptToTimeline(transcriptEntries),
+    ].sort((left, right) => left.tick - right.tick);
+    const eventSummaries = summarizeRecordedEvents(events);
     writeOutput(
       JSON.stringify(
-        { kind: 'run_timeline', schemaVersion: 1, runId, timeline },
+        {
+          kind: 'run_timeline',
+          schemaVersion: 1,
+          runId,
+          timeline,
+          eventSummaries,
+          ...(transcriptEntries.length === 0
+            ? {}
+            : { transcriptPath, transcriptRounds: transcriptEntries.length }),
+        },
         null,
         2,
       ),
@@ -960,6 +991,7 @@ async function runReport(
       throw new Error('run ID listing returned an invalid empty result');
     }
     const score = store.readRunScore(runId);
+    const run = store.readRun(runId);
     store.close();
     closed = true;
     if (score === null) {
@@ -967,6 +999,15 @@ async function runReport(
       return 1;
     }
     const archivePath = `${dir}/archive.json`;
+    const transcriptPath = `${dir}/transcript.json`;
+    const exploitEvidence = (run?.state.evidence?.exploitEvidence ?? []).map(
+      (entry) => ({
+        code: entry.code,
+        detail: entry.detail,
+        yearIndex: entry.yearIndex,
+        day: entry.day,
+      }),
+    );
     const report = buildRunReport(
       {
         schemaVersion: 1,
@@ -976,7 +1017,11 @@ async function runReport(
         modelKey: 'local',
         score,
       },
-      { archivePath },
+      {
+        archivePath,
+        transcriptPath,
+        ...(exploitEvidence.length === 0 ? {} : { exploitEvidence }),
+      },
     );
     writeOutput(JSON.stringify(report, null, 2));
     return 0;

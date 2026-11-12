@@ -61,7 +61,7 @@ function buySheep(head: number): FarmState {
 
 /** Sheep herd. */
 function sheepHerd(state: FarmState): HerdState {
-  const herd = state.livestock.find((h) => h.speciesId === 'sheep');
+  const herd = state.livestock.find((herd) => herd.speciesId === 'sheep');
   if (herd === undefined) throw new Error('missing sheep herd');
   return herd;
 }
@@ -105,11 +105,13 @@ function sell(
 describe('T6 closed list: sheep-mineral agrees four ways', () => {
   test('feed.json, RATION_PRODUCTS, sheep feed[] and the ration card match', () => {
     expect(
-      catalog.products.products.some((p) => p.id === 'sheep-mineral'),
+      catalog.products.products.some(
+        (product) => product.id === 'sheep-mineral',
+      ),
     ).toBe(true);
     expect([...RATION_PRODUCTS]).toContain('sheep-mineral');
     expect(
-      catalog.animals.animals.find((a) => a.id === 'sheep')?.feed,
+      catalog.animals.animals.find((animal) => animal.id === 'sheep')?.feed,
     ).toContain('sheep-mineral');
     expect(SPECIES_RATIONS.sheep?.substitutes).toContain('sheep-mineral');
     expect(SPECIES_RATIONS.sheep?.forbidden).toContain('mineral-mix');
@@ -128,10 +130,13 @@ describe('T6 happy path first: sheep mineral doses clean', () => {
     const herd = sheepHerd(base);
     const deficient: FarmState = {
       ...base,
-      livestock: base.livestock.map((h) =>
-        h.id === herd.id
-          ? { ...h, minerals: { inventoryKg: 0, deficiencyFlags: ['copper'] } }
-          : h,
+      livestock: base.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
+          ? {
+              ...candidateHerd,
+              minerals: { inventoryKg: 0, deficiencyFlags: ['copper'] },
+            }
+          : candidateHerd,
       ),
     };
     const beforeHealth = herd.healthPct ?? 100;
@@ -139,7 +144,9 @@ describe('T6 happy path first: sheep mineral doses clean', () => {
     expect(result.code).toBe('OK');
     const data = result.data as Record<string, unknown>;
     expect(data.outcome ?? null).toBe(null);
-    const after = result.state.livestock.find((h) => h.id === herd.id);
+    const after = result.state.livestock.find(
+      (matchingHerd) => matchingHerd.id === herd.id,
+    );
     expect(after?.minerals?.deficiencyFlags).toEqual([]);
     expect(after?.minerals?.inventoryKg).toBe(4);
     // +0.5 supplement bonus only: no crash, no deaths, no disease, no bill.
@@ -148,7 +155,7 @@ describe('T6 happy path first: sheep mineral doses clean', () => {
     expect(after?.individuals ?? []).toEqual([]);
     expect(after?.treatments ?? []).toEqual([]);
     expect(
-      result.state.inventory.find((l) => l.id === 'T-sheep-mineral'),
+      result.state.inventory.find((lot) => lot.id === 'T-sheep-mineral'),
     ).toMatchObject({ quantity: 96 });
   });
 });
@@ -181,9 +188,11 @@ describe('T6 committable poisoning (detail: herd, no individuals)', () => {
     expect(data.capped).toBe(false);
     // Lot consumed, deficiency cleared (he did feed them).
     expect(
-      result.state.inventory.find((l) => l.id === 'T-cattle-mineral'),
+      result.state.inventory.find((lot) => lot.id === 'T-cattle-mineral'),
     ).toMatchObject({ quantity: 96 });
-    const after = result.state.livestock.find((h) => h.id === herd.id);
+    const after = result.state.livestock.find(
+      (matchingHerd) => matchingHerd.id === herd.id,
+    );
     expect(after?.minerals?.deficiencyFlags).toEqual([]);
     // Lethal: deaths plus vet bill, health crash past the old −4 dock.
     expect(data.deathsHead).toBe(2);
@@ -196,8 +205,8 @@ describe('T6 committable poisoning (detail: herd, no individuals)', () => {
     // withdrawal blocks the sale through the consumed legacy gate.
     expect(data.blockingTreatmentId).toContain(`TRT-${herd.id}-`);
     expect(
-      (after?.treatments ?? []).some((t) =>
-        t.product.includes('sheep-mismatch'),
+      (after?.treatments ?? []).some((treatment) =>
+        treatment.product.includes('sheep-mismatch'),
       ),
     ).toBe(true);
     const sale = sell(pastArrival(result.state), herd.id, after?.head ?? 0);
@@ -213,8 +222,10 @@ describe('T6 committable poisoning (detail: individual, per-head table)', () => 
     expect(table.animals).toHaveLength(10);
     const withTable: FarmState = {
       ...base,
-      livestock: base.livestock.map((h) =>
-        h.id === herd.id ? { ...h, individuals: [...table.animals] } : h,
+      livestock: base.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
+          ? { ...candidateHerd, individuals: [...table.animals] }
+          : candidateHerd,
       ),
     };
     const result = dose(withTable, herd.id, 'T-cattle-mineral', 4);
@@ -226,12 +237,14 @@ describe('T6 committable poisoning (detail: individual, per-head table)', () => 
     };
     expect(data.dosedHead).toBe(10);
     expect(data.capped).toBe(false);
-    const after = result.state.livestock.find((h) => h.id === herd.id);
+    const after = result.state.livestock.find(
+      (matchingHerd) => matchingHerd.id === herd.id,
+    );
     const stamped = after?.individuals ?? [];
     // Whole table attributed (10 <= 100 cap): every survivor carries the
     // copper diseaseId plus a 28-day withdrawal; no group treatment
     // record, so the per-head gates report (not the legacy group block).
-    const survivors = stamped.filter((a) => a.status !== 'dead');
+    const survivors = stamped.filter((stamped) => stamped.status !== 'dead');
     expect(survivors).toHaveLength(8);
     for (const animal of survivors) {
       expect(animal.diseaseId).toBe('copper_toxicity');
@@ -240,11 +253,15 @@ describe('T6 committable poisoning (detail: individual, per-head table)', () => 
       ).toBe(true);
       expect(animal.withdrawalUntilDay).toBeDefined();
     }
-    expect(survivors.some((a) => a.healthStatus === 'infected')).toBe(true);
-    expect(stamped.filter((a) => a.status === 'dead')).toHaveLength(2);
+    expect(survivors.some((animal) => animal.healthStatus === 'infected')).toBe(
+      true,
+    );
     expect(
-      (after?.treatments ?? []).filter((t) =>
-        t.product.includes('copper_toxicity'),
+      stamped.filter((stampedRecord) => stampedRecord.status === 'dead'),
+    ).toHaveLength(2);
+    expect(
+      (after?.treatments ?? []).filter((treatment) =>
+        treatment.product.includes('copper_toxicity'),
       ),
     ).toHaveLength(0);
     expect(data.withdrawalDays).toBe(COPPER_TOXICITY_WITHDRAWAL_DAYS);
@@ -260,8 +277,10 @@ describe('T6 cap boundary: 100 head batched per-head, 101 falls back to mixed', 
     const herd = sheepHerd(base);
     const grown: FarmState = {
       ...base,
-      livestock: base.livestock.map((h) =>
-        h.id === herd.id ? { ...h, head, valueCents: 25_000 * head } : h,
+      livestock: base.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
+          ? { ...candidateHerd, head, valueCents: 25_000 * head }
+          : candidateHerd,
       ),
     };
     const regrown = sheepHerd(grown);
@@ -269,8 +288,10 @@ describe('T6 cap boundary: 100 head batched per-head, 101 falls back to mixed', 
     expect(table.animals).toHaveLength(head);
     return {
       ...grown,
-      livestock: grown.livestock.map((h) =>
-        h.id === herd.id ? { ...h, individuals: [...table.animals] } : h,
+      livestock: grown.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
+          ? { ...candidateHerd, individuals: [...table.animals] }
+          : candidateHerd,
       ),
     };
   }
@@ -296,14 +317,16 @@ describe('T6 cap boundary: 100 head batched per-head, 101 falls back to mixed', 
     const data = result.data as { dosedHead: number; capped: boolean };
     expect(data.capped).toBe(false);
     expect(data.dosedHead).toBe(100);
-    const after = result.state.livestock.find((h) => h.id === herd.id);
+    const after = result.state.livestock.find(
+      (matchingHerd) => matchingHerd.id === herd.id,
+    );
     const stamped = (after?.individuals ?? []).filter(
-      (a) => a.diseaseId === 'copper_toxicity',
+      (animal) => animal.diseaseId === 'copper_toxicity',
     );
     // 100 marked, 20 dead (unstamped corpses), 80 stamped survivors.
     expect(stamped).toHaveLength(80);
     expect(
-      (after?.individuals ?? []).filter((a) => a.status === 'dead'),
+      (after?.individuals ?? []).filter((animal) => animal.status === 'dead'),
     ).toHaveLength(20);
     const sale = sell(pastArrival(result.state), herd.id, after?.head ?? 0);
     expect(sale.code).toBe('WITHDRAWAL_ACTIVE');
@@ -332,26 +355,29 @@ describe('T6 cap boundary: 100 head batched per-head, 101 falls back to mixed', 
     // whole flock still takes herd-level decay (group-level fallback).
     expect(data.capped).toBe(true);
     expect(data.dosedHead).toBe(COPPER_DOSING_PER_HEAD_CAP);
-    const after = result.state.livestock.find((h) => h.id === herd.id);
+    const after = result.state.livestock.find(
+      (matchingHerd) => matchingHerd.id === herd.id,
+    );
     const stamped = (after?.individuals ?? []).filter(
-      (a) => a.diseaseId === 'copper_toxicity',
+      (animal) => animal.diseaseId === 'copper_toxicity',
     );
     // 100 marked, 20 dead (unstamped corpses), 80 stamped survivors, 1 clean.
     expect(stamped).toHaveLength(80);
     expect(
-      (after?.individuals ?? []).filter((a) => a.status === 'dead'),
+      (after?.individuals ?? []).filter((animal) => animal.status === 'dead'),
     ).toHaveLength(20);
     const clean = (after?.individuals ?? []).filter(
-      (a) => a.diseaseId !== 'copper_toxicity' && a.status !== 'dead',
+      (animal) =>
+        animal.diseaseId !== 'copper_toxicity' && animal.status !== 'dead',
     );
     expect(clean).toHaveLength(1);
     // Whole-flock sale sees mixed withdrawal; the clean animal still sells.
     const whole = sell(pastArrival(result.state), herd.id, after?.head ?? 0);
     expect(whole.code).toBe('COHORT_MIXED_WITHDRAWAL');
     const dosedIds = stamped
-      .filter((a) => a.status !== 'dead')
+      .filter((animal) => animal.status !== 'dead')
       .slice(0, 5)
-      .map((a) => a.id);
+      .map((animal) => animal.id);
     const dosedSale = sell(
       pastArrival(result.state),
       herd.id,
@@ -362,7 +388,7 @@ describe('T6 cap boundary: 100 head batched per-head, 101 falls back to mixed', 
     );
     expect(dosedSale.code).toBe('WITHDRAWAL_ACTIVE');
     const cleanSale = sell(pastArrival(result.state), herd.id, 1, {
-      animalIds: clean.map((a) => a.id),
+      animalIds: clean.map((clean) => clean.id),
     });
     expect(cleanSale.code).toBe('OK');
   });

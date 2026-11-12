@@ -8,18 +8,24 @@
 export {};
 
 const jsonPath = (() => {
-  const i = process.argv.indexOf('--json');
-  const v = i === -1 ? undefined : process.argv[i + 1];
-  if (i !== -1 && (v === undefined || v.startsWith('--')))
+  const flagIndex = process.argv.indexOf('--json');
+  const flagValue = flagIndex === -1 ? undefined : process.argv[flagIndex + 1];
+  if (
+    flagIndex !== -1 &&
+    (flagValue === undefined || flagValue.startsWith('--'))
+  )
     throw new Error('--json requires a value');
-  return v ?? 'realism/bench/bench.json';
+  return flagValue ?? 'realism/bench/bench.json';
 })();
 const baselinePath = (() => {
-  const i = process.argv.indexOf('--baseline');
-  const v = i === -1 ? undefined : process.argv[i + 1];
-  if (i !== -1 && (v === undefined || v.startsWith('--')))
+  const flagIndex = process.argv.indexOf('--baseline');
+  const flagValue = flagIndex === -1 ? undefined : process.argv[flagIndex + 1];
+  if (
+    flagIndex !== -1 &&
+    (flagValue === undefined || flagValue.startsWith('--'))
+  )
     throw new Error('--baseline requires a value');
-  return v ?? 'realism/baseline/2026-11-11/baseline.perf.json';
+  return flagValue ?? 'realism/baseline/2026-11-11/baseline.perf.json';
 })();
 
 interface BenchJson {

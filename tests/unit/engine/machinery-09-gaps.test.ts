@@ -204,8 +204,9 @@ describe('09 gaps: repair as scheduled downtime', () => {
       seed: 'repair-time-test',
     });
     expect(
-      early.machinery.machines.find((m) => m.machineId === machine.machineId)
-        ?.outOfService,
+      early.machinery.machines.find(
+        (matchingMachine) => matchingMachine.machineId === machine.machineId,
+      )?.outOfService,
     ).toBe(true);
     const lateClock = { ...down.clock, ticks: readyTick };
     const late = createMachinerySystem().run(down, {
@@ -213,7 +214,7 @@ describe('09 gaps: repair as scheduled downtime', () => {
       seed: 'repair-time-test',
     });
     const returned = late.machinery.machines.find(
-      (m) => m.machineId === machine.machineId,
+      (candidateMachine) => candidateMachine.machineId === machine.machineId,
     );
     expect(returned?.outOfService).toBe(false);
     expect(returned?.readyTick).toBeUndefined();
@@ -417,8 +418,9 @@ describe('09 gaps: fuel as logistics', () => {
       { completedClock, seed: 'run-dry-test' },
     );
     expect(
-      result.machinery.machines.find((m) => m.machineId === machine.machineId)
-        ?.fuelTankL,
+      result.machinery.machines.find(
+        (matchingMachine) => matchingMachine.machineId === machine.machineId,
+      )?.fuelTankL,
     ).toBe(0);
     expect(result.workOrders[0]?.status).toBe('paused_operator');
     expect(result.workOrders[0]?.pausedReason).toBe(

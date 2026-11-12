@@ -13,12 +13,14 @@ import {
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { canonicalHash } from '../core/canonical.ts';
 
+/** Structured archive entry exchanged between archive callers. */
 export interface ArchiveEntry {
   readonly path: string;
   readonly size: number;
   readonly hash: string;
 }
 
+/** Structured run archive exchanged between archive callers. */
 export interface RunArchive {
   readonly runId: string;
   readonly entries: readonly ArchiveEntry[];

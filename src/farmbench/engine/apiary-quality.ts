@@ -21,11 +21,15 @@ export const DEFAULT_BUYER_CHANNEL_LB = 500;
 
 /** Calibrated bloom foraging temperature band (C). */
 export const FORAGE_MIN_BLOOM_TEMP_C = 12;
+/** Shared forage max bloom temp c constant used across apiary quality calculations. */
 export const FORAGE_MAX_BLOOM_TEMP_C = 38;
+/** Shared forage optimal max temp c constant used across apiary quality calculations. */
 export const FORAGE_OPTIMAL_MAX_TEMP_C = 32;
 
+/** Named honey grade variant used across apiary quality. */
 export type HoneyGrade = 'A' | 'B' | 'C' | 'processing';
 
+/** Structured honey quality exchanged between apiary quality callers. */
 export interface HoneyQuality {
   readonly grade: HoneyGrade;
   readonly moisturePct: number;
@@ -209,6 +213,7 @@ export function forageIndex(input: {
   );
 }
 
+/** Structured buyer standing exchanged between apiary quality callers. */
 export interface BuyerStanding {
   readonly score: number;
   readonly band: 'preferred' | 'reliable' | 'watch' | 'suspended';
@@ -336,8 +341,10 @@ export const HIVE_SITE_CONSTRAINTS = [
   'water_point',
 ] as const;
 
+/** Named hive site constraint variant used across apiary quality. */
 export type HiveSiteConstraint = (typeof HIVE_SITE_CONSTRAINTS)[number];
 
+/** Structured hive siting assessment exchanged between apiary quality callers. */
 export interface HiveSitingAssessment {
   readonly allowed: boolean;
   readonly code: 'SITING_OK' | 'SITING_STOCK_HAZARD' | 'SITING_SPRAYER_ROUTE';
@@ -391,6 +398,7 @@ export const BLOOM_CROPS = [
   'cover_mix',
 ] as const;
 
+/** Structured bloom bonus exchanged between apiary quality callers. */
 export interface BloomBonus {
   /** Nectar-flow multiplier for colonies linked to this field. */
   readonly nectarMultiplier: number;
@@ -448,6 +456,7 @@ export function bloomBonusForField(input: {
   };
 }
 
+/** Structured harvest capacity exchanged between apiary quality callers. */
 export interface HarvestCapacity {
   /** Honey (kg) the booked extraction line can clear this harvest. */
   readonly extractionCapacityKg: number;
@@ -498,6 +507,7 @@ export function harvestCapacity(input: {
   };
 }
 
+/** Structured buyer channel gate exchanged between apiary quality callers. */
 export interface BuyerChannelGate {
   readonly allowed: boolean;
   readonly code: 'BUYER_OK' | 'BUYER_SUSPENDED' | 'BUYER_CHANNEL_CAP';
@@ -544,6 +554,7 @@ export function buyerChannelGate(input: {
   };
 }
 
+/** Structured beekeeper fallout exchanged between apiary quality callers. */
 export interface BeekeeperFallout {
   /** Beekeeper standing hit (points) from one bloom-time spray pass. */
   readonly standingHit: number;

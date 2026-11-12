@@ -1,7 +1,7 @@
 /** Livestock depth actions split from registry-livestock for file-size limits. */
 
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
-import { accountBalanceCents, post } from '../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../engine/ledger.ts';
 import { herdQuarantined } from '../engine/livestock-disease.ts';
 import {
   type BreedingCandidate,
@@ -285,7 +285,7 @@ export function manageLivestockDepth(
         note: 'auction sale',
       });
     }
-    const ledger = post(
+    const ledger = postLedgerEntry(
       state.ledger,
       state.clock,
       `Auction ${herd.speciesId} x${headCount}`,
@@ -423,7 +423,7 @@ export function manageLivestockDepth(
         note: 'processor delivery',
       });
     }
-    const ledger = post(
+    const ledger = postLedgerEntry(
       state.ledger,
       state.clock,
       `Processor delivery: ${herd.speciesId} x${headCount}`,
@@ -524,7 +524,9 @@ export function getGeneticsStatus(
       ledger: page,
       ledgerTotal: ledger.length,
       ledgerCursor: cursor + limit < ledger.length ? cursor + limit : null,
-      activeHead: ledger.filter((r) => r.status === 'active').length,
+      activeHead: ledger.filter(
+        (ledgerRecord) => ledgerRecord.status === 'active',
+      ).length,
       pedigreeDepthCap: 4,
     },
   };

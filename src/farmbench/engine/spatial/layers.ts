@@ -18,6 +18,7 @@ import {
   type GridRef,
 } from './grid.ts';
 
+/** Shared quality channels constant used across layers calculations. */
 export const QUALITY_CHANNELS = [
   'water',
   'nutrient',
@@ -27,6 +28,7 @@ export const QUALITY_CHANNELS = [
   'management',
 ] as const;
 
+/** Named quality channel variant used across layers. */
 export type QualityChannel = (typeof QUALITY_CHANNELS)[number];
 
 /** Layer names in allocation order (q-channels last). */
@@ -51,8 +53,10 @@ export const LAYER_NAMES = [
   'qManagement',
 ] as const;
 
+/** Named layer name variant used across layers. */
 export type LayerName = (typeof LAYER_NAMES)[number];
 
+/** Shared quality layer constant used across layers calculations. */
 export const QUALITY_LAYER: Readonly<Record<QualityChannel, LayerName>> = {
   water: 'qWater',
   nutrient: 'qNutrient',
@@ -62,6 +66,7 @@ export const QUALITY_LAYER: Readonly<Record<QualityChannel, LayerName>> = {
   management: 'qManagement',
 };
 
+/** Structured alloc soils exchanged between layers callers. */
 export interface AllocSoils {
   readonly nitrogenKgHa: number;
   readonly phosphorusKgHa: number;
@@ -100,12 +105,12 @@ export function allocFieldGrid(
   for (const name of LAYER_NAMES) {
     layers[name] = new Float32Array(grid.cells);
   }
-  layers['nitrogenKgHa'].fill(soils.nitrogenKgHa);
-  layers['phosphorusKgHa'].fill(soils.phosphorusKgHa);
-  layers['potassiumKgHa'].fill(soils.potassiumKgHa);
-  layers['ph'].fill(soils.ph);
-  layers['organicMatterPct'].fill(soils.organicMatterPct);
-  layers['moistureMm'].fill(soils.moistureMm);
+  layers.nitrogenKgHa.fill(soils.nitrogenKgHa);
+  layers.phosphorusKgHa.fill(soils.phosphorusKgHa);
+  layers.potassiumKgHa.fill(soils.potassiumKgHa);
+  layers.ph.fill(soils.ph);
+  layers.organicMatterPct.fill(soils.organicMatterPct);
+  layers.moistureMm.fill(soils.moistureMm);
   const runningDayQ = {} as Record<QualityChannel, Float32Array>;
   for (const channel of QUALITY_CHANNELS) {
     runningDayQ[channel] = new Float32Array(grid.cells);
@@ -141,8 +146,8 @@ export function seedSoils(
       const saltBase = cellRngIndex(grid, idx, 0);
       const nNoise = uniform(seed, 'grid.soil', 0, phase, saltBase + 1) - 0.5;
       const mNoise = uniform(seed, 'grid.soil', 0, phase, saltBase + 2) - 0.5;
-      const nLayer = layers['nitrogenKgHa'];
-      const mLayer = layers['moistureMm'];
+      const nLayer = layers.nitrogenKgHa;
+      const mLayer = layers.moistureMm;
       nLayer[idx] = (nLayer[idx] ?? 0) + nNoise * 2 * nitrogenSpreadKgHa;
       mLayer[idx] = Math.max(
         0,
@@ -185,11 +190,11 @@ export function zoneMean(
   let sum = 0;
   let count = 0;
   for (const strip of strips) {
-    for (let r = 0; r < strip.rows; r += 1) {
-      const row = strip.startRow + r;
+    for (let rowIndex = 0; rowIndex < strip.rows; rowIndex += 1) {
+      const row = strip.startRow + rowIndex;
       if (row < 0 || row >= field.grid.rows) continue;
-      for (let c = 0; c < strip.cols; c += 1) {
-        const col = strip.startCol + c;
+      for (let colIndex = 0; colIndex < strip.cols; colIndex += 1) {
+        const col = strip.startCol + colIndex;
         if (col < 0 || col >= field.grid.cols) continue;
         sum += data[row * field.grid.cols + col] ?? 0;
         count += 1;
@@ -215,9 +220,9 @@ export function fieldRollup(
   }
   let sum = 0;
   let acres = 0;
-  for (let i = 0; i < zoneMeans.length; i += 1) {
-    const acresI = zoneAcres[i] ?? 0;
-    sum += (zoneMeans[i] ?? 0) * acresI;
+  for (let zoneIndex = 0; zoneIndex < zoneMeans.length; zoneIndex += 1) {
+    const acresI = zoneAcres[zoneIndex] ?? 0;
+    sum += (zoneMeans[zoneIndex] ?? 0) * acresI;
     acres += acresI;
   }
   if (acres <= 0) throw new RangeError('total zone acres must be positive');
@@ -228,7 +233,8 @@ export function fieldRollup(
 export function fieldMean(field: FieldGrid, layer: LayerName): number {
   const data = field.layers[layer];
   let sum = 0;
-  for (let i = 0; i < data.length; i += 1) sum += data[i] ?? 0;
+  for (let cellIndex = 0; cellIndex < data.length; cellIndex += 1)
+    sum += data[cellIndex] ?? 0;
   return data.length === 0 ? 0 : sum / data.length;
 }
 
@@ -257,15 +263,17 @@ export function resampleLayer(
   const cols = Math.ceil(srcCols / factor);
   const out = new Float32Array(rows * cols);
   const count = new Float32Array(rows * cols);
-  for (let r = 0; r < srcRows; r += 1) {
-    for (let c = 0; c < srcCols; c += 1) {
-      const o = Math.floor(r / factor) * cols + Math.floor(c / factor);
-      out[o] = (out[o] ?? 0) + (data[r * srcCols + c] ?? 0);
-      count[o] = (count[o] ?? 0) + 1;
+  for (let rowIndex = 0; rowIndex < srcRows; rowIndex += 1) {
+    for (let colIndex = 0; colIndex < srcCols; colIndex += 1) {
+      const targetOffset =
+        Math.floor(rowIndex / factor) * cols + Math.floor(colIndex / factor);
+      out[targetOffset] =
+        (out[targetOffset] ?? 0) + (data[rowIndex * srcCols + colIndex] ?? 0);
+      count[targetOffset] = (count[targetOffset] ?? 0) + 1;
     }
   }
-  for (let i = 0; i < out.length; i += 1) {
-    out[i] = (out[i] ?? 0) / Math.max(1, count[i] ?? 1);
+  for (let cellIndex = 0; cellIndex < out.length; cellIndex += 1) {
+    out[cellIndex] = (out[cellIndex] ?? 0) / Math.max(1, count[cellIndex] ?? 1);
   }
   return { data: out, rows, cols };
 }

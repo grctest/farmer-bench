@@ -284,9 +284,9 @@ describe('farm-saved seed and trait licence', () => {
     );
     expect(['OK', 'QUEUED']).toContain(warned.code);
     const warnings = (warned.data as { warnings?: string[] }).warnings ?? [];
-    expect(warnings.some((w) => w.startsWith('untested_saved_seed'))).toBe(
-      true,
-    );
+    expect(
+      warnings.some((warning) => warning.startsWith('untested_saved_seed')),
+    ).toBe(true);
   });
 
   test('saved patented-trait seed is blocked with LICENSE_REQUIRED', async () => {
@@ -357,8 +357,12 @@ describe('plate/meter and tender validation', () => {
     );
     expect(['OK', 'QUEUED']).toContain(bad.code);
     const warnings = (bad.data as { warnings?: string[] }).warnings ?? [];
-    expect(warnings.some((w) => w.startsWith('plate_mismatch'))).toBe(true);
-    expect(warnings.some((w) => w.startsWith('meter_mismatch'))).toBe(true);
+    expect(
+      warnings.some((warning) => warning.startsWith('plate_mismatch')),
+    ).toBe(true);
+    expect(
+      warnings.some((warning) => warning.startsWith('meter_mismatch')),
+    ).toBe(true);
     expect(warnings).toContain('tender_not_cleaned:contamination_risk');
 
     const good = createPlantingWorkOrder(
@@ -374,7 +378,9 @@ describe('plate/meter and tender validation', () => {
     const goodWarnings = (good.data as { warnings?: string[] }).warnings ?? [];
     expect(
       goodWarnings.some(
-        (w) => w.startsWith('plate_mismatch') || w.startsWith('meter_mismatch'),
+        (warning) =>
+          warning.startsWith('plate_mismatch') ||
+          warning.startsWith('meter_mismatch'),
       ),
     ).toBe(false);
 
@@ -712,12 +718,16 @@ describe('dispatcher: late bin-run vs early tested planting', () => {
     );
     expect(['OK', 'QUEUED']).toContain(late.code);
     const lateWarnings = (late.data as { warnings?: string[] }).warnings ?? [];
-    expect(lateWarnings.some((w) => w.startsWith('past_final_planting'))).toBe(
-      true,
-    );
-    expect(lateWarnings.some((w) => w.startsWith('untested_saved_seed'))).toBe(
-      true,
-    );
+    expect(
+      lateWarnings.some((lateWarning) =>
+        lateWarning.startsWith('past_final_planting'),
+      ),
+    ).toBe(true);
+    expect(
+      lateWarnings.some((lateWarning) =>
+        lateWarning.startsWith('untested_saved_seed'),
+      ),
+    ).toBe(true);
 
     const earlyOrder = early.state.workOrders.at(-1);
     const lateOrder = late.state.workOrders.at(-1);

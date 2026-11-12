@@ -6,6 +6,7 @@ export type FailureClass =
   | 'agent_failure'
   | 'harness_error';
 
+/** Structured failure classification input exchanged between failure classification callers. */
 export interface FailureClassificationInput {
   readonly hasProviderError?: boolean;
   readonly interrupted?: boolean;
@@ -43,5 +44,7 @@ export function isNoActionResponse(
   return responseText === undefined || responseText.trim().length === 0;
 }
 
+/** Shared classify provider failure constant used across failure classification calculations. */
 export const classifyProviderFailure = classifyFailure;
+/** Shared failure class for attempt constant used across failure classification calculations. */
 export const failureClassForAttempt = classifyFailure;

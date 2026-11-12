@@ -41,6 +41,7 @@ export interface StateModelMap {
   readonly finance: FinanceState;
 }
 
+/** Named state model kind variant used across model canonical. */
 export type StateModelKind = keyof StateModelMap;
 
 /** Wraps one domain model in the versioned canonical envelope. */

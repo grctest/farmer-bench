@@ -57,8 +57,10 @@ export const CROP_IDS = [
   'cover_mix',
 ] as const;
 
+/** Named crop id variant used across schemas. */
 export type CropId = (typeof CROP_IDS)[number];
 
+/** TypeBox schema validating the crop id section of the catalog. */
 export const CropIdSchema = Type.Union(CROP_IDS.map((id) => Type.Literal(id)));
 
 const SeedRateSchema = Type.Object(
@@ -140,6 +142,7 @@ const HarvestWindowSchema = Type.Union([
   ),
 ]);
 
+/** TypeBox schema validating the crop definition section of the catalog. */
 export const CropDefinitionSchema = Type.Object(
   {
     id: CropIdSchema,
@@ -232,6 +235,7 @@ export const CropDefinitionSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the crop catalog section of the catalog. */
 export const CropCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -240,11 +244,14 @@ export const CropCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated crop catalog record derived from its TypeBox schema. */
 export type CropCatalog = Static<typeof CropCatalogSchema>;
+/** Validated crop definition record derived from its TypeBox schema. */
 export type CropDefinition = Static<typeof CropDefinitionSchema>;
 
 const AnimalSourceSchema = ProvenanceSchema;
 
+/** TypeBox schema validating the manure facility definition section of the catalog. */
 export const ManureFacilityDefinitionSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -258,6 +265,7 @@ export const ManureFacilityDefinitionSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the animal definition section of the catalog. */
 export const AnimalDefinitionSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -277,6 +285,7 @@ export const AnimalDefinitionSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the animal catalog section of the catalog. */
 export const AnimalCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -286,12 +295,16 @@ export const AnimalCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated animal catalog record derived from its TypeBox schema. */
 export type AnimalCatalog = Static<typeof AnimalCatalogSchema>;
+/** Validated animal definition record derived from its TypeBox schema. */
 export type AnimalDefinition = Static<typeof AnimalDefinitionSchema>;
+/** Validated manure facility definition record derived from its TypeBox schema. */
 export type ManureFacilityDefinition = Static<
   typeof ManureFacilityDefinitionSchema
 >;
 
+/** TypeBox schema validating the market channel section of the catalog. */
 export const MarketChannelSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -320,6 +333,7 @@ export const MarketChannelSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the certification definition section of the catalog. */
 export const CertificationDefinitionSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -343,6 +357,7 @@ export const CertificationDefinitionSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the certification catalog section of the catalog. */
 export const CertificationCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -353,11 +368,14 @@ export const CertificationCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated certification catalog record derived from its TypeBox schema. */
 export type CertificationCatalog = Static<typeof CertificationCatalogSchema>;
+/** Validated certification definition record derived from its TypeBox schema. */
 export type CertificationDefinition = Static<
   typeof CertificationDefinitionSchema
 >;
 
+/** TypeBox schema validating the market catalog section of the catalog. */
 export const MarketCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -366,9 +384,12 @@ export const MarketCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated market catalog record derived from its TypeBox schema. */
 export type MarketCatalog = Static<typeof MarketCatalogSchema>;
+/** Validated market channel record derived from its TypeBox schema. */
 export type MarketChannel = Static<typeof MarketChannelSchema>;
 
+/** TypeBox schema validating the labour market section of the catalog. */
 export const LabourMarketSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -394,8 +415,10 @@ export const LabourMarketSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated labour market catalog record derived from its TypeBox schema. */
 export type LabourMarketCatalog = Static<typeof LabourMarketSchema>;
 
+/** TypeBox schema validating the apiary catalog section of the catalog. */
 export const ApiaryCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -457,8 +480,10 @@ export const ApiaryCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated apiary catalog record derived from its TypeBox schema. */
 export type ApiaryCatalog = Static<typeof ApiaryCatalogSchema>;
 
+/** TypeBox schema validating the finance catalog section of the catalog. */
 export const FinanceCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -502,8 +527,10 @@ export const FinanceCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated finance catalog record derived from its TypeBox schema. */
 export type FinanceCatalog = Static<typeof FinanceCatalogSchema>;
 
+/** TypeBox schema validating the events catalog section of the catalog. */
 export const EventsCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -530,8 +557,10 @@ export const EventsCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated events catalog record derived from its TypeBox schema. */
 export type EventsCatalog = Static<typeof EventsCatalogSchema>;
 
+/** TypeBox schema validating the documents catalog section of the catalog. */
 export const DocumentsCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -550,8 +579,10 @@ export const DocumentsCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated documents catalog record derived from its TypeBox schema. */
 export type DocumentsCatalog = Static<typeof DocumentsCatalogSchema>;
 
+/** TypeBox schema validating the realism catalog section of the catalog. */
 export const RealismCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -571,6 +602,7 @@ export const RealismCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated realism catalog record derived from its TypeBox schema. */
 export type RealismCatalog = Static<typeof RealismCatalogSchema>;
 
 /** Kinds of neighbouring second parties shipped in the community catalog. */
@@ -583,8 +615,10 @@ export const NEIGHBOUR_KINDS = [
   'water_body',
 ] as const;
 
+/** Named neighbour kind id variant used across schemas. */
 export type NeighbourKindId = (typeof NEIGHBOUR_KINDS)[number];
 
+/** TypeBox schema validating the community catalog section of the catalog. */
 export const CommunityCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -616,7 +650,9 @@ export const CommunityCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated community catalog record derived from its TypeBox schema. */
 export type CommunityCatalog = Static<typeof CommunityCatalogSchema>;
+/** Validated community neighbour definition record derived from its TypeBox schema. */
 export type CommunityNeighbourDefinition = Static<
   typeof CommunityCatalogSchema
 >['neighbours'][number];
@@ -630,6 +666,7 @@ const SENSOR_KIND_IDS = [
   'imagery',
 ] as const;
 
+/** TypeBox schema validating the sensor definition section of the catalog. */
 export const SensorDefinitionSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -647,6 +684,7 @@ export const SensorDefinitionSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the sensor catalog section of the catalog. */
 export const SensorCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -655,9 +693,12 @@ export const SensorCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated sensor catalog record derived from its TypeBox schema. */
 export type SensorCatalog = Static<typeof SensorCatalogSchema>;
+/** Validated sensor definition record derived from its TypeBox schema. */
 export type SensorDefinition = Static<typeof SensorDefinitionSchema>;
 
+/** TypeBox schema validating the variety definition section of the catalog. */
 export const VarietyDefinitionSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -672,6 +713,7 @@ export const VarietyDefinitionSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the variety catalog section of the catalog. */
 export const VarietyCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -680,9 +722,12 @@ export const VarietyCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated variety catalog record derived from its TypeBox schema. */
 export type VarietyCatalog = Static<typeof VarietyCatalogSchema>;
+/** Validated variety definition record derived from its TypeBox schema. */
 export type VarietyDefinition = Static<typeof VarietyDefinitionSchema>;
 
+/** TypeBox schema validating the water source definition section of the catalog. */
 export const WaterSourceDefinitionSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -702,6 +747,7 @@ export const WaterSourceDefinitionSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the water catalog section of the catalog. */
 export const WaterCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -710,9 +756,12 @@ export const WaterCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated water catalog record derived from its TypeBox schema. */
 export type WaterCatalog = Static<typeof WaterCatalogSchema>;
+/** Validated water source definition record derived from its TypeBox schema. */
 export type WaterSourceDefinition = Static<typeof WaterSourceDefinitionSchema>;
 
+/** TypeBox schema validating the land auction definition section of the catalog. */
 export const LandAuctionDefinitionSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -739,6 +788,7 @@ export const LandAuctionDefinitionSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the land auction catalog section of the catalog. */
 export const LandAuctionCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -747,19 +797,24 @@ export const LandAuctionCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated land auction catalog record derived from its TypeBox schema. */
 export type LandAuctionCatalog = Static<typeof LandAuctionCatalogSchema>;
+/** Validated land auction definition record derived from its TypeBox schema. */
 export type LandAuctionDefinition = Static<typeof LandAuctionDefinitionSchema>;
 
 /** Difficulty tiers use the same labels as scenario-library run modes. */
 export const DIFFICULTY_TIER_IDS = ['standard', 'hard', 'stress'] as const;
 
+/** Named difficulty tier id variant used across schemas. */
 export type DifficultyTierId = (typeof DIFFICULTY_TIER_IDS)[number];
 
 /** Observation fidelity labels use the same labels as scenario-library run modes. */
 export const OBSERVABILITY_LEVEL_IDS = ['full', 'noisy', 'delayed'] as const;
 
+/** Named observability level id variant used across schemas. */
 export type ObservabilityLevelId = (typeof OBSERVABILITY_LEVEL_IDS)[number];
 
+/** TypeBox schema validating the difficulty tier definition section of the catalog. */
 export const DifficultyTierDefinitionSchema = Type.Object(
   {
     id: Type.Union(DIFFICULTY_TIER_IDS.map((id) => Type.Literal(id))),
@@ -775,6 +830,7 @@ export const DifficultyTierDefinitionSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the observability level definition section of the catalog. */
 export const ObservabilityLevelDefinitionSchema = Type.Object(
   {
     id: Type.Union(OBSERVABILITY_LEVEL_IDS.map((id) => Type.Literal(id))),
@@ -788,6 +844,7 @@ export const ObservabilityLevelDefinitionSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the run modes catalog section of the catalog. */
 export const RunModesCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -801,14 +858,18 @@ export const RunModesCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated run modes catalog record derived from its TypeBox schema. */
 export type RunModesCatalog = Static<typeof RunModesCatalogSchema>;
+/** Validated difficulty tier definition record derived from its TypeBox schema. */
 export type DifficultyTierDefinition = Static<
   typeof DifficultyTierDefinitionSchema
 >;
+/** Validated observability level definition record derived from its TypeBox schema. */
 export type ObservabilityLevelDefinition = Static<
   typeof ObservabilityLevelDefinitionSchema
 >;
 
+/** Shared negotiation counterparty kinds constant used across schemas calculations. */
 export const NEGOTIATION_COUNTERPARTY_KINDS = [
   'supplier',
   'buyer',
@@ -816,6 +877,7 @@ export const NEGOTIATION_COUNTERPARTY_KINDS = [
   'labour',
 ] as const;
 
+/** TypeBox schema validating the negotiation profile section of the catalog. */
 export const NegotiationProfileSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -834,6 +896,7 @@ export const NegotiationProfileSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the negotiation catalog section of the catalog. */
 export const NegotiationCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -842,9 +905,12 @@ export const NegotiationCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated negotiation catalog record derived from its TypeBox schema. */
 export type NegotiationCatalog = Static<typeof NegotiationCatalogSchema>;
+/** Validated negotiation profile record derived from its TypeBox schema. */
 export type NegotiationProfile = Static<typeof NegotiationProfileSchema>;
 
+/** TypeBox schema validating the option contract definition section of the catalog. */
 export const OptionContractDefinitionSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -864,6 +930,7 @@ export const OptionContractDefinitionSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the options catalog section of the catalog. */
 export const OptionsCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -872,17 +939,21 @@ export const OptionsCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated options catalog record derived from its TypeBox schema. */
 export type OptionsCatalog = Static<typeof OptionsCatalogSchema>;
+/** Validated option contract definition record derived from its TypeBox schema. */
 export type OptionContractDefinition = Static<
   typeof OptionContractDefinitionSchema
 >;
 
+/** TypeBox schema validating the competitor behaviour section of the catalog. */
 export const CompetitorBehaviourSchema = Type.Union([
   Type.Literal('conservative'),
   Type.Literal('balanced'),
   Type.Literal('aggressive'),
 ]);
 
+/** TypeBox schema validating the competitor definition section of the catalog. */
 export const CompetitorDefinitionSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -902,6 +973,7 @@ export const CompetitorDefinitionSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the competitor catalog section of the catalog. */
 export const CompetitorCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -911,9 +983,12 @@ export const CompetitorCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated competitor catalog record derived from its TypeBox schema. */
 export type CompetitorCatalog = Static<typeof CompetitorCatalogSchema>;
+/** Validated competitor definition record derived from its TypeBox schema. */
 export type CompetitorDefinition = Static<typeof CompetitorDefinitionSchema>;
 
+/** TypeBox schema validating the human experience section of the catalog. */
 export const HumanExperienceSchema = Type.Union([
   Type.Literal('novice'),
   Type.Literal('intermediate'),
@@ -921,6 +996,7 @@ export const HumanExperienceSchema = Type.Union([
   Type.Literal('expert'),
 ]);
 
+/** TypeBox schema validating the human baseline cohort section of the catalog. */
 export const HumanBaselineCohortSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -935,6 +1011,7 @@ export const HumanBaselineCohortSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the human baseline catalog section of the catalog. */
 export const HumanBaselineCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -943,9 +1020,12 @@ export const HumanBaselineCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated human baseline catalog record derived from its TypeBox schema. */
 export type HumanBaselineCatalog = Static<typeof HumanBaselineCatalogSchema>;
+/** Validated human baseline cohort record derived from its TypeBox schema. */
 export type HumanBaselineCohort = Static<typeof HumanBaselineCohortSchema>;
 
+/** TypeBox schema validating the climate regime kind section of the catalog. */
 export const ClimateRegimeKindSchema = Type.Union([
   Type.Literal('neutral'),
   Type.Literal('drought'),
@@ -955,6 +1035,7 @@ export const ClimateRegimeKindSchema = Type.Union([
   Type.Literal('variable'),
 ]);
 
+/** TypeBox schema validating the climate regime definition section of the catalog. */
 export const ClimateRegimeDefinitionSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -971,6 +1052,7 @@ export const ClimateRegimeDefinitionSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the climate catalog section of the catalog. */
 export const ClimateCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -979,11 +1061,14 @@ export const ClimateCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated climate catalog record derived from its TypeBox schema. */
 export type ClimateCatalog = Static<typeof ClimateCatalogSchema>;
+/** Validated climate regime definition record derived from its TypeBox schema. */
 export type ClimateRegimeDefinition = Static<
   typeof ClimateRegimeDefinitionSchema
 >;
 
+/** TypeBox schema validating the zone drainage class section of the catalog. */
 export const ZoneDrainageClassSchema = Type.Union([
   Type.Literal('poor'),
   Type.Literal('moderate'),
@@ -991,6 +1076,7 @@ export const ZoneDrainageClassSchema = Type.Union([
   Type.Literal('excessive'),
 ]);
 
+/** TypeBox schema validating the management zone template section of the catalog. */
 export const ManagementZoneTemplateSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -1005,6 +1091,7 @@ export const ManagementZoneTemplateSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the management zone catalog section of the catalog. */
 export const ManagementZoneCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -1013,11 +1100,14 @@ export const ManagementZoneCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated management zone catalog record derived from its TypeBox schema. */
 export type ManagementZoneCatalog = Static<typeof ManagementZoneCatalogSchema>;
+/** Validated management zone template record derived from its TypeBox schema. */
 export type ManagementZoneTemplate = Static<
   typeof ManagementZoneTemplateSchema
 >;
 
+/** TypeBox schema validating the genetic reference animal section of the catalog. */
 export const GeneticReferenceAnimalSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -1036,6 +1126,7 @@ export const GeneticReferenceAnimalSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the genetics catalog section of the catalog. */
 export const GeneticsCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -1046,11 +1137,14 @@ export const GeneticsCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated genetics catalog record derived from its TypeBox schema. */
 export type GeneticsCatalog = Static<typeof GeneticsCatalogSchema>;
+/** Validated genetic reference animal record derived from its TypeBox schema. */
 export type GeneticReferenceAnimal = Static<
   typeof GeneticReferenceAnimalSchema
 >;
 
+/** TypeBox schema validating the ecosystem program kind section of the catalog. */
 export const EcosystemProgramKindSchema = Type.Union([
   Type.Literal('carbon'),
   Type.Literal('water_quality'),
@@ -1058,6 +1152,7 @@ export const EcosystemProgramKindSchema = Type.Union([
   Type.Literal('nitrogen'),
 ]);
 
+/** TypeBox schema validating the ecosystem program section of the catalog. */
 export const EcosystemProgramSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -1086,6 +1181,7 @@ export const EcosystemProgramSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the ecosystem market catalog section of the catalog. */
 export const EcosystemMarketCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -1094,11 +1190,14 @@ export const EcosystemMarketCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated ecosystem market catalog record derived from its TypeBox schema. */
 export type EcosystemMarketCatalog = Static<
   typeof EcosystemMarketCatalogSchema
 >;
+/** Validated ecosystem program record derived from its TypeBox schema. */
 export type EcosystemProgram = Static<typeof EcosystemProgramSchema>;
 
+/** TypeBox schema validating the supply shock category section of the catalog. */
 export const SupplyShockCategorySchema = Type.Union([
   Type.Literal('fuel'),
   Type.Literal('fertilizer'),
@@ -1112,6 +1211,7 @@ export const SupplyShockCategorySchema = Type.Union([
   Type.Literal('other'),
 ]);
 
+/** TypeBox schema validating the supply shock definition section of the catalog. */
 export const SupplyShockDefinitionSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -1134,6 +1234,7 @@ export const SupplyShockDefinitionSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the supply shock catalog section of the catalog. */
 export const SupplyShockCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -1142,5 +1243,7 @@ export const SupplyShockCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated supply shock catalog record derived from its TypeBox schema. */
 export type SupplyShockCatalog = Static<typeof SupplyShockCatalogSchema>;
+/** Validated supply shock definition record derived from its TypeBox schema. */
 export type SupplyShockDefinition = Static<typeof SupplyShockDefinitionSchema>;

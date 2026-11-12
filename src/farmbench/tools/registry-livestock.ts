@@ -2,9 +2,11 @@
 
 import {
   deriveMilkComponents,
+  milkAndBlock,
   milkComponentPricing,
 } from '../engine/dairy-operations.ts';
-import { accountBalanceCents, post } from '../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../engine/ledger.ts';
+import { defaultCullPriceCentsPerHead } from '../engine/livestock-breeding.ts';
 import {
   parseAnimalScope,
   saleGateForHerd,
@@ -84,13 +86,14 @@ export function manageLivestock(
       return { state, code: 'OK', data: herd };
     }
     const individuals = (herd.individuals ?? []).filter(
-      (a) =>
-        (scope.animalIds === undefined || scope.animalIds.includes(a.id)) &&
-        (scope.tag === undefined || a.tag === scope.tag) &&
-        (scope.cohortId === undefined || a.cohortId === scope.cohortId),
+      (animal) =>
+        (scope.animalIds === undefined ||
+          scope.animalIds.includes(animal.id)) &&
+        (scope.tag === undefined || animal.tag === scope.tag) &&
+        (scope.cohortId === undefined || animal.cohortId === scope.cohortId),
     );
     const cohorts = (herd.cohorts ?? []).filter(
-      (c) => scope.cohortId === undefined || c.id === scope.cohortId,
+      (cohort) => scope.cohortId === undefined || cohort.id === scope.cohortId,
     );
     return {
       state,
@@ -438,15 +441,59 @@ export function manageLivestock(
         }
       }
       sccApplied = herd.scc ?? 100;
-      if (sccApplied > 400) {
+      // Unified milking gate: one milkAndBlock call owns the block reasons
+      // (WITHDRAWAL / SCC / TEMPERATURE at identical thresholds), so collect
+      // and sell agree. Tank temperature has no persisted state yet, so the
+      // caller override defaults to a passing tank (graded tankCoolingOk
+      // gate is a follow-up); the tick's cooler-failure event path is
+      // untouched.
+      const tankTempC = numberArg(input, 'tankTempC', 3);
+      const block = milkAndBlock(
+        {
+          id: herd.id,
+          daysInMilk: herd.lactationDay ?? 0,
+          peakYieldKg: 27,
+          somaticCellCount: sccApplied,
+          mastitisCases: herd.mastitis ?? 0,
+        },
+        {
+          withdrawalActive: !eligibility.allowed,
+          tankTempC,
+          sccLimit: 400,
+        },
+      );
+      if (block.saleBlocked) {
+        const livestock = [...state.livestock];
+        livestock[index] = {
+          ...herd,
+          productUnits: Math.max(0, (herd.productUnits ?? 0) - stockUnits),
+        };
         return {
-          state,
-          code: 'SALE_BLOCKED',
+          state: { ...state, livestock },
+          code:
+            block.blockReason === 'WITHDRAWAL'
+              ? 'WITHDRAWAL_BLOCKED'
+              : block.blockReason === 'SCC'
+                ? 'SCC_DUMPED'
+                : 'COOLER_FAILURE',
           data: {
             herdId,
             productId,
-            reason: 'SCC above 400: milk dumped, treat mastitis',
-            scc: sccApplied,
+            blockReason: block.blockReason,
+            dumpedUnits: stockUnits,
+            ...(block.blockReason === 'SCC'
+              ? {
+                  scc: sccApplied,
+                  reason: 'SCC above 400: milk dumped, treat mastitis',
+                }
+              : {}),
+            ...(block.blockReason === 'WITHDRAWAL'
+              ? {
+                  withdrawalTicksRemaining:
+                    eligibility.withdrawalTicksRemaining,
+                  blockingTreatmentId: eligibility.blockingTreatmentId,
+                }
+              : {}),
           },
         };
       }
@@ -475,14 +522,19 @@ export function manageLivestock(
       };
     }
     const lotId = `LIV-${herd.id}-${state.clock.yearIndex}-${state.clock.day}-${state.clock.phase}-${state.ledger.postings.length + 1}`;
-    const ledger = post(state.ledger, state.clock, `Collect ${productId}`, [
-      { accountId: 'inventory', direction: 'debit', amountCents: valueCents },
-      {
-        accountId: 'livestock_sales',
-        direction: 'credit',
-        amountCents: valueCents,
-      },
-    ]);
+    const ledger = postLedgerEntry(
+      state.ledger,
+      state.clock,
+      `Collect ${productId}`,
+      [
+        { accountId: 'inventory', direction: 'debit', amountCents: valueCents },
+        {
+          accountId: 'livestock_sales',
+          direction: 'credit',
+          amountCents: valueCents,
+        },
+      ],
+    );
     const livestock = [...state.livestock];
     livestock[index] = {
       ...herd,
@@ -558,14 +610,19 @@ export function manageLivestock(
           data: { requiredCents: feeCents },
         };
       }
-      const ledger = post(state.ledger, state.clock, `Water test: ${herd.id}`, [
-        {
-          accountId: 'professional_fees',
-          direction: 'debit',
-          amountCents: feeCents,
-        },
-        { accountId: 'cash', direction: 'credit', amountCents: feeCents },
-      ]);
+      const ledger = postLedgerEntry(
+        state.ledger,
+        state.clock,
+        `Water test: ${herd.id}`,
+        [
+          {
+            accountId: 'professional_fees',
+            direction: 'debit',
+            amountCents: feeCents,
+          },
+          { accountId: 'cash', direction: 'credit', amountCents: feeCents },
+        ],
+      );
       const nitratePpm = numberArg(input, 'nitratePpm', 12);
       const salinityPpt = numberArg(input, 'salinityPpt', 0.4);
       const heated = input.heated === true;
@@ -633,7 +690,7 @@ export function manageLivestock(
           data: { requiredCents: costCents },
         };
       }
-      const ledger = post(
+      const ledger = postLedgerEntry(
         state.ledger,
         state.clock,
         `Water treatment: ${herd.id}`,
@@ -669,7 +726,7 @@ export function manageLivestock(
           data: { requiredCents: costCents },
         };
       }
-      const ledger = post(
+      const ledger = postLedgerEntry(
         state.ledger,
         state.clock,
         `Thaw waterers: ${herd.id}`,
@@ -723,7 +780,7 @@ export function manageLivestock(
           data: { requiredCents: costCents },
         };
       }
-      const ledger = post(
+      const ledger = postLedgerEntry(
         state.ledger,
         state.clock,
         `Repair water system: ${herd.id}`,
@@ -830,7 +887,36 @@ export function manageLivestock(
 
   if (action === 'sell') {
     const head = numberArg(input, 'head', 0);
-    const listedPriceCentsPerHead = numberArg(input, 'priceCentsPerHead', -1);
+    const callerPriceCentsPerHead = numberArg(input, 'priceCentsPerHead', -1);
+    // Default price: the cull value (weighed average or species default at
+    // the caller or species-default price per kg with the condition
+    // discount). An explicit caller price still wins.
+    const priceCentsPerKgInput = numberArg(
+      input,
+      'priceCentsPerKg',
+      Number.NaN,
+    );
+    const listedPriceCentsPerHead =
+      Number.isSafeInteger(callerPriceCentsPerHead) &&
+      callerPriceCentsPerHead >= 0
+        ? callerPriceCentsPerHead
+        : defaultCullPriceCentsPerHead({
+            speciesId: herd.speciesId,
+            ...(herd.avgWeightKg === undefined
+              ? {}
+              : { avgWeightKg: herd.avgWeightKg }),
+            ...(Number.isFinite(priceCentsPerKgInput) &&
+            priceCentsPerKgInput >= 0
+              ? { priceCentsPerKg: priceCentsPerKgInput }
+              : {}),
+            ...(herd.conditionScore === undefined
+              ? {}
+              : { conditionScore: herd.conditionScore }),
+          });
+    const priceDefaulted = !(
+      Number.isSafeInteger(callerPriceCentsPerHead) &&
+      callerPriceCentsPerHead >= 0
+    );
     const cullClass = stringArg(input, 'cullClass') || 'prime';
     const monthsLate = numberArg(input, 'monthsLate', 0);
     // Cull timing as an economics decision: open cows, spent hens and lame
@@ -923,7 +1009,9 @@ export function manageLivestock(
         return { state, code: gate.code, data: { herdId, ...gate } };
       }
       if (rawIds !== undefined) {
-        const known = new Set((herd.individuals ?? []).map((a) => a.id));
+        const known = new Set(
+          (herd.individuals ?? []).map((animal) => animal.id),
+        );
         if (known.size > 0 && rawIds.some((id) => !known.has(id))) {
           return {
             state,
@@ -987,7 +1075,7 @@ export function manageLivestock(
     const ledger =
       netRevenueCents === 0
         ? saleState.ledger
-        : post(
+        : postLedgerEntry(
             saleState.ledger,
             saleState.clock,
             `Sell ${head} ${herd.speciesId}`,
@@ -1023,6 +1111,8 @@ export function manageLivestock(
       data: {
         herdId,
         head,
+        priceCentsPerHead: priceCentsPerHead,
+        ...(priceDefaulted ? { priceSource: 'cull-value-default' } : {}),
         revenueCents,
         shrinkCents,
         commissionCents,

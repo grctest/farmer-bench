@@ -189,7 +189,7 @@ export class PersistentNightClosePool {
     }
     this.size = workers;
     if (workers >= 2) {
-      for (let i = 0; i < workers; i += 1) {
+      for (let workerIndex = 0; workerIndex < workers; workerIndex += 1) {
         const worker = new Worker(
           new URL('./parallel-worker-entry.ts', import.meta.url),
         );
@@ -283,9 +283,9 @@ export class PersistentNightClosePool {
     return {
       value: recombineNightClose(
         input,
-        tasks.map((task, i) => ({
+        tasks.map((task, taskIndex) => ({
           key: task.key,
-          value: partials[i] ?? 0,
+          value: partials[taskIndex] ?? 0,
         })),
       ),
       workers: this.size,
@@ -301,7 +301,7 @@ export class PersistentNightClosePool {
       slot.reject(new Error('pool is closed'));
     }
     this.pending.clear();
-    await Promise.all(this.workers.map((w) => w.terminate()));
+    await Promise.all(this.workers.map((worker) => worker.terminate()));
   }
 
   /** Sends one shard message to the next pooled worker, awaiting its reply. */

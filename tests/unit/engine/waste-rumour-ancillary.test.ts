@@ -1,0 +1,226 @@
+/** Waste Night tick, briefing rumours, ancillary dominance/offers/standing. */
+import { describe, expect, test } from 'bun:test';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
+import {
+  BRIEFING_RUMOUR_TAGS,
+  RUMOUR_RELIABILITY,
+  rumourItem,
+  rumourReliability,
+  seededBriefingRumours,
+} from '../../../src/farmbench/engine/info-network.ts';
+import {
+  accountBalanceCents,
+  CHART_OF_ACCOUNTS,
+} from '../../../src/farmbench/engine/ledger.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import {
+  advanceWasteNightTick,
+  collectionMissed,
+  spillPenaltyCents,
+} from '../../../src/farmbench/engine/waste-system.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
+
+/** Runs one finance Night against a crafted clock. */
+function nightTick(state: FarmState, day: number, yearIndex = 0): FarmState {
+  const clock = {
+    ...state.clock,
+    day,
+    phase: 'night' as const,
+    yearIndex,
+    ticks: yearIndex * 1460 + (day - 1) * 4 + 3,
+  };
+  return createFinanceSystem().run(
+    { ...state, clock },
+    { completedClock: clock, seed: 'waste-rumour-harness' },
+  );
+}
+
+describe('waste nightly tick', () => {
+  test('uncontained spills post penalties and complaint notices once', async () => {
+    const run = await createRun({ seed: 'waste-spill' });
+    // Day-50 night is tick 199: (50 - 1) * 4 + 3.
+    const clock = {
+      ...run.state.clock,
+      day: 50,
+      phase: 'night' as const,
+      ticks: 199,
+    };
+    const spilled: FarmState = {
+      ...run.state,
+      extendedSystems: {
+        ...run.state.extendedSystems,
+        waste: {
+          lastCollectionDay: 48,
+          lastCollectionYearIndex: 0,
+          spills: [
+            {
+              id: 'SPILL-1',
+              material: 'diesel',
+              quantity: 10,
+              unit: 'L',
+              recordedAt: { ...clock },
+              reportingThresholdStatus: 'unconfigured',
+            },
+          ],
+        },
+      },
+    };
+    const finesBefore = accountBalanceCents(spilled.ledger, 'fines');
+    const expected = spillPenaltyCents(10, 500);
+    const next = advanceWasteNightTick({ ...spilled, clock }, { ...clock });
+    expect(accountBalanceCents(next.ledger, 'fines')).toBe(
+      finesBefore + expected,
+    );
+    expect(next.notices.some((notice) => notice.code === 'SPILL_PENALTY')).toBe(
+      true,
+    );
+    expect(
+      next.notices.some((notice) => notice.code === 'COMMUNITY_COMPLAINT'),
+    ).toBe(true);
+    // Exactly once.
+    const again = advanceWasteNightTick(next, { ...clock });
+    expect(accountBalanceCents(again.ledger, 'fines')).toBe(
+      finesBefore + expected,
+    );
+  });
+
+  test('missed collections emit one notice per year; absent waste is a no-op', async () => {
+    const run = await createRun({ seed: 'waste-missed' });
+    expect(advanceWasteNightTick(run.state, run.state.clock)).toBe(run.state);
+    expect(collectionMissed(20, 10)).toBe(true);
+    expect(collectionMissed(10, 10)).toBe(false);
+    const clock = { ...run.state.clock, day: 50, phase: 'night' as const };
+    const stale: FarmState = {
+      ...run.state,
+      extendedSystems: {
+        ...run.state.extendedSystems,
+        waste: { lastCollectionDay: 1, lastCollectionYearIndex: 0 },
+      },
+    };
+    const next = advanceWasteNightTick({ ...stale, clock }, { ...clock });
+    expect(
+      next.notices.some((notice) => notice.code === 'COLLECTION_MISSED'),
+    ).toBe(true);
+    const night = nightTick(stale, 50);
+    expect(
+      night.notices.some((notice) => notice.code === 'COLLECTION_MISSED'),
+    ).toBe(true);
+  });
+});
+
+describe('briefing rumours', () => {
+  test('one seeded item per tag with the published reliability bands', () => {
+    const items = seededBriefingRumours('harness-seed', 0, 100);
+    expect(items.map((item) => item.tag)).toEqual([...BRIEFING_RUMOUR_TAGS]);
+    for (const item of items) {
+      expect(item.confidence).toBeLessThanOrEqual(rumourReliability(item.tag));
+      expect(item.stateChange).toBe(false);
+      expect(item.observedDay).toBe(100);
+    }
+    expect(rumourItem('price', 1, 100, 90).stale).toBe(true);
+    expect(rumourItem('price', 1, 100, 100).stale).toBe(false);
+  });
+
+  test('reliability bands match the published table', () => {
+    expect(RUMOUR_RELIABILITY.price).toBe(0.45);
+    expect(rumourReliability('weather_claim')).toBe(0.35);
+  });
+
+  test('get_observation carries the seeded rumours', async () => {
+    const run = await createRun({ seed: 'observation-rumours' });
+    const session = createSession(run);
+    const observed = await invokeTool(session, 'get_observation', {});
+    expect(observed.code).toBe('OK');
+    const rumours = (observed.data as Record<string, unknown>)
+      .rumours as unknown[];
+    expect(rumours.length).toBe(BRIEFING_RUMOUR_TAGS.length);
+  });
+});
+
+describe('ancillary income wiring', () => {
+  test('dominance check rides in data without changing the cap', async () => {
+    const run = await createRun({ seed: 'ancillary-dominance' });
+    const session = createSession(run);
+    const recorded = await invokeTool(session, 'record_ancillary_income', {
+      rateCents: 10_000,
+      units: 10,
+    });
+    expect(recorded.code).toBe('ANCILLARY_CAPPED');
+    expect((recorded.data as Record<string, unknown>).dominanceTripped).toBe(
+      true,
+    );
+    const modest = await invokeTool(session, 'record_ancillary_income', {
+      rateCents: 100,
+      units: 1,
+    });
+    expect(modest.code).toBe('OK');
+    expect((modest.data as Record<string, unknown>).dominanceTripped).toBe(
+      false,
+    );
+  });
+
+  test('late custom work posts a standing hit', async () => {
+    const run = await createRun({ seed: 'ancillary-standing' });
+    const session = createSession(run);
+    const recorded = await invokeTool(session, 'record_ancillary_income', {
+      rateCents: 100,
+      units: 1,
+      daysLate: 2,
+      clientId: 'neighbour:mill',
+    });
+    expect(recorded.code).toBe('OK');
+    expect((recorded.data as Record<string, unknown>).standingHit).toBe(10);
+    expect(
+      session.run.state.reputation?.counterparties['neighbour:mill']?.score,
+    ).toBeLessThan(50);
+  });
+
+  test('offer table gates settlement and the licence flag', async () => {
+    const run = await createRun({ seed: 'ancillary-offers' });
+    const session = createSession({
+      ...run,
+      state: {
+        ...run.state,
+        programsState: {
+          applications: ['custom_offer:OFFER-1:100:2:1'],
+          funds: {},
+        },
+      },
+    });
+    const noOffer = await invokeTool(session, 'record_ancillary_income', {
+      rateCents: 100,
+      units: 2,
+    });
+    expect(noOffer.code).toBe('NO_OFFER');
+    const noLicence = await invokeTool(session, 'record_ancillary_income', {
+      offerId: 'OFFER-1',
+    });
+    expect(noLicence.code).toBe('LICENCE_REQUIRED');
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        programsState: {
+          applications: ['custom_offer:OFFER-1:100:2:1', 'custom_work_licence'],
+          funds: {},
+        },
+      },
+    };
+    const settled = await invokeTool(session, 'record_ancillary_income', {
+      offerId: 'OFFER-1',
+    });
+    expect(settled.code).toBe('OK');
+    expect((settled.data as Record<string, unknown>).recordedCents).toBe(200);
+  });
+
+  test('custom_work is a P&L income account for the financial report', () => {
+    const account = CHART_OF_ACCOUNTS.find(
+      (candidate) => candidate.id === 'custom_work',
+    );
+    expect(account?.type).toBe('income');
+  });
+});

@@ -340,9 +340,9 @@ describe('split-vs-upfront settling', () => {
     );
     expect(created.code).toBe('OK');
     const data = created.data as { warnings?: readonly string[] };
-    expect(data.warnings?.some((w) => w.includes('same_stage_split'))).toBe(
-      true,
-    );
+    expect(
+      data.warnings?.some((warning) => warning.includes('same_stage_split')),
+    ).toBe(true);
     const genuine = createFertilizerWorkOrder(
       state,
       {
@@ -410,7 +410,9 @@ describe('split-vs-upfront settling', () => {
     expect(created.code).toBe('OK');
     const data = created.data as { warnings?: readonly string[] };
     expect(
-      data.warnings?.some((w) => w.includes('corn_on_corn_underfed')),
+      data.warnings?.some((warning) =>
+        warning.includes('corn_on_corn_underfed'),
+      ),
     ).toBe(true);
   });
 });

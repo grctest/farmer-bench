@@ -41,8 +41,10 @@ export const ERROR_CODES = [
   'BATCH_TOO_LARGE',
 ] as const;
 
+/** Named error code variant used across errors. */
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
+/** Shared error messages constant used across errors calculations. */
 export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   VALIDATION_ERROR: 'The request failed validation.',
   UNKNOWN_ID: 'The requested ID does not exist.',
@@ -85,6 +87,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   BATCH_TOO_LARGE: 'The batch exceeds the maximum permitted size.',
 };
 
+/** Structured farm bench error options exchanged between errors callers. */
 export interface FarmBenchErrorOptions {
   readonly hint?: string;
   readonly cause?: unknown;

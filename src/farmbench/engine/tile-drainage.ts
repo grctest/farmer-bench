@@ -7,6 +7,7 @@ export interface TileSystem {
   readonly installCostCentsPerAcre: number;
 }
 
+/** Structured field drainage exchanged between tile drainage callers. */
 export interface FieldDrainage {
   readonly acres: number;
   readonly tileInstalled: boolean;
@@ -411,6 +412,7 @@ export function waterwayAnnualMaintenanceCents(field: FieldDrainage): number {
   return Math.round(field.acres * field.waterwayFraction * 1_200);
 }
 
+/** Structured yard runoff routing exchanged between tile drainage callers. */
 export interface YardRunoffRouting {
   readonly routedToDitch: boolean;
   readonly contaminationRisk: number;

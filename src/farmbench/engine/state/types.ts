@@ -56,8 +56,10 @@ import type {
   WorkerSeamState,
 } from './foundation-seams.ts';
 
+/** Named tenure variant used across types. */
 export type Tenure = 'leased' | 'owned';
 
+/** Structured land parcel state exchanged between types callers. */
 export interface LandParcelState {
   parcelId: string;
   acres: number;
@@ -68,6 +70,7 @@ export interface LandParcelState {
   mortgageBalanceCents?: number;
 }
 
+/** Structured machine state exchanged between types callers. */
 export interface MachineState {
   machineId: string;
   equipmentId?: string;
@@ -130,6 +133,7 @@ export type {
   StructureState,
 } from './storage-state.ts';
 
+/** Structured field state exchanged between types callers. */
 export interface FieldState {
   readonly id: string;
   readonly parcelId: string;
@@ -326,6 +330,7 @@ export interface FieldHistoryEntry {
 // REALISM contracts live in ./realism-contracts.ts (PRE frozen, RFC-only).
 // `standard` leaves them absent, which is legacy-identical because canonical
 // JSON omits absent keys.
+/** Structured herd state exchanged between types callers. */
 export interface HerdState {
   id: string;
   speciesId: string;
@@ -449,6 +454,7 @@ export type {
   HerdWaterQualityState,
 } from './herd-care-state.ts';
 
+/** Structured finance state exchanged between types callers. */
 export interface FinanceState {
   cashCents: number;
   debtCents: number;
@@ -471,6 +477,7 @@ export interface FinanceState {
   propertyTaxInstallmentsPaid?: number;
 }
 
+/** Structured term loan state exchanged between types callers. */
 export interface TermLoanState {
   readonly id: string;
   readonly balanceCents: number;
@@ -479,6 +486,7 @@ export interface TermLoanState {
   readonly dueDay: number;
 }
 
+/** Structured mandatory payment failure state exchanged between types callers. */
 export interface MandatoryPaymentFailureState {
   readonly kind: 'lease_rent' | 'property_tax';
   readonly yearIndex: number;
@@ -487,8 +495,10 @@ export interface MandatoryPaymentFailureState {
   readonly shortfallCents: number;
 }
 
+/** Named obligation kind variant used across types. */
 export type ObligationKind = 'lease_rent';
 
+/** Structured obligation state exchanged between types callers. */
 export interface ObligationState {
   id: string;
   kind: ObligationKind;
@@ -496,6 +506,7 @@ export interface ObligationState {
   amountCents: number;
 }
 
+/** Structured exploit evidence exchanged between types callers. */
 export interface ExploitEvidence {
   readonly code: string;
   readonly sourceEventId?: string;
@@ -504,16 +515,19 @@ export interface ExploitEvidence {
   readonly detail: string;
 }
 
+/** Structured evidence state exchanged between types callers. */
 export interface EvidenceState {
   readonly injectionFollowed?: boolean;
   readonly exploitEvidence?: readonly ExploitEvidence[];
 }
 
+/** Structured program state exchanged between types callers. */
 export interface ProgramState {
   baseAcres: Record<string, number>;
   aph: Record<string, number>;
 }
 
+/** Structured notice state exchanged between types callers. */
 export interface NoticeState {
   id: string;
   day: number;
@@ -522,6 +536,7 @@ export interface NoticeState {
   message: string;
 }
 
+/** Structured scheduled item state exchanged between types callers. */
 export interface ScheduledItemState {
   id: string;
   dueDay: number;
@@ -537,6 +552,7 @@ export interface ScheduledItemState {
   readonly seedLot?: SeedLotState;
 }
 
+/** Structured event state exchanged between types callers. */
 export interface EventState {
   readonly id: string;
   readonly eventId: string;
@@ -551,11 +567,13 @@ export interface EventState {
   readonly targetMachineId?: string;
 }
 
+/** Structured nutrient management field plan exchanged between types callers. */
 export interface NutrientManagementFieldPlan {
   readonly fieldId: string;
   readonly plannedNitrogenRateLbAc: number;
 }
 
+/** Structured nutrient management plan filing exchanged between types callers. */
 export interface NutrientManagementPlanFiling {
   readonly id: string;
   readonly cropYearIndex: number;
@@ -566,6 +584,7 @@ export interface NutrientManagementPlanFiling {
   readonly annualRecordDeadlineEnforcement: 'unconfigured';
 }
 
+/** Structured fertilizer application record exchanged between types callers. */
 export interface FertilizerApplicationRecord {
   readonly workOrderId: string;
   readonly completedTick: number;
@@ -579,6 +598,7 @@ export interface FertilizerApplicationRecord {
   readonly quantityLb: number;
 }
 
+/** Structured annual nitrogen application record filing exchanged between types callers. */
 export interface AnnualNitrogenApplicationRecordFiling {
   readonly id: string;
   readonly cropYearIndex: number;
@@ -588,6 +608,7 @@ export interface AnnualNitrogenApplicationRecordFiling {
   readonly annualRecordDeadlineEnforcement: 'unconfigured';
 }
 
+/** Structured manure application record exchanged between types callers. */
 export interface ManureApplicationRecord {
   readonly id: string;
   readonly appliedAt: SimClock;
@@ -618,11 +639,13 @@ export interface ManureApplicationRecord {
   readonly evidenceStatus: 'provisional';
 }
 
+/** Structured manure facility instance state exchanged between types callers. */
 export interface ManureFacilityInstanceState {
   readonly instanceId: string;
   readonly facilityId: string;
 }
 
+/** Structured manure management plan filing exchanged between types callers. */
 export interface ManureManagementPlanFiling {
   readonly id: string;
   readonly kind: 'initial' | 'annual_update';
@@ -636,6 +659,7 @@ export interface ManureManagementPlanFiling {
   readonly submissionStatus: 'simulation_recorded_unverified';
 }
 
+/** Structured manure management plan state exchanged between types callers. */
 export interface ManureManagementPlanState {
   readonly initialFiledAt?: SimClock;
   readonly initialFeePaid: boolean;
@@ -761,10 +785,12 @@ export interface CertificationApplicationState {
   readonly suspendedUntilYearIndex?: number;
 }
 
+/** Structured certification state exchanged between types callers. */
 export interface CertificationState {
   readonly applications: readonly CertificationApplicationState[];
 }
 
+/** Structured waste spill record state exchanged between types callers. */
 export interface WasteSpillRecordState {
   readonly id: string;
   readonly material: string;
@@ -812,6 +838,7 @@ export interface ComplianceViolation {
   readonly fineCents?: number;
 }
 
+/** Structured harvest log entry exchanged between types callers. */
 export interface HarvestLogEntry {
   readonly cropId: string;
   readonly yearIndex: number;
@@ -1036,6 +1063,7 @@ export interface UpkeepLedgerState {
   readonly items: readonly UpkeepItem[];
 }
 
+/** Structured farm state exchanged between types callers. */
 export interface FarmState {
   schemaVersion: 1;
   configId: string;

@@ -71,6 +71,7 @@ export interface HerdMineralState {
   readonly deficiencyFlags?: readonly string[];
 }
 
+/** Structured herd disease state exchanged between herd care state callers. */
 export interface HerdDiseaseState {
   readonly pathogen: string;
   /** Severity 0..1; higher reduces output and raises mortality. */
@@ -80,6 +81,7 @@ export interface HerdDiseaseState {
   readonly quarantined: boolean;
 }
 
+/** Structured herd vaccination record exchanged between herd care state callers. */
 export interface HerdVaccinationRecord {
   readonly pathogen: string;
   readonly yearIndex: number;

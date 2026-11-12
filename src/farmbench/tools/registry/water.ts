@@ -1,5 +1,5 @@
 /** Water-right acquisition, well testing and status tools. */
-import { post } from '../../engine/ledger.ts';
+import { postLedgerEntry } from '../../engine/ledger.ts';
 import {
   acquireWaterRight,
   type WaterSourceLike,
@@ -28,6 +28,7 @@ function sourceToEngine(source: {
   };
 }
 
+/** Shared water tool entries constant used across water calculations. */
 export const waterToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 103,
@@ -105,10 +106,15 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
           state.clock.yearIndex,
           years,
         );
-        const ledger = post(state.ledger, state.clock, 'Buy water right', [
-          { accountId: 'land', direction: 'debit', amountCents: costCents },
-          { accountId: 'cash', direction: 'credit', amountCents: costCents },
-        ]);
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          'Buy water right',
+          [
+            { accountId: 'land', direction: 'debit', amountCents: costCents },
+            { accountId: 'cash', direction: 'credit', amountCents: costCents },
+          ],
+        );
         return {
           state: {
             ...state,
@@ -167,7 +173,7 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const ledger = post(state.ledger, state.clock, 'Well test', [
+        const ledger = postLedgerEntry(state.ledger, state.clock, 'Well test', [
           {
             accountId: 'professional_fees',
             direction: 'debit',

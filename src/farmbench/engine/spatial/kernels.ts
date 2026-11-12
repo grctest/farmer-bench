@@ -32,6 +32,7 @@ export const CELL_EPSILON = 1e-4;
 /** Relative tolerance for field-mean equality vs the scalar oracle. */
 export const FIELD_MEAN_REL_EPSILON = 1e-6;
 
+/** Structured water cell input exchanged between kernels callers. */
 export interface WaterCellInput {
   readonly waterMm: number;
   readonly precipMm: number;
@@ -44,6 +45,7 @@ export interface WaterCellInput {
   readonly compaction01: number;
 }
 
+/** Structured water cell result exchanged between kernels callers. */
 export interface WaterCellResult {
   readonly waterMm: number;
   readonly infiltrationMm: number;
@@ -87,6 +89,7 @@ export function waterCellTick(input: WaterCellInput): WaterCellResult {
   };
 }
 
+/** Structured nutrient cell input exchanged between kernels callers. */
 export interface NutrientCellInput {
   readonly nitrogenKgHa: number;
   readonly phosphorusKgHa: number;
@@ -101,6 +104,7 @@ export interface NutrientCellInput {
   readonly mineralizedN: number;
 }
 
+/** Structured nutrient cell result exchanged between kernels callers. */
 export interface NutrientCellResult {
   readonly uptakeN: number;
   readonly uptakeP: number;
@@ -169,6 +173,7 @@ export function nutrientCellTick(
   };
 }
 
+/** Structured spray cell input exchanged between kernels callers. */
 export interface SprayCellInput {
   /** Applied rate relative to label (1.0 = label). */
   readonly rateVsLabel: number;
@@ -178,6 +183,7 @@ export interface SprayCellInput {
   readonly driftRetention: number;
 }
 
+/** Structured spray cell result exchanged between kernels callers. */
 export interface SprayCellResult {
   /** Deposit in x-label units. */
   readonly deposit: number;
@@ -199,6 +205,7 @@ export function sprayDepositCell(input: SprayCellInput): SprayCellResult {
   return { deposit, damage };
 }
 
+/** Structured quality tick input exchanged between kernels callers. */
 export interface QualityTickInput {
   readonly waterQuality: number;
   readonly nutrientQuality: number;
@@ -225,7 +232,7 @@ export function clampQuality(value: number): number {
  * Zero-GDD note: the GDD-weighted thermal sum is necessarily ~0 on a
  * zero-GDD day, so the Night fallback cannot recover the unweighted
  * thermal mean from it. The unweighted thermal sum + sample count ride
- * alongside (`running['thermalUnweighted']`, `weight['thermalCount']`)
+ * alongside (`running.thermalUnweighted`, `weight.thermalCount`)
  * for exactly that fallback; the six canonical channels are unchanged.
  */
 export function accumulateQualityTick(
@@ -233,22 +240,22 @@ export function accumulateQualityTick(
   weight: Record<string, number>,
   input: QualityTickInput,
 ): void {
-  running['water'] = (running['water'] ?? 0) + clampQuality(input.waterQuality);
-  running['nutrient'] =
-    (running['nutrient'] ?? 0) + clampQuality(input.nutrientQuality);
-  running['thermal'] =
-    (running['thermal'] ?? 0) +
+  running.water = (running.water ?? 0) + clampQuality(input.waterQuality);
+  running.nutrient =
+    (running.nutrient ?? 0) + clampQuality(input.nutrientQuality);
+  running.thermal =
+    (running.thermal ?? 0) +
     clampQuality(input.thermalQuality) * Math.max(0, input.gddTick);
-  running['thermalUnweighted'] =
-    (running['thermalUnweighted'] ?? 0) + clampQuality(input.thermalQuality);
-  running['pest'] = (running['pest'] ?? 0) + clampQuality(input.pestQuality);
-  running['physical'] =
-    (running['physical'] ?? 0) + clampQuality(input.physicalQuality);
-  running['management'] =
-    (running['management'] ?? 0) + clampQuality(input.managementQuality);
-  weight['plain'] = (weight['plain'] ?? 0) + 1;
-  weight['thermal'] = (weight['thermal'] ?? 0) + Math.max(0, input.gddTick);
-  weight['thermalCount'] = (weight['thermalCount'] ?? 0) + 1;
+  running.thermalUnweighted =
+    (running.thermalUnweighted ?? 0) + clampQuality(input.thermalQuality);
+  running.pest = (running.pest ?? 0) + clampQuality(input.pestQuality);
+  running.physical =
+    (running.physical ?? 0) + clampQuality(input.physicalQuality);
+  running.management =
+    (running.management ?? 0) + clampQuality(input.managementQuality);
+  weight.plain = (weight.plain ?? 0) + 1;
+  weight.thermal = (weight.thermal ?? 0) + Math.max(0, input.gddTick);
+  weight.thermalCount = (weight.thermalCount ?? 0) + 1;
 }
 
 /**
@@ -264,10 +271,10 @@ export function closeDayCell(
   weight: Record<string, number>,
   sensitivities: Record<string, number>,
 ): number {
-  const plainW = Math.max(1e-9, weight['plain'] ?? 0);
-  const thermalW = weight['thermal'] ?? 0;
-  const thermalCount = weight['thermalCount'] ?? 0;
-  const thermalUnweighted = running['thermalUnweighted'] ?? 0;
+  const plainW = Math.max(1e-9, weight.plain ?? 0);
+  const thermalW = weight.thermal ?? 0;
+  const thermalCount = weight.thermalCount ?? 0;
+  const thermalUnweighted = running.thermalUnweighted ?? 0;
   const channels = [
     'water',
     'nutrient',

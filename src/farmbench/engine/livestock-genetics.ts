@@ -19,6 +19,7 @@ export const DEFAULT_REPLACEMENT_RATES: Readonly<Record<string, number>> = {
   swine: 0.4,
 };
 
+/** Named genetic trait variant used across livestock genetics. */
 export type GeneticTrait =
   | 'birth_weight'
   | 'weaning_weight'
@@ -29,6 +30,7 @@ export type GeneticTrait =
   | 'feed_efficiency'
   | 'longevity';
 
+/** Structured expected progeny differences exchanged between livestock genetics callers. */
 export interface ExpectedProgenyDifferences {
   readonly birth_weight?: number;
   readonly weaning_weight?: number;
@@ -40,6 +42,7 @@ export interface ExpectedProgenyDifferences {
   readonly longevity?: number;
 }
 
+/** Structured breeding candidate exchanged between livestock genetics callers. */
 export interface BreedingCandidate {
   readonly id: string;
   readonly role: 'sire' | 'dam';
@@ -52,6 +55,7 @@ export interface BreedingCandidate {
   readonly inbreedingPct?: number;
 }
 
+/** Structured selection goal exchanged between livestock genetics callers. */
 export interface SelectionGoal {
   readonly traitWeights: Partial<Record<GeneticTrait, number>>;
   /** Minimum calving-ease EPD that avoids difficult births. */
@@ -60,6 +64,7 @@ export interface SelectionGoal {
   readonly maxInbreedingPct?: number;
 }
 
+/** Structured mating recommendation exchanged between livestock genetics callers. */
 export interface MatingRecommendation {
   readonly sireId: string;
   readonly damId: string;
@@ -258,6 +263,7 @@ export function replacementRate(input: {
   return Math.round((cullRate + mortalityRate - growthRate) * 10000) / 10000;
 }
 
+/** Structured age cohort exchanged between livestock genetics callers. */
 export interface AgeCohort {
   readonly ageYears: number;
   readonly head: number;

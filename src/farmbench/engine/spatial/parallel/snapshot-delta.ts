@@ -28,17 +28,17 @@ export function computeDirtyChunks(
     throw new RangeError('chunkCells must be positive');
   const dirty: number[] = [];
   const chunks = Math.ceil(curr.length / chunkCells);
-  for (let c = 0; c < chunks; c += 1) {
-    const start = c * chunkCells;
+  for (let chunkIndex = 0; chunkIndex < chunks; chunkIndex += 1) {
+    const start = chunkIndex * chunkCells;
     const end = Math.min(start + chunkCells, curr.length);
     let changed = false;
-    for (let i = start; i < end; i += 1) {
-      if ((prev[i] ?? 0) !== (curr[i] ?? 0)) {
+    for (let cellIndex = start; cellIndex < end; cellIndex += 1) {
+      if ((prev[cellIndex] ?? 0) !== (curr[cellIndex] ?? 0)) {
         changed = true;
         break;
       }
     }
-    if (changed) dirty.push(c);
+    if (changed) dirty.push(chunkIndex);
   }
   return dirty;
 }
@@ -49,17 +49,21 @@ export function encodeDelta(
   dirtyChunks: readonly number[],
   chunkCells: number,
 ): GridDelta {
-  const sorted = [...dirtyChunks].sort((a, b) => a - b);
+  const sorted = [...dirtyChunks].sort(
+    (lowerChunk, higherChunk) => lowerChunk - higherChunk,
+  );
   const total = sorted.reduce(
-    (n, c) => n + Math.min(chunkCells, curr.length - c * chunkCells),
+    (runningTotal, chunkId) =>
+      runningTotal + Math.min(chunkCells, curr.length - chunkId * chunkCells),
     0,
   );
   const packed = new Float32Array(total);
-  let o = 0;
-  for (const c of sorted) {
-    const start = c * chunkCells;
+  let writeOffset = 0;
+  for (const chunkId of sorted) {
+    const start = chunkId * chunkCells;
     const end = Math.min(start + chunkCells, curr.length);
-    for (let i = start; i < end; i += 1) packed[o++] = curr[i] ?? 0;
+    for (let cellIndex = start; cellIndex < end; cellIndex += 1)
+      packed[writeOffset++] = curr[cellIndex] ?? 0;
   }
   const bytes = new Uint8Array(
     packed.buffer,
@@ -70,10 +74,10 @@ export function encodeDelta(
   if (typeof Buffer !== 'undefined') {
     b64 = Buffer.from(bytes).toString('base64');
   } else {
-    let s = '';
-    for (let i = 0; i < bytes.length; i += 1)
-      s += String.fromCharCode(bytes[i] ?? 0);
-    b64 = btoa(s);
+    let charBuffer = '';
+    for (let byteIndex = 0; byteIndex < bytes.length; byteIndex += 1)
+      charBuffer += String.fromCharCode(bytes[byteIndex] ?? 0);
+    b64 = btoa(charBuffer);
   }
   return {
     kind: 'grid-delta-v1',
@@ -96,9 +100,10 @@ export function decodeDelta(
   if (typeof Buffer !== 'undefined') {
     bytes = new Uint8Array(Buffer.from(delta.payloadB64, 'base64'));
   } else {
-    const s = atob(delta.payloadB64);
-    bytes = new Uint8Array(s.length);
-    for (let i = 0; i < s.length; i += 1) bytes[i] = s.charCodeAt(i);
+    const decodedBinary = atob(delta.payloadB64);
+    bytes = new Uint8Array(decodedBinary.length);
+    for (let byteIndex = 0; byteIndex < decodedBinary.length; byteIndex += 1)
+      bytes[byteIndex] = decodedBinary.charCodeAt(byteIndex);
   }
   if (hashBytes(bytes) !== delta.checksum)
     throw new RangeError('delta checksum mismatch');
@@ -107,21 +112,22 @@ export function decodeDelta(
     bytes.byteOffset,
     Math.floor(bytes.byteLength / 4),
   );
-  let o = 0;
-  for (const c of delta.dirtyChunks) {
-    const start = c * delta.chunkCells;
+  let writeOffset = 0;
+  for (const chunkId of delta.dirtyChunks) {
+    const start = chunkId * delta.chunkCells;
     const end = Math.min(start + delta.chunkCells, out.length);
-    for (let i = start; i < end; i += 1) out[i] = floats[o++] ?? 0;
+    for (let cellIndex = start; cellIndex < end; cellIndex += 1)
+      out[cellIndex] = floats[writeOffset++] ?? 0;
   }
   return out;
 }
 
 /** Hash bytes. */
 function hashBytes(bytes: Uint8Array): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < bytes.length; i += 1) {
-    h ^= bytes[i] ?? 0;
-    h = Math.imul(h, 0x01000193) >>> 0;
+  let fnvHash = 0x811c9dc5;
+  for (let byteIndex = 0; byteIndex < bytes.length; byteIndex += 1) {
+    fnvHash ^= bytes[byteIndex] ?? 0;
+    fnvHash = Math.imul(fnvHash, 0x01000193) >>> 0;
   }
-  return h.toString(16).padStart(8, '0');
+  return fnvHash.toString(16).padStart(8, '0');
 }

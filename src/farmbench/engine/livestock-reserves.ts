@@ -18,12 +18,14 @@ export interface ReserveQuality {
   readonly frozenWaterFraction: number;
 }
 
+/** Structured condition drift result exchanged between livestock reserves callers. */
 export interface ConditionDriftResult {
   readonly conditionScore: number;
   readonly healthDelta: number;
   readonly reasons: readonly string[];
 }
 
+/** Structured daily mortality input exchanged between livestock reserves callers. */
 export interface DailyMortalityInput {
   readonly head: number;
   readonly conditionScore: number;
@@ -36,6 +38,7 @@ export interface DailyMortalityInput {
   readonly ageClass?: 'young' | 'adult' | 'old';
 }
 
+/** Structured daily mortality result exchanged between livestock reserves callers. */
 export interface DailyMortalityResult {
   readonly rate: number;
   readonly headLost: number;
@@ -422,7 +425,9 @@ export function allocateSequentialShares(
 ): HeadNutritionShare[] {
   assertUsable(usableFeed, 'usable feed reserve');
   assertUsable(usableWater, 'usable water reserve');
-  const sorted = [...needs].sort((a, b) => a.id.localeCompare(b.id));
+  const sorted = [...needs].sort((firstNeed, secondNeed) =>
+    firstNeed.id.localeCompare(secondNeed.id),
+  );
   let feedLeft = usableFeed;
   let waterLeft = usableWater;
   return sorted.map((entry) => {
@@ -455,12 +460,12 @@ export function rollupCohortNutritionFlags(
 ): CohortNutritionFlags {
   const tiered = tierHeadsNutrition(heads);
   const hungry = tiered
-    .filter((h) => h.feedShare < 1)
-    .map((h) => h.id)
+    .filter((headShare) => headShare.feedShare < 1)
+    .map((headShare) => headShare.id)
     .sort();
   const thirsty = tiered
-    .filter((h) => h.waterShare < 1)
-    .map((h) => h.id)
+    .filter((headShare) => headShare.waterShare < 1)
+    .map((headShare) => headShare.id)
     .sort();
   const rankHunger: Record<HungerTier, number> = {
     ok: 0,
@@ -510,29 +515,41 @@ export function normalizeNeedsToTotals(
 ): HeadNeed[] {
   assertUsable(feedTotal, 'feed total');
   assertUsable(waterTotal, 'water total');
-  const feedSum = needs.reduce((t, n) => t + n.feedNeed, 0);
-  const waterSum = needs.reduce((t, n) => t + n.waterNeed, 0);
-  const scaled = needs.map((n) => ({
-    ...n,
+  const feedSum = needs.reduce(
+    (runningTotal, need) => runningTotal + need.feedNeed,
+    0,
+  );
+  const waterSum = needs.reduce(
+    (runningTotal, need) => runningTotal + need.waterNeed,
+    0,
+  );
+  const scaled = needs.map((need) => ({
+    ...need,
     feedNeed:
       feedSum > 0 && feedTotal > 0
-        ? (n.feedNeed * feedTotal) / feedSum
+        ? (need.feedNeed * feedTotal) / feedSum
         : feedTotal / Math.max(1, needs.length),
     waterNeed:
       waterSum > 0 && waterTotal > 0
-        ? (n.waterNeed * waterTotal) / waterSum
+        ? (need.waterNeed * waterTotal) / waterSum
         : waterTotal / Math.max(1, needs.length),
   }));
-  const reFeed = scaled.reduce((t, n) => t + n.feedNeed, 0);
-  const reWater = scaled.reduce((t, n) => t + n.waterNeed, 0);
-  return scaled.map((n, i) =>
-    i === scaled.length - 1
+  const reFeed = scaled.reduce(
+    (runningTotal, need) => runningTotal + need.feedNeed,
+    0,
+  );
+  const reWater = scaled.reduce(
+    (runningTotal, need) => runningTotal + need.waterNeed,
+    0,
+  );
+  return scaled.map((need, needIndex) =>
+    needIndex === scaled.length - 1
       ? {
-          ...n,
-          feedNeed: Math.max(0, n.feedNeed + (feedTotal - reFeed)),
-          waterNeed: Math.max(0, n.waterNeed + (waterTotal - reWater)),
+          ...need,
+          feedNeed: Math.max(0, need.feedNeed + (feedTotal - reFeed)),
+          waterNeed: Math.max(0, need.waterNeed + (waterTotal - reWater)),
         }
-      : n,
+      : need,
   );
 }
 
@@ -553,7 +570,9 @@ export function rollupCohortsHungerThirst(
   const heads = tierHeadsNutrition(
     allocateSequentialShares(needs, usableFeed, usableWater),
   );
-  const cohortOf = new Map(needs.map((n) => [n.id, n.cohortId ?? 'C1']));
+  const cohortOf = new Map(
+    needs.map((need) => [need.id, need.cohortId ?? 'C1']),
+  );
   const groups = new Map<string, HeadNutritionShare[]>();
   for (const h of heads) {
     const key = cohortOf.get(h.id) ?? 'C1';

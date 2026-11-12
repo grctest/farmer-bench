@@ -12,6 +12,7 @@ import {
   type ModelCostReport,
 } from './orchestration.ts';
 
+/** Structured season report totals exchanged between reports callers. */
 export interface SeasonReportTotals {
   readonly runCount: number;
   readonly completed: number;
@@ -24,6 +25,7 @@ export interface SeasonReportTotals {
   readonly estimatedCostCents: number | null;
 }
 
+/** Structured season report exchanged between reports callers. */
 export interface SeasonReport {
   readonly schemaVersion: 1;
   readonly seasonId: string;
@@ -34,6 +36,7 @@ export interface SeasonReport {
   readonly totals: SeasonReportTotals;
 }
 
+/** Structured season report options exchanged between reports callers. */
 export interface SeasonReportOptions {
   readonly priceCentsPerToken?: number;
   readonly generatedAt?: string;

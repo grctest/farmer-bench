@@ -6,9 +6,12 @@ import {
   dryOffEconomics,
   rebreedingStatus,
 } from '../engine/dairy-operations.ts';
-import { accountBalanceCents, post } from '../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../engine/ledger.ts';
 import type { BreedingSpecies } from '../engine/livestock-breeding.ts';
-import { BREEDING_WINDOWS } from '../engine/livestock-breeding.ts';
+import {
+  BREEDING_WINDOWS,
+  breedingReady,
+} from '../engine/livestock-breeding.ts';
 import {
   ANIMAL_IDS_PER_OP_CAP,
   ensureIndividuals,
@@ -26,6 +29,7 @@ import {
   nitrogenServiceFee,
   SEMEN_FEES_CENTS,
 } from '../engine/livestock-ration.ts';
+import { conditionScoreFromHealth } from '../engine/livestock-reserves.ts';
 import type { FarmState, HerdState } from '../engine/state/types.ts';
 import { handleParasiteActions } from './registry-livestock-parasites.ts';
 import { breedingSpeciesForHerd } from './registry-livestock-sales.ts';
@@ -196,6 +200,62 @@ export function manageLivestockHusbandry(
         },
       };
     }
+    // Readiness gate: only open females at/above the species age and
+    // condition floors settle. Herd-level age proxy is days since last
+    // birth; herds with no age on record assume maturity so legacy flows
+    // (no age tracked) keep working.
+    const readinessWindow = BREEDING_WINDOWS[breeding] ?? BREEDING_WINDOWS.cow;
+    if (readinessWindow !== undefined) {
+      const readinessAge = herd.daysSinceBirth ?? readinessWindow.minAgeDays;
+      const readinessCondition = Math.max(
+        1,
+        Math.min(
+          5,
+          herd.conditionScore ??
+            conditionScoreFromHealth(
+              Math.max(0, Math.min(100, herd.healthPct ?? 100)),
+            ),
+        ),
+      );
+      const ready = breedingReady(
+        {
+          id: herd.id,
+          ageDays: Math.max(0, readinessAge),
+          conditionScore: readinessCondition,
+          status: herd.breeding?.status ?? 'open',
+          daysBred: Math.max(0, herd.breeding?.daysBred ?? 0),
+        },
+        breeding,
+      );
+      if (!ready) {
+        const status = herd.breeding?.status ?? 'open';
+        return {
+          state,
+          code: 'BREEDING_NOT_READY',
+          data: {
+            herdId,
+            speciesId: herd.speciesId,
+            reason:
+              status !== 'open'
+                ? 'female is not open'
+                : readinessAge < readinessWindow.minAgeDays
+                  ? 'under-age for breeding'
+                  : 'condition below the breeding floor',
+            ...(status !== 'open'
+              ? { status }
+              : readinessAge < readinessWindow.minAgeDays
+                ? {
+                    ageDays: readinessAge,
+                    minAgeDays: readinessWindow.minAgeDays,
+                  }
+                : {
+                    conditionScore: readinessCondition,
+                    minConditionScore: readinessWindow.minConditionScore,
+                  }),
+          },
+        };
+      }
+    }
     // AI/conception layer: natural service always settles; AI settles on a
     // seeded conception roll from semen tier, heat detection and tank state.
     const method = stringArg(input, 'method') || 'natural';
@@ -256,10 +316,19 @@ export function manageLivestockHusbandry(
       }
       // Each service pulls straws: the tank boils off 5 points a service.
       const usedTank = Math.max(0, tankLevel - 5);
-      ledger = post(state.ledger, state.clock, `AI service: ${herd.id}`, [
-        { accountId: 'veterinary', direction: 'debit', amountCents: feeCents },
-        { accountId: 'cash', direction: 'credit', amountCents: feeCents },
-      ]);
+      ledger = postLedgerEntry(
+        state.ledger,
+        state.clock,
+        `AI service: ${herd.id}`,
+        [
+          {
+            accountId: 'veterinary',
+            direction: 'debit',
+            amountCents: feeCents,
+          },
+          { accountId: 'cash', direction: 'credit', amountCents: feeCents },
+        ],
+      );
       finance = {
         ...state.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
@@ -421,7 +490,7 @@ export function manageLivestockHusbandry(
               283,
             bred: breeding?.status === 'bred',
           });
-    const ledger = post(
+    const ledger = postLedgerEntry(
       state.ledger,
       state.clock,
       `Pregnancy check: ${herd.id}`,
@@ -539,7 +608,7 @@ export function manageLivestockHusbandry(
         damHealthPenalty = 3;
       }
     }
-    const ledger = post(
+    const ledger = postLedgerEntry(
       state.ledger,
       state.clock,
       `Assisted birth: ${herd.id}`,
@@ -624,10 +693,15 @@ export function manageLivestockHusbandry(
         data: { requiredCents: FEE_CENTS },
       };
     }
-    const ledger = post(state.ledger, state.clock, `Vet visit: ${herd.id}`, [
-      { accountId: 'veterinary', direction: 'debit', amountCents: FEE_CENTS },
-      { accountId: 'cash', direction: 'credit', amountCents: FEE_CENTS },
-    ]);
+    const ledger = postLedgerEntry(
+      state.ledger,
+      state.clock,
+      `Vet visit: ${herd.id}`,
+      [
+        { accountId: 'veterinary', direction: 'debit', amountCents: FEE_CENTS },
+        { accountId: 'cash', direction: 'credit', amountCents: FEE_CENTS },
+      ],
+    );
     const livestock = [...state.livestock];
     livestock[index] = {
       ...clearHerdDisease(herd),
@@ -827,15 +901,15 @@ export function manageLivestockHusbandry(
     if (scopedAnimalIds !== undefined && scopedAnimalIds.length > 0) {
       const wanted = new Set(scopedAnimalIds);
       const base = herd.individuals ?? ensureIndividuals(herd).animals;
-      individuals = base.map((a) =>
-        wanted.has(a.id)
+      individuals = base.map((animal) =>
+        wanted.has(animal.id)
           ? {
-              ...a,
+              ...animal,
               healthStatus: 'treated' as const,
               withdrawalUntilDay: normDay,
               withdrawalUntilYearIndex: untilYear,
             }
-          : a,
+          : animal,
       );
     }
     livestock[index] = {
@@ -922,14 +996,19 @@ export function manageLivestockHusbandry(
     }
     const ledger =
       feeCents > 0
-        ? post(state.ledger, state.clock, `Microclimate: ${herd.id}`, [
-            {
-              accountId: 'repairs',
-              direction: 'debit',
-              amountCents: feeCents,
-            },
-            { accountId: 'cash', direction: 'credit', amountCents: feeCents },
-          ])
+        ? postLedgerEntry(
+            state.ledger,
+            state.clock,
+            `Microclimate: ${herd.id}`,
+            [
+              {
+                accountId: 'repairs',
+                direction: 'debit',
+                amountCents: feeCents,
+              },
+              { accountId: 'cash', direction: 'credit', amountCents: feeCents },
+            ],
+          )
         : state.ledger;
     const livestock = [...state.livestock];
     livestock[index] = {
@@ -975,18 +1054,23 @@ export function manageLivestockHusbandry(
     }
     const ledger =
       service.feeCents > 0
-        ? post(state.ledger, state.clock, `Nitrogen service: ${herd.id}`, [
-            {
-              accountId: 'repairs',
-              direction: 'debit',
-              amountCents: service.feeCents,
-            },
-            {
-              accountId: 'cash',
-              direction: 'credit',
-              amountCents: service.feeCents,
-            },
-          ])
+        ? postLedgerEntry(
+            state.ledger,
+            state.clock,
+            `Nitrogen service: ${herd.id}`,
+            [
+              {
+                accountId: 'repairs',
+                direction: 'debit',
+                amountCents: service.feeCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: service.feeCents,
+              },
+            ],
+          )
         : state.ledger;
     const livestock = [...state.livestock];
     livestock[index] = {

@@ -14,6 +14,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+/** Shared configure machine tool entry constant used across machinery configure calculations. */
 export const configureMachineToolEntry: OrderedToolDefinition = {
   order: 47.5,
   tool: {

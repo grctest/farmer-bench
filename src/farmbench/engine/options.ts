@@ -2,6 +2,7 @@
 import type { OptionContractDefinition } from '../catalog/schemas.ts';
 import type { OptionsPositionState } from './state/types.ts';
 
+/** Structured option open input exchanged between options callers. */
 export interface OptionOpenInput {
   readonly id: string;
   readonly contract: OptionContractDefinition;
@@ -14,6 +15,7 @@ export interface OptionOpenInput {
   readonly expiresDay?: number;
 }
 
+/** Structured option settlement exchanged between options callers. */
 export interface OptionSettlement {
   readonly position: OptionsPositionState;
   readonly cashCents: number;
@@ -265,6 +267,7 @@ export function optionExpired(
   );
 }
 
+/** Structured option settlement cash flow exchanged between options callers. */
 export interface OptionSettlementCashFlow {
   /** Cash posted against the marketing result at settlement. */
   readonly settlementCashDeltaCents: number;

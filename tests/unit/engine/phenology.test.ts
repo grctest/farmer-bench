@@ -101,7 +101,7 @@ describe('phenology', () => {
   });
 
   test('daily quality product weights sensitivities', () => {
-    const q = dailyQualityProduct({
+    const qualityProduct = dailyQualityProduct({
       waterQuality: 1,
       nutrientQuality: 1,
       thermalQuality: 1,
@@ -110,7 +110,7 @@ describe('phenology', () => {
       managementQuality: 1,
       sensitivities: [1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6],
     });
-    expect(q).toBe(1);
+    expect(qualityProduct).toBe(1);
   });
 
   test('advance stand accumulates gdd and quality', () => {

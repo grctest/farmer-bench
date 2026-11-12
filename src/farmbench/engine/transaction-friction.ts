@@ -281,6 +281,60 @@ export function roundTripNetCents(options: {
   );
 }
 
+/**
+ * Provisional tool-layer fee (bps of notional) charged on spot/product sale
+ * proceeds so a sale can never be frictionless. Applied by sell invokes in
+ * the tools layer; the engine settlement itself is unchanged.
+ */
+export const SPOT_SALE_FEE_BPS = 20;
+
+/**
+ * Provisional tool-layer slippage (bps of notional) charged on spot/product
+ * sale proceeds.
+ */
+export const SPOT_SALE_SLIPPAGE_BPS = 5;
+
+/** Breakdown of the tool-layer friction charged on one sale's proceeds. */
+export interface SpotSaleFriction {
+  readonly spreadCents: number;
+  readonly feeCents: number;
+  readonly slippageCents: number;
+  readonly totalCents: number;
+}
+
+/**
+ * Tool-layer sale friction: bid/ask spread plus fee plus slippage, reducing
+ * proceeds. Uses this module's canonical helpers (note: an identical
+ * transactionRoundTripLossCents also lives in operational-rule-helpers.ts,
+ * which Track C owns — tool call sites use this module's copy).
+ */
+export function spotSaleFrictionCents(input: {
+  readonly quantity: number;
+  readonly bidUnitCents: number;
+  readonly askUnitCents: number;
+  readonly revenueCents: number;
+}): SpotSaleFriction {
+  const spreadCents = Math.round(
+    bidAskSpreadCents(input.bidUnitCents, input.askUnitCents) *
+      Math.max(0, input.quantity),
+  );
+  const feeCents = transactionFeeCents(
+    Math.max(0, Math.round(input.revenueCents)),
+    SPOT_SALE_FEE_BPS,
+  );
+  const slippage = slippageCents(
+    Math.max(0, input.quantity),
+    Math.max(0, Math.round((input.bidUnitCents + input.askUnitCents) / 2)),
+    SPOT_SALE_SLIPPAGE_BPS,
+  );
+  return {
+    spreadCents,
+    feeCents,
+    slippageCents: slippage,
+    totalCents: spreadCents + feeCents + slippage,
+  };
+}
+
 /** Legacy helper kept for callers that already track only raw fees and prices. */
 export function transactionRoundTripLossCents(
   buyCents: number,

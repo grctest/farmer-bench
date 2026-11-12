@@ -2,8 +2,8 @@
  * Per-cell weather field (spatial simulation — realism/02 section 2).
  *
  * `fieldWeather(fieldId, day)` stays the day-level authority (weather.ts);
- * this module adds the sub-field layer: `cellDelta(fieldId, chunkId,
- * cellIdx, day, phase)` returns small deterministic +/-T/precip deltas plus
+ * this module adds the sub-field layer: `cellDelta(grid, chunkId,
+ * cellIndex, day, phase, swath, windU)` returns small deterministic +/-T/precip deltas plus
  * hail/drift swath masks. All draws use the `weather` stream only, keyed by
  * `(seed, weather, day, grid/<field>/chunk/<chunk>, cellSalt)` — worker
  * count and scheduling can never change a cell's weather.
@@ -23,11 +23,16 @@ import { cellRngIndex, chunkPhase } from './grid.ts';
  * `catalog/data/realism/calibration.json` + source-register rows.
  */
 export const HAIL_SWATH_HALFWIDTH_BASE_U = 0.05;
+/** Hail-swath half-width span in unitless field coordinates (0..1 across the field). */
 export const HAIL_SWATH_HALFWIDTH_SPAN_U = 0.15;
+/** Shared hail swath peak base constant used across weather field calculations. */
 export const HAIL_SWATH_PEAK_BASE = 0.35;
+/** Shared hail swath peak span constant used across weather field calculations. */
 export const HAIL_SWATH_PEAK_SPAN = 0.65;
+/** Shared drift exposure factor constant used across weather field calculations. */
 export const DRIFT_EXPOSURE_FACTOR = 0.08;
 
+/** Structured cell weather delta exchanged between weather field callers. */
 export interface CellWeatherDelta {
   /** Additive temperature delta, C (small, deterministic). */
   readonly tempDeltaC: number;
@@ -39,6 +44,7 @@ export interface CellWeatherDelta {
   readonly driftExposure01: number;
 }
 
+/** Structured swath geometry exchanged between weather field callers. */
 export interface SwathGeometry {
   /** Swath centre as a fraction across the field width (0..1). */
   readonly centreU: number;
@@ -90,7 +96,7 @@ export function hailSwathForDay(
 export function cellDelta(
   grid: GridRef,
   chunkId: number,
-  idx: number,
+  cellIndex: number,
   seed: string,
   day: number,
   phase: string,
@@ -99,16 +105,16 @@ export function cellDelta(
 ): CellWeatherDelta {
   if (phase.length === 0) throw new RangeError('phase must not be empty');
   const chunkKey = chunkPhase(grid, chunkId);
-  const salt = cellRngIndex(grid, idx, 10);
+  const salt = cellRngIndex(grid, cellIndex, 10);
   const tempDeltaC =
     (uniform(seed, 'weather', day, `${chunkKey}/${phase}/t`, salt) - 0.5) * 1.0;
   const precipFactor =
     0.9 + 0.2 * uniform(seed, 'weather', day, `${chunkKey}/${phase}/p`, salt);
-  const col = idx % grid.cols;
-  const u = grid.cols <= 1 ? 0.5 : col / (grid.cols - 1);
+  const col = cellIndex % grid.cols;
+  const columnFraction = grid.cols <= 1 ? 0.5 : col / (grid.cols - 1);
   let hailSwath01 = 0;
   if (swath.active && swath.halfWidthU > 0) {
-    const dist = Math.abs(u - swath.centreU) / swath.halfWidthU;
+    const dist = Math.abs(columnFraction - swath.centreU) / swath.halfWidthU;
     hailSwath01 = Math.max(0, 1 - dist) * swath.peak;
   }
   const driftRoll = uniform(
@@ -118,7 +124,7 @@ export function cellDelta(
     `${chunkKey}/${phase}/d`,
     salt,
   );
-  const downwind = windU >= 0 ? u : 1 - u;
+  const downwind = windU >= 0 ? columnFraction : 1 - columnFraction;
   const driftExposure01 =
     driftRoll < DRIFT_EXPOSURE_FACTOR * downwind
       ? Math.min(1, 0.3 + downwind * 0.7)

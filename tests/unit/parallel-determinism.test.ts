@@ -26,21 +26,22 @@ function fixtures() {
     new Float32Array(cells * layers),
   ];
   for (const [f, r] of rasters.entries()) {
-    for (let i = 0; i < r.length; i += 1) {
-      r[i] = uniform(
+    for (let cellIndex = 0; cellIndex < r.length; cellIndex += 1) {
+      r[cellIndex] = uniform(
         'h-seed',
-        i % 2 === 0 ? 'grid.soil' : 'grid.weather_noise',
+        cellIndex % 2 === 0 ? 'grid.soil' : 'grid.weather_noise',
         1,
-        `t|field-${f}|chunk-${i % 8}`,
-        i % 997,
+        `t|field-${f}|chunk-${cellIndex % 8}`,
+        cellIndex % 997,
       );
     }
   }
   const herd = new Float64Array(256);
-  for (let i = 0; i < herd.length; i += 1) {
-    herd[i] =
+  for (let headIndex = 0; headIndex < herd.length; headIndex += 1) {
+    herd[headIndex] =
       50 +
-      uniform('h-seed', 'herd.individual', 1, `t|herd-0|head-${i}`, 0) * 600;
+      uniform('h-seed', 'herd.individual', 1, `t|herd-0|head-${headIndex}`, 0) *
+        600;
   }
   return { rasters, herd, cells, layers };
 }
@@ -53,8 +54,8 @@ describe('H determinism across worker counts', () => {
     const inline = nightCloseShardedInline(input).value;
     expect(checksumScalar(inline)).toBe(checksumScalar(ref));
     for (const w of [1, 2, 4, 8]) {
-      const r = await nightCloseParallel(input, w);
-      expect(checksumScalar(r.value)).toBe(checksumScalar(ref));
+      const parallelResult = await nightCloseParallel(input, w);
+      expect(checksumScalar(parallelResult.value)).toBe(checksumScalar(ref));
     }
     // Untouched by worker count: direct reference equals sync.
     expect(
@@ -63,15 +64,15 @@ describe('H determinism across worker counts', () => {
   });
 
   test('auto-LOD never silent + snapshot delta round-trips', () => {
-    const d = decideLOD({
+    const lodDecision = decideLOD({
       base1mCells: 324_000,
       layers: 12,
       requestedCellM: 1,
       maxGridMB: 8,
     });
-    expect(d.degraded).toBe(true);
-    expect(d.cellM).toBe(5);
-    expect(d.warning).toContain('LOD guard');
+    expect(lodDecision.degraded).toBe(true);
+    expect(lodDecision.cellM).toBe(5);
+    expect(lodDecision.warning).toContain('LOD guard');
     const ok = decideLOD({
       base1mCells: 100,
       layers: 3,

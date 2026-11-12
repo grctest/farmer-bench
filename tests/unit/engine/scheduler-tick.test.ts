@@ -56,7 +56,7 @@ describe('scheduler wired into tick', () => {
 
     let current = seeded;
     let completed = false;
-    for (let i = 0; i < 20; i += 1) {
+    for (let tickIndex = 0; tickIndex < 20; tickIndex += 1) {
       current = runTick(current, [scheduler]);
       if (current.workOrders[0]?.status === 'complete') {
         completed = true;
@@ -65,9 +65,9 @@ describe('scheduler wired into tick', () => {
     }
     expect(completed).toBe(true);
     assertLedgerBalanced(current.ledger);
-    expect(current.notices.some((n) => n.code === 'WORK_ORDER_COMPLETE')).toBe(
-      true,
-    );
+    expect(
+      current.notices.some((notice) => notice.code === 'WORK_ORDER_COMPLETE'),
+    ).toBe(true);
     expect(
       current.machinery.machines.find(
         (candidate) => candidate.machineId === machine.machineId,
@@ -275,5 +275,331 @@ describe('scheduler wired into tick', () => {
     expect(result.progressed.map(({ order }) => order.id)).toEqual([
       'WO-WEATHER-RESUME',
     ]);
+  });
+});
+
+describe('scheduler wiring: slip, reserve, trucks, skills, handover, overdue', () => {
+  test('fatigue/sleep/stress slip slows the hero schedule', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const machine = state.machinery.machines[0];
+    if (field === undefined || machine === undefined) {
+      throw new Error('missing starting field or machine');
+    }
+    const plan = planOperation(
+      { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const makeActive = (id: string) =>
+      activateWorkOrder(
+        reserveWorkOrder(
+          createWorkOrder({
+            id,
+            operation: 'till',
+            fieldId: field.id,
+            acres: field.acres,
+            plan,
+            createdTick: 0,
+          }),
+          machine.machineId,
+          'W-owner',
+        ),
+        0,
+      );
+    const fresh = runScheduler(
+      { ...state, workOrders: [makeActive('WO-FRESH')] },
+      2,
+      state.clock,
+      { crew: 1, machines: 1, trucks: 1 },
+    );
+    const tired = runScheduler(
+      {
+        ...state,
+        extendedSystems: {
+          ...state.extendedSystems,
+          wellbeing: {
+            fatigue: 80,
+            sleepDebt: 50,
+            stress: 80,
+            health: 100,
+            consecutiveWorkDays: 0,
+            workedHoursToday: 0,
+          },
+        },
+        workOrders: [makeActive('WO-TIRED')],
+      },
+      2,
+      state.clock,
+      { crew: 1, machines: 1, trucks: 1 },
+    );
+    const freshPct = fresh.state.workOrders[0]?.progressPct ?? 0;
+    const tiredPct = tired.state.workOrders[0]?.progressPct ?? 0;
+    expect(freshPct).toBeGreaterThan(0);
+    expect(tiredPct).toBeLessThan(freshPct);
+  });
+
+  test('an explicit overhead reserve trims auto-dispatch field hours', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const machine = state.machinery.machines[0];
+    if (field === undefined || machine === undefined) {
+      throw new Error('missing starting field or machine');
+    }
+    const plan = planOperation(
+      { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const makeSeeded = (id: string) => ({
+      ...state,
+      workOrders: [
+        activateWorkOrder(
+          reserveWorkOrder(
+            createWorkOrder({
+              id,
+              operation: 'till',
+              fieldId: field.id,
+              acres: field.acres,
+              plan,
+              createdTick: 0,
+            }),
+            machine.machineId,
+            'W-owner',
+          ),
+          0,
+        ),
+      ],
+    });
+    const full = runTick(makeSeeded('WO-FULL'), [
+      createSchedulerSystem({
+        resources: { crew: 1, machines: 1, trucks: 1 },
+      }),
+    ]);
+    const reserved = runTick(makeSeeded('WO-RESERVED'), [
+      createSchedulerSystem({
+        resources: {
+          crew: 1,
+          machines: 1,
+          trucks: 1,
+          overheadReserveHours: 24,
+        },
+      }),
+    ]);
+    expect(full.workOrders[0]?.progressPct ?? 0).toBeGreaterThan(0);
+    expect(reserved.workOrders[0]?.progressPct ?? 0).toBe(0);
+  });
+
+  test('hauls queue without trucks and dispatch with them', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const plan = planOperation(
+      { acres: 10, widthM: 100, lengthM: 100 },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const makeQueued = (id: string) =>
+      queueWorkOrder(
+        createWorkOrder({
+          id,
+          operation: 'haul',
+          fieldId: field.id,
+          acres: 10,
+          plan,
+          createdTick: 0,
+        }),
+        'test',
+      );
+    const stranded = runScheduler(
+      { ...state, workOrders: [makeQueued('WO-HAUL-0')] },
+      2,
+      state.clock,
+      { crew: 2, machines: 2, trucks: 0 },
+    );
+    expect(stranded.state.workOrders[0]?.status).toBe('queued');
+    const hauled = runScheduler(
+      { ...state, workOrders: [makeQueued('WO-HAUL-1')] },
+      2,
+      state.clock,
+      { crew: 2, machines: 2, trucks: 1 },
+    );
+    expect(hauled.state.workOrders[0]?.status).toBe('active');
+  });
+
+  test('auto-dispatch holds unqualified hands back instead of progressing', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const machine = state.machinery.machines[0];
+    if (field === undefined || machine === undefined) {
+      throw new Error('missing starting field or machine');
+    }
+    const plan = planOperation(
+      { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const busy = activateWorkOrder(
+      reserveWorkOrder(
+        createWorkOrder({
+          id: 'WO-BUSY',
+          operation: 'till',
+          fieldId: field.id,
+          acres: field.acres,
+          plan,
+          createdTick: 0,
+        }),
+        machine.machineId,
+        'W-owner',
+      ),
+      0,
+    );
+    const sprayPlan = planOperation(
+      { acres: 10, widthM: 100, lengthM: 100 },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const makeSpray = (id: string) =>
+      queueWorkOrder(
+        createWorkOrder({
+          id,
+          operation: 'spray',
+          fieldId: field.id,
+          acres: 10,
+          plan: sprayPlan,
+          createdTick: 0,
+        }),
+        'test',
+      );
+    const uncertified = {
+      id: 'W-1',
+      role: 'operator',
+      skill: 1,
+      hourlyWageCents: 2000,
+      shiftHours: 8,
+      fatigue: 0,
+      payAccruedCents: 0,
+      employed: true,
+      certifications: [] as string[],
+    };
+    const held = runScheduler(
+      {
+        ...state,
+        labour: { workers: [uncertified], wagesPayableCents: 0 },
+        workOrders: [busy, makeSpray('WO-SPRAY-HELD')],
+      },
+      2,
+      state.clock,
+      { crew: 3, machines: 3, trucks: 2 },
+    );
+    expect(
+      held.state.workOrders.find((order) => order.id === 'WO-SPRAY-HELD')
+        ?.status,
+    ).toBe('queued');
+    const certified = {
+      ...uncertified,
+      id: 'W-2',
+      certifications: ['sprayer_applicator'],
+    };
+    const dispatched = runScheduler(
+      {
+        ...state,
+        labour: { workers: [certified], wagesPayableCents: 0 },
+        workOrders: [busy, makeSpray('WO-SPRAY-GO')],
+      },
+      2,
+      state.clock,
+      { crew: 3, machines: 3, trucks: 2 },
+    );
+    const spray = dispatched.state.workOrders.find(
+      (order) => order.id === 'WO-SPRAY-GO',
+    );
+    expect(spray?.status).toBe('active');
+    expect(spray?.operatorId).toBe('W-2');
+  });
+
+  test('a stale machine-less pause rebinds a free machine and resumes with telemetry', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const machine = state.machinery.machines[0];
+    if (field === undefined || machine === undefined) {
+      throw new Error('missing starting field or machine');
+    }
+    const plan = planOperation(
+      { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const active = activateWorkOrder(
+      reserveWorkOrder(
+        createWorkOrder({
+          id: 'WO-STALE',
+          operation: 'till',
+          fieldId: field.id,
+          acres: field.acres,
+          plan,
+          createdTick: 0,
+        }),
+        machine.machineId,
+        'W-owner',
+      ),
+      0,
+    );
+    const stale = {
+      ...pauseWorkOrder(active, 'weather', 'wet', state.clock.day),
+      machineId: null as string | null,
+      stale: true,
+    };
+    const result = runScheduler(
+      { ...state, workOrders: [stale] },
+      2,
+      { ...state.clock, day: state.clock.day + 10 },
+      { crew: 2, machines: 2, trucks: 1 },
+    );
+    const resumed = result.state.workOrders.find(
+      (order) => order.id === 'WO-STALE',
+    );
+    expect(resumed?.status).toBe('active');
+    expect(resumed?.machineId).not.toBeNull();
+    expect(
+      (
+        result.state.extendedSystems as
+          | { resumeTelemetry?: { resumeCount: number } }
+          | undefined
+      )?.resumeTelemetry?.resumeCount,
+    ).toBe(1);
+  });
+
+  test('an overdue order gets a notice and a priority bump, never an auto-cancel', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const plan = planOperation(
+      { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const seeded = {
+      ...state,
+      clock: { ...state.clock, phase: 'night' as const, day: 10 },
+      workOrders: [
+        queueWorkOrder(
+          createWorkOrder({
+            id: 'WO-DUE',
+            operation: 'till',
+            fieldId: field.id,
+            acres: field.acres,
+            plan,
+            createdTick: 0,
+            dueDay: 5,
+          }),
+          'test',
+        ),
+      ],
+    };
+    const next = runTick(seeded, [
+      createSchedulerSystem({
+        resources: { crew: 2, machines: 2, trucks: 1 },
+      }),
+    ]);
+    const due = next.workOrders.find((order) => order.id === 'WO-DUE');
+    expect(due?.status).not.toBe('cancelled');
+    expect(due?.priority).toBe(1);
+    expect(next.notices.some((notice) => notice.code === 'OVERDUE_ORDER')).toBe(
+      true,
+    );
   });
 });

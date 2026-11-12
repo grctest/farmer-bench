@@ -89,7 +89,13 @@ export function errataAffecting(
 ): readonly ErrataRecord[] {
   return records
     .filter((record) => record.affectedVersions.includes(version))
-    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    .sort((firstRecord, secondRecord) =>
+      firstRecord.id < secondRecord.id
+        ? -1
+        : firstRecord.id > secondRecord.id
+          ? 1
+          : 0,
+    );
 }
 
 /** True when a rule change forces new runs instead of errata. */

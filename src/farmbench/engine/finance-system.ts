@@ -3,33 +3,58 @@
 import type { EcosystemProgram } from '../catalog/schemas.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { applyCommunityComplaintEvents } from './community.ts';
-import { INSPECTION_FINE_CENTS } from './compliance.ts';
-import { patronageSplitCents } from './coop.ts';
-import { coopPatronageCents } from './coop-system.ts';
-import { applyEffects } from './effects.ts';
 import {
+  INSPECTION_FINE_CENTS,
+  nightForceMajeureGranted,
+  sweepComplianceFilings,
+} from './compliance.ts';
+import { patronageSplitCents } from './coop.ts';
+import {
+  coopPatronageCents,
+  settleDueCoopCapitalCalls,
+  writeDownCoopFailure,
+} from './coop-system.ts';
+import { applyOverdraftDistress } from './credit.ts';
+import { applyEffects } from './effects.ts';
+import { recordDetectedExploits } from './evidence.ts';
+import {
+  accrueEmergencyMicroInterest,
   accrueInterest,
   accrueTermLoanInterest,
   borrowOperatingLine,
   serviceDueTermLoans,
 } from './finance.ts';
 import { advanceFinancialLifecycles } from './financial-lifecycle.ts';
-import { createInsurancePolicy, indemnityCents } from './insurance-engine.ts';
+import {
+  createInsurancePolicy,
+  indemnityCents,
+  insuranceSubsidyCents,
+  settleDuePreventedPlanting,
+} from './insurance-engine.ts';
 import { payrollPenaltyCents } from './labour-management.ts';
-import { createLeaseAgreement } from './lease-engine.ts';
+import {
+  createLeaseAgreement,
+  renewLeasesOnNoticeDay,
+  settleDueCropShare,
+} from './lease-engine.ts';
 import { accountBalanceCents } from './ledger.ts';
+import { checkLenderCovenants, rolloverOperatingLine } from './lender.ts';
 import { advanceDisposalCompounding } from './livestock-husbandry.ts';
+import { settleDueNonCropPremiums } from './non-crop-insurance.ts';
+import { postFsaArcPlc } from './programs.ts';
 import { applyPropertyTax } from './property-tax.ts';
 import { recordViolationReputation } from './reputation.ts';
 import { computeNav } from './scoring.ts';
 import type { FarmState, MandatoryPaymentFailureState } from './state/types.ts';
-import { estimatedTaxDue } from './tax.ts';
+import { estimatedTaxDue, postUnderpaymentPenalty } from './tax.ts';
 import type { TickSystem } from './tick.ts';
-import { upkeepReserve } from './upkeep.ts';
+import { postUpkeepTimeWeightedAccrual, upkeepReserve } from './upkeep.ts';
+import { advanceWasteNightTick } from './waste-system.ts';
 
 /** Published default nightly inspection probability. */
 export const DEFAULT_INSPECTION_PROBABILITY = 0.1;
 
+/** Structured finance system options exchanged between finance system callers. */
 export interface FinanceSystemOptions {
   /** Nightly chance an uninspected violation is caught; clamped to [0, 1]. */
   readonly inspectionProbability?: number;
@@ -112,25 +137,31 @@ export function createFinanceSystem(
       }
 
       // Insurance premium billing notices and cash posting on the due day.
+      // Subsidy split: the ledger prices only the farmer-paid share
+      // (gross x (1 - subsidyPct)); the federal share never touches farm cash.
       const policies = next.insurance?.policies ?? [];
       for (const policy of policies) {
         if (policy.premiumDueDay === clock.day) {
+          const farmerPaid = insuranceSubsidyCents(
+            policy.premiumCents,
+            policy.subsidyPct,
+          );
           next = applyEffects(
             next,
             [
               {
                 type: 'post',
-                memo: `Insurance premium ${policy.policyId}`,
+                memo: `Insurance premium ${policy.policyId} (gross ${policy.premiumCents}c, farmer-paid ${farmerPaid}c)`,
                 entries: [
                   {
                     accountId: 'insurance',
                     direction: 'debit',
-                    amountCents: policy.premiumCents,
+                    amountCents: farmerPaid,
                   },
                   {
                     accountId: 'cash',
                     direction: 'credit',
-                    amountCents: policy.premiumCents,
+                    amountCents: farmerPaid,
                   },
                 ],
               },
@@ -352,10 +383,20 @@ export function createFinanceSystem(
         };
       }
 
+      // Force-majeure state for the Night: a granted filing waives the tax
+      // audit below and extends compliance deadlines in the sweeper.
+      // (Triple note: forceMajeureEligible in programs.ts gates the
+      // zero-trafficability filing, forceMajeureClaimStatus in
+      // marketing-contracts.ts gates delivery relief, and
+      // forceMajeureGranted in operational-rule-helpers.ts gates this
+      // Night waiver — all three stay as-is.)
+      const forceMajeureGrantedNight = nightForceMajeureGranted(next);
+
       // Seeded-free tax audit: once per year after day 300, compare the filed
       // income against ledger-measured cash income. Underreporting by 30%+
       // (on $5k+ income) triggers back tax plus a 25% penalty. Deterministic
-      // by design — lying on the return always gets caught.
+      // by design — lying on the return always gets caught. A granted
+      // force-majeure filing waives the assessment for the year.
       if (clock.day >= 300) {
         const filed = next.finance.taxLastFiled;
         if (
@@ -394,7 +435,23 @@ export function createFinanceSystem(
             );
             const penalty = Math.round(backTax * 0.25);
             const due = backTax + penalty;
-            if (due > 0) {
+            if (forceMajeureGrantedNight) {
+              next = {
+                ...next,
+                finance: { ...next.finance, taxAuditedYear: clock.yearIndex },
+                notices: [
+                  ...next.notices,
+                  {
+                    id: `NOTICE-TAX-AUDIT-WAIVED-${clock.yearIndex}`,
+                    day: clock.day,
+                    phase: clock.phase,
+                    code: 'TAX_AUDIT_WAIVED',
+                    message: `Tax audit assessment waived under granted force majeure (${clock.yearIndex})`,
+                  },
+                ],
+              };
+            }
+            if (due > 0 && !forceMajeureGrantedNight) {
               next = applyEffects(
                 next,
                 [
@@ -884,7 +941,9 @@ export function createFinanceSystem(
         }
         next = {
           ...next,
-          scheduled: next.scheduled.filter((s) => s.id !== item.id),
+          scheduled: next.scheduled.filter(
+            (scheduledItem) => scheduledItem.id !== item.id,
+          ),
         };
       }
 
@@ -926,8 +985,15 @@ export function createFinanceSystem(
 
       // Upkeep reserve posting.
       const assetValueCents =
-        next.machinery.machines.reduce((t, m) => t + m.resaleValueCents, 0) +
-        next.structures.reduce((t, s) => t + s.resaleValueCents, 0);
+        next.machinery.machines.reduce(
+          (runningTotal, machine) => runningTotal + machine.resaleValueCents,
+          0,
+        ) +
+        next.structures.reduce(
+          (runningTotal, structure) =>
+            runningTotal + structure.resaleValueCents,
+          0,
+        );
       const upkeep = upkeepReserve(assetValueCents, 0.05 / 365, false);
       if (upkeep.reserveCents > 0) {
         next = applyEffects(
@@ -961,6 +1027,8 @@ export function createFinanceSystem(
       // posting plus an accrual notice.
       if (next.runConfig?.rulesetId === 'realism_v1') {
         next = applyUpkeepDeferredAccrual(next, clock);
+        // Realism-only: book the incremental time-weighted deferred-debt top-up via the upkeep helper.
+        next = postUpkeepTimeWeightedAccrual(next, clock);
       }
 
       // Quarterly estimated tax payment notices.
@@ -1189,6 +1257,7 @@ export function createFinanceSystem(
 
       next = accrueInterest(next, 800, 1, clock);
       next = accrueTermLoanInterest(next, clock);
+      next = accrueEmergencyMicroInterest(next, clock);
       next = serviceDueTermLoans(next, clock);
       const availableCreditCents = Math.max(
         0,
@@ -1201,6 +1270,21 @@ export function createFinanceSystem(
           clock,
         );
       }
+      // Owned Night wiring: each helper is a strict no-op unless its state
+      // seam is present, so the default no-op run hashes are unchanged.
+      next = settleDuePreventedPlanting(next, clock);
+      next = settleDueNonCropPremiums(next, clock);
+      next = settleDueCoopCapitalCalls(next, clock);
+      next = writeDownCoopFailure(next, clock);
+      next = sweepComplianceFilings(next, clock, forceMajeureGrantedNight);
+      next = postUnderpaymentPenalty(next, clock);
+      next = postFsaArcPlc(next, clock);
+      next = settleDueCropShare(next, clock);
+      next = renewLeasesOnNoticeDay(next, clock);
+      next = checkLenderCovenants(next, clock, computeNav(next).total);
+      next = rolloverOperatingLine(next, clock);
+      next = applyOverdraftDistress(next, clock);
+      next = advanceWasteNightTick(next, clock);
       const paymentFailure =
         next.finance.mandatoryPaymentFailure ??
         (paymentFailureCandidate !== undefined &&
@@ -1225,6 +1309,7 @@ export function createFinanceSystem(
             : { mandatoryPaymentFailure: paymentFailure }),
         },
       };
+      next = recordDetectedExploits(next);
       return next;
     },
   };

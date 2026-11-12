@@ -12,7 +12,7 @@ import {
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
 import {
   accountBalanceCents,
-  post,
+  postLedgerEntry,
 } from '../../../src/farmbench/engine/ledger.ts';
 import { bankruptcyReason } from '../../../src/farmbench/engine/scoring.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
@@ -21,10 +21,19 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 /** With cash. */
 function withCash(state: FarmState, cashCents: number): FarmState {
   const reductionCents = state.finance.cashCents - cashCents;
-  const ledger = post(state.ledger, state.clock, 'Test cash reduction', [
-    { accountId: 'utilities', direction: 'debit', amountCents: reductionCents },
-    { accountId: 'cash', direction: 'credit', amountCents: reductionCents },
-  ]);
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    'Test cash reduction',
+    [
+      {
+        accountId: 'utilities',
+        direction: 'debit',
+        amountCents: reductionCents,
+      },
+      { accountId: 'cash', direction: 'credit', amountCents: reductionCents },
+    ],
+  );
   return {
     ...state,
     finance: { ...state.finance, cashCents },

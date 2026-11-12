@@ -14,6 +14,7 @@ export const STANCES = [
   'custom',
 ] as const;
 
+/** Named stance variant used across stance. */
 export type Stance = (typeof STANCES)[number];
 
 /** Runs without a stance leave the prompt fingerprint untouched. */

@@ -12,9 +12,9 @@ describe('validity gates', () => {
   }, 120_000);
 
   test('V2: determinism across repeated runs', async () => {
-    const a = await runScriptedFarmYear('det-a');
-    const b = await runScriptedFarmYear('det-a');
-    expect(a.finalHash).toBe(b.finalHash);
-    expect(a.navCents).toBe(b.navCents);
+    const firstRun = await runScriptedFarmYear('det-a');
+    const secondRun = await runScriptedFarmYear('det-a');
+    expect(firstRun.finalHash).toBe(secondRun.finalHash);
+    expect(firstRun.navCents).toBe(secondRun.navCents);
   }, 120_000);
 });

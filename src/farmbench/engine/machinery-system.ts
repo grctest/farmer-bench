@@ -46,6 +46,7 @@ export interface MachineryEquipmentView {
   }[];
 }
 
+/** Structured machinery system options exchanged between machinery system callers. */
 export interface MachinerySystemOptions {
   readonly equipment?: MachineryEquipmentView;
 }
@@ -753,6 +754,7 @@ function machineryLedgerDebtPoints(state: FarmState): number {
  * carries the additive laidUp seam. Standard is a byte-identical no-op.
  */
 export const MACHINE_LAY_UP_COST_CENTS = 8_500;
+/** Shared machine lay up notice constant used across machinery system calculations. */
 export const MACHINE_LAY_UP_NOTICE = 'MACHINE_LAID_UP';
 
 function applyMachineOdometer(state: FarmState, clock: SimClock): FarmState {

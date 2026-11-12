@@ -9,6 +9,7 @@
 import type { DirtyChunks, GridRef } from './grid.ts';
 import { cellIndex, chunkOfCell } from './grid.ts';
 
+/** Structured pass interval exchanged between coverage callers. */
 export interface PassInterval {
   /** Cross-field pass offset in metres from the west edge. */
   readonly startM: number;
@@ -50,11 +51,11 @@ export function rasterizePasses(
     if (col1 < col0 || row1 < row0) continue;
     for (let row = row0; row <= row1; row += 1) {
       for (let col = col0; col <= col1; col += 1) {
-        const idx = cellIndex(grid, row, col);
-        if (!add && mask[idx] === 1) continue;
-        if (mask[idx] !== 1) newlyWorked += 1;
-        mask[idx] = 1;
-        dirty.mark(chunkOfCell(grid, idx));
+        const linearIndex = cellIndex(grid, row, col);
+        if (!add && mask[linearIndex] === 1) continue;
+        if (mask[linearIndex] !== 1) newlyWorked += 1;
+        mask[linearIndex] = 1;
+        dirty.mark(chunkOfCell(grid, linearIndex));
       }
     }
   }
@@ -90,8 +91,8 @@ export function fullCoverPasses(
 export function workedFraction(mask: Float32Array): number {
   if (mask.length === 0) return 0;
   let worked = 0;
-  for (let i = 0; i < mask.length; i += 1) {
-    if (mask[i] === 1) worked += 1;
+  for (let cellIndex = 0; cellIndex < mask.length; cellIndex += 1) {
+    if (mask[cellIndex] === 1) worked += 1;
   }
   return worked / mask.length;
 }

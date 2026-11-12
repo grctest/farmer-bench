@@ -1,6 +1,7 @@
 /** Resolves crop harvest quantity, quality, nutrient settlement, and field outcomes. */
 import type { DailyQualityRecord } from './phenology.ts';
 
+/** Structured harvest lot input exchanged between harvest callers. */
 export interface HarvestLotInput {
   readonly id: string;
   readonly cropId: string;
@@ -13,6 +14,7 @@ export interface HarvestLotInput {
   readonly harvestReport?: CropHarvestReport;
 }
 
+/** Structured crop harvest report exchanged between harvest callers. */
 export interface CropHarvestReport {
   readonly yieldPotentialPerAcre: number;
   readonly biologicalYieldPerAcre: number;
@@ -35,6 +37,7 @@ export interface CropHarvestReport {
   readonly beeHazardLoss?: boolean;
 }
 
+/** Structured inventory lot exchanged between harvest callers. */
 export interface InventoryLot {
   readonly id: string;
   readonly productId: string;

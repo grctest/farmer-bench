@@ -1,4 +1,8 @@
 /** Defines insurance policies and evaluates coverage, premiums, and insured losses. */
+import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import type { FarmState } from './state/types.ts';
+
 export interface InsurancePolicy {
   readonly policyId: string;
   readonly coverageLevel: number;
@@ -130,17 +134,80 @@ export function insuranceSubsidyCents(
   return Math.max(0, Math.round(grossPremiumCents * (1 - subsidyPct)));
 }
 
+/** Named insurance appeal reason variant used across insurance engine. */
 export type InsuranceAppealReason =
   | 'accepted'
   | 'late'
   | 'insufficient_evidence'
   | 'not_denied';
 
+/** Structured insurance appeal result exchanged between insurance engine callers. */
 export interface InsuranceAppealResult {
   readonly overturned: boolean;
   readonly paidCents: number;
   readonly deadlineDay: number;
   readonly reason: InsuranceAppealReason;
+}
+
+/** Scheduled-item kind for a pending prevented-planting settlement. */
+export const PREVENTED_PLANTING_KIND = 'prevented_planting_payment';
+
+/** Settles due prevented-planting payments as other-income indemnity. */
+export function settleDuePreventedPlanting(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const due = state.scheduled.filter(
+    (item) =>
+      item.kind === PREVENTED_PLANTING_KIND &&
+      (item.dueYearIndex ?? clock.yearIndex) === clock.yearIndex &&
+      item.dueDay === clock.day &&
+      (item.amountCents ?? 0) > 0,
+  );
+  if (due.length === 0) return state;
+  let next = state;
+  for (const item of due) {
+    const amountCents = item.amountCents ?? 0;
+    const ledger = postLedgerEntry(
+      next.ledger,
+      clock,
+      `Prevented-planting indemnity: ${item.productId ?? item.id}`,
+      [
+        {
+          accountId: 'cash',
+          direction: 'debit',
+          amountCents,
+        },
+        {
+          accountId: 'other_income',
+          direction: 'credit',
+          amountCents,
+        },
+      ],
+    );
+    next = {
+      ...next,
+      ledger,
+      finance: {
+        ...next.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      scheduled: next.scheduled.filter(
+        (scheduledItem) => scheduledItem.id !== item.id,
+      ),
+      notices: [
+        ...next.notices,
+        {
+          id: `NOTICE-PREVENTED-PLANTING-${item.id}`,
+          day: clock.day,
+          phase: clock.phase,
+          code: 'PREVENTED_PLANTING_PAID',
+          message: `Prevented-planting indemnity paid: ${amountCents}c`,
+        },
+      ],
+    };
+  }
+  return next;
 }
 
 /** Reviews a denied claim appeal against the 60-day evidence window. */

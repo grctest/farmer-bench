@@ -28,6 +28,7 @@ const listSensors = implementedTool('get_sensors');
 const getTrialResults = implementedTool('get_trial_results');
 const recordMarketingPlan = implementedTool('record_marketing_plan');
 
+/** Shared info value tool entries constant used across info value calculations. */
 export const infoValueToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 96,

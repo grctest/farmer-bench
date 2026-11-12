@@ -1,7 +1,7 @@
 /** Parasite-programme actions (split from registry-livestock-husbandry for file-size limits). */
 
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
-import { accountBalanceCents, post } from '../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../engine/ledger.ts';
 import { recordTreatment } from '../engine/livestock-health.ts';
 import { drenchEfficacy } from '../engine/livestock-husbandry.ts';
 import type { FarmState, HerdState } from '../engine/state/types.ts';
@@ -54,10 +54,15 @@ export function handleParasiteActions(
       0,
       Math.round(draw * 1500 * (1 - (herd.healthPct ?? 100) / 200)),
     );
-    const ledger = post(state.ledger, state.clock, `FEC test: ${herd.id}`, [
-      { accountId: 'veterinary', direction: 'debit', amountCents: FEE_CENTS },
-      { accountId: 'cash', direction: 'credit', amountCents: FEE_CENTS },
-    ]);
+    const ledger = postLedgerEntry(
+      state.ledger,
+      state.clock,
+      `FEC test: ${herd.id}`,
+      [
+        { accountId: 'veterinary', direction: 'debit', amountCents: FEE_CENTS },
+        { accountId: 'cash', direction: 'credit', amountCents: FEE_CENTS },
+      ],
+    );
     const livestock = [...state.livestock];
     livestock[index] = {
       ...herd,
@@ -125,10 +130,15 @@ export function handleParasiteActions(
         ? { refugiaShare: Math.max(0, Math.min(0.5, refugiaShare)) }
         : {}),
     });
-    const ledger = post(state.ledger, state.clock, `Drench: ${herd.id}`, [
-      { accountId: 'veterinary', direction: 'debit', amountCents: FEE_CENTS },
-      { accountId: 'cash', direction: 'credit', amountCents: FEE_CENTS },
-    ]);
+    const ledger = postLedgerEntry(
+      state.ledger,
+      state.clock,
+      `Drench: ${herd.id}`,
+      [
+        { accountId: 'veterinary', direction: 'debit', amountCents: FEE_CENTS },
+        { accountId: 'cash', direction: 'credit', amountCents: FEE_CENTS },
+      ],
+    );
     const record = recordTreatment(herd.id, product, state.clock.ticks, 48);
     const livestock = [...state.livestock];
     livestock[index] = {
@@ -181,10 +191,15 @@ export function handleParasiteActions(
     const rotated =
       herd.parasiteProgramme?.footbathRotationId !== undefined &&
       herd.parasiteProgramme.footbathRotationId !== chemical;
-    const ledger = post(state.ledger, state.clock, `Footbath: ${herd.id}`, [
-      { accountId: 'veterinary', direction: 'debit', amountCents: FEE_CENTS },
-      { accountId: 'cash', direction: 'credit', amountCents: FEE_CENTS },
-    ]);
+    const ledger = postLedgerEntry(
+      state.ledger,
+      state.clock,
+      `Footbath: ${herd.id}`,
+      [
+        { accountId: 'veterinary', direction: 'debit', amountCents: FEE_CENTS },
+        { accountId: 'cash', direction: 'credit', amountCents: FEE_CENTS },
+      ],
+    );
     const livestock = [...state.livestock];
     livestock[index] = {
       ...herd,
@@ -220,10 +235,15 @@ export function handleParasiteActions(
         data: { requiredCents: feeCents },
       };
     }
-    const ledger = post(state.ledger, state.clock, `Fly control: ${herd.id}`, [
-      { accountId: 'veterinary', direction: 'debit', amountCents: feeCents },
-      { accountId: 'cash', direction: 'credit', amountCents: feeCents },
-    ]);
+    const ledger = postLedgerEntry(
+      state.ledger,
+      state.clock,
+      `Fly control: ${herd.id}`,
+      [
+        { accountId: 'veterinary', direction: 'debit', amountCents: feeCents },
+        { accountId: 'cash', direction: 'credit', amountCents: feeCents },
+      ],
+    );
     const livestock = [...state.livestock];
     livestock[index] = {
       ...herd,

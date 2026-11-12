@@ -6,21 +6,24 @@ import { OpenRouterProvider } from '../../../src/farmbench/providers/openrouter.
 
 describe('providers', () => {
   test('mock provider responds', async () => {
-    const p = new MockProvider();
-    const r = await p.invoke({ model: 'm', prompt: 'hello world' });
-    expect(r.text).toContain('mock response');
-    expect(r.model).toBe('m');
+    const provider = new MockProvider();
+    const response = await provider.invoke({
+      model: 'm',
+      prompt: 'hello world',
+    });
+    expect(response.text).toContain('mock response');
+    expect(response.model).toBe('m');
   });
 
   test('openrouter requires api key', async () => {
-    const p = new OpenRouterProvider(undefined);
-    await expect(p.invoke({ model: 'm', prompt: 'hi' })).rejects.toThrow(
+    const provider = new OpenRouterProvider(undefined);
+    await expect(provider.invoke({ model: 'm', prompt: 'hi' })).rejects.toThrow(
       /API key/,
     );
   });
 
   test('ollama provider constructs', () => {
-    const p = new OllamaProvider();
-    expect(p.name).toBe('ollama');
+    const provider = new OllamaProvider();
+    expect(provider.name).toBe('ollama');
   });
 });

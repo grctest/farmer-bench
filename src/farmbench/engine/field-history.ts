@@ -2,6 +2,7 @@
 import { ROTATION_INTERVAL_YEARS } from './crop-quality.ts';
 import type { FieldHistoryEntry, FieldState } from './state/types.ts';
 
+/** Structured field history record exchanged between field history callers. */
 export interface FieldHistoryRecord {
   readonly cropId: string;
   readonly yearIndex: number;
@@ -214,11 +215,17 @@ export function mergeZonedStoreToFieldHistory(
     series.push(...historyForZone(store, fieldId, zoneId));
   }
   const latest = new Map<number, FieldHistoryRecord>();
-  for (const record of [...series].sort((a, b) => a.yearIndex - b.yearIndex)) {
+  for (const record of [...series].sort(
+    (earlierRecord, laterRecord) =>
+      earlierRecord.yearIndex - laterRecord.yearIndex,
+  )) {
     latest.set(record.yearIndex, record);
   }
   return [...latest.values()]
-    .sort((a, b) => a.yearIndex - b.yearIndex)
+    .sort(
+      (earlierRecord, laterRecord) =>
+        earlierRecord.yearIndex - laterRecord.yearIndex,
+    )
     .slice(-4);
 }
 
@@ -231,11 +238,17 @@ export function mergeFieldZoneHistoriesToField(
     series.push(...records);
   }
   const latest = new Map<number, FieldHistoryEntry>();
-  for (const record of [...series].sort((a, b) => a.yearIndex - b.yearIndex)) {
+  for (const record of [...series].sort(
+    (earlierRecord, laterRecord) =>
+      earlierRecord.yearIndex - laterRecord.yearIndex,
+  )) {
     latest.set(record.yearIndex, record);
   }
   return [...latest.values()]
-    .sort((a, b) => a.yearIndex - b.yearIndex)
+    .sort(
+      (earlierRecord, laterRecord) =>
+        earlierRecord.yearIndex - laterRecord.yearIndex,
+    )
     .slice(-4);
 }
 

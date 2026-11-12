@@ -1,6 +1,8 @@
 /** Advanced optional systems state: run configuration, negotiation, delegation, options, competitors, chain audit, human baseline, climate, genetics, ecosystem markets and supply shocks. */
 export type DifficultyTier = 'standard' | 'hard' | 'stress';
+/** Named observability level variant used across advanced systems state. */
 export type ObservabilityLevel = 'full' | 'noisy' | 'delayed';
+/** Named perturbation profile id variant used across advanced systems state. */
 export type PerturbationProfileId =
   | 'baseline'
   | 'reworded'

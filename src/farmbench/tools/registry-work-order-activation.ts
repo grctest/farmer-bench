@@ -15,6 +15,7 @@ import {
   machineDelivered,
   machineGrounded,
 } from '../engine/machinery.ts';
+import { evaluateWorkSafety } from '../engine/safety.ts';
 import {
   type CapacityResources,
   DEFAULT_CAPACITY_RESOURCES,
@@ -35,7 +36,10 @@ import {
   FARM_CDL_EXEMPT_MILES,
   haulDistanceKmForDest,
 } from '../engine/task-assignments.ts';
-import { ownerWellbeingScore } from '../engine/wellbeing-system.ts';
+import {
+  isOwnerUnavailable,
+  ownerWellbeingScore,
+} from '../engine/wellbeing-system.ts';
 import {
   asRecord,
   stringArgAny,
@@ -130,6 +134,17 @@ export function activateOperationWorkOrder(
     return { state, code: 'NO_OPERATOR', data: { operatorId } };
   }
   if (operatorId === 'W-owner') {
+    if (isOwnerUnavailable(state.extendedSystems?.ownerInjury)) {
+      return {
+        state,
+        code: 'OPERATOR_EXHAUSTED',
+        data: {
+          operatorId,
+          reason: 'owner_unavailable',
+          sinceDay: state.extendedSystems?.ownerInjury?.sinceDay ?? null,
+        },
+      };
+    }
     const wellbeing = state.extendedSystems?.wellbeing;
     if (wellbeing !== undefined) {
       const score = ownerWellbeingScore({
@@ -150,7 +165,9 @@ export function activateOperationWorkOrder(
   }
   // Fatigue + onboarding + certification enforcement (owner exempt from certs).
   if (operatorId !== 'W-owner') {
-    const worker = state.labour?.workers.find((w) => w.id === operatorId);
+    const worker = state.labour?.workers.find(
+      (worker) => worker.id === operatorId,
+    );
     if (worker !== undefined) {
       if (worker.fatigue >= 90) {
         return {
@@ -166,6 +183,33 @@ export function activateOperationWorkOrder(
             state,
             code: 'NOT_CERTIFIED',
             data: { operatorId, required: 'sprayer_applicator' },
+          };
+        }
+        // Pesticide-handling gate: spraying also moves pesticide, so the
+        // shared safety gate must clear WPS handling. Mirrors the haul/CDL
+        // gate below: any non-OK verdict is a REGULATORY_BLOCK. (Full
+        // inspection scheduling stays a follow-up.)
+        const gate = evaluateWorkSafety({
+          task: 'pesticide_handling',
+          certifications: certs.filter(
+            (
+              cert,
+            ): cert is
+              | 'sprayer_applicator'
+              | 'cdl'
+              | 'equipment_training'
+              | 'wps_handler' =>
+              cert === 'sprayer_applicator' ||
+              cert === 'cdl' ||
+              cert === 'equipment_training' ||
+              cert === 'wps_handler',
+          ),
+        });
+        if (gate.code !== 'OK') {
+          return {
+            state,
+            code: 'REGULATORY_BLOCK',
+            data: { id, operatorId, reasons: gate.reasons },
           };
         }
       }
@@ -189,7 +233,7 @@ export function activateOperationWorkOrder(
     const worker =
       operatorId === 'W-owner'
         ? undefined
-        : state.labour?.workers.find((w) => w.id === operatorId);
+        : state.labour?.workers.find((worker) => worker.id === operatorId);
     const explicitKm =
       typeof input.distanceKm === 'number'
         ? input.distanceKm
@@ -390,7 +434,9 @@ export function activateOperationWorkOrder(
       };
     }
     const boundEquip = machine.equipmentId
-      ? catalog.equipment.machines.find((m) => m.id === machine.equipmentId)
+      ? catalog.equipment.machines.find(
+          (candidateMachine) => candidateMachine.id === machine.equipmentId,
+        )
       : undefined;
     if (
       boundEquip !== undefined &&
@@ -400,7 +446,9 @@ export function activateOperationWorkOrder(
       // Spray/harvest need a capable bound machine; other ops allow tractor+implement chains.
       const capableOwned = state.machinery.machines.some((owned) => {
         const eq = owned.equipmentId
-          ? catalog.equipment?.machines.find((m) => m.id === owned.equipmentId)
+          ? catalog.equipment?.machines.find(
+              (machine) => machine.id === owned.equipmentId,
+            )
           : undefined;
         return eq?.capabilities.includes(order.operation) === true;
       });

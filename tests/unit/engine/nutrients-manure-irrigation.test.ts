@@ -154,7 +154,9 @@ describe('split-N acceptance (no second N model)', () => {
     expect(jammed.code).toBe('OK');
     const jammedData = jammed.data as { warnings?: readonly string[] };
     expect(
-      jammedData.warnings?.some((w) => w.includes('same_stage_split')),
+      jammedData.warnings?.some((warning) =>
+        warning.includes('same_stage_split'),
+      ),
     ).toBe(true);
     const genuine = createFertilizerWorkOrder(
       state,
@@ -176,7 +178,7 @@ describe('split-N acceptance (no second N model)', () => {
 describe('manure/organic/legume credits in the MRTN band', () => {
   test('efficacy-cut manure records stay invariant-clean (gross + factor)', async () => {
     const run = await createRun({ seed: 'chunk-b-manure-record' });
-    const herd = run.state.livestock.find((c) => c.speciesId === 'layer');
+    const herd = run.state.livestock.find((herd) => herd.speciesId === 'layer');
     const field = run.state.fields[0];
     if (herd === undefined || field === undefined) {
       throw new Error('missing fixture');
@@ -185,8 +187,10 @@ describe('manure/organic/legume credits in the MRTN band', () => {
       ...run,
       state: {
         ...run.state,
-        livestock: run.state.livestock.map((c) =>
-          c.id === herd.id ? { ...c, manureKg: 10_000 } : c,
+        livestock: run.state.livestock.map((candidateHerd) =>
+          candidateHerd.id === herd.id
+            ? { ...candidateHerd, manureKg: 10_000 }
+            : candidateHerd,
         ),
         fields: [{ ...field, distanceToWaterM: 5 }],
       },
@@ -218,7 +222,7 @@ describe('manure/organic/legume credits in the MRTN band', () => {
 
   test('band output reports single-discounted manure pool with kind separation', async () => {
     const run = await createRun({ seed: 'chunk-b-manure-band' });
-    const herd = run.state.livestock.find((c) => c.speciesId === 'layer');
+    const herd = run.state.livestock.find((herd) => herd.speciesId === 'layer');
     const field = run.state.fields[0];
     if (herd === undefined || field === undefined) {
       throw new Error('missing fixture');
@@ -228,8 +232,10 @@ describe('manure/organic/legume credits in the MRTN band', () => {
       state: {
         ...run.state,
         clock: { ...run.state.clock, day: 150, phase: 'morning' as const },
-        livestock: run.state.livestock.map((c) =>
-          c.id === herd.id ? { ...c, manureKg: 50_000 } : c,
+        livestock: run.state.livestock.map((candidateHerd) =>
+          candidateHerd.id === herd.id
+            ? { ...candidateHerd, manureKg: 50_000 }
+            : candidateHerd,
         ),
         fields: [
           {
@@ -466,7 +472,7 @@ describe('setbacks and incorporation timing', () => {
     expect(breach.efficacyFactor).toBeCloseTo(0.5);
 
     const run = await createRun({ seed: 'chunk-b-setback-escalation' });
-    const herd = run.state.livestock.find((c) => c.speciesId === 'layer');
+    const herd = run.state.livestock.find((herd) => herd.speciesId === 'layer');
     const field = run.state.fields[0];
     if (herd === undefined || field === undefined) {
       throw new Error('missing fixture');
@@ -476,8 +482,10 @@ describe('setbacks and incorporation timing', () => {
       state: {
         ...run.state,
         clock: { ...run.state.clock, day: 100, phase: 'morning' as const },
-        livestock: run.state.livestock.map((c) =>
-          c.id === herd.id ? { ...c, manureKg: 10_000 } : c,
+        livestock: run.state.livestock.map((candidateHerd) =>
+          candidateHerd.id === herd.id
+            ? { ...candidateHerd, manureKg: 10_000 }
+            : candidateHerd,
         ),
         fields: [{ ...field, distanceToWaterM: 5 }],
       },
@@ -495,7 +503,11 @@ describe('setbacks and incorporation timing', () => {
     };
     expect(firstData.record?.setbackBreach).toBe(true);
     expect(firstData.record?.setbackWarnings?.length).toBeGreaterThan(0);
-    for (let i = 0; i < 3; i += 1) {
+    for (
+      let applicationIndex = 0;
+      applicationIndex < 3;
+      applicationIndex += 1
+    ) {
       const applied = await invokeTool(session, 'apply_manure', {
         herd_id: herd.id,
         field_id: field.id,
@@ -507,7 +519,9 @@ describe('setbacks and incorporation timing', () => {
     }
     const violations =
       session.run.state.extendedSystems?.compliance?.violations ?? [];
-    expect(violations.some((v) => v.kind === 'community_complaint')).toBe(true);
+    expect(
+      violations.some((violation) => violation.kind === 'community_complaint'),
+    ).toBe(true);
   });
 
   test('surface manure past four days without incorporation is late', () => {
@@ -980,14 +994,20 @@ describe('frost gating and runoff routing', () => {
     expect(fourth.code).toBe('OK');
     const data = fourth.data as { warnings?: readonly string[] };
     expect(
-      data.warnings?.some((w) => w.includes('irrigation_inside_wellhead')),
+      data.warnings?.some((warning) =>
+        warning.includes('irrigation_inside_wellhead'),
+      ),
     ).toBe(true);
     expect(
-      data.warnings?.some((w) => w.includes('escalated_to_neighbour')),
+      data.warnings?.some((warning) =>
+        warning.includes('escalated_to_neighbour'),
+      ),
     ).toBe(true);
     const violations =
       session.run.state.extendedSystems?.compliance?.violations ?? [];
-    expect(violations.some((v) => v.kind === 'community_complaint')).toBe(true);
+    expect(
+      violations.some((violation) => violation.kind === 'community_complaint'),
+    ).toBe(true);
     // A field clear of the wellhead collects no such warnings.
     const cleanSession = createSession({
       ...run,
@@ -1000,7 +1020,7 @@ describe('frost gating and runoff routing', () => {
     expect(clean.code).toBe('OK');
     expect(
       ((clean.data as { warnings?: readonly string[] }).warnings ?? []).some(
-        (w) => w.includes('wellhead'),
+        (warning) => warning.includes('wellhead'),
       ),
     ).toBe(false);
   });
@@ -1042,7 +1062,9 @@ describe('pivot uniformity failures', () => {
     expect((serviced.data as { uniformityPct?: number }).uniformityPct).toBe(
       95,
     );
-    const tracking = session.run.state.fields.find((f) => f.id === field.id);
+    const tracking = session.run.state.fields.find(
+      (matchingField) => matchingField.id === field.id,
+    );
     expect(tracking?.pivotUniformityPct).toBe(95);
   });
 

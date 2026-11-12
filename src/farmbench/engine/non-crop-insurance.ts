@@ -7,6 +7,9 @@
  * proportionally, a lapsed policy pays nothing for events before re-enrolment,
  * and a claim raises the next premium.
  */
+import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import type { FarmState } from './state/types.ts';
 
 /** Premiums are rounded to whole cents. */
 export function nonCropPremiumCents(
@@ -207,6 +210,257 @@ export function assetCovered(
     throw new RangeError('an asset cannot be reported before it is purchased');
   }
   return currentDay >= reportedDay;
+}
+
+/** Prefix marking an asset-policy registry record in programsState.applications. */
+export const NON_CROP_POLICY_PREFIX = 'noncrop_policy:';
+
+/** Prefix marking a non-crop policy re-enrolment day in applications. */
+export const NON_CROP_REENROLL_PREFIX = 'noncrop_reenroll:';
+
+/** Marker recording a paid non-crop premium for a policy and crop year. */
+export function nonCropPremiumPaidKey(
+  policyId: string,
+  yearIndex: number,
+): string {
+  return `noncrop_premium_paid:${policyId}:${yearIndex}`;
+}
+
+/** Marker recording a settled non-crop claim count key in programsState.funds. */
+export function nonCropClaimCountKey(policyId: string): string {
+  return `noncrop_claims_${policyId}`;
+}
+
+/** A registered non-crop asset policy (additive state seam, read-only to status). */
+export interface NonCropPolicyRecord {
+  readonly policyId: string;
+  readonly sumInsuredCents: number;
+  readonly rate: number;
+  readonly renewalDay: number;
+  readonly deductibleCents: number;
+  readonly carriedCents: number;
+  readonly requiredCents: number;
+}
+
+/** Encodes one asset policy as an applications string. */
+export function encodeNonCropPolicy(record: NonCropPolicyRecord): string {
+  if (record.policyId.length === 0) {
+    throw new RangeError('non-crop policy id must not be empty');
+  }
+  for (const [name, value] of [
+    ['sum insured', record.sumInsuredCents],
+    ['deductible', record.deductibleCents],
+    ['carried', record.carriedCents],
+    ['required', record.requiredCents],
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(
+        `non-crop policy ${name} must be non-negative whole cents`,
+      );
+    }
+  }
+  if (!Number.isFinite(record.rate) || record.rate < 0) {
+    throw new RangeError(
+      'non-crop policy rate must be finite and non-negative',
+    );
+  }
+  if (
+    !Number.isSafeInteger(record.renewalDay) ||
+    record.renewalDay < 1 ||
+    record.renewalDay > 365
+  ) {
+    throw new RangeError('non-crop policy renewal day must be 1..365');
+  }
+  return [
+    NON_CROP_POLICY_PREFIX.slice(0, -1),
+    encodeURIComponent(record.policyId),
+    record.sumInsuredCents,
+    record.rate,
+    record.renewalDay,
+    record.deductibleCents,
+    record.carriedCents,
+    record.requiredCents,
+  ].join(':');
+}
+
+/** Decodes one asset-policy applications string, or null when not a policy. */
+export function decodeNonCropPolicy(
+  application: string,
+): NonCropPolicyRecord | null {
+  if (!application.startsWith(NON_CROP_POLICY_PREFIX)) return null;
+  const parts = application.split(':');
+  if (parts.length !== 8) return null;
+  const policyId = decodeURIComponent(parts[1] ?? '');
+  const numeric = parts.slice(2).map(Number);
+  if (
+    policyId.length === 0 ||
+    numeric.some((value) => !Number.isFinite(value))
+  ) {
+    return null;
+  }
+  const [
+    sumInsuredCents,
+    rate,
+    renewalDay,
+    deductibleCents,
+    carriedCents,
+    requiredCents,
+  ] = numeric as [number, number, number, number, number, number];
+  if (
+    !Number.isSafeInteger(sumInsuredCents) ||
+    !Number.isSafeInteger(renewalDay) ||
+    !Number.isSafeInteger(deductibleCents) ||
+    !Number.isSafeInteger(carriedCents) ||
+    !Number.isSafeInteger(requiredCents)
+  ) {
+    return null;
+  }
+  return {
+    policyId,
+    sumInsuredCents,
+    rate,
+    renewalDay,
+    deductibleCents,
+    carriedCents,
+    requiredCents,
+  };
+}
+
+/** Finds one registered asset policy by id, or null when absent. */
+export function findNonCropPolicy(
+  applications: readonly string[],
+  policyId: string,
+): NonCropPolicyRecord | null {
+  for (const application of applications) {
+    const record = decodeNonCropPolicy(application);
+    if (record !== null && record.policyId === policyId) return record;
+  }
+  return null;
+}
+
+/** Latest re-enrolment day recorded for a policy, if any. */
+export function nonCropReEnrolledDay(
+  applications: readonly string[],
+  policyId: string,
+): number | undefined {
+  let latest: number | undefined;
+  for (const application of applications) {
+    if (!application.startsWith(NON_CROP_REENROLL_PREFIX)) continue;
+    const parts = application.split(':');
+    if (parts.length !== 3) continue;
+    if (decodeURIComponent(parts[1] ?? '') !== policyId) continue;
+    const day = Number(parts[2]);
+    if (Number.isSafeInteger(day) && (latest === undefined || day > latest)) {
+      latest = day;
+    }
+  }
+  return latest;
+}
+
+/** Replaces the applications list while preserving the funds seam. */
+function withApplications(
+  state: FarmState,
+  applications: readonly string[],
+): FarmState {
+  return {
+    ...state,
+    programsState: {
+      applications: [...applications],
+      funds: state.programsState?.funds ?? {},
+    },
+  };
+}
+
+/** Posts the annual non-crop premium on each active policy's renewal day. */
+export function settleDueNonCropPremiums(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const applications = state.programsState?.applications ?? [];
+  const policies = applications
+    .map((entry) => decodeNonCropPolicy(entry))
+    .filter((record) => record !== null);
+  if (policies.length === 0) return state;
+  let next = state;
+  const apps = [...applications];
+  let appsChanged = false;
+  for (const policy of policies) {
+    if (policy === null) continue;
+    const paidKey = nonCropPremiumPaidKey(policy.policyId, clock.yearIndex);
+    if (apps.includes(paidKey)) continue;
+    const reEnrolled = nonCropReEnrolledDay(apps, policy.policyId);
+    if (!policyActive(policy.renewalDay, clock.day, reEnrolled)) {
+      const lapseKey = `noncrop_lapsed:${policy.policyId}:${clock.yearIndex}`;
+      if (!apps.includes(lapseKey)) {
+        apps.push(lapseKey);
+        appsChanged = true;
+        next = {
+          ...next,
+          notices: [
+            ...next.notices,
+            {
+              id: `NOTICE-NONCROP-LAPSED-${policy.policyId}-${clock.yearIndex}`,
+              day: clock.day,
+              phase: clock.phase,
+              code: 'NON_CROP_LAPSED',
+              message: `Non-crop policy ${policy.policyId} lapsed; re-enrol before claiming`,
+            },
+          ],
+        };
+      }
+      continue;
+    }
+    if (policy.renewalDay !== clock.day) continue;
+    const claimCount =
+      next.programsState?.funds?.[nonCropClaimCountKey(policy.policyId)] ?? 0;
+    const premium = renewalPremiumCents(
+      nonCropPremiumCents(policy.sumInsuredCents, policy.rate),
+      claimCount,
+    );
+    if (premium > 0) {
+      const ledger = postLedgerEntry(
+        next.ledger,
+        clock,
+        `Non-crop premium ${policy.policyId}`,
+        [
+          {
+            accountId: 'insurance',
+            direction: 'debit',
+            amountCents: premium,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: premium,
+          },
+        ],
+      );
+      next = {
+        ...next,
+        ledger,
+        finance: {
+          ...next.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+      };
+    }
+    apps.push(paidKey);
+    appsChanged = true;
+    next = {
+      ...next,
+      notices: [
+        ...next.notices,
+        {
+          id: `NOTICE-NONCROP-PREMIUM-${policy.policyId}-${clock.yearIndex}`,
+          day: clock.day,
+          phase: clock.phase,
+          code: 'NON_CROP_PREMIUM_DUE',
+          message: `Non-crop premium posted for ${policy.policyId} (${premium}c)`,
+        },
+      ],
+    };
+  }
+  return appsChanged ? withApplications(next, apps) : next;
 }
 
 /** Status surface for `get_insurance_status`. */

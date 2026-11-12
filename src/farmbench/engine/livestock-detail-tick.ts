@@ -28,6 +28,7 @@ import type { GeneticsState } from './state/advanced-systems-state.ts';
 import type { AnimalState, CohortState } from './state/realism-contracts.ts';
 import type { HerdState } from './state/types.ts';
 
+/** Structured herd detail tick input exchanged between livestock detail tick callers. */
 export interface HerdDetailTickInput {
   readonly seed: string;
   readonly yearIndex: number;
@@ -66,9 +67,9 @@ function appendDeltaGenetics(
 ): GeneticsState | undefined {
   let next = genetics;
   const births = Math.max(0, Math.floor(birthGain));
-  for (let b = 0; b < births; b += 1) {
+  for (let birthIndex = 0; birthIndex < births; birthIndex += 1) {
     next = appendGeneticsRecord(next, {
-      id: `${herd.id}-B${yearIndex}-${day}-${b + 1}`,
+      id: `${herd.id}-B${yearIndex}-${day}-${birthIndex + 1}`,
       herdId: herd.id,
       speciesId: herd.speciesId,
       role: 'offspring',
@@ -78,9 +79,9 @@ function appendDeltaGenetics(
     });
   }
   const lost = Math.max(0, Math.floor(deaths));
-  for (let d = 0; d < lost; d += 1) {
+  for (let deathIndex = 0; deathIndex < lost; deathIndex += 1) {
     next = appendGeneticsRecord(next, {
-      id: `${herd.id}-D${yearIndex}-${day}-${d + 1}`,
+      id: `${herd.id}-D${yearIndex}-${day}-${deathIndex + 1}`,
       herdId: herd.id,
       speciesId: herd.speciesId,
       role: 'offspring',
@@ -125,7 +126,9 @@ export function advanceHerdDetail(
   let animals: AnimalState[];
   let sentinel: boolean;
   if (existing !== undefined && existing.length > 0) {
-    animals = [...existing].sort((a, b) => a.id.localeCompare(b.id));
+    animals = [...existing].sort((firstAnimal, secondAnimal) =>
+      firstAnimal.id.localeCompare(secondAnimal.id),
+    );
     sentinel = herd.head > fullCap;
     // Purchase gap (head grew without individual records): top the table up
     // with fresh active records so it keeps tracking the whole herd.
@@ -135,7 +138,7 @@ export function advanceHerdDetail(
         herd.avgWeightKg ??
         weightAtAgeKg(herd.speciesId, herd.daysSinceBirth ?? 30);
       const baseAge = Math.max(0, Math.round(herd.daysSinceBirth ?? 30));
-      for (let k = 0; k < gap; k += 1) {
+      for (let gapIndex = 0; gapIndex < gap; gapIndex += 1) {
         const headIdx = animals.length;
         const sexDraw = headDraw(
           input.seed,
@@ -158,7 +161,9 @@ export function advanceHerdDetail(
           status: 'active',
         });
       }
-      animals.sort((a, b) => a.id.localeCompare(b.id));
+      animals.sort((firstAnimal, secondAnimal) =>
+        firstAnimal.id.localeCompare(secondAnimal.id),
+      );
     }
   } else if (input.detail === 'individual' && herd.head > 0) {
     const table = ensureIndividuals(herd, {
@@ -203,10 +208,11 @@ export function advanceHerdDetail(
       const affected = new Set(
         animals
           .filter(
-            (a) =>
-              a.healthStatus === 'exposed' || a.healthStatus === 'infected',
+            (animal) =>
+              animal.healthStatus === 'exposed' ||
+              animal.healthStatus === 'infected',
           )
-          .map((a) => a.cohortId ?? priorCohorts[0]?.id ?? 'C1'),
+          .map((animal) => animal.cohortId ?? priorCohorts[0]?.id ?? 'C1'),
       );
       const penPressure: Record<string, number> = { '*': 0 };
       for (const cohort of priorCohorts) penPressure[cohort.id] = 0;
@@ -271,9 +277,11 @@ export function advanceHerdDetail(
     let newbornIds: readonly string[] = [];
     if (birthGain > 0) {
       const dams = animals.filter(
-        (a) =>
-          (a.status === 'active' || a.status === undefined) &&
-          (a.sex === 'female' || a.sex === undefined || a.sex === 'unknown'),
+        (dam) =>
+          (dam.status === 'active' || dam.status === undefined) &&
+          (dam.sex === 'female' ||
+            dam.sex === undefined ||
+            dam.sex === 'unknown'),
       );
       const litter =
         REPRODUCTION_CURVES[herd.speciesId]?.litterSize ??
@@ -297,14 +305,16 @@ export function advanceHerdDetail(
         },
       );
       const capped = newborns.slice(0, birthGain);
-      newbornIds = capped.map((n) => n.id);
+      newbornIds = capped.map((newborn) => newborn.id);
       animals = [...animals, ...capped];
       const stillCount = Math.min(
         capped.length,
         Math.max(0, Math.floor(input.stillborn ?? 0)),
       );
       if (stillCount > 0) {
-        const stillIds = new Set(capped.slice(0, stillCount).map((n) => n.id));
+        const stillIds = new Set(
+          capped.slice(0, stillCount).map((newborn) => newborn.id),
+        );
         animals = animals.map((animal) =>
           stillIds.has(animal.id)
             ? {
@@ -351,24 +361,26 @@ export function advanceHerdDetail(
     if (deadIds.length > 0) {
       const deathIds = deadIds.slice(0, 500);
       const deathIdx = (movements ?? []).findIndex(
-        (m) =>
-          m.kind === 'death' &&
-          m.yearIndex === input.yearIndex &&
-          m.day === input.day,
+        (movement) =>
+          movement.kind === 'death' &&
+          movement.yearIndex === input.yearIndex &&
+          movement.day === input.day,
       );
       if (deathIdx >= 0) {
-        movements = (movements ?? []).map((m, i) =>
-          i === deathIdx ? { ...m, animalIds: deathIds } : m,
+        movements = (movements ?? []).map((movement, movementIndex) =>
+          movementIndex === deathIdx
+            ? { ...movement, animalIds: deathIds }
+            : movement,
         );
       }
       if (nextGenetics?.records !== undefined) {
         const dead = new Set(deadIds);
         nextGenetics = {
           ...nextGenetics,
-          records: nextGenetics.records.map((r) =>
-            dead.has(r.id) && r.status === 'active'
-              ? { ...r, status: 'dead' as const }
-              : r,
+          records: nextGenetics.records.map((record) =>
+            dead.has(record.id) && record.status === 'active'
+              ? { ...record, status: 'dead' as const }
+              : record,
           ),
         };
       }
@@ -376,14 +388,16 @@ export function advanceHerdDetail(
     if (newbornIds.length > 0) {
       const birthIds = newbornIds.slice(0, 500);
       const birthIdx = (movements ?? []).findIndex(
-        (m) =>
-          m.kind === 'birth' &&
-          m.yearIndex === input.yearIndex &&
-          m.day === input.day,
+        (movement) =>
+          movement.kind === 'birth' &&
+          movement.yearIndex === input.yearIndex &&
+          movement.day === input.day,
       );
       if (birthIdx >= 0) {
-        movements = (movements ?? []).map((m, i) =>
-          i === birthIdx ? { ...m, animalIds: birthIds } : m,
+        movements = (movements ?? []).map((movement, movementIndex) =>
+          movementIndex === birthIdx
+            ? { ...movement, animalIds: birthIds }
+            : movement,
         );
       }
     }
@@ -408,10 +422,13 @@ export function advanceHerdDetail(
       head: roll.head,
       avgWeightKg: roll.avgWeightKg,
       healthPct: Math.round(roll.healthPct * 10) / 10,
-      animalIds: rows.map((a) => a.id).slice(0, 500),
+      animalIds: rows.map((row) => row.id).slice(0, 500),
     };
   });
-  const rolledHead = cohorts.reduce((t, c) => t + c.head, 0);
+  const rolledHead = cohorts.reduce(
+    (runningTotal, cohort) => runningTotal + cohort.head,
+    0,
+  );
   if (rolledHead !== herd.head && cohorts.length > 0) {
     const [first, ...rest] = cohorts as unknown as [
       CohortState,

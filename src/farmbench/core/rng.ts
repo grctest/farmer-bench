@@ -1,6 +1,7 @@
 /** Implements stateless seed-addressed random draws and probability distributions. */
 import { blake2b } from '@noble/hashes/blake2.js';
 
+/** Canonical RNG stream names isolating stochastic domains for replay stability. */
 export const RNG_STREAMS = [
   'weather',
   'events',
@@ -67,6 +68,7 @@ export const RNG_STREAMS = [
   'labor.market',
 ] as const;
 
+/** Union of canonical RNG stream names used to address isolated random draws. */
 export type RNGStream = (typeof RNG_STREAMS)[number];
 
 const MAX_POISSON_MEAN = 700;
@@ -402,11 +404,14 @@ function sampleGamma(
     );
   }
 
-  const d = shape - 1 / 3;
-  const c = 1 / Math.sqrt(9 * d);
+  // Marsaglia-Tsang setup (single-letter paper notation scoped to this loop):
+  // `shapeOffset`/`proposalScale` shape the normal proposal, `proposalDraw`
+  // is the truncated normal sample and `proposalCube` its cubed transform.
+  const shapeOffset = shape - 1 / 3;
+  const proposalScale = 1 / Math.sqrt(9 * shapeOffset);
   for (let attempt = 0; attempt < MAX_GAMMA_ATTEMPTS; attempt += 1) {
     const attemptStream = `${stream}/attempt/${attempt}`;
-    const x = sampleNormal(
+    const proposalDraw = sampleNormal(
       seed,
       attemptStream,
       'gamma-normal',
@@ -416,11 +421,11 @@ function sampleGamma(
       0,
       1,
     );
-    const base = 1 + c * x;
-    if (base <= 0) {
+    const proposalBase = 1 + proposalScale * proposalDraw;
+    if (proposalBase <= 0) {
       continue;
     }
-    const v = base ** 3;
+    const proposalCube = proposalBase ** 3;
     const acceptanceUniform = drawUniform(
       seed,
       `${attemptStream}/accept`,
@@ -429,10 +434,15 @@ function sampleGamma(
       index,
     );
     if (
-      acceptanceUniform < 1 - 0.0331 * x ** 4 ||
-      Math.log(acceptanceUniform) < 0.5 * x ** 2 + d * (1 - v + Math.log(v))
+      acceptanceUniform < 1 - 0.0331 * proposalDraw ** 4 ||
+      Math.log(acceptanceUniform) <
+        0.5 * proposalDraw ** 2 +
+          shapeOffset * (1 - proposalCube + Math.log(proposalCube))
     ) {
-      return validateDistributionParameter(scale * d * v, 'gamma sample');
+      return validateDistributionParameter(
+        scale * shapeOffset * proposalCube,
+        'gamma sample',
+      );
     }
   }
   throw new RangeError('gamma rejection sampler exceeded its attempt limit');

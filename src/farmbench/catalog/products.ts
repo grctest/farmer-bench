@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { type Static, Type } from '@sinclair/typebox';
 import Ajv from 'ajv';
 
+/** TypeBox schema validating the product category section of the catalog. */
 export const ProductCategorySchema = Type.Union([
   Type.Literal('fertilizer'),
   Type.Literal('soil_amendment'),
@@ -52,6 +53,7 @@ const UnpricedRequirementSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the input price index section of the catalog. */
 export const InputPriceIndexSchema = Type.Object(
   {
     id: PriceIndexIdSchema,
@@ -66,6 +68,7 @@ export const InputPriceIndexSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the input product section of the catalog. */
 export const InputProductSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -98,6 +101,7 @@ export const InputProductSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the input supplier policy section of the catalog. */
 export const InputSupplierPolicySchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -135,6 +139,7 @@ export const InputSupplierPolicySchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the product category file section of the catalog. */
 export const ProductCategoryFileSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -144,6 +149,7 @@ export const ProductCategoryFileSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the product manifest section of the catalog. */
 export const ProductManifestSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -165,6 +171,7 @@ export const ProductManifestSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the product catalog section of the catalog. */
 export const ProductCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -183,12 +190,19 @@ export const ProductCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated product category record derived from its TypeBox schema. */
 export type ProductCategory = Static<typeof ProductCategorySchema>;
+/** Validated product category file record derived from its TypeBox schema. */
 export type ProductCategoryFile = Static<typeof ProductCategoryFileSchema>;
+/** Validated input price index record derived from its TypeBox schema. */
 export type InputPriceIndex = Static<typeof InputPriceIndexSchema>;
+/** Validated input product record derived from its TypeBox schema. */
 export type InputProduct = Static<typeof InputProductSchema>;
+/** Validated input supplier policy record derived from its TypeBox schema. */
 export type InputSupplierPolicy = Static<typeof InputSupplierPolicySchema>;
+/** Validated product manifest record derived from its TypeBox schema. */
 export type ProductManifest = Static<typeof ProductManifestSchema>;
+/** Validated product catalog record derived from its TypeBox schema. */
 export type ProductCatalog = Static<typeof ProductCatalogSchema>;
 
 const validateProductManifestSchema = new Ajv({ allErrors: true }).compile(

@@ -24,6 +24,7 @@ function invokeApiaryTool(
   return manageBees(state, args, context);
 }
 
+/** Shared apiary tool entries constant used across apiary calculations. */
 export const apiaryToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 82,

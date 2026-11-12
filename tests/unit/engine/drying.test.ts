@@ -1,11 +1,16 @@
 /** Grain drying. */
 import { describe, expect, test } from 'bun:test';
 import {
+  binEntryAllowed,
   dryingCostCents,
   estimateDrying,
+  PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR,
+  planDryerBatch,
   safeStorageMoisture,
+  storageDecayBu,
   wetBinSpoilageBu,
 } from '../../../src/farmbench/engine/drying.ts';
+import { grainQualityDecayBu } from '../../../src/farmbench/engine/storage-logistics.ts';
 
 describe('grain drying', () => {
   test('preserves dry matter while shrinking wet bushels to target moisture', () => {
@@ -45,5 +50,66 @@ describe('grain drying', () => {
     expect(() => dryingCostCents(10, 1.5)).toThrow(RangeError);
     expect(() => safeStorageMoisture(-1, 15)).toThrow(RangeError);
     expect(() => wetBinSpoilageBu(100, 2, 1.1)).toThrow(RangeError);
+  });
+
+  test('dryer batch plan caps one operating window at throughput x hours', () => {
+    expect(PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR).toBe(500);
+    const dryer = { capacityBuPerHour: 500, fuelLitresPerBu: 0.02 };
+    const within = planDryerBatch(1_000, 20, 15, dryer, 10);
+    expect(within).toMatchObject({
+      requestedBu: 1_000,
+      acceptedBu: 1_000,
+      overflowBu: 0,
+    });
+    const over = planDryerBatch(10_000, 20, 15, dryer, 10);
+    expect(over).toMatchObject({
+      requestedBu: 10_000,
+      acceptedBu: 5_000,
+      overflowBu: 5_000,
+    });
+    expect(over.dryingHours).toBe(10);
+    expect(over.fuelLitres).toBe(5_000 * 5 * 0.02);
+    expect(() =>
+      planDryerBatch(
+        100,
+        20,
+        15,
+        { capacityBuPerHour: 0, fuelLitresPerBu: 0 },
+        10,
+      ),
+    ).toThrow(RangeError);
+    expect(() => planDryerBatch(100, 20, 15, dryer, -1)).toThrow(RangeError);
+  });
+
+  test('storageDecayBu delegates to the storage-logistics decay', () => {
+    for (const [quantity, days, rate, prep] of [
+      [1_000, 10, 0.01, 1],
+      [1_000, 10, 0.01, 0.6],
+      [501, 1, 0.001, 1],
+      [0, 5, 0.01, 1],
+    ] as const) {
+      expect(storageDecayBu(quantity, days, rate, prep)).toBe(
+        grainQualityDecayBu(quantity, days, rate, prep),
+      );
+    }
+    expect(storageDecayBu(1_000, 10, 0.01)).toBe(
+      grainQualityDecayBu(1_000, 10, 0.01),
+    );
+    expect(() => storageDecayBu(100, 2, 0.01, -1)).toThrow(RangeError);
+  });
+
+  test('bin entry gate requires oxygen, sound grain, harness and observer', () => {
+    expect(binEntryAllowed(20.5, false, true, true)).toEqual({
+      allowed: true,
+      reasons: [],
+    });
+    const denied = binEntryAllowed(18, true, false, false);
+    expect(denied.allowed).toBe(false);
+    expect(denied.reasons).toContain('oxygen below 19.5%');
+    expect(denied.reasons).toContain(
+      'crusted or bridged grain must be broken externally',
+    );
+    expect(denied.reasons).toContain('safety harness required');
+    expect(denied.reasons).toContain('standby observer required');
   });
 });

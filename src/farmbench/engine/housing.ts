@@ -26,6 +26,7 @@ export type HousingKind =
   | 'brooder'
   | 'pen';
 
+/** Shared housing kinds constant used across housing calculations. */
 export const HOUSING_KINDS: readonly HousingKind[] = [
   'freerange',
   'pasture',
@@ -37,6 +38,7 @@ export const HOUSING_KINDS: readonly HousingKind[] = [
 
 /** Error codes owned by the housing tools. */
 export const HOUSING_FULL = 'HOUSING_FULL';
+/** Shared fence down constant used across housing calculations. */
 export const FENCE_DOWN = 'FENCE_DOWN';
 
 /** Provenance attached to every provisional §G band. */
@@ -355,6 +357,12 @@ export function isFenceDown(paddock: PaddockState): boolean {
 /**
  * Rotation helper: resting a paddock regrows forage ceiling and clears
  * parasite load. Continuous grazing (restDays 0) degrades the ceiling.
+ *
+ * NOTE: this stays the simple housing-shaped helper (linear decay, caller
+ * regrowth) so existing callers keep their behavior exactly. Rotation moves
+ * (tools/registry/housing.ts rotate_pasture) rest the vacated paddock
+ * through grazing.ts's richer restPaddock (ceiling/parasite/recovery)
+ * instead.
  */
 export function restPaddock(
   paddock: PaddockState,

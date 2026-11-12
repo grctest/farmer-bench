@@ -47,13 +47,19 @@ describe('RNG isolation', () => {
   });
 
   test('entity-addressed draws are stable and worker-order independent', () => {
-    const a = uniform('s', 'herd.individual', 5, 'bench|herd-0|head-7', 0);
+    const firstDraw = uniform(
+      's',
+      'herd.individual',
+      5,
+      'bench|herd-0|head-7',
+      0,
+    );
     expect(uniform('s', 'herd.individual', 5, 'bench|herd-0|head-7', 0)).toBe(
-      a,
+      firstDraw,
     );
     expect(
       uniform('s', 'herd.individual', 5, 'bench|herd-0|head-8', 0),
-    ).not.toBe(a);
+    ).not.toBe(firstDraw);
   });
 
   test('wave-1 provisional streams draw stably on phase coordinates', () => {

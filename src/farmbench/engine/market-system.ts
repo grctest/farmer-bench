@@ -9,10 +9,11 @@ import {
   clampStanding,
   deliveryWindowStandingDelta,
 } from './direct-channels.ts';
+import { openAirExposureLossBu } from './drying.ts';
 import { deliveryDaysLate, deliveryWindowMissed } from './elevator.ts';
 import { isEventActive } from './events.ts';
 import { deliverDueInputOrders } from './input-market.ts';
-import { accountBalanceCents, post } from './ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { settleDueForwardContracts } from './marketing-contracts.ts';
 import {
   applyStorageShrink,
@@ -26,7 +27,11 @@ import { getReputationScore, reputationPriceMultiplier } from './reputation.ts';
 import type { FarmState } from './state/types.ts';
 import {
   advanceWetHoldingClocks,
+  BIN_PREP_MULTIPLIER_UNPREPPED,
   binPrepSpoilageMultiplier,
+  grainQualityDecayBu,
+  siloHeatingLossBu,
+  siloHeatingRisk,
 } from './storage-logistics.ts';
 import { advanceSupplyShocks } from './supply-shocks.ts';
 import type { TickSystem } from './tick.ts';
@@ -70,6 +75,7 @@ function asRecordValue(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+/** Structured market system options exchanged between market system callers. */
 export interface MarketSystemOptions {
   /** Catalog shock definitions advanced from the markets tick. */
   readonly supplyShocks?: SupplyShockCatalog;
@@ -168,30 +174,93 @@ export function createMarketSystem(
         next = enforceFuturesMaintenance(next, clock);
         let shrinkageCents = 0;
         // T4: prep-gated Night shrink. The tick-math delta applies only in
-        // realism_v1; standard (and unprepped realism_v1 bins) keep the exact
-        // legacy 0.001 rate so comparability holds by default.
+        // realism_v1; standard (and prepped realism_v1 bins) keep the exact
+        // legacy 0.001 rate so comparability holds by default. Lots with prep
+        // issues take the differentiated path instead: wet-bin lots decay via
+        // the silo-heating loss, unprepped realism_v1 lots via calibrated
+        // grain-quality decay, and staged lots held outside a bushel bin via
+        // open-air exposure loss for the Night they wait.
         const prepGated =
           (next.runConfig?.rulesetId ?? 'standard') === 'realism_v1';
-        const structuresById = prepGated
-          ? new Map(
-              next.structures.map((structure) => [structure.id, structure]),
-            )
-          : undefined;
+        // Provisional warm-grain assumption for the heating predicate: moist
+        // grain held past its wet window is treated as warm, since lots carry
+        // no temperature probe.
+        const PROVISIONAL_WARM_GRAIN_TEMP_C = 25;
+        const structuresById = new Map(
+          next.structures.map((structure) => [structure.id, structure]),
+        );
+        const siloHeatingNotices: typeof next.notices = [];
         const inventory = next.inventory.map((lot) => {
-          if (lot.storageStructureId === undefined || lot.unit !== 'bu') {
+          if (lot.unit !== 'bu') {
             return lot;
           }
-          const prepMultiplier =
-            structuresById === undefined || lot.storageStructureId === undefined
-              ? 1
-              : binPrepSpoilageMultiplier(
-                  structuresById.get(lot.storageStructureId),
-                  clock,
-                );
-          const quantity = applyStorageShrink(
-            lot.quantity,
-            0.001 * prepMultiplier,
-          );
+          const stored = lot.storageStructureId !== undefined;
+          if (!stored && typeof lot.moisturePct !== 'number') {
+            return lot;
+          }
+          const structure = stored
+            ? structuresById.get(lot.storageStructureId as string)
+            : undefined;
+          const prepMultiplier = prepGated
+            ? binPrepSpoilageMultiplier(structure, clock)
+            : 1;
+          // Staged outdoors: harvested grain with a recorded moisture that
+          // sits unstored through the Night waits out a staging delay and
+          // degrades via open-air exposure. Unstored lots without moisture
+          // data keep the legacy skip (nothing staged to price).
+          const stagedOutdoor =
+            !stored ||
+            structure === undefined ||
+            structure.capacityUnit !== lot.unit;
+          const wetBin = stored && lot.wetHoldingLimitHours !== undefined;
+          const poorPrep =
+            stored &&
+            prepGated &&
+            prepMultiplier >= BIN_PREP_MULTIPLIER_UNPREPPED;
+          let quantity: number;
+          if (stagedOutdoor) {
+            const loss = openAirExposureLossBu(
+              lot.quantity,
+              1,
+              0.001,
+              prepMultiplier,
+            );
+            quantity = lot.quantity - loss;
+          } else if (wetBin) {
+            const loss = siloHeatingLossBu(
+              lot.quantity,
+              1,
+              0.001,
+              prepMultiplier,
+            );
+            quantity = lot.quantity - loss;
+            if (
+              typeof lot.moisturePct === 'number' &&
+              siloHeatingRisk(
+                lot.moisturePct,
+                PROVISIONAL_WARM_GRAIN_TEMP_C,
+                lot.wetHoldingHours ?? 0,
+              )
+            ) {
+              siloHeatingNotices.push({
+                id: `NOTICE-SILO-HEATING-${clock.yearIndex}-${clock.day}-${lot.id}`,
+                day: clock.day,
+                phase: clock.phase,
+                code: 'SILO_HEATING',
+                message: `Lot ${lot.id} shows silo-heating risk (warm wet holding); Night shrink prices it via the silo path.`,
+              });
+            }
+          } else if (poorPrep) {
+            const loss = grainQualityDecayBu(
+              lot.quantity,
+              1,
+              0.001,
+              prepMultiplier,
+            );
+            quantity = lot.quantity - loss;
+          } else {
+            quantity = applyStorageShrink(lot.quantity, 0.001 * prepMultiplier);
+          }
           const valueCents = Math.round(
             quantity * (lot.valueCents / Math.max(1, lot.quantity)),
           );
@@ -202,21 +271,32 @@ export function createMarketSystem(
           ...next,
           inventory,
         };
+        if (siloHeatingNotices.length > 0) {
+          next = {
+            ...next,
+            notices: [...next.notices, ...siloHeatingNotices],
+          };
+        }
         if (shrinkageCents > 0) {
           next = {
             ...next,
-            ledger: post(next.ledger, clock, 'Inventory storage shrink', [
-              {
-                accountId: 'storage',
-                direction: 'debit',
-                amountCents: shrinkageCents,
-              },
-              {
-                accountId: 'inventory',
-                direction: 'credit',
-                amountCents: shrinkageCents,
-              },
-            ]),
+            ledger: postLedgerEntry(
+              next.ledger,
+              clock,
+              'Inventory storage shrink',
+              [
+                {
+                  accountId: 'storage',
+                  direction: 'debit',
+                  amountCents: shrinkageCents,
+                },
+                {
+                  accountId: 'inventory',
+                  direction: 'credit',
+                  amountCents: shrinkageCents,
+                },
+              ],
+            ),
           };
         }
         if ((next.elevator?.tickets ?? 0) > 0) {
@@ -520,14 +600,19 @@ function settleProcessingItems(
   for (const item of due) {
     const amount = item.amountCents ?? 0;
     if (amount > 0) {
-      const ledger = post(next.ledger, clock, `Processor payment: ${item.id}`, [
-        { accountId: 'cash', direction: 'debit', amountCents: amount },
-        {
-          accountId: 'receivables',
-          direction: 'credit',
-          amountCents: amount,
-        },
-      ]);
+      const ledger = postLedgerEntry(
+        next.ledger,
+        clock,
+        `Processor payment: ${item.id}`,
+        [
+          { accountId: 'cash', direction: 'debit', amountCents: amount },
+          {
+            accountId: 'receivables',
+            direction: 'credit',
+            amountCents: amount,
+          },
+        ],
+      );
       next = {
         ...next,
         ledger,
@@ -602,7 +687,7 @@ function enforceFuturesMaintenance(
         amountCents: unrealized,
       });
     }
-    const ledger = post(
+    const ledger = postLedgerEntry(
       next.ledger,
       clock,
       `Futures liquidated: ${position.id}`,

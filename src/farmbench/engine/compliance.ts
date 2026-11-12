@@ -1,7 +1,15 @@
 /** Evaluates filing, licensing, label, and regulatory requirements for farm actions. */
-import { clockAtTick } from './clock.ts';
-import { compliancePenaltyCents } from './compliance-system.ts';
+import { clockAtTick, type SimClock } from './clock.ts';
+import {
+  COMPLIANCE_FILING_REQUIREMENTS,
+  compliancePenaltyCents,
+  evaluateComplianceFiling,
+  scheduledComplianceDueDay,
+} from './compliance-system.ts';
 import { isNitrogenFertilizerProductId } from './fertilizer.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { forceMajeureGranted } from './operational-rule-helpers.ts';
+import { recordViolationReputation } from './reputation.ts';
 import type {
   AnnualNitrogenApplicationRecordFiling,
   FarmState,
@@ -10,6 +18,7 @@ import type {
 
 /** Calculates the penalty incurred for filing after the deadline. */
 export const SYNTHETIC_NMP_FILING_FEE_CENTS = 0;
+/** Shared legacy nmp filing fee cents constant used across compliance calculations. */
 export const LEGACY_NMP_FILING_FEE_CENTS = 8_000;
 
 /** Returns completed nutrient-basis fertilizer applications in canonical order. */
@@ -117,6 +126,209 @@ export function applicationRecordMatchesHistory(
 
 /** Filing penalty cents. Single-sourced via compliance-system to avoid drift. */
 export const filingPenaltyCents = compliancePenaltyCents;
+
+/** Prefix recording a filed compliance report day in programsState.applications. */
+export const COMPLIANCE_FILED_PREFIX = 'filed:';
+
+/** Prefix recording a compliance application day for dynamic filings. */
+export const COMPLIANCE_APPLIED_PREFIX = 'applied:';
+
+/** Marker recording a Night-posted compliance penalty for a filing and year. */
+export function compliancePenalizedKey(
+  filingId: string,
+  yearIndex: number,
+): string {
+  return `compliance_penalized:${filingId}:${yearIndex}`;
+}
+
+/** Latest filed day recorded for a compliance filing id, or null when unfiled. */
+export function complianceFiledDay(
+  applications: readonly string[],
+  filingId: string,
+): number | null {
+  let latest: number | null = null;
+  for (const application of applications) {
+    if (!application.startsWith(COMPLIANCE_FILED_PREFIX)) continue;
+    const parts = application.split(':');
+    if (parts.length !== 3 || parts[1] !== filingId) continue;
+    const day = Number(parts[2]);
+    if (
+      Number.isSafeInteger(day) &&
+      day >= 1 &&
+      day <= 365 &&
+      (latest === null || day > latest)
+    ) {
+      latest = day;
+    }
+  }
+  return latest;
+}
+
+/** Latest application day recorded for a dynamic filing id, if any. */
+export function complianceAppliedDay(
+  applications: readonly string[],
+  filingId: string,
+): number | null {
+  let latest: number | null = null;
+  for (const application of applications) {
+    if (!application.startsWith(COMPLIANCE_APPLIED_PREFIX)) continue;
+    const parts = application.split(':');
+    if (parts.length !== 3 || parts[1] !== filingId) continue;
+    const day = Number(parts[2]);
+    if (
+      Number.isSafeInteger(day) &&
+      day >= 1 &&
+      day <= 365 &&
+      (latest === null || day > latest)
+    ) {
+      latest = day;
+    }
+  }
+  return latest;
+}
+
+/** Replaces the applications list while preserving the funds seam. */
+function withApplications(
+  state: FarmState,
+  applications: readonly string[],
+): FarmState {
+  return {
+    ...state,
+    programsState: {
+      applications: [...applications],
+      funds: state.programsState?.funds ?? {},
+    },
+  };
+}
+
+/**
+ * Compliance Night sweeper: filed-but-late reports auto-post their
+ * penaltyCents plus a reputation hit through recordViolationReputation.
+ * Granted force majeure extends the deadline (dueDay += window) and waives
+ * the penalty. Unfiled requirements are never penalized here. Property-tax
+ * installments stay owned by the property-tax Night path.
+ */
+export function sweepComplianceFilings(
+  state: FarmState,
+  clock: SimClock,
+  forceMajeureGrantedNight: boolean,
+): FarmState {
+  const applications = state.programsState?.applications ?? [];
+  if (applications.length === 0) return state;
+  let next = state;
+  const apps = [...applications];
+  let appsChanged = false;
+  for (const requirement of COMPLIANCE_FILING_REQUIREMENTS) {
+    if (
+      requirement.id === 'property_tax_installment_1' ||
+      requirement.id === 'property_tax_installment_2'
+    ) {
+      continue;
+    }
+    const filedDay = complianceFiledDay(apps, requirement.id);
+    if (filedDay === null) continue;
+    let dueDay: number;
+    try {
+      dueDay = scheduledComplianceDueDay(requirement, {
+        filedDay,
+        ...(requirement.dueDaysAfterApplication === undefined
+          ? {}
+          : {
+              applicationDay:
+                complianceAppliedDay(apps, requirement.id) ?? filedDay,
+            }),
+      });
+    } catch {
+      continue;
+    }
+    const penalizedKey = compliancePenalizedKey(
+      requirement.id,
+      clock.yearIndex,
+    );
+    if (apps.includes(penalizedKey)) continue;
+    const evaluation = evaluateComplianceFiling(
+      requirement,
+      { filedDay },
+      clock.day,
+    );
+    if (evaluation.state === 'on_time' || evaluation.penaltyCents <= 0) {
+      continue;
+    }
+    if (forceMajeureGrantedNight) {
+      apps.push(penalizedKey);
+      appsChanged = true;
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-COMPLIANCE-WAIVED-${requirement.id}-${clock.yearIndex}`,
+            day: clock.day,
+            phase: clock.phase,
+            code: 'COMPLIANCE_WAIVED',
+            message: `${requirement.name} penalty waived (due day ${dueDay} extended under force majeure)`,
+          },
+        ],
+      };
+      continue;
+    }
+    const ledger = postLedgerEntry(
+      next.ledger,
+      clock,
+      `Compliance penalty: ${requirement.id}`,
+      [
+        {
+          accountId: 'fines',
+          direction: 'debit',
+          amountCents: evaluation.penaltyCents,
+        },
+        {
+          accountId: 'cash',
+          direction: 'credit',
+          amountCents: evaluation.penaltyCents,
+        },
+      ],
+    );
+    next = {
+      ...next,
+      ledger,
+      finance: {
+        ...next.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      notices: [
+        ...next.notices,
+        {
+          id: `NOTICE-COMPLIANCE-PENALTY-${requirement.id}-${clock.yearIndex}`,
+          day: clock.day,
+          phase: clock.phase,
+          code: 'COMPLIANCE_PENALTY',
+          message: `${requirement.name} filed late (${evaluation.daysLate}d); penalty ${evaluation.penaltyCents}c`,
+        },
+      ],
+    };
+    next = recordViolationReputation(
+      next,
+      requirement.id,
+      evaluation.penaltyCents >= requirement.penaltyCapCents,
+    );
+    apps.push(penalizedKey);
+    appsChanged = true;
+  }
+  return appsChanged ? withApplications(next, apps) : next;
+}
+
+/** Reports whether the Night force-majeure waiver is active for a state. */
+export function nightForceMajeureGranted(state: FarmState): boolean {
+  return (
+    state.forceMajeure !== undefined &&
+    forceMajeureGranted(
+      state.forceMajeure.zeroTicks,
+      state.forceMajeure.windowTicks,
+      state.forceMajeure.filed,
+    )
+  );
+}
 
 /** Every rule cut the inspection lottery can price. */
 export type ViolationKind =

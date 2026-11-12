@@ -13,6 +13,7 @@ import {
   type ZoneWithCrop,
 } from './crop-zones.ts';
 
+/** Structured zone scope exchanged between zone fanout callers. */
 export interface ZoneScope {
   readonly mode: 'whole' | 'zoned';
   readonly zoneIds: readonly string[];
@@ -81,6 +82,7 @@ export function parseZoneScope(
   return { mode: 'whole', zoneIds: fieldZones.map((zone) => zone.id) };
 }
 
+/** Structured zone outcome line exchanged between zone fanout callers. */
 export interface ZoneOutcomeLine {
   readonly zoneId: string;
   readonly ok: boolean;
@@ -97,7 +99,7 @@ export function mixedFieldNotice(
   const skipped = lines.filter((line) => !line.ok);
   const headlined =
     skipped.length > 0
-      ? `skipped ${skipped.map((s) => `${s.zoneId}(${s.code ?? 'SKIP'})`).join(', ')}; `
+      ? `skipped ${skipped.map((skippedZone) => `${skippedZone.zoneId}(${skippedZone.code ?? 'SKIP'})`).join(', ')}; `
       : '';
   return {
     code: 'MIXED_FIELD_USE_ZONE_TOOL',
@@ -109,9 +111,12 @@ export function mixedFieldNotice(
 export function headlineSkips(
   lines: readonly ZoneOutcomeLine[],
 ): ZoneOutcomeLine[] {
-  return [...lines].sort((a, b) => Number(a.ok) - Number(b.ok));
+  return [...lines].sort(
+    (firstLine, secondLine) => Number(firstLine.ok) - Number(secondLine.ok),
+  );
 }
 
+/** Structured plant fanout input exchanged between zone fanout callers. */
 export interface PlantFanoutInput {
   readonly cropId: string;
   readonly day: number;
@@ -132,7 +137,7 @@ export function planPlantFanout(
   input: PlantFanoutInput,
 ): readonly ZoneOutcomeLine[] {
   return targetIds.map((zoneId) => {
-    const zone = zones.find((z) => z.id === zoneId);
+    const zone = zones.find((zone) => zone.id === zoneId);
     if (zone === undefined) {
       return {
         zoneId,
@@ -182,7 +187,7 @@ export function planHarvestFanout(
   yearIndex: number,
 ): readonly ZoneOutcomeLine[] {
   return targetIds.map((zoneId) => {
-    const zone = zones.find((z) => z.id === zoneId);
+    const zone = zones.find((zone) => zone.id === zoneId);
     if (zone === undefined) {
       return {
         zoneId,

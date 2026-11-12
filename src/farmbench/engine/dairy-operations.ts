@@ -8,6 +8,7 @@ export interface DairyCow {
   readonly mastitisCases: number;
 }
 
+/** Structured milking result exchanged between dairy operations callers. */
 export interface MilkingResult {
   readonly milkKg: number;
   readonly dumpedKg: number;
@@ -129,8 +130,15 @@ export function mastitisSccUplift(
   return currentScc + newCases * 300;
 }
 
-/** True when the cow should be dried off at the end of lactation. */
-export function shouldDryOff(daysInMilk: number, dryPeriodDays = 60): boolean {
+/**
+ * True when the cow should be dried off at the end of lactation.
+ *
+ * The default (`dryPeriodDays = 0`) keeps the tick parity threshold at day
+ * 305: `shouldDryOff(lactationDay)` is exactly `lactationDay >= 305`.
+ * Callers planning a managed dry period pass it explicitly (e.g. 60 for a
+ * 60-day dry period, drying off at day 245).
+ */
+export function shouldDryOff(daysInMilk: number, dryPeriodDays = 0): boolean {
   if (!Number.isFinite(daysInMilk) || daysInMilk < 0) {
     throw new RangeError('days in milk must be finite and non-negative');
   }
@@ -155,6 +163,7 @@ function assertCow(cow: DairyCow): void {
 
 /** Reference milk components used by the provisional component price grid. */
 export const MILK_REFERENCE_FAT_PCT = 3.5;
+/** Shared milk reference protein pct constant used across dairy operations calculations. */
 export const MILK_REFERENCE_PROTEIN_PCT = 3.0;
 
 /** Component discount tiers for somatic cell count (cells/mL). */

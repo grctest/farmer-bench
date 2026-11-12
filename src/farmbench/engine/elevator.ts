@@ -6,16 +6,20 @@ export interface ScaleTicket {
   readonly discountCents: number;
 }
 
+/** Shared provisional elevator drying cents per bu constant used across elevator calculations. */
 export const PROVISIONAL_ELEVATOR_DRYING_CENTS_PER_BU = 8;
 
 /** Published truck + trailer payload from (25 short tons). */
 export const TRUCK_PAYLOAD_SHORT_TONS = 25;
+/** Shared pounds per short ton constant used across elevator calculations. */
 export const POUNDS_PER_SHORT_TON = 2_000;
+/** Shared truck payload lb constant used across elevator calculations. */
 export const TRUCK_PAYLOAD_LB = TRUCK_PAYLOAD_SHORT_TONS * POUNDS_PER_SHORT_TON;
 /** Corn test weight; soybean loads use 60 lb/bu in the same published rule. */
 export const DEFAULT_BUSHEL_WEIGHT_LB = 56;
 /** Provisional receiving rate implied by a 5,000 bu/day elevator and 10 h day. */
 export const ELEVATOR_UNLOADING_RATE_BU_PER_HOUR = 500;
+/** Shared elevator operating hours per day constant used across elevator calculations. */
 export const ELEVATOR_OPERATING_HOURS_PER_DAY = 10;
 /** Provisional idle/demurrage charge for a truck and driver waiting in queue. */
 export const TRUCK_QUEUE_IDLE_CENTS_PER_HOUR = 4_500;
@@ -141,6 +145,7 @@ export function elevatorQueueCost(
   };
 }
 
+/** Structured elevator scale shrink exchanged between elevator callers. */
 export interface ElevatorScaleShrink {
   readonly grossQuantityBu: number;
   readonly paidQuantityBu: number;
@@ -320,7 +325,9 @@ export function elevatorMoistureDisposition(
   return 'accept';
 }
 
+/** Shared severe moisture disposition constant used across elevator calculations. */
 export const severeMoistureDisposition = elevatorMoistureDisposition;
+/** Shared buyer disposition for moisture constant used across elevator calculations. */
 export const buyerDispositionForMoisture = elevatorMoistureDisposition;
 
 /** Buyer-specific receiving terms used when comparing alternative elevators. */

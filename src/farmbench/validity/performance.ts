@@ -4,6 +4,7 @@ import { createRun, endPhase } from '../engine/facade.ts';
 import { buildObservation } from '../engine/observe.ts';
 import { computeNav } from '../engine/scoring.ts';
 
+/** Structured performance budget exchanged between performance callers. */
 export interface PerformanceBudget {
   readonly label: string;
   readonly maxMs: number;
@@ -28,6 +29,7 @@ export const PERFORMANCE_BUDGETS: readonly PerformanceBudget[] = [
   { label: 'scoring', maxMs: 50, description: 'run scoring pass' },
 ];
 
+/** Structured budget check exchanged between performance callers. */
 export interface BudgetCheck {
   readonly label: string;
   readonly elapsedMs: number;
@@ -89,6 +91,7 @@ export function summarizeBudgetChecks(checks: readonly BudgetCheck[]): {
   };
 }
 
+/** Structured performance suite result exchanged between performance callers. */
 export interface PerformanceSuiteResult {
   readonly checks: readonly BudgetCheck[];
   readonly pass: boolean;

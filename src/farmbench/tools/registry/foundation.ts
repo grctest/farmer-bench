@@ -391,6 +391,7 @@ function invokeE2(
   return manageBees(state, args, context);
 }
 
+/** Shared foundation tool entries constant used across foundation calculations. */
 export const foundationToolEntries: readonly OrderedToolDefinition[] =
   PLACEHOLDER_TOOLS.map((entry) => ({
     order: entry.order,

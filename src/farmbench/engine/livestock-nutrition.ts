@@ -8,8 +8,11 @@ import type {
   HerdState,
 } from './state/types.ts';
 
+/** Shared mineral kg per head day constant used across livestock nutrition calculations. */
 export const MINERAL_KG_PER_HEAD_DAY = 0.02;
+/** Shared colostrum litres per calf constant used across livestock nutrition calculations. */
 export const COLOSTRUM_LITRES_PER_CALF = 2;
+/** Shared colostrum window days constant used across livestock nutrition calculations. */
 export const COLOSTRUM_WINDOW_DAYS = 1;
 
 /**
@@ -30,6 +33,7 @@ export const COPPER_MG_PER_KG_CATTLE_MINERAL = 160;
 export const COPPER_TOXIC_MG_PER_HEAD = 50;
 /** Herd health penalty at zero dose (base) plus severity span. */
 export const COPPER_POISONING_HEALTH_BASE = 6;
+/** Shared copper poisoning health span constant used across livestock nutrition calculations. */
 export const COPPER_POISONING_HEALTH_SPAN = 22;
 /** Share of the herd dead at severity 1. */
 export const COPPER_POISONING_MORTALITY_SHARE = 0.2;
@@ -39,6 +43,7 @@ export const COPPER_POISONING_INFECTED_SHARE = 0.5;
 export const COPPER_TOXICITY_WITHDRAWAL_DAYS = 28;
 /** Provisional vet bill: visit base plus per-dosed-head treatment. */
 export const COPPER_POISONING_VET_BASE_CENTS = 5_000;
+/** Shared copper poisoning vet per head cents constant used across livestock nutrition calculations. */
 export const COPPER_POISONING_VET_PER_HEAD_CENTS = 750;
 /**
  * Per-head dosing attribution cap. Mirrors the `recordTreatment` /
@@ -53,6 +58,7 @@ function clockOrdinal(clock: { yearIndex: number; day: number }): number {
   return clock.yearIndex * 365 + clock.day;
 }
 
+/** Structured mineral status exchanged between livestock nutrition callers. */
 export interface MineralStatus {
   readonly inventoryKg: number;
   readonly daysSinceSupplemented: number | null;
@@ -128,6 +134,7 @@ export function setMineralDeficiencies(
   return { ...herd, minerals };
 }
 
+/** Structured colostrum status exchanged between livestock nutrition callers. */
 export interface ColostrumStatus {
   readonly windowOpen: boolean;
   readonly reserveL: number;
@@ -240,6 +247,7 @@ export function giveColostrum(
   };
 }
 
+/** Structured copper poisoning assessment exchanged between livestock nutrition callers. */
 export interface CopperPoisoningAssessment {
   /** True only for sheep dosed from the cattle (copper) mineral bag. */
   readonly poisoned: boolean;
@@ -356,6 +364,7 @@ export function copperWithdrawalUntilDay(input: {
   };
 }
 
+/** Structured copper poisoning outcome exchanged between livestock nutrition callers. */
 export interface CopperPoisoningOutcome {
   readonly herd: HerdState;
   /** Head stamped per-head (capped at COPPER_DOSING_PER_HEAD_CAP). */
@@ -426,7 +435,9 @@ export function applyCopperPoisoning(
       treatment,
     };
   }
-  const sorted = [...individuals].sort((a, b) => a.id.localeCompare(b.id));
+  const sorted = [...individuals].sort((firstAnimal, secondAnimal) =>
+    firstAnimal.id.localeCompare(secondAnimal.id),
+  );
   const markCount = Math.min(sorted.length, COPPER_DOSING_PER_HEAD_CAP);
   const until = copperWithdrawalUntilDay({
     yearIndex: clock.yearIndex,
@@ -438,14 +449,18 @@ export function applyCopperPoisoning(
     Math.max(0, assessment.infectedHead),
   );
   const deadCount = Math.min(markCount, deaths);
-  const marked = new Set(sorted.slice(0, markCount).map((a) => a.id));
-  const infected = new Set(sorted.slice(0, infectedCount).map((a) => a.id));
+  const marked = new Set(sorted.slice(0, markCount).map((animal) => animal.id));
+  const infected = new Set(
+    sorted.slice(0, infectedCount).map((animal) => animal.id),
+  );
   const dead = new Set(
     sorted
-      .filter((a) => marked.has(a.id))
-      .filter((a) => a.status === 'active' || a.status === undefined)
+      .filter((animal) => marked.has(animal.id))
+      .filter(
+        (animal) => animal.status === 'active' || animal.status === undefined,
+      )
       .slice(0, deadCount)
-      .map((a) => a.id),
+      .map((animal) => animal.id),
   );
   const stamped = sorted.map((animal) => {
     if (!marked.has(animal.id)) return animal;

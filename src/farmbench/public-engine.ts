@@ -462,7 +462,7 @@ export {
   assertLedgerBalanced,
   CHART_OF_ACCOUNTS,
   createLedgerState,
-  post,
+  postLedgerEntry,
   profitAndLossCents,
 } from './engine/ledger.ts';
 export {

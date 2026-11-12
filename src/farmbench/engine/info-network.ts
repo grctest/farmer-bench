@@ -6,6 +6,7 @@
  * facts is measurable, and every source carries an explicit accuracy and bias
  * that `get_advice` reports rather than hides.
  */
+import { uniform } from '../core/rng.ts';
 
 /** Kinds of advice source recognised by `get_advice`. */
 export type AdviceSourceKind =
@@ -156,7 +157,7 @@ export type RumourTag =
   | 'weather_claim';
 
 /** Published reliability band per rumour tag, 0–1. */
-const RUMOUR_RELIABILITY: Record<RumourTag, number> = {
+export const RUMOUR_RELIABILITY: Record<RumourTag, number> = {
   price: 0.45,
   local_yield: 0.6,
   elevator_queue: 0.7,
@@ -222,6 +223,42 @@ export function rumourItem(
     stale: observedDay - claimDay > 2,
     stateChange: false,
   };
+}
+
+/**
+ * Rumour tags seeded into the Morning briefing, in stable order. The briefing
+ * hunk (tools/registry/observe.ts get_observation) draws one rumourItem per
+ * tag with the published RUMOUR_RELIABILITY bands below.
+ */
+export const BRIEFING_RUMOUR_TAGS: readonly RumourTag[] = [
+  'price',
+  'local_yield',
+  'elevator_queue',
+  'contractor_availability',
+  'land_equipment_sale',
+  'programme_deadline',
+  'weather_claim',
+];
+
+/**
+ * Builds one seeded rumour briefing item per tag. Draws ride the `advice`
+ * RNG stream (no new stream), keyed by crop year, day and tag, and scale the
+ * published reliability band — rumours are observations, never state changes.
+ */
+export function seededBriefingRumours(
+  seed: string,
+  yearIndex: number,
+  observedDay: number,
+  claimDay: number = observedDay,
+): RumourItem[] {
+  return BRIEFING_RUMOUR_TAGS.map((tag) =>
+    rumourItem(
+      tag,
+      uniform(seed, 'advice', observedDay, `rumour:${yearIndex}:${tag}`, 0),
+      observedDay,
+      claimDay,
+    ),
+  );
 }
 
 /** The agent's read of a quantity after a source's accuracy and bias. */

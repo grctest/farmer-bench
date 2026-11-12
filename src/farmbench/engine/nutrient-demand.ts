@@ -2,13 +2,16 @@
 import { poundsPerAcreToKilogramsPerHectare } from '../core/units.ts';
 import { k2oKgHaToElementalKKgHa, p2o5KgHaToElementalPKgHa } from './soil.ts';
 
+/** Named crop nutrient variant used across nutrient demand. */
 export type CropNutrient = 'nitrogen' | 'phosphorus' | 'potassium';
 
+/** Structured beta uptake shape exchanged between nutrient demand callers. */
 export interface BetaUptakeShape {
   readonly alpha: number;
   readonly beta: number;
 }
 
+/** Structured crop uptake shapes exchanged between nutrient demand callers. */
 export interface CropUptakeShapes {
   readonly nitrogen: BetaUptakeShape;
   readonly phosphorus: BetaUptakeShape;
@@ -87,6 +90,7 @@ const SHAPES: Readonly<Record<string, CropUptakeShapes>> = {
   },
 };
 
+/** Structured crop uptake baseline exchanged between nutrient demand callers. */
 export interface CropUptakeBaseline {
   readonly targetYield: number;
   readonly targetYieldUnit: string;
@@ -98,6 +102,7 @@ export interface CropUptakeBaseline {
   readonly returnsToOrganicPoolAtTermination?: boolean;
 }
 
+/** Structured crop nutrient amounts exchanged between nutrient demand callers. */
 export interface CropNutrientAmounts {
   readonly nitrogenKgHa: number;
   readonly phosphorusKgHa: number;
@@ -548,40 +553,48 @@ function validateShape(shape: BetaUptakeShape): void {
 
 /** Evaluates the continued fraction used to compute the incomplete beta function. */
 function betaContinuedFraction(a: number, b: number, x: number): number {
+  // Lentz's modified algorithm (Numerical Recipes `betacf`): the numerator
+  // and denominator convergents below track that reference implementation,
+  // so the single-letter paper names are kept but scoped to this function.
   const maxIterations = 200;
   const epsilon = 3e-14;
-  const floor = 1e-300;
+  const tinyValueGuard = 1e-300;
   const sum = a + b;
   const aPlusOne = a + 1;
   const aMinusOne = a - 1;
-  let c = 1;
-  let d = 1 - (sum * x) / aPlusOne;
-  if (Math.abs(d) < floor) d = floor;
-  d = 1 / d;
-  let result = d;
+  let lentzNumerator = 1;
+  let lentzDenominator = 1 - (sum * x) / aPlusOne;
+  if (Math.abs(lentzDenominator) < tinyValueGuard)
+    lentzDenominator = tinyValueGuard;
+  lentzDenominator = 1 / lentzDenominator;
+  let continuedFractionValue = lentzDenominator;
 
   for (let iteration = 1; iteration <= maxIterations; iteration += 1) {
     const even = 2 * iteration;
     let coefficient =
       (iteration * (b - iteration) * x) / ((aMinusOne + even) * (a + even));
-    d = 1 + coefficient * d;
-    if (Math.abs(d) < floor) d = floor;
-    c = 1 + coefficient / c;
-    if (Math.abs(c) < floor) c = floor;
-    d = 1 / d;
-    result *= d * c;
+    lentzDenominator = 1 + coefficient * lentzDenominator;
+    if (Math.abs(lentzDenominator) < tinyValueGuard)
+      lentzDenominator = tinyValueGuard;
+    lentzNumerator = 1 + coefficient / lentzNumerator;
+    if (Math.abs(lentzNumerator) < tinyValueGuard)
+      lentzNumerator = tinyValueGuard;
+    lentzDenominator = 1 / lentzDenominator;
+    continuedFractionValue *= lentzDenominator * lentzNumerator;
 
     coefficient =
       (-(a + iteration) * (sum + iteration) * x) /
       ((a + even) * (aPlusOne + even));
-    d = 1 + coefficient * d;
-    if (Math.abs(d) < floor) d = floor;
-    c = 1 + coefficient / c;
-    if (Math.abs(c) < floor) c = floor;
-    d = 1 / d;
-    const delta = d * c;
-    result *= delta;
-    if (Math.abs(delta - 1) < epsilon) return result;
+    lentzDenominator = 1 + coefficient * lentzDenominator;
+    if (Math.abs(lentzDenominator) < tinyValueGuard)
+      lentzDenominator = tinyValueGuard;
+    lentzNumerator = 1 + coefficient / lentzNumerator;
+    if (Math.abs(lentzNumerator) < tinyValueGuard)
+      lentzNumerator = tinyValueGuard;
+    lentzDenominator = 1 / lentzDenominator;
+    const delta = lentzDenominator * lentzNumerator;
+    continuedFractionValue *= delta;
+    if (Math.abs(delta - 1) < epsilon) return continuedFractionValue;
   }
 
   throw new RangeError('beta uptake calculation did not converge');
@@ -594,11 +607,11 @@ function logGamma(value: number): number {
   for (const [index, coefficient] of LANCZOS_COEFFICIENTS.entries()) {
     sum += coefficient / (shifted + index + 1);
   }
-  const t = shifted + LANCZOS_COEFFICIENTS.length - 0.5;
+  const lanczosArgument = shifted + LANCZOS_COEFFICIENTS.length - 0.5;
   return (
     0.5 * Math.log(2 * Math.PI) +
-    (shifted + 0.5) * Math.log(t) -
-    t +
+    (shifted + 0.5) * Math.log(lanczosArgument) -
+    lanczosArgument +
     Math.log(sum)
   );
 }

@@ -16,6 +16,7 @@ export type CommunityComplaintKind =
   | 'noise'
   | 'trespass';
 
+/** Structured neighbour definition input exchanged between community callers. */
 export interface NeighbourDefinitionInput {
   readonly id: string;
   readonly name: string;
@@ -37,8 +38,11 @@ export type CommunityStandingBand =
   | 'strained'
   | 'hostile';
 
+/** Shared community min standing constant used across community calculations. */
 export const COMMUNITY_MIN_STANDING = 0;
+/** Shared community max standing constant used across community calculations. */
 export const COMMUNITY_MAX_STANDING = 100;
+/** Shared community default standing constant used across community calculations. */
 export const COMMUNITY_DEFAULT_STANDING = 50;
 
 /** Kinds that a complaint can target. */

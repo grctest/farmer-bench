@@ -6,7 +6,8 @@ import {
   recordCareTask,
 } from '../../engine/care.ts';
 import { findNeighbour } from '../../engine/community.ts';
-import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import { defaultCullPriceCentsPerHead } from '../../engine/livestock-breeding.ts';
 import {
   appendGeneticsRecord,
   parseAnimalScope,
@@ -68,7 +69,7 @@ function payCost(
   accountId: string,
 ): FarmState {
   if (amountCents <= 0) return state;
-  const ledger = post(state.ledger, state.clock, memo, [
+  const ledger = postLedgerEntry(state.ledger, state.clock, memo, [
     { accountId, direction: 'debit', amountCents },
     { accountId: 'cash', direction: 'credit', amountCents },
   ]);
@@ -99,16 +100,16 @@ function removeHead(
   const sourceIndividuals = herd.individuals;
   let culledIndividuals: HerdState['individuals'] | undefined;
   if (sourceIndividuals !== undefined && sourceIndividuals.length > 0) {
-    const sorted = [...sourceIndividuals].sort((a, b) =>
-      a.id.localeCompare(b.id),
+    const sorted = [...sourceIndividuals].sort((firstAnimal, secondAnimal) =>
+      firstAnimal.id.localeCompare(secondAnimal.id),
     );
-    let n = headCount;
-    culledIndividuals = sorted.map((a) => {
-      if (n > 0 && a.status === 'active') {
-        n -= 1;
-        return { ...a, status: 'sold' as const };
+    let remainingToCull = headCount;
+    culledIndividuals = sorted.map((animal) => {
+      if (remainingToCull > 0 && animal.status === 'active') {
+        remainingToCull -= 1;
+        return { ...animal, status: 'sold' as const };
       }
-      return a;
+      return animal;
     });
   }
   const livestock: HerdState[] =
@@ -136,7 +137,7 @@ function removeHead(
 /** Record sale. */
 function recordSale(state: FarmState, amountCents: number, memo: string) {
   if (amountCents <= 0) return state;
-  const ledger = post(state.ledger, state.clock, memo, [
+  const ledger = postLedgerEntry(state.ledger, state.clock, memo, [
     { accountId: 'cash', direction: 'debit', amountCents },
     { accountId: 'livestock_sales', direction: 'credit', amountCents },
   ]);
@@ -181,6 +182,7 @@ function recordHerdMovementInState(
   };
 }
 
+/** Shared animal care tool entries constant used across animal care calculations. */
 export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 90,
@@ -561,8 +563,37 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
           welfareScore: herdWelfare(state, herd).score,
         });
         const removed = removeHead(state, herdId, headCount);
+        // Default price: the cull value (weighed average or species default
+        // at the caller or species-default price per kg with the condition
+        // discount). An explicit caller price still wins.
+        const callerCullPrice = numberArg(input, 'priceCentsPerHead', -1);
+        const cullPricePerKg = numberArg(input, 'priceCentsPerKg', Number.NaN);
+        const priceDefaulted = !(
+          Number.isSafeInteger(callerCullPrice) && callerCullPrice >= 0
+        );
+        const priceCentsPerHead = priceDefaulted
+          ? defaultCullPriceCentsPerHead({
+              speciesId: herd.speciesId,
+              ...(herd.avgWeightKg === undefined
+                ? {}
+                : { avgWeightKg: herd.avgWeightKg }),
+              ...(Number.isFinite(cullPricePerKg) && cullPricePerKg >= 0
+                ? { priceCentsPerKg: cullPricePerKg }
+                : {}),
+              ...(herd.conditionScore === undefined
+                ? {}
+                : { conditionScore: herd.conditionScore }),
+            })
+          : callerCullPrice;
+        if (!Number.isSafeInteger(priceCentsPerHead) || priceCentsPerHead < 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { priceCentsPerHead },
+          };
+        }
         const payoutCents = Math.round(
-          removed.herdValueCents * 0.65 * transport.payoutMultiplier,
+          priceCentsPerHead * headCount * transport.payoutMultiplier,
         );
         const cullScope = parseAnimalScope(input, herd);
         const movementState = recordHerdMovementInState(removed.state, herdId, {
@@ -577,9 +608,9 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
           ? recordWelfareViolation(movementState, herdId)
           : movementState;
         let genetics = preSaleState.genetics;
-        for (let i = 0; i < headCount; i += 1) {
+        for (let headIndex = 0; headIndex < headCount; headIndex += 1) {
           genetics = appendGeneticsRecord(genetics, {
-            id: `${herdId}-C${preSaleState.clock.yearIndex}-${preSaleState.clock.day}-${i + 1}`,
+            id: `${herdId}-C${preSaleState.clock.yearIndex}-${preSaleState.clock.day}-${headIndex + 1}`,
             herdId,
             speciesId: herd.speciesId,
             role: 'offspring',
@@ -597,6 +628,8 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             herdId,
             headCount,
+            priceCentsPerHead,
+            ...(priceDefaulted ? { priceSource: 'cull-value-default' } : {}),
             payoutCents,
             remainingHead: Math.max(0, herd.head - headCount),
             reason: stringArg(input, 'reason') || 'economic cull',

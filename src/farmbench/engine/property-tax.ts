@@ -3,8 +3,10 @@ import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
 import type { FarmState } from './state/types.ts';
 
+/** Shared provisional land property tax cents per acre year constant used across property tax calculations. */
 export const PROVISIONAL_LAND_PROPERTY_TAX_CENTS_PER_ACRE_YEAR = 3_750;
 
+/** Structured property tax activity exchanged between property tax callers. */
 export interface PropertyTaxActivity {
   readonly state: FarmState;
   readonly accruedCents: number;

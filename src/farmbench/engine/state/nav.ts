@@ -14,6 +14,7 @@ export function openingNavCents(state: FarmState): number {
   return assertSafeInteger(computeNav(state).total, 'operating NAV');
 }
 
+/** Structured nav valuation exchanged between nav callers. */
 export interface NavValuation {
   readonly openingCents: number;
   readonly terminalCents: number;
@@ -48,6 +49,7 @@ export function terminalNavCents(
 
 // REALISM: I begin (detailed per-zone/lot/head report; totals reconcile)
 export type { DetailedNavBreakdown };
+/** Computes the detailed per-zone/lot/head NAV breakdown with reconciled totals. */
 export function detailedNavSync(state: FarmState): DetailedNavBreakdown {
   return computeDetailedNav(state);
 }

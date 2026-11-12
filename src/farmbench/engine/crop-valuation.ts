@@ -2,9 +2,11 @@
 import { FLOOR_PRICED_SEED_COST_SHARE } from '../catalog/economics.ts';
 import type { CropStand } from './phenology.ts';
 
+/** Shared provisional harvest cost rate constant used across crop valuation calculations. */
 export const PROVISIONAL_HARVEST_COST_RATE = 0.2;
 /** Single-sourced 10%-of-gross fallback; alias kept for existing importers. */
 export const PROVISIONAL_SEED_COST_SHARE = FLOOR_PRICED_SEED_COST_SHARE;
+/** Shared provisional growing crop haircut constant used across crop valuation calculations. */
 export const PROVISIONAL_GROWING_CROP_HAIRCUT = 0.85;
 
 /** Calculates the seed expense for a provisional crop planting plan. */

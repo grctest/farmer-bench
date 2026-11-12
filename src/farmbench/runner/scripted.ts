@@ -23,6 +23,7 @@ import type { ObservabilityLevel } from './observability.ts';
 
 const SCRIPTED_CROP_ROTATION = ['corn_early', 'soybean'] as const;
 
+/** Named scripted execution path variant used across scripted. */
 export type ScriptedExecutionPath = 'direct' | 'dispatcher';
 
 /** Optional experiment hooks used by difficulty-tier scenario runs. */
@@ -37,6 +38,7 @@ export interface ScriptedRunOptions {
   readonly observability?: ObservabilityLevel;
 }
 
+/** Structured scripted run result exchanged between scripted callers. */
 export interface ScriptedRunResult {
   readonly seed: string;
   readonly completedYears: number;

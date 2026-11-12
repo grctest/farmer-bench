@@ -27,6 +27,7 @@ const NITROGEN_PRODUCT_ID = 'fertilizer-n';
  */
 export const FLOOR_PRICED_SEED_COST_SHARE = 0.1;
 
+/** Named crop provenance field variant used across economics. */
 export type CropProvenanceField = (typeof PROVENANCE_FIELDS)[number];
 
 /** A catalog value still tagged as an estimate or carrying low confidence. */

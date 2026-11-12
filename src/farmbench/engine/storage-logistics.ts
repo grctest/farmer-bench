@@ -9,11 +9,15 @@ import type { InventoryLotState, StructureState } from './state/types.ts';
  * (absent, partial, stale, future-dated) prices as unprepped.
  */
 export const BIN_PREP_FRESH_DAYS = 180;
+/** Shared bin prep multiplier prepped constant used across storage logistics calculations. */
 export const BIN_PREP_MULTIPLIER_PREPPED = 0.6;
+/** Shared bin prep multiplier baited constant used across storage logistics calculations. */
 export const BIN_PREP_MULTIPLIER_BAITED = 0.45;
+/** Shared bin prep multiplier unprepped constant used across storage logistics calculations. */
 export const BIN_PREP_MULTIPLIER_UNPREPPED = 1.0;
 /** Provisional ritual price: sweep + bait + aeration check. */
 export const BIN_PREP_COST_CENTS = 2_500;
+/** Shared bin prep owner hours constant used across storage logistics calculations. */
 export const BIN_PREP_OWNER_HOURS = 2;
 /** A bin holding more than ~2% of capacity (min 1 bu) is not empty-ish. */
 export const BIN_PREP_EMPTY_FRACTION = 0.02;
@@ -171,7 +175,13 @@ export function advanceWetHoldingClocks(
   };
 }
 
-/** Returns the number of truckloads needed to haul a quantity. */
+/**
+ * Returns the number of truckloads needed to haul a quantity.
+ *
+ * @deprecated Use {@link truckLoadsForBushels} from elevator.ts instead; it is
+ * the wired equivalent. This alias is retained for compatibility and will not
+ * gain new behaviour.
+ */
 export function haulLoads(quantity: number, truckCapacity: number): number {
   if (!Number.isFinite(quantity) || quantity < 0) {
     throw new RangeError('haul quantity must be finite and non-negative');
@@ -278,10 +288,14 @@ export function siloHeatingLossBu(
   return grainQualityDecayBu(quantity, days, ratePerDay, prepMultiplier);
 }
 
+/** Shared storage decay bu constant used across storage logistics calculations. */
 export const storageDecayBu = grainQualityDecayBu;
+/** Shared storage overflow quantity bu constant used across storage logistics calculations. */
 export const storageOverflowQuantityBu = storageOverflowBu;
 
+/** Shared grain haul loads constant used across storage logistics calculations. */
 export const grainHaulLoads = haulLoads;
+/** Shared move grain lot constant used across storage logistics calculations. */
 export const moveGrainLot = transferGrainLot;
 
 /** Moisture spread above which wet-into-dry bin mixing is blocked (points). */

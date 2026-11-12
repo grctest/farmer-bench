@@ -5,9 +5,11 @@ import {
   beekeeperFallout,
   bloomBonusForField,
 } from './apiary-quality.ts';
-import { accountBalanceCents, post } from './ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { beeFeedTicksRemaining } from './operational-rule-helpers.ts';
 import { dailyWeather } from './weather.ts';
 
+/** Structured colony state exchanged between bees callers. */
 export interface ColonyState {
   readonly id: string;
   readonly healthPct: number;
@@ -18,6 +20,7 @@ export interface ColonyState {
   readonly chemicalResidueViolation?: boolean;
 }
 
+/** Structured mite treatment state exchanged between bees callers. */
 export interface MiteTreatmentState {
   readonly startedAtTick: number;
   readonly startingMiteLevel: number;
@@ -25,6 +28,7 @@ export interface MiteTreatmentState {
   readonly immediateKnockdownApplied: boolean;
 }
 
+/** Named apiary placement variant used across bees. */
 export type ApiaryPlacement = 'yard' | 'near_bloom' | 'spray_adjacent';
 
 /** Checks whether a value names one of the supported apiary placements. */
@@ -34,6 +38,7 @@ export function isApiaryPlacement(value: string): value is ApiaryPlacement {
   );
 }
 
+/** Structured apiary state exchanged between bees callers. */
 export interface ApiaryState {
   readonly colony: ColonyState;
   readonly valueCents: number;
@@ -47,6 +52,8 @@ export interface ApiaryState {
   readonly syrupReserveKg?: number;
   readonly syrupReserveValueCents?: number;
   readonly winterFeedDeficitKg?: number;
+  /** Feed ETA: ticks of winter reserve remaining at the daily ration. */
+  readonly beeFeedTicksRemaining?: number;
   readonly miteTreatment?: MiteTreatmentState;
   readonly honeyWithdrawalUntilTick?: number;
   /** Last graded honey quality retained for pricing and buyer checks. */
@@ -82,6 +89,7 @@ export interface ApiaryChainAuditRecordState {
   readonly note?: string;
 }
 
+/** Structured apiary pollination contract exchanged between bees callers. */
 export interface ApiaryPollinationContract {
   readonly id: string;
   readonly yearIndex: number;
@@ -96,6 +104,7 @@ export interface ApiaryPollinationContract {
   readonly settlementCents?: number;
 }
 
+/** Structured bee update exchanged between bees callers. */
 export interface BeeUpdate {
   readonly nectarFlow: number;
   readonly miteGrowth: number;
@@ -364,10 +373,12 @@ export function effectiveHives(
   excludedColonyIds: ReadonlySet<string> = new Set(),
 ): number {
   return apiary.reduce(
-    (total, a) =>
+    (total, apiaryEntry) =>
       total +
-      (a.colony.population > 0 && !excludedColonyIds.has(a.colony.id)
-        ? (a.colony.healthPct / 100) * (a.placementFactor ?? 1)
+      (apiaryEntry.colony.population > 0 &&
+      !excludedColonyIds.has(apiaryEntry.colony.id)
+        ? (apiaryEntry.colony.healthPct / 100) *
+          (apiaryEntry.placementFactor ?? 1)
         : 0),
     0,
   );
@@ -670,6 +681,16 @@ export function createApiarySystem(
           winterFeedDeficitKg = 0;
         }
 
+        // Feed ETA: ticks of winter reserve remaining at the daily ration.
+        // Recomputed every tick from current stores, so it decrements as the
+        // colony eats (honey first, then syrup).
+        const dailyRationKg =
+          (rules.winter_feed_target_kg / winterPhaseCount) * 4;
+        const feedEtaTicks = beeFeedTicksRemaining(
+          colony.honeyKg + syrupReserveKg,
+          dailyRationKg,
+        );
+
         return {
           ...entryWithoutLifecycle,
           colony,
@@ -684,6 +705,7 @@ export function createApiarySystem(
           syrupReserveKg,
           syrupReserveValueCents,
           winterFeedDeficitKg,
+          beeFeedTicksRemaining: feedEtaTicks,
           ...(miteTreatment === undefined ? {} : { miteTreatment }),
           valueCents:
             Math.round(
@@ -695,18 +717,23 @@ export function createApiarySystem(
       });
       let ledger =
         feedExpenseCents > 0
-          ? post(state.ledger, context.completedClock, 'Bee winter feed', [
-              {
-                accountId: 'feed',
-                direction: 'debit',
-                amountCents: feedExpenseCents,
-              },
-              {
-                accountId: 'apiary',
-                direction: 'credit',
-                amountCents: feedExpenseCents,
-              },
-            ])
+          ? postLedgerEntry(
+              state.ledger,
+              context.completedClock,
+              'Bee winter feed',
+              [
+                {
+                  accountId: 'feed',
+                  direction: 'debit',
+                  amountCents: feedExpenseCents,
+                },
+                {
+                  accountId: 'apiary',
+                  direction: 'credit',
+                  amountCents: feedExpenseCents,
+                },
+              ],
+            )
           : state.ledger;
       let pollinationRevenueCents = 0;
       const apiaryContracts = (state.apiaryContracts ?? []).map((contract) => {
@@ -744,7 +771,7 @@ export function createApiarySystem(
         throw new RangeError('pollination contract settlements are unsafe');
       }
       if (pollinationRevenueCents > 0) {
-        ledger = post(
+        ledger = postLedgerEntry(
           ledger,
           completedClock,
           'Settle apiary pollination contracts',

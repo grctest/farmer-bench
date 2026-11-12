@@ -2,6 +2,7 @@
 import { BUSHEL_WEIGHT_POUNDS, type BushelCrop } from '../core/units.ts';
 import type { CropDefinition, CropId } from './schemas.ts';
 
+/** Named seed population basis variant used across seed populations. */
 export type SeedPopulationBasis = 'planted' | 'final_stand';
 
 /** Broad per-crop acceptance band for the seed population planted per acre. */
@@ -11,6 +12,7 @@ export interface SeedPopulationBand {
   readonly basis: SeedPopulationBasis;
 }
 
+/** Structured seed population result exchanged between seed populations callers. */
 export interface SeedPopulationResult {
   readonly cropId: string;
   readonly plantedSeedsPerAcre: number | null;
@@ -20,6 +22,7 @@ export interface SeedPopulationResult {
   readonly unresolved: readonly string[];
 }
 
+/** Structured seed count row exchanged between seed populations callers. */
 export interface SeedCountRow {
   readonly cropId: CropId;
   readonly component?: string;

@@ -2,6 +2,7 @@
 import type { FarmScoreBreakdown } from '../engine/scoring.ts';
 import type { TranscriptEntry } from '../providers/session.ts';
 
+/** Structured narrative phase exchanged between narrative callers. */
 export interface NarrativePhase {
   readonly phase: string;
   readonly rounds: number;
@@ -10,6 +11,7 @@ export interface NarrativePhase {
   readonly evidenceRefs: readonly number[];
 }
 
+/** Structured run narrative exchanged between narrative callers. */
 export interface RunNarrative {
   readonly seed: string;
   readonly modelKey: string;

@@ -473,8 +473,8 @@ describe('harvest-day breakdown delays harvest, not just cash', () => {
     expect(hazard).toBeGreaterThan(0);
     // Seeded draw: find a machine id that breaks at exactly this hazard.
     let forcedId = '';
-    for (let i = 0; i < 2000; i += 1) {
-      const candidate = `M-FORCE-${i}`;
+    for (let machineIndex = 0; machineIndex < 2000; machineIndex += 1) {
+      const candidate = `M-FORCE-${machineIndex}`;
       if (rollBreakdown(seed, 280, 'afternoon', candidate, hazard, 0)) {
         forcedId = candidate;
         break;

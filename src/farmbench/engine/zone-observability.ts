@@ -24,6 +24,7 @@ export const OBS_ERRORS = {
   mixedFieldUseZoneTool: 'MIXED_FIELD_USE_ZONE_TOOL',
 } as const;
 
+/** Structured page result exchanged between zone observability callers. */
 export interface PageResult<T> {
   readonly rows: readonly T[];
   readonly total: number;
@@ -81,27 +82,38 @@ export function distributeCents(
   weights: readonly number[],
 ): number[] {
   if (weights.length === 0) return [];
-  const totalWeight = weights.reduce((t, w) => t + Math.max(0, w), 0);
+  const totalWeight = weights.reduce(
+    (runningTotal, weight) => runningTotal + Math.max(0, weight),
+    0,
+  );
   if (totalWeight <= 0 || !Number.isSafeInteger(totalCents)) {
     return weights.map(() => 0);
   }
-  const raw = weights.map((w) => (totalCents * Math.max(0, w)) / totalWeight);
-  const floored = raw.map((r) => Math.floor(r));
-  let remainder = totalCents - floored.reduce((t, v) => t + v, 0);
-  const order = raw
-    .map((r, i) => ({ i, frac: r - Math.floor(r) }))
-    .sort((a, b) => b.frac - a.frac)
-    .map((e) => e.i);
-  const out = [...floored];
-  for (const idx of order) {
+  const exactShares = weights.map(
+    (weight) => (totalCents * Math.max(0, weight)) / totalWeight,
+  );
+  const flooredShares = exactShares.map((share) => Math.floor(share));
+  let remainder =
+    totalCents -
+    flooredShares.reduce((runningTotal, share) => runningTotal + share, 0);
+  const largestRemainderOrder = exactShares
+    .map((share, position) => ({
+      position,
+      fraction: share - Math.floor(share),
+    }))
+    .sort((left, right) => right.fraction - left.fraction)
+    .map((entry) => entry.position);
+  const allocatedCents = [...flooredShares];
+  for (const position of largestRemainderOrder) {
     if (remainder <= 0) break;
-    const i = idx as number;
-    out[i] = (out[i] ?? 0) + 1;
+    const zoneOrderIndex = position as number;
+    allocatedCents[zoneOrderIndex] = (allocatedCents[zoneOrderIndex] ?? 0) + 1;
     remainder -= 1;
   }
-  return out;
+  return allocatedCents;
 }
 
+/** Structured zone nav line exchanged between zone observability callers. */
 export interface ZoneNavLine {
   readonly fieldId: string;
   readonly zoneId: string;
@@ -138,24 +150,27 @@ export function zoneGrowingLines(state: FarmState): {
     // Stands without valuation terms (never produced by the planting tools)
     // contribute zero rather than throwing inside a read-only report.
     const zoneStands = zones.filter(
-      (z) =>
-        z.cropStand !== undefined &&
-        z.cropStand.stage !== 'failed' &&
-        z.cropStand.valuation !== undefined,
+      (zone) =>
+        zone.cropStand !== undefined &&
+        zone.cropStand.stage !== 'failed' &&
+        zone.cropStand.valuation !== undefined,
     );
     if (stand === undefined && zoneStands.length === 0) continue;
     if (stand === undefined) {
-      for (const z of zoneStands) {
-        const zs = z.cropStand as CropStand;
-        const progress = Math.min(1, zs.gddAccrued / zs.gddTarget);
+      for (const zone of zoneStands) {
+        const zoneStand = zone.cropStand as CropStand;
+        const progress = Math.min(
+          1,
+          zoneStand.gddAccrued / zoneStand.gddTarget,
+        );
         lines.push({
           fieldId: field.id,
-          zoneId: z.id,
-          acres: z.acres,
-          cropId: zs.cropId,
+          zoneId: zone.id,
+          acres: zone.acres,
+          cropId: zoneStand.cropId,
           progressFraction: Math.round(progress * 1000) / 1000,
-          valueCents: growingCropValueCents(zs, z.acres),
-          cause: `zone stand ${zs.cropId} ${zs.stage} gdd ${Math.round(zs.gddAccrued)}/${zs.gddTarget} q=${zs.cumulativeQuality.toFixed(3)}`,
+          valueCents: growingCropValueCents(zoneStand, zone.acres),
+          cause: `zone stand ${zoneStand.cropId} ${zoneStand.stage} gdd ${Math.round(zoneStand.gddAccrued)}/${zoneStand.gddTarget} q=${zoneStand.cumulativeQuality.toFixed(3)}`,
         });
       }
       continue;
@@ -175,53 +190,60 @@ export function zoneGrowingLines(state: FarmState): {
       continue;
     }
     // Per-zone stands when present; otherwise apportion field total.
-    const perZoneDirect = zones.map((z) => {
-      const zs = z.cropStand;
-      if (zs === undefined || zs.stage === 'failed') return null;
-      if (zs.valuation === undefined) return null;
-      return growingCropValueCents(zs, z.acres);
+    const perZoneDirect = zones.map((zone) => {
+      const zoneStand = zone.cropStand;
+      if (zoneStand === undefined || zoneStand.stage === 'failed') return null;
+      if (zoneStand.valuation === undefined) return null;
+      return growingCropValueCents(zoneStand, zone.acres);
     });
-    if (perZoneDirect.every((v) => v !== null)) {
-      for (let i = 0; i < zones.length; i += 1) {
-        const z = zones[i] as (typeof zones)[number];
-        const zs = z.cropStand as typeof stand;
-        const progress = Math.min(1, zs.gddAccrued / zs.gddTarget);
+    if (perZoneDirect.every((zoneValue) => zoneValue !== null)) {
+      for (let zoneIndex = 0; zoneIndex < zones.length; zoneIndex += 1) {
+        const zone = zones[zoneIndex] as (typeof zones)[number];
+        const zoneStand = zone.cropStand as typeof stand;
+        const progress = Math.min(
+          1,
+          zoneStand.gddAccrued / zoneStand.gddTarget,
+        );
         lines.push({
           fieldId: field.id,
-          zoneId: z.id,
-          acres: z.acres,
-          cropId: zs.cropId,
+          zoneId: zone.id,
+          acres: zone.acres,
+          cropId: zoneStand.cropId,
           progressFraction: Math.round(progress * 1000) / 1000,
-          valueCents: perZoneDirect[i] as number,
-          cause: `zone stand ${zs.cropId} ${zs.stage} gdd ${Math.round(zs.gddAccrued)}/${zs.gddTarget} q=${zs.cumulativeQuality.toFixed(3)}`,
+          valueCents: perZoneDirect[zoneIndex] as number,
+          cause: `zone stand ${zoneStand.cropId} ${zoneStand.stage} gdd ${Math.round(zoneStand.gddAccrued)}/${zoneStand.gddTarget} q=${zoneStand.cumulativeQuality.toFixed(3)}`,
         });
       }
       continue;
     }
     const weights = zones.map(
-      (z) => z.acres * ((z.yieldPotentialPct ?? 100) / 100),
+      (zone) => zone.acres * ((zone.yieldPotentialPct ?? 100) / 100),
     );
     const split = distributeCents(fieldTotal, weights);
     const progress = Math.min(1, stand.gddAccrued / stand.gddTarget);
-    for (let i = 0; i < zones.length; i += 1) {
-      const z = zones[i] as (typeof zones)[number];
+    for (let zoneIndex = 0; zoneIndex < zones.length; zoneIndex += 1) {
+      const zone = zones[zoneIndex] as (typeof zones)[number];
       lines.push({
         fieldId: field.id,
-        zoneId: z.id,
-        acres: z.acres,
-        cropId: z.cropStand?.cropId ?? z.cropId ?? stand.cropId,
+        zoneId: zone.id,
+        acres: zone.acres,
+        cropId: zone.cropStand?.cropId ?? zone.cropId ?? stand.cropId,
         progressFraction: Math.round(progress * 1000) / 1000,
-        valueCents: split[i] as number,
+        valueCents: split[zoneIndex] as number,
         cause: `apportioned field stand ${stand.cropId} ${stand.stage} by zone acres×yieldPotential`,
       });
     }
   }
   return {
     lines,
-    totalCents: lines.reduce((t, l) => t + l.valueCents, 0),
+    totalCents: lines.reduce(
+      (runningTotal, line) => runningTotal + line.valueCents,
+      0,
+    ),
   };
 }
 
+/** Structured lot nav line exchanged between zone observability callers. */
 export interface LotNavLine {
   readonly lotId: string;
   readonly productId: string;
@@ -258,10 +280,14 @@ export function lotNavLines(state: FarmState): {
   });
   return {
     lines,
-    totalCents: lines.reduce((t, l) => t + l.valueCents, 0),
+    totalCents: lines.reduce(
+      (runningTotal, line) => runningTotal + line.valueCents,
+      0,
+    ),
   };
 }
 
+/** Structured head nav line exchanged between zone observability callers. */
 export interface HeadNavLine {
   readonly herdId: string;
   readonly cohortId: string | null;
@@ -287,34 +313,45 @@ export function livestockNavLines(state: FarmState): {
       readonly status?: string;
     }[];
     const active = individuals.filter(
-      (a) => (a.status ?? 'active') === 'active',
+      (candidate) => (candidate.status ?? 'active') === 'active',
     );
     if (active.length > 0) {
-      const weights = active.map((a) => {
-        let w = 1;
-        if (a.healthStatus === 'dead') w = 0;
-        else if (a.healthStatus === 'infected') w = 0.6;
-        else if (a.healthStatus === 'treated' || a.healthStatus === 'exposed')
-          w = 0.85;
-        else if (a.healthStatus === 'recovered') w = 0.95;
+      const weights = active.map((candidate) => {
+        let conditionWeight = 1;
+        if (candidate.healthStatus === 'dead') conditionWeight = 0;
+        else if (candidate.healthStatus === 'infected') conditionWeight = 0.6;
+        else if (
+          candidate.healthStatus === 'treated' ||
+          candidate.healthStatus === 'exposed'
+        )
+          conditionWeight = 0.85;
+        else if (candidate.healthStatus === 'recovered') conditionWeight = 0.95;
         const bcs =
-          typeof a.bodyConditionScore === 'number' ? a.bodyConditionScore : 3;
-        w *= 0.8 + Math.max(1, Math.min(5, bcs)) * 0.08;
-        if (herd.speciesId === 'dairy_cow' && a.lactationDay !== undefined) {
-          w *= a.lactationDay > 305 || a.lactationDay < 0 ? 0.7 : 1;
+          typeof candidate.bodyConditionScore === 'number'
+            ? candidate.bodyConditionScore
+            : 3;
+        conditionWeight *= 0.8 + Math.max(1, Math.min(5, bcs)) * 0.08;
+        if (
+          herd.speciesId === 'dairy_cow' &&
+          candidate.lactationDay !== undefined
+        ) {
+          conditionWeight *=
+            candidate.lactationDay > 305 || candidate.lactationDay < 0
+              ? 0.7
+              : 1;
         }
-        return w;
+        return conditionWeight;
       });
       const split = distributeCents(herd.valueCents, weights);
-      for (let i = 0; i < active.length; i += 1) {
-        const a = active[i] as (typeof active)[number];
+      for (let animalIndex = 0; animalIndex < active.length; animalIndex += 1) {
+        const animal = active[animalIndex] as (typeof active)[number];
         lines.push({
           herdId: herd.id,
-          cohortId: a.cohortId ?? null,
-          animalId: a.id,
+          cohortId: animal.cohortId ?? null,
+          animalId: animal.id,
           head: 1,
-          valueCents: split[i] as number,
-          basis: `per-head health=${a.healthStatus ?? 'healthy'} bcs=${a.bodyConditionScore ?? 3}${herd.speciesId === 'dairy_cow' ? ` lact=${a.lactationDay ?? 0}` : ''}`,
+          valueCents: split[animalIndex] as number,
+          basis: `per-head health=${animal.healthStatus ?? 'healthy'} bcs=${animal.bodyConditionScore ?? 3}${herd.speciesId === 'dairy_cow' ? ` lact=${animal.lactationDay ?? 0}` : ''}`,
         });
       }
       continue;
@@ -326,18 +363,23 @@ export function livestockNavLines(state: FarmState): {
     }[];
     if (cohorts.length > 0) {
       const weights = cohorts.map(
-        (c) => c.head * ((c.healthPct ?? herd.healthPct ?? 100) / 100),
+        (cohort) =>
+          cohort.head * ((cohort.healthPct ?? herd.healthPct ?? 100) / 100),
       );
       const split = distributeCents(herd.valueCents, weights);
-      for (let i = 0; i < cohorts.length; i += 1) {
-        const c = cohorts[i] as (typeof cohorts)[number];
+      for (
+        let cohortIndex = 0;
+        cohortIndex < cohorts.length;
+        cohortIndex += 1
+      ) {
+        const cohort = cohorts[cohortIndex] as (typeof cohorts)[number];
         lines.push({
           herdId: herd.id,
-          cohortId: c.id,
+          cohortId: cohort.id,
           animalId: null,
-          head: c.head,
-          valueCents: split[i] as number,
-          basis: `cohort mean health=${c.healthPct ?? herd.healthPct ?? 100}`,
+          head: cohort.head,
+          valueCents: split[cohortIndex] as number,
+          basis: `cohort mean health=${cohort.healthPct ?? herd.healthPct ?? 100}`,
         });
       }
       continue;
@@ -353,10 +395,14 @@ export function livestockNavLines(state: FarmState): {
   }
   return {
     lines,
-    totalCents: lines.reduce((t, l) => t + l.valueCents, 0),
+    totalCents: lines.reduce(
+      (runningTotal, line) => runningTotal + line.valueCents,
+      0,
+    ),
   };
 }
 
+/** Structured zone alert exchanged between zone observability callers. */
 export interface ZoneAlert {
   readonly id: string;
   readonly type:
@@ -373,31 +419,32 @@ export interface ZoneAlert {
 export function buildZoneAlerts(state: FarmState): readonly ZoneAlert[] {
   const alerts: ZoneAlert[] = [];
   for (const order of state.workOrders) {
-    const o = order as typeof order & {
+    const orderView = order as typeof order & {
       readonly zones?: readonly { readonly id: string }[];
       readonly zoneProgress?: Readonly<Record<string, number>>;
       readonly zoneId?: string;
     };
-    if (o.zoneProgress !== undefined) {
-      for (const [zoneId, pct] of Object.entries(o.zoneProgress)) {
+    if (orderView.zoneProgress !== undefined) {
+      for (const [zoneId, pct] of Object.entries(orderView.zoneProgress)) {
         if (pct >= 100) {
           alerts.push({
-            id: `ZONE_COMPLETE:${o.id}:${zoneId}`,
+            id: `ZONE_COMPLETE:${orderView.id}:${zoneId}`,
             type: 'ZONE_COMPLETE',
             severity: 'info',
-            message: `Zone ${zoneId} complete on ${o.id} (${o.operation} ${o.fieldId}).`,
+            message: `Zone ${zoneId} complete on ${orderView.id} (${orderView.operation} ${orderView.fieldId}).`,
             causeChain: [
-              `order ${o.id} ${o.operation} on ${o.fieldId}`,
+              `order ${orderView.id} ${orderView.operation} on ${orderView.fieldId}`,
               `zone ${zoneId} progress ${Math.round(pct)}%`,
-              o.pausedReason !== null && o.pausedReason !== undefined
-                ? `order note: ${o.pausedReason}`
+              orderView.pausedReason !== null &&
+              orderView.pausedReason !== undefined
+                ? `order note: ${orderView.pausedReason}`
                 : 'coverage truth from work-order progress',
             ],
           });
         }
       }
     }
-    void o.zoneId;
+    void orderView.zoneId;
   }
   for (const field of state.fields) {
     const zones = (field.zones ?? []) as readonly {
@@ -461,13 +508,13 @@ export function buildZoneAlerts(state: FarmState): readonly ZoneAlert[] {
       readonly withdrawalUntilDay?: number;
     }[];
     const blocked = individuals.filter(
-      (a) =>
-        a.withdrawalUntilDay !== undefined ||
-        a.healthStatus === 'treated' ||
-        a.healthStatus === 'infected',
+      (animal) =>
+        animal.withdrawalUntilDay !== undefined ||
+        animal.healthStatus === 'treated' ||
+        animal.healthStatus === 'infected',
     );
     if (blocked.length > 0 && individuals.length > 0) {
-      const sample = blocked.slice(0, 3).map((a) => a.id);
+      const sample = blocked.slice(0, 3).map((animal) => animal.id);
       alerts.push({
         id: `WITHDRAWAL_ACTIVE:${herd.id}`,
         type: 'WITHDRAWAL_ACTIVE',
@@ -516,7 +563,7 @@ export function sensorScopeNote(
     };
   }
   const covering = list.filter(
-    (s) => s.fieldId === null || s.fieldId === fieldId,
+    (sensor) => sensor.fieldId === null || sensor.fieldId === fieldId,
   );
   if (covering.length === 0) {
     return {

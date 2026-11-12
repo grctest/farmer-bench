@@ -19,7 +19,7 @@ import {
   advisedLagDays,
   advisedVisitCostCents,
 } from '../../engine/info-subscriptions.ts';
-import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   createMarketState,
   marketCrop,
@@ -32,6 +32,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+/** Shared info advice tool entries constant used across info advice calculations. */
 export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 54,
@@ -183,18 +184,23 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
         const ledger =
           visitCostCents <= 0
             ? state.ledger
-            : post(state.ledger, state.clock, `Advice visit: ${source.id}`, [
-                {
-                  accountId: 'professional_fees',
-                  direction: 'debit',
-                  amountCents: visitCostCents,
-                },
-                {
-                  accountId: 'cash',
-                  direction: 'credit',
-                  amountCents: visitCostCents,
-                },
-              ]);
+            : postLedgerEntry(
+                state.ledger,
+                state.clock,
+                `Advice visit: ${source.id}`,
+                [
+                  {
+                    accountId: 'professional_fees',
+                    direction: 'debit',
+                    amountCents: visitCostCents,
+                  },
+                  {
+                    accountId: 'cash',
+                    direction: 'credit',
+                    amountCents: visitCostCents,
+                  },
+                ],
+              );
         const wellbeing = state.extendedSystems?.wellbeing;
         return {
           state: {

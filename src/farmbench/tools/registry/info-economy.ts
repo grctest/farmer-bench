@@ -28,7 +28,7 @@ import {
   subscriptionDefinition,
   subscriptionNoiseMultiplier,
 } from '../../engine/info-subscriptions.ts';
-import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   createForecastSubmission,
   createMarketingPlanRecord,
@@ -129,7 +129,7 @@ export function payCash(
   accountId = 'professional_fees',
 ): FarmState {
   if (amountCents <= 0) return state;
-  const ledger = post(state.ledger, state.clock, memo, [
+  const ledger = postLedgerEntry(state.ledger, state.clock, memo, [
     {
       accountId,
       direction: 'debit',
@@ -292,6 +292,7 @@ function parseForecastVariable(value: string): ForecastVariable | null {
   return null;
 }
 
+/** Shared info economy tool entries constant used across info economy calculations. */
 export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 79,

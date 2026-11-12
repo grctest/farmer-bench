@@ -18,7 +18,7 @@ import {
   refinedRotationQualityFactor,
 } from './crop-quality.ts';
 import { isEventActive } from './events.ts';
-import { post } from './ledger.ts';
+import { postLedgerEntry } from './ledger.ts';
 import { advancePestPressure, pestQuality } from './pests.ts';
 import { type CropStand, effectiveGddForDay, gddForDay } from './phenology.ts';
 import { planOperation } from './physics.ts';
@@ -181,8 +181,8 @@ export function pestPressureComponents(
   // Seeded daily pressure: use a deterministic hash-free drift from day + field.
   let hash = 0;
   const key = `${seed}:${fieldId}:${cropId}`;
-  for (let i = 0; i < key.length; i += 1) {
-    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  for (let charIndex = 0; charIndex < key.length; charIndex += 1) {
+    hash = (hash * 31 + key.charCodeAt(charIndex)) >>> 0;
   }
   return advancePestPressure(
     { weeds: 0.1, insects: 0.08, disease: 0.05 },
@@ -908,7 +908,7 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
       const ledger =
         burstRepairs.length === 0
           ? state.ledger
-          : post(
+          : postLedgerEntry(
               state.ledger,
               context.completedClock,
               `Burst irrigation pipe repair (${burstRepairs.map((repair) => repair.fieldId).join(', ')})`,

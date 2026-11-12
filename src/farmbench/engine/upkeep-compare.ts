@@ -20,6 +20,7 @@ import {
   upkeepDebtLevel,
 } from './upkeep.ts';
 
+/** Structured upkeep comparison exchanged between upkeep compare callers. */
 export interface UpkeepComparison {
   readonly deltaByCategory: Record<UpkeepCategory, number>;
   readonly totalDivergence: number;

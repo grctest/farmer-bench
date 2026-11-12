@@ -33,7 +33,7 @@ describe('agronomy system', () => {
     const agronomy = createAgronomySystem(10);
     let current = state;
     const trafficableDays: boolean[] = [];
-    for (let i = 0; i < 10; i += 1) {
+    for (let tickIndex = 0; tickIndex < 10; tickIndex += 1) {
       current = runTick(current, [agronomy], { seed: 'seed-1' });
       trafficableDays.push(current.fields[0]?.trafficable ?? false);
     }

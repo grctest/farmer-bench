@@ -1,10 +1,13 @@
 /** Models grain drying, moisture changes, and condition-based wet holding limits. */
 import type { InventoryLotState } from './state/types.ts';
+import { storageDecayBu as logisticsStorageDecayBu } from './storage-logistics.ts';
+/** Structured dryer state exchanged between drying callers. */
 export interface DryerState {
   readonly capacityBuPerHour: number;
   readonly fuelLitresPerBu: number;
 }
 
+/** Structured drying estimate exchanged between drying callers. */
 export interface DryingEstimate {
   readonly inputQuantityBu: number;
   readonly outputQuantityBu: number;
@@ -17,7 +20,8 @@ export interface DryingEstimate {
   readonly fuelGallons: number;
 }
 
-const PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR = 500;
+/** Provisional single-shift dryer throughput used when no dryer state is supplied. */
+export const PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR = 500;
 const PROVISIONAL_FUEL_GALLONS_PER_BU_PER_POINT = 0.02;
 
 /** Calculates the cost of drying grain from its current moisture level. */
@@ -103,8 +107,11 @@ export function estimateDrying(
  * baseline; uncovered piles and vermin-cut piles rot faster.
  */
 export const BIN_PREP_MULTIPLIER_PREPPED = 0.6;
+/** Shared bin prep multiplier baited constant used across drying calculations. */
 export const BIN_PREP_MULTIPLIER_BAITED = 0.45;
+/** Shared open air uncovered multiplier constant used across drying calculations. */
 export const OPEN_AIR_UNCOVERED_MULTIPLIER = 1.5;
+/** Shared open air vermin multiplier constant used across drying calculations. */
 export const OPEN_AIR_VERMIN_MULTIPLIER = 1.4;
 
 /** Rejects T4 spoilage multiplier inputs (bounded, presence-safe). */
@@ -182,9 +189,24 @@ export function openAirExposureLossBu(
   return Math.max(0, lost);
 }
 
+/** Shared open air spoilage bu constant used across drying calculations. */
 export const openAirSpoilageBu = openAirExposureLossBu;
+/** Shared open air loss bu constant used across drying calculations. */
 export const openAirLossBu = openAirExposureLossBu;
-export const storageDecayBu = openAirExposureLossBu;
+/**
+ * Storage decay alias. Thin wrapper delegating to the storage-logistics
+ * canonical implementation so both paths share one formula. Behaviour is
+ * unchanged: the storage-logistics decay matches open-air exposure loss with
+ * default cover/vermin multipliers exactly.
+ */
+export function storageDecayBu(
+  quantity: number,
+  days: number,
+  ratePerDay: number,
+  prepMultiplier: number = 1,
+): number {
+  return logisticsStorageDecayBu(quantity, days, ratePerDay, prepMultiplier);
+}
 
 /** Dries a grain lot while conserving dry matter and returns the updated lot. */
 export function dryGrainLot(
@@ -221,7 +243,9 @@ export function dryGrainLot(
   };
 }
 
+/** Shared dry grain batch constant used across drying calculations. */
 export const dryGrainBatch = dryGrainLot;
+/** Shared dry batch constant used across drying calculations. */
 export const dryBatch = dryGrainLot;
 
 /** Estimates the hours needed to dry a grain batch at the configured throughput. */
@@ -264,7 +288,9 @@ export function dryerBatchFuelGallons(
   return gallons;
 }
 
+/** Shared batch drying hours constant used across drying calculations. */
 export const batchDryingHours = dryerBatchHours;
+/** Shared batch drying fuel gallons constant used across drying calculations. */
 export const batchDryingFuelGallons = dryerBatchFuelGallons;
 
 /** Rejects percentage values outside the supported range. */
@@ -411,6 +437,7 @@ export function binEntryAllowed(
   return { allowed: reasons.length === 0, reasons };
 }
 
+/** Structured heat damage input exchanged between drying callers. */
 export interface HeatDamageInput {
   readonly dryingTempC: number;
   readonly moisturePct: number;
@@ -435,6 +462,7 @@ export function heatDamageShare(input: HeatDamageInput): number {
   return Math.max(0, Math.min(1, heat * wetness * input.exposureHours * 0.05));
 }
 
+/** Structured commercial drying schedule exchanged between drying callers. */
 export interface CommercialDryingSchedule {
   readonly baseCentsPerBu: number;
   readonly perPointCentsPerBu: number;
@@ -472,6 +500,7 @@ export function commercialDryingFeeCents(
   return Math.round(quantityBu * perBu);
 }
 
+/** Structured storage valuation input exchanged between drying callers. */
 export interface StorageValuationInput {
   readonly quantityBu: number;
   readonly priceCentsPerBu: number;

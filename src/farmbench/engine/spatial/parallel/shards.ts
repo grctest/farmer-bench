@@ -20,6 +20,7 @@ export interface GridShard {
   readonly endCell: number;
 }
 
+/** Structured herd shard exchanged between shards callers. */
 export interface HerdShard {
   readonly key: string;
   readonly herdId: string;
@@ -52,12 +53,12 @@ export function planGridShards(
   if (!Number.isSafeInteger(cells) || cells < 0) {
     throw new RangeError('cells must be a non-negative safe integer');
   }
-  const n = shardCount(workers, cells);
+  const shardTotal = shardCount(workers, cells);
   const shards: GridShard[] = [];
-  const base = Math.floor(cells / n);
-  let remainder = cells % n;
+  const base = Math.floor(cells / shardTotal);
+  let remainder = cells % shardTotal;
   let start = 0;
-  for (let chunkId = 0; chunkId < n; chunkId += 1) {
+  for (let chunkId = 0; chunkId < shardTotal; chunkId += 1) {
     const size = base + (remainder > 0 ? 1 : 0);
     if (remainder > 0) remainder -= 1;
     const end = start + size;
@@ -83,12 +84,12 @@ export function planHerdShards(
   if (!Number.isSafeInteger(head) || head < 0) {
     throw new RangeError('head must be a non-negative safe integer');
   }
-  const n = shardCount(workers, head);
+  const shardTotal = shardCount(workers, head);
   const shards: HerdShard[] = [];
-  const base = Math.floor(head / n);
-  let remainder = head % n;
+  const base = Math.floor(head / shardTotal);
+  let remainder = head % shardTotal;
   let start = 0;
-  for (let i = 0; i < n; i += 1) {
+  for (let shardIndex = 0; shardIndex < shardTotal; shardIndex += 1) {
     const size = base + (remainder > 0 ? 1 : 0);
     if (remainder > 0) remainder -= 1;
     const end = start + size;
@@ -107,8 +108,12 @@ export function planHerdShards(
 export function sortByKey<T extends { readonly key: string }>(
   partials: readonly T[],
 ): T[] {
-  return [...partials].sort((a, b) =>
-    a.key < b.key ? -1 : a.key > b.key ? 1 : 0,
+  return [...partials].sort((firstPartial, secondPartial) =>
+    firstPartial.key < secondPartial.key
+      ? -1
+      : firstPartial.key > secondPartial.key
+        ? 1
+        : 0,
   );
 }
 

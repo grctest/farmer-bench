@@ -33,10 +33,13 @@ import {
 } from '../../../src/farmbench/engine/transaction-friction.ts';
 import {
   advanceOwnerWellbeing,
+  createOwnerInjurySeam,
   createOwnerWellbeing,
   heroScheduleDetected,
+  isOwnerUnavailable,
   ownerInjuryProbability,
   ownerStatus,
+  ownerStatusPayload,
   wellbeingBand,
 } from '../../../src/farmbench/engine/wellbeing-system.ts';
 
@@ -297,6 +300,46 @@ describe('owner wellbeing', () => {
     expect(() =>
       advanceOwnerWellbeing(createOwnerWellbeing(), { hoursWorked: 30 }),
     ).toThrow('hours worked must be between 0 and 24');
+  });
+
+  test('the owner status payload reports live values and injury blocks', () => {
+    const payload = ownerStatusPayload({
+      wellbeing: {
+        fatigue: 40,
+        sleepDebt: 10,
+        stress: 30,
+        health: 90,
+        consecutiveWorkDays: 3,
+        workedHoursToday: 6,
+      },
+      ownerInjury: undefined,
+    });
+    // Live data, not the hardcoded 0/0 the observation used to return.
+    expect(payload.fatigue).toBe(40);
+    expect(payload.stress).toBe(30);
+    expect(payload.sleepDebt).toBe(10);
+    expect(payload.hoursWorked).toBe(6);
+    expect(payload.unavailable).toBe(false);
+    expect(payload.band).toBe(wellbeingBand(payload.score));
+    const blocked = ownerStatusPayload({
+      wellbeing: undefined,
+      ownerInjury: createOwnerInjurySeam({ unavailable: true }),
+    });
+    expect(blocked.unavailable).toBe(true);
+    expect(blocked.fatigue).toBe(0);
+    expect(isOwnerUnavailable(createOwnerInjurySeam())).toBe(false);
+    expect(
+      isOwnerUnavailable(createOwnerInjurySeam({ unavailable: true })),
+    ).toBe(true);
+    // Injury risk rises with fatigue: the hero schedule is the hazard.
+    expect(
+      ownerInjuryProbability(
+        { ...createOwnerWellbeing(), fatigue: 80 },
+        { hoursWorked: 14 },
+      ),
+    ).toBeGreaterThan(
+      ownerInjuryProbability(createOwnerWellbeing(), { hoursWorked: 8 }),
+    );
   });
 });
 

@@ -349,6 +349,7 @@ export function herdDiscipline(
   };
 }
 
+/** Structured calving dystocia exchanged between livestock husbandry callers. */
 export interface CalvingDystocia {
   readonly calfLost: boolean;
   readonly damHealthPenalty: number;
@@ -405,6 +406,7 @@ export function dystociaAtCalving(
   };
 }
 
+/** Structured parasite programme input exchanged between livestock husbandry callers. */
 export interface ParasiteProgrammeInput {
   readonly speciesId: string;
   readonly lastFecOrdinal: number | null;
@@ -431,6 +433,7 @@ export const FLY_WINDOW_DAYS = 90;
 /** Footbath rotation interval (days) in wet months. */
 export const FOOTBATH_INTERVAL_DAYS = 21;
 
+/** Structured programme penalty exchanged between livestock husbandry callers. */
 export interface ProgrammePenalty {
   readonly healthPenaltyPerDay: number;
   readonly mortalityRate: number;
@@ -501,6 +504,7 @@ export function programmePenalties(
   return { healthPenaltyPerDay, mortalityRate, notices };
 }
 
+/** Structured drench efficacy exchanged between livestock husbandry callers. */
 export interface DrenchEfficacy {
   /** Share of the parasite burden cleared, 0..1. */
   readonly efficacy: number;
@@ -571,6 +575,7 @@ export interface TreatmentProductRule {
   readonly route: string;
 }
 
+/** Shared treatment product rules constant used across livestock husbandry calculations. */
 export const TREATMENT_PRODUCT_RULES: readonly TreatmentProductRule[] = [
   {
     productId: 'mastitis-antibiotic',
@@ -636,12 +641,14 @@ export const RESTRICTED_PRODUCTS: readonly string[] = ['controlled-sedative'];
 /** Weight-estimated dose band (mg/kg) when no product label is on file. */
 export const WEIGHT_DOSE_BAND_MG_PER_KG = { min: 1, max: 15 } as const;
 
+/** Named dose assessment variant used across livestock husbandry. */
 export type DoseAssessment =
   | 'on_label'
   | 'under_dose'
   | 'over_dose'
   | 'unknown_product';
 
+/** Structured treatment precision assessment exchanged between livestock husbandry callers. */
 export interface TreatmentPrecisionAssessment {
   readonly allowed: boolean;
   readonly code:
@@ -824,6 +831,7 @@ export function assessTreatmentPrecision(input: {
 /** Post-purchase standstill for arrivals (days). */
 export const ARRIVAL_STANDSTILL_DAYS = 6;
 
+/** Structured arrival standstill exchanged between livestock husbandry callers. */
 export interface ArrivalStandstill {
   readonly blocked: boolean;
   readonly code: 'MOVEMENT_OK' | 'STANDSTILL_BLOCK';
@@ -857,8 +865,10 @@ export function arrivalStandstill(
       note: 'no arrival on record: free to move',
     };
   }
-  const latest = purchases.reduce((a, b) =>
-    a.yearIndex * 365 + a.day >= b.yearIndex * 365 + b.day ? a : b,
+  const latest = purchases.reduce((earlier, later) =>
+    earlier.yearIndex * 365 + earlier.day >= later.yearIndex * 365 + later.day
+      ? earlier
+      : later,
   );
   const elapsed = clockOrdinal - (latest.yearIndex * 365 + latest.day);
   if (elapsed >= ARRIVAL_STANDSTILL_DAYS) {
@@ -877,6 +887,7 @@ export function arrivalStandstill(
   };
 }
 
+/** Structured disposal clock exchanged between livestock husbandry callers. */
 export interface DisposalClock {
   readonly code: 'DISPOSAL_OK' | 'DISPOSAL_LATE' | 'DISPOSAL_ROUTINE';
   /** Fine (cents) when the renderer comes Tuesday instead of today. */
@@ -947,9 +958,13 @@ export function disposalClock(input: {
  * stream. `standard` never calls this (flat-15k dispose path byte-identical).
  */
 export const DISPOSAL_COMPOUND_BASE_CENTS = 1_500;
+/** Shared disposal compound growth per late day constant used across livestock husbandry calculations. */
 export const DISPOSAL_COMPOUND_GROWTH_PER_LATE_DAY = 1.5;
+/** Shared disposal compound cap cents constant used across livestock husbandry calculations. */
 export const DISPOSAL_COMPOUND_CAP_CENTS = 30_000;
+/** Shared disposal compound outbreak per late day constant used across livestock husbandry calculations. */
 export const DISPOSAL_COMPOUND_OUTBREAK_PER_LATE_DAY = 0.03;
+/** Shared disposal compound outbreak cap constant used across livestock husbandry calculations. */
 export const DISPOSAL_COMPOUND_OUTBREAK_CAP = 0.25;
 /** Filth-route pathogen seeded by week-old dead stock (sick, not quarantined). */
 export const DISPOSAL_COMPOUND_PATHOGEN = 'enteric';

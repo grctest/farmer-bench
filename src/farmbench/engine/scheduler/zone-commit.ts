@@ -21,6 +21,7 @@ import {
   type WorkOrderState,
 } from './work-orders.ts';
 
+/** Shared zone committable ops constant used across zone commit calculations. */
 export const ZONE_COMMITTABLE_OPS = [
   'till',
   'mulch',
@@ -30,6 +31,7 @@ export const ZONE_COMMITTABLE_OPS = [
   'bale_straw',
 ] as const;
 
+/** Named zone committable op variant used across zone commit. */
 export type ZoneCommittableOp = (typeof ZONE_COMMITTABLE_OPS)[number];
 
 /** True when C owns the per-zone field effect for this operation. */
@@ -43,6 +45,7 @@ export function zoneFactor(legacyFactor: number, fraction: number): number {
   return legacyFactor ** fraction;
 }
 
+/** Structured zone commit result exchanged between zone commit callers. */
 export interface ZoneCommitResult {
   readonly state: FarmState;
   readonly committed: boolean;

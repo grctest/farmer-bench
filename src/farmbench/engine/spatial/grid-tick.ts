@@ -30,7 +30,7 @@
  *   count / scheduling can never change results.
  * - Snapshot: `snapshotGrid`/`restoreGrid` call sites move from
  *   bench-only to tick-owned (`snapshotFieldGrid`/`restoreFieldGrid`
- *   below); `GridSnapshot.checksum` is the archive checksum over all
+ *   below); `GridSnapshot['checksum']` is the archive checksum over all
  *   rasters. The SQLite phase-snapshot row persists these records via
  *   the persistence layer (outside every Wave-2 batch); this module owns
  *   the record shape + dirty-bit discipline, not the SQLite write.
@@ -202,10 +202,10 @@ export function zoneStripsForField(
   const out: Record<string, readonly ZoneStrip[]> = {};
   if (!(fieldAcres > 0)) throw new RangeError('field acres must be positive');
   let row = 0;
-  for (let i = 0; i < zones.length; i += 1) {
-    const zone = zones[i];
+  for (let zoneIndex = 0; zoneIndex < zones.length; zoneIndex += 1) {
+    const zone = zones[zoneIndex];
     if (zone === undefined) continue;
-    const isLast = i === zones.length - 1;
+    const isLast = zoneIndex === zones.length - 1;
     const share = Math.max(0, Math.min(1, zone.acres / fieldAcres));
     const rows = isLast
       ? Math.max(0, field.grid.rows - row)
@@ -345,9 +345,9 @@ function updateDirtyChunks(input: {
   readonly baseTempC: number;
   /** Full-season nutrient totals (null when the crop has no demand profile). */
   readonly totals: {
-    readonly n: number;
-    readonly p: number;
-    readonly k: number;
+    readonly nitrogenKgHa: number;
+    readonly phosphorusKgHa: number;
+    readonly potassiumKgHa: number;
   } | null;
 }): void {
   const { entry } = input;
@@ -372,11 +372,11 @@ function updateDirtyChunks(input: {
   const weight = { plain: 0, thermal: 0, thermalCount: 0 };
   const layers = entry.field.layers;
   for (const chunkId of dirtyChunks) {
-    for (const idx of cellsOfChunk(entry.field.grid, chunkId)) {
+    for (const cellIndex of cellsOfChunk(entry.field.grid, chunkId)) {
       const delta = cellDelta(
         entry.field.grid,
         chunkId,
-        idx,
+        cellIndex,
         input.seed,
         input.clock.day,
         input.clock.phase,
@@ -388,7 +388,7 @@ function updateDirtyChunks(input: {
         tMinC: input.dayTMinC + delta.tempDeltaC,
         tMaxC: input.dayTMaxC + delta.tempDeltaC,
       };
-      const moisture = layers['moistureMm'][idx] ?? 0;
+      const moisture = layers.moistureMm[cellIndex] ?? 0;
       const water = waterCellTick({
         waterMm: moisture,
         precipMm: cellInputs.precipMm,
@@ -396,25 +396,30 @@ function updateDirtyChunks(input: {
         fieldCapacityMm: entry.field.fieldCapacityMm,
         wiltingPointMm: entry.field.wiltingPointMm,
         tile01: 0,
-        compaction01: layers['compaction01'][idx] ?? 0,
+        compaction01: layers.compaction01[cellIndex] ?? 0,
       });
-      layers['moistureMm'][idx] = water.waterMm;
+      layers.moistureMm[cellIndex] = water.waterMm;
       let nutrientQuality = 1;
-      if (totals !== null && (totals.n > 0 || totals.p > 0 || totals.k > 0)) {
+      if (
+        totals !== null &&
+        (totals.nitrogenKgHa > 0 ||
+          totals.phosphorusKgHa > 0 ||
+          totals.potassiumKgHa > 0)
+      ) {
         const tick = nutrientCellTick(
           {
-            nitrogenKgHa: layers['nitrogenKgHa'][idx] ?? 0,
-            phosphorusKgHa: layers['phosphorusKgHa'][idx] ?? 0,
-            potassiumKgHa: layers['potassiumKgHa'][idx] ?? 0,
-            demandN: totals.n / GRID_TICKS_PER_YEAR,
-            demandP: totals.p / GRID_TICKS_PER_YEAR,
-            demandK: totals.k / GRID_TICKS_PER_YEAR,
+            nitrogenKgHa: layers.nitrogenKgHa[cellIndex] ?? 0,
+            phosphorusKgHa: layers.phosphorusKgHa[cellIndex] ?? 0,
+            potassiumKgHa: layers.potassiumKgHa[cellIndex] ?? 0,
+            demandN: totals.nitrogenKgHa / GRID_TICKS_PER_YEAR,
+            demandP: totals.phosphorusKgHa / GRID_TICKS_PER_YEAR,
+            demandK: totals.potassiumKgHa / GRID_TICKS_PER_YEAR,
             fixationN: 0,
             mineralizedN: 0,
           },
-          totals.n,
-          totals.p,
-          totals.k,
+          totals.nitrogenKgHa,
+          totals.phosphorusKgHa,
+          totals.potassiumKgHa,
         );
         nutrientQuality = tick.nutrientQuality;
       }
@@ -444,26 +449,27 @@ function updateDirtyChunks(input: {
         managementQuality: 1,
         gddTick,
       });
-      entry.field.runningDayQ['water'][idx] =
-        (entry.field.runningDayQ['water'][idx] ?? 0) + running.water;
-      entry.field.runningDayQ['nutrient'][idx] =
-        (entry.field.runningDayQ['nutrient'][idx] ?? 0) + running.nutrient;
-      entry.field.runningDayQ['thermal'][idx] =
-        (entry.field.runningDayQ['thermal'][idx] ?? 0) + running.thermal;
-      entry.field.runningDayQ['pest'][idx] =
-        (entry.field.runningDayQ['pest'][idx] ?? 0) + running.pest;
-      entry.field.runningDayQ['physical'][idx] =
-        (entry.field.runningDayQ['physical'][idx] ?? 0) + running.physical;
-      entry.field.runningDayQ['management'][idx] =
-        (entry.field.runningDayQ['management'][idx] ?? 0) + running.management;
-      entry.field.tickWeight[idx] =
-        (entry.field.tickWeight[idx] ?? 0) + weight.plain;
-      entry.field.tickWeightThermal[idx] =
-        (entry.field.tickWeightThermal[idx] ?? 0) + weight.thermal;
-      entry.thermalUnweighted[idx] =
-        (entry.thermalUnweighted[idx] ?? 0) + running.thermalUnweighted;
-      entry.thermalCount[idx] =
-        (entry.thermalCount[idx] ?? 0) + weight.thermalCount;
+      entry.field.runningDayQ.water[cellIndex] =
+        (entry.field.runningDayQ.water[cellIndex] ?? 0) + running.water;
+      entry.field.runningDayQ.nutrient[cellIndex] =
+        (entry.field.runningDayQ.nutrient[cellIndex] ?? 0) + running.nutrient;
+      entry.field.runningDayQ.thermal[cellIndex] =
+        (entry.field.runningDayQ.thermal[cellIndex] ?? 0) + running.thermal;
+      entry.field.runningDayQ.pest[cellIndex] =
+        (entry.field.runningDayQ.pest[cellIndex] ?? 0) + running.pest;
+      entry.field.runningDayQ.physical[cellIndex] =
+        (entry.field.runningDayQ.physical[cellIndex] ?? 0) + running.physical;
+      entry.field.runningDayQ.management[cellIndex] =
+        (entry.field.runningDayQ.management[cellIndex] ?? 0) +
+        running.management;
+      entry.field.tickWeight[cellIndex] =
+        (entry.field.tickWeight[cellIndex] ?? 0) + weight.plain;
+      entry.field.tickWeightThermal[cellIndex] =
+        (entry.field.tickWeightThermal[cellIndex] ?? 0) + weight.thermal;
+      entry.thermalUnweighted[cellIndex] =
+        (entry.thermalUnweighted[cellIndex] ?? 0) + running.thermalUnweighted;
+      entry.thermalCount[cellIndex] =
+        (entry.thermalCount[cellIndex] ?? 0) + weight.thermalCount;
     }
   }
   markRollupDirty(globalRollupCache, `grid-tick:${input.fieldId}`);
@@ -492,7 +498,9 @@ function closeNightChunks(input: {
   const dirtyChunks = entry.dirty.dirtyList();
   // Per-zone cell index lists (cached on the entry; zones are stable
   // within a run, so the strip walk pays once — not every Night).
-  const zoneKey = input.zones.map((z) => `${z.id}:${z.acres}`).join('|');
+  const zoneKey = input.zones
+    .map((zone) => `${zone.id}:${zone.acres}`)
+    .join('|');
   let zoneCells =
     entry.zoneIndexCacheKey === zoneKey ? entry.zoneIndexCache : null;
   if (zoneCells === null) {
@@ -507,10 +515,10 @@ function closeNightChunks(input: {
       const cells = built[zoneId];
       if (cells === undefined) continue;
       for (const strip of zoneStrips as readonly ZoneStrip[]) {
-        for (let r = 0; r < strip.rows; r += 1) {
-          const row = strip.startRow + r;
-          for (let c = 0; c < strip.cols; c += 1) {
-            const col = strip.startCol + c;
+        for (let rowIndex = 0; rowIndex < strip.rows; rowIndex += 1) {
+          const row = strip.startRow + rowIndex;
+          for (let colIndex = 0; colIndex < strip.cols; colIndex += 1) {
+            const col = strip.startCol + colIndex;
             cells.push(row * entry.field.grid.cols + col);
           }
         }
@@ -526,10 +534,10 @@ function closeNightChunks(input: {
   const nutrientCounts: Record<string, number> = {};
   for (const [zoneId, cells] of Object.entries(zoneCells)) {
     let sum = 0;
-    for (const idx of cells) {
-      const acc = entry.field.runningDayQ['nutrient'][idx] ?? 0;
-      const w = entry.field.tickWeight[idx] ?? 0;
-      sum += w > 1e-9 ? acc / w : 1;
+    for (const cellIndex of cells) {
+      const acc = entry.field.runningDayQ.nutrient[cellIndex] ?? 0;
+      const cellTickWeight = entry.field.tickWeight[cellIndex] ?? 0;
+      sum += cellTickWeight > 1e-9 ? acc / cellTickWeight : 1;
     }
     nutrientSums[zoneId] = sum;
     nutrientCounts[zoneId] = cells.length;
@@ -545,32 +553,33 @@ function closeNightChunks(input: {
   };
   const runningWeight = { plain: 0, thermal: 0, thermalCount: 0 };
   for (const chunkId of dirtyChunks) {
-    for (const idx of cellsOfChunk(entry.field.grid, chunkId)) {
-      runningWater.water = entry.field.runningDayQ['water'][idx] ?? 0;
-      runningWater.nutrient = entry.field.runningDayQ['nutrient'][idx] ?? 0;
-      runningWater.thermal = entry.field.runningDayQ['thermal'][idx] ?? 0;
-      runningWater.thermalUnweighted = entry.thermalUnweighted[idx] ?? 0;
-      runningWater.pest = entry.field.runningDayQ['pest'][idx] ?? 0;
-      runningWater.physical = entry.field.runningDayQ['physical'][idx] ?? 0;
-      runningWater.management = entry.field.runningDayQ['management'][idx] ?? 0;
-      runningWeight.plain = entry.field.tickWeight[idx] ?? 0;
-      runningWeight.thermal = entry.field.tickWeightThermal[idx] ?? 0;
-      runningWeight.thermalCount = entry.thermalCount[idx] ?? 0;
-      entry.field.qDay[idx] = closeDayCell(
+    for (const cellIndex of cellsOfChunk(entry.field.grid, chunkId)) {
+      runningWater.water = entry.field.runningDayQ.water[cellIndex] ?? 0;
+      runningWater.nutrient = entry.field.runningDayQ.nutrient[cellIndex] ?? 0;
+      runningWater.thermal = entry.field.runningDayQ.thermal[cellIndex] ?? 0;
+      runningWater.thermalUnweighted = entry.thermalUnweighted[cellIndex] ?? 0;
+      runningWater.pest = entry.field.runningDayQ.pest[cellIndex] ?? 0;
+      runningWater.physical = entry.field.runningDayQ.physical[cellIndex] ?? 0;
+      runningWater.management =
+        entry.field.runningDayQ.management[cellIndex] ?? 0;
+      runningWeight.plain = entry.field.tickWeight[cellIndex] ?? 0;
+      runningWeight.thermal = entry.field.tickWeightThermal[cellIndex] ?? 0;
+      runningWeight.thermalCount = entry.thermalCount[cellIndex] ?? 0;
+      entry.field.qDay[cellIndex] = closeDayCell(
         runningWater,
         runningWeight,
         DEFAULT_SENSITIVITIES,
       );
-      entry.field.runningDayQ['water'][idx] = 0;
-      entry.field.runningDayQ['nutrient'][idx] = 0;
-      entry.field.runningDayQ['thermal'][idx] = 0;
-      entry.field.runningDayQ['pest'][idx] = 0;
-      entry.field.runningDayQ['physical'][idx] = 0;
-      entry.field.runningDayQ['management'][idx] = 0;
-      entry.field.tickWeight[idx] = 0;
-      entry.field.tickWeightThermal[idx] = 0;
-      entry.thermalUnweighted[idx] = 0;
-      entry.thermalCount[idx] = 0;
+      entry.field.runningDayQ.water[cellIndex] = 0;
+      entry.field.runningDayQ.nutrient[cellIndex] = 0;
+      entry.field.runningDayQ.thermal[cellIndex] = 0;
+      entry.field.runningDayQ.pest[cellIndex] = 0;
+      entry.field.runningDayQ.physical[cellIndex] = 0;
+      entry.field.runningDayQ.management[cellIndex] = 0;
+      entry.field.tickWeight[cellIndex] = 0;
+      entry.field.tickWeightThermal[cellIndex] = 0;
+      entry.thermalUnweighted[cellIndex] = 0;
+      entry.thermalCount[cellIndex] = 0;
     }
     entry.dirty.clear(chunkId);
   }
@@ -578,7 +587,9 @@ function closeNightChunks(input: {
   const zoneAcres: Record<string, number> = {};
   for (const zone of input.zones) {
     const cells = zoneCells[zone.id] ?? [];
-    cellsByZone[zone.id] = cells.map((idx) => entry.field.qDay[idx] ?? 0);
+    cellsByZone[zone.id] = cells.map(
+      (cellIndex) => entry.field.qDay[cellIndex] ?? 0,
+    );
     zoneAcres[zone.id] = zone.acres;
   }
   const rollup = qDayRollup({ cellsByZone, zoneAcres });
@@ -750,7 +761,11 @@ function nutrientTotalsForStand(
   cropId: string,
   yieldPotentialPerAcre: number,
   yieldUnit: string,
-): { readonly n: number; readonly p: number; readonly k: number } | null {
+): {
+  readonly nitrogenKgHa: number;
+  readonly phosphorusKgHa: number;
+  readonly potassiumKgHa: number;
+} | null {
   let scale: number;
   try {
     scale = cropNutrientYieldScale({
@@ -761,11 +776,28 @@ function nutrientTotalsForStand(
   } catch {
     return null;
   }
-  const n = cropPotentialNutrientUptakeKgHa(cropId, 'nitrogen', scale);
-  const p = cropPotentialNutrientUptakeKgHa(cropId, 'phosphorus', scale);
-  const k = cropPotentialNutrientUptakeKgHa(cropId, 'potassium', scale);
-  if (n === null || p === null || k === null) return null;
-  return { n, p, k };
+  const nitrogenKgHa = cropPotentialNutrientUptakeKgHa(
+    cropId,
+    'nitrogen',
+    scale,
+  );
+  const phosphorusKgHa = cropPotentialNutrientUptakeKgHa(
+    cropId,
+    'phosphorus',
+    scale,
+  );
+  const potassiumKgHa = cropPotentialNutrientUptakeKgHa(
+    cropId,
+    'potassium',
+    scale,
+  );
+  if (
+    nitrogenKgHa === null ||
+    phosphorusKgHa === null ||
+    potassiumKgHa === null
+  )
+    return null;
+  return { nitrogenKgHa, phosphorusKgHa, potassiumKgHa };
 }
 
 /** Field-mean moisture over the whole grid (equivalence probe). */
@@ -891,14 +923,14 @@ export function encodeFieldDelta(
   });
   const total = chunkLens.reduce((sum, len) => sum + len, 0);
   const packed = new Float32Array(total);
-  let o = 0;
+  let writeOffset = 0;
   const data = entry.field.layers[layer];
   for (const chunkId of gridChunks) {
-    for (const idx of cellsOfChunk(entry.field.grid, chunkId)) {
-      packed[o++] = data[idx] ?? 0;
+    for (const cellIndex of cellsOfChunk(entry.field.grid, chunkId)) {
+      packed[writeOffset++] = data[cellIndex] ?? 0;
     }
   }
-  const packedIds = gridChunks.map((_, i) => i);
+  const packedIds = gridChunks.map((_, chunkIndex) => chunkIndex);
   const delta = encodeDelta(packed, packedIds, cellsPerChunk);
   return {
     kind: 'grid-chunk-delta-v1',
@@ -927,16 +959,20 @@ export function decodeFieldDelta(
   const total = record.chunkLens.reduce((sum, len) => sum + len, 0);
   const packed = decodeDelta(new Float32Array(total), record.delta);
   const out = new Float32Array(base);
-  let o = 0;
-  for (let k = 0; k < record.gridChunks.length; k += 1) {
-    const chunkId = record.gridChunks[k] ?? -1;
-    const expected = record.chunkLens[k] ?? -1;
+  let writeOffset = 0;
+  for (
+    let chunkIndex = 0;
+    chunkIndex < record.gridChunks.length;
+    chunkIndex += 1
+  ) {
+    const chunkId = record.gridChunks[chunkIndex] ?? -1;
+    const expected = record.chunkLens[chunkIndex] ?? -1;
     const range = chunkCellRange(grid, chunkId);
     if (range.rows * range.cols !== expected) {
       throw new RangeError('delta chunk geometry mismatch');
     }
-    for (const idx of cellsOfChunk(grid, chunkId)) {
-      out[idx] = packed[o++] ?? 0;
+    for (const cellIndex of cellsOfChunk(grid, chunkId)) {
+      out[cellIndex] = packed[writeOffset++] ?? 0;
     }
   }
   return out;

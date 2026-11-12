@@ -17,6 +17,7 @@ export interface SoilState {
   readonly ph: number;
 }
 
+/** Shared soil textures constant used across soil calculations. */
 export const SOIL_TEXTURES = [
   'sand',
   'sandy_loam',
@@ -26,32 +27,38 @@ export const SOIL_TEXTURES = [
   'clay',
 ] as const;
 
+/** Named soil texture variant used across soil. */
 export type SoilTexture = (typeof SOIL_TEXTURES)[number];
 
+/** Structured soil update exchanged between soil callers. */
 export interface SoilUpdate {
   readonly precipMm: number;
   readonly et0Mm: number;
   readonly airTempC: number;
 }
 
+/** Structured nutrient application exchanged between soil callers. */
 export interface NutrientApplication {
   readonly nitrogenKgHa?: number;
   readonly phosphorusKgHa?: number;
   readonly potassiumKgHa?: number;
 }
 
+/** Structured nutrient flux exchanged between soil callers. */
 export interface NutrientFlux {
   readonly applied: NutrientApplication;
   readonly cropUptake: NutrientApplication;
   readonly losses: NutrientApplication;
 }
 
+/** Structured nutrient mass balance exchanged between soil callers. */
 export interface NutrientMassBalance {
   readonly nitrogenKgHa: number;
   readonly phosphorusKgHa: number;
   readonly potassiumKgHa: number;
 }
 
+/** Structured soil update result exchanged between soil callers. */
 export interface SoilUpdateResult {
   readonly soil: SoilState;
   readonly waterFlux: SoilWaterFlux;
@@ -63,6 +70,7 @@ export interface SoilUpdateResult {
   };
 }
 
+/** Structured soil water flux exchanged between soil callers. */
 export interface SoilWaterFlux {
   readonly precipitationMm: number;
   readonly infiltrationMm: number;
@@ -310,13 +318,20 @@ export function soilTrafficabilityReason(soil: SoilState): string {
   return 'trafficable';
 }
 
+/** Shared field capacity for texture constant used across soil calculations. */
 export const fieldCapacityForTexture = fieldCapacityMmForTexture;
+/** Shared wilting point for texture constant used across soil calculations. */
 export const wiltingPointForTexture = wiltingPointMmForTexture;
+/** Shared hydraulic conductivity constant used across soil calculations. */
 export const hydraulicConductivity = hydraulicConductivityMmPerHour;
+/** Shared infiltration capacity constant used across soil calculations. */
 export const infiltrationCapacity = infiltrationCapacityMm;
+/** Shared drainage rate constant used across soil calculations. */
 export const drainageRate = drainageRateMmPerHour;
+/** Shared organic matter water retention bonus constant used across soil calculations. */
 export const organicMatterWaterRetentionBonus =
   organicMatterWaterRetentionBonusMm;
+/** Shared trafficability reason constant used across soil calculations. */
 export const trafficabilityReason = soilTrafficabilityReason;
 
 /** Advances soil water and temperature by one day and reports nutrient losses. */

@@ -45,7 +45,9 @@ describe('weed ladder economics', () => {
     const costs = weedLadderCostOrdering().map(
       (tool) => weedToolEconomics(tool).costCentsPerAcre,
     );
-    expect(costs).toEqual([...costs].sort((a, b) => a - b));
+    expect(costs).toEqual(
+      [...costs].sort((lowerCost, higherCost) => lowerCost - higherCost),
+    );
     expect(weedToolEconomics('weeder').chemical).toBe(false);
     expect(weedToolEconomics('herbicide').chemical).toBe(true);
     expect(weedToolEconomics('herbicide').labourHoursPerAcre).toBeLessThan(

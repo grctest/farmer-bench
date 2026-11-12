@@ -31,7 +31,9 @@ describe('manure setbacks and incorporation timing', () => {
     expect(breach.breach).toBe(true);
     expect(breach.waterOk).toBe(false);
     expect(breach.efficacyFactor).toBeCloseTo(0.5);
-    expect(breach.warnings.some((w) => w.includes('stream'))).toBe(true);
+    expect(breach.warnings.some((warning) => warning.includes('stream'))).toBe(
+      true,
+    );
     expect(() => manureSetbackCheck({ distanceToWaterM: -1 })).toThrow(
       RangeError,
     );
@@ -87,11 +89,15 @@ describe('manure setbacks and incorporation timing', () => {
       record?: { setbackBreach?: boolean };
     };
     expect(data.efficacyFactor).toBeLessThan(1);
-    expect(data.warnings?.some((w) => w.includes('setback_breach'))).toBe(true);
+    expect(
+      data.warnings?.some((warning) => warning.includes('setback_breach')),
+    ).toBe(true);
     expect(data.record?.setbackBreach).toBe(true);
     const violations =
       session.run.state.extendedSystems?.compliance?.violations ?? [];
-    expect(violations.some((v) => v.kind === 'manure_runoff')).toBe(true);
+    expect(
+      violations.some((violation) => violation.kind === 'manure_runoff'),
+    ).toBe(true);
   });
 
   test('repeated runoff breaches escalate to neighbour complaint', async () => {
@@ -115,7 +121,11 @@ describe('manure setbacks and incorporation timing', () => {
         fields: [{ ...field, distanceToWaterM: 5 }],
       },
     });
-    for (let i = 0; i < 4; i += 1) {
+    for (
+      let applicationIndex = 0;
+      applicationIndex < 4;
+      applicationIndex += 1
+    ) {
       const applied = await invokeTool(session, 'apply_manure', {
         herd_id: herd.id,
         field_id: field.id,
@@ -127,7 +137,9 @@ describe('manure setbacks and incorporation timing', () => {
     }
     const violations =
       session.run.state.extendedSystems?.compliance?.violations ?? [];
-    expect(violations.some((v) => v.kind === 'community_complaint')).toBe(true);
+    expect(
+      violations.some((violation) => violation.kind === 'community_complaint'),
+    ).toBe(true);
   });
 });
 
@@ -139,7 +151,9 @@ describe('setback and runoff routing for water', () => {
     });
     expect(breach.breach).toBe(true);
     expect(breach.efficacyFactor).toBeCloseTo(0.7);
-    expect(breach.warnings.some((w) => w.includes('wellhead'))).toBe(true);
+    expect(
+      breach.warnings.some((warning) => warning.includes('wellhead')),
+    ).toBe(true);
     const clear = fieldWaterSetbackCheck({ mm: 20 });
     expect(clear.breach).toBe(false);
     expect(clear.efficacyFactor).toBe(1);

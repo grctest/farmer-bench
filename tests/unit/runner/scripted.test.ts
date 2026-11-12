@@ -7,42 +7,42 @@ import {
 
 describe('scripted whole-farm run', () => {
   test('completes a full farm year deterministically', async () => {
-    const a = await runScriptedFarmYear('runner-seed-1');
-    const b = await runScriptedFarmYear('runner-seed-1');
-    expect(a.ticks).toBe(1460);
-    expect(a.completedYears).toBe(1);
-    expect(a.harvestedCropLots).toBe(1);
-    expect(a.harvestedCropQuantity).toBeGreaterThanOrEqual(0);
-    if (a.harvestedCropQuantity === 0) {
-      expect(a.soldCropLots).toBe(0);
-      expect(a.rejectedCropLots).toBe(0);
-      expect(a.cropSaleRevenueCents).toBe(0);
+    const firstRun = await runScriptedFarmYear('runner-seed-1');
+    const secondRun = await runScriptedFarmYear('runner-seed-1');
+    expect(firstRun.ticks).toBe(1460);
+    expect(firstRun.completedYears).toBe(1);
+    expect(firstRun.harvestedCropLots).toBe(1);
+    expect(firstRun.harvestedCropQuantity).toBeGreaterThanOrEqual(0);
+    if (firstRun.harvestedCropQuantity === 0) {
+      expect(firstRun.soldCropLots).toBe(0);
+      expect(firstRun.rejectedCropLots).toBe(0);
+      expect(firstRun.cropSaleRevenueCents).toBe(0);
     } else {
-      expect(a.soldCropLots + a.rejectedCropLots).toBe(1);
-      if (a.rejectedCropLots === 0) {
-        expect(a.cropSaleRevenueCents).toBeGreaterThan(0);
+      expect(firstRun.soldCropLots + firstRun.rejectedCropLots).toBe(1);
+      if (firstRun.rejectedCropLots === 0) {
+        expect(firstRun.cropSaleRevenueCents).toBeGreaterThan(0);
       } else {
-        expect(a.cropSaleRevenueCents).toBe(0);
+        expect(firstRun.cropSaleRevenueCents).toBe(0);
       }
     }
-    expect(a.feedOrdersPlaced).toBeGreaterThan(0);
-    expect(a.feedCostsCents).toBeGreaterThan(0);
-    expect(a.collectedEggLots).toBeGreaterThan(0);
-    expect(a.livestockSalesRevenueCents).toBeGreaterThan(0);
-    expect(a.layerHead).toBe(60);
-    expect(a.layerHealthPct).toBe(100);
-    expect(a.finalHash).toBe(b.finalHash);
-    expect(a.navCents).toBe(b.navCents);
-    expect(a.score.profitCents).toBe(
-      a.score.terminal.total - a.score.opening.total,
+    expect(firstRun.feedOrdersPlaced).toBeGreaterThan(0);
+    expect(firstRun.feedCostsCents).toBeGreaterThan(0);
+    expect(firstRun.collectedEggLots).toBeGreaterThan(0);
+    expect(firstRun.livestockSalesRevenueCents).toBeGreaterThan(0);
+    expect(firstRun.layerHead).toBe(60);
+    expect(firstRun.layerHealthPct).toBe(100);
+    expect(firstRun.finalHash).toBe(secondRun.finalHash);
+    expect(firstRun.navCents).toBe(secondRun.navCents);
+    expect(firstRun.score.profitCents).toBe(
+      firstRun.score.terminal.total - firstRun.score.opening.total,
     );
-    expect(a.score.outcome).toBe('completed');
+    expect(firstRun.score.outcome).toBe('completed');
   }, 90_000);
 
   test('different seeds produce different hashes', async () => {
-    const a = await runScriptedFarmYear('runner-seed-1');
-    const b = await runScriptedFarmYear('runner-seed-2');
-    expect(a.finalHash).not.toBe(b.finalHash);
+    const firstRun = await runScriptedFarmYear('runner-seed-1');
+    const secondRun = await runScriptedFarmYear('runner-seed-2');
+    expect(firstRun.finalHash).not.toBe(secondRun.finalHash);
   }, 90_000);
 
   test('matches the two-year rotation through direct handlers and dispatcher', async () => {

@@ -12,11 +12,13 @@ import {
   type ToolSession,
 } from './dispatcher.ts';
 
+/** Structured play session exchanged between play callers. */
 export interface PlaySession {
   readonly session: ToolSession;
   readonly history: readonly string[];
 }
 
+/** Named play command variant used across play. */
 export type PlayCommand =
   | { readonly kind: 'brief' }
   | { readonly kind: 'tools' }
@@ -28,12 +30,14 @@ export type PlayCommand =
   | { readonly kind: 'empty' }
   | { readonly kind: 'invalid'; readonly message: string };
 
+/** Structured play command outcome exchanged between play callers. */
 export interface PlayCommandOutcome {
   readonly play: PlaySession;
   readonly lines: readonly string[];
   readonly done: boolean;
 }
 
+/** Structured play cli options exchanged between play callers. */
 export interface PlayCliOptions {
   readonly seed?: string;
   readonly input: AsyncIterable<string> | readonly string[];

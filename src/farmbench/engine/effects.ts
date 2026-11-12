@@ -1,6 +1,10 @@
 /** Defines deterministic state effects and helpers to apply and hash command changes. */
 import { canonicalHash, canonicalStringify } from '../core/canonical.ts';
-import { accountBalanceCents, type LedgerEntry, post } from './ledger.ts';
+import {
+  accountBalanceCents,
+  type LedgerEntry,
+  postLedgerEntry,
+} from './ledger.ts';
 import { assertStateInvariants } from './state/invariants.ts';
 import type {
   FarmState,
@@ -9,6 +13,7 @@ import type {
   StructureState,
 } from './state/types.ts';
 
+/** Named scalar target variant used across effects. */
 export type ScalarTarget =
   | {
       readonly kind: 'finance';
@@ -35,40 +40,47 @@ export type ScalarTarget =
       readonly field: 'head' | 'valueCents';
     };
 
+/** Ledger-posting effect: carries a memo plus balanced entries for postLedgerEntry. */
 export interface PostEffect {
   readonly type: 'post';
   readonly memo: string;
   readonly entries: readonly LedgerEntry[];
 }
 
+/** Field-assignment effect: writes an absolute scalar value onto an engine target. */
 export interface SetEffect {
   readonly type: 'set';
   readonly target: ScalarTarget;
   readonly value: number;
 }
 
+/** Incremental effect: adds a signed amount onto an engine scalar target. */
 export interface DeltaEffect {
   readonly type: 'delta';
   readonly target: ScalarTarget;
   readonly amount: number;
 }
 
+/** Structured create inventory lot effect exchanged between effects callers. */
 export interface CreateInventoryLotEffect {
   readonly type: 'create_inventory_lot';
   readonly lot: InventoryLotState;
 }
 
+/** Structured remove inventory lot effect exchanged between effects callers. */
 export interface RemoveInventoryLotEffect {
   readonly type: 'remove_inventory_lot';
   readonly lotId: string;
 }
 
+/** Structured emit effect exchanged between effects callers. */
 export interface EmitEffect {
   readonly type: 'emit';
   readonly code: string;
   readonly message: string;
 }
 
+/** Structured schedule effect exchanged between effects callers. */
 export interface ScheduleEffect {
   readonly type: 'schedule';
   readonly id: string;
@@ -77,6 +89,7 @@ export interface ScheduleEffect {
   readonly amountCents: number | null;
 }
 
+/** Named effect variant used across effects. */
 export type Effect =
   | PostEffect
   | SetEffect
@@ -108,7 +121,7 @@ export function applyEffect(
 ): FarmState {
   switch (effect.type) {
     case 'post': {
-      const ledger = post(
+      const ledger = postLedgerEntry(
         state.ledger,
         postingClock,
         effect.memo,

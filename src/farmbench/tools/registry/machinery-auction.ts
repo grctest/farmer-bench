@@ -16,6 +16,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+/** Shared auction tool entries constant used across machinery auction calculations. */
 export const auctionToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 45.5,

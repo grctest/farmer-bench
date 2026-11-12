@@ -1,6 +1,14 @@
 /** Upkeep reserve. */
 import { describe, expect, test } from 'bun:test';
-import { upkeepReserve } from '../../../src/farmbench/engine/upkeep.ts';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import {
+  postUpkeepTimeWeightedAccrual,
+  upkeepReserve,
+  upkeepTimeWeightedDebtPoints,
+} from '../../../src/farmbench/engine/upkeep.ts';
+
+const catalog = await loadCatalogBundle();
 
 describe('upkeep reserve', () => {
   test('calculates reserve and deferred debt', () => {
@@ -27,5 +35,69 @@ describe('upkeep reserve', () => {
     expect(() => upkeepReserve(1_000, 1.01, false)).toThrow(
       'upkeep rate must be between 0 and 1',
     );
+  });
+
+  test('time-weighted debt accrues weekly per deferred item', () => {
+    const item = {
+      id: 'UP-1',
+      kind: 'grease',
+      category: 'machinery' as const,
+      hours: 2,
+      materialsCostCents: 100,
+      debtPoints: 5,
+      consequenceIfDeferred: 'rust',
+      dueStartDay: 1,
+      dueEndDay: 30,
+      status: 'deferred' as const,
+      deferredFromDay: 1,
+    };
+    expect(upkeepTimeWeightedDebtPoints([item], 1)).toBe(0);
+    expect(upkeepTimeWeightedDebtPoints([item], 8)).toBe(5);
+    expect(upkeepTimeWeightedDebtPoints([item], 15)).toBe(10);
+    expect(
+      upkeepTimeWeightedDebtPoints([{ ...item, status: 'done' as const }], 30),
+    ).toBe(0);
+  });
+
+  test('the time-weighted top-up posts only the incremental leg', () => {
+    const base = buildStartingState(catalog);
+    const item = {
+      id: 'UP-TW',
+      kind: 'grease',
+      category: 'machinery' as const,
+      hours: 2,
+      materialsCostCents: 100,
+      debtPoints: 5,
+      consequenceIfDeferred: 'rust',
+      dueStartDay: 1,
+      dueEndDay: 30,
+      status: 'deferred' as const,
+      deferredFromDay: 1,
+    };
+    // Deferred yesterday: nothing incremental, state untouched.
+    const fresh = {
+      ...base,
+      upkeep: { items: [{ ...item, deferredFromDay: 15 }] },
+      clock: { ...base.clock, day: 15 },
+    };
+    expect(postUpkeepTimeWeightedAccrual(fresh, fresh.clock)).toBe(fresh);
+    // Deferred two weeks back: 10 time-weighted points on a 5-point base,
+    // so the incremental 5 points accrue 500c/week prorated daily.
+    const aged = {
+      ...base,
+      upkeep: { items: [item] },
+      clock: { ...base.clock, day: 15 },
+    };
+    const cashBefore = aged.finance.cashCents;
+    const posted = postUpkeepTimeWeightedAccrual(aged, aged.clock);
+    expect(posted).not.toBe(aged);
+    expect(cashBefore - posted.finance.cashCents).toBe(
+      Math.round(((10 - 5) * 100) / 7),
+    );
+    expect(
+      posted.notices.some((notice) => notice.code === 'UPKEEP_DEBT_ACCRUAL'),
+    ).toBe(true);
+    // No upkeep ledger: strict no-op.
+    expect(postUpkeepTimeWeightedAccrual(base, base.clock)).toBe(base);
   });
 });

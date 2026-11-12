@@ -23,6 +23,7 @@ export const EQUIPMENT_OPERATIONS = [
   'construct',
 ] as const;
 
+/** Named equipment operation variant used across equipment. */
 export type EquipmentOperation = (typeof EQUIPMENT_OPERATIONS)[number];
 
 const OperationSchema = Type.Union(
@@ -77,6 +78,7 @@ const NullableNumberSchema = Type.Union([
   Type.Null(),
 ]);
 
+/** TypeBox schema validating the machine section of the catalog. */
 export const MachineSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -117,6 +119,7 @@ export const MachineSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the starting machine section of the catalog. */
 export const StartingMachineSchema = Type.Object(
   {
     machine_id: Type.String({ minLength: 1 }),
@@ -127,6 +130,7 @@ export const StartingMachineSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the equipment catalog section of the catalog. */
 export const EquipmentCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -136,8 +140,11 @@ export const EquipmentCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated machine record derived from its TypeBox schema. */
 export type Machine = Static<typeof MachineSchema>;
+/** Validated starting machine record derived from its TypeBox schema. */
 export type StartingMachine = Static<typeof StartingMachineSchema>;
+/** Validated equipment catalog record derived from its TypeBox schema. */
 export type EquipmentCatalog = Static<typeof EquipmentCatalogSchema>;
 
 const validateEquipmentCatalogSchema = new Ajv({ allErrors: true }).compile(

@@ -7,6 +7,9 @@
  * lifts breakdown, escape and inspection-failure rates, plus an asset
  * valuation haircut.
  */
+import type { SimClock } from './clock.ts';
+import { applyEffects } from './effects.ts';
+import type { FarmState } from './state/types.ts';
 
 /** Existing routine machinery reserve and deferred-upkeep debt. */
 export function upkeepReserve(
@@ -49,7 +52,9 @@ export type UpkeepDebtLevel = 'low' | 'medium' | 'high';
 
 /** Published overhead-reserve rates, hours per unit of load per day. */
 export const OVERHEAD_BASE_HOURS_PER_WORKER = 0.5;
+/** Shared overhead hours per asset constant used across upkeep calculations. */
 export const OVERHEAD_HOURS_PER_ASSET = 0.05;
+/** Shared overhead hours per head constant used across upkeep calculations. */
 export const OVERHEAD_HOURS_PER_HEAD = 0.001;
 
 /** Peak-season multiplier: planting, harvest and calving need the most overhead. */
@@ -292,4 +297,98 @@ function assertInteger(value: number, name: string): void {
   if (!Number.isSafeInteger(value)) {
     throw new RangeError(`${name} must be a safe integer`);
   }
+}
+
+/** Weekly accrual rate (cents per debt point) shared with finance upkeep postings. */
+export const UPKEEP_ACCRUAL_CENTS_PER_POINT_WEEK = 100;
+
+/**
+ * Time-weighted deferred debt for the finance upkeep accrual.
+ *
+ * Each deferred item accrues via `deferredDebtPoints` against the days since
+ * it was deferred, so an item deferred for weeks costs more than one deferred
+ * yesterday. Done items and items still inside their due window never accrue.
+ * Pure; the finance night hook posts the incremental observer leg.
+ */
+export function upkeepTimeWeightedDebtPoints(
+  items: readonly UpkeepItem[],
+  currentDay: number,
+): number {
+  assertInteger(currentDay, 'current day');
+  let total = 0;
+  for (const item of items) {
+    if (item.status !== 'deferred') continue;
+    const fromDay = item.deferredFromDay ?? currentDay;
+    total += deferredDebtPoints(
+      item.debtPoints,
+      Math.max(0, currentDay - fromDay),
+    );
+  }
+  return total;
+}
+
+/**
+ * Posts the incremental time-weighted upkeep accrual (realism-only observer).
+ *
+ * The base finance accrual books the flat per-point weekly rate; this leg
+ * books only the *incremental* time-weighted top-up
+ * (`timeWeighted - base`, prorated daily) so the two postings never
+ * double-count. Returns the state unchanged when nothing is deferred, when
+ * the ledger carries no upkeep items, or when the increment rounds to zero —
+ * the standard-ruleset and no-op paths are untouched.
+ */
+export function postUpkeepTimeWeightedAccrual(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const items = state.upkeep?.items ?? [];
+  if (items.length === 0) return state;
+  const base = upkeepDebtByCategory(items);
+  const baseTotal = Object.values(base).reduce(
+    (total, points) => total + points,
+    0,
+  );
+  if (baseTotal <= 0) return state;
+  const weighted = upkeepTimeWeightedDebtPoints(items, clock.day);
+  const incremental = weighted - baseTotal;
+  if (incremental <= 0) return state;
+  const accrualCents = Math.round(
+    (incremental * UPKEEP_ACCRUAL_CENTS_PER_POINT_WEEK) / 7,
+  );
+  if (accrualCents <= 0) return state;
+  const posted = applyEffects(
+    state,
+    [
+      {
+        type: 'post',
+        memo: 'Upkeep deferred accrual (time-weighted)',
+        entries: [
+          {
+            accountId: 'repairs',
+            direction: 'debit',
+            amountCents: accrualCents,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: accrualCents,
+          },
+        ],
+      },
+    ],
+    clock,
+  );
+  return {
+    ...posted,
+    notices: [
+      ...posted.notices,
+      {
+        id: `NOTICE-UPKEEP-ACCRUAL-TW-${clock.yearIndex}-${clock.day}`,
+        day: clock.day,
+        phase: clock.phase,
+        code: 'UPKEEP_DEBT_ACCRUAL',
+        message: `Time-weighted deferred upkeep accrues ${accrualCents} cents on ${incremental} incremental debt points`,
+      },
+    ],
+  };
 }

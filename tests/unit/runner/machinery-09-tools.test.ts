@@ -173,7 +173,7 @@ describe('09 gaps: repair downtime at the dispatcher', () => {
     expect(down?.condition).toBe(70);
     // Still down after one day (4 phases); back only once the ready tick
     // has fully elapsed (the tick system clears on completion).
-    for (let i = 0; i < 4; i += 1) {
+    for (let tickIndex = 0; tickIndex < 4; tickIndex += 1) {
       session.run = endPhase(session.run);
     }
     expect(
@@ -182,7 +182,7 @@ describe('09 gaps: repair downtime at the dispatcher', () => {
       )?.outOfService,
     ).toBe(true);
     // Back in service once the ready tick elapses.
-    for (let i = 0; i < 5; i += 1) {
+    for (let phaseIndex = 0; phaseIndex < 5; phaseIndex += 1) {
       session.run = endPhase(session.run);
     }
     expect(
@@ -252,7 +252,7 @@ describe('09 gaps: fuel logistics and winter grade at the dispatcher', () => {
     expect(ordered.code).toBe('OK');
     const delivery = (ordered.data as { delivery: { id: string } }).delivery;
     expect(delivery.id.startsWith('FUEL-')).toBe(true);
-    for (let i = 0; i < 4; i += 1) {
+    for (let tickIndex = 0; tickIndex < 4; tickIndex += 1) {
       session.run = endPhase(session.run);
     }
     expect(

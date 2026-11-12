@@ -6,7 +6,12 @@ import {
   nitrogenApplicationsForYear,
   SYNTHETIC_NMP_FILING_FEE_CENTS,
 } from '../../engine/compliance.ts';
-import { post } from '../../engine/ledger.ts';
+import {
+  COMPLIANCE_FILING_REQUIREMENTS,
+  evaluateComplianceFiling,
+  scheduledComplianceDueDay,
+} from '../../engine/compliance-system.ts';
+import { postLedgerEntry } from '../../engine/ledger.ts';
 import {
   calendarMonthForCropYearDay,
   MMP_INITIAL_FILING_FEE_CENTS,
@@ -152,7 +157,7 @@ function fileManureManagementPlan(
     recordsRetainedThroughYearIndex,
     submissionStatus: 'simulation_recorded_unverified',
   };
-  const ledger = post(state.ledger, state.clock, 'MMP filing fee', [
+  const ledger = postLedgerEntry(state.ledger, state.clock, 'MMP filing fee', [
     {
       accountId: 'professional_fees',
       direction: 'debit',
@@ -411,6 +416,7 @@ function fileAnnualNitrogenApplicationRecords(
   };
 }
 
+/** Shared compliance tool entries constant used across compliance calculations. */
 export const complianceToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 34,
@@ -444,6 +450,75 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
         if (reportType === 'mmp_initial') {
           return fileManureManagementPlan(state, 'initial', context);
         }
+        // Named-requirement filings: one report_type per
+        // COMPLIANCE_FILING_REQUIREMENTS id records the filed day on the
+        // applications seam; the finance Night sweeper evaluates
+        // evaluateComplianceFiling(filedDay vs dueDay) and auto-posts any
+        // penalty plus a reputation hit.
+        const requirement = COMPLIANCE_FILING_REQUIREMENTS.find(
+          (candidate) => candidate.id === reportType,
+        );
+        if (requirement !== undefined) {
+          const filedDay = Math.round(
+            numberArg(input, 'filedDay', state.clock.day),
+          );
+          if (
+            !Number.isSafeInteger(filedDay) ||
+            filedDay < 1 ||
+            filedDay > 365
+          ) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { filedDay },
+            };
+          }
+          const applicationDay =
+            requirement.dueDaysAfterApplication === undefined
+              ? undefined
+              : Math.round(numberArg(input, 'applicationDay', filedDay));
+          let dueDay: number;
+          try {
+            dueDay = scheduledComplianceDueDay(requirement, {
+              filedDay,
+              ...(applicationDay === undefined ? {} : { applicationDay }),
+            });
+          } catch (error) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { message: (error as Error).message },
+            };
+          }
+          const applications = [
+            ...(state.programsState?.applications ?? []),
+            `filed:${requirement.id}:${filedDay}`,
+            ...(applicationDay === undefined
+              ? []
+              : [`applied:${requirement.id}:${applicationDay}`]),
+          ];
+          const evaluation = evaluateComplianceFiling(
+            requirement,
+            { filedDay },
+            state.clock.day,
+          );
+          return {
+            state: {
+              ...state,
+              programsState: {
+                applications,
+                funds: state.programsState?.funds ?? {},
+              },
+            },
+            code: 'OK',
+            data: {
+              filingId: requirement.id,
+              filedDay,
+              dueDay,
+              evaluation,
+            },
+          };
+        }
         const penalty = filingPenaltyCents(
           numberArg(input, 'daysLate', 0),
           numberArg(input, 'dailyPenaltyCents', 0),
@@ -462,14 +537,19 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const ledger = post(state.ledger, state.clock, 'Compliance penalty', [
-          {
-            accountId: 'professional_fees',
-            direction: 'debit',
-            amountCents: penalty,
-          },
-          { accountId: 'cash', direction: 'credit', amountCents: penalty },
-        ]);
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          'Compliance penalty',
+          [
+            {
+              accountId: 'professional_fees',
+              direction: 'debit',
+              amountCents: penalty,
+            },
+            { accountId: 'cash', direction: 'credit', amountCents: penalty },
+          ],
+        );
         return {
           state: {
             ...state,
@@ -595,6 +675,12 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'compliance',
       action: 'get_force_majeure',
       phase: '*',
+      // Force-majeure triple (kept as-is): forceMajeureEligible
+      // (programs.ts) gates the zero-trafficability filing,
+      // forceMajeureClaimStatus (marketing-contracts.ts) gates delivery
+      // relief on evidence, and forceMajeureGranted (operational-rule-
+      // helpers.ts, used here) gates the Night deadline extension and
+      // audit/penalty waiver in finance-system.ts.
       description: 'Evaluate force majeure.',
       invoke: (state, args) => {
         const input = asRecord(args);

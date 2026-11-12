@@ -2,6 +2,7 @@
 import { canonicalHash } from '../core/canonical.ts';
 import type { FailureClass } from '../runner/failure-classification.ts';
 
+/** Shared season horizon days constant used across manager calculations. */
 export const SEASON_HORIZON_DAYS = 365;
 
 /** Declared attempts only move forward; finished attempts are never restarted. */
@@ -11,8 +12,10 @@ export type SeasonAttemptStatus =
   | 'completed'
   | 'failed';
 
+/** Named season failure class variant used across manager. */
 export type SeasonFailureClass = FailureClass;
 
+/** Structured season seed set exchanged between manager callers. */
 export interface SeasonSeedSet {
   readonly seasonId: string;
   readonly seeds: readonly string[];
@@ -20,6 +23,7 @@ export interface SeasonSeedSet {
   readonly fingerprint: string;
 }
 
+/** Structured season model attempt exchanged between manager callers. */
 export interface SeasonModelAttempt {
   readonly runId: string;
   readonly seasonId: string;
@@ -34,11 +38,19 @@ export interface SeasonModelAttempt {
   readonly replacedByRunId?: string;
 }
 
+/** Structured season closure summary exchanged between manager callers. */
 export interface SeasonClosureSummary {
   readonly completed: number;
   readonly failed: number;
   readonly replaced: number;
   readonly archived: number;
+  /**
+   * Sealed content binding: canonical hash over per-attempt archive content
+   * hashes (or archive paths when no content reader is supplied).
+   */
+  readonly archiveSeal: string;
+  /** Per-attempt archive content hash keyed by run id. */
+  readonly archiveContentHashes: Readonly<Record<string, string>>;
 }
 
 /** Freezes a season seed set and produces its content fingerprint. */
@@ -261,9 +273,43 @@ export function replaceHarnessFailedAttempt(
   return [...updated, replacement];
 }
 
+/**
+ * Seals one attempt's archive content into the season manifest binding.
+ * The content reader is supplied by the close path (sync file read); the
+ * hash itself is the canonical content hash, never the path.
+ */
+export function seasonArchiveContentHash(archiveContent: string): string {
+  return canonicalHash({ archiveContent });
+}
+
+/** Binds every attempt archive path to its content hash at close. */
+export function sealSeasonArchives(
+  attempts: readonly SeasonModelAttempt[],
+  readArchiveContent?: (archivePath: string) => string,
+): {
+  readonly archiveSeal: string;
+  readonly archiveContentHashes: Readonly<Record<string, string>>;
+} {
+  const hashes: Record<string, string> = {};
+  for (const attempt of attempts) {
+    if (attempt.archivePath === undefined) continue;
+    hashes[attempt.runId] =
+      readArchiveContent === undefined
+        ? canonicalHash({ archivePath: attempt.archivePath })
+        : seasonArchiveContentHash(readArchiveContent(attempt.archivePath));
+  }
+  const seal = canonicalHash(
+    Object.keys(hashes)
+      .sort()
+      .map((runId) => ({ runId, hash: hashes[runId] })),
+  );
+  return { archiveSeal: seal, archiveContentHashes: hashes };
+}
+
 /** Validates season closure without permitting hidden reseeds or resumes. */
 export function assertSeasonCloseable(
   attempts: readonly SeasonModelAttempt[],
+  readArchiveContent?: (archivePath: string) => string,
 ): SeasonClosureSummary {
   const summary: {
     completed: number;
@@ -316,7 +362,8 @@ export function assertSeasonCloseable(
       );
     }
   }
-  return summary;
+  const seal = sealSeasonArchives(attempts, readArchiveContent);
+  return { ...summary, ...seal };
 }
 
 /** Update attempt. */

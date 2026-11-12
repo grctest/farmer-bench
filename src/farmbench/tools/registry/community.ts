@@ -6,7 +6,7 @@ import {
   findNeighbour,
   neighbourReputationKey,
 } from '../../engine/community.ts';
-import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   adjustReputation,
   getCounterpartyReputation,
@@ -38,7 +38,7 @@ function applyCashLedger(
   accountId: string,
   direction: 'debit' | 'credit',
 ): FarmState {
-  const ledger = post(state.ledger, state.clock, memo, [
+  const ledger = postLedgerEntry(state.ledger, state.clock, memo, [
     { accountId, direction, amountCents },
     {
       accountId: 'cash',
@@ -56,6 +56,7 @@ function applyCashLedger(
   };
 }
 
+/** Shared community tool entries constant used across community calculations. */
 export const communityToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 83,

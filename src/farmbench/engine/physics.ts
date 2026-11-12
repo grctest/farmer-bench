@@ -5,6 +5,7 @@ export interface FieldGeometry {
   readonly lengthM: number;
 }
 
+/** Structured operation physics exchanged between physics callers. */
 export interface OperationPhysics {
   readonly implementWidthM: number;
   readonly speedKmh: number;
@@ -15,6 +16,7 @@ export interface OperationPhysics {
   readonly night?: boolean;
 }
 
+/** Structured operation plan exchanged between physics callers. */
 export interface OperationPlan {
   readonly passes: number;
   readonly distanceKm: number;
@@ -128,6 +130,7 @@ export function planZoneOperation(
   );
 }
 
+/** Structured multi zone plan exchanged between physics callers. */
 export interface MultiZonePlan {
   readonly zonePlans: readonly OperationPlan[];
   readonly distanceKm: number;

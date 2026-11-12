@@ -27,6 +27,7 @@ import {
 } from './manager.ts';
 import { writeSeasonManifest } from './manifests.ts';
 
+/** Structured attempt manifest exchanged between orchestration callers. */
 export interface AttemptManifest {
   readonly runId: string;
   readonly seasonId: string;
@@ -52,6 +53,7 @@ export interface AttemptManifest {
   readonly malformedResponses: number;
 }
 
+/** Structured orchestration options exchanged between orchestration callers. */
 export interface OrchestrationOptions
   extends Omit<ProviderDayOptions, 'model'> {
   readonly maxParallelRuns?: number;
@@ -67,6 +69,7 @@ export interface OrchestrationOptions
   readonly manifestGeneratedAt?: string;
 }
 
+/** Structured orchestration result exchanged between orchestration callers. */
 export interface OrchestrationResult {
   readonly attempts: readonly SeasonModelAttempt[];
   readonly manifests: readonly AttemptManifest[];
@@ -124,8 +127,12 @@ export async function orchestrateSeason(
   if (!Number.isSafeInteger(days) || days < 1) {
     throw new RangeError('days per attempt must be a positive safe integer');
   }
-  const ordered = [...attempts].sort((a, b) =>
-    a.runId < b.runId ? -1 : a.runId > b.runId ? 1 : 0,
+  const ordered = [...attempts].sort((firstAttempt, secondAttempt) =>
+    firstAttempt.runId < secondAttempt.runId
+      ? -1
+      : firstAttempt.runId > secondAttempt.runId
+        ? 1
+        : 0,
   );
   let live: readonly SeasonModelAttempt[] = [...attempts];
   const manifests: AttemptManifest[] = [];
@@ -156,8 +163,12 @@ export async function orchestrateSeason(
       manifests.push(manifest);
     }
   }
-  manifests.sort((a, b) =>
-    a.runId < b.runId ? -1 : a.runId > b.runId ? 1 : 0,
+  manifests.sort((firstManifest, secondManifest) =>
+    firstManifest.runId < secondManifest.runId
+      ? -1
+      : firstManifest.runId > secondManifest.runId
+        ? 1
+        : 0,
   );
   const manifestPath =
     options.dataDir === undefined
@@ -305,7 +316,9 @@ function medianNavByModel(
   }
   const medians: Record<string, number> = {};
   for (const [modelKey, navs] of byModel) {
-    const sorted = [...navs].sort((a, b) => a - b);
+    const sorted = [...navs].sort(
+      (lowerNav, higherNav) => lowerNav - higherNav,
+    );
     const middle = Math.floor(sorted.length / 2);
     medians[modelKey] =
       sorted.length % 2 === 1
@@ -317,6 +330,7 @@ function medianNavByModel(
   return medians;
 }
 
+/** Structured model cost report exchanged between orchestration callers. */
 export interface ModelCostReport {
   readonly provider: string;
   readonly modelKey: string;

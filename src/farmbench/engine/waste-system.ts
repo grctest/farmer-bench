@@ -7,6 +7,17 @@
  * a regulator notice-to-comply has a hard deadline before a fine accrues.
  */
 
+import type { SimClock } from './clock.ts';
+import { applyEffects } from './effects.ts';
+import { accountBalanceCents } from './ledger.ts';
+import type { FarmState } from './state/types.ts';
+
+/** Provisional weekly collection cadence assumed when no hauler schedule is on file. */
+export const WASTE_COLLECTION_INTERVAL_DAYS = 7;
+
+/** Provisional base penalty (cents per spill-size unit) for an uncontained spill. */
+export const WASTE_SPILL_BASE_PENALTY_CENTS = 500;
+
 /** Days a regulator notice-to-comply gives before a fine starts. */
 export const NOTICE_TO_COMPLY_DAYS = 14;
 
@@ -15,6 +26,7 @@ export const SPILL_RESPONSE_HOURS = 24;
 
 /** Published window for dead-stock disposal: 24 to 72 hours after death. */
 export const DEAD_STOCK_DEADLINE_MIN_HOURS = 24;
+/** Shared dead stock deadline max hours constant used across waste system calculations. */
 export const DEAD_STOCK_DEADLINE_MAX_HOURS = 72;
 
 /** Waste and disposal duty kinds recognised by the upkeep ledger. */
@@ -225,6 +237,125 @@ export function wasteStandingHit(missedDuties: number): number {
 /** Totals the provisional handling cost of a set of duties. */
 export function wasteDutyTotalCents(kinds: readonly WasteDutyKind[]): number {
   return kinds.reduce((total, kind) => total + wasteDutyCostCents(kind), 0);
+}
+
+/**
+ * Nightly waste tick: a missed collection emits a one-per-year
+ * COLLECTION_MISSED notice, and each uncontained spill posts its
+ * spillPenaltyCents charge plus a neighbour-complaint notice through the
+ * standard notice path (no new event types). Absent waste state is a no-op.
+ */
+export function advanceWasteNightTick(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const waste = state.extendedSystems?.waste;
+  if (waste === undefined) return state;
+  let next = state;
+  const applications = [...(next.programsState?.applications ?? [])];
+  let applicationsChanged = false;
+
+  // Missed collection: the last recorded pickup plus the provisional weekly
+  // cadence is the next due date; a miss is noticed once per crop year.
+  if (
+    waste.lastCollectionDay !== undefined &&
+    waste.lastCollectionYearIndex === next.clock.yearIndex &&
+    collectionMissed(
+      clock.day,
+      waste.lastCollectionDay + WASTE_COLLECTION_INTERVAL_DAYS,
+    )
+  ) {
+    const marker = `waste_collection_missed:${clock.yearIndex}`;
+    if (!applications.includes(marker)) {
+      applications.push(marker);
+      applicationsChanged = true;
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-WASTE-MISSED-${clock.yearIndex}`,
+            day: clock.day,
+            phase: clock.phase,
+            code: 'COLLECTION_MISSED',
+            message: `Waste collection missed (last pickup day ${waste.lastCollectionDay})`,
+          },
+        ],
+      };
+    }
+  }
+
+  // Uncontained spills: one penalty posting plus one neighbour-complaint
+  // notice per spill, each recorded once via a penalized marker.
+  for (const spill of waste.spills ?? []) {
+    if (spill.containedAt !== undefined) continue;
+    const marker = `waste_spill_penalized:${spill.id}`;
+    if (applications.includes(marker)) continue;
+    const penalty = spillPenaltyCents(
+      spill.quantity,
+      WASTE_SPILL_BASE_PENALTY_CENTS,
+    );
+    if (penalty > 0) {
+      next = applyEffects(
+        next,
+        [
+          {
+            type: 'post',
+            memo: `Spill penalty: ${spill.id}`,
+            entries: [
+              {
+                accountId: 'fines',
+                direction: 'debit',
+                amountCents: penalty,
+              },
+              { accountId: 'cash', direction: 'credit', amountCents: penalty },
+            ],
+          },
+        ],
+        clock,
+      );
+      next = {
+        ...next,
+        finance: {
+          ...next.finance,
+          cashCents: accountBalanceCents(next.ledger, 'cash'),
+        },
+      };
+    }
+    applications.push(marker);
+    applicationsChanged = true;
+    next = {
+      ...next,
+      notices: [
+        ...next.notices,
+        {
+          id: `NOTICE-SPILL-${spill.id}`,
+          day: clock.day,
+          phase: clock.phase,
+          code: 'SPILL_PENALTY',
+          message: `Uncontained spill ${spill.id} penalized (${penalty}c)`,
+        },
+        {
+          id: `NOTICE-COMPLAINT-SPILL-${spill.id}`,
+          day: clock.day,
+          phase: clock.phase,
+          code: 'COMMUNITY_COMPLAINT',
+          message: `Neighbour complaint likely over uncontained spill ${spill.id}`,
+        },
+      ],
+    };
+  }
+
+  if (applicationsChanged) {
+    next = {
+      ...next,
+      programsState: {
+        applications,
+        funds: next.programsState?.funds ?? {},
+      },
+    };
+  }
+  return next;
 }
 
 /** Require day. */

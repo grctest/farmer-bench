@@ -11,7 +11,7 @@ import {
   verifyEcosystemCredits,
 } from '../../engine/ecosystem-markets.ts';
 import { describeFieldZones } from '../../engine/field-zones.ts';
-import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { createMarketState, marketPrice } from '../../engine/markets.ts';
 import {
   createNegotiationSession,
@@ -529,36 +529,59 @@ const openOptionTool: OrderedToolDefinition = {
       if (premiumCents > 0) {
         ledger =
           side === 'long'
-            ? post(ledger, state.clock, `Open option ${positionId}`, [
-                {
-                  accountId: 'marketing',
-                  direction: 'debit',
-                  amountCents: premiumCents,
-                },
-                {
-                  accountId: 'cash',
-                  direction: 'credit',
-                  amountCents: premiumCents,
-                },
-              ])
-            : post(ledger, state.clock, `Open option ${positionId}`, [
-                {
-                  accountId: 'cash',
-                  direction: 'debit',
-                  amountCents: premiumCents,
-                },
-                {
-                  accountId: 'marketing',
-                  direction: 'credit',
-                  amountCents: premiumCents,
-                },
-              ]);
+            ? postLedgerEntry(
+                ledger,
+                state.clock,
+                `Open option ${positionId}`,
+                [
+                  {
+                    accountId: 'marketing',
+                    direction: 'debit',
+                    amountCents: premiumCents,
+                  },
+                  {
+                    accountId: 'cash',
+                    direction: 'credit',
+                    amountCents: premiumCents,
+                  },
+                ],
+              )
+            : postLedgerEntry(
+                ledger,
+                state.clock,
+                `Open option ${positionId}`,
+                [
+                  {
+                    accountId: 'cash',
+                    direction: 'debit',
+                    amountCents: premiumCents,
+                  },
+                  {
+                    accountId: 'marketing',
+                    direction: 'credit',
+                    amountCents: premiumCents,
+                  },
+                ],
+              );
       }
       if (side === 'short' && marginCents > 0) {
-        ledger = post(ledger, state.clock, `Option margin ${positionId}`, [
-          { accountId: 'margin', direction: 'debit', amountCents: marginCents },
-          { accountId: 'cash', direction: 'credit', amountCents: marginCents },
-        ]);
+        ledger = postLedgerEntry(
+          ledger,
+          state.clock,
+          `Option margin ${positionId}`,
+          [
+            {
+              accountId: 'margin',
+              direction: 'debit',
+              amountCents: marginCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: marginCents,
+            },
+          ],
+        );
       }
       return {
         state: {
@@ -623,33 +646,43 @@ const settleOptionTool: OrderedToolDefinition = {
         const amountCents = Math.abs(flows.settlementCashDeltaCents);
         ledger =
           flows.settlementCashDeltaCents > 0
-            ? post(ledger, state.clock, `Settle option ${positionId}`, [
-                {
-                  accountId: 'cash',
-                  direction: 'debit',
-                  amountCents,
-                },
-                {
-                  accountId: 'marketing',
-                  direction: 'credit',
-                  amountCents,
-                },
-              ])
-            : post(ledger, state.clock, `Settle option ${positionId}`, [
-                {
-                  accountId: 'marketing',
-                  direction: 'debit',
-                  amountCents,
-                },
-                {
-                  accountId: 'cash',
-                  direction: 'credit',
-                  amountCents,
-                },
-              ]);
+            ? postLedgerEntry(
+                ledger,
+                state.clock,
+                `Settle option ${positionId}`,
+                [
+                  {
+                    accountId: 'cash',
+                    direction: 'debit',
+                    amountCents,
+                  },
+                  {
+                    accountId: 'marketing',
+                    direction: 'credit',
+                    amountCents,
+                  },
+                ],
+              )
+            : postLedgerEntry(
+                ledger,
+                state.clock,
+                `Settle option ${positionId}`,
+                [
+                  {
+                    accountId: 'marketing',
+                    direction: 'debit',
+                    amountCents,
+                  },
+                  {
+                    accountId: 'cash',
+                    direction: 'credit',
+                    amountCents,
+                  },
+                ],
+              );
       }
       if (flows.marginReleaseCents > 0) {
-        ledger = post(
+        ledger = postLedgerEntry(
           ledger,
           state.clock,
           `Option margin release ${positionId}`,
@@ -759,18 +792,23 @@ const enrollEcosystemTool: OrderedToolDefinition = {
       }
       const ledger =
         feeCents > 0
-          ? post(state.ledger, state.clock, `Ecosystem registry ${recordId}`, [
-              {
-                accountId: 'professional_fees',
-                direction: 'debit',
-                amountCents: feeCents,
-              },
-              {
-                accountId: 'cash',
-                direction: 'credit',
-                amountCents: feeCents,
-              },
-            ])
+          ? postLedgerEntry(
+              state.ledger,
+              state.clock,
+              `Ecosystem registry ${recordId}`,
+              [
+                {
+                  accountId: 'professional_fees',
+                  direction: 'debit',
+                  amountCents: feeCents,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: feeCents,
+                },
+              ],
+            )
           : state.ledger;
       return {
         state: {
@@ -897,7 +935,7 @@ const settleEcosystemTool: OrderedToolDefinition = {
       if (paymentCents <= 0) {
         return { state, code: 'NOTHING_TO_SETTLE', data: { recordId } };
       }
-      const ledger = post(
+      const ledger = postLedgerEntry(
         state.ledger,
         state.clock,
         `Ecosystem credits ${recordId}`,
@@ -967,7 +1005,7 @@ const managementZonesTool: OrderedToolDefinition = {
       }
       if (
         fieldId !== undefined &&
-        !state.fields.some((f) => f.id === fieldId)
+        !state.fields.some((field) => field.id === fieldId)
       ) {
         return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
       }
@@ -1005,8 +1043,10 @@ const managementZonesTool: OrderedToolDefinition = {
         };
       }
       const described = describeFieldZones(state, fieldId);
-      const flat = described.fields.flatMap((f) => {
-        const field = state.fields.find((c) => c.id === f.fieldId);
+      const flat = described.fields.flatMap((describedField) => {
+        const field = state.fields.find(
+          (candidateField) => candidateField.id === describedField.fieldId,
+        );
         const prescriptions = (
           (field?.prescriptions ?? []) as readonly {
             readonly id: string;
@@ -1015,15 +1055,17 @@ const managementZonesTool: OrderedToolDefinition = {
             readonly ratePerAcre: number;
             readonly status: string;
           }[]
-        ).map((p) => ({ ...p }));
-        return f.zones.map((z) => ({
-          fieldId: f.fieldId,
-          zoneId: z.id,
-          acres: z.acres,
-          sharePct: z.sharePct,
-          yieldPotentialPct: z.yieldPotentialPct ?? 100,
-          soilClass: z.soilClass ?? field?.soilClass ?? null,
-          prescriptions: prescriptions.filter((p) => p.zoneId === z.id),
+        ).map((prescription) => ({ ...prescription }));
+        return describedField.zones.map((zone) => ({
+          fieldId: describedField.fieldId,
+          zoneId: zone.id,
+          acres: zone.acres,
+          sharePct: zone.sharePct,
+          yieldPotentialPct: zone.yieldPotentialPct ?? 100,
+          soilClass: zone.soilClass ?? field?.soilClass ?? null,
+          prescriptions: prescriptions.filter(
+            (prescription) => prescription.zoneId === zone.id,
+          ),
         }));
       });
       const rows = flat.slice(cursor, cursor + limit);
@@ -1077,6 +1119,7 @@ const competitorsTool: OrderedToolDefinition = {
   },
 };
 
+/** Shared advanced systems tool entries constant used across advanced systems calculations. */
 export const advancedSystemsToolEntries: readonly OrderedToolDefinition[] = [
   negotiationTool,
   delegationTool,

@@ -6,12 +6,14 @@
 // acres, so grazing, stocking enforcement, and hay/silage chains are unmodeled.
 // Only dailyBeddingKg is wired (coop bedding draws in the livestock tick).
 
+/** Structured pasture state exchanged between housing grazing callers. */
 export interface PastureState {
   readonly acres: number;
   readonly forageKgHa: number;
   readonly growthStage: 'dormant' | 'early' | 'peak' | 'late';
 }
 
+/** Structured grazing herd exchanged between housing grazing callers. */
 export interface GrazingHerd {
   readonly head: number;
   readonly animalUnitPerHead: number;
@@ -194,5 +196,7 @@ function assertHerd(herd: GrazingHerd): void {
  * `catalog/data/realism/calibration.json` + source-register rows.
  */
 export const FOX_RAID_TAKE_SHARE = 0.03;
+/** Shared confined outbreak mortality per day constant used across housing grazing calculations. */
 export const CONFINED_OUTBREAK_MORTALITY_PER_DAY = 0.02 / 365;
+/** Shared range health bonus constant used across housing grazing calculations. */
 export const RANGE_HEALTH_BONUS = 0.25;

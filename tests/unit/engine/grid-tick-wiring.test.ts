@@ -158,7 +158,7 @@ describe('§B gate: standard stays bit-identical', () => {
   test('standard 4-tick run is deterministic and notice-free', () => {
     const runOnce = () => {
       let state = buildStartingState(catalog);
-      for (let i = 0; i < 4; i += 1) {
+      for (let tickIndex = 0; tickIndex < 4; tickIndex += 1) {
         state = runTick(state, tickSystems(), { seed: SEED });
       }
       return state;
@@ -186,7 +186,7 @@ describe('§B/B1 alloc: determinism + LOD guard', () => {
       fieldCapacityMm: 200,
       wiltingPointMm: 80,
     };
-    const a = ensureFieldGrid({
+    const firstFieldGrid = ensureFieldGrid({
       seed: SEED,
       fieldId: 'F-A',
       widthM: 64,
@@ -194,12 +194,12 @@ describe('§B/B1 alloc: determinism + LOD guard', () => {
       requestedCellM: 1,
       soils,
     });
-    const hashA = hashCells(a.field.grid, [
-      a.field.layers.nitrogenKgHa,
-      a.field.layers.moistureMm,
+    const firstHash = hashCells(firstFieldGrid.field.grid, [
+      firstFieldGrid.field.layers.nitrogenKgHa,
+      firstFieldGrid.field.layers.moistureMm,
     ]);
     resetGridTickStore();
-    const b = ensureFieldGrid({
+    const secondFieldGrid = ensureFieldGrid({
       seed: SEED,
       fieldId: 'F-A',
       widthM: 64,
@@ -207,13 +207,13 @@ describe('§B/B1 alloc: determinism + LOD guard', () => {
       requestedCellM: 1,
       soils,
     });
-    const hashB = hashCells(b.field.grid, [
-      b.field.layers.nitrogenKgHa,
-      b.field.layers.moistureMm,
+    const secondHash = hashCells(secondFieldGrid.field.grid, [
+      secondFieldGrid.field.layers.nitrogenKgHa,
+      secondFieldGrid.field.layers.moistureMm,
     ]);
-    expect(hashB).toBe(hashA);
+    expect(secondHash).toBe(firstHash);
     resetGridTickStore();
-    const c = ensureFieldGrid({
+    const thirdFieldGrid = ensureFieldGrid({
       seed: 'different-seed',
       fieldId: 'F-A',
       widthM: 64,
@@ -221,11 +221,11 @@ describe('§B/B1 alloc: determinism + LOD guard', () => {
       requestedCellM: 1,
       soils,
     });
-    const hashC = hashCells(c.field.grid, [
-      c.field.layers.nitrogenKgHa,
-      c.field.layers.moistureMm,
+    const thirdHash = hashCells(thirdFieldGrid.field.grid, [
+      thirdFieldGrid.field.layers.nitrogenKgHa,
+      thirdFieldGrid.field.layers.moistureMm,
     ]);
-    expect(hashC).not.toBe(hashA);
+    expect(thirdHash).not.toBe(firstHash);
   });
 
   test('default cap keeps F-001 at 1m with no warning', () => {
@@ -389,7 +389,7 @@ describe('§B/B3 snapshot: chunks + dirty bits + archive checksum', () => {
     expect(after.dirtyBits).toEqual(before.dirtyBits);
     expect(restored.checksum).toBe(before.checksum);
     // Tamper with one raster value: the checksum must reject it.
-    const baseMoisture = before.layers['moistureMm'];
+    const baseMoisture = before.layers.moistureMm;
     if (baseMoisture === undefined) throw new Error('missing moisture layer');
     const tampered = {
       ...before,
@@ -427,7 +427,7 @@ describe('§B/B3 snapshot: chunks + dirty bits + archive checksum', () => {
       entry.field.grid,
       record,
     );
-    const moisture = entry.field.layers['moistureMm'];
+    const moisture = entry.field.layers.moistureMm;
     for (const idx of cellsOfChunk(entry.field.grid, 0)) {
       expect(decoded[idx]).toBe(moisture[idx]);
     }
@@ -522,15 +522,15 @@ describe('§B acceptance: half-field burn diverges in-tick', () => {
     let current = runTick(state, tickSystems(), { seed: SEED });
     const entry = gridEntryFor(SEED, 'F-BURN');
     if (entry === undefined) throw new Error('grid never allocated');
-    for (let r = 32; r < 64; r += 1) {
-      for (let c = 0; c < 128; c += 1) {
-        entry.field.layers['nitrogenKgHa'][r * 128 + c] = 3 * totalN;
+    for (let rowIndex = 32; rowIndex < 64; rowIndex += 1) {
+      for (let colIndex = 0; colIndex < 128; colIndex += 1) {
+        entry.field.layers.nitrogenKgHa[rowIndex * 128 + colIndex] = 3 * totalN;
       }
     }
     // Tick a full second day under the burn: day 1 mixed clean/burnt
     // accumulators (alloc precedes the burn), day 2 is pure burn, so the
     // asserted Night close carries the undiluted per-cell mechanism.
-    for (let i = 0; i < 7; i += 1) {
+    for (let tickIndex = 0; tickIndex < 7; tickIndex += 1) {
       current = runTick(current, tickSystems(), { seed: SEED });
     }
     const stats = lastGridTickStats();
@@ -560,7 +560,7 @@ describe('§B acceptance: half-field burn diverges in-tick', () => {
 describe('§B acceptance: 1-zone uniform ≡ legacy scalar', () => {
   test('nutrient within 1e-6, moisture within weather-noise epsilon', () => {
     let state = realismState('F-EQ', 64, 64, [{ id: 'Z-01', acres: 1 }], true);
-    for (let i = 0; i < 4; i += 1) {
+    for (let tickIndex = 0; tickIndex < 4; tickIndex += 1) {
       state = runTick(state, tickSystems(), { seed: SEED });
     }
     const stats = lastGridTickStats();
@@ -580,7 +580,7 @@ describe('§B acceptance: 1-zone uniform ≡ legacy scalar', () => {
     const regional = dailyWeather(SEED, 1);
     const local = fieldWeather(regional, SEED, 'F-EQ', 1);
     let scalar = createSoil('loam');
-    for (let i = 0; i < 4; i += 1) {
+    for (let tickIndex = 0; tickIndex < 4; tickIndex += 1) {
       scalar = updateSoil(scalar, {
         precipMm: local.precipMm / 4,
         et0Mm: local.et0Mm / 4,
@@ -610,13 +610,13 @@ describe('§B acceptance: Night-close p95 ≤ 500ms in-tick', () => {
     expect(entry.field.grid.cells).toBeGreaterThan(100_000);
     const night = { yearIndex: 0, day: 1, phase: 'night' as const, ticks: 3 };
     const samples: number[] = [];
-    for (let i = 0; i < 21; i += 1) {
+    for (let sampleIndex = 0; sampleIndex < 21; sampleIndex += 1) {
       entry.dirty.markAll();
       const start = performance.now();
       applyGridTickToState(state, SEED, night);
       samples.push(performance.now() - start);
     }
-    samples.sort((a, b) => a - b);
+    samples.sort((fasterSample, slowerSample) => fasterSample - slowerSample);
     const p95 = samples[Math.floor(0.95 * samples.length) - 1] ?? Number.NaN;
     expect(p95).toBeLessThanOrEqual(500);
   }, 60_000);

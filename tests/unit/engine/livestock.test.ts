@@ -143,9 +143,9 @@ describe('livestock', () => {
 
 describe('events', () => {
   test('is deterministic', () => {
-    const a = rollEvents('seed', 100, 'morning', 0.1);
-    const b = rollEvents('seed', 100, 'morning', 0.1);
-    expect(a).toEqual(b);
+    const firstRoll = rollEvents('seed', 100, 'morning', 0.1);
+    const secondRoll = rollEvents('seed', 100, 'morning', 0.1);
+    expect(firstRoll).toEqual(secondRoll);
   });
 
   test('returns subset of catalog', () => {

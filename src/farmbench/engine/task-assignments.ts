@@ -35,6 +35,7 @@ export interface ChoreSpec {
   readonly escalationBelowSkill?: number;
 }
 
+/** Shared task kind specs constant used across task assignments calculations. */
 export const TASK_KIND_SPECS: Readonly<Record<TaskKind, ChoreSpec>> = {
   night_check: {
     label: 'Night stock check',
@@ -146,7 +147,9 @@ export const NOSHOW_MORALE_COST = 3;
  * untouched.
  */
 export const NIGHT_CHECK_LOSS_COVER_FACTOR = 0.5;
+/** Shared lambing watch loss cover factor constant used across task assignments calculations. */
 export const LAMBING_WATCH_LOSS_COVER_FACTOR = 0.5;
+/** Shared spray guard drift cover factor constant used across task assignments calculations. */
 export const SPRAY_GUARD_DRIFT_COVER_FACTOR = 0.5;
 
 /** True when a task of the given kind is assigned on the given crop-year day. */

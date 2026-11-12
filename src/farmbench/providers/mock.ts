@@ -8,6 +8,7 @@ import {
   promptFingerprint,
 } from './types.ts';
 
+/** Deterministic in-process mock provider for tests and local benchmark runs. */
 export class MockProvider implements ProviderAdapter {
   readonly name = 'mock';
   private readonly models: readonly ProviderModel[];

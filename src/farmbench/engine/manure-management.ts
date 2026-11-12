@@ -5,10 +5,15 @@ import type {
 } from '../catalog/schemas.ts';
 import type { FarmState, ManureFacilityInstanceState } from './state/types.ts';
 
+/** Shared mmp animal unit threshold constant used across manure management calculations. */
 export const MMP_ANIMAL_UNIT_THRESHOLD = 500;
+/** Shared mmp initial filing fee cents constant used across manure management calculations. */
 export const MMP_INITIAL_FILING_FEE_CENTS = 25_000;
+/** Shared mmp annual fee cents per au constant used across manure management calculations. */
 export const MMP_ANNUAL_FEE_CENTS_PER_AU = 15;
+/** Shared mmp annual fee min cents constant used across manure management calculations. */
 export const MMP_ANNUAL_FEE_MIN_CENTS = 1_500;
+/** Shared mmp annual fee cap cents constant used across manure management calculations. */
 export const MMP_ANNUAL_FEE_CAP_CENTS = 50_000;
 
 const CROP_YEAR_MONTH_END_DAYS = [

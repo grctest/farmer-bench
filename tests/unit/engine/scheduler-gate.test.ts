@@ -8,14 +8,19 @@ import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { phaseCapacity } from '../../../src/farmbench/engine/scheduler/capacity.ts';
 import {
+  createSchedulerSystem,
+  operatorQualifiedForOperation,
   postWorkOrderCosts,
   runScheduler,
 } from '../../../src/farmbench/engine/scheduler/index.ts';
 import {
   activateWorkOrder,
   createWorkOrder,
+  pauseWorkOrder,
   reserveWorkOrder,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import { schedulerToolEntries } from '../../../src/farmbench/tools/registry/scheduler.ts';
+import { activateOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-order-activation.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -320,5 +325,221 @@ describe('scripted capacity gate', () => {
     );
     expect(worn.progressed[0]?.hours).toBe(2);
     expect(worn.progressed[0]?.order.lastProgressHours).toBe(2);
+  });
+});
+
+describe('scheduler activation and status gates', () => {
+  test('spray activation needs WPS handling on top of the applicator cert', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const machine = state.machinery.machines[0];
+    if (field === undefined || machine === undefined) {
+      throw new Error('missing starting field or machine');
+    }
+    const plan = planOperation(
+      { acres: 10, widthM: 100, lengthM: 100 },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const spray = (id: string) =>
+      createWorkOrder({
+        id,
+        operation: 'spray',
+        fieldId: field.id,
+        acres: 10,
+        plan,
+        createdTick: 0,
+      });
+    const worker = {
+      id: 'W-S',
+      role: 'operator',
+      skill: 1,
+      hourlyWageCents: 2000,
+      shiftHours: 8,
+      fatigue: 0,
+      payAccruedCents: 0,
+      employed: true,
+      certifications: ['sprayer_applicator'],
+    };
+    const withoutWps = activateOperationWorkOrder(
+      {
+        ...state,
+        labour: { workers: [worker], wagesPayableCents: 0 },
+        workOrders: [spray('WO-SPRAY-WPS')],
+      },
+      {
+        id: 'WO-SPRAY-WPS',
+        machineId: machine.machineId,
+        operatorId: 'W-S',
+      },
+      { crew: 2, machines: 2, trucks: 1 },
+    );
+    expect(withoutWps.code).toBe('REGULATORY_BLOCK');
+    const withWps = activateOperationWorkOrder(
+      {
+        ...state,
+        labour: {
+          workers: [
+            {
+              ...worker,
+              certifications: ['sprayer_applicator', 'wps_handler'],
+            },
+          ],
+          wagesPayableCents: 0,
+        },
+        workOrders: [spray('WO-SPRAY-OK')],
+      },
+      {
+        id: 'WO-SPRAY-OK',
+        machineId: machine.machineId,
+        operatorId: 'W-S',
+      },
+      { crew: 2, machines: 2, trucks: 1 },
+    );
+    expect(withWps.code).toBe('OK');
+  });
+
+  test('an injured owner cannot be booked, dispatched, or resumed', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const machine = state.machinery.machines[0];
+    if (field === undefined || machine === undefined) {
+      throw new Error('missing starting field or machine');
+    }
+    const plan = planOperation(
+      { acres: 10, widthM: 100, lengthM: 100 },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const injured = {
+      ...state,
+      workOrders: [
+        createWorkOrder({
+          id: 'WO-INJ',
+          operation: 'till',
+          fieldId: field.id,
+          acres: 10,
+          plan,
+          createdTick: 0,
+        }),
+      ],
+      extendedSystems: {
+        ...state.extendedSystems,
+        ownerInjury: {
+          unavailable: true,
+          sinceDay: 3,
+          sinceYearIndex: 0,
+          waitingDays: 1,
+          disabilityEnrolled: false,
+          waitingPeriodDays: 7,
+          sickPayCentsPerDay: 15000,
+        },
+      },
+    };
+    const blocked = activateOperationWorkOrder(
+      injured,
+      {
+        id: 'WO-INJ',
+        machineId: machine.machineId,
+        operatorId: 'W-owner',
+      },
+      { crew: 2, machines: 2, trucks: 1 },
+    );
+    expect(blocked.code).toBe('OPERATOR_EXHAUSTED');
+    expect(blocked.data).toMatchObject({
+      operatorId: 'W-owner',
+      reason: 'owner_unavailable',
+    });
+    // Auto-dispatch and resume treat an injured owner as unqualified too.
+    expect(operatorQualifiedForOperation(injured, 'W-owner', 'till')).toBe(
+      false,
+    );
+    expect(operatorQualifiedForOperation(state, 'W-owner', 'till')).toBe(true);
+    expect(operatorQualifiedForOperation(state, 'W-missing', 'till')).toBe(
+      false,
+    );
+  });
+
+  test('the capacity readout carries paused orders, telemetry, and live owner status', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const plan = planOperation(
+      { acres: 10, widthM: 100, lengthM: 100 },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const entry = schedulerToolEntries.find(
+      (candidate) => candidate.tool.name === 'get_action_capacity',
+    );
+    if (entry === undefined) throw new Error('missing get_action_capacity');
+    const tired = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        wellbeing: {
+          fatigue: 60,
+          sleepDebt: 0,
+          stress: 40,
+          health: 100,
+          consecutiveWorkDays: 0,
+          workedHoursToday: 0,
+        },
+      },
+      workOrders: [
+        {
+          ...pauseWorkOrder(
+            activateWorkOrder(
+              reserveWorkOrder(
+                createWorkOrder({
+                  id: 'WO-PAUSED',
+                  operation: 'till',
+                  fieldId: field.id,
+                  acres: 10,
+                  plan,
+                  createdTick: 0,
+                }),
+                'M-x',
+                'W-owner',
+              ),
+              0,
+            ),
+            'weather',
+            'wet',
+            3,
+          ),
+        },
+      ],
+    };
+    const readout = entry.tool.invoke(tired, {}, undefined);
+    expect(readout.code).toBe('OK');
+    const data = readout.data as {
+      pausedOrders: {
+        id: string;
+        status: string;
+        pausedDay: number | null;
+        predictedClearTick: number | null;
+      }[];
+      resumeTelemetry: {
+        resumeCount: number;
+        idleWhilePausedHours: number;
+        priorityOverrides: number;
+      };
+      ownerStatus: { fatigue: number; stress: number; unavailable: boolean };
+    };
+    expect(data.pausedOrders).toEqual([
+      {
+        id: 'WO-PAUSED',
+        status: 'paused_weather',
+        pausedDay: 3,
+        predictedClearTick: null,
+      },
+    ]);
+    expect(data.resumeTelemetry).toEqual({
+      resumeCount: 0,
+      idleWhilePausedHours: 0,
+      priorityOverrides: 0,
+    });
+    // Live values, not the hardcoded 0/0 the observation used to return.
+    expect(data.ownerStatus.fatigue).toBe(60);
+    expect(data.ownerStatus.stress).toBe(40);
+    expect(data.ownerStatus.unavailable).toBe(false);
   });
 });

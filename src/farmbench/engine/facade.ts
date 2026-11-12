@@ -21,6 +21,7 @@ import { createStandardSystems } from './systems.ts';
 import type { TickSystem } from './tick.ts';
 import { runTick } from './tick.ts';
 
+/** Structured create run options exchanged between facade callers. */
 export interface CreateRunOptions extends RunConfigSelection {
   seed: string;
   catalog?: LoadedCatalogBundle;
@@ -30,6 +31,7 @@ export interface CreateRunOptions extends RunConfigSelection {
   competitors?: boolean;
 }
 
+/** Structured restore run options exchanged between facade callers. */
 export interface RestoreRunOptions {
   seed: string;
   state: FarmState;
@@ -37,6 +39,7 @@ export interface RestoreRunOptions {
   catalog?: LoadedCatalogBundle;
 }
 
+/** Structured farm run exchanged between facade callers. */
 export interface FarmRun {
   readonly seed: string;
   readonly catalogHash: string;
@@ -44,6 +47,7 @@ export interface FarmRun {
   readonly state: FarmState;
 }
 
+/** Structured run snapshot exchanged between facade callers. */
 export interface RunSnapshot {
   readonly clock: FarmState['clock'];
   readonly stateHash: string;

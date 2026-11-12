@@ -17,15 +17,15 @@ describe('weather generator', () => {
   });
 
   test('is deterministic for the same seed and day', () => {
-    const a = dailyWeather('seed-1', 100);
-    const b = dailyWeather('seed-1', 100);
-    expect(a).toEqual(b);
+    const firstForecast = dailyWeather('seed-1', 100);
+    const secondForecast = dailyWeather('seed-1', 100);
+    expect(firstForecast).toEqual(secondForecast);
   });
 
   test('differs across seeds', () => {
-    const a = dailyWeather('seed-1', 100);
-    const b = dailyWeather('seed-2', 100);
-    expect(a).not.toEqual(b);
+    const firstForecast = dailyWeather('seed-1', 100);
+    const secondForecast = dailyWeather('seed-2', 100);
+    expect(firstForecast).not.toEqual(secondForecast);
   });
 
   test('covers all 365 days with valid ranges', () => {
@@ -40,8 +40,10 @@ describe('weather generator', () => {
 
   test('summer is warmer than winter on average', () => {
     const year = weatherYear('seed-1');
-    const winter = year.slice(0, 30).reduce((s, d) => s + d.tMaxC, 0) / 30;
-    const summer = year.slice(150, 180).reduce((s, d) => s + d.tMaxC, 0) / 30;
+    const winter =
+      year.slice(0, 30).reduce((total, day) => total + day.tMaxC, 0) / 30;
+    const summer =
+      year.slice(150, 180).reduce((total, day) => total + day.tMaxC, 0) / 30;
     expect(summer).toBeGreaterThan(winter);
   });
 

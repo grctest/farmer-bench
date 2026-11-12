@@ -1,0 +1,153 @@
+/** Tax and compliance Night wiring: depreciation/expensing, sweeper, force majeure. */
+import { describe, expect, test } from 'bun:test';
+import {
+  complianceAppliedDay,
+  complianceFiledDay,
+  compliancePenalizedKey,
+} from '../../../src/farmbench/engine/compliance.ts';
+import {
+  COMPLIANCE_FILING_REQUIREMENTS,
+  evaluateComplianceFiling,
+} from '../../../src/farmbench/engine/compliance-system.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
+import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import {
+  depreciationExpenseCents,
+  expensingDeductionCents,
+  underpaymentPenalty,
+} from '../../../src/farmbench/engine/tax.ts';
+import { complianceToolEntries } from '../../../src/farmbench/tools/registry/compliance.ts';
+
+/** Runs one finance Night against a crafted clock. */
+function nightTick(state: FarmState, day: number, yearIndex = 0): FarmState {
+  const clock = {
+    ...state.clock,
+    day,
+    phase: 'night' as const,
+    yearIndex,
+    ticks: yearIndex * 1460 + (day - 1) * 4 + 3,
+  };
+  return createFinanceSystem().run(
+    { ...state, clock },
+    { completedClock: clock, seed: 'tax-compliance-harness' },
+  );
+}
+
+/** Invokes a compliance tool by name. */
+function invokeCompliance(state: FarmState, name: string, args: unknown) {
+  const entry = complianceToolEntries.find(
+    (candidate) => candidate.tool.name === name,
+  );
+  if (entry === undefined) throw new Error(`missing compliance tool ${name}`);
+  return entry.tool.invoke(state, args, undefined);
+}
+
+describe('tax maths helpers', () => {
+  test('depreciation and expensing feed the filed deductions', () => {
+    expect(depreciationExpenseCents(120_000, 10)).toBe(12_000);
+    expect(expensingDeductionCents(50_000, 30_000)).toBe(30_000);
+    expect(underpaymentPenalty(100_000, 60_000, 500)).toBe(2_000);
+  });
+});
+
+describe('file_report per requirement id', () => {
+  test('records the filed day and previews the evaluation', async () => {
+    const run = await createRun({ seed: 'file-report-acreage' });
+    const filed = invokeCompliance(run.state, 'file_report', {
+      report_type: 'acreage_report',
+      filedDay: 140,
+    });
+    expect(filed.code).toBe('OK');
+    const data = filed.data as Record<string, unknown>;
+    expect(data.filingId).toBe('acreage_report');
+    expect(data.dueDay).toBe(137);
+    expect(
+      (filed.state.programsState?.applications ?? []).includes(
+        'filed:acreage_report:140',
+      ),
+    ).toBe(true);
+    const requirement = COMPLIANCE_FILING_REQUIREMENTS.find(
+      (candidate) => candidate.id === 'acreage_report',
+    );
+    if (requirement === undefined) throw new Error('missing requirement');
+    const evaluation = evaluateComplianceFiling(
+      requirement,
+      { filedDay: 140 },
+      140,
+    );
+    expect(evaluation.state).toBe('late');
+    expect(evaluation.penaltyCents).toBe(7_500);
+  });
+
+  test('rejects out-of-range filed days', async () => {
+    const run = await createRun({ seed: 'file-report-invalid' });
+    expect(
+      invokeCompliance(run.state, 'file_report', {
+        report_type: 'acreage_report',
+        filedDay: 400,
+      }).code,
+    ).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe('compliance Night sweeper', () => {
+  test('posts penalty and reputation for a filed-late report', async () => {
+    const run = await createRun({ seed: 'compliance-sweep' });
+    const filed = invokeCompliance(run.state, 'file_report', {
+      report_type: 'acreage_report',
+      filedDay: 140,
+    });
+    const finesBefore = accountBalanceCents(filed.state.ledger, 'fines');
+    const next = nightTick(filed.state, 200);
+    expect(accountBalanceCents(next.ledger, 'fines')).toBe(finesBefore + 7_500);
+    expect(
+      next.notices.some((notice) => notice.code === 'COMPLIANCE_PENALTY'),
+    ).toBe(true);
+    expect(
+      (next.programsState?.applications ?? []).includes(
+        compliancePenalizedKey('acreage_report', 0),
+      ),
+    ).toBe(true);
+    // Exactly once.
+    const again = nightTick(next, 201);
+    expect(accountBalanceCents(again.ledger, 'fines')).toBe(
+      finesBefore + 7_500,
+    );
+  });
+
+  test('never penalizes unfiled requirements at Night', async () => {
+    const run = await createRun({ seed: 'compliance-unfiled' });
+    const finesBefore = accountBalanceCents(run.state.ledger, 'fines');
+    const next = nightTick(run.state, 300);
+    expect(accountBalanceCents(next.ledger, 'fines')).toBe(finesBefore);
+  });
+
+  test('granted force majeure extends the deadline and waives the penalty', async () => {
+    const run = await createRun({ seed: 'compliance-fm' });
+    const filed = invokeCompliance(run.state, 'file_report', {
+      report_type: 'acreage_report',
+      filedDay: 140,
+    });
+    const forced: FarmState = {
+      ...filed.state,
+      forceMajeure: { zeroTicks: 40, windowTicks: 40, filed: true },
+    };
+    const finesBefore = accountBalanceCents(forced.ledger, 'fines');
+    const next = nightTick(forced, 200);
+    expect(accountBalanceCents(next.ledger, 'fines')).toBe(finesBefore);
+    expect(
+      next.notices.some((notice) => notice.code === 'COMPLIANCE_WAIVED'),
+    ).toBe(true);
+  });
+});
+
+describe('compliance seam codecs', () => {
+  test('reads filed and applied days from the applications seam', () => {
+    const apps = ['filed:acreage_report:140', 'applied:movement_records:12'];
+    expect(complianceFiledDay(apps, 'acreage_report')).toBe(140);
+    expect(complianceFiledDay(apps, 'lease_notice')).toBeNull();
+    expect(complianceAppliedDay(apps, 'movement_records')).toBe(12);
+  });
+});

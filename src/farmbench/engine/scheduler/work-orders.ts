@@ -10,6 +10,7 @@ import type {
 } from '../state/foundation-seams.ts';
 import type { ResumeConditions } from './carry-over.ts';
 
+/** Shared work order operations constant used across work orders calculations. */
 export const WORK_ORDER_OPERATIONS = [
   'till',
   'plant',
@@ -32,6 +33,7 @@ export const WORK_ORDER_OPERATIONS = [
   'verify_field',
 ] as const;
 
+/** Named work order operation variant used across work orders. */
 export type WorkOrderOperation = (typeof WORK_ORDER_OPERATIONS)[number];
 
 /** Stop cutoff carried on a spray ticket (T10): exceeding it means stop. */
@@ -49,6 +51,7 @@ export interface SprayReadBack {
   readonly operatorId?: string;
 }
 
+/** Shared work order statuses constant used across work orders calculations. */
 export const WORK_ORDER_STATUSES = [
   'proposed',
   'reserved',
@@ -62,8 +65,10 @@ export const WORK_ORDER_STATUSES = [
   'failed',
 ] as const;
 
+/** Named work order status variant used across work orders. */
 export type WorkOrderStatus = (typeof WORK_ORDER_STATUSES)[number];
 
+/** Named work order effect data variant used across work orders. */
 export type WorkOrderEffectData =
   | {
       readonly kind: 'plant_crop';
@@ -209,6 +214,7 @@ export interface WorkOrderCoverage {
   readonly doneAcres: number;
 }
 
+/** Structured work order state exchanged between work orders callers. */
 export interface WorkOrderState {
   readonly id: string;
   readonly operation: WorkOrderOperation;
@@ -257,6 +263,7 @@ export interface WorkOrderState {
   readonly effectData?: WorkOrderEffectData;
 }
 
+/** Structured create work order input exchanged between work orders callers. */
 export interface CreateWorkOrderInput {
   readonly id: string;
   readonly operation: WorkOrderOperation;
@@ -559,6 +566,7 @@ const ACRES_TO_SQM = 4046.8564224;
  * 1-zone ≡ legacy and pause/resume exactness hold on both paths.
  */
 export const WORK_ORDER_MASK_CELL_CAP = 100_000;
+/** Shared work order mask run cap constant used across work orders calculations. */
 export const WORK_ORDER_MASK_RUN_CAP = 512;
 /** Widened run-coordinate bound for true cell masks (permille bands use ≤100). */
 export const MAX_COVERAGE_COLS = 100_000;

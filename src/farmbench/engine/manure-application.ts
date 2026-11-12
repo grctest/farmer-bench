@@ -57,6 +57,7 @@ const MANURE_PROFILE_BY_SPECIES: Readonly<
   broiler: 'poultry_dry_litter',
 };
 
+/** Named manure application method variant used across manure application. */
 export type ManureApplicationMethod =
   | 'immediate_incorporation'
   | 'incorporated_within_1_to_4_days'
@@ -87,6 +88,7 @@ const NITROGEN_VOLATILIZATION_FRACTION: Readonly<
   surface_broadcast: 0.4,
 };
 
+/** Structured manure nutrient calculation exchanged between manure application callers. */
 export interface ManureNutrientCalculation {
   readonly profileId: keyof typeof MANURE_PROFILES;
   readonly soilApplication: NutrientApplication;
@@ -211,6 +213,7 @@ export const MANURE_SETBACK_M = {
   houseM: 90,
 } as const;
 
+/** Structured manure setback check exchanged between manure application callers. */
 export interface ManureSetbackCheck {
   readonly waterOk: boolean;
   readonly wellOk: boolean;
@@ -266,6 +269,7 @@ export function manureSetbackCheck(input: {
   };
 }
 
+/** Structured manure incorporation timing exchanged between manure application callers. */
 export interface ManureIncorporationTiming {
   readonly onTime: boolean;
   readonly efficacyFactor: number;

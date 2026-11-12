@@ -9,7 +9,7 @@ import {
   closeExpiredLandAuctions,
   expireRentRenegotiations,
 } from './lease-engine.ts';
-import { accountBalanceCents, post } from './ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { createMarketState, marketPrice } from './markets.ts';
 import { expireNegotiationSessions } from './negotiation.ts';
 import {
@@ -20,11 +20,13 @@ import {
 } from './options.ts';
 import type { FarmState } from './state/types.ts';
 
+/** Structured financial lifecycle options exchanged between financial lifecycle callers. */
 export interface FinancialLifecycleOptions {
   /** Ecosystem programmes used to settle verified credits at contract end. */
   readonly ecosystemPrograms?: readonly EcosystemProgram[];
 }
 
+/** Structured financial lifecycle result exchanged between financial lifecycle callers. */
 export interface FinancialLifecycleResult {
   readonly state: FarmState;
   readonly settledOptionIds: readonly string[];
@@ -76,7 +78,7 @@ export function advanceFinancialLifecycles(
     const flows = optionSettlementCashFlowCents(position, settlement);
     if (flows.settlementCashDeltaCents !== 0) {
       const amountCents = Math.abs(flows.settlementCashDeltaCents);
-      ledger = post(
+      ledger = postLedgerEntry(
         ledger,
         clock,
         `Auto-settle option ${position.id}`,
@@ -93,18 +95,23 @@ export function advanceFinancialLifecycles(
       cashChanged = true;
     }
     if (flows.marginReleaseCents > 0) {
-      ledger = post(ledger, clock, `Option margin release ${position.id}`, [
-        {
-          accountId: 'cash',
-          direction: 'debit',
-          amountCents: flows.marginReleaseCents,
-        },
-        {
-          accountId: 'margin',
-          direction: 'credit',
-          amountCents: flows.marginReleaseCents,
-        },
-      ]);
+      ledger = postLedgerEntry(
+        ledger,
+        clock,
+        `Option margin release ${position.id}`,
+        [
+          {
+            accountId: 'cash',
+            direction: 'debit',
+            amountCents: flows.marginReleaseCents,
+          },
+          {
+            accountId: 'margin',
+            direction: 'credit',
+            amountCents: flows.marginReleaseCents,
+          },
+        ],
+      );
       cashChanged = true;
     }
     settledOptionIds.push(position.id);
@@ -182,7 +189,7 @@ export function advanceFinancialLifecycles(
           record.creditsIssued ?? 0,
         );
         if (paymentCents > 0) {
-          ledger = post(
+          ledger = postLedgerEntry(
             ledger,
             clock,
             `Auto-settle ecosystem credits ${record.id}`,

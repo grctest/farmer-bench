@@ -11,6 +11,7 @@ export const HERD_PATHOGENS = [
   'lameness',
 ] as const;
 
+/** Named herd pathogen variant used across livestock disease. */
 export type HerdPathogen = (typeof HERD_PATHOGENS)[number];
 
 /** Returns true when the herd is under a movement/sale quarantine. */

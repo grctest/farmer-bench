@@ -146,6 +146,7 @@ export const DEFAULT_FROST_DAY = 290;
 /** Mean late-season GDD per day used when no weather path is provided. */
 export const DEFAULT_GDD_PER_DAY = 12;
 
+/** Structured strip spec exchanged between crop zones callers. */
 export interface StripSpec {
   readonly cropId?: string;
   readonly acres?: number;
@@ -219,6 +220,7 @@ export function stripGuideText(zones: readonly ZoneWithCrop[]): string {
   );
 }
 
+/** Structured zone plant input exchanged between crop zones callers. */
 export interface ZonePlantInput {
   readonly fieldId: string;
   readonly zoneId: string;
@@ -245,6 +247,7 @@ export interface ZonePlantInput {
   readonly plantBackUntilYear?: number;
 }
 
+/** Structured zone plant result exchanged between crop zones callers. */
 export interface ZonePlantResult {
   readonly zone: ZoneWithCrop;
   readonly error?: undefined;
@@ -252,6 +255,7 @@ export interface ZonePlantResult {
   readonly warnings?: readonly string[];
 }
 
+/** Structured zone plant error exchanged between crop zones callers. */
 export interface ZonePlantError {
   readonly zone?: undefined;
   readonly error: ZoneCropErrorCode;
@@ -720,6 +724,7 @@ export function replantZone(
   return plantZone(cleared, input);
 }
 
+/** Structured zone harvest input exchanged between crop zones callers. */
 export interface ZoneHarvestInput {
   readonly fieldId: string;
   readonly zoneId: string;
@@ -941,8 +946,9 @@ export function isHeterogeneousField(zones: readonly ZoneWithCrop[]): boolean {
   return (
     anyCrop &&
     rollup === null &&
-    zones.filter((z) => z.cropStand !== undefined || z.cropId !== undefined)
-      .length > 1
+    zones.filter(
+      (zone) => zone.cropStand !== undefined || zone.cropId !== undefined,
+    ).length > 1
   );
 }
 

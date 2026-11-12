@@ -56,7 +56,7 @@ function requireField(
   state: Pick<FarmState, 'fields'>,
   id = 'F-001',
 ): FarmState['fields'][number] {
-  const field = state.fields.find((f) => f.id === id);
+  const field = state.fields.find((field) => field.id === id);
   if (field === undefined) throw new Error(`missing field ${id}`);
   return field;
 }
@@ -71,7 +71,7 @@ const samples = [
 describe('scenario zone attach', () => {
   test('standard emits no zones key (implicit 1-zone mapping preserved)', () => {
     const state = buildStartingState(catalog);
-    const field = state.fields.find((f) => f.id === 'F-001');
+    const field = state.fields.find((field) => field.id === 'F-001');
     expect(field).toBeDefined();
     expect('zones' in (field as object)).toBe(false);
     expect(field?.zones).toBeUndefined();
@@ -81,7 +81,7 @@ describe('scenario zone attach', () => {
 
   test('realism_v1 builds explicit zones + gridRef + zoneSoils', () => {
     const state = buildStartingState(catalog, { rulesetId: 'realism_v1' });
-    const field = state.fields.find((f) => f.id === 'F-001');
+    const field = state.fields.find((field) => field.id === 'F-001');
     expect(field?.zones?.length).toBe(1);
     expect(field?.zones?.[0]?.id).toBe('Z-01');
     expect(field?.zones?.[0]?.acres).toBeCloseTo(40, 9);
@@ -93,9 +93,9 @@ describe('scenario zone attach', () => {
   });
 
   test('default call stays legacy-identical (no options ≡ standard)', () => {
-    const a = buildStartingState(catalog);
-    const b = buildStartingState(catalog, {});
-    expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+    const defaultState = buildStartingState(catalog);
+    const explicitState = buildStartingState(catalog, {});
+    expect(JSON.stringify(defaultState)).toBe(JSON.stringify(explicitState));
   });
 });
 
@@ -165,10 +165,10 @@ describe('zone-keyed history', () => {
       'Z-01',
       'Z-02',
     ]);
-    expect(merged.map((r) => r.yearIndex)).toEqual([0, 1]);
+    expect(merged.map((record) => record.yearIndex)).toEqual([0, 1]);
     // Bounded: 5 appends keep the last 4 for the zone series.
-    for (let y = 2; y < 6; y += 1) {
-      store = withZonedHistory(store, 'F-001', 'Z-01', 'corn', y);
+    for (let yearIndex = 2; yearIndex < 6; yearIndex += 1) {
+      store = withZonedHistory(store, 'F-001', 'Z-01', 'corn', yearIndex);
     }
     expect(historyForZone(store, 'F-001', 'Z-01').length).toBe(4);
     expect(historyForZone(store, 'F-001', 'Z-01')[0]?.yearIndex).toBe(2);
@@ -181,7 +181,9 @@ describe('zone-keyed history', () => {
     expect(next.zoneHistories?.['Z-01']?.length).toBe(1);
     expect(next.fieldHistory?.length).toBe(1);
     next = withFieldAndZoneHistory(next, 'soybean', 1, 55, 'Z-01');
-    expect(next.fieldHistory?.map((r) => r.yearIndex)).toEqual([0, 1]);
+    expect(
+      next.fieldHistory?.map((fieldHistory) => fieldHistory.yearIndex),
+    ).toEqual([0, 1]);
     // Unknown zone degrades to the legacy field path.
     const legacy = withFieldAndZoneHistory(field, 'corn', 0, 180, 'Z-99');
     expect(legacy.zoneHistories).toBeUndefined();
@@ -226,9 +228,9 @@ describe('VRA persist + per-zone rates', () => {
       'realism',
     );
     expect(field.zones?.length).toBe(2);
-    expect(field.zones?.map((z) => z.id)).toEqual(['Z-01', 'Z-02']);
+    expect(field.zones?.map((zone) => zone.id)).toEqual(['Z-01', 'Z-02']);
     expect(field.prescriptions?.length).toBe(4);
-    const zoneIds = new Set((field.zones ?? []).map((z) => z.id));
+    const zoneIds = new Set((field.zones ?? []).map((zone) => zone.id));
     for (const line of field.prescriptions ?? []) {
       expect(zoneIds.has(line.zoneId)).toBe(true);
     }
@@ -263,9 +265,14 @@ describe('VRA persist + per-zone rates', () => {
     });
     expect(built.zones.length).toBe(1);
     expect(built.prescriptions.length).toBe(2);
-    const p = requireNutrient(built.variableRate, 'phosphorus').prescription;
-    expect(p.zones.length).toBe(1);
-    expect(p.zones[0]?.rateKgHa).toBe(p.uniformRateKgHa);
+    const phosphorusPrescription = requireNutrient(
+      built.variableRate,
+      'phosphorus',
+    ).prescription;
+    expect(phosphorusPrescription.zones.length).toBe(1);
+    expect(phosphorusPrescription.zones[0]?.rateKgHa).toBe(
+      phosphorusPrescription.uniformRateKgHa,
+    );
     const base = requireField(buildStartingState(catalog));
     const applied = applyVariableRateToField(base, built, 'realism');
     expect(applied.zones?.length).toBe(1);

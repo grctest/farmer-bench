@@ -9,12 +9,14 @@ import {
 } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
+/** Structured run identity exchanged between run directory callers. */
 export interface RunIdentity {
   readonly provider: string;
   readonly modelKey: string;
   readonly runId: string;
 }
 
+/** Structured run lock exchanged between run directory callers. */
 export interface RunLock {
   readonly path: string;
   release(): Promise<void>;

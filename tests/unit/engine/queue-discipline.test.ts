@@ -299,4 +299,44 @@ describe('queue discipline', () => {
       stale: true,
     });
   });
+
+  test('an overdue queued order is bumped and noticed, never auto-cancelled', () => {
+    const state = buildStartingState(catalog);
+    const late = queueWorkOrder(
+      order('LATE', { priority: 0, dueDay: 10 }),
+      'phase_capacity',
+    );
+    const onTime = queueWorkOrder(
+      order('ONTIME', { priority: 0, dueDay: 40 }),
+      'phase_capacity',
+    );
+    const seeded = {
+      ...state,
+      workOrders: [late, onTime],
+      clock: { ...state.clock, day: 30, phase: 'night' as const },
+    };
+    const system = createSchedulerSystem({ resources });
+    const next = system.run(seeded, {
+      completedClock: seeded.clock,
+      seed: 'queue-overdue',
+    });
+    const bumped = next.workOrders.find((entry) => entry.id === 'LATE');
+    expect(bumped).toMatchObject({ status: 'queued', priority: 1 });
+    expect(
+      next.workOrders.find((entry) => entry.id === 'ONTIME'),
+    ).toMatchObject({ status: 'queued', priority: 0 });
+    expect(
+      next.notices.some(
+        (notice) =>
+          notice.code === 'OVERDUE_ORDER' &&
+          notice.id === `NOTICE-OVERDUE-LATE-${seeded.clock.yearIndex}-30`,
+      ),
+    ).toBe(true);
+    // The bump promotes the overdue order to the head of the queue.
+    expect(
+      sortWorkOrders(
+        next.workOrders.filter((entry) => entry.status === 'queued'),
+      ).map((entry) => entry.id),
+    ).toEqual(['LATE', 'ONTIME']);
+  });
 });

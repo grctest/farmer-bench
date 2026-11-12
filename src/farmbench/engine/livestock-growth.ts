@@ -13,6 +13,7 @@ export type AgeClass =
   | 'finisher'
   | 'mature';
 
+/** Structured species growth curve exchanged between livestock growth callers. */
 export interface SpeciesGrowthCurve {
   readonly speciesId: string;
   readonly birthWeightKg: number;
@@ -31,6 +32,7 @@ export interface SpeciesGrowthCurve {
   readonly lifespanDays: number;
 }
 
+/** Shared species growth curves constant used across livestock growth calculations. */
 export const SPECIES_GROWTH_CURVES: Readonly<
   Record<string, SpeciesGrowthCurve>
 > = {
@@ -246,6 +248,7 @@ export function speciesStageReport(
   };
 }
 
+/** Named reproduction stage variant used across livestock growth. */
 export type ReproductionStage =
   | 'open'
   | 'bred'
@@ -262,6 +265,7 @@ export interface ReproductionCurve {
   readonly litterSize: number;
 }
 
+/** Shared reproduction curves constant used across livestock growth calculations. */
 export const REPRODUCTION_CURVES: Readonly<Record<string, ReproductionCurve>> =
   {
     cow: {

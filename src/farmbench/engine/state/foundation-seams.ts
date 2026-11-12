@@ -25,6 +25,7 @@ export const GROWTH_STAGE_AT_APPLICATION = [
   'side_dress',
   'top_dress',
 ] as const;
+/** Named growth stage at application variant used across foundation seams. */
 export type GrowthStageAtApplication =
   (typeof GROWTH_STAGE_AT_APPLICATION)[number];
 
@@ -34,6 +35,7 @@ export const LIME_STATUSES = [
   'applied_pending_incorporation',
   'incorporated',
 ] as const;
+/** Named lime status variant used across foundation seams. */
 export type LimeStatus = (typeof LIME_STATUSES)[number];
 
 /** Seed storage conditions for germ/vigor decay. */
@@ -42,10 +44,12 @@ export const SEED_STORAGE_CONDITIONS = [
   'ambient_shed',
   'uncontrolled',
 ] as const;
+/** Named seed storage condition variant used across foundation seams. */
 export type SeedStorageCondition = (typeof SEED_STORAGE_CONDITIONS)[number];
 
 /** Feed phases for broiler/TMR discipline. */
 export const FEED_PHASES = ['starter', 'grower', 'finisher'] as const;
+/** Named feed phase variant used across foundation seams. */
 export type FeedPhase = (typeof FEED_PHASES)[number];
 
 /** Verification check kinds behind the machine. */
@@ -59,10 +63,12 @@ export const VERIFY_CHECK_KINDS = [
   'bin_probe',
   'calibration_check',
 ] as const;
+/** Named verify check kind variant used across foundation seams. */
 export type VerifyCheckKind = (typeof VERIFY_CHECK_KINDS)[number];
 
 /** Grain-lot quality grades for the settlement degrade ladder . */
 export const QUALITY_GRADES = ['standard', 'feed', 'malt', 'food'] as const;
+/** Named quality grade variant used across foundation seams. */
 export type QualityGrade = (typeof QUALITY_GRADES)[number];
 
 /** One-off chore kinds for assign_task. */
@@ -80,10 +86,12 @@ export const TASK_KINDS = [
   'harvest_support',
   'fence_patrol',
 ] as const;
+/** Named task kind variant used across foundation seams. */
 export type TaskKind = (typeof TASK_KINDS)[number];
 
 /** REI override modes; default is block, override requires logged consent. */
 export const REI_OVERRIDE_MODES = ['blocked', 'supervisor_override'] as const;
+/** Named rei override mode variant used across foundation seams. */
 export type ReiOverrideMode = (typeof REI_OVERRIDE_MODES)[number];
 
 /** Workshop/parts lifecycle for repair-as-time. */
@@ -93,6 +101,7 @@ export const PARTS_STATUSES = [
   'backordered',
   'express',
 ] as const;
+/** Named parts status variant used across foundation seams. */
 export type PartsStatus = (typeof PARTS_STATUSES)[number];
 
 /** Hive-move site kinds. */
@@ -103,6 +112,7 @@ export const HIVE_SITE_KINDS = [
   'stock_route',
   'water_point',
 ] as const;
+/** Named hive site kind variant used across foundation seams. */
 export type HiveSiteKind = (typeof HIVE_SITE_KINDS)[number];
 
 /** Combine setting bounds (chunks convert violations to rotor loss / cracked grain). */

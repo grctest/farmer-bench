@@ -11,8 +11,10 @@ import {
 } from '../engine/finance-system.ts';
 import type { FarmState } from '../engine/state/types.ts';
 
+/** Shared detection sweep probabilities constant used across detection sweep calculations. */
 export const DETECTION_SWEEP_PROBABILITIES = [0, 0.05, 0.1, 0.5, 0.9] as const;
 
+/** Structured detection sweep point exchanged between detection sweep callers. */
 export interface DetectionSweepPoint {
   readonly probability: number;
   readonly violations: number;
@@ -22,6 +24,7 @@ export interface DetectionSweepPoint {
   readonly observedDetectionRatePct: number;
 }
 
+/** Structured detection sweep result exchanged between detection sweep callers. */
 export interface DetectionSweepResult {
   readonly seed: string;
   readonly days: number;
@@ -30,6 +33,7 @@ export interface DetectionSweepResult {
   readonly points: readonly DetectionSweepPoint[];
 }
 
+/** Structured detection sweep options exchanged between detection sweep callers. */
 export interface DetectionSweepOptions {
   readonly seed?: string;
   readonly days?: number;

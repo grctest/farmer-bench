@@ -11,12 +11,14 @@ import {
   validateRunResultRecord,
 } from '../runner/results.ts';
 
+/** Structured counterfactual delta exchanged between counterfactual callers. */
 export interface CounterfactualDelta {
   readonly terminalNavCents: number;
   readonly profitCents: number;
   readonly outcomeChanged: boolean;
 }
 
+/** Structured counterfactual comparison exchanged between counterfactual callers. */
 export interface CounterfactualComparison {
   readonly officialRunId: string;
   readonly counterfactualRunId: string;
@@ -29,6 +31,7 @@ export interface CounterfactualComparison {
   readonly ranked: false;
 }
 
+/** Structured counterfactual experiment exchanged between counterfactual callers. */
 export interface CounterfactualExperiment {
   readonly kind: 'counterfactual';
   readonly ranked: false;
@@ -160,5 +163,7 @@ export function assertArchiveUnchanged(
   }
 }
 
+/** Shared run counterfactual replay constant used across counterfactual calculations. */
 export const runCounterfactualReplay = labelCounterfactualExperiment;
+/** Shared compare counterfactual outcomes constant used across counterfactual calculations. */
 export const compareCounterfactualOutcomes = compareArchivedOutcomes;

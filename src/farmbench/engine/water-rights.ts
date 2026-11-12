@@ -1,7 +1,7 @@
 /** Models irrigation water rights, well yield, pumping energy, and application limits. */
 import type { SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
-import { post } from './ledger.ts';
+import { postLedgerEntry } from './ledger.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import type {
   FarmState,
@@ -105,6 +105,7 @@ function defaultWell(field: FieldState, rightId: string): WellCapacityState {
   };
 }
 
+/** Structured resolved field water exchanged between water rights callers. */
 export interface ResolvedFieldWater {
   readonly water: WaterState;
   readonly right: WaterAllocationState;
@@ -223,6 +224,7 @@ function pumpedTodayLitres(
     .reduce((total, event) => total + event.volumeMl * LITRES_PER_ML, 0);
 }
 
+/** Structured irrigation feasibility input exchanged between water rights callers. */
 export interface IrrigationFeasibilityInput {
   readonly water?: WaterState;
   readonly field: FieldState;
@@ -233,6 +235,7 @@ export interface IrrigationFeasibilityInput {
   readonly parcelFeatures?: readonly string[];
 }
 
+/** Named irrigation feasibility variant used across water rights. */
 export type IrrigationFeasibility =
   | {
       readonly ok: true;
@@ -413,6 +416,7 @@ export function irrigationStageWeight(
   return 1;
 }
 
+/** Structured irrigation window advice exchanged between water rights callers. */
 export interface IrrigationWindowAdvice {
   readonly weight: number;
   readonly inPeakWindow: boolean;
@@ -493,6 +497,7 @@ export const WINTERISATION_DEADLINE_DAY = 280;
 /** Provisional burst-pipe/pump repair bill when winterisation is skipped (cents). */
 export const BURST_PIPE_REPAIR_COST_CENTS = 65_000;
 
+/** Structured winterisation status exchanged between water rights callers. */
 export interface WinterisationStatus {
   readonly winterised: boolean;
   readonly overdue: boolean;
@@ -518,6 +523,7 @@ export function winterisationStatus(input: {
   };
 }
 
+/** Structured burst pipe outcome exchanged between water rights callers. */
 export interface BurstPipeOutcome {
   readonly failed: boolean;
   readonly repairCostCents: number;
@@ -599,6 +605,7 @@ export const FROST_TENDER_CROPS: readonly string[] = [
   'sugar_beet',
 ];
 
+/** Structured frost planting gate exchanged between water rights callers. */
 export interface FrostPlantingGate {
   readonly gated: boolean;
   readonly requiresOverride: boolean;
@@ -672,6 +679,7 @@ export function frostProtectionOutcome(input: {
   return { survivalFactor: Math.min(1, 0.5 + lift), costCents: 18_000 };
 }
 
+/** Structured field water setback check exchanged between water rights callers. */
 export interface FieldWaterSetbackCheck {
   readonly breach: boolean;
   readonly efficacyFactor: number;
@@ -735,7 +743,9 @@ export function applyIrrigateCompletion(
   >,
   completedClock: SimClock,
 ): FarmState {
-  const fieldIndex = state.fields.findIndex((f) => f.id === order.fieldId);
+  const fieldIndex = state.fields.findIndex(
+    (field) => field.id === order.fieldId,
+  );
   const field = state.fields[fieldIndex];
   if (field === undefined) return state;
   const resolved = ensureFieldWater(
@@ -880,10 +890,15 @@ export function applyIrrigateCompletion(
           notices: [...state.notices, pivotNotice],
         };
   if (costCents <= 0) return flagAllocation(withNotice);
-  const ledger = post(state.ledger, completedClock, `Irrigate ${order.id}`, [
-    { accountId: 'utilities', direction: 'debit', amountCents: costCents },
-    { accountId: 'cash', direction: 'credit', amountCents: costCents },
-  ]);
+  const ledger = postLedgerEntry(
+    state.ledger,
+    completedClock,
+    `Irrigate ${order.id}`,
+    [
+      { accountId: 'utilities', direction: 'debit', amountCents: costCents },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+  );
   return flagAllocation({
     ...withNotice,
     ledger,

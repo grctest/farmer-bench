@@ -8,6 +8,7 @@ import {
 } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
 
+/** Structured run meta exchanged between run store callers. */
 export interface RunMeta {
   readonly runId: string;
   readonly seed: string;
@@ -16,6 +17,7 @@ export interface RunMeta {
   readonly status: 'running' | 'completed' | 'failed';
 }
 
+/** Structured inference request exchanged between run store callers. */
 export interface InferenceRequest {
   readonly runId: string;
   readonly requestId: string;
@@ -24,6 +26,7 @@ export interface InferenceRequest {
   readonly status: 'started' | 'completed' | 'failed';
 }
 
+/** Structured run store exchanged between run store callers. */
 export interface RunStore {
   readonly db: Database;
   createRun(meta: RunMeta, state: FarmState): void;
@@ -81,6 +84,7 @@ export interface RunStore {
   close(): void;
 }
 
+/** Named run store reader variant used across run store. */
 export type RunStoreReader = Pick<
   RunStore,
   | 'db'

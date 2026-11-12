@@ -16,6 +16,7 @@ export type TimingCropId =
   | 'alfalfa'
   | 'cover_mix';
 
+/** Structured planting slope exchanged between timing curves callers. */
 export interface PlantingSlope {
   readonly optimalDay: number;
   readonly lossPerDayEarly: number;
@@ -361,6 +362,7 @@ export function replantFeasible(input: {
   return input.remainingSeasonGdd >= input.cropGddToMaturity * margin;
 }
 
+/** Structured replant economics exchanged between timing curves callers. */
 export interface ReplantEconomics {
   readonly feasible: boolean;
   readonly expectedRecoveredYieldPerAcre: number;

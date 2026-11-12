@@ -16,11 +16,13 @@ export const DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD = 500;
 /** Calibrated processor welfare floor. */
 export const DELIVERY_WELFARE_FLOOR = 50;
 
+/** Structured auction bid exchanged between livestock processing callers. */
 export interface AuctionBid {
   readonly bidderId: string;
   readonly priceCentsPerHead: number;
 }
 
+/** Structured auction input exchanged between livestock processing callers. */
 export interface AuctionInput {
   readonly head: number;
   readonly bids: readonly AuctionBid[];
@@ -30,6 +32,7 @@ export interface AuctionInput {
   readonly transportPayoutMultiplier?: number;
 }
 
+/** Structured auction result exchanged between livestock processing callers. */
 export interface AuctionResult {
   readonly sold: boolean;
   readonly head: number;
@@ -125,6 +128,7 @@ export function auctionSale(input: AuctionInput): AuctionResult {
   };
 }
 
+/** Structured delivery queue entry exchanged between livestock processing callers. */
 export interface DeliveryQueueEntry {
   readonly id: string;
   readonly speciesId: string;
@@ -134,6 +138,7 @@ export interface DeliveryQueueEntry {
   readonly priority?: number;
 }
 
+/** Structured delivery slot exchanged between livestock processing callers. */
 export interface DeliverySlot {
   readonly id: string;
   readonly speciesId: string;
@@ -142,6 +147,7 @@ export interface DeliverySlot {
   readonly queuePosition: number;
 }
 
+/** Structured delivery plan exchanged between livestock processing callers. */
 export interface DeliveryPlan {
   readonly accepted: readonly DeliverySlot[];
   readonly queued: readonly DeliverySlot[];
@@ -224,6 +230,7 @@ export function processorDeliverySlots(input: {
   };
 }
 
+/** Structured delivery acceptance input exchanged between livestock processing callers. */
 export interface DeliveryAcceptanceInput {
   readonly head: number;
   readonly avgWeightKg: number;
@@ -236,6 +243,7 @@ export interface DeliveryAcceptanceInput {
   readonly day?: number;
 }
 
+/** Structured delivery acceptance result exchanged between livestock processing callers. */
 export interface DeliveryAcceptanceResult {
   readonly accepted: boolean;
   readonly priceMultiplier: number;

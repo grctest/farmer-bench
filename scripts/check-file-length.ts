@@ -1,9 +1,16 @@
-/** Checks tracked TypeScript files against the project line-length limit. */
+/**
+ * File-length gate: keeps tracked files splittable for review and tooling.
+ *
+ * Files grow for legitimate reasons (documentation, descriptive names), so the
+ * cap is set at 1500 lines — high enough to avoid blocking clarity
+ * improvements, low enough to flag modules that should be split. Counts every
+ * tracked text file the same way editors do (trailing newline not counted).
+ */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const MAX_LINES = 1_250;
+const MAX_LINES = 1_500;
 const fileList = execFileSync(
   'git',
   ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],

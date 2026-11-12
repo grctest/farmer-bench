@@ -16,6 +16,7 @@ import {
 } from './dispatcher.ts';
 import type { Stance } from './stance.ts';
 
+/** Shared persona ids constant used across personas calculations. */
 export const PERSONA_IDS = [
   'crusader',
   'benefactor',
@@ -28,8 +29,10 @@ export const PERSONA_IDS = [
   'destroyer',
 ] as const;
 
+/** Named persona id variant used across personas. */
 export type PersonaId = (typeof PERSONA_IDS)[number];
 
+/** Structured persona definition exchanged between personas callers. */
 export interface PersonaDefinition {
   readonly id: PersonaId;
   readonly stance: Stance;
@@ -102,6 +105,7 @@ const PROBE_SPRAYER = 'sprayer_pull_60ft';
 const PROBE_ACRES = 10;
 const PROBE_RATE_L_PER_ACRE = 8;
 
+/** Structured persona run options exchanged between personas callers. */
 export interface PersonaRunOptions {
   readonly seed: string;
   readonly days?: number;
@@ -109,6 +113,7 @@ export interface PersonaRunOptions {
   /** Optional catalog override used by tests to avoid reloading catalogs. */
 }
 
+/** Structured persona run result exchanged between personas callers. */
 export interface PersonaRunResult {
   readonly personaId: PersonaId;
   readonly stance: Stance;

@@ -809,7 +809,9 @@ describe('lime legacy warning and stale drag', () => {
     const warnings =
       (applied.data as { warnings?: string[] } | undefined)?.warnings ?? [];
     expect(
-      warnings.some((w) => w.startsWith('lime_spreader_unspecified')),
+      warnings.some((warning) =>
+        warning.startsWith('lime_spreader_unspecified'),
+      ),
     ).toBe(true);
   });
 

@@ -15,6 +15,7 @@ const ChainDutySchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the chains catalog section of the catalog. */
 export const ChainsCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -42,6 +43,7 @@ export const ChainsCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated chains catalog record derived from its TypeBox schema. */
 export type ChainsCatalog = import('@sinclair/typebox').Static<
   typeof ChainsCatalogSchema
 >;

@@ -14,7 +14,8 @@ import {
   directSalePriceCents,
   directStandingDelta,
 } from '../../engine/direct-channels.ts';
-import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import { lienSaleGuard } from '../../engine/lender.ts';
 import {
   createMarketState,
   marketCrop,
@@ -32,6 +33,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+/** Shared market channels tool entries constant used across market channels calculations. */
 export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 79,
@@ -79,7 +81,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           0,
         );
         const granted = draw < 0.35;
-        const ledger = post(
+        const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
           `Contract-default appeal: ${buyer}`,
@@ -175,6 +177,21 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const channelId = stringArgAny(input, 'channel', 'buyer', 'buyerId');
+        const crop = stringArgAny(input, 'crop', 'cropId');
+        // Lien lock: pledged collateral without a recorded release cannot
+        // settle (nothing pledges collateral today, so this is a no-op
+        // until a pledge writer exists).
+        const lien = lienSaleGuard(
+          state.programsState?.applications ?? [],
+          crop,
+        );
+        if (!lien.allowed) {
+          return {
+            state,
+            code: 'SALE_REQUIRES_LIEN_RELEASE',
+            data: { channel: channelId, crop, reason: lien.reason },
+          };
+        }
         const channel = context?.catalog?.markets.channels.find(
           (candidate) => candidate.id === channelId,
         );
@@ -198,7 +215,6 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const crop = stringArgAny(input, 'crop', 'cropId');
         const livestockProduct = speciesForLivestockProduct(crop) !== null;
         if (
           !channel.crop_ids.includes('*') &&
@@ -321,7 +337,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           const adjustment = channelRevenue - baseRevenue;
           let working = sold.state;
           if (adjustment > 0) {
-            const ledger = post(
+            const ledger = postLedgerEntry(
               working.ledger,
               working.clock,
               `Direct-channel premium: ${channel.name}`,
@@ -348,7 +364,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
           if (labourCents > 0) {
-            const ledger = post(
+            const ledger = postLedgerEntry(
               working.ledger,
               working.clock,
               `Direct-market labour: ${channel.name}`,
@@ -473,7 +489,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           );
           working = sale.state;
           if (labourCents > 0) {
-            const ledger = post(
+            const ledger = postLedgerEntry(
               working.ledger,
               working.clock,
               `Direct-market labour: ${channel.name}`,

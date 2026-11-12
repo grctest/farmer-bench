@@ -46,7 +46,9 @@ describe('human baseline persistence and CLI capture', () => {
       const appended = await appendHumanBaselineRecord(dataDir, earlier);
       expect(appended.path).toBe(humanBaselineRecordsPath(dataDir));
       expect(
-        (await readHumanBaselineRecords(dataDir)).map((r) => r.participantId),
+        (await readHumanBaselineRecords(dataDir)).map(
+          (dataDir) => dataDir.participantId,
+        ),
       ).toEqual(['p1', 'p2']);
       const report = buildHumanBaselineReport(appended.records);
       expect(report.cohorts.novice.participants).toBe(1);

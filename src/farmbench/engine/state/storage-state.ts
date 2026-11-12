@@ -4,6 +4,7 @@
  */
 import type { QualityGrade, SeedLotState } from './foundation-seams.ts';
 
+/** Structured structure state exchanged between storage state callers. */
 export interface StructureState {
   id: string;
   name: string;
@@ -21,6 +22,7 @@ export interface StructureState {
   binBaited?: boolean;
 }
 
+/** Structured inventory lot state exchanged between storage state callers. */
 export interface InventoryLotState {
   id: string;
   productId: string;

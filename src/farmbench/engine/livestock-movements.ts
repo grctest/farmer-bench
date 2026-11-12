@@ -3,6 +3,7 @@ import type { HerdMovementRecordState, HerdState } from './state/types.ts';
 
 type MovementKind = HerdMovementRecordState['kind'];
 
+/** Structured movement input exchanged between livestock movements callers. */
 export interface MovementInput {
   readonly kind: MovementKind;
   readonly head: number;
@@ -102,6 +103,7 @@ export function isAvianFlockSpecies(speciesId: string): boolean {
   return AVIAN_FLOCK_SPECIES.includes(speciesId);
 }
 
+/** Structured movement permit input exchanged between livestock movements callers. */
 export interface MovementPermitInput {
   readonly head: number;
   readonly yearIndex: number;
@@ -118,6 +120,7 @@ export interface MovementPermitInput {
   readonly unreported?: boolean;
 }
 
+/** Structured movement permit result exchanged between livestock movements callers. */
 export interface MovementPermitResult {
   readonly herd: HerdState;
   readonly allowed: boolean;

@@ -148,8 +148,14 @@ describe('T8 proxy preserved: upkeepReserve + neglect proxy byte-identical', () 
     const state = buildStartingState(catalog);
     const got = tool('get_upkeep').invoke(state, {});
     const assetValueCents =
-      state.machinery.machines.reduce((t, m) => t + m.resaleValueCents, 0) +
-      state.structures.reduce((t, s) => t + s.resaleValueCents, 0);
+      state.machinery.machines.reduce(
+        (runningTotal, machine) => runningTotal + machine.resaleValueCents,
+        0,
+      ) +
+      state.structures.reduce(
+        (runningTotal, structure) => runningTotal + structure.resaleValueCents,
+        0,
+      );
     expect(got.code).toBe('OK');
     expect(got.data).toEqual({
       reserveCents: upkeepReserve(assetValueCents, 0.05, false).reserveCents,
@@ -330,7 +336,9 @@ describe('T8 lay-up events: winter storage costs, Night, realism-only', () => {
       completedClock: clock,
       seed: 't8-layup',
     }) as FarmState;
-    const laid = first.machinery.machines.filter((m) => m.laidUp === true);
+    const laid = first.machinery.machines.filter(
+      (machine) => machine.laidUp === true,
+    );
     expect(laid.length).toBeGreaterThan(0);
     expect(
       first.notices.some((notice) => notice.code === 'MACHINE_LAID_UP'),
@@ -359,7 +367,9 @@ describe('T8 lay-up events: winter storage costs, Night, realism-only', () => {
       completedClock: clock,
       seed: 't8-layup',
     }) as FarmState;
-    expect(next.machinery.machines.some((m) => m.laidUp === true)).toBe(false);
+    expect(
+      next.machinery.machines.some((machine) => machine.laidUp === true),
+    ).toBe(false);
     expect(
       next.notices.some((notice) => notice.code === 'MACHINE_LAID_UP'),
     ).toBe(false);
@@ -368,12 +378,12 @@ describe('T8 lay-up events: winter storage costs, Night, realism-only', () => {
 
 describe('T8 comparator: delta ledger formula', () => {
   test('delta is a-minus-b per category; divergence sums absolute deltas', () => {
-    const a = [
+    const firstLedger = [
       deferredItem('A-1', 'machinery'),
       deferredItem('A-2', 'structures'),
     ];
-    const b = [deferredItem('B-1', 'machinery')];
-    const compared = compareUpkeepLedgers(a, b);
+    const secondLedger = [deferredItem('B-1', 'machinery')];
+    const compared = compareUpkeepLedgers(firstLedger, secondLedger);
     expect(compared.deltaByCategory.machinery).toBe(0);
     expect(compared.deltaByCategory.structures).toBe(12);
     expect(compared.totalDivergence).toBe(
@@ -383,8 +393,8 @@ describe('T8 comparator: delta ledger formula', () => {
         0,
       ),
     );
-    expect(totalUpkeepDebtPoints(a)).toBe(24);
-    expect(totalUpkeepDebtPoints(b)).toBe(12);
+    expect(totalUpkeepDebtPoints(firstLedger)).toBe(24);
+    expect(totalUpkeepDebtPoints(secondLedger)).toBe(12);
   });
 
   test('empty-vs-empty comparison is zero with no level changes', () => {

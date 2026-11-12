@@ -103,8 +103,8 @@ describe('corn+soy strip lifecycle', () => {
         tMaxC: 28,
       });
     }
-    const corn = zones.find((z) => z.id === 'Z-01');
-    const soy = zones.find((z) => z.id === 'Z-02');
+    const corn = zones.find((zone) => zone.id === 'Z-01');
+    const soy = zones.find((zone) => zone.id === 'Z-02');
     expect(corn?.cropStand?.stage).toBe('mature');
     expect(soy?.cropStand?.stage).toBe('mature');
     expect(isZoneMature(corn ?? ({} as never))).toBe(true);
@@ -137,7 +137,7 @@ describe('corn+soy strip lifecycle', () => {
     expect(first.lot.quantity).toBeGreaterThan(0);
     expect(second.lot.quantity).toBeGreaterThan(0);
     // Rotation history is keyed per zone.
-    const cornZone = second.zones.find((z) => z.id === 'Z-01');
+    const cornZone = second.zones.find((zone) => zone.id === 'Z-01');
     expect(cornZone?.priorCropHistory?.at(-1)?.cropId).toBe('corn');
   });
 });
@@ -170,12 +170,14 @@ describe('failed-zone replant while neighbor continues', () => {
       catalogMaxYield: 70,
     });
     const neighborGddBefore =
-      zones.find((z) => z.id === 'Z-02')?.cropStand?.gddAccrued ?? 0;
+      zones.find((zone) => zone.id === 'Z-02')?.cropStand?.gddAccrued ?? 0;
     void neighborGddBefore;
 
     // Hail kills only Z-01.
     zones = applyTraitChemistryKill(zones, 'Z-01', 'hail');
-    expect(zones.find((z) => z.id === 'Z-01')?.standStatus).toBe('failed');
+    expect(zones.find((zone) => zone.id === 'Z-01')?.standStatus).toBe(
+      'failed',
+    );
     expect(() =>
       harvestZone(zones, {
         fieldId: 'F-001',
@@ -200,11 +202,11 @@ describe('failed-zone replant while neighbor continues', () => {
       yieldUnit: 'lb',
       gddTarget: 750,
     });
-    const replanted = zones.find((z) => z.id === 'Z-01');
+    const replanted = zones.find((zone) => zone.id === 'Z-01');
     expect(replanted?.cropStand?.cropId).toBe('cover_mix');
     expect(replanted?.standStatus).toBe('active');
     // Neighbor was never cleared.
-    expect(zones.find((z) => z.id === 'Z-02')?.cropStand?.cropId).toBe(
+    expect(zones.find((zone) => zone.id === 'Z-02')?.cropStand?.cropId).toBe(
       'soybean',
     );
 
@@ -231,7 +233,7 @@ describe('failed-zone replant while neighbor continues', () => {
     });
     zones = applyTraitChemistryKill(zones, 'Z-01', 'drought');
     zones = abandonZone(zones, 'Z-01');
-    const abandoned = zones.find((z) => z.id === 'Z-01');
+    const abandoned = zones.find((zone) => zone.id === 'Z-01');
     expect(abandoned?.standStatus).toBe('fallow');
     expect(abandoned?.cropStand).toBeUndefined();
     expect(abandoned?.priorCropHistory?.at(-1)).toMatchObject({
@@ -259,8 +261,12 @@ describe('failed-zone replant while neighbor continues', () => {
       gddTarget: 750,
     });
     zones = terminateZoneCover(zones, 'Z-01', 30);
-    expect(zones.find((z) => z.id === 'Z-01')?.standStatus).toBe('terminated');
-    expect(zones.find((z) => z.id === 'Z-02')?.standStatus).toBeUndefined();
+    expect(zones.find((zone) => zone.id === 'Z-01')?.standStatus).toBe(
+      'terminated',
+    );
+    expect(
+      zones.find((zone) => zone.id === 'Z-02')?.standStatus,
+    ).toBeUndefined();
   });
 });
 
@@ -293,10 +299,10 @@ describe('two lots with distinct grades', () => {
     });
     // Healthy zone vs stressed zone (drought every tick).
     for (let day = 1; day <= 120; day += 1) {
-      const d = (day % 365) + 1;
+      const dayOfYear = (day % 365) + 1;
       zones = zones.map((zone) =>
         advanceZoneTick(zone, {
-          day: d,
+          day: dayOfYear,
           yearIndex: 0,
           phase: 'night',
           tMinC: 18,
@@ -305,8 +311,8 @@ describe('two lots with distinct grades', () => {
         }),
       );
     }
-    const healthy = zones.find((z) => z.id === 'Z-01');
-    const stressed = zones.find((z) => z.id === 'Z-02');
+    const healthy = zones.find((zone) => zone.id === 'Z-01');
+    const stressed = zones.find((zone) => zone.id === 'Z-02');
     expect(healthy?.cropStand?.cumulativeQuality ?? 0).toBeGreaterThan(
       stressed?.cropStand?.cumulativeQuality ?? 1,
     );
@@ -403,10 +409,18 @@ describe('per-zone PHI and trait gates', () => {
     }
     zones = applyZonePhi(zones, 'Z-01', 300, 0);
     expect(
-      isZonePhiBlocked(zones.find((z) => z.id === 'Z-01') as never, 280, 0),
+      isZonePhiBlocked(
+        zones.find((zone) => zone.id === 'Z-01') as never,
+        280,
+        0,
+      ),
     ).toBe(true);
     expect(
-      isZonePhiBlocked(zones.find((z) => z.id === 'Z-02') as never, 280, 0),
+      isZonePhiBlocked(
+        zones.find((zone) => zone.id === 'Z-02') as never,
+        280,
+        0,
+      ),
     ).toBe(false);
     expect(() =>
       harvestZone(zones, {

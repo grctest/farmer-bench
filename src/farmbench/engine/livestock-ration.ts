@@ -27,6 +27,7 @@ export const RATION_PRODUCTS = [
   'broiler-finisher',
 ] as const;
 
+/** Named ration product variant used across livestock ration. */
 export type RationProduct = (typeof RATION_PRODUCTS)[number];
 
 /** One named ration: the components that must ALL be present each tick. */
@@ -117,6 +118,7 @@ export function isRationProduct(productId: string): productId is RationProduct {
   return (RATION_PRODUCTS as readonly string[]).includes(productId);
 }
 
+/** Structured ration completeness exchanged between livestock ration callers. */
 export interface RationCompleteness {
   /** Share of required components present, 0..1. */
   readonly completeness: number;
@@ -198,8 +200,10 @@ export const FEED_HAZARD_CODES = [
   'SPECIES_CROSS_USE',
 ] as const;
 
+/** Named feed hazard code variant used across livestock ration. */
 export type FeedHazardCode = (typeof FEED_HAZARD_CODES)[number];
 
+/** Structured feed hazard assessment exchanged between livestock ration callers. */
 export interface FeedHazardAssessment {
   readonly code: FeedHazardCode | null;
   /** Health-point hit applied at feed time (0 when clean). */
@@ -297,6 +301,7 @@ export function rationSwitchPenalty(input: {
   return { active: true, healthPenaltyPerDay: 0.6 };
 }
 
+/** Structured water sizing exchanged between livestock ration callers. */
 export interface WaterSizing {
   /** Minimum drinker spaces so shy drinkers drink. */
   readonly requiredSpaces: number;
@@ -338,8 +343,10 @@ export function sizeWater(
 /** Semen tiers with baseline conception (60-75% for quality AI). */
 export const SEMEN_SKUS = ['bargain', 'standard', 'premium'] as const;
 
+/** Named semen sku variant used across livestock ration. */
 export type SemenSku = (typeof SEMEN_SKUS)[number];
 
+/** Shared semen conception constant used across livestock ration calculations. */
 export const SEMEN_CONCEPTION: Readonly<Record<SemenSku, number>> = {
   bargain: 0.45,
   standard: 0.68,
@@ -414,6 +421,7 @@ export function nitrogenServiceFee(levelPct: number): {
 /** Daily nitrogen boil-off (percentage points per day). */
 export const NITROGEN_DECAY_PER_DAY = 1.5;
 
+/** Structured dystocia risk exchanged between livestock ration callers. */
 export interface DystociaRisk {
   /** Assisted-delivery probability 0..1. */
   readonly assistedProbability: number;
@@ -468,6 +476,7 @@ export function dystociaRisk(input: {
   };
 }
 
+/** Structured brooder assessment exchanged between livestock ration callers. */
 export interface BrooderAssessment {
   readonly code: 'BROODER_OK' | 'BROODER_COLD' | 'BROODER_HOT';
   readonly mortalityRate: number;
@@ -510,6 +519,7 @@ export function assessBrooder(
   };
 }
 
+/** Structured creep assessment exchanged between livestock ration callers. */
 export interface CreepAssessment {
   readonly code: 'CREEP_OK' | 'CREEP_CHILLED';
   readonly pigletLossHead: number;
@@ -546,6 +556,7 @@ export const BUNK_CM_PER_HEAD: Readonly<Record<string, number>> = {
   broiler: 5,
 };
 
+/** Structured bunk assessment exchanged between livestock ration callers. */
 export interface BunkAssessment {
   readonly requiredCmPerHead: number;
   readonly adequate: boolean;
@@ -602,6 +613,7 @@ export function sortingWastePct(grainInclusionPct: number): number {
 /** By-product feeds priced against the ration solver (all provisional). */
 export const BYPRODUCT_FEEDS = ['whey', 'brewers-grain', 'straw'] as const;
 
+/** Named byproduct feed variant used across livestock ration. */
 export type ByproductFeed = (typeof BYPRODUCT_FEEDS)[number];
 
 /** Energy value of each by-product relative to the grain it displaces. */
@@ -680,8 +692,10 @@ export function heatIntakeFactor(tMaxC: number): number {
   return Math.round((1 - ((tMaxC - 32) / 6) * 0.3) * 1000) / 1000;
 }
 
+/** Named shelter kind variant used across livestock ration. */
 export type ShelterKind = 'open' | 'windbreak' | 'shelter' | 'barn';
 
+/** Structured cold wet assessment exchanged between livestock ration callers. */
 export interface ColdWetAssessment {
   readonly code: 'SHELTER_OK' | 'COLD_WET_RISK';
   /** Nightly health penalty per head-equivalent (curve over cold + wet). */
@@ -764,6 +778,7 @@ export const ASSIST_FEES_CENTS = {
   section: 35000,
 } as const;
 
+/** Named assist method variant used across livestock ration. */
 export type AssistMethod = keyof typeof ASSIST_FEES_CENTS;
 
 /**
@@ -799,6 +814,7 @@ export function lambingComplicationRate(input: {
   };
 }
 
+/** Named orphan option variant used across livestock ration. */
 export type OrphanOption = 'graft' | 'rear' | 'cull';
 
 /**
@@ -850,6 +866,7 @@ export function orphanBudget(
   };
 }
 
+/** Named cull class variant used across livestock ration. */
 export type CullClass = 'open_cow' | 'spent_hen' | 'lame_ewe' | 'prime';
 
 /**

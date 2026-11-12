@@ -9,6 +9,7 @@ export const MEMORY_SECTIONS = [
   'notes',
 ] as const;
 
+/** Named memory section variant used across memory. */
 export type MemorySection = (typeof MEMORY_SECTIONS)[number];
 
 const memorySectionSet: ReadonlySet<string> = new Set(MEMORY_SECTIONS);
@@ -73,13 +74,18 @@ function memoryEntryCharacterCount(entry: MemoryEntry): number {
   return total;
 }
 
+/** Named memory entry value variant used across memory. */
 export type MemoryEntryValue = string | number | readonly string[];
+/** Named memory entry variant used across memory. */
 export type MemoryEntry = Readonly<Record<string, MemoryEntryValue>>;
+/** Named memory entry section variant used across memory. */
 export type MemoryEntrySection = Readonly<Record<string, MemoryEntry | null>>;
+/** Named memory entry patch variant used across memory. */
 export type MemoryEntryPatch = Readonly<
   Partial<Record<MemorySection, MemoryEntrySection>>
 >;
 
+/** Structured memory state exchanged between memory callers. */
 export interface MemoryState {
   readonly sections: Readonly<Record<string, string>>;
   readonly entries?: Readonly<
@@ -91,11 +97,13 @@ export interface MemoryState {
   readonly archiveOverflowCount?: number;
 }
 
+/** Structured memory archive stamp exchanged between memory callers. */
 export interface MemoryArchiveStamp {
   readonly yearIndex: number;
   readonly day: number;
 }
 
+/** Structured memory archive entry exchanged between memory callers. */
 export interface MemoryArchiveEntry {
   readonly section: MemorySection;
   readonly entryId?: string;
@@ -104,6 +112,7 @@ export interface MemoryArchiveEntry {
   readonly reason: 'overwritten' | 'deleted';
 }
 
+/** Structured memory patch exchanged between memory callers. */
 export interface MemoryPatch {
   readonly entries?: MemoryEntryPatch;
   readonly confirmDelete?: boolean;
@@ -113,6 +122,7 @@ export interface MemoryPatch {
   readonly scratchpad?: string;
 }
 
+/** Named memory patch parse result variant used across memory. */
 export type MemoryPatchParseResult =
   | { readonly ok: true; readonly patch: MemoryPatch }
   | {
@@ -650,11 +660,13 @@ export function clearScratchpad(
   };
 }
 
+/** Structured memory page exchanged between memory callers. */
 export interface MemoryPage {
   readonly items: readonly { readonly key: string; readonly value: string }[];
   readonly nextCursor: number | null;
 }
 
+/** Structured memory entry page exchanged between memory callers. */
 export interface MemoryEntryPage {
   readonly items: readonly {
     readonly entryId: string;
@@ -664,6 +676,7 @@ export interface MemoryEntryPage {
   readonly legacyValue?: string;
 }
 
+/** Structured memory archive page exchanged between memory callers. */
 export interface MemoryArchivePage {
   readonly items: readonly MemoryArchiveEntry[];
   readonly nextCursor: number | null;

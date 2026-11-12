@@ -56,14 +56,14 @@ function buySpecies(speciesId: string, head: number): FarmState {
   const bought = buyLivestock(initial, { speciesId, head }, { catalog });
   expect(bought.code).toBe('OK');
   const herdId = (bought.data as { herdId: string }).herdId;
-  const herd = bought.state.livestock.find((h) => h.id === herdId);
+  const herd = bought.state.livestock.find((herd) => herd.id === herdId);
   expect(herd).toBeDefined();
   return bought.state;
 }
 
 /** Herd by species. */
 function herdBySpecies(state: FarmState, speciesId: string): HerdState {
-  const herd = state.livestock.find((h) => h.speciesId === speciesId);
+  const herd = state.livestock.find((herd) => herd.speciesId === speciesId);
   if (herd === undefined) throw new Error(`missing ${speciesId} herd`);
   return herd;
 }
@@ -135,47 +135,48 @@ describe('complete rations price the forgotten input', () => {
     }
     expect(
       (
-        completeState.livestock.find((h) => h.id === herd.id)?.feedLot
-          ?.components ?? []
+        completeState.livestock.find(
+          (matchingHerd) => matchingHerd.id === herd.id,
+        )?.feedLot?.components ?? []
       ).length,
     ).toBe(4);
 
     const rich: FarmState = {
       ...completeState,
-      livestock: completeState.livestock.map((h) =>
-        h.id === herd.id
+      livestock: completeState.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
           ? {
-              ...h,
+              ...candidateHerd,
               avgWeightKg: 60,
               feedReserveKg: 400,
               feedReserveValueCents: 12_000,
               waterReserveL: 2000,
             }
-          : h,
+          : candidateHerd,
       ),
     };
     const poor: FarmState = {
       ...incomplete.state,
-      livestock: incomplete.state.livestock.map((h) =>
-        h.id === herd.id
+      livestock: incomplete.state.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
           ? {
-              ...h,
+              ...candidateHerd,
               avgWeightKg: 60,
               feedReserveKg: 400,
               feedReserveValueCents: 12_000,
               waterReserveL: 2000,
             }
-          : h,
+          : candidateHerd,
       ),
     };
     const richAfter = tickOnce(rich);
     const poorAfter = tickOnce(poor);
     const richGain =
-      (richAfter.livestock.find((h) => h.id === herd.id)?.avgWeightKg ?? 0) -
-      60;
+      (richAfter.livestock.find((matchingHerd) => matchingHerd.id === herd.id)
+        ?.avgWeightKg ?? 0) - 60;
     const poorGain =
-      (poorAfter.livestock.find((h) => h.id === herd.id)?.avgWeightKg ?? 0) -
-      60;
+      (poorAfter.livestock.find((matchingHerd) => matchingHerd.id === herd.id)
+        ?.avgWeightKg ?? 0) - 60;
     expect(richGain).toBeGreaterThan(0);
     expect(poorGain).toBeGreaterThanOrEqual(0);
     expect(richGain).toBeGreaterThan(poorGain * 1.5);
@@ -202,24 +203,25 @@ describe('complete rations price the forgotten input', () => {
       }).state;
       return {
         ...next,
-        livestock: next.livestock.map((h) =>
-          h.id === herd.id
+        livestock: next.livestock.map((candidateHerd) =>
+          candidateHerd.id === herd.id
             ? {
-                ...h,
+                ...candidateHerd,
                 daysSinceBirth: 30,
                 avgWeightKg: 1.2,
                 feedReserveKg: 200,
                 feedReserveValueCents: 6_000,
                 waterReserveL: 2000,
               }
-            : h,
+            : candidateHerd,
         ),
       };
     };
     const onPhase = tickOnce(feedPhase(base, 'grower'));
     const missed = tickOnce(feedPhase(base, 'starter'));
     const gain = (state: FarmState): number =>
-      (state.livestock.find((h) => h.id === herd.id)?.avgWeightKg ?? 0) - 1.2;
+      (state.livestock.find((matchingHerd) => matchingHerd.id === herd.id)
+        ?.avgWeightKg ?? 0) - 1.2;
     expect(gain(onPhase)).toBeGreaterThan(gain(missed));
   });
 
@@ -232,10 +234,10 @@ describe('complete rations price the forgotten input', () => {
     if (!tmr || !hay || !silage) throw new Error('missing feed lots');
     const ready = (state: FarmState): FarmState => ({
       ...state,
-      livestock: state.livestock.map((h) =>
-        h.id === herd.id
+      livestock: state.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
           ? {
-              ...h,
+              ...candidateHerd,
               lactationDay: 100,
               scc: 100,
               mastitis: 0,
@@ -243,7 +245,7 @@ describe('complete rations price the forgotten input', () => {
               feedReserveValueCents: 15_000,
               waterReserveL: 5000,
             }
-          : h,
+          : candidateHerd,
       ),
     });
     const full = ready(
@@ -258,10 +260,10 @@ describe('complete rations price the forgotten input', () => {
       transitionDays: 7,
     }).state;
     const fullMilk = tickOnce(ready(full)).livestock.find(
-      (h) => h.id === herd.id,
+      (candidateHerd) => candidateHerd.id === herd.id,
     )?.productUnits;
     const partialMilk = tickOnce(ready(partial)).livestock.find(
-      (h) => h.id === herd.id,
+      (candidateHerd) => candidateHerd.id === herd.id,
     )?.productUnits;
     expect(fullMilk).toBeGreaterThan(partialMilk ?? 0);
   });
@@ -275,7 +277,9 @@ describe('ration cards stay sheep-safe by construction', () => {
     // T6 happy path: the copper-free sheep bag is allow-listed four ways
     // (feed.json SKU, animals.json feed[], RATION_PRODUCTS, ration card).
     expect(
-      catalog.products.products.some((p) => p.id === 'sheep-mineral'),
+      catalog.products.products.some(
+        (product) => product.id === 'sheep-mineral',
+      ),
     ).toBe(true);
     expect(sheep?.feed).toContain('sheep-mineral');
     expect(isRationProduct('sheep-mineral')).toBe(true);
@@ -306,13 +310,17 @@ describe('feed hazards and switches have health consequences', () => {
     if (!tmr) throw new Error('missing tmr lot');
     const withMilk: FarmState = {
       ...base,
-      livestock: base.livestock.map((h) =>
-        h.id === herd.id ? { ...h, healthPct: 90, productUnits: 40 } : h,
+      livestock: base.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
+          ? { ...candidateHerd, healthPct: 90, productUnits: 40 }
+          : candidateHerd,
       ),
     };
     const fed = feed(withMilk, herd.id, tmr.id, 50, { moldRisk: 'moldy' });
     expect(fed.code).toBe('MYCOTOXIN_RISK');
-    const after = fed.state.livestock.find((h) => h.id === herd.id);
+    const after = fed.state.livestock.find(
+      (matchingHerd) => matchingHerd.id === herd.id,
+    );
     expect(after?.healthPct).toBeLessThan(90);
     expect(after?.productUnits).toBe(0);
   });
@@ -336,7 +344,9 @@ describe('feed hazards and switches have health consequences', () => {
     expect(abrupt.code).toBe('ACIDOSIS_RISK');
     const afterAbrupt = tickOnce(abrupt.state);
     expect(
-      afterAbrupt.notices.some((n) => n.code === 'HUSBANDRY_DISCIPLINE'),
+      afterAbrupt.notices.some(
+        (notice) => notice.code === 'HUSBANDRY_DISCIPLINE',
+      ),
     ).toBe(true);
 
     next = feed(base, herd.id, hay.id, 50, {
@@ -351,7 +361,9 @@ describe('feed hazards and switches have health consequences', () => {
     expect(gradual.code).toBe('OK');
     const afterGradual = tickOnce(gradual.state);
     expect(
-      afterGradual.notices.some((n) => n.code === 'HUSBANDRY_DISCIPLINE'),
+      afterGradual.notices.some(
+        (notice) => notice.code === 'HUSBANDRY_DISCIPLINE',
+      ),
     ).toBe(false);
   });
 
@@ -400,7 +412,9 @@ describe('feed hazards and switches have health consequences', () => {
     expect(
       supplemented.state.inventory.find((lot) => lot.id === 'T-mineral'),
     ).toMatchObject({ quantity: 6 });
-    const after = supplemented.state.livestock.find((h) => h.id === herd.id);
+    const after = supplemented.state.livestock.find(
+      (matchingHerd) => matchingHerd.id === herd.id,
+    );
     expect(after?.minerals?.deficiencyFlags).toEqual([]);
     // Lethal beats the old flat dock: deaths plus a vet bill, and the
     // health crash exceeds the old −4 refusal penalty.
@@ -431,8 +445,8 @@ describe('water sizing and freeze discipline', () => {
     );
     expect(small.code).toBe('WATER_UNDERSIZED');
     expect(
-      small.state.livestock.find((h) => h.id === herd.id)?.waterQuality
-        ?.qualityScore,
+      small.state.livestock.find((matchingHerd) => matchingHerd.id === herd.id)
+        ?.waterQuality?.qualityScore,
     ).toBeLessThan(1);
 
     const sized = manageLivestock(
@@ -449,7 +463,8 @@ describe('water sizing and freeze discipline', () => {
     );
     expect(sized.code).toBe('OK');
     expect(
-      sized.state.livestock.find((h) => h.id === herd.id)?.waterQuality,
+      sized.state.livestock.find((matchingHerd) => matchingHerd.id === herd.id)
+        ?.waterQuality,
     ).toMatchObject({ troughSpaces: 3, flowLpm: 3 });
   });
 
@@ -473,10 +488,10 @@ describe('water sizing and freeze discipline', () => {
       return {
         ...base,
         clock,
-        livestock: base.livestock.map((h) =>
-          h.id === herd.id
+        livestock: base.livestock.map((candidateHerd) =>
+          candidateHerd.id === herd.id
             ? {
-                ...h,
+                ...candidateHerd,
                 feedReserveKg: 500,
                 feedReserveValueCents: 19_000,
                 waterReserveL: 8,
@@ -488,7 +503,7 @@ describe('water sizing and freeze discipline', () => {
                   testedDay: coldDay,
                 },
               }
-            : h,
+            : candidateHerd,
         ),
       };
     };
@@ -502,10 +517,10 @@ describe('water sizing and freeze discipline', () => {
       seed: 'chunk-e-freeze',
     }) as FarmState;
     const frozenEggs = frozen.livestock.find(
-      (h) => h.speciesId === 'layer',
+      (herd) => herd.speciesId === 'layer',
     )?.productUnits;
     const heatedEggs = heated.livestock.find(
-      (h) => h.speciesId === 'layer',
+      (herd) => herd.speciesId === 'layer',
     )?.productUnits;
     expect(heatedEggs).toBeGreaterThan(frozenEggs ?? 0);
   });
@@ -524,32 +539,32 @@ describe('thermal micro-environments', () => {
       expect(micro.code).toBe('OK');
       return {
         ...micro.state,
-        livestock: micro.state.livestock.map((h) =>
-          h.id === herd.id
+        livestock: micro.state.livestock.map((candidateHerd) =>
+          candidateHerd.id === herd.id
             ? {
-                ...h,
+                ...candidateHerd,
                 daysSinceBirth: 5,
                 feedReserveKg: 200,
                 feedReserveValueCents: 6_000,
                 waterReserveL: 1000,
               }
-            : h,
+            : candidateHerd,
         ),
       };
     };
     const cold = tickOnce(setup(24));
     const right = tickOnce(setup(33));
     const coldHead = cold.livestock.find(
-      (h) => h.speciesId === 'broiler',
+      (herd) => herd.speciesId === 'broiler',
     )?.head;
     const rightHead = right.livestock.find(
-      (h) => h.speciesId === 'broiler',
+      (herd) => herd.speciesId === 'broiler',
     )?.head;
     expect(coldHead).toBeLessThan(100);
     expect(rightHead).toBe(100);
-    expect(cold.notices.some((n) => n.code === 'HUSBANDRY_DISCIPLINE')).toBe(
-      true,
-    );
+    expect(
+      cold.notices.some((notice) => notice.code === 'HUSBANDRY_DISCIPLINE'),
+    ).toBe(true);
   });
 
   test('predator proofing holds off the fox raid', () => {
@@ -598,10 +613,10 @@ describe('thermal micro-environments', () => {
     const proofed = tickOnce(setup(true), 'chunk-e-fox');
     const exposed = tickOnce(setup(false), 'chunk-e-fox');
     const proofedHead = proofed.livestock.find(
-      (h) => h.speciesId === 'layer',
+      (herd) => herd.speciesId === 'layer',
     )?.head;
     const exposedHead = exposed.livestock.find(
-      (h) => h.speciesId === 'layer',
+      (herd) => herd.speciesId === 'layer',
     )?.head;
     expect(exposedHead).toBeLessThan(100);
     expect(proofedHead).toBe(100);

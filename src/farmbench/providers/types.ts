@@ -1,12 +1,14 @@
 /** Defines provider request, response, and capability types shared by agent adapters. */
 import { canonicalHash } from '../core/canonical.ts';
 
+/** Structured provider tool exchanged between types callers. */
 export interface ProviderTool {
   readonly name: string;
   readonly description: string;
   readonly inputSchema: Record<string, unknown>;
 }
 
+/** Structured provider request exchanged between types callers. */
 export interface ProviderRequest {
   readonly model: string;
   readonly prompt: string;
@@ -16,12 +18,14 @@ export interface ProviderRequest {
   readonly timeoutMs?: number;
 }
 
+/** Structured provider usage exchanged between types callers. */
 export interface ProviderUsage {
   readonly promptTokens: number;
   readonly completionTokens: number;
   readonly totalTokens: number;
 }
 
+/** Structured provider response exchanged between types callers. */
 export interface ProviderResponse {
   readonly text: string;
   readonly model: string;
@@ -34,6 +38,7 @@ export interface ProviderResponse {
   readonly promptFingerprint?: string;
 }
 
+/** Named provider error code variant used across types. */
 export type ProviderErrorCode =
   | 'NOT_CONFIGURED'
   | 'AUTH'
@@ -115,18 +120,21 @@ export function classifyProviderError(
   return new ProviderError('UNKNOWN', provider, message, false);
 }
 
+/** Structured provider model exchanged between types callers. */
 export interface ProviderModel {
   readonly id: string;
   readonly contextTokens: number;
   readonly supportsTools: boolean;
 }
 
+/** Structured provider preflight exchanged between types callers. */
 export interface ProviderPreflight {
   readonly ok: boolean;
   readonly provider: string;
   readonly message: string;
 }
 
+/** Structured provider adapter exchanged between types callers. */
 export interface ProviderAdapter {
   readonly name: string;
   invoke(request: ProviderRequest): Promise<ProviderResponse>;

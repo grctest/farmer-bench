@@ -436,7 +436,7 @@ describe('zone tools & scheduler integration (Agent C)', () => {
     let current = seeded;
     let zoneCompletes = 0;
     let orderCompletes = 0;
-    for (let i = 0; i < 40; i += 1) {
+    for (let tickIndex = 0; tickIndex < 40; tickIndex += 1) {
       current = runTick(current, [scheduler]);
       const order = current.workOrders[0];
       if (order === undefined) throw new Error('missing order');
@@ -581,8 +581,8 @@ describe('work-order cell masks (Phase 2 §C)', () => {
       masked.acres,
     );
     let worked = 0;
-    for (let i = 0; i < mask.length; i += 1) {
-      if (mask[i] === 1) worked += 1;
+    for (let cellIndex = 0; cellIndex < mask.length; cellIndex += 1) {
+      if (mask[cellIndex] === 1) worked += 1;
     }
     const implied = (worked / mask.length) * masked.acres;
     const cellAcres = masked.acres / mask.length;
@@ -612,9 +612,9 @@ describe('work-order cell masks (Phase 2 §C)', () => {
     // Runs are row-merged, sorted lexicographically, non-overlapping.
     const runs = half.coverage?.doneRuns ?? [];
     expect(runs.length).toBeGreaterThan(0);
-    for (let i = 1; i < runs.length; i += 1) {
-      const prev = runs[i - 1];
-      const cur = runs[i];
+    for (let runIndex = 1; runIndex < runs.length; runIndex += 1) {
+      const prev = runs[runIndex - 1];
+      const cur = runs[runIndex];
       if (prev === undefined || cur === undefined) throw new Error('run');
       const ordered =
         cur.r0 > prev.r0 || (cur.r0 === prev.r0 && cur.c0 > prev.c0);
@@ -663,7 +663,9 @@ describe('work-order cell masks (Phase 2 §C)', () => {
       expect(coverageGridForOrder(huge)).toBeNull();
       const advanced = advanceWorkOrder(huge, 20 / huge.areaRateAcH, 1);
       expect(
-        warnings.some((w) => w.includes(WORK_ORDER_MASK_FALLBACK_NOTE)),
+        warnings.some((warning) =>
+          warning.includes(WORK_ORDER_MASK_FALLBACK_NOTE),
+        ),
       ).toBe(true);
       expect(advanced.coverage?.doneRuns).toEqual(
         permilleBandsForProgress(

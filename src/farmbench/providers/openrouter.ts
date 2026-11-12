@@ -12,6 +12,7 @@ import {
   splitUsage,
 } from './types.ts';
 
+/** Minimal structural facade over the OpenRouter chat client used by the provider. */
 export interface OpenRouterClient {
   readonly chat: {
     send(input: { readonly chatRequest: unknown }): Promise<unknown>;
@@ -21,10 +22,12 @@ export interface OpenRouterClient {
   };
 }
 
+/** Optional client override for OpenRouter runs (API key comes from settings). */
 export interface OpenRouterProviderOptions {
   readonly client?: OpenRouterClient;
 }
 
+/** Hosted OpenRouter LLM provider adapter implementing the shared provider contract. */
 export class OpenRouterProvider implements ProviderAdapter {
   readonly name = 'openrouter';
   private readonly apiKey: string | undefined;

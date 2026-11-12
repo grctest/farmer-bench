@@ -20,6 +20,7 @@ import {
 /** Yard-repair crew labour in hours (parts, labour and skill gate). */
 const REPAIR_YARD_LABOUR_HOURS = 4;
 
+/** Shared repair tool entries constant used across machinery repair calculations. */
 export const repairToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 46,

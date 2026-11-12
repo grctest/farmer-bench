@@ -1,4 +1,8 @@
 /** Implements farm finance actions such as borrowing, repayment, and cash management. */
+import {
+  EMERGENCY_MICRO_LOAN_PREFIX,
+  emergencyMicroLoanInterestCents,
+} from './credit.ts';
 import { applyEffects } from './effects.ts';
 import type { FarmState, TermLoanState } from './state/types.ts';
 
@@ -232,6 +236,63 @@ export function accrueTermLoanInterest(
         type: 'post',
         memo: 'Term loan interest accrual',
         entries,
+      },
+    ],
+    postingClock,
+  );
+  return next;
+}
+
+/** Accrues the flat per-period charge on emergency micro-loan draws. */
+export function accrueEmergencyMicroInterest(
+  state: FarmState,
+  postingClock: FarmState['clock'] = state.clock,
+): FarmState {
+  const loans = state.finance.termLoans ?? [];
+  if (!loans.some((loan) => loan.id.startsWith(EMERGENCY_MICRO_LOAN_PREFIX))) {
+    return state;
+  }
+  const updatedLoans: TermLoanState[] = [];
+  let totalInterestCents = 0;
+  for (const loan of loans) {
+    if (!loan.id.startsWith(EMERGENCY_MICRO_LOAN_PREFIX)) {
+      updatedLoans.push(loan);
+      continue;
+    }
+    // One flat period per Night: principal * 8% * 1 period. The draw tool
+    // records the draw; this accrual prices it without touching the operating
+    // line or the ordinary per-annum term-loan accrual above.
+    const interestCents = emergencyMicroLoanInterestCents(loan.balanceCents, 1);
+    updatedLoans.push({
+      ...loan,
+      balanceCents: loan.balanceCents + interestCents,
+    });
+    totalInterestCents += interestCents;
+  }
+  if (totalInterestCents === 0) {
+    return state;
+  }
+  const next = applyEffects(
+    {
+      ...state,
+      finance: { ...state.finance, termLoans: updatedLoans },
+    },
+    [
+      {
+        type: 'post',
+        memo: 'Emergency micro-loan period charge',
+        entries: [
+          {
+            accountId: 'interest',
+            direction: 'debit',
+            amountCents: totalInterestCents,
+          },
+          {
+            accountId: 'term_loan',
+            direction: 'credit',
+            amountCents: totalInterestCents,
+          },
+        ],
       },
     ],
     postingClock,

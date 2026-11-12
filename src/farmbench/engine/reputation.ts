@@ -26,13 +26,16 @@ export const COUNTERPARTY = {
   inputSupplier: 'input_supplier',
 } as const;
 
+/** Named reputation counterparty variant used across reputation. */
 export type ReputationCounterparty =
   (typeof COUNTERPARTY)[keyof typeof COUNTERPARTY];
 
 /** Neutral starting score for a counterparty with no history. */
 export const DEFAULT_REPUTATION_SCORE = 50;
 
+/** Shared reputation min score constant used across reputation calculations. */
 export const REPUTATION_MIN_SCORE = 0;
+/** Shared reputation max score constant used across reputation calculations. */
 export const REPUTATION_MAX_SCORE = 100;
 
 /** Reputation bands surfaced to the agent. */
@@ -259,7 +262,11 @@ function clampScore(score: number): number {
 
 /** Aliases kept for callers that use shorter names. */
 export const updateReputation = adjustReputation;
+/** Shared get reputation constant used across reputation calculations. */
 export const getReputation = getCounterpartyReputation;
+/** Shared reputation score constant used across reputation calculations. */
 export const reputationScore = getReputationScore;
+/** Shared default reputation constant used across reputation calculations. */
 export const defaultReputation = defaultCounterpartyReputation;
+/** Shared price multiplier for reputation constant used across reputation calculations. */
 export const priceMultiplierForReputation = reputationPriceMultiplier;

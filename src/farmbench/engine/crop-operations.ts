@@ -25,7 +25,7 @@ import {
   fertilizerNutrientApplication,
   isNitrogenFertilizerProductId,
 } from './fertilizer.ts';
-import { post } from './ledger.ts';
+import { postLedgerEntry } from './ledger.ts';
 import type { CropNutrientAmounts } from './nutrient-demand.ts';
 import {
   type SplitNStage,
@@ -53,6 +53,7 @@ import {
   fieldWeather,
 } from './weather.ts';
 
+/** Shared zero nutrient uptake constant used across crop operations calculations. */
 export const ZERO_NUTRIENT_UPTAKE: CropNutrientAmounts = {
   nitrogenKgHa: 0,
   phosphorusKgHa: 0,
@@ -217,7 +218,7 @@ export function applyFertilizerWorkOrder(
   const ledger =
     consumed.valueCents === 0
       ? state.ledger
-      : post(
+      : postLedgerEntry(
           state.ledger,
           completedClock,
           `Apply ${effectData.productId} (${order.id})`,
@@ -347,18 +348,23 @@ export function applyLimeWorkOrder(
   const ledger =
     valueTaken === 0
       ? state.ledger
-      : post(state.ledger, completedClock, `Apply lime (${order.id})`, [
-          {
-            accountId: 'fertilizer',
-            direction: 'debit',
-            amountCents: valueTaken,
-          },
-          {
-            accountId: 'inventory',
-            direction: 'credit',
-            amountCents: valueTaken,
-          },
-        ]);
+      : postLedgerEntry(
+          state.ledger,
+          completedClock,
+          `Apply lime (${order.id})`,
+          [
+            {
+              accountId: 'fertilizer',
+              direction: 'debit',
+              amountCents: valueTaken,
+            },
+            {
+              accountId: 'inventory',
+              direction: 'credit',
+              amountCents: valueTaken,
+            },
+          ],
+        );
   const fields = [...state.fields];
   // Lime incorporation lifecycle: surface-applied lime without a planned
   // incorporation pass waits pending; incorporated lime takes full credit.
@@ -439,7 +445,9 @@ export function applySprayWorkOrder(
   completedClock: SimClock,
   seed?: string,
 ): FarmState {
-  const fieldIndex = state.fields.findIndex((f) => f.id === order.fieldId);
+  const fieldIndex = state.fields.findIndex(
+    (field) => field.id === order.fieldId,
+  );
   if (fieldIndex < 0) return state;
   const quantityL = effectData.rateLPerAcre * order.acres;
   let remaining = quantityL;
@@ -477,7 +485,7 @@ export function applySprayWorkOrder(
   const ledger =
     valueTaken === 0
       ? state.ledger
-      : post(
+      : postLedgerEntry(
           state.ledger,
           completedClock,
           `Spray ${effectData.productId} (${order.id})`,
@@ -984,7 +992,7 @@ export function applyFieldOperationCompletion(
   const baledKg = Math.floor(residueKgHa * field.acres * 2.47105 * 0.85);
   if (baledKg <= 0) return state;
   const valueCents = baledKg * STRAW_BEDDING_CENTS_PER_KG;
-  const ledger = post(
+  const ledger = postLedgerEntry(
     state.ledger,
     completedClock,
     `Bale straw (${order.id})`,

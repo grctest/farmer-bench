@@ -153,7 +153,7 @@ describe('implementation-gaps closure', () => {
       operator: 'W-owner',
     });
     expect(good.code).toBe('OK');
-    for (let i = 0; i < 4; i += 1) {
+    for (let tickIndex = 0; tickIndex < 4; tickIndex += 1) {
       await invokeTool(session, 'end_phase');
     }
     // Early-RM variety targets fewer GDD than the catalog 1425.

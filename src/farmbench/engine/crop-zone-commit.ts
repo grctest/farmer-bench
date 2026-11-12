@@ -33,6 +33,7 @@ import {
 } from './spatial-nutrients-spray-health.ts';
 import type { FarmState } from './state/types.ts';
 
+/** Shared zone de ops constant used across crop zone commit calculations. */
 export const ZONE_DE_OPS: ReadonlySet<string> = new Set([
   'plant',
   'fertilize',
@@ -52,8 +53,8 @@ type CatalogLike = Pick<CropCatalog, 'crops'>;
 /** Deterministic 0..1 draw from a string (no RNG stream — isolation-safe). */
 export function deterministicDraw01(key: string): number {
   let hash = 5381;
-  for (let i = 0; i < key.length; i += 1) {
-    hash = ((hash << 5) + hash + key.charCodeAt(i)) | 0;
+  for (let charIndex = 0; charIndex < key.length; charIndex += 1) {
+    hash = ((hash << 5) + hash + key.charCodeAt(charIndex)) | 0;
   }
   return (Math.abs(hash) % 1000) / 1000;
 }
@@ -100,7 +101,10 @@ export function applyZoneDECommit(
   const zones = zonesOf(field);
   if (zones === null) return state; // standard path untouched
   if (!isZoneDEOp(order.operation)) return state;
-  if (order.zones !== undefined && !order.zones.some((z) => z.id === zoneId)) {
+  if (
+    order.zones !== undefined &&
+    !order.zones.some((zone) => zone.id === zoneId)
+  ) {
     return state;
   }
   const effectData = order.effectData as
@@ -111,7 +115,7 @@ export function applyZoneDECommit(
     case 'plant': {
       if (effectData?.kind !== 'plant_crop') return state;
       const cropId = effectData.cropId as string;
-      const zone = zones.find((z) => z.id === zoneId);
+      const zone = zones.find((zone) => zone.id === zoneId);
       if (zone === undefined) return state;
       // Idempotent: an active stand means this zone already committed.
       if (
@@ -122,7 +126,7 @@ export function applyZoneDECommit(
       ) {
         return state;
       }
-      const catalogCrop = crops?.crops.find((c) => c.id === cropId);
+      const catalogCrop = crops?.crops.find((crop) => crop.id === cropId);
       const catalogMaxYield =
         typeof catalogCrop?.yield_ceiling?.quantity === 'number'
           ? catalogCrop.yield_ceiling.quantity
@@ -130,7 +134,7 @@ export function applyZoneDECommit(
       const gddTarget = catalogCrop?.gdd.to_maturity_c_days;
       const baseTempC = catalogCrop?.gdd.base_c;
       const zoneAcres =
-        order.zones?.find((z) => z.id === zoneId)?.acres ?? zone.acres;
+        order.zones?.find((zone) => zone.id === zoneId)?.acres ?? zone.acres;
       const replant = (effectData.replant as boolean | undefined) === true;
       try {
         const planted =
@@ -203,7 +207,7 @@ export function applyZoneDECommit(
     }
     case 'harvest': {
       if (effectData?.kind !== 'harvest_crop') return state;
-      const zone = zones.find((z) => z.id === zoneId);
+      const zone = zones.find((zone) => zone.id === zoneId);
       if (zone === undefined) return state;
       // Fan-out skip: only mature/unblocked zones harvest; the rest stay.
       if (!isZoneMature(zone)) return state;
@@ -215,7 +219,7 @@ export function applyZoneDECommit(
       const cropId =
         (effectData.cropId as string | undefined) ?? zone.cropStand?.cropId;
       if (cropId === undefined) return state;
-      const catalogCrop = crops?.crops.find((c) => c.id === cropId);
+      const catalogCrop = crops?.crops.find((crop) => crop.id === cropId);
       const referencePrice =
         zone.cropStand?.valuation?.referencePriceCentsPerUnit ??
         catalogCrop?.base_price?.amount_cents ??
@@ -230,7 +234,7 @@ export function applyZoneDECommit(
           referencePriceCentsPerUnit: referencePrice,
         });
         next = writeZones(next, field.id, harvested);
-        const harvestedZone = zones.find((z) => z.id === zoneId);
+        const harvestedZone = zones.find((zone) => zone.id === zoneId);
         const zoneAcres = harvestedZone?.acres ?? 1;
         const yieldPerAcre =
           (lot as { readonly quantity?: number }).quantity !== undefined
@@ -291,7 +295,7 @@ export function applyZoneDECommit(
       return applySpilloverProducer(next, field.id, completedClock, seed);
     }
     case 'terminate_cover': {
-      const zone = zones.find((z) => z.id === zoneId);
+      const zone = zones.find((zone) => zone.id === zoneId);
       if (zone === undefined || zone.cropStand === undefined) return state;
       const cropId = zone.cropStand.cropId;
       const terminated =
@@ -355,7 +359,7 @@ export function applyZoneDECommit(
       const rateLPerAcre = effectData.rateLPerAcre as number;
       if (!Number.isFinite(rateLPerAcre) || rateLPerAcre <= 0) return state;
       const plots = toZonePlots(field, zones);
-      const zone = zones.find((z) => z.id === zoneId);
+      const zone = zones.find((zone) => zone.id === zoneId);
       let sprayed: readonly ZonePlot[];
       let sprayLog: readonly ZoneApplicationLogEntry[];
       try {
@@ -383,16 +387,17 @@ export function applyZoneDECommit(
             ? completedClock.yearIndex + 1
             : completedClock.yearIndex;
         const normalizedDay = untilDay > 365 ? untilDay - 365 : untilDay;
-        const current = (next.fields.find((f) => f.id === field.id)?.zones ??
-          []) as ZoneWithCrop[];
+        const current = (next.fields.find(
+          (candidateField) => candidateField.id === field.id,
+        )?.zones ?? []) as ZoneWithCrop[];
         next = writeZones(
           next,
           field.id,
-          current.map((z) =>
-            z.id !== zoneId
-              ? z
+          current.map((zone) =>
+            zone.id !== zoneId
+              ? zone
               : {
-                  ...z,
+                  ...zone,
                   pesticidePhiUntilDay: normalizedDay,
                   pesticidePhiUntilYear: untilYear,
                 },
@@ -406,7 +411,9 @@ export function applyZoneDECommit(
       if (effectData?.kind !== 'irrigate_field') return state;
       const mm = effectData.mm as number;
       if (!Number.isFinite(mm) || mm <= 0) return state;
-      const target = next.fields.find((f) => f.id === field.id);
+      const target = next.fields.find(
+        (candidateField) => candidateField.id === field.id,
+      );
       if (target === undefined) return state;
       const zoneSoils = target.zoneSoils ?? {};
       const prior = zoneSoils[zoneId] ?? target.soil;
@@ -483,7 +490,7 @@ function writeZonePlots(
     };
   });
   let next = writeZones(state, fieldId, nextZones);
-  const field = next.fields.find((f) => f.id === fieldId);
+  const field = next.fields.find((field) => field.id === fieldId);
   if (field === undefined) return next;
   const zoneSoils: Record<string, FarmState['fields'][number]['soil']> = {
     ...(field.zoneSoils ?? {}),
@@ -524,7 +531,7 @@ function consumeFertilizer(
   zoneId: string,
   order: WorkOrderState,
 ): FarmState {
-  const zoneAcres = order.zones?.find((z) => z.id === zoneId)?.acres ?? 1;
+  const zoneAcres = order.zones?.find((zone) => zone.id === zoneId)?.acres ?? 1;
   const required = rateLbPerAcre * zoneAcres;
   let remaining = required;
   const inventory: FarmState['inventory'] = [];
@@ -560,7 +567,7 @@ function consumeSpray(
   zoneId: string,
   order: WorkOrderState,
 ): FarmState {
-  const zoneAcres = order.zones?.find((z) => z.id === zoneId)?.acres ?? 1;
+  const zoneAcres = order.zones?.find((zone) => zone.id === zoneId)?.acres ?? 1;
   const required = rateLPerAcre * zoneAcres;
   let remaining = required;
   const inventory: FarmState['inventory'] = [];

@@ -5,6 +5,7 @@ import { communityReport } from '../../engine/community.ts';
 import { completedFertilizerApplications } from '../../engine/compliance.ts';
 import { buildFinancialReport } from '../../engine/financial-report.ts';
 import { householdDrawCentsPerDay } from '../../engine/household-system.ts';
+import { seededBriefingRumours } from '../../engine/info-network.ts';
 import { weatherSensorMultiplier } from '../../engine/info-sensors.ts';
 import type { InfoEconomyExtension } from '../../engine/info-state.ts';
 import { CHART_OF_ACCOUNTS } from '../../engine/ledger.ts';
@@ -51,6 +52,30 @@ import { informationNetworkSnapshot } from './info-economy.ts';
 
 const KG_HA_TO_LB_ACRE = 0.892179;
 const DAYS_PER_CROP_YEAR = 365;
+
+/**
+ * Specialty contract documentation rows appended to get_market_offers:
+ * the published paperwork each premium programme requires.
+ */
+export const SPECIALTY_CONTRACT_DOC_ROWS: readonly {
+  readonly crop: string;
+  readonly document: string;
+  readonly required: boolean;
+}[] = [
+  { crop: 'malting_barley', document: 'approved_seed_sku', required: true },
+  { crop: 'malting_barley', document: 'isolation_record', required: true },
+  { crop: 'malting_barley', document: 'cleanout_log', required: true },
+  { crop: 'malting_barley', document: 'off_type_sample', required: true },
+  { crop: 'malting_barley', document: 'malting_spec', required: true },
+  { crop: 'ip_corn', document: 'approved_seed_sku', required: true },
+  { crop: 'ip_corn', document: 'isolation_record', required: true },
+  { crop: 'ip_corn', document: 'cleanout_log', required: true },
+  { crop: 'ip_corn', document: 'off_type_sample', required: true },
+  { crop: 'ip_soybean', document: 'approved_seed_sku', required: true },
+  { crop: 'ip_soybean', document: 'isolation_record', required: true },
+  { crop: 'ip_soybean', document: 'cleanout_log', required: true },
+  { crop: 'ip_soybean', document: 'off_type_sample', required: true },
+];
 
 /** Financial report tool. */
 function financialReportTool(state: FarmState, args: unknown) {
@@ -162,6 +187,7 @@ function financialReportTool(state: FarmState, args: unknown) {
   };
 }
 
+/** Shared observe tool entries constant used across observe calculations. */
 export const observeToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 0,
@@ -174,11 +200,19 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, _args, context) => ({
         state,
         code: 'OK',
-        data: buildObservation(state, {
-          ...(context?.includeYesterday === undefined
-            ? {}
-            : { includeYesterday: context.includeYesterday }),
-        }),
+        data: {
+          ...buildObservation(state, {
+            ...(context?.includeYesterday === undefined
+              ? {}
+              : { includeYesterday: context.includeYesterday }),
+          }),
+          // Seeded rumour draws with the published reliability bands.
+          rumours: seededBriefingRumours(
+            typeof context?.seed === 'string' ? context.seed : 'farmbench',
+            state.clock.yearIndex,
+            state.clock.day,
+          ),
+        },
       }),
     },
   },
@@ -1119,7 +1153,14 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
         return {
           state,
           code: 'OK',
-          data: { ...market, forwardOffers },
+          data: {
+            ...market,
+            forwardOffers,
+            // Specialty contract documentation rows: the paperwork a
+            // premium programme pays for (seed SKU, isolation, cleanout,
+            // sampling, malting spec).
+            specialtyContractDocs: SPECIALTY_CONTRACT_DOC_ROWS,
+          },
         };
       },
     },

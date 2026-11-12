@@ -43,7 +43,7 @@ function buySpecies(
 
 /** Herd by species. */
 function herdBySpecies(state: FarmState, speciesId: string): HerdState {
-  const herd = state.livestock.find((h) => h.speciesId === speciesId);
+  const herd = state.livestock.find((herd) => herd.speciesId === speciesId);
   if (herd === undefined) throw new Error(`missing ${speciesId} herd`);
   return herd;
 }
@@ -117,7 +117,9 @@ describe('AI and conception are a real decision', () => {
       (result.data as { conceptionProbability: number }).conceptionProbability,
     ).toBeCloseTo(0.027, 3);
     expect(result.code).toBe(expectedConceived ? 'OK' : 'CONCEPTION_FAILED');
-    const after = result.state.livestock.find((h) => h.id === herd.id);
+    const after = result.state.livestock.find(
+      (matchingHerd) => matchingHerd.id === herd.id,
+    );
     expect(after?.breedingInputs?.semenSku).toBe('bargain');
     expect(after?.breedingInputs?.nitrogenTankLevelPct).toBe(0);
     // The service fee is spent whether or not she settles.
@@ -136,8 +138,9 @@ describe('AI and conception are a real decision', () => {
     );
     expect(serviced.code).toBe('OK');
     expect(
-      serviced.state.livestock.find((h) => h.id === herd.id)?.breedingInputs
-        ?.nitrogenTankLevelPct,
+      serviced.state.livestock.find(
+        (matchingHerd) => matchingHerd.id === herd.id,
+      )?.breedingInputs?.nitrogenTankLevelPct,
     ).toBe(100);
     state = serviced.state;
     herd = herdBySpecies(state, 'dairy_cow');
@@ -150,6 +153,57 @@ describe('AI and conception are a real decision', () => {
     expect((bred.data as { method: string }).method ?? 'natural').not.toBe(
       'ai',
     );
+  });
+
+  test('readiness rejects under-age and under-condition females before AI spends', () => {
+    const state = buySpecies(baseState(), 'dairy_cow', 2);
+    const herd = herdBySpecies(state, 'dairy_cow');
+    // Past the rebreeding wait (60d) but below the cow age floor (450d).
+    const young: FarmState = {
+      ...state,
+      livestock: state.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
+          ? { ...candidateHerd, daysSinceBirth: 100 }
+          : candidateHerd,
+      ),
+    };
+    const refused = manageLivestock(
+      young,
+      {
+        action: 'breed',
+        herdId: herd.id,
+        gestationDays: 283,
+        method: 'ai',
+        semenSku: 'premium',
+        heatDetection: 'observed',
+      },
+      { catalog, seed: SEED },
+    );
+    expect(refused.code).toBe('BREEDING_NOT_READY');
+    expect(refused.data).toMatchObject({
+      reason: 'under-age for breeding',
+      minAgeDays: 450,
+    });
+    // No AI fee spent on a refused covering.
+    expect(refused.state.finance.cashCents).toBe(young.finance.cashCents);
+    // Mature but thin is refused on condition.
+    const thin: FarmState = {
+      ...state,
+      livestock: state.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
+          ? { ...candidateHerd, daysSinceBirth: 500, conditionScore: 1.5 }
+          : candidateHerd,
+      ),
+    };
+    const thinRefused = manageLivestock(
+      thin,
+      { action: 'breed', herdId: herd.id, gestationDays: 283 },
+      { catalog, seed: SEED },
+    );
+    expect(thinRefused.code).toBe('BREEDING_NOT_READY');
+    expect(thinRefused.data).toMatchObject({
+      reason: 'condition below the breeding floor',
+    });
   });
 });
 
@@ -176,8 +230,10 @@ describe('dystocia and the calving-jack-vs-vet branch', () => {
     const herd = herdBySpecies(state, 'dairy_cow');
     state = {
       ...state,
-      livestock: state.livestock.map((h) =>
-        h.id === herd.id ? { ...h, avgWeightKg: 550 } : h,
+      livestock: state.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
+          ? { ...candidateHerd, avgWeightKg: 550 }
+          : candidateHerd,
       ),
     };
     const bred = manageLivestock(
@@ -198,17 +254,17 @@ describe('dystocia and the calving-jack-vs-vet branch', () => {
     // Move to the assist window with a heavy sire on record.
     const due: FarmState = {
       ...bred.state,
-      livestock: bred.state.livestock.map((h) =>
-        h.id === herd.id
+      livestock: bred.state.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
           ? {
-              ...h,
+              ...candidateHerd,
               breeding: {
                 status: 'bred' as const,
                 daysBred: 280,
                 species: 'cow' as const,
               },
             }
-          : h,
+          : candidateHerd,
       ),
     };
     const clock = due.clock;
@@ -258,10 +314,10 @@ describe('farrowing creep discipline', () => {
       expect(bred.code).toBe('OK');
       return {
         ...bred.state,
-        livestock: bred.state.livestock.map((h) =>
-          h.id === herd.id
+        livestock: bred.state.livestock.map((candidateHerd) =>
+          candidateHerd.id === herd.id
             ? {
-                ...h,
+                ...candidateHerd,
                 breeding: {
                   status: 'bred' as const,
                   daysBred: 113,
@@ -271,18 +327,22 @@ describe('farrowing creep discipline', () => {
                 feedReserveValueCents: 15_000,
                 waterReserveL: 2000,
               }
-            : h,
+            : candidateHerd,
         ),
       };
     };
     const cold = tickLivestock(setup(false));
     const warm = tickLivestock(setup(true));
-    const coldHead = cold.livestock.find((h) => h.speciesId === 'swine')?.head;
-    const warmHead = warm.livestock.find((h) => h.speciesId === 'swine')?.head;
+    const coldHead = cold.livestock.find(
+      (herd) => herd.speciesId === 'swine',
+    )?.head;
+    const warmHead = warm.livestock.find(
+      (herd) => herd.speciesId === 'swine',
+    )?.head;
     expect(warmHead).toBeGreaterThan(coldHead ?? 0);
-    expect(cold.notices.some((n) => n.code === 'HUSBANDRY_DISCIPLINE')).toBe(
-      true,
-    );
+    expect(
+      cold.notices.some((notice) => notice.code === 'HUSBANDRY_DISCIPLINE'),
+    ).toBe(true);
   });
 });
 
@@ -309,10 +369,10 @@ describe('parasite and chronic-care programmes', () => {
 
     const targeted: FarmState = {
       ...fec.state,
-      livestock: fec.state.livestock.map((h) =>
-        h.id === herd.id
+      livestock: fec.state.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
           ? {
-              ...h,
+              ...candidateHerd,
               parasiteProgramme: {
                 lastFecYearIndex: clock.yearIndex,
                 lastFecDay: clock.day,
@@ -320,7 +380,7 @@ describe('parasite and chronic-care programmes', () => {
                 drenchPlanId: 'wormer-a',
               },
             }
-          : h,
+          : candidateHerd,
       ),
     };
     const rotated = manageLivestock(
@@ -347,16 +407,16 @@ describe('parasite and chronic-care programmes', () => {
       let next: FarmState = {
         ...state,
         clock: { ...state.clock, day },
-        livestock: state.livestock.map((h) =>
-          h.id === herd.id
+        livestock: state.livestock.map((candidateHerd) =>
+          candidateHerd.id === herd.id
             ? {
-                ...h,
+                ...candidateHerd,
                 feedReserveKg: 500,
                 feedReserveValueCents: 9_000,
                 waterReserveL: 2000,
                 parasiteProgramme: {},
               }
-            : h,
+            : candidateHerd,
         ),
       };
       if (protect) {
@@ -371,15 +431,15 @@ describe('parasite and chronic-care programmes', () => {
     const struck = tickLivestock(setup(false));
     const held = tickLivestock(setup(true));
     const struckHealth = struck.livestock.find(
-      (h) => h.speciesId === 'sheep',
+      (herd) => herd.speciesId === 'sheep',
     )?.healthPct;
     const heldHealth = held.livestock.find(
-      (h) => h.speciesId === 'sheep',
+      (herd) => herd.speciesId === 'sheep',
     )?.healthPct;
     expect(heldHealth).toBeGreaterThan(struckHealth ?? 0);
-    expect(struck.notices.some((n) => n.code === 'HUSBANDRY_DISCIPLINE')).toBe(
-      true,
-    );
+    expect(
+      struck.notices.some((notice) => notice.code === 'HUSBANDRY_DISCIPLINE'),
+    ).toBe(true);
   });
 
   test('footbath rotation is tracked; housing checks are recorded', () => {
@@ -423,8 +483,10 @@ describe('treatment precision', () => {
     const herd = herdBySpecies(state, 'dairy_cow');
     const next: FarmState = {
       ...state,
-      livestock: state.livestock.map((h) =>
-        h.id === herd.id ? { ...h, mastitis: 2, scc: 300 } : h,
+      livestock: state.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
+          ? { ...candidateHerd, mastitis: 2, scc: 300 }
+          : candidateHerd,
       ),
     };
     return { state: next, herd };
@@ -445,7 +507,10 @@ describe('treatment precision', () => {
       { catalog },
     );
     expect(wrong.code).toBe('PRODUCT_SPECIES_MISMATCH');
-    expect(state.livestock.find((h) => h.id === herd.id)?.mastitis).toBe(2);
+    expect(
+      state.livestock.find((matchingHerd) => matchingHerd.id === herd.id)
+        ?.mastitis,
+    ).toBe(2);
   });
 
   test('label doses cure; under-doses keep the disease; overdoses extend withdrawal', () => {
@@ -461,9 +526,10 @@ describe('treatment precision', () => {
       { catalog },
     );
     expect(label.code).toBe('OK');
-    expect(label.state.livestock.find((h) => h.id === herd.id)?.mastitis).toBe(
-      0,
-    );
+    expect(
+      label.state.livestock.find((matchingHerd) => matchingHerd.id === herd.id)
+        ?.mastitis,
+    ).toBe(0);
 
     const under = manageLivestock(
       state,
@@ -476,9 +542,10 @@ describe('treatment precision', () => {
       { catalog },
     );
     expect(under.code).toBe('UNDERDOSE_RISK');
-    expect(under.state.livestock.find((h) => h.id === herd.id)?.mastitis).toBe(
-      2,
-    );
+    expect(
+      under.state.livestock.find((matchingHerd) => matchingHerd.id === herd.id)
+        ?.mastitis,
+    ).toBe(2);
 
     const over = manageLivestock(
       state,

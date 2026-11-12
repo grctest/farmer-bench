@@ -1,6 +1,7 @@
 /** Pay, reliability and season discipline (split from `labour-verification-apiary.test.ts` for the file-size gate). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { createLaborSystem } from '../../../src/farmbench/engine/labor-system.ts';
 import { expectedSeasonErrors } from '../../../src/farmbench/engine/labour-management.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -86,7 +87,8 @@ describe('pay, reliability and season discipline', () => {
   test('bonuses and raises lift morale so good hands stay through the peak', () => {
     const state = hireSteady(baseState(), 'W-P1', 1.0);
     const moraleBefore =
-      state.labour?.workers.find((w) => w.id === 'W-P1')?.morale ?? 75;
+      state.labour?.workers.find((worker) => worker.id === 'W-P1')?.morale ??
+      75;
     const bonused = invokeLabor(state, 'pay_bonus', {
       workerId: 'W-P1',
       bonusCents: 5000,
@@ -139,5 +141,60 @@ describe('pay, reliability and season discipline', () => {
     });
     expect(licensed.code).toBe('OK');
     expect(contractorSpecPenaltyCents(10000)).toBe(2500);
+  });
+
+  test('the night tick posts accrued wages to labor/cash and clears the bill', () => {
+    const hired = hireSteady(baseState(), 'W-PAY', 1.0);
+    const labor = createLaborSystem();
+    const day = {
+      ...hired,
+      clock: { ...hired.clock, phase: 'morning' as const },
+    };
+    const afterDay = labor.run(day, {
+      completedClock: day.clock,
+      seed: 'pay-day',
+    });
+    const accrued =
+      afterDay.labour?.workers.find((worker) => worker.id === 'W-PAY')
+        ?.payAccruedCents ?? 0;
+    expect(accrued).toBeGreaterThan(0);
+    const night = {
+      ...afterDay,
+      clock: { ...afterDay.clock, phase: 'night' as const },
+    };
+    const cashBefore = night.finance.cashCents;
+    const afterNight = labor.run(night, {
+      completedClock: night.clock,
+      seed: 'pay-night',
+    });
+    expect(afterNight.labour?.wagesPayableCents).toBe(0);
+    expect(cashBefore - afterNight.finance.cashCents).toBe(accrued);
+    expect(
+      afterNight.notices.some((notice) => notice.code === 'PAYROLL_POSTED'),
+    ).toBe(true);
+  });
+
+  test('pay_payroll clears part of the wage bill to cash on demand', () => {
+    const hired = hireSteady(baseState(), 'W-PP', 1.0);
+    const payable: FarmState = {
+      ...hired,
+      labour: {
+        workers: hired.labour?.workers ?? [],
+        wagesPayableCents: 5000,
+      },
+    };
+    const cashBefore = payable.finance.cashCents;
+    const paid = invokeLabor(payable, 'pay_payroll', { amountCents: 2000 });
+    expect(paid.code).toBe('OK');
+    expect(paid.data).toMatchObject({
+      paidCents: 2000,
+      remainingCents: 3000,
+    });
+    expect(paid.state.labour?.wagesPayableCents).toBe(3000);
+    expect(cashBefore - paid.state.finance.cashCents).toBe(2000);
+    const empty = invokeLabor(baseState(), 'pay_payroll', {});
+    expect(empty.code).toBe('NO_PAYROLL');
+    const over = invokeLabor(payable, 'pay_payroll', { amountCents: 6000 });
+    expect(over.code).toBe('VALIDATION_ERROR');
   });
 });

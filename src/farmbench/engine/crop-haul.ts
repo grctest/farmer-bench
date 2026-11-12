@@ -1,6 +1,6 @@
 /** Moves harvested grain lots into elevator storage and posts handling fees. */
 import type { SimClock } from './clock.ts';
-import { accountBalanceCents, post } from './ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type {
   WorkOrderEffectData,
   WorkOrderState,
@@ -29,7 +29,7 @@ export function applyHaulWorkOrder(
   const feeCents = Math.round(
     effectData.bushels * ELEVATOR_HANDLING_CENTS_PER_BU,
   );
-  const ledger = post(
+  const ledger = postLedgerEntry(
     state.ledger,
     completedClock,
     `Haul grain (${order.id})`,

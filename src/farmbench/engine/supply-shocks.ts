@@ -2,7 +2,7 @@
 import type { ProductCatalog } from '../catalog/products.ts';
 import type { SupplyShockDefinition } from '../catalog/schemas.ts';
 import { uniform } from '../core/rng.ts';
-import { accountBalanceCents, post } from './ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type {
   FarmState,
   ScheduledItemState,
@@ -10,6 +10,7 @@ import type {
 } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
 
+/** Structured supply shock clock exchanged between supply shocks callers. */
 export interface SupplyShockClock {
   readonly yearIndex: number;
   readonly day: number;
@@ -209,6 +210,7 @@ export function rollSupplyShocks(input: {
   });
 }
 
+/** Structured supply shock advance input exchanged between supply shocks callers. */
 export interface SupplyShockAdvanceInput {
   readonly state: FarmState;
   readonly clock: SupplyShockClock;
@@ -218,6 +220,7 @@ export interface SupplyShockAdvanceInput {
   readonly products?: ProductCatalog;
 }
 
+/** Structured supply shock advance result exchanged between supply shocks callers. */
 export interface SupplyShockAdvanceResult {
   readonly state: FarmState;
   readonly started: readonly SupplyShockRecordState[];
@@ -330,6 +333,7 @@ export function createSupplyShockSystem(options: {
   };
 }
 
+/** Structured supply shock revalidation result exchanged between supply shocks callers. */
 export interface SupplyShockRevalidationResult {
   readonly state: FarmState;
   readonly adjustedOrderIds: readonly string[];
@@ -420,14 +424,19 @@ export function revalidateSupplyShockExposure(input: {
           );
     const refundCents = Math.max(0, oldAmount - amountCents);
     if (refundCents > 0) {
-      ledger = post(ledger, next.clock, `Supply shock refund: ${order.id}`, [
-        { accountId: 'cash', direction: 'debit', amountCents: refundCents },
-        {
-          accountId: 'prepaid_expenses',
-          direction: 'credit',
-          amountCents: refundCents,
-        },
-      ]);
+      ledger = postLedgerEntry(
+        ledger,
+        next.clock,
+        `Supply shock refund: ${order.id}`,
+        [
+          { accountId: 'cash', direction: 'debit', amountCents: refundCents },
+          {
+            accountId: 'prepaid_expenses',
+            direction: 'credit',
+            amountCents: refundCents,
+          },
+        ],
+      );
       cashChanged = true;
     }
     adjustedOrderIds.push(order.id);

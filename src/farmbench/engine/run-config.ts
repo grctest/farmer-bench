@@ -7,7 +7,7 @@
  * opening state because its catalog values match the frozen start.
  */
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
-import { post } from './ledger.ts';
+import { postLedgerEntry } from './ledger.ts';
 import type {
   DifficultyTier,
   FarmState,
@@ -20,6 +20,7 @@ import type {
   SpatialConfig,
 } from './state/types.ts';
 
+/** Structured run config selection exchanged between run config callers. */
 export interface RunConfigSelection {
   readonly rulesetId?: RulesetId;
   readonly spatial?: Partial<SpatialConfig>;
@@ -121,6 +122,7 @@ export function resolveLivestockDetail(
   return ruleset === 'realism_v1' ? 'cohort' : 'herd';
 }
 
+/** Shared fallback shock multiplier constant used across run config calculations. */
 export const FALLBACK_SHOCK_MULTIPLIER: Readonly<
   Record<DifficultyTier, number>
 > = {
@@ -129,6 +131,7 @@ export const FALLBACK_SHOCK_MULTIPLIER: Readonly<
   stress: 2.5,
 };
 
+/** Shared fallback starting capital constant used across run config calculations. */
 export const FALLBACK_STARTING_CAPITAL: Readonly<
   Record<DifficultyTier, number>
 > = {
@@ -137,6 +140,7 @@ export const FALLBACK_STARTING_CAPITAL: Readonly<
   stress: 4_000_000,
 };
 
+/** Shared fallback observability constant used across run config calculations. */
 export const FALLBACK_OBSERVABILITY: Readonly<
   Record<
     ObservabilityLevel,
@@ -278,7 +282,7 @@ export function applyRunConfigToState(
   const ledger =
     delta === 0
       ? state.ledger
-      : post(
+      : postLedgerEntry(
           state.ledger,
           state.clock,
           'Run configuration capital adjustment',

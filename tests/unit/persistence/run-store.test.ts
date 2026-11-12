@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { advancePhase } from '../../../src/farmbench/engine/clock.ts';
 import { stateHash } from '../../../src/farmbench/engine/facade.ts';
-import { post } from '../../../src/farmbench/engine/ledger.ts';
+import { postLedgerEntry } from '../../../src/farmbench/engine/ledger.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { createWorkOrder } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import {
@@ -359,7 +359,7 @@ describe('run store persistence', () => {
         ...state,
         clock: advancePhase(state.clock),
         finance: { ...state.finance, cashCents: state.finance.cashCents + 100 },
-        ledger: post(state.ledger, state.clock, 'Test income', [
+        ledger: postLedgerEntry(state.ledger, state.clock, 'Test income', [
           { accountId: 'cash', direction: 'debit', amountCents: 100 },
           {
             accountId: 'other_income',
@@ -449,14 +449,19 @@ describe('run store persistence', () => {
       `);
       const failedState = {
         ...nextState,
-        ledger: post(nextState.ledger, nextState.clock, 'Second test income', [
-          { accountId: 'cash', direction: 'debit', amountCents: 200 },
-          {
-            accountId: 'other_income',
-            direction: 'credit',
-            amountCents: 200,
-          },
-        ]),
+        ledger: postLedgerEntry(
+          nextState.ledger,
+          nextState.clock,
+          'Second test income',
+          [
+            { accountId: 'cash', direction: 'debit', amountCents: 200 },
+            {
+              accountId: 'other_income',
+              direction: 'credit',
+              amountCents: 200,
+            },
+          ],
+        ),
         events: [
           ...nextState.events,
           { ...event, id: 'event-2', startTick: 1 },

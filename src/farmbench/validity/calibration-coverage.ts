@@ -12,6 +12,7 @@ export interface CalibrationSourceExclusion {
   readonly reason: string;
 }
 
+/** Shared calibration source exclusions constant used across calibration coverage calculations. */
 export const CALIBRATION_SOURCE_EXCLUSIONS: readonly CalibrationSourceExclusion[] =
   [
     {
@@ -31,6 +32,7 @@ export const CALIBRATION_SOURCE_EXCLUSIONS: readonly CalibrationSourceExclusion[
     },
   ];
 
+/** Structured calibration source coverage exchanged between calibration coverage callers. */
 export interface CalibrationSourceCoverage {
   readonly required: number;
   readonly banded: number;

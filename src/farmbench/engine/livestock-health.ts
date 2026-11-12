@@ -8,6 +8,7 @@ import {
 } from './livestock-growth.ts';
 import type { HerdState } from './state/types.ts';
 
+/** Structured treatment record exchanged between livestock health callers. */
 export interface TreatmentRecord {
   readonly id: string;
   readonly groupId: string;
@@ -18,6 +19,7 @@ export interface TreatmentRecord {
   readonly animalIds?: readonly string[];
 }
 
+/** Structured sale eligibility exchanged between livestock health callers. */
 export interface SaleEligibility {
   readonly allowed: boolean;
   readonly code: 'OK' | 'WITHDRAWAL_BLOCKED';
@@ -103,6 +105,9 @@ export function checkLivestockSaleAllowed(
       const wanted = new Set(animalIds);
       if (!record.animalIds.some((id) => wanted.has(id))) continue;
     }
+    // Complete withdrawals no longer block; the remaining time of the
+    // longest outstanding course sets the gate.
+    if (isWithdrawalComplete(record, currentTick)) continue;
     const left = withdrawalTicksRemaining(record, currentTick);
     if (left > remaining) {
       remaining = left;
@@ -159,18 +164,21 @@ export const COHORT_MARKET_WEIGHT_KG: Readonly<Record<string, number>> = {
   swine: 140,
 };
 
+/** Shared cohort start weight kg constant used across livestock health calculations. */
 export const COHORT_START_WEIGHT_KG: Readonly<Record<string, number>> = {
   broiler: 0.05,
   feedlot: 380,
   swine: 60,
 };
 
+/** Shared cohort days to market constant used across livestock health calculations. */
 export const COHORT_DAYS_TO_MARKET: Readonly<Record<string, number>> = {
   broiler: 63,
   feedlot: 180,
   swine: 120,
 };
 
+/** Structured cohort status exchanged between livestock health callers. */
 export interface CohortStatus {
   readonly speciesId: string;
   readonly stage: 'starter' | 'grower' | 'finisher';

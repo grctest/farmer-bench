@@ -12,14 +12,19 @@ import type { ZoneState } from './state/realism-contracts.ts';
 import type { FarmState, FieldHistoryEntry } from './state/types.ts';
 
 export type { ZoneState };
+/** Structured zone soil exchanged between field zones callers. */
 export interface ZoneSoil {
   readonly acres: number;
   readonly soil: SoilState;
 }
 
+/** Shared field zones min constant used across field zones calculations. */
 export const FIELD_ZONES_MIN = 1;
+/** Shared field zones max constant used across field zones calculations. */
 export const FIELD_ZONES_MAX = 6;
+/** Shared zone yield potential min constant used across field zones calculations. */
 export const ZONE_YIELD_POTENTIAL_MIN = 0;
+/** Shared zone yield potential max constant used across field zones calculations. */
 export const ZONE_YIELD_POTENTIAL_MAX = 200;
 /** Tolerance matching invariants-advanced-systems zone-acres checks. */
 export const ZONE_ACRES_TOLERANCE = 0.01;
@@ -224,6 +229,7 @@ export function rollupSoilWeighted(entries: readonly ZoneSoil[]): SoilState {
   };
 }
 
+/** Structured zone scalar rollup exchanged between field zones callers. */
 export interface ZoneScalarRollup {
   readonly weedSeedbank: number | null;
   readonly sprayDamage: number | null;
@@ -278,6 +284,7 @@ export function rollupZoneScalars(
   };
 }
 
+/** Structured zone sample exchanged between field zones callers. */
 export interface ZoneSample {
   readonly phosphorusKgHa: number;
   readonly potassiumKgHa: number;
@@ -311,7 +318,7 @@ export function buildFieldZonesFromSamples(input: {
   }
   const built = buildManagementZones({
     acres: input.acres,
-    samples: input.samples.map((s) => ({ ...s })),
+    samples: input.samples.map((sample) => ({ ...sample })),
     maxZones: input.maxZones ?? 3,
   });
   const count = built.length;
@@ -345,6 +352,7 @@ export function buildFieldZonesFromSamples(input: {
   });
 }
 
+/** Structured zone plan spec exchanged between field zones callers. */
 export interface ZonePlanSpec {
   readonly id: string;
   readonly acres: number;
@@ -420,11 +428,17 @@ export function mergeZonedHistoryToField(
   history: readonly ZonedHistoryEntry[],
 ): FieldHistoryEntry[] {
   const latest = new Map<number, ZonedHistoryEntry>();
-  for (const record of [...history].sort((a, b) => a.yearIndex - b.yearIndex)) {
+  for (const record of [...history].sort(
+    (earlierRecord, laterRecord) =>
+      earlierRecord.yearIndex - laterRecord.yearIndex,
+  )) {
     latest.set(record.yearIndex, record);
   }
   return [...latest.values()]
-    .sort((a, b) => a.yearIndex - b.yearIndex)
+    .sort(
+      (earlierRecord, laterRecord) =>
+        earlierRecord.yearIndex - laterRecord.yearIndex,
+    )
     .slice(-4)
     .map((record) => ({
       cropId: record.cropId,

@@ -5,6 +5,7 @@ export interface InsuranceRate {
   readonly subsidy: number;
 }
 
+/** Shared insurance rates constant used across insurance calculations. */
 export const INSURANCE_RATES: readonly InsuranceRate[] = [
   { coverageLevel: 0.5, grossBaseRate: 0.04, subsidy: 0.67 },
   { coverageLevel: 0.55, grossBaseRate: 0.042, subsidy: 0.64 },

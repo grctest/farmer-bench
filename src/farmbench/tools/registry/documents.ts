@@ -5,6 +5,7 @@ import {
   stringArg,
 } from '../registry-types.ts';
 
+/** Shared documents tool entries constant used across documents calculations. */
 export const documentsToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 8,

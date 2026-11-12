@@ -80,7 +80,7 @@ function hireSteady(
 /** Establish. */
 function establish(state: FarmState, count: number): FarmState {
   let next = state;
-  for (let i = 0; i < count; i += 1) {
+  for (let hiveIndex = 0; hiveIndex < count; hiveIndex += 1) {
     const result = manageBees(next, { action: 'establish' }, { catalog });
     expect(result.code).toBe('OK');
     next = result.state;
@@ -179,7 +179,9 @@ describe('task kinds bind real work', () => {
       'fence_patrol',
     ];
     for (const kind of kinds) {
-      const before = state.labour?.workers.find((w) => w.id === 'W-T1');
+      const before = state.labour?.workers.find(
+        (worker) => worker.id === 'W-T1',
+      );
       const assigned = invokeLabor(state, 'assign_task', {
         kind,
         workerId: 'W-T1',
@@ -197,7 +199,9 @@ describe('task kinds bind real work', () => {
       };
       expect(data.effectiveHours).toBeGreaterThan(0);
       expect(data.payCents).toBeGreaterThan(0);
-      const after = state.labour?.workers.find((w) => w.id === 'W-T1');
+      const after = state.labour?.workers.find(
+        (worker) => worker.id === 'W-T1',
+      );
       expect(after?.fatigue ?? 0).toBeGreaterThan(before?.fatigue ?? 0);
       expect(after?.payAccruedCents ?? 0).toBeGreaterThan(
         before?.payAccruedCents ?? 0,
@@ -275,7 +279,9 @@ describe('tick-level reserve and night emergencies', () => {
     expect(reserved.code).toBe('OK');
     state = reserved.state;
     const cashBefore = state.finance.cashCents;
-    const headBefore = state.livestock.find((h) => h.id === 'H-001')?.head;
+    const headBefore = state.livestock.find(
+      (herd) => herd.id === 'H-001',
+    )?.head;
     const resolved = invokeLabor(state, 'resolve_night_emergency', {
       kind: 'night_calving',
       herdId: 'H-001',
@@ -285,24 +291,27 @@ describe('tick-level reserve and night emergencies', () => {
     expect(data.covered).toBe(true);
     expect(data.costCents).toBe(3 * 2000 * 1.5);
     expect(resolved.state.finance.cashCents).toBe(cashBefore - data.costCents);
-    expect(resolved.state.livestock.find((h) => h.id === 'H-001')?.head).toBe(
-      headBefore,
-    );
+    expect(
+      resolved.state.livestock.find((herd) => herd.id === 'H-001')?.head,
+    ).toBe(headBefore);
   });
 
   test('without reserve coverage a night calving costs stock', () => {
     const state = baseState();
-    const headBefore = state.livestock.find((h) => h.id === 'H-001')?.head ?? 0;
+    const headBefore =
+      state.livestock.find((herd) => herd.id === 'H-001')?.head ?? 0;
     const resolved = invokeLabor(state, 'resolve_night_emergency', {
       kind: 'night_calving',
       herdId: 'H-001',
     });
     expect(resolved.code).toBe('NIGHT_EMERGENCY_LOSS');
-    expect(resolved.state.livestock.find((h) => h.id === 'H-001')?.head).toBe(
-      headBefore - 1,
-    );
     expect(
-      resolved.state.notices.some((n) => n.code === 'NIGHT_EMERGENCY_LOSS'),
+      resolved.state.livestock.find((herd) => herd.id === 'H-001')?.head,
+    ).toBe(headBefore - 1);
+    expect(
+      resolved.state.notices.some(
+        (notice) => notice.code === 'NIGHT_EMERGENCY_LOSS',
+      ),
     ).toBe(true);
   });
 
@@ -326,7 +335,7 @@ describe('tick-level reserve and night emergencies', () => {
     );
     expect(uncovered.code).toBe('NIGHT_EMERGENCY_LOSS');
     expect(
-      uncovered.state.livestock.find((h) => h.id === 'H-D')?.productUnits,
+      uncovered.state.livestock.find((herd) => herd.id === 'H-D')?.productUnits,
     ).toBe(0);
     let coveredState = invokeLabor(baseState(), 'set_labour_reserve', {
       onCallHead: 1,
@@ -338,7 +347,7 @@ describe('tick-level reserve and night emergencies', () => {
     });
     expect(covered.code).toBe('OK');
     expect(
-      covered.state.livestock.find((h) => h.id === 'H-D')?.productUnits,
+      covered.state.livestock.find((herd) => herd.id === 'H-D')?.productUnits,
     ).toBe(50);
   });
 
@@ -411,9 +420,9 @@ describe('verify observations carry downstream effects', () => {
       cropId: 'corn',
       replant: true,
     });
-    expect(checked.state.notices.some((n) => n.code === 'VERIFY_RESEED')).toBe(
-      true,
-    );
+    expect(
+      checked.state.notices.some((notice) => notice.code === 'VERIFY_RESEED'),
+    ).toBe(true);
   });
 
   test('stand_count passes on a fully specified planting with no follow-up', () => {
@@ -491,7 +500,9 @@ describe('verify observations carry downstream effects', () => {
     );
     expect(complaintsAfter).toBe(complaintsBefore + 1);
     expect(
-      checked.state.notices.some((n) => n.code === 'SPRAY_DRIFT_RECORD'),
+      checked.state.notices.some(
+        (notice) => notice.code === 'SPRAY_DRIFT_RECORD',
+      ),
     ).toBe(true);
   });
 
@@ -873,9 +884,9 @@ describe('hive moves carry shape and unplanned moves stress colonies', () => {
     );
     expect(moved.code).toBe('OK');
     expect(moved.state.apiary[0]?.colony.healthPct).toBe(healthBefore - 3);
-    expect(moved.state.notices.some((n) => n.code === 'HIVE_MOVE_STRESS')).toBe(
-      true,
-    );
+    expect(
+      moved.state.notices.some((notice) => notice.code === 'HIVE_MOVE_STRESS'),
+    ).toBe(true);
   });
 
   test('a planned night move worked in daylight costs foragers', () => {
@@ -1063,9 +1074,9 @@ describe('hive-livestock interaction and the shared forage record', () => {
     expect(drifted?.colony.healthPct ?? 0).toBeLessThan(
       before?.colony.healthPct ?? 0,
     );
-    expect(after.notices.some((n) => n.code === 'BEEKEEPER_FALLOUT')).toBe(
-      true,
-    );
+    expect(
+      after.notices.some((notice) => notice.code === 'BEEKEEPER_FALLOUT'),
+    ).toBe(true);
   });
 
   test('one bloom record feeds grazing lots and apiary nectar alike', () => {

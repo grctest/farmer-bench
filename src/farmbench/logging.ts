@@ -8,6 +8,7 @@ const LEVEL_PRIORITY: Record<LogLevel, number> = {
   error: 40,
 };
 
+/** Optional correlation fields attached to every structured log record. */
 export interface LogContext {
   readonly run_id?: string;
   readonly day?: number;
@@ -16,10 +17,12 @@ export interface LogContext {
   readonly request_id?: string;
 }
 
+/** Minimal structured logger: severity-filtered JSONL emission with redaction. */
 export interface StructuredLogger {
   log(level: LogLevel, message: string, context?: LogContext): void;
 }
 
+/** Construction options for the operator logger: level, secrets, and sink. */
 export interface LoggerOptions {
   readonly level: LogLevel;
   readonly secrets?: readonly string[];

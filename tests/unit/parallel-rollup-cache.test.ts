@@ -33,7 +33,8 @@ function fixture() {
     wiltingPointMm: 10,
   });
   const nitrogen = field.layers.nitrogenKgHa;
-  for (let i = 0; i < nitrogen.length; i += 1) nitrogen[i] = 10 + i;
+  for (let cellIndex = 0; cellIndex < nitrogen.length; cellIndex += 1)
+    nitrogen[cellIndex] = 10 + cellIndex;
   const left = [{ startRow: 0, startCol: 0, rows: 4, cols: 2 }];
   const right = [{ startRow: 0, startCol: 2, rows: 4, cols: 2 }];
   return { field, left, right };

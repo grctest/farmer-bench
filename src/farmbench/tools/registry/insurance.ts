@@ -1,10 +1,21 @@
 /** Defines agent tools for creating and managing crop and asset insurance. */
-import { createInsurancePolicy } from '../../engine/insurance-engine.ts';
 import {
+  createInsurancePolicy,
+  insuranceAppealDecision,
+  PREVENTED_PLANTING_KIND,
+  preventedPlantingCents,
+} from '../../engine/insurance-engine.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import {
+  CLAIM_NOTICE_DAYS,
   claimNoticeMet,
   claimPayoutCents,
   coinsurancePayoutCents,
+  encodeNonCropPolicy,
+  findNonCropPolicy,
+  nonCropClaimCountKey,
   nonCropPremiumCents,
+  nonCropReEnrolledDay,
   policyActive,
   renewalPremiumCents,
 } from '../../engine/non-crop-insurance.ts';
@@ -15,6 +26,7 @@ import {
   stringArg,
 } from '../registry-types.ts';
 
+/** Shared insurance tool entries constant used across insurance calculations. */
 export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 23,
@@ -51,6 +63,161 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           state: { ...state, insurance: { policies } },
           code: 'OK',
           data: policy,
+        };
+      },
+    },
+  },
+  {
+    order: 23.5,
+    tool: {
+      name: 'claim_prevented_planting',
+      domain: 'insurance',
+      action: 'claim_prevented_planting',
+      phase: 'M/A/E',
+      description:
+        'File a prevented-planting claim; the Night pass settles it as other-income indemnity via preventedPlantingCents.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const acres = numberArg(input, 'acres', 0);
+        const guaranteeCentsPerAcre = numberArg(
+          input,
+          'guaranteeCentsPerAcre',
+          0,
+        );
+        const crop =
+          stringArg(input, 'crop') || stringArg(input, 'cropId') || 'corn';
+        let factor = numberArg(input, 'factor', 0.55);
+        if (!Number.isFinite(factor) || factor <= 0 || factor > 1) {
+          factor = 0.55;
+        }
+        if (
+          !Number.isFinite(acres) ||
+          acres <= 0 ||
+          !Number.isSafeInteger(guaranteeCentsPerAcre) ||
+          guaranteeCentsPerAcre <= 0
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { acres, guaranteeCentsPerAcre },
+          };
+        }
+        const indemnity = preventedPlantingCents(
+          acres,
+          guaranteeCentsPerAcre,
+          factor,
+        );
+        if (indemnity <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'indemnity is empty' },
+          };
+        }
+        const item = {
+          id: `PP-${state.clock.yearIndex}-${state.clock.day}-${state.scheduled.length + 1}`,
+          dueDay: state.clock.day,
+          dueYearIndex: state.clock.yearIndex,
+          kind: PREVENTED_PLANTING_KIND,
+          amountCents: indemnity,
+          productId: crop,
+          quantity: acres,
+          unit: 'acre',
+        };
+        return {
+          state: { ...state, scheduled: [...state.scheduled, item] },
+          code: 'OK',
+          data: {
+            crop,
+            acres,
+            guaranteeCentsPerAcre,
+            factor,
+            indemnityCents: indemnity,
+            scheduledId: item.id,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 23.6,
+    tool: {
+      name: 'appeal_insurance_denial',
+      domain: 'insurance',
+      action: 'appeal_denial',
+      phase: 'M/A/E',
+      description:
+        'Appeal a denied crop-insurance claim inside the 60-day evidence window; an overturned denial pays immediately.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const deniedCents = numberArg(input, 'deniedCents', 0);
+        const lossDay = Math.round(numberArg(input, 'lossDay', 0));
+        const appealDay = Math.round(
+          numberArg(input, 'appealDay', state.clock.day),
+        );
+        const evidenceComplete = input.evidenceComplete === true;
+        let decision: ReturnType<typeof insuranceAppealDecision>;
+        try {
+          decision = insuranceAppealDecision({
+            deniedCents,
+            denied: input.denied !== false,
+            lossDay,
+            appealDay,
+            evidenceComplete,
+            windowDays: 60,
+          });
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { message: (error as Error).message },
+          };
+        }
+        if (!decision.overturned) {
+          return {
+            state,
+            code: 'APPEAL_DENIED',
+            data: { ...decision, deniedCents },
+          };
+        }
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          'Insurance appeal granted',
+          [
+            {
+              accountId: 'cash',
+              direction: 'debit',
+              amountCents: decision.paidCents,
+            },
+            {
+              accountId: 'other_income',
+              direction: 'credit',
+              amountCents: decision.paidCents,
+            },
+          ],
+        );
+        return {
+          state: {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+            notices: [
+              ...state.notices,
+              {
+                id: `NOTICE-INS-APPEAL-${state.clock.yearIndex}-${state.clock.day}`,
+                day: state.clock.day,
+                phase: state.clock.phase,
+                code: 'INSURANCE_APPEAL_GRANTED',
+                message: `Denied claim overturned on appeal: ${decision.paidCents}c`,
+              },
+            ],
+          },
+          code: 'OK',
+          data: { ...decision, deniedCents },
         };
       },
     },
@@ -113,6 +280,226 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
               carriedCents,
               requiredCents,
             ),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 32.1,
+    tool: {
+      name: 'enroll_non_crop_policy',
+      domain: 'insurance',
+      action: 'enroll_non_crop',
+      phase: 'M/A/E',
+      description:
+        'Register a non-crop asset policy; the Night pass posts its premium on the renewal day and enforces lapse on claims.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const policyId = stringArg(input, 'policyId');
+        const record = {
+          policyId,
+          sumInsuredCents: Math.round(numberArg(input, 'sumInsuredCents', 0)),
+          rate: numberArg(input, 'rate', 0.05),
+          renewalDay: Math.round(numberArg(input, 'renewalDay', 365)),
+          deductibleCents: Math.round(numberArg(input, 'deductibleCents', 0)),
+          carriedCents: Math.round(numberArg(input, 'carriedCents', 0)),
+          requiredCents: Math.round(numberArg(input, 'requiredCents', 0)),
+        };
+        let encoded: string;
+        try {
+          encoded = encodeNonCropPolicy(record);
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { message: (error as Error).message },
+          };
+        }
+        const applications = (state.programsState?.applications ?? []).filter(
+          (entry) => findNonCropPolicy([entry], policyId) === null,
+        );
+        applications.push(encoded);
+        const count = applications.filter((entry) =>
+          entry.startsWith('noncrop_policy:'),
+        ).length;
+        return {
+          state: {
+            ...state,
+            programsState: {
+              applications,
+              funds: state.programsState?.funds ?? {},
+            },
+            extendedSystems: {
+              ...state.extendedSystems,
+              nonCropInsurance: { policies: count },
+            },
+          },
+          code: 'OK',
+          data: { ...record },
+        };
+      },
+    },
+  },
+  {
+    order: 32.2,
+    tool: {
+      name: 'renew_non_crop_policy',
+      domain: 'insurance',
+      action: 'renew_non_crop',
+      phase: 'M/A/E',
+      description:
+        'Re-enrol a lapsed non-crop policy so later claims respond again.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const policyId = stringArg(input, 'policyId');
+        const applications = state.programsState?.applications ?? [];
+        if (findNonCropPolicy(applications, policyId) === null) {
+          return {
+            state,
+            code: 'UNKNOWN_POLICY',
+            data: { policyId },
+          };
+        }
+        return {
+          state: {
+            ...state,
+            programsState: {
+              applications: [
+                ...applications,
+                `noncrop_reenroll:${encodeURIComponent(policyId)}:${state.clock.day}`,
+              ],
+              funds: state.programsState?.funds ?? {},
+            },
+          },
+          code: 'OK',
+          data: { policyId, reEnrolledDay: state.clock.day },
+        };
+      },
+    },
+  },
+  {
+    order: 32.3,
+    tool: {
+      name: 'claim_non_crop_loss',
+      domain: 'insurance',
+      action: 'claim_non_crop',
+      phase: 'M/A/E',
+      description:
+        'Claim a non-crop loss with a 30-day notice window; lapsed policies pay nothing until re-enrolled.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const policyId = stringArg(input, 'policyId');
+        const applications = state.programsState?.applications ?? [];
+        const policy = findNonCropPolicy(applications, policyId);
+        if (policy === null) {
+          return {
+            state,
+            code: 'UNKNOWN_POLICY',
+            data: { policyId },
+          };
+        }
+        const lossCents = Math.round(numberArg(input, 'lossCents', 0));
+        const lossDay = Math.round(numberArg(input, 'lossDay', 0));
+        const reportedDay = Math.round(
+          numberArg(input, 'reportedDay', state.clock.day),
+        );
+        if (lossCents <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { lossCents },
+          };
+        }
+        let noticeMet = false;
+        try {
+          noticeMet = claimNoticeMet(lossDay, reportedDay, CLAIM_NOTICE_DAYS);
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { message: (error as Error).message },
+          };
+        }
+        const active = policyActive(
+          policy.renewalDay,
+          state.clock.day,
+          nonCropReEnrolledDay(applications, policyId),
+        );
+        const payout = claimPayoutCents(lossCents, {
+          noticeMet,
+          policyActive: active,
+          carriedCents: policy.carriedCents,
+          requiredCents: policy.requiredCents,
+          deductibleCents: policy.deductibleCents,
+        });
+        if (payout <= 0) {
+          return {
+            state,
+            code: 'CLAIM_DENIED',
+            data: {
+              policyId,
+              lossCents,
+              noticeMet,
+              policyActive: active,
+              noticeDays: CLAIM_NOTICE_DAYS,
+              reason: !active
+                ? 'policy lapsed; re-enrol before claiming'
+                : 'notice window missed or deductible exceeds the loss',
+            },
+          };
+        }
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          `Non-crop claim: ${policyId}`,
+          [
+            {
+              accountId: 'cash',
+              direction: 'debit',
+              amountCents: payout,
+            },
+            {
+              accountId: 'other_income',
+              direction: 'credit',
+              amountCents: payout,
+            },
+          ],
+        );
+        const claimKey = nonCropClaimCountKey(policyId);
+        return {
+          state: {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+            programsState: {
+              applications,
+              funds: {
+                ...(state.programsState?.funds ?? {}),
+                [claimKey]: (state.programsState?.funds?.[claimKey] ?? 0) + 1,
+              },
+            },
+            notices: [
+              ...state.notices,
+              {
+                id: `NOTICE-NONCROP-CLAIM-${policyId}-${state.clock.yearIndex}-${state.clock.day}`,
+                day: state.clock.day,
+                phase: state.clock.phase,
+                code: 'NON_CROP_CLAIM_PAID',
+                message: `Non-crop claim paid on ${policyId}: ${payout}c`,
+              },
+            ],
+          },
+          code: 'OK',
+          data: {
+            policyId,
+            lossCents,
+            payoutCents: payout,
+            noticeMet,
+            policyActive: active,
           },
         };
       },

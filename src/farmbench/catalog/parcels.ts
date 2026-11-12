@@ -36,6 +36,7 @@ const ProvenanceSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the parcel section of the catalog. */
 export const ParcelSchema = Type.Object(
   {
     id: Type.String({ minLength: 1 }),
@@ -57,6 +58,7 @@ export const ParcelSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the parcel catalog section of the catalog. */
 export const ParcelCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -71,7 +73,9 @@ export const ParcelCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated parcel record derived from its TypeBox schema. */
 export type Parcel = Static<typeof ParcelSchema>;
+/** Validated parcel catalog record derived from its TypeBox schema. */
 export type ParcelCatalog = Static<typeof ParcelCatalogSchema>;
 
 /** Canonical leased acres on the starting farm. */

@@ -17,20 +17,24 @@ export function safetyHazardRate(certified: boolean, baseRate: number): number {
   return applyCertifiedDiscount(baseRate, certified);
 }
 
+/** Named safety certification variant used across safety. */
 export type SafetyCertification =
   | 'sprayer_applicator'
   | 'cdl'
   | 'equipment_training'
   | 'wps_handler';
 
+/** Named safety task variant used across safety. */
 export type SafetyTask =
   | 'spray'
   | 'pesticide_handling'
   | 'truck_transport'
   | 'equipment_operation';
 
+/** Named safety gate code variant used across safety. */
 export type SafetyGateCode = 'OK' | 'LABEL_VIOLATION' | 'REGULATORY_BLOCK';
 
+/** Structured safety gate input exchanged between safety callers. */
 export interface SafetyGateInput {
   readonly task: SafetyTask;
   readonly certifications: readonly SafetyCertification[];
@@ -38,11 +42,13 @@ export interface SafetyGateInput {
   readonly cdlRequired?: boolean;
 }
 
+/** Structured safety gate exchanged between safety callers. */
 export interface SafetyGate {
   readonly code: SafetyGateCode;
   readonly reasons: readonly string[];
 }
 
+/** Shared safety certifications constant used across safety calculations. */
 export const SAFETY_CERTIFICATIONS: readonly SafetyCertification[] = [
   'sprayer_applicator',
   'cdl',

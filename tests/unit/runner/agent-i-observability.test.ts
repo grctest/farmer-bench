@@ -80,13 +80,15 @@ describe('agent I observability + scoring', () => {
     // Persist zones on the field so I tools surface them.
     setState(session, {
       ...session.run.state,
-      fields: session.run.state.fields.map((f) =>
-        f.id === field.id
+      fields: session.run.state.fields.map((candidateField) =>
+        candidateField.id === field.id
           ? {
-              ...f,
-              zones: zoneStands as unknown as NonNullable<typeof f.zones>,
+              ...candidateField,
+              zones: zoneStands as unknown as NonNullable<
+                typeof candidateField.zones
+              >,
             }
-          : f,
+          : candidateField,
       ),
     });
 
@@ -152,17 +154,18 @@ describe('agent I observability + scoring', () => {
 
     // Mature the zone stands (test-only fast-forward; engine ticks own GDD).
     // Valuation terms mirror what the planting tools attach from the catalog.
-    const matured = zoneStands.map((z) => {
-      if (z.cropStand === undefined) return z;
-      const ref = z.cropStand.cropId === 'corn' ? 450 : 1200;
+    const matured = zoneStands.map((zoneStand) => {
+      if (zoneStand.cropStand === undefined) return zoneStand;
+      const ref = zoneStand.cropStand.cropId === 'corn' ? 450 : 1200;
       return {
-        ...z,
+        ...zoneStand,
         cropStand: {
-          ...z.cropStand,
+          ...zoneStand.cropStand,
           stage: 'mature' as const,
-          gddAccrued: z.cropStand.gddTarget,
+          gddAccrued: zoneStand.cropStand.gddTarget,
           cumulativeQuality: 0.9,
-          biologicalYieldPerAcre: z.cropStand.yieldPotentialPerAcre * 0.9,
+          biologicalYieldPerAcre:
+            zoneStand.cropStand.yieldPotentialPerAcre * 0.9,
           valuation: {
             kind: 'annual' as const,
             referencePriceCentsPerUnit: ref,
@@ -176,13 +179,15 @@ describe('agent I observability + scoring', () => {
     });
     setState(session, {
       ...session.run.state,
-      fields: session.run.state.fields.map((f) =>
-        f.id === field.id
+      fields: session.run.state.fields.map((candidateField) =>
+        candidateField.id === field.id
           ? {
-              ...f,
-              zones: matured as unknown as NonNullable<typeof f.zones>,
+              ...candidateField,
+              zones: matured as unknown as NonNullable<
+                typeof candidateField.zones
+              >,
             }
-          : f,
+          : candidateField,
       ),
     });
 
@@ -241,9 +246,12 @@ describe('agent I observability + scoring', () => {
     expect(detailed.total).toBe(base.total);
     expect(detailed.zoneLines).toHaveLength(2);
     expect(detailed.growingCrops).toBeGreaterThan(0);
-    expect(detailed.zoneLines.reduce((t, l) => t + l.valueCents, 0)).toBe(
-      detailed.growingCrops,
-    );
+    expect(
+      detailed.zoneLines.reduce(
+        (runningTotal, line) => runningTotal + line.valueCents,
+        0,
+      ),
+    ).toBe(detailed.growingCrops);
 
     const lots = await call('get_nav_breakdown', {
       section: 'lots',
@@ -314,7 +322,9 @@ describe('agent I observability + scoring', () => {
     const session = createSession(run);
 
     // Cursor paging on 30 synthetic rows: 25 + 5, no silent truncation.
-    const rows = Array.from({ length: 30 }, (_, i) => ({ id: `R-${i}` }));
+    const rows = Array.from({ length: 30 }, (_, rowIndex) => ({
+      id: `R-${rowIndex}`,
+    }));
     const p1 = paginate(rows, 0, 25);
     expect(p1.rows).toHaveLength(25);
     expect(p1.nextCursor).toBe(25);
@@ -356,13 +366,15 @@ describe('agent I observability + scoring', () => {
     });
     setState(session, {
       ...session.run.state,
-      fields: session.run.state.fields.map((f) =>
-        f.id === field.id
+      fields: session.run.state.fields.map((candidateField) =>
+        candidateField.id === field.id
           ? {
-              ...f,
-              zones: strips.zones as unknown as NonNullable<typeof f.zones>,
+              ...candidateField,
+              zones: strips.zones as unknown as NonNullable<
+                typeof candidateField.zones
+              >,
             }
-          : f,
+          : candidateField,
       ),
     });
 
@@ -385,7 +397,9 @@ describe('agent I observability + scoring', () => {
     expect(firstData.applicationLog).toHaveLength(2);
 
     // Mutation landed in state: prescriptions + per-zone audit log.
-    const mutated = session.run.state.fields.find((f) => f.id === field.id);
+    const mutated = session.run.state.fields.find(
+      (matchingField) => matchingField.id === field.id,
+    );
     expect(mutated?.prescriptions?.length).toBeGreaterThanOrEqual(2);
     expect(
       Object.values(mutated?.zoneApplicationLogs ?? {}).flat(),
@@ -397,7 +411,9 @@ describe('agent I observability + scoring', () => {
       zoneRates: rates,
     });
     expect(replay.code).toBe('OK');
-    const after = session.run.state.fields.find((f) => f.id === field.id);
+    const after = session.run.state.fields.find(
+      (matchingField) => matchingField.id === field.id,
+    );
     expect(Object.values(after?.zoneApplicationLogs ?? {}).flat()).toHaveLength(
       2,
     );
@@ -405,10 +421,10 @@ describe('agent I observability + scoring', () => {
     // Cap holds: 26 rates rejected without mutating.
     const tooMany = await invokeTool(session, 'variable_rate_apply', {
       fieldId: field.id,
-      zoneRates: Array.from({ length: 26 }, (_, i) => ({
+      zoneRates: Array.from({ length: 26 }, (_, rateIndex) => ({
         zoneId: 'Z-01',
         productId: 'fertilizer-n',
-        ratePerAcre: 10 + i,
+        ratePerAcre: 10 + rateIndex,
       })),
     });
     expect(tooMany.code).toBe('BATCH_TOO_LARGE');
@@ -447,24 +463,27 @@ describe('agent I observability + scoring', () => {
       if (field === undefined) throw new Error('missing field');
       setState(session, {
         ...session.run.state,
-        fields: session.run.state.fields.map((f) =>
-          f.id === field.id
+        fields: session.run.state.fields.map((candidateField) =>
+          candidateField.id === field.id
             ? {
-                ...f,
+                ...candidateField,
                 zones: [
                   {
                     id: 'Z-01',
-                    acres: Math.round((f.acres / 2) * 100) / 100,
+                    acres: Math.round((candidateField.acres / 2) * 100) / 100,
                     pestLevel: 0.85,
                     diseaseLevel: 0,
                   },
                   {
                     id: 'Z-02',
-                    acres: Math.round((f.acres - f.acres / 2) * 100) / 100,
+                    acres:
+                      Math.round(
+                        (candidateField.acres - candidateField.acres / 2) * 100,
+                      ) / 100,
                   },
-                ] as unknown as NonNullable<typeof f.zones>,
+                ] as unknown as NonNullable<typeof candidateField.zones>,
               }
-            : f,
+            : candidateField,
         ),
       });
       return session;
@@ -473,7 +492,9 @@ describe('agent I observability + scoring', () => {
     // Pure helper wakes on the critical alert; 'none' never wakes.
     const probe = await stressed('agent-i-wake-probe');
     const wakeable = criticalWakeAlerts(sessionStateOf(probe));
-    expect(wakeable.some((a) => a.type === 'ZONE_STRESS_ALERT')).toBe(true);
+    expect(
+      wakeable.some((wakeable) => wakeable.type === 'ZONE_STRESS_ALERT'),
+    ).toBe(true);
     expect(shouldWakeEarlyForAlerts(wakeable, 'critical')).toBe(true);
     expect(shouldWakeEarlyForAlerts(wakeable, 'none')).toBe(false);
 
@@ -545,13 +566,15 @@ describe('agent I observability + scoring', () => {
     });
     setState(session, {
       ...session.run.state,
-      fields: session.run.state.fields.map((f) =>
-        f.id === field.id
+      fields: session.run.state.fields.map((candidateField) =>
+        candidateField.id === field.id
           ? {
-              ...f,
-              zones: strips.zones as unknown as NonNullable<typeof f.zones>,
+              ...candidateField,
+              zones: strips.zones as unknown as NonNullable<
+                typeof candidateField.zones
+              >,
             }
-          : f,
+          : candidateField,
       ),
     });
     const guide = await invokeTool(session, 'get_crop_guide', {

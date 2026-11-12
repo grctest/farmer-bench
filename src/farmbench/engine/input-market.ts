@@ -1,7 +1,7 @@
 /** Models input availability, supplier pricing, and purchases for farm supplies. */
 import type { InputProduct, InputSupplierPolicy } from '../catalog/products.ts';
 import type { CreditRating } from './credit.ts';
-import { accountBalanceCents, post } from './ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type {
   SeedLotState,
   SeedStorageCondition,
@@ -387,7 +387,7 @@ export function placeInputOrder(
         ? state.clock.yearIndex
         : state.clock.yearIndex + 1;
   } else {
-    for (let i = 0; i < leadDays; i += 1) {
+    for (let leadDayOffset = 0; leadDayOffset < leadDays; leadDayOffset += 1) {
       dueDay += 1;
       if (dueDay > 365) {
         dueDay = 1;
@@ -408,14 +408,19 @@ export function placeInputOrder(
     supplierId: supplier.id,
     ...(orderedSeedLot === undefined ? {} : { seedLot: orderedSeedLot }),
   };
-  const ledger = post(state.ledger, state.clock, `Order input ${product.id}`, [
-    {
-      accountId: 'prepaid_expenses',
-      direction: 'debit',
-      amountCents: costCents,
-    },
-    { accountId: 'cash', direction: 'credit', amountCents: costCents },
-  ]);
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Order input ${product.id}`,
+    [
+      {
+        accountId: 'prepaid_expenses',
+        direction: 'debit',
+        amountCents: costCents,
+      },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+  );
   return {
     state: {
       ...state,
@@ -484,7 +489,7 @@ export function deliverDueInputOrders(state: FarmState): FarmState {
         `input delivery inventory lot already exists: ${order.inventoryLotId}`,
       );
     }
-    const ledger = post(
+    const ledger = postLedgerEntry(
       next.ledger,
       next.clock,
       `Receive input order ${order.id}`,

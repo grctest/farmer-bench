@@ -8,6 +8,7 @@
 
 import type { EventState } from './state/types.ts';
 
+/** Named event stage variant used across events breadth. */
 export type EventStage = 'watch' | 'warning' | 'onset' | 'active' | 'resolved';
 
 /** Provisional magnitude bands by event family. */

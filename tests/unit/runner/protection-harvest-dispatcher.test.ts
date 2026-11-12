@@ -275,7 +275,9 @@ describe('dispatcher: REI override logs illness/WPS + acknowledgement', () => {
     const field = session.run.state.fields[0];
     if (field === undefined) throw new Error('missing field');
     const reiUntilTick = session.run.state.clock.ticks + 2;
-    const worker = session.run.state.labour?.workers.find((w) => w.employed);
+    const worker = session.run.state.labour?.workers.find(
+      (worker) => worker.employed,
+    );
     session.run = {
       ...session.run,
       state: {

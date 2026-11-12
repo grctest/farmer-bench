@@ -50,8 +50,12 @@ function stats(samples: number[]): {
   readonly mean: number;
   readonly max: number;
 } {
-  const sorted = [...samples].sort((a, b) => a - b);
-  const mean = samples.reduce((t, v) => t + v, 0) / Math.max(1, samples.length);
+  const sorted = [...samples].sort(
+    (lowerSample, higherSample) => lowerSample - higherSample,
+  );
+  const mean =
+    samples.reduce((runningTotal, sample) => runningTotal + sample, 0) /
+    Math.max(1, samples.length);
   return {
     n: samples.length,
     p50: percentile(sorted, 50),
@@ -64,19 +68,19 @@ function stats(samples: number[]): {
 /** Builds deterministic stub rasters procedurally (no in-repo binary). */
 function buildRasters(seed: string): Float32Array[] {
   const rasters: Float32Array[] = [];
-  for (let f = 0; f < FIELDS; f += 1) {
+  for (let fieldIndex = 0; fieldIndex < FIELDS; fieldIndex += 1) {
     const raster = new Float32Array(CELLS_PER_FIELD * LAYERS);
-    for (let i = 0; i < raster.length; i += 1) {
+    for (let cellIndex = 0; cellIndex < raster.length; cellIndex += 1) {
       // Addressed draws only (field, chunk, cell) — never iteration-consumed.
-      const chunk = Math.floor(i / (64 * 64)) % 256;
+      const chunk = Math.floor(cellIndex / (64 * 64)) % 256;
       const draw = uniform(
         seed,
-        i % 2 === 0 ? 'grid.soil' : 'grid.weather_noise',
+        cellIndex % 2 === 0 ? 'grid.soil' : 'grid.weather_noise',
         1,
-        `bench|field-${f}|chunk-${chunk}`,
-        i % 10_000,
+        `bench|field-${fieldIndex}|chunk-${chunk}`,
+        cellIndex % 10_000,
       );
-      raster[i] = draw;
+      raster[cellIndex] = draw;
     }
     rasters.push(raster);
   }
@@ -86,15 +90,15 @@ function buildRasters(seed: string): Float32Array[] {
 /** Build herd. */
 function buildHerd(seed: string): Float64Array {
   const weights = new Float64Array(HERD);
-  for (let i = 0; i < HERD; i += 1) {
+  for (let cellIndex = 0; cellIndex < HERD; cellIndex += 1) {
     const draw = uniform(
       seed,
       'herd.individual',
       1,
-      `bench|herd-0|head-${i}`,
+      `bench|herd-0|head-${cellIndex}`,
       0,
     );
-    weights[i] = 50 + draw * 600;
+    weights[cellIndex] = 50 + draw * 600;
   }
   return weights;
 }
@@ -104,16 +108,16 @@ function syntheticTick(rasters: Float32Array[], herd: Float64Array): number {
   let acc = 0;
   for (const raster of rasters) {
     // Stride by layer to mimic multi-layer close.
-    for (let i = 0; i < raster.length; i += 3) {
+    for (let cellIndex = 0; cellIndex < raster.length; cellIndex += 3) {
       acc +=
-        (raster[i] ?? 0) * 0.5 +
-        (raster[i + 1] ?? 0) * 0.3 +
-        (raster[i + 2] ?? 0) * 0.2;
+        (raster[cellIndex] ?? 0) * 0.5 +
+        (raster[cellIndex + 1] ?? 0) * 0.3 +
+        (raster[cellIndex + 2] ?? 0) * 0.2;
     }
   }
   let herdSum = 0;
-  for (let i = 0; i < herd.length; i += 1) {
-    herdSum += herd[i] ?? 0;
+  for (let headIndex = 0; headIndex < herd.length; headIndex += 1) {
+    herdSum += herd[headIndex] ?? 0;
   }
   return acc / (CELLS_PER_FIELD * FIELDS) + herdSum / herd.length / 1000;
 }
@@ -135,7 +139,7 @@ const memBefore = process.memoryUsage().heapUsed / 1_048_576;
 const run = await createRun({ seed });
 let current = run;
 const tickMs: number[] = [];
-for (let i = 0; i < ticks; i += 1) {
+for (let tickIndex = 0; tickIndex < ticks; tickIndex += 1) {
   const start = performance.now();
   current = endPhase(current);
   tickMs.push(performance.now() - start);
@@ -149,7 +153,7 @@ const herd = buildHerd(seed);
 syntheticTick(rasters, herd);
 const synthMs: number[] = [];
 let checksum = 0;
-for (let i = 0; i < ticks; i += 1) {
+for (let tickIndex = 0; tickIndex < ticks; tickIndex += 1) {
   const start = performance.now();
   checksum += syntheticTick(rasters, herd);
   synthMs.push(performance.now() - start);

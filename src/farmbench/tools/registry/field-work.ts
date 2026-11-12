@@ -7,7 +7,7 @@ import {
 import { clockAtTick } from '../../engine/clock.ts';
 import { recordViolation } from '../../engine/compliance.ts';
 import { isEventActive } from '../../engine/events.ts';
-import { post } from '../../engine/ledger.ts';
+import { postLedgerEntry } from '../../engine/ledger.ts';
 import {
   leafWetnessHours,
   PEST_PROFILES,
@@ -50,6 +50,7 @@ import {
   createWinteriseIrrigationWorkOrder,
 } from '../registry-work-orders.ts';
 
+/** Shared field work tool entries constant used across field work calculations. */
 export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 11,
@@ -339,7 +340,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           readonly pestLevel?: number;
           readonly diseaseLevel?: number;
         }[];
-        if (zoneId.length > 0 && !zones.some((z) => z.id === zoneId)) {
+        if (zoneId.length > 0 && !zones.some((zone) => zone.id === zoneId)) {
           return { state, code: 'ZONE_NOT_FOUND', data: { fieldId, zoneId } };
         }
         const stand = field.cropStand;
@@ -509,7 +510,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         if (
           soilZoneId.length > 0 &&
           !((field.zones ?? []) as readonly { id: string }[]).some(
-            (z) => z.id === soilZoneId,
+            (zone) => zone.id === soilZoneId,
           )
         ) {
           return {
@@ -565,18 +566,23 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const ledger = post(state.ledger, state.clock, 'Soil testing', [
-          {
-            accountId: 'professional_fees',
-            direction: 'debit',
-            amountCents: test.costCents,
-          },
-          {
-            accountId: 'cash',
-            direction: 'credit',
-            amountCents: test.costCents,
-          },
-        ]);
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          'Soil testing',
+          [
+            {
+              accountId: 'professional_fees',
+              direction: 'debit',
+              amountCents: test.costCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: test.costCents,
+            },
+          ],
+        );
         const zonePlan =
           samplingMode === 'precision_grid'
             ? precisionGridPrescription(test, field)
@@ -729,14 +735,19 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const ledger = post(state.ledger, state.clock, 'Tile installation', [
-          {
-            accountId: 'structures',
-            direction: 'debit',
-            amountCents: costCents,
-          },
-          { accountId: 'cash', direction: 'credit', amountCents: costCents },
-        ]);
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          'Tile installation',
+          [
+            {
+              accountId: 'structures',
+              direction: 'debit',
+              amountCents: costCents,
+            },
+            { accountId: 'cash', direction: 'credit', amountCents: costCents },
+          ],
+        );
         return {
           state: {
             ...state,

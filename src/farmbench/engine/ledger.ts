@@ -2,6 +2,7 @@
 import { assertSafeInteger } from '../core/money.ts';
 import type { Phase } from './clock.ts';
 
+/** Balance-sheet category deciding how an account's debits and credits behave. */
 export type AccountType =
   | 'asset'
   | 'liability'
@@ -9,20 +10,24 @@ export type AccountType =
   | 'income'
   | 'expense';
 
+/** Chart-of-accounts row: stable id, display name, and account category. */
 export interface AccountDefinition {
   readonly id: string;
   readonly name: string;
   readonly type: AccountType;
 }
 
+/** Posting side of a ledger entry: debit increases assets/expenses. */
 export type EntryDirection = 'debit' | 'credit';
 
+/** Single-sided ledger entry; postings must balance debits against credits. */
 export interface LedgerEntry {
   readonly accountId: string;
   readonly direction: EntryDirection;
   readonly amountCents: number;
 }
 
+/** Balanced double-entry posting with clock metadata and a human-readable memo. */
 export interface LedgerPosting {
   readonly id: string;
   readonly day: number;
@@ -32,17 +37,20 @@ export interface LedgerPosting {
   readonly entries: readonly LedgerEntry[];
 }
 
+/** Running debit/credit totals for one chart-of-accounts account. */
 export interface LedgerAccountState {
   readonly accountId: string;
   readonly debitsCents: number;
   readonly creditsCents: number;
 }
 
+/** Immutable accounting state: per-account totals plus the posting journal. */
 export interface LedgerState {
   readonly accounts: readonly LedgerAccountState[];
   readonly postings: readonly LedgerPosting[];
 }
 
+/** Canonical chart of accounts; ids are referenced by every ledger posting. */
 export const CHART_OF_ACCOUNTS: readonly AccountDefinition[] = [
   { id: 'cash', name: 'Cash', type: 'asset' },
   { id: 'margin', name: 'Futures margin', type: 'asset' },
@@ -114,8 +122,8 @@ export function createLedgerState(): LedgerState {
   };
 }
 
-/** Applies one balanced double-entry posting and returns the next ledger. */
-export function post(
+/** Appends one balanced double-entry posting to the ledger journal. */
+export function postLedgerEntry(
   ledger: LedgerState,
   clock: { day: number; phase: Phase; ticks: number },
   memo: string,
@@ -249,6 +257,7 @@ export function trialBalanceCents(
   }));
 }
 
+/** Structured balance sheet cents exchanged between ledger callers. */
 export interface BalanceSheetCents {
   readonly assetsCents: number;
   readonly liabilitiesCents: number;
@@ -278,6 +287,7 @@ export function balanceSheetCents(ledger: LedgerState): BalanceSheetCents {
   };
 }
 
+/** Structured cash flow cents exchanged between ledger callers. */
 export interface CashFlowCents {
   readonly cashInCents: number;
   readonly cashOutCents: number;
@@ -355,7 +365,7 @@ export function closePeriod(
       amountCents: -closeTotal,
     });
   }
-  return post(ledger, clock, memo, entries);
+  return postLedgerEntry(ledger, clock, memo, entries);
 }
 
 /** Checks ledger entries for valid amounts, references, and accounting consistency. */

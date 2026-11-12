@@ -7,7 +7,7 @@ import {
 } from './application-constraints.ts';
 import { clockAtTick, type SimClock } from './clock.ts';
 import { recordNeighbourComplaint } from './community.ts';
-import { accountBalanceCents, post } from './ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type {
   WorkOrderEffectData,
   WorkOrderState,
@@ -141,18 +141,23 @@ export function applyTileRepairCompletion(
   const ledger =
     effectData.repairCostCents <= 0
       ? state.ledger
-      : post(state.ledger, completedClock, `Repair tile (${order.id})`, [
-          {
-            accountId: 'structures',
-            direction: 'debit',
-            amountCents: effectData.repairCostCents,
-          },
-          {
-            accountId: 'cash',
-            direction: 'credit',
-            amountCents: effectData.repairCostCents,
-          },
-        ]);
+      : postLedgerEntry(
+          state.ledger,
+          completedClock,
+          `Repair tile (${order.id})`,
+          [
+            {
+              accountId: 'structures',
+              direction: 'debit',
+              amountCents: effectData.repairCostCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: effectData.repairCostCents,
+            },
+          ],
+        );
   const fields = [...state.fields];
   fields[fieldIndex] = {
     ...field,

@@ -111,8 +111,8 @@ layerAnimals = advanceAnimalsSeir(layerAnimals, {
 });
 
 const samples: number[] = [];
-for (let t = 0; t < ticks; t += 1) {
-  const day = 200 + (t % 100);
+for (let tickIndex = 0; tickIndex < ticks; tickIndex += 1) {
+  const day = 200 + (tickIndex % 100);
   const start = performance.now();
   layerAnimals = advanceAnimalsSeir(layerAnimals, {
     seed,
@@ -144,8 +144,12 @@ for (let t = 0; t < ticks; t += 1) {
   samples.push(performance.now() - start);
 }
 
-const sorted = [...samples].sort((a, b) => a - b);
-const mean = samples.reduce((s, v) => s + v, 0) / Math.max(1, samples.length);
+const sorted = [...samples].sort(
+  (lowerSample, higherSample) => lowerSample - higherSample,
+);
+const mean =
+  samples.reduce((runningTotal, sample) => runningTotal + sample, 0) /
+  Math.max(1, samples.length);
 const result = {
   ticks,
   seed,

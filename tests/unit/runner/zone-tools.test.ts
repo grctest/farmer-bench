@@ -100,7 +100,7 @@ async function runAllOrders(
     crops: catalog.crops,
   });
   let current = session.run.state;
-  for (let i = 0; i < maxTicks; i += 1) {
+  for (let tickIndex = 0; tickIndex < maxTicks; tickIndex += 1) {
     const pending = current.workOrders.some((order) =>
       PENDING_STATUSES.includes(order.status),
     );
@@ -225,9 +225,9 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
     const planted = session.run.state.fields[0]?.zones as
       | readonly ZoneWithCrop[]
       | undefined;
-    expect(planted?.find((z) => z.id === 'Z-01')?.cropStand?.cropId).toBe(
-      'corn',
-    );
+    expect(
+      planted?.find((planted) => planted.id === 'Z-01')?.cropStand?.cropId,
+    ).toBe('corn');
   });
 
   test('whole-field plant on heterogeneous field fans out with notice, never refuses', async () => {
@@ -310,7 +310,7 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
     zones = matureStands(zones, { corn: 460, soybean: 1150 });
     // PHI on Z-01 only: neighbor stays harvestable (legal-mirror block).
     zones = applyZonePhi(zones, 'Z-01', 300, 0);
-    const z01 = zones.find((z) => z.id === 'Z-01');
+    const z01 = zones.find((zone) => zone.id === 'Z-01');
     expect(isZoneMature(z01 ?? ({} as ZoneWithCrop))).toBe(true);
     setState(session, withZones(session, zones, 280));
 
@@ -383,8 +383,10 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
     });
     expect(gate.ok).toBe(false);
     zones = applyTraitChemistryKill(zones, 'Z-01');
-    expect(zones.find((z) => z.id === 'Z-01')?.standStatus).toBe('failed');
-    expect(zones.find((z) => z.id === 'Z-02')?.cropStand?.cropId).toBe(
+    expect(zones.find((zone) => zone.id === 'Z-01')?.standStatus).toBe(
+      'failed',
+    );
+    expect(zones.find((zone) => zone.id === 'Z-02')?.cropStand?.cropId).toBe(
       'soybean',
     );
     setState(session, withZones(session, zones, 150));
@@ -401,7 +403,7 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
     expect(
       (
         terminated.fields[0]?.zones as readonly ZoneWithCrop[] | undefined
-      )?.find((z) => z.id === 'Z-01')?.cropStand,
+      )?.find((zone) => zone.id === 'Z-01')?.cropStand,
     ).toBeUndefined();
 
     const replant = await call(session, budget, 'plant_field', {
@@ -418,11 +420,11 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
     const after = replanted.fields[0]?.zones as
       | readonly ZoneWithCrop[]
       | undefined;
-    expect(after?.find((z) => z.id === 'Z-01')?.cropStand?.cropId).toBe(
+    expect(after?.find((after) => after.id === 'Z-01')?.cropStand?.cropId).toBe(
       'corn_early',
     );
     // Live neighbor untouched throughout.
-    expect(after?.find((z) => z.id === 'Z-02')?.cropStand?.cropId).toBe(
+    expect(after?.find((after) => after.id === 'Z-02')?.cropStand?.cropId).toBe(
       'soybean',
     );
   });
@@ -496,8 +498,10 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
     const done = session.run.state;
     setState(session, done);
     const after = done.fields[0]?.zones as readonly ZoneWithCrop[] | undefined;
-    const damage01 = after?.find((z) => z.id === 'Z-01')?.sprayDamage ?? 0;
-    const damage02 = after?.find((z) => z.id === 'Z-02')?.sprayDamage ?? 0;
+    const damage01 =
+      after?.find((after) => after.id === 'Z-01')?.sprayDamage ?? 0;
+    const damage02 =
+      after?.find((after) => after.id === 'Z-02')?.sprayDamage ?? 0;
     // Same rate, divergent per-zone damage from the E kernels.
     expect(damage01).toBeGreaterThan(damage02);
     const logs = done.fields[0]?.zoneApplicationLogs ?? {};
@@ -525,15 +529,15 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
       .zones;
     const twiceZones = (twice.fields[0] as { zones: readonly ZoneWithCrop[] })
       .zones;
-    const z01 = onceZones.find((z) => z.id === 'Z-01');
-    const z02 = onceZones.find((z) => z.id === 'Z-02');
+    const z01 = onceZones.find((onceZone) => onceZone.id === 'Z-01');
+    const z02 = onceZones.find((onceZone) => onceZone.id === 'Z-02');
     // Low-pressure zone gains inoculum, bounded (no chaotic compounding).
     expect(z02?.pestLevel ?? 0).toBeGreaterThan(0.1);
     expect((z02?.pestLevel ?? 0) - 0.1).toBeLessThanOrEqual(
       INTER_ZONE_SPILLOVER_CAP * 10 + 1e-9,
     );
     expect(z01?.pestLevel).toBeCloseTo(
-      twiceZones.find((z) => z.id === 'Z-01')?.pestLevel ?? -1,
+      twiceZones.find((twiceZone) => twiceZone.id === 'Z-01')?.pestLevel ?? -1,
     );
   });
 
@@ -701,9 +705,9 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
       | readonly ZoneWithCrop[]
       | undefined;
     if (planted === undefined) throw new Error('zones missing');
-    expect(planted.find((z) => z.id === 'Z-01')?.cropStand?.cropId).toBe(
-      'corn',
-    );
+    expect(
+      planted.find((planted) => planted.id === 'Z-01')?.cropStand?.cropId,
+    ).toBe('corn');
     setState(
       session,
       withZones(

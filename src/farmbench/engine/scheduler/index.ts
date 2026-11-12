@@ -15,6 +15,7 @@ import {
   advanceWorkOrder,
   cancelWorkOrder,
   commitZone,
+  isOverdue,
   newlyCompletedZones,
   pauseWorkOrder,
   preemptForHigherPriority,
@@ -27,9 +28,24 @@ import {
 import { notifyZoneCommits } from '../spatial/parallel/rollup-cache.ts';
 import { assertStateInvariants } from '../state/invariants.ts';
 import type { FarmState } from '../state/types.ts';
-import { nightlyOperatorRelease, releaseStaleMachine } from './carry-over.ts';
+import {
+  isOwnerUnavailable,
+  slipRate,
+  workOrderSlipRate,
+} from '../wellbeing-system.ts';
+import {
+  createResumeTelemetry,
+  isPaused,
+  isStale,
+  nightlyOperatorRelease,
+  reassignStaleMachine,
+  recordIdlePausedHours,
+  recordResume,
+  releaseStaleMachine,
+} from './carry-over.ts';
 import { applyZoneCompletion, isZoneCommittableOp } from './zone-commit.ts';
 
+/** Structured scheduler result exchanged between index callers. */
 export interface SchedulerResult {
   readonly state: FarmState;
   readonly effects: readonly Effect[];
@@ -39,6 +55,100 @@ export interface SchedulerResult {
     readonly machineId: string | null;
   }[];
   readonly completedMachineIds: readonly string[];
+}
+
+/** Certification a hired hand must hold to run spray work (booking rule). */
+export const SPRAY_REQUIRED_CERTIFICATION = 'sprayer_applicator';
+
+/** Minimum skill a hired hand must have to run haul/transport work (booking rule). */
+export const HAUL_MIN_SKILL = 0.5;
+
+/**
+ * Slip applied to productive hours from owner/worker fatigue state.
+ *
+ * The owner uses the published `workOrderSlipRate` (fatigue, sleep debt,
+ * stress over today's hours); hired hands use the base `slipRate` on
+ * fatigue. Zero when no wellbeing/worker state is present, so the
+ * standard and no-op paths are bit-identical. Hero schedules slow down
+ * here instead of running at nameplate rate.
+ */
+export function slipForOperator(
+  state: FarmState,
+  operatorId: string | null,
+  hoursWorked: number,
+): number {
+  if (operatorId === null) return 0;
+  const hours =
+    Number.isFinite(hoursWorked) && hoursWorked >= 0 ? hoursWorked : 0;
+  if (operatorId === 'W-owner') {
+    const wellbeing = state.extendedSystems?.wellbeing;
+    if (wellbeing === undefined) return 0;
+    return workOrderSlipRate(
+      {
+        fatigue: wellbeing.fatigue,
+        sleepDebt: wellbeing.sleepDebt ?? 0,
+        stress: wellbeing.stress,
+        health: wellbeing.health ?? 100,
+        consecutiveWorkDays: wellbeing.consecutiveWorkDays ?? 0,
+      },
+      hours,
+    );
+  }
+  const worker = state.labour?.workers.find(
+    (candidate) => candidate.id === operatorId,
+  );
+  if (worker === undefined) return 0;
+  return slipRate(worker.fatigue, 0);
+}
+
+/** True when the operator may run the operation (mirrors booking gates). */
+export function operatorQualifiedForOperation(
+  state: FarmState,
+  operatorId: string,
+  operation: WorkOrderState['operation'],
+): boolean {
+  // An injured owner cannot be booked, dispatched or resumed — mirrors the
+  // OPERATOR_EXHAUSTED-style activation block.
+  if (operatorId === 'W-owner') {
+    return !isOwnerUnavailable(state.extendedSystems?.ownerInjury);
+  }
+  const worker = state.labour?.workers.find(
+    (candidate) => candidate.id === operatorId,
+  );
+  if (worker === undefined || !worker.employed) return false;
+  if (
+    operation === 'spray' &&
+    !(worker.certifications ?? []).includes(SPRAY_REQUIRED_CERTIFICATION)
+  ) {
+    return false;
+  }
+  if (
+    (operation === 'haul' || operation === 'transport_machine') &&
+    worker.skill < HAUL_MIN_SKILL
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/** True for operations that consume a truck slot. */
+export function isHaulOperation(
+  operation: WorkOrderState['operation'],
+): boolean {
+  return operation === 'haul' || operation === 'transport_machine';
+}
+
+/** Counts haul/transport orders holding a truck slot (active + held pauses). */
+export function boundTruckSlots(orders: readonly WorkOrderState[]): number {
+  return orders.filter(
+    (order) =>
+      isHaulOperation(order.operation) &&
+      (order.status === 'active' ||
+        order.status === 'reserved' ||
+        order.status === 'paused_weather' ||
+        order.status === 'paused_operator' ||
+        order.status === 'paused_zone_blocked'),
+  ).length;
 }
 
 /** Advances active work orders against available field hours and pauses on trafficability. */
@@ -62,12 +172,32 @@ export function runScheduler(
   }
 
   const effects: Effect[] = [];
+  const prePausedById = new Map(
+    state.workOrders
+      .filter(
+        (order) =>
+          order.status === 'paused_weather' ||
+          order.status === 'paused_operator' ||
+          order.status === 'paused_zone_blocked',
+      )
+      .map((order) => [order.id, order] as const),
+  );
   const orders = resumeWeatherPausedOrders(
     state,
     fieldHours,
     completedClock,
     resources,
   );
+  // Resume telemetry: every paused order that came back to active through
+  // the resume above is recorded; a tick with no resumes writes nothing.
+  const resumedOrders = orders.filter((order) => {
+    const before = prePausedById.get(order.id);
+    return (
+      order.status === 'active' &&
+      before !== undefined &&
+      before.status !== 'active'
+    );
+  });
   const byId = new Map(orders.map((order) => [order.id, order]));
   const active = sortWorkOrders(
     orders.filter((order) => order.status === 'active'),
@@ -146,7 +276,11 @@ export function runScheduler(
     if (hours === 0) {
       continue;
     }
-    const productiveHours = hours * machineWorkRateFactor(machine.condition);
+    // Slip coupling: fatigue/sleep/stress shave productive hours off the
+    // nameplate rate, so hero schedules slow down instead of running free.
+    const slip = slipForOperator(state, order.operatorId, hours);
+    const productiveHours =
+      hours * machineWorkRateFactor(machine.condition) * (1 - slip);
     const advanced = {
       ...advanceWorkOrder(order, productiveHours, completedClock.ticks),
       lastProgressHours: hours,
@@ -214,6 +348,7 @@ export function runScheduler(
   const updatedOrders = orders.map((order) => byId.get(order.id) ?? order);
   let workingOrders = updatedOrders;
   if (fieldHours > 0) {
+    const truckSlots = resources.trucks ?? 1;
     const machineIds = state.machinery.machines
       .filter(
         (machine) => machine.condition > 0 && machine.outOfService !== true,
@@ -237,6 +372,15 @@ export function runScheduler(
       if (field === undefined || !field.trafficable) {
         continue;
       }
+      // Truck slots: haul/transport work only dispatches while a truck slot
+      // is free; without trucks the order stays queued instead of
+      // progressing on a phantom fleet.
+      if (
+        isHaulOperation(order.operation) &&
+        boundTruckSlots(workingOrders) >= truckSlots
+      ) {
+        continue;
+      }
 
       let usedMachineIds = new Set(boundMachineIds(workingOrders));
       let usedOperatorIds = new Set(boundOperatorIds(workingOrders));
@@ -248,8 +392,13 @@ export function runScheduler(
       let machineId = machineIds.find(
         (candidate) => !usedMachineIds.has(candidate),
       );
+      // Skills dispatch: the booking NOT_CERTIFIED/INSUFFICIENT_SKILL gates
+      // apply to auto-dispatch too, so unqualified hands queue instead of
+      // progressing.
       let operatorId = operatorIds.find(
-        (candidate) => !usedOperatorIds.has(candidate),
+        (candidate) =>
+          !usedOperatorIds.has(candidate) &&
+          operatorQualifiedForOperation(state, candidate, order.operation),
       );
 
       if (
@@ -281,7 +430,9 @@ export function runScheduler(
             (candidate) => !usedMachineIds.has(candidate),
           );
           operatorId = operatorIds.find(
-            (candidate) => !usedOperatorIds.has(candidate),
+            (candidate) =>
+              !usedOperatorIds.has(candidate) &&
+              operatorQualifiedForOperation(state, candidate, order.operation),
           );
         }
       }
@@ -309,6 +460,18 @@ export function runScheduler(
     zoneFieldState === null
       ? { ...state, workOrders: nextOrders }
       : { ...zoneFieldState, workOrders: nextOrders };
+
+  if (resumedOrders.length > 0) {
+    let telemetry =
+      next.extendedSystems?.resumeTelemetry ?? createResumeTelemetry();
+    for (const resumed of resumedOrders) {
+      telemetry = recordResume(telemetry, resumed);
+    }
+    next = {
+      ...next,
+      extendedSystems: { ...next.extendedSystems, resumeTelemetry: telemetry },
+    };
+  }
 
   if (effects.length > 0) {
     next = applyEffects(next, effects);
@@ -389,21 +552,58 @@ function resumeWeatherPausedOrders(
   let availableCrew = Math.max(0, resources.crew - usedOperatorIds.size);
   const operatorIds = availableOperatorIds(state, fieldHours);
   const byId = new Map(orders.map((order) => [order.id, order]));
+  const truckSlots = resources.trucks ?? 1;
+  let boundTrucks = boundTruckSlots(orders);
+
+  // Binding handover: stale pauses that lost their machine (hold expiry or
+  // preemption) claim a free compatible machine first, so the resume below
+  // can actually proceed instead of skipping them forever.
+  for (const order of sortWorkOrders(
+    orders.filter(
+      (candidate) =>
+        (candidate.status === 'paused_weather' ||
+          candidate.status === 'paused_zone_blocked') &&
+        candidate.machineId === null &&
+        isStale(candidate, completedClock.day),
+    ),
+  )) {
+    const freeMachineId = state.machinery.machines
+      .filter(
+        (machine) =>
+          machine.condition > 0 &&
+          machine.outOfService !== true &&
+          !usedMachineIds.has(machine.machineId),
+      )
+      .map((machine) => machine.machineId)
+      .sort(compareIds)[0];
+    if (freeMachineId === undefined) break;
+    byId.set(
+      order.id,
+      reassignStaleMachine(order, freeMachineId, completedClock.day),
+    );
+    usedMachineIds.add(freeMachineId);
+  }
 
   // REALISM (work-order coverage): zone-blocked orders auto-resume like weather pauses:
   // same machine-held, operator-released, trafficability-gated path, so done
   // zones are never redone after a wet-spot pause.
   for (const order of sortWorkOrders(
-    orders.filter(
-      (candidate) =>
-        candidate.status === 'paused_weather' ||
-        candidate.status === 'paused_zone_blocked',
-    ),
+    orders
+      .map((candidate) => byId.get(candidate.id) ?? candidate)
+      .filter(
+        (candidate) =>
+          candidate.status === 'paused_weather' ||
+          candidate.status === 'paused_zone_blocked',
+      ),
   )) {
     if (availableCrew === 0) {
       break;
     }
     if (order.machineId === null) {
+      continue;
+    }
+    // Truck slots gate hauls on resume too: no free truck, no resume.
+    if (isHaulOperation(order.operation) && boundTrucks >= truckSlots) {
       continue;
     }
     const field = state.fields.find(
@@ -412,8 +612,12 @@ function resumeWeatherPausedOrders(
     const machine = state.machinery.machines.find(
       (candidate) => candidate.machineId === order.machineId,
     );
+    // Skills dispatch: resume needs a free operator who is also qualified
+    // for the operation (mirrors the booking gates).
     const operatorId = operatorIds.find(
-      (candidate) => !usedOperatorIds.has(candidate),
+      (candidate) =>
+        !usedOperatorIds.has(candidate) &&
+        operatorQualifiedForOperation(state, candidate, order.operation),
     );
     if (
       field === undefined ||
@@ -431,6 +635,7 @@ function resumeWeatherPausedOrders(
       resumeWorkOrder(order, operatorId, completedClock.ticks),
     );
     usedOperatorIds.add(operatorId);
+    if (isHaulOperation(order.operation)) boundTrucks += 1;
     availableCrew -= 1;
   }
 
@@ -495,6 +700,7 @@ import {
   type CapacityResources,
   DEFAULT_CAPACITY_RESOURCES,
   phaseCapacity,
+  reservePhaseShareHours,
 } from './capacity.ts';
 import {
   boundMachineIds,
@@ -502,6 +708,7 @@ import {
   queueWorkOrder,
 } from './work-orders.ts';
 
+/** Structured scheduler system options exchanged between index callers. */
 export interface SchedulerSystemOptions {
   readonly resources: CapacityResources;
   readonly crops?: CropCatalog;
@@ -516,31 +723,75 @@ export function createSchedulerSystem(
     name: 'scheduler',
     run: (state, context) => {
       const completedClock = context.completedClock;
+      const capacity = phaseCapacity(completedClock, options.resources);
       let working = state;
       if (
         completedClock.phase === 'night' &&
         state.pausedOrderCarryover?.enabled !== false
       ) {
-        working = {
-          ...state,
-          workOrders: state.workOrders.map((order) => {
-            let carried = order;
-            if (
-              carried.status === 'paused_operator' &&
-              carried.pausedDay !== null &&
-              completedClock.day - carried.pausedDay >= 21
-            ) {
-              carried = cancelWorkOrder(carried, 'stale_paused_order');
-            }
-            carried = nightlyOperatorRelease(carried);
-            return releaseStaleMachine(carried, completedClock.day);
-          }),
-        };
+        const notices = [...state.notices];
+        let idleWhilePausedHours = 0;
+        const workOrders = state.workOrders.map((order) => {
+          let carried = order;
+          if (
+            carried.status === 'paused_operator' &&
+            carried.pausedDay !== null &&
+            completedClock.day - carried.pausedDay >= 21
+          ) {
+            carried = cancelWorkOrder(carried, 'stale_paused_order');
+          }
+          carried = nightlyOperatorRelease(carried);
+          carried = releaseStaleMachine(carried, completedClock.day);
+          if (isPaused(carried) && carried.machineId !== null) {
+            idleWhilePausedHours += capacity.windowHours;
+          }
+          // Overdue promotion: an overdue order emits a notice and gets a
+          // priority bump so the queue prefers it. Auto-cancel stays a
+          // follow-up; this path never cancels.
+          if (isOverdue(carried, completedClock.day)) {
+            notices.push({
+              id: `NOTICE-OVERDUE-${carried.id}-${completedClock.yearIndex}-${completedClock.day}`,
+              day: completedClock.day,
+              phase: completedClock.phase,
+              code: 'OVERDUE_ORDER',
+              message: `${carried.id} is overdue; priority raised`,
+            });
+            carried = { ...carried, priority: carried.priority + 1 };
+          }
+          return carried;
+        });
+        working = { ...state, workOrders, notices };
+        if (idleWhilePausedHours > 0) {
+          const telemetry = recordIdlePausedHours(
+            working.extendedSystems?.resumeTelemetry ?? createResumeTelemetry(),
+            idleWhilePausedHours,
+          );
+          working = {
+            ...working,
+            extendedSystems: {
+              ...working.extendedSystems,
+              resumeTelemetry: telemetry,
+            },
+          };
+        }
       }
-      const capacity = phaseCapacity(completedClock, options.resources);
+      // Overhead reserve in tick dispatch: booking already holds one crew
+      // slot; auto-dispatch additionally holds the phase share of the
+      // explicit daily reserve out of field hours, so less auto-progresses
+      // by design. Only an explicit override reserves here — the default
+      // path dispatches the full window.
+      const explicitReserve = options.resources.overheadReserveHours ?? 0;
+      const dispatchHours =
+        explicitReserve > 0
+          ? Math.max(
+              0,
+              capacity.fieldHours -
+                reservePhaseShareHours(explicitReserve, capacity.windowHours),
+            )
+          : capacity.fieldHours;
       const result = runScheduler(
         working,
-        capacity.fieldHours,
+        dispatchHours,
         completedClock,
         options.resources,
         options.crops,
@@ -575,8 +826,8 @@ export function createSchedulerSystem(
           next = {
             ...next,
             machinery: {
-              machines: next.machinery.machines.map((m) =>
-                m.machineId === machineId ? wornMachine : m,
+              machines: next.machinery.machines.map((machine) =>
+                machine.machineId === machineId ? wornMachine : machine,
               ),
             },
           };

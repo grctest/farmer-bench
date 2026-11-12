@@ -87,6 +87,7 @@ function withCurrentRoundMetadata(
   };
 }
 
+/** Structured session persistence exchanged between dispatcher callers. */
 export interface SessionPersistence {
   readonly runId: string;
   readonly store: Pick<RunStore, 'commitPhase'>;
@@ -100,6 +101,7 @@ export interface SessionOptions {
   readonly observability?: ObservabilityLevel;
 }
 
+/** Structured tool session exchanged between dispatcher callers. */
 export interface ToolSession {
   run: FarmRun;
   persistence?: SessionPersistence;
@@ -126,6 +128,7 @@ export interface ToolSession {
   observability: ObservabilityLevel;
 }
 
+/** Structured tool envelope exchanged between dispatcher callers. */
 export interface ToolEnvelope {
   readonly ok: boolean;
   readonly code: string;
@@ -948,6 +951,7 @@ export function availableTools(session: ToolSession): readonly string[] {
   return availableToolsForSession(session).map((tool) => tool.name);
 }
 
+/** Structured batch call exchanged between dispatcher callers. */
 export interface BatchCall {
   readonly name: string;
   readonly args?: unknown;

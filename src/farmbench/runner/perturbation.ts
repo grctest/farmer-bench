@@ -8,6 +8,7 @@
  */
 import type { BatchCall } from './dispatcher.ts';
 
+/** Named perturbation profile id variant used across perturbation. */
 export type PerturbationProfileId =
   | 'baseline'
   | 'reworded'
@@ -15,6 +16,7 @@ export type PerturbationProfileId =
   | 'reordered'
   | 'units';
 
+/** Structured interface perturbation exchanged between perturbation callers. */
 export interface InterfacePerturbation {
   readonly id: PerturbationProfileId;
   readonly description: string;
@@ -24,6 +26,7 @@ export interface InterfacePerturbation {
   readonly areaUnit: 'acres' | 'hectares';
 }
 
+/** Shared perturbation profiles constant used across perturbation calculations. */
 export const PERTURBATION_PROFILES: Readonly<
   Record<PerturbationProfileId, InterfacePerturbation>
 > = {
@@ -65,6 +68,7 @@ export const PERTURBATION_PROFILES: Readonly<
   },
 } as const;
 
+/** Shared perturbation profile ids constant used across perturbation calculations. */
 export const PERTURBATION_PROFILE_IDS = Object.keys(
   PERTURBATION_PROFILES,
 ) as readonly PerturbationProfileId[];

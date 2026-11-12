@@ -6,7 +6,7 @@ import {
   settleLeaseAuction,
   withLeaseAnnualRent,
 } from '../../engine/lease-engine.ts';
-import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   adjustReputation,
   getCounterpartyReputation,
@@ -72,6 +72,7 @@ function catalogLotStatus(
   return code === 'AUCTION_CLOSED' ? 'closed' : 'open';
 }
 
+/** Shared land auctions tool entries constant used across land auctions calculations. */
 export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 106,
@@ -353,7 +354,7 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const ledger = post(
+        const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
           `Land auction ${definition.id}`,

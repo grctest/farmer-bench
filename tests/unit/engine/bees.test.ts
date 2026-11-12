@@ -224,6 +224,50 @@ describe('pollination', () => {
     expect(underfed.apiary[0]?.winterFeedDeficitKg).toBe(0);
   });
 
+  test('feed ETA persists on the tick and decrements as reserves drain', async () => {
+    const catalog = await loadCatalogBundle();
+    const initial = buildStartingState(catalog);
+    const apiarySystem = createApiarySystem(catalog.apiary);
+    const colony = {
+      id: 'B-001',
+      healthPct: 100,
+      population: 20_000,
+      honeyKg: 0,
+      miteLevel: 0.1,
+    };
+    let state: FarmState = {
+      ...initial,
+      apiary: [
+        {
+          colony,
+          valueCents: 26_800,
+          syrupReserveKg: 15,
+          syrupReserveValueCents: 1_800,
+        },
+      ],
+    };
+    const etas: number[] = [];
+    for (let tick = 0; tick < 4; tick += 1) {
+      state = apiarySystem.run(state, {
+        completedClock: {
+          yearIndex: 0,
+          day: 241,
+          phase: 'morning',
+          ticks: 960 + tick,
+        },
+        seed: 'winter-feed-eta',
+      });
+      const eta = state.apiary[0]?.beeFeedTicksRemaining;
+      expect(Number.isFinite(eta)).toBe(true);
+      etas.push(eta ?? Number.NaN);
+    }
+    // Reserves drain every winter tick, so the ETA never climbs.
+    for (let etaIndex = 1; etaIndex < etas.length; etaIndex += 1) {
+      expect(etas[etaIndex] ?? 0).toBeLessThanOrEqual(etas[etaIndex - 1] ?? 0);
+    }
+    expect(etas[0] ?? 0).toBeGreaterThan(etas[etas.length - 1] ?? 0);
+  });
+
   test('mite treatment applies the 48-hour knockdown and completes its efficacy cycle', async () => {
     const catalog = await loadCatalogBundle();
     const initial = buildStartingState(catalog);

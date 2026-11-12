@@ -9,25 +9,70 @@ import {
   leaseMachineCostCents,
 } from '../../../src/farmbench/engine/equipment-acquisition.ts';
 import {
-  deferredPaymentDay,
-  salePathSettlementCents,
-} from '../../../src/farmbench/engine/market-sale-paths.ts';
-import {
   elevatorQueueWaitMinutes,
+  grainHaulLoads,
+  haulLoads,
+  moveGrainLot,
   storageCapacityAvailable,
+  transferGrainLot,
   truckLoads,
 } from '../../../src/farmbench/engine/storage-logistics.ts';
 
 describe('extended-systems additional systems', () => {
+  // NOTE: salePathSettlementCents/deferredPaymentDay assertions removed with
+  // the deleted functions (zero callers; grade math lives in
+  // qualityAdjustedPriceCents/gradeDiscountCents, still covered elsewhere).
   test('equipment, market paths, storage, calibration', () => {
     expect(leaseMachineCostCents(1000, 3)).toBe(3000);
     expect(contractorHireCents(10, 50)).toBe(500);
-    expect(salePathSettlementCents(10, 500, 25, 100)).toBe(5150);
-    expect(deferredPaymentDay(10, 30)).toBe(40);
     expect(truckLoads(100, 30)).toBe(4);
     expect(elevatorQueueWaitMinutes(100, 50)).toBe(120);
     expect(storageCapacityAvailable(80, 100)).toBe(20);
     expect(calibrationAdjustmentCents(1000, 1.1)).toBe(1100);
     expect(uncalibratedRatePenalty(1000, 0.1)).toBe(100);
+  });
+
+  test('haulLoads stays wired as the deprecated truck-load helper', () => {
+    expect(haulLoads(100, 30)).toBe(truckLoads(100, 30));
+    expect(grainHaulLoads(100, 30)).toBe(haulLoads(100, 30));
+    expect(() => haulLoads(100, 0)).toThrow(RangeError);
+    expect(() => haulLoads(-1, 30)).toThrow(RangeError);
+  });
+
+  test('transferGrainLot moves lots only when the destination has room', () => {
+    const inventory = [
+      {
+        id: 'L-A',
+        productId: 'corn',
+        quantity: 400,
+        unit: 'bu',
+        valueCents: 200_000,
+        storageStructureId: 'BIN-A',
+      },
+      {
+        id: 'L-B',
+        productId: 'corn',
+        quantity: 100,
+        unit: 'bu',
+        valueCents: 50_000,
+        storageStructureId: 'BIN-B',
+      },
+    ];
+    const same = transferGrainLot(inventory, 'L-A', 'BIN-A', 1_000);
+    expect(same).toBe(inventory);
+    const moved = transferGrainLot(inventory, 'L-A', 'BIN-B', 1_000);
+    expect(moved.find((lot) => lot.id === 'L-A')?.storageStructureId).toBe(
+      'BIN-B',
+    );
+    expect(moved.find((lot) => lot.id === 'L-B')?.storageStructureId).toBe(
+      'BIN-B',
+    );
+    expect(() => transferGrainLot(inventory, 'L-A', 'BIN-B', 400)).toThrow(
+      'destination structure lacks capacity',
+    );
+    expect(moveGrainLot).toBe(transferGrainLot);
+    expect(() =>
+      transferGrainLot(inventory, 'MISSING', 'BIN-B', 1_000),
+    ).toThrow('inventory lot does not exist');
   });
 });

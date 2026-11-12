@@ -9,6 +9,7 @@ export interface CornMRTNNitrogenBand {
   readonly evidenceStatus: 'provisional';
 }
 
+/** Structured soybean nitrogen guidance exchanged between nutrient recommendations callers. */
 export interface SoybeanNitrogenGuidance {
   readonly cropId: 'soybean';
   readonly recommendation: 'no_routine_n';
@@ -102,6 +103,7 @@ export function rotationNitrogenCredits(input: {
   };
 }
 
+/** Structured corn nitrogen recommendation exchanged between nutrient recommendations callers. */
 export interface CornNitrogenRecommendation {
   readonly cropId: 'corn';
   readonly previousCropId: 'corn' | 'soybean';

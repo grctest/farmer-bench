@@ -3,7 +3,7 @@ import {
   type CalibrationKind,
   calibrationOverdue,
 } from '../../engine/calibration.ts';
-import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { dayOrdinal } from '../../engine/machinery.ts';
 import { autoResumeAllowed } from '../../engine/operational-rule-helpers.ts';
 import { planOperation } from '../../engine/physics.ts';
@@ -16,6 +16,9 @@ import {
   schedulableCrewSlots,
 } from '../../engine/scheduler/capacity.ts';
 import {
+  createResumeTelemetry,
+  isPaused,
+  predictedClearTick,
   reorderWorkOrder,
   sortPausedOrdersForResume,
 } from '../../engine/scheduler/carry-over.ts';
@@ -42,6 +45,7 @@ import {
   checkKindForOperation,
   evaluateVerificationCheck,
 } from '../../engine/verification.ts';
+import { ownerStatusPayload } from '../../engine/wellbeing-system.ts';
 import {
   asRecord,
   numberArg,
@@ -55,6 +59,7 @@ import {
   createOperationWorkOrder,
 } from '../registry-work-orders.ts';
 
+/** Shared scheduler tool entries constant used across scheduler calculations. */
 export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 9,
@@ -83,6 +88,19 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         const active = state.workOrders.filter(
           (order) => order.status === 'active',
         ).length;
+        // Readout only (no behavior change): per paused order the first
+        // forecast tick clearing its resume gates (null when the supplied
+        // forecast never clears, which is the briefing's "no predicted
+        // clear tick"), plus the night-block resume telemetry and the live
+        // owner status line.
+        const pausedOrders = state.workOrders
+          .filter((order) => isPaused(order))
+          .map((order) => ({
+            id: order.id,
+            status: order.status,
+            pausedDay: order.pausedDay,
+            predictedClearTick: predictedClearTick(order, []),
+          }));
         return {
           state,
           code: 'OK',
@@ -99,6 +117,13 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             queued,
             pausedWeather,
             active,
+            pausedOrders,
+            resumeTelemetry:
+              state.extendedSystems?.resumeTelemetry ?? createResumeTelemetry(),
+            ownerStatus: ownerStatusPayload({
+              wellbeing: state.extendedSystems?.wellbeing,
+              ownerInjury: state.extendedSystems?.ownerInjury,
+            }),
           },
         };
       },
@@ -276,7 +301,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           );
           const known = (
             (verifyField?.zones ?? []) as readonly { id: string }[]
-          ).some((z) => z.id === verifyZoneId);
+          ).some((zone) => zone.id === verifyZoneId);
           if (!known) {
             return {
               state,
@@ -538,7 +563,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           } else if (checkKind === 'feed_audit') {
             downstreamCode = 'FEED_RATION_CORRECTION';
             extraCostCents = 1500;
-            const ledger = post(
+            const ledger = postLedgerEntry(
               next.ledger,
               next.clock,
               'Ration correction after feed audit',
@@ -589,7 +614,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           } else if (checkKind === 'calibration_check') {
             downstreamCode = 'CALIBRATION_FIX';
             extraCostCents = 5000;
-            const ledger = post(
+            const ledger = postLedgerEntry(
               next.ledger,
               next.clock,
               'Recalibration after calibration check',

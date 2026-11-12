@@ -5,6 +5,7 @@ import {
   canonicalStringify,
 } from '../../core/canonical.ts';
 
+/** Structured canonical envelope exchanged between canonical callers. */
 export interface CanonicalEnvelope<T> {
   readonly version: typeof CANONICAL_VERSION;
   readonly kind: string;

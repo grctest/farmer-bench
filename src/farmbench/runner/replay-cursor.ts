@@ -2,6 +2,7 @@
 import type { FarmState } from '../engine/state/types.ts';
 import type { RunStoreReader } from '../persistence/run-store.ts';
 
+/** Structured replay frame exchanged between replay cursor callers. */
 export interface ReplayFrame {
   readonly index: number;
   readonly tick: number;
@@ -11,12 +12,14 @@ export interface ReplayFrame {
   readonly state: FarmState;
 }
 
+/** Structured replay cursor exchanged between replay cursor callers. */
 export interface ReplayCursor {
   readonly runId: string;
   readonly frames: readonly ReplayFrame[];
   readonly position: number;
 }
 
+/** Structured frame diff exchanged between replay cursor callers. */
 export interface FrameDiff {
   readonly fromTick: number;
   readonly toTick: number;

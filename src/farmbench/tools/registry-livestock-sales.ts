@@ -8,6 +8,7 @@ import {
 import { recordViolation } from '../engine/compliance.ts';
 import {
   deriveMilkComponents,
+  milkAndBlock,
   milkComponentPricing,
 } from '../engine/dairy-operations.ts';
 import {
@@ -19,11 +20,12 @@ import {
 import {
   accountBalanceCents,
   type LedgerEntry,
-  post,
+  postLedgerEntry,
 } from '../engine/ledger.ts';
 import type { BreedingSpecies } from '../engine/livestock-breeding.ts';
 import { appendGeneticsRecord } from '../engine/livestock-cohorts.ts';
 import { herdQuarantined } from '../engine/livestock-disease.ts';
+import { checkLivestockSaleAllowed } from '../engine/livestock-health.ts';
 import {
   appendHerdMovement,
   defaultPremisesId,
@@ -225,6 +227,64 @@ export function sellLivestockProduct(
       },
     };
   }
+  // Unified milking gate: withdrawal-active or high-SCC milk cannot be sold
+  // (identical thresholds to collect: withdrawal WITHDRAWAL_BLOCKED, SCC>400
+  // dump, warm-tank cooler block). Tank temperature has no persisted state
+  // yet, so the caller override defaults to a passing tank.
+  if (productId === 'milk' && welfareHerds.length > 0) {
+    const totalHead = welfareHerds.reduce(
+      (total, herd) => total + Math.max(1, herd.head),
+      0,
+    );
+    const average = (pick: (herd: (typeof welfareHerds)[number]) => number) =>
+      welfareHerds.reduce(
+        (total, herd) => total + pick(herd) * Math.max(1, herd.head),
+        0,
+      ) / totalHead;
+    const withdrawalActive = welfareHerds.some(
+      (herd) =>
+        !checkLivestockSaleAllowed(
+          herd.id,
+          herd.treatments ?? [],
+          state.clock.ticks,
+        ).allowed,
+    );
+    const block = milkAndBlock(
+      {
+        id: 'milk-sale',
+        daysInMilk: average((herd) => herd.lactationDay ?? 0),
+        peakYieldKg: 27,
+        somaticCellCount: average((herd) => herd.scc ?? 100),
+        mastitisCases: average((herd) => herd.mastitis ?? 0),
+      },
+      {
+        withdrawalActive,
+        tankTempC: numberArg(input, 'tankTempC', 3),
+        sccLimit: 400,
+      },
+    );
+    if (block.saleBlocked) {
+      return {
+        state,
+        code:
+          block.blockReason === 'WITHDRAWAL'
+            ? 'WITHDRAWAL_BLOCKED'
+            : block.blockReason === 'SCC'
+              ? 'SCC_DUMPED'
+              : 'COOLER_FAILURE',
+        data: {
+          productId,
+          blockReason: block.blockReason,
+          ...(block.blockReason === 'SCC'
+            ? {
+                scc: average((herd) => herd.scc ?? 100),
+                reason: 'SCC above 400: milk dumped, treat mastitis',
+              }
+            : {}),
+        },
+      };
+    }
+  }
   const welfareScore =
     welfareHerds.length === 0
       ? null
@@ -398,7 +458,7 @@ export function sellLivestockProduct(
       amountCents: bookValueCents - revenueCents,
     });
   }
-  const ledger = post(
+  const ledger = postLedgerEntry(
     state.ledger,
     state.clock,
     `Sell livestock product ${productId}${saleChannel ? ` via ${saleChannel}` : ''}`,
@@ -493,7 +553,7 @@ export function buyLivestock(
     stringArg(input, 'speciesId') || stringArg(input, 'species');
   const head = numberArg(input, 'head', numberArg(input, 'headCount', 0));
   const animal = context?.catalog?.animals.animals.find(
-    (a) => a.id === speciesId,
+    (candidate) => candidate.id === speciesId,
   );
   if (animal === undefined) {
     return { state, code: 'UNKNOWN_SPECIES', data: { speciesId } };
@@ -526,8 +586,8 @@ export function buyLivestock(
   }
   const cap = HERD_CAPACITY_CAPS[speciesId] ?? 100;
   const currentHead = state.livestock
-    .filter((h) => h.speciesId === speciesId)
-    .reduce((total, h) => total + h.head, 0);
+    .filter((herd) => herd.speciesId === speciesId)
+    .reduce((totalHead, herd) => totalHead + herd.head, 0);
   if (currentHead + head > cap) {
     return {
       state,
@@ -552,10 +612,15 @@ export function buyLivestock(
   const existingIndex = state.livestock.findIndex(
     (h) => h.speciesId === speciesId,
   );
-  const ledger = post(state.ledger, state.clock, `Buy ${head} ${speciesId}`, [
-    { accountId: 'livestock', direction: 'debit', amountCents: costCents },
-    { accountId: 'cash', direction: 'credit', amountCents: costCents },
-  ]);
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Buy ${head} ${speciesId}`,
+    [
+      { accountId: 'livestock', direction: 'debit', amountCents: costCents },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+  );
   let livestock: FarmState['livestock'];
   let herdId: string;
   const counterpartyId = stringArg(input, 'counterpartyId') || 'breeding_stock';
@@ -564,14 +629,14 @@ export function buyLivestock(
     if (existingHerd === undefined)
       throw new TypeError('herd index out of range');
     herdId = existingHerd.id;
-    livestock = state.livestock.map((h, i) =>
-      i === existingIndex
+    livestock = state.livestock.map((herd, herdIndex) =>
+      herdIndex === existingIndex
         ? appendHerdMovement(
             {
-              ...h,
-              head: h.head + head,
-              valueCents: (h.valueCents ?? 0) + costCents,
-              premisesId: defaultPremisesId(h),
+              ...herd,
+              head: herd.head + head,
+              valueCents: (herd.valueCents ?? 0) + costCents,
+              premisesId: defaultPremisesId(herd),
             },
             {
               kind: 'purchase',
@@ -579,11 +644,11 @@ export function buyLivestock(
               yearIndex: state.clock.yearIndex,
               day: state.clock.day,
               counterpartyId,
-              premisesId: defaultPremisesId(h),
+              premisesId: defaultPremisesId(herd),
               note: 'livestock purchase',
             },
           )
-        : h,
+        : herd,
     );
   } else {
     herdId = `H-${String(state.livestock.length + 1).padStart(3, '0')}`;
@@ -615,9 +680,9 @@ export function buyLivestock(
     ];
   }
   let genetics = state.genetics;
-  for (let i = 0; i < head; i += 1) {
+  for (let headIndex = 0; headIndex < head; headIndex += 1) {
     genetics = appendGeneticsRecord(genetics, {
-      id: `${herdId}-P${state.clock.yearIndex}-${state.clock.day}-${i + 1}`,
+      id: `${herdId}-P${state.clock.yearIndex}-${state.clock.day}-${headIndex + 1}`,
       herdId,
       speciesId,
       role: 'replacement',

@@ -37,13 +37,13 @@ const TICKS_PER_YEAR = 1460;
 
 /** Parse arg. */
 function arg(name: string, fallback: string): string {
-  const i = process.argv.indexOf(name);
-  if (i === -1) return fallback;
-  const v = process.argv[i + 1];
-  if (v === undefined || v.startsWith('--')) {
+  const flagIndex = process.argv.indexOf(name);
+  if (flagIndex === -1) return fallback;
+  const flagValue = process.argv[flagIndex + 1];
+  if (flagValue === undefined || flagValue.startsWith('--')) {
     throw new Error(`${name} requires a value`);
   }
-  return v;
+  return flagValue;
 }
 /** Flag. */
 function flag(name: string): boolean {
@@ -71,32 +71,39 @@ if (!Number.isSafeInteger(workers) || workers < 0 || workers > 8) {
 /** Builds deterministic synthetic rasters (addressed draws only). */
 function buildRasters(runSeed: string): Float32Array[] {
   const out: Float32Array[] = [];
-  for (let f = 0; f < FIELDS; f += 1) {
-    const r = new Float32Array(CELLS_PER_FIELD * LAYERS);
-    for (let i = 0; i < r.length; i += 1) {
-      const chunk = Math.floor(i / (64 * 64)) % 256;
-      r[i] = uniform(
+  for (let fieldIndex = 0; fieldIndex < FIELDS; fieldIndex += 1) {
+    const raster = new Float32Array(CELLS_PER_FIELD * LAYERS);
+    for (let cellIndex = 0; cellIndex < raster.length; cellIndex += 1) {
+      const chunk = Math.floor(cellIndex / (64 * 64)) % 256;
+      raster[cellIndex] = uniform(
         runSeed,
-        i % 2 === 0 ? 'grid.soil' : 'grid.weather_noise',
+        cellIndex % 2 === 0 ? 'grid.soil' : 'grid.weather_noise',
         1,
-        `bench|field-${f}|chunk-${chunk}`,
-        i % 10_000,
+        `bench|field-${fieldIndex}|chunk-${chunk}`,
+        cellIndex % 10_000,
       );
     }
-    out.push(r);
+    out.push(raster);
   }
   return out;
 }
 
 /** Builds deterministic herd weights. */
 function buildHerd(runSeed: string): Float64Array {
-  const w = new Float64Array(HERD);
-  for (let i = 0; i < HERD; i += 1) {
-    w[i] =
+  const herdWeights = new Float64Array(HERD);
+  for (let headIndex = 0; headIndex < HERD; headIndex += 1) {
+    herdWeights[headIndex] =
       50 +
-      uniform(runSeed, 'herd.individual', 1, `bench|herd-0|head-${i}`, 0) * 600;
+      uniform(
+        runSeed,
+        'herd.individual',
+        1,
+        `bench|herd-0|head-${headIndex}`,
+        0,
+      ) *
+        600;
   }
-  return w;
+  return herdWeights;
 }
 
 const rasters = buildRasters(seed);
@@ -118,13 +125,13 @@ async function runYearWithFreshPool(
   const nightMs: number[] = [];
   let value = 0;
   const totalStart = performance.now();
-  for (let t = 0; t < TICKS_PER_YEAR; t += 1) {
+  for (let tickIndex = 0; tickIndex < TICKS_PER_YEAR; tickIndex += 1) {
     const t0 = performance.now();
     run = endPhase(run);
     tickMs.push(performance.now() - t0);
-    if ((t + 1) % 4 === 0) {
+    if ((tickIndex + 1) % 4 === 0) {
       const n0 = performance.now();
-      const r =
+      const nightCloseResult =
         workers === 0
           ? nightCloseSync({
               rasters,
@@ -139,7 +146,7 @@ async function runYearWithFreshPool(
               cellsPerField: CELLS_PER_FIELD,
             });
       nightMs.push(performance.now() - n0);
-      value = r.value;
+      value = nightCloseResult.value;
     }
   }
   const totalMs = performance.now() - totalStart;
@@ -151,7 +158,9 @@ const standard = await runYearWithFreshPool('standard');
 const realism = await runYearWithFreshPool('realism_v1');
 
 const ratio = realism.totalMs / Math.max(1e-9, standard.totalMs);
-const realismNightSorted = [...realism.nightMs].sort((a, b) => a - b);
+const realismNightSorted = [...realism.nightMs].sort(
+  (fasterNight, slowerNight) => fasterNight - slowerNight,
+);
 const realismNightP95 = pct(realismNightSorted, 95);
 const poolCheck =
   workers === 0
@@ -163,15 +172,15 @@ const poolCheck =
       }).value
     : (
         await (async () => {
-          const p = new PersistentNightClosePool(workers);
-          const r = await p.run({
+          const pool = new PersistentNightClosePool(workers);
+          const poolResult = await pool.run({
             rasters,
             layers: LAYERS,
             herd,
             cellsPerField: CELLS_PER_FIELD,
           });
-          await p.close();
-          return r;
+          await pool.close();
+          return poolResult;
         })()
       ).value;
 const determinismIdentical =

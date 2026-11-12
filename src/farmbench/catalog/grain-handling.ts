@@ -64,6 +64,7 @@ const GrainHandlingProfileSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the grain handling catalog section of the catalog. */
 export const GrainHandlingCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -73,7 +74,9 @@ export const GrainHandlingCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated grain handling profile record derived from its TypeBox schema. */
 export type GrainHandlingProfile = Static<typeof GrainHandlingProfileSchema>;
+/** Validated grain handling catalog record derived from its TypeBox schema. */
 export type GrainHandlingCatalog = Static<typeof GrainHandlingCatalogSchema>;
 
 const validateGrainHandlingCatalog = new Ajv({ allErrors: true }).compile(

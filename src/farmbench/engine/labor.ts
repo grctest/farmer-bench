@@ -5,12 +5,14 @@ export interface WorkerInjuryState {
   readonly daysRemaining: number;
 }
 
+/** Structured worker training state exchanged between labor callers. */
 export interface WorkerTrainingState {
   readonly daysCompleted: number;
   readonly lastTrainingYearIndex: number;
   readonly lastTrainingDay: number;
 }
 
+/** Structured worker state exchanged between labor callers. */
 export interface WorkerState {
   readonly id: string;
   readonly role: string;
@@ -38,6 +40,7 @@ export interface WorkerState {
   readonly housing?: 'provided' | 'none';
 }
 
+/** Structured labour state exchanged between labor callers. */
 export interface LabourState {
   readonly workers: readonly WorkerState[];
   readonly wagesPayableCents: number;
@@ -53,6 +56,7 @@ export interface LabourState {
   readonly payrollPenaltyAssessedCents?: number;
 }
 
+/** Structured worker day input exchanged between labor callers. */
 export interface WorkerDayInput {
   readonly hoursWorked: number;
   readonly overtimeAllowed: boolean;
@@ -106,6 +110,7 @@ export function workerAvailable(worker: WorkerState, hours: number): boolean {
 /** Owner labour is unpriced: every owner hour costs exactly zero ledger cents. */
 export const OWNER_LABOR_COST_CENTS_PER_HOUR = 0;
 
+/** Structured owner work outcome exchanged between labor callers. */
 export interface OwnerWorkOutcome {
   readonly hoursWorked: number;
   readonly costCents: number;

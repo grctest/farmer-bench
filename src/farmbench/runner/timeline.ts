@@ -2,6 +2,7 @@
 import { clockAtTick } from '../engine/clock.ts';
 import type { EventState } from '../engine/state/types.ts';
 
+/** Structured run timeline day log exchanged between timeline callers. */
 export interface RunTimelineDayLog {
   readonly day: number;
   readonly phase: string;
@@ -9,6 +10,7 @@ export interface RunTimelineDayLog {
   readonly payload: unknown;
 }
 
+/** Structured run timeline entry exchanged between timeline callers. */
 export interface RunTimelineEntry {
   readonly tick: number;
   readonly yearIndex: number;
@@ -20,6 +22,7 @@ export interface RunTimelineEntry {
   readonly linkedIds: readonly string[];
 }
 
+/** Named run timeline input variant used across timeline. */
 export type RunTimelineInput =
   | readonly RunTimelineDayLog[]
   | {
@@ -88,6 +91,7 @@ export function buildRunTimeline(
   });
 }
 
+/** Structured transcript timeline entry exchanged between timeline callers. */
 export interface TranscriptTimelineEntry {
   readonly tick: number;
   readonly yearIndex: number;

@@ -38,6 +38,7 @@ import {
   type ProviderUsage,
 } from './types.ts';
 
+/** Named day outcome variant used across session. */
 export type DayOutcome =
   | 'completed'
   | 'provider_failure'
@@ -46,6 +47,7 @@ export type DayOutcome =
   | 'agent_failure'
   | 'interrupted';
 
+/** Structured prompt window exchanged between session callers. */
 export interface PromptWindow {
   readonly day: number;
   readonly phase: string;
@@ -58,6 +60,7 @@ export interface PromptWindow {
   readonly perturbation?: PerturbationProfileId;
 }
 
+/** Structured transcript entry exchanged between session callers. */
 export interface TranscriptEntry {
   readonly day: number;
   readonly yearIndex: number;
@@ -80,6 +83,7 @@ export interface TranscriptEntry {
   readonly requestId?: string;
 }
 
+/** Structured provider day result exchanged between session callers. */
 export interface ProviderDayResult {
   readonly transcript: readonly TranscriptEntry[];
   readonly phasesCompleted: readonly string[];
@@ -95,6 +99,7 @@ export interface ProviderDayResult {
   readonly interrupted: boolean;
 }
 
+/** Structured provider telemetry store exchanged between session callers. */
 export interface ProviderTelemetryStore {
   beginInferenceRequest(
     runId: string,
@@ -109,12 +114,14 @@ export interface ProviderTelemetryStore {
   ): void;
 }
 
+/** Structured provider telemetry exchanged between session callers. */
 export interface ProviderTelemetry {
   readonly runId: string;
   readonly store: ProviderTelemetryStore;
   readonly now?: () => Date;
 }
 
+/** Structured provider day options exchanged between session callers. */
 export interface ProviderDayOptions {
   readonly model: string;
   readonly maxTokens?: number;
@@ -139,6 +146,7 @@ export interface ProviderDayOptions {
   readonly observer?: ProviderAttemptObserver;
 }
 
+/** Structured provider attempt event exchanged between session callers. */
 export interface ProviderAttemptEvent {
   readonly requestId: string;
   readonly day: number;
@@ -151,8 +159,10 @@ export interface ProviderAttemptEvent {
   readonly failureClass?: string;
 }
 
+/** Named provider attempt observer variant used across session. */
 export type ProviderAttemptObserver = (event: ProviderAttemptEvent) => void;
 
+/** Structured prompt build options exchanged between session callers. */
 export interface PromptBuildOptions {
   readonly observability?: ObservabilityLevel;
   readonly perturbation?: PerturbationProfileId;
@@ -724,6 +734,7 @@ export async function runProviderDay(
   return result('round_budget', failureClass);
 }
 
+/** Structured prompt parity report exchanged between session callers. */
 export interface PromptParityReport {
   readonly compared: number;
   readonly matching: number;

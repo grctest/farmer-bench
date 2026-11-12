@@ -14,6 +14,7 @@ export interface ProvisionalEstimate {
   readonly limitation?: string;
 }
 
+/** Structured provisional gap exchanged between provisional callers. */
 export interface ProvisionalGap {
   readonly total: number;
   readonly tagged: number;

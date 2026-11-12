@@ -1,4 +1,7 @@
 /** Collects small shared calculations for contractor fees, grain, and asset values. */
+import { resumeConditionsMet } from './scheduler/carry-over.ts';
+import type { WorkOrderState } from './scheduler/work-orders.ts';
+import { upkeepReserve } from './upkeep.ts';
 /** Returns the contractor charge rate used for the requested operation. */
 export function contractorRate(
   baseCents: number,
@@ -42,15 +45,54 @@ export function resaleHaircutCents(
   return Math.max(0, Math.round(valueCents * (1 - haircutRate)));
 }
 
-/** Calculates the cash reserve needed for expected equipment upkeep. */
+/**
+ * Calculates the cash reserve needed for expected equipment upkeep.
+ *
+ * Thin wrapper over the canonical `upkeepReserve` ledger helper (no
+ * behavior change): the reserve leg is authoritative, the debt leg is
+ * ignored here.
+ */
 export function upkeepReserveCents(
   assetValueCents: number,
   rate: number,
 ): number {
-  return Math.max(0, Math.round(assetValueCents * rate));
+  return upkeepReserve(assetValueCents, rate, false).reserveCents;
 }
 
-/** Checks whether a paused work order is eligible to resume. */
+/**
+ * Checks whether a paused work order is eligible to resume.
+ *
+ * Routes through the published `resumeConditionsMet` gates with a gateless
+ * probe order, so the only remaining gate at this call site is the
+ * agronomic window itself. An order carrying resume conditions still needs
+ * its own observed-conditions check at the resume call site.
+ */
 export function canResumePausedOrder(windowOpen: boolean): boolean {
-  return windowOpen;
+  if (!windowOpen) return false;
+  const probe = {
+    id: 'probe',
+    operation: 'till',
+    fieldId: 'probe',
+    acres: 1,
+    machineId: null,
+    operatorId: null,
+    priority: 0,
+    createdTick: 0,
+    dueDay: null,
+    status: 'paused_weather',
+    progressPct: 0,
+    totalDistanceKm: 0,
+    remainingDistanceKm: 0,
+    areaRateAcH: 1,
+    startedTick: null,
+    lastProgressTick: null,
+    pausedReason: null,
+    pausedDay: null,
+  } as WorkOrderState;
+  return resumeConditionsMet(probe, {
+    soilTempC: 20,
+    soilMoistureMm: 10,
+    windMps: 1,
+    rainNextTicks: 0,
+  });
 }

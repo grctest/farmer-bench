@@ -18,12 +18,14 @@ import {
 } from './soil.ts';
 import { burnFactorsForSoil } from './spatial-nutrients-spray-health.ts';
 
+/** Structured crop nutrient uptake result exchanged between crop nutrients callers. */
 export interface CropNutrientUptakeResult {
   readonly soil: SoilState;
   readonly nutrientQuality: number;
   readonly soilUptakeKgHa: CropNutrientAmounts;
 }
 
+/** Structured crop nutrient settlement exchanged between crop nutrients callers. */
 export interface CropNutrientSettlement {
   readonly soil: SoilState;
   readonly exportedKgHa: CropNutrientAmounts;

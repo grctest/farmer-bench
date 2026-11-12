@@ -166,6 +166,29 @@ export function releaseStaleMachine(
 }
 
 /**
+ * Re-binds a stale paused order to a free compatible machine.
+ *
+ * `releaseStaleMachine` drops the binding once the hold expires; this is the
+ * way back — a stale, machine-less pause claims a free machine so
+ * `resumeWorkOrder` can proceed. Returns the order unchanged when it is not
+ * a stale machine-less pause (nothing to hand over).
+ */
+export function reassignStaleMachine(
+  order: WorkOrderState,
+  machineId: string,
+  currentDay: number,
+): WorkOrderState {
+  if (!isPaused(order)) {
+    throw new TypeError(`cannot reassign a ${order.status} work order`);
+  }
+  if (machineId.length === 0) {
+    throw new RangeError('machine id must be non-empty');
+  }
+  if (!isStale(order, currentDay) || order.machineId !== null) return order;
+  return { ...order, machineId, stale: true };
+}
+
+/**
  * Releases the operator of a paused order at day close.
  *
  * People go home: a weather pause never keeps an operator bound overnight,
@@ -331,6 +354,13 @@ export interface ResumeTelemetry {
   readonly resumeCount: number;
   readonly idleWhilePausedHours: number;
   readonly priorityOverrides: number;
+}
+
+/** Extended-systems augmentation for resume telemetry (additive, optional). */
+declare module '../state/types.ts' {
+  interface ExtendedSystemsState {
+    readonly resumeTelemetry?: ResumeTelemetry;
+  }
 }
 
 /** Starts an empty telemetry accumulator. */

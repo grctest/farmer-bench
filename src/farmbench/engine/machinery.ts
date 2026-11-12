@@ -3,11 +3,13 @@ import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { MachineState } from './state/types.ts';
 import { neglectUpliftPct } from './upkeep.ts';
 
+/** Structured machine wear input exchanged between machinery callers. */
 export interface MachineWearInput {
   readonly hours: number;
   readonly wearFactor: number;
 }
 
+/** Shared machine service interval hours constant used across machinery calculations. */
 export const MACHINE_SERVICE_INTERVAL_HOURS = 100;
 const PROVISIONAL_SERVICE_PARTS_RATE = 0.02;
 const PROVISIONAL_SERVICE_FEE_CENTS = 12_000;
@@ -236,16 +238,19 @@ export function machineryNeglectUpliftPct(machine: MachineState): number {
 
 /** Hours lost switching an attachment or header at the field edge. */
 export const ATTACH_SWITCH_HOURS = 0.5;
+/** Shared header switch hours constant used across machinery calculations. */
 export const HEADER_SWITCH_HOURS = 1;
 
 /** Travel speed assumed for the field-edge switch trip (km/h). */
 export const SWITCH_TRAVEL_KMH = 8;
 
+/** Named configure code variant used across machinery. */
 export type ConfigureCode =
   | 'IMPLEMENT_INCOMPATIBLE'
   | 'UNKNOWN_IMPLEMENT'
   | 'UNKNOWN_HEADER';
 
+/** Named configure check variant used across machinery. */
 export type ConfigureCheck =
   | {
       readonly ok: true;
@@ -433,6 +438,7 @@ export interface MachineFactoryOption {
   readonly priceCents: number;
 }
 
+/** Shared machine factory options constant used across machinery calculations. */
 export const MACHINE_FACTORY_OPTIONS: readonly MachineFactoryOption[] = [
   {
     id: 'no_till_coulter',
@@ -556,7 +562,9 @@ export const YARD_TANK_CAPACITY_L = 2000;
 
 /** Delivered-diesel price and fee components (cents per litre). */
 export const DIESEL_PRICE_CENTS_PER_L = 120;
+/** Shared fuel delivery fee cents per l constant used across machinery calculations. */
 export const FUEL_DELIVERY_FEE_CENTS_PER_L = 15;
+/** Shared elevator pump premium cents per l constant used across machinery calculations. */
 export const ELEVATOR_PUMP_PREMIUM_CENTS_PER_L = 20;
 
 /** Machine tanks stay usable below 5 L: the pickup cannot reach the dregs. */
@@ -629,6 +637,7 @@ export const COMBINE_SETTING_WINDOWS = {
 /** Base rotor loss in percentage points before settings penalties. */
 export const COMBINE_ROTOR_LOSS_BASE_PCT = 2;
 
+/** Structured combine settings input exchanged between machinery callers. */
 export interface CombineSettingsInput {
   readonly cylinderConcaveMm?: number | undefined;
   readonly fanRpm?: number | undefined;
@@ -692,6 +701,7 @@ export const DEFAULT_TRANSPORT_WIDTH_M = 2.5;
 
 /** Auction commission rate and flat transport cost. */
 export const AUCTION_COMMISSION_RATE = 0.03;
+/** Shared auction transport cents constant used across machinery calculations. */
 export const AUCTION_TRANSPORT_CENTS = 15_000;
 
 /** Market-day noise band around the depreciated auction value (±10%). */
@@ -705,6 +715,7 @@ export const AUCTION_HOURS_SCALE = 4000;
 
 /** Annual age depreciation and its floor (provisional, pending M9 review). */
 export const AUCTION_AGE_DEPRECIATION_PER_YEAR = 0.04;
+/** Shared auction min age factor constant used across machinery calculations. */
 export const AUCTION_MIN_AGE_FACTOR = 0.4;
 
 /**
@@ -720,6 +731,7 @@ export function machineAgeYears(engineHours: number | null): number {
   return Math.floor(engineHours / 1000);
 }
 
+/** Structured auction realised input exchanged between machinery callers. */
 export interface AuctionRealisedInput {
   readonly bookCents: number;
   readonly condition: number;
@@ -808,6 +820,7 @@ export function auctionMeetsReserve(
   return grossCents >= reservePriceCents;
 }
 
+/** Structured auction settlement exchanged between machinery callers. */
 export interface AuctionSettlement {
   readonly grossCents: number;
   readonly commissionCents: number;

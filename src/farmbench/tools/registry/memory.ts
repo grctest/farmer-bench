@@ -295,6 +295,7 @@ function readMemory(
   return paginateMemory(selectedMemory, query.cursor, query.limit);
 }
 
+/** Shared memory tool entries constant used across memory calculations. */
 export const memoryToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 7,

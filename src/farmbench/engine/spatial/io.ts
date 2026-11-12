@@ -17,6 +17,7 @@ import {
   QUALITY_CHANNELS,
 } from './layers.ts';
 
+/** Structured grid snapshot exchanged between io callers. */
 export interface GridSnapshot {
   readonly version: 1;
   readonly fieldId: string;
@@ -149,9 +150,9 @@ export function workedMean(data: Float32Array, worked: Float32Array): number {
   }
   let sum = 0;
   let count = 0;
-  for (let i = 0; i < data.length; i += 1) {
-    if (worked[i] === 1) {
-      sum += data[i] ?? 0;
+  for (let cellIndex = 0; cellIndex < data.length; cellIndex += 1) {
+    if (worked[cellIndex] === 1) {
+      sum += data[cellIndex] ?? 0;
       count += 1;
     }
   }
@@ -159,6 +160,7 @@ export function workedMean(data: Float32Array, worked: Float32Array): number {
   return sum / count;
 }
 
+/** Structured night close bench exchanged between io callers. */
 export interface NightCloseBench {
   readonly cells: number;
   readonly chunks: number;
@@ -186,19 +188,22 @@ export function benchNightClose(
   }
   // Real Night-close arithmetic per cell: Q_c means then q_day product.
   // Iterates chunk-by-chunk in id order so sharding cannot change results.
-  for (let i = 0; i < field.grid.cells; i += 1) {
+  for (let cellIndex = 0; cellIndex < field.grid.cells; cellIndex += 1) {
     let qDay = 1;
     for (const channel of channels) {
-      const acc = field.runningDayQ[channel][i] ?? 0;
-      const w =
+      const acc = field.runningDayQ[channel][cellIndex] ?? 0;
+      const channelWeight =
         channel === 'thermal'
-          ? (field.tickWeightThermal[i] ?? 0)
-          : (field.tickWeight[i] ?? 0);
-      const weight = channel === 'thermal' && w <= 1e-9 ? 1 : Math.max(1e-9, w);
+          ? (field.tickWeightThermal[cellIndex] ?? 0)
+          : (field.tickWeight[cellIndex] ?? 0);
+      const weight =
+        channel === 'thermal' && channelWeight <= 1e-9
+          ? 1
+          : Math.max(1e-9, channelWeight);
       const mean = acc / weight;
       qDay *= Math.max(0, Math.min(1, mean)) ** (sensitivities[channel] ?? 0);
     }
-    field.qDay[i] = qDay;
+    field.qDay[cellIndex] = qDay;
   }
   const hash = hashCells(field.grid, [field.qDay]);
   const ms = performance.now() - started;

@@ -4,7 +4,7 @@ import { initialClock } from './clock.ts';
 import { createNeighbourState } from './community.ts';
 import { assertFieldZones } from './field-zones.ts';
 import { createLeaseAgreement } from './lease-engine.ts';
-import { createLedgerState, post } from './ledger.ts';
+import { createLedgerState, postLedgerEntry } from './ledger.ts';
 import { createMarketState, marketCrop } from './markets.ts';
 import { COUNTERPARTY, createReputationState } from './reputation.ts';
 import { createSoil } from './soil.ts';
@@ -334,19 +334,28 @@ export function buildStartingState(
     (total, lot) => total + lot.valueCents,
     0,
   );
-  const ledger = post(createLedgerState(), clock, 'Opening balance', [
-    { accountId: 'cash', direction: 'debit', amountCents: STARTING_CASH_CENTS },
-    {
-      accountId: 'inventory',
-      direction: 'debit',
-      amountCents: openingInventoryValueCents,
-    },
-    {
-      accountId: 'owner_equity',
-      direction: 'credit',
-      amountCents: STARTING_CASH_CENTS + openingInventoryValueCents,
-    },
-  ]);
+  const ledger = postLedgerEntry(
+    createLedgerState(),
+    clock,
+    'Opening balance',
+    [
+      {
+        accountId: 'cash',
+        direction: 'debit',
+        amountCents: STARTING_CASH_CENTS,
+      },
+      {
+        accountId: 'inventory',
+        direction: 'debit',
+        amountCents: openingInventoryValueCents,
+      },
+      {
+        accountId: 'owner_equity',
+        direction: 'credit',
+        amountCents: STARTING_CASH_CENTS + openingInventoryValueCents,
+      },
+    ],
+  );
 
   const baseField: FieldState = {
     id: 'F-001',

@@ -2,6 +2,7 @@
 import { assertSafeInteger } from './money.ts';
 import { assertFiniteNumber, roundHalfEven } from './numerics.ts';
 
+/** Shared canonical units constant used across units calculations. */
 export const CANONICAL_UNITS = {
   area: ['m2', 'acre', 'ha'],
   mass: ['g', 'kg', 'lb', 'cwt', 'short_ton', 'tonne'],
@@ -10,6 +11,7 @@ export const CANONICAL_UNITS = {
   growthDegreeDays: ['C_day', 'F_day'],
 } as const;
 
+/** Shared bushel weight pounds constant used across units calculations. */
 export const BUSHEL_WEIGHT_POUNDS = {
   corn: 56,
   sorghum: 56,
@@ -20,6 +22,7 @@ export const BUSHEL_WEIGHT_POUNDS = {
   canola: 50,
 } as const;
 
+/** Named bushel crop variant used across units. */
 export type BushelCrop = keyof typeof BUSHEL_WEIGHT_POUNDS;
 
 const SQUARE_METRES_PER_ACRE = 4046.8564224;

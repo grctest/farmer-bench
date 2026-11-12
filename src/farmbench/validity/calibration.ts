@@ -20,6 +20,7 @@ export {
 
 import { LATE_CALIBRATION_BANDS } from './calibration-bands-late.ts';
 
+/** Structured crop revenue exchanged between calibration callers. */
 export interface CropRevenue {
   readonly cropId: string;
   readonly revenueCentsPerAcre: number | null;
@@ -27,6 +28,7 @@ export interface CropRevenue {
   readonly note: string;
 }
 
+/** Structured calibration record exchanged between calibration callers. */
 export interface CalibrationRecord extends CropRevenue {
   readonly withinBand: boolean;
   readonly disposition: 'pass' | 'documented' | 'incompatible-units';
@@ -189,12 +191,14 @@ export interface CalibrationObservation {
   readonly note?: string;
 }
 
+/** Named calibration band disposition variant used across calibration. */
 export type CalibrationBandDisposition =
   | 'pass'
   | 'documented'
   | 'incompatible-units'
   | 'missing-observation';
 
+/** Structured calibration band result exchanged between calibration callers. */
 export interface CalibrationBandResult {
   readonly id: string;
   readonly sourceId: string;
@@ -211,6 +215,7 @@ export interface CalibrationBandResult {
   readonly basis: string;
 }
 
+/** Structured calibration acceptance summary exchanged between calibration callers. */
 export interface CalibrationAcceptanceSummary {
   readonly total: number;
   readonly pass: number;
@@ -220,6 +225,7 @@ export interface CalibrationAcceptanceSummary {
   readonly byDomain: Readonly<Record<CalibrationDomain, number>>;
 }
 
+/** Structured calibration acceptance gate exchanged between calibration callers. */
 export interface CalibrationAcceptanceGate {
   readonly ok: boolean;
   readonly status: 'pass' | 'documented' | 'blocked';
@@ -1007,6 +1013,7 @@ export function calibrationAcceptanceGate(
  */
 export type CalibrationDeviationDecision = 'accept' | 'reject';
 
+/** Structured calibration deviation review exchanged between calibration callers. */
 export interface CalibrationDeviationReview {
   readonly bandId: string;
   readonly sourceId: string;
@@ -1018,6 +1025,7 @@ export interface CalibrationDeviationReview {
   readonly seamRequest?: string;
 }
 
+/** Shared calibration deviation reviews constant used across calibration calculations. */
 export const CALIBRATION_DEVIATION_REVIEWS: readonly CalibrationDeviationReview[] =
   [
     {

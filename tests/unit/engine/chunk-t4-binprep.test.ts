@@ -16,6 +16,7 @@ import {
   wetBinSpoilageBu,
 } from '../../../src/farmbench/engine/drying.ts';
 import { createMarketSystem } from '../../../src/farmbench/engine/market-system.ts';
+import { applyStorageShrink } from '../../../src/farmbench/engine/markets.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -43,6 +44,14 @@ function manageStorage(state: FarmState, args: unknown) {
     (candidate) => candidate.tool.name === 'manage_storage',
   );
   if (entry === undefined) throw new Error('missing manage_storage tool');
+  return entry.tool.invoke(state, args, { catalog, seed: SEED });
+}
+
+function storeGrain(state: FarmState, args: unknown) {
+  const entry = storageToolEntries.find(
+    (candidate) => candidate.tool.name === 'store_grain',
+  );
+  if (entry === undefined) throw new Error('missing store_grain tool');
   return entry.tool.invoke(state, args, { catalog, seed: SEED });
 }
 
@@ -249,7 +258,7 @@ describe('T4 prep_bin tool: one happy path, empty-ish gate, priced ritual', () =
       ownerHours: BIN_PREP_OWNER_HOURS,
     });
     const stamped = result.state.structures.find(
-      (s) => s.id === 'grain_bin_hopper',
+      (structure) => structure.id === 'grain_bin_hopper',
     );
     expect(stamped).toMatchObject({
       lastBinPrepYearIndex: before.clock.yearIndex,
@@ -270,7 +279,9 @@ describe('T4 prep_bin tool: one happy path, empty-ish gate, priced ritual', () =
     });
     expect(unbaited.code).toBe('OK');
     expect(
-      unbaited.state.structures.find((s) => s.id === 'grain_bin_hopper'),
+      unbaited.state.structures.find(
+        (structure) => structure.id === 'grain_bin_hopper',
+      ),
     ).toMatchObject({ binBaited: false });
 
     const full: FarmState = {
@@ -293,8 +304,9 @@ describe('T4 prep_bin tool: one happy path, empty-ish gate, priced ritual', () =
     });
     expect(blocked.code).toBe('VALIDATION_ERROR');
     expect(
-      blocked.state.structures.find((s) => s.id === 'grain_bin_hopper')
-        ?.lastBinPrepYearIndex,
+      blocked.state.structures.find(
+        (structure) => structure.id === 'grain_bin_hopper',
+      )?.lastBinPrepYearIndex,
     ).toBeUndefined();
   });
 
@@ -327,26 +339,28 @@ describe('T4 invariants: prep fields optional, bounded, presence-agnostic', () =
     expect(() => assertStateInvariants(baseState())).not.toThrow();
     const partial: FarmState = {
       ...baseState(),
-      structures: baseState().structures.map((s) =>
-        s.id === 'grain_bin_hopper' ? { ...s, lastBinPrepYearIndex: 0 } : s,
+      structures: baseState().structures.map((structure) =>
+        structure.id === 'grain_bin_hopper'
+          ? { ...structure, lastBinPrepYearIndex: 0 }
+          : structure,
       ),
     };
     expect(() => assertStateInvariants(partial)).toThrow(TypeError);
     const badDay: FarmState = {
       ...baseState(),
-      structures: baseState().structures.map((s) =>
-        s.id === 'grain_bin_hopper'
-          ? { ...s, lastBinPrepYearIndex: 0, lastBinPrepDay: 400 }
-          : s,
+      structures: baseState().structures.map((structure) =>
+        structure.id === 'grain_bin_hopper'
+          ? { ...structure, lastBinPrepYearIndex: 0, lastBinPrepDay: 400 }
+          : structure,
       ),
     };
     expect(() => assertStateInvariants(badDay)).toThrow(TypeError);
     const badBait: FarmState = {
       ...baseState(),
-      structures: baseState().structures.map((s) =>
-        s.id === 'grain_bin_hopper'
-          ? { ...s, binBaited: 'yes' as unknown as boolean }
-          : s,
+      structures: baseState().structures.map((structure) =>
+        structure.id === 'grain_bin_hopper'
+          ? { ...structure, binBaited: 'yes' as unknown as boolean }
+          : structure,
       ),
     };
     expect(() => assertStateInvariants(badBait)).toThrow(TypeError);
@@ -361,6 +375,51 @@ describe('T4 live path: Night tick moves the prepped-vs-unprepped gap', () => {
     expect(kept('L-P')).toBeLessThan(10_000);
     expect(kept('L-U')).toBeLessThan(10_000);
     expect(kept('L-P')).toBeGreaterThan(kept('L-U'));
+    // Prepped lots keep the legacy flat rate; unprepped lots with prep
+    // issues take the differentiated quality-decay path.
+    expect(kept('L-P')).toBe(
+      applyStorageShrink(10_000, 0.001 * LOGISTICS_BAITED),
+    );
+    expect(kept('L-U')).toBe(10_000 - grainQualityDecayBu(10_000, 1, 0.001, 1));
+    expect(() => assertStateInvariants(after)).not.toThrow();
+  });
+
+  test('realism_v1 Night: decay vs flat paths split at boundary quantities', () => {
+    // 2_500 bu separates the formulas: flat keeps 2_498, the prep-issue
+    // decay path keeps 2_497. This pins which branch each bin takes.
+    const base = nightPairState('realism_v1');
+    const state: FarmState = {
+      ...base,
+      inventory: [
+        ...base.inventory.filter((lot) => lot.id !== 'L-P' && lot.id !== 'L-U'),
+        {
+          id: 'L-P2',
+          productId: 'corn',
+          quantity: 2_500,
+          unit: 'bu',
+          valueCents: 1_250_000,
+          moisturePct: 15,
+          storageStructureId: 'BIN-P',
+        },
+        {
+          id: 'L-U2',
+          productId: 'corn',
+          quantity: 2_500,
+          unit: 'bu',
+          valueCents: 1_250_000,
+          moisturePct: 15,
+          storageStructureId: 'BIN-U',
+        },
+      ],
+    };
+    const after = nightTick(state);
+    const kept = (id: string) =>
+      after.inventory.find((lot) => lot.id === id)?.quantity ?? Number.NaN;
+    expect(kept('L-P2')).toBe(
+      applyStorageShrink(2_500, 0.001 * LOGISTICS_BAITED),
+    );
+    expect(kept('L-U2')).toBe(2_500 - grainQualityDecayBu(2_500, 1, 0.001, 1));
+    expect(kept('L-P2')).toBeGreaterThan(kept('L-U2'));
     expect(() => assertStateInvariants(after)).not.toThrow();
   });
 
@@ -369,6 +428,9 @@ describe('T4 live path: Night tick moves the prepped-vs-unprepped gap', () => {
     const kept = (id: string) =>
       after.inventory.find((lot) => lot.id === id)?.quantity ?? Number.NaN;
     expect(kept('L-P')).toBe(kept('L-U'));
+    expect(
+      after.notices.filter((notice) => notice.code === 'SILO_HEATING'),
+    ).toHaveLength(0);
   });
 
   test('prep cost beats avoided loss at sane grain values', () => {
@@ -384,5 +446,339 @@ describe('T4 live path: Night tick moves the prepped-vs-unprepped gap', () => {
     // Ritual pays back within two Nights; a 30-night month saves ~18x its cost.
     expect(savedPerNightCents * 2).toBeGreaterThan(BIN_PREP_COST_CENTS);
     expect(savedPerNightCents * 30).toBeGreaterThan(BIN_PREP_COST_CENTS * 10);
+  });
+});
+
+describe('T4 Night decay paths: wet-bin silo loss and staged open-air loss', () => {
+  test('wet-bin lots take the silo path and raise SILO_HEATING only when hot and long-held', () => {
+    const base = baseState();
+    const state: FarmState = {
+      ...base,
+      clock: { ...base.clock, yearIndex: 0, day: 200, phase: 'night' as const },
+      runConfig: { rulesetId: 'standard' },
+      structures: [
+        ...base.structures,
+        {
+          id: 'BIN-W',
+          name: 'Wet bin',
+          capacity: 20_000,
+          capacityUnit: 'bu',
+          condition: 70,
+          resaleValueCents: 800_000,
+        },
+      ],
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'L-W',
+          productId: 'corn',
+          quantity: 10_000,
+          unit: 'bu',
+          valueCents: 5_000_000,
+          moisturePct: 22,
+          storageStructureId: 'BIN-W',
+          wetHoldingHours: 30,
+          wetHoldingLimitHours: 24,
+        },
+      ],
+    };
+    const after = nightTick(state);
+    expect(after.inventory.find((lot) => lot.id === 'L-W')?.quantity).toBe(
+      10_000 - siloHeatingLossBu(10_000, 1, 0.001, 1),
+    );
+    const heating = after.notices.filter(
+      (notice) => notice.code === 'SILO_HEATING',
+    );
+    expect(heating).toHaveLength(1);
+    expect(heating[0]).toMatchObject({ code: 'SILO_HEATING' });
+    expect(() => assertStateInvariants(after)).not.toThrow();
+  });
+
+  test('cool or brief wet holding takes the silo path without a heating notice', () => {
+    const base = baseState();
+    const state: FarmState = {
+      ...base,
+      clock: { ...base.clock, yearIndex: 0, day: 200, phase: 'night' as const },
+      runConfig: { rulesetId: 'standard' },
+      structures: [
+        ...base.structures,
+        {
+          id: 'BIN-W',
+          name: 'Wet bin',
+          capacity: 20_000,
+          capacityUnit: 'bu',
+          condition: 70,
+          resaleValueCents: 800_000,
+        },
+      ],
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'L-W-COOL',
+          productId: 'corn',
+          quantity: 10_000,
+          unit: 'bu',
+          valueCents: 5_000_000,
+          moisturePct: 20,
+          storageStructureId: 'BIN-W',
+          wetHoldingHours: 100,
+          wetHoldingLimitHours: 24,
+        },
+      ],
+    };
+    const after = nightTick(state);
+    expect(after.inventory.find((lot) => lot.id === 'L-W-COOL')?.quantity).toBe(
+      10_000 - siloHeatingLossBu(10_000, 1, 0.001, 1),
+    );
+    expect(
+      after.notices.filter((notice) => notice.code === 'SILO_HEATING'),
+    ).toHaveLength(0);
+  });
+
+  test('staged lots outside a bushel bin take the open-air path', () => {
+    const base = baseState();
+    const state: FarmState = {
+      ...base,
+      clock: { ...base.clock, yearIndex: 0, day: 200, phase: 'night' as const },
+      runConfig: { rulesetId: 'standard' },
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'L-S',
+          productId: 'corn',
+          quantity: 10_000,
+          unit: 'bu',
+          valueCents: 5_000_000,
+          moisturePct: 15,
+        },
+      ],
+    };
+    const after = nightTick(state);
+    // Unstored grain with a recorded moisture sits out a staging delay and
+    // degrades via open-air exposure for the Night it waits.
+    expect(after.inventory.find((lot) => lot.id === 'L-S')?.quantity).toBe(
+      10_000 - openAirExposureLossBu(10_000, 1, 0.001, 1),
+    );
+    expect(
+      after.notices.filter((notice) => notice.code === 'SILO_HEATING'),
+    ).toHaveLength(0);
+    expect(() => assertStateInvariants(after)).not.toThrow();
+  });
+});
+
+describe('storage tool wiring: dryer caps, bin entry, and lot moves', () => {
+  function dryLotState(quantity: number, moisturePct: number): FarmState {
+    const base = baseState();
+    return {
+      ...base,
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'L-DRY',
+          productId: 'corn',
+          quantity,
+          unit: 'bu',
+          valueCents: quantity * 500,
+          moisturePct,
+        },
+      ],
+    };
+  }
+
+  function moveLotState(): FarmState {
+    const base = baseState();
+    return {
+      ...base,
+      structures: [
+        ...base.structures,
+        {
+          id: 'BIN-A',
+          name: 'Bin A',
+          capacity: 1_000,
+          capacityUnit: 'bu',
+          condition: 80,
+          resaleValueCents: 1_000,
+        },
+        {
+          id: 'BIN-B',
+          name: 'Bin B',
+          capacity: 1_000,
+          capacityUnit: 'bu',
+          condition: 80,
+          resaleValueCents: 1_000,
+        },
+        {
+          id: 'BIN-C',
+          name: 'Bin C',
+          capacity: 300,
+          capacityUnit: 'bu',
+          condition: 80,
+          resaleValueCents: 1_000,
+        },
+      ],
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'L-MOVE',
+          productId: 'corn',
+          quantity: 400,
+          unit: 'bu',
+          valueCents: 200_000,
+          storageStructureId: 'BIN-A',
+        },
+      ],
+    };
+  }
+
+  test('over-capacity dry_batch dries only the accepted bushels', () => {
+    const before = dryLotState(10_000, 20);
+    const result = manageStorage(before, {
+      action: 'dry_batch',
+      lotId: 'L-DRY',
+      targetMoisturePct: 15,
+    });
+    expect(result.code).toBe('CAPACITY_EXCEEDED');
+    const data = result.data as Record<string, unknown>;
+    // Default provisional dryer: 500 bu/hr x 10 hr window.
+    expect(data).toMatchObject({
+      requestedBu: 10_000,
+      acceptedBu: 5_000,
+      overflowBu: 5_000,
+      capacityBuPerHour: 500,
+      availableHours: 10,
+    });
+    const driedAccepted = (5_000 * (100 - 20)) / (100 - 15);
+    // Whole-bushel accounting rounds the merged lot to a safe integer.
+    expect(data.mergedQuantityBu).toBe(Math.round(driedAccepted + 5_000));
+    const lot = result.state.inventory.find((item) => item.id === 'L-DRY');
+    expect(lot?.quantity).toBe(Math.round(driedAccepted + 5_000));
+    expect(lot?.moisturePct).toBe(17.6);
+    // Drying charge covers only the accepted bushels: 5_000 x 8c.
+    expect(result.state.finance.cashCents).toBe(
+      before.finance.cashCents - 40_000,
+    );
+    expect(() => assertStateInvariants(result.state)).not.toThrow();
+  });
+
+  test('within-capacity dry_batch dries everything with an empty overflow', () => {
+    const result = manageStorage(dryLotState(100, 20), {
+      action: 'dry_batch',
+      lotId: 'L-DRY',
+      targetMoisturePct: 15,
+    });
+    expect(result.code).toBe('OK');
+    expect(result.data).toMatchObject({
+      requestedBu: 100,
+      acceptedBu: 100,
+      overflowBu: 0,
+    });
+    const lot = result.state.inventory.find((item) => item.id === 'L-DRY');
+    // 100 bu at 20pts dries to 94.12 bu, rounded to whole bushels.
+    expect(lot?.quantity).toBe(94);
+    expect(lot?.valueCents).toBe(94 * 500);
+  });
+
+  test('dry_batch honors explicit capacity and window args', () => {
+    const result = manageStorage(dryLotState(500, 18), {
+      action: 'dry_batch',
+      lotId: 'L-DRY',
+      targetMoisturePct: 15,
+      capacityBuPerHour: 100,
+      availableHours: 2,
+    });
+    expect(result.code).toBe('CAPACITY_EXCEEDED');
+    expect(result.data).toMatchObject({ acceptedBu: 200, overflowBu: 300 });
+  });
+
+  test('dry_batch on a missing lot stays a validation error', () => {
+    expect(
+      manageStorage(baseState(), { action: 'dry_batch', lotId: 'NOPE' }).code,
+    ).toBe('VALIDATION_ERROR');
+  });
+
+  test('enter_bin allows a safe bin and denies with reasons otherwise', () => {
+    const ok = manageStorage(baseState(), {
+      action: 'enter_bin',
+      oxygenPct: 20.5,
+      crustedGrain: false,
+      harnessUsed: true,
+      standbyObserver: true,
+    });
+    expect(ok.code).toBe('OK');
+    expect(ok.data).toEqual({
+      action: 'enter_bin',
+      allowed: true,
+      reasons: [],
+    });
+    const denied = manageStorage(baseState(), {
+      action: 'enter_bin',
+      oxygenPct: 18,
+      crustedGrain: true,
+      harnessUsed: false,
+      standbyObserver: false,
+    });
+    expect(denied.code).toBe('ENTRY_DENIED');
+    const reasons = (denied.data as { reasons: readonly string[] }).reasons;
+    expect(reasons).toHaveLength(4);
+    expect(reasons).toContain('oxygen below 19.5%');
+    expect(() =>
+      manageStorage(baseState(), {
+        action: 'enter_bin',
+        crustedGrain: false,
+        harnessUsed: true,
+        standbyObserver: true,
+      }),
+    ).toThrow(RangeError);
+  });
+
+  test('manage_storage move re-homes a lot with destination capacity checks', () => {
+    const moved = manageStorage(moveLotState(), {
+      action: 'move',
+      lotId: 'L-MOVE',
+      structureId: 'BIN-B',
+    });
+    expect(moved.code).toBe('OK');
+    expect(moved.data).toMatchObject({
+      moved: true,
+      movedFrom: 'BIN-A',
+      structureId: 'BIN-B',
+    });
+    expect(
+      moved.state.inventory.find((item) => item.id === 'L-MOVE')
+        ?.storageStructureId,
+    ).toBe('BIN-B');
+    const full = manageStorage(moveLotState(), {
+      action: 'move',
+      lotId: 'L-MOVE',
+      structureId: 'BIN-C',
+    });
+    expect(full.code).toBe('UNSAFE_STORAGE');
+    expect(full.data).toMatchObject({ capacityShortfallBu: 100 });
+  });
+
+  test('store_grain transfers a stored lot instead of rejecting the move', () => {
+    const moved = storeGrain(moveLotState(), {
+      lotId: 'L-MOVE',
+      structureId: 'BIN-B',
+    });
+    expect(moved.code).toBe('OK');
+    expect(moved.data).toMatchObject({
+      movedFrom: 'BIN-A',
+      structureId: 'BIN-B',
+      storedBushels: 400,
+    });
+    expect(
+      moved.state.inventory.find((item) => item.id === 'L-MOVE')
+        ?.storageStructureId,
+    ).toBe('BIN-B');
+    const stuck = storeGrain(moveLotState(), {
+      lotId: 'L-MOVE',
+      structureId: 'BIN-C',
+    });
+    expect(stuck.code).toBe('UNSAFE_STORAGE');
+    expect(stuck.data).toMatchObject({
+      movedFrom: 'BIN-A',
+      capacityShortfallBu: 100,
+    });
   });
 });

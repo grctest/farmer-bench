@@ -830,7 +830,7 @@ function createZonedPlantingWorkOrder(
         order.effectData !== undefined &&
         !['complete', 'cancelled', 'failed'].includes(order.status) &&
         (order.zones === undefined ||
-          order.zones.some((z) => bookedIds.includes(z.id))),
+          order.zones.some((zone) => bookedIds.includes(zone.id))),
     )
   ) {
     return { state, code: 'FIELD_CROP_WORK_PENDING', data: { fieldId } };

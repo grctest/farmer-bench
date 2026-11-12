@@ -280,7 +280,9 @@ describe('per-pen manure volumes into E zone spread', () => {
 describe('catalog SKUs: housing, fence, heaters, bedding', () => {
   test('housing product category loads with costs and capacities', async () => {
     const catalog = await loadCatalogBundle();
-    const byId = new Map(catalog.products.products.map((p) => [p.id, p]));
+    const byId = new Map(
+      catalog.products.products.map((product) => [product.id, product]),
+    );
     for (const sku of [
       'paddock-fence-kit',
       'range-shelter-mobile',
@@ -339,7 +341,7 @@ describe('acceptance gate: 60 free-range + 60 indoor pair fixture', () => {
   test('combined pair NAV reconciles through the real NAV function', async () => {
     const catalog = await loadCatalogBundle();
     const run = await createRun({ seed: 'housing-pair-nav', catalog });
-    const base = run.state.livestock.find((h) => h.id === 'H-001');
+    const base = run.state.livestock.find((herd) => herd.id === 'H-001');
     if (base === undefined) throw new Error('missing starting herd H-001');
     const rangeHerd = { ...base, id: 'H-RANGE-60', housing: 'range' as const };
     const houseHerd = {
@@ -398,5 +400,98 @@ describe('acceptance gate: 60 free-range + 60 indoor pair fixture', () => {
         (rangeValue + confinedValue - baseNav.livestock) +
         netCash,
     );
+  });
+});
+
+describe('winter tick eats stored forage (baseline shift)', () => {
+  test('a winter dairy tick debits hay/silage and milks from stores', async () => {
+    const { createLivestockSystem } = await import(
+      '../../../src/farmbench/engine/livestock.ts'
+    );
+    const { buildStartingState } = await import(
+      '../../../src/farmbench/engine/scenario.ts'
+    );
+    const catalog = await loadCatalogBundle();
+    const base = buildStartingState(catalog);
+    const withHay = (lots: typeof base.inventory) => ({
+      ...base,
+      clock: { yearIndex: 0, day: 300, phase: 'night' as const, ticks: 1 },
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'W-HAY',
+          productId: 'hay',
+          quantity: 1000,
+          unit: 'kg',
+          valueCents: 18_000,
+        },
+        {
+          id: 'W-SIL',
+          productId: 'silage',
+          quantity: 1000,
+          unit: 'kg',
+          valueCents: 6_000,
+        },
+        ...lots,
+      ],
+      livestock: [
+        {
+          id: 'H-W01',
+          speciesId: 'dairy_cow',
+          head: 2,
+          valueCents: 400_000,
+          feedReserveKg: 0,
+          feedReserveValueCents: 0,
+          waterReserveL: 2000,
+          healthPct: 100,
+          productUnits: 0,
+          manureKg: 0,
+          lactationDay: 150,
+          scc: 100,
+          mastitis: 0,
+          milkingsPerDay: 2 as const,
+          housing: 'confined' as const,
+        },
+      ],
+    });
+    const system = createLivestockSystem(catalog.animals);
+    const fed = system.run(withHay([]), {
+      completedClock: {
+        yearIndex: 0,
+        day: 300,
+        phase: 'night' as const,
+        ticks: 1,
+      },
+      seed: 'winter-grazing-tick',
+    }) as typeof base;
+    const hayAfter =
+      fed.inventory.find((lot) => lot.id === 'W-HAY')?.quantity ?? 0;
+    const silageAfter =
+      fed.inventory.find((lot) => lot.id === 'W-SIL')?.quantity ?? 0;
+    expect(hayAfter).toBeLessThan(1000);
+    expect(silageAfter).toBeLessThan(1000);
+    const herd = fed.livestock.find((herd) => herd.id === 'H-W01');
+    // Stored-forage winter baselines exceed the summer ration draw, and the
+    // topped-up bin milks despite starting empty.
+    expect(herd?.productUnits ?? 0).toBeGreaterThan(0);
+    const unfed = system.run(
+      {
+        ...withHay([]),
+        inventory: withHay([]).inventory.filter(
+          (lot) => lot.productId !== 'hay' && lot.productId !== 'silage',
+        ),
+      },
+      {
+        completedClock: {
+          yearIndex: 0,
+          day: 300,
+          phase: 'night' as const,
+          ticks: 1,
+        },
+        seed: 'winter-grazing-tick',
+      },
+    ) as typeof base;
+    const unfedHerd = unfed.livestock.find((herd) => herd.id === 'H-W01');
+    expect(unfedHerd?.productUnits ?? 0).toBeLessThan(herd?.productUnits ?? 0);
   });
 });

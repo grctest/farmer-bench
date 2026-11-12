@@ -10,8 +10,15 @@ import {
   mastitisSccUplift,
   missedMilkingFactor,
   rebreedingStatus,
+  shouldDryOff,
 } from './dairy-operations.ts';
 import { isEventActive } from './events.ts';
+import {
+  isPastureGrowingSeason,
+  MONOGASTRIC_COLD_UPLIFT,
+  RUMINANT_COLD_UPLIFT,
+  winterRationForHousing,
+} from './grazing.ts';
 import {
   ANIMAL_UNITS,
   CONFINED_OUTBREAK_MORTALITY_PER_DAY,
@@ -22,21 +29,23 @@ import {
   RANGE_HEALTH_BONUS,
   stockingDensityAuHa,
 } from './housing-grazing.ts';
-import { post } from './ledger.ts';
+import { type LedgerState, postLedgerEntry } from './ledger.ts';
 import {
   advanceHerdGestation,
   BREEDING_WINDOWS,
   feedConversionGainKg,
   herdBreedingSpecies,
+  milkResponseToFeedKg,
 } from './livestock-breeding.ts';
 import type { LivestockDetail } from './livestock-cohorts.ts';
-import { bodyConditionScore } from './livestock-depth.ts';
+import { bodyConditionScore, feedHazard } from './livestock-depth.ts';
 import { advanceHerdDetail } from './livestock-detail-tick.ts';
 import { advanceHerdDisease } from './livestock-disease.ts';
 import {
   COHORT_START_WEIGHT_KG,
   cohortDailyMortalityRate,
   cohortGrowthPotentialKg,
+  feedHazardHealthFactor,
   processorPickupOutcome,
 } from './livestock-health.ts';
 import { dystociaAtCalving, herdDiscipline } from './livestock-husbandry.ts';
@@ -53,6 +62,7 @@ import {
   waterFreezeFraction,
 } from './livestock-reserves.ts';
 import { adjustReputation, COUNTERPARTY } from './reputation.ts';
+import type { InventoryLotState } from './state/storage-state.ts';
 import type { HerdState } from './state/types.ts';
 import { unattendedLossCoverFactor } from './task-assignments.ts';
 import { dailyWeather } from './weather.ts';
@@ -72,6 +82,7 @@ export const HERD_HOUSING_CAPS: Readonly<Record<string, number>> = {
   dairy_cow: 40,
 };
 
+/** Aggregate herd group: headcount, feed/water reserves, and product output. */
 export interface LivestockGroup {
   readonly id: string;
   readonly speciesId: string;
@@ -86,6 +97,7 @@ export interface LivestockGroup {
   readonly conditionScore?: number;
 }
 
+/** Per-head daily herd update: rations, water, mortality, and output rates. */
 export interface LivestockUpdate {
   readonly feedKgPerHead: number;
   readonly waterLPerHead: number;
@@ -308,6 +320,87 @@ export function productionEstimate(group: LivestockGroup): number {
   return 0;
 }
 
+/** Posts bedding consumption: inventory credit against the bedding expense debit. */
+function postBedding(
+  ledger: LedgerState,
+  clock: Parameters<typeof postLedgerEntry>[1],
+  valueCents: number,
+): LedgerState {
+  return postLedgerEntry(ledger, clock, 'Coop bedding', [
+    { accountId: 'bedding', direction: 'debit', amountCents: valueCents },
+    { accountId: 'inventory', direction: 'credit', amountCents: valueCents },
+  ]);
+}
+
+/** Consumes one stored-forage product (hay/silage) from inventory lots, FIFO. */
+function consumeStoredForage(
+  inventory: InventoryLotState[],
+  productId: string,
+  wantKg: number,
+): {
+  readonly inventory: InventoryLotState[];
+  readonly takenKg: number;
+  readonly takenCents: number;
+} {
+  let remaining = Math.max(0, wantKg);
+  let takenKg = 0;
+  let takenCents = 0;
+  const next = inventory.map((lot) => {
+    if (
+      lot.productId !== productId ||
+      lot.unit !== 'kg' ||
+      remaining <= 1e-9 ||
+      lot.quantity <= 1e-9
+    ) {
+      return lot;
+    }
+    const take = Math.min(lot.quantity, remaining);
+    remaining -= take;
+    takenKg += take;
+    const valueTaken =
+      lot.quantity <= take + 1e-9
+        ? lot.valueCents
+        : Math.round((lot.valueCents * take) / lot.quantity);
+    takenCents += valueTaken;
+    return {
+      ...lot,
+      quantity: lot.quantity - take,
+      valueCents: lot.valueCents - valueTaken,
+    };
+  });
+  return { inventory: takenKg > 0 ? next : inventory, takenKg, takenCents };
+}
+
+/**
+ * Winter reserve top-up: moves the herd's hay/silage shortfall from stored
+ * forage lots into the feed reserve (no ledger posting — the feed expense
+ * books at consumption, matching the feed tool). Returns the topped-up
+ * inventory plus the credited kilograms and value.
+ */
+function topUpWinterReserve(
+  inventory: InventoryLotState[],
+  shortfallKg: number,
+  hayKgPerHead: number,
+  silageKgPerHead: number,
+): {
+  readonly inventory: InventoryLotState[];
+  readonly topUpKg: number;
+  readonly topUpCents: number;
+} {
+  const totalPerHead = hayKgPerHead + silageKgPerHead;
+  if (!(shortfallKg > 1e-9) || !(totalPerHead > 0)) {
+    return { inventory, topUpKg: 0, topUpCents: 0 };
+  }
+  const hayWant = (shortfallKg * hayKgPerHead) / totalPerHead;
+  const silageWant = shortfallKg - hayWant;
+  const hay = consumeStoredForage(inventory, 'hay', hayWant);
+  const silage = consumeStoredForage(hay.inventory, 'silage', silageWant);
+  return {
+    inventory: silage.inventory,
+    topUpKg: hay.takenKg + silage.takenKg,
+    topUpCents: hay.takenCents + silage.takenCents,
+  };
+}
 /** Creates the daily system that updates herds, feed reserves, and livestock finances. */
 export function createLivestockSystem(
   catalog: import('../catalog/schemas.ts').AnimalCatalog,
@@ -421,18 +514,7 @@ export function createLivestockSystem(
         });
         if (remaining > 1e-9) beddingShort = true;
         if (valueTaken > 0) {
-          ledger = post(ledger, context.completedClock, 'Coop bedding', [
-            {
-              accountId: 'bedding',
-              direction: 'debit',
-              amountCents: valueTaken,
-            },
-            {
-              accountId: 'inventory',
-              direction: 'credit',
-              amountCents: valueTaken,
-            },
-          ]);
+          ledger = postBedding(ledger, context.completedClock, valueTaken);
         }
       }
       const notices = [...state.notices];
@@ -618,8 +700,13 @@ export function createLivestockSystem(
             }
           }
         }
-        const dryCow = herd.speciesId === 'dairy_cow' && lactationDay >= 305;
-        const newlyDry = night && dryCow && priorLactationDay < 305 && !calved;
+        // NOTE (follow-up): the dry-off feed/milk trade-off advisory
+        // (dryOffEconomics) is already wired into the dry_off tool; the tick
+        // keeps the hard 305-day cutoff above.
+        const dryCow =
+          herd.speciesId === 'dairy_cow' && shouldDryOff(lactationDay);
+        const newlyDry =
+          night && dryCow && !shouldDryOff(priorLactationDay) && !calved;
         if (newlyDry) {
           notices.push({
             id: `NOTICE-DRYOFF-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
@@ -664,6 +751,9 @@ export function createLivestockSystem(
                 },
               };
         let retainedMinerals: Partial<Pick<HerdState, 'minerals'>> = {};
+        // NOTE (follow-up): automatic mineral/thermal mitigation loops are
+        // too vague to wire (no calibrated dose/response) — the tick records
+        // depletion and thermal penalties only.
         if (herd.minerals !== undefined) {
           const dailyNeedKg = (headAfterFox * MINERAL_KG_PER_HEAD_DAY) / 4;
           const inventoryKg = Math.max(
@@ -810,14 +900,91 @@ export function createLivestockSystem(
           grazingDensity > 0
             ? overstockingMortalityUplift(grazingDensity, 2)
             : 0;
-        const feedNeedPerHead =
+        const baselineNeedPerHead =
           (animal.daily_feed_kg_per_head / 4) * (dryCow ? 0.65 : 1);
-        const feedQuality =
-          (herd.feedReserveKg ?? 0) > 0
+        // Winter switchover: outside the pasture growing season, ruminant
+        // herds move to stored hay/silage rations (debited from inventory
+        // into the reserve below) instead of the baseline ration; the stored
+        // amounts already embed the cold uplift. Other species keep the
+        // baseline ration with a cold uplift below 0 C.
+        const cropYearDay = context.completedClock.day;
+        const winterActive =
+          Number.isSafeInteger(cropYearDay) &&
+          cropYearDay >= 1 &&
+          cropYearDay <= 365 &&
+          !isPastureGrowingSeason(cropYearDay);
+        let feedNeedPerHead = baselineNeedPerHead;
+        let winterTopUpKg = 0;
+        let winterTopUpCents = 0;
+        if (winterActive && headAfterFox > 0) {
+          const winterRation = winterRationForHousing({
+            speciesId: herd.speciesId,
+            housing: ranging ? 'range' : 'confined',
+            cropYearDay,
+            tMinC,
+          });
+          const storedPerHeadDay =
+            winterRation.hayKgPerHeadDay + winterRation.silageKgPerHeadDay;
+          if (storedPerHeadDay > 0) {
+            feedNeedPerHead = storedPerHeadDay / 4;
+            const shortfallKg = Math.max(
+              0,
+              feedNeedPerHead * headAfterFox - (herd.feedReserveKg ?? 0),
+            );
+            if (shortfallKg > 1e-9) {
+              const topped = topUpWinterReserve(
+                inventory,
+                shortfallKg,
+                winterRation.hayKgPerHeadDay / 4,
+                winterRation.silageKgPerHeadDay / 4,
+              );
+              inventory = topped.inventory;
+              winterTopUpKg = topped.topUpKg;
+              winterTopUpCents = topped.topUpCents;
+            }
+          } else if (tMinC < 0) {
+            const ruminant = [
+              'beef_cow_calf',
+              'dairy_cow',
+              'sheep',
+              'feedlot',
+            ].includes(herd.speciesId);
+            feedNeedPerHead =
+              baselineNeedPerHead *
+              (1 + (ruminant ? RUMINANT_COLD_UPLIFT : MONOGASTRIC_COLD_UPLIFT));
+          }
+        }
+        let feedQuality =
+          (herd.feedReserveKg ?? 0) + winterTopUpKg > 0
             ? feedQualityFromValue(
-                (herd.feedReserveValueCents ?? 0) / (herd.feedReserveKg ?? 1),
+                ((herd.feedReserveValueCents ?? 0) + winterTopUpCents) /
+                  ((herd.feedReserveKg ?? 0) + winterTopUpKg || 1),
               )
             : 1;
+        // Hazard-lot downgrade: when the active feed lot is one the
+        // ingredient lookup flags hazardous, the ration quality is scaled by
+        // the hazard factor (high-risk lots assay at 4x tolerance, medium at
+        // 2x — provisional, mirroring the lookup without touching it).
+        const hazardLot = state.inventory.find(
+          (lot) =>
+            lot.id === (herd.feedLot?.feedLotId ?? herd.feedQuality?.sourceId),
+        );
+        if (
+          hazardLot !== undefined &&
+          hazardLot.unit === 'kg' &&
+          feedNeedPerHead > 0
+        ) {
+          const probe = feedHazard(
+            hazardLot.productId,
+            Math.max(0, feedNeedPerHead),
+          );
+          if (probe.hazardous) {
+            feedQuality *= feedHazardHealthFactor(
+              probe.risk === 'high' ? 4 : 2,
+              1,
+            );
+          }
+        }
         const waterAvailability =
           (1 - waterFreezeFraction(tMinC, herd.waterQuality?.heated ?? false)) *
           (herd.waterQuality?.qualityScore ?? 1);
@@ -830,6 +997,28 @@ export function createLivestockSystem(
               );
         const conditionMortality =
           conditionScore < 3 ? (3 - conditionScore) * 0.004 : 0;
+        // Feed-sufficiency term for the dairy yield: less feed never raises
+        // milk. The factor is exactly 1 whenever pasture plus the usable
+        // reserve covers the tick need, so fully-fed baselines are unchanged;
+        // short rations scale milk down toward zero (monotone in ration).
+        const usableReserveKg =
+          ((herd.feedReserveKg ?? 0) + winterTopUpKg) * feedQuality;
+        const reserveIntakePerHead =
+          headAfterFox > 0 && feedNeedPerHead > 0
+            ? Math.min(
+                usableReserveKg,
+                Math.max(0, feedNeedPerHead - pastureFeedKgPerHead) *
+                  headAfterFox,
+              ) / headAfterFox
+            : 0;
+        const milkFeedFactor =
+          herd.speciesId === 'dairy_cow' && feedNeedPerHead > 0
+            ? milkResponseToFeedKg(
+                pastureFeedKgPerHead + reserveIntakePerHead,
+                feedNeedPerHead,
+                1,
+              )
+            : 1;
         const updated = updateLivestock(
           {
             ...herd,
@@ -840,8 +1029,9 @@ export function createLivestockSystem(
               ? {}
               : { vaccinations: diseaseAdvance.herd.vaccinations }),
             head: headAfterFox,
-            feedReserveKg: herd.feedReserveKg ?? 0,
-            feedReserveValueCents: herd.feedReserveValueCents ?? 0,
+            feedReserveKg: (herd.feedReserveKg ?? 0) + winterTopUpKg,
+            feedReserveValueCents:
+              (herd.feedReserveValueCents ?? 0) + winterTopUpCents,
             waterReserveL: herd.waterReserveL ?? 0,
             healthPct: herd.healthPct ?? 100,
             productUnits: herd.productUnits ?? 0,
@@ -880,9 +1070,12 @@ export function createLivestockSystem(
                 overstock * 0.25,
             ),
             productUnitsPerHead:
+              // NOTE (follow-up): a graded tankCoolingOk gate needs persisted
+              // bulk-tank temperature state; until then the binary
+              // cooler-failure event path below stays (milk zeros on failure).
               herd.speciesId === 'dairy_cow' && coolerFailure
                 ? 0
-                : herd.speciesId === 'dairy_cow' && lactationDay >= 305
+                : herd.speciesId === 'dairy_cow' && shouldDryOff(lactationDay)
                   ? 0
                   : herd.speciesId === 'dairy_cow'
                     ? (dailyMilkKg(
@@ -897,6 +1090,7 @@ export function createLivestockSystem(
                       ) *
                         2.20462 *
                         missedMilkingFactor(Math.min(3, missed)) *
+                        milkFeedFactor *
                         (herd.fedTMRUntilYear !== undefined &&
                         (herd.fedTMRUntilYear >
                           context.completedClock.yearIndex ||
@@ -915,6 +1109,8 @@ export function createLivestockSystem(
                         (wildlife ? 0.9 : 1)) /
                       4,
             manureKgPerHead: animal.daily_manure_kg_per_head / 4,
+            // NOTE (follow-up): manure handling labor cost is explicitly
+            // not_modeled — the tick books manure kilograms only.
           },
         );
         // Growth-species gain from today's consumed feed (provisional FCR).
@@ -1028,7 +1224,7 @@ export function createLivestockSystem(
           (herd.feedReserveValueCents ?? 0) -
           (updated.feedReserveValueCents ?? 0);
         if (feedConsumedCents > 0) {
-          ledger = post(
+          ledger = postLedgerEntry(
             ledger,
             context.completedClock,
             `Livestock feed: ${herd.id}`,
@@ -1138,7 +1334,12 @@ export function createLivestockSystem(
             feedShare:
               need <= 0
                 ? 1
-                : Math.min(1, ((herd.feedReserveKg ?? 0) * feedQuality) / need),
+                : Math.min(
+                    1,
+                    (((herd.feedReserveKg ?? 0) + winterTopUpKg) *
+                      feedQuality) /
+                      need,
+                  ),
           });
           detailGenetics = advanced.genetics;
           return advanced.herd;

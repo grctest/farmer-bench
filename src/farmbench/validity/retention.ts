@@ -1,6 +1,7 @@
 /** Immutable evidence retention and discovery helpers (M13-06). */
 import { canonicalHash } from '../core/canonical.ts';
 
+/** Structured retained evidence record exchanged between retention callers. */
 export interface RetainedEvidenceRecord {
   readonly runId: string;
   readonly seasonId: string;
@@ -12,6 +13,7 @@ export interface RetainedEvidenceRecord {
   readonly replacementOfRunId?: string;
 }
 
+/** Structured evidence index exchanged between retention callers. */
 export interface EvidenceIndex {
   readonly records: ReadonlyMap<string, RetainedEvidenceRecord>;
   readonly fingerprint: string;

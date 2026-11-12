@@ -177,7 +177,9 @@ export function auctionPriceCents(
       feeCents: 0,
     };
   }
-  const sorted = [...bidsCents].sort((a, b) => b - a);
+  const sorted = [...bidsCents].sort(
+    (higherBid, lowerBid) => higherBid - lowerBid,
+  );
   const winningBid = sorted[0] ?? reserveCents;
   const feeCents = Math.round((winningBid * feeBps) / 10000);
   const netWinning = winningBid - feeCents;

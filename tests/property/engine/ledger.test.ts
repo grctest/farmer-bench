@@ -12,7 +12,7 @@ import {
   createLedgerState,
   type LedgerEntry,
   type LedgerState,
-  post,
+  postLedgerEntry,
   profitAndLossCents,
   trialBalanceCents,
 } from '../../../src/farmbench/engine/ledger.ts';
@@ -79,7 +79,7 @@ describe('ledger posting and report properties', () => {
           let ledger = createLedgerState();
           for (const [left, right, amountCents, memo] of postings) {
             const [debit, credit] = distinctAccounts(left, right);
-            ledger = post(
+            ledger = postLedgerEntry(
               ledger,
               clock,
               memo,
@@ -110,7 +110,7 @@ describe('ledger posting and report properties', () => {
           let ledger = createLedgerState();
           for (const [left, right, amountCents] of postings) {
             const [debit, credit] = distinctAccounts(left, right);
-            ledger = post(
+            ledger = postLedgerEntry(
               ledger,
               clock,
               'property posting',
@@ -168,7 +168,12 @@ describe('ledger posting and report properties', () => {
                   { accountId: 'seed', direction: 'debit', amountCents },
                   { accountId: 'cash', direction: 'credit', amountCents },
                 ];
-            ledger = post(ledger, postingClock, 'cash property', entries);
+            ledger = postLedgerEntry(
+              ledger,
+              postingClock,
+              'cash property',
+              entries,
+            );
             if (tick >= fromTick && tick <= toTick) {
               count += 1;
               if (cashInflow) cashIn += amountCents;

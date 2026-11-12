@@ -24,7 +24,8 @@ import {
   bulkDiscountCents,
   inputAvailability,
 } from '../../engine/input-market.ts';
-import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import { lienSaleGuard } from '../../engine/lender.ts';
 import { herdQuarantined } from '../../engine/livestock-disease.ts';
 import {
   herdWelfare,
@@ -43,8 +44,11 @@ import {
   marketPrice,
   sellSpot,
 } from '../../engine/markets.ts';
-import { transactionRoundTripLossCents } from '../../engine/operational-rule-helpers.ts';
 import { recordSaleReputation } from '../../engine/reputation.ts';
+import {
+  spotSaleFrictionCents,
+  transactionRoundTripLossCents,
+} from '../../engine/transaction-friction.ts';
 import { sellLivestockProduct } from '../registry-livestock.ts';
 import {
   asRecord,
@@ -59,6 +63,7 @@ import {
   scheduleHaulBooking,
 } from './logistics.ts';
 
+/** Shared markets tool entries constant used across markets calculations. */
 export const marketsToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 22,
@@ -72,6 +77,23 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const crop = stringArg(input, 'crop');
+        // Lien lock: pledged collateral without a recorded release cannot
+        // settle (nothing pledges collateral today, so this is a no-op
+        // until a pledge writer exists).
+        {
+          const requestedLot = stringArgAny(input, 'lotId', 'lot_id');
+          const lien = lienSaleGuard(
+            state.programsState?.applications ?? [],
+            requestedLot.length > 0 ? requestedLot : crop,
+          );
+          if (!lien.allowed) {
+            return {
+              state,
+              code: 'SALE_REQUIRES_LIEN_RELEASE',
+              data: { crop, reason: lien.reason },
+            };
+          }
+        }
         if (input.priceCents !== undefined) {
           return {
             state,
@@ -368,12 +390,47 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             'elevator',
             result.revenueCents,
           );
+          // Tool-layer friction: spread + fee + slippage reduce proceeds.
+          // The engine settlement is unchanged; the charge posts here.
+          const friction = spotSaleFrictionCents({
+            quantity: result.paidQuantity,
+            bidUnitCents: effectivePrice,
+            askUnitCents: price,
+            revenueCents: result.revenueCents,
+          });
+          if (friction.totalCents > 0) {
+            const frictionLedger = postLedgerEntry(
+              soldState.ledger,
+              soldState.clock,
+              `Spot sale friction: ${crop}`,
+              [
+                {
+                  accountId: 'marketing',
+                  direction: 'debit',
+                  amountCents: friction.totalCents,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: friction.totalCents,
+                },
+              ],
+            );
+            soldState = {
+              ...soldState,
+              ledger: frictionLedger,
+              finance: {
+                ...soldState.finance,
+                cashCents: accountBalanceCents(frictionLedger, 'cash'),
+              },
+            };
+          }
           const queueCostCents =
             deliveryQueue === null
               ? 0
               : queueIdleCostCents(deliveryQueueWaitHours);
           if (queueCostCents > 0) {
-            const ledger = post(
+            const ledger = postLedgerEntry(
               soldState.ledger,
               soldState.clock,
               `Spot delivery queue idle: ${lot?.id ?? crop}`,
@@ -466,6 +523,9 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               dryingFeeCents: result.dryingFeeCents,
               dryingFeeStatus,
               revenueCents: result.revenueCents,
+              frictionCents: friction.totalCents,
+              netRevenueCents:
+                result.revenueCents - queueCostCents - friction.totalCents,
               ...(enforceDelivery
                 ? {
                     buyer: deliveryDest,
@@ -473,7 +533,10 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
                     queuedBu,
                     queueWaitHours: deliveryQueueWaitHours,
                     queueCostCents,
-                    netRevenueCents: result.revenueCents - queueCostCents,
+                    netRevenueCents:
+                      result.revenueCents -
+                      queueCostCents -
+                      friction.totalCents,
                     deliveryWindowMissed: missedWindow,
                     deliveryDaysLate: daysLate,
                     ...(standing === null ? {} : { buyerStanding: standing }),
@@ -716,8 +779,81 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Sell livestock products at catalog prices; extracted honey can use a seasonal auction channel.',
-      invoke: (state, args, context) =>
-        sellLivestockProduct(state, args, context),
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const product = stringArgAny(
+          input,
+          'product',
+          'productId',
+          'crop',
+          'product_id',
+        );
+        const lien = lienSaleGuard(
+          state.programsState?.applications ?? [],
+          product,
+        );
+        if (!lien.allowed) {
+          return {
+            state,
+            code: 'SALE_REQUIRES_LIEN_RELEASE',
+            data: { product, reason: lien.reason },
+          };
+        }
+        const sold = sellLivestockProduct(state, args, context);
+        if (sold.code !== 'OK') return sold;
+        const data = asRecord(sold.data);
+        const revenueCents =
+          typeof data.revenueCents === 'number' ? data.revenueCents : 0;
+        const quantity = numberArg(
+          input,
+          'quantity',
+          numberArg(input, 'qty', 0),
+        );
+        const unitCents =
+          quantity > 0 && revenueCents > 0
+            ? Math.max(1, Math.round(revenueCents / quantity))
+            : Math.max(0, Math.round(revenueCents));
+        const friction = spotSaleFrictionCents({
+          quantity: Math.max(0, quantity),
+          bidUnitCents: unitCents,
+          askUnitCents: unitCents,
+          revenueCents,
+        });
+        if (friction.totalCents <= 0 || revenueCents <= 0) return sold;
+        const ledger = postLedgerEntry(
+          sold.state.ledger,
+          sold.state.clock,
+          `Product sale friction: ${product}`,
+          [
+            {
+              accountId: 'marketing',
+              direction: 'debit',
+              amountCents: friction.totalCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: friction.totalCents,
+            },
+          ],
+        );
+        return {
+          state: {
+            ...sold.state,
+            ledger,
+            finance: {
+              ...sold.state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          },
+          code: 'OK',
+          data: {
+            ...data,
+            frictionCents: friction.totalCents,
+            netRevenueCents: revenueCents - friction.totalCents,
+          },
+        };
+      },
     },
   },
   {
@@ -793,7 +929,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           entryPriceCents: entryPrice,
           marginCents,
         };
-        const ledger = post(
+        const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
           `Futures margin: ${id}`,
@@ -886,7 +1022,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             amountCents: -pnlCents,
           });
         }
-        const ledger = post(
+        const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
           `Close futures: ${position.id}`,
@@ -1060,7 +1196,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           quantity: headCount,
           unit: 'head',
         };
-        const ledger = post(
+        const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
           `Processor delivery: ${species} x${headCount}`,

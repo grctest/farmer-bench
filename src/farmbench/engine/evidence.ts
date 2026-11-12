@@ -1,6 +1,7 @@
 /** Preserves operator-review evidence without changing farm net worth or outcomes. */
 import type { ExploitEvidence, FarmState } from './state/types.ts';
 
+/** Structured exploit evidence input exchanged between evidence callers. */
 export interface ExploitEvidenceInput {
   readonly code: string;
   readonly sourceEventId?: string;
@@ -32,7 +33,9 @@ export function recordExploitEvidence(
   };
 }
 
+/** Shared preserve exploit evidence constant used across evidence calculations. */
 export const preserveExploitEvidence = recordExploitEvidence;
+/** Shared add exploit evidence constant used across evidence calculations. */
 export const addExploitEvidence = recordExploitEvidence;
 
 /** Detection-rule facts scanned from immutable state; never pertain to scoring. */

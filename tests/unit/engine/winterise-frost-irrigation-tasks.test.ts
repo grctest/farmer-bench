@@ -85,7 +85,9 @@ describe('winterise completion dispatch', () => {
       catalog.grainHandling,
       run.seed,
     );
-    const updated = next.fields.find((f) => f.id === field.id);
+    const updated = next.fields.find(
+      (matchingField) => matchingField.id === field.id,
+    );
     expect(updated?.winterisedYearIndex).toBe(run.state.clock.yearIndex);
     expect(updated?.winterisedDay).toBe(run.state.clock.day);
   });
@@ -134,10 +136,14 @@ describe('frost harvest gate wiring', () => {
     if (field === undefined) throw new Error('missing field');
     const state = {
       ...run.state,
-      fields: run.state.fields.map((f) =>
-        f.id === field.id
-          ? { ...f, trafficable: true, cropStand: matureStand('potato', 'cwt') }
-          : f,
+      fields: run.state.fields.map((candidateField) =>
+        candidateField.id === field.id
+          ? {
+              ...candidateField,
+              trafficable: true,
+              cropStand: matureStand('potato', 'cwt'),
+            }
+          : candidateField,
       ),
     };
     // potato is frost-tender; force a freezing forecast explicitly.
@@ -159,11 +165,15 @@ describe('frost harvest gate wiring', () => {
       frostOverride?: boolean;
     };
     expect(
-      flagged.state.fields.find((f) => f.id === field.id)?.frostRiskFlag,
+      flagged.state.fields.find(
+        (matchingField) => matchingField.id === field.id,
+      )?.frostRiskFlag,
     ).toBe(true);
     expect(data.frostOverride).toBe(true);
     expect(data.qualityRisk ?? 0).toBeGreaterThan(0);
-    expect(data.warnings?.some((w) => w.includes('frost_override'))).toBe(true);
+    expect(
+      data.warnings?.some((warning) => warning.includes('frost_override')),
+    ).toBe(true);
   });
 });
 
@@ -225,7 +235,7 @@ describe('irrigation allocation violation', () => {
       phase: 'afternoon' as const,
     });
     const kinds = (next.extendedSystems?.compliance?.violations ?? []).map(
-      (v) => v.kind,
+      (violation) => violation.kind,
     );
     expect(kinds).toContain('irrigation_allocation');
   });
@@ -305,7 +315,9 @@ describe('settlement ticket lines in settle response', () => {
     expect(data.settlementTicket).toBeDefined();
     expect(data.ticketLines).toBeDefined();
     expect(data.ticketLines?.length).toBeGreaterThan(0);
-    expect(data.ticketLines?.some((l) => l.label === 'gross')).toBe(true);
+    expect(
+      data.ticketLines?.some((ticketLine) => ticketLine.label === 'gross'),
+    ).toBe(true);
   });
 });
 

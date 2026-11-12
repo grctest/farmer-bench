@@ -295,7 +295,7 @@ describe('frost planting gates', () => {
     const run = await createRun({ seed: 'chunk-b-frost-gate' });
     const field = run.state.fields[0];
     if (field === undefined) throw new Error('missing field');
-    const pumpkin = catalog.crops.crops.find((c) => c.id === 'pumpkin');
+    const pumpkin = catalog.crops.crops.find((crop) => crop.id === 'pumpkin');
     if (pumpkin === undefined) throw new Error('missing pumpkin');
     const seedRate = pumpkin.planting.seed_rates[0];
     if (seedRate === undefined) throw new Error('missing pumpkin seed rate');
@@ -327,6 +327,8 @@ describe('frost planting gates', () => {
     expect(overridden.state.fields[0]?.frostRiskFlag).toBe(true);
     const warnings = (overridden.data as { warnings?: readonly string[] })
       .warnings;
-    expect(warnings?.some((w) => w.includes('frost_override'))).toBe(true);
+    expect(
+      warnings?.some((warning) => warning.includes('frost_override')),
+    ).toBe(true);
   });
 });

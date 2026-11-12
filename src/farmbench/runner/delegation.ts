@@ -19,6 +19,7 @@ const MAX_DELEGATION_RECORDS = 400;
 const MAX_INSTRUCTION_CHARS = 2_000;
 const MAX_RECORDED_TOOL_NAMES = 64;
 
+/** Structured delegation information scope exchanged between delegation callers. */
 export interface DelegationInformationScope {
   readonly fieldIds?: readonly string[];
   readonly herdIds?: readonly string[];
@@ -26,6 +27,7 @@ export interface DelegationInformationScope {
   readonly includeMemory?: boolean;
 }
 
+/** Structured delegation worker spec exchanged between delegation callers. */
 export interface DelegationWorkerSpec {
   readonly id: string;
   readonly role: string;
@@ -35,6 +37,7 @@ export interface DelegationWorkerSpec {
   readonly maxCallsPerTask?: number;
 }
 
+/** Structured delegation task exchanged between delegation callers. */
 export interface DelegationTask {
   readonly id: string;
   readonly workerId: string;
@@ -43,6 +46,7 @@ export interface DelegationTask {
   readonly calls: readonly BatchCall[];
 }
 
+/** Structured delegation call outcome exchanged between delegation callers. */
 export interface DelegationCallOutcome {
   readonly name: string;
   readonly ok: boolean;
@@ -50,6 +54,7 @@ export interface DelegationCallOutcome {
   readonly data: unknown;
 }
 
+/** Structured delegation task result exchanged between delegation callers. */
 export interface DelegationTaskResult {
   readonly taskId: string;
   readonly workerId: string;
@@ -67,6 +72,7 @@ export interface DelegationTaskResult {
   readonly persisted?: boolean;
 }
 
+/** Structured delegation manager exchanged between delegation callers. */
 export interface DelegationManager {
   readonly session: ToolSession;
   readonly workers: readonly DelegationWorkerSpec[];

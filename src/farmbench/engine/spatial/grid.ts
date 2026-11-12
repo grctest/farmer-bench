@@ -14,8 +14,10 @@
 
 export const CHUNK_CELLS = 64;
 
+/** Named cell m variant used across grid. */
 export type CellM = 1 | 5 | 10;
 
+/** Structured grid ref exchanged between grid callers. */
 export interface GridRef {
   readonly fieldId: string;
   /** Width of the field in metres (east-west). */
@@ -75,7 +77,7 @@ export function createGridRef(
   };
 }
 
-/** Linear cell index for `(row, col)`: `idx = r * W + c`. */
+/** Linear cell index for `(row, col)`: `cellIndex = r * W + c`. */
 export function cellIndex(grid: GridRef, row: number, col: number): number {
   if (
     !Number.isInteger(row) ||
@@ -91,12 +93,16 @@ export function cellIndex(grid: GridRef, row: number, col: number): number {
 }
 
 /** Chunk id for a linear cell index. */
-export function chunkOfCell(grid: GridRef, idx: number): number {
-  if (!Number.isInteger(idx) || idx < 0 || idx >= grid.cells) {
+export function chunkOfCell(grid: GridRef, cellIndex: number): number {
+  if (
+    !Number.isInteger(cellIndex) ||
+    cellIndex < 0 ||
+    cellIndex >= grid.cells
+  ) {
     throw new RangeError('cell index is outside the grid');
   }
-  const row = Math.floor(idx / grid.cols);
-  const col = idx % grid.cols;
+  const row = Math.floor(cellIndex / grid.cols);
+  const col = cellIndex % grid.cols;
   return (
     Math.floor(row / CHUNK_CELLS) * grid.chunkCols +
     Math.floor(col / CHUNK_CELLS)
@@ -104,12 +110,16 @@ export function chunkOfCell(grid: GridRef, idx: number): number {
 }
 
 /** In-chunk cell offset (0..4095) for a linear cell index. */
-export function cellOffsetInChunk(grid: GridRef, idx: number): number {
-  if (!Number.isInteger(idx) || idx < 0 || idx >= grid.cells) {
+export function cellOffsetInChunk(grid: GridRef, cellIndex: number): number {
+  if (
+    !Number.isInteger(cellIndex) ||
+    cellIndex < 0 ||
+    cellIndex >= grid.cells
+  ) {
     throw new RangeError('cell index is outside the grid');
   }
-  const row = Math.floor(idx / grid.cols);
-  const col = idx % grid.cols;
+  const row = Math.floor(cellIndex / grid.cols);
+  const col = cellIndex % grid.cols;
   return (row % CHUNK_CELLS) * CHUNK_CELLS + (col % CHUNK_CELLS);
 }
 
@@ -126,11 +136,15 @@ export function chunkPhase(grid: GridRef, chunkId: number): string {
  * Callers pass a distinct small `salt` per draw purpose so draws for
  * different layers never share a counter address.
  */
-export function cellRngIndex(grid: GridRef, idx: number, salt: number): number {
+export function cellRngIndex(
+  grid: GridRef,
+  cellIndex: number,
+  salt: number,
+): number {
   if (!Number.isInteger(salt) || salt < 0 || salt > 255) {
     throw new RangeError('salt must be an integer in [0, 255]');
   }
-  return cellOffsetInChunk(grid, idx) * 256 + salt;
+  return cellOffsetInChunk(grid, cellIndex) * 256 + salt;
 }
 
 /** First cell index owned by a chunk (chunks are row-major strips). */
@@ -164,10 +178,10 @@ export function* cellsOfChunk(
   chunkId: number,
 ): Generator<number, void, void> {
   const range = chunkCellRange(grid, chunkId);
-  for (let r = 0; r < range.rows; r += 1) {
-    const base = (range.startRow + r) * grid.cols + range.startCol;
-    for (let c = 0; c < range.cols; c += 1) {
-      yield base + c;
+  for (let rowIndex = 0; rowIndex < range.rows; rowIndex += 1) {
+    const base = (range.startRow + rowIndex) * grid.cols + range.startCol;
+    for (let colIndex = 0; colIndex < range.cols; colIndex += 1) {
+      yield base + colIndex;
     }
   }
 }
@@ -224,8 +238,8 @@ export class DirtyChunks {
   /** Sorted dirty chunk ids — fixed order for worker-stable reductions. */
   dirtyList(): number[] {
     const out: number[] = [];
-    for (let k = 0; k < this.chunks; k += 1) {
-      if (this.isDirty(k)) out.push(k);
+    for (let chunkIndex = 0; chunkIndex < this.chunks; chunkIndex += 1) {
+      if (this.isDirty(chunkIndex)) out.push(chunkIndex);
     }
     return out;
   }
@@ -262,21 +276,25 @@ export function hashCells(
   chunkIds?: ReadonlyArray<number>,
 ): string {
   const ordered =
-    chunkIds === undefined ? null : [...chunkIds].sort((a, b) => a - b);
-  let h = 0x811c9dc5;
+    chunkIds === undefined
+      ? null
+      : [...chunkIds].sort(
+          (lowerChunkId, higherChunkId) => lowerChunkId - higherChunkId,
+        );
+  let fnvHash = 0x811c9dc5;
   const mix = (word: number): void => {
-    h ^= word & 0xff;
-    h = Math.imul(h, 0x01000193);
-    h ^= (word >>> 8) & 0xff;
-    h = Math.imul(h, 0x01000193);
-    h ^= (word >>> 16) & 0xff;
-    h = Math.imul(h, 0x01000193);
-    h ^= (word >>> 24) & 0xff;
-    h = Math.imul(h, 0x01000193);
+    fnvHash ^= word & 0xff;
+    fnvHash = Math.imul(fnvHash, 0x01000193);
+    fnvHash ^= (word >>> 8) & 0xff;
+    fnvHash = Math.imul(fnvHash, 0x01000193);
+    fnvHash ^= (word >>> 16) & 0xff;
+    fnvHash = Math.imul(fnvHash, 0x01000193);
+    fnvHash ^= (word >>> 24) & 0xff;
+    fnvHash = Math.imul(fnvHash, 0x01000193);
   };
-  const visit = (idx: number): void => {
-    for (let v = 0; v < views.length; v += 1) {
-      mix((views[v] as DataView).getUint32(idx * 4, true));
+  const visit = (cellIndex: number): void => {
+    for (let viewIndex = 0; viewIndex < views.length; viewIndex += 1) {
+      mix((views[viewIndex] as DataView).getUint32(cellIndex * 4, true));
     }
   };
   const views: DataView[] = [];
@@ -284,13 +302,14 @@ export function hashCells(
     views.push(new DataView(layer.buffer, layer.byteOffset, layer.byteLength));
   }
   if (ordered === null) {
-    for (let idx = 0; idx < grid.cells; idx += 1) visit(idx);
+    for (let cellIndex = 0; cellIndex < grid.cells; cellIndex += 1)
+      visit(cellIndex);
   } else {
     for (const chunkId of ordered) {
-      for (const idx of cellsOfChunk(grid, chunkId)) visit(idx);
+      for (const cellIndex of cellsOfChunk(grid, chunkId)) visit(cellIndex);
     }
   }
-  return (h >>> 0).toString(16).padStart(8, '0');
+  return (fnvHash >>> 0).toString(16).padStart(8, '0');
 }
 
 /** Splits chunk ids into `workers` contiguous id-ordered batches. */
@@ -302,15 +321,19 @@ export function shardChunks(
   if (!Number.isInteger(workers) || workers < 1) {
     throw new RangeError('workers must be a positive integer');
   }
-  const ids = only === undefined ? null : [...only].sort((a, b) => a - b);
+  const ids =
+    only === undefined
+      ? null
+      : [...only].sort((lowerId, higherId) => lowerId - higherId);
   const total = ids === null ? grid.chunks : ids.length;
   const shards: number[][] = [];
-  for (let w = 0; w < workers; w += 1) {
-    const start = Math.floor((total * w) / workers);
-    const end = Math.floor((total * (w + 1)) / workers);
+  for (let workerIndex = 0; workerIndex < workers; workerIndex += 1) {
+    const start = Math.floor((total * workerIndex) / workers);
+    const end = Math.floor((total * (workerIndex + 1)) / workers);
     if (ids === null) {
       const shard: number[] = [];
-      for (let k = start; k < end; k += 1) shard.push(k);
+      for (let chunkIndex = start; chunkIndex < end; chunkIndex += 1)
+        shard.push(chunkIndex);
       shards.push(shard);
     } else {
       shards.push(ids.slice(start, end));

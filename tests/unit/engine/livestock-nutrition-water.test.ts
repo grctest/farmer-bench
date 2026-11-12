@@ -68,7 +68,7 @@ function buySpecies(speciesId: string, head: number): FarmState {
 
 /** Herd by species. */
 function herdBySpecies(state: FarmState, speciesId: string): HerdState {
-  const herd = state.livestock.find((h) => h.speciesId === speciesId);
+  const herd = state.livestock.find((herd) => herd.speciesId === speciesId);
   if (herd === undefined) throw new Error(`missing ${speciesId} herd`);
   return herd;
 }
@@ -117,12 +117,14 @@ describe('complete rations degrade on a curve, not a cliff', () => {
     const setup = (components: string[]): FarmState => {
       const base = buySpecies('layer', 40);
       const herd = herdBySpecies(base, 'layer');
-      const lot = base.inventory.find((l) => components.includes(l.productId));
+      const lot = base.inventory.find((lot) =>
+        components.includes(lot.productId),
+      );
       if (!lot) throw new Error('missing feed lot');
       let next = base;
       for (const component of components) {
         const componentLot = next.inventory.find(
-          (l) => l.productId === component,
+          (lot) => lot.productId === component,
         );
         if (!componentLot) throw new Error(`missing ${component}`);
         const fed = feed(next, herd.id, componentLot.id, 20, {
@@ -134,24 +136,24 @@ describe('complete rations degrade on a curve, not a cliff', () => {
       }
       return {
         ...next,
-        livestock: next.livestock.map((h) =>
-          h.id === herd.id
+        livestock: next.livestock.map((candidateHerd) =>
+          candidateHerd.id === herd.id
             ? {
-                ...h,
+                ...candidateHerd,
                 feedReserveKg: 400,
                 feedReserveValueCents: 15_200,
                 waterReserveL: 2000,
                 productUnits: 0,
               }
-            : h,
+            : candidateHerd,
         ),
       };
     };
     const full = tickOnce(setup(['layer-ration'])).livestock.find(
-      (h) => h.speciesId === 'layer',
+      (herd) => herd.speciesId === 'layer',
     )?.productUnits;
     const substitute = tickOnce(setup(['cattle-grain'])).livestock.find(
-      (h) => h.speciesId === 'layer',
+      (herd) => herd.speciesId === 'layer',
     )?.productUnits;
     expect(full).toBeGreaterThan(substitute ?? 0);
     expect(substitute).toBeGreaterThan(0);
@@ -194,13 +196,14 @@ describe('bunk space and sorting waste', () => {
   test('feed records bunk space; crowded fills flag BUNK_CROWDED', () => {
     const base = buySpecies('dairy_cow', 4);
     const herd = herdBySpecies(base, 'dairy_cow');
-    const tmr = base.inventory.find((l) => l.productId === 'tmr-ration');
+    const tmr = base.inventory.find((lot) => lot.productId === 'tmr-ration');
     if (!tmr) throw new Error('missing tmr');
     const crowded = feed(base, herd.id, tmr.id, 100, { bunkCmPerHead: 20 });
     expect(crowded.code).toBe('BUNK_CROWDED');
     expect(
-      crowded.state.livestock.find((h) => h.id === herd.id)?.feedLot
-        ?.bunkCmPerHead,
+      crowded.state.livestock.find(
+        (matchingHerd) => matchingHerd.id === herd.id,
+      )?.feedLot?.bunkCmPerHead,
     ).toBe(20);
     const sized = feed(base, herd.id, tmr.id, 100, { bunkCmPerHead: 60 });
     expect(sized.code).toBe('OK');
@@ -217,8 +220,10 @@ describe('abrupt-vs-stepped transition proof', () => {
   test('abrupt grain shifts scour; 7-day step-ups do not', () => {
     const base = buySpecies('beef_cow_calf', 6);
     const herd = herdBySpecies(base, 'beef_cow_calf');
-    const hay = base.inventory.find((l) => l.productId === 'hay');
-    const grain = base.inventory.find((l) => l.productId === 'cattle-grain');
+    const hay = base.inventory.find((lot) => lot.productId === 'hay');
+    const grain = base.inventory.find(
+      (lot) => lot.productId === 'cattle-grain',
+    );
     if (!hay || !grain) throw new Error('missing feed lots');
     const winter = (state: FarmState): FarmState =>
       feed(state, herd.id, hay.id, 50, {
@@ -233,7 +238,9 @@ describe('abrupt-vs-stepped transition proof', () => {
     expect(abrupt.code).toBe('ACIDOSIS_RISK');
     const abruptAfter = tickOnce(abrupt.state);
     expect(
-      abruptAfter.notices.some((n) => n.code === 'HUSBANDRY_DISCIPLINE'),
+      abruptAfter.notices.some(
+        (notice) => notice.code === 'HUSBANDRY_DISCIPLINE',
+      ),
     ).toBe(true);
 
     const stepped = feed(winter(base), herd.id, grain.id, 50, {
@@ -244,24 +251,30 @@ describe('abrupt-vs-stepped transition proof', () => {
     expect(stepped.code).toBe('OK');
     const steppedAfter = tickOnce(stepped.state);
     expect(
-      steppedAfter.notices.some((n) => n.code === 'HUSBANDRY_DISCIPLINE'),
+      steppedAfter.notices.some(
+        (notice) => notice.code === 'HUSBANDRY_DISCIPLINE',
+      ),
     ).toBe(false);
   });
 
   test('moldy feed is priced: health down and dairy milk dumped', () => {
     const base = buySpecies('dairy_cow', 2);
     const herd = herdBySpecies(base, 'dairy_cow');
-    const tmr = base.inventory.find((l) => l.productId === 'tmr-ration');
+    const tmr = base.inventory.find((lot) => lot.productId === 'tmr-ration');
     if (!tmr) throw new Error('missing tmr lot');
     const withMilk: FarmState = {
       ...base,
-      livestock: base.livestock.map((h) =>
-        h.id === herd.id ? { ...h, healthPct: 90, productUnits: 40 } : h,
+      livestock: base.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
+          ? { ...candidateHerd, healthPct: 90, productUnits: 40 }
+          : candidateHerd,
       ),
     };
     const fed = feed(withMilk, herd.id, tmr.id, 50, { moldRisk: 'moldy' });
     expect(fed.code).toBe('MYCOTOXIN_RISK');
-    const after = fed.state.livestock.find((h) => h.id === herd.id);
+    const after = fed.state.livestock.find(
+      (matchingHerd) => matchingHerd.id === herd.id,
+    );
     expect(after?.healthPct).toBeLessThan(90);
     expect(after?.productUnits).toBe(0);
   });
@@ -285,8 +298,8 @@ describe('water sizing and the shared freeze model', () => {
     );
     expect(small.code).toBe('WATER_UNDERSIZED');
     expect(
-      small.state.livestock.find((h) => h.id === herd.id)?.waterQuality
-        ?.qualityScore,
+      small.state.livestock.find((matchingHerd) => matchingHerd.id === herd.id)
+        ?.waterQuality?.qualityScore,
     ).toBeLessThan(1);
 
     const sized = manageLivestock(
@@ -324,10 +337,10 @@ describe('water sizing and the shared freeze model', () => {
       return {
         ...base,
         clock,
-        livestock: base.livestock.map((h) =>
-          h.id === herd.id
+        livestock: base.livestock.map((candidateHerd) =>
+          candidateHerd.id === herd.id
             ? {
-                ...h,
+                ...candidateHerd,
                 feedReserveKg: 500,
                 feedReserveValueCents: 19_000,
                 waterReserveL: 8,
@@ -341,7 +354,7 @@ describe('water sizing and the shared freeze model', () => {
                   testedDay: coldDay,
                 },
               }
-            : h,
+            : candidateHerd,
         ),
       };
     };
@@ -355,23 +368,24 @@ describe('water sizing and the shared freeze model', () => {
       seed: 'chunk-e1-freeze',
     }) as FarmState;
     const frozenEggs = frozen.livestock.find(
-      (h) => h.speciesId === 'layer',
+      (herd) => herd.speciesId === 'layer',
     )?.productUnits;
     const heatedEggs = heated.livestock.find(
-      (h) => h.speciesId === 'layer',
+      (herd) => herd.speciesId === 'layer',
     )?.productUnits;
     expect(heatedEggs).toBeGreaterThan(frozenEggs ?? 0);
     // One model only: the tick stores exactly the shared freeze fraction.
     const tMin = dailyWeather('chunk-e1-freeze', coldDay).tMinC;
     expect(
-      frozen.livestock.find((h) => h.speciesId === 'layer')?.waterQuality
+      frozen.livestock.find((herd) => herd.speciesId === 'layer')?.waterQuality
         ?.frozenFraction,
     ).toBe(waterFreezeFraction(tMin, false));
     // Leading indicator: the freeze is logged before health moves.
     expect(
       frozen.notices.some(
-        (n) =>
-          n.code === 'HUSBANDRY_DISCIPLINE' && n.message.includes('frozen'),
+        (notice) =>
+          notice.code === 'HUSBANDRY_DISCIPLINE' &&
+          notice.message.includes('frozen'),
       ),
     ).toBe(true);
   });
@@ -402,10 +416,10 @@ describe('thermal micro-environments', () => {
       return {
         ...sheltered.state,
         clock,
-        livestock: sheltered.state.livestock.map((h) =>
-          h.id === herd.id
+        livestock: sheltered.state.livestock.map((candidateHerd) =>
+          candidateHerd.id === herd.id
             ? {
-                ...h,
+                ...candidateHerd,
                 daysSinceBirth: 2,
                 healthPct: 90,
                 feedReserveKg: 500,
@@ -417,31 +431,32 @@ describe('thermal micro-environments', () => {
                   lastBeddingDay: bedded ? day : Math.max(1, day - 30),
                 },
               }
-            : h,
+            : candidateHerd,
         ),
       };
     };
     const barnDry = tickOnce(setup('barn', true), 'chunk-e1-shelter');
     const openWet = tickOnce(setup('open', false), 'chunk-e1-shelter');
     const barnHead = barnDry.livestock.find(
-      (h) => h.speciesId === 'sheep',
+      (herd) => herd.speciesId === 'sheep',
     )?.head;
     const openHead = openWet.livestock.find(
-      (h) => h.speciesId === 'sheep',
+      (herd) => herd.speciesId === 'sheep',
     )?.head;
     const barnHealth = barnDry.livestock.find(
-      (h) => h.speciesId === 'sheep',
+      (herd) => herd.speciesId === 'sheep',
     )?.healthPct;
     const openHealth = openWet.livestock.find(
-      (h) => h.speciesId === 'sheep',
+      (herd) => herd.speciesId === 'sheep',
     )?.healthPct;
     expect(barnHead).toBe(20);
     expect(openHead).toBeLessThan(20);
     expect(barnHealth).toBeGreaterThan(openHealth ?? 0);
     expect(
       openWet.notices.some(
-        (n) =>
-          n.code === 'HUSBANDRY_DISCIPLINE' && n.message.includes('exposure'),
+        (notice) =>
+          notice.code === 'HUSBANDRY_DISCIPLINE' &&
+          notice.message.includes('exposure'),
       ),
     ).toBe(true);
   });
@@ -461,5 +476,151 @@ describe('thermal micro-environments', () => {
     expect(
       assessColdWetNewborn({ shelterKind: 'barn', beddingDry: true }).code,
     ).toBe('SHELTER_OK');
+  });
+});
+
+describe('winter stored-forage switchover', () => {
+  /** Winter clock (day 300: pasture stalled). */
+  function winterClock(): FarmState['clock'] {
+    return { yearIndex: 0, day: 300, phase: 'night' as const, ticks: 1 };
+  }
+
+  /** Dairy herd with a stocked bin on the winter clock. */
+  function winterDairy(feedReserveKg: number): FarmState {
+    const base = buySpecies('dairy_cow', 2);
+    const herd = herdBySpecies(base, 'dairy_cow');
+    return {
+      ...base,
+      clock: winterClock(),
+      livestock: base.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
+          ? {
+              ...candidateHerd,
+              feedReserveKg,
+              feedReserveValueCents: Math.round(feedReserveKg * 30),
+              waterReserveL: 2000,
+              lactationDay: 150,
+              scc: 100,
+              mastitis: 0,
+              productUnits: 0,
+              healthPct: 100,
+            }
+          : candidateHerd,
+      ),
+    };
+  }
+
+  test('winter debits hay/silage, tops up the reserve and lifts the ration', () => {
+    const hayBefore =
+      winterDairy(0).inventory.find((lot) => lot.productId === 'hay')
+        ?.quantity ?? 0;
+    const silageBefore =
+      winterDairy(0).inventory.find((lot) => lot.productId === 'silage')
+        ?.quantity ?? 0;
+    expect(hayBefore).toBeGreaterThan(0);
+    expect(silageBefore).toBeGreaterThan(0);
+    const after = tickOnce(winterDairy(0), SEED);
+    const hayAfter =
+      after.inventory.find((lot) => lot.productId === 'hay')?.quantity ?? 0;
+    const silageAfter =
+      after.inventory.find((lot) => lot.productId === 'silage')?.quantity ?? 0;
+    // Stored forage moved into the bin (fill-to-need, then eaten same tick).
+    expect(hayAfter).toBeLessThan(hayBefore);
+    expect(silageAfter).toBeLessThan(silageBefore);
+    expect(hayBefore - hayAfter + (silageBefore - silageAfter)).toBeGreaterThan(
+      0,
+    );
+    const herd = after.livestock.find((herd) => herd.speciesId === 'dairy_cow');
+    // The stored ration feeds milk even from an empty bin.
+    expect(herd?.productUnits ?? 0).toBeGreaterThan(0);
+  });
+
+  test('winter rations exceed the summer baseline draw', () => {
+    const summer: FarmState = {
+      ...winterDairy(100),
+      clock: { yearIndex: 0, day: 150, phase: 'night' as const, ticks: 1 },
+    };
+    const summerAfter = tickOnce(summer, SEED);
+    const winterAfter = tickOnce(winterDairy(100), SEED);
+    const summerDraw =
+      100 -
+      (summerAfter.livestock.find((herd) => herd.speciesId === 'dairy_cow')
+        ?.feedReserveKg ?? 0);
+    const winterDraw =
+      100 -
+      (winterAfter.livestock.find((herd) => herd.speciesId === 'dairy_cow')
+        ?.feedReserveKg ?? 0);
+    // Winter stored rations (hay 8 + silage 25 kg/head/day, cold-lifted)
+    // draw more than the 22 kg/head/day summer baseline.
+    expect(winterDraw).toBeGreaterThan(summerDraw);
+  });
+
+  test('summer ticks leave hay/silage untouched', () => {
+    const summer: FarmState = {
+      ...winterDairy(0),
+      clock: { yearIndex: 0, day: 150, phase: 'night' as const, ticks: 1 },
+    };
+    const hayBefore =
+      summer.inventory.find((lot) => lot.productId === 'hay')?.quantity ?? 0;
+    const after = tickOnce(summer, SEED);
+    expect(
+      after.inventory.find((lot) => lot.productId === 'hay')?.quantity,
+    ).toBe(hayBefore);
+  });
+});
+
+describe('hazard lots scale ration quality in the tick', () => {
+  test('a urea lot zeroes the usable ration while a clean lot feeds milk', () => {
+    const base = buySpecies('dairy_cow', 2);
+    const herd = herdBySpecies(base, 'dairy_cow');
+    const tmr = base.inventory.find((lot) => lot.productId === 'tmr-ration');
+    if (!tmr) throw new Error('missing tmr lot');
+    const setup = (feedLotId: string): FarmState => ({
+      ...base,
+      livestock: base.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
+          ? {
+              ...candidateHerd,
+              feedReserveKg: 100,
+              feedReserveValueCents: 3_000,
+              waterReserveL: 2000,
+              lactationDay: 150,
+              scc: 100,
+              mastitis: 0,
+              productUnits: 0,
+              healthPct: 100,
+              feedLot: { ...(candidateHerd.feedLot ?? {}), feedLotId },
+            }
+          : candidateHerd,
+      ),
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'L-UREA',
+          productId: 'urea',
+          quantity: 500,
+          unit: 'kg',
+          valueCents: 5_000,
+        },
+      ],
+    });
+    const clean = tickOnce(setup(tmr.id), SEED);
+    const hazard = tickOnce(setup('L-UREA'), SEED);
+    const cleanMilk =
+      clean.livestock.find((herd) => herd.speciesId === 'dairy_cow')
+        ?.productUnits ?? 0;
+    const hazardMilk =
+      hazard.livestock.find((herd) => herd.speciesId === 'dairy_cow')
+        ?.productUnits ?? 0;
+    expect(cleanMilk).toBeGreaterThan(0);
+    expect(hazardMilk).toBe(0);
+    // Condition drifts down on the zeroed ration.
+    const cleanCondition = clean.livestock.find(
+      (herd) => herd.speciesId === 'dairy_cow',
+    )?.conditionScore;
+    const hazardCondition = hazard.livestock.find(
+      (herd) => herd.speciesId === 'dairy_cow',
+    )?.conditionScore;
+    expect(hazardCondition ?? 5).toBeLessThanOrEqual(cleanCondition ?? 5);
   });
 });

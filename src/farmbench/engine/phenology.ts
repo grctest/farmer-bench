@@ -2,6 +2,7 @@
 import { PHASES, type Phase } from './clock.ts';
 import type { CropNutrientAmounts } from './nutrient-demand.ts';
 
+/** Named crop stage variant used across phenology. */
 export type CropStage =
   | 'planted'
   | 'emergence'
@@ -11,6 +12,7 @@ export type CropStage =
   | 'mature'
   | 'failed';
 
+/** Structured crop stand valuation exchanged between phenology callers. */
 export interface CropStandValuation {
   readonly kind: 'annual' | 'perennial';
   readonly referencePriceCentsPerUnit: number;
@@ -20,6 +22,7 @@ export interface CropStandValuation {
   readonly establishmentCostCentsPerAcre: number;
 }
 
+/** Structured crop stand exchanged between phenology callers. */
 export interface CropStand {
   readonly cropId: string;
   readonly baseTempC: number;
@@ -54,6 +57,7 @@ export interface CropStand {
   readonly valuation?: CropStandValuation;
 }
 
+/** Structured daily quality accumulator exchanged between phenology callers. */
 export interface DailyQualityAccumulator {
   readonly day: number;
   readonly yearIndex: number;
@@ -68,6 +72,7 @@ export interface DailyQualityAccumulator {
   readonly pollinationFactorSum?: number;
 }
 
+/** Structured daily quality record exchanged between phenology callers. */
 export interface DailyQualityRecord {
   readonly day: number;
   readonly yearIndex: number;
@@ -84,6 +89,7 @@ export interface DailyQualityRecord {
   readonly growthSufficiency?: number;
 }
 
+/** Structured crop stand input exchanged between phenology callers. */
 export interface CropStandInput {
   readonly cropId: string;
   readonly baseTempC: number;
@@ -109,6 +115,7 @@ export interface CropStandInput {
   ];
 }
 
+/** Structured daily quality inputs exchanged between phenology callers. */
 export interface DailyQualityInputs {
   readonly waterQuality: number;
   readonly nutrientQuality: number;
@@ -359,9 +366,9 @@ export function dailyQualityProduct(inputs: DailyQualityInputs): number {
     throw new RangeError('crop sensitivities must sum to 1');
   }
   let product = 1;
-  for (let i = 0; i < values.length; i += 1) {
-    const value = values[i];
-    const sensitivity = inputs.sensitivities[i];
+  for (let valueIndex = 0; valueIndex < values.length; valueIndex += 1) {
+    const value = values[valueIndex];
+    const sensitivity = inputs.sensitivities[valueIndex];
     if (value === undefined || sensitivity === undefined) {
       throw new TypeError('crop quality categories are incomplete');
     }
@@ -556,14 +563,18 @@ export function photoperiodFactor(
   return Math.max(0, Math.min(1 + sensitivity, ratio));
 }
 
+/** Shared vernalization fraction constant used across phenology calculations. */
 export const vernalizationFraction = vernalizationProgress;
+/** Shared daylight response factor constant used across phenology calculations. */
 export const daylightResponseFactor = photoperiodFactor;
 
+/** Structured vernalization input exchanged between phenology callers. */
 export interface VernalizationInput {
   readonly chillingHours: number;
   readonly requiredChillingHours: number;
 }
 
+/** Structured photoperiod input exchanged between phenology callers. */
 export interface PhotoperiodInput {
   readonly dayLengthHours: number;
   readonly criticalDayLengthHours: number;

@@ -6,7 +6,7 @@
 
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { hashCatalogBundle } from '../catalog/loader.ts';
-import { post } from '../engine/ledger.ts';
+import { postLedgerEntry } from '../engine/ledger.ts';
 import {
   FALLBACK_SHOCK_MULTIPLIER,
   FALLBACK_STARTING_CAPITAL,
@@ -18,6 +18,7 @@ import type {
   RunConfigState,
 } from '../engine/state/types.ts';
 
+/** Structured difficulty tier config exchanged between difficulty callers. */
 export interface DifficultyTierConfig {
   readonly id: DifficultyTier;
   readonly name: string;
@@ -118,18 +119,23 @@ export function applyDifficultyToState(
   const ledger =
     delta === 0
       ? state.ledger
-      : post(state.ledger, state.clock, 'Difficulty tier capital adjustment', [
-          {
-            accountId: 'cash',
-            direction: delta > 0 ? 'debit' : 'credit',
-            amountCents: Math.abs(delta),
-          },
-          {
-            accountId: 'owner_equity',
-            direction: delta > 0 ? 'credit' : 'debit',
-            amountCents: Math.abs(delta),
-          },
-        ]);
+      : postLedgerEntry(
+          state.ledger,
+          state.clock,
+          'Difficulty tier capital adjustment',
+          [
+            {
+              accountId: 'cash',
+              direction: delta > 0 ? 'debit' : 'credit',
+              amountCents: Math.abs(delta),
+            },
+            {
+              accountId: 'owner_equity',
+              direction: delta > 0 ? 'credit' : 'debit',
+              amountCents: Math.abs(delta),
+            },
+          ],
+        );
   return {
     ...state,
     finance: { ...state.finance, cashCents: targetCash },
@@ -199,5 +205,7 @@ export function difficultyEvidence(tier: DifficultyTier): {
   };
 }
 
+/** Shared difficulty tiers constant used across difficulty calculations. */
 export const DIFFICULTY_TIERS = DIFFICULTY_TIER_CONFIGS;
+/** Shared apply difficulty constant used across difficulty calculations. */
 export const applyDifficulty = applyDifficultyToState;

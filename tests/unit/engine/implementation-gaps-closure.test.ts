@@ -75,9 +75,9 @@ describe('implementation implementation-gaps closure', () => {
     expect(ordered.code).toBe('OK');
     await invokeTool(session, 'end_day');
     const sprayer = session.run.state.machinery.machines.find(
-      (m) =>
-        m.equipmentId === 'sprayer_pull_60ft' ||
-        m.machineId === 'sprayer_pull_60ft',
+      (machine) =>
+        machine.equipmentId === 'sprayer_pull_60ft' ||
+        machine.machineId === 'sprayer_pull_60ft',
     );
     if (sprayer === undefined) throw new Error('missing sprayer');
     // Hire a certified applicator for the spray gate.
@@ -237,7 +237,7 @@ describe('implementation implementation-gaps closure', () => {
     });
     expect(planted.code).toBe('OK');
     // Complete the planting work order before terminating.
-    for (let i = 0; i < 4; i += 1) {
+    for (let tickIndex = 0; tickIndex < 4; tickIndex += 1) {
       if (session.run.state.fields[0]?.cropStand !== undefined) break;
       await invokeTool(session, 'end_phase');
     }

@@ -1,6 +1,7 @@
 /** Provides safe integer money arithmetic, exact rounding, allocation, and formatting. */
 declare const moneyBrand: unique symbol;
 
+/** Named money variant used across money. */
 export type Money = number & { readonly [moneyBrand]: 'Money' };
 
 /** Validates integer cents and brands them so callers distinguish money from quantities. */
@@ -107,6 +108,8 @@ export function allocateMoney(
   );
   const remainingCents =
     absoluteTotal - shares.reduce((sum, share) => sum + share, 0n);
+  // Largest-remainder order: descending fractional remainder, ties broken by
+  // recipient index so repeated runs (and parallel shards) agree exactly.
   const priority = safeWeights
     .map((_, index) => index)
     .sort((left, right) => {

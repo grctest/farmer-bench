@@ -747,9 +747,19 @@ describe('tool dispatcher', () => {
   test('idempotent call ids return the same result', async () => {
     const run = await createRun({ seed: 'idempotent-test' });
     const session = createSession(run);
-    const a = await invokeTool(session, 'get_observation', {}, 'call-1');
-    const b = await invokeTool(session, 'get_observation', {}, 'call-1');
-    expect(a.stateHash).toBe(b.stateHash);
+    const firstObservation = await invokeTool(
+      session,
+      'get_observation',
+      {},
+      'call-1',
+    );
+    const secondObservation = await invokeTool(
+      session,
+      'get_observation',
+      {},
+      'call-1',
+    );
+    expect(firstObservation.stateHash).toBe(secondObservation.stateHash);
     expect(session.roundsUsed).toBe(1);
   });
 

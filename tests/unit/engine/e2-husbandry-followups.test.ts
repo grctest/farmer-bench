@@ -30,9 +30,13 @@ import {
   processorDeliverySlots,
 } from '../../../src/farmbench/engine/livestock-processing.ts';
 import { standstillStatus } from '../../../src/farmbench/engine/livestock-reportable.ts';
+import { mineralStatus } from '../../../src/farmbench/engine/livestock-nutrition.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
-import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import type {
+  FarmState,
+  HerdState,
+} from '../../../src/farmbench/engine/state/types.ts';
 import { foundationToolEntries } from '../../../src/farmbench/tools/registry/foundation.ts';
 import { manageLivestock } from '../../../src/farmbench/tools/registry-livestock.ts';
 import { manageBees } from '../../../src/farmbench/tools/registry-livestock-bees.ts';
@@ -293,6 +297,54 @@ describe('E2-02 reportable orders, minerals and colostrum', () => {
       supplemented.state.inventory.find((lot) => lot.id === 'E2-mineral-mix'),
     ).toMatchObject({ quantity: 6, valueCents: 1_200 });
     assertStateInvariants(supplemented.state);
+  });
+
+  test('vet-assessed mineral deficiencies persist until supplemented away', () => {
+    const initial = buildStartingState(catalog);
+    const recorded = manageLivestock(
+      initial,
+      {
+        action: 'set_mineral_deficiencies',
+        herdId: 'H-001',
+        deficiencyFlags: ['copper', 'selenium'],
+      },
+      { catalog },
+    );
+    expect(recorded.code).toBe('OK');
+    expect(recorded.data).toMatchObject({
+      herdId: 'H-001',
+      deficiencyFlags: ['copper', 'selenium'],
+    });
+    const herd = recorded.state.livestock[0];
+    expect(herd?.minerals?.deficiencyFlags).toEqual(['copper', 'selenium']);
+    expect(mineralStatus(herd as HerdState, initial.clock).deficient).toBe(
+      true,
+    );
+    // Flags cap at 16 and dedupe.
+    const capped = manageLivestock(
+      recorded.state,
+      {
+        action: 'set_mineral_deficiencies',
+        herdId: 'H-001',
+        deficiencyFlags: Array.from(
+          { length: 20 },
+          (_, flagIndex) => `flag-${flagIndex}`,
+        ),
+      },
+      { catalog },
+    );
+    expect(capped.code).toBe('OK');
+    expect(capped.state.livestock[0]?.minerals?.deficiencyFlags?.length).toBe(
+      16,
+    );
+    // Invalid flag lists are refused.
+    const refused = manageLivestock(
+      recorded.state,
+      { action: 'set_mineral_deficiencies', herdId: 'H-001' },
+      { catalog },
+    );
+    expect(refused.code).toBe('VALIDATION_ERROR');
+    assertStateInvariants(capped.state);
   });
 
   test('colostrum is only fed inside the newborn window and records misses', () => {

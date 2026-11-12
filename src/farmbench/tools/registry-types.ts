@@ -3,12 +3,14 @@ import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import type { CapacityResources } from '../engine/scheduler/capacity.ts';
 import type { FarmState } from '../engine/state/types.ts';
 
+/** Structured tool invocation result exchanged between registry types callers. */
 export interface ToolInvocationResult {
   readonly state: FarmState;
   readonly code: string;
   readonly data: unknown;
 }
 
+/** Structured tool invocation context exchanged between registry types callers. */
 export interface ToolInvocationContext {
   readonly catalog?: LoadedCatalogBundle;
   readonly capacityResources?: CapacityResources;
@@ -16,6 +18,7 @@ export interface ToolInvocationContext {
   readonly includeYesterday?: boolean;
 }
 
+/** Structured tool definition exchanged between registry types callers. */
 export interface ToolDefinition {
   readonly name: string;
   readonly domain: string;
@@ -31,6 +34,7 @@ export interface ToolDefinition {
   ) => ToolInvocationResult;
 }
 
+/** Shared phase codes constant used across registry types calculations. */
 export const PHASE_CODES: Readonly<Record<string, string>> = {
   morning: 'M',
   afternoon: 'A',
@@ -87,6 +91,7 @@ export function numberArg(
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
+/** Structured ordered tool definition exchanged between registry types callers. */
 export interface OrderedToolDefinition {
   readonly order: number;
   readonly tool: ToolDefinition;

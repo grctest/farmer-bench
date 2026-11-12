@@ -1,7 +1,8 @@
 /** Classifies sale routes and their settlement behavior for farm products. */
-// NOTE (audit 2026-11-09): salePathSettlementCents is believed-unused dead
-// code, kept intentionally (settlement sites use qualityAdjustedPriceCents and
-// sellSpotLot directly).
+// NOTE: salePathSettlementCents and deferredPaymentDay were deleted
+// (audit proved zero callers; wiring them would double-apply grade math).
+// Settlement sites use qualityAdjustedPriceCents and sellSpotLot directly.
+/** Named sale path variant used across market sale paths. */
 export type SalePath =
   | 'spot'
   | 'limit'
@@ -11,27 +12,6 @@ export type SalePath =
   | 'basis'
   | 'min_price'
   | 'deferred_pay';
-
-/** Calculates the seller?s net proceeds for the selected sale path. */
-export function salePathSettlementCents(
-  quantity: number,
-  priceCentsPerUnit: number,
-  basisCents: number,
-  discountCents: number,
-): number {
-  return Math.max(
-    0,
-    quantity * (priceCentsPerUnit + basisCents) - discountCents,
-  );
-}
-
-/** Determines when a deferred sale payment becomes due. */
-export function deferredPaymentDay(
-  deliveryDay: number,
-  deferralDays: number,
-): number {
-  return deliveryDay + deferralDays;
-}
 
 const GRADE_DISCOUNTS: Readonly<Record<string, number>> = {
   'US No. 1': 0,

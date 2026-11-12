@@ -4,7 +4,7 @@ import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
 import {
   accountBalanceCents,
   assertLedgerBalanced,
-  post,
+  postLedgerEntry,
 } from '../../../src/farmbench/engine/ledger.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
@@ -26,18 +26,23 @@ describe('tool dispatcher', () => {
   test('bankruptcy stops ticks and blocks further actions', async () => {
     const run = await createRun({ seed: 'terminal-bankruptcy-test' });
     const overdraftCents = run.state.finance.cashCents + 200_001;
-    const ledger = post(run.state.ledger, run.state.clock, 'Automatic debit', [
-      {
-        accountId: 'utilities',
-        direction: 'debit',
-        amountCents: overdraftCents,
-      },
-      {
-        accountId: 'cash',
-        direction: 'credit',
-        amountCents: overdraftCents,
-      },
-    ]);
+    const ledger = postLedgerEntry(
+      run.state.ledger,
+      run.state.clock,
+      'Automatic debit',
+      [
+        {
+          accountId: 'utilities',
+          direction: 'debit',
+          amountCents: overdraftCents,
+        },
+        {
+          accountId: 'cash',
+          direction: 'credit',
+          amountCents: overdraftCents,
+        },
+      ],
+    );
     const bankruptRun = {
       ...run,
       state: {
@@ -217,13 +222,15 @@ describe('tool dispatcher', () => {
       dryingFeeCents: 0,
       dryingFeeStatus: 'not_required',
       revenueCents: 2_900,
+      frictionCents: 7,
+      netRevenueCents: 2_893,
     });
     expect(session.run.state.finance.cashCents).toBe(
-      run.state.finance.cashCents + 2_900,
+      run.state.finance.cashCents + 2_893,
     );
     expect(session.run.state.inventory[0]?.quantity).toBe(6);
     expect(session.run.state.ledger.postings.at(-1)?.memo).toBe(
-      'Spot sale: dry_bean',
+      'Spot sale friction: dry_bean',
     );
   });
 
@@ -270,8 +277,10 @@ describe('tool dispatcher', () => {
       dryingFeeCents: 120,
       dryingFeeStatus: 'charged',
       revenueCents: 2_584,
+      frictionCents: 6,
+      netRevenueCents: 2_578,
     });
-    expect(session.run.state.finance.cashCents).toBe(cashBeforeSale + 2_584);
+    expect(session.run.state.finance.cashCents).toBe(cashBeforeSale + 2_578);
     expect(accountBalanceCents(session.run.state.ledger, 'storage')).toBe(120);
     expect(accountBalanceCents(session.run.state.ledger, 'crop_sales')).toBe(
       2_704,
@@ -654,7 +663,9 @@ describe('tool dispatcher', () => {
     expect(leased.code).toBe('OK');
     expect(session.run.state.machinery.machines).toHaveLength(machineCount + 1);
     expect(
-      session.run.state.scheduled.filter((s) => s.kind === 'lease_payment'),
+      session.run.state.scheduled.filter(
+        (scheduledItem) => scheduledItem.kind === 'lease_payment',
+      ),
     ).toHaveLength(11);
   });
 
@@ -790,8 +801,10 @@ describe('tool dispatcher', () => {
       priceCentsPerUnit: 320,
       priceUnit: 'dozen',
       revenueCents: 1_406,
+      frictionCents: 4,
+      netRevenueCents: 1_402,
     });
-    expect(session.run.state.finance.cashCents).toBe(cashBeforeSale + 1_406);
+    expect(session.run.state.finance.cashCents).toBe(cashBeforeSale + 1_402);
     expect(session.run.state.inventory.at(-1)?.quantity).toBe(0);
     expect(
       accountBalanceCents(session.run.state.ledger, 'livestock_sales'),

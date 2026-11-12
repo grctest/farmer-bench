@@ -2,6 +2,7 @@
 
 import { exportToolSchemas, listTools } from '../tools/registry.ts';
 
+/** Structured capability probe exchanged between capabilities callers. */
 export interface CapabilityProbe {
   readonly capability: string;
   readonly denied: boolean;

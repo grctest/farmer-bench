@@ -63,6 +63,7 @@ export const GRAZING_ERRORS = {
   PASTURE_REST_REQUIRED: 'PASTURE_REST_REQUIRED',
 } as const;
 
+/** Named grazing error code variant used across grazing. */
 export type GrazingErrorCode =
   (typeof GRAZING_ERRORS)[keyof typeof GRAZING_ERRORS];
 
@@ -70,6 +71,7 @@ export type GrazingErrorCode =
 
 /** Crop-year days (day 1 = Mar 1): pasture grows Mar–Oct, stalls Nov–Feb. */
 export const PASTURE_GROWTH_START_DAY = 1;
+/** Shared pasture growth end day constant used across grazing calculations. */
 export const PASTURE_GROWTH_END_DAY = 245;
 /** Full rest days before a grazed paddock may be re-entered. */
 export const PADDOCK_REST_DAYS_REQUIRED = 21;
@@ -188,6 +190,7 @@ function assertPaddock(paddock: PaddockState): void {
   }
 }
 
+/** Structured graze result exchanged between grazing callers. */
 export interface GrazeResult {
   readonly paddock: PaddockState;
   /** Forage actually eaten (kg); shortfall below demand means hunger. */
@@ -254,6 +257,7 @@ export function grazePaddock(
   };
 }
 
+/** Structured rest result exchanged between grazing callers. */
 export interface RestResult {
   readonly paddock: PaddockState;
   /** Whether the ceiling recovered toward max on this rest. */
@@ -377,6 +381,7 @@ export function paddockWaterShare(input: {
 
 export type HousingKind = 'confined' | 'range';
 
+/** Structured winter ration exchanged between grazing callers. */
 export interface WinterRation {
   /** True outside Mar–Oct: pasture is stalled, stored forage is required. */
   readonly winterActive: boolean;
@@ -475,6 +480,7 @@ export function penManureKgPerDay(input: {
   return input.head * perHead * MANURE_CAPTURE_SHARE[input.housing];
 }
 
+/** Structured pen spread plan exchanged between grazing callers. */
 export interface PenSpreadPlan {
   /** E's `applyManureToZones` input, built exactly to the frozen signature. */
   readonly spreadInput: {
@@ -597,6 +603,7 @@ export interface PairHerdLeg {
   readonly predatorProofed: boolean;
 }
 
+/** Structured pair leg result exchanged between grazing callers. */
 export interface PairLegResult {
   readonly herdId: string;
   readonly housing: HousingKind;
@@ -615,6 +622,7 @@ export interface PairLegResult {
   readonly navContributionCents: number;
 }
 
+/** Structured pair fixture result exchanged between grazing callers. */
 export interface PairFixtureResult {
   readonly range: PairLegResult;
   readonly confined: PairLegResult;

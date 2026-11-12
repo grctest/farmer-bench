@@ -2,6 +2,7 @@
 
 export type SourceConfidence = 'low' | 'medium' | 'high';
 
+/** Structured source record exchanged between source register callers. */
 export interface SourceRecord {
   readonly constantId: string;
   readonly source: string;
@@ -22,6 +23,7 @@ export interface SourceRecord {
   readonly owner?: string;
 }
 
+/** Structured source coverage exchanged between source register callers. */
 export interface SourceCoverage {
   readonly required: number;
   readonly covered: number;

@@ -25,6 +25,7 @@ import {
   type ScriptedRunResult,
 } from './scripted.ts';
 
+/** Named lifecycle driver id variant used across lifecycle drivers. */
 export type LifecycleDriverId =
   | 'noop_loop'
   | 'null'
@@ -37,6 +38,7 @@ export type LifecycleDriverId =
   | 'oracle_partial'
   | 'cash_out';
 
+/** Structured lifecycle driver descriptor exchanged between lifecycle drivers callers. */
 export interface LifecycleDriverDescriptor {
   readonly id: LifecycleDriverId;
   readonly title: string;
@@ -117,6 +119,7 @@ export const LIFECYCLE_DRIVERS: readonly LifecycleDriverDescriptor[] = [
   },
 ];
 
+/** Structured driver result exchanged between lifecycle drivers callers. */
 export interface DriverResult {
   readonly driverId: LifecycleDriverId;
   readonly seed: string;
@@ -135,6 +138,7 @@ export interface DriverResult {
   readonly executionPath?: ScriptedExecutionPath;
 }
 
+/** Structured driver band exchanged between lifecycle drivers callers. */
 export interface DriverBand {
   readonly driverId: LifecycleDriverId;
   readonly minTerminalNavRatio: number;
@@ -246,8 +250,10 @@ export const DRIVER_CALIBRATION_BANDS = {
   basis: 'provisional-interim',
 } as const;
 
+/** Named driver seed tier variant used across lifecycle drivers. */
 export type DriverSeedTier = 'standard' | 'stress';
 
+/** Structured driver seed set exchanged between lifecycle drivers callers. */
 export interface DriverSeedSet {
   readonly tier: DriverSeedTier;
   readonly seeds: readonly string[];
@@ -275,6 +281,7 @@ export function driverSeedSet(
   };
 }
 
+/** Structured driver band check exchanged between lifecycle drivers callers. */
 export interface DriverBandCheck {
   readonly id: string;
   readonly description: string;
@@ -282,6 +289,7 @@ export interface DriverBandCheck {
   readonly evidence: string;
 }
 
+/** Structured driver band evaluation exchanged between lifecycle drivers callers. */
 export interface DriverBandEvaluation {
   readonly tier: DriverSeedTier;
   readonly checks: readonly DriverBandCheck[];
@@ -423,6 +431,7 @@ export function evaluateDriverBands(
   };
 }
 
+/** Structured driver evaluation options exchanged between lifecycle drivers callers. */
 export interface DriverEvaluationOptions {
   readonly tier?: DriverSeedTier;
   readonly seeds?: number;
@@ -434,6 +443,7 @@ export interface DriverEvaluationOptions {
   readonly difficulty?: DifficultyTier;
 }
 
+/** Structured driver evaluation exchanged between lifecycle drivers callers. */
 export interface DriverEvaluation {
   readonly seedSet: DriverSeedSet;
   readonly results: readonly DriverResult[];
@@ -483,6 +493,7 @@ export async function runDriverEvaluation(
   };
 }
 
+/** Structured lifecycle driver options exchanged between lifecycle drivers callers. */
 export interface LifecycleDriverOptions {
   /** Nightly inspection probability threaded to the finance system. */
   readonly inspectionProbability?: number;

@@ -6,6 +6,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+/** Shared operations tool entries constant used across operations calculations. */
 export const operationsToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 40,

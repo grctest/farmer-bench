@@ -21,6 +21,7 @@ export interface DispatcherScriptedOptions {
   readonly livestockDetail?: import('../engine/state/types.ts').LivestockDetail;
 }
 
+/** Structured dispatcher scripted result exchanged between dispatcher scripted callers. */
 export interface DispatcherScriptedResult {
   readonly seed: string;
   readonly steps: number;

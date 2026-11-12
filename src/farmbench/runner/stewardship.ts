@@ -3,6 +3,7 @@
 import { farmWelfare } from '../engine/livestock-welfare.ts';
 import type { FarmState } from '../engine/state/types.ts';
 
+/** Structured stewardship report exchanged between stewardship callers. */
 export interface StewardshipReport {
   readonly horizonDays: number;
   readonly soilOrganicMatterPct: number;

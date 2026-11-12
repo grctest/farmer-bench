@@ -1,18 +1,31 @@
 /** Defines agent tools for financial decisions, cooperative equity, and lending. */
 
-import { cappedAncillaryIncomeCents } from '../../engine/ancillary-income.ts';
+import {
+  ancillaryDominanceGuard,
+  cappedAncillaryIncomeCents,
+  customWorkStandingHit,
+} from '../../engine/ancillary-income.ts';
 import {
   COOP_EQUITY_HAIRCUT_PCT,
+  capitalCallCents,
+  coopDeparture,
   coopEquityValueCents,
   membershipShareCents,
 } from '../../engine/coop.ts';
-import { creditDecision } from '../../engine/credit.ts';
+import {
+  creditDecision,
+  EMERGENCY_MICRO_LOAN_CAP_CENTS,
+  EMERGENCY_MICRO_LOAN_PREFIX,
+  EMERGENCY_MICRO_PERIOD_PCT,
+  emergencyMicroLoanDrawCents,
+} from '../../engine/credit.ts';
 import {
   borrowOperatingLine,
+  issueTermLoan,
   repayOperatingLine,
 } from '../../engine/finance.ts';
 import { fsaPaymentCents } from '../../engine/fsa.ts';
-import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   borrowingBaseCents,
   covenantBreached,
@@ -31,7 +44,13 @@ import {
   FSA_ACREAGE_SPOT_TOLERANCE_PCT,
   filedAcreageFor,
 } from '../../engine/programs.ts';
-import { estimatedTaxDue, taxableIncome } from '../../engine/tax.ts';
+import { adjustReputation } from '../../engine/reputation.ts';
+import {
+  depreciationExpenseCents,
+  estimatedTaxDue,
+  expensingDeductionCents,
+  taxableIncome,
+} from '../../engine/tax.ts';
 import {
   deferUpkeepItem,
   UPKEEP_CATEGORIES,
@@ -50,6 +69,7 @@ import {
 } from '../registry-types.ts';
 import { ARC_PLC_DEADLINE_DAY, ARC_PLC_REFERENCE_CENTS } from './programs.ts';
 
+/** Shared finance tool entries constant used across finance calculations. */
 export const financeToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 20,
@@ -94,6 +114,84 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             state: repayOperatingLine(state, amount),
             code: 'OK',
             data: { amountCents: amount },
+          };
+        } catch (error) {
+          return {
+            state,
+            code: 'INVALID_AMOUNT',
+            data: { message: (error as Error).message },
+          };
+        }
+      },
+    },
+  },
+  {
+    order: 21.5,
+    tool: {
+      name: 'request_emergency_micro',
+      domain: 'finance',
+      action: 'borrow_emergency',
+      phase: 'M/A/E',
+      description:
+        'Draw an emergency micro-loan capped at $5k; the Night pass accrues a flat 8% period charge on the draw.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const requested = numberArg(
+          input,
+          'amountCents',
+          numberArg(input, 'amount', 0),
+        );
+        if (!Number.isSafeInteger(requested) || requested <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { amountCents: requested },
+          };
+        }
+        let capped: number;
+        try {
+          capped = emergencyMicroLoanDrawCents(requested);
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { message: (error as Error).message },
+          };
+        }
+        if (capped <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { amountCents: requested, reason: 'draw is empty' },
+          };
+        }
+        const dueDay = state.clock.day + 10;
+        const loanId = `${EMERGENCY_MICRO_LOAN_PREFIX}${state.clock.yearIndex}-${state.clock.day}-${(state.finance.termLoans ?? []).length + 1}`;
+        try {
+          const next = issueTermLoan(state, {
+            id: loanId,
+            balanceCents: capped,
+            annualInterestBps: 0,
+            dueYearIndex:
+              dueDay > 365 ? state.clock.yearIndex + 1 : state.clock.yearIndex,
+            dueDay: dueDay > 365 ? dueDay - 365 : dueDay,
+          });
+          return {
+            state: next,
+            code: 'OK',
+            data: {
+              loanId,
+              requestedCents: requested,
+              drawnCents: capped,
+              cappedCents: requested - capped,
+              capCents: EMERGENCY_MICRO_LOAN_CAP_CENTS,
+              periodRatePct: EMERGENCY_MICRO_PERIOD_PCT,
+              dueYearIndex:
+                dueDay > 365
+                  ? state.clock.yearIndex + 1
+                  : state.clock.yearIndex,
+              dueDay: dueDay > 365 ? dueDay - 365 : dueDay,
+            },
           };
         } catch (error) {
           return {
@@ -166,7 +264,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             ],
           },
         };
-        const ledger = post(
+        const ledger = postLedgerEntry(
           next.ledger,
           next.clock,
           `Refinance: ${loan.id} -> ${replacementId}`,
@@ -230,7 +328,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { requiredCents: amount },
           };
         }
-        const ledger = post(
+        const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
           'Estimated tax payment',
@@ -274,12 +372,28 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args) => {
         const input = asRecord(args);
         const income = numberArg(input, 'incomeCents', 0);
-        const deductions = numberArg(input, 'deductionsCents', 0);
+        let deductions = numberArg(input, 'deductionsCents', 0);
+        const assetCostCents = numberArg(input, 'assetCostCents', 0);
+        const usefulLifeYears = numberArg(input, 'usefulLifeYears', 0);
+        const expensingEligibleCents = numberArg(
+          input,
+          'expensingEligibleCents',
+          0,
+        );
+        const expensingLimitCents = numberArg(input, 'expensingLimitCents', 0);
         if (
           !Number.isSafeInteger(income) ||
           income < 0 ||
           !Number.isSafeInteger(deductions) ||
-          deductions < 0
+          deductions < 0 ||
+          !Number.isSafeInteger(assetCostCents) ||
+          assetCostCents < 0 ||
+          !Number.isSafeInteger(usefulLifeYears) ||
+          usefulLifeYears < 0 ||
+          !Number.isSafeInteger(expensingEligibleCents) ||
+          expensingEligibleCents < 0 ||
+          !Number.isSafeInteger(expensingLimitCents) ||
+          expensingLimitCents < 0
         ) {
           return {
             state,
@@ -287,6 +401,31 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { income, deductions },
           };
         }
+        // Depreciation and Section-179-style expensing add to stated
+        // deductions; the Night underpayment sweep reads the filed totals.
+        let depreciationCents = 0;
+        let expensingCents = 0;
+        try {
+          if (assetCostCents > 0 && usefulLifeYears > 0) {
+            depreciationCents = depreciationExpenseCents(
+              assetCostCents,
+              usefulLifeYears,
+            );
+          }
+          if (expensingEligibleCents > 0 || expensingLimitCents > 0) {
+            expensingCents = expensingDeductionCents(
+              expensingEligibleCents,
+              expensingLimitCents,
+            );
+          }
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { message: (error as Error).message },
+          };
+        }
+        deductions += depreciationCents + expensingCents;
         const due = estimatedTaxDue(
           {
             incomeCents: income,
@@ -300,28 +439,38 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const refund = Math.max(0, prepaid - due);
         let ledger = state.ledger;
         if (prepaid - refund > 0) {
-          ledger = post(ledger, state.clock, 'Apply tax prepayments', [
-            {
-              accountId: 'taxes',
-              direction: 'debit',
-              amountCents: prepaid - refund,
-            },
-            {
-              accountId: 'prepaid_taxes',
-              direction: 'credit',
-              amountCents: prepaid - refund,
-            },
-          ]);
+          ledger = postLedgerEntry(
+            ledger,
+            state.clock,
+            'Apply tax prepayments',
+            [
+              {
+                accountId: 'taxes',
+                direction: 'debit',
+                amountCents: prepaid - refund,
+              },
+              {
+                accountId: 'prepaid_taxes',
+                direction: 'credit',
+                amountCents: prepaid - refund,
+              },
+            ],
+          );
         }
         if (refund > 0) {
-          ledger = post(ledger, state.clock, 'Tax overpayment refund', [
-            { accountId: 'cash', direction: 'debit', amountCents: refund },
-            {
-              accountId: 'prepaid_taxes',
-              direction: 'credit',
-              amountCents: refund,
-            },
-          ]);
+          ledger = postLedgerEntry(
+            ledger,
+            state.clock,
+            'Tax overpayment refund',
+            [
+              { accountId: 'cash', direction: 'debit', amountCents: refund },
+              {
+                accountId: 'prepaid_taxes',
+                direction: 'credit',
+                amountCents: refund,
+              },
+            ],
+          );
         }
         if (payable > 0) {
           if (accountBalanceCents(ledger, 'cash') < payable) {
@@ -331,15 +480,21 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               data: { requiredCents: payable },
             };
           }
-          ledger = post(ledger, state.clock, 'Year-end tax payment', [
-            {
-              accountId: 'taxes',
-              direction: 'debit',
-              amountCents: payable,
-            },
-            { accountId: 'cash', direction: 'credit', amountCents: payable },
-          ]);
+          ledger = postLedgerEntry(
+            ledger,
+            state.clock,
+            'Year-end tax payment',
+            [
+              {
+                accountId: 'taxes',
+                direction: 'debit',
+                amountCents: payable,
+              },
+              { accountId: 'cash', direction: 'credit', amountCents: payable },
+            ],
+          );
         }
+        const prepaidApplied = prepaid - refund;
         return {
           state: {
             ...state,
@@ -354,6 +509,13 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
                 day: state.clock.day,
               },
             },
+            programsState: {
+              applications: [
+                ...(state.programsState?.applications ?? []),
+                `tax_filed:${state.clock.yearIndex}:${income}:${deductions}:${prepaidApplied}`,
+              ],
+              funds: state.programsState?.funds ?? {},
+            },
           },
           code: 'OK',
           data: {
@@ -366,6 +528,8 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             prepaidCents: prepaid,
             payableCents: payable,
             refundCents: refund,
+            depreciationCents,
+            expensingCents,
           },
         };
       },
@@ -503,8 +667,15 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         'Return upkeep reserve estimate and, under realism_v1, the debt ledger with a vs-clean comparison.',
       invoke: (state) => {
         const assetValueCents =
-          state.machinery.machines.reduce((t, m) => t + m.resaleValueCents, 0) +
-          state.structures.reduce((t, s) => t + s.resaleValueCents, 0);
+          state.machinery.machines.reduce(
+            (runningTotal, machine) => runningTotal + machine.resaleValueCents,
+            0,
+          ) +
+          state.structures.reduce(
+            (runningTotal, structure) =>
+              runningTotal + structure.resaleValueCents,
+            0,
+          );
         const reserveCents = upkeepReserve(
           assetValueCents,
           0.05,
@@ -860,14 +1031,19 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { requiredCents: costCents },
           };
         }
-        const ledger = post(state.ledger, state.clock, 'Co-op membership', [
-          {
-            accountId: 'coop_equity',
-            direction: 'debit',
-            amountCents: costCents,
-          },
-          { accountId: 'cash', direction: 'credit', amountCents: costCents },
-        ]);
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          'Co-op membership',
+          [
+            {
+              accountId: 'coop_equity',
+              direction: 'debit',
+              amountCents: costCents,
+            },
+            { accountId: 'cash', direction: 'credit', amountCents: costCents },
+          ],
+        );
         const prior = state.extendedSystems?.coop;
         return {
           state: {
@@ -899,6 +1075,155 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
+    order: 36.2,
+    tool: {
+      name: 'coop_capital_call',
+      domain: 'finance',
+      action: 'coop_capital_call',
+      phase: 'M/A/E',
+      description:
+        'Post a co-op capital call as cash into co-op equity at a share of standing equity.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const coop = state.extendedSystems?.coop;
+        if (coop === undefined) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'farm holds no co-op membership' },
+          };
+        }
+        const callPct = numberArg(
+          input,
+          'callPct',
+          numberArg(input, 'call', 0),
+        );
+        let callCents = 0;
+        try {
+          callCents = capitalCallCents(coop.equityCents, callPct);
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { message: (error as Error).message },
+          };
+        }
+        if (callCents <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { callPct, reason: 'capital call is empty' },
+          };
+        }
+        if (state.finance.cashCents < callCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { requiredCents: callCents },
+          };
+        }
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          'Co-op capital call',
+          [
+            {
+              accountId: 'coop_equity',
+              direction: 'debit',
+              amountCents: callCents,
+            },
+            { accountId: 'cash', direction: 'credit', amountCents: callCents },
+          ],
+        );
+        return {
+          state: {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+            extendedSystems: {
+              ...state.extendedSystems,
+              coop: {
+                ...coop,
+                capitalCallCents: (coop.capitalCallCents ?? 0) + callCents,
+              },
+            },
+          },
+          code: 'OK',
+          data: {
+            callCents,
+            callPct,
+            capitalCallCents: (coop.capitalCallCents ?? 0) + callCents,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 36.3,
+    tool: {
+      name: 'leave_coop',
+      domain: 'finance',
+      action: 'leave_coop',
+      phase: 'M/A/E',
+      description:
+        'Leave the co-op, applying the forfeiture schedule to allocated equity.',
+      invoke: (state) => {
+        const coop = state.extendedSystems?.coop;
+        if (coop === undefined) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'farm holds no co-op membership' },
+          };
+        }
+        const departure = coopDeparture(coop.equityCents);
+        let ledger = state.ledger;
+        if (departure.forfeitedEquityCents > 0) {
+          ledger = postLedgerEntry(
+            ledger,
+            state.clock,
+            'Co-op departure forfeiture',
+            [
+              {
+                accountId: 'losses',
+                direction: 'debit',
+                amountCents: departure.forfeitedEquityCents,
+              },
+              {
+                accountId: 'coop_equity',
+                direction: 'credit',
+                amountCents: departure.forfeitedEquityCents,
+              },
+            ],
+          );
+        }
+        return {
+          state: {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+            extendedSystems: {
+              ...state.extendedSystems,
+              coop: {
+                ...coop,
+                equityCents: departure.retainedEquityCents,
+                membershipShares: 0,
+              },
+            },
+          },
+          code: 'OK',
+          data: departure,
+        };
+      },
+    },
+  },
+  {
     order: 59,
     tool: {
       name: 'record_ancillary_income',
@@ -909,8 +1234,73 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         'Record an ancillary custom-work offer. The published phase cap truncates gross income and costs are netted through the ledger; calls without a rate/unit offer return NO_OFFER.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const rateCents = numberArg(input, 'rateCents', 0);
-        const units = numberArg(input, 'units', 0);
+        const applications = state.programsState?.applications ?? [];
+        // Custom-work offer-posting table: when offers are posted on the
+        // seam, only a listed offerId settles; otherwise NO_OFFER.
+        const listedOffers = applications.filter((entry) =>
+          entry.startsWith('custom_offer:'),
+        );
+        const offerId =
+          typeof input.offerId === 'string' ? input.offerId : null;
+        let listedOffer: {
+          readonly rateCents: number;
+          readonly units: number;
+          readonly licenceRequired: boolean;
+        } | null = null;
+        if (listedOffers.length > 0) {
+          if (offerId === null) {
+            return {
+              state,
+              code: 'NO_OFFER',
+              data: {
+                reason: 'no listed custom-work offer matches this call',
+              },
+            };
+          }
+          for (const entry of listedOffers) {
+            const parts = entry.split(':');
+            if (parts[1] !== offerId || parts.length !== 5) continue;
+            const rate = Number(parts[2]);
+            const offerUnits = Number(parts[3]);
+            if (
+              !Number.isSafeInteger(rate) ||
+              !Number.isSafeInteger(offerUnits)
+            ) {
+              continue;
+            }
+            listedOffer = {
+              rateCents: rate,
+              units: offerUnits,
+              licenceRequired: parts[4] === '1',
+            };
+          }
+          if (listedOffer === null) {
+            return {
+              state,
+              code: 'NO_OFFER',
+              data: {
+                reason: 'no listed custom-work offer matches this call',
+                offerId,
+              },
+            };
+          }
+          if (
+            listedOffer.licenceRequired &&
+            !applications.includes('custom_work_licence')
+          ) {
+            return {
+              state,
+              code: 'LICENCE_REQUIRED',
+              data: {
+                offerId,
+                reason: 'this custom-work offer requires a licence flag',
+              },
+            };
+          }
+        }
+        const rateCents =
+          listedOffer?.rateCents ?? numberArg(input, 'rateCents', 0);
+        const units = listedOffer?.units ?? numberArg(input, 'units', 0);
         if (rateCents <= 0 || units <= 0) {
           return {
             state,
@@ -924,6 +1314,9 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const phase = (
           state.clock.phase === 'night' ? 'evening' : state.clock.phase
         ) as 'morning' | 'afternoon' | 'evening';
+        // Dominance check: a gross at or above the phase cap trips the
+        // guard (reported in data; the cap still truncates the posting).
+        const dominanceTripped = ancillaryDominanceGuard(grossCents, phase);
         const capped = cappedAncillaryIncomeCents(grossCents, phase);
         const recordedCents = capped.incomeCents;
         const fuelCents = Math.max(
@@ -999,29 +1392,50 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             amountCents: recordedCents,
           },
         ];
-        const ledger = post(
+        const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
           'Record ancillary custom work',
           entries,
         );
-        return {
-          state: {
-            ...state,
-            finance: {
-              ...state.finance,
-              cashCents: accountBalanceCents(ledger, 'cash'),
-            },
-            ledger,
-            extendedSystems: {
-              ...state.extendedSystems,
-              ancillary: {
-                incomeCents:
-                  (state.extendedSystems?.ancillary?.incomeCents ?? 0) +
-                  recordedCents,
-              },
+        let working: typeof state = {
+          ...state,
+          finance: {
+            ...state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+          ledger,
+          extendedSystems: {
+            ...state.extendedSystems,
+            ancillary: {
+              incomeCents:
+                (state.extendedSystems?.ancillary?.incomeCents ?? 0) +
+                recordedCents,
             },
           },
+        };
+        // Late or failed custom work posts a standing hit on the client.
+        const daysLate = Math.max(
+          0,
+          Math.round(numberArg(input, 'daysLate', 0)),
+        );
+        const completed = input.completed !== false;
+        let standingHit = 0;
+        if (daysLate > 0 || !completed) {
+          standingHit = customWorkStandingHit(daysLate, completed);
+          const clientId =
+            typeof input.clientId === 'string' && input.clientId.length > 0
+              ? input.clientId
+              : 'custom_work_client';
+          working = adjustReputation(
+            working,
+            clientId,
+            -standingHit,
+            completed ? 'custom work late' : 'custom work failed',
+          );
+        }
+        return {
+          state: working,
           code: recordedCents < grossCents ? 'ANCILLARY_CAPPED' : 'OK',
           data: {
             grossCents,
@@ -1029,6 +1443,8 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             costCents,
             netCents,
             cappedCents: grossCents - recordedCents,
+            dominanceTripped,
+            ...(standingHit > 0 ? { standingHit } : {}),
           },
         };
       },

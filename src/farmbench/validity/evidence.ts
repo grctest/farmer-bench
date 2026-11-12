@@ -24,6 +24,7 @@ import {
   validityReleaseReport,
 } from './gates.ts';
 
+/** Structured validity evidence input exchanged between evidence callers. */
 export interface ValidityEvidenceInput {
   readonly committedSeedSetHash?: string;
   readonly models?: readonly FairnessModelEvidence[];
@@ -88,6 +89,7 @@ export function missingEvidenceSections(
     .map((result) => result.id);
 }
 
+/** Structured automated validity evidence input exchanged between evidence callers. */
 export interface AutomatedValidityEvidenceInput extends ValidityEvidenceInput {
   /** Skip deterministic exploit/dominance/security collection when supplied. */
   readonly collectDeterministicChecks?: boolean;
@@ -112,6 +114,7 @@ export function collectAutomatedValidityEvidence(
   });
 }
 
+/** Structured archive evidence input exchanged between evidence callers. */
 export interface ArchiveEvidenceInput {
   readonly directory: string;
   readonly runId?: string;

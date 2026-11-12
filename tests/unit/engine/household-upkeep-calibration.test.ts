@@ -1,5 +1,6 @@
 /** Household, upkeep and calibration: upkeep ledger, overhead reserve, family model, machine calibration and parts. */
 import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   CALIBRATION_KINDS,
   CALIBRATION_WORKER_HOURS,
@@ -14,12 +15,15 @@ import {
 import {
   disabilityCoverPays,
   familyObligationOwnerHours,
+  gateObligationHours,
   householdDrawCentsPerDay,
   householdDrawShortfallCents,
   householdHealthAfterIllness,
   householdHealthAfterInjury,
   ownerOffFarmIncomeCents,
 } from '../../../src/farmbench/engine/household-system.ts';
+import { createLaborSystem } from '../../../src/farmbench/engine/labor-system.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
   assetDebtHaircutPct,
   completeUpkeepItem,
@@ -182,6 +186,75 @@ describe('household and family model', () => {
         30,
       ),
     ).toBe(5);
+  });
+
+  test('the nightly household seam posts the draw and gates obligations', async () => {
+    const catalog = await loadCatalogBundle();
+    const labor = createLaborSystem();
+    const base = buildStartingState(catalog);
+    const seeded = {
+      ...base,
+      clock: { ...base.clock, phase: 'night' as const, day: 3 },
+      extendedSystems: {
+        ...base.extendedSystems,
+        household: { drawCentsPerMonth: 90000, healthPct: 100 },
+      },
+    };
+    const cashBefore = seeded.finance.cashCents;
+    const next = labor.run(seeded, {
+      completedClock: seeded.clock,
+      seed: 'household-night',
+    });
+    const seam = next.extendedSystems?.householdSeam;
+    expect(seam?.drawCents).toBe(3000);
+    expect(seam?.ownerAvailable).toBe(true);
+    expect(seam?.obligationHours).toBe(0);
+    expect(cashBefore - next.finance.cashCents).toBe(3000);
+    expect(
+      next.notices.some((notice) => notice.code === 'HOUSEHOLD_LABOUR'),
+    ).toBe(true);
+    // Obligations gate against the available day crew (owner + 1 hand).
+    expect(gateObligationHours(100, 1)).toBe(16);
+    expect(gateObligationHours(5, 1)).toBe(5);
+  });
+
+  test('owner unavailability zeroes off-farm income on the seam', async () => {
+    const catalog = await loadCatalogBundle();
+    const labor = createLaborSystem();
+    const base = buildStartingState(catalog);
+    const seeded = {
+      ...base,
+      clock: { ...base.clock, phase: 'night' as const, day: 3 },
+      extendedSystems: {
+        ...base.extendedSystems,
+        household: { drawCentsPerMonth: 90000, healthPct: 100 },
+        householdSeam: {
+          drawCents: 3000,
+          coverCents: 0,
+          obligationHours: 0,
+          offFarmIncomeCents: 60000,
+          ownerAvailable: true,
+          day: 2,
+          yearIndex: 0,
+          obligations: [],
+        },
+        ownerInjury: {
+          unavailable: true,
+          sinceDay: 3,
+          sinceYearIndex: 0,
+          waitingDays: 1,
+          disabilityEnrolled: false,
+          waitingPeriodDays: 7,
+          sickPayCentsPerDay: 15000,
+        },
+      },
+    };
+    const next = labor.run(seeded, {
+      completedClock: seeded.clock,
+      seed: 'household-injury',
+    });
+    expect(next.extendedSystems?.householdSeam?.ownerAvailable).toBe(false);
+    expect(next.extendedSystems?.householdSeam?.offFarmIncomeCents).toBe(0);
   });
 });
 

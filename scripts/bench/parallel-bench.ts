@@ -41,12 +41,12 @@ const HERD = 1_500;
 
 /** Arg. */
 function arg(name: string, fallback: string): string {
-  const i = process.argv.indexOf(name);
-  if (i === -1) return fallback;
-  const v = process.argv[i + 1];
-  if (v === undefined || v.startsWith('--'))
+  const flagIndex = process.argv.indexOf(name);
+  if (flagIndex === -1) return fallback;
+  const flagValue = process.argv[flagIndex + 1];
+  if (flagValue === undefined || flagValue.startsWith('--'))
     throw new Error(`${name} requires a value`);
-  return v;
+  return flagValue;
 }
 /** Flag. */
 function flag(name: string): boolean {
@@ -63,12 +63,16 @@ function pct(sorted: number[], p: number): number {
 }
 /** Stats. */
 function stats(s: number[]) {
-  const sorted = [...s].sort((a, b) => a - b);
+  const sorted = [...s].sort(
+    (lowerSample, higherSample) => lowerSample - higherSample,
+  );
   return {
     n: s.length,
     p50: pct(sorted, 50),
     p95: pct(sorted, 95),
-    mean: s.reduce((t, v) => t + v, 0) / Math.max(1, s.length),
+    mean:
+      s.reduce((runningTotal, sample) => runningTotal + sample, 0) /
+      Math.max(1, s.length),
     max: sorted[sorted.length - 1] ?? 0,
   };
 }
@@ -76,31 +80,32 @@ function stats(s: number[]) {
 /** Build rasters. */
 function buildRasters(seed: string): Float32Array[] {
   const out: Float32Array[] = [];
-  for (let f = 0; f < FIELDS; f += 1) {
-    const r = new Float32Array(CELLS_PER_FIELD * LAYERS);
-    for (let i = 0; i < r.length; i += 1) {
-      const chunk = Math.floor(i / (64 * 64)) % 256;
-      r[i] = uniform(
+  for (let fieldIndex = 0; fieldIndex < FIELDS; fieldIndex += 1) {
+    const raster = new Float32Array(CELLS_PER_FIELD * LAYERS);
+    for (let cellIndex = 0; cellIndex < raster.length; cellIndex += 1) {
+      const chunk = Math.floor(cellIndex / (64 * 64)) % 256;
+      raster[cellIndex] = uniform(
         seed,
-        i % 2 === 0 ? 'grid.soil' : 'grid.weather_noise',
+        cellIndex % 2 === 0 ? 'grid.soil' : 'grid.weather_noise',
         1,
-        `bench|field-${f}|chunk-${chunk}`,
-        i % 10_000,
+        `bench|field-${fieldIndex}|chunk-${chunk}`,
+        cellIndex % 10_000,
       );
     }
-    out.push(r);
+    out.push(raster);
   }
   return out;
 }
 /** Build herd. */
 function buildHerd(seed: string, head: number): Float64Array {
-  const w = new Float64Array(head);
-  for (let i = 0; i < head; i += 1) {
-    w[i] =
+  const herdWeights = new Float64Array(head);
+  for (let headIndex = 0; headIndex < head; headIndex += 1) {
+    herdWeights[headIndex] =
       50 +
-      uniform(seed, 'herd.individual', 1, `bench|herd-0|head-${i}`, 0) * 600;
+      uniform(seed, 'herd.individual', 1, `bench|herd-0|head-${headIndex}`, 0) *
+        600;
   }
-  return w;
+  return herdWeights;
 }
 
 const ticks = Number(arg('--ticks', '20'));
@@ -108,12 +113,14 @@ const seed = arg('--seed', '1');
 const jsonPath = arg('--json', 'realism/bench/bench.json');
 const gate = flag('--budget');
 const workersOpt = arg('--workers', '0,1,2,4,8');
-const workerCounts = workersOpt.split(',').map((s) => Number(s.trim()));
+const workerCounts = workersOpt
+  .split(',')
+  .map((workerCountText) => Number(workerCountText.trim()));
 
 if (!Number.isSafeInteger(ticks) || ticks < 1 || ticks > 200)
   throw new Error('--ticks must be 1..200');
-for (const w of workerCounts) {
-  if (!Number.isSafeInteger(w) || w < 0 || w > 8)
+for (const workerCount of workerCounts) {
+  if (!Number.isSafeInteger(workerCount) || workerCount < 0 || workerCount > 8)
     throw new Error('--workers entries must be 0..8');
 }
 
@@ -146,15 +153,16 @@ curr[10] = (curr[10] ?? 0) + 1;
 
 await timeSection('build-rasters-already-done', () => {});
 await timeSection('plan-grid-shards', () => {
-  for (let i = 0; i < 50; i += 1)
+  for (let repetitionIndex = 0; repetitionIndex < 50; repetitionIndex += 1)
     planGridShards('field-0', CELLS_PER_FIELD * LAYERS, 8);
 });
 await timeSection('plan-herd-shards', () => {
-  for (let i = 0; i < 200; i += 1) planHerdShards('herd-0', HERD, 8);
+  for (let repetitionIndex = 0; repetitionIndex < 200; repetitionIndex += 1)
+    planHerdShards('herd-0', HERD, 8);
 });
 await timeSection('grid-shard-sum', () => {
-  for (const r of rasters)
-    gridShardSum({ raster: r, layers: LAYERS, start: 0, end: r.length });
+  for (const raster of rasters)
+    gridShardSum({ raster, layers: LAYERS, start: 0, end: raster.length });
 });
 await timeSection('herd-shard-sum', () => {
   herdShardSum({ weights: herd, start: 0, end: herd.length });
@@ -171,7 +179,7 @@ await timeSection('hash-f32', () => {
   hashF32(rasters[0] as Float32Array);
 });
 await timeSection('lod-decide', () => {
-  for (let i = 0; i < 1000; i += 1) {
+  for (let repetitionIndex = 0; repetitionIndex < 1000; repetitionIndex += 1) {
     decideLOD({
       base1mCells: 324_000,
       layers: 12,
@@ -185,16 +193,22 @@ await timeSection('delta-compute-dirty', () => {
 });
 await timeSection('delta-encode+decode', () => {
   const dirty = computeDirtyChunks(prev, curr, 4096);
-  const d = encodeDelta(curr, dirty, 4096);
-  decodeDelta(prev, d);
+  const encodedDelta = encodeDelta(curr, dirty, 4096);
+  decodeDelta(prev, encodedDelta);
 });
-const profTotal = prof.reduce((t, p) => t + p.ms, 0);
+const profTotal = prof.reduce(
+  (runningTotal, profile) => runningTotal + profile.ms,
+  0,
+);
 const top10 = [...prof]
-  .sort((a, b) => b.ms - a.ms)
+  .sort((firstProfile, secondProfile) => secondProfile.ms - firstProfile.ms)
   .slice(0, 10)
-  .map((p) => ({
-    ...p,
-    pct: profTotal === 0 ? 0 : Number(((p.ms / profTotal) * 100).toFixed(1)),
+  .map((profileEntry) => ({
+    ...profileEntry,
+    pct:
+      profTotal === 0
+        ? 0
+        : Number(((profileEntry.ms / profTotal) * 100).toFixed(1)),
   }));
 
 // --- determinism across worker counts + timed Night-close per count ---
@@ -204,13 +218,13 @@ const perWorker: Record<
 > = {};
 let referenceValue = 0;
 let referenceHash = '';
-for (const w of workerCounts) {
+for (const workerCount of workerCounts) {
   const samples: number[] = [];
   let value = 0;
-  for (let t = 0; t < ticks; t += 1) {
+  for (let tickIndex = 0; tickIndex < ticks; tickIndex += 1) {
     const t0 = performance.now();
-    const r =
-      w === 0
+    const nightCloseResult =
+      workerCount === 0
         ? nightCloseSync({
             rasters,
             layers: LAYERS,
@@ -219,21 +233,25 @@ for (const w of workerCounts) {
           })
         : await nightCloseParallel(
             { rasters, layers: LAYERS, herd, cellsPerField: CELLS_PER_FIELD },
-            w,
+            workerCount,
           );
     samples.push(performance.now() - t0);
-    value = r.value;
+    value = nightCloseResult.value;
   }
-  const s = stats(samples);
-  const h = hashF32(Float32Array.from([checksumScalar(value)]));
-  if (w === workerCounts[0]) {
+  const sampleStats = stats(samples);
+  const checksumHash = hashF32(Float32Array.from([checksumScalar(value)]));
+  if (workerCount === workerCounts[0]) {
     referenceValue = value;
-    referenceHash = h;
+    referenceHash = checksumHash;
   }
-  perWorker[String(w)] = { ms: s, value: checksumScalar(value), hash: h };
+  perWorker[String(workerCount)] = {
+    ms: sampleStats,
+    value: checksumScalar(value),
+    hash: checksumHash,
+  };
 }
 const identical = Object.values(perWorker).every(
-  (p) => p.hash === referenceHash,
+  (workerResult) => workerResult.hash === referenceHash,
 );
 
 // --- scaling table: cells x heads x cellM -> ms/tick (sync path) ---
@@ -250,22 +268,27 @@ for (const cellM of [1, 5, 10] as const) {
     [40_500, 300],
     [162_000, 1500],
   ] as const) {
-    const r: Float32Array[] = [];
-    for (let f = 0; f < 2; f += 1) {
+    const rasterList: Float32Array[] = [];
+    for (let fieldIndex = 0; fieldIndex < 2; fieldIndex += 1) {
       const arr = new Float32Array(
         Math.floor(cells / (cellM * cellM)) * LAYERS || LAYERS,
       );
-      for (let i = 0; i < arr.length; i += 1) arr[i] = (i % 97) / 97;
-      r.push(arr);
+      for (let cellIndex = 0; cellIndex < arr.length; cellIndex += 1)
+        arr[cellIndex] = (cellIndex % 97) / 97;
+      rasterList.push(arr);
     }
-    const hh = new Float64Array(heads).fill(300);
+    const herdHeadWeights = new Float64Array(heads).fill(300);
     const t0 = performance.now();
     const reps = 10;
-    for (let k = 0; k < reps; k += 1) {
+    for (
+      let repetitionIndex = 0;
+      repetitionIndex < reps;
+      repetitionIndex += 1
+    ) {
       nightCloseSync({
-        rasters: r,
+        rasters: rasterList,
         layers: LAYERS,
-        herd: hh,
+        herd: herdHeadWeights,
         cellsPerField: Math.floor(cells / (cellM * cellM)) || 1,
       });
     }
@@ -354,18 +377,20 @@ const result = {
 console.log(
   `determinism 0/1/2/4/8 identical: ${identical} (hash ${referenceHash}, value ${checksumScalar(referenceValue)})`,
 );
-for (const [w, p] of Object.entries(perWorker)) {
+for (const [workerCount, perfEntry] of Object.entries(perWorker)) {
   console.log(
-    `workers=${w}: p50=${p.ms.p50.toFixed(3)}ms p95=${p.ms.p95.toFixed(3)}ms mean=${p.ms.mean.toFixed(3)}ms max=${p.ms.max.toFixed(3)}ms`,
+    `workers=${workerCount}: p50=${perfEntry.ms.p50.toFixed(3)}ms p95=${perfEntry.ms.p95.toFixed(3)}ms mean=${perfEntry.ms.mean.toFixed(3)}ms max=${perfEntry.ms.max.toFixed(3)}ms`,
   );
 }
 console.log('profile top (ms share of instrumented sections):');
-for (const p of top10)
-  console.log(`  ${p.name}: ${p.ms.toFixed(3)}ms (${p.pct}%)`);
-console.log('scaling (cells x heads x cellM -> ms/tick):');
-for (const s of scaling)
+for (const profileEntry of top10)
   console.log(
-    `  ${s.cells}cells x${s.heads}head cellM=${s.cellM}: ${s.msPerTick}ms/tick est${s.estMB}MB`,
+    `  ${profileEntry.name}: ${profileEntry.ms.toFixed(3)}ms (${profileEntry.pct}%)`,
+  );
+console.log('scaling (cells x heads x cellM -> ms/tick):');
+for (const scalingRow of scaling)
+  console.log(
+    `  ${scalingRow.cells}cells x${scalingRow.heads}head cellM=${scalingRow.cellM}: ${scalingRow.msPerTick}ms/tick est${scalingRow.estMB}MB`,
   );
 console.log(
   `budgets: realism p95 ${realismP95.toFixed(3)}ms <= 500: ${budgetsMet.realismMet}; determinism: ${identical}`,
@@ -379,7 +404,7 @@ await Bun.write(
 );
 await Bun.write(
   'realism/bench/H-scaling-table.md',
-  `# H scaling table (seed ${seed}, ${ticks} ticks)\n\n| cells/field | heads | cellM | ms/tick | est MB (12 layers, 2 fields) |\n|---|---|---|---|---|\n${scaling.map((s) => `| ${s.cells.toLocaleString('en-US')} | ${s.heads.toLocaleString('en-US')} | ${s.cellM} | ${s.msPerTick} | ${s.estMB} |`).join('\n')}\n\nDeterminism: ${identical ? 'IDENTICAL' : 'MISMATCH'} across workers ${workerCounts.join('/')} (hash \`${referenceHash}\`).\nRealism p95 ${realismP95.toFixed(3)}ms vs 500ms budget: ${budgetsMet.realismMet ? 'PASS' : 'FAIL'}.\n`,
+  `# H scaling table (seed ${seed}, ${ticks} ticks)\n\n| cells/field | heads | cellM | ms/tick | est MB (12 layers, 2 fields) |\n|---|---|---|---|---|\n${scaling.map((scalingRow) => `| ${scalingRow.cells.toLocaleString('en-US')} | ${scalingRow.heads.toLocaleString('en-US')} | ${scalingRow.cellM} | ${scalingRow.msPerTick} | ${scalingRow.estMB} |`).join('\n')}\n\nDeterminism: ${identical ? 'IDENTICAL' : 'MISMATCH'} across workers ${workerCounts.join('/')} (hash \`${referenceHash}\`).\nRealism p95 ${realismP95.toFixed(3)}ms vs 500ms budget: ${budgetsMet.realismMet ? 'PASS' : 'FAIL'}.\n`,
 );
 console.log(
   'wrote realism/bench/H-profile-top10.json + realism/bench/H-scaling-table.md',

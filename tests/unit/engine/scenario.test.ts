@@ -8,7 +8,7 @@ import {
 } from '../../../src/farmbench/engine/facade.ts';
 import {
   accountBalanceCents,
-  post,
+  postLedgerEntry,
 } from '../../../src/farmbench/engine/ledger.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import {
@@ -212,7 +212,7 @@ describe('canonical starting farm', () => {
     const run = await createRun({ seed: 'complete-nav-components-test' });
     const parcel = run.state.land.parcels[0];
     if (parcel === undefined) throw new Error('missing starting parcel');
-    let ledger = post(
+    let ledger = postLedgerEntry(
       run.state.ledger,
       run.state.clock,
       'Approved receivable',
@@ -229,15 +229,20 @@ describe('canonical starting farm', () => {
         },
       ],
     );
-    ledger = post(ledger, run.state.clock, 'Unpaid supplier invoice', [
-      { accountId: 'feed', direction: 'debit', amountCents: 20_000 },
-      {
-        accountId: 'accounts_payable',
-        direction: 'credit',
-        amountCents: 20_000,
-      },
-    ]);
-    ledger = post(ledger, run.state.clock, 'Accrued tax', [
+    ledger = postLedgerEntry(
+      ledger,
+      run.state.clock,
+      'Unpaid supplier invoice',
+      [
+        { accountId: 'feed', direction: 'debit', amountCents: 20_000 },
+        {
+          accountId: 'accounts_payable',
+          direction: 'credit',
+          amountCents: 20_000,
+        },
+      ],
+    );
+    ledger = postLedgerEntry(ledger, run.state.clock, 'Accrued tax', [
       { accountId: 'taxes', direction: 'debit', amountCents: 5_000 },
       {
         accountId: 'taxes_payable',
@@ -245,7 +250,7 @@ describe('canonical starting farm', () => {
         amountCents: 5_000,
       },
     ]);
-    ledger = post(ledger, run.state.clock, 'Prepaid input', [
+    ledger = postLedgerEntry(ledger, run.state.clock, 'Prepaid input', [
       {
         accountId: 'prepaid_expenses',
         direction: 'debit',

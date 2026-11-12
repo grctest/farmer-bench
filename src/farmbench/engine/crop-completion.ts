@@ -40,7 +40,7 @@ import {
   estimateFieldHarvestMoisturePct,
   moistureCoupledHarvestLossPct,
 } from './harvest-moisture.ts';
-import { accountBalanceCents, post } from './ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { CropNutrientAmounts } from './nutrient-demand.ts';
 import { advanceCropStandTick, createCropStand } from './phenology.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
@@ -339,7 +339,9 @@ export function applyCropWorkOrderCompletion(
     return state;
   }
   if (effectData.kind === 'terminate_crop') {
-    const tFieldIndex = state.fields.findIndex((f) => f.id === order.fieldId);
+    const tFieldIndex = state.fields.findIndex(
+      (field) => field.id === order.fieldId,
+    );
     const tField = state.fields[tFieldIndex];
     if (tField === undefined) return state;
     if (tField.cropStand === undefined) return state;
@@ -1043,7 +1045,7 @@ export function applyCropWorkOrderCompletion(
     );
     if (roll < damageProb) {
       const repairCents = 8_500 * Math.max(1, field.stoneLoad ?? 1);
-      ledger = post(
+      ledger = postLedgerEntry(
         ledger,
         completedClock,
         `Harvester stone damage (${order.id})`,

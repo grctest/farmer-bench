@@ -43,6 +43,10 @@ import {
   weightAtAgeKg,
 } from './livestock-growth.ts';
 import {
+  isWithdrawalComplete,
+  withdrawalTicksRemaining,
+} from './livestock-health.ts';
+import {
   normalizeNeedsToTotals,
   rollupCohortsHungerThirst,
 } from './livestock-reserves.ts';
@@ -74,7 +78,9 @@ export const ANIMAL_ERRORS = {
   cohortMixedWithdrawal: 'COHORT_MIXED_WITHDRAWAL',
 } as const;
 
+/** Health status values an individual animal record can carry. */
 export type AnimalHealthStatus = NonNullable<AnimalState['healthStatus']>;
+/** Detail tier for herd reads: aggregate herd, per-cohort, or per-individual. */
 export type LivestockDetail = 'herd' | 'cohort' | 'individual';
 
 /** Mammals/breeders always get full per-head tables; poultry is capped. */
@@ -198,6 +204,7 @@ export function splitHerdIntoCohorts(
   }));
 }
 
+/** Per-head detail table backing `livestock.detail` reads with herd-level caps. */
 export interface IndividualTable {
   readonly animals: readonly AnimalState[];
   /** True when the table is a sentinel sample (head > cap, non-mammal). */
@@ -228,7 +235,9 @@ export function ensureIndividuals(
   const existing = herd.individuals ?? [];
   if (existing.length > 0) {
     return {
-      animals: [...existing].sort((a, b) => a.id.localeCompare(b.id)),
+      animals: [...existing].sort((firstAnimal, secondAnimal) =>
+        firstAnimal.id.localeCompare(secondAnimal.id),
+      ),
       sentinel: existing.length < herd.head,
       ...(existing.length < herd.head
         ? {
@@ -250,7 +259,9 @@ export function ensureIndividuals(
     ? Math.max(FULL_INDIVIDUAL_TABLE_CAP, herd.head)
     : FULL_INDIVIDUAL_TABLE_CAP;
   const sentinel = herd.head > fullCap;
-  const n = sentinel ? Math.min(SENTINEL_SAMPLE_CAP, herd.head) : herd.head;
+  const materializedHeadCount = sentinel
+    ? Math.min(SENTINEL_SAMPLE_CAP, herd.head)
+    : herd.head;
   const baseWeight =
     herd.avgWeightKg ??
     weightAtAgeKg(herd.speciesId, herd.daysSinceBirth ?? 30);
@@ -260,7 +271,7 @@ export function ensureIndividuals(
   );
   const animals: AnimalState[] = [];
   let weightSum = 0;
-  for (let i = 0; i < n; i += 1) {
+  for (let headIndex = 0; headIndex < materializedHeadCount; headIndex += 1) {
     const jitter = sentinel
       ? 0
       : (headDraw(
@@ -270,7 +281,7 @@ export function ensureIndividuals(
           day,
           phase,
           herd.id,
-          i,
+          headIndex,
           7,
         ) -
           0.5) *
@@ -288,7 +299,7 @@ export function ensureIndividuals(
       day,
       phase,
       herd.id,
-      i,
+      headIndex,
       8,
     );
     const isDairy = herd.speciesId === 'dairy_cow';
@@ -299,7 +310,7 @@ export function ensureIndividuals(
         ? Math.round(
             dailyMilkKg(
               {
-                id: stableAnimalId(herd.id, i),
+                id: stableAnimalId(herd.id, headIndex),
                 daysInMilk: lactationDay,
                 peakYieldKg: 27,
                 somaticCellCount: scc ?? 100,
@@ -312,10 +323,10 @@ export function ensureIndividuals(
           ) / 100
         : undefined;
     animals.push({
-      id: stableAnimalId(herd.id, i),
+      id: stableAnimalId(herd.id, headIndex),
       herdId: herd.id,
       cohortId: `${herd.id}-C1`,
-      tag: `TAG-${herd.id}-${i + 1}`,
+      tag: `TAG-${herd.id}-${headIndex + 1}`,
       sex:
         herd.speciesId === 'layer'
           ? 'female'
@@ -335,7 +346,7 @@ export function ensureIndividuals(
                   day,
                   phase,
                   herd.id,
-                  i,
+                  headIndex,
                   9,
                 ) -
                   0.5) *
@@ -366,7 +377,9 @@ export function ensureIndividuals(
       animals[animals.length - 1] = { ...last, weightKg: fixed };
     }
   }
-  animals.sort((a, b) => a.id.localeCompare(b.id));
+  animals.sort((firstAnimal, secondAnimal) =>
+    firstAnimal.id.localeCompare(secondAnimal.id),
+  );
   return {
     animals,
     sentinel,
@@ -385,7 +398,7 @@ export function ensureIndividuals(
 /** Cohort mean fast-path + per-head sample evaluation for growth. */
 export function cohortMeanWeightKg(animals: readonly AnimalState[]): number {
   if (animals.length === 0) return 0;
-  const sum = animals.reduce((t, a) => t + (a.weightKg ?? 0), 0);
+  const sum = animals.reduce((sum, animal) => sum + (animal.weightKg ?? 0), 0);
   return Math.round((sum / animals.length) * 100) / 100;
 }
 
@@ -401,7 +414,7 @@ export function cohortHealth(animals: readonly AnimalState[]): {
   readonly healthPct: number;
   readonly avgWeightKg: number;
 } {
-  const head = animals.filter((a) => a.status === 'active').length;
+  const head = animals.filter((animal) => animal.status === 'active').length;
   let healthy = 0;
   let exposed = 0;
   let infected = 0;
@@ -431,7 +444,7 @@ export function cohortHealth(animals: readonly AnimalState[]): {
     }
   }
   const active = animals.filter(
-    (a) => a.status === 'active' && a.healthStatus !== 'dead',
+    (animal) => animal.status === 'active' && animal.healthStatus !== 'dead',
   );
   const healthPct =
     animals.length === 0
@@ -461,7 +474,7 @@ export function herdMeans(
   readonly avgWeightKg?: number;
   readonly healthPct: number;
 } {
-  const head = cohorts.reduce((t, c) => t + c.head, 0);
+  const head = cohorts.reduce((total, cohort) => total + cohort.head, 0);
   if (cohorts.length === 1) {
     const only = cohorts[0];
     if (only !== undefined && only.head === herd.head) {
@@ -474,20 +487,21 @@ export function herdMeans(
       };
     }
   }
-  let wSum = 0;
-  let hSum = 0;
-  for (const c of cohorts) {
-    wSum += (c.avgWeightKg ?? 0) * c.head;
-    hSum += (c.healthPct ?? 100) * c.head;
+  let weightSumKg = 0;
+  let healthSumPct = 0;
+  for (const cohort of cohorts) {
+    weightSumKg += (cohort.avgWeightKg ?? 0) * cohort.head;
+    healthSumPct += (cohort.healthPct ?? 100) * cohort.head;
   }
   if (head === 0) return { head, healthPct: 100 };
   return {
     head,
-    avgWeightKg: Math.round((wSum / head) * 100) / 100,
-    healthPct: Math.round((hSum / head) * 100) / 100,
+    avgWeightKg: Math.round((weightSumKg / head) * 100) / 100,
+    healthPct: Math.round((healthSumPct / head) * 100) / 100,
   };
 }
 
+/** Inputs for one SEIR disease tick: clock, seed, and per-pen exposure pressure. */
 export interface SeirTickInput {
   readonly seed: string;
   readonly yearIndex: number;
@@ -507,7 +521,9 @@ export function advanceAnimalsSeir(
   animals: readonly AnimalState[],
   input: SeirTickInput,
 ): readonly AnimalState[] {
-  const sorted = [...animals].sort((a, b) => a.id.localeCompare(b.id));
+  const sorted = [...animals].sort((firstAnimal, secondAnimal) =>
+    firstAnimal.id.localeCompare(secondAnimal.id),
+  );
   return sorted.map((animal, headIdx) => {
     if (animal.status !== 'active' && animal.status !== undefined)
       return animal;
@@ -667,8 +683,8 @@ export function checkCohortSaleAllowed(
   readonly blockedIds: readonly string[];
 } {
   const blocked = animals
-    .filter((a) => !checkAnimalSaleAllowed(a, currentTick).allowed)
-    .map((a) => a.id);
+    .filter((animal) => !checkAnimalSaleAllowed(animal, currentTick).allowed)
+    .map((animal) => animal.id);
   if (blocked.length === 0)
     return { allowed: true, code: 'OK', blockedIds: [] };
   if (blocked.length === animals.length) {
@@ -705,10 +721,10 @@ export function paginate<T>(
 } {
   const safeCursor = Math.max(0, Math.floor(cursor));
   const safeLimit = Math.max(1, Math.min(500, Math.floor(limit)));
-  const rows_ = rows.slice(safeCursor, safeCursor + safeLimit);
+  const pagedRows = rows.slice(safeCursor, safeCursor + safeLimit);
   const next =
     safeCursor + safeLimit < rows.length ? safeCursor + safeLimit : null;
-  return { rows: rows_, nextCursor: next, total: rows.length };
+  return { rows: pagedRows, nextCursor: next, total: rows.length };
 }
 
 /** Parses batch-vs-individual scope args shared by all herd tools. */
@@ -759,7 +775,7 @@ export function parseAnimalScope(
         },
       };
     }
-    const known = new Set((herd.individuals ?? []).map((a) => a.id));
+    const known = new Set((herd.individuals ?? []).map((animal) => animal.id));
     if (known.size > 0) {
       const missing = animalIds.filter((id) => !known.has(id));
       if (missing.length > 0) {
@@ -767,7 +783,9 @@ export function parseAnimalScope(
       }
     }
     if (rawTag !== undefined && (herd.individuals ?? []).length > 0) {
-      const byTag = (herd.individuals ?? []).find((a) => a.tag === rawTag);
+      const byTag = (herd.individuals ?? []).find(
+        (animal) => animal.tag === rawTag,
+      );
       if (byTag === undefined) {
         return { error: { code: 'ANIMAL_NOT_FOUND', detail: { tag: rawTag } } };
       }
@@ -804,8 +822,10 @@ export function appendGeneticsRecord(
   rows.push(record);
   while (rows.length > GENETICS_LEDGER_CAP) {
     const deadIdx = rows.findIndex(
-      (r) =>
-        r.status === 'dead' || r.status === 'sold' || r.status === 'culled',
+      (geneticsRecord) =>
+        geneticsRecord.status === 'dead' ||
+        geneticsRecord.status === 'sold' ||
+        geneticsRecord.status === 'culled',
     );
     if (deadIdx >= 0) rows.splice(deadIdx, 1);
     else rows.shift();
@@ -819,10 +839,14 @@ export function pedigreeAncestors(
   animalId: string,
   depth: number = PEDIGREE_DEPTH_CAP,
 ): readonly string[] {
-  const byId = new Map(records.map((r) => [r.id, r]));
+  const byId = new Map(records.map((record) => [record.id, record]));
   const out: string[] = [];
   let frontier = [animalId];
-  for (let d = 0; d < Math.min(depth, PEDIGREE_DEPTH_CAP); d += 1) {
+  for (
+    let depthLevel = 0;
+    depthLevel < Math.min(depth, PEDIGREE_DEPTH_CAP);
+    depthLevel += 1
+  ) {
     const next: string[] = [];
     for (const id of frontier) {
       const rec = byId.get(id);
@@ -850,7 +874,7 @@ export function pedigreeInbreedingPct(
 ): number {
   const sireAnc = new Set(pedigreeAncestors(records, sireId));
   const damAnc = pedigreeAncestors(records, damId);
-  const shared = damAnc.filter((a) => sireAnc.has(a));
+  const shared = damAnc.filter((ancestorId) => sireAnc.has(ancestorId));
   if (shared.length === 0) return 0;
   const base = 100 / 2 ** PEDIGREE_DEPTH_CAP;
   return Math.round(Math.min(25, shared.length * (base / 2)) * 100) / 100;
@@ -890,11 +914,13 @@ export function geneticsStatusForHerd(
   readonly active: number;
   readonly pedigreeDepthCap: number;
 } {
-  const records = (genetics?.records ?? []).filter((r) => r.herdId === herdId);
+  const records = (genetics?.records ?? []).filter(
+    (record) => record.herdId === herdId,
+  );
   return {
     herdId,
     records,
-    active: records.filter((r) => r.status === 'active').length,
+    active: records.filter((record) => record.status === 'active').length,
     pedigreeDepthCap: PEDIGREE_DEPTH_CAP,
   };
 }
@@ -903,6 +929,7 @@ export function geneticsStatusForHerd(
 // Per-cow dairy
 // ---------------------------------------------------------------------------
 
+/** Per-cow daily milk outcome: yield, dumped volume, SCC, and sale gating. */
 export interface PerCowMilk {
   readonly cowId: string;
   readonly milkLbDay: number;
@@ -937,7 +964,7 @@ export function dairyPerCow(
   const currentTick = opts.currentTick ?? Number.MAX_SAFE_INTEGER;
   const sccLimit = opts.sccLimit ?? 400;
   const cows = animals
-    .filter((a) => a.status === 'active')
+    .filter((animal) => animal.status === 'active')
     .map((cow) => {
       const withdrawalActive = !checkAnimalSaleAllowed(cow, currentTick)
         .allowed;
@@ -975,9 +1002,19 @@ export function dairyPerCow(
   return {
     cows,
     tankLbDay:
-      Math.round(cows.reduce((t, c) => t + c.milkLbDay, 0) * 100) / 100,
+      Math.round(
+        cows.reduce(
+          (runningTotal, cohort) => runningTotal + cohort.milkLbDay,
+          0,
+        ) * 100,
+      ) / 100,
     dumpedLbDay:
-      Math.round(cows.reduce((t, c) => t + c.dumpedLbDay, 0) * 100) / 100,
+      Math.round(
+        cows.reduce(
+          (runningTotal, cohort) => runningTotal + cohort.dumpedLbDay,
+          0,
+        ) * 100,
+      ) / 100,
   };
 }
 
@@ -1049,8 +1086,8 @@ export function calveAnimals(
   );
   const newborns: AnimalState[] = [];
   const genetics: GeneticsRecordState[] = [];
-  dams.forEach((dam, i) => {
-    for (let l = 0; l < litterPerDam; l += 1) {
+  dams.forEach((dam, damIndex) => {
+    for (let litterIndex = 0; litterIndex < litterPerDam; litterIndex += 1) {
       // Seeded draw decides newborn sex; ids stay index-deterministic.
       const draw = headDraw(
         opts.seed,
@@ -1059,20 +1096,20 @@ export function calveAnimals(
         opts.day,
         opts.phase,
         opts.herdId,
-        i * litterPerDam + l,
+        damIndex * litterPerDam + litterIndex,
         11,
       );
       const id =
         litterPerDam === 1
-          ? `${opts.herdId}-NB${opts.day}-${i + 1}`
-          : `${opts.herdId}-NB${opts.day}-${i + 1}-${l + 1}`;
+          ? `${opts.herdId}-NB${opts.day}-${damIndex + 1}`
+          : `${opts.herdId}-NB${opts.day}-${damIndex + 1}-${litterIndex + 1}`;
       const epd = expressEpd(
         opts.seed,
         opts.yearIndex,
         opts.day,
         opts.phase,
         opts.herdId,
-        animals.length + i * litterPerDam + l,
+        animals.length + damIndex * litterPerDam + litterIndex,
         0.5,
         0.3,
       );
@@ -1147,7 +1184,18 @@ export function saleGateForHerd(
       const wanted = new Set(animalIds);
       if (!r.animalIds.some((id) => wanted.has(id))) continue;
     }
-    const left = Math.max(0, r.startedTick + r.withdrawalTicks - currentTick);
+    // Group courses share the withdrawal clock with the herd-level gate:
+    // complete courses are skipped via isWithdrawalComplete, and the
+    // longest outstanding remainder blocks (same math, one definition).
+    const course = {
+      id: `TRT-${r.groupId}-${r.startedTick}`,
+      groupId: r.groupId,
+      product: 'treatment',
+      startedTick: r.startedTick,
+      withdrawalTicks: r.withdrawalTicks,
+    };
+    if (isWithdrawalComplete(course, currentTick)) continue;
+    const left = withdrawalTicksRemaining(course, currentTick);
     if (left > remaining) {
       remaining = left;
       blocking = `TRT-${r.groupId}-${r.startedTick}`;
@@ -1156,22 +1204,22 @@ export function saleGateForHerd(
   const individuals = herd.individuals ?? [];
   if (individuals.length > 0) {
     const blocked = individuals
-      .filter((a) => {
-        if (animalIds !== undefined && !new Set(animalIds).has(a.id))
+      .filter((animal) => {
+        if (animalIds !== undefined && !new Set(animalIds).has(animal.id))
           return false;
-        return !checkAnimalSaleAllowed(a, currentTick).allowed;
+        return !checkAnimalSaleAllowed(animal, currentTick).allowed;
       })
-      .map((a) => a.id);
+      .map((animal) => animal.id);
     if (blocked.length > 0 && remaining <= 0) {
       const blockedSet = new Set(blocked);
       const headRemaining = Math.max(
         0,
         ...individuals
-          .filter((a) => blockedSet.has(a.id))
+          .filter((animal) => blockedSet.has(animal.id))
           .map(
-            (a) =>
-              (a.withdrawalUntilYearIndex ?? 0) * 1_460 +
-              (a.withdrawalUntilDay ?? 0) * 4 -
+            (animal) =>
+              (animal.withdrawalUntilYearIndex ?? 0) * 1_460 +
+              (animal.withdrawalUntilDay ?? 0) * 4 -
               currentTick,
           ),
       );
@@ -1186,7 +1234,7 @@ export function saleGateForHerd(
       }
       if (
         blocked.length ===
-        individuals.filter((a) => a.status === 'active').length
+        individuals.filter((animal) => animal.status === 'active').length
       ) {
         return {
           allowed: false,
@@ -1222,7 +1270,7 @@ export function saleGateForHerd(
     blockingTreatmentId: null,
   };
 }
-
+/** Rolls per-animal hunger/thirst needs up to cohort-level shortage shares (pure, deterministic). */
 export function rollupCohortHungerThirst(
   animals: readonly AnimalState[],
   opts: {
@@ -1233,13 +1281,18 @@ export function rollupCohortHungerThirst(
   },
 ) {
   const baseFeed = opts.baseFeedKgPerHead;
-  const raw = animals.map((a) => {
-    const feedNeed = rationIntakeKgPerHead(a, baseFeed);
+  const raw = animals.map((animal) => {
+    const feedNeed = rationIntakeKgPerHead(animal, baseFeed);
     const waterNeed =
       baseFeed > 0 && feedNeed > 0
         ? (opts.baseWaterLPerHead * feedNeed) / baseFeed
         : opts.baseWaterLPerHead;
-    return { id: a.id, feedNeed, waterNeed, cohortId: a.cohortId ?? 'C1' };
+    return {
+      id: animal.id,
+      feedNeed,
+      waterNeed,
+      cohortId: animal.cohortId ?? 'C1',
+    };
   });
   const fixed = normalizeNeedsToTotals(
     raw,

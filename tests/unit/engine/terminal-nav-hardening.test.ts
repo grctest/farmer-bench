@@ -5,12 +5,14 @@ import {
   accruedLiabilitiesCents,
   DEFERRED_SALE_SETTLEMENT_RISK_PCT,
   deferredSaleClawbackCents,
+  forcedLiquidationBreakdown,
   forcedLiquidationNav,
   isBankrupt,
   LIQUIDATION_WINDOW_DAYS,
   liquidationWindowOpen,
   scoreFarmRun,
   terminalNavAssessment,
+  terminalSettlementPayout,
 } from '../../../src/farmbench/engine/scoring.ts';
 
 describe('terminal-period NAV hardening', () => {
@@ -45,5 +47,31 @@ describe('terminal-period NAV hardening', () => {
     expect(accrued).toBeGreaterThanOrEqual(0);
     expect(isBankrupt(run.state)).toBe(false);
     expect(scoreFarmRun(run.state, run.state).outcome).toBe('completed');
+  });
+
+  test('terminal settlement pays liquidation less clawback and liabilities', async () => {
+    const run = await createRun({ seed: 'terminal-settlement' });
+    const inWindow = terminalSettlementPayout(run.state, 360, 365, 100_000);
+    const expected =
+      forcedLiquidationBreakdown(run.state).total -
+      deferredSaleClawbackCents(100_000, DEFERRED_SALE_SETTLEMENT_RISK_PCT) -
+      accruedLiabilitiesCents(run.state);
+    expect(inWindow.settled).toBe(true);
+    expect(inWindow.reason).toBe('SETTLED');
+    expect(inWindow.payoutCents).toBe(Math.max(0, expected));
+    expect(inWindow.liquidationWindowOpen).toBe(true);
+    // In-place settlement at the terminal day always settles.
+    const inplace = terminalSettlementPayout(run.state, undefined, 365);
+    expect(inplace.settled).toBe(true);
+  });
+
+  test('late liquidation outside the window settles nothing', async () => {
+    const run = await createRun({ seed: 'terminal-settlement-late' });
+    expect(LIQUIDATION_WINDOW_DAYS).toBe(14);
+    const late = terminalSettlementPayout(run.state, 300, 365, 0);
+    expect(late.liquidationWindowOpen).toBe(false);
+    expect(late.settled).toBe(false);
+    expect(late.reason).toBe('LIQUIDATION_WINDOW_CLOSED');
+    expect(late.payoutCents).toBe(0);
   });
 });

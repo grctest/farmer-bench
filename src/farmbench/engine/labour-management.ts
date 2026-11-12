@@ -160,6 +160,7 @@ export const NIGHT_EMERGENCY_KINDS = [
   'burst_pipe',
   'cooler_failure',
 ] as const;
+/** Named night emergency kind variant used across labour management. */
 export type NightEmergencyKind = (typeof NIGHT_EMERGENCY_KINDS)[number];
 
 /** Published within-tick hours each emergency kind needs from the reserve. */
@@ -505,10 +506,12 @@ export const HIRE_MARKET_BASE_COST_CENTS = 5_000;
 
 /** Weekly candidate-pool size band off peak (09 §1: 12–16, weekly refresh). */
 export const HIRE_MARKET_OFFPEAK_POOL_MIN = 12;
+/** Shared hire market offpeak pool max constant used across labour management calculations. */
 export const HIRE_MARKET_OFFPEAK_POOL_MAX = 16;
 
 /** Weekly candidate-pool size band in a crunch window (pools tighten). */
 export const HIRE_MARKET_PEAK_POOL_MIN = 6;
+/** Shared hire market peak pool max constant used across labour management calculations. */
 export const HIRE_MARKET_PEAK_POOL_MAX = 9;
 
 /**

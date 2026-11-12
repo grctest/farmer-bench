@@ -5,6 +5,7 @@ import {
   validateResultProvenance,
 } from '../runner/results.ts';
 
+/** Structured archive difference exchanged between bundles callers. */
 export interface ArchiveDifference {
   readonly path: string;
   readonly kind: 'added' | 'removed' | 'changed';
@@ -12,6 +13,7 @@ export interface ArchiveDifference {
   readonly candidateHash?: string;
 }
 
+/** Structured archive comparison exchanged between bundles callers. */
 export interface ArchiveComparison {
   readonly officialRunId: string;
   readonly candidateRunId: string;
@@ -47,7 +49,13 @@ export function compareRunArchives(
       differences.push({ path, kind: 'added', candidateHash: entry.hash });
     }
   }
-  differences.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  differences.sort((firstDifference, secondDifference) =>
+    firstDifference.path < secondDifference.path
+      ? -1
+      : firstDifference.path > secondDifference.path
+        ? 1
+        : 0,
+  );
   return {
     officialRunId: official.runId,
     candidateRunId: candidate.runId,
@@ -61,6 +69,7 @@ export function compareRunArchives(
   };
 }
 
+/** Structured adapter drift exchanged between bundles callers. */
 export interface AdapterDrift {
   readonly providerChanged: boolean;
   readonly modelChanged: boolean;

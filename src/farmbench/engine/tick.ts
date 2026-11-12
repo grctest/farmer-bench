@@ -4,6 +4,7 @@ import { advancePhase } from './clock.ts';
 import { assertStateInvariants } from './state/invariants.ts';
 import type { FarmState } from './state/types.ts';
 
+/** Shared canonical system order constant used across tick calculations. */
 export const CANONICAL_SYSTEM_ORDER = [
   'clock',
   'climate',
@@ -22,12 +23,15 @@ export const CANONICAL_SYSTEM_ORDER = [
   'observation',
 ] as const;
 
+/** Named tick system name variant used across tick. */
 export type TickSystemName = (typeof CANONICAL_SYSTEM_ORDER)[number];
 
+/** Structured tick system context exchanged between tick callers. */
 export interface TickSystemContext extends Readonly<Record<string, unknown>> {
   readonly completedClock: SimClock;
 }
 
+/** Named tick system variant used across tick. */
 export type TickSystem = {
   readonly name: Exclude<TickSystemName, 'clock'>;
   readonly run: (state: FarmState, context: TickSystemContext) => FarmState;

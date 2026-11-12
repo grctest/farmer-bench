@@ -25,8 +25,10 @@ export const CARE_TASKS = [
   'dispose',
 ] as const;
 
+/** Named care task variant used across care. */
 export type CareTask = (typeof CARE_TASKS)[number];
 
+/** Structured care task spec exchanged between care callers. */
 export interface CareTaskSpec {
   readonly label: string;
   readonly hours: number;
@@ -165,6 +167,7 @@ export function daysSinceInspection(
   );
 }
 
+/** Structured care status exchanged between care callers. */
 export interface CareStatus {
   readonly herdId: string;
   readonly hasLedger: boolean;
@@ -323,6 +326,7 @@ function daysSince(
 
 /** Aliases for callers that use the longer duty names. */
 export const logCareTask = recordCareTask;
+/** Shared record husbandry task constant used across care calculations. */
 export const recordHusbandryTask = recordCareTask;
 
 /** Maps lifecycle-chain duty ids to the husbandry tasks that satisfy them. */

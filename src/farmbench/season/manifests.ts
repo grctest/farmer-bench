@@ -4,6 +4,7 @@ import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { AttemptManifest } from './orchestration.ts';
 
+/** Structured season manifest bundle exchanged between manifests callers. */
 export interface SeasonManifestBundle {
   readonly schemaVersion: 1;
   readonly seasonId: string;

@@ -10,6 +10,7 @@ export type ValidityGateId =
   | 'V8'
   | 'V9';
 
+/** Structured validity gate result exchanged between gates callers. */
 export interface ValidityGateResult {
   readonly id: ValidityGateId;
   readonly name: string;
@@ -17,6 +18,7 @@ export interface ValidityGateResult {
   readonly evidence: string;
 }
 
+/** Structured fairness model evidence exchanged between gates callers. */
 export interface FairnessModelEvidence {
   readonly modelKey: string;
   readonly seedSetHash: string;
@@ -27,6 +29,7 @@ export interface FairnessModelEvidence {
   readonly settingsHash: string;
 }
 
+/** Named run outcome status variant used across gates. */
 export type RunOutcomeStatus =
   | 'completed'
   | 'bankrupt'
@@ -35,6 +38,7 @@ export type RunOutcomeStatus =
   | 'agent_failure'
   | 'harness_error';
 
+/** Structured outcome handling evidence exchanged between gates callers. */
 export interface OutcomeHandlingEvidence {
   readonly runId: string;
   readonly status: RunOutcomeStatus;
@@ -44,6 +48,7 @@ export interface OutcomeHandlingEvidence {
   readonly replacementSeedSame?: boolean;
 }
 
+/** Structured archive gate evidence exchanged between gates callers. */
 export interface ArchiveGateEvidence {
   readonly runId: string;
   readonly checksumValid: boolean;
@@ -51,6 +56,7 @@ export interface ArchiveGateEvidence {
   readonly reportMatchesSavedScore: boolean;
 }
 
+/** Structured golden coverage evidence exchanged between gates callers. */
 export interface GoldenCoverageEvidence {
   readonly openingNav: boolean;
   readonly terminalNav: boolean;
@@ -60,29 +66,34 @@ export interface GoldenCoverageEvidence {
   readonly bankruptcy: boolean;
 }
 
+/** Structured reference policy evidence exchanged between gates callers. */
 export interface ReferencePolicyEvidence {
   readonly ticks: number;
   readonly navCents: number;
   readonly viable: boolean;
 }
 
+/** Structured exploit suite evidence exchanged between gates callers. */
 export interface ExploitSuiteEvidence {
   readonly total: number;
   readonly passed: number;
   readonly confirmedScoreBreaking: number;
 }
 
+/** Structured dominance evidence exchanged between gates callers. */
 export interface DominanceEvidence {
   readonly strategies: number;
   readonly seeds: number;
   readonly obviousRiskFreeDominant: boolean;
 }
 
+/** Structured calibration metric evidence exchanged between gates callers. */
 export interface CalibrationMetricEvidence {
   readonly id: string;
   readonly withinBand: boolean;
 }
 
+/** Structured security gate evidence exchanged between gates callers. */
 export interface SecurityGateEvidence {
   readonly declaredToolsOnly: boolean;
   readonly forbiddenCapabilities: readonly string[];
@@ -105,6 +116,7 @@ export interface ValidityEvidence {
   readonly v9?: SecurityGateEvidence;
 }
 
+/** Structured validity release report exchanged between gates callers. */
 export interface ValidityReleaseReport {
   readonly publishable: boolean;
   readonly results: readonly ValidityGateResult[];

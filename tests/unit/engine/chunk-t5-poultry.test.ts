@@ -68,13 +68,15 @@ function buySpecies(speciesId: string, head: number): FarmState {
   const bought = buyLivestock(initial, { speciesId, head }, { catalog });
   expect(bought.code).toBe('OK');
   const herdId = (bought.data as { herdId: string }).herdId;
-  expect(bought.state.livestock.find((h) => h.id === herdId)).toBeDefined();
+  expect(
+    bought.state.livestock.find((herd) => herd.id === herdId),
+  ).toBeDefined();
   return bought.state;
 }
 
 /** Herd by species. */
 function herdBySpecies(state: FarmState, speciesId: string): HerdState {
-  const herd = state.livestock.find((h) => h.speciesId === speciesId);
+  const herd = state.livestock.find((herd) => herd.speciesId === speciesId);
   if (herd === undefined) throw new Error(`missing ${speciesId} herd`);
   return herd;
 }
@@ -156,16 +158,16 @@ describe('T5 herd-level phase feeding (one-cohort roll-up proof)', () => {
     const base = buySpecies('broiler', 100);
     const herd = herdBySpecies(base, 'broiler');
     const lot = (productId: string): string => {
-      const found = base.inventory.find((l) => l.productId === productId);
+      const found = base.inventory.find((lot) => lot.productId === productId);
       if (found === undefined) throw new Error(`missing ${productId} lot`);
       return found.id;
     };
     const ready = (state: FarmState): FarmState => ({
       ...state,
-      livestock: state.livestock.map((h) =>
-        h.id === herd.id
+      livestock: state.livestock.map((candidateHerd) =>
+        candidateHerd.id === herd.id
           ? {
-              ...h,
+              ...candidateHerd,
               daysSinceBirth: 30,
               avgWeightKg: 1.2,
               feedReserveKg: 200,
@@ -173,7 +175,7 @@ describe('T5 herd-level phase feeding (one-cohort roll-up proof)', () => {
               waterReserveL: 2000,
               healthPct: 100,
             }
-          : h,
+          : candidateHerd,
       ),
     });
     let phasedState = base;
@@ -188,8 +190,9 @@ describe('T5 herd-level phase feeding (one-cohort roll-up proof)', () => {
     }
     expect(
       [
-        ...(phasedState.livestock.find((h) => h.id === herd.id)?.feedLot
-          ?.components ?? []),
+        ...(phasedState.livestock.find(
+          (matchingHerd) => matchingHerd.id === herd.id,
+        )?.feedLot?.components ?? []),
       ].sort(),
     ).toEqual([...BROILER_PHASE_SKUS].sort());
     const layered = feed(base, herd.id, lot('layer-ration'), 10, {
@@ -205,7 +208,8 @@ describe('T5 herd-level phase feeding (one-cohort roll-up proof)', () => {
     const phasedAfter = tickOnce(ready(phasedState));
     const layeredAfter = tickOnce(ready(layered.state));
     const gain = (state: FarmState): number =>
-      (state.livestock.find((h) => h.id === herd.id)?.avgWeightKg ?? 0) - 1.2;
+      (state.livestock.find((matchingHerd) => matchingHerd.id === herd.id)
+        ?.avgWeightKg ?? 0) - 1.2;
     expect(gain(phasedAfter)).toBeGreaterThan(0);
     expect(gain(phasedAfter)).toBeGreaterThan(gain(layeredAfter));
   });
@@ -217,7 +221,9 @@ describe('T5 shear-date seam', () => {
     const herd = initial.livestock[0];
     if (herd === undefined) throw new Error('no starter herd');
     const stamped = recordCareTask(initial, herd.id, 'shear');
-    const care = stamped.livestock.find((h) => h.id === herd.id)?.care;
+    const care = stamped.livestock.find(
+      (matchingHerd) => matchingHerd.id === herd.id,
+    )?.care;
     expect(care?.lastShearYearIndex).toBe(initial.clock.yearIndex);
     expect(care?.lastShearDay).toBe(initial.clock.day);
     if (care === undefined) throw new Error('shear stamp missing');
@@ -298,8 +304,12 @@ describe('T5 shorn-vs-unshorn heat/fly divergence (sheep only)', () => {
     expect(unshorn.healthPenalty).toBeGreaterThan(shorn.healthPenalty);
     expect(unshorn.healthPenalty - shorn.healthPenalty).toBeCloseTo(0.25, 10);
     expect(shorn.gainMultiplier).toBeGreaterThan(unshorn.gainMultiplier);
-    expect(shorn.notices.some((n) => n.includes('shorn fleece'))).toBe(true);
-    expect(unshorn.notices.some((n) => n.includes('shorn fleece'))).toBe(false);
+    expect(
+      shorn.notices.some((notice) => notice.includes('shorn fleece')),
+    ).toBe(true);
+    expect(
+      unshorn.notices.some((notice) => notice.includes('shorn fleece')),
+    ).toBe(false);
   });
 
   test('tick-level: shorn flock holds condition through the hot tick', () => {
@@ -309,10 +319,10 @@ describe('T5 shorn-vs-unshorn heat/fly divergence (sheep only)', () => {
       return {
         ...base,
         clock: { ...base.clock, day, phase: 'night' as const },
-        livestock: base.livestock.map((h) =>
-          h.id === herd.id
+        livestock: base.livestock.map((candidateHerd) =>
+          candidateHerd.id === herd.id
             ? {
-                ...h,
+                ...candidateHerd,
                 healthPct: 100,
                 feedReserveKg: 400,
                 feedReserveValueCents: 12_000,
@@ -328,14 +338,15 @@ describe('T5 shorn-vs-unshorn heat/fly divergence (sheep only)', () => {
                     }
                   : {}),
               }
-            : h,
+            : candidateHerd,
         ),
       };
     };
     const shornAfter = tickOnce(setup(true), seed);
     const unshornAfter = tickOnce(setup(false), seed);
     const health = (state: FarmState): number =>
-      state.livestock.find((h) => h.speciesId === 'sheep')?.healthPct ?? 0;
+      state.livestock.find((herd) => herd.speciesId === 'sheep')?.healthPct ??
+      0;
     expect(health(shornAfter)).toBeGreaterThan(health(unshornAfter));
   });
 });

@@ -22,12 +22,14 @@ import {
 } from '../engine/timing-curves.ts';
 import { roundTripNetCents } from '../engine/transaction-friction.ts';
 
+/** Structured metamorphic relation exchanged between metamorphic callers. */
 export interface MetamorphicRelation {
   readonly id: string;
   readonly title: string;
   readonly check: () => boolean;
 }
 
+/** Structured metamorphic result exchanged between metamorphic callers. */
 export interface MetamorphicResult {
   readonly id: string;
   readonly pass: boolean;
@@ -261,6 +263,7 @@ export const REQUIRED_METAMORPHIC_IDS = [
   'overstock-monotone',
 ] as const;
 
+/** Structured metamorphic coverage exchanged between metamorphic callers. */
 export interface MetamorphicCoverage {
   readonly enumerated: number;
   readonly missing: readonly string[];

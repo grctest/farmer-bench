@@ -25,4 +25,5 @@ export function activeDomains(state: FarmState): readonly string[] {
   return domains;
 }
 
+/** Shared active enterprise domains constant used across active domains calculations. */
 export const activeEnterpriseDomains = activeDomains;

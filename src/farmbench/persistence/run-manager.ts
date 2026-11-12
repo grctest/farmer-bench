@@ -16,10 +16,12 @@ import {
 } from './run-directory.ts';
 import { openRunStore, type RunStoreReader } from './run-store.ts';
 
+/** Structured run manager options exchanged between run manager callers. */
 export interface RunManagerOptions {
   readonly dataDir: string;
 }
 
+/** Structured create run input exchanged between run manager callers. */
 export interface CreateRunInput {
   readonly provider: string;
   readonly modelKey: string;
@@ -29,6 +31,7 @@ export interface CreateRunInput {
   readonly state: FarmState;
 }
 
+/** Structured opened run exchanged between run manager callers. */
 export interface OpenedRun {
   readonly directory: string;
   readonly identity: {

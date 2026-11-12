@@ -2,7 +2,7 @@
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { SimClock } from './clock.ts';
 import { elevatorDryingFeeCents, elevatorScaleShrink } from './elevator.ts';
-import { accountBalanceCents, post } from './ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { qualityAdjustedPriceCents } from './market-sale-paths.ts';
 import {
   type ContractDeliverySlot,
@@ -17,12 +17,28 @@ import { recordDefaultReputation } from './reputation.ts';
 import type { FarmState } from './state/types.ts';
 import { forwardDefaultOutcome } from './transaction-friction.ts';
 
+/** Shared forward premium bps constant used across marketing contracts calculations. */
 export const FORWARD_PREMIUM_BPS = 450;
+/** Shared forward shortfall penalty cents per unit constant used across marketing contracts calculations. */
 export const FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT = 15;
 
 /** Fee for a minimum-price contract floor, in basis points of notional. Provisional. */
 export const MIN_PRICE_FEE_BPS = 150;
 
+/**
+ * Share of a deferred-pay receivable lost when the buyer defaults instead of
+ * the seller. The haircut mirrors the seller-default path (standing hit,
+ * blacklist, appeal through appeal_contract_default); the farm is paid the
+ * remainder and the receivable is closed.
+ */
+export const BUYER_DEFAULT_HAIRCUT_PCT = 0.5;
+
+/** Applications key marking a buyer default on one deferred-pay contract. */
+export function buyerDefaultKey(contractId: string): string {
+  return `buyer_default:${contractId}`;
+}
+
+/** Structured sign forward contract input exchanged between marketing contracts callers. */
 export interface SignForwardContractInput {
   readonly cropId: string;
   readonly buyer: string;
@@ -200,10 +216,15 @@ export function signForwardContract(
         data: { requiredCents: feeCents },
       };
     }
-    const ledger = post(next.ledger, next.clock, `Min-price floor fee`, [
-      { accountId: 'marketing', direction: 'debit', amountCents: feeCents },
-      { accountId: 'cash', direction: 'credit', amountCents: feeCents },
-    ]);
+    const ledger = postLedgerEntry(
+      next.ledger,
+      next.clock,
+      `Min-price floor fee`,
+      [
+        { accountId: 'marketing', direction: 'debit', amountCents: feeCents },
+        { accountId: 'cash', direction: 'credit', amountCents: feeCents },
+      ],
+    );
     next = {
       ...next,
       ledger,
@@ -338,16 +359,34 @@ export function settleDueForwardContracts(
       : [];
   for (const contract of duePayments) {
     const receivableCents = contract.receivableCents ?? 0;
-    const ledger = post(
+    const buyerDefaults = (next.programsState?.applications ?? []).includes(
+      buyerDefaultKey(contract.id),
+    );
+    const haircutCents = buyerDefaults
+      ? Math.round(receivableCents * BUYER_DEFAULT_HAIRCUT_PCT)
+      : 0;
+    const paidCents = receivableCents - haircutCents;
+    const ledger = postLedgerEntry(
       next.ledger,
       postingClock,
-      `Deferred payment received: ${contract.id}`,
+      buyerDefaults
+        ? `Deferred payment received (buyer default haircut ${haircutCents}c): ${contract.id}`
+        : `Deferred payment received: ${contract.id}`,
       [
         {
           accountId: 'cash',
           direction: 'debit',
-          amountCents: receivableCents,
+          amountCents: paidCents,
         },
+        ...(haircutCents > 0
+          ? [
+              {
+                accountId: 'marketing',
+                direction: 'debit' as const,
+                amountCents: haircutCents,
+              },
+            ]
+          : []),
         {
           accountId: 'receivables',
           direction: 'credit',
@@ -378,6 +417,46 @@ export function settleDueForwardContracts(
         ),
       },
     };
+    if (buyerDefaults) {
+      // Buyer-side default mirror of the seller path: the receivable takes
+      // the published haircut, the buyer takes a standing hit and is
+      // blacklisted (appealable through appeal_contract_default), and a loss
+      // notice is filed. No lien lock is invented here (follow-up).
+      const prior = next.extendedSystems?.marketSalePaths;
+      const currentStanding =
+        prior?.counterpartyStanding?.[contract.buyer] ?? 70;
+      next = {
+        ...next,
+        extendedSystems: {
+          ...next.extendedSystems,
+          marketSalePaths: {
+            contracts: prior?.contracts ?? 0,
+            ...prior,
+            defaults: (prior?.defaults ?? 0) + 1,
+            blacklistedBuyers: prior?.blacklistedBuyers?.includes(
+              contract.buyer,
+            )
+              ? prior.blacklistedBuyers
+              : [...(prior?.blacklistedBuyers ?? []), contract.buyer],
+            counterpartyStanding: {
+              ...(prior?.counterpartyStanding ?? {}),
+              [contract.buyer]: Math.max(0, currentStanding - 25),
+            },
+          },
+        },
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-BUYER-DEFAULT-${contract.id}`,
+            day: postingClock.day,
+            phase: postingClock.phase,
+            code: 'BUYER_DEFAULT',
+            message: `Buyer ${contract.buyer} defaulted on ${contract.id}; receivable haircut ${haircutCents}c`,
+          },
+        ],
+      };
+      next = recordDefaultReputation(next, contract.buyer, haircutCents);
+    }
   }
   const dueContracts = (next.market?.contracts ?? []).filter(
     (contract) =>
@@ -535,10 +614,10 @@ export function settleDueForwardContracts(
       throw new RangeError(`forward contract ${contract.id} penalty is unsafe`);
     }
     if (penaltyCents > 0) {
-      const ledger = post(
+      const ledger = postLedgerEntry(
         next.ledger,
         postingClock,
-        `Forward contract shortfall: ${contract.id}`,
+        `Forward contract shortfall: ${contract.id} (later sales liened to ${contract.buyer}; no lock mechanism — ledger memo only)`,
         [
           {
             accountId: 'marketing',

@@ -26,11 +26,13 @@ import {
   zoneMean,
 } from '../layers.ts';
 
+/** Structured rollup cache entry exchanged between rollup cache callers. */
 export interface RollupCacheEntry {
   readonly value: number;
   readonly version: number;
 }
 
+/** Structured rollup cache exchanged between rollup cache callers. */
 export interface RollupCache {
   version: number;
   hits: number;
@@ -139,12 +141,12 @@ export function cachedFieldRollup(
     readonly strips: ReadonlyArray<ZoneStrip>;
   }>,
 ): number {
-  const means = zones.map((z) =>
-    cachedZoneMean(cache, field, layer, z.zoneId, z.strips),
+  const means = zones.map((zone) =>
+    cachedZoneMean(cache, field, layer, zone.zoneId, zone.strips),
   );
   return fieldRollup(
     means,
-    zones.map((z) => z.acres),
+    zones.map((zone) => zone.acres),
   );
 }
 

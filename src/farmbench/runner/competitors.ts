@@ -15,8 +15,10 @@ import { competitorOpeningEconomics } from '../engine/competitor-arena.ts';
 
 export { competitorJitter } from '../engine/competitor-arena.ts';
 
+/** Named competitor behaviour variant used across competitors. */
 export type CompetitorBehaviour = CompetitorDefinition['behaviour'];
 
+/** Structured competitor farm exchanged between competitors callers. */
 export interface CompetitorFarm {
   readonly id: string;
   readonly name: string;
@@ -32,6 +34,7 @@ export interface CompetitorFarm {
   readonly lastActionDay: number;
 }
 
+/** Structured competitor arena exchanged between competitors callers. */
 export interface CompetitorArena {
   readonly sharedMarketId: string;
   readonly seed: string;
@@ -132,6 +135,7 @@ export function advanceCompetitorArena(
   };
 }
 
+/** Structured shared market input exchanged between competitors callers. */
 export interface SharedMarketInput {
   readonly arena: CompetitorArena;
   readonly basePriceCents: number;
@@ -139,6 +143,7 @@ export interface SharedMarketInput {
   readonly elevatorCapacityBu: number;
 }
 
+/** Structured shared market clearing exchanged between competitors callers. */
 export interface SharedMarketClearing {
   readonly sharedMarketId: string;
   readonly day: number;
@@ -201,12 +206,14 @@ export function clearSharedMarket(
   };
 }
 
+/** Structured shared capacity input exchanged between competitors callers. */
 export interface SharedCapacityInput {
   readonly arena: CompetitorArena;
   readonly baseLabourCrew: number;
   readonly baseContractorCapacityPct: number;
 }
 
+/** Structured shared capacity exchanged between competitors callers. */
 export interface SharedCapacity {
   readonly npcLabourCrew: number;
   readonly npcContractorCapacityPct: number;
@@ -251,6 +258,7 @@ export function shareArenaCapacity(input: SharedCapacityInput): SharedCapacity {
   };
 }
 
+/** Structured relative nav row exchanged between competitors callers. */
 export interface RelativeNavRow {
   readonly rank: number;
   readonly id: string;
@@ -300,7 +308,11 @@ export function relativeNavRanking(
   });
 }
 
+/** Shared create npc arena constant used across competitors calculations. */
 export const createNpcArena = createCompetitorArena;
+/** Shared advance npcs constant used across competitors calculations. */
 export const advanceNpcs = advanceCompetitorArena;
+/** Shared clear shared arena market constant used across competitors calculations. */
 export const clearSharedArenaMarket = clearSharedMarket;
+/** Shared relative nav constant used across competitors calculations. */
 export const relativeNav = relativeNavRanking;

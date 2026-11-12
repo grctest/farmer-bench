@@ -2,12 +2,13 @@
 import type { EventsCatalog } from '../catalog/schemas.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { eventLossCents } from './events-breadth.ts';
-import { accountBalanceCents, post } from './ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { LIFECYCLE_CHAINS, lifecycleChainNotices } from './lifecycle-chains.ts';
 import { shockFrequencyMultiplierFor } from './run-config.ts';
 import type { EventState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
 
+/** Structured game event exchanged between events callers. */
 export interface GameEvent {
   readonly id: string;
   readonly day: number;
@@ -55,14 +56,14 @@ export function rollEvents(
   const pTick = 1 - (1 - pYear) ** (1 / 1460);
   const triggered: GameEvent[] = [];
   for (const entry of EVENT_CATALOG) {
-    const u = uniform(
+    const eventTriggerRoll = uniform(
       seed,
       'events',
       day,
       rngPhaseCoordinate(yearIndex, phase, 'event', entry.id),
       0,
     );
-    if (u < pTick) {
+    if (eventTriggerRoll < pTick) {
       triggered.push({ ...entry, day });
     }
   }
@@ -132,10 +133,15 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
             exposureCents: 80_000,
           });
           if (loss > 0) {
-            ledger = post(ledger, clock, `Event loss: ${event.name}`, [
-              { accountId: 'losses', direction: 'debit', amountCents: loss },
-              { accountId: 'cash', direction: 'credit', amountCents: loss },
-            ]);
+            ledger = postLedgerEntry(
+              ledger,
+              clock,
+              `Event loss: ${event.name}`,
+              [
+                { accountId: 'losses', direction: 'debit', amountCents: loss },
+                { accountId: 'cash', direction: 'credit', amountCents: loss },
+              ],
+            );
             eventExpenseCents += loss;
           }
         } else if (event.eventId === 'fire') {
@@ -145,14 +151,19 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
             exposureCents: 120_000,
           });
           if (cost > 0) {
-            ledger = post(ledger, clock, `Event repairs: ${event.name}`, [
-              {
-                accountId: 'repairs',
-                direction: 'debit',
-                amountCents: cost,
-              },
-              { accountId: 'cash', direction: 'credit', amountCents: cost },
-            ]);
+            ledger = postLedgerEntry(
+              ledger,
+              clock,
+              `Event repairs: ${event.name}`,
+              [
+                {
+                  accountId: 'repairs',
+                  direction: 'debit',
+                  amountCents: cost,
+                },
+                { accountId: 'cash', direction: 'credit', amountCents: cost },
+              ],
+            );
             eventExpenseCents += cost;
           }
         }
@@ -264,12 +275,17 @@ export function summarizeRecordedEvents(
   }));
 }
 
+/** Shared summarize events constant used across events calculations. */
 export const summarizeEvents = summarizeRecordedEvents;
+/** Shared build event summary constant used across events calculations. */
 export const buildEventSummary = summarizeRecordedEvents;
+/** Shared build event summaries constant used across events calculations. */
 export const buildEventSummaries = summarizeRecordedEvents;
 
+/** Named event stage variant used across events. */
 export type EventStage = 'watch' | 'warning' | 'onset' | 'active' | 'resolved';
 
+/** Structured staged event exchanged between events callers. */
 export interface StagedEvent {
   readonly eventId: string;
   readonly stage: EventStage;
@@ -328,6 +344,7 @@ export function eventFields(
   return staged.fieldIds.filter((fieldId) => farm.has(fieldId));
 }
 
+/** Named event response variant used across events. */
 export type EventResponse = 'none' | 'monitored' | 'mitigated' | 'ignored';
 
 /** Response score in [0, 1] for the action taken against a staged event. */

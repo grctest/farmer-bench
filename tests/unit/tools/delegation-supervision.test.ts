@@ -49,18 +49,24 @@ describe('one-off task dispatch ()', () => {
       instructionText: 'water stuff soon',
     });
     expect(vague.code).toBe('OK');
-    const p = precise.data as Record<string, unknown>;
-    const v = vague.data as Record<string, unknown>;
-    expect(p.instructionQuality).toBe('specific');
-    expect(v.instructionQuality).toBe('vague');
-    expect(v.vagueReasons as readonly string[]).toContain('no_target');
+    const precisePayload = precise.data as Record<string, unknown>;
+    const vaguePayload = vague.data as Record<string, unknown>;
+    expect(precisePayload.instructionQuality).toBe('specific');
+    expect(vaguePayload.instructionQuality).toBe('vague');
+    expect(vaguePayload.vagueReasons as readonly string[]).toContain(
+      'no_target',
+    );
     // Same seed, consecutive taskSeq draws: both present, so the vague
     // multiplier shows up exactly in hours and pay.
-    expect(p.attendance).toBe('present');
-    expect(v.attendance).toBe('present');
-    expect(v.effectiveHours).toBe((p.effectiveHours as number) * 1.5);
-    expect(v.payCents).toBeGreaterThan(p.payCents as number);
-    expect(v.workQuality).not.toBe('good');
+    expect(precisePayload.attendance).toBe('present');
+    expect(vaguePayload.attendance).toBe('present');
+    expect(vaguePayload.effectiveHours).toBe(
+      (precisePayload.effectiveHours as number) * 1.5,
+    );
+    expect(vaguePayload.payCents).toBeGreaterThan(
+      precisePayload.payCents as number,
+    );
+    expect(vaguePayload.workQuality).not.toBe('good');
     // Auditable tickets link wording to outcome.
     const audits = session.run.state.instructionAudits ?? [];
     expect(audits).toHaveLength(2);

@@ -19,6 +19,7 @@ import {
   planHerdShards,
 } from './shards.ts';
 
+/** Structured night close input exchanged between pool callers. */
 export interface NightCloseInput {
   readonly rasters: readonly Float32Array[];
   readonly layers: number;
@@ -28,6 +29,7 @@ export interface NightCloseInput {
   readonly herdId?: string;
 }
 
+/** Structured night close result exchanged between pool callers. */
 export interface NightCloseResult {
   readonly value: number;
   readonly workers: number;
@@ -97,8 +99,12 @@ export function recombineNightClose(
 ): number {
   const fields = input.rasters.length === 0 ? 1 : input.rasters.length;
   const herdId = input.herdId ?? 'herd-0';
-  const gridPartials = partials.filter((p) => !p.key.startsWith(`${herdId}:`));
-  const herdPartials = partials.filter((p) => p.key.startsWith(`${herdId}:`));
+  const gridPartials = partials.filter(
+    (partial) => !partial.key.startsWith(`${herdId}:`),
+  );
+  const herdPartials = partials.filter((partial) =>
+    partial.key.startsWith(`${herdId}:`),
+  );
   const gridSum = mergeScalarPartials(gridPartials);
   const herdSum = mergeScalarPartials(herdPartials);
   return (

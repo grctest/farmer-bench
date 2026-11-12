@@ -100,7 +100,7 @@ describe('housing tools validate capacity', () => {
     });
     expect(second?.code).toBe('HOUSING_FULL');
     expect(
-      second?.state.livestock.find((h) => h.id === 'H-002')?.housingId,
+      second?.state.livestock.find((herd) => herd.id === 'H-002')?.housingId,
     ).toBeUndefined();
   });
 
@@ -177,8 +177,20 @@ describe('housing tools validate capacity', () => {
     });
     expect(result?.code).toBe('OK');
     const next = result?.state;
-    expect(next?.paddocks?.find((p) => p.id === 'PAD-2')?.restDays).toBe(0);
-    expect(next?.paddocks?.find((p) => p.id === 'PAD-1')?.restDays).toBe(7);
+    expect(
+      next?.paddocks?.find((paddock) => paddock.id === 'PAD-2')?.restDays,
+    ).toBe(0);
+    // The vacated paddock rests through grazing's richer restPaddock: the
+    // clock advances 7 days, parasites decay exponentially (0.4 * 0.95^7)
+    // instead of the old linear dock, residual regrows, and standing cover
+    // is preserved (housing carries no ceiling to grow beyond).
+    const vacated = next?.paddocks?.find((paddock) => paddock.id === 'PAD-1');
+    expect(vacated?.restDays).toBe(7);
+    expect(vacated?.parasiteLoad ?? 1).toBeLessThan(0.4);
+    expect(vacated?.parasiteLoad ?? 0).toBeGreaterThan(0.05);
+    expect(vacated?.parasiteLoad).toBeCloseTo(0.4 * 0.95 ** 7, 3);
+    expect(vacated?.residualCm).toBeCloseTo(14, 6);
+    expect(vacated?.forageKgHa).toBe(2000);
   });
 });
 

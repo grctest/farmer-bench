@@ -11,6 +11,7 @@ const CalendarDateSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the calendar checkpoint section of the catalog. */
 export const CalendarCheckpointSchema = Type.Union([
   Type.Object(
     {
@@ -39,6 +40,7 @@ export const CalendarCheckpointSchema = Type.Union([
   ),
 ]);
 
+/** TypeBox schema validating the calendar catalog section of the catalog. */
 export const CalendarCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
@@ -47,7 +49,9 @@ export const CalendarCatalogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated calendar catalog record derived from its TypeBox schema. */
 export type CalendarCatalog = Static<typeof CalendarCatalogSchema>;
+/** Validated calendar checkpoint record derived from its TypeBox schema. */
 export type CalendarCheckpoint = Static<typeof CalendarCheckpointSchema>;
 
 const validateCalendarCatalogSchema = new Ajv({ allErrors: true }).compile(

@@ -298,8 +298,8 @@ describe('T7 avian ban: reported bird moves block, mammals move freely', () => {
 
   test('mammals move freely through the same ban; evasion is HPAI+avian only', () => {
     const state = buySpecies(bannedFlock(baseState()), 'sheep', 10);
-    const sheepId = (state.livestock.find((h) => h.speciesId === 'sheep')?.id ??
-      'missing') as string;
+    const sheepId = (state.livestock.find((herd) => herd.speciesId === 'sheep')
+      ?.id ?? 'missing') as string;
     // Same clock, ban active on the farm: the sheep move commits.
     const free = move(state, sheepId, { head: 2 });
     expect(free.code).toBe('OK');

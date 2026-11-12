@@ -21,6 +21,7 @@ import {
   forcedTreatmentStandingHit,
 } from '../../../src/farmbench/engine/operational-rule-helpers.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { manageBees } from '../../../src/farmbench/tools/registry-livestock-bees.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -40,6 +41,67 @@ describe('forced bee treatment condemnation', () => {
     expect(beeFeedTicksRemaining(10, 2.5)).toBe(4);
     expect(beeFeedTicksRemaining(0, 2)).toBe(0);
     expect(beeFeedTicksRemaining(5, 0)).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  test('forced treatment books a balanced condemnation and hits standing', () => {
+    const established = manageBees(
+      buildStartingState(catalog),
+      { action: 'establish' },
+      { catalog },
+    );
+    const state = {
+      ...established.state,
+      inventory: [
+        {
+          id: 'mite-dose',
+          productId: 'mite-treatment',
+          quantity: 1,
+          unit: 'colony-treatment',
+          valueCents: 800,
+        },
+      ],
+      apiary: established.state.apiary.map((entry) => ({
+        ...entry,
+        colony: { ...entry.colony, honeyKg: 4 },
+      })),
+    };
+    const treated = manageBees(
+      state,
+      {
+        action: 'treat',
+        colonyId: 'B-001',
+        inventoryLotId: 'mite-dose',
+        force: true,
+      },
+      { catalog },
+    );
+    expect(treated.code).toBe('OK');
+    const condemnedKg = forcedTreatmentCondemnedKg(4, true);
+    expect(condemnedKg).toBe(4);
+    expect(treated.data).toMatchObject({
+      condemnedHoneyKg: condemnedKg,
+      standingHit: forcedTreatmentStandingHit(),
+      chemicalResidueViolation: true,
+    });
+    // Balanced books: every debit has its credit.
+    const debits = treated.state.ledger.accounts.reduce(
+      (total, account) => total + account.debitsCents,
+      0,
+    );
+    const credits = treated.state.ledger.accounts.reduce(
+      (total, account) => total + account.creditsCents,
+      0,
+    );
+    expect(debits).toBe(credits);
+    expect(
+      treated.state.ledger.accounts.find(
+        (account) => account.accountId === 'losses',
+      )?.debitsCents,
+    ).toBeGreaterThan(0);
+    const standing = treated.state.apiary[0]?.buyerStanding;
+    expect(standing?.score).toBe(
+      Math.max(0, 54 - FORCED_TREATMENT_STANDING_HIT),
+    );
   });
 });
 

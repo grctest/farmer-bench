@@ -12,6 +12,7 @@ export interface Variety {
   readonly yieldPotentialFactor: number;
 }
 
+/** Structured variety choice exchanged between varieties callers. */
 export interface VarietyChoice {
   readonly variety: Variety;
   readonly expectedYieldFactor: number;
@@ -134,7 +135,10 @@ export function rankVarieties(
               : 'full-season potential retained',
       };
     })
-    .sort((a, b) => b.expectedYieldFactor - a.expectedYieldFactor);
+    .sort(
+      (firstVariety, secondVariety) =>
+        secondVariety.expectedYieldFactor - firstVariety.expectedYieldFactor,
+    );
 }
 
 /** Germination factor from soil temperature and seed vigor. */

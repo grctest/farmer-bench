@@ -2,8 +2,10 @@
 export const PHASES = ['morning', 'afternoon', 'evening', 'night'] as const;
 const DAYS_PER_CROP_YEAR = 365;
 
+/** Named phase variant used across clock. */
 export type Phase = (typeof PHASES)[number];
 
+/** Structured phase window exchanged between clock callers. */
 export interface PhaseWindow {
   readonly phase: Phase;
   readonly startHour: number;
@@ -44,7 +46,9 @@ export const PHASE_WINDOWS: Readonly<Record<Phase, PhaseWindow>> = {
   },
 };
 
+/** Shared max reflection rounds constant used across clock calculations. */
 export const MAX_REFLECTION_ROUNDS = 3;
+/** Shared max rounds per day constant used across clock calculations. */
 export const MAX_ROUNDS_PER_DAY = 16;
 
 const NEXT_PHASE: Record<Phase, Phase> = {
@@ -54,6 +58,7 @@ const NEXT_PHASE: Record<Phase, Phase> = {
   night: 'morning',
 };
 
+/** Structured sim clock exchanged between clock callers. */
 export interface SimClock {
   readonly yearIndex: number;
   readonly day: number;

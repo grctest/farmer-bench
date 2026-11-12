@@ -1,5 +1,5 @@
 /** Defines agent tools for applying to and managing farm support programs. */
-import { post } from '../../engine/ledger.ts';
+import { postLedgerEntry } from '../../engine/ledger.ts';
 import {
   acreageReportKey,
   parseAcreageReportKey,
@@ -47,6 +47,7 @@ export const ARC_PLC_REFERENCE_CENTS: Readonly<Record<string, number>> = {
 /** ARC/PLC election deadline (day of crop year). Provisional. */
 export const ARC_PLC_DEADLINE_DAY = 306;
 
+/** Shared programs tool entries constant used across programs calculations. */
 export const programsToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 24,
@@ -128,7 +129,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             quantity: acres,
             unit: 'acre',
           };
-          const ledger = post(
+          const ledger = postLedgerEntry(
             state.ledger,
             state.clock,
             `Grant receivable: ${programId}`,

@@ -41,14 +41,17 @@ const RawSettingsSchema = Type.Object(
 );
 
 type RawSettings = Static<typeof RawSettingsSchema>;
+/** Read-only view of the process environment consumed by settings loading. */
 export type FarmBenchEnvironment = Readonly<Record<string, string | undefined>>;
 
 const validateRawSettings = new Ajv({ allErrors: true, strict: true }).compile(
   RawSettingsSchema,
 );
 
+/** Severity threshold controlling which log records are emitted. */
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
+/** Validated runtime settings: resolved paths, defaults, and optional behavior flags. */
 export interface FarmBenchSettings {
   readonly dataDir: string;
   readonly seedMode: 'random' | 'fixed';

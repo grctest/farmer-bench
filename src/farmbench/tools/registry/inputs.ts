@@ -4,7 +4,10 @@ import {
   seedProductIdForVariety,
   varietyOrderAvailability,
 } from '../../catalog/varieties.ts';
-import { placeInputOrder } from '../../engine/input-market.ts';
+import {
+  placeInputOrder,
+  supplierRequiresCashOnDelivery,
+} from '../../engine/input-market.ts';
 import type { SeedStorageCondition } from '../../engine/state/foundation-seams.ts';
 import { VARIETIES } from '../../engine/varieties.ts';
 import {
@@ -14,6 +17,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+/** Shared inputs tool entries constant used across inputs calculations. */
 export const inputsToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 51,
@@ -173,6 +177,26 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        // Cash-on-delivery gate: a supplier that requires COD below rating
+        // C refuses credit to C/D-rated farms with a distinct code. The
+        // rating rides the applications seam (default B).
+        const codRatingRaw = (state.programsState?.applications ?? []).find(
+          (entry) => entry.startsWith('credit_rating:'),
+        );
+        const codRating =
+          codRatingRaw === 'credit_rating:C' ||
+          codRatingRaw === 'credit_rating:D'
+            ? codRatingRaw.slice('credit_rating:'.length)
+            : 'B';
+        const codBelow =
+          (supplier as unknown as Record<string, unknown>)
+            .cash_on_delivery_below_rating === 'C'
+            ? ('C' as const)
+            : null;
+        const codRequired = supplierRequiresCashOnDelivery(
+          codRating === 'D' ? 'D' : codRating === 'C' ? 'C' : 'B',
+          codBelow,
+        );
         const result = placeInputOrder(
           state,
           orderedProduct,
@@ -185,6 +209,40 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             ...(hasSeedLotArgs ? seedLotArgs : {}),
           },
         );
+        if (result.code === 'INSUFFICIENT_FUNDS' && codRequired) {
+          return {
+            ...result,
+            code: 'COD_REQUIRED',
+            data: {
+              ...asRecord(result.data),
+              codRequired: true,
+            },
+          };
+        }
+        // ETA-revision notice: shock-rationed orders arrive short, so the
+        // revised ETA is surfaced on the order state.
+        if (
+          (result.code === 'OK' || result.code === 'PARTIAL_FILL') &&
+          (asRecord(result.data).rationingPct as number) > 0
+        ) {
+          const etaTick = asRecord(result.data).etaTick;
+          return {
+            ...result,
+            state: {
+              ...result.state,
+              notices: [
+                ...result.state.notices,
+                {
+                  id: `NOTICE-INPUT-ETA-${state.clock.yearIndex}-${state.clock.day}`,
+                  day: result.state.clock.day,
+                  phase: result.state.clock.phase,
+                  code: 'INPUT_ETA_REVISED',
+                  message: `Order rationed by supply shock; revised delivery ETA tick ${String(etaTick)}`,
+                },
+              ],
+            },
+          };
+        }
         return varietyId.length === 0
           ? result
           : {

@@ -1,19 +1,22 @@
 /** Generates market conditions and executes commodity pricing and sale calculations. */
 import { normal, rngPhaseCoordinate } from '../core/rng.ts';
-import { post } from './ledger.ts';
+import { postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
+/** Structured market close exchanged between markets callers. */
 export interface MarketClose {
   readonly yearIndex: number;
   readonly day: number;
 }
 
+/** Structured market price profile exchanged between markets callers. */
 export interface MarketPriceProfile {
   readonly basePriceCents: number;
   readonly preHarvestPeakDay: number;
   readonly harvestPeakDay: number;
 }
 
+/** Structured market state exchanged between markets callers. */
 export interface MarketState {
   readonly pricesCents: Readonly<Record<string, number>>;
   readonly priceProfiles?: Readonly<Record<string, MarketPriceProfile>>;
@@ -44,19 +47,23 @@ export const FUTURES_INITIAL_MARGIN_RATE = 0.08;
 /** Maintenance margin share; breaching it forces liquidation. Provisional. */
 export const FUTURES_MAINTENANCE_MARGIN_RATE = 0.04;
 
+/** Named forward marketing contract type variant used across markets. */
 export type ForwardMarketingContractType =
   | 'forward'
   | 'deferred_pay'
   | 'hta'
   | 'basis'
   | 'min_price';
+/** Named contract delivery slot variant used across markets. */
 export type ContractDeliverySlot = 'morning' | 'afternoon' | 'evening';
+/** Named forward marketing contract status variant used across markets. */
 export type ForwardMarketingContractStatus =
   | 'open'
   | 'pending_payment'
   | 'settled'
   | 'defaulted';
 
+/** Structured forward marketing contract exchanged between markets callers. */
 export interface ForwardMarketingContract {
   readonly id: string;
   readonly type?: ForwardMarketingContractType;
@@ -454,7 +461,12 @@ export function sellSpotLot(
       amountCents: grossRevenueCents,
     },
   ];
-  const ledger = post(farm.ledger, postingClock, postingMemo, entries);
+  const ledger = postLedgerEntry(
+    farm.ledger,
+    postingClock,
+    postingMemo,
+    entries,
+  );
   return {
     state: {
       ...farm,

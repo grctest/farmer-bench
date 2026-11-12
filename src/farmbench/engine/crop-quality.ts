@@ -69,6 +69,7 @@ export function potatoBlightQuality(pressure: number): number {
   return clamp(1 - 0.6 * clamp(pressure, 0, 1), 0.4, 1);
 }
 
+/** Structured potato cure outcome exchanged between crop quality callers. */
 export interface PotatoCureOutcome {
   readonly grade: string;
   readonly curingDays: number;
@@ -119,6 +120,7 @@ export function potatoCureOutcome(input: {
   };
 }
 
+/** Structured sugar beet quality exchanged between crop quality callers. */
 export interface SugarBeetQuality {
   readonly sugarContentPct: number;
   readonly tarePct: number;
@@ -251,6 +253,7 @@ export function refinedRotationQualityFactor(
   return clamp(factor, 0.72, 1.05);
 }
 
+/** Structured harvest quality overlay exchanged between crop quality callers. */
 export interface HarvestQualityOverlay {
   readonly quantityFactor: number;
   readonly valueFactor: number;

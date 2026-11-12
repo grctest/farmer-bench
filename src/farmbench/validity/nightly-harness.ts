@@ -13,12 +13,14 @@ import {
 import { runExploitBotSuite } from './exploits.ts';
 import { runMetamorphicSuite } from './metamorphic.ts';
 
+/** Structured harness failure exchanged between nightly harness callers. */
 export interface HarnessFailure {
   readonly sample: string;
   readonly check: string;
   readonly detail: string;
 }
 
+/** Structured driver sample exchanged between nightly harness callers. */
 export interface DriverSample {
   readonly driverId: string;
   readonly seed: string;
@@ -27,12 +29,14 @@ export interface DriverSample {
   readonly navCents: number;
 }
 
+/** Structured harness exploit sample exchanged between nightly harness callers. */
 export interface HarnessExploitSample {
   readonly seed: string;
   readonly marginHeld: boolean;
   readonly violations: readonly string[];
 }
 
+/** Structured blocking report exchanged between nightly harness callers. */
 export interface BlockingReport {
   readonly examples: number;
   readonly exampleFailures: readonly HarnessFailure[];
@@ -42,6 +46,7 @@ export interface BlockingReport {
   readonly blocked: boolean;
 }
 
+/** Structured nightly harness options exchanged between nightly harness callers. */
 export interface NightlyHarnessOptions {
   readonly masterSeed?: string;
   readonly examples?: number;
@@ -248,6 +253,7 @@ export async function runNightlyHarness(
   };
 }
 
+/** Structured nightly artifact exchanged between nightly harness callers. */
 export interface NightlyArtifact {
   readonly schemaVersion: 1;
   readonly masterSeed: string;

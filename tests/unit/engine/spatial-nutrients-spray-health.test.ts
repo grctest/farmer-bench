@@ -385,17 +385,17 @@ describe('manure/lime per zone with setbacks and winter ban', () => {
 
 describe('health per cell/zone (24 Section 7)', () => {
   test('zone q_day is the cell mean; field is zone-weighted', () => {
-    const q = (v: number) =>
+    const qualityForValue = (cellValue: number) =>
       qDayForCell({
-        water: v,
-        nutrient: v,
-        thermal: v,
-        pest: v,
-        physical: v,
-        management: v,
+        water: cellValue,
+        nutrient: cellValue,
+        thermal: cellValue,
+        pest: cellValue,
+        physical: cellValue,
+        management: cellValue,
       });
-    // Uniform v across six accumulators with uniform weights → q_day = v.
-    expect(q(0.5)).toBeCloseTo(0.5, 12);
+    // Uniform value across six accumulators with uniform weights → q_day = value.
+    expect(qualityForValue(0.5)).toBeCloseTo(0.5, 12);
     const rolled = qDayRollup({
       cellsByZone: { 'Z-01': [0.5, 0.5], 'Z-02': [1.0, 1.0] },
       zoneAcres: { 'Z-01': 20, 'Z-02': 20 },

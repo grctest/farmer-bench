@@ -29,6 +29,7 @@ const TERMINAL_WORK_ORDER_STATUSES = new Set([
   'failed',
 ]);
 
+/** Structured field observation exchanged between observe callers. */
 export interface FieldObservation {
   readonly id: string;
   readonly acres: number;
@@ -42,9 +43,11 @@ export interface FieldObservation {
   };
 }
 
+/** Named herd observation variant used across observe. */
 export type HerdObservation = Pick<HerdState, 'id' | 'speciesId' | 'head'> &
   Partial<Pick<HerdState, 'feedReserveKg' | 'healthPct' | 'waterReserveL'>>;
 
+/** Named work order observation variant used across observe. */
 export type WorkOrderObservation = Pick<
   WorkOrderState,
   'id' | 'operation' | 'fieldId' | 'status' | 'progressPct' | 'pausedReason'
@@ -56,6 +59,7 @@ export type WorkOrderObservation = Pick<
   // REALISM: I end
 };
 
+/** Structured alert observation exchanged between observe callers. */
 export interface AlertObservation {
   readonly id: string;
   readonly kind: 'event' | 'work_order';
@@ -65,6 +69,7 @@ export interface AlertObservation {
   readonly expiresAtTick?: number;
 }
 
+/** Structured notice observation exchanged between observe callers. */
 export interface NoticeObservation {
   readonly id: string;
   readonly code: string;
@@ -88,6 +93,7 @@ export interface DateObservation {
   readonly daylightHours: number;
 }
 
+/** Structured deadline observation exchanged between observe callers. */
 export interface DeadlineObservation {
   readonly id: string;
   readonly kind: string;
@@ -97,6 +103,7 @@ export interface DeadlineObservation {
   readonly amountCents: number | null;
 }
 
+/** Structured day posting observation exchanged between observe callers. */
 export interface DayPostingObservation {
   readonly id: string;
   readonly memo: string;
@@ -105,6 +112,7 @@ export interface DayPostingObservation {
   readonly entries: FarmState['ledger']['postings'][number]['entries'];
 }
 
+/** Named day event observation variant used across observe. */
 export type DayEventObservation = Pick<
   EventState,
   'id' | 'eventId' | 'name' | 'phase' | 'severity'
@@ -120,6 +128,7 @@ export interface TranscriptObservation {
   readonly promptFingerprint?: string;
 }
 
+/** Structured day result observation exchanged between observe callers. */
 export interface DayResultObservation {
   readonly yearIndex: number;
   readonly day: number;
@@ -157,6 +166,7 @@ export interface DayResultObservation {
   }[];
 }
 
+/** Structured observation exchanged between observe callers. */
 export interface Observation {
   readonly yearIndex: number;
   readonly day: number;
@@ -193,18 +203,21 @@ export interface Observation {
   };
 }
 
+/** Structured observation options exchanged between observe callers. */
 export interface ObservationOptions {
   readonly includeYesterday?: boolean;
   /** Session transcript entries; only entries for the current day are exposed. */
   readonly transcript?: readonly TranscriptObservation[];
 }
 
+/** Structured record changes exchanged between observe callers. */
 export interface RecordChanges<T> {
   readonly added: readonly T[];
   readonly changed: readonly T[];
   readonly removedIds: readonly string[];
 }
 
+/** Structured observation delta exchanged between observe callers. */
 export interface ObservationDelta {
   readonly yearIndex: number;
   readonly day: number;

@@ -5,13 +5,14 @@ import {
   TRAINING_COST_CENTS,
   trainWorker,
 } from '../../engine/labour-management.ts';
-import { accountBalanceCents, post } from '../../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
 
+/** Shared labor training tool entries constant used across labor training calculations. */
 export const laborTrainingToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 95,
@@ -57,7 +58,7 @@ export const laborTrainingToolEntries: readonly OrderedToolDefinition[] = [
           yearIndex: state.clock.yearIndex,
           day: state.clock.day,
         });
-        const ledger = post(
+        const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
           `Train worker ${workerId}`,

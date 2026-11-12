@@ -13,26 +13,31 @@ import {
   type ToolSession,
 } from '../runner/dispatcher.ts';
 
+/** Named human cohort variant used across human baseline. */
 export type HumanCohort = 'novice' | 'experienced' | 'expert';
 
+/** Shared human cohorts constant used across human baseline calculations. */
 export const HUMAN_COHORTS: readonly HumanCohort[] = [
   'novice',
   'experienced',
   'expert',
 ];
 
+/** Structured curriculum objective context exchanged between human baseline callers. */
 export interface CurriculumObjectiveContext {
   readonly session: ToolSession;
   readonly calls: readonly BatchCall[];
   readonly results: readonly ToolEnvelope[];
 }
 
+/** Structured curriculum objective exchanged between human baseline callers. */
 export interface CurriculumObjective {
   readonly id: string;
   readonly description: string;
   readonly met: (context: CurriculumObjectiveContext) => boolean;
 }
 
+/** Structured curriculum scenario exchanged between human baseline callers. */
 export interface CurriculumScenario {
   readonly id: string;
   readonly title: string;
@@ -41,12 +46,14 @@ export interface CurriculumScenario {
   readonly objectives: readonly CurriculumObjective[];
 }
 
+/** Structured curriculum objective result exchanged between human baseline callers. */
 export interface CurriculumObjectiveResult {
   readonly id: string;
   readonly description: string;
   readonly met: boolean;
 }
 
+/** Structured curriculum grade exchanged between human baseline callers. */
 export interface CurriculumGrade {
   readonly scenarioId: string;
   readonly passed: boolean;
@@ -245,6 +252,7 @@ function computeTerminalNav(state: FarmState): number {
   return computeNav(state).total;
 }
 
+/** Structured human baseline record exchanged between human baseline callers. */
 export interface HumanBaselineRecord {
   readonly schemaVersion: 1;
   readonly kind: 'human_baseline';
@@ -257,6 +265,7 @@ export interface HumanBaselineRecord {
   readonly createdAt: string;
 }
 
+/** Structured human cohort summary exchanged between human baseline callers. */
 export interface HumanCohortSummary {
   readonly participants: number;
   readonly attempts: number;
@@ -265,6 +274,7 @@ export interface HumanCohortSummary {
   readonly medianScorePct: number;
 }
 
+/** Structured human baseline report exchanged between human baseline callers. */
 export interface HumanBaselineReport {
   readonly schemaVersion: 1;
   readonly kind: 'human_baseline';

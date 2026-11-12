@@ -3,6 +3,7 @@ import type { DailyWeather } from './weather.ts';
 
 const FIELD_REWET_CEILING_PCT = 35;
 
+/** Structured field harvest moisture input exchanged between harvest moisture callers. */
 export interface FieldHarvestMoistureInput {
   readonly maturityMoisturePct: number;
   readonly drydownRatePctPerDay: number;
@@ -98,6 +99,7 @@ export function vaporPressureDeficitKpa(
   return Math.max(0, saturation * (1 - relativeHumidityPct / 100));
 }
 
+/** Structured humid harvest moisture input exchanged between harvest moisture callers. */
 export interface HumidHarvestMoistureInput extends FieldHarvestMoistureInput {
   readonly relativeHumidityPct: readonly number[];
 }
@@ -147,6 +149,7 @@ export function estimateFieldHarvestMoistureWithHumidityPct(
   return Math.round(moisturePct * 10) / 10;
 }
 
+/** Structured moisture harvest loss input exchanged between harvest moisture callers. */
 export interface MoistureHarvestLossInput {
   readonly moisturePct: number;
   readonly safeMoisturePct: number;

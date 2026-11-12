@@ -13,7 +13,12 @@ import {
   isApiaryPlacement,
   isColonyReservedForPollination,
 } from '../engine/bees.ts';
-import { accountBalanceCents, post } from '../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../engine/ledger.ts';
+import {
+  beeFeedTicksRemaining,
+  forcedTreatmentCondemnedKg,
+  forcedTreatmentStandingHit,
+} from '../engine/operational-rule-helpers.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { dailyWeather } from '../engine/weather.ts';
 import { harvestApiaryHoney } from './registry-apiary-harvest.ts';
@@ -160,7 +165,7 @@ export function manageBees(
     const ledger =
       moveCost === null
         ? withPlanConsumed.ledger
-        : post(
+        : postLedgerEntry(
             withPlanConsumed.ledger,
             withPlanConsumed.clock,
             `Move colony ${colonyId} ${planDistanceKm} km`,
@@ -292,7 +297,30 @@ export function manageBees(
       syrupReserveValueCents: (colony.syrupReserveValueCents ?? 0) + valueCents,
       valueCents: colony.valueCents + valueCents,
     };
-    const ledger = post(
+    // Feed ETA readout: ticks of winter reserve remaining at the catalog
+    // daily ration (same formula the apiary tick persists per colony).
+    const colonyRules = context?.catalog?.apiary.colony;
+    const nectarDays =
+      colonyRules === undefined
+        ? 181
+        : colonyRules.nectar_season_end_day >=
+            colonyRules.nectar_season_start_day
+          ? colonyRules.nectar_season_end_day -
+            colonyRules.nectar_season_start_day +
+            1
+          : 365 -
+            colonyRules.nectar_season_start_day +
+            colonyRules.nectar_season_end_day +
+            1;
+    const winterTicks = Math.max(1, (365 - nectarDays) * 4);
+    const dailyRationKg =
+      ((colonyRules?.winter_feed_target_kg ?? 15) / winterTicks) * 4;
+    const feedEtaTicks = beeFeedTicksRemaining(
+      (apiary[colonyIndex]?.colony.honeyKg ?? 0) +
+        (apiary[colonyIndex]?.syrupReserveKg ?? 0),
+      dailyRationKg,
+    );
+    const ledger = postLedgerEntry(
       state.ledger,
       state.clock,
       `Feed colony ${colonyId} sugar syrup`,
@@ -314,6 +342,8 @@ export function manageBees(
         quantityKg,
         syrupReserveKg: apiary[colonyIndex]?.syrupReserveKg,
         valueCents,
+        feedEtaTicks,
+        beeFeedTicksRemaining: feedEtaTicks,
       },
     };
   }
@@ -455,6 +485,44 @@ export function manageBees(
       quantity: lot.quantity - 1,
       valueCents: lot.valueCents - treatmentCostCents,
     };
+    // Forced treatment with supers on condemns the standing honey: it is
+    // destroyed (colony honey zeroes, residue flag sets) and booked as a
+    // balanced shrinkage/loss entry at catalog honey value, plus the
+    // published 5-point honey-buyer standing hit. Non-forced treatments keep
+    // the legacy path (treatment or refusal, no condemnation ledger).
+    const condemnedKg = force
+      ? forcedTreatmentCondemnedKg(
+          apiaryEntry.colony.honeyKg,
+          apiaryEntry.colony.honeyKg > 0,
+        )
+      : 0;
+    const honeyProduct = context?.catalog?.products.products.find(
+      (candidate) => candidate.id === 'honey_extracted',
+    );
+    const condemnedLb = condemnedKg * 2.2046226218487757;
+    const condemnedValueCents =
+      honeyProduct?.base_price.unit === 'lb' &&
+      Number.isSafeInteger(honeyProduct.base_price.amount_cents)
+        ? Math.round(condemnedLb * honeyProduct.base_price.amount_cents)
+        : 0;
+    const standingHit = force ? forcedTreatmentStandingHit() : 0;
+    const priorStanding = apiaryEntry.buyerStanding;
+    const standingInputs = {
+      deliveredContracts: priorStanding?.deliveredContracts ?? 0,
+      missedContracts: priorStanding?.missedContracts ?? 0,
+      residueViolations: priorStanding?.residueViolations ?? 0,
+      yearsTrading: priorStanding?.yearsTrading ?? 1,
+    };
+    const standingBase = buyerStanding(standingInputs);
+    const standingScore = Math.max(0, standingBase.score - standingHit);
+    const standingBand: 'preferred' | 'reliable' | 'watch' | 'suspended' =
+      standingScore >= 85
+        ? 'preferred'
+        : standingScore >= 60
+          ? 'reliable'
+          : standingScore >= 30
+            ? 'watch'
+            : 'suspended';
     const apiary = [...state.apiary];
     apiary[colonyIndex] = {
       ...apiaryEntry,
@@ -472,8 +540,19 @@ export function manageBees(
         immediateKnockdownApplied: false,
       },
       honeyWithdrawalUntilTick,
+      ...(force
+        ? {
+            buyerStanding: {
+              ...standingInputs,
+              score: standingScore,
+              band: standingBand,
+              lastUpdateYearIndex: state.clock.yearIndex,
+              lastUpdateDay: state.clock.day,
+            },
+          }
+        : {}),
     };
-    const ledger = post(
+    let ledger = postLedgerEntry(
       state.ledger,
       state.clock,
       `Treat bee colony ${colonyId}`,
@@ -490,6 +569,25 @@ export function manageBees(
         },
       ],
     );
+    if (condemnedKg > 0 && condemnedValueCents > 0) {
+      ledger = postLedgerEntry(
+        ledger,
+        state.clock,
+        `Condemned honey: colony ${colonyId} (forced treatment)`,
+        [
+          {
+            accountId: 'losses',
+            direction: 'debit',
+            amountCents: condemnedValueCents,
+          },
+          {
+            accountId: 'inventory',
+            direction: 'credit',
+            amountCents: condemnedValueCents,
+          },
+        ],
+      );
+    }
     return {
       state: { ...state, apiary, inventory, ledger },
       code: 'OK',
@@ -503,6 +601,14 @@ export function manageBees(
         discardedHoneyKg: force ? apiaryEntry.colony.honeyKg : 0,
         chemicalResidueViolation:
           apiary[colonyIndex]?.colony.chemicalResidueViolation === true,
+        ...(force
+          ? {
+              condemnedHoneyKg: condemnedKg,
+              condemnedValueCents,
+              standingHit,
+              buyerStanding: apiary[colonyIndex]?.buyerStanding,
+            }
+          : {}),
       },
     };
   }
@@ -605,7 +711,7 @@ export function manageBees(
       requeenUntilTick,
       queenPopulationRecoveryCap: rules.starting_population,
     };
-    const ledger = post(
+    const ledger = postLedgerEntry(
       state.ledger,
       state.clock,
       `Requeen bee colony ${colonyId}`,
@@ -832,7 +938,7 @@ export function manageBees(
       winterFeedDeficitKg: daughterWinterFeedDeficitKg,
       valueCents: daughterValueCents,
     });
-    const ledger = post(
+    const ledger = postLedgerEntry(
       state.ledger,
       state.clock,
       `Split bee colony ${colonyId} into ${daughterId}`,
@@ -909,7 +1015,7 @@ export function manageBees(
         data: { requiredCents: cost.costCents },
       };
     }
-    const ledger = post(
+    const ledger = postLedgerEntry(
       state.ledger,
       state.clock,
       `Reposition colony ${colonyId} to ${site}`,
@@ -1197,7 +1303,7 @@ export function manageBees(
       rules.hive_value_cents * (rules.starting_health_pct / 100),
     ),
   };
-  const ledger = post(
+  const ledger = postLedgerEntry(
     state.ledger,
     state.clock,
     `Establish apiary colony ${colonyId}`,

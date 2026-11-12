@@ -28,6 +28,12 @@ export interface OwnerWellbeingState {
   readonly health: number;
   /** Days worked without a rest day. */
   readonly consecutiveWorkDays: number;
+  /**
+   * Optional finance/event distress signal (0–100) carried on the seam.
+   * Additive: absent means no exogenous distress. The labour night hook
+   * refreshes it from cash/penalty/violation signals before each advance.
+   */
+  readonly distress?: number;
 }
 
 /** Daily inputs that move owner wellbeing. */
@@ -278,9 +284,115 @@ function validateWellbeing(state: OwnerWellbeingState): void {
     throw new RangeError('wellbeing state values must be within 0-100');
   }
   if (
+    state.distress !== undefined &&
+    (!Number.isFinite(state.distress) ||
+      state.distress < 0 ||
+      state.distress > 100)
+  ) {
+    throw new RangeError('wellbeing distress must be within 0-100');
+  }
+  if (
     !Number.isSafeInteger(state.consecutiveWorkDays) ||
     state.consecutiveWorkDays < 0
   ) {
     throw new RangeError('consecutive work days must be a safe integer');
   }
+}
+
+/**
+ * Owner-injury seam: while `unavailable` the owner cannot be booked for
+ * field work (activation reports OPERATOR_EXHAUSTED-style) and off-farm
+ * income is forced to zero. Additive and optional; absent means available.
+ */
+export interface OwnerInjurySeam {
+  readonly unavailable: boolean;
+  readonly sinceDay: number;
+  readonly sinceYearIndex: number;
+  /** Nights spent waiting under the injury (drives the disability cover). */
+  readonly waitingDays: number;
+  /** Whether disability cover is enrolled for the owner. */
+  readonly disabilityEnrolled: boolean;
+  /** Waiting period before the cover pays, in nights. */
+  readonly waitingPeriodDays: number;
+  /** Flat sick-pay payout per night once the cover pays, in cents. */
+  readonly sickPayCentsPerDay: number;
+}
+
+/** Extended-systems augmentation for owner-injury tracking (additive). */
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    readonly ownerInjury?: OwnerInjurySeam;
+  }
+}
+
+/** Flat owner sick-pay payout per night once disability cover pays. */
+export const OWNER_SICK_PAY_CENTS_PER_DAY = 15000;
+
+/** Waiting period before enrolled disability cover pays, in nights. */
+export const OWNER_DISABILITY_WAITING_PERIOD_DAYS = 7;
+
+/** Starts an available (no-injury) owner seam. */
+export function createOwnerInjurySeam(
+  overrides: Partial<OwnerInjurySeam> = {},
+): OwnerInjurySeam {
+  return {
+    unavailable: false,
+    sinceDay: 1,
+    sinceYearIndex: 0,
+    waitingDays: 0,
+    disabilityEnrolled: false,
+    waitingPeriodDays: OWNER_DISABILITY_WAITING_PERIOD_DAYS,
+    sickPayCentsPerDay: OWNER_SICK_PAY_CENTS_PER_DAY,
+    ...overrides,
+  };
+}
+
+/** True when the owner-injury seam blocks W-owner bookings. */
+export function isOwnerUnavailable(seam: OwnerInjurySeam | undefined): boolean {
+  return seam?.unavailable === true;
+}
+
+/**
+ * Agent-visible owner status payload.
+ *
+ * This is the data source the `get_owner_status` observation should publish
+ * (the scheduler status tool surfaces the same payload so the readout stays
+ * available whichever registry owns the observation).
+ */
+export function ownerStatusPayload(input: {
+  readonly wellbeing?:
+    | (OwnerWellbeingState & { readonly workedHoursToday?: number })
+    | undefined;
+  readonly ownerInjury?: OwnerInjurySeam | undefined;
+}): OwnerStatus & {
+  readonly fatigue: number;
+  readonly stress: number;
+  readonly sleepDebt: number;
+  readonly unavailable: boolean;
+} {
+  const wellbeing = input.wellbeing;
+  const hoursWorked = wellbeing?.workedHoursToday ?? 0;
+  if (wellbeing === undefined) {
+    return {
+      ...ownerStatus(createOwnerWellbeing(), hoursWorked),
+      fatigue: 0,
+      stress: 0,
+      sleepDebt: 0,
+      unavailable: isOwnerUnavailable(input.ownerInjury),
+    };
+  }
+  const state: OwnerWellbeingState = {
+    fatigue: wellbeing.fatigue,
+    sleepDebt: wellbeing.sleepDebt ?? 0,
+    stress: wellbeing.stress,
+    health: wellbeing.health ?? 100,
+    consecutiveWorkDays: wellbeing.consecutiveWorkDays ?? 0,
+  };
+  return {
+    ...ownerStatus(state, hoursWorked),
+    fatigue: state.fatigue,
+    stress: state.stress,
+    sleepDebt: state.sleepDebt,
+    unavailable: isOwnerUnavailable(input.ownerInjury),
+  };
 }

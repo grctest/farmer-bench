@@ -123,8 +123,10 @@ export const RunUsageSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated run usage record derived from its TypeBox schema. */
 export type RunUsage = Static<typeof RunUsageSchema>;
 
+/** TypeBox schema validating the run result record section of the catalog. */
 export const RunResultRecordSchema = Type.Object(
   {
     schemaVersion: Type.Literal(1),
@@ -142,8 +144,10 @@ export const RunResultRecordSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated run result record record derived from its TypeBox schema. */
 export type RunResultRecord = Static<typeof RunResultRecordSchema>;
 
+/** TypeBox schema validating the result provenance section of the catalog. */
 export const ResultProvenanceSchema = Type.Object(
   {
     rulesHash: Type.String({ minLength: 1 }),
@@ -190,8 +194,10 @@ export const ResultProvenanceSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated result provenance record derived from its TypeBox schema. */
 export type ResultProvenance = Static<typeof ResultProvenanceSchema>;
 
+/** TypeBox schema validating the sealed run result record section of the catalog. */
 export const SealedRunResultRecordSchema = Type.Object(
   {
     schemaVersion: Type.Literal(2),
@@ -209,6 +215,7 @@ export const SealedRunResultRecordSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated sealed run result record record derived from its TypeBox schema. */
 export type SealedRunResultRecord = Static<typeof SealedRunResultRecordSchema>;
 
 const RunSummarySchema = Type.Object(
@@ -232,6 +239,7 @@ const ModelUsageSummarySchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated model usage summary record derived from its TypeBox schema. */
 export type ModelUsageSummary = Static<typeof ModelUsageSummarySchema>;
 
 const LeaderboardEntrySchema = Type.Object(
@@ -250,6 +258,7 @@ const LeaderboardEntrySchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** TypeBox schema validating the leaderboard section of the catalog. */
 export const LeaderboardSchema = Type.Object(
   {
     schemaVersion: Type.Literal(1),
@@ -259,6 +268,7 @@ export const LeaderboardSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Validated leaderboard record derived from its TypeBox schema. */
 export type Leaderboard = Static<typeof LeaderboardSchema>;
 
 const validateRunResultSchema = new Ajv({
@@ -278,6 +288,7 @@ const validateSealedRunResultSchema = new Ajv({
   strict: true,
 }).compile<SealedRunResultRecord>(SealedRunResultRecordSchema);
 
+/** Structured run result identity exchanged between results callers. */
 export interface RunResultIdentity extends RunIdentity {
   readonly seasonId: string;
 }
@@ -1025,10 +1036,19 @@ async function readRunResultFile(path: string): Promise<RunResultRecord> {
   return validateRunResultRecord(parsed);
 }
 
+/** One persisted exploit-evidence link carried on the run report. */
+export interface ExploitEvidenceLink {
+  readonly code: string;
+  readonly detail: string;
+  readonly yearIndex?: number;
+  readonly day?: number;
+}
+
 /** Links to immutable evidence artifacts associated with a run. */
 export interface RunReportLinks {
   readonly archivePath?: string;
   readonly transcriptPath?: string;
+  readonly exploitEvidence?: readonly ExploitEvidenceLink[];
 }
 
 /** Minimal operator report regenerated from a persisted score record. */
@@ -1059,6 +1079,9 @@ export function buildRunReport(
       ...(links.transcriptPath === undefined
         ? {}
         : { transcriptPath: links.transcriptPath }),
+      ...(links.exploitEvidence === undefined
+        ? {}
+        : { exploitEvidence: [...links.exploitEvidence] }),
     },
   };
 }
@@ -1093,6 +1116,9 @@ export function rebuildReportFromStoredScore(
       ...(links.transcriptPath === undefined
         ? {}
         : { transcriptPath: links.transcriptPath }),
+      ...(links.exploitEvidence === undefined
+        ? {}
+        : { exploitEvidence: [...links.exploitEvidence] }),
     },
   };
 }

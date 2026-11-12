@@ -10,6 +10,7 @@ import type {
 import type { ObservabilityLevel } from '../runner/observability.ts';
 import { runProvenanceFromState } from '../runner/run-provenance.ts';
 
+/** Structured run manifest exchanged between run manifest callers. */
 export interface RunManifest {
   readonly runId: string;
   readonly stateHash: string;

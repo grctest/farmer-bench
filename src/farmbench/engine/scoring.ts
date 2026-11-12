@@ -15,6 +15,7 @@ import {
 } from './zone-observability.ts';
 // REALISM: I end
 
+/** Structured nav breakdown exchanged between scoring callers. */
 export interface NavBreakdown {
   readonly cash: number;
   readonly inventory: number;
@@ -34,6 +35,7 @@ export interface NavBreakdown {
   readonly total: number;
 }
 
+/** Named farm outcome variant used across scoring. */
 export type FarmOutcome =
   | 'completed'
   | 'bankrupt'
@@ -41,6 +43,7 @@ export type FarmOutcome =
   | 'provider_failure'
   | 'interrupted';
 
+/** Structured farm score breakdown exchanged between scoring callers. */
 export interface FarmScoreBreakdown {
   readonly opening: NavBreakdown;
   readonly terminal: NavBreakdown;
@@ -53,7 +56,10 @@ export interface FarmScoreBreakdown {
 export function computeNav(state: FarmState): NavBreakdown {
   const cash = state.finance.cashCents;
   const inventory =
-    state.inventory.reduce((t, l) => t + l.valueCents, 0) +
+    state.inventory.reduce(
+      (runningTotal, lot) => runningTotal + lot.valueCents,
+      0,
+    ) +
     state.livestock.reduce(
       (total, herd) => total + (herd.feedReserveValueCents ?? 0),
       0,
@@ -66,7 +72,10 @@ export function computeNav(state: FarmState): NavBreakdown {
     (total, structure) => total + structure.resaleValueCents,
     0,
   );
-  const livestock = state.livestock.reduce((t, h) => t + h.valueCents, 0);
+  const livestock = state.livestock.reduce(
+    (runningTotal, herd) => runningTotal + herd.valueCents,
+    0,
+  );
   const apiary = state.apiary.reduce(
     (total, colony) => total + colony.valueCents,
     0,
@@ -329,10 +338,10 @@ function cropAssetValues(state: FarmState): {
         };
       }[];
       const zoneStands = zones.filter(
-        (z) =>
-          z.cropStand !== undefined &&
-          z.cropStand.stage !== 'failed' &&
-          z.cropStand.valuation !== undefined,
+        (zone) =>
+          zone.cropStand !== undefined &&
+          zone.cropStand.stage !== 'failed' &&
+          zone.cropStand.valuation !== undefined,
       );
       if (zoneStands.length > 0) {
         for (const z of zoneStands) {
@@ -493,6 +502,57 @@ export function terminalNavAssessment(
   };
 }
 
+/** Terminal settlement: the live payout path built on the analytic assessment. */
+export interface TerminalSettlement {
+  readonly payoutCents: number;
+  readonly settled: boolean;
+  readonly reason: 'SETTLED' | 'LIQUIDATION_WINDOW_CLOSED';
+  readonly liquidationTotalCents: number;
+  readonly deferredSaleClawbackCents: number;
+  readonly accruedLiabilitiesCents: number;
+  readonly liquidationWindowOpen: boolean;
+}
+
+/**
+ * Settles the terminal payout: forced liquidation less the deferred-sale
+ * clawback and accrued liabilities, gated by the liquidation window. A
+ * liquidation dated outside the final LIQUIDATION_WINDOW_DAYS is not a
+ * terminal liquidation, so it settles nothing (payout 0, settled false).
+ * An undefined liquidation day means settle-in-place at the terminal day.
+ */
+export function terminalSettlementPayout(
+  state: FarmState,
+  liquidationDay: number | undefined,
+  terminalDay: number,
+  deferredSaleExposureCents = 0,
+): TerminalSettlement {
+  const assessment = terminalNavAssessment(
+    state,
+    liquidationDay,
+    terminalDay,
+    deferredSaleExposureCents,
+  );
+  const settled =
+    liquidationDay === undefined || assessment.liquidationWindowOpen;
+  const payoutCents = settled
+    ? Math.max(
+        0,
+        assessment.liquidation.total -
+          assessment.deferredSaleClawbackCents -
+          assessment.accruedLiabilitiesCents,
+      )
+    : 0;
+  return {
+    payoutCents,
+    settled,
+    reason: settled ? 'SETTLED' : 'LIQUIDATION_WINDOW_CLOSED',
+    liquidationTotalCents: assessment.liquidation.total,
+    deferredSaleClawbackCents: assessment.deferredSaleClawbackCents,
+    accruedLiabilitiesCents: assessment.accruedLiabilitiesCents,
+    liquidationWindowOpen: assessment.liquidationWindowOpen,
+  };
+}
+
 /**
  * Terminal-gaming proof: forced liquidation applies haircuts and all accrued
  * liabilities, so liquidating in the final window cannot beat an ordinary
@@ -538,6 +598,7 @@ export function bankruptcyReason(state: FarmState): string | null {
 }
 
 // REALISM: I begin (per-zone/lot/head NAV report; computeNav totals unchanged)
+/** Structured detailed nav breakdown exchanged between scoring callers. */
 export interface DetailedNavBreakdown extends NavBreakdown {
   readonly zoneLines: readonly {
     readonly fieldId: string;

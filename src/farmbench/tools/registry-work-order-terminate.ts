@@ -46,7 +46,7 @@ export function createZonedTerminateWorkOrder(
     return { state, code: scope.error.code, data: scope.error.data };
   }
   const lines: ZoneOutcomeLine[] = scope.zoneIds.map((zoneId) => {
-    const zone = fieldZones.find((z) => z.id === zoneId);
+    const zone = fieldZones.find((fieldZone) => fieldZone.id === zoneId);
     if (zone === undefined) {
       return {
         zoneId,
@@ -97,8 +97,8 @@ export function createZonedTerminateWorkOrder(
   const result = maybeActivateCropWorkOrder(state, input, context, proposed);
   if (result.code !== 'OK' && result.code !== 'QUEUED') return result;
   const hetero =
-    fieldZones.filter((z) => z.cropStand !== undefined).length > 1 ||
-    ordered.some((line) => !line.ok);
+    fieldZones.filter((fieldZone) => fieldZone.cropStand !== undefined).length >
+      1 || ordered.some((line) => !line.ok);
   const notice =
     scope.mode === 'whole' && hetero
       ? [mixedFieldNotice(fieldId, 'terminate', ordered)]
