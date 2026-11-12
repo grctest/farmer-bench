@@ -7,7 +7,11 @@
  *   (Float64Array, `herd.individual` draws). No engine behavior; measures
  *   the kernel budget Agents B/F/H must fit inside.
  *
- * Usage: bun scripts/bench/tick-bench.ts [--ticks 40] [--seed 1] [--json out.json]
+ * Usage: bun scripts/bench/tick-bench.ts [--ticks 40] [--seed 1] [--json out.json] [--budget]
+ *
+ * --budget (Phase 2 §H/H2, RFC 0002 shape): exit 1 when the standard p95
+ * exceeds baseline x1.1 or the synthetic realism p95 exceeds 500ms.
+ * Without the flag the script only reports (PRE-frozen default unchanged).
  */
 import { uniform } from '../../src/farmbench/core/rng.ts';
 import { createRun, endPhase } from '../../src/farmbench/engine/facade.ts';
@@ -119,6 +123,7 @@ const seed = parseArg('--seed', '1');
 const jsonPath = process.argv.includes('--json')
   ? parseArg('--json', 'realism/bench/bench.json')
   : null;
+const gate = process.argv.includes('--budget');
 
 if (!Number.isSafeInteger(ticks) || ticks < 1 || ticks > 1460) {
   throw new Error('--ticks must be an integer in 1..1460');
@@ -199,4 +204,32 @@ console.log(
 if (jsonPath !== null) {
   await Bun.write(jsonPath, `${JSON.stringify(result, null, 2)}\n`);
   console.log(`wrote ${jsonPath}`);
+}
+
+if (gate) {
+  const failures: string[] = [];
+  let baselineP95: number | null = null;
+  try {
+    const base = JSON.parse(
+      await Bun.file('realism/baseline/2026-11-11/baseline.perf.json').text(),
+    ) as { standard: { seed1: { p95Ms: number } } };
+    baselineP95 = base.standard.seed1.p95Ms;
+  } catch {
+    baselineP95 = null;
+  }
+  if (baselineP95 !== null && !(standardStats.p95 <= baselineP95 * 1.1)) {
+    failures.push(
+      `standard p95 ${standardStats.p95.toFixed(3)}ms exceeds baseline x1.1 (${(baselineP95 * 1.1).toFixed(3)}ms)`,
+    );
+  }
+  if (!(synthStats.p95 <= 500)) {
+    failures.push(
+      `synthetic realism p95 ${synthStats.p95.toFixed(3)}ms exceeds 500ms`,
+    );
+  }
+  if (failures.length > 0) {
+    console.error(`TICK BENCH GATE FAIL: ${failures.join('; ')}`);
+    process.exit(1);
+  }
+  console.log('TICK BENCH GATE PASS');
 }

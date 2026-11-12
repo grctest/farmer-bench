@@ -4,6 +4,9 @@ import type { SpatialCellM } from './advanced-systems-state.ts';
 /**
  * Sub-field agronomic unit (field zones owner). 1..6 per field in realism_v1;
  * a legacy field maps logically to one zone covering field.acres.
+ *
+ * REALISM (D, RFC 0003): per-zone crop truth folded verbatim from
+ * `ZoneCropExtension` — `standard` omits `zones` so legacy paths are untouched.
  */
 export interface ZoneState {
   readonly id: string;
@@ -25,6 +28,29 @@ export interface ZoneState {
   /** Per-operation completion 0..100 (work-order coverage owner). */
   readonly progress?: Readonly<Record<string, number>>;
   readonly prescriptionId?: string;
+  /** REALISM (D, RFC 0003): per-zone stand + planting/management truth. */
+  readonly cropStand?: import('../phenology.ts').CropStand;
+  readonly plantingDay?: number;
+  readonly plantingYear?: number;
+  /** 0.2..1.5, 1 = catalog rate. */
+  readonly populationFactor?: number;
+  readonly seedSkuId?: string;
+  readonly seedLotId?: string;
+  /** 0.15..1.0. */
+  readonly rowSpacingM?: number;
+  /** > 0 when built by the strip builder. */
+  readonly stripWidthM?: number;
+  /** Adjacent intercrop strip. */
+  readonly companionZoneId?: string;
+  readonly standStatus?: 'active' | 'failed' | 'terminated' | 'fallow';
+  readonly pesticidePhiUntilDay?: number;
+  readonly pesticidePhiUntilYear?: number;
+  readonly soilTempCAtPlant?: number;
+  readonly priorCropHistory?: readonly {
+    readonly cropId: string;
+    readonly yearIndex: number;
+    readonly yieldPerAcre?: number;
+  }[];
 }
 
 /** Raster grid reference for a field (spatial simulation owner). */

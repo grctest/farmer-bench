@@ -1,16 +1,21 @@
 /** reporting: paginated zone/grid/herd observability + NAV report tools.
  *
- * Surface-only: every tool is read-only except where it delegates to an
- * existing A–G mechanic (none here mutate state). All lists paginate with
- * cursor/limit capped at 25 items. Standard shapes are untouched:
- * new tools are additive and existing tools keep legacy defaults when new
- * params are omitted.
+ * Surface-only except `variable_rate_apply` (§I VRA mutation), which persists
+ * approved per-zone plans so per-zone `fertilise_field` can consume them.
+ * All lists paginate with cursor/limit capped at 25 items. Standard shapes
+ * are untouched: new tools are additive and existing tools keep legacy
+ * defaults when new params are omitted.
  */
 
-import { stripGuideText } from '../../engine/crop-zones.ts';
+import {
+  stripGuideText,
+  ZONE_GDD_TARGETS,
+  ZONE_SAFE_MOISTURE_PCT,
+} from '../../engine/crop-zones.ts';
 import { describeFieldZones } from '../../engine/field-zones.ts';
 import { dairyPerCow } from '../../engine/livestock-cohorts.ts';
 import { computeDetailedNav } from '../../engine/scoring.ts';
+import type { ZoneApplicationLogEntry } from '../../engine/spatial-nutrients-spray-health.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   buildZoneAlerts,
@@ -375,7 +380,7 @@ const variableRateApply: OrderedToolDefinition = {
     action: 'variable_rate',
     phase: 'M/A/E',
     description:
-      'Validate per-zone rates against planned prescriptions (E rates) without mutating state. zoneRates[] capped at 25; returns per-zone applied plan to feed fertilise_field per zone.',
+      'Persist approved per-zone rates as VRA plans feeding per-zone fertilise_field. zoneRates[] capped at 25; idempotent replay; every applied rate is audited in zoneApplicationLogs[].',
     invoke: (state, args) => {
       const input = asRecord(args);
       const raw = input.zoneRates ?? input.zone_rates ?? input.items;
@@ -402,6 +407,14 @@ const variableRateApply: OrderedToolDefinition = {
         return { state, code: 'UNKNOWN_ID', data: { fieldId } };
       }
       const results: unknown[] = [];
+      // Approved per-zone plans collected for the mutation pass below.
+      const approved: {
+        fieldId: string;
+        zoneId: string;
+        productId: string;
+        ratePerAcre: number;
+        prescriptionIds: string[];
+      }[] = [];
       for (const entry of raw) {
         const rec =
           entry !== null && typeof entry === 'object'
@@ -471,6 +484,13 @@ const variableRateApply: OrderedToolDefinition = {
             productId: string;
           }[]
         ).filter((p) => p.zoneId === zoneId && p.productId === productId);
+        approved.push({
+          fieldId: scopeField.id,
+          zoneId,
+          productId,
+          ratePerAcre: rate,
+          prescriptionIds: planned.map((p) => p.id),
+        });
         results.push({
           ok: true,
           code: 'OK',
@@ -488,10 +508,161 @@ const variableRateApply: OrderedToolDefinition = {
       const failed = results.filter(
         (r) => (r as { ok?: boolean }).ok === false,
       ).length;
+      if (approved.length === 0) {
+        return {
+          state,
+          code: 'OK',
+          data: { results, summary: { ok: results.length - failed, failed } },
+        };
+      }
+      // §I VRA mutation: persist approved plans + audit log, idempotently.
+      // Deterministic ids keyed by (field, zone, product) make replay a no-op:
+      // same rate/day reuses the prescription + log line instead of duplicating.
+      const { yearIndex, day } = state.clock;
+      const nextFields = state.fields.map((candidate) => {
+        const mine = approved.filter((a) => a.fieldId === candidate.id);
+        if (mine.length === 0) return candidate;
+        // Invariant-safe: prescriptions key to managementZones, so mirror
+        // realism zones when the legacy mirror is absent.
+        const zonesForMirror = (candidate.zones ?? []) as readonly {
+          readonly id: string;
+          readonly acres: number;
+          readonly cropId?: string;
+          readonly yieldPotentialPct?: number;
+        }[];
+        const managementZones =
+          candidate.managementZones !== undefined &&
+          candidate.managementZones.length > 0
+            ? candidate.managementZones
+            : zonesForMirror.map((z) => ({
+                id: z.id,
+                acres: z.acres,
+                ...(z.cropId === undefined ? {} : { cropId: z.cropId }),
+                ...(z.yieldPotentialPct === undefined
+                  ? {}
+                  : { yieldPotentialPct: z.yieldPotentialPct }),
+              }));
+        const prescriptions = [...(candidate.prescriptions ?? [])];
+        const logs: Record<string, readonly ZoneApplicationLogEntry[]> = {};
+        for (const [zoneId, entries] of Object.entries(
+          candidate.zoneApplicationLogs ?? {},
+        )) {
+          logs[zoneId] = [...entries];
+        }
+        for (const plan of mine) {
+          const workOrderId = `VRA-${candidate.id}-${yearIndex}-${day}-${plan.zoneId}-${plan.productId}`;
+          const existingIdx = prescriptions.findIndex(
+            (p) => p.zoneId === plan.zoneId && p.productId === plan.productId,
+          );
+          if (existingIdx >= 0) {
+            const existing = prescriptions[existingIdx] as {
+              readonly id: string;
+              readonly zoneId: string;
+              readonly productId: string;
+              readonly ratePerAcre: number;
+              readonly unit: string;
+              readonly status: 'planned' | 'applied' | 'failed';
+              readonly appliedYearIndex?: number;
+              readonly appliedDay?: number;
+            };
+            const sameDayApplied =
+              existing.status === 'applied' &&
+              existing.appliedYearIndex === yearIndex &&
+              existing.appliedDay === day &&
+              existing.ratePerAcre === plan.ratePerAcre;
+            if (!sameDayApplied) {
+              prescriptions[existingIdx] = {
+                ...existing,
+                ratePerAcre: plan.ratePerAcre,
+                unit: 'lb/ac',
+                status: 'applied',
+                appliedYearIndex: yearIndex,
+                appliedDay: day,
+              };
+            }
+          } else if (
+            !prescriptions.some(
+              (p) => p.id === `RX-VRA-${plan.zoneId}-${plan.productId}`,
+            )
+          ) {
+            prescriptions.push({
+              id: `RX-VRA-${plan.zoneId}-${plan.productId}`,
+              zoneId: plan.zoneId,
+              productId: plan.productId,
+              ratePerAcre: plan.ratePerAcre,
+              unit: 'lb/ac',
+              status: 'applied',
+              appliedYearIndex: yearIndex,
+              appliedDay: day,
+            });
+          }
+          const prior = (logs[plan.zoneId] ?? []) as readonly {
+            readonly workOrderId: string;
+            readonly ratePerAcre: number;
+          }[];
+          const replay = prior.some(
+            (line) =>
+              line.workOrderId === workOrderId &&
+              line.ratePerAcre === plan.ratePerAcre,
+          );
+          if (!replay) {
+            const entry: ZoneApplicationLogEntry = {
+              zoneId: plan.zoneId,
+              fieldId: candidate.id,
+              workOrderId,
+              productId: plan.productId,
+              kind: 'fertilizer',
+              ratePerAcre: plan.ratePerAcre,
+              rateUnit: 'lb/ac',
+              yearIndex,
+              day,
+            };
+            logs[plan.zoneId] = [...(logs[plan.zoneId] ?? []), entry];
+          }
+        }
+        for (const plan of mine) {
+          const line = prescriptions.find(
+            (p) => p.zoneId === plan.zoneId && p.productId === plan.productId,
+          );
+          if (line !== undefined) plan.prescriptionIds = [line.id];
+        }
+        return {
+          ...candidate,
+          managementZones: managementZones.map((z) => ({ ...z })),
+          prescriptions,
+          zoneApplicationLogs: logs,
+        };
+      });
+      const applicationLog = approved.map((plan) => ({
+        fieldId: plan.fieldId,
+        zoneId: plan.zoneId,
+        workOrderId: `VRA-${plan.fieldId}-${yearIndex}-${day}-${plan.zoneId}-${plan.productId}`,
+        productId: plan.productId,
+        kind: 'fertilizer' as const,
+        ratePerAcre: plan.ratePerAcre,
+        rateUnit: 'lb/ac',
+        yearIndex,
+        day,
+      }));
+      const enriched = (results as Record<string, unknown>[]).map((row) => {
+        if ((row as { ok?: boolean }).ok !== true) return row;
+        const match = approved.find(
+          (a) =>
+            a.zoneId === (row as { zoneId?: string }).zoneId &&
+            a.productId === (row as { productId?: string }).productId,
+        );
+        if (match === undefined) return row;
+        return { ...row, prescriptionIds: match.prescriptionIds };
+      });
       return {
-        state,
+        state: { ...state, fields: nextFields },
         code: 'OK',
-        data: { results, summary: { ok: results.length - failed, failed } },
+        data: {
+          results: enriched,
+          summary: { ok: enriched.length - failed, failed },
+          mutated: true,
+          applicationLog,
+        },
       };
     },
   },
@@ -724,7 +895,8 @@ const getCropGuide: OrderedToolDefinition = {
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const crop = stringArgAny(input, 'crop', 'cropId', 'crop_id') || 'corn';
-      const catalog = context?.catalog?.crops.crops.find((c) => c.id === crop);
+      void context;
+      const gddTarget = ZONE_GDD_TARGETS[crop] ?? null;
       const strips = state.fields.flatMap((f) =>
         (
           (f.zones ?? []) as readonly {
@@ -749,7 +921,7 @@ const getCropGuide: OrderedToolDefinition = {
         code: 'OK',
         data: {
           crop,
-          gddTarget: catalog !== undefined ? null : null,
+          gddTarget,
           bulletin: {
             stages: [
               'planted',
@@ -780,11 +952,18 @@ const getCropGuide: OrderedToolDefinition = {
                     })),
                   )
                 : null,
+            zonePlanting:
+              'zone tools accept zoneId; plant/harvest/terminate/replant each zone separately with its own acres. ' +
+              'Whole-field verbs on heterogeneous fields book and fan out per zone with per-zone outcome lines plus a MIXED_FIELD_USE_ZONE_TOOL notice (never a refusal). ' +
+              '2-zone rotation demo: plant Z-01 to corn and Z-02 to soybean, manage/spray each strip separately, harvest two lots. ' +
+              'Failed stands need terminate/replant per zone; neighbors keep growing.',
+            lotsAndMarkets:
+              'harvest returns one lot per zone (L-{field}-{zone}-{crop}) with per-zone grade/moisture/dock; sell_spot and haul accept lotId for separate sales. ' +
+              'Zone yields aggregate for field-level insurance; price per lot for marketing.',
             thresholds: {
               zoneHarvest:
                 'mature stage; PHI cleared; failed stands need terminate/replant (ZONE_FAILED)',
-              moisture:
-                'safe storage ≤ 15.5%; high-moisture lots dock 6% (sample 12%)',
+              moisture: `safe storage ≤ ${ZONE_SAFE_MOISTURE_PCT}%; high-moisture lots dock 6% (sample 12%)`,
               replant:
                 'refused only when remaining GDD cannot finish the crop before frost',
             },

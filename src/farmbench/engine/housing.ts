@@ -1,0 +1,439 @@
+/**
+ * Phase 2 §G housing & grazing systems (G1–G4): where animals live.
+ *
+ * Free-range vs indoor layers, confinement vs pasture ruminants, and paddock
+ * rotations get distinct costs, welfare, disease, predation, product-quality
+ * and manure flows. Same species, different economics — that is the point.
+ *
+ * Provisional bands: every multiplier/cost below is an `estimate` flagged for
+ * M13-10 external review (see `catalog/data/realism/calibration.json`).
+ * V1 uses published multipliers + labor/cost checks only. No HM-46 sensor
+ * suite: no collars, probes, or per-animal sensing here (deferred to HM-25).
+ */
+
+import {
+  CONFINED_OUTBREAK_MORTALITY_PER_DAY,
+  FOX_RAID_TAKE_SHARE,
+  RANGE_HEALTH_BONUS,
+} from './housing-grazing.ts';
+
+/** Housing systems covered by the Phase 2 §G guide matrix. */
+export type HousingKind =
+  | 'freerange'
+  | 'pasture'
+  | 'confinement'
+  | 'freestall'
+  | 'brooder'
+  | 'pen';
+
+export const HOUSING_KINDS: readonly HousingKind[] = [
+  'freerange',
+  'pasture',
+  'confinement',
+  'freestall',
+  'brooder',
+  'pen',
+];
+
+/** Error codes owned by the housing tools. */
+export const HOUSING_FULL = 'HOUSING_FULL';
+export const FENCE_DOWN = 'FENCE_DOWN';
+
+/** Provenance attached to every provisional §G band. */
+export const HOUSING_PROVENANCE = {
+  basis: 'estimate',
+  review: 'M13-10',
+} as const;
+
+/** A named building, yard, or lot animals are assigned to. */
+export interface HousingState {
+  readonly id: string;
+  readonly kind: HousingKind;
+  /** Maximum head assignable. Positive safe integer. */
+  readonly capacityHead: number;
+  /** Footprint/lot acres when the kind has land (range/pasture). */
+  readonly areaAcres?: number;
+  readonly beddingKind?: string;
+  readonly ventilation?: string;
+  readonly predatorProofed?: boolean;
+  /** Structural condition 0..100. */
+  readonly condition: number;
+}
+
+/** A grazed paddock sheep/cattle rotate through. */
+export interface PaddockState {
+  readonly id: string;
+  /** Paddock size; must be positive. */
+  readonly acres: number;
+  /** Standing forage kg/ha. */
+  readonly forageKgHa: number;
+  /** Days since last grazed. */
+  readonly restDays: number;
+  /** Post-grazing residual sward height (cm). */
+  readonly residualCm?: number;
+  /** Parasite burden 0..1; rotation resets it. */
+  readonly parasiteLoad?: number;
+  readonly fenceId?: string;
+  readonly waterId?: string;
+  /** False means the fence is broken: moves in fail with FENCE_DOWN. */
+  readonly fenceOk?: boolean;
+}
+
+/** One published housing-economics row (provisional estimate, M13-10). */
+export interface HousingGuideRow {
+  readonly kind: HousingKind;
+  readonly label: string;
+  /** Extra confined-style disease mortality per head-day. */
+  readonly diseaseMortalityPerDay: number;
+  /** Predator take share per Night tick while a raid event is active. */
+  readonly predationTakeSharePerNight: number;
+  /** Night health recovery bonus while healthPct < 100. */
+  readonly nightHealthBonus: number;
+  /** Feed-use multiplier vs the confined baseline. */
+  readonly feedMultiplier: number;
+  /** Egg price multiplier (1 for non-layer systems). */
+  readonly eggPremiumMultiplier: number;
+  /** Ventilation/heating cost per head-day (cents). */
+  readonly housingCostCentsPerHeadDay: number;
+  /** Welfare index housing points (cf. livestock-welfare space/housing). */
+  readonly welfareHousingPoints: number;
+  readonly gradeLabel: string;
+  readonly provenance: typeof HOUSING_PROVENANCE;
+}
+
+/**
+ * Published housing matrix (Phase 2 §G acceptance: matrix published).
+ * Free-range vs indoor layers diverge observably: range gains the egg
+ * premium + health bonus + welfare points but pays extra feed and fox-raid
+ * predation; indoor pays ventilation and carries outbreak mortality.
+ */
+export const HOUSING_GUIDE_MATRIX: Record<HousingKind, HousingGuideRow> = {
+  freerange: {
+    kind: 'freerange',
+    label: 'Free-range (layers/poultry on range)',
+    diseaseMortalityPerDay: CONFINED_OUTBREAK_MORTALITY_PER_DAY / 2,
+    predationTakeSharePerNight: FOX_RAID_TAKE_SHARE,
+    nightHealthBonus: RANGE_HEALTH_BONUS,
+    feedMultiplier: 1.08,
+    eggPremiumMultiplier: 1.12,
+    housingCostCentsPerHeadDay: 0,
+    welfareHousingPoints: 20,
+    gradeLabel: 'free-range premium',
+    provenance: HOUSING_PROVENANCE,
+  },
+  pasture: {
+    kind: 'pasture',
+    label: 'Pasture (ruminants grazing rotations)',
+    diseaseMortalityPerDay: 0.008 / 365,
+    predationTakeSharePerNight: 0.005,
+    nightHealthBonus: RANGE_HEALTH_BONUS,
+    feedMultiplier: 0.9,
+    eggPremiumMultiplier: 1,
+    housingCostCentsPerHeadDay: 0,
+    welfareHousingPoints: 20,
+    gradeLabel: 'pasture-raised',
+    provenance: HOUSING_PROVENANCE,
+  },
+  confinement: {
+    kind: 'confinement',
+    label: 'Confinement (indoor layers/swine)',
+    diseaseMortalityPerDay: CONFINED_OUTBREAK_MORTALITY_PER_DAY,
+    predationTakeSharePerNight: 0,
+    nightHealthBonus: 0,
+    feedMultiplier: 1,
+    eggPremiumMultiplier: 1,
+    housingCostCentsPerHeadDay: 2,
+    welfareHousingPoints: 12,
+    gradeLabel: 'standard',
+    provenance: HOUSING_PROVENANCE,
+  },
+  freestall: {
+    kind: 'freestall',
+    label: 'Freestall + parlor (dairy indoor)',
+    diseaseMortalityPerDay: 0.015 / 365,
+    predationTakeSharePerNight: 0,
+    nightHealthBonus: 0,
+    feedMultiplier: 1,
+    eggPremiumMultiplier: 1,
+    housingCostCentsPerHeadDay: 3,
+    welfareHousingPoints: 12,
+    gradeLabel: 'standard',
+    provenance: HOUSING_PROVENANCE,
+  },
+  brooder: {
+    kind: 'brooder',
+    label: 'Brooder (chicks, heated)',
+    diseaseMortalityPerDay: 0.02 / 365,
+    predationTakeSharePerNight: 0,
+    nightHealthBonus: 0,
+    feedMultiplier: 1,
+    eggPremiumMultiplier: 1,
+    housingCostCentsPerHeadDay: 1,
+    welfareHousingPoints: 12,
+    gradeLabel: 'standard',
+    provenance: HOUSING_PROVENANCE,
+  },
+  pen: {
+    kind: 'pen',
+    label: 'Dry lot / feedlot pen',
+    diseaseMortalityPerDay: 0.018 / 365,
+    predationTakeSharePerNight: 0,
+    nightHealthBonus: 0,
+    feedMultiplier: 1,
+    eggPremiumMultiplier: 1,
+    housingCostCentsPerHeadDay: 1,
+    welfareHousingPoints: 10,
+    gradeLabel: 'standard',
+    provenance: HOUSING_PROVENANCE,
+  },
+};
+
+/** Returns the published matrix rows in HOUSING_KINDS order. */
+export function getHousingGuide(): {
+  readonly rows: readonly HousingGuideRow[];
+  readonly provenance: typeof HOUSING_PROVENANCE;
+} {
+  return {
+    rows: HOUSING_KINDS.map((kind) => HOUSING_GUIDE_MATRIX[kind]),
+    provenance: HOUSING_PROVENANCE,
+  };
+}
+
+/** True when the value names a known housing kind. */
+export function isHousingKind(value: unknown): value is HousingKind {
+  return (
+    typeof value === 'string' &&
+    (HOUSING_KINDS as readonly string[]).includes(value)
+  );
+}
+
+/** Rejects housing records with impossible ids, kinds, capacity or condition. */
+export function validateHousingState(housing: HousingState): void {
+  if (typeof housing.id !== 'string' || housing.id.trim().length === 0) {
+    throw new TypeError('housing id must be a non-empty string');
+  }
+  if (!isHousingKind(housing.kind)) {
+    throw new TypeError(`housing ${housing.id} has unknown kind`);
+  }
+  if (
+    !Number.isSafeInteger(housing.capacityHead) ||
+    housing.capacityHead <= 0
+  ) {
+    throw new TypeError(`housing ${housing.id} capacity must be positive`);
+  }
+  if (
+    housing.areaAcres !== undefined &&
+    (!Number.isFinite(housing.areaAcres) || housing.areaAcres <= 0)
+  ) {
+    throw new TypeError(`housing ${housing.id} area must be positive`);
+  }
+  if (
+    housing.beddingKind !== undefined &&
+    (typeof housing.beddingKind !== 'string' ||
+      housing.beddingKind.trim().length === 0)
+  ) {
+    throw new TypeError(`housing ${housing.id} beddingKind is invalid`);
+  }
+  if (
+    housing.ventilation !== undefined &&
+    (typeof housing.ventilation !== 'string' ||
+      housing.ventilation.trim().length === 0)
+  ) {
+    throw new TypeError(`housing ${housing.id} ventilation is invalid`);
+  }
+  if (
+    housing.predatorProofed !== undefined &&
+    typeof housing.predatorProofed !== 'boolean'
+  ) {
+    throw new TypeError(`housing ${housing.id} predatorProofed is invalid`);
+  }
+  if (
+    !Number.isFinite(housing.condition) ||
+    housing.condition < 0 ||
+    housing.condition > 100
+  ) {
+    throw new TypeError(`housing ${housing.id} condition must be 0..100`);
+  }
+}
+
+/** Rejects paddock records with impossible areas, forage, rest or fences. */
+export function validatePaddockState(paddock: PaddockState): void {
+  if (typeof paddock.id !== 'string' || paddock.id.trim().length === 0) {
+    throw new TypeError('paddock id must be a non-empty string');
+  }
+  if (!Number.isFinite(paddock.acres) || paddock.acres <= 0) {
+    throw new TypeError(`paddock ${paddock.id} acres must be positive`);
+  }
+  if (!Number.isFinite(paddock.forageKgHa) || paddock.forageKgHa < 0) {
+    throw new TypeError(`paddock ${paddock.id} forage must be non-negative`);
+  }
+  if (!Number.isSafeInteger(paddock.restDays) || paddock.restDays < 0) {
+    throw new TypeError(
+      `paddock ${paddock.id} restDays must be a safe integer`,
+    );
+  }
+  if (
+    paddock.residualCm !== undefined &&
+    (!Number.isFinite(paddock.residualCm) || paddock.residualCm < 0)
+  ) {
+    throw new TypeError(`paddock ${paddock.id} residualCm is invalid`);
+  }
+  if (
+    paddock.parasiteLoad !== undefined &&
+    (!Number.isFinite(paddock.parasiteLoad) ||
+      paddock.parasiteLoad < 0 ||
+      paddock.parasiteLoad > 1)
+  ) {
+    throw new TypeError(`paddock ${paddock.id} parasiteLoad must be 0..1`);
+  }
+  for (const key of ['fenceId', 'waterId'] as const) {
+    const value = paddock[key];
+    if (
+      value !== undefined &&
+      (typeof value !== 'string' || value.trim().length === 0)
+    ) {
+      throw new TypeError(`paddock ${paddock.id} ${key} is invalid`);
+    }
+  }
+  if (paddock.fenceOk !== undefined && typeof paddock.fenceOk !== 'boolean') {
+    throw new TypeError(`paddock ${paddock.id} fenceOk is invalid`);
+  }
+}
+
+/** Minimal herd view needed for occupancy accounting. */
+export interface HousedHerd {
+  readonly id: string;
+  readonly head: number;
+  readonly housingId?: string;
+}
+
+/** Head assigned to each housing id from herds carrying a housingId. */
+export function housingOccupancy(
+  housings: readonly HousingState[],
+  livestock: readonly HousedHerd[],
+): ReadonlyMap<string, number> {
+  const occupancy = new Map<string, number>();
+  for (const housing of housings) occupancy.set(housing.id, 0);
+  for (const herd of livestock) {
+    if (herd.housingId === undefined) continue;
+    occupancy.set(
+      herd.housingId,
+      (occupancy.get(herd.housingId) ?? 0) + Math.max(0, herd.head),
+    );
+  }
+  return occupancy;
+}
+
+/**
+ * Capacity gate used by housing tools: moving `incomingHead` into `housing`
+ * fails with HOUSING_FULL when assigned + incoming exceeds capacity.
+ */
+export function checkHousingCapacity(
+  housing: HousingState,
+  assignedHead: number,
+  incomingHead: number,
+): { readonly ok: true } | { readonly ok: false; readonly code: string } {
+  if (
+    !Number.isSafeInteger(incomingHead) ||
+    incomingHead <= 0 ||
+    !Number.isFinite(assignedHead) ||
+    assignedHead < 0
+  ) {
+    return { ok: false, code: 'VALIDATION_ERROR' };
+  }
+  if (assignedHead + incomingHead > housing.capacityHead) {
+    return { ok: false, code: HOUSING_FULL };
+  }
+  return { ok: true };
+}
+
+/** True when the paddock fence is broken (moves in fail with FENCE_DOWN). */
+export function isFenceDown(paddock: PaddockState): boolean {
+  return paddock.fenceOk === false;
+}
+
+/**
+ * Rotation helper: resting a paddock regrows forage ceiling and clears
+ * parasite load. Continuous grazing (restDays 0) degrades the ceiling.
+ */
+export function restPaddock(
+  paddock: PaddockState,
+  extraDays: number,
+  regrowthKgHa = 0,
+): PaddockState {
+  if (!Number.isSafeInteger(extraDays) || extraDays < 0) {
+    throw new RangeError('rest days must be a non-negative safe integer');
+  }
+  const restDays = paddock.restDays + extraDays;
+  const decayedParasite = Math.max(
+    0,
+    (paddock.parasiteLoad ?? 0) - extraDays * 0.05,
+  );
+  return {
+    ...paddock,
+    restDays,
+    forageKgHa: Math.max(0, paddock.forageKgHa + regrowthKgHa),
+    ...(paddock.parasiteLoad === undefined
+      ? {}
+      : { parasiteLoad: Math.round(decayedParasite * 1000) / 1000 }),
+  };
+}
+
+/**
+ * Structural + capacity invariants for persisted housing/paddock state.
+ * Absent arrays mean the farm does not use §G housing (legacy-identical).
+ */
+export function assertHousingInvariants(state: {
+  readonly housings?: readonly HousingState[];
+  readonly paddocks?: readonly PaddockState[];
+  readonly livestock: readonly (HousedHerd & { readonly id: string })[];
+}): void {
+  const housings = state.housings ?? [];
+  const paddocks = state.paddocks ?? [];
+  const housingIds = new Set<string>();
+  for (const housing of housings) {
+    validateHousingState(housing);
+    if (housingIds.has(housing.id)) {
+      throw new TypeError(`duplicate housing id ${housing.id}`);
+    }
+    housingIds.add(housing.id);
+  }
+  if (housings.length > 64) {
+    throw new TypeError('housings must be a bounded array (<=64)');
+  }
+  const paddockIds = new Set<string>();
+  for (const paddock of paddocks) {
+    validatePaddockState(paddock);
+    if (paddockIds.has(paddock.id)) {
+      throw new TypeError(`duplicate paddock id ${paddock.id}`);
+    }
+    paddockIds.add(paddock.id);
+  }
+  if (paddocks.length > 64) {
+    throw new TypeError('paddocks must be a bounded array (<=64)');
+  }
+  for (const herd of state.livestock) {
+    if (herd.housingId !== undefined) {
+      if (
+        typeof herd.housingId !== 'string' ||
+        herd.housingId.trim().length === 0
+      ) {
+        throw new TypeError(`herd ${herd.id} housingId is invalid`);
+      }
+      if (!housingIds.has(herd.housingId)) {
+        throw new TypeError(
+          `herd ${herd.id} references unknown housing ${herd.housingId}`,
+        );
+      }
+    }
+  }
+  const occupancy = housingOccupancy(housings, state.livestock);
+  for (const housing of housings) {
+    const assigned = occupancy.get(housing.id) ?? 0;
+    if (assigned > housing.capacityHead) {
+      throw new TypeError(
+        `housing ${housing.id} over capacity (${assigned}/${housing.capacityHead})`,
+      );
+    }
+  }
+}

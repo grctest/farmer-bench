@@ -1,5 +1,72 @@
 /** Manages inventory movement, storage capacity, and grain logistics across the farm. */
-import type { InventoryLotState } from './state/types.ts';
+import type { SimClock } from './clock.ts';
+import type { InventoryLotState, StructureState } from './state/types.ts';
+
+/**
+ * T4 bin-prep economics (provisional — mirrors drying.ts; extension-service
+ * magnitudes pending calibration). Fresh prep = swept/aerated within
+ * BIN_PREP_FRESH_DAYS; baited cuts vermin pressure further; anything else
+ * (absent, partial, stale, future-dated) prices as unprepped.
+ */
+export const BIN_PREP_FRESH_DAYS = 180;
+export const BIN_PREP_MULTIPLIER_PREPPED = 0.6;
+export const BIN_PREP_MULTIPLIER_BAITED = 0.45;
+export const BIN_PREP_MULTIPLIER_UNPREPPED = 1.0;
+/** Provisional ritual price: sweep + bait + aeration check. */
+export const BIN_PREP_COST_CENTS = 2_500;
+export const BIN_PREP_OWNER_HOURS = 2;
+/** A bin holding more than ~2% of capacity (min 1 bu) is not empty-ish. */
+export const BIN_PREP_EMPTY_FRACTION = 0.02;
+
+/** Rejects T4 spoilage multiplier inputs (bounded, presence-safe). */
+function assertPrepMultiplier(value: number, label: string): void {
+  if (!Number.isFinite(value) || value < 0 || value > 3) {
+    throw new RangeError(`${label} must be between 0 and 3`);
+  }
+}
+
+/**
+ * Resolves the Night-shrink/spoilage multiplier for one bin. Presence-agnostic:
+ * any absent, partial, stale (>180 d) or future-dated prep record returns 1.0.
+ */
+export function binPrepSpoilageMultiplier(
+  structure:
+    | Pick<
+        StructureState,
+        'lastBinPrepYearIndex' | 'lastBinPrepDay' | 'binBaited'
+      >
+    | undefined,
+  clock: Pick<SimClock, 'yearIndex' | 'day'> | undefined,
+): number {
+  if (structure === undefined || clock === undefined) {
+    return BIN_PREP_MULTIPLIER_UNPREPPED;
+  }
+  const { lastBinPrepYearIndex, lastBinPrepDay, binBaited } = structure;
+  if (
+    lastBinPrepYearIndex === undefined ||
+    lastBinPrepDay === undefined ||
+    !Number.isSafeInteger(lastBinPrepYearIndex) ||
+    !Number.isSafeInteger(lastBinPrepDay) ||
+    !Number.isSafeInteger(clock.yearIndex) ||
+    !Number.isSafeInteger(clock.day)
+  ) {
+    return BIN_PREP_MULTIPLIER_UNPREPPED;
+  }
+  const elapsed =
+    clock.yearIndex * 365 +
+    clock.day -
+    (lastBinPrepYearIndex * 365 + lastBinPrepDay);
+  if (
+    !Number.isFinite(elapsed) ||
+    elapsed < 0 ||
+    elapsed > BIN_PREP_FRESH_DAYS
+  ) {
+    return BIN_PREP_MULTIPLIER_UNPREPPED;
+  }
+  return binBaited === true
+    ? BIN_PREP_MULTIPLIER_BAITED
+    : BIN_PREP_MULTIPLIER_PREPPED;
+}
 
 /** Calculates the number of truckloads needed for the supplied quantity. */
 export function truckLoads(quantity: number, truckCapacity: number): number {
@@ -162,6 +229,7 @@ export function grainQualityDecayBu(
   quantity: number,
   days: number,
   ratePerDay: number,
+  prepMultiplier: number = 1,
 ): number {
   if (!Number.isFinite(quantity) || quantity < 0) {
     throw new RangeError('grain quantity must be finite and non-negative');
@@ -172,7 +240,10 @@ export function grainQualityDecayBu(
   if (!Number.isFinite(ratePerDay) || ratePerDay < 0 || ratePerDay > 1) {
     throw new RangeError('storage decay rate must be between 0 and 1');
   }
-  const decayed = Math.round(quantity * (1 - (1 - ratePerDay) ** days));
+  assertPrepMultiplier(prepMultiplier, 'prep multiplier');
+  const decayed = Math.round(
+    quantity * (1 - (1 - ratePerDay) ** days) * prepMultiplier,
+  );
   if (!Number.isSafeInteger(decayed)) {
     throw new RangeError('storage decay exceeds the safe integer range');
   }
@@ -202,8 +273,9 @@ export function siloHeatingLossBu(
   quantity: number,
   days: number,
   ratePerDay: number,
+  prepMultiplier: number = 1,
 ): number {
-  return grainQualityDecayBu(quantity, days, ratePerDay);
+  return grainQualityDecayBu(quantity, days, ratePerDay, prepMultiplier);
 }
 
 export const storageDecayBu = grainQualityDecayBu;

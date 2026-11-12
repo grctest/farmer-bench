@@ -38,6 +38,7 @@ import {
   updateSoil,
   waterStress,
 } from './soil.ts';
+import { applyGridTickToState } from './spatial/grid-tick.ts';
 import type { FarmState, NoticeState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
 import {
@@ -945,7 +946,15 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
           ? {}
           : { notices: [...state.notices, ...notices] }),
       };
-      return inventory === state.inventory ? wired : { ...wired, inventory };
+      const withInventory =
+        inventory === state.inventory ? wired : { ...wired, inventory };
+      // REALISM (B grid tick — Phase 2 §B): the §B tick step runs here, at
+      // the tail of the Agronomy slot: after the scheduler system, before
+      // the livestock system (24 §2.2 steps 3→4→5). M/A/E ticks update dirty
+      // chunks only; Night closes q_day for cropped chunks. No-op by
+      // reference for `standard` (no field carries gridRef), so the legacy
+      // path is bit-identical.
+      return applyGridTickToState(withInventory, seed, context.completedClock);
     },
   };
 }

@@ -24,7 +24,10 @@ import {
 import { forceMajeureGranted } from './operational-rule-helpers.ts';
 import { getReputationScore, reputationPriceMultiplier } from './reputation.ts';
 import type { FarmState } from './state/types.ts';
-import { advanceWetHoldingClocks } from './storage-logistics.ts';
+import {
+  advanceWetHoldingClocks,
+  binPrepSpoilageMultiplier,
+} from './storage-logistics.ts';
 import { advanceSupplyShocks } from './supply-shocks.ts';
 import type { TickSystem } from './tick.ts';
 
@@ -153,7 +156,7 @@ export function createMarketSystem(
               day: clock.day,
               phase: clock.phase,
               code: 'WET_HOLDING_LIMIT',
-              message: `Lot ${lot.lotId} reached its provisional ${lot.limitHours}-hour wet-holding limit; spoilage is not modeled yet.`,
+              message: `Lot ${lot.lotId} reached its provisional ${lot.limitHours}-hour wet-holding limit; wet-bin spoilage prices via Night shrink (bin prep cuts it in realism_v1).`,
             })),
           ],
         };
@@ -164,11 +167,31 @@ export function createMarketSystem(
         next = applyDeliveryWindowMisses(next, clock);
         next = enforceFuturesMaintenance(next, clock);
         let shrinkageCents = 0;
+        // T4: prep-gated Night shrink. The tick-math delta applies only in
+        // realism_v1; standard (and unprepped realism_v1 bins) keep the exact
+        // legacy 0.001 rate so comparability holds by default.
+        const prepGated =
+          (next.runConfig?.rulesetId ?? 'standard') === 'realism_v1';
+        const structuresById = prepGated
+          ? new Map(
+              next.structures.map((structure) => [structure.id, structure]),
+            )
+          : undefined;
         const inventory = next.inventory.map((lot) => {
           if (lot.storageStructureId === undefined || lot.unit !== 'bu') {
             return lot;
           }
-          const quantity = applyStorageShrink(lot.quantity, 0.001);
+          const prepMultiplier =
+            structuresById === undefined || lot.storageStructureId === undefined
+              ? 1
+              : binPrepSpoilageMultiplier(
+                  structuresById.get(lot.storageStructureId),
+                  clock,
+                );
+          const quantity = applyStorageShrink(
+            lot.quantity,
+            0.001 * prepMultiplier,
+          );
           const valueCents = Math.round(
             quantity * (lot.valueCents / Math.max(1, lot.quantity)),
           );

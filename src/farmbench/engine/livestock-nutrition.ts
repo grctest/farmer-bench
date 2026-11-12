@@ -1,5 +1,7 @@
 /** Persisted mineral inventory and newborn colostrum decisions. */
+
 import type { SimClock } from './clock.ts';
+import { recordTreatment, type TreatmentRecord } from './livestock-health.ts';
 import type {
   HerdColostrumState,
   HerdMineralState,
@@ -9,6 +11,42 @@ import type {
 export const MINERAL_KG_PER_HEAD_DAY = 0.02;
 export const COLOSTRUM_LITRES_PER_CALF = 2;
 export const COLOSTRUM_WINDOW_DAYS = 1;
+
+/**
+ * Copper-poisoning curve (PROVISIONAL — estimate, low confidence).
+ *
+ * Cattle mineral-mix carries copper that sheep cannot excrete; a sheep
+ * flock dosed from the cattle bag is poisoned, not merely docked. All
+ * constants below are provisional placeholders pending veterinary
+ * calibration — they are pinned by chunk-t6-copper tests so any change is
+ * deliberate.
+ */
+export const COPPER_DISEASE_ID = 'copper_toxicity';
+/** Outcome tag recorded on the dose (never a refusal code). */
+export const COPPER_OUTCOME_TAG = 'COPPER_TOXICITY';
+/** Provisional copper content of cattle mineral-mix (mg Cu per kg). */
+export const COPPER_MG_PER_KG_CATTLE_MINERAL = 160;
+/** Dose (mg Cu per head) at which severity saturates to 1. */
+export const COPPER_TOXIC_MG_PER_HEAD = 50;
+/** Herd health penalty at zero dose (base) plus severity span. */
+export const COPPER_POISONING_HEALTH_BASE = 6;
+export const COPPER_POISONING_HEALTH_SPAN = 22;
+/** Share of the herd dead at severity 1. */
+export const COPPER_POISONING_MORTALITY_SHARE = 0.2;
+/** Share of dosed per-head records seeded straight to infected. */
+export const COPPER_POISONING_INFECTED_SHARE = 0.5;
+/** Provisional sale-withdrawal window after a copper dose (days). */
+export const COPPER_TOXICITY_WITHDRAWAL_DAYS = 28;
+/** Provisional vet bill: visit base plus per-dosed-head treatment. */
+export const COPPER_POISONING_VET_BASE_CENTS = 5_000;
+export const COPPER_POISONING_VET_PER_HEAD_CENTS = 750;
+/**
+ * Per-head dosing attribution cap. Mirrors the `recordTreatment` /
+ * `parseAnimalScope` 100-head caps: at most this many individual records
+ * are stamped per dose; larger flocks keep herd-level decay for the whole
+ * flock (group-level fallback) and the sale gate reports the mixed state.
+ */
+export const COPPER_DOSING_PER_HEAD_CAP = 100;
 
 /** Clock ordinal. */
 function clockOrdinal(clock: { yearIndex: number; day: number }): number {
@@ -199,5 +237,248 @@ export function giveColostrum(
         : fedCalves === 0
           ? 'no colostrum reserve available'
           : 'partial colostrum feeding; some calves missed',
+  };
+}
+
+export interface CopperPoisoningAssessment {
+  /** True only for sheep dosed from the cattle (copper) mineral bag. */
+  readonly poisoned: boolean;
+  readonly doseMgPerHead: number;
+  /** 0..1 dose severity (1 at or above COPPER_TOXIC_MG_PER_HEAD). */
+  readonly severity: number;
+  /** Immediate herd health-point hit (beats the old flat refusal dock). */
+  readonly healthPenalty: number;
+  readonly deathsHead: number;
+  /** Dosed per-head records seeded straight to infected (rest exposed). */
+  readonly infectedHead: number;
+  readonly withdrawalDays: number;
+  readonly withdrawalTicks: number;
+  readonly vetCostCents: number;
+  readonly outcomeTag: typeof COPPER_OUTCOME_TAG;
+  readonly warning: string;
+}
+
+/**
+ * Dose-dependent copper assessment for the minerals path (pure).
+ *
+ * Only sheep × cattle `mineral-mix` poisons. Sheep on the copper-free
+ * `sheep-mineral` SKU — and every non-sheep species on either SKU — dose
+ * clean with zero copper risk. The feed path (`assessFeedHazard`) is
+ * untouched: flat hazard there, progression here, by design.
+ */
+export function assessCopperPoisoning(input: {
+  readonly speciesId: string;
+  readonly productId: string;
+  readonly quantityKg: number;
+  readonly head: number;
+}): CopperPoisoningAssessment {
+  const clean: CopperPoisoningAssessment = {
+    poisoned: false,
+    doseMgPerHead: 0,
+    severity: 0,
+    healthPenalty: 0,
+    deathsHead: 0,
+    infectedHead: 0,
+    withdrawalDays: 0,
+    withdrawalTicks: 0,
+    vetCostCents: 0,
+    outcomeTag: COPPER_OUTCOME_TAG,
+    warning: '',
+  };
+  if (input.speciesId !== 'sheep' || input.productId !== 'mineral-mix') {
+    return clean;
+  }
+  const head = Math.max(0, Math.floor(input.head));
+  if (
+    head <= 0 ||
+    !Number.isFinite(input.quantityKg) ||
+    input.quantityKg <= 0
+  ) {
+    return {
+      ...clean,
+      poisoned: true,
+      warning:
+        'cattle mineral fed to sheep: copper toxicity; use a copper-free sheep mineral',
+    };
+  }
+  const doseMgPerHead =
+    Math.round(
+      ((input.quantityKg * COPPER_MG_PER_KG_CATTLE_MINERAL) / head) * 100,
+    ) / 100;
+  const severity =
+    Math.round(
+      Math.min(1, Math.max(0, doseMgPerHead / COPPER_TOXIC_MG_PER_HEAD)) * 100,
+    ) / 100;
+  const deathsHead = Math.floor(
+    head * severity * COPPER_POISONING_MORTALITY_SHARE,
+  );
+  return {
+    poisoned: true,
+    doseMgPerHead,
+    severity,
+    healthPenalty:
+      Math.round(
+        (COPPER_POISONING_HEALTH_BASE +
+          COPPER_POISONING_HEALTH_SPAN * severity) *
+          10,
+      ) / 10,
+    deathsHead,
+    infectedHead: Math.round(
+      Math.min(head, COPPER_DOSING_PER_HEAD_CAP) *
+        severity *
+        COPPER_POISONING_INFECTED_SHARE,
+    ),
+    withdrawalDays: COPPER_TOXICITY_WITHDRAWAL_DAYS,
+    withdrawalTicks: COPPER_TOXICITY_WITHDRAWAL_DAYS * 4,
+    vetCostCents:
+      COPPER_POISONING_VET_BASE_CENTS +
+      COPPER_POISONING_VET_PER_HEAD_CENTS * head,
+    outcomeTag: COPPER_OUTCOME_TAG,
+    warning:
+      'cattle mineral fed to sheep: copper toxicity; use a copper-free sheep mineral',
+  };
+}
+
+/** Day-ordinal withdrawal horizon for per-head copper stamps. */
+export function copperWithdrawalUntilDay(input: {
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly withdrawalDays?: number;
+}): { readonly yearIndex: number; readonly day: number } {
+  const days = Math.max(
+    0,
+    Math.floor(input.withdrawalDays ?? COPPER_TOXICITY_WITHDRAWAL_DAYS),
+  );
+  const ordinal = input.yearIndex * 365 + (input.day - 1) + days;
+  return {
+    yearIndex: Math.floor(ordinal / 365),
+    day: (ordinal % 365) + 1,
+  };
+}
+
+export interface CopperPoisoningOutcome {
+  readonly herd: HerdState;
+  /** Head stamped per-head (capped at COPPER_DOSING_PER_HEAD_CAP). */
+  readonly dosedHead: number;
+  /** True when the flock exceeded the per-head cap (group fallback). */
+  readonly capped: boolean;
+  readonly deathsHead: number;
+  /** Group treatment record; present only without individuals. */
+  readonly treatment?: TreatmentRecord;
+}
+
+/**
+ * Applies a copper-poisoning assessment to a herd (minerals path only).
+ *
+ * - `individuals` present: stamps up to COPPER_DOSING_PER_HEAD_CAP records
+ *   `exposed` (severity share `infected`) with `diseaseId:
+ *   'copper_toxicity'` plus a 28-day per-head withdrawal. Existing SEIR
+ *   ticks progress them — no parallel model. No group treatment record is
+ *   appended so the sale gates report WITHDRAWAL_ACTIVE (all dosed) or
+ *   COHORT_MIXED_WITHDRAWAL (cap overflow leaves clean animals).
+ * - `detail: 'herd'` (no individuals): herd-level health decay + head loss,
+ *   with a group-level treatment record (lot/dose/species-mismatch on the
+ *   product tag) so withdrawal sale-blocking still applies
+ *   (WITHDRAWAL_BLOCKED via the consumed legacy gate).
+ */
+export function applyCopperPoisoning(
+  herd: HerdState,
+  assessment: CopperPoisoningAssessment,
+  clock: { yearIndex: number; day: number },
+  currentTick: number,
+  quantityKg: number,
+): CopperPoisoningOutcome {
+  if (!assessment.poisoned)
+    return { herd, dosedHead: 0, capped: false, deathsHead: 0 };
+  const head = Math.max(0, Math.floor(herd.head));
+  const deaths = Math.min(head, Math.max(0, assessment.deathsHead));
+  const remainingHead = head - deaths;
+  const healthPct = Math.max(
+    0,
+    Math.round(((herd.healthPct ?? 100) - assessment.healthPenalty) * 10) / 10,
+  );
+  const valueCents =
+    head <= 0
+      ? herd.valueCents
+      : Math.max(
+          0,
+          Math.round(((herd.valueCents ?? 0) * remainingHead) / head),
+        );
+  const individuals = herd.individuals ?? [];
+  if (individuals.length === 0) {
+    const treatment = recordTreatment(
+      herd.id,
+      `${COPPER_DISEASE_ID}:${assessment.severity}:${quantityKg}kg:sheep-mismatch`,
+      Math.max(0, Math.floor(currentTick)),
+      assessment.withdrawalTicks,
+    );
+    return {
+      herd: {
+        ...herd,
+        head: remainingHead,
+        healthPct,
+        valueCents,
+        treatments: [...(herd.treatments ?? []), treatment],
+      },
+      dosedHead: 0,
+      capped: head > COPPER_DOSING_PER_HEAD_CAP,
+      deathsHead: deaths,
+      treatment,
+    };
+  }
+  const sorted = [...individuals].sort((a, b) => a.id.localeCompare(b.id));
+  const markCount = Math.min(sorted.length, COPPER_DOSING_PER_HEAD_CAP);
+  const until = copperWithdrawalUntilDay({
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+    withdrawalDays: assessment.withdrawalDays,
+  });
+  const infectedCount = Math.min(
+    markCount,
+    Math.max(0, assessment.infectedHead),
+  );
+  const deadCount = Math.min(markCount, deaths);
+  const marked = new Set(sorted.slice(0, markCount).map((a) => a.id));
+  const infected = new Set(sorted.slice(0, infectedCount).map((a) => a.id));
+  const dead = new Set(
+    sorted
+      .filter((a) => marked.has(a.id))
+      .filter((a) => a.status === 'active' || a.status === undefined)
+      .slice(0, deadCount)
+      .map((a) => a.id),
+  );
+  const stamped = sorted.map((animal) => {
+    if (!marked.has(animal.id)) return animal;
+    // Dead animals stay unstamped: the head loss already books them, and
+    // stamped corpses would skew the consumed sale gate's all-vs-mixed
+    // withdrawal counts.
+    if (dead.has(animal.id)) {
+      return {
+        ...animal,
+        healthStatus: 'dead' as const,
+        status: 'dead' as const,
+      };
+    }
+    return {
+      ...animal,
+      diseaseId: COPPER_DISEASE_ID,
+      withdrawalUntilYearIndex: until.yearIndex,
+      withdrawalUntilDay: until.day,
+      healthStatus: (infected.has(animal.id) ? 'infected' : 'exposed') as
+        | 'infected'
+        | 'exposed',
+    };
+  });
+  return {
+    herd: {
+      ...herd,
+      head: remainingHead,
+      healthPct,
+      valueCents,
+      individuals: stamped,
+    },
+    dosedHead: markCount,
+    capped: head > COPPER_DOSING_PER_HEAD_CAP,
+    deathsHead: dead.size,
   };
 }

@@ -7,6 +7,7 @@
     "fertilizer",
     "feed",
     "fuel",
+    "housing",
     "livestock",
     "seed",
     "soil_amendment",
@@ -52,6 +53,7 @@
         "feed",
         "bee_supply",
         "bedding",
+        "housing",
         "soil_amendment"
       ],
       "delivery": "next_morning",

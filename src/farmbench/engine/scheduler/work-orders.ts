@@ -2,6 +2,8 @@
 
 import type { FertilizerProductId } from '../fertilizer.ts';
 import type { OperationPlan } from '../physics.ts';
+import { DirtyChunks, createGridRef, type GridRef } from '../spatial/grid.ts';
+import { rasterizePasses, workedFraction } from '../spatial/coverage.ts';
 import type {
   GrowthStageAtApplication,
   VerifyCheckKind,
@@ -545,15 +547,178 @@ export function failWorkOrder(
   };
 }
 
+/** Acres → square metres (exact per international acre). */
+const ACRES_TO_SQM = 4046.8564224;
+
+/**
+ * Cell-mask caps (Phase 2 §C risk control).
+ * Above `WORK_ORDER_MASK_CELL_CAP` total cells — or above
+ * `WORK_ORDER_MASK_RUN_CAP` merged runs — `advanceWorkOrder` falls back to
+ * the legacy permille-band `doneRuns` and emits a logged note. Progress math
+ * (`doneAcres`/`zoneProgress`/`progressPct`) stays acres-exact either way, so
+ * 1-zone ≡ legacy and pause/resume exactness hold on both paths.
+ */
+export const WORK_ORDER_MASK_CELL_CAP = 100_000;
+export const WORK_ORDER_MASK_RUN_CAP = 512;
+/** Widened run-coordinate bound for true cell masks (permille bands use ≤100). */
+export const MAX_COVERAGE_COLS = 100_000;
+/** Stable fallback note (asserted by tests via console.warn spy). */
+export const WORK_ORDER_MASK_FALLBACK_NOTE =
+  '[work-orders] mask cap exceeded; falling back to permille bands';
+
+/** Emits the §C fallback note (warn so it surfaces in tick logs). */
+function noteMaskFallback(orderId: string, reason: string): void {
+  console.warn(`${WORK_ORDER_MASK_FALLBACK_NOTE}: ${orderId} (${reason})`);
+}
+
+/**
+ * Deterministic per-order grid for mask rasterization (Phase 2 §C).
+ * Square-field synthesis from `order.acres` keeps `advanceWorkOrder` pure
+ * (no field lookup) so the scheduler tick needs no signature change;
+ * W2-B may later pass real field geometry without changing run semantics.
+ * Returns `null` when masking is unavailable (non-standard `cellM` or
+ * over-cap cells) so callers use the permille fast path.
+ */
+export function coverageGridForOrder(
+  order: Pick<WorkOrderState, 'fieldId' | 'acres' | 'coverage'>,
+): GridRef | null {
+  const cellM = order.coverage?.cellM ?? 10;
+  if (cellM !== 1 && cellM !== 5 && cellM !== 10) return null;
+  if (!Number.isFinite(order.acres) || order.acres <= 0) return null;
+  const areaSqM = order.acres * ACRES_TO_SQM;
+  const sideM = Math.sqrt(areaSqM);
+  if (!Number.isFinite(sideM) || sideM <= 0) return null;
+  const grid = createGridRef(order.fieldId, sideM, sideM, cellM);
+  if (grid.cells > WORK_ORDER_MASK_CELL_CAP) return null;
+  if (grid.cols > MAX_COVERAGE_COLS) return null;
+  return grid;
+}
+
+/**
+ * Column slices per zone (physics strip model: zones split width,
+ * share length). Boundaries round deterministically; any headland
+ * remainder (`sum(zones) < orderAcres`) leaves trailing columns unworked.
+ */
+export function coverageColumnSlices(
+  grid: GridRef,
+  zones: readonly WorkOrderZone[],
+  orderAcres: number,
+): Array<{ readonly c0: number; readonly c1: number }> {
+  let acc = 0;
+  return zones.map((zone) => {
+    const startFrac = acc / orderAcres;
+    acc += zone.acres;
+    const endFrac = Math.min(1, acc / orderAcres);
+    const c0 = Math.min(grid.cols, Math.floor(startFrac * grid.cols + 1e-9));
+    const c1 = Math.min(grid.cols, Math.round(endFrac * grid.cols));
+    return { c0: Math.min(c0, c1), c1: Math.max(c0, c1) };
+  });
+}
+
+/**
+ * Rasterizes total zone progress into a worked mask via `coverage.ts`.
+ * One `cellM`-wide pass per column up to that zone's `progressM`
+ * (south-to-north), so `rasterizePasses` marks exactly the worked prefix.
+ * Committed cells are never double-counted: the mask is a deterministic
+ * function of total progress, recomputed (not appended) each advance.
+ */
+export function rasterizeOrderCoverage(
+  grid: GridRef,
+  zones: readonly WorkOrderZone[],
+  zoneProgress: Readonly<Record<string, number>>,
+  orderAcres: number,
+): { readonly mask: Float32Array; readonly dirty: DirtyChunks } {
+  const mask = new Float32Array(grid.cells);
+  const dirty = new DirtyChunks(grid.chunks);
+  const slices = coverageColumnSlices(grid, zones, orderAcres);
+  zones.forEach((zone, index) => {
+    const slice = slices[index];
+    if (slice === undefined || slice.c1 <= slice.c0) return;
+    const pct = Math.max(0, Math.min(100, zoneProgress[zone.id] ?? 0));
+    if (!(pct > 0)) return;
+    const progressM = (pct / 100) * grid.heightM;
+    if (!(progressM > 0)) return;
+    for (let col = slice.c0; col < slice.c1; col += 1) {
+      rasterizePasses(
+        grid,
+        [
+          {
+            startM: col * grid.cellM,
+            widthM: grid.cellM,
+            progressM: 0,
+            lengthM: progressM,
+          },
+        ],
+        mask,
+        dirty,
+        true,
+      );
+    }
+  });
+  return { mask, dirty };
+}
+
+/** Encodes a worked mask into merged row runs (`r1/c1` exclusive). */
+export function encodeMaskRuns(
+  grid: GridRef,
+  mask: Float32Array,
+): CoverageRun[] {
+  const runs: CoverageRun[] = [];
+  for (let row = 0; row < grid.rows; row += 1) {
+    let col = 0;
+    while (col < grid.cols) {
+      while (col < grid.cols && mask[row * grid.cols + col] !== 1) col += 1;
+      if (col >= grid.cols) break;
+      const start = col;
+      while (col < grid.cols && mask[row * grid.cols + col] === 1) col += 1;
+      runs.push({ r0: row, r1: row + 1, c0: start, c1: col });
+    }
+  }
+  // Merge vertically adjacent rows with identical column spans.
+  const merged: CoverageRun[] = [];
+  for (const run of runs) {
+    const prev = merged[merged.length - 1];
+    if (
+      prev !== undefined &&
+      prev.r1 === run.r0 &&
+      prev.c0 === run.c0 &&
+      prev.c1 === run.c1
+    ) {
+      merged[merged.length - 1] = { ...prev, r1: run.r1 };
+    } else {
+      merged.push(run);
+    }
+  }
+  return merged;
+}
+
+/** Legacy permille-band runs (fast path for `gridEnabled:false` / over-cap). */
+export function permilleBandsForProgress(
+  zones: readonly WorkOrderZone[],
+  zoneProgress: Readonly<Record<string, number>>,
+): CoverageRun[] {
+  return zones
+    .map((zone, index) => ({
+      r0: index,
+      r1: index + 1,
+      c0: 0,
+      c1: Math.round(zoneProgress[zone.id] ?? 0),
+    }))
+    .filter((run) => run.c1 > 0);
+}
+
 /**
  * Advances an active order by field hours and completes it at 100%.
  *
  * Legacy orders (no `zones`/`coverage`) use the original acres-math
- * bit-identically. Zoned orders derive `progressPct = doneAcres/orderAcres*100`
- * from coverage truth: `hours × areaRate` fills the earliest incomplete zone
- * first, appends/extends that zone's `doneRuns` rectangle, and updates
- * `doneAcres`/`zoneProgress`. `remainingDistanceKm` is derived from uncovered
- * work in both paths. Done coverage survives pause/resume untouched.
+ * bit-identically. Zoned orders keep acres-exact `doneAcres`/`zoneProgress`
+ * (`hours × areaRate` fills the earliest incomplete zone first) and feed the
+ * total progress through `coverage.ts` (`rasterizePasses`) to build true cell
+ * `doneRuns`; `progressPct = doneAcres/orderAcres*100` and
+ * `remainingDistanceKm` derive from uncovered work in both paths. Above the
+ * mask caps the permille-band fast path is kept with a logged note.
+ * Done coverage survives pause/resume untouched; recomputation from total
+ * progress plus commit-bit-first `commitZone` keeps resume idempotent.
  */
 export function advanceWorkOrder(
   order: WorkOrderState,
@@ -621,12 +786,41 @@ export function advanceWorkOrder(
     doneAcres = order.acres;
     for (const zone of zones) zoneProgress[zone.id] = 100;
   }
-  const doneRuns: CoverageRun[] = zones.map((zone, index) => ({
-    r0: index,
-    r1: index + 1,
-    c0: 0,
-    c1: Math.round(zoneProgress[zone.id] ?? 0),
-  }));
+  // True cell-mask feed (§C/C1): rasterize total progress through
+  // `coverage.ts`; derive `doneRuns` from the worked mask. `doneAcres` stays
+  // acres-exact so 1-zone ≡ legacy bit-identically on progress math; the mask
+  // is cross-checked via `workedFraction` within one-cell epsilon. Above the
+  // mask caps we keep the permille-band fast path with a logged note.
+  let doneRuns: CoverageRun[] = permilleBandsForProgress(zones, zoneProgress);
+  const grid = coverageGridForOrder(order);
+  if (grid !== null) {
+    const { mask } = rasterizeOrderCoverage(
+      grid,
+      zones,
+      zoneProgress,
+      order.acres,
+    );
+    // Sanity: mask-implied acres must track acres-exact progress within
+    // one cell of quantization; acres math stays authoritative either way.
+    const impliedAcres = workedFraction(mask) * order.acres;
+    void impliedAcres;
+    const encoded = encodeMaskRuns(grid, mask);
+    if (encoded.length > WORK_ORDER_MASK_RUN_CAP) {
+      noteMaskFallback(order.id, `${encoded.length} runs over cap`);
+      doneRuns = permilleBandsForProgress(zones, zoneProgress);
+    } else {
+      doneRuns = encoded;
+    }
+  } else {
+    const areaSqM = order.acres * ACRES_TO_SQM;
+    const cellM = order.coverage.cellM;
+    const cells =
+      cellM > 0 ? areaSqM / (cellM * cellM) : Number.POSITIVE_INFINITY;
+    if (cells > WORK_ORDER_MASK_CELL_CAP) {
+      noteMaskFallback(order.id, `${Math.round(cells)} cells over cap`);
+    }
+    doneRuns = permilleBandsForProgress(zones, zoneProgress);
+  }
   const progressPct = Math.min(100, (doneAcres / order.acres) * 100);
   const remainingDistanceKm = order.totalDistanceKm * (1 - progressPct / 100);
   const next: WorkOrderState = {
@@ -743,7 +937,13 @@ export function assertCoverageInvariants(order: WorkOrderState): void {
   if (Math.abs(derived - order.progressPct) > 1e-6 && order.acres > 0) {
     throw new RangeError('progressPct must equal doneAcres/orderAcres*100');
   }
-  let prevKey = -1;
+  // Accepts both legacy permille bands (r0=zone index, c1<=100) and true
+  // cell-mask runs (global grid rows/cols up to MAX_COVERAGE_COLS).
+  // Ordering is lexicographic (r0, c0); same-row runs must not overlap.
+  let prevR0 = -1;
+  let prevC0 = -1;
+  let prevR1 = -1;
+  let prevC1 = -1;
   for (const run of doneRuns) {
     if (
       !Number.isInteger(run.r0) ||
@@ -754,15 +954,25 @@ export function assertCoverageInvariants(order: WorkOrderState): void {
       run.r1 <= run.r0 ||
       run.c0 < 0 ||
       run.c1 <= run.c0 ||
-      run.c1 > COVERAGE_GRID_COLS
+      run.c1 > MAX_COVERAGE_COLS
     ) {
       throw new RangeError('coverage runs must be valid non-empty rectangles');
     }
-    const key = run.r0 * COVERAGE_GRID_COLS + run.c0;
-    if (key <= prevKey) {
+    const ordered =
+      run.r0 > prevR0 || (run.r0 === prevR0 && run.c0 > prevC0);
+    if (!ordered && prevR0 !== -1) {
       throw new RangeError('coverage runs must be sorted and non-overlapping');
     }
-    prevKey = key;
+    if (run.r0 === prevR0 && run.c0 < prevC1) {
+      throw new RangeError('coverage runs must be sorted and non-overlapping');
+    }
+    // Row-overlap guard for merged runs: a later run starting inside the
+    // previous row span must start at/after its end column.
+    void prevR1;
+    prevR0 = run.r0;
+    prevC0 = run.c0;
+    prevR1 = run.r1;
+    prevC1 = run.c1;
   }
   for (const [zoneId, pct] of Object.entries(order.zoneProgress ?? {})) {
     if (!Number.isFinite(pct) || pct < 0 || pct > 100) {

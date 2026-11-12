@@ -1,5 +1,6 @@
 /** Applies the full label checker to a spray request and records priced cuts. */
 import {
+  type ApplicationConditions,
   applicationViolationReasons,
   CROP_PROTECTION_LABELS,
   CROP_STAGE_LADDER,
@@ -10,6 +11,7 @@ import {
 } from '../engine/application-constraints.ts';
 import { nearestSensitiveNeighbour } from '../engine/community.ts';
 import { recordViolation } from '../engine/compliance.ts';
+import type { ZonePlot } from '../engine/spatial-nutrients-spray-health.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { dailyWeather } from '../engine/weather.ts';
 
@@ -205,4 +207,171 @@ export function applySprayLabelChecks(input: {
     }
   }
   return { state: flagged, warnings };
+}
+
+/* ---------------- Zone-scoped gates (realism_v1, Phase 2 §E) ------------ */
+
+/**
+ * Legal-mirror blocks: the only label cuts that refuse a zoned spray order in
+ * `realism_v1`. Off-label rates (MAX_RATE/ANNUAL_RATE/under-rate), wind,
+ * drift, inversion, rainfast, temperature, pollinator, stage cut-off and RUP
+ * certification BOOK (violation + warning, priced per zone at commit) but
+ * never block — per the Clarkson-law constraint. Drift geometry stays
+ * provisional: this gate reuses the label thresholds untouched (`zoneLabelCheck`
+ * warns on the same cuts in-module) and retunes nothing.
+ */
+export const BLOCKING_LABEL_REASONS: ReadonlySet<LabelViolationReason> =
+  new Set<LabelViolationReason>(['PHI', 'REI', 'PLANT_BACK', 'BUFFER']);
+
+/** True when a label cut refuses a zoned order instead of booking. */
+export function isBlockingLabelReason(reason: LabelViolationReason): boolean {
+  return BLOCKING_LABEL_REASONS.has(reason);
+}
+
+/** One zone refused on a legal-mirror cut. */
+export interface ZoneSprayBlock {
+  readonly zoneId: string;
+  readonly reason: LabelViolationReason;
+  readonly detail?: string;
+}
+
+/** Optional legal-mirror context a create path can pass through. */
+export interface ZoneSprayLegalContext {
+  readonly harvestDay?: number;
+  readonly hoursSinceApplication?: number;
+  readonly plantBackElapsedDays?: number;
+  readonly distanceToSensitiveM?: number;
+}
+
+/**
+ * Per-zone label gate for a spray create: same thresholds as the whole-field
+ * checker (full `applicationViolationReasons` scan over the same
+ * `checkApplicationLabel` cuts `zoneLabelCheck` delegates to), evaluated
+ * independently per target zone. Returns the legal-mirror blocks only; every
+ * other cut stays on the legacy BOOK path (`applySprayLabelChecks`, unchanged)
+ * so off-label rates keep pricing damage per zone instead of refusing.
+ *
+ * Unknown plant-back elapsed time never blocks: a missing elapsed-days input
+ * means the interval cannot be evaluated, and zoned orders must not refuse on
+ * unevaluable data (PHI/REI self-skip the same way when their inputs are
+ * absent). Drift geometry is the provisional kernel — no retune here.
+ */
+export function checkZoneSprayBlocks(input: {
+  readonly state: FarmState;
+  readonly field: FarmState['fields'][number];
+  readonly productId: string;
+  readonly rateLPerAcre: number;
+  readonly targetZoneIds: readonly string[];
+  readonly seed: string;
+  readonly operatorId: string;
+  readonly legal?: ZoneSprayLegalContext;
+}): { readonly blocks: readonly ZoneSprayBlock[] } {
+  const label = CROP_PROTECTION_LABELS[input.productId];
+  if (label === undefined) {
+    return { blocks: [] };
+  }
+  const weather = dailyWeather(input.seed, input.state.clock.day);
+  const windMph = weather.windMs * 2.2369362920544;
+  const temperatureF = (weather.tMaxC * 9) / 5 + 32;
+  const fieldStage = input.field.cropStand?.stage;
+  const hoursSinceRain = weather.precipMm > 0 ? 0 : 48;
+  const inversion =
+    label.inversionSensitive === true &&
+    weather.windMs < 1.2 &&
+    weather.precipMm === 0 &&
+    weather.tMaxC - weather.tMinC >= 12;
+  const operatorWorker =
+    input.operatorId.length === 0
+      ? undefined
+      : input.state.labour?.workers.find(
+          (worker) => worker.id === input.operatorId,
+        );
+  const applicatorCertified =
+    input.operatorId.length === 0 || input.operatorId === 'W-owner'
+      ? true
+      : operatorWorker?.certifications?.includes('sprayer_applicator') === true;
+  const towards = nearestSensitiveNeighbour(input.state);
+  const bearingDeg =
+    towards === undefined
+      ? null
+      : towards.bearing === 'north'
+        ? 0
+        : towards.bearing === 'east'
+          ? 90
+          : towards.bearing === 'south'
+            ? 180
+            : 270;
+  const directionDelta =
+    bearingDeg === null
+      ? 180
+      : Math.abs(
+          ((((weather.windDirectionDeg - bearingDeg + 540) % 360) + 360) %
+            360) -
+            180,
+        );
+  const fieldAnnualApplied =
+    input.field.sprayRateByProduct?.[input.productId] ?? 0;
+  // Provisional geometry: field-level water distance stands in for the
+  // per-zone setback until the swath-aware kernel lands (§E E2).
+  const distanceToSensitiveM =
+    input.legal?.distanceToSensitiveM ?? input.field.distanceToWaterM;
+  // Per-zone stands land with the D-track contract fold-in (RFC 0003); until
+  // then the stage is the field stand for every zone while annual rates and
+  // blocks already scope per zone.
+  const stage = fieldStage;
+  const zonePlots = new Map<string, ZonePlot>(
+    Object.entries(input.field.zoneSpray ?? {}),
+  );
+  const blocks: ZoneSprayBlock[] = [];
+  const productLabel = protectionProductLabel(input.productId, label);
+  const plantBackKnown = input.legal?.plantBackElapsedDays !== undefined;
+  for (const zoneId of input.targetZoneIds) {
+    const plot = zonePlots.get(zoneId);
+    const conditions: ApplicationConditions = {
+      windMph,
+      windTowardSensitive: directionDelta <= 45,
+      inversion,
+      hoursSinceRain,
+      temperatureF,
+      day: input.state.clock.day,
+      ...(input.legal?.harvestDay === undefined
+        ? {}
+        : { harvestDay: input.legal.harvestDay }),
+      ...(input.legal?.hoursSinceApplication === undefined
+        ? {}
+        : { hoursSinceApplication: input.legal.hoursSinceApplication }),
+      ...(distanceToSensitiveM === undefined ? {} : { distanceToSensitiveM }),
+      ...(stage === undefined || stage === 'failed'
+        ? {}
+        : { cropStage: stage }),
+      stageLadder: [...CROP_STAGE_LADDER],
+      bloomActive: stage === 'flowering',
+      coloniesForaging: input.state.apiary.length > 0 && stage === 'flowering',
+      applicatorCertified,
+      rateLbPerAcre: input.rateLPerAcre,
+      annualAppliedLbPerAcre:
+        plot?.sprayRateByProduct?.[input.productId] ?? fieldAnnualApplied,
+      ...(input.legal?.plantBackElapsedDays === undefined
+        ? {}
+        : { plantBackElapsedDays: input.legal.plantBackElapsedDays }),
+    };
+    // Full scan (not first-refusal): a legal-mirror cut behind an unevaluable
+    // PLANT_BACK must still surface per zone.
+    for (const reason of applicationViolationReasons(
+      productLabel,
+      conditions,
+    )) {
+      if (!isBlockingLabelReason(reason)) continue;
+      if (reason === 'PLANT_BACK' && !plantBackKnown) continue;
+      if (
+        blocks.some(
+          (block) => block.zoneId === zoneId && block.reason === reason,
+        )
+      ) {
+        continue;
+      }
+      blocks.push({ zoneId, reason });
+    }
+  }
+  return { blocks };
 }

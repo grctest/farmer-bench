@@ -1,0 +1,233 @@
+/**
+ * D-owned whole-field fan-out (route-and-price law).
+ *
+ * Whole-field verbs on heterogeneous fields BOOK and fan out per zone — never
+ * refused. `MIXED_FIELD_USE_ZONE_TOOL` is a notice on the booked order with
+ * per-zone outcome lines head-lining skips. `standard` (no `zones` key) never
+ * reaches this module.
+ */
+import {
+  isZoneMature,
+  isZonePhiBlocked,
+  validateZonePlant,
+  type ZoneWithCrop,
+} from './crop-zones.ts';
+
+export interface ZoneScope {
+  readonly mode: 'whole' | 'zoned';
+  readonly zoneIds: readonly string[];
+  readonly error?: { readonly code: string; readonly data: unknown };
+}
+
+function lookupAcres(
+  zones: readonly ZoneWithCrop[],
+  id: string,
+): number | null {
+  return zones.find((zone) => zone.id === id)?.acres ?? null;
+}
+
+/** Parses `zoneId | zones[] | zone_ids[]` scope; absent keys => whole field. */
+export function parseZoneScope(
+  fieldZones: readonly ZoneWithCrop[],
+  input: Record<string, unknown>,
+): ZoneScope {
+  const rawZones = (input.zones ?? input.zoneIds ?? input.zone_ids) as unknown;
+  const rawZoneId =
+    typeof input.zoneId === 'string'
+      ? input.zoneId
+      : typeof input.zone_id === 'string'
+        ? input.zone_id
+        : '';
+  if (rawZones !== undefined && rawZones !== null) {
+    if (!Array.isArray(rawZones) || rawZones.length === 0) {
+      return {
+        mode: 'zoned',
+        zoneIds: [],
+        error: {
+          code: 'VALIDATION_ERROR',
+          data: { field: 'zones', reason: 'zones must be a non-empty array' },
+        },
+      };
+    }
+    const ids: string[] = [];
+    for (const entry of rawZones) {
+      const id =
+        typeof entry === 'string'
+          ? entry
+          : entry !== null && typeof entry === 'object'
+            ? String((entry as Record<string, unknown>).id ?? '')
+            : '';
+      if (id.length === 0 || lookupAcres(fieldZones, id) === null) {
+        return {
+          mode: 'zoned',
+          zoneIds: [],
+          error: { code: 'ZONE_NOT_FOUND', data: { zoneId: id } },
+        };
+      }
+      ids.push(id);
+    }
+    return { mode: 'zoned', zoneIds: [...new Set(ids)] };
+  }
+  if (rawZoneId.length > 0) {
+    if (lookupAcres(fieldZones, rawZoneId) === null) {
+      return {
+        mode: 'zoned',
+        zoneIds: [],
+        error: { code: 'ZONE_NOT_FOUND', data: { zoneId: rawZoneId } },
+      };
+    }
+    return { mode: 'zoned', zoneIds: [rawZoneId] };
+  }
+  return { mode: 'whole', zoneIds: fieldZones.map((zone) => zone.id) };
+}
+
+export interface ZoneOutcomeLine {
+  readonly zoneId: string;
+  readonly ok: boolean;
+  readonly code?: string;
+  readonly detail?: string;
+}
+
+/** Notice attached to booked fan-out orders (never a refusal). */
+export function mixedFieldNotice(
+  fieldId: string,
+  verb: string,
+  lines: readonly ZoneOutcomeLine[],
+): { readonly code: 'MIXED_FIELD_USE_ZONE_TOOL'; readonly message: string } {
+  const skipped = lines.filter((line) => !line.ok);
+  const headlined =
+    skipped.length > 0
+      ? `skipped ${skipped.map((s) => `${s.zoneId}(${s.code ?? 'SKIP'})`).join(', ')}; `
+      : '';
+  return {
+    code: 'MIXED_FIELD_USE_ZONE_TOOL',
+    message: `${headlined}${verb} fanned out per zone on heterogeneous field ${fieldId}`,
+  };
+}
+
+/** Sorts outcome lines so skips head-line (never silently partial). */
+export function headlineSkips(
+  lines: readonly ZoneOutcomeLine[],
+): ZoneOutcomeLine[] {
+  return [...lines].sort((a, b) => Number(a.ok) - Number(b.ok));
+}
+
+export interface PlantFanoutInput {
+  readonly cropId: string;
+  readonly day: number;
+  readonly yearIndex: number;
+  readonly soilTempC: number;
+  readonly catalogMaxYield: number;
+  readonly yieldPotentialPct?: number;
+  readonly populationFactor?: number;
+  readonly rowSpacingM?: number;
+  readonly plantBackUntilDay?: number;
+  readonly plantBackUntilYear?: number;
+}
+
+/** Splits zones into plantable vs skipped (per-zone `validateZonePlant`). */
+export function planPlantFanout(
+  zones: readonly ZoneWithCrop[],
+  targetIds: readonly string[],
+  input: PlantFanoutInput,
+): readonly ZoneOutcomeLine[] {
+  return targetIds.map((zoneId) => {
+    const zone = zones.find((z) => z.id === zoneId);
+    if (zone === undefined) {
+      return {
+        zoneId,
+        ok: false,
+        code: 'ZONE_NOT_FOUND',
+        detail: `zone ${zoneId} not found`,
+      };
+    }
+    const result = validateZonePlant(zones, {
+      fieldId: 'fanout',
+      zoneId,
+      cropId: input.cropId,
+      day: input.day,
+      yearIndex: input.yearIndex,
+      zoneAcres: zone.acres,
+      soilTempC: input.soilTempC,
+      catalogMaxYield: input.catalogMaxYield,
+      ...(input.yieldPotentialPct === undefined
+        ? {}
+        : { yieldPotentialPct: input.yieldPotentialPct }),
+      ...(input.populationFactor === undefined
+        ? {}
+        : { populationFactor: input.populationFactor }),
+      ...(input.rowSpacingM === undefined
+        ? {}
+        : { rowSpacingM: input.rowSpacingM }),
+      ...(input.plantBackUntilDay === undefined
+        ? {}
+        : { plantBackUntilDay: input.plantBackUntilDay }),
+      ...(input.plantBackUntilYear === undefined
+        ? {}
+        : { plantBackUntilYear: input.plantBackUntilYear }),
+    });
+    if ((result as { error?: string }).error !== undefined) {
+      const err = result as { error: string; detail: string };
+      return { zoneId, ok: false, code: err.error, detail: err.detail };
+    }
+    return { zoneId, ok: true };
+  });
+}
+
+/** Splits zones into harvestable (mature/unblocked) vs skipped. */
+export function planHarvestFanout(
+  zones: readonly ZoneWithCrop[],
+  targetIds: readonly string[],
+  day: number,
+  yearIndex: number,
+): readonly ZoneOutcomeLine[] {
+  return targetIds.map((zoneId) => {
+    const zone = zones.find((z) => z.id === zoneId);
+    if (zone === undefined) {
+      return {
+        zoneId,
+        ok: false,
+        code: 'ZONE_NOT_FOUND',
+        detail: `zone ${zoneId} not found`,
+      };
+    }
+    const stand = zone.cropStand;
+    if (
+      stand === undefined ||
+      zone.standStatus === 'fallow' ||
+      zone.standStatus === 'terminated'
+    ) {
+      return {
+        zoneId,
+        ok: false,
+        code: 'ZONE_NOT_MATURE',
+        detail: `zone ${zoneId} has no standing crop`,
+      };
+    }
+    if (stand.stage === 'failed' || zone.standStatus === 'failed') {
+      return {
+        zoneId,
+        ok: false,
+        code: 'ZONE_FAILED',
+        detail: `zone ${zoneId} stand failed; terminate or replant first`,
+      };
+    }
+    if (!isZoneMature(zone)) {
+      return {
+        zoneId,
+        ok: false,
+        code: 'ZONE_NOT_MATURE',
+        detail: `zone ${zoneId} stage ${stand.stage} gdd ${Math.round(stand.gddAccrued)}/${stand.gddTarget}`,
+      };
+    }
+    if (isZonePhiBlocked(zone, day, yearIndex)) {
+      return {
+        zoneId,
+        ok: false,
+        code: 'ZONE_PHI_BLOCKED',
+        detail: `zone ${zoneId} PHI until day ${zone.pesticidePhiUntilDay}`,
+      };
+    }
+    return { zoneId, ok: true };
+  });
+}

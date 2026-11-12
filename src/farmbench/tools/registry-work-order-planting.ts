@@ -7,6 +7,10 @@ import { plantBackMet } from '../engine/application-constraints.ts';
 import { recordViolation } from '../engine/compliance.ts';
 import { cropOrdinal } from '../engine/crop-operations.ts';
 import { provisionalCropSeedCostCents } from '../engine/crop-valuation.ts';
+import {
+  isHeterogeneousField,
+  type ZoneWithCrop,
+} from '../engine/crop-zones.ts';
 import { applyEffects } from '../engine/effects.ts';
 import type { WorkOrderEffectData } from '../engine/scheduler/work-orders.ts';
 import type { FarmState } from '../engine/state/types.ts';
@@ -19,6 +23,12 @@ import {
 import { varietiesForCrop } from '../engine/varieties.ts';
 import { frostPlantingGate } from '../engine/water-rights.ts';
 import { dailyWeather } from '../engine/weather.ts';
+import {
+  headlineSkips,
+  mixedFieldNotice,
+  parseZoneScope,
+  planPlantFanout,
+} from '../engine/zone-fanout.ts';
 import {
   asRecord,
   numberArg,
@@ -78,6 +88,19 @@ export function createPlantingWorkOrder(
       code: 'UNPRICED_CROP',
       data: { cropId },
     };
+  }
+  // REALISM (D): zoned path — whole-field verbs fan out per zone (route-and-price).
+  // `standard` (no `zones` key) falls through to the legacy path untouched.
+  const fieldZones = field.zones as ZoneWithCrop[] | undefined;
+  if (fieldZones !== undefined && fieldZones.length > 0) {
+    return createZonedPlantingWorkOrder(
+      state,
+      args,
+      context,
+      field,
+      crop,
+      fieldZones,
+    );
   }
   const replantRequested =
     input.replant === true || input.replant === 'true' || input.replant === 1;
@@ -701,6 +724,204 @@ export function createPlantingWorkOrder(
       seedSource: seedInventoryConsumed !== null ? 'inventory' : 'provisional',
       ...(warnings.length > 0 ? { warnings } : {}),
       ...(crpWarnings.length > 0 ? { crpWarnings } : {}),
+    },
+  };
+}
+
+/**
+ * REALISM (D): zone-scoped + whole-field fan-out planting. Zone-scoped verbs
+ * enforce per-zone gates; whole-field verbs on heterogeneous fields book one
+ * order covering each plantable zone with `MIXED_FIELD_USE_ZONE_TOOL` notice.
+ */
+function createZonedPlantingWorkOrder(
+  state: FarmState,
+  args: unknown,
+  context: ToolInvocationContext | undefined,
+  field: FarmState['fields'][number],
+  crop: NonNullable<ToolInvocationContext['catalog']>['crops']['crops'][number],
+  fieldZones: readonly ZoneWithCrop[],
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const fieldId = field.id;
+  const cropId = crop.id;
+  const replantRequested =
+    input.replant === true || input.replant === 'true' || input.replant === 1;
+  if (!field.trafficable) {
+    return { state, code: 'FIELD_NOT_TRAFFICABLE', data: { fieldId } };
+  }
+  const scope = parseZoneScope(fieldZones, input);
+  if (scope.error !== undefined) {
+    return { state, code: scope.error.code, data: scope.error.data };
+  }
+  const catalogMaxYield = crop.yield_ceiling?.quantity ?? 0;
+  const populationRaw =
+    input.populationFactor ?? input.population_factor ?? undefined;
+  const populationFactor =
+    typeof populationRaw === 'number' ? populationRaw : undefined;
+  const rowSpacingRaw = input.rowSpacingM ?? input.row_spacing_m ?? undefined;
+  const rowSpacingM =
+    typeof rowSpacingRaw === 'number' ? rowSpacingRaw : undefined;
+  if (
+    populationFactor !== undefined &&
+    (!Number.isFinite(populationFactor) ||
+      populationFactor < 0.2 ||
+      populationFactor > 1.5)
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { field: 'populationFactor', reason: 'must be within 0.2..1.5' },
+    };
+  }
+  if (
+    rowSpacingM !== undefined &&
+    (!Number.isFinite(rowSpacingM) || rowSpacingM < 0.15 || rowSpacingM > 1.0)
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { field: 'rowSpacingM', reason: 'must be within 0.15..1.0' },
+    };
+  }
+  const lines = planPlantFanout(fieldZones, scope.zoneIds, {
+    cropId,
+    day: state.clock.day,
+    yearIndex: state.clock.yearIndex,
+    soilTempC: field.soil.temperatureC,
+    catalogMaxYield,
+    ...(populationFactor === undefined ? {} : { populationFactor }),
+    ...(rowSpacingM === undefined ? {} : { rowSpacingM }),
+    ...(field.plantBackUntilDay === undefined
+      ? {}
+      : { plantBackUntilDay: field.plantBackUntilDay }),
+    ...(field.plantBackUntilYear === undefined
+      ? {}
+      : { plantBackUntilYear: field.plantBackUntilYear }),
+  });
+  // Zone-scoped verbs enforce per-zone gates (validation, not judgment).
+  if (scope.mode === 'zoned') {
+    const blocked = lines.find((line) => !line.ok);
+    if (blocked !== undefined) {
+      return {
+        state,
+        code: blocked.code ?? 'ZONE_NOT_FOUND',
+        data: { fieldId, zoneId: blocked.zoneId, detail: blocked.detail },
+      };
+    }
+  }
+  const ordered = headlineSkips(lines);
+  const plantable = ordered
+    .filter((line) => line.ok)
+    .map((line) => line.zoneId);
+  const bookedIds = plantable.length > 0 ? plantable : scope.zoneIds;
+  const bookedZones = fieldZones.filter((zone) => bookedIds.includes(zone.id));
+  const bookedAcres = bookedZones.reduce((sum, zone) => sum + zone.acres, 0);
+  if (!(bookedAcres > 0)) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { fieldId, reason: 'no zones to plant' },
+    };
+  }
+  if (
+    state.workOrders.some(
+      (order) =>
+        order.fieldId === fieldId &&
+        order.effectData !== undefined &&
+        !['complete', 'cancelled', 'failed'].includes(order.status) &&
+        (order.zones === undefined ||
+          order.zones.some((z) => bookedIds.includes(z.id))),
+    )
+  ) {
+    return { state, code: 'FIELD_CROP_WORK_PENDING', data: { fieldId } };
+  }
+  const seedRate = crop.planting.seed_rates[0];
+  if (seedRate === undefined) {
+    return { state, code: 'VALIDATION_ERROR', data: { field: 'seedUnits' } };
+  }
+  const seedUnits =
+    typeof input.seedUnits === 'number'
+      ? input.seedUnits
+      : numberArg(input, 'seed_units');
+  if (!Number.isFinite(seedUnits) || seedUnits <= 0) {
+    return { state, code: 'VALIDATION_ERROR', data: { field: 'seedUnits' } };
+  }
+  const targetUnits = seedRate.quantity * bookedAcres;
+  const popFactor = Math.min(1, seedUnits / targetUnits);
+  const seedCostCents = provisionalCropSeedCostCents({
+    annualYieldPerAcre: crop.yield_ceiling?.quantity ?? 0,
+    referencePriceCentsPerUnit: crop.base_price?.amount_cents ?? 0,
+    acres: bookedAcres,
+    populationFactor: populationFactor ?? popFactor,
+  });
+  const zoneArg =
+    bookedZones.length === 1
+      ? { zoneId: bookedZones[0]?.id, zoneAcres: bookedZones[0]?.acres }
+      : {
+          zones: bookedZones.map((zone) => ({
+            id: zone.id,
+            acres: zone.acres,
+          })),
+        };
+  const effectData: WorkOrderEffectData = {
+    kind: 'plant_crop',
+    cropId,
+    seedUnits,
+    seedUnit: seedRate.unit,
+    populationFactor: populationFactor ?? popFactor,
+    ...(replantRequested ? { replant: true as const } : {}),
+    ...(typeof input.seedLotId === 'string'
+      ? { seedLotId: input.seedLotId }
+      : {}),
+    ...(typeof input.seedSkuId === 'string'
+      ? { seedSkuId: input.seedSkuId }
+      : {}),
+    ...(rowSpacingM === undefined ? {} : { rowSpacingM }),
+  };
+  const proposed = createOperationWorkOrder(
+    state,
+    'plant',
+    { ...input, fieldId, acres: bookedAcres, ...zoneArg },
+    effectData,
+  );
+  if (proposed.code !== 'OK') return proposed;
+  const result = maybeActivateCropWorkOrder(state, args, context, proposed);
+  if (result.code !== 'OK' && result.code !== 'QUEUED') return result;
+  const posted =
+    seedCostCents === 0
+      ? result.state
+      : applyEffects(result.state, [
+          {
+            type: 'post',
+            memo: `Crop seed expense ${cropId} (zones ${bookedIds.join(',')})`,
+            entries: [
+              {
+                accountId: 'seed',
+                direction: 'debit',
+                amountCents: Math.max(1, seedCostCents),
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: Math.max(1, seedCostCents),
+              },
+            ],
+          },
+        ]);
+  const heteroNow =
+    isHeterogeneousField(fieldZones) || ordered.some((line) => !line.ok);
+  const notice =
+    scope.mode === 'whole' && heteroNow
+      ? [mixedFieldNotice(fieldId, 'plant', ordered)]
+      : [];
+  return {
+    ...result,
+    state: posted,
+    data: {
+      ...asRecord(result.data),
+      seedCostCents,
+      zoneResults: ordered,
+      ...(notice.length > 0 ? { notices: notice } : {}),
     },
   };
 }

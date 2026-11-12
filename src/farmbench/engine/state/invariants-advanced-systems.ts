@@ -58,6 +58,14 @@ const DRAINAGE_CLASSES: ReadonlySet<string> = new Set([
   'excessive',
 ]);
 
+// REALISM (D RFC 0003): folded per-zone stand lifecycle.
+const ZONE_STAND_STATUSES: ReadonlySet<string> = new Set([
+  'active',
+  'failed',
+  'terminated',
+  'fallow',
+]);
+
 const NEGOTIATION_STATUSES: ReadonlySet<string> = new Set([
   'open',
   'accepted',
@@ -166,8 +174,9 @@ export function assertAdvancedSystemsState(state: FarmState): void {
 }
 
 /**
- * REALISM (PRE): structural checks for reserved contracts only.
- * No behavior; standard states pass trivially because fields are absent.
+ * REALISM (PRE + D RFC 0003): structural checks for reserved contracts plus
+ * folded per-zone crop truth. No behavior; standard states pass trivially
+ * because fields are absent.
  */
 function assertRealismContracts(state: FarmState): void {
   for (const field of state.fields) {
@@ -208,12 +217,42 @@ function assertRealismContracts(state: FarmState): void {
                   !Number.isFinite(value) ||
                   value < 0 ||
                   value > 100,
-              )))
+              ))) ||
+          // REALISM (D RFC 0003): stand↔zone consistency, additive only.
+          (zone.plantingDay !== undefined &&
+            (!Number.isSafeInteger(zone.plantingDay) ||
+              zone.plantingDay < 1 ||
+              zone.plantingDay > 365)) ||
+          (zone.populationFactor !== undefined &&
+            (!Number.isFinite(zone.populationFactor) ||
+              zone.populationFactor < 0.2 ||
+              zone.populationFactor > 1.5)) ||
+          (zone.rowSpacingM !== undefined &&
+            (!Number.isFinite(zone.rowSpacingM) ||
+              zone.rowSpacingM < 0.15 ||
+              zone.rowSpacingM > 1.0)) ||
+          (zone.standStatus !== undefined &&
+            !ZONE_STAND_STATUSES.has(zone.standStatus)) ||
+          (zone.cropStand !== undefined &&
+            zone.cropId !== undefined &&
+            zone.cropStand.cropId !== zone.cropId) ||
+          !optionalDate(zone.pesticidePhiUntilYear, zone.pesticidePhiUntilDay)
         ) {
           throw new TypeError(`field ${field.id} zone ${zone.id} is invalid`);
         }
         ids.add(zone.id);
         acres += zone.acres;
+      }
+      // Sibling check for companion links (deferred to full pass so forward refs work).
+      for (const zone of zones) {
+        if (
+          zone.companionZoneId !== undefined &&
+          !ids.has(zone.companionZoneId)
+        ) {
+          throw new TypeError(
+            `field ${field.id} zone ${zone.id} companion ${zone.companionZoneId} is invalid`,
+          );
+        }
       }
       if (acres > field.acres + 0.01) {
         throw new TypeError(

@@ -32,7 +32,6 @@ import {
 } from './harvest.ts';
 import {
   advanceCropStandTick,
-  type CropStand,
   createCropStand,
   type DailyQualityInputs,
   gddForDay,
@@ -47,26 +46,31 @@ import {
 } from './timing-curves.ts';
 import { biologicalYield, yieldPotential } from './yield.ts';
 
-/** Per-zone planting/management params owned by per-zone cropping. */
-export interface ZoneCropExtension {
-  readonly cropStand?: CropStand;
-  readonly plantingDay?: number;
-  readonly plantingYear?: number;
-  readonly populationFactor?: number;
-  readonly seedSkuId?: string;
-  readonly seedLotId?: string;
-  readonly rowSpacingM?: number;
-  readonly stripWidthM?: number;
-  readonly companionZoneId?: string;
-  readonly standStatus?: 'active' | 'failed' | 'terminated' | 'fallow';
-  readonly pesticidePhiUntilDay?: number;
-  readonly pesticidePhiUntilYear?: number;
-  readonly soilTempCAtPlant?: number;
-  readonly priorCropHistory?: readonly FieldHistoryRecord[];
-}
+/**
+ * Per-zone planting/management params owned by per-zone cropping.
+ * RFC 0003: folded verbatim into `ZoneState`; this alias is kept so existing
+ * imports keep compiling (shape-identical Pick).
+ */
+export type ZoneCropExtension = Pick<
+  ZoneState,
+  | 'cropStand'
+  | 'plantingDay'
+  | 'plantingYear'
+  | 'populationFactor'
+  | 'seedSkuId'
+  | 'seedLotId'
+  | 'rowSpacingM'
+  | 'stripWidthM'
+  | 'companionZoneId'
+  | 'standStatus'
+  | 'pesticidePhiUntilDay'
+  | 'pesticidePhiUntilYear'
+  | 'soilTempCAtPlant'
+  | 'priorCropHistory'
+>;
 
-/** A realism zone carrying D's per-zone crop truth. */
-export type ZoneWithCrop = ZoneState & ZoneCropExtension;
+/** A realism zone carrying D's per-zone crop truth (RFC 0003: === ZoneState). */
+export type ZoneWithCrop = ZoneState;
 
 /** Zone-scoped tool error codes (C wires these into registry tools). */
 export type ZoneCropErrorCode =

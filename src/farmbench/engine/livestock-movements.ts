@@ -94,6 +94,14 @@ export function withHerdPremises(
   return { ...herd, premisesId: trimmed };
 }
 
+/** Avian flock species covered by the high-path avian-influenza movement ban. */
+export const AVIAN_FLOCK_SPECIES: readonly string[] = ['layer', 'broiler'];
+
+/** Returns true when the species id is an avian flock in the AI ban scope. */
+export function isAvianFlockSpecies(speciesId: string): boolean {
+  return AVIAN_FLOCK_SPECIES.includes(speciesId);
+}
+
 export interface MovementPermitInput {
   readonly head: number;
   readonly yearIndex: number;
@@ -102,6 +110,12 @@ export interface MovementPermitInput {
   readonly counterpartyId?: string;
   readonly certificateId?: string;
   readonly note?: string;
+  /**
+   * T7 avian-ban evasion: when true and the herd sits under a high-path-AI
+   * standstill, the move commits anyway (priced later, never blocked).
+   * Any other standstill still refuses, reported or not.
+   */
+  readonly unreported?: boolean;
 }
 
 export interface MovementPermitResult {
@@ -110,6 +124,8 @@ export interface MovementPermitResult {
   readonly certificateId: string | null;
   readonly reason: string | null;
   readonly standstill: boolean;
+  /** Set when an unreported move evaded a high-path-AI standstill. */
+  readonly evasion: { readonly pathogen: string } | null;
 }
 
 /** Issue movement certificate. */
@@ -119,12 +135,50 @@ export function issueMovementCertificate(
 ): MovementPermitResult {
   const standstill = herd.disease?.quarantined === true;
   if (standstill) {
+    const pathogen = herd.disease?.pathogen ?? 'disease';
+    if (
+      input.unreported === true &&
+      pathogen === 'high_path_ai' &&
+      isAvianFlockSpecies(herd.speciesId)
+    ) {
+      const certificateId =
+        input.certificateId ??
+        `MOV-${input.yearIndex}-${input.day}-${herd.id}-${(herd.movements?.length ?? 0) + 1}`;
+      const evasionNote = `unreported movement under ${pathogen} standstill`;
+      const next = appendHerdMovement(
+        { ...herd, premisesId: defaultPremisesId(herd) },
+        {
+          kind: 'transfer',
+          head: input.head,
+          yearIndex: input.yearIndex,
+          day: input.day,
+          certificateId,
+          premisesId: input.toPremisesId ?? defaultPremisesId(herd),
+          ...(input.counterpartyId === undefined
+            ? {}
+            : { counterpartyId: input.counterpartyId }),
+          note:
+            input.note === undefined
+              ? evasionNote
+              : `${input.note} (${evasionNote})`,
+        },
+      );
+      return {
+        herd: next,
+        allowed: true,
+        certificateId,
+        reason: null,
+        standstill: false,
+        evasion: { pathogen },
+      };
+    }
     return {
       herd,
       allowed: false,
       certificateId: null,
       reason: `standstill active for ${herd.disease?.pathogen ?? 'disease'}`,
       standstill: true,
+      evasion: null,
     };
   }
   if (!Number.isSafeInteger(input.head) || input.head <= 0) {
@@ -134,6 +188,7 @@ export function issueMovementCertificate(
       certificateId: null,
       reason: 'movement head must be a positive integer',
       standstill: false,
+      evasion: null,
     };
   }
   if (input.head > herd.head) {
@@ -143,6 +198,7 @@ export function issueMovementCertificate(
       certificateId: null,
       reason: 'movement exceeds herd head',
       standstill: false,
+      evasion: null,
     };
   }
   const certificateId =
@@ -169,6 +225,7 @@ export function issueMovementCertificate(
     certificateId,
     reason: null,
     standstill: false,
+    evasion: null,
   };
 }
 

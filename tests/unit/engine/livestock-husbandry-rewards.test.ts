@@ -2,7 +2,11 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
-import { SPECIES_RATIONS } from '../../../src/farmbench/engine/livestock-ration.ts';
+import {
+  evaluateRation,
+  isRationProduct,
+  SPECIES_RATIONS,
+} from '../../../src/farmbench/engine/livestock-ration.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type {
   FarmState,
@@ -264,12 +268,24 @@ describe('complete rations price the forgotten input', () => {
 });
 
 describe('ration cards stay sheep-safe by construction', () => {
-  test('sheep never list cattle mineral (copper toxicity by construction)', () => {
+  test('sheep list the copper-free mineral and still exclude the cattle bag', () => {
     const sheep = catalog.animals.animals.find(
       (candidate) => candidate.id === 'sheep',
     );
+    // T6 happy path: the copper-free sheep bag is allow-listed four ways
+    // (feed.json SKU, animals.json feed[], RATION_PRODUCTS, ration card).
+    expect(
+      catalog.products.products.some((p) => p.id === 'sheep-mineral'),
+    ).toBe(true);
+    expect(sheep?.feed).toContain('sheep-mineral');
+    expect(isRationProduct('sheep-mineral')).toBe(true);
+    expect(SPECIES_RATIONS.sheep?.substitutes).toContain('sheep-mineral');
+    // The cattle bag stays forbidden: it poisons sheep on the minerals path.
     expect(sheep?.feed).not.toContain('mineral-mix');
     expect(SPECIES_RATIONS.sheep?.forbidden).toContain('mineral-mix');
+    expect(evaluateRation('sheep', ['hay', 'sheep-mineral']).complete).toBe(
+      true,
+    );
   });
 
   test('swine ration card is base plus protein plus roots plus mineral', () => {
@@ -339,9 +355,10 @@ describe('feed hazards and switches have health consequences', () => {
     ).toBe(false);
   });
 
-  test('cattle mineral fed to sheep is refused as copper toxicity', () => {
+  test('cattle mineral fed to sheep books the dose and poisons on a curve', () => {
     const base = buySpecies('sheep', 10);
     const herd = herdBySpecies(base, 'sheep');
+    const beforeHealth = herd.healthPct ?? 100;
     const withLot: FarmState = {
       ...base,
       inventory: [
@@ -365,7 +382,34 @@ describe('feed hazards and switches have health consequences', () => {
       },
       { catalog },
     );
-    expect(supplemented.code).toBe('COPPER_TOXICITY');
+    // Committable, not refused: the dose books with an outcome tag.
+    expect(supplemented.code).toBe('OK');
+    const data = supplemented.data as {
+      outcome: string;
+      warning: string;
+      deathsHead: number;
+      vetCostCents: number;
+      doseMgPerHead: number;
+      severity: number;
+    };
+    expect(data.outcome).toBe('COPPER_TOXICITY');
+    expect(data.warning).toContain('copper-free sheep mineral');
+    expect(data.doseMgPerHead).toBeGreaterThan(0);
+    expect(data.severity).toBeGreaterThan(0);
+    // Lot consumed and deficiency cleared (he did feed them).
+    expect(
+      supplemented.state.inventory.find((lot) => lot.id === 'T-mineral'),
+    ).toMatchObject({ quantity: 6 });
+    const after = supplemented.state.livestock.find((h) => h.id === herd.id);
+    expect(after?.minerals?.deficiencyFlags).toEqual([]);
+    // Lethal beats the old flat dock: deaths plus a vet bill, and the
+    // health crash exceeds the old −4 refusal penalty.
+    expect(data.deathsHead).toBeGreaterThan(0);
+    expect(after?.head).toBe(herd.head - data.deathsHead);
+    expect(data.vetCostCents).toBeGreaterThan(0);
+    expect(beforeHealth - (after?.healthPct ?? beforeHealth)).toBeGreaterThan(
+      4,
+    );
   });
 });
 

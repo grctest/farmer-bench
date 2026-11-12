@@ -4,12 +4,19 @@
  * Chore delegation itself lives with the labour chunk's assign_task tool;
  * night checks and lambing-watch rotas ride that path.
  *
- * Pure helpers only. Callers persist outcomes on the existing foundation
- * seams (parasiteProgramme, treatmentPrecision, feedLot, breedingInputs)
- * and post money through the ledger.
+ * Pure helpers only, plus the gated Night disposal-compounding advance
+ * (which callers wire into the Finance Night close). Callers persist outcomes
+ * on the existing foundation seams (parasiteProgramme, treatmentPrecision,
+ * feedLot, breedingInputs) and post money through the ledger.
  */
 
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import type { SimClock } from './clock.ts';
+import {
+  nearestSensitiveNeighbour,
+  recordNeighbourComplaint,
+} from './community.ts';
+import { applyEffects } from './effects.ts';
 import {
   assessBrooder,
   assessBunkSpace,
@@ -22,8 +29,8 @@ import {
   rationSwitchPenalty,
 } from './livestock-ration.ts';
 import { waterFreezeFraction } from './livestock-reserves.ts';
-import type { HerdState } from './state/types.ts';
-import { deadStockCompliance } from './waste-system.ts';
+import type { FarmState, HerdState } from './state/types.ts';
+import { deadStockCompliance, deadStockDeadlineHours } from './waste-system.ts';
 import { dailyWeather } from './weather.ts';
 
 /** A herd is under active management when any husbandry seam is present. */
@@ -930,6 +937,189 @@ export function disposalClock(input: {
     daysSinceDeath,
     note: 'death on record and still inside the disposal window',
   };
+}
+
+/**
+ * T7 disposal compounding (Night, realism_v1 only): undisposed dead stock
+ * past the 48 h severe-end deadline accrues a nightly charge that grows
+ * geometrically with days late, cuts neighbour standing through the
+ * complaint path, and seeds a filth-route outbreak on the disposal.avian
+ * stream. `standard` never calls this (flat-15k dispose path byte-identical).
+ */
+export const DISPOSAL_COMPOUND_BASE_CENTS = 1_500;
+export const DISPOSAL_COMPOUND_GROWTH_PER_LATE_DAY = 1.5;
+export const DISPOSAL_COMPOUND_CAP_CENTS = 30_000;
+export const DISPOSAL_COMPOUND_OUTBREAK_PER_LATE_DAY = 0.03;
+export const DISPOSAL_COMPOUND_OUTBREAK_CAP = 0.25;
+/** Filth-route pathogen seeded by week-old dead stock (sick, not quarantined). */
+export const DISPOSAL_COMPOUND_PATHOGEN = 'enteric';
+/** Severe-end disposal deadline (days) backing the compounding clock. */
+export const DISPOSAL_COMPOUND_DEADLINE_DAYS = deadStockDeadlineHours(0.5) / 24;
+
+/** One herd's undisposed dead stock past the compounding deadline. */
+export interface StaleDisposal {
+  readonly herdId: string;
+  readonly daysSinceDeath: number;
+  readonly daysLate: number;
+}
+
+/** Finds undisposed dead stock past the deadline (null when clear). */
+export function staleDisposalClock(
+  herd: Pick<HerdState, 'id' | 'movements' | 'care'>,
+  clockOrdinal: number,
+): StaleDisposal | null {
+  const deathOrdinals = (herd.movements ?? [])
+    .filter((movement) => movement.kind === 'death')
+    .map((movement) => movement.yearIndex * 365 + movement.day);
+  if (deathOrdinals.length === 0) return null;
+  const latestDeath = Math.max(...deathOrdinals);
+  const disposeOrdinals = (herd.care?.recentTasks ?? [])
+    .filter((task) => task.task === 'dispose')
+    .map((task) => task.yearIndex * 365 + task.day);
+  if (disposeOrdinals.some((ordinal) => ordinal >= latestDeath)) return null;
+  const daysSinceDeath = Math.max(
+    0,
+    Math.round((clockOrdinal - latestDeath) * 6) / 6,
+  );
+  const hoursElapsed = (clockOrdinal - latestDeath) * 24;
+  if (deadStockCompliance(0.5, hoursElapsed)) return null;
+  return {
+    herdId: herd.id,
+    daysSinceDeath,
+    daysLate: Math.max(
+      1,
+      Math.floor(daysSinceDeath - DISPOSAL_COMPOUND_DEADLINE_DAYS),
+    ),
+  };
+}
+
+/** Nightly compounding price for undisposed dead stock. */
+export interface DisposalCompoundCharge {
+  readonly fineCents: number;
+  readonly outbreakProbability: number;
+}
+
+/** Nightly compounding price from days past the deadline. */
+export function disposalCompoundCharge(
+  daysLate: number,
+): DisposalCompoundCharge {
+  const late = Math.max(1, Math.floor(daysLate));
+  return {
+    fineCents: Math.min(
+      DISPOSAL_COMPOUND_CAP_CENTS,
+      Math.round(
+        DISPOSAL_COMPOUND_BASE_CENTS *
+          DISPOSAL_COMPOUND_GROWTH_PER_LATE_DAY ** late,
+      ),
+    ),
+    outbreakProbability: Math.min(
+      DISPOSAL_COMPOUND_OUTBREAK_CAP,
+      DISPOSAL_COMPOUND_OUTBREAK_PER_LATE_DAY * late,
+    ),
+  };
+}
+
+/**
+ * Nightly disposal-compounding advance for the Finance Night close
+ * (lottery-adjacent). No-op unless `rulesetId` is `realism_v1`, so the
+ * `standard` flat-15k path stays byte-identical. Every posting is
+ * double-entry with the lottery's cash clamp; standing moves through the
+ * complaint path; outbreak seeds draw on `disposal.avian` only.
+ */
+export function advanceDisposalCompounding(
+  state: FarmState,
+  clock: SimClock,
+  seed: string,
+): FarmState {
+  if ((state.runConfig?.rulesetId ?? 'standard') !== 'realism_v1') {
+    return state;
+  }
+  const clockOrdinal = clock.yearIndex * 365 + clock.day;
+  let next = state;
+  for (const herd of state.livestock) {
+    const stale = staleDisposalClock(herd, clockOrdinal);
+    if (stale === null) continue;
+    const charge = disposalCompoundCharge(stale.daysLate);
+    const fineCents = Math.min(
+      Math.max(0, next.finance.cashCents),
+      charge.fineCents,
+    );
+    if (fineCents > 0) {
+      next = applyEffects(
+        next,
+        [
+          {
+            type: 'post',
+            memo: `Overdue disposal compounding: ${herd.id} (${stale.daysLate}d late)`,
+            entries: [
+              {
+                accountId: 'fines',
+                direction: 'debit',
+                amountCents: fineCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: fineCents,
+              },
+            ],
+          },
+        ],
+        clock,
+      );
+    }
+    const neighbour =
+      nearestSensitiveNeighbour(next) ?? (next.neighbours ?? [])[0];
+    if (neighbour !== undefined) {
+      next = recordNeighbourComplaint(next, neighbour.id, clock);
+    }
+    const current =
+      next.livestock.find((candidate) => candidate.id === herd.id) ?? herd;
+    if (current.disease === undefined) {
+      const draw = uniform(
+        seed,
+        'disposal.avian',
+        clock.day,
+        rngPhaseCoordinate(clock.yearIndex, clock.phase, 'outbreak', herd.id),
+        0,
+      );
+      if (draw < charge.outbreakProbability) {
+        next = {
+          ...next,
+          livestock: next.livestock.map((candidate) =>
+            candidate.id === herd.id
+              ? {
+                  ...candidate,
+                  disease: {
+                    pathogen: DISPOSAL_COMPOUND_PATHOGEN,
+                    severity: 0.4,
+                    daysRemaining: 14,
+                    quarantined: false,
+                  },
+                }
+              : candidate,
+          ),
+        };
+      }
+    }
+    const noticeId = `NOTICE-DISPOSAL-${herd.id}-${clock.yearIndex}-${clock.day}`;
+    if (!next.notices.some((notice) => notice.id === noticeId)) {
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: noticeId,
+            day: clock.day,
+            phase: clock.phase,
+            code: 'DISPOSAL_COMPOUND',
+            message: `${herd.id} dead stock undisposed ${stale.daysLate}d past the deadline`,
+          },
+        ],
+      };
+    }
+  }
+  return next;
 }
 
 /** Wool yield (lb) per shearing for one ewe. */

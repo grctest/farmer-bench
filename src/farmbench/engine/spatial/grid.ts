@@ -250,6 +250,11 @@ export class DirtyChunks {
  * FNV-1a 32-bit hash over Float32 rasters in fixed (sorted) chunk order.
  * Used for the 1-vs-4-vs-8-worker stability proof: chunk results are hashed
  * chunk-by-chunk in id order, so scheduling order cannot change the digest.
+ *
+ * Perf note (§B): one `DataView` per layer is hoisted outside the loops
+ * (2.9M per-cell views → ~18). The mixed word sequence is byte-identical
+ * to the per-cell-view form, so digests are unchanged — the
+ * `parallel-determinism` reference hash still holds.
  */
 export function hashCells(
   grid: GridRef,
@@ -270,15 +275,14 @@ export function hashCells(
     h = Math.imul(h, 0x01000193);
   };
   const visit = (idx: number): void => {
-    for (const layer of layers) {
-      const view = new DataView(
-        layer.buffer,
-        layer.byteOffset,
-        layer.byteLength,
-      );
-      mix(view.getUint32(idx * 4, true));
+    for (let v = 0; v < views.length; v += 1) {
+      mix((views[v] as DataView).getUint32(idx * 4, true));
     }
   };
+  const views: DataView[] = [];
+  for (const layer of layers) {
+    views.push(new DataView(layer.buffer, layer.byteOffset, layer.byteLength));
+  }
   if (ordered === null) {
     for (let idx = 0; idx < grid.cells; idx += 1) visit(idx);
   } else {

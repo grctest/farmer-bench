@@ -1,0 +1,168 @@
+/**
+ * Roll-up cache with dirty-version (Phase 2 §H/H1).
+ *
+ * Pure memo over `zoneMean` / `fieldRollup` (spatial `layers.ts`): zone
+ * means are cached per tick and invalidated by an explicit dirty-version
+ * bump. Scouting / soil-test / observation readers call the cached entry
+ * point instead of recomputing, so M/A/E ticks never pay a full rescan.
+ *
+ * Determinism: the cache never changes engine math — a cached hit returns
+ * exactly the value a fresh `zoneMean` call would produce for the same
+ * raster bytes at the same version. Bumping the version only forces
+ * recompute; it cannot alter hashes. No RNG, no wall-clock, no `node:`
+ * imports (arch gate holds).
+ *
+ * Hookup (scheduler/index.ts, cache-hookup only): `markRollupDirty` is
+ * called when zone commits land during the advance loop. The W2-B grid
+ * tick will call it after dirty-chunk writes; until then the scheduler
+ * hook keeps every consumer coherent.
+ */
+
+import {
+  type FieldGrid,
+  fieldRollup,
+  type LayerName,
+  type ZoneStrip,
+  zoneMean,
+} from '../layers.ts';
+
+export interface RollupCacheEntry {
+  readonly value: number;
+  readonly version: number;
+}
+
+export interface RollupCache {
+  version: number;
+  hits: number;
+  misses: number;
+  bumps: number;
+  lastBumpReason: string | null;
+  readonly entries: Map<string, RollupCacheEntry>;
+}
+
+/** Creates an empty roll-up cache at version 0. */
+export function createRollupCache(): RollupCache {
+  return {
+    version: 0,
+    hits: 0,
+    misses: 0,
+    bumps: 0,
+    lastBumpReason: null,
+    entries: new Map<string, RollupCacheEntry>(),
+  };
+}
+
+/** Current dirty-version of the cache. */
+export function rollupCacheVersion(cache: RollupCache): number {
+  return cache.version;
+}
+
+/**
+ * Invalidates every cached mean by bumping the dirty-version. Old entries
+ * are dropped (they belong to a previous raster generation). Pure memo
+ * invalidation — engine state and hashes are untouched.
+ */
+export function markRollupDirty(cache: RollupCache, reason = 'tick'): number {
+  cache.version += 1;
+  cache.bumps += 1;
+  cache.lastBumpReason = reason;
+  cache.entries.clear();
+  return cache.version;
+}
+
+/** Cache stats snapshot (tests + bench harness). */
+export function rollupCacheStats(cache: RollupCache): {
+  readonly version: number;
+  readonly entries: number;
+  readonly hits: number;
+  readonly misses: number;
+  readonly bumps: number;
+  readonly lastBumpReason: string | null;
+} {
+  return {
+    version: cache.version,
+    entries: cache.entries.size,
+    hits: cache.hits,
+    misses: cache.misses,
+    bumps: cache.bumps,
+    lastBumpReason: cache.lastBumpReason,
+  };
+}
+
+/** Key for one cached zone mean at one dirty-version. */
+function zoneKeyFor(
+  fieldId: string,
+  zoneId: string,
+  layer: LayerName,
+  version: number,
+): string {
+  return `${fieldId}|${zoneId}|${layer}|v${version}`;
+}
+
+/**
+ * Cached zone mean. On version match the stored value is returned without
+ * rescanning the raster; on miss the mean is recomputed via `zoneMean`
+ * and stored. Scouting / soil-test / observation readers must call this
+ * (never `zoneMean` directly) once the grid tick is wired.
+ */
+export function cachedZoneMean(
+  cache: RollupCache,
+  field: FieldGrid,
+  layer: LayerName,
+  zoneId: string,
+  strips: ReadonlyArray<ZoneStrip>,
+): number {
+  const key = zoneKeyFor(field.grid.fieldId, zoneId, layer, cache.version);
+  const hit = cache.entries.get(key);
+  if (hit !== undefined && hit.version === cache.version) {
+    cache.hits += 1;
+    return hit.value;
+  }
+  cache.misses += 1;
+  const value = zoneMean(field, layer, strips);
+  cache.entries.set(key, { value, version: cache.version });
+  return value;
+}
+
+/**
+ * Cached acres-weighted field roll-up over per-zone cached means. Each
+ * zone mean goes through `cachedZoneMean`, so a clean version pays zero
+ * rescans; a bumped version recomputes exactly once per zone/layer.
+ */
+export function cachedFieldRollup(
+  cache: RollupCache,
+  field: FieldGrid,
+  layer: LayerName,
+  zones: ReadonlyArray<{
+    readonly zoneId: string;
+    readonly acres: number;
+    readonly strips: ReadonlyArray<ZoneStrip>;
+  }>,
+): number {
+  const means = zones.map((z) =>
+    cachedZoneMean(cache, field, layer, z.zoneId, z.strips),
+  );
+  return fieldRollup(
+    means,
+    zones.map((z) => z.acres),
+  );
+}
+
+/**
+ * Module-global roll-up cache for the in-tick scheduler hookup. Memo-only:
+ * dropping it (or never bumping it) changes timing, never hashes. Tests
+ * prefer explicit `createRollupCache()` instances; the engine uses this
+ * singleton so the scheduler hook stays a one-line call.
+ */
+export const globalRollupCache: RollupCache = createRollupCache();
+
+/**
+ * Scheduler hookup (cache-hookup only): call after zone commits land in
+ * `runScheduler`'s advance loop. Bumps the global dirty-version so the
+ * next scouting / soil-test / observation read recomputes once, then hits.
+ */
+export function notifyZoneCommits(committedZoneCount: number): void {
+  if (committedZoneCount > 0) {
+    markRollupDirty(globalRollupCache, `zone-commits:${committedZoneCount}`);
+  }
+}

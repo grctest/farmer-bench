@@ -18,7 +18,7 @@ import type {
   ScheduledItemState,
 } from './state/types.ts';
 // REALISM: I begin (observability surfacing; pure readers only)
-import { buildZoneAlerts } from './zone-observability.ts';
+import { buildZoneAlerts, type ZoneAlert } from './zone-observability.ts';
 
 // REALISM: I end
 
@@ -780,3 +780,72 @@ function alertPriority(alert: AlertObservation): number {
 function byId(left: { readonly id: string }, right: { readonly id: string }) {
   return left.id.localeCompare(right.id);
 }
+
+// REALISM: I begin (quiet-day wake triggers; pure readers only)
+
+/** Multi-day sleep interrupt mode. `critical` wakes early on critical zone/pen events. */
+export type WakeInterrupt = 'critical' | 'none';
+
+/**
+ * Wake-worthy alerts for a multi-day sleep: critical `ZONE_STRESS_ALERT`,
+ * critical `PEN_HEALTH_ALERT`, or any `WITHDRAWAL_ACTIVE` (sale-blocking).
+ * Single-phase sleeps are unchanged and never consult this list.
+ */
+export function criticalWakeAlerts(state: FarmState): readonly ZoneAlert[] {
+  return buildZoneAlerts(state).filter(
+    (alert) =>
+      (alert.type === 'ZONE_STRESS_ALERT' && alert.severity === 'critical') ||
+      (alert.type === 'PEN_HEALTH_ALERT' && alert.severity === 'critical') ||
+      alert.type === 'WITHDRAWAL_ACTIVE',
+  );
+}
+
+/**
+ * Returns true when a multi-day sleep with the given interrupt mode must wake
+ * early for the supplied zone alerts. `interrupt: 'none'` never wakes;
+ * single-phase sleeps never consult this helper.
+ */
+export function shouldWakeEarlyForAlerts(
+  alerts: readonly ZoneAlert[],
+  interrupt: WakeInterrupt = 'critical',
+): boolean {
+  if (interrupt === 'none') return false;
+  return alerts.some(
+    (alert) =>
+      (alert.type === 'ZONE_STRESS_ALERT' && alert.severity === 'critical') ||
+      (alert.type === 'PEN_HEALTH_ALERT' && alert.severity === 'critical') ||
+      alert.type === 'WITHDRAWAL_ACTIVE',
+  );
+}
+
+/**
+ * Morning `quiet_day_hint`: non-null only when nothing needs doing — no
+ * unfinished work orders, no near-term (<=3d) obligation/scheduled deadlines,
+ * and no warn-or-worse zone/pen alerts. Pure reader; never mutates state.
+ */
+export function quietDayHint(state: FarmState): string | null {
+  const unfinished = state.workOrders.some(
+    (order) => !TERMINAL_WORK_ORDER_STATUSES.has(order.status),
+  );
+  if (unfinished) return null;
+  const nearDeadline =
+    state.obligations.some(
+      (obligation) => obligation.dueDay - state.clock.day <= 3,
+    ) ||
+    state.scheduled.some((item) => {
+      const dueYear = item.dueYearIndex ?? state.clock.yearIndex;
+      const daysUntil =
+        (dueYear - state.clock.yearIndex) * DAYS_PER_CROP_YEAR +
+        item.dueDay -
+        state.clock.day;
+      return daysUntil <= 3;
+    });
+  if (nearDeadline) return null;
+  const noisy = buildZoneAlerts(state).some(
+    (alert) => alert.severity === 'warn' || alert.severity === 'critical',
+  );
+  if (noisy) return null;
+  return 'Quiet day: no scheduled events, running work orders or near-term deadlines.';
+}
+
+// REALISM: I end

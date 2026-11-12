@@ -1,12 +1,18 @@
 /** Agent I observability + scoring. */
 import { describe, expect, test } from 'bun:test';
+import { PHASE_WINDOWS } from '../../../src/farmbench/engine/clock.ts';
 import {
   buildStripField,
   harvestZone,
   plantZone,
 } from '../../../src/farmbench/engine/crop-zones.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
-import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
+import {
+  buildObservation,
+  criticalWakeAlerts,
+  quietDayHint,
+  shouldWakeEarlyForAlerts,
+} from '../../../src/farmbench/engine/observe.ts';
 import { computeNav } from '../../../src/farmbench/engine/scoring.ts';
 import { detailedNavSync } from '../../../src/farmbench/engine/state/nav.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -334,4 +340,247 @@ describe('agent I observability + scoring', () => {
     expect(detailed.total).toBe(base.total);
     expect(detailed.cash).toBe(base.cash);
   });
+
+  test('VRA mutate persists per-zone plans, idempotent replay, feeds fertilise', async () => {
+    const run = await createRun({ seed: 'agent-i-vra-mutate' });
+    const session = createSession(run);
+    const field = session.run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const strips = buildStripField({
+      fieldId: field.id,
+      fieldAcres: field.acres,
+      strips: [
+        { cropId: 'corn', acres: field.acres / 2 },
+        { cropId: 'soybean', acres: field.acres / 2 },
+      ],
+    });
+    setState(session, {
+      ...session.run.state,
+      fields: session.run.state.fields.map((f) =>
+        f.id === field.id
+          ? {
+              ...f,
+              zones: strips.zones as unknown as NonNullable<typeof f.zones>,
+            }
+          : f,
+      ),
+    });
+
+    const rates = [
+      { zoneId: 'Z-01', productId: 'fertilizer-n', ratePerAcre: 150 },
+      { zoneId: 'Z-02', productId: 'fertilizer-p2o5', ratePerAcre: 40 },
+    ];
+    const first = await invokeTool(session, 'variable_rate_apply', {
+      fieldId: field.id,
+      zoneRates: rates,
+    });
+    expect(first.code).toBe('OK');
+    const firstData = first.data as {
+      summary: { ok: number; failed: number };
+      mutated: boolean;
+      applicationLog: unknown[];
+    };
+    expect(firstData.summary).toMatchObject({ ok: 2, failed: 0 });
+    expect(firstData.mutated).toBe(true);
+    expect(firstData.applicationLog).toHaveLength(2);
+
+    // Mutation landed in state: prescriptions + per-zone audit log.
+    const mutated = session.run.state.fields.find((f) => f.id === field.id);
+    expect(mutated?.prescriptions?.length).toBeGreaterThanOrEqual(2);
+    expect(
+      Object.values(mutated?.zoneApplicationLogs ?? {}).flat(),
+    ).toHaveLength(2);
+
+    // Idempotent replay: same rates do not duplicate audit lines.
+    const replay = await invokeTool(session, 'variable_rate_apply', {
+      fieldId: field.id,
+      zoneRates: rates,
+    });
+    expect(replay.code).toBe('OK');
+    const after = session.run.state.fields.find((f) => f.id === field.id);
+    expect(Object.values(after?.zoneApplicationLogs ?? {}).flat()).toHaveLength(
+      2,
+    );
+
+    // Cap holds: 26 rates rejected without mutating.
+    const tooMany = await invokeTool(session, 'variable_rate_apply', {
+      fieldId: field.id,
+      zoneRates: Array.from({ length: 26 }, (_, i) => ({
+        zoneId: 'Z-01',
+        productId: 'fertilizer-n',
+        ratePerAcre: 10 + i,
+      })),
+    });
+    expect(tooMany.code).toBe('BATCH_TOO_LARGE');
+
+    // Persisted plan feeds per-zone fertilise_field: stock one product and
+    // book a zone-scoped fertilizer order for Z-01.
+    setState(session, {
+      ...session.run.state,
+      inventory: [
+        ...session.run.state.inventory,
+        {
+          id: 'FERT-N-1',
+          productId: 'fertilizer-n',
+          quantity: 100_000,
+          unit: 'lb',
+          valueCents: 50_000,
+        },
+      ],
+    });
+    const fertilise = await invokeTool(session, 'fertilise_field', {
+      fieldId: field.id,
+      zoneId: 'Z-01',
+      productId: 'fertilizer-n',
+      rate_lb_ac: 150,
+    });
+    expect(fertilise.code).toBe('OK');
+  });
+
+  test('quiet-day wake triggers on critical zone alert; floor preserved', async () => {
+    // Fresh sessions per end_phase call: each advance moves morning->afternoon
+    // only, so no Night tick is ever executed by this test.
+    const stressed = async (seed: string) => {
+      const run = await createRun({ seed });
+      const session = createSession(run);
+      const field = session.run.state.fields[0];
+      if (field === undefined) throw new Error('missing field');
+      setState(session, {
+        ...session.run.state,
+        fields: session.run.state.fields.map((f) =>
+          f.id === field.id
+            ? {
+                ...f,
+                zones: [
+                  {
+                    id: 'Z-01',
+                    acres: Math.round((f.acres / 2) * 100) / 100,
+                    pestLevel: 0.85,
+                    diseaseLevel: 0,
+                  },
+                  {
+                    id: 'Z-02',
+                    acres: Math.round((f.acres - f.acres / 2) * 100) / 100,
+                  },
+                ] as unknown as NonNullable<typeof f.zones>,
+              }
+            : f,
+        ),
+      });
+      return session;
+    };
+
+    // Pure helper wakes on the critical alert; 'none' never wakes.
+    const probe = await stressed('agent-i-wake-probe');
+    const wakeable = criticalWakeAlerts(sessionStateOf(probe));
+    expect(wakeable.some((a) => a.type === 'ZONE_STRESS_ALERT')).toBe(true);
+    expect(shouldWakeEarlyForAlerts(wakeable, 'critical')).toBe(true);
+    expect(shouldWakeEarlyForAlerts(wakeable, 'none')).toBe(false);
+
+    // Multi-day sleep previews the early wake; single-phase sleep unchanged.
+    const multi = await invokeTool(
+      await stressed('agent-i-wake-multi'),
+      'end_phase',
+      {
+        wake_in_days: 7,
+      },
+    );
+    expect(multi.code).toBe('OK');
+    expect(
+      (multi.data as { sleep?: { wouldWakeNow?: boolean } }).sleep
+        ?.wouldWakeNow,
+    ).toBe(true);
+    const silent = await invokeTool(
+      await stressed('agent-i-wake-none'),
+      'end_phase',
+      {
+        wake_in_days: 7,
+        interrupt: 'none',
+      },
+    );
+    expect(
+      (silent.data as { sleep?: { wouldWakeNow?: boolean } }).sleep
+        ?.wouldWakeNow,
+    ).toBe(false);
+    const single = await invokeTool(
+      await stressed('agent-i-wake-single'),
+      'end_phase',
+      {},
+    );
+    expect(single.code).toBe('OK');
+    expect(single.data).not.toHaveProperty('sleep');
+
+    // Invalid windows rejected on a fresh morning session.
+    const bad = await invokeTool(
+      await stressed('agent-i-wake-bad'),
+      'end_phase',
+      {
+        wake_in_days: 31,
+      },
+    );
+    expect(bad.code).toBe('VALIDATION_ERROR');
+
+    // 2-round quiet-day floor preserved (standard budgets untouched).
+    expect(PHASE_WINDOWS.morning.maxRounds).toBe(5);
+    expect(PHASE_WINDOWS.afternoon.maxRounds).toBe(4);
+    expect(PHASE_WINDOWS.evening.maxRounds).toBe(4);
+    expect(PHASE_WINDOWS.night.maxRounds).toBe(0);
+
+    // Noisy state is not a quiet day; hint helper stays pure.
+    expect(quietDayHint(sessionStateOf(probe))).toBeNull();
+  });
+
+  test('get_crop_guide bulletin carries zone/strip text', async () => {
+    const run = await createRun({ seed: 'agent-i-bulletin' });
+    const session = createSession(run);
+    const field = session.run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const strips = buildStripField({
+      fieldId: field.id,
+      fieldAcres: field.acres,
+      strips: [
+        { cropId: 'corn', acres: field.acres / 2 },
+        { cropId: 'soybean', acres: field.acres / 2 },
+      ],
+    });
+    setState(session, {
+      ...session.run.state,
+      fields: session.run.state.fields.map((f) =>
+        f.id === field.id
+          ? {
+              ...f,
+              zones: strips.zones as unknown as NonNullable<typeof f.zones>,
+            }
+          : f,
+      ),
+    });
+    const guide = await invokeTool(session, 'get_crop_guide', {
+      crop: 'corn',
+    });
+    expect(guide.code).toBe('OK');
+    const data = guide.data as {
+      crop: string;
+      gddTarget: number | null;
+      bulletin: {
+        strips: string | null;
+        zonePlanting: string;
+        lotsAndMarkets: string;
+        thresholds: Record<string, string>;
+      };
+    };
+    expect(data.crop).toBe('corn');
+    expect(data.gddTarget).toBeGreaterThan(0);
+    expect(data.bulletin.strips ?? '').toContain('Z-01');
+    expect(data.bulletin.strips ?? '').toContain('companion');
+    expect(data.bulletin.zonePlanting).toContain('zoneId');
+    expect(data.bulletin.zonePlanting).toContain('MIXED_FIELD_USE_ZONE_TOOL');
+    expect(data.bulletin.lotsAndMarkets).toContain('L-{field}-{zone}-{crop}');
+    expect(data.bulletin.lotsAndMarkets).toContain('lotId');
+    expect(data.bulletin.thresholds.zoneHarvest).toContain('ZONE_FAILED');
+  });
 });
+
+/** Session state accessor for the wake test. */
+function sessionStateOf(session: ReturnType<typeof createSession>): FarmState {
+  return session.run.state;
+}

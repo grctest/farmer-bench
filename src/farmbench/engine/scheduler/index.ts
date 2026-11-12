@@ -6,6 +6,7 @@ import {
   applyCropWorkOrderCompletion,
   applyFieldOperationCompletion,
 } from '../crop-operations.ts';
+import { applyZoneDECommit, isZoneDEOp } from '../crop-zone-commit.ts';
 import { applyEffects, type Effect } from '../effects.ts';
 import { workerAvailable } from '../labor.ts';
 import { applyMachineWear, machineWorkRateFactor } from '../machinery.ts';
@@ -23,6 +24,7 @@ import {
   sortWorkOrders,
   type WorkOrderState,
 } from '../scheduler/work-orders.ts';
+import { notifyZoneCommits } from '../spatial/parallel/rollup-cache.ts';
 import { assertStateInvariants } from '../state/invariants.ts';
 import type { FarmState } from '../state/types.ts';
 import { nightlyOperatorRelease, releaseStaleMachine } from './carry-over.ts';
@@ -45,6 +47,7 @@ export function runScheduler(
   fieldHours: number,
   completedClock: SimClock = state.clock,
   resources: CapacityResources = DEFAULT_CAPACITY_RESOURCES,
+  crops?: CropCatalog,
 ): SchedulerResult {
   if (!Number.isFinite(fieldHours) || fieldHours < 0) {
     throw new RangeError('field hours must be non-negative');
@@ -152,6 +155,7 @@ export function runScheduler(
     // advance crosses each boundary. Commit bits make replay idempotent;
     // done runs are never rewritten by pause/resume.
     let committed: WorkOrderState = advanced;
+    let committedZones = 0;
     if (advanced.zones !== undefined) {
       for (const zoneId of newlyCompletedZones(order, advanced)) {
         const base: FarmState = zoneFieldState ?? {
@@ -166,11 +170,31 @@ export function runScheduler(
         );
         zoneFieldState = result.state;
         committed = commitZone(committed, zoneId);
+        committedZones += 1;
         byId.set(order.id, committed);
         if (result.event !== null) {
           effects.push(result.event);
         }
+        // REALISM (D): D/E commit call sites — plant/fertilize/spray/harvest/
+        // irrigate/terminate apply exactly one zone's agronomy here, idempotent
+        // via commit bits. C-owned ops no-op; `standard` never has zones.
+        const deBase: FarmState = zoneFieldState ?? {
+          ...state,
+          workOrders: [...state.workOrders],
+        };
+        zoneFieldState = applyZoneDECommit(
+          deBase,
+          committed,
+          zoneId,
+          completedClock,
+          crops,
+        );
       }
+      // §H/H1 roll-up cache hookup (memo-only): a zone commit dirties the
+      // cached zone means so the next scouting / soil-test / observation
+      // read recomputes once, then hits. No math change; `standard` (no
+      // zones) never reaches this branch.
+      notifyZoneCommits(committedZones);
     }
     byId.set(order.id, committed);
     progressed.push({ order: committed, hours, machineId: order.machineId });
@@ -519,6 +543,7 @@ export function createSchedulerSystem(
         capacity.fieldHours,
         completedClock,
         options.resources,
+        options.crops,
       );
       let next = result.state;
       for (const progressed of result.progressed) {
@@ -575,9 +600,38 @@ export function createSchedulerSystem(
             completedClock,
           );
         }
+        // REALISM (D): zoned D/E ops (plant/fertilize/spray/harvest/irrigate/
+        // terminate) already applied per zone at ZONE_COMPLETE; the legacy
+        // whole-field completion would double-apply, so it is skipped on
+        // zoned fields. Unzoned D/E orders on zoned fields fan out here —
+        // one rate, per-zone E outcomes (route-and-price). `standard` untouched.
+        const deField = next.fields.find(
+          (candidate) => candidate.id === progressed.order.fieldId,
+        );
+        const deZoned =
+          deField?.zones !== undefined && deField.zones.length > 0;
+        const deGated =
+          progressed.order.status === 'complete' &&
+          progressed.order.effectData !== undefined &&
+          isZoneDEOp(progressed.order.operation);
+        if (deGated && deZoned && progressed.order.zones === undefined) {
+          const seed =
+            typeof context.seed === 'string' ? context.seed : undefined;
+          for (const zone of deField?.zones ?? []) {
+            next = applyZoneDECommit(
+              next,
+              progressed.order,
+              zone.id,
+              completedClock,
+              options.crops,
+              seed,
+            );
+          }
+        }
         if (
           progressed.order.status === 'complete' &&
-          progressed.order.effectData !== undefined
+          progressed.order.effectData !== undefined &&
+          !(deGated && deZoned)
         ) {
           if (options.crops === undefined) {
             throw new TypeError(

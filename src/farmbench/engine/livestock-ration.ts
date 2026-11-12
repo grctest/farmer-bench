@@ -5,7 +5,7 @@
  *
  * All helpers are pure and catalog-free: rations reference the shipped feed
  * SKUs only (layer-ration, cattle-grain, soy-meal, fodder-roots,
- * mineral-mix, tmr-ration, hay, silage, broiler-starter, broiler-grower,
+ * mineral-mix, sheep-mineral, tmr-ration, hay, silage, broiler-starter, broiler-grower,
  * broiler-finisher). Callers persist outcomes on
  * the existing foundation seams (feedLot, waterQuality, brooderTempC,
  * creepZoneWarmed, predatorProofed).
@@ -18,6 +18,7 @@ export const RATION_PRODUCTS = [
   'soy-meal',
   'fodder-roots',
   'mineral-mix',
+  'sheep-mineral',
   'tmr-ration',
   'hay',
   'silage',
@@ -70,7 +71,7 @@ export const SPECIES_RATIONS: Readonly<Record<string, SpeciesRation>> = {
   sheep: {
     speciesId: 'sheep',
     required: ['hay'],
-    substitutes: ['silage'],
+    substitutes: ['silage', 'sheep-mineral'],
     forbidden: ['mineral-mix'],
   },
   swine: {

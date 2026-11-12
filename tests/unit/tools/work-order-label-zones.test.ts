@@ -1,0 +1,359 @@
+/**
+ * Phase 2 §E tool-level gates: per-zone label/PHI/REI/plant-back enforcement
+ * at the spray/fertilize create paths in `realism_v1`.
+ *
+ * - Off-label rates BOOK (warnings + priced violations) but never block, per
+ *   zone (Clarkson law; `zoneLabelCheck` warns on the same cuts in-module).
+ * - PHI/REI/plant-back/setback refuse per zone (legal mirrors); only the
+ *   targeted zones are evaluated.
+ * - `standard` and whole-field orders keep the legacy warn-only path.
+ */
+import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import {
+  createFertilizerWorkOrder,
+  createSprayWorkOrder,
+} from '../../../src/farmbench/tools/registry-work-orders.ts';
+import {
+  checkZoneSprayBlocks,
+  isBlockingLabelReason,
+} from '../../../src/farmbench/tools/work-order-label-checks.ts';
+
+const catalog = await loadCatalogBundle();
+
+const SPRAY_LOT = {
+  id: 'L-HB',
+  productId: 'herbicide-broadleaf',
+  quantity: 500,
+  unit: 'L',
+  valueCents: 100_000,
+} as const;
+
+const FERTILIZER_LOT = {
+  id: 'L-N',
+  productId: 'fertilizer-n',
+  quantity: 5_000,
+  unit: 'lb',
+  valueCents: 50_000,
+} as const;
+
+/** Two-zone realism field on F-001 with spray inventory. */
+async function zonedRealismState(seed: string): Promise<{
+  state: FarmState;
+  fieldId: string;
+  day: number;
+}> {
+  const run = await createRun({ seed });
+  const field = run.state.fields[0];
+  if (field === undefined) throw new Error('missing field');
+  const half = Math.floor(field.acres / 2);
+  const state: FarmState = {
+    ...run.state,
+    runConfig: { ...run.state.runConfig, rulesetId: 'realism_v1' },
+    inventory: [
+      ...run.state.inventory,
+      { ...SPRAY_LOT },
+      { ...FERTILIZER_LOT },
+    ],
+    fields: run.state.fields.map((candidate) =>
+      candidate.id === field.id
+        ? {
+            ...candidate,
+            zones: [
+              { id: 'Z-01', acres: half },
+              { id: 'Z-02', acres: field.acres - half },
+            ],
+          }
+        : candidate,
+    ),
+  };
+  const zoned = state.fields[0];
+  if (zoned === undefined) throw new Error('missing field');
+  return { state, fieldId: zoned.id, day: state.clock.day };
+}
+
+describe('§E blocking partition', () => {
+  test('only PHI/REI/PLANT_BACK/BUFFER block; rates never do', () => {
+    expect(isBlockingLabelReason('PHI')).toBe(true);
+    expect(isBlockingLabelReason('REI')).toBe(true);
+    expect(isBlockingLabelReason('PLANT_BACK')).toBe(true);
+    expect(isBlockingLabelReason('BUFFER')).toBe(true);
+    expect(isBlockingLabelReason('MAX_RATE')).toBe(false);
+    expect(isBlockingLabelReason('ANNUAL_RATE')).toBe(false);
+    expect(isBlockingLabelReason('WIND_SPEED')).toBe(false);
+    expect(isBlockingLabelReason('DRIFT_OFF_TARGET')).toBe(false);
+    expect(isBlockingLabelReason('RUP_UNCERTIFIED')).toBe(false);
+  });
+});
+
+describe('§E spray create: off-label rate books per zone, never blocks', () => {
+  test('2x label on one zone creates the order with over-rate warnings', async () => {
+    const { state, fieldId } = await zonedRealismState('e-rate-books');
+    // herbicide-broadleaf label max is 2.5 L/ac; 5.0 is 2x (damage territory).
+    const created = createSprayWorkOrder(
+      state,
+      {
+        field_id: fieldId,
+        product_id: 'herbicide-broadleaf',
+        rate_l_ac: 5.0,
+        zoneId: 'Z-01',
+        distance_to_sensitive_m: 500,
+      },
+      { catalog, seed: 'e-rate-books' },
+    );
+    expect(created.code).toBe('OK');
+    const data = created.data as { warnings?: readonly string[] };
+    expect(
+      (data.warnings ?? []).some((warning) => warning.startsWith('over_rate:')),
+    ).toBe(true);
+    // BOOKED: a spray_label violation is recorded for the inspection lottery.
+    const kinds = (
+      created.state.extendedSystems?.compliance?.violations ?? []
+    ).map((violation) => violation.kind);
+    expect(kinds).toContain('spray_label');
+  });
+
+  test('unknown product has no gate (legacy passthrough)', async () => {
+    const { state, fieldId } = await zonedRealismState('e-unknown-label');
+    const { blocks } = checkZoneSprayBlocks({
+      state,
+      field: state.fields[0] as FarmState['fields'][number],
+      productId: 'not-a-product',
+      rateLPerAcre: 5.0,
+      targetZoneIds: ['Z-01'],
+      seed: 'e-unknown-label',
+      operatorId: '',
+    });
+    expect(blocks).toHaveLength(0);
+    void fieldId;
+  });
+});
+
+describe('§E spray create: setback blocks per zone in realism_v1', () => {
+  test('riparian zone refuses while the far zone is evaluated independently', async () => {
+    const { state, fieldId, day } = await zonedRealismState('e-setback-block');
+    void day;
+    const nearWater: FarmState = {
+      ...state,
+      fields: state.fields.map((candidate) =>
+        candidate.id === fieldId
+          ? { ...candidate, distanceToWaterM: 5 }
+          : candidate,
+      ),
+    };
+    const blocked = createSprayWorkOrder(
+      nearWater,
+      {
+        field_id: fieldId,
+        product_id: 'herbicide-broadleaf',
+        rate_l_ac: 2.5,
+        zoneId: 'Z-01',
+      },
+      { catalog, seed: 'e-setback-block' },
+    );
+    // herbicide-broadleaf buffer is 15 m; 5 m breaches it on the targeted zone.
+    expect(blocked.code).toBe('LABEL_VIOLATION');
+    const data = blocked.data as {
+      blocks: readonly { zoneId: string; reason: string }[];
+    };
+    expect(data.blocks).toHaveLength(1);
+    expect(data.blocks[0]).toMatchObject({ zoneId: 'Z-01', reason: 'BUFFER' });
+    // Refused orders book nothing and reserve nothing.
+    expect(blocked.state.workOrders).toHaveLength(state.workOrders.length);
+    expect(
+      blocked.state.extendedSystems?.compliance?.violations ?? [],
+    ).toHaveLength(state.extendedSystems?.compliance?.violations?.length ?? 0);
+  });
+
+  test('standard ruleset keeps the legacy warn-only path on the same breach', async () => {
+    const run = await createRun({ seed: 'e-setback-standard' });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const half = Math.floor(field.acres / 2);
+    const state: FarmState = {
+      ...run.state,
+      inventory: [...run.state.inventory, { ...SPRAY_LOT }],
+      fields: run.state.fields.map((candidate) =>
+        candidate.id === field.id
+          ? {
+              ...candidate,
+              distanceToWaterM: 5,
+              zones: [
+                { id: 'Z-01', acres: half },
+                { id: 'Z-02', acres: field.acres - half },
+              ],
+            }
+          : candidate,
+      ),
+    };
+    const created = createSprayWorkOrder(
+      state,
+      {
+        field_id: field.id,
+        product_id: 'herbicide-broadleaf',
+        rate_l_ac: 2.5,
+        zoneId: 'Z-01',
+      },
+      { catalog, seed: 'e-setback-standard' },
+    );
+    // No ruleset gate in standard: the legacy BOOK path creates the order.
+    expect(created.code).toBe('OK');
+  });
+
+  test('whole-field realism_v1 spray keeps the legacy warn-only path', async () => {
+    const { state, fieldId } = await zonedRealismState('e-setback-whole');
+    const nearWater: FarmState = {
+      ...state,
+      fields: state.fields.map((candidate) =>
+        candidate.id === fieldId
+          ? { ...candidate, distanceToWaterM: 5 }
+          : candidate,
+      ),
+    };
+    const created = createSprayWorkOrder(
+      nearWater,
+      {
+        field_id: fieldId,
+        product_id: 'herbicide-broadleaf',
+        rate_l_ac: 2.5,
+      },
+      { catalog, seed: 'e-setback-whole' },
+    );
+    expect(created.code).toBe('OK');
+  });
+});
+
+describe('§E spray create: PHI/REI refuse per zone, only where targeted', () => {
+  test('PHI breach blocks the sprayed zone; neighbor zones are not evaluated', async () => {
+    const { state, fieldId, day } = await zonedRealismState('e-phi-block');
+    const blocked = createSprayWorkOrder(
+      state,
+      {
+        field_id: fieldId,
+        product_id: 'herbicide-broadleaf',
+        rate_l_ac: 2.5,
+        zoneId: 'Z-02',
+        distance_to_sensitive_m: 500,
+        harvest_day: day,
+      },
+      { catalog, seed: 'e-phi-block' },
+    );
+    // PHI is 30 days: harvesting the application day is inside the interval.
+    expect(blocked.code).toBe('LABEL_VIOLATION');
+    const data = blocked.data as {
+      blocks: readonly { zoneId: string; reason: string }[];
+    };
+    expect(data.blocks).toHaveLength(1);
+    expect(data.blocks[0]).toMatchObject({ zoneId: 'Z-02', reason: 'PHI' });
+  });
+
+  test('REI breach blocks the sprayed zone', async () => {
+    const { state, fieldId } = await zonedRealismState('e-rei-block');
+    const blocked = createSprayWorkOrder(
+      state,
+      {
+        field_id: fieldId,
+        product_id: 'herbicide-broadleaf',
+        rate_l_ac: 2.5,
+        zoneId: 'Z-01',
+        distance_to_sensitive_m: 500,
+        hours_since_application: 0,
+      },
+      { catalog, seed: 'e-rei-block' },
+    );
+    expect(blocked.code).toBe('LABEL_VIOLATION');
+    const data = blocked.data as {
+      blocks: readonly { zoneId: string; reason: string }[];
+    };
+    expect(data.blocks).toHaveLength(1);
+    expect(data.blocks[0]).toMatchObject({ zoneId: 'Z-01', reason: 'REI' });
+  });
+
+  test('plant-back without elapsed days never blocks', async () => {
+    const { state, fieldId } = await zonedRealismState('e-plantback-unknown');
+    const created = createSprayWorkOrder(
+      state,
+      {
+        field_id: fieldId,
+        product_id: 'herbicide-broadleaf',
+        rate_l_ac: 2.5,
+        zoneId: 'Z-01',
+        distance_to_sensitive_m: 500,
+      },
+      { catalog, seed: 'e-plantback-unknown' },
+    );
+    expect(created.code).toBe('OK');
+  });
+});
+
+describe('§E fertilize create: top-dress cut-off carries per-zone lines', () => {
+  test('late top-dress on a zoned order blocks with zone detail', async () => {
+    const run = await createRun({ seed: 'e-fert-zone-cutoff' });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const half = Math.floor(field.acres / 2);
+    const state: FarmState = {
+      ...run.state,
+      runConfig: { ...run.state.runConfig, rulesetId: 'realism_v1' },
+      inventory: [...run.state.inventory, { ...FERTILIZER_LOT }],
+      fields: run.state.fields.map((candidate) =>
+        candidate.id === field.id
+          ? {
+              ...candidate,
+              zones: [
+                { id: 'Z-01', acres: half, cropId: 'corn' },
+                { id: 'Z-02', acres: field.acres - half, cropId: 'corn' },
+              ],
+              cropStand: {
+                cropId: 'corn',
+                baseTempC: 10,
+                gddTarget: 1_400,
+                plantingDay: 120,
+                plantingYear: 0,
+                stage: 'grain_fill' as const,
+                gddAccrued: 1_200,
+                dailyQuality: 1,
+                cumulativeQuality: 1,
+                qualityAccumulator: null,
+                qualityHistory: [],
+                populationFactor: 1,
+                seedQuality: 1,
+                soilClassMultiplier: 1,
+                plantingFitness: 1,
+                sensitivities: [
+                  1 / 6,
+                  1 / 6,
+                  1 / 6,
+                  1 / 6,
+                  1 / 6,
+                  1 / 6,
+                ] as const,
+                yieldPotentialPerAcre: 180,
+                yieldUnit: 'bu',
+              },
+            }
+          : candidate,
+      ),
+    };
+    const blocked = createFertilizerWorkOrder(
+      state,
+      {
+        field_id: field.id,
+        product_id: 'fertilizer-n',
+        rate_lb_ac: 60,
+        growth_stage: 'top_dress',
+        zoneId: 'Z-01',
+      },
+      { catalog, seed: 'e-fert-zone-cutoff' },
+    );
+    // The field-level refusal is deferred to the zone gate for zone-targeted
+    // realism_v1 orders, so the block names the offending zone.
+    expect(blocked.code).toBe('TOP_DRESS_CUTOFF');
+    const data = blocked.data as {
+      zones?: readonly { zoneId: string }[];
+    };
+    expect(data.zones?.map((zone) => zone.zoneId)).toEqual(['Z-01']);
+  });
+});

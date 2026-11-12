@@ -1,0 +1,671 @@
+/**
+ * Phase 2 §B — grid tick wiring (Agent B, exclusive).
+ *
+ * Owns: tick-step insertions (grid close, snapshot persist, weather
+ * deltas, LOD) + this file. The insertion itself is the gated tail call
+ * in `createAgronomySystem().run` (after scheduler, before livestock —
+ * 24 §2.2 steps 3→4→5); everything else lives in
+ * `engine/spatial/grid-tick.ts` (B-owned `spatial/**`).
+ *
+ * Acceptance covered here:
+ * - half-field 3×N burn diverges in-tick (not just in-module);
+ * - 1-zone uniform ≡ legacy scalar within epsilon;
+ * - Night-close p95 ≤ 500ms in-tick (not just bench).
+ */
+import { beforeEach, describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { createAgronomySystem } from '../../../src/farmbench/engine/agronomy.ts';
+import { applyCropNutrientUptake } from '../../../src/farmbench/engine/crop-nutrients.ts';
+import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
+import {
+  cropNutrientYieldScale,
+  cropPotentialNutrientUptakeKgHa,
+} from '../../../src/farmbench/engine/nutrient-demand.ts';
+import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
+import {
+  buildGridRefForField,
+  buildStartingState,
+} from '../../../src/farmbench/engine/scenario.ts';
+import { DEFAULT_CAPACITY_RESOURCES } from '../../../src/farmbench/engine/scheduler/capacity.ts';
+import { createSchedulerSystem } from '../../../src/farmbench/engine/scheduler/index.ts';
+import { createSoil, updateSoil } from '../../../src/farmbench/engine/soil.ts';
+import {
+  cellsOfChunk,
+  hashCells,
+  shardChunks,
+} from '../../../src/farmbench/engine/spatial/grid.ts';
+import {
+  applyGridTickToState,
+  decodeFieldDelta,
+  encodeFieldDelta,
+  ensureFieldGrid,
+  GRID_LOD_NOTICE_CODE,
+  gridEntryFor,
+  gridMoistureMean,
+  gridTickEnabled,
+  lastGridTickStats,
+  resetGridTickStore,
+  restoreFieldGrid,
+  snapshotFieldGrid,
+  zoneStripsForField,
+} from '../../../src/farmbench/engine/spatial/grid-tick.ts';
+import { fieldMean } from '../../../src/farmbench/engine/spatial/layers.ts';
+import {
+  cellDelta,
+  hailSwathForDay,
+} from '../../../src/farmbench/engine/spatial/weather-field.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { runTick } from '../../../src/farmbench/engine/tick.ts';
+import {
+  dailyWeather,
+  fieldWeather,
+} from '../../../src/farmbench/engine/weather.ts';
+
+const catalog = await loadCatalogBundle();
+const SEED = 'grid-tick-wiring-1';
+
+function cornStand() {
+  return createCropStand({
+    cropId: 'corn',
+    baseTempC: 10,
+    gddTarget: 1425,
+    plantingDay: 100,
+    plantingYear: 0,
+    populationFactor: 1,
+    seedQuality: 1,
+    soilClassMultiplier: 1,
+    plantingFitness: 1,
+    yieldPotentialPerAcre: 200,
+    yieldUnit: 'bu',
+    valuation: {
+      kind: 'annual',
+      referencePriceCentsPerUnit: 460,
+      harvestCostCentsPerUnit: 92,
+      expectedCutsPerYear: 1,
+      standLifeYears: 1,
+      establishmentCostCentsPerAcre: 0,
+    },
+  });
+}
+
+/**
+ * Small realism field (integer acres — the state invariant requires safe
+ * integers; grid dims stay metric and drive the raster, not the acres).
+ */
+function smallField(
+  base: FarmState,
+  fieldId: string,
+  widthM: number,
+  lengthM: number,
+  zones: { readonly id: string; readonly acres: number }[],
+  withCrop: boolean,
+): FarmState['fields'][number] {
+  const soil = createSoil('loam');
+  return {
+    id: fieldId,
+    parcelId: base.fields[0]?.parcelId ?? 'P-001',
+    acres: 1,
+    widthM,
+    lengthM,
+    soilClass: 'B',
+    trafficable: true,
+    gddAccrued: 0,
+    soil,
+    ...(withCrop ? { cropStand: cornStand() } : {}),
+    zones: zones.map((zone) => ({ ...zone, yieldPotentialPct: 100 })),
+    gridRef: buildGridRefForField({ fieldId, widthM, lengthM }),
+  };
+}
+
+function realismState(
+  fieldId: string,
+  widthM: number,
+  lengthM: number,
+  zones: { readonly id: string; readonly acres: number }[],
+  withCrop: boolean,
+): FarmState {
+  const base = scenarioState();
+  return {
+    ...base,
+    fields: [smallField(base, fieldId, widthM, lengthM, zones, withCrop)],
+  };
+}
+
+function scenarioState(): FarmState {
+  return buildStartingState(catalog, { rulesetId: 'realism_v1' });
+}
+
+function tickSystems(): Parameters<typeof runTick>[1] {
+  return [
+    createSchedulerSystem({ resources: DEFAULT_CAPACITY_RESOURCES }),
+    createAgronomySystem(10),
+  ];
+}
+
+beforeEach(() => {
+  resetGridTickStore();
+});
+
+describe('§B gate: standard stays bit-identical', () => {
+  test('standard state returns by reference, allocates nothing, warns nothing', () => {
+    const state = buildStartingState(catalog);
+    expect(gridTickEnabled(state)).toBe(false);
+    const clock = { ...state.clock };
+    expect(applyGridTickToState(state, SEED, clock)).toBe(state);
+    expect(gridEntryFor(SEED, 'F-001')).toBeUndefined();
+  });
+
+  test('standard 4-tick run is deterministic and notice-free', () => {
+    const runOnce = () => {
+      let state = buildStartingState(catalog);
+      for (let i = 0; i < 4; i += 1) {
+        state = runTick(state, tickSystems(), { seed: SEED });
+      }
+      return state;
+    };
+    const first = runOnce();
+    resetGridTickStore();
+    const second = runOnce();
+    expect(JSON.stringify(first)).toBe(JSON.stringify(second));
+    expect(
+      first.notices.some((notice) => notice.code === GRID_LOD_NOTICE_CODE),
+    ).toBe(false);
+    expect(gridEntryFor(SEED, 'F-001')).toBeUndefined();
+  });
+});
+
+describe('§B/B1 alloc: determinism + LOD guard', () => {
+  test('same seed allocates identical rasters; different seed differs', () => {
+    const soils = {
+      nitrogenKgHa: 52.5,
+      phosphorusKgHa: 18,
+      potassiumKgHa: 130,
+      ph: 6.5,
+      organicMatterPct: 3,
+      moistureMm: 140,
+      fieldCapacityMm: 200,
+      wiltingPointMm: 80,
+    };
+    const a = ensureFieldGrid({
+      seed: SEED,
+      fieldId: 'F-A',
+      widthM: 64,
+      lengthM: 64,
+      requestedCellM: 1,
+      soils,
+    });
+    const hashA = hashCells(a.field.grid, [
+      a.field.layers.nitrogenKgHa,
+      a.field.layers.moistureMm,
+    ]);
+    resetGridTickStore();
+    const b = ensureFieldGrid({
+      seed: SEED,
+      fieldId: 'F-A',
+      widthM: 64,
+      lengthM: 64,
+      requestedCellM: 1,
+      soils,
+    });
+    const hashB = hashCells(b.field.grid, [
+      b.field.layers.nitrogenKgHa,
+      b.field.layers.moistureMm,
+    ]);
+    expect(hashB).toBe(hashA);
+    resetGridTickStore();
+    const c = ensureFieldGrid({
+      seed: 'different-seed',
+      fieldId: 'F-A',
+      widthM: 64,
+      lengthM: 64,
+      requestedCellM: 1,
+      soils,
+    });
+    const hashC = hashCells(c.field.grid, [
+      c.field.layers.nitrogenKgHa,
+      c.field.layers.moistureMm,
+    ]);
+    expect(hashC).not.toBe(hashA);
+  });
+
+  test('default cap keeps F-001 at 1m with no warning', () => {
+    const state = realismState(
+      'F-LOD',
+      200,
+      809,
+      [{ id: 'Z-01', acres: 1 }],
+      true,
+    );
+    const next = runTick(state, tickSystems(), { seed: SEED });
+    const entry = gridEntryFor(SEED, 'F-LOD');
+    expect(entry?.cellM).toBe(1);
+    expect(entry?.lodWarning).toBeNull();
+    expect(
+      next.notices.some((notice) => notice.code === GRID_LOD_NOTICE_CODE),
+    ).toBe(false);
+  });
+
+  test('tight cap downgrades 1m → 10m and warns visibly exactly once', () => {
+    let state = realismState(
+      'F-LOD',
+      200,
+      809,
+      [{ id: 'Z-01', acres: 1 }],
+      true,
+    );
+    state = runTick(state, tickSystems(), { seed: SEED });
+    // Force the downgrade path directly (tiny budget): 162k cells × 27
+    // layers × 4B ≈ 16.7MB at 1m; 0.5MB forces cellM 10.
+    resetGridTickStore();
+    const entry = ensureFieldGrid({
+      seed: SEED,
+      fieldId: 'F-LOD',
+      widthM: 200,
+      lengthM: 809,
+      requestedCellM: 1,
+      soils: {
+        nitrogenKgHa: 52.5,
+        phosphorusKgHa: 18,
+        potassiumKgHa: 130,
+        ph: 6.5,
+        organicMatterPct: 3,
+        moistureMm: 140,
+        fieldCapacityMm: 200,
+        wiltingPointMm: 80,
+      },
+      maxGridMB: 0.5,
+    });
+    expect(entry.cellM).toBe(10);
+    expect(entry.lodWarning).not.toBeNull();
+    // The tick surfaces the stored warning as one briefing notice.
+    const clock = { ...state.clock };
+    const warned = applyGridTickToState(state, SEED, clock, { maxGridMB: 0.5 });
+    const lodNotices = warned.notices.filter(
+      (notice) => notice.code === GRID_LOD_NOTICE_CODE,
+    );
+    expect(lodNotices.length).toBe(1);
+    expect(lodNotices[0]?.id).toBe('NOTICE-GRID-LOD-F-LOD');
+    const warning = entry.lodWarning;
+    if (warning === null) throw new Error('expected LOD warning');
+    expect(lodNotices[0]?.message).toBe(warning);
+    // Second tick: no duplicate warning.
+    const again = applyGridTickToState(warned, SEED, clock, { maxGridMB: 0.5 });
+    expect(
+      again.notices.filter((notice) => notice.code === GRID_LOD_NOTICE_CODE)
+        .length,
+    ).toBe(1);
+  });
+});
+
+describe('§B/B2 Night close: dirty chunks only, equals full close', () => {
+  test('clean chunks are skipped; closed chunks equal the full-close values', () => {
+    // 128×64m at 1m → 2 chunks (chunk 0: cols 0–63, chunk 1: cols 64–127).
+    const state = realismState(
+      'F-DC',
+      128,
+      64,
+      [
+        { id: 'Z-01', acres: 0.5 },
+        { id: 'Z-02', acres: 0.5 },
+      ],
+      true,
+    );
+    runTick(state, tickSystems(), { seed: SEED });
+    const entry = gridEntryFor(SEED, 'F-DC');
+    if (entry === undefined) throw new Error('grid never allocated');
+    expect(entry.field.grid.chunks).toBe(2);
+    // Poison q_day everywhere: only closed chunks may change it.
+    entry.field.qDay.fill(-99);
+    entry.dirty.clearAll();
+    entry.dirty.mark(0);
+    const night = { yearIndex: 0, day: 1, phase: 'night' as const, ticks: 3 };
+    // Straight to Night: accumulators already hold the single M-tick from
+    // the runTick above, so only chunk 0 may close. (No second M-apply —
+    // day-1 rain would re-mark every chunk via the weather rule.)
+    applyGridTickToState(state, SEED, night);
+    const stats = lastGridTickStats();
+    expect(stats[0]?.phase).toBe('night');
+    expect(stats[0]?.dirtyClosed).toBe(1);
+    const closed: number[] = [];
+    const skipped: number[] = [];
+    for (const idx of cellsOfChunk(entry.field.grid, 0)) {
+      closed.push(entry.field.qDay[idx] ?? Number.NaN);
+    }
+    for (const idx of cellsOfChunk(entry.field.grid, 1)) {
+      skipped.push(entry.field.qDay[idx] ?? Number.NaN);
+    }
+    expect(skipped.every((value) => value === -99)).toBe(true);
+    expect(closed.every((value) => value !== -99)).toBe(true);
+    // Full close on an identical store must agree bit-exactly on chunk 0.
+    resetGridTickStore();
+    runTick(state, tickSystems(), { seed: SEED });
+    const full = gridEntryFor(SEED, 'F-DC');
+    if (full === undefined) throw new Error('grid never allocated');
+    applyGridTickToState(state, SEED, night);
+    const expected: number[] = [];
+    for (const idx of cellsOfChunk(full.field.grid, 0)) {
+      expected.push(full.field.qDay[idx] ?? Number.NaN);
+    }
+    expect(closed).toEqual(expected);
+  });
+
+  test('fallow fields skip the close and age out dirty bits', () => {
+    const state = realismState(
+      'F-FAL',
+      64,
+      64,
+      [{ id: 'Z-01', acres: 1 }],
+      false,
+    );
+    runTick(state, tickSystems(), { seed: SEED });
+    const entry = gridEntryFor(SEED, 'F-FAL');
+    if (entry === undefined) throw new Error('grid never allocated');
+    entry.dirty.markAll();
+    const night = { yearIndex: 0, day: 1, phase: 'night' as const, ticks: 3 };
+    entry.field.qDay.fill(-7);
+    applyGridTickToState(state, SEED, night);
+    expect(entry.dirty.dirtyCount).toBe(0);
+    expect(entry.field.qDay.every((value) => value === -7)).toBe(true);
+  });
+});
+
+describe('§B/B3 snapshot: chunks + dirty bits + archive checksum', () => {
+  test('snapshot round-trips hash-identical; tampering throws', () => {
+    const state = realismState(
+      'F-SN',
+      64,
+      64,
+      [{ id: 'Z-01', acres: 1 }],
+      true,
+    );
+    runTick(state, tickSystems(), { seed: SEED });
+    const before = snapshotFieldGrid(SEED, 'F-SN');
+    expect(before.checksum).toMatch(/^[0-9a-f]{8}$/);
+    expect(before.dirtyBits.length).toBeGreaterThan(0);
+    resetGridTickStore();
+    const restored = restoreFieldGrid(before, SEED);
+    const after = snapshotFieldGrid(SEED, 'F-SN');
+    expect(after.checksum).toBe(before.checksum);
+    expect(after.dirtyBits).toEqual(before.dirtyBits);
+    expect(restored.checksum).toBe(before.checksum);
+    // Tamper with one raster value: the checksum must reject it.
+    const baseMoisture = before.layers['moistureMm'];
+    if (baseMoisture === undefined) throw new Error('missing moisture layer');
+    const tampered = {
+      ...before,
+      layers: {
+        ...before.layers,
+        moistureMm: baseMoisture.map((value, index) =>
+          index === 0 ? value + 1 : value,
+        ),
+      },
+    };
+    resetGridTickStore();
+    expect(() => restoreFieldGrid(tampered, SEED)).toThrow(/checksum/);
+  });
+
+  test('moisture delta round-trips the dirty-chunk slices', () => {
+    const state = realismState(
+      'F-DL',
+      128,
+      64,
+      [{ id: 'Z-01', acres: 1 }],
+      true,
+    );
+    runTick(state, tickSystems(), { seed: SEED });
+    const entry = gridEntryFor(SEED, 'F-DL');
+    if (entry === undefined) throw new Error('grid never allocated');
+    // One dirty chunk, one clean chunk: the delta carries chunk 0 only.
+    entry.dirty.clearAll();
+    entry.dirty.mark(0);
+    const record = encodeFieldDelta(SEED, 'F-DL');
+    expect(record.kind).toBe('grid-chunk-delta-v1');
+    expect(record.delta.kind).toBe('grid-delta-v1');
+    expect([...record.gridChunks]).toEqual([0]);
+    const decoded = decodeFieldDelta(
+      new Float32Array(entry.field.grid.cells),
+      entry.field.grid,
+      record,
+    );
+    const moisture = entry.field.layers['moistureMm'];
+    for (const idx of cellsOfChunk(entry.field.grid, 0)) {
+      expect(decoded[idx]).toBe(moisture[idx]);
+    }
+    for (const idx of cellsOfChunk(entry.field.grid, 1)) {
+      expect(decoded[idx]).toBe(0);
+    }
+  });
+});
+
+describe('§B/B4 weather deltas: cell-keyed, worker-count stable', () => {
+  test('per-cell deltas are identical under 1-vs-4-worker shardings', () => {
+    const state = realismState(
+      'F-WX',
+      128,
+      64,
+      [{ id: 'Z-01', acres: 1 }],
+      true,
+    );
+    runTick(state, tickSystems(), { seed: SEED });
+    const entry = gridEntryFor(SEED, 'F-WX');
+    if (entry === undefined) throw new Error('grid never allocated');
+    const swath = hailSwathForDay(SEED, 'F-WX', 1, 0);
+    const byCell = (order: readonly number[]): string[] =>
+      order.flatMap((chunkId) => {
+        const out: string[] = [];
+        for (const idx of cellsOfChunk(entry.field.grid, chunkId)) {
+          const delta = cellDelta(
+            entry.field.grid,
+            chunkId,
+            idx,
+            SEED,
+            1,
+            'morning',
+            swath,
+            3,
+          );
+          out.push(
+            `${idx}:${delta.tempDeltaC.toFixed(6)}:${delta.precipFactor.toFixed(6)}:${delta.hailSwath01.toFixed(6)}:${delta.driftExposure01.toFixed(6)}`,
+          );
+        }
+        return out;
+      });
+    const natural = entry.dirty.dirtyList();
+    const shards = shardChunks(entry.field.grid, 4);
+    const sharded = shards.flat();
+    expect(byCell(natural)).toEqual(byCell(sharded));
+  });
+
+  test('two identical M-ticks hash identically (seed-addressed draws)', () => {
+    const first = realismState(
+      'F-WX2',
+      64,
+      64,
+      [{ id: 'Z-01', acres: 1 }],
+      true,
+    );
+    runTick(first, tickSystems(), { seed: SEED });
+    const hashFirst = gridEntryFor(SEED, 'F-WX2')?.checksum;
+    resetGridTickStore();
+    const second = realismState(
+      'F-WX2',
+      64,
+      64,
+      [{ id: 'Z-01', acres: 1 }],
+      true,
+    );
+    runTick(second, tickSystems(), { seed: SEED });
+    expect(gridEntryFor(SEED, 'F-WX2')?.checksum).toBe(hashFirst);
+  });
+});
+
+describe('§B acceptance: half-field burn diverges in-tick', () => {
+  test('burnt half collapses, clean half matches the legacy scalar', () => {
+    const state = realismState(
+      'F-BURN',
+      128,
+      64,
+      [
+        { id: 'Z-01', acres: 0.5 },
+        { id: 'Z-02', acres: 0.5 },
+      ],
+      true,
+    );
+    // Seed 3× total N on the Z-02 half (bottom 32 rows) before ticking.
+    const scale = cropNutrientYieldScale({
+      cropId: 'corn',
+      yieldPotentialPerAcre: 200,
+      yieldUnit: 'bu',
+    });
+    const totalN = cropPotentialNutrientUptakeKgHa('corn', 'nitrogen', scale);
+    if (totalN === null || totalN <= 0) throw new Error('missing N demand');
+    let current = runTick(state, tickSystems(), { seed: SEED });
+    const entry = gridEntryFor(SEED, 'F-BURN');
+    if (entry === undefined) throw new Error('grid never allocated');
+    for (let r = 32; r < 64; r += 1) {
+      for (let c = 0; c < 128; c += 1) {
+        entry.field.layers['nitrogenKgHa'][r * 128 + c] = 3 * totalN;
+      }
+    }
+    // Tick a full second day under the burn: day 1 mixed clean/burnt
+    // accumulators (alloc precedes the burn), day 2 is pure burn, so the
+    // asserted Night close carries the undiluted per-cell mechanism.
+    for (let i = 0; i < 7; i += 1) {
+      current = runTick(current, tickSystems(), { seed: SEED });
+    }
+    const stats = lastGridTickStats();
+    const night = stats.find((stat) => stat.phase === 'night');
+    if (night === undefined) throw new Error('no Night close recorded');
+    const clean = night.nutrientQByZone['Z-01'];
+    const burnt = night.nutrientQByZone['Z-02'];
+    if (clean === undefined || burnt === undefined) {
+      throw new Error('missing zone means');
+    }
+    // Clean half diverges from the burnt half by the 2.5× burn trigger.
+    expect(clean - burnt).toBeGreaterThan(0.05);
+    // Clean half matches the legacy whole-field scalar within epsilon.
+    const legacy = applyCropNutrientUptake(
+      current.fields[0]?.soil ?? createSoil('loam'),
+      cornStand(),
+      10,
+    );
+    expect(Math.abs(clean - legacy.nutrientQuality)).toBeLessThan(1e-6);
+    // q_day diverges in the same direction (burnt half lower).
+    const cleanQ = night.qDayByZone['Z-01'] ?? Number.NaN;
+    const burntQ = night.qDayByZone['Z-02'] ?? Number.NaN;
+    expect(cleanQ).toBeGreaterThan(burntQ);
+  });
+});
+
+describe('§B acceptance: 1-zone uniform ≡ legacy scalar', () => {
+  test('nutrient within 1e-6, moisture within weather-noise epsilon', () => {
+    let state = realismState('F-EQ', 64, 64, [{ id: 'Z-01', acres: 1 }], true);
+    for (let i = 0; i < 4; i += 1) {
+      state = runTick(state, tickSystems(), { seed: SEED });
+    }
+    const stats = lastGridTickStats();
+    const night = stats.find((stat) => stat.phase === 'night');
+    if (night === undefined) throw new Error('no Night close recorded');
+    const zoneMean = night.nutrientQByZone['Z-01'];
+    if (zoneMean === undefined) throw new Error('missing zone mean');
+    const legacy = applyCropNutrientUptake(
+      state.fields[0]?.soil ?? createSoil('loam'),
+      cornStand(),
+      10,
+    );
+    expect(Math.abs(zoneMean - legacy.nutrientQuality)).toBeLessThan(1e-6);
+    // Moisture carries the small deterministic per-cell weather deltas
+    // (±10% precip factor, zero-mean), so the bound is a noise epsilon —
+    // not the kernel epsilon — and the field mean stays tight.
+    const regional = dailyWeather(SEED, 1);
+    const local = fieldWeather(regional, SEED, 'F-EQ', 1);
+    let scalar = createSoil('loam');
+    for (let i = 0; i < 4; i += 1) {
+      scalar = updateSoil(scalar, {
+        precipMm: local.precipMm / 4,
+        et0Mm: local.et0Mm / 4,
+        airTempC: (local.tMinC + local.tMaxC) / 2,
+      });
+    }
+    expect(
+      Math.abs(gridMoistureMean(SEED, 'F-EQ') - scalar.waterMm),
+    ).toBeLessThan(0.1);
+    expect(night.qDayByZone['Z-01']).toBeCloseTo(1, 2);
+  });
+});
+
+describe('§B acceptance: Night-close p95 ≤ 500ms in-tick', () => {
+  test('21 full-field Night closes stay within budget', () => {
+    let state = scenarioState();
+    state = {
+      ...state,
+      fields: state.fields.map((field) => ({
+        ...field,
+        cropStand: cornStand(),
+      })),
+    };
+    runTick(state, tickSystems(), { seed: SEED });
+    const entry = gridEntryFor(SEED, 'F-001');
+    if (entry === undefined) throw new Error('grid never allocated');
+    expect(entry.field.grid.cells).toBeGreaterThan(100_000);
+    const night = { yearIndex: 0, day: 1, phase: 'night' as const, ticks: 3 };
+    const samples: number[] = [];
+    for (let i = 0; i < 21; i += 1) {
+      entry.dirty.markAll();
+      const start = performance.now();
+      applyGridTickToState(state, SEED, night);
+      samples.push(performance.now() - start);
+    }
+    samples.sort((a, b) => a - b);
+    const p95 = samples[Math.floor(0.95 * samples.length) - 1] ?? Number.NaN;
+    expect(p95).toBeLessThanOrEqual(500);
+  });
+});
+
+describe('§B slot order: after scheduler, before livestock', () => {
+  test('[scheduler, agronomy, livestock] runs the grid step in position', () => {
+    const state = realismState(
+      'F-ORD',
+      64,
+      64,
+      [{ id: 'Z-01', acres: 1 }],
+      true,
+    );
+    const systems = [
+      createSchedulerSystem({ resources: DEFAULT_CAPACITY_RESOURCES }),
+      createAgronomySystem(10),
+      createLivestockSystem(catalog.animals),
+    ];
+    const next = runTick(state, systems, { seed: SEED });
+    // Grid allocated during the agronomy slot (after scheduler ran).
+    expect(gridEntryFor(SEED, 'F-ORD')).toBeDefined();
+    const morning = lastGridTickStats().find(
+      (stat) => stat.phase === 'morning',
+    );
+    expect(morning?.cells).toBe(4096);
+    expect(next.fields[0]?.cropStand?.stage).toBeDefined();
+  });
+
+  test('zone strips split a 2-zone field into acres-proportional bands', () => {
+    const state = realismState(
+      'F-STR',
+      128,
+      64,
+      [
+        { id: 'Z-01', acres: 0.5 },
+        { id: 'Z-02', acres: 0.5 },
+      ],
+      true,
+    );
+    runTick(state, tickSystems(), { seed: SEED });
+    const entry = gridEntryFor(SEED, 'F-STR');
+    if (entry === undefined) throw new Error('grid never allocated');
+    const strips = zoneStripsForField(entry.field, 1, [
+      { id: 'Z-01', acres: 0.5 },
+      { id: 'Z-02', acres: 0.5 },
+    ]);
+    expect(strips['Z-01']?.[0]?.rows).toBe(32);
+    expect(strips['Z-02']?.[0]?.rows).toBe(32);
+    expect(fieldMean(entry.field, 'moistureMm')).toBeGreaterThan(0);
+  });
+});

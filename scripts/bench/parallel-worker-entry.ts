@@ -18,6 +18,8 @@ export interface GridShardMessage {
   readonly layers: number;
   readonly start: number;
   readonly end: number;
+  /** Persistent-pool task id; echoed back when present (one-shot omits it). */
+  readonly id?: number;
 }
 
 export interface HerdShardMessage {
@@ -26,6 +28,8 @@ export interface HerdShardMessage {
   readonly weights: Float64Array;
   readonly start: number;
   readonly end: number;
+  /** Persistent-pool task id; echoed back when present (one-shot omits it). */
+  readonly id?: number;
 }
 
 export type ShardMessage = GridShardMessage | HerdShardMessage;
@@ -39,14 +43,22 @@ if (parentPort !== null) {
         start: msg.start,
         end: msg.end,
       });
-      parentPort?.postMessage({ key: msg.key, value });
+      parentPort?.postMessage(
+        msg.id === undefined
+          ? { key: msg.key, value }
+          : { id: msg.id, key: msg.key, value },
+      );
     } else {
       const value = herdShardSum({
         weights: msg.weights,
         start: msg.start,
         end: msg.end,
       });
-      parentPort?.postMessage({ key: msg.key, value });
+      parentPort?.postMessage(
+        msg.id === undefined
+          ? { key: msg.key, value }
+          : { id: msg.id, key: msg.key, value },
+      );
     }
   });
 }

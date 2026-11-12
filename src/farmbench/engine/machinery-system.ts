@@ -23,14 +23,17 @@ import {
   machineFuelBurnL,
   machineMaintenanceCostCents,
   machineryNeglectUpliftPct,
+  machineryNeglectUpliftWithLedger,
   machineWeightFuelUpliftPct,
   readyTickAfterDays,
+  recordMachineDistanceKm,
   repairMachine,
   rollBreakdown,
 } from './machinery.ts';
 import { pauseWorkOrder } from './scheduler/work-orders.ts';
 import type { FarmState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
+import { upkeepDebtByCategory } from './upkeep.ts';
 
 /** Catalog view the machinery system needs for fuel rates. */
 export interface MachineryEquipmentView {
@@ -103,7 +106,15 @@ export function createMachinerySystem(
         }
         let probability = breakdownHazard(machine, hours);
         if (inRegime) {
-          probability += machineryNeglectUpliftPct(machine);
+          const rulesetId = next.runConfig?.rulesetId;
+          probability +=
+            rulesetId === 'realism_v1'
+              ? machineryNeglectUpliftWithLedger(
+                  machine,
+                  machineryLedgerDebtPoints(next),
+                  rulesetId,
+                )
+              : machineryNeglectUpliftPct(machine);
           if (
             machine.fuelTankL !== undefined &&
             machine.fuelTankL > 0 &&
@@ -194,6 +205,11 @@ export function createMachinerySystem(
       next = applyFuelColdNotice(next, clock);
       if (next.clock.phase === 'night') {
         next = runScheduledMaintenance(next);
+      }
+      // T8 lay-up + odometer (realism_v1 only; standard no-ops inside).
+      if (clock.phase === 'night') {
+        next = applyMachineOdometer(next, clock);
+        next = applyMachineLayUp(next, clock);
       }
       // Delivery arrivals key off the completed tick (the Night tick that
       // just elapsed), not the persisted clock.
@@ -718,6 +734,98 @@ function applyFuelColdNotice(state: FarmState, clock: SimClock): FarmState {
         `Summer-grade diesel in ${machine.machineId} risks gelling on a ` +
         `freezing day; winter grade protects cold starts`,
     });
+  }
+  return next;
+}
+
+/** T8: ledger machinery debt points driving realism breakdown odds. */
+function machineryLedgerDebtPoints(state: FarmState): number {
+  if (state.runConfig?.rulesetId !== 'realism_v1') return 0;
+  const items = state.upkeep?.items ?? [];
+  if (items.length === 0) return 0;
+  return upkeepDebtByCategory(items).machinery;
+}
+
+/**
+ * T8 lay-up: winter storage event (realism_v1 Night only).
+ * An idle, serviceable machine in freezing season is laid up once:
+ * oil/fogging + storage prep posts LAY_UP_COST_CENTS and the machine
+ * carries the additive laidUp seam. Standard is a byte-identical no-op.
+ */
+export const MACHINE_LAY_UP_COST_CENTS = 8_500;
+export const MACHINE_LAY_UP_NOTICE = 'MACHINE_LAID_UP';
+
+function applyMachineOdometer(state: FarmState, clock: SimClock): FarmState {
+  if (state.runConfig?.rulesetId !== 'realism_v1') return state;
+  const machines = state.machinery.machines.map((machine) => {
+    const order = state.workOrders.find(
+      (candidate) =>
+        candidate.machineId === machine.machineId &&
+        candidate.status === 'active' &&
+        candidate.lastProgressTick === clock.ticks &&
+        (candidate.lastProgressHours ?? 0) > 0,
+    );
+    const hours = order?.lastProgressHours ?? 0;
+    if (hours <= 0) return machine;
+    return recordMachineDistanceKm(machine, hours, 'realism_v1');
+  });
+  return { ...state, machinery: { machines } };
+}
+
+function applyMachineLayUp(state: FarmState, clock: SimClock): FarmState {
+  if (state.runConfig?.rulesetId !== 'realism_v1') return state;
+  if (!isFreezingSeason(clock.day)) return state;
+  let next = state;
+  for (const machine of next.machinery.machines) {
+    if (machine.laidUp === true) continue;
+    if (machine.outOfService === true) continue;
+    const busy = next.workOrders.some(
+      (order) =>
+        order.machineId === machine.machineId &&
+        (order.status === 'active' || order.status === 'reserved'),
+    );
+    if (busy) continue;
+    const posted = applyEffects(next, [
+      {
+        type: 'post',
+        memo: `Winter lay-up ${machine.machineId}`,
+        entries: [
+          {
+            accountId: 'repairs',
+            direction: 'debit',
+            amountCents: MACHINE_LAY_UP_COST_CENTS,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: MACHINE_LAY_UP_COST_CENTS,
+          },
+        ],
+      },
+    ]);
+    const laid = (posted.machinery.machines as FarmState['machinery']['machines']).map(
+      (candidate) =>
+        candidate.machineId === machine.machineId
+          ? {
+              ...candidate,
+              laidUp: true,
+              layUpYearIndex: clock.yearIndex,
+              layUpDay: clock.day,
+            }
+          : candidate,
+    );
+    next = addNoticeOnce(
+      { ...posted, machinery: { machines: laid } },
+      {
+        id: `NOTICE-LAY-UP-${clock.yearIndex}-${clock.day}-${machine.machineId}`,
+        day: clock.day,
+        phase: clock.phase,
+        code: MACHINE_LAY_UP_NOTICE,
+        message:
+          `Machine ${machine.machineId} laid up for winter ` +
+          `(${MACHINE_LAY_UP_COST_CENTS} cents storage prep)`,
+      },
+    );
   }
   return next;
 }

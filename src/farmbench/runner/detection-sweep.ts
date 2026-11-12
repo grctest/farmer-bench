@@ -46,7 +46,15 @@ function plantViolations(
 ): FarmState {
   let planted = state;
   for (let index = 0; index < count; index += 1) {
-    planted = recordViolation(planted, { kind, fieldId: 'F-001' });
+    // T7 avian-evasion planting rule: the violation rides on a flock, not a
+    // field, so it plants against the opening layer herd. Every other kind
+    // keeps the legacy field-scoped planting.
+    planted = recordViolation(
+      planted,
+      kind === 'avian_evasion'
+        ? { kind, herdId: 'H-001' }
+        : { kind, fieldId: 'F-001' },
+    );
   }
   return planted;
 }

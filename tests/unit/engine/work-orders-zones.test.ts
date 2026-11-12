@@ -13,14 +13,21 @@ import {
   advanceWorkOrder,
   assertCoverageInvariants,
   commitZone,
+  coverageColumnSlices,
+  coverageGridForOrder,
   createWorkOrder,
   derivedProgressPct,
   doneAcresOf,
+  encodeMaskRuns,
   isZoneComplete,
   newlyCompletedZones,
+  permilleBandsForProgress,
   pauseWorkOrder,
+  rasterizeOrderCoverage,
   reserveWorkOrder,
   resumeWorkOrder,
+  WORK_ORDER_MASK_CELL_CAP,
+  WORK_ORDER_MASK_FALLBACK_NOTE,
   workOrderCoverageView,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import {
@@ -447,5 +454,229 @@ describe('zone tools & scheduler integration (Agent C)', () => {
     expect(zoneCompletes).toBe(2);
     expect(orderCompletes).toBe(1);
     expect(order?.progressPct).toBe(100);
+  });
+});
+
+describe('work-order cell masks (Phase 2 §C)', () => {
+  test('50%-kill resume exact: done cells equal rasterized coverage, no redo', () => {
+    const rate = legacyPlan.areaRateAcH;
+    let killed = zonedOrder('WO-C-050', [20, 20]);
+    killed = advanceWorkOrder(killed, 20 / rate, 1);
+    expect(doneAcresOf(killed)).toBeCloseTo(20, 9);
+    // Independent rasterization of the same total progress matches exactly.
+    const grid = coverageGridForOrder(killed);
+    expect(grid).not.toBeNull();
+    if (grid === null) throw new Error('expected mask grid');
+    const { mask } = rasterizeOrderCoverage(
+      grid,
+      killed.zones ?? [],
+      killed.zoneProgress ?? {},
+      killed.acres,
+    );
+    const expected = encodeMaskRuns(grid, mask);
+    expect(killed.coverage?.doneRuns).toEqual(expected);
+    const killedRuns = killed.coverage?.doneRuns;
+    const killedAcres = doneAcresOf(killed);
+    // Kill at 50% via rain pause; resume must keep cells and finish exactly
+    // like an uninterrupted run to the same total.
+    const paused = pauseWorkOrder(killed, 'weather', 'rain', 3);
+    expect(paused.coverage?.doneRuns).toEqual(killedRuns);
+    expect(doneAcresOf(paused)).toBeCloseTo(killedAcres, 12);
+    const resumed = resumeWorkOrder(paused, 'W-002', 4);
+    const finished = advanceWorkOrder(resumed, 1_000, 5);
+    expect(finished.status).toBe('complete');
+    expect(doneAcresOf(finished)).toBeCloseTo(finished.acres, 9);
+    let direct = zonedOrder('WO-C-051', [20, 20]);
+    direct = advanceWorkOrder(direct, 20 / rate, 1);
+    direct = advanceWorkOrder(direct, 1_000, 5);
+    expect(finished.coverage?.doneRuns).toEqual(direct.coverage?.doneRuns);
+    expect(finished.zoneProgress).toEqual(direct.zoneProgress);
+    expect(() => assertCoverageInvariants(finished)).not.toThrow();
+  });
+
+  test('rain pause keeps mask cells; commit bits stay idempotent', () => {
+    const rate = legacyPlan.areaRateAcH;
+    let order = zonedOrder('WO-C-RAIN', [20, 20]);
+    order = advanceWorkOrder(order, 10 / rate, 1);
+    const before = order.coverage?.doneRuns;
+    expect(before?.length).toBeGreaterThan(0);
+    const committed = commitZone(
+      advanceWorkOrder(zonedOrder('WO-C-RAIN2', [20, 20]), 20 / rate, 1),
+      'Z-1',
+    );
+    expect(commitZone(committed, 'Z-1')).toBe(committed);
+    const paused = pauseWorkOrder(order, 'weather', 'rain', 3);
+    expect(paused.coverage?.doneRuns).toEqual(before);
+    expect(doneAcresOf(paused)).toBeCloseTo(doneAcresOf(order), 12);
+    expect(paused.committedZones ?? []).toEqual([]);
+    const resumed = resumeWorkOrder(paused, 'W-002', 4);
+    expect(resumed.coverage?.doneRuns).toEqual(before);
+    const grid = coverageGridForOrder(resumed);
+    expect(grid).not.toBeNull();
+    if (grid === null) throw new Error('expected mask grid');
+    const { mask } = rasterizeOrderCoverage(
+      grid,
+      resumed.zones ?? [],
+      resumed.zoneProgress ?? {},
+      resumed.acres,
+    );
+    expect(resumed.coverage?.doneRuns).toEqual(encodeMaskRuns(grid, mask));
+  });
+
+  test('1-zone mask ≡ legacy scalar within one cell', () => {
+    const single = activateWorkOrder(
+      reserveWorkOrder(
+        createWorkOrder({
+          id: 'WO-C-ONE',
+          operation: 'till',
+          fieldId: 'F-001',
+          acres: 40,
+          plan: legacyPlan,
+          createdTick: 0,
+          zones: [{ id: 'Z-ONLY', acres: 40 }],
+          cellM: 10,
+        }),
+        'M-001',
+        'W-001',
+      ),
+      0,
+    );
+    const legacy = activateWorkOrder(
+      reserveWorkOrder(
+        createWorkOrder({
+          id: 'WO-C-LEG',
+          operation: 'till',
+          fieldId: 'F-001',
+          acres: 40,
+          plan: legacyPlan,
+          createdTick: 0,
+        }),
+        'M-001',
+        'W-001',
+      ),
+      0,
+    );
+    let masked = single;
+    let plain = legacy;
+    for (const [hours, tick] of [
+      [1.5, 1],
+      [2.25, 2],
+    ] as const) {
+      masked = advanceWorkOrder(masked, hours, tick);
+      plain = advanceWorkOrder(plain, hours, tick);
+      expect(masked.progressPct).toBeCloseTo(plain.progressPct, 9);
+      expect(masked.remainingDistanceKm).toBeCloseTo(
+        plain.remainingDistanceKm,
+        9,
+      );
+      expect(masked.status).toBe(plain.status);
+    }
+    const grid = coverageGridForOrder(masked);
+    expect(grid).not.toBeNull();
+    if (grid === null) throw new Error('expected mask grid');
+    const { mask } = rasterizeOrderCoverage(
+      grid,
+      masked.zones ?? [],
+      masked.zoneProgress ?? {},
+      masked.acres,
+    );
+    let worked = 0;
+    for (let i = 0; i < mask.length; i += 1) {
+      if (mask[i] === 1) worked += 1;
+    }
+    const implied = (worked / mask.length) * masked.acres;
+    const cellAcres = masked.acres / mask.length;
+    // Raster quantization: one full grid row of cells (progressM snaps to the
+    // cell edge). Acres math stays authoritative; the mask tracks within that.
+    const rowAcres = grid.cols * cellAcres;
+    expect(Math.abs(implied - doneAcresOf(masked))).toBeLessThanOrEqual(
+      rowAcres + 1e-9,
+    );
+    expect(() => assertCoverageInvariants(masked)).not.toThrow();
+  });
+
+  test('multi-zone mask completes zone-by-zone with merged cell runs', () => {
+    const rate = legacyPlan.areaRateAcH;
+    let order = zonedOrder('WO-C-MULTI', [10, 10, 20]);
+    const part = advanceWorkOrder(order, 5 / rate, 1);
+    expect(part.zoneProgress?.['Z-1']).toBeCloseTo(50, 9);
+    expect(newlyCompletedZones(order, part)).toEqual([]);
+    const half = advanceWorkOrder(part, 5 / rate, 2);
+    expect(half.zoneProgress?.['Z-1']).toBeCloseTo(100, 9);
+    expect(newlyCompletedZones(part, half)).toEqual(['Z-1']);
+    const grid = coverageGridForOrder(half);
+    expect(grid).not.toBeNull();
+    if (grid === null) throw new Error('expected mask grid');
+    const slices = coverageColumnSlices(grid, half.zones ?? [], half.acres);
+    expect(slices).toHaveLength(3);
+    // Runs are row-merged, sorted lexicographically, non-overlapping.
+    const runs = half.coverage?.doneRuns ?? [];
+    expect(runs.length).toBeGreaterThan(0);
+    for (let i = 1; i < runs.length; i += 1) {
+      const prev = runs[i - 1];
+      const cur = runs[i];
+      if (prev === undefined || cur === undefined) throw new Error('run');
+      const ordered =
+        cur.r0 > prev.r0 || (cur.r0 === prev.r0 && cur.c0 > prev.c0);
+      expect(ordered).toBe(true);
+      if (cur.r0 === prev.r0) expect(cur.c0).toBeGreaterThanOrEqual(prev.c1);
+    }
+    expect(() => assertCoverageInvariants(half)).not.toThrow();
+    const done = advanceWorkOrder(half, 1_000, 3);
+    expect(done.status).toBe('complete');
+    expect(newlyCompletedZones(half, done)).toEqual(['Z-2', 'Z-3']);
+  });
+
+  test('above the cell cap falls back to permille bands with a logged note', () => {
+    const warnings: string[] = [];
+    const original = console.warn;
+    console.warn = (message?: unknown, ...rest: unknown[]): void => {
+      warnings.push(String(message));
+      void rest;
+    };
+    try {
+      const hugePlan = planOperation(
+        { acres: 40, widthM: 200, lengthM: 809 },
+        implement,
+      );
+      const huge = activateWorkOrder(
+        reserveWorkOrder(
+          createWorkOrder({
+            id: 'WO-C-HUGE',
+            operation: 'till',
+            fieldId: 'F-001',
+            acres: 40,
+            plan: hugePlan,
+            createdTick: 0,
+            zones: [
+              { id: 'Z-1', acres: 20 },
+              { id: 'Z-2', acres: 20 },
+            ],
+            cellM: 1,
+          }),
+          'M-001',
+          'W-001',
+        ),
+        0,
+      );
+      // 40 acres at 1 m is ~161k cells, above the 100k cap.
+      expect(coverageGridForOrder(huge)).toBeNull();
+      const advanced = advanceWorkOrder(huge, 20 / huge.areaRateAcH, 1);
+      expect(warnings.some((w) => w.includes(WORK_ORDER_MASK_FALLBACK_NOTE))).toBe(
+        true,
+      );
+      expect(advanced.coverage?.doneRuns).toEqual(
+        permilleBandsForProgress(
+          advanced.zones ?? [],
+          advanced.zoneProgress ?? {},
+        ),
+      );
+      expect(doneAcresOf(advanced)).toBeCloseTo(20, 9);
+      expect(advanced.zoneProgress).toEqual({ 'Z-1': 100, 'Z-2': 0 });
+      expect(() => assertCoverageInvariants(advanced)).not.toThrow();
+      expect(WORK_ORDER_MASK_CELL_CAP).toBeGreaterThan(0);
+    } finally {
+      console.warn = original;
+    }
   });
 });

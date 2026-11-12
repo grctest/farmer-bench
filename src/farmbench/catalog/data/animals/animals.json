@@ -78,7 +78,7 @@
       "name": "Sheep",
       "units": "8-80",
       "housing": "pasture",
-      "feed": ["layer-ration", "hay", "silage"],
+      "feed": ["layer-ration", "hay", "silage", "sheep-mineral"],
       "cycle": "150 d gestation",
       "products": ["lamb", "wool", "manure"],
       "daily_feed_kg_per_head": 2,

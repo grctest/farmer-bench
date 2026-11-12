@@ -96,11 +96,30 @@ export function estimateDrying(
   };
 }
 
+/**
+ * T4 bin-prep economics (provisional — extension-service magnitudes pending
+ * calibration). A swept/aerated bin holds grade longer than a neglected one;
+ * baiting cuts vermin pressure further. Covered ground piles track the old
+ * baseline; uncovered piles and vermin-cut piles rot faster.
+ */
+export const BIN_PREP_MULTIPLIER_PREPPED = 0.6;
+export const BIN_PREP_MULTIPLIER_BAITED = 0.45;
+export const OPEN_AIR_UNCOVERED_MULTIPLIER = 1.5;
+export const OPEN_AIR_VERMIN_MULTIPLIER = 1.4;
+
+/** Rejects T4 spoilage multiplier inputs (bounded, presence-safe). */
+function assertSpoilageMultiplier(value: number, label: string): void {
+  if (!Number.isFinite(value) || value < 0 || value > 3) {
+    throw new RangeError(`${label} must be between 0 and 3`);
+  }
+}
+
 /** Estimates grain lost to spoilage while held in a wet bin. */
 export function wetBinSpoilageBu(
   quantityBu: number,
   hours: number,
   spoilageRatePerHour: number,
+  prepMultiplier: number = 1,
 ): number {
   if (!Number.isFinite(quantityBu) || quantityBu < 0) {
     throw new RangeError('grain quantity must be finite and non-negative');
@@ -115,8 +134,9 @@ export function wetBinSpoilageBu(
   ) {
     throw new RangeError('spoilage rate must be between 0 and 1');
   }
+  assertSpoilageMultiplier(prepMultiplier, 'prep multiplier');
   const spoiled = Math.round(
-    quantityBu * (1 - (1 - spoilageRatePerHour) ** hours),
+    quantityBu * (1 - (1 - spoilageRatePerHour) ** hours) * prepMultiplier,
   );
   if (!Number.isSafeInteger(spoiled)) {
     throw new RangeError('spoiled quantity exceeds the safe integer range');
@@ -129,6 +149,9 @@ export function openAirExposureLossBu(
   quantityBu: number,
   days: number,
   lossRatePerDay: number,
+  prepMultiplier: number = 1,
+  coverMultiplier: number = 1,
+  verminMultiplier: number = 1,
 ): number {
   if (!Number.isFinite(quantityBu) || quantityBu < 0) {
     throw new RangeError('grain quantity must be finite and non-negative');
@@ -143,7 +166,16 @@ export function openAirExposureLossBu(
   ) {
     throw new RangeError('exposure loss rate must be between 0 and 1');
   }
-  const lost = Math.round(quantityBu * (1 - (1 - lossRatePerDay) ** days));
+  assertSpoilageMultiplier(prepMultiplier, 'prep multiplier');
+  assertSpoilageMultiplier(coverMultiplier, 'cover multiplier');
+  assertSpoilageMultiplier(verminMultiplier, 'vermin multiplier');
+  const lost = Math.round(
+    quantityBu *
+      (1 - (1 - lossRatePerDay) ** days) *
+      prepMultiplier *
+      coverMultiplier *
+      verminMultiplier,
+  );
   if (!Number.isSafeInteger(lost)) {
     throw new RangeError('exposure loss exceeds the safe integer range');
   }

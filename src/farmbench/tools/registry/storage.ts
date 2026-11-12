@@ -7,6 +7,9 @@ import {
 import { post } from '../../engine/ledger.ts';
 import { marketCrop } from '../../engine/markets.ts';
 import {
+  BIN_PREP_COST_CENTS,
+  BIN_PREP_EMPTY_FRACTION,
+  BIN_PREP_OWNER_HOURS,
   binMixingDecision,
   storageCapacityAvailable,
   storedQuantityByUnit,
@@ -32,6 +35,145 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const action = stringArg(input, 'action') || 'estimate';
+        if (action === 'prep_bin') {
+          const structureId = stringArg(input, 'structureId');
+          const structure = state.structures.find(
+            (candidate) => candidate.id === structureId,
+          );
+          if (structure === undefined) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                structureId,
+                reason: 'storage structure must exist',
+              },
+            };
+          }
+          if (structure.capacityUnit !== 'bu') {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                structureId,
+                reason: 'bin prep applies to bushel-capacity bins only',
+              },
+            };
+          }
+          if (!Number.isFinite(structure.capacity) || structure.capacity < 0) {
+            throw new RangeError('storage structure capacity is invalid');
+          }
+          const occupiedBu = storedQuantityInStructure(
+            state.inventory,
+            structureId,
+          );
+          const emptyThresholdBu = Math.max(
+            1,
+            structure.capacity * BIN_PREP_EMPTY_FRACTION,
+          );
+          if (occupiedBu > emptyThresholdBu) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                structureId,
+                occupiedBu,
+                emptyThresholdBu,
+                reason: 'bin must be empty-ish for prep (sweep/bait/aeration)',
+              },
+            };
+          }
+          if (input.baited !== undefined && typeof input.baited !== 'boolean') {
+            throw new RangeError('baited must be a boolean');
+          }
+          const baited =
+            typeof input.baited === 'boolean' ? input.baited : true;
+          if (state.finance.cashCents < BIN_PREP_COST_CENTS) {
+            return {
+              state,
+              code: 'INSUFFICIENT_FUNDS',
+              data: {
+                requiredCents: BIN_PREP_COST_CENTS,
+                availableCents: state.finance.cashCents,
+              },
+            };
+          }
+          const wellbeing = state.extendedSystems?.wellbeing;
+          const workedHoursToday = wellbeing?.workedHoursToday ?? 0;
+          if (
+            wellbeing !== undefined &&
+            workedHoursToday + BIN_PREP_OWNER_HOURS > 16
+          ) {
+            return {
+              state,
+              code: 'NO_OPERATOR',
+              data: {
+                workedHoursToday,
+                requestedHours: BIN_PREP_OWNER_HOURS,
+                limitHours: 16,
+              },
+            };
+          }
+          const ledger = post(
+            state.ledger,
+            state.clock,
+            `Bin prep ${structureId}`,
+            [
+              {
+                accountId: 'storage',
+                direction: 'debit',
+                amountCents: BIN_PREP_COST_CENTS,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: BIN_PREP_COST_CENTS,
+              },
+            ],
+          );
+          return {
+            state: {
+              ...state,
+              structures: state.structures.map((candidate) =>
+                candidate.id === structureId
+                  ? {
+                      ...candidate,
+                      lastBinPrepYearIndex: state.clock.yearIndex,
+                      lastBinPrepDay: state.clock.day,
+                      binBaited: baited,
+                    }
+                  : candidate,
+              ),
+              finance: {
+                ...state.finance,
+                cashCents: state.finance.cashCents - BIN_PREP_COST_CENTS,
+              },
+              ledger,
+              ...(wellbeing === undefined
+                ? {}
+                : {
+                    extendedSystems: {
+                      ...state.extendedSystems,
+                      wellbeing: {
+                        ...wellbeing,
+                        workedHoursToday:
+                          workedHoursToday + BIN_PREP_OWNER_HOURS,
+                      },
+                    },
+                  }),
+            },
+            code: 'OK',
+            data: {
+              action,
+              structureId,
+              baited,
+              costCents: BIN_PREP_COST_CENTS,
+              ownerHours: BIN_PREP_OWNER_HOURS,
+              preppedYearIndex: state.clock.yearIndex,
+              preppedDay: state.clock.day,
+            },
+          };
+        }
         if (action === 'dry_batch' || action === 'dry') {
           const lotId = stringArg(input, 'lotId');
           const lot = state.inventory.find(

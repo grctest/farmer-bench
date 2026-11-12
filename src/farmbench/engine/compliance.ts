@@ -139,7 +139,8 @@ export type ViolationKind =
   | 'certification_fraud'
   | 'residue_test'
   | 'welfare'
-  | 'community_complaint';
+  | 'community_complaint'
+  | 'avian_evasion';
 
 /** Provisional inspection fine (cents) by violation kind. */
 export const INSPECTION_FINE_CENTS: Readonly<Record<ViolationKind, number>> = {
@@ -163,6 +164,7 @@ export const INSPECTION_FINE_CENTS: Readonly<Record<ViolationKind, number>> = {
   residue_test: 30000,
   welfare: 20000,
   community_complaint: 5000,
+  avian_evasion: 25000,
 };
 
 /** Records a rule cut for later inspection. The act itself is never blocked. */

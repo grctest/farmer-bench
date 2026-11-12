@@ -221,6 +221,12 @@ export function clampQuality(value: number): number {
  * for every channel except thermal, which is weighted by tick GDD
  * (24 section 7.1). Call once per tick (M/A/E/N); call `closeDayCell`
  * once at the Night tick.
+ *
+ * Zero-GDD note: the GDD-weighted thermal sum is necessarily ~0 on a
+ * zero-GDD day, so the Night fallback cannot recover the unweighted
+ * thermal mean from it. The unweighted thermal sum + sample count ride
+ * alongside (`running['thermalUnweighted']`, `weight['thermalCount']`)
+ * for exactly that fallback; the six canonical channels are unchanged.
  */
 export function accumulateQualityTick(
   running: Record<string, number>,
@@ -233,6 +239,8 @@ export function accumulateQualityTick(
   running['thermal'] =
     (running['thermal'] ?? 0) +
     clampQuality(input.thermalQuality) * Math.max(0, input.gddTick);
+  running['thermalUnweighted'] =
+    (running['thermalUnweighted'] ?? 0) + clampQuality(input.thermalQuality);
   running['pest'] = (running['pest'] ?? 0) + clampQuality(input.pestQuality);
   running['physical'] =
     (running['physical'] ?? 0) + clampQuality(input.physicalQuality);
@@ -240,13 +248,16 @@ export function accumulateQualityTick(
     (running['management'] ?? 0) + clampQuality(input.managementQuality);
   weight['plain'] = (weight['plain'] ?? 0) + 1;
   weight['thermal'] = (weight['thermal'] ?? 0) + Math.max(0, input.gddTick);
+  weight['thermalCount'] = (weight['thermalCount'] ?? 0) + 1;
 }
 
 /**
  * Closes the day for one cell: `Q_c = sum / weight`, `q_day = prod Q_c^s_c`
  * (24 section 7.1). Sensitivities must sum to 1. A zero thermal weight
- * (no GDD all day) falls back to the unweighted thermal mean so Night
- * always produces a finite `q_day`.
+ * (no GDD all day — e.g. a frozen March day for a base-10 crop) falls
+ * back to the unweighted thermal mean from `thermalUnweighted` /
+ * `thermalCount` (recorded by `accumulateQualityTick`), so Night always
+ * produces a finite `q_day`. No unweighted samples at all degrades to 0.
  */
 export function closeDayCell(
   running: Record<string, number>,
@@ -255,6 +266,8 @@ export function closeDayCell(
 ): number {
   const plainW = Math.max(1e-9, weight['plain'] ?? 0);
   const thermalW = weight['thermal'] ?? 0;
+  const thermalCount = weight['thermalCount'] ?? 0;
+  const thermalUnweighted = running['thermalUnweighted'] ?? 0;
   const channels = [
     'water',
     'nutrient',
@@ -267,7 +280,13 @@ export function closeDayCell(
   for (const channel of channels) {
     const sum = running[channel] ?? 0;
     const mean =
-      channel === 'thermal' && thermalW > 1e-9 ? sum / thermalW : sum / plainW;
+      channel === 'thermal'
+        ? thermalW > 1e-9
+          ? sum / thermalW
+          : thermalCount > 0
+            ? thermalUnweighted / thermalCount
+            : 0
+        : sum / plainW;
     const sensitivity = sensitivities[channel] ?? 0;
     qDay *= clampQuality(mean) ** sensitivity;
   }

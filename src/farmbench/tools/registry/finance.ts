@@ -32,7 +32,15 @@ import {
   filedAcreageFor,
 } from '../../engine/programs.ts';
 import { estimatedTaxDue, taxableIncome } from '../../engine/tax.ts';
-import { upkeepReserve } from '../../engine/upkeep.ts';
+import {
+  deferUpkeepItem,
+  UPKEEP_CATEGORIES,
+  upkeepDebtByCategory,
+  upkeepDebtLevels,
+  upkeepReserve,
+  type UpkeepCategory,
+  type UpkeepItem,
+} from '../../engine/upkeep.ts';
 import {
   asRecord,
   numberArg,
@@ -363,6 +371,125 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
+    order: 25,
+    tool: {
+      name: 'defer_upkeep',
+      domain: 'finance',
+      action: 'defer_upkeep',
+      phase: 'M/A/E',
+      description:
+        'Defer an upkeep ledger item by id, or book a new deferred item from its category/hours/cost definition. Consumes upkeep.ts maths read-only.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const itemId =
+          stringArg(input, 'itemId') || stringArg(input, 'item_id');
+        if (itemId.length === 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'itemId is required' },
+          };
+        }
+        const existing = (state.upkeep?.items ?? []).find(
+          (candidate) => candidate.id === itemId,
+        );
+        if (existing !== undefined) {
+          if (existing.status === 'done') {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { itemId, reason: 'item is already complete' },
+            };
+          }
+          const day = state.clock.day;
+          const deferred = deferUpkeepItem(existing, day);
+          const items = (state.upkeep?.items ?? []).map((candidate) =>
+            candidate.id === itemId ? deferred : candidate,
+          );
+          return {
+            state: { ...state, upkeep: { items } },
+            code: 'OK',
+            data: { itemId, status: deferred.status, deferredFromDay: day },
+          };
+        }
+        const category = stringArg(input, 'category') as UpkeepCategory;
+        if (
+          !(
+            UPKEEP_CATEGORIES as readonly string[]
+          ).includes(category as string)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { itemId, reason: `unknown upkeep category: ${category}` },
+          };
+        }
+        const hours = numberArg(input, 'hours', 0);
+        const materialsCostCents = Math.round(
+          numberArg(input, 'materialsCostCents', numberArg(input, 'costCents', 0)),
+        );
+        const debtPoints = numberArg(input, 'debtPoints', 0);
+        const dueStartDay = Math.round(numberArg(input, 'dueStartDay', 1));
+        const dueEndDay = Math.round(
+          numberArg(input, 'dueEndDay', dueStartDay),
+        );
+        if (
+          !Number.isFinite(hours) ||
+          hours < 0 ||
+          !Number.isSafeInteger(materialsCostCents) ||
+          materialsCostCents < 0 ||
+          !Number.isFinite(debtPoints) ||
+          debtPoints < 0 ||
+          !Number.isSafeInteger(dueStartDay) ||
+          dueStartDay < 1 ||
+          dueStartDay > 365 ||
+          !Number.isSafeInteger(dueEndDay) ||
+          dueEndDay < dueStartDay ||
+          dueEndDay > 365
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { itemId, reason: 'invalid upkeep item definition' },
+          };
+        }
+        if ((state.upkeep?.items ?? []).length >= 64) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { itemId, reason: 'upkeep ledger is full' },
+          };
+        }
+        const fresh: UpkeepItem = {
+          id: itemId,
+          kind: stringArg(input, 'kind') || 'upkeep',
+          category,
+          hours,
+          materialsCostCents,
+          debtPoints,
+          consequenceIfDeferred:
+            stringArg(input, 'consequenceIfDeferred') ||
+            stringArg(input, 'consequence') ||
+            'deferred upkeep accrues debt',
+          dueStartDay,
+          dueEndDay,
+          status: 'deferred',
+          deferredFromDay: state.clock.day,
+        };
+        const items = [...(state.upkeep?.items ?? []), fresh];
+        return {
+          state: { ...state, upkeep: { items } },
+          code: 'OK',
+          data: {
+            itemId,
+            status: fresh.status,
+            deferredFromDay: fresh.deferredFromDay,
+          },
+        };
+      },
+    },
+  },
+  {
     order: 26,
     tool: {
       name: 'get_upkeep',
@@ -374,12 +501,28 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const assetValueCents =
           state.machinery.machines.reduce((t, m) => t + m.resaleValueCents, 0) +
           state.structures.reduce((t, s) => t + s.resaleValueCents, 0);
+        const reserveCents = upkeepReserve(assetValueCents, 0.05, false)
+          .reserveCents;
+        if (state.runConfig?.rulesetId !== 'realism_v1') {
+          return {
+            state,
+            code: 'OK',
+            data: {
+              reserveCents,
+            },
+          };
+        }
+        const items = state.upkeep?.items ?? [];
         return {
           state,
           code: 'OK',
           data: {
-            reserveCents: upkeepReserve(assetValueCents, 0.05, false)
-              .reserveCents,
+            reserveCents,
+            ledgerSize: items.length,
+            deferredCount: items.filter((item) => item.status === 'deferred')
+              .length,
+            debtByCategory: upkeepDebtByCategory(items),
+            debtLevels: upkeepDebtLevels(items),
           },
         };
       },

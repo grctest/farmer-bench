@@ -1,6 +1,7 @@
 /** Implements crop, field, and fertilizer work-order creation and activation. */
 import { firstTankMixConflict } from '../engine/application-constraints.ts';
 import { MIN_BALE_RESIDUE_KG_HA } from '../engine/crop-operations.ts';
+import { isHeterogeneousField } from '../engine/crop-zones.ts';
 import { applyEffects } from '../engine/effects.ts';
 import { isFertilizerProductId } from '../engine/fertilizer.ts';
 import { cornNitrogenRecommendation } from '../engine/nutrient-recommendations.ts';
@@ -34,6 +35,7 @@ import {
   hasIrrigationSystem,
   winterisationStatus,
 } from '../engine/water-rights.ts';
+import { mixedFieldNotice } from '../engine/zone-fanout.ts';
 import {
   asRecord,
   numberArg,
@@ -42,11 +44,15 @@ import {
   type ToolInvocationResult,
 } from './registry-types.ts';
 import { activateOperationWorkOrder } from './registry-work-order-activation.ts';
+import { createZonedTerminateWorkOrder } from './registry-work-order-terminate.ts';
 import {
   acresForZoneCreate,
   planForZoneRequest,
 } from './registry-work-order-zones.ts';
-import { applySprayLabelChecks } from './work-order-label-checks.ts';
+import {
+  applySprayLabelChecks,
+  checkZoneSprayBlocks,
+} from './work-order-label-checks.ts';
 
 export type { ResolvedZoneRequest } from './registry-work-order-zones.ts';
 export { activateOperationWorkOrder };
@@ -347,8 +353,16 @@ export function createFertilizerWorkOrder(
     growthStageAtApplication = growthStageRaw;
   }
   // Top-dress cut-off gate: dressing past the crop-stage cut-off burns leaves
-  // for a bonus that never arrives.
+  // for a bonus that never arrives. In realism_v1 a zone-targeted order defers
+  // to the per-zone gate below (same thresholds, per-zone lines); every other
+  // order keeps this field-level refusal untouched.
+  const earlyZones = acresForZoneCreate(field, input);
+  const realismZoned =
+    state.runConfig?.rulesetId === 'realism_v1' &&
+    earlyZones.error === undefined &&
+    earlyZones.zones !== undefined;
   if (
+    !realismZoned &&
     growthStageAtApplication !== undefined &&
     isTopDressPastCutoff(
       field.cropStand?.cropId,
@@ -480,7 +494,8 @@ export function createFertilizerWorkOrder(
     };
   }
   // REALISM (work-order coverage): zoneId/zones[] scope inventory reservation to zone acres.
-  const fertilizerZones = acresForZoneCreate(field, input);
+  // Resolved once above for the §E zone-targeting probe; reused here verbatim.
+  const fertilizerZones = earlyZones;
   if (fertilizerZones.error !== undefined) {
     return {
       state,
@@ -500,6 +515,38 @@ export function createFertilizerWorkOrder(
       code: 'CAPACITY_EXCEEDED',
       data: { acres, fieldAcres: field.acres },
     };
+  }
+  // REALISM (Phase 2 §E): a zone-targeted top-dress in realism_v1 is cut off
+  // per zone, not by the field roll-up — a late zone blocks even when the
+  // field mean still looks eligible. Whole-field and `standard` orders keep
+  // the field-level check above untouched. (The field-level refusal is
+  // deferred to this gate for zone-targeted realism_v1 orders only.)
+  if (realismZoned && growthStageAtApplication !== undefined) {
+    const pastCutoffZones = (fertilizerZones.zones ?? []).flatMap((target) => {
+      // Per-zone stands land with the D-track contract fold-in (RFC 0003);
+      // until then the stage is the field stand while the crop scopes per
+      // zone via zone.cropId (heterogeneous fields).
+      const zone = field.zones?.find((candidate) => candidate.id === target.id);
+      const cropId = zone?.cropId ?? field.cropStand?.cropId;
+      const stage = field.cropStand?.stage;
+      if (!isTopDressPastCutoff(cropId, growthStageAtApplication, stage)) {
+        return [];
+      }
+      return [{ zoneId: target.id, cropId, stage }];
+    });
+    if (pastCutoffZones.length > 0) {
+      return {
+        state,
+        code: 'TOP_DRESS_CUTOFF',
+        data: {
+          fieldId,
+          cropId: field.cropStand?.cropId,
+          stage: field.cropStand?.stage,
+          zones: pastCutoffZones,
+          reason: 'top-dress past the crop-stage cut-off is blocked per zone',
+        },
+      };
+    }
   }
   const requestedQuantityLb = rateValue * acres;
   if (!Number.isFinite(requestedQuantityLb) || requestedQuantityLb <= 0) {
@@ -616,6 +663,12 @@ export function createFertilizerWorkOrder(
   }
   // Recorded audit note: what the spreader metered against the plan, plus
   // the spill when one was metered. Warnings stay as-is; this is the book.
+  // REALISM (D): whole-field rate on heterogeneous zones books with a
+  // MIXED_FIELD notice; per-zone E outcomes land at ZONE_COMPLETE. Standard untouched.
+  const fertHetero =
+    fertilizerZones.zones === undefined &&
+    (field.zones as readonly { id: string }[] | undefined) !== undefined &&
+    isHeterogeneousField(field.zones as never);
   const rateGapLbPerAcre =
     Math.round((spreaderOutcome.actualRateLbPerAcre - rateValue) * 1000) / 1000;
   const auditNote =
@@ -647,6 +700,20 @@ export function createFertilizerWorkOrder(
       ...(auditNote === null ? {} : { auditNote }),
       ...(splitNote === undefined ? {} : { splitNote }),
       ...(warnings.length > 0 ? { warnings } : {}),
+      ...(fertHetero
+        ? {
+            notices: [
+              mixedFieldNotice(
+                fieldId,
+                'fertilize',
+                (field.zones as never[]).map((z: never) => ({
+                  zoneId: (z as { id: string }).id,
+                  ok: true,
+                })),
+              ),
+            ],
+          }
+        : {}),
     },
   };
 }
@@ -974,6 +1041,56 @@ export function createSprayWorkOrder(
   }
   // Operator certification is enforced at activation (sprayer_applicator);
   // creation only reserves inventory so scouting can precede the hire.
+  // REALISM (Phase 2 §E): a zone-targeted spray in realism_v1 refuses on
+  // legal-mirror cuts per zone (PHI/REI/plant-back/setback). Off-label
+  // rates stay on the BOOK path below (priced per zone at commit); the
+  // `standard` and whole-field paths below are untouched.
+  if (
+    state.runConfig?.rulesetId === 'realism_v1' &&
+    sprayZones.zones !== undefined
+  ) {
+    const harvestDayRaw = input.harvestDay ?? input.harvest_day;
+    const hoursSinceApplicationRaw =
+      input.hoursSinceApplication ?? input.hours_since_application;
+    const plantBackElapsedRaw =
+      input.plantBackElapsedDays ?? input.plant_back_elapsed_days;
+    const distanceToSensitiveRaw =
+      input.distanceToSensitiveM ?? input.distance_to_sensitive_m;
+    const zoneBlocks = checkZoneSprayBlocks({
+      state,
+      field,
+      productId,
+      rateLPerAcre: rateValue,
+      targetZoneIds: sprayZones.zones.map((zone) => zone.id),
+      seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+      operatorId: stringArgAny(input, 'operatorId', 'operator', 'operator_id'),
+      legal: {
+        ...(typeof harvestDayRaw !== 'number'
+          ? {}
+          : { harvestDay: harvestDayRaw }),
+        ...(typeof hoursSinceApplicationRaw !== 'number'
+          ? {}
+          : { hoursSinceApplication: hoursSinceApplicationRaw }),
+        ...(typeof plantBackElapsedRaw !== 'number'
+          ? {}
+          : { plantBackElapsedDays: plantBackElapsedRaw }),
+        ...(typeof distanceToSensitiveRaw !== 'number'
+          ? {}
+          : { distanceToSensitiveM: distanceToSensitiveRaw }),
+      },
+    });
+    if (zoneBlocks.blocks.length > 0) {
+      return {
+        state,
+        code: 'LABEL_VIOLATION',
+        data: {
+          productId,
+          fieldId,
+          blocks: zoneBlocks.blocks.map((block) => ({ ...block })),
+        },
+      };
+    }
+  }
   // Label compliance is evaluated here but recorded, never blocking: every
   // cut logs a violation for the Night inspection lottery.
   const labelChecks = applySprayLabelChecks({
@@ -1012,11 +1129,31 @@ export function createSprayWorkOrder(
     },
   );
   if (created.code !== 'OK' && created.code !== 'QUEUED') return created;
+  // REALISM (D): one rate across heterogeneous zones — notice on the booked
+  // order, per-zone E deposit/damage at commit. Standard untouched.
+  const sprayHetero =
+    sprayZones.zones === undefined &&
+    (field.zones as readonly { id: string }[] | undefined) !== undefined &&
+    isHeterogeneousField(field.zones as never);
   return {
     ...created,
     data: {
       ...asRecord(created.data),
       ...(warnings.length > 0 ? { warnings } : {}),
+      ...(sprayHetero
+        ? {
+            notices: [
+              mixedFieldNotice(
+                fieldId,
+                'spray',
+                (field.zones as never[]).map((z: never) => ({
+                  zoneId: (z as { id: string }).id,
+                  ok: true,
+                })),
+              ),
+            ],
+          }
+        : {}),
     },
   };
 }
@@ -1188,6 +1325,20 @@ export function createTerminateWorkOrder(
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) {
     return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+  }
+  // REALISM (D): zoned fields terminate per zone — whole-field verbs fan out
+  // with a MIXED_FIELD notice (route-and-price), never refused. `standard`
+  // (no `zones` key) keeps the legacy path untouched.
+  const fieldZones = field.zones as
+    | readonly { id: string; acres: number; cropStand?: unknown }[]
+    | undefined;
+  if (fieldZones !== undefined && fieldZones.length > 0) {
+    return createZonedTerminateWorkOrder(
+      state,
+      input,
+      field,
+      fieldZones as never,
+    );
   }
   if (field.cropStand === undefined) {
     return { state, code: 'NO_CROP', data: { fieldId } };

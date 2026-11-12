@@ -1,4 +1,5 @@
 /** Declares the aggregate farm-state data model shared across engine systems. */
+
 import type { ApiaryPollinationContract, ApiaryState } from '../bees.ts';
 import type { SimClock } from '../clock.ts';
 import type { InfoEconomyExtension } from '../info-state.ts';
@@ -14,6 +15,7 @@ import type { CropStand } from '../phenology.ts';
 import type { WorkOrderState } from '../scheduler/work-orders.ts';
 import type { SoilTestRecord } from '../soil-test.ts';
 import type { FieldDrainage } from '../tile-drainage.ts';
+import type { UpkeepItem } from '../upkeep.ts';
 import type { OwnerWellbeingState } from '../wellbeing-system.ts';
 import type {
   ChainAuditState,
@@ -108,6 +110,16 @@ export interface MachineState {
    * bites from the first day. Chunk 09 owns the keys planter/sprayer/combine/tyres.
    */
   readonly calibrationDays?: Readonly<Record<string, number>>;
+  /**
+   * T8 upkeep observer seams (additive only, absent in standard opens).
+   * `odometerKm` accumulates field-work distance in realism_v1; standard
+   * leaves it absent so engineHours remains the sole hour meter.
+   * `laidUp` marks a machine winter-stored by the Night lay-up event.
+   */
+  readonly odometerKm?: number;
+  readonly laidUp?: boolean;
+  readonly layUpYearIndex?: number;
+  readonly layUpDay?: number;
 }
 
 export interface StructureState {
@@ -117,6 +129,14 @@ export interface StructureState {
   capacityUnit: string;
   condition: number;
   resaleValueCents: number;
+  /**
+   * T4 bin-prep ritual (optional, bounded, JSON-safe plain numbers/booleans).
+   * Absent = never prepped (unprepped multiplier 1.0); canonical JSON omits
+   * absent keys so legacy hashes are unchanged.
+   */
+  lastBinPrepYearIndex?: number;
+  lastBinPrepDay?: number;
+  binBaited?: boolean;
 }
 
 export interface InventoryLotState {
@@ -405,6 +425,8 @@ export interface HerdState {
   fedTMRUntilYear?: number;
   /** Housing system: confined (default) or free-range. Range risks predators; confinement risks disease. Provisional. */
   housing?: 'confined' | 'range';
+  /** Phase 2 §G housing assignment: id of a `housings` entry. Absent means unassigned (legacy-identical). */
+  housingId?: string;
   /** Milkings per day for dairy (2 default, 3 stresses udders). Provisional. */
   milkingsPerDay?: 2 | 3;
   /** Consecutive missed daily milkings (caps yield via missed-milking factor). */
@@ -831,7 +853,8 @@ export interface ComplianceViolation {
     | 'certification_fraud'
     | 'residue_test'
     | 'welfare'
-    | 'community_complaint';
+    | 'community_complaint'
+    | 'avian_evasion';
   readonly fieldId?: string;
   readonly herdId?: string;
   readonly yearIndex: number;
@@ -1059,6 +1082,11 @@ export type {
   SupplyShockState,
 } from './advanced-systems-state.ts';
 
+/** T8 upkeep ledger (additive observer). Absent when no upkeep item exists. */
+export interface UpkeepLedgerState {
+  readonly items: readonly UpkeepItem[];
+}
+
 export interface FarmState {
   schemaVersion: 1;
   configId: string;
@@ -1080,6 +1108,9 @@ export interface FarmState {
   wetHolding?: { quantity: number; hours: number; spoilageRatePerHour: number };
   pausedOrderCarryover?: { enabled: boolean };
   structures: StructureState[];
+  /** Phase 2 §G housing/paddock state (engine/housing.ts). Absent when unused. */
+  housings?: readonly import('../housing.ts').HousingState[];
+  paddocks?: readonly import('../housing.ts').PaddockState[];
   inventory: InventoryLotState[];
   fields: FieldState[];
   livestock: HerdState[];
@@ -1151,6 +1182,12 @@ export interface FarmState {
   readonly labourReserve?: LabourReserveState;
   /** Foundation seam (11): planned hive moves; colony stress stays in apiary. */
   readonly hiveMovePlans?: readonly HiveMovePlanState[];
+  /**
+   * T8 upkeep ledger (additive observer, canonical-omitted when absent).
+   * Holds deferred/due upkeep items; upkeep.ts math is consumed read-only.
+   * Standard opens leave it absent; standard hashes are unchanged.
+   */
+  upkeep?: UpkeepLedgerState;
 }
 
 /** Kinds of second parties that live around the farm. */

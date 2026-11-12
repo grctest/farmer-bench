@@ -1068,11 +1068,11 @@ export function createLivestockSystem(
           ...(calved ? { head: updated.head + birthGain } : {}),
           ...(dystocia?.calfLost === true ? { head: updated.head } : {}),
         };
-        // Death bookkeeping for herds under active management only: a
-        // bounded death record starts the 24-72 h disposal clock.
+        // Death bookkeeping for every herd with overnight losses (T7
+        // blind-spot close): a bounded death record starts the clock.
         const deaths = Math.max(0, headAfterFox - updated.head);
         const withDeaths =
-          night && deaths > 0 && herd.care !== undefined
+          night && deaths > 0
             ? appendHerdMovement(finalHerd, {
                 kind: 'death',
                 head: deaths,

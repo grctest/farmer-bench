@@ -66,6 +66,22 @@
       }
     },
     {
+      "id": "sheep-mineral",
+      "name": "Sheep mineral mix (copper-free)",
+      "category": "feed",
+      "base_price": {
+        "amount_cents": 240,
+        "unit": "kg"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Provisional copper-free mineral supplement for sheep; cattle mineral-mix is toxic to sheep.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
       "id": "tmr-ration",
       "name": "Mixed TMR ration",
       "category": "feed",

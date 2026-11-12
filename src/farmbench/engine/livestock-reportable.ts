@@ -8,6 +8,7 @@ export const REPORTABLE_PATHOGENS = [
   'anthrax',
   'scrapie',
   'bse',
+  'high_path_ai',
 ] as const;
 
 export type ReportablePathogen = (typeof REPORTABLE_PATHOGENS)[number];

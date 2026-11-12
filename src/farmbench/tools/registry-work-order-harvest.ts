@@ -1,8 +1,18 @@
 /** Harvest work-order creation (split from registry-work-orders.ts). */
 
+import {
+  isHeterogeneousField,
+  type ZoneWithCrop,
+} from '../engine/crop-zones.ts';
 import type { WorkOrderEffectData } from '../engine/scheduler/work-orders.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { dailyWeather, frostHarvestGate } from '../engine/weather.ts';
+import {
+  headlineSkips,
+  mixedFieldNotice,
+  parseZoneScope,
+  planHarvestFanout,
+} from '../engine/zone-fanout.ts';
 import {
   asRecord,
   numberArg,
@@ -26,6 +36,12 @@ export function createHarvestWorkOrder(
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) {
     return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+  }
+  // REALISM (D): zoned path — harvest fans out per mature/unblocked zone.
+  // `standard` (no `zones` key) falls through untouched.
+  const fieldZones = field.zones as ZoneWithCrop[] | undefined;
+  if (fieldZones !== undefined && fieldZones.length > 0) {
+    return createZonedHarvestWorkOrder(state, args, context, field, fieldZones);
   }
   const stand = field.cropStand;
   if (stand === undefined) {
@@ -229,4 +245,102 @@ export function createHarvestWorkOrder(
     };
   }
   return result;
+}
+
+/**
+ * REALISM (D): zone-scoped + whole-field fan-out harvest. Zone verbs enforce
+ * per-zone gates; whole-field verbs harvest each mature/unblocked zone with a
+ * `MIXED_FIELD_USE_ZONE_TOOL` notice — never refused.
+ */
+function createZonedHarvestWorkOrder(
+  state: FarmState,
+  args: unknown,
+  context: ToolInvocationContext | undefined,
+  field: FarmState['fields'][number],
+  fieldZones: readonly ZoneWithCrop[],
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const fieldId = field.id;
+  if (!field.trafficable) {
+    return { state, code: 'FIELD_NOT_TRAFFICABLE', data: { fieldId } };
+  }
+  const scope = parseZoneScope(fieldZones, input);
+  if (scope.error !== undefined) {
+    return { state, code: scope.error.code, data: scope.error.data };
+  }
+  const lines = planHarvestFanout(
+    fieldZones,
+    scope.zoneIds,
+    state.clock.day,
+    state.clock.yearIndex,
+  );
+  if (scope.mode === 'zoned') {
+    const blocked = lines.find((line) => !line.ok);
+    if (blocked !== undefined) {
+      return {
+        state,
+        code: blocked.code ?? 'ZONE_NOT_MATURE',
+        data: { fieldId, zoneId: blocked.zoneId, detail: blocked.detail },
+      };
+    }
+  }
+  const ordered = headlineSkips(lines);
+  const harvestable = ordered
+    .filter((line) => line.ok)
+    .map((line) => line.zoneId);
+  // Route-and-price: book even when partially ripe — skips head-line the notice.
+  const bookedIds = harvestable.length > 0 ? harvestable : scope.zoneIds;
+  const bookedZones = fieldZones.filter((zone) => bookedIds.includes(zone.id));
+  const bookedAcres = bookedZones.reduce((sum, zone) => sum + zone.acres, 0);
+  if (!(bookedAcres > 0)) {
+    return { state, code: 'NO_CROP', data: { fieldId } };
+  }
+  if (
+    state.workOrders.some(
+      (order) =>
+        order.fieldId === fieldId &&
+        order.effectData !== undefined &&
+        !['complete', 'cancelled', 'failed'].includes(order.status) &&
+        (order.zones === undefined ||
+          order.zones.some((z) => bookedIds.includes(z.id))),
+    )
+  ) {
+    return { state, code: 'FIELD_CROP_WORK_PENDING', data: { fieldId } };
+  }
+  const firstZone = fieldZones.find((zone) => zone.id === bookedIds[0]);
+  const cropId = firstZone?.cropStand?.cropId ?? firstZone?.cropId ?? 'corn';
+  const effectData: WorkOrderEffectData = { kind: 'harvest_crop', cropId };
+  const zoneArg =
+    bookedZones.length === 1
+      ? { zoneId: bookedZones[0]?.id, zoneAcres: bookedZones[0]?.acres }
+      : {
+          zones: bookedZones.map((zone) => ({
+            id: zone.id,
+            acres: zone.acres,
+          })),
+        };
+  const proposed = createOperationWorkOrder(
+    state,
+    'harvest',
+    { ...input, fieldId, acres: bookedAcres, ...zoneArg },
+    effectData,
+  );
+  if (proposed.code !== 'OK') return proposed;
+  const result = maybeActivateCropWorkOrder(state, args, context, proposed);
+  if (result.code !== 'OK' && result.code !== 'QUEUED') return result;
+  const hetero =
+    isHeterogeneousField(fieldZones) || ordered.some((line) => !line.ok);
+  const notice =
+    scope.mode === 'whole' && hetero
+      ? [mixedFieldNotice(fieldId, 'harvest', ordered)]
+      : [];
+  return {
+    ...result,
+    data: {
+      ...asRecord(result.data),
+      cropId,
+      zoneResults: ordered,
+      ...(notice.length > 0 ? { notices: notice } : {}),
+    },
+  };
 }

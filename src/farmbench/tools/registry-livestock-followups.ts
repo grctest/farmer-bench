@@ -1,13 +1,17 @@
 /** Husbandry follow-up actions for herd state, movement, orders, minerals and colostrum. */
 import { recordChainAudit } from '../engine/chain-audit.ts';
+import { recordViolation } from '../engine/compliance.ts';
 import { accountBalanceCents, post } from '../engine/ledger.ts';
 import { moveAnimals, parseAnimalScope } from '../engine/livestock-cohorts.ts';
 import {
   defaultPremisesId,
+  isAvianFlockSpecies,
   issueMovementCertificate,
   withHerdPremises,
 } from '../engine/livestock-movements.ts';
 import {
+  applyCopperPoisoning,
+  assessCopperPoisoning,
   colostrumStatus,
   giveColostrum,
   mineralStatus,
@@ -21,6 +25,8 @@ import {
 import {
   depopulationPlan,
   orderStandstill,
+  REPORTABLE_PATHOGENS,
+  REPORTABLE_STANDSTILL_DAYS,
   standstillStatus,
 } from '../engine/livestock-reportable.ts';
 import type { FarmState, HerdState } from '../engine/state/types.ts';
@@ -113,6 +119,9 @@ export function manageLivestockFollowups(
         ? {}
         : { certificateId: permitCertificateId }),
       note: stringArg(input, 'note') || 'movement certificate issued',
+      ...(input.unreported === true || input.unreported === 'true'
+        ? { unreported: true as const }
+        : {}),
     });
     if (!permit.allowed) {
       return {
@@ -154,17 +163,83 @@ export function manageLivestockFollowups(
         ),
       };
     }
+    // T7 avian-ban evasion pricing: the move already committed above; the
+    // price lands here — a lottery violation plus deterministic exposure of
+    // the contacted on-farm flock (outbreak path, bird-scoped).
+    let priced = { ...state, livestock };
+    let contactedHerdId: string | undefined;
+    if (permit.evasion !== null) {
+      const contactedIndex =
+        toPremisesId === ''
+          ? -1
+          : priced.livestock.findIndex(
+              (candidate, candidateIndex) =>
+                candidateIndex !== index &&
+                defaultPremisesId(candidate) === toPremisesId,
+            );
+      if (contactedIndex >= 0) {
+        const contacted = priced.livestock[contactedIndex];
+        if (
+          contacted !== undefined &&
+          isAvianFlockSpecies(contacted.speciesId) &&
+          contacted.disease === undefined
+        ) {
+          const exposed = [...priced.livestock];
+          exposed[contactedIndex] = {
+            ...contacted,
+            disease: {
+              pathogen: permit.evasion.pathogen,
+              severity: 0.6,
+              daysRemaining: REPORTABLE_STANDSTILL_DAYS,
+              quarantined: true,
+            },
+          };
+          contactedHerdId = contacted.id;
+          priced = {
+            ...priced,
+            livestock: exposed,
+            notices: [
+              ...priced.notices,
+              {
+                id: `NOTICE-EVASION-SPREAD-${contacted.id}-${state.clock.yearIndex}-${state.clock.day}`,
+                day: state.clock.day,
+                phase: state.clock.phase,
+                code: 'EVASION_SPREAD',
+                message: `${contacted.id} exposed by unreported movement from ${herdId}; standstill imposed`,
+              },
+            ],
+          };
+        }
+      }
+      const violated = recordViolation(priced, {
+        kind: 'avian_evasion',
+        herdId,
+      });
+      priced = {
+        ...violated,
+        notices: [
+          ...violated.notices,
+          {
+            id: `NOTICE-EVASION-${herdId}-${state.clock.yearIndex}-${state.clock.day}`,
+            day: state.clock.day,
+            phase: state.clock.phase,
+            code: 'AVIAN_EVASION',
+            message: `${herdId} moved unreported under ${permit.evasion.pathogen} standstill`,
+          },
+        ],
+      };
+    }
     return {
-      state: recordChainAudit(
-        { ...state, livestock },
-        {
-          chainId: 'livestock-herd',
-          dutyId: 'records',
-          status: 'complete',
-          evidenceTool: 'manage_livestock',
-          note: `movement certificate ${permit.certificateId}`,
-        },
-      ),
+      state: recordChainAudit(priced, {
+        chainId: 'livestock-herd',
+        dutyId: 'records',
+        status: 'complete',
+        evidenceTool: 'manage_livestock',
+        note:
+          permit.evasion !== null
+            ? `unreported movement ${permit.certificateId} (avian evasion)`
+            : `movement certificate ${permit.certificateId}`,
+      }),
       code: 'OK',
       data: {
         herdId,
@@ -181,6 +256,13 @@ export function manageLivestockFollowups(
           ? {}
           : { animalIds: scope.animalIds }),
         ...(scope.tag === undefined ? {} : { tag: scope.tag }),
+        ...(permit.evasion !== null
+          ? {
+              evasion: true,
+              pathogen: permit.evasion.pathogen,
+              ...(contactedHerdId === undefined ? {} : { contactedHerdId }),
+            }
+          : {}),
       },
     };
   }
@@ -204,14 +286,7 @@ export function manageLivestockFollowups(
           herdId,
           pathogen,
           reason: order.reason,
-          reportablePathogens: [
-            'foot_and_mouth',
-            'tuberculosis',
-            'brucellosis',
-            'anthrax',
-            'scrapie',
-            'bse',
-          ],
+          reportablePathogens: [...REPORTABLE_PATHOGENS],
         },
       };
     }
@@ -358,34 +433,26 @@ export function manageLivestockFollowups(
     const quantityKg = numberArg(input, 'quantityKg', 0);
     const lotIndex = state.inventory.findIndex((lot) => lot.id === lotId);
     const lot = state.inventory[lotIndex];
+    // T6: the minerals gate accepts the cattle bag (mineral-mix) and the
+    // copper-free sheep bag (sheep-mineral). Sheep dosed from the cattle
+    // bag are poisoned, not refused — see the sheep branch below.
+    const mineralProductId =
+      lot?.productId === 'mineral-mix' || lot?.productId === 'sheep-mineral'
+        ? lot.productId
+        : undefined;
     if (
       lot === undefined ||
-      lot.productId !== 'mineral-mix' ||
+      mineralProductId === undefined ||
       lot.unit !== 'kg'
     ) {
       return {
         state,
         code: 'INSUFFICIENT_INVENTORY',
-        data: { herdId, inventoryLotId: lotId, productId: 'mineral-mix' },
-      };
-    }
-    // Copper toxicity: cattle mineral fed to sheep kills. Sheep need a
-    // copper-free mineral SKU (catalog seam request); the attempt is
-    // refused and the deficiency stays on the books.
-    if (herd.speciesId === 'sheep') {
-      const livestock = [...state.livestock];
-      livestock[index] = {
-        ...herd,
-        healthPct: Math.max(0, (herd.healthPct ?? 100) - 4),
-      };
-      return {
-        state: { ...state, livestock },
-        code: 'COPPER_TOXICITY',
         data: {
           herdId,
-          speciesId: herd.speciesId,
-          reason:
-            'cattle mineral fed to sheep: copper toxicity; use a copper-free sheep mineral',
+          inventoryLotId: lotId,
+          productId: lot?.productId ?? 'mineral-mix',
+          accepted: ['mineral-mix', 'sheep-mineral'],
         },
       };
     }
@@ -421,6 +488,96 @@ export function manageLivestockFollowups(
       state.clock,
       cleared,
     );
+    // Committable copper: sheep dosed from the cattle bag book the dose
+    // (lot consumed, deficiency cleared above — he did feed them) and are
+    // poisoned on a dose curve. The old refusal text survives as the
+    // outcome warning; COPPER_TOXICITY survives only as an outcome tag.
+    const poisoning = assessCopperPoisoning({
+      speciesId: herd.speciesId,
+      productId: mineralProductId,
+      quantityKg,
+      head: supplemented.herd.head,
+    });
+    if (poisoning.poisoned) {
+      const dosed = applyCopperPoisoning(
+        supplemented.herd,
+        poisoning,
+        state.clock,
+        state.clock.ticks,
+        quantityKg,
+      );
+      const ledger =
+        poisoning.vetCostCents > 0
+          ? post(
+              state.ledger,
+              state.clock,
+              `Copper toxicity treatment: ${herdId}`,
+              [
+                {
+                  accountId: 'veterinary',
+                  direction: 'debit',
+                  amountCents: poisoning.vetCostCents,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: poisoning.vetCostCents,
+                },
+              ],
+            )
+          : state.ledger;
+      const livestock = [...state.livestock];
+      livestock[index] = dosed.herd;
+      return {
+        state: recordChainAudit(
+          {
+            ...state,
+            inventory,
+            ledger,
+            finance:
+              poisoning.vetCostCents > 0
+                ? {
+                    ...state.finance,
+                    cashCents: accountBalanceCents(ledger, 'cash'),
+                  }
+                : state.finance,
+            livestock,
+          },
+          {
+            chainId: 'livestock-herd',
+            dutyId: 'health',
+            status: 'complete',
+            evidenceTool: 'manage_livestock',
+            note: `mineral supplement recorded — copper toxicity: ${mineralProductId} ${quantityKg}kg dosed to sheep (${dosed.dosedHead} per-head, ${dosed.deathsHead} dead)`,
+          },
+        ),
+        code: 'OK',
+        data: {
+          herdId,
+          quantityKg,
+          productId: mineralProductId,
+          inventoryKg: dosed.herd.minerals?.inventoryKg ?? quantityKg,
+          deficiencyFlags: dosed.herd.minerals?.deficiencyFlags ?? [],
+          minerals: mineralStatus(dosed.herd, state.clock),
+          outcome: poisoning.outcomeTag,
+          warning: poisoning.warning,
+          doseMgPerHead: poisoning.doseMgPerHead,
+          severity: poisoning.severity,
+          deathsHead: dosed.deathsHead,
+          dosedHead: dosed.dosedHead,
+          capped: dosed.capped,
+          withdrawalDays: poisoning.withdrawalDays,
+          withdrawalTicks: poisoning.withdrawalTicks,
+          vetCostCents: poisoning.vetCostCents,
+          ...(dosed.treatment === undefined
+            ? {}
+            : {
+                blockingTreatmentId: dosed.treatment.id,
+                withdrawalTicksRemaining: poisoning.withdrawalTicks,
+              }),
+        },
+      };
+    }
     const livestock = [...state.livestock];
     livestock[index] = supplemented.herd;
     return {

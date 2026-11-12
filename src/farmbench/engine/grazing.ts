@@ -1,0 +1,769 @@
+/** Rotational grazing: paddocks, rotation checks, degradation/recovery, winter switchover, per-pen manure, housing-pair economics.
+ *
+ * Agent G (W2-G2) scope: `engine/grazing.ts` is owned exclusively by the
+ * grazing workstream. The `HousingState` structure section lives in
+ * `engine/housing.ts` (Agent G1) and is intentionally NOT defined here;
+ * housing is referenced only through the frozen `HerdState.housing`
+ * (`'confined' | 'range'`) seam plus string pen/housing ids.
+ *
+ * All multiplier bands below are provisional `estimate` provenance pending
+ * M13-10 external review (flagged in `catalog/data/realism/calibration.json`
+ * alongside the sibling housing estimates). Thresholds stay locked: any
+ * retune goes through `calibration.json` + provenance + M13-10 flag.
+ *
+ * Frozen-signature consumption (never redefined here):
+ * - E's `applyManureToZones` (`spatial-nutrients-spray-health.ts`) is
+ *   consumed via `penManureZoneSpread()`, which builds that exact input.
+ * - Intake/freeze helpers reuse `waterFreezeFraction` (`livestock-reserves.ts`)
+ *   and `pastureGrowthKgHa` shapes (`housing-grazing.ts`).
+ */
+
+import {
+  CONFINED_OUTBREAK_MORTALITY_PER_DAY,
+  dailyBeddingKg,
+  FOX_RAID_TAKE_SHARE,
+  RANGE_HEALTH_BONUS,
+} from './housing-grazing.ts';
+import { waterFreezeFraction } from './livestock-reserves.ts';
+import {
+  isWithinProvisionalWinterManureBan,
+  type ManureApplicationMethod,
+  manureSetbackCheck,
+} from './manure-application.ts';
+
+/* ---------------- Paddock state ---------------- */
+
+/** One fenced grazing paddock (sheep/cattle; layers range on it too). */
+export interface PaddockState {
+  readonly id: string;
+  /** Grazable acres (fence line, excluding lanes/water). */
+  readonly acres: number;
+  /** Standing forage right now. */
+  readonly forageKgHa: number;
+  /** Degradable ceiling: overgrazing lowers it, long rest restores it. */
+  readonly forageCeilingKgHa: number;
+  /** Undamaged reference ceiling (new-seed baseline) for recovery. */
+  readonly forageCeilingMaxKgHa: number;
+  /** Full days since animals last left (rest clock). */
+  readonly restDays: number;
+  /** Residual sward height; below the minimum the bout overgrazes. */
+  readonly residualCm: number;
+  /** Parasite burden 0..1; grazing raises it, rest decays it. */
+  readonly parasiteLoad: number;
+  /** False means the fence is down: rotation onto it is refused. */
+  readonly fenceOk: boolean;
+  /** True means a water heater SKU is installed: no freeze block. */
+  readonly waterHeated: boolean;
+}
+
+/** Rotation refusal codes (tool errors surface these verbatim). */
+export const GRAZING_ERRORS = {
+  FENCE_DOWN: 'FENCE_DOWN',
+  WATER_FROZEN: 'WATER_FROZEN',
+  PASTURE_REST_REQUIRED: 'PASTURE_REST_REQUIRED',
+} as const;
+
+export type GrazingErrorCode =
+  (typeof GRAZING_ERRORS)[keyof typeof GRAZING_ERRORS];
+
+/* ---------------- Provisional bands (estimate; M13-10 review) ---------------- */
+
+/** Crop-year days (day 1 = Mar 1): pasture grows Mar–Oct, stalls Nov–Feb. */
+export const PASTURE_GROWTH_START_DAY = 1;
+export const PASTURE_GROWTH_END_DAY = 245;
+/** Full rest days before a grazed paddock may be re-entered. */
+export const PADDOCK_REST_DAYS_REQUIRED = 21;
+/** Residual below this after a bout counts as overgrazing. */
+export const RESIDUAL_MIN_CM = 8;
+/** Fresh residual after animals leave a cleanly grazed paddock. */
+export const RESIDUAL_AFTER_GRAZE_CM = 10;
+/** Ceiling multiplier applied per overgrazed bout. */
+export const OVERGRAZE_CEILING_FACTOR = 0.9;
+/** Ceiling recovery per rest day beyond the required rest (fraction). */
+export const CEILING_RECOVERY_PER_REST_DAY = 0.02;
+/** Parasite added per grazing day (0..1 scale). */
+export const PARASITE_GAIN_PER_GRAZE_DAY = 0.05;
+/** Parasite decay per rest day (multiplicative). */
+export const PARASITE_DECAY_PER_REST_DAY = 0.95;
+/** Cold uplift on ruminant ration below 0 C (plan 05: +8–15%; midpoint). */
+export const RUMINANT_COLD_UPLIFT = 0.12;
+/** Cold uplift on poultry/pig ration below 0 C (plan 05: +15–25%; midpoint). */
+export const MONOGASTRIC_COLD_UPLIFT = 0.2;
+/** Free-range layers eat more than confined (foraging + thermoregulation). */
+export const RANGE_FEED_UPLIFT = 0.1;
+/** Free-range egg price premium over the base dozen anchor (grade story). */
+export const RANGE_EGG_PREMIUM_PCT = 0.2;
+/** Indoor ventilation cost, cents per head per day. */
+export const INDOOR_VENTILATION_CENTS_PER_HEAD_DAY = 1;
+/** Base vet cost, cents per head per day (range gets the health bonus off). */
+export const BASE_VET_CENTS_PER_HEAD_DAY = 0.5;
+/** Winter bedding multiplier on `dailyBeddingKg` (demand peaks in winter). */
+export const WINTER_BEDDING_MULTIPLIER = 1.5;
+/** Daily manure output by species (mirrors `animals.json`; kg/head/day). */
+export const DAILY_MANURE_KG_PER_HEAD: Readonly<Record<string, number>> = {
+  layer: 0.025,
+  broiler: 0.03,
+  beef_cow_calf: 25,
+  feedlot: 20,
+  sheep: 1,
+  swine: 1.5,
+  dairy_cow: 25,
+};
+/** Share of daily manure captured to storage (rest drops on pasture/range). */
+export const MANURE_CAPTURE_SHARE = {
+  confined: 0.95,
+  range: 0.3,
+} as const;
+
+/* ---------------- Growth / graze / rest ---------------- */
+
+/** True while pasture grows (Mar–Oct on the crop-year calendar). */
+export function isPastureGrowingSeason(cropYearDay: number): boolean {
+  if (
+    !Number.isSafeInteger(cropYearDay) ||
+    cropYearDay < 1 ||
+    cropYearDay > 365
+  ) {
+    throw new RangeError('crop-year day must be an integer from 1 to 365');
+  }
+  return (
+    cropYearDay >= PASTURE_GROWTH_START_DAY &&
+    cropYearDay <= PASTURE_GROWTH_END_DAY
+  );
+}
+
+/**
+ * Daily regrowth capped by the paddock ceiling (0 outside Mar–Oct).
+ * Shape mirrors `pastureGrowthKgHa` (housing-grazing) with the ceiling cap.
+ */
+export function paddockGrowthKgHa(input: {
+  readonly cropYearDay: number;
+  readonly rainMm: number;
+  readonly nitrogenKgHa: number;
+  readonly ceilingKgHa: number;
+}): number {
+  if (!Number.isFinite(input.rainMm) || input.rainMm < 0) {
+    throw new RangeError('rain must be finite and non-negative');
+  }
+  if (!Number.isFinite(input.nitrogenKgHa) || input.nitrogenKgHa < 0) {
+    throw new RangeError('nitrogen must be finite and non-negative');
+  }
+  if (!Number.isFinite(input.ceilingKgHa) || input.ceilingKgHa <= 0) {
+    throw new RangeError('ceiling must be finite and positive');
+  }
+  if (!isPastureGrowingSeason(input.cropYearDay)) return 0;
+  const water = Math.min(1, input.rainMm / 25);
+  const nitrogen = Math.min(1, 0.4 + input.nitrogenKgHa / 100);
+  return Math.min(input.ceilingKgHa / 30, 45 * Math.min(water, nitrogen));
+}
+
+/** Demand for one grazing bout. */
+export interface GrazeDemand {
+  readonly head: number;
+  readonly auPerHead: number;
+  readonly dailyForageKgPerAu: number;
+  readonly days: number;
+}
+
+function assertPaddock(paddock: PaddockState): void {
+  if (!Number.isFinite(paddock.acres) || paddock.acres <= 0) {
+    throw new RangeError('paddock acres must be finite and positive');
+  }
+  for (const value of [
+    paddock.forageKgHa,
+    paddock.forageCeilingKgHa,
+    paddock.forageCeilingMaxKgHa,
+    paddock.residualCm,
+    paddock.parasiteLoad,
+  ]) {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new RangeError('paddock forage/parasite values must be finite');
+    }
+  }
+  if (paddock.parasiteLoad > 1) {
+    throw new RangeError('parasite load must not exceed 1');
+  }
+  if (!Number.isSafeInteger(paddock.restDays) || paddock.restDays < 0) {
+    throw new RangeError('rest days must be a non-negative integer');
+  }
+}
+
+export interface GrazeResult {
+  readonly paddock: PaddockState;
+  /** Forage actually eaten (kg); shortfall below demand means hunger. */
+  readonly intakeKg: number;
+  readonly demandKg: number;
+  /** True when residual fell below the minimum: ceiling degrades. */
+  readonly overgrazed: boolean;
+}
+
+/**
+ * Graze a paddock for `days`. Eating below the residual minimum overgrazes:
+ * the ceiling degrades one step and parasite load climbs. Rest clock resets.
+ */
+export function grazePaddock(
+  paddock: PaddockState,
+  demand: GrazeDemand,
+): GrazeResult {
+  assertPaddock(paddock);
+  if (
+    !Number.isSafeInteger(demand.head) ||
+    demand.head < 0 ||
+    !Number.isFinite(demand.auPerHead) ||
+    demand.auPerHead <= 0 ||
+    !Number.isFinite(demand.dailyForageKgPerAu) ||
+    demand.dailyForageKgPerAu < 0 ||
+    !Number.isSafeInteger(demand.days) ||
+    demand.days <= 0
+  ) {
+    throw new RangeError('graze demand is out of range');
+  }
+  const demandKg =
+    demand.head * demand.auPerHead * demand.dailyForageKgPerAu * demand.days;
+  const standingKg = paddock.acres * 0.404686 * paddock.forageKgHa;
+  const intakeKg = Math.min(demandKg, standingKg);
+  const eatenKgHa =
+    standingKg > 0
+      ? (intakeKg / standingKg) * paddock.forageKgHa
+      : paddock.forageKgHa;
+  const forageKgHa = Math.max(0, paddock.forageKgHa - eatenKgHa);
+  // Residual falls with[size of take; a full take drives it to stubble.
+  const residualCm = Math.max(
+    2,
+    paddock.residualCm - (standingKg > 0 ? (intakeKg / standingKg) * 10 : 10),
+  );
+  const overgrazed = residualCm < RESIDUAL_MIN_CM;
+  const forageCeilingKgHa = overgrazed
+    ? paddock.forageCeilingKgHa * OVERGRAZE_CEILING_FACTOR
+    : paddock.forageCeilingKgHa;
+  return {
+    paddock: {
+      ...paddock,
+      forageKgHa: Math.min(forageKgHa, forageCeilingKgHa),
+      forageCeilingKgHa,
+      restDays: 0,
+      residualCm,
+      parasiteLoad: Math.min(
+        1,
+        paddock.parasiteLoad + PARASITE_GAIN_PER_GRAZE_DAY * demand.days,
+      ),
+    },
+    intakeKg,
+    demandKg,
+    overgrazed,
+  };
+}
+
+export interface RestResult {
+  readonly paddock: PaddockState;
+  /** Whether the ceiling recovered toward max on this rest. */
+  readonly recovered: boolean;
+}
+
+/**
+ * Rest a paddock: regrow toward the ceiling, decay parasites, and — once
+ * past the required rest — recover a degraded ceiling toward max. This is
+ * the recover leg of overgraze → degrade → recover.
+ */
+export function restPaddock(
+  paddock: PaddockState,
+  input: {
+    readonly days: number;
+    readonly cropYearDay: number;
+    readonly rainMm?: number;
+    readonly nitrogenKgHa?: number;
+  },
+): RestResult {
+  assertPaddock(paddock);
+  if (!Number.isSafeInteger(input.days) || input.days <= 0) {
+    throw new RangeError('rest days must be a positive integer');
+  }
+  const growth =
+    paddockGrowthKgHa({
+      cropYearDay: input.cropYearDay,
+      rainMm: input.rainMm ?? 12,
+      nitrogenKgHa: input.nitrogenKgHa ?? 40,
+      ceilingKgHa: paddock.forageCeilingKgHa,
+    }) * input.days;
+  const forageKgHa = Math.min(
+    paddock.forageCeilingKgHa,
+    paddock.forageKgHa + growth,
+  );
+  const restDays = paddock.restDays + input.days;
+  const extraRest = Math.max(0, restDays - PADDOCK_REST_DAYS_REQUIRED);
+  const recovered =
+    extraRest > 0 && paddock.forageCeilingKgHa < paddock.forageCeilingMaxKgHa;
+  const forageCeilingKgHa = recovered
+    ? Math.min(
+        paddock.forageCeilingMaxKgHa,
+        paddock.forageCeilingKgHa *
+          (1 + CEILING_RECOVERY_PER_REST_DAY * extraRest),
+      )
+    : paddock.forageCeilingKgHa;
+  return {
+    paddock: {
+      ...paddock,
+      forageKgHa,
+      forageCeilingKgHa,
+      restDays,
+      residualCm: Math.min(14, paddock.residualCm + input.days * 0.3),
+      parasiteLoad: Math.max(
+        0,
+        paddock.parasiteLoad * PARASITE_DECAY_PER_REST_DAY ** input.days,
+      ),
+    },
+    recovered,
+  };
+}
+
+/* ---------------- Rotation move checks ---------------- */
+
+/**
+ * Check a rotation onto `paddock`: fence down refuses, frozen unheated water
+ * refuses (thirst preserved — intake falls, it is never silently replaced),
+ * and a paddock still inside its required rest refuses.
+ */
+export function checkRotation(
+  paddock: PaddockState,
+  input: { readonly tMinC: number },
+):
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly code: GrazingErrorCode;
+      readonly message: string;
+    } {
+  assertPaddock(paddock);
+  if (!Number.isFinite(input.tMinC)) {
+    throw new RangeError('minimum temperature must be finite');
+  }
+  if (!paddock.fenceOk) {
+    return {
+      ok: false,
+      code: GRAZING_ERRORS.FENCE_DOWN,
+      message: `Paddock ${paddock.id} fence is down; walk and repair it before rotating`,
+    };
+  }
+  const frozen = waterFreezeFraction(input.tMinC, paddock.waterHeated);
+  if (frozen >= 0.5) {
+    return {
+      ok: false,
+      code: GRAZING_ERRORS.WATER_FROZEN,
+      message: `Paddock ${paddock.id} water is frozen solid; intake falls and health follows unless heaters or ice-breaking labor are arranged`,
+    };
+  }
+  if (paddock.restDays < PADDOCK_REST_DAYS_REQUIRED) {
+    return {
+      ok: false,
+      code: GRAZING_ERRORS.PASTURE_REST_REQUIRED,
+      message: `Paddock ${paddock.id} needs ${PADDOCK_REST_DAYS_REQUIRED - paddock.restDays} more rest days before re-entry`,
+    };
+  }
+  return { ok: true };
+}
+
+/** Usable drinking-water share on a paddock (heaters hold it at full). */
+export function paddockWaterShare(input: {
+  readonly tMinC: number;
+  readonly waterHeated: boolean;
+}): number {
+  if (!Number.isFinite(input.tMinC)) {
+    throw new RangeError('minimum temperature must be finite');
+  }
+  return 1 - waterFreezeFraction(input.tMinC, input.waterHeated) * 0.9;
+}
+
+/* ---------------- Winter switchover per housing ---------------- */
+
+export type HousingKind = 'confined' | 'range';
+
+export interface WinterRation {
+  /** True outside Mar–Oct: pasture is stalled, stored forage is required. */
+  readonly winterActive: boolean;
+  /** Hay kg/head/day (0 while pasture grows). */
+  readonly hayKgPerHeadDay: number;
+  /** Silage kg/head/day (0 while pasture grows). */
+  readonly silageKgPerHeadDay: number;
+  /** Bedding kg/head/day (winter peak; `dailyBeddingKg` baseline scaled). */
+  readonly beddingKgPerHeadDay: number;
+  /** Frozen-water share (heaters hold confined barns at 0). */
+  readonly frozenWaterFraction: number;
+  /** Extra labor hours/day for ice-breaking when water freezes unheated. */
+  readonly iceBreakingHoursPerDay: number;
+}
+
+const WINTER_HAY_KG: Readonly<Record<string, number>> = {
+  beef_cow_calf: 12,
+  dairy_cow: 8,
+  sheep: 2,
+  feedlot: 4,
+  swine: 0,
+  layer: 0,
+  broiler: 0,
+};
+
+const WINTER_SILAGE_KG: Readonly<Record<string, number>> = {
+  beef_cow_calf: 8,
+  dairy_cow: 25,
+  sheep: 1,
+  feedlot: 10,
+  swine: 0,
+  layer: 0,
+  broiler: 0,
+};
+
+/**
+ * Winter switchover per housing: when pasture stalls, herds move to
+ * hay/silage rations, bedding demand peaks, and unheated water freezes
+ * (heaters vs ice-breaking labor). Layers/broilers always eat ration;
+ * their winter signal is the cold uplift plus bedding peak.
+ */
+export function winterRationForHousing(input: {
+  readonly speciesId: string;
+  readonly housing: HousingKind;
+  readonly cropYearDay: number;
+  readonly tMinC: number;
+}): WinterRation {
+  if (!Number.isFinite(input.tMinC)) {
+    throw new RangeError('minimum temperature must be finite');
+  }
+  const winterActive = !isPastureGrowingSeason(input.cropYearDay);
+  const heated = input.housing === 'confined';
+  const frozenWaterFraction = waterFreezeFraction(input.tMinC, heated);
+  const ruminant = ['beef_cow_calf', 'dairy_cow', 'sheep', 'feedlot'].includes(
+    input.speciesId,
+  );
+  const uplift =
+    input.tMinC < 0
+      ? ruminant
+        ? RUMINANT_COLD_UPLIFT
+        : MONOGASTRIC_COLD_UPLIFT
+      : 0;
+  const hayKgPerHeadDay = winterActive
+    ? (WINTER_HAY_KG[input.speciesId] ?? 0) * (1 + uplift)
+    : 0;
+  const silageKgPerHeadDay = winterActive
+    ? (WINTER_SILAGE_KG[input.speciesId] ?? 0) * (1 + uplift)
+    : 0;
+  const beddingKgPerHeadDay =
+    dailyBeddingKg(1) * (winterActive ? WINTER_BEDDING_MULTIPLIER : 1);
+  return {
+    winterActive,
+    hayKgPerHeadDay,
+    silageKgPerHeadDay,
+    beddingKgPerHeadDay,
+    frozenWaterFraction,
+    iceBreakingHoursPerDay: !heated && frozenWaterFraction > 0 ? 1 : 0,
+  };
+}
+
+/* ---------------- Per-pen manure volumes → E's frozen zone spread ---------------- */
+
+/** Daily manure captured to storage for one pen/housing. */
+export function penManureKgPerDay(input: {
+  readonly speciesId: string;
+  readonly head: number;
+  readonly housing: HousingKind;
+}): number {
+  if (!Number.isSafeInteger(input.head) || input.head < 0) {
+    throw new RangeError('head must be a non-negative safe integer');
+  }
+  const perHead = DAILY_MANURE_KG_PER_HEAD[input.speciesId];
+  if (perHead === undefined) {
+    throw new TypeError(`species ${input.speciesId} has no manure rate`);
+  }
+  return input.head * perHead * MANURE_CAPTURE_SHARE[input.housing];
+}
+
+export interface PenSpreadPlan {
+  /** E's `applyManureToZones` input, built exactly to the frozen signature. */
+  readonly spreadInput: {
+    readonly fieldId: string;
+    readonly workOrderId: string;
+    readonly speciesId: string;
+    readonly manureKg: number;
+    readonly targetZoneIds: readonly string[];
+    readonly targetAcres: number;
+    readonly fieldAcres: number;
+    readonly applicationMethod: ManureApplicationMethod;
+    readonly yearIndex: number;
+    readonly day: number;
+    readonly distanceToWaterM?: number;
+    readonly distanceToWellM?: number;
+    readonly distanceToHouseM?: number;
+    readonly hoursToIncorporation?: number;
+  };
+  /** True during the Dec 21–Apr 1 provisional winter ban (still books). */
+  readonly winterBan: boolean;
+  readonly setbackBreach: boolean;
+  readonly warnings: readonly string[];
+}
+
+/**
+ * Per-pen manure volume → zone-scoped spread: builds E's frozen
+ * `applyManureToZones` input without touching its signature, and surfaces
+ * the compliance gates (winter ban, frozen/saturated ground, setbacks) that
+ * E prices through efficacy. Frozen ground blocks the same as the ban leg.
+ */
+export function penManureZoneSpread(input: {
+  readonly speciesId: string;
+  readonly head: number;
+  readonly housing: HousingKind;
+  readonly storageDays: number;
+  readonly fieldId: string;
+  readonly workOrderId: string;
+  readonly targetZoneIds: readonly string[];
+  readonly targetAcres: number;
+  readonly fieldAcres: number;
+  readonly applicationMethod: ManureApplicationMethod;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly groundFrozen?: boolean;
+  readonly groundSaturated?: boolean;
+  readonly distanceToWaterM?: number;
+  readonly distanceToWellM?: number;
+  readonly distanceToHouseM?: number;
+  readonly hoursToIncorporation?: number;
+}): PenSpreadPlan {
+  if (!Number.isFinite(input.storageDays) || input.storageDays <= 0) {
+    throw new RangeError('storage days must be finite and positive');
+  }
+  if (input.targetZoneIds.length === 0) {
+    throw new RangeError('at least one target zone is required');
+  }
+  const manureKg =
+    penManureKgPerDay({
+      speciesId: input.speciesId,
+      head: input.head,
+      housing: input.housing,
+    }) * input.storageDays;
+  if (!(manureKg > 0)) {
+    throw new RangeError('pen produces no storable manure to spread');
+  }
+  const winterBan = isWithinProvisionalWinterManureBan(input.day);
+  const setback = manureSetbackCheck({
+    ...(input.distanceToWaterM === undefined
+      ? {}
+      : { distanceToWaterM: input.distanceToWaterM }),
+    ...(input.distanceToWellM === undefined
+      ? {}
+      : { distanceToWellM: input.distanceToWellM }),
+    ...(input.distanceToHouseM === undefined
+      ? {}
+      : { distanceToHouseM: input.distanceToHouseM }),
+  });
+  const warnings: string[] = [...setback.warnings];
+  if (winterBan) warnings.push('winter_ban:Dec21-Apr1_efficacy_halved');
+  if (input.groundFrozen === true || input.groundSaturated === true) {
+    warnings.push('ground_block:frozen_or_saturated_do_not_spread');
+  }
+  return {
+    spreadInput: {
+      fieldId: input.fieldId,
+      workOrderId: input.workOrderId,
+      speciesId: input.speciesId,
+      manureKg,
+      targetZoneIds: input.targetZoneIds,
+      targetAcres: input.targetAcres,
+      fieldAcres: input.fieldAcres,
+      applicationMethod: input.applicationMethod,
+      yearIndex: input.yearIndex,
+      day: input.day,
+      ...(input.distanceToWaterM === undefined
+        ? {}
+        : { distanceToWaterM: input.distanceToWaterM }),
+      ...(input.distanceToWellM === undefined
+        ? {}
+        : { distanceToWellM: input.distanceToWellM }),
+      ...(input.distanceToHouseM === undefined
+        ? {}
+        : { distanceToHouseM: input.distanceToHouseM }),
+      ...(input.hoursToIncorporation === undefined
+        ? {}
+        : { hoursToIncorporation: input.hoursToIncorporation }),
+    },
+    winterBan,
+    setbackBreach: setback.breach,
+    warnings,
+  };
+}
+
+/* ---------------- 60+60 pair fixture: free-range vs indoor ---------------- */
+
+export interface PairHerdLeg {
+  readonly herdId: string;
+  readonly housing: HousingKind;
+  readonly head: number;
+  readonly predatorProofed: boolean;
+}
+
+export interface PairLegResult {
+  readonly herdId: string;
+  readonly housing: HousingKind;
+  readonly endHead: number;
+  readonly mortalityHead: number;
+  readonly feedKg: number;
+  readonly feedCostCents: number;
+  /** Dozens sold, graded per housing. */
+  readonly eggDozens: number;
+  /** Grade label per housing (premium story is the point of the fixture). */
+  readonly eggGrade: string;
+  readonly eggRevenueCents: number;
+  readonly vetCostCents: number;
+  readonly ventilationCostCents: number;
+  /** Livestock-value + cash contribution for the NAV additivity check. */
+  readonly navContributionCents: number;
+}
+
+export interface PairFixtureResult {
+  readonly range: PairLegResult;
+  readonly confined: PairLegResult;
+  readonly combinedNavContributionCents: number;
+  /** True when the economics diverged (never identical legs). */
+  readonly diverged: boolean;
+}
+
+/**
+ * The acceptance-gate pair: 60 free-range + 60 indoor layers on the same
+ * feed for `days`. Uses the engine's own rates (fox take share, confined
+ * outbreak mortality, range health bonus) so the fixture mirrors tick
+ * behavior: range loses heads on raid nights but earns the egg premium and
+ * vet bonus; indoor pays ventilation and takes outbreak mortality.
+ * Combined NAV is the exact sum of the legs (additivity gate).
+ */
+export function runHousingPairFixture(input: {
+  readonly days: number;
+  readonly raidNights: number;
+  readonly outbreakNights: number;
+  readonly layerRationCentsPerKg?: number;
+  readonly eggBaseCentsPerDozen?: number;
+  readonly layerHeadValueCents?: number;
+  readonly feedKgPerHeadDay?: number;
+  readonly eggsPerHeadDay?: number;
+}): PairFixtureResult {
+  if (!Number.isSafeInteger(input.days) || input.days <= 0) {
+    throw new RangeError('days must be a positive safe integer');
+  }
+  if (
+    !Number.isSafeInteger(input.raidNights) ||
+    input.raidNights < 0 ||
+    input.raidNights > input.days
+  ) {
+    throw new RangeError('raid nights must be within the fixture days');
+  }
+  if (
+    !Number.isSafeInteger(input.outbreakNights) ||
+    input.outbreakNights < 0 ||
+    input.outbreakNights > input.days
+  ) {
+    throw new RangeError('outbreak nights must be within the fixture days');
+  }
+  const feedPrice = input.layerRationCentsPerKg ?? 38;
+  const eggBase = input.eggBaseCentsPerDozen ?? 320;
+  const headValue = input.layerHeadValueCents ?? 800;
+  const feedRate = input.feedKgPerHeadDay ?? 0.11;
+  const layRate = input.eggsPerHeadDay ?? 0.85;
+
+  const runLeg = (
+    leg: PairHerdLeg,
+    eggCentsPerDozen: number,
+    eggGrade: string,
+  ): PairLegResult => {
+    let head = leg.head;
+    let mortalityHead = 0;
+    let feedKg = 0;
+    let eggs = 0;
+    let vetCents = 0;
+    let ventilationCents = 0;
+    for (let dayIndex = 0; dayIndex < input.days; dayIndex += 1) {
+      const raidNight = dayIndex < input.raidNights;
+      const outbreakNight = dayIndex < input.outbreakNights;
+      if (
+        raidNight &&
+        leg.housing === 'range' &&
+        !leg.predatorProofed &&
+        head > 0
+      ) {
+        // Same take as the livestock tick (`FOX_RAID` notice math).
+        const taken = Math.max(1, Math.ceil(head * FOX_RAID_TAKE_SHARE));
+        head -= taken;
+        mortalityHead += taken;
+      }
+      if (outbreakNight && leg.housing === 'confined' && head > 0) {
+        // Same rate as the confined outbreak leg of the livestock tick.
+        const lost = head * CONFINED_OUTBREAK_MORTALITY_PER_DAY;
+        const taken = Math.min(head, lost);
+        head -= taken;
+        mortalityHead += taken;
+      }
+      const ration =
+        feedRate * (leg.housing === 'range' ? 1 + RANGE_FEED_UPLIFT : 1);
+      feedKg += head * ration;
+      eggs += head * layRate;
+      const vetRate =
+        BASE_VET_CENTS_PER_HEAD_DAY *
+        (leg.housing === 'range' ? 1 - RANGE_HEALTH_BONUS : 1);
+      vetCents += head * vetRate;
+      if (leg.housing === 'confined') {
+        ventilationCents += head * INDOOR_VENTILATION_CENTS_PER_HEAD_DAY;
+      }
+    }
+    const endHead = Math.round(head * 1000) / 1000;
+    const eggDozens = eggs / 12;
+    const eggRevenueCents = Math.round(eggDozens * eggCentsPerDozen);
+    const feedCostCents = Math.round(feedKg * feedPrice);
+    const vetCostCents = Math.round(vetCents);
+    const ventilationCostCents = Math.round(ventilationCents);
+    const navContributionCents =
+      Math.round(endHead * headValue) +
+      eggRevenueCents -
+      feedCostCents -
+      vetCostCents -
+      ventilationCostCents;
+    return {
+      herdId: leg.herdId,
+      housing: leg.housing,
+      endHead,
+      mortalityHead: Math.round(mortalityHead * 1000) / 1000,
+      feedKg: Math.round(feedKg * 1000) / 1000,
+      feedCostCents,
+      eggDozens: Math.round(eggDozens * 1000) / 1000,
+      eggGrade,
+      eggRevenueCents,
+      vetCostCents,
+      ventilationCostCents,
+      navContributionCents,
+    };
+  };
+
+  const range = runLeg(
+    {
+      herdId: 'H-RANGE-60',
+      housing: 'range',
+      head: 60,
+      predatorProofed: false,
+    },
+    Math.round(eggBase * (1 + RANGE_EGG_PREMIUM_PCT)),
+    'free-range grade A (premium)',
+  );
+  const confined = runLeg(
+    {
+      herdId: 'H-HOUSE-60',
+      housing: 'confined',
+      head: 60,
+      predatorProofed: false,
+    },
+    eggBase,
+    'indoor grade A (standard)',
+  );
+  return {
+    range,
+    confined,
+    combinedNavContributionCents:
+      range.navContributionCents + confined.navContributionCents,
+    diverged:
+      range.navContributionCents !== confined.navContributionCents &&
+      range.eggRevenueCents !== confined.eggRevenueCents &&
+      range.mortalityHead !== confined.mortalityHead,
+  };
+}

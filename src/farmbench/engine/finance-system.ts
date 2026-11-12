@@ -2,6 +2,7 @@
 
 import type { EcosystemProgram } from '../catalog/schemas.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import type { SimClock } from './clock.ts';
 import { applyCommunityComplaintEvents } from './community.ts';
 import { INSPECTION_FINE_CENTS } from './compliance.ts';
 import { patronageSplitCents } from './coop.ts';
@@ -18,13 +19,14 @@ import { createInsurancePolicy, indemnityCents } from './insurance-engine.ts';
 import { payrollPenaltyCents } from './labour-management.ts';
 import { createLeaseAgreement } from './lease-engine.ts';
 import { accountBalanceCents } from './ledger.ts';
+import { advanceDisposalCompounding } from './livestock-husbandry.ts';
 import { applyPropertyTax } from './property-tax.ts';
 import { recordViolationReputation } from './reputation.ts';
 import { computeNav } from './scoring.ts';
 import type { FarmState, MandatoryPaymentFailureState } from './state/types.ts';
 import { estimatedTaxDue } from './tax.ts';
 import type { TickSystem } from './tick.ts';
-import { upkeepReserve } from './upkeep.ts';
+import { upkeepDebtByCategory, upkeepReserve } from './upkeep.ts';
 
 /** Published default nightly inspection probability. */
 export const DEFAULT_INSPECTION_PROBABILITY = 0.1;
@@ -744,6 +746,9 @@ export function createFinanceSystem(
         }
       }
 
+      // T7 disposal compounding (Night, realism_v1 only; standard no-op).
+      next = advanceDisposalCompounding(next, clock, seed);
+
       // CRP annual rental: enrolled owned parcels pay on day 200.
       // Provisional $150/acre; mirrors the enroll_crp tool quote.
       // Cash-crop planting on enrolled cover voids the rental: no payment,
@@ -948,6 +953,15 @@ export function createFinanceSystem(
           ],
           clock,
         );
+      }
+
+      // T8 Night wiring (realism_v1 only): deferred-upkeep accrual.
+      // Standard never reaches this branch, so the reserve above stays
+      // byte-identical. Realism accrues 100c per debt point per week
+      // (the deferralTradeoff weekly rate), prorated daily, as an observer
+      // posting plus an accrual notice.
+      if (next.runConfig?.rulesetId === 'realism_v1') {
+        next = applyUpkeepDeferredAccrual(next, clock);
       }
 
       // Quarterly estimated tax payment notices.
@@ -1214,6 +1228,59 @@ export function createFinanceSystem(
       };
       return next;
     },
+  };
+}
+
+/** T8 Night deferred-upkeep accrual (realism_v1 only, observer posting). */
+function applyUpkeepDeferredAccrual(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const items = state.upkeep?.items ?? [];
+  if (items.length === 0) return state;
+  const totals = upkeepDebtByCategory(items);
+  const totalPoints = Object.values(totals).reduce(
+    (total, points) => total + points,
+    0,
+  );
+  if (totalPoints <= 0) return state;
+  // 100c per debt point per week (deferralTradeoff rate), prorated daily.
+  const accrualCents = Math.round((totalPoints * 100) / 7);
+  if (accrualCents <= 0) return state;
+  const posted = applyEffects(
+    state,
+    [
+      {
+        type: 'post',
+        memo: 'Upkeep deferred accrual',
+        entries: [
+          {
+            accountId: 'repairs',
+            direction: 'debit',
+            amountCents: accrualCents,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: accrualCents,
+          },
+        ],
+      },
+    ],
+    clock,
+  );
+  return {
+    ...posted,
+    notices: [
+      ...posted.notices,
+      {
+        id: `NOTICE-UPKEEP-ACCRUAL-${clock.yearIndex}-${clock.day}`,
+        day: clock.day,
+        phase: clock.phase,
+        code: 'UPKEEP_DEBT_ACCRUAL',
+        message: `Deferred upkeep accrues ${accrualCents} cents on ${totalPoints} debt points`,
+      },
+    ],
   };
 }
 

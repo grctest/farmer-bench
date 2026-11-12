@@ -836,3 +836,68 @@ export function auctionSettlement(
     netCents: Math.max(0, grossCents - commissionCents - transportCents),
   };
 }
+
+/* ---------------- T8 upkeep defer hookup + odometer (additive) ------- */
+
+/**
+ * T8: debt-driven neglect odds resolver.
+ *
+ * Standard (`rulesetId` absent or `standard`) returns the legacy proxy
+ * byte-identically so existing breakdown odds never move. `realism_v1`
+ * consumes the ledger's machinery debt points through `neglectUpliftPct`
+ * (plus the same overdue-service 0.02 flat the proxy carries) so deferred
+ * upkeep, not just overdue hours, drives breakdowns.
+ */
+export function machineryNeglectUpliftWithLedger(
+  machine: MachineState,
+  ledgerMachineryDebtPoints: number,
+  rulesetId?: string,
+): number {
+  if (rulesetId !== 'realism_v1') {
+    return machineryNeglectUpliftPct(machine);
+  }
+  if (!Number.isFinite(ledgerMachineryDebtPoints) || ledgerMachineryDebtPoints < 0) {
+    throw new RangeError('ledger machinery debt points must be finite and non-negative');
+  }
+  const overdueHours = Math.max(
+    0,
+    (machine.engineHours ?? 0) -
+      (machine.lastServiceEngineHours ?? 0) -
+      MACHINE_SERVICE_INTERVAL_HOURS,
+  );
+  const uplift = neglectUpliftPct(ledgerMachineryDebtPoints, 'breakdown');
+  return Math.round((uplift + (overdueHours > 0 ? 0.02 : 0)) * 10_000) / 10_000;
+}
+
+/** Distance scale for the realism odometer: 10 km per field-work hour. */
+export const MACHINE_ODOMETER_KM_PER_HOUR = 10;
+
+/** Observer odometer reading (km), or null when the seam is absent. */
+export function machineOdometerKm(machine: MachineState): number | null {
+  if (machine.odometerKm === undefined) return null;
+  if (!Number.isFinite(machine.odometerKm) || machine.odometerKm < 0) {
+    throw new RangeError('machine odometer must be finite and non-negative');
+  }
+  return machine.odometerKm;
+}
+
+/**
+ * Records field-work distance on the additive observer odometer.
+ * Standard returns the machine unchanged (byte-identical, no odometer drift);
+ * realism_v1 accumulates `hours * MACHINE_ODOMETER_KM_PER_HOUR`.
+ */
+export function recordMachineDistanceKm(
+  machine: MachineState,
+  hours: number,
+  rulesetId?: string,
+): MachineState {
+  if (!Number.isFinite(hours) || hours < 0) {
+    throw new RangeError('operating hours must be finite and non-negative');
+  }
+  if (rulesetId !== 'realism_v1') return machine;
+  if (hours === 0) return machine;
+  const next = Math.round(
+    ((machine.odometerKm ?? 0) + hours * MACHINE_ODOMETER_KM_PER_HOUR) * 100,
+  ) / 100;
+  return { ...machine, odometerKm: next };
+}

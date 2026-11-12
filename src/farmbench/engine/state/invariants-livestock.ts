@@ -1,4 +1,5 @@
 /** Livestock and apiary depth invariants: husbandry fields, colony condition and pollination contracts. */
+import { assertHousingInvariants } from '../housing.ts';
 import type { FarmState } from './types.ts';
 
 /** Checks an optional crop-year date pair used by herd/apiary depth fields. */
@@ -165,6 +166,7 @@ function assertHerdDepth(herd: FarmState['livestock'][number]): void {
 
 /** Checks livestock counts and condition values for consistency. */
 export function assertLivestock(state: FarmState): void {
+  assertHousingInvariants(state);
   for (const herd of state.livestock) {
     const quantities = [
       herd.feedReserveKg ?? 0,

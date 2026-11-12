@@ -15,6 +15,7 @@ export const ProductCategorySchema = Type.Union([
   Type.Literal('crop_protection'),
   Type.Literal('feed'),
   Type.Literal('bedding'),
+  Type.Literal('housing'),
 ]);
 
 const PriceIndexIdSchema = Type.Union([

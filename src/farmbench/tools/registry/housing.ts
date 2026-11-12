@@ -1,0 +1,386 @@
+/**
+ * Housing tools (Phase 2 §G): publish the herd-housing guide matrix and
+ * validate capacity/fence gates on moves.
+ *
+ * Read-only: get_herd_guide. Mutating: create_housing, move_herd,
+ * fence_check, rotate_pasture. Capacity overflow fails with HOUSING_FULL;
+ * moves through a broken paddock fence fail with FENCE_DOWN.
+ */
+import {
+  checkHousingCapacity,
+  FENCE_DOWN,
+  getHousingGuide,
+  HOUSING_FULL,
+  type HousingState,
+  housingOccupancy,
+  isFenceDown,
+  isHousingKind,
+  restPaddock,
+  validateHousingState,
+} from '../../engine/housing.ts';
+import type { FarmState } from '../../engine/state/types.ts';
+import {
+  asRecord,
+  numberArg,
+  type OrderedToolDefinition,
+  stringArg,
+  stringArgAny,
+  type ToolInvocationResult,
+} from '../registry-types.ts';
+
+/** Published matrix: free-range vs indoor economics. Read-only. */
+function invokeHerdGuide(state: FarmState): ToolInvocationResult {
+  const guide = getHousingGuide();
+  return {
+    state,
+    code: 'OK',
+    data: {
+      rows: guide.rows.map((row) => ({ ...row })),
+      provenance: guide.provenance,
+      note: 'Provisional estimates flagged for M13-10 external review. No HM-46 sensor suite: published multipliers + labor/cost checks only.',
+    },
+  };
+}
+
+/** Creates a named housing entry after validating kind/capacity/condition. */
+function invokeCreateHousing(
+  state: FarmState,
+  args: unknown,
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const id =
+    stringArg(input, 'housingId') ||
+    stringArg(input, 'id') ||
+    `HSG-${(state.housings ?? []).length + 1}`;
+  const kindValue = stringArg(input, 'kind');
+  if (!isHousingKind(kindValue)) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        kind: kindValue,
+        allowed: [
+          'freerange',
+          'pasture',
+          'confinement',
+          'freestall',
+          'brooder',
+          'pen',
+        ],
+      },
+    };
+  }
+  const capacityHead = numberArg(
+    input,
+    'capacityHead',
+    numberArg(input, 'capacity', Number.NaN),
+  );
+  const condition = numberArg(input, 'condition', 80);
+  const existing = (state.housings ?? []).some((h) => h.id === id);
+  if (existing) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { housingId: id, reason: 'duplicate housing id' },
+    };
+  }
+  const candidate: HousingState = {
+    id,
+    kind: kindValue,
+    capacityHead,
+    condition,
+    ...(input.areaAcres === undefined && input.area_acres === undefined
+      ? {}
+      : {
+          areaAcres: numberArg(
+            input,
+            'areaAcres',
+            numberArg(input, 'area_acres', 0),
+          ),
+        }),
+    ...(stringArg(input, 'beddingKind').length > 0
+      ? { beddingKind: stringArg(input, 'beddingKind') }
+      : {}),
+    ...(stringArg(input, 'ventilation').length > 0
+      ? { ventilation: stringArg(input, 'ventilation') }
+      : {}),
+    ...(typeof input.predatorProofed === 'boolean'
+      ? { predatorProofed: input.predatorProofed }
+      : {}),
+  };
+  try {
+    validateHousingState(candidate);
+  } catch (error) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        housingId: id,
+        reason: error instanceof Error ? error.message : 'invalid housing',
+      },
+    };
+  }
+  return {
+    state: { ...state, housings: [...(state.housings ?? []), candidate] },
+    code: 'OK',
+    data: { housingId: id, kind: candidate.kind, capacityHead, condition },
+  };
+}
+
+/** Resolves a herd or returns null when the id is unknown. */
+function findHerd(state: FarmState, herdId: string) {
+  if (herdId.length === 0) return null;
+  const index = state.livestock.findIndex((herd) => herd.id === herdId);
+  if (index < 0) return null;
+  const herd = state.livestock[index];
+  if (herd === undefined) return null;
+  return { herd, index };
+}
+
+/**
+ * Moves a whole herd into a housing entry. Capacity overflow returns
+ * HOUSING_FULL; a move naming a broken-fence paddock returns FENCE_DOWN.
+ */
+function invokeMoveHerd(state: FarmState, args: unknown): ToolInvocationResult {
+  const input = asRecord(args);
+  const herdId = stringArgAny(input, 'herdId', 'herd_id');
+  const housingId = stringArgAny(
+    input,
+    'housingId',
+    'housing_id',
+    'toHousingId',
+  );
+  const found = findHerd(state, herdId);
+  if (found === null) {
+    return { state, code: 'UNKNOWN_ID', data: { herdId } };
+  }
+  const housing = (state.housings ?? []).find((h) => h.id === housingId);
+  if (housing === undefined) {
+    return { state, code: 'UNKNOWN_ID', data: { housingId } };
+  }
+  const paddockId = stringArgAny(input, 'paddockId', 'paddock_id');
+  if (paddockId.length > 0) {
+    const paddock = (state.paddocks ?? []).find((p) => p.id === paddockId);
+    if (paddock === undefined) {
+      return { state, code: 'UNKNOWN_ID', data: { paddockId } };
+    }
+    if (isFenceDown(paddock)) {
+      return {
+        state,
+        code: FENCE_DOWN,
+        data: { herdId, housingId, paddockId, reason: 'paddock fence is down' },
+      };
+    }
+  }
+  const occupancy = housingOccupancy(state.housings ?? [], state.livestock);
+  const currentAssigned =
+    found.herd.housingId === housing.id
+      ? Math.max(0, (occupancy.get(housing.id) ?? 0) - found.herd.head)
+      : (occupancy.get(housing.id) ?? 0);
+  const gate = checkHousingCapacity(housing, currentAssigned, found.herd.head);
+  if (!gate.ok) {
+    return {
+      state,
+      code:
+        gate.code === 'VALIDATION_ERROR' ? 'VALIDATION_ERROR' : HOUSING_FULL,
+      data: {
+        herdId,
+        housingId,
+        capacityHead: housing.capacityHead,
+        assignedHead: currentAssigned,
+        requestedHead: found.herd.head,
+      },
+    };
+  }
+  const livestock = state.livestock.map((herd, index) =>
+    index === found.index ? { ...herd, housingId: housing.id } : herd,
+  );
+  return {
+    state: { ...state, livestock },
+    code: 'OK',
+    data: { herdId, housingId: housing.id, head: found.herd.head },
+  };
+}
+
+/** Inspects (and optionally repairs) a paddock fence. */
+function invokeFenceCheck(
+  state: FarmState,
+  args: unknown,
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const paddockId = stringArgAny(input, 'paddockId', 'paddock_id');
+  const index = (state.paddocks ?? []).findIndex((p) => p.id === paddockId);
+  if (index < 0 || paddockId.length === 0) {
+    return { state, code: 'UNKNOWN_ID', data: { paddockId } };
+  }
+  const paddock = (state.paddocks ?? [])[index];
+  if (paddock === undefined) {
+    return { state, code: 'UNKNOWN_ID', data: { paddockId } };
+  }
+  const repair = input.repair === true || input.fix === true;
+  if (isFenceDown(paddock) && !repair) {
+    return {
+      state,
+      code: FENCE_DOWN,
+      data: { paddockId, fenceOk: false, reason: 'paddock fence is down' },
+    };
+  }
+  if (isFenceDown(paddock) && repair) {
+    const paddocks = (state.paddocks ?? []).map((p, i) =>
+      i === index ? { ...p, fenceOk: true } : p,
+    );
+    return {
+      state: { ...state, paddocks },
+      code: 'OK',
+      data: { paddockId, fenceOk: true, repaired: true },
+    };
+  }
+  return {
+    state,
+    code: 'OK',
+    data: { paddockId, fenceOk: true, repaired: false },
+  };
+}
+
+/**
+ * Rotates a herd onto a rested paddock: destination fence + housing capacity
+ * are gated (FENCE_DOWN / HOUSING_FULL); the grazed paddock restarts at
+ * restDays 0 with a parasite bump while the vacated paddock rests.
+ */
+function invokeRotatePasture(
+  state: FarmState,
+  args: unknown,
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const herdId = stringArgAny(input, 'herdId', 'herd_id');
+  const toPaddockId = stringArgAny(
+    input,
+    'toPaddockId',
+    'to_paddock',
+    'paddockId',
+  );
+  const fromPaddockId = stringArgAny(input, 'fromPaddockId', 'from_paddock');
+  const housingId = stringArgAny(input, 'housingId', 'housing_id');
+  const found = findHerd(state, herdId);
+  if (found === null) {
+    return { state, code: 'UNKNOWN_ID', data: { herdId } };
+  }
+  const paddocks = state.paddocks ?? [];
+  const toIndex = paddocks.findIndex((p) => p.id === toPaddockId);
+  if (toIndex < 0 || toPaddockId.length === 0) {
+    return { state, code: 'UNKNOWN_ID', data: { paddockId: toPaddockId } };
+  }
+  const destination = paddocks[toIndex];
+  if (destination === undefined) {
+    return { state, code: 'UNKNOWN_ID', data: { paddockId: toPaddockId } };
+  }
+  if (isFenceDown(destination)) {
+    return {
+      state,
+      code: FENCE_DOWN,
+      data: {
+        herdId,
+        paddockId: toPaddockId,
+        reason: 'destination fence is down',
+      },
+    };
+  }
+  let next: FarmState = state;
+  if (housingId.length > 0) {
+    const moved = invokeMoveHerd(state, { herdId, housingId });
+    if (moved.code !== 'OK') return moved;
+    next = moved.state;
+  }
+  const grazed = {
+    ...destination,
+    restDays: 0,
+    parasiteLoad: Math.min(
+      1,
+      Math.round(((destination.parasiteLoad ?? 0) + 0.05) * 1000) / 1000,
+    ),
+  };
+  const nextPaddocks = (next.paddocks ?? [])
+    .map((p, i) => (i === toIndex ? grazed : p))
+    .map((p) =>
+      fromPaddockId.length > 0 &&
+      fromPaddockId !== toPaddockId &&
+      p.id === fromPaddockId
+        ? restPaddock(p, 7)
+        : p,
+    );
+  return {
+    state: { ...next, paddocks: nextPaddocks },
+    code: 'OK',
+    data: {
+      herdId,
+      toPaddockId,
+      ...(fromPaddockId.length > 0 ? { fromPaddockId } : {}),
+      ...(housingId.length > 0 ? { housingId } : {}),
+      restDays: 0,
+      parasiteLoad: grazed.parasiteLoad,
+    },
+  };
+}
+
+export const housingToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 7.6,
+    tool: {
+      name: 'get_herd_guide',
+      domain: 'observe',
+      action: 'get_herd_guide',
+      phase: '*',
+      description:
+        'Reference bulletin: free-range vs indoor/pasture vs confinement housing economics (disease, predation, feed, egg premium, cost, welfare). Provisional estimates flagged M13-10; no sensors.',
+      invoke: (state) => invokeHerdGuide(state),
+    },
+  },
+  {
+    order: 81.3,
+    tool: {
+      name: 'create_housing',
+      domain: 'livestock',
+      action: 'create',
+      phase: 'M/A/E',
+      description:
+        'Create a named housing entry (freerange/pasture/confinement/freestall/brooder/pen) with capacity, condition and optional acres/bedding/ventilation.',
+      invoke: (state, args) => invokeCreateHousing(state, args),
+    },
+  },
+  {
+    order: 81.4,
+    tool: {
+      name: 'move_herd',
+      domain: 'livestock',
+      action: 'move',
+      phase: 'M/A/E',
+      description:
+        'Move a whole herd into a housing entry. Fails HOUSING_FULL over capacity, FENCE_DOWN through a broken paddock fence.',
+      invoke: (state, args) => invokeMoveHerd(state, args),
+    },
+  },
+  {
+    order: 81.5,
+    tool: {
+      name: 'fence_check',
+      domain: 'livestock',
+      action: 'fence_check',
+      phase: 'M/A/E',
+      description:
+        'Inspect a paddock fence (FENCE_DOWN when broken); pass repair:true to mend it.',
+      invoke: (state, args) => invokeFenceCheck(state, args),
+    },
+  },
+  {
+    order: 81.6,
+    tool: {
+      name: 'rotate_pasture',
+      domain: 'livestock',
+      action: 'rotate',
+      phase: 'M/A/E',
+      description:
+        'Rotate a herd onto a rested paddock (optional housing move). Gates destination fence/capacity; rests the vacated paddock.',
+      invoke: (state, args) => invokeRotatePasture(state, args),
+    },
+  },
+];

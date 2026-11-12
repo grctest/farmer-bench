@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "category": "housing",
+  "products": [
+    {
+      "id": "paddock-fence-kit",
+      "name": "Paddock electric fence kit (10-acre)",
+      "category": "housing",
+      "base_price": {
+        "amount_cents": 45000,
+        "unit": "kit"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Energizer, posts, and wire for one ~10-acre paddock. A paddock with a down fence refuses rotation (FENCE_DOWN) until repaired.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "range-shelter-mobile",
+      "name": "Mobile range shelter (60 layers)",
+      "category": "housing",
+      "base_price": {
+        "amount_cents": 120000,
+        "unit": "unit"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Skid-mounted shelter for one 60-bird free-range leg of the housing pair fixture; proofing is a separate management handle.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "water-heater-trough",
+      "name": "Trough water heater",
+      "category": "housing",
+      "base_price": {
+        "amount_cents": 8500,
+        "unit": "unit"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Keeps one paddock trough unfrozen; without it, frozen water blocks rotation (WATER_FROZEN) and intake falls.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "wood-shavings-bedding",
+      "name": "Wood shavings bedding",
+      "category": "housing",
+      "base_price": {
+        "amount_cents": 15,
+        "unit": "kg"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Bedding alternative to straw; winter demand peaks per the housing winter switchover.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    }
+  ]
+}

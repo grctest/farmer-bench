@@ -41,6 +41,38 @@ function cellsAt(base1mCells: number, cellM: SpatialCellM): number {
   return Math.max(1, Math.floor(base1mCells / (cellM * cellM)));
 }
 
+/**
+ * Runtime LOD briefing line for an already-computed decision. Returns the
+ * guard warning when degraded, `null` otherwise. `observe.ts` / W2-I
+ * bulletins embed this verbatim in the Morning briefing so an LOD
+ * downgrade is never silent (realism/08 §1). Pure string projection —
+ * no state, no RNG, no wall-clock.
+ */
+export function lodBriefingWarning(decision: LodDecision): string | null {
+  return decision.warning;
+}
+
+/**
+ * Runtime LOD enforcement (Phase 2 §H/H5): resolves the decision via
+ * `decideLOD` and reports whether the briefing warning must be shown.
+ * Call at scenario build (before `allocFieldGrid`) and re-check when
+ * layers or field count change. Enforcement is downgrade-only: the
+ * finest `cellM` that fits `maxGridMB` wins (1 → 5 → 10), and a degraded
+ * decision ALWAYS carries a non-null warning.
+ */
+export function enforceLOD(input: LodInput): {
+  readonly decision: LodDecision;
+  readonly briefingWarning: string | null;
+  readonly mustWarn: boolean;
+} {
+  const decision = decideLOD(input);
+  const briefingWarning = lodBriefingWarning(decision);
+  if (decision.degraded && briefingWarning === null) {
+    throw new Error('LOD degraded without a briefing warning');
+  }
+  return { decision, briefingWarning, mustWarn: decision.degraded };
+}
+
 /** Picks the finest cellM whose estimate fits maxGridMB (1 → 5 → 10). */
 export function decideLOD(input: LodInput): LodDecision {
   const { base1mCells, layers, requestedCellM, maxGridMB } = input;

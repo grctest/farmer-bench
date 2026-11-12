@@ -258,8 +258,42 @@ function assertSoils(state: FarmState): void {
   }
 }
 
+/**
+ * T4 bin-prep record guard: optional, bounded, JSON-safe and presence-agnostic.
+ * Absent fields price as unprepped; a present year/day pair must both be
+ * present and bounded, and the bait flag must be a plain boolean.
+ */
+function assertBinPrepRecord(structure: FarmState['structures'][number]): void {
+  const hasYear = structure.lastBinPrepYearIndex !== undefined;
+  const hasDay = structure.lastBinPrepDay !== undefined;
+  if (hasYear !== hasDay) {
+    throw new TypeError(
+      `storage ${structure.id} has an incomplete bin-prep clock`,
+    );
+  }
+  if (
+    hasYear &&
+    (!Number.isSafeInteger(structure.lastBinPrepYearIndex) ||
+      (structure.lastBinPrepYearIndex as number) < 0 ||
+      !Number.isSafeInteger(structure.lastBinPrepDay) ||
+      (structure.lastBinPrepDay as number) < 1 ||
+      (structure.lastBinPrepDay as number) > 365)
+  ) {
+    throw new TypeError(`storage ${structure.id} has an invalid bin-prep date`);
+  }
+  if (
+    structure.binBaited !== undefined &&
+    typeof structure.binBaited !== 'boolean'
+  ) {
+    throw new TypeError(`storage ${structure.id} has an invalid bait flag`);
+  }
+}
+
 /** Ensures stored lots are assigned to compatible available structures. */
 function assertStorageAssignments(state: FarmState): void {
+  for (const structure of state.structures) {
+    assertBinPrepRecord(structure);
+  }
   const structures = new Map(
     state.structures.map((structure) => [structure.id, structure]),
   );
