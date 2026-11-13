@@ -8,6 +8,10 @@ import {
   planDryerBatch,
   safeStorageMoisture,
 } from '../../engine/drying.ts';
+import {
+  freightCostCents,
+  truckLoadsForBushels,
+} from '../../engine/elevator.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
 import { marketCrop } from '../../engine/markets.ts';
 import {
@@ -26,6 +30,7 @@ import {
   type OrderedToolDefinition,
   stringArg,
 } from '../registry-types.ts';
+import { haulDistanceKm, rankHaulDestinations } from './logistics.ts';
 
 /** Provisional single-shift dryer operating window (hours) per dry_batch call. */
 const PROVISIONAL_DRYER_AVAILABLE_HOURS = 10;
@@ -533,6 +538,21 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             destination.capacity,
           );
           if (moveLot.quantity > availableBu) {
+            // Overflow/hauling completion: the bin refuses the lot, and the
+            // refusal carries the haul plan for the overflow — truckloads,
+            // freight and the best ranked buyer — instead of a dead end.
+            const overflowBu = moveLot.quantity - availableBu;
+            const overflowLoads = truckLoadsForBushels(overflowBu);
+            const overflowRanked = rankHaulDestinations(
+              state,
+              context,
+              moveLot.productId,
+              overflowBu,
+              typeof moveLot.moisturePct === 'number'
+                ? moveLot.moisturePct
+                : 15,
+            );
+            const overflowDest = overflowRanked[0]?.buyerId ?? 'elevator';
             return {
               state,
               code: 'UNSAFE_STORAGE',
@@ -545,6 +565,23 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
                 occupiedBu,
                 availableBu,
                 capacityShortfallBu: moveLot.quantity - availableBu,
+                overflowHaul: {
+                  overflowBu,
+                  truckLoads: overflowLoads,
+                  distanceKm: haulDistanceKm(overflowDest),
+                  freightCents: freightCostCents(
+                    haulDistanceKm(overflowDest),
+                    overflowLoads,
+                  ),
+                  suggestedDest: overflowDest,
+                  rankedDestinations: overflowRanked.map((offer) => ({
+                    buyerId: offer.buyerId,
+                    netRevenueCents: offer.netRevenueCents,
+                    basisCents: offer.basisCents,
+                    premiumCents: offer.premiumCents,
+                    queueWaitHours: offer.queueWaitHours,
+                  })),
+                },
               },
             };
           }

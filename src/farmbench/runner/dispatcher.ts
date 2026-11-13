@@ -348,6 +348,54 @@ export function sessionState(session: ToolSession): FarmState {
   return session.run.state;
 }
 
+/** Structured operator telemetry snapshot exchanged between dispatcher callers. */
+export interface SessionOperatorTelemetry {
+  readonly phase: string;
+  readonly roundsUsed: number;
+  readonly roundsLeft: number;
+  readonly toolCallCounts: Readonly<Record<string, number>>;
+  readonly errorCodeCounts: Readonly<Record<string, number>>;
+  readonly queuedWorkOrderIds: readonly string[];
+  readonly unfinishedWorkOrderIds: readonly string[];
+  readonly capacityResources: CapacityResources;
+  readonly transcriptLength: number;
+}
+
+/**
+ * Aggregates operator telemetry for a session: per-tool usage, error codes,
+ * queue depth, and capacity. Token use and per-call latency live on the
+ * provider transcript; per-run NAV lives on the observation finance block.
+ */
+export function sessionOperatorTelemetry(
+  session: ToolSession,
+): SessionOperatorTelemetry {
+  const toolCallCounts: Record<string, number> = {};
+  const errorCodeCounts: Record<string, number> = {};
+  for (const entry of session.transcript) {
+    for (const name of entry.toolCalls) {
+      toolCallCounts[name] = (toolCallCounts[name] ?? 0) + 1;
+    }
+    if (entry.errorCode !== null) {
+      errorCodeCounts[entry.errorCode] =
+        (errorCodeCounts[entry.errorCode] ?? 0) + 1;
+    }
+  }
+  const phase = sessionPhase(session);
+  const maxRounds = maxRoundsForPhase(phase);
+  const diagnostics = workOrderDiagnostics(session.run.state);
+  return {
+    phase,
+    roundsUsed: session.roundsUsed,
+    roundsLeft: Math.max(0, maxRounds - session.roundsUsed),
+    toolCallCounts,
+    errorCodeCounts,
+    queuedWorkOrderIds: diagnostics.queuedWorkOrderIds,
+    unfinishedWorkOrderIds: diagnostics.unfinishedWorkOrderIds,
+    capacityResources: session.capacityResources,
+    transcriptLength: session.transcript.length,
+  };
+}
+
 /** Moves session phase forward and applies any effects due at the new point in time. */
 function advanceSessionPhase(
   session: ToolSession,

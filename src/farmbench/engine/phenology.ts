@@ -377,6 +377,47 @@ export function dailyQualityProduct(inputs: DailyQualityInputs): number {
   return product;
 }
 
+/**
+ * Per-crop stress-integration weights [water, nutrient, thermal, pest,
+ * physical, management] for the daily-quality product. Uniform 1/6 is the
+ * neutral default; deviations are provisional extension-service magnitudes
+ * pending the M13-10 domain review (Lane A item 16):
+ * corn/corn_early water+nutrient heavy (tasseling peak, heavy N feeder);
+ * soybean pest heavy (aphid/white mould), nutrient light (N-fixer);
+ * wheat/barley thermal+pest (winter kill, fusarium 0.3 max loss);
+ * sorghum water+thermal; potato pest heavy (late blight 0.5 max loss);
+ * beet/bean/pumpkin nutrient heavy (feeders, N fruit-set coupling);
+ * alfalfa management heavy (cut timing/stand age); cover neutral.
+ */
+export const CROP_STRESS_WEIGHTS: Readonly<
+  Record<string, readonly [number, number, number, number, number, number]>
+> = {
+  corn: [0.22, 0.2, 0.17, 0.15, 0.13, 0.13],
+  corn_early: [0.22, 0.2, 0.17, 0.15, 0.13, 0.13],
+  soybean: [0.19, 0.12, 0.17, 0.22, 0.15, 0.15],
+  winter_wheat: [0.17, 0.15, 0.21, 0.21, 0.13, 0.13],
+  oats: [0.18, 0.15, 0.19, 0.16, 0.16, 0.16],
+  sorghum: [0.21, 0.16, 0.19, 0.15, 0.15, 0.14],
+  sunflower: [0.18, 0.15, 0.17, 0.2, 0.15, 0.15],
+  canola: [0.18, 0.16, 0.19, 0.19, 0.14, 0.14],
+  barley: [0.17, 0.15, 0.2, 0.21, 0.14, 0.13],
+  potato: [0.18, 0.17, 0.15, 0.26, 0.12, 0.12],
+  sugar_beet: [0.19, 0.2, 0.16, 0.16, 0.15, 0.14],
+  dry_bean: [0.19, 0.2, 0.16, 0.18, 0.14, 0.13],
+  pumpkin: [0.19, 0.2, 0.16, 0.18, 0.14, 0.13],
+  alfalfa: [0.18, 0.12, 0.16, 0.15, 0.15, 0.24],
+  cover_mix: [1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6],
+};
+
+/** Stress-integration weights for a crop (uniform neutral when unpublished). */
+export function sensitivitiesForCrop(
+  cropId: string,
+): readonly [number, number, number, number, number, number] {
+  return (
+    CROP_STRESS_WEIGHTS[cropId] ?? [1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6]
+  );
+}
+
 /** Creates an empty accumulator for daily crop-quality observations. */
 function emptyAccumulator(
   day: number,

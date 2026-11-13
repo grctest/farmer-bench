@@ -46,6 +46,16 @@ export interface BlockingReport {
   readonly blocked: boolean;
 }
 
+/**
+ * Nightly gate size (M9-06): the scheduled nightly run executes 20,000
+ * randomized invariant examples. Smaller counts are smoke samples only and
+ * never satisfy the gate.
+ */
+export const NIGHTLY_EXAMPLE_COUNT = 20_000;
+
+/** Nightly driver samples per day-granularity driver. */
+export const NIGHTLY_DRIVER_SAMPLES = 2;
+
 /** Structured nightly harness options exchanged between nightly harness callers. */
 export interface NightlyHarnessOptions {
   readonly masterSeed?: string;
@@ -177,8 +187,8 @@ export async function runNightlyHarness(
   options: NightlyHarnessOptions = {},
 ): Promise<BlockingReport> {
   const masterSeed = options.masterSeed ?? 'nightly';
-  const examples = options.examples ?? 20_000;
-  const driverSamples = options.driverSamples ?? 2;
+  const examples = options.examples ?? NIGHTLY_EXAMPLE_COUNT;
+  const driverSamples = options.driverSamples ?? NIGHTLY_DRIVER_SAMPLES;
   const days = options.days ?? 1;
   if (!Number.isSafeInteger(examples) || examples < 0) {
     throw new RangeError('harness examples must be a non-negative integer');

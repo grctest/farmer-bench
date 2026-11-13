@@ -23,17 +23,21 @@ import {
   type PerturbationProfileId,
   parsePerturbationProfile,
 } from './runner/perturbation.ts';
+import {
+  buildFullReplayTimeline,
+  cursorFrame,
+  diffFrames,
+  formatFrameDiff,
+  openReplayCursor,
+  seekCursor,
+} from './runner/replay-cursor.ts';
 import { buildRunReport, exportLeaderboard } from './runner/results.ts';
 import {
   applyRunProvenanceToState,
   hasExplicitRunProvenance,
   mergeRunProvenance,
 } from './runner/run-provenance.ts';
-import {
-  buildRunTimeline,
-  type TranscriptTimelineEntry,
-  transcriptToTimeline,
-} from './runner/timeline.ts';
+import type { TranscriptTimelineEntry } from './runner/timeline.ts';
 import {
   type FarmBenchEnvironment,
   type FarmBenchSettings,
@@ -58,9 +62,9 @@ Usage:
  farmbench archive-run <dir>
  farmbench export-run <dir> <bundle.tar.gz>
  farmbench import-run <bundle.tar.gz> <destination>
- farmbench replay <dir>
- farmbench report <dir>
- farmbench timeline <dir>
+  farmbench replay <dir> [--diff <tickA> <tickB>]
+  farmbench report <dir>
+  farmbench timeline <dir>
  farmbench verify-run <dir>
  farmbench verify-bundle <bundle.tar.gz>
  farmbench play [--seed <value>] [--commands <json> | --script <file>]
@@ -80,7 +84,7 @@ Commands:
  archive-run Score-finalized run, then write state and checksum manifests
  export-run Export a checksum-verified run as a gzip-compressed tar bundle
  import-run Verify and import a run bundle into a new directory
- replay Display saved run metadata, score, and chronological day logs
+  replay Display saved run metadata, score, and chronological day logs (--diff prints a state diff between two ticks)
  timeline Regenerate a chronological timeline from saved day logs and events
  report Regenerate a minimal report from a saved run score
  verify-run Verify the state manifest and archive file checksums
@@ -145,7 +149,30 @@ export async function runCli(
   }
   if (args[0] === 'replay') {
     const dir = args[1];
-    if (dir === undefined || args.length !== 2) {
+    const diffIndex = args.indexOf('--diff');
+    if (dir === undefined || dir.startsWith('--')) {
+      writeError('replay requires exactly one run directory');
+      return 2;
+    }
+    if (diffIndex >= 0) {
+      const fromTick = Number(args[diffIndex + 1]);
+      const toTick = Number(args[diffIndex + 2]);
+      if (
+        !Number.isSafeInteger(fromTick) ||
+        !Number.isSafeInteger(toTick) ||
+        fromTick < 0 ||
+        toTick < 0
+      ) {
+        writeError('replay --diff requires two non-negative integer ticks');
+        return 2;
+      }
+      if (args.length !== 5) {
+        writeError('replay requires exactly one run directory');
+        return 2;
+      }
+      return runReplayDiff(dir, fromTick, toTick, writeOutput, writeError);
+    }
+    if (args.length !== 2) {
       writeError('replay requires exactly one run directory');
       return 2;
     }
@@ -937,10 +964,11 @@ async function runTimeline(
     } catch {
       transcriptEntries = [];
     }
-    const timeline = [
-      ...buildRunTimeline(dayLogs, events),
-      ...transcriptToTimeline(transcriptEntries),
-    ].sort((left, right) => left.tick - right.tick);
+    const timeline = buildFullReplayTimeline({
+      dayLogs,
+      events,
+      transcript: transcriptEntries,
+    });
     const eventSummaries = summarizeRecordedEvents(events);
     writeOutput(
       JSON.stringify(
@@ -1027,6 +1055,69 @@ async function runReport(
     return 0;
   } catch (error) {
     writeError(error instanceof Error ? error.message : 'Run report failed.');
+    return 1;
+  } finally {
+    if (!closed) store.close();
+  }
+}
+
+/** Replays the state diff between two ticks without re-executing the run. */
+async function runReplayDiff(
+  dir: string,
+  fromTick: number,
+  toTick: number,
+  writeOutput: (text: string) => void,
+  writeError: (text: string) => void,
+): Promise<number> {
+  const { openRunStore } = await import('./persistence/run-store.ts');
+  const store = openRunStore(`${dir}/run.sqlite`, { readonly: true });
+  let closed = false;
+  try {
+    const runIds = store.listRunIds();
+    if (runIds.length !== 1) {
+      writeError(
+        runIds.length === 0
+          ? 'No run found.'
+          : 'replay expects a directory containing exactly one run.',
+      );
+      return 1;
+    }
+    const runId = runIds[0];
+    if (runId === undefined) {
+      throw new Error('run ID listing returned an invalid empty result');
+    }
+    const cursor = openReplayCursor(store, runId);
+    const from = cursorFrame(seekCursor(cursor, fromTick));
+    const to = cursorFrame(seekCursor(cursor, toTick));
+    const diff = diffFrames(from, to);
+    store.close();
+    closed = true;
+    writeOutput(
+      JSON.stringify(
+        {
+          kind: 'run_state_diff',
+          schemaVersion: 1,
+          runId,
+          fromTick: diff.fromTick,
+          toTick: diff.toTick,
+          cashDeltaCents: diff.cashDeltaCents,
+          addedPostingIds: diff.addedPostingIds,
+          removedPostingIds: diff.removedPostingIds,
+          addedEventIds: diff.addedEventIds,
+          removedEventIds: diff.removedEventIds,
+          addedNoticeIds: diff.addedNoticeIds,
+          removedNoticeIds: diff.removedNoticeIds,
+          rendered: formatFrameDiff(diff),
+        },
+        null,
+        2,
+      ),
+    );
+    return 0;
+  } catch (error) {
+    writeError(
+      error instanceof Error ? error.message : 'Run state diff failed.',
+    );
     return 1;
   } finally {
     if (!closed) store.close();

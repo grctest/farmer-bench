@@ -371,13 +371,21 @@ export function providerToolsForSession(
   perturbation: PerturbationProfileId = 'baseline',
 ): readonly ProviderTool[] {
   const names = new Set(availableTools(session));
-  return exportToolSchemas()
-    .filter((schema) => names.has(schema.name))
-    .map((schema) => ({
+  const seen = new Set<string>();
+  const tools: ProviderTool[] = [];
+  for (const schema of exportToolSchemas()) {
+    // Registry order is canonical; the first definition wins so providers
+    // never receive two same-named tools (registry uniqueness is enforced
+    // by the registry-schema suite; this is provider-facing hardening only).
+    if (!names.has(schema.name) || seen.has(schema.name)) continue;
+    seen.add(schema.name);
+    tools.push({
       name: perturbedToolName(schema.name, perturbation),
       description: schema.description,
       inputSchema: schema.inputSchema,
-    }));
+    });
+  }
+  return tools;
 }
 
 /**
@@ -732,6 +740,68 @@ export async function runProviderDay(
     phaseClosedWithRoundsRemaining: false,
   });
   return result('round_budget', failureClass);
+}
+
+/** Structured tool-schema parity report exchanged between session callers. */
+export interface ToolSchemaParityReport {
+  readonly compared: number;
+  readonly matching: number;
+  readonly divergent: readonly string[];
+  readonly parityHeld: boolean;
+  readonly missingTools: readonly string[];
+  readonly extraTools: readonly string[];
+}
+
+/**
+ * Compares provider tool schemas across two adapters (for example two
+ * adapters on the same seed): shared tool names must carry identical
+ * input schemas, otherwise adapter-specific schema drift is flagged for
+ * review. Mirrors comparePromptParity for the schema surface.
+ */
+export function compareToolSchemaParity(
+  first: readonly ProviderTool[],
+  second: readonly ProviderTool[],
+): ToolSchemaParityReport {
+  const fingerprint = (tool: ProviderTool) =>
+    canonicalHash({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: tool.inputSchema,
+    });
+  const firstByName = new Map<string, string>();
+  for (const tool of first) {
+    firstByName.set(tool.name, fingerprint(tool));
+  }
+  const secondByName = new Map<string, string>();
+  for (const tool of second) {
+    secondByName.set(tool.name, fingerprint(tool));
+  }
+  let matching = 0;
+  const divergent: string[] = [];
+  for (const [name, expected] of firstByName) {
+    const actual = secondByName.get(name);
+    if (actual === undefined) continue;
+    if (actual === expected) matching += 1;
+    else divergent.push(name);
+  }
+  const missingTools = [...firstByName.keys()].filter(
+    (name) => !secondByName.has(name),
+  );
+  const extraTools = [...secondByName.keys()].filter(
+    (name) => !firstByName.has(name),
+  );
+  const compared = matching + divergent.length;
+  return {
+    compared,
+    matching,
+    divergent,
+    parityHeld:
+      divergent.length === 0 &&
+      missingTools.length === 0 &&
+      extraTools.length === 0,
+    missingTools,
+    extraTools,
+  };
 }
 
 /** Structured prompt parity report exchanged between session callers. */

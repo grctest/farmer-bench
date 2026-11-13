@@ -7,6 +7,7 @@
  * a regulator notice-to-comply has a hard deadline before a fine accrues.
  */
 
+import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
 import { accountBalanceCents } from './ledger.ts';
@@ -363,4 +364,186 @@ function requireDay(value: number, name: string): void {
   if (!Number.isSafeInteger(value) || value < 0) {
     throw new RangeError(`${name} must be a non-negative safe integer`);
   }
+}
+
+/**
+ * Regulation-catalogue linkage for waste duties. Each duty names the
+ * regulation domain that prices it (label law, nutrient plan, spill
+ * reporting). The realism/regulations catalog is still a stub, so the refs
+ * are provisional domain strings citing the plan section — not catalog ids —
+ * until the catalogue lands (then this table gains the ids).
+ */
+export const WASTE_DUTY_REGULATIONS: Readonly<
+  Record<
+    WasteDutyKind,
+    { readonly regulation: string; readonly requirement: string }
+  >
+> = {
+  container_return: {
+    regulation: 'label_law',
+    requirement: 'triple-rinse and return labelled containers (04 label rules)',
+  },
+  chemical_disposal: {
+    regulation: 'label_law',
+    requirement:
+      'expired product never applied; labelled disposal only (04 §2)',
+  },
+  spill_cleanup: {
+    regulation: 'spill_reporting',
+    requirement:
+      'contain within 24 h; reportable spills filed with the regulator',
+  },
+  used_oil: {
+    regulation: 'waste_handling',
+    requirement: 'used oil to a registered collection, never to soil or drain',
+  },
+  tyres_batteries: {
+    regulation: 'waste_handling',
+    requirement: 'tyres and batteries to a registered collection point',
+  },
+  plastic_twine: {
+    regulation: 'waste_handling',
+    requirement: 'twine and wrap collected, not burned or buried',
+  },
+  dead_stock: {
+    regulation: 'animal_health_code',
+    requirement: 'dead stock disposed within 24–72 h of death',
+  },
+  manure_storage: {
+    regulation: 'nutrient_management_plan',
+    requirement: 'required freeboard held before spring; no topping over',
+  },
+  dust_control: {
+    regulation: 'nuisance_code',
+    requirement: 'harvest dust kept off neighbours where practicable',
+  },
+  well_decommission: {
+    regulation: 'water_code',
+    requirement: 'disused wells sealed to the published standard',
+  },
+  noxious_weeds: {
+    regulation: 'weed_act',
+    requirement: 'listed weeds controlled before seed set',
+  },
+};
+
+/** Regulation linkage for one waste duty. */
+export function wasteDutyRegulation(kind: WasteDutyKind): {
+  readonly regulation: string;
+  readonly requirement: string;
+} {
+  const linkage = WASTE_DUTY_REGULATIONS[kind];
+  if (linkage === undefined) {
+    throw new RangeError(`unknown waste duty: ${kind}`);
+  }
+  return linkage;
+}
+
+/**
+ * Seeded inspection sampling: orders the duty list by an `events`-stream
+ * draw per duty and takes the first N. Deterministic for (seed, day, duties).
+ */
+export function sampleWasteDutiesForInspection(
+  duties: readonly WasteDutyKind[],
+  seed: string,
+  day: number,
+  sampleSize: number,
+): readonly WasteDutyKind[] {
+  if (!Number.isSafeInteger(day) || day < 0) {
+    throw new RangeError('inspection day must be a non-negative safe integer');
+  }
+  if (!Number.isSafeInteger(sampleSize) || sampleSize < 0) {
+    throw new RangeError('sample size must be a non-negative safe integer');
+  }
+  return [...duties]
+    .map((duty, index) => ({
+      duty,
+      draw: uniform(seed, 'events', day, `waste_inspection:${duty}`, index),
+    }))
+    .sort(
+      (left, right) =>
+        left.draw - right.draw || left.duty.localeCompare(right.duty),
+    )
+    .slice(0, sampleSize)
+    .map((entry) => entry.duty);
+}
+
+/** Provisional pollution-rider cap (cents) when no rider is on file. */
+export const POLLUTION_RIDER_DEFAULT_CAP_CENTS = 0;
+
+/**
+ * Pollution-rider liability: the spill penalty less the rider cover. An
+ * active rider absorbs up to its cap; without one the farm carries the full
+ * penalty. Rider issuance and pricing live in non-crop insurance (chunk 24);
+ * this is the liability math the inspection outcome reports.
+ */
+export function pollutionLiabilityCents(input: {
+  readonly spillSize: number;
+  readonly basePenaltyCentsPerUnit?: number;
+  readonly riderActive: boolean;
+  readonly riderCapCents?: number;
+}): number {
+  const base = input.basePenaltyCentsPerUnit ?? WASTE_SPILL_BASE_PENALTY_CENTS;
+  const penalty = spillPenaltyCents(input.spillSize, base);
+  const cap = input.riderCapCents ?? POLLUTION_RIDER_DEFAULT_CAP_CENTS;
+  if (!Number.isSafeInteger(cap) || cap < 0) {
+    throw new RangeError('rider cap must be non-negative whole cents');
+  }
+  if (!input.riderActive) return penalty;
+  return Math.max(0, penalty - cap);
+}
+
+/** Outcome of a waste inspection over a sampled duty set. */
+export interface WasteInspectionOutcome {
+  readonly sampled: readonly WasteDutyKind[];
+  readonly missed: readonly WasteDutyKind[];
+  readonly missedInSample: number;
+  readonly standingHit: number;
+  readonly liabilityCents: number;
+  readonly regulations: readonly string[];
+}
+
+/**
+ * Waste inspection outcome: the seeded sample, the missed duties inside it,
+ * the standing hit (existing scale) and the pollution-rider liability for an
+ * uncontained spill found in the sample. Regulation refs ride along per duty.
+ */
+export function wasteInspectionOutcome(input: {
+  readonly duties: readonly WasteDutyKind[];
+  readonly missed: readonly WasteDutyKind[];
+  readonly seed: string;
+  readonly day: number;
+  readonly sampleSize: number;
+  readonly spillSize?: number;
+  readonly riderActive?: boolean;
+  readonly riderCapCents?: number;
+}): WasteInspectionOutcome {
+  const sampled = sampleWasteDutiesForInspection(
+    input.duties,
+    input.seed,
+    input.day,
+    input.sampleSize,
+  );
+  const missedSet = new Set(input.missed);
+  const missed = sampled.filter((duty) => missedSet.has(duty));
+  const spillSize = input.spillSize ?? 0;
+  if (!Number.isFinite(spillSize) || spillSize < 0) {
+    throw new RangeError('spill size must be finite and non-negative');
+  }
+  return {
+    sampled,
+    missed,
+    missedInSample: missed.length,
+    standingHit: wasteStandingHit(missed.length),
+    liabilityCents: pollutionLiabilityCents({
+      spillSize,
+      riderActive: input.riderActive ?? false,
+      ...(input.riderCapCents === undefined
+        ? {}
+        : { riderCapCents: input.riderCapCents }),
+    }),
+    regulations: [
+      ...new Set(sampled.map((duty) => wasteDutyRegulation(duty).regulation)),
+    ],
+  };
 }

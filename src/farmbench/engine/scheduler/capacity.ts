@@ -4,7 +4,16 @@ import { type Phase, phaseWindow, type SimClock } from '../clock.ts';
 import type { FarmState } from '../state/types.ts';
 import { overheadReserveHours } from '../upkeep.ts';
 
-/** Structured capacity resources exchanged between capacity callers. */
+/**
+ * Loads-math canonical (cross-chunk agreement, 23 ↔ 25): bushels→loads
+ * conversion lives in exactly one place — `truckLoadsForBushels` in
+ * engine/elevator.ts (chunk 25 owns hauling math; `truckLoads`,
+ * `haulLoads` and `grainHaulLoads` in engine/storage-logistics.ts are
+ * deprecated aliases that must not gain new callers). The scheduler side
+ * never converts bushels: slot integration counts bound orders only
+ * (`boundTruckSlots` in scheduler/index.ts) against the `trucks` fleet
+ * size below, so the two layers meet at a single integer.
+ */
 export interface CapacityResources {
   readonly crew: number;
   readonly machines: number;

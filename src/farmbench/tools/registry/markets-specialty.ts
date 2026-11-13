@@ -9,6 +9,8 @@ import {
   maltingContractClaimStatus,
   offTypeToleranceMet,
   plantingBlocked,
+  SPECIALTY_PROGRAMME_TERMS,
+  specialtyProgrammeTerms,
 } from '../../engine/specialty-contracts.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -20,6 +22,50 @@ import {
 
 /** Shared specialty market tool entries constant used across markets specialty calculations. */
 export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 32,
+    tool: {
+      name: 'get_specialty_terms',
+      domain: 'markets',
+      action: 'get_specialty_terms',
+      phase: '*',
+      description:
+        'Read the full contract-doc text (paperwork, premium, obligations, traps) for a premium programme, or all programmes when no id is given.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const programmeId =
+          typeof input.programmeId === 'string' && input.programmeId.length > 0
+            ? input.programmeId
+            : typeof input.programme === 'string' && input.programme.length > 0
+              ? (input.programme as string)
+              : null;
+        if (programmeId === null) {
+          return {
+            state,
+            code: 'OK',
+            data: {
+              programmes: SPECIALTY_PROGRAMME_TERMS.map(
+                (entry) => entry.programmeId,
+              ),
+            },
+          };
+        }
+        try {
+          return {
+            state,
+            code: 'OK',
+            data: { ...specialtyProgrammeTerms(programmeId) },
+          };
+        } catch {
+          return {
+            state,
+            code: 'UNKNOWN_PROGRAMME',
+            data: { programmeId },
+          };
+        }
+      },
+    },
+  },
   {
     order: 33,
     tool: {
@@ -48,6 +94,30 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
               settlementCents: 0,
             },
           };
+        }
+        // Processor slot reservation: records priority intent without cash.
+        // The settle below consumes one reservation when present; walk-ins
+        // settle with a walkIn flag. Slot caps are catalog-driven (Lane A).
+        if (input.reserveSlot === true) {
+          const reserveBuyer =
+            typeof input.buyer === 'string' && input.buyer.length > 0
+              ? input.buyer
+              : null;
+          const reserveSlot =
+            typeof input.deliverySlot === 'string' &&
+            input.deliverySlot.length > 0
+              ? input.deliverySlot
+              : null;
+          if (reserveBuyer === null || reserveSlot === null) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                reason: 'slot reservation requires buyer and deliverySlot',
+              },
+            };
+          }
+          return reserveProcessorSlot(state, reserveBuyer, reserveSlot);
         }
         const quantity = numberArg(input, 'quantity', 0);
         const price = numberArg(input, 'priceCentsPerUnit', 0);
@@ -161,9 +231,55 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
 ];
 
 /**
+ * Reserve keys counts the reservations consumed below; slot keys count usage.
+ */
+function slotReservationKey(buyer: string, slot: string): string {
+  return `reserved:${buyer}:${slot}`;
+}
+
+/** Slot usage key. */
+function slotUsageKey(buyer: string, slot: string): string {
+  return `slot:${buyer}:${slot}`;
+}
+
+/**
+ * Records a processor delivery-slot reservation (intent without cash).
+ * Slot counts live in marketSalePaths.directSales under slot keys.
+ */
+function reserveProcessorSlot(
+  state: FarmState,
+  buyer: string,
+  slot: string,
+): {
+  readonly state: FarmState;
+  readonly code: string;
+  readonly data: unknown;
+} {
+  const prior = state.extendedSystems?.marketSalePaths;
+  const key = slotReservationKey(buyer, slot);
+  const reservations = (prior?.directSales?.[key] ?? 0) + 1;
+  return {
+    state: {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        marketSalePaths: {
+          contracts: prior?.contracts ?? 0,
+          ...prior,
+          directSales: { ...(prior?.directSales ?? {}), [key]: reservations },
+        },
+      },
+    },
+    code: 'SLOT_RESERVED',
+    data: { buyer, slot, reservations },
+  };
+}
+
+/**
  * Posts the specialty settlement as a cash/crop_sales ledger memo and
- * consumes one processor delivery slot when buyer + deliverySlot are given
- * (slot counts live in marketSalePaths.directSales under slot:buyer:slot).
+ * consumes one processor delivery slot when buyer + deliverySlot are given:
+ * an outstanding reservation is consumed first, otherwise the settle is a
+ * walk-in (slot counts live in marketSalePaths.directSales under slot keys).
  */
 function postSpecialtySettlement(
   state: FarmState,
@@ -211,9 +327,14 @@ function postSpecialtySettlement(
       : null;
   let slotConsumed: { readonly buyer: string; readonly slot: string } | null =
     null;
+  let slotWalkIn = false;
   if (buyer !== null && slot !== null) {
     const prior = next.extendedSystems?.marketSalePaths;
-    const key = `slot:${buyer}:${slot}`;
+    const reserveKey = slotReservationKey(buyer, slot);
+    const usageKey = slotUsageKey(buyer, slot);
+    const outstanding = prior?.directSales?.[reserveKey] ?? 0;
+    const usage = (prior?.directSales?.[usageKey] ?? 0) + 1;
+    slotWalkIn = outstanding <= 0;
     next = {
       ...next,
       extendedSystems: {
@@ -223,12 +344,23 @@ function postSpecialtySettlement(
           ...prior,
           directSales: {
             ...(prior?.directSales ?? {}),
-            [key]: (prior?.directSales?.[key] ?? 0) + 1,
+            [usageKey]: usage,
+            ...(outstanding > 0 ? { [reserveKey]: outstanding - 1 } : {}),
           },
         },
       },
     };
     slotConsumed = { buyer, slot };
+  }
+  // Contract-doc text: when the settled kind names a premium programme, the
+  // full terms ride the response so offers carry paperwork, not just ids.
+  let programmeTerms: Record<string, unknown> | null = null;
+  if (typeof input.contractKind === 'string') {
+    try {
+      programmeTerms = { ...specialtyProgrammeTerms(input.contractKind) };
+    } catch {
+      programmeTerms = null;
+    }
   }
   return {
     state: next,
@@ -236,7 +368,10 @@ function postSpecialtySettlement(
     data: {
       ...data,
       payableCents: payable,
-      ...(slotConsumed === null ? {} : { slotConsumed }),
+      ...(slotConsumed === null
+        ? {}
+        : { slotConsumed, ...(slotWalkIn ? { slotWalkIn: true } : {}) }),
+      ...(programmeTerms === null ? {} : { programmeTerms }),
     },
   };
 }

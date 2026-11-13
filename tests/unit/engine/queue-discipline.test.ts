@@ -5,6 +5,12 @@ import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { CapacityResources } from '../../../src/farmbench/engine/scheduler/capacity.ts';
 import {
+  OVERDUE_AUTO_CANCEL_DAYS,
+  OVERDUE_BUMP_CAP,
+  overdueCancelDue,
+  overdueDays,
+} from '../../../src/farmbench/engine/scheduler/carry-over.ts';
+import {
   createSchedulerSystem,
   runScheduler,
 } from '../../../src/farmbench/engine/scheduler/index.ts';
@@ -300,7 +306,108 @@ describe('queue discipline', () => {
     });
   });
 
-  test('an overdue queued order is bumped and noticed, never auto-cancelled', () => {
+  test('overdue horizon helpers measure days past due and the cancel line', () => {
+    const dated = order('D', { dueDay: 10 });
+    expect(overdueDays(dated, 10)).toBe(0);
+    expect(overdueDays(dated, 15)).toBe(5);
+    expect(overdueDays(order('U'), 365)).toBe(0);
+    expect(overdueCancelDue(dated, 10 + OVERDUE_AUTO_CANCEL_DAYS)).toBe(false);
+    expect(overdueCancelDue(dated, 10 + OVERDUE_AUTO_CANCEL_DAYS + 1)).toBe(
+      true,
+    );
+    expect(overdueCancelDue(order('U'), 365)).toBe(false);
+    expect(
+      overdueCancelDue(
+        { ...dated, status: 'cancelled' },
+        10 + OVERDUE_AUTO_CANCEL_DAYS + 1,
+      ),
+    ).toBe(false);
+    expect(() => overdueDays(dated, 0)).toThrow(/positive safe integer/);
+  });
+
+  test('an overdue bump stops growing once the budget is spent', () => {
+    const state = buildStartingState(catalog);
+    const late = queueWorkOrder(
+      order('CAPPED', { priority: 0, dueDay: 10 }),
+      'phase_capacity',
+    );
+    let seeded = {
+      ...state,
+      workOrders: [late],
+      clock: { ...state.clock, day: 11, phase: 'night' as const },
+    };
+    const system = createSchedulerSystem({ resources });
+    for (let night = 0; night < OVERDUE_BUMP_CAP + 3; night += 1) {
+      seeded = {
+        ...system.run(seeded, {
+          completedClock: seeded.clock,
+          seed: 'queue-bump-cap',
+        }),
+        clock: {
+          ...seeded.clock,
+          day: seeded.clock.day + 1,
+          phase: 'night' as const,
+        },
+      };
+    }
+    const capped = seeded.workOrders.find((entry) => entry.id === 'CAPPED');
+    // Day 11..(11+cap+2): still inside the 21-day cancel horizon, so the
+    // order survives with exactly the budgeted bumps, and every night still
+    // files its visibility notice.
+    expect(capped).toMatchObject({
+      status: 'queued',
+      priority: OVERDUE_BUMP_CAP,
+      overdueBumps: OVERDUE_BUMP_CAP,
+    });
+    expect(
+      seeded.notices.filter((notice) => notice.code === 'OVERDUE_ORDER'),
+    ).toHaveLength(OVERDUE_BUMP_CAP + 3);
+  });
+
+  test('an order past the overdue horizon auto-cancels and releases its bindings', () => {
+    const state = buildStartingState(catalog);
+    const machine = state.machinery.machines[0];
+    if (machine === undefined) throw new Error('missing machine');
+    const active = activateWorkOrder(
+      reserveWorkOrder(
+        order('STALLED', { priority: 3, dueDay: 10 }),
+        machine.machineId,
+        'W-owner',
+      ),
+      0,
+    );
+    const paused = pauseWorkOrder(active, 'weather', 'rain', 12);
+    const seeded = {
+      ...state,
+      workOrders: [paused],
+      clock: {
+        ...state.clock,
+        day: 10 + OVERDUE_AUTO_CANCEL_DAYS + 1,
+        phase: 'night' as const,
+      },
+    };
+    const system = createSchedulerSystem({ resources });
+    const next = system.run(seeded, {
+      completedClock: seeded.clock,
+      seed: 'queue-overdue-cancel',
+    });
+    const cancelled = next.workOrders.find((entry) => entry.id === 'STALLED');
+    expect(cancelled).toMatchObject({
+      status: 'cancelled',
+      pausedReason: 'overdue_window_closed',
+      machineId: null,
+      operatorId: null,
+    });
+    expect(
+      next.notices.some(
+        (notice) =>
+          notice.code === 'OVERDUE_ORDER' &&
+          notice.message.includes('auto-cancelled'),
+      ),
+    ).toBe(true);
+  });
+
+  test('an overdue queued order inside the horizon is bumped and noticed, not cancelled', () => {
     const state = buildStartingState(catalog);
     const late = queueWorkOrder(
       order('LATE', { priority: 0, dueDay: 10 }),

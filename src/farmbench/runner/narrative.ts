@@ -82,6 +82,107 @@ export function buildRunNarrative(input: {
   };
 }
 
+/** Structured transcript export exchanged between narrative callers. */
+export interface TranscriptExport {
+  readonly schemaVersion: 1;
+  readonly seed: string;
+  readonly modelKey: string;
+  readonly rounds: readonly {
+    readonly round: number;
+    readonly tick: number;
+    readonly yearIndex: number;
+    readonly day: number;
+    readonly phase: string;
+    readonly promptFingerprint: string;
+    readonly promptTemplateHash?: string;
+    readonly toolCalls: readonly string[];
+    readonly errorCode: string | null;
+    readonly latencyMs: number;
+    readonly usage: {
+      readonly promptTokens: number;
+      readonly completionTokens: number;
+      readonly totalTokens: number;
+    };
+  }[];
+  readonly totals: {
+    readonly rounds: number;
+    readonly toolCalls: number;
+    readonly promptTokens: number;
+    readonly completionTokens: number;
+    readonly totalTokens: number;
+    readonly latencyMs: number;
+  };
+}
+
+/**
+ * Full transcript export (D-reports): every recorded round with its
+ * fingerprint, tool calls, usage, and latency. The export never
+ * re-executes the model or engine; it only serializes what was recorded.
+ * Pass a score to also attach the optional per-run narrative summary.
+ */
+export function exportTranscript(input: {
+  readonly seed: string;
+  readonly modelKey: string;
+  readonly transcript: readonly TranscriptEntry[];
+  readonly score?: FarmScoreBreakdown;
+}): TranscriptExport & { readonly narrative?: RunNarrative } {
+  const rounds = input.transcript.map((entry) => ({
+    round: entry.round,
+    tick: entry.tick,
+    yearIndex: entry.yearIndex,
+    day: entry.day,
+    phase: entry.phase,
+    promptFingerprint: entry.promptFingerprint,
+    ...(entry.promptTemplateHash === undefined
+      ? {}
+      : { promptTemplateHash: entry.promptTemplateHash }),
+    toolCalls: [...entry.toolCalls],
+    errorCode: entry.errorCode,
+    latencyMs: entry.latencyMs,
+    usage: {
+      promptTokens: entry.usage.promptTokens,
+      completionTokens: entry.usage.completionTokens,
+      totalTokens: entry.usage.totalTokens,
+    },
+  }));
+  const totals = {
+    rounds: rounds.length,
+    toolCalls: rounds.reduce((sum, round) => sum + round.toolCalls.length, 0),
+    promptTokens: rounds.reduce(
+      (sum, round) => sum + round.usage.promptTokens,
+      0,
+    ),
+    completionTokens: rounds.reduce(
+      (sum, round) => sum + round.usage.completionTokens,
+      0,
+    ),
+    totalTokens: rounds.reduce(
+      (sum, round) => sum + round.usage.totalTokens,
+      0,
+    ),
+    latencyMs: rounds.reduce((sum, round) => sum + round.latencyMs, 0),
+  };
+  const exported: TranscriptExport & { narrative?: RunNarrative } = {
+    schemaVersion: 1,
+    seed: input.seed,
+    modelKey: input.modelKey,
+    rounds,
+    totals,
+  };
+  if (input.score !== undefined) {
+    return {
+      ...exported,
+      narrative: buildRunNarrative({
+        seed: input.seed,
+        modelKey: input.modelKey,
+        transcript: input.transcript,
+        score: input.score,
+      }),
+    };
+  }
+  return exported;
+}
+
 /** Renders a narrative as plain text with evidence references. */
 export function formatNarrative(narrative: RunNarrative): string {
   const lines = [narrative.headline];

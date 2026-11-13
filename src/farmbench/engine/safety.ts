@@ -1,4 +1,6 @@
 /** Evaluates safety risks and computes incidents or mitigation effects for farm work. */
+import type { FarmState } from './state/types.ts';
+
 /** Certified-operator discount factor shared with the recurring safety tick. */
 export function certifiedRateMultiplier(certified: boolean): number {
   return certified ? 0.5 : 1;
@@ -136,6 +138,158 @@ function primarySafetyCode(
   if (regulatoryBlock) return 'REGULATORY_BLOCK';
   if (labelViolation) return 'LABEL_VIOLATION';
   return 'OK';
+}
+
+/** A recorded safety incident: category plus the free-text detail. */
+export interface SafetyIncidentInput {
+  readonly category: string;
+  readonly detail: string;
+}
+
+/**
+ * Records a safety incident: bumps the incident count surfaced by
+ * get_safety_status and files a SAFETY_INCIDENT notice on the standard
+ * notice path. The count is the tool surfacing — no new event types.
+ */
+export function recordSafetyIncident(
+  state: FarmState,
+  input: SafetyIncidentInput,
+): FarmState {
+  if (input.category.trim().length === 0) {
+    throw new RangeError('incident category must not be blank');
+  }
+  const incidents = (state.safety?.incidents ?? 0) + 1;
+  return {
+    ...state,
+    safety: { incidents },
+    notices: [
+      ...state.notices,
+      {
+        id: `NOTICE-SAFETY-${state.clock.yearIndex}-${state.clock.day}-${incidents}`,
+        day: state.clock.day,
+        phase: state.clock.phase,
+        code: 'SAFETY_INCIDENT',
+        message: `${input.category}: ${input.detail}`,
+      },
+    ],
+  };
+}
+
+/** Provisional safety-inspection interval in days (open for calibration). */
+export const SAFETY_INSPECTION_INTERVAL_DAYS = 90;
+
+/** Applications marker for a completed safety inspection in a crop year. */
+export function safetyInspectionMarker(yearIndex: number): string {
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('year index must be a non-negative safe integer');
+  }
+  return `safety_inspection_done:${yearIndex}`;
+}
+
+/**
+ * Whether a safety inspection is due. Inspections run on their own schedule
+ * (not piggy-backed on compliance lotteries): due when never done or when
+ * the interval has elapsed since the last inspection day.
+ */
+export function safetyInspectionDue(input: {
+  readonly lastInspectionDay: number | null;
+  readonly lastInspectionYearIndex: number | null;
+  readonly clockDay: number;
+  readonly clockYearIndex: number;
+  readonly intervalDays?: number;
+}): boolean {
+  const interval = input.intervalDays ?? SAFETY_INSPECTION_INTERVAL_DAYS;
+  if (!Number.isFinite(interval) || interval <= 0) {
+    throw new RangeError('inspection interval must be finite and positive');
+  }
+  if (
+    input.lastInspectionDay === null ||
+    input.lastInspectionYearIndex === null
+  ) {
+    return true;
+  }
+  const elapsed =
+    input.clockYearIndex * 365 +
+    input.clockDay -
+    (input.lastInspectionYearIndex * 365 + input.lastInspectionDay);
+  return elapsed >= interval;
+}
+
+/**
+ * Books a safety-inspection schedule item. Consumption (the visit itself) is
+ * owned by the scheduler (chunk 23); this is the booking half, recorded as a
+ * zero-amount 'safety_inspection' item on the open schedule seam.
+ */
+export function scheduleSafetyInspection(
+  state: FarmState,
+  dueDay: number,
+  dueYearIndex?: number,
+): FarmState {
+  if (!Number.isSafeInteger(dueDay) || dueDay < 1 || dueDay > 365) {
+    throw new RangeError('inspection due day must be between 1 and 365');
+  }
+  const yearIndex = dueYearIndex ?? state.clock.yearIndex;
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError(
+      'inspection due year must be a non-negative safe integer',
+    );
+  }
+  const id = `SAFETY-INSPECT-${yearIndex}-${dueDay}`;
+  if (state.scheduled.some((item) => item.id === id)) return state;
+  return {
+    ...state,
+    scheduled: [
+      ...state.scheduled,
+      {
+        id,
+        dueDay,
+        dueYearIndex: yearIndex,
+        kind: 'safety_inspection',
+        amountCents: 0,
+      },
+    ],
+  };
+}
+
+/**
+ * Marks a safety inspection complete for its crop year: removes the schedule
+ * item and records the completion marker so the due predicate goes quiet.
+ */
+export function completeSafetyInspection(
+  state: FarmState,
+  itemId: string,
+): FarmState {
+  const item = state.scheduled.find((candidate) => candidate.id === itemId);
+  if (item === undefined) {
+    throw new RangeError(`safety inspection schedule item missing: ${itemId}`);
+  }
+  if (item.kind !== 'safety_inspection') {
+    throw new RangeError(`schedule item ${itemId} is not a safety inspection`);
+  }
+  const marker = safetyInspectionMarker(
+    item.dueYearIndex ?? state.clock.yearIndex,
+  );
+  const applications = state.programsState?.applications ?? [];
+  return {
+    ...state,
+    scheduled: state.scheduled.filter((candidate) => candidate.id !== itemId),
+    programsState: {
+      applications: applications.includes(marker)
+        ? [...applications]
+        : [...applications, marker],
+      funds: state.programsState?.funds ?? {},
+    },
+    notices: [
+      ...state.notices,
+      {
+        id: `NOTICE-SAFETY-INSPECT-${item.dueYearIndex ?? state.clock.yearIndex}`,
+        day: state.clock.day,
+        phase: state.clock.phase,
+        code: 'SAFETY_INSPECTION_DONE',
+        message: `Safety inspection ${itemId} completed`,
+      },
+    ],
+  };
 }
 
 /** Assert non negative. */

@@ -4,9 +4,11 @@ import type { EcosystemProgram } from '../catalog/schemas.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { applyCommunityComplaintEvents } from './community.ts';
 import {
+  auditComplianceFilings,
   INSPECTION_FINE_CENTS,
   nightForceMajeureGranted,
   sweepComplianceFilings,
+  sweepMmpDeadlines,
 } from './compliance.ts';
 import { patronageSplitCents } from './coop.ts';
 import {
@@ -23,6 +25,7 @@ import {
   accrueTermLoanInterest,
   borrowOperatingLine,
   serviceDueTermLoans,
+  settleDueCreditDisbursements,
 } from './finance.ts';
 import { advanceFinancialLifecycles } from './financial-lifecycle.ts';
 import {
@@ -46,7 +49,11 @@ import { applyPropertyTax } from './property-tax.ts';
 import { recordViolationReputation } from './reputation.ts';
 import { computeNav } from './scoring.ts';
 import type { FarmState, MandatoryPaymentFailureState } from './state/types.ts';
-import { estimatedTaxDue, postUnderpaymentPenalty } from './tax.ts';
+import {
+  estimatedTaxDue,
+  postUnderpaymentPenalty,
+  postYearEndTaxExtension,
+} from './tax.ts';
 import type { TickSystem } from './tick.ts';
 import { postUpkeepTimeWeightedAccrual, upkeepReserve } from './upkeep.ts';
 import { advanceWasteNightTick } from './waste-system.ts';
@@ -1259,6 +1266,7 @@ export function createFinanceSystem(
       next = accrueTermLoanInterest(next, clock);
       next = accrueEmergencyMicroInterest(next, clock);
       next = serviceDueTermLoans(next, clock);
+      next = settleDueCreditDisbursements(next, clock);
       const availableCreditCents = Math.max(
         0,
         next.finance.operatingLineCents - next.finance.debtCents,
@@ -1277,7 +1285,10 @@ export function createFinanceSystem(
       next = settleDueCoopCapitalCalls(next, clock);
       next = writeDownCoopFailure(next, clock);
       next = sweepComplianceFilings(next, clock, forceMajeureGrantedNight);
+      next = auditComplianceFilings(next, clock);
+      next = sweepMmpDeadlines(next, clock);
       next = postUnderpaymentPenalty(next, clock);
+      next = postYearEndTaxExtension(next, clock);
       next = postFsaArcPlc(next, clock);
       next = settleDueCropShare(next, clock);
       next = renewLeasesOnNoticeDay(next, clock);

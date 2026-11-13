@@ -10,6 +10,7 @@ import {
   deriveMilkComponents,
   milkAndBlock,
   milkComponentPricing,
+  milkGrade,
 } from '../engine/dairy-operations.ts';
 import {
   matchingWithdrawalActive,
@@ -229,8 +230,9 @@ export function sellLivestockProduct(
   }
   // Unified milking gate: withdrawal-active or high-SCC milk cannot be sold
   // (identical thresholds to collect: withdrawal WITHDRAWAL_BLOCKED, SCC>400
-  // dump, warm-tank cooler block). Tank temperature has no persisted state
-  // yet, so the caller override defaults to a passing tank.
+  // dump, warm-tank cooler block). The tank default reads the persisted
+  // bulk-tank state the tick maintains; the caller override is for a
+  // hand-thermometer reading on sale day.
   if (productId === 'milk' && welfareHerds.length > 0) {
     const totalHead = welfareHerds.reduce(
       (total, herd) => total + Math.max(1, herd.head),
@@ -259,7 +261,10 @@ export function sellLivestockProduct(
       },
       {
         withdrawalActive,
-        tankTempC: numberArg(input, 'tankTempC', 3),
+        tankTempC:
+          input.tankTempC === undefined
+            ? average((herd) => herd.tankTempC ?? 3)
+            : numberArg(input, 'tankTempC', 3),
         sccLimit: 400,
       },
     );
@@ -367,6 +372,7 @@ export function sellLivestockProduct(
         readonly componentMultiplier: number;
         readonly sccDiscount: number;
         readonly netMultiplier: number;
+        readonly grade: string;
       }
     | undefined;
   if (productId === 'milk' && welfareHerds.length > 0) {
@@ -384,10 +390,18 @@ export function sellLivestockProduct(
       scc: average((herd) => herd.scc ?? 100),
       mastitisCases: average((herd) => herd.mastitis ?? 0),
     });
-    milkPricing = milkComponentPricing({
+    const componentsPriced = milkComponentPricing({
       ...components,
       scc: average((herd) => herd.scc ?? 100),
     });
+    milkPricing = {
+      ...componentsPriced,
+      grade: milkGrade({
+        fatPct: componentsPriced.fatPct,
+        proteinPct: componentsPriced.proteinPct,
+        scc: average((herd) => herd.scc ?? 100),
+      }).grade,
+    };
   }
   const revenueCents = Math.round(
     ((product.base_price.amount_cents * quantity) / unitsPerPriceUnit) *
@@ -507,6 +521,7 @@ export function sellLivestockProduct(
             milkComponentMultiplier: milkPricing.componentMultiplier,
             milkSccDiscount: milkPricing.sccDiscount,
             milkNetPriceMultiplier: milkPricing.netMultiplier,
+            milkGrade: milkPricing.grade,
           }),
       ...(saleChannel.length > 0 ? { channel: saleChannel } : {}),
     },

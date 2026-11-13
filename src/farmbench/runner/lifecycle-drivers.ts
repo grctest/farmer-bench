@@ -431,6 +431,25 @@ export function evaluateDriverBands(
   };
 }
 
+/**
+ * Renders a driver band evaluation as a human-readable balance-harness
+ * report (M9-08). Every check cites its evidence string so the report
+ * checks against the underlying sweep without re-running it.
+ */
+export function formatDriverBandEvaluation(
+  evaluation: DriverBandEvaluation,
+): string {
+  const lines = [
+    `Balance harness (${evaluation.tier} seeds): ${evaluation.pass ? 'PASS' : 'FAIL'}`,
+  ];
+  for (const check of evaluation.checks) {
+    lines.push(
+      `${check.pass ? 'PASS' : 'FAIL'} ${check.id}: ${check.description} [${check.evidence}]`,
+    );
+  }
+  return lines.join('\n');
+}
+
 /** Structured driver evaluation options exchanged between lifecycle drivers callers. */
 export interface DriverEvaluationOptions {
   readonly tier?: DriverSeedTier;
@@ -691,7 +710,13 @@ function driverResultProvenance(options: LifecycleDriverOptions) {
   };
 }
 
-const CROPS_ONLY_ROTATION = ['corn_early', 'soybean'] as const;
+/**
+ * Crops-only rotation: three catalog crops across the split fields. Each
+ * field follows its own crop calendar from the catalog planting windows, so
+ * consecutive years exercise six field-crop calendars (I1: beyond the old
+ * two-crop rotation).
+ */
+const CROPS_ONLY_ROTATION = ['corn_early', 'soybean', 'oats'] as const;
 
 /** Splits the canonical field into two crops-only fields and removes livestock. */
 function cropsOnlyOpeningState(state: FarmState): FarmState {
@@ -750,8 +775,9 @@ function seedDeliveryPending(state: FarmState, productId: string): boolean {
  * Canonical crops-only, multi-field lifecycle driver.
  *
  * Splits the starting field into two parcels, removes livestock, and runs the
- * catalog corn/soybean planting windows through public tools. It is a strict
- * crops-only regression/calibration driver, not a leaderboard baseline.
+ * catalog corn/soybean/oats planting windows through public tools. It is a
+ * strict crops-only regression/calibration driver, not a leaderboard
+ * baseline.
  */
 async function runCropsOnlyDriver(
   driverId: LifecycleDriverId,

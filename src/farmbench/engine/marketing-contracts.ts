@@ -38,6 +38,78 @@ export function buyerDefaultKey(contractId: string): string {
   return `buyer_default:${contractId}`;
 }
 
+/** Days after a buyer default before the farm's collection attempt lands. */
+export const BUYER_DEFAULT_COLLECTION_DELAY_DAYS = 30;
+
+/**
+ * Removes buyer-default markers for one buyer's contracts after a granted
+ * appeal. The mirror of the seller-side path: the blacklist clears in the
+ * tool, and these markers clear here so the slate is clean on both sides.
+ */
+export function clearBuyerDefaultMarkers(
+  applications: readonly string[],
+  contracts: readonly ForwardMarketingContract[],
+  buyer: string,
+): string[] {
+  const buyerContractIds = new Set(
+    contracts
+      .filter((contract) => contract.buyer === buyer)
+      .map((contract) => buyerDefaultKey(contract.id)),
+  );
+  if (buyerContractIds.size === 0) return [...applications];
+  return applications.filter((entry) => !buyerContractIds.has(entry));
+}
+
+/** Settles collection attempts scheduled after a buyer default. */
+export function settleDueCollections(
+  state: FarmState,
+  postingClock: SimClock,
+): FarmState {
+  if (postingClock.phase !== 'evening') return state;
+  const due = state.scheduled.filter(
+    (item) =>
+      item.kind === 'collection' &&
+      (item.amountCents ?? 0) > 0 &&
+      (item.dueYearIndex ?? postingClock.yearIndex) * 365 +
+        (item.dueDay ?? 0) <=
+        postingClock.yearIndex * 365 + postingClock.day,
+  );
+  if (due.length === 0) return state;
+  let next = state;
+  for (const item of due) {
+    const amount = item.amountCents ?? 0;
+    const ledger = postLedgerEntry(
+      next.ledger,
+      postingClock,
+      `Collection received: ${item.productId ?? item.id}`,
+      [
+        { accountId: 'cash', direction: 'debit', amountCents: amount },
+        { accountId: 'marketing', direction: 'credit', amountCents: amount },
+      ],
+    );
+    next = {
+      ...next,
+      finance: {
+        ...next.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      ledger,
+      scheduled: next.scheduled.filter((entry) => entry.id !== item.id),
+      notices: [
+        ...next.notices,
+        {
+          id: `NOTICE-COLLECTION-${item.id}`,
+          day: postingClock.day,
+          phase: postingClock.phase,
+          code: 'COLLECTION_RECEIVED',
+          message: `Collection from ${item.productId ?? 'buyer'} received (${amount}c)`,
+        },
+      ],
+    };
+  }
+  return next;
+}
+
 /** Structured sign forward contract input exchanged between marketing contracts callers. */
 export interface SignForwardContractInput {
   readonly cropId: string;
@@ -53,6 +125,10 @@ export interface SignForwardContractInput {
   readonly basisCentsPerUnit?: number;
   /** Floor price (cents/unit) for `min_price`; defaults to the forward offer. */
   readonly floorPriceCentsPerUnit?: number;
+  /** Buyer receiving capacity (same unit as quantity); over-capacity refused. */
+  readonly capacityBu?: number;
+  /** Quality spec: lots wetter than this moisture pct are skipped at settle. */
+  readonly maxMoisturePct?: number;
 }
 
 /** Calculates the offered price for a forward crop contract. */
@@ -106,6 +182,44 @@ export function signForwardContract(
       state,
       code: 'VALIDATION_ERROR',
       data: { reason: 'forward contract terms are invalid' },
+    };
+  }
+  // Buyer capacity spec: the elevator/processor only receives to its cap.
+  if (
+    input.capacityBu !== undefined &&
+    (!Number.isFinite(input.capacityBu) || input.capacityBu <= 0)
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { reason: 'contract capacityBu must be finite and positive' },
+    };
+  }
+  if (
+    input.capacityBu !== undefined &&
+    input.quantity > input.capacityBu + 1e-9
+  ) {
+    return {
+      state,
+      code: 'CAPACITY_EXCEEDED',
+      data: {
+        quantity: input.quantity,
+        capacityBu: input.capacityBu,
+        reason: 'contract quantity exceeds the buyer receiving capacity',
+      },
+    };
+  }
+  // Quality spec: a moisture ceiling the settlement path enforces lot by lot.
+  if (
+    input.maxMoisturePct !== undefined &&
+    (!Number.isFinite(input.maxMoisturePct) ||
+      input.maxMoisturePct < 0 ||
+      input.maxMoisturePct > 100)
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { reason: 'contract maxMoisturePct must be between 0 and 100' },
     };
   }
 
@@ -254,6 +368,10 @@ export function signForwardContract(
     ...(type === 'basis' && input.basisCentsPerUnit !== undefined
       ? { basisCentsPerUnit: input.basisCentsPerUnit }
       : {}),
+    ...(input.capacityBu === undefined ? {} : { capacityBu: input.capacityBu }),
+    ...(input.maxMoisturePct === undefined
+      ? {}
+      : { maxMoisturePct: input.maxMoisturePct }),
     ...(type === 'deferred_pay'
       ? {
           paymentYearIndex,
@@ -422,6 +540,32 @@ export function settleDueForwardContracts(
       // the published haircut, the buyer takes a standing hit and is
       // blacklisted (appealable through appeal_contract_default), and a loss
       // notice is filed. No lien lock is invented here (follow-up).
+      // Collection-delay path: the haircut half is not written off — it is
+      // booked as a delayed collection attempt due 30 days later, collected
+      // by settleDueCollections on the same Evening path.
+      const collectionId = `COLLECT-${contract.id}`;
+      const alreadyBooked = next.scheduled.some(
+        (item) => item.id === collectionId,
+      );
+      const collectionDay = (contract.paymentDay ?? postingClock.day) + 30;
+      const collectionBooking =
+        haircutCents > 0 && !alreadyBooked
+          ? [
+              {
+                id: collectionId,
+                dueDay:
+                  collectionDay > 365 ? collectionDay - 365 : collectionDay,
+                dueYearIndex:
+                  (contract.paymentYearIndex ?? postingClock.yearIndex) +
+                  (collectionDay > 365 ? 1 : 0),
+                kind: 'collection',
+                amountCents: haircutCents,
+                productId: contract.buyer,
+                quantity: contract.quantity,
+                unit: contract.unit,
+              },
+            ]
+          : [];
       const prior = next.extendedSystems?.marketSalePaths;
       const currentStanding =
         prior?.counterpartyStanding?.[contract.buyer] ?? 70;
@@ -453,11 +597,34 @@ export function settleDueForwardContracts(
             code: 'BUYER_DEFAULT',
             message: `Buyer ${contract.buyer} defaulted on ${contract.id}; receivable haircut ${haircutCents}c`,
           },
+          ...(collectionBooking.length > 0
+            ? [
+                {
+                  id: `NOTICE-COLLECTION-PENDING-${contract.id}`,
+                  day: postingClock.day,
+                  phase: postingClock.phase,
+                  code: 'COLLECTION_PENDING',
+                  message: `Collection of ${haircutCents}c from ${contract.buyer} due in ${BUYER_DEFAULT_COLLECTION_DELAY_DAYS} days (${collectionId})`,
+                },
+              ]
+            : []),
         ],
+        ...(collectionBooking.length > 0
+          ? {
+              scheduled: [
+                ...next.scheduled,
+                ...collectionBooking.map((item) => ({
+                  ...item,
+                  kind: 'collection' as const,
+                })),
+              ],
+            }
+          : {}),
       };
       next = recordDefaultReputation(next, contract.buyer, haircutCents);
     }
   }
+  next = settleDueCollections(next, postingClock);
   const dueContracts = (next.market?.contracts ?? []).filter(
     (contract) =>
       contract.status === 'open' &&
@@ -520,6 +687,16 @@ export function settleDueForwardContracts(
         typeof moisturePct === 'number' &&
         typeof severeGate === 'number' &&
         moisturePct > severeGate
+      ) {
+        continue;
+      }
+      // Contract quality spec: lots wetter than the agreed ceiling are
+      // skipped at settle and count toward the shortfall, exactly like
+      // severe-moisture rejection at the elevator.
+      if (
+        typeof moisturePct === 'number' &&
+        typeof contract.maxMoisturePct === 'number' &&
+        moisturePct > contract.maxMoisturePct
       ) {
         continue;
       }

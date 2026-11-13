@@ -10,6 +10,12 @@
 /** Calibrated default live-auction bid spread around the reference price. */
 export const AUCTION_BID_SPREAD_FRACTION = 0.16;
 
+/** Base auction commission (basis points) before seller-history discounts. */
+export const AUCTION_BASE_COMMISSION_BPS = 200;
+
+/** Standard per-head yardage (cents) when the ring charges handling. */
+export const AUCTION_YARDAGE_CENTS_PER_HEAD = 150;
+
 /** Calibrated default processor slot capacity (head per day). */
 export const DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD = 500;
 
@@ -22,6 +28,40 @@ export interface AuctionBid {
   readonly priceCentsPerHead: number;
 }
 
+/** Structured auction fee schedule exchanged between processing callers. */
+export interface AuctionFeeSchedule {
+  readonly commissionBps: number;
+  readonly yardageCentsPerHead: number;
+  readonly note: string;
+}
+
+/**
+ * Auction fee schedule: the ring charges the base commission plus per-head
+ * yardage; repeat sellers with a settled history earn a loyalty discount and
+ * premium-channel rings charge more. Provisional schedule, not a quote.
+ */
+export function auctionFeeSchedule(input: {
+  readonly head: number;
+  readonly repeatSeller?: boolean;
+  readonly premiumChannel?: boolean;
+}): AuctionFeeSchedule {
+  if (!Number.isSafeInteger(input.head) || input.head <= 0) {
+    throw new RangeError('auction head must be a positive integer');
+  }
+  let commissionBps = AUCTION_BASE_COMMISSION_BPS;
+  if (input.repeatSeller === true)
+    commissionBps = Math.max(100, commissionBps - 25);
+  if (input.premiumChannel === true) commissionBps += 50;
+  return {
+    commissionBps,
+    yardageCentsPerHead: AUCTION_YARDAGE_CENTS_PER_HEAD,
+    note:
+      input.repeatSeller === true
+        ? 'repeat seller: loyalty commission, standard yardage'
+        : 'standard ring fees: base commission plus yardage',
+  };
+}
+
 /** Structured auction input exchanged between livestock processing callers. */
 export interface AuctionInput {
   readonly head: number;
@@ -30,6 +70,8 @@ export interface AuctionInput {
   readonly commissionBps?: number;
   readonly shrinkPct?: number;
   readonly transportPayoutMultiplier?: number;
+  /** Per-head yardage (cents); absent/0 keeps the legacy net exactly. */
+  readonly yardageCentsPerHead?: number;
 }
 
 /** Structured auction result exchanged between livestock processing callers. */
@@ -72,6 +114,10 @@ export function auctionSale(input: AuctionInput): AuctionResult {
   if (!Number.isFinite(transport) || transport < 0 || transport > 2) {
     throw new RangeError('transport multiplier must be between 0 and 2');
   }
+  const yardageCentsPerHead = input.yardageCentsPerHead ?? 0;
+  if (!Number.isSafeInteger(yardageCentsPerHead) || yardageCentsPerHead < 0) {
+    throw new RangeError('yardage must be a non-negative integer');
+  }
   if (input.bids.length === 0) {
     return {
       sold: false,
@@ -109,8 +155,9 @@ export function auctionSale(input: AuctionInput): AuctionResult {
   const grossCents = winning.priceCentsPerHead * input.head;
   const commissionCents = Math.round((grossCents * commissionBps) / 10_000);
   const shrinkCents = Math.round((grossCents * shrinkPct) / 100);
+  const yardageCents = yardageCentsPerHead * input.head;
   const netCents = Math.round(
-    (grossCents - commissionCents - shrinkCents) * transport,
+    (grossCents - commissionCents - shrinkCents - yardageCents) * transport,
   );
   if (!Number.isSafeInteger(netCents) || netCents < 0) {
     throw new RangeError('auction proceeds are unsafe');
@@ -305,11 +352,17 @@ export function auctionBidsFromPrice(input: {
   readonly priceCentsPerHead: number;
   readonly seedDraws: readonly number[];
   readonly bidders?: readonly string[];
+  /** Bid spread around the reference price (defaults to the ring spread). */
+  readonly spreadFraction?: number;
 }): AuctionBid[] {
   const bidders = input.bidders ?? ['buyer-a', 'buyer-b', 'buyer-c'];
+  const spreadFraction = input.spreadFraction ?? AUCTION_BID_SPREAD_FRACTION;
+  if (!Number.isFinite(spreadFraction) || spreadFraction < 0) {
+    throw new RangeError('bid spread must be finite and non-negative');
+  }
   return bidders.map((bidderId, index) => {
     const draw = input.seedDraws[index] ?? 0.5;
-    const spread = (draw - 0.5) * AUCTION_BID_SPREAD_FRACTION;
+    const spread = (draw - 0.5) * spreadFraction;
     return {
       bidderId,
       priceCentsPerHead: Math.max(

@@ -6,6 +6,12 @@ import {
   type Leaderboard,
   type RunResultRecord,
 } from '../runner/results.ts';
+import { collectArchiveEvidence } from '../validity/evidence.ts';
+import {
+  collectDominanceEvidence,
+  collectExploitSuiteEvidence,
+} from '../validity/exploits.ts';
+import type { ArchiveGateEvidence } from '../validity/gates.ts';
 import {
   type AttemptManifest,
   buildModelCostReports,
@@ -126,6 +132,87 @@ export function buildSeasonReport(
           ? null
           : Math.round(totalTokens * options.priceCentsPerToken),
     },
+  };
+}
+
+/** Structured season archive check exchanged between reports callers. */
+export interface SeasonArchiveCheck {
+  readonly rows: readonly ArchiveGateEvidence[];
+  readonly pass: boolean;
+  readonly failures: readonly string[];
+}
+
+/**
+ * Automated archive checks for every season run (M9-04/B): verifies each
+ * attempt's archive manifest checksum without re-executing the run. Saved
+ * evidence (required records, report-vs-saved-score) is supplied per run;
+ * anything absent fails closed rather than passing silently.
+ */
+export async function checkSeasonAttemptArchives(
+  attempts: readonly {
+    readonly runId: string;
+    readonly directory: string;
+    readonly requiredRecordsPresent?: boolean;
+    readonly reportMatchesSavedScore?: boolean;
+  }[],
+): Promise<SeasonArchiveCheck> {
+  const rows = await collectArchiveEvidence(
+    attempts.map((attempt) => ({
+      directory: attempt.directory,
+      runId: attempt.runId,
+      ...(attempt.requiredRecordsPresent === undefined
+        ? {}
+        : { requiredRecordsPresent: attempt.requiredRecordsPresent }),
+      ...(attempt.reportMatchesSavedScore === undefined
+        ? {}
+        : { reportMatchesSavedScore: attempt.reportMatchesSavedScore }),
+    })),
+  );
+  const failures = rows
+    .filter(
+      (row) =>
+        !row.checksumValid ||
+        !row.requiredRecordsPresent ||
+        !row.reportMatchesSavedScore,
+    )
+    .map((row) => row.runId);
+  return { rows, pass: rows.length > 0 && failures.length === 0, failures };
+}
+
+/** Structured season validity evidence exchanged between reports callers. */
+export interface SeasonValidityEvidence {
+  readonly archives: SeasonArchiveCheck;
+  readonly exploits: ReturnType<typeof collectExploitSuiteEvidence>;
+  readonly dominance: ReturnType<typeof collectDominanceEvidence>;
+  readonly pass: boolean;
+}
+
+/**
+ * Evidence collection from season archives plus exploit/dominance sweeps
+ * (C13/task-4): deterministic checks that never touch the model or mutate
+ * an archive. Calibration runs feed V8 separately via
+ * `calibration:report --evidence-out`.
+ */
+export async function collectSeasonEvidence(
+  attempts: ReadonlyArray<{
+    readonly runId: string;
+    readonly directory: string;
+    readonly requiredRecordsPresent?: boolean;
+    readonly reportMatchesSavedScore?: boolean;
+  }>,
+  dominanceSeeds = 2,
+): Promise<SeasonValidityEvidence> {
+  const archives = await checkSeasonAttemptArchives(attempts);
+  const exploits = collectExploitSuiteEvidence();
+  const dominance = collectDominanceEvidence(dominanceSeeds);
+  return {
+    archives,
+    exploits,
+    dominance,
+    pass:
+      archives.pass &&
+      exploits.confirmedScoreBreaking === 0 &&
+      !dominance.obviousRiskFreeDominant,
   };
 }
 

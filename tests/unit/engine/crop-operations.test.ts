@@ -188,7 +188,7 @@ describe('perennial crop lifecycle', () => {
     const { dailyWeather } = await import(
       '../../../src/farmbench/engine/weather.ts'
     );
-    const { estimateFieldHarvestMoisturePct } = await import(
+    const { estimateFieldHarvestMoistureWithHumidityPct } = await import(
       '../../../src/farmbench/engine/harvest-moisture.ts'
     );
     const catalog = await loadCatalogBundle();
@@ -256,12 +256,15 @@ describe('perennial crop lifecycle', () => {
     const weatherDays = [181, 182, 183, 184, 185].map((day) =>
       dailyWeather(seed, day),
     );
-    const expectedMoisture = estimateFieldHarvestMoisturePct({
+    const expectedMoisture = estimateFieldHarvestMoistureWithHumidityPct({
       maturityMoisturePct: 32.5,
       drydownRatePctPerDay: 0.65,
       rewetPctPerMm: 0.4,
       baseTemperatureC: 10,
       weatherDays,
+      relativeHumidityPct: weatherDays.map(
+        (weather) => weather.relativeHumidityPct,
+      ),
     });
 
     const harvested = applyCropWorkOrderCompletion(

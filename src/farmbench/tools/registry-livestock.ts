@@ -4,6 +4,7 @@ import {
   deriveMilkComponents,
   milkAndBlock,
   milkComponentPricing,
+  milkGrade,
 } from '../engine/dairy-operations.ts';
 import { accountBalanceCents, postLedgerEntry } from '../engine/ledger.ts';
 import { defaultCullPriceCentsPerHead } from '../engine/livestock-breeding.ts';
@@ -443,11 +444,13 @@ export function manageLivestock(
       sccApplied = herd.scc ?? 100;
       // Unified milking gate: one milkAndBlock call owns the block reasons
       // (WITHDRAWAL / SCC / TEMPERATURE at identical thresholds), so collect
-      // and sell agree. Tank temperature has no persisted state yet, so the
-      // caller override defaults to a passing tank (graded tankCoolingOk
-      // gate is a follow-up); the tick's cooler-failure event path is
-      // untouched.
-      const tankTempC = numberArg(input, 'tankTempC', 3);
+      // and sell agree. The tank default reads the persisted bulk-tank state
+      // the tick maintains (graded warm-tank gate); the caller override is
+      // for a hand-thermometer reading on collection day.
+      const tankTempC =
+        input.tankTempC === undefined
+          ? (herd.tankTempC ?? 3)
+          : numberArg(input, 'tankTempC', 3);
       const block = milkAndBlock(
         {
           id: herd.id,
@@ -579,6 +582,11 @@ export function manageLivestock(
               componentMultiplier: milkPricing.componentMultiplier,
               sccDiscount: milkPricing.sccDiscount,
               netPriceMultiplier: milkPricing.netMultiplier,
+              milkGrade: milkGrade({
+                fatPct: milkPricing.fatPct,
+                proteinPct: milkPricing.proteinPct,
+                scc: sccApplied,
+              }).grade,
             }),
       },
     };

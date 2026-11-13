@@ -7,9 +7,11 @@ import {
   dryerCostCents,
   gradePrice,
   resaleHaircutCents,
+  transactionRoundTripLossCents,
   upkeepReserveCents,
 } from '../../../src/farmbench/engine/commercial-helpers.ts';
 import { resumeConditionsMet } from '../../../src/farmbench/engine/scheduler/carry-over.ts';
+import { transactionRoundTripLossCents as frictionRoundTripLossCents } from '../../../src/farmbench/engine/transaction-friction.ts';
 import { upkeepReserve } from '../../../src/farmbench/engine/upkeep.ts';
 
 describe('extended-systems helpers', () => {
@@ -41,6 +43,22 @@ describe('extended-systems helpers', () => {
     }
     // The debt leg stays with the canonical helper, never the cents wrapper.
     expect(upkeepReserve(1000, 0.05, true).debtCents).toBe(50);
+  });
+
+  test('transactionRoundTripLossCents is the canonical friction math', () => {
+    for (const [buy, sell, fees] of [
+      [0, 0, 0],
+      [1000, 900, 50],
+      [500, 800, 0],
+    ] as const) {
+      expect(transactionRoundTripLossCents(buy, sell, fees)).toBe(
+        frictionRoundTripLossCents(buy, sell, fees),
+      );
+    }
+    // The alias inherits the canonical validation (the unvalidated
+    // operational-rule-helpers duplicate does not throw here).
+    expect(() => transactionRoundTripLossCents(-1, 0, 0)).toThrow();
+    expect(() => transactionRoundTripLossCents(0, 0, -5)).toThrow();
   });
 
   test('canResumePausedOrder routes through the published resume gates', () => {

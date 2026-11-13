@@ -30,6 +30,7 @@ import {
   reserveWorkOrder,
   resumeWorkOrder,
 } from '../engine/scheduler/work-orders.ts';
+import { plantingBlocked } from '../engine/specialty-contracts.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
   cdlGateForHaul,
@@ -176,6 +177,16 @@ export function activateOperationWorkOrder(
           data: { operatorId, fatigue: worker.fatigue },
         };
       }
+      // An injured hand cannot be booked — mirrors the assign_task injury
+      // refusal and the workerAvailable dispatch filter, so booking cannot
+      // put an injured worker on field work behind dispatch's back.
+      if (worker.injury !== undefined) {
+        return {
+          state,
+          code: 'OPERATOR_EXHAUSTED',
+          data: { operatorId, reason: 'worker_injured' },
+        };
+      }
       if (order.operation === 'spray') {
         const certs = worker.certifications ?? [];
         if (!certs.includes('sprayer_applicator')) {
@@ -269,6 +280,48 @@ export function activateOperationWorkOrder(
           reasons: gate.reasons,
         },
       };
+    }
+  }
+  // SKU-licence gate (contract side owned by chunk 25, enforced here at
+  // activation): planting saved patented-trait seed is licence-blocked.
+  // The flag form mirrors the specialty-settlement PLANTING_BLOCKED
+  // refusal; a named seed lot whose trait licence lapsed mirrors the
+  // planting creation-time LICENSE_REQUIRED refusal. Refusal shape mirrors
+  // NOT_CERTIFIED above (code + identifying data).
+  if (order.operation === 'plant') {
+    if (
+      plantingBlocked(
+        input.usedSavedTraitSeed === true || input.savedTraitSeed === true,
+      )
+    ) {
+      return {
+        state,
+        code: 'PLANTING_BLOCKED',
+        data: {
+          id,
+          reason: 'saving patented trait seed is a licence breach',
+        },
+      };
+    }
+    const seedLotId =
+      order.effectData?.kind === 'plant_crop'
+        ? order.effectData.seedLotId
+        : undefined;
+    if (seedLotId !== undefined) {
+      const lot = state.inventory.find(
+        (candidate) => candidate.id === seedLotId,
+      );
+      if (lot?.seedLot?.traitLicensed === false) {
+        return {
+          state,
+          code: 'LICENSE_REQUIRED',
+          data: {
+            id,
+            seedLotId,
+            reason: 'saving patented trait seed is a licence breach',
+          },
+        };
+      }
     }
   }
   // Farm roads never close: width, weight and frost-law moves always proceed.

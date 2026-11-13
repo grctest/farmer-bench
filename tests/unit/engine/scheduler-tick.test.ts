@@ -491,10 +491,33 @@ describe('scheduler wiring: slip, reserve, trucks, skills, handover, overdue', (
       held.state.workOrders.find((order) => order.id === 'WO-SPRAY-HELD')
         ?.status,
     ).toBe('queued');
-    const certified = {
+    // The applicator cert alone is not enough for dispatch either: WPS
+    // handling mirrors the booking REGULATORY_BLOCK, so a spray-only
+    // hand still queues.
+    const sprayOnly = {
       ...uncertified,
       id: 'W-2',
       certifications: ['sprayer_applicator'],
+    };
+    const stillHeld = runScheduler(
+      {
+        ...state,
+        labour: { workers: [sprayOnly], wagesPayableCents: 0 },
+        workOrders: [busy, makeSpray('WO-SPRAY-WPS-HELD')],
+      },
+      2,
+      state.clock,
+      { crew: 3, machines: 3, trucks: 2 },
+    );
+    expect(
+      stillHeld.state.workOrders.find(
+        (order) => order.id === 'WO-SPRAY-WPS-HELD',
+      )?.status,
+    ).toBe('queued');
+    const certified = {
+      ...uncertified,
+      id: 'W-2',
+      certifications: ['sprayer_applicator', 'wps_handler'],
     };
     const dispatched = runScheduler(
       {
@@ -564,7 +587,7 @@ describe('scheduler wiring: slip, reserve, trucks, skills, handover, overdue', (
     ).toBe(1);
   });
 
-  test('an overdue order gets a notice and a priority bump, never an auto-cancel', () => {
+  test('an overdue order inside the horizon gets a notice and a priority bump', () => {
     const state = buildStartingState(catalog);
     const field = state.fields[0];
     if (field === undefined) throw new Error('missing field');

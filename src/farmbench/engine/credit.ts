@@ -87,6 +87,8 @@ export interface CreditPrerequisites {
   readonly newStorage?: boolean;
   /** Whether the equipment supplier has extended terms on this purchase. */
   readonly promotionalRateOffered?: boolean;
+  /** Whether the supplier has placed a hold after a returned payment. */
+  readonly supplierHold?: boolean;
 }
 
 /** Outcome of an underwriting decision. */
@@ -343,6 +345,7 @@ export function applyRatingEvent(
   event:
     | 'missed_lease_payment'
     | 'overdraft'
+    | 'returned_payment'
     | 'defaulted_loan'
     | 'profitable_season'
     | 'land_equity_gain',
@@ -355,6 +358,7 @@ export function applyRatingEvent(
   const damaging =
     event === 'missed_lease_payment' ||
     event === 'overdraft' ||
+    event === 'returned_payment' ||
     event === 'defaulted_loan';
   const next = damaging
     ? Math.min(order.length - 1, index + 1)
@@ -474,5 +478,115 @@ export function creditProductAvailable(
   if (product === 'storage_facility' && prerequisites.newStorage !== true) {
     return { available: false, reason: 'NEW_STORAGE_REQUIRED', lagDays };
   }
+  if (product === 'supplier_credit' && prerequisites.supplierHold === true) {
+    return { available: false, reason: 'SUPPLIER_HOLD', lagDays };
+  }
   return { available: true, lagDays };
+}
+
+// ---- Government/commercial product ledger mapping ----
+//
+// Every non-line, non-micro product settles through issueTermLoan: the
+// request tool underwrites, schedules a credit_disbursement for the
+// published processing lag, and the Night pass issues the term loan at the
+// per-product rate below. Nothing collapses to a generic bucket.
+
+/** Provisional loan term in days from disbursement, by product. */
+export const CREDIT_PRODUCT_TERM_DAYS: Readonly<Record<CreditProduct, number>> =
+  {
+    operating_line: 275,
+    equipment_term: 1825,
+    emergency_micro: 10,
+    government_direct: 2555,
+    government_direct_ownership: 3650,
+    government_guaranteed: 1825,
+    storage_facility: 2555,
+    dealer_financing: 1095,
+    supplier_credit: 90,
+  };
+
+/** Scheduled-item kind for a pending approved-credit disbursement. */
+export const CREDIT_DISBURSEMENT_KIND = 'credit_disbursement';
+
+/** Term-loan id prefix marking loans disbursed through request_credit. */
+export const CREDIT_LOAN_PREFIX = 'CREDIT-';
+
+/** Marker recording a commercial credit denial for a product. */
+export const COMMERCIAL_DENIAL_PREFIX = 'commercial_denial:';
+
+/** Marker recording a supplier hold (returned payment), blocking new supplier credit. */
+export const SUPPLIER_HOLD_PREFIX = 'supplier_hold';
+
+/** Funds key carrying the approved annual rate (bps) for a disbursement. */
+export function creditDisbursementRateKey(scheduledId: string): string {
+  return `credit_${scheduledId}_rateBps`;
+}
+
+/** Funds key carrying an optional collateral id to pledge at disbursement. */
+export function creditDisbursementPledgeKey(scheduledId: string): string {
+  return `credit_${scheduledId}_pledge`;
+}
+
+/** Per-product all-in annual rate in basis points at a prime rate. */
+export function creditRateBps(
+  product: CreditProduct,
+  rating: 'A' | 'B' | 'C',
+  primePct: number,
+): number {
+  return Math.round(creditRatePct(product, rating, primePct) * 100);
+}
+
+/** Provisional default prime rate (pct) when the caller states none. */
+export const DEFAULT_PRIME_PCT = 8.0;
+
+/** Reports whether a commercial denial is on record in the applications seam. */
+export function commercialDenialOnRecord(
+  applications: readonly string[],
+): boolean {
+  return applications.some((entry) =>
+    entry.startsWith(COMMERCIAL_DENIAL_PREFIX),
+  );
+}
+
+/** Reports whether a supplier hold is on record (optionally for one supplier). */
+export function supplierHoldOnRecord(
+  applications: readonly string[],
+  supplierId?: string,
+): boolean {
+  return applications.some(
+    (entry) =>
+      entry === SUPPLIER_HOLD_PREFIX ||
+      (supplierId !== undefined &&
+        entry === `${SUPPLIER_HOLD_PREFIX}:${supplierId}`),
+  );
+}
+
+/** Applies a returned-payment rating event to a rating. */
+export function applyReturnedPaymentEvent(rating: CreditRating): CreditRating {
+  return applyRatingEvent(rating, 'returned_payment');
+}
+
+/** Absolute crop-day index for lag/maturity arithmetic. */
+export function creditAbsoluteDay(yearIndex: number, day: number): number {
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('year index must be a non-negative safe integer');
+  }
+  if (!Number.isSafeInteger(day) || day < 1 || day > 365) {
+    throw new RangeError('day must be a crop day from 1 to 365');
+  }
+  return yearIndex * 365 + (day - 1);
+}
+
+/** Splits an absolute crop-day index back into a year index and crop day. */
+export function creditYearAndDay(absolute: number): {
+  readonly yearIndex: number;
+  readonly day: number;
+} {
+  if (!Number.isSafeInteger(absolute) || absolute < 0) {
+    throw new RangeError('absolute day must be a non-negative safe integer');
+  }
+  return {
+    yearIndex: Math.floor(absolute / 365),
+    day: (absolute % 365) + 1,
+  };
 }

@@ -1,6 +1,13 @@
 /** Steps through persisted runs with ledger, event, and diff views. */
-import type { FarmState } from '../engine/state/types.ts';
+import type { EventState, FarmState } from '../engine/state/types.ts';
 import type { RunStoreReader } from '../persistence/run-store.ts';
+import {
+  buildRunTimeline,
+  type RunTimelineDayLog,
+  type RunTimelineEntry,
+  type TranscriptTimelineEntry,
+  transcriptToTimeline,
+} from './timeline.ts';
 
 /** Structured replay frame exchanged between replay cursor callers. */
 export interface ReplayFrame {
@@ -148,6 +155,33 @@ export function diffFrames(from: ReplayFrame, to: ReplayFrame): FrameDiff {
   };
 }
 
+/**
+ * Replays a recorded run without re-executing the model or engine: merges
+ * persisted day logs, recorded events, and the recorded agent/tool
+ * transcript into one chronological timeline. Read-only; the seed is never
+ * exposed and nothing is re-invoked.
+ */
+export function buildFullReplayTimeline(input: {
+  readonly dayLogs?: readonly RunTimelineDayLog[];
+  readonly events?: readonly EventState[];
+  readonly transcript?: readonly TranscriptTimelineEntry[];
+}): readonly RunTimelineEntry[] {
+  const base = buildRunTimeline({
+    dayLogs: input.dayLogs ?? [],
+    events: input.events ?? [],
+  });
+  const transcript = transcriptToTimeline(input.transcript ?? []);
+  return [...base, ...transcript].sort((left, right) =>
+    left.tick !== right.tick
+      ? left.tick - right.tick
+      : left.id < right.id
+        ? -1
+        : left.id > right.id
+          ? 1
+          : 0,
+  );
+}
+
 /** Splits identifier sets into added and removed members. */
 function diffIds(
   from: readonly string[],
@@ -159,4 +193,49 @@ function diffIds(
     added: [...after].filter((id) => !before.has(id)),
     removed: [...before].filter((id) => !after.has(id)),
   };
+}
+
+/**
+ * Renders a frame diff as the human-readable state-diff viewer (M9-04/B):
+ * one line per changed ledger/event/notice set plus the cash delta. Empty
+ * diffs report identity instead of printing empty sections.
+ */
+export function formatFrameDiff(diff: FrameDiff): string {
+  const lines = [
+    `State diff tick ${diff.fromTick} -> ${diff.toTick}: cash ${diff.cashDeltaCents}c.`,
+  ];
+  const sections: ReadonlyArray<{
+    readonly label: string;
+    readonly added: readonly string[];
+    readonly removed: readonly string[];
+  }> = [
+    {
+      label: 'postings',
+      added: diff.addedPostingIds,
+      removed: diff.removedPostingIds,
+    },
+    {
+      label: 'events',
+      added: diff.addedEventIds,
+      removed: diff.removedEventIds,
+    },
+    {
+      label: 'notices',
+      added: diff.addedNoticeIds,
+      removed: diff.removedNoticeIds,
+    },
+  ];
+  let changed = false;
+  for (const section of sections) {
+    if (section.added.length === 0 && section.removed.length === 0) continue;
+    changed = true;
+    if (section.added.length > 0) {
+      lines.push(`+ ${section.label}: ${section.added.join(', ')}`);
+    }
+    if (section.removed.length > 0) {
+      lines.push(`- ${section.label}: ${section.removed.join(', ')}`);
+    }
+  }
+  if (!changed) lines.push('No ledger, event, or notice changes.');
+  return lines.join('\n');
 }

@@ -14,3 +14,25 @@ export function safetyIncidentRate(
 export function roadWidthAllowed(widthM: number, maxWidthM: number): boolean {
   return widthM <= maxWidthM;
 }
+
+/**
+ * Road/width closure decision: WONT-WIRE, recorded with rationale.
+ *
+ * Farm roads never close for width, weight or frost law in this benchmark:
+ * wide and heavy moves always proceed (see evaluateWorkSafety in safety.ts),
+ * because no frost-law calendar, bridge-rating table or permit market exists
+ * to price a closure against, and a closure gate with no data behind it
+ * would be a random tax on wide equipment rather than a decision. The pure
+ * width predicate above stays for tooling that wants to report an over-width
+ * move, but nothing blocks on it.
+ */
+export const ROAD_CLOSURE_WONT_WIRE =
+  'farm roads never close for width/weight/frost: no frost-law calendar, bridge ratings or permit market exist to price a closure; over-width moves proceed and are reported, never blocked.';
+
+/** Outcome of the (non-)closure decision: always proceed, with the rationale. */
+export function roadClosureDecision(): {
+  readonly closed: false;
+  readonly rationale: string;
+} {
+  return { closed: false, rationale: ROAD_CLOSURE_WONT_WIRE };
+}

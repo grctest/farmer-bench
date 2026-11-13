@@ -82,6 +82,134 @@ export function expensingDeductionCents(
   return Math.min(eligibleSpendCents, expensingLimitCents);
 }
 
+/** Straight-line depreciation schedule: one entry per year of useful life. */
+export function depreciationScheduleCents(
+  costCents: number,
+  usefulLifeYears: number,
+): readonly number[] {
+  if (!Number.isSafeInteger(costCents) || costCents < 0) {
+    throw new RangeError('cost must be non-negative whole cents');
+  }
+  if (!Number.isSafeInteger(usefulLifeYears) || usefulLifeYears <= 0) {
+    throw new RangeError('useful life must be a positive safe integer');
+  }
+  if (costCents === 0) {
+    return Array.from({ length: usefulLifeYears }, () => 0);
+  }
+  const yearly = Math.floor(costCents / usefulLifeYears);
+  const schedule = Array.from({ length: usefulLifeYears }, () => yearly);
+  schedule[usefulLifeYears - 1] = costCents - yearly * (usefulLifeYears - 1);
+  return schedule;
+}
+
+/** Structured income-tax form readout exchanged between tax callers. */
+export interface TaxFormReadout {
+  readonly incomeCents: number;
+  readonly deductionsCents: number;
+  readonly depreciationCents: number;
+  readonly expensingCents: number;
+  readonly taxableIncomeCents: number;
+  readonly taxDueCents: number;
+  readonly prepaidCents: number;
+  readonly balanceDueCents: number;
+  readonly refundCents: number;
+}
+
+/** Builds the income-tax form readout from stated figures and prepayments. */
+export function taxFormReadout(input: {
+  readonly incomeCents: number;
+  readonly deductionsCents: number;
+  readonly depreciationCents?: number;
+  readonly expensingCents?: number;
+  readonly prepaidCents?: number;
+  readonly rateBps?: number;
+}): TaxFormReadout {
+  const depreciationCents = input.depreciationCents ?? 0;
+  const expensingCents = input.expensingCents ?? 0;
+  const prepaidCents = input.prepaidCents ?? 0;
+  const rateBps = input.rateBps ?? 2000;
+  for (const [name, value] of [
+    ['income', input.incomeCents],
+    ['deductions', input.deductionsCents],
+    ['depreciation', depreciationCents],
+    ['expensing', expensingCents],
+    ['prepaid', prepaidCents],
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(`${name} must be non-negative whole cents`);
+    }
+  }
+  if (!Number.isFinite(rateBps) || rateBps < 0) {
+    throw new RangeError('rate must be finite and non-negative');
+  }
+  const taxableIncomeCents = Math.max(
+    0,
+    input.incomeCents -
+      input.deductionsCents -
+      depreciationCents -
+      expensingCents,
+  );
+  const taxDueCents = Math.round((taxableIncomeCents * rateBps) / 10000);
+  return {
+    incomeCents: input.incomeCents,
+    deductionsCents: input.deductionsCents,
+    depreciationCents,
+    expensingCents,
+    taxableIncomeCents,
+    taxDueCents,
+    prepaidCents,
+    balanceDueCents: Math.max(0, taxDueCents - prepaidCents),
+    refundCents: Math.max(0, prepaidCents - taxDueCents),
+  };
+}
+
+/** Ledger-income threshold that marks a farm as needing a year-end filing. */
+export const TAX_FILING_THRESHOLD_CENTS = 500_000;
+
+/** Prefix recording a year-end extension memo for a crop year. */
+export const TAX_EXTENSION_PREFIX = 'tax_extension:';
+
+/**
+ * Day-365 year-end completion: a farm with ledger income but no filed return
+ * gets an automatic extension memo (no assessment, no lock — filing the
+ * return still settles the year). Quiet otherwise so no-op runs are untouched.
+ */
+export function postYearEndTaxExtension(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  if (clock.day !== 365) return state;
+  const applications = state.programsState?.applications ?? [];
+  const filed = applications.some(
+    (entry) =>
+      entry.startsWith(TAX_FILED_PREFIX) &&
+      entry.split(':')[1] === String(clock.yearIndex),
+  );
+  if (filed) return state;
+  const extensionKey = `${TAX_EXTENSION_PREFIX}${clock.yearIndex}`;
+  if (applications.includes(extensionKey)) return state;
+  const measuredCents =
+    accountBalanceCents(state.ledger, 'crop_sales') +
+    accountBalanceCents(state.ledger, 'livestock_sales') +
+    accountBalanceCents(state.ledger, 'other_income') +
+    accountBalanceCents(state.ledger, 'gov_payments') +
+    accountBalanceCents(state.ledger, 'custom_work');
+  if (measuredCents < TAX_FILING_THRESHOLD_CENTS) return state;
+  return {
+    ...withApplications(state, [...applications, extensionKey]),
+    notices: [
+      ...state.notices,
+      {
+        id: `NOTICE-TAX-EXTENSION-${clock.yearIndex}`,
+        day: clock.day,
+        phase: clock.phase,
+        code: 'TAX_EXTENSION_FILED',
+        message: `Year-end extension memo recorded for ${clock.yearIndex}; file the return to settle`,
+      },
+    ],
+  };
+}
+
 /**
  * Property tax liability for owned acres at a published per-acre rate.
  *

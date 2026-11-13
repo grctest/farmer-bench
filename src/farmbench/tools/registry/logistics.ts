@@ -14,6 +14,7 @@ import {
   elevatorQueueWaitHours,
   elevatorScaleShrink,
   freightCostCents,
+  inspectionDefectReveal,
   PROVISIONAL_ELEVATOR_DISTANCE_KM,
   PROVISIONAL_FREIGHT_CENTS_PER_KM,
   queueIdleCostCents,
@@ -65,6 +66,10 @@ export function haulDistanceKm(dest: string): number {
  * Builds comparable buyer terms for the crop from the market catalog and
  * current booking queues, then ranks them with the existing elevator helper.
  * This is what makes haul destination choice a net-revenue decision.
+ *
+ * Buyer-specific premiums ride the catalog channel's price_premium_pct when
+ * set (any channel type, not just direct); regional basis and moisture
+ * discounts ride the optional per-buyer overrides.
  */
 export function rankHaulDestinations(
   state: Parameters<typeof createOperationWorkOrder>[0],
@@ -72,6 +77,16 @@ export function rankHaulDestinations(
   crop: string,
   quantityBu: number,
   moisturePct = 15,
+  overrides?: Readonly<
+    Record<
+      string,
+      {
+        readonly basisCentsPerBu?: number;
+        readonly premiumCentsPerBu?: number;
+        readonly moistureDiscountCentsPerPoint?: number;
+      }
+    >
+  >,
 ): readonly ElevatorBuyerOffer[] {
   const market = state.market ?? createMarketState();
   const price = marketPrice(market, marketCrop(crop));
@@ -100,8 +115,21 @@ export function rankHaulDestinations(
     priceCentsPerBu: price,
     dryingGatePct: dryingGate,
     severeGatePct: severeGate,
-    moistureDiscountCentsPerPoint: 0,
+    moistureDiscountCentsPerPoint:
+      overrides?.[channel.id]?.moistureDiscountCentsPerPoint ?? 0,
     dryingFeeCentsPerBuPerPoint: dryingCents,
+    // Regional bid: the catalog premium (when the channel publishes one)
+    // prices as a buyer-specific premium over the spot reference.
+    premiumCentsPerBu:
+      overrides?.[channel.id]?.premiumCentsPerBu ??
+      Math.round(
+        (price *
+          (typeof channel.price_premium_pct === 'number'
+            ? channel.price_premium_pct
+            : 0)) /
+          100,
+      ),
+    basisCentsPerBu: overrides?.[channel.id]?.basisCentsPerBu ?? 0,
     distanceKm: haulDistanceKm(channel.id),
     unloadingRateBuPerHour: ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
     operatingHoursPerDay: ELEVATOR_OPERATING_HOURS_PER_DAY,
@@ -400,6 +428,8 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             rankedDestinations: ranked.map((offer) => ({
               buyerId: offer.buyerId,
               netRevenueCents: offer.netRevenueCents,
+              basisCents: offer.basisCents,
+              premiumCents: offer.premiumCents,
               queueWaitHours: offer.queueWaitHours,
             })),
           },
@@ -493,7 +523,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'settle_elevator',
       phase: 'M/A/E',
       description:
-        'Settle an elevator ticket: pass lot_id for a hauled lot (applies drying, shrink, grade and mycotoxin dockage at the market price), or quantityBu/priceCentsPerBu for the legacy calculator.',
+        'Settle an elevator ticket: pass lot_id for a hauled lot (applies drying, shrink, grade and mycotoxin dockage at the market price; inspect=true adds a seeded defect reveal that can only downgrade), or quantityBu/priceCentsPerBu for the legacy calculator.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const lotId = stringArgAny(input, 'lotId', 'lot_id', 'ticketId');
@@ -665,10 +695,30 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           maltingApplied = true;
         }
         const effectiveGrade = suspect ? 'sample' : (lot.grade ?? 'US No. 1');
+        // Inspection-defect reveal (opt-in via inspect=true): a seeded
+        // receiving sample that can only downgrade. Absent by default, so
+        // legacy settlements price exactly as before.
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const reveal =
+          input.inspect === true
+            ? inspectionDefectReveal({
+                lotId: lot.id,
+                quantityBu: settlement.paidQuantityBu,
+                priceCentsPerBu: price,
+                ...(moisturePct === null ? {} : { moisturePct }),
+                wetHoldingHours: lot.wetHoldingHours ?? 0,
+                crackedGrainPct: crackedPct,
+                seed,
+                day: state.clock.day,
+              })
+            : null;
+        const inspectionDockage = reveal?.dockageCents ?? 0;
         const gradeDiscount =
           gradeDiscountCents(effectiveGrade, price, settlement.paidQuantityBu) +
           crackedDockage +
-          mixingDockage;
+          mixingDockage +
+          inspectionDockage;
         const sale = sellSpotLot(
           state,
           lot.id,
@@ -738,7 +788,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         // revenue above is untouched; the ticket mirrors it for agents.
         const gradeOnlyDiscountCents = Math.max(
           0,
-          gradeDiscount - crackedDockage - mixingDockage,
+          gradeDiscount - crackedDockage - mixingDockage - inspectionDockage,
         );
         const settlementTicket = buildSettlementTicket({
           quantityBu: quantity,
@@ -749,6 +799,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           crackedDockageCents: crackedDockage,
           mixingDockageCents: mixingDockage,
           mycotoxinDockageCents: 0,
+          inspectionDockageCents: inspectionDockage,
           queueCostCents,
         });
         return {
@@ -756,6 +807,20 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             ...sale.state,
             ledger,
             finance: { ...sale.state.finance, cashCents },
+            ...(reveal?.revealed === true
+              ? {
+                  notices: [
+                    ...sale.state.notices,
+                    {
+                      id: `NOTICE-INSPECTION-${lot.id}`,
+                      day: state.clock.day,
+                      phase: state.clock.phase,
+                      code: 'INSPECTION_DEFECT',
+                      message: `Receiving inspection revealed a hidden defect in ${lot.id}; dockage ${reveal.dockageCents}c`,
+                    },
+                  ],
+                }
+              : {}),
           },
           code: 'OK',
           data: {
@@ -779,6 +844,15 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
               : {}),
             mycotoxinRisk: Math.round(risk),
             mycotoxinSuspect: suspect,
+            ...(reveal === null
+              ? {}
+              : {
+                  inspectionDefect: {
+                    revealed: reveal.revealed,
+                    defectRate: reveal.defectRate,
+                    dockageCents: reveal.dockageCents,
+                  },
+                }),
             queuedBu,
             queueWaitHours,
             queueCostCents,

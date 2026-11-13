@@ -7,10 +7,12 @@ import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { careStatus } from './care.ts';
 import {
   dailyMilkKg,
+  dairyTankTick,
   mastitisSccUplift,
   missedMilkingFactor,
   rebreedingStatus,
   shouldDryOff,
+  tankDumpNotice,
 } from './dairy-operations.ts';
 import { isEventActive } from './events.ts';
 import {
@@ -20,7 +22,7 @@ import {
   winterRationForHousing,
 } from './grazing.ts';
 import {
-  ANIMAL_UNITS,
+  auPerHeadForSpecies,
   CONFINED_OUTBREAK_MORTALITY_PER_DAY,
   FOX_RAID_TAKE_SHARE,
   overstockingConditionPenalty,
@@ -38,7 +40,12 @@ import {
   milkResponseToFeedKg,
 } from './livestock-breeding.ts';
 import type { LivestockDetail } from './livestock-cohorts.ts';
-import { bodyConditionScore, feedHazard } from './livestock-depth.ts';
+import {
+  bodyConditionScore,
+  feedHazard,
+  feedHazardLotNotice,
+  nextBcsHistory,
+} from './livestock-depth.ts';
 import { advanceHerdDetail } from './livestock-detail-tick.ts';
 import { advanceHerdDisease } from './livestock-disease.ts';
 import {
@@ -50,10 +57,8 @@ import {
 } from './livestock-health.ts';
 import { dystociaAtCalving, herdDiscipline } from './livestock-husbandry.ts';
 import { appendHerdMovement } from './livestock-movements.ts';
-import {
-  MINERAL_KG_PER_HEAD_DAY,
-  recordHerdBirth,
-} from './livestock-nutrition.ts';
+import { applyMineralTick, recordHerdBirth } from './livestock-nutrition.ts';
+import { mitigateThermalLoad, thermalBandsForDay } from './livestock-ration.ts';
 import {
   conditionDrift,
   conditionScoreFromHealth,
@@ -716,27 +721,31 @@ export function createLivestockSystem(
             message: `${herd.id} dried off for the pre-calving rest period`,
           });
         }
-        // Heat/cold stress from the day's weather path (provisional bands).
-        let thermalMortality = 0;
-        let thermalHealthPenalty = 0;
-        let tMinC = 10;
-        try {
-          const wx = dailyWeather(seed, context.completedClock.day);
-          tMinC = wx.tMinC;
-          if (wx.tMaxC >= 35) {
-            thermalMortality += 0.02 / 365;
-            thermalHealthPenalty += 1;
-          } else if (wx.tMaxC >= 32) {
-            thermalHealthPenalty += 0.5;
-          }
-          if (wx.tMinC <= -20) {
-            thermalMortality += 0.03 / 365;
-            thermalHealthPenalty += 1.5;
-          } else if (wx.tMinC <= -15) {
-            thermalHealthPenalty += 0.5;
-          }
-        } catch {
-          // weather unavailable in unit tests without seed; skip thermal stress
+        // Heat/cold stress (provisional bands) with the standing-shelter
+        // mitigation loop applied after: shelter cuts its leg, open keeps legacy.
+        const bands = thermalBandsForDay(() =>
+          dailyWeather(seed, context.completedClock.day),
+        );
+        const tMaxC = bands.tMaxC;
+        const tMinC = bands.tMinC;
+        let thermalMortality = bands.thermalMortality;
+        let thermalHealthPenalty = bands.thermalHealthPenalty;
+        const relief = mitigateThermalLoad({
+          thermalMortality,
+          thermalHealthPenalty,
+          tMaxC,
+          shelterKind: herd.shelterKind,
+        });
+        thermalMortality = relief.thermalMortality;
+        thermalHealthPenalty = relief.thermalHealthPenalty;
+        if (night && relief.relieved && relief.note !== null) {
+          notices.push({
+            id: `NOTICE-SHELTER-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+            day: context.completedClock.day,
+            phase: context.completedClock.phase,
+            code: 'THERMAL_SHELTERED',
+            message: `${herd.id} ${relief.note}`,
+          });
         }
         const retainedWaterQuality =
           herd.waterQuality === undefined
@@ -751,26 +760,28 @@ export function createLivestockSystem(
                 },
               };
         let retainedMinerals: Partial<Pick<HerdState, 'minerals'>> = {};
-        // NOTE (follow-up): automatic mineral/thermal mitigation loops are
-        // too vague to wire (no calibrated dose/response) — the tick records
-        // depletion and thermal penalties only.
+        // Mineral depletion plus the balancing loop: covered herds eat one
+        // extra daily need overnight and clear the oldest real flag.
         if (herd.minerals !== undefined) {
-          const dailyNeedKg = (headAfterFox * MINERAL_KG_PER_HEAD_DAY) / 4;
-          const inventoryKg = Math.max(
-            0,
-            (herd.minerals.inventoryKg ?? 0) - dailyNeedKg,
-          );
-          const low = inventoryKg < dailyNeedKg * 2;
-          const otherFlags = (herd.minerals.deficiencyFlags ?? []).filter(
-            (flag) => flag !== 'minerals low',
-          );
+          const outcome = applyMineralTick({
+            minerals: herd.minerals,
+            head: headAfterFox,
+            night,
+          });
+          if (night && outcome.clearedFlag !== null) {
+            notices.push({
+              id: `NOTICE-MINERAL-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+              day: context.completedClock.day,
+              phase: context.completedClock.phase,
+              code: 'MINERAL_BALANCED',
+              message: `${herd.id} worked down ${outcome.clearedFlag} from the mineral reserve`,
+            });
+          }
           retainedMinerals = {
             minerals: {
               ...herd.minerals,
-              inventoryKg,
-              deficiencyFlags: low
-                ? [...new Set([...otherFlags, 'minerals low'])].slice(0, 16)
-                : otherFlags,
+              inventoryKg: outcome.inventoryKg,
+              deficiencyFlags: outcome.deficiencyFlags,
             },
           };
         }
@@ -871,22 +882,14 @@ export function createLivestockSystem(
           (total, field) => total + (field.pastureAcres ?? 0),
           0,
         );
-        const animalUnitKey =
-          herd.speciesId === 'sheep'
-            ? 'ewe'
-            : herd.speciesId === 'swine'
-              ? 'sow'
-              : herd.speciesId === 'feedlot'
-                ? 'stocker'
-                : herd.speciesId === 'layer' || herd.speciesId === 'broiler'
-                  ? 'layer_flock_100'
-                  : 'cow_calf';
+        // Per-head animal units by species (poultry refined from the legacy
+        // per-100-bird flock unit to a per-bird share; ruminants unchanged).
         const grazingDensity =
           pastureAcres > 0
             ? stockingDensityAuHa(
                 {
                   head: headAfterFox,
-                  animalUnitPerHead: ANIMAL_UNITS[animalUnitKey] ?? 1,
+                  animalUnitPerHead: auPerHeadForSpecies(herd.speciesId),
                   dailyForageKgPerAu: animal.daily_feed_kg_per_head,
                 },
                 pastureAcres,
@@ -983,6 +986,18 @@ export function createLivestockSystem(
               probe.risk === 'high' ? 4 : 2,
               1,
             );
+            // Lot trigger: the downgrade above is never silent — the first
+            // night on a hazardous active lot raises a named notice.
+            const hazardId = `NOTICE-FEEDHAZARD-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`;
+            const hazardNotice = feedHazardLotNotice({
+              herdId: herd.id,
+              ingredient: hazardLot.productId,
+              amountKgPerHead: Math.max(0, feedNeedPerHead),
+              clock: context.completedClock,
+              night,
+              alreadyPosted: notices.some((notice) => notice.id === hazardId),
+            });
+            if (hazardNotice !== null) notices.push(hazardNotice);
           }
         }
         const waterAvailability =
@@ -1019,6 +1034,17 @@ export function createLivestockSystem(
                 1,
               )
             : 1;
+        // Graded warm-tank gate: the failure event warms the persisted tank
+        // and milk scales with the graded dump share (non-dairy holds 3 C).
+        const tank = dairyTankTick({
+          isDairy: herd.speciesId === 'dairy_cow',
+          ...(herd.tankTempC === undefined
+            ? {}
+            : { priorTankTempC: herd.tankTempC }),
+          coolerFailure,
+        });
+        const tankTempC = tank.tankTempC;
+        const tankDumpShareValue = tank.dumpShare;
         const updated = updateLivestock(
           {
             ...herd,
@@ -1070,10 +1096,7 @@ export function createLivestockSystem(
                 overstock * 0.25,
             ),
             productUnitsPerHead:
-              // NOTE (follow-up): a graded tankCoolingOk gate needs persisted
-              // bulk-tank temperature state; until then the binary
-              // cooler-failure event path below stays (milk zeros on failure).
-              herd.speciesId === 'dairy_cow' && coolerFailure
+              herd.speciesId === 'dairy_cow' && tankDumpShareValue >= 1
                 ? 0
                 : herd.speciesId === 'dairy_cow' && shouldDryOff(lactationDay)
                   ? 0
@@ -1091,6 +1114,7 @@ export function createLivestockSystem(
                         2.20462 *
                         missedMilkingFactor(Math.min(3, missed)) *
                         milkFeedFactor *
+                        (1 - tankDumpShareValue) *
                         (herd.fedTMRUntilYear !== undefined &&
                         (herd.fedTMRUntilYear >
                           context.completedClock.yearIndex ||
@@ -1188,18 +1212,22 @@ export function createLivestockSystem(
             message: `Herd ${herd.id} has overdue husbandry duties`,
           });
         }
-        const milkDumped =
-          night &&
-          herd.speciesId === 'dairy_cow' &&
-          coolerFailure &&
-          (updated.productUnits ?? 0) > 0;
-        if (milkDumped) {
+        const dumpNotice = tankDumpNotice({
+          herdId: herd.id,
+          isDairy: herd.speciesId === 'dairy_cow',
+          night,
+          coolerFailure,
+          dumpShare: tankDumpShareValue,
+          productUnits: updated.productUnits ?? 0,
+          tankTempC,
+        });
+        if (dumpNotice !== null) {
           notices.push({
-            id: `NOTICE-COOLER-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+            id: `NOTICE-${dumpNotice.idSuffix}-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
             day: context.completedClock.day,
             phase: context.completedClock.phase,
-            code: 'COOLER_FAILURE',
-            message: `Bulk tank cooler failed; ${herd.id} milk dumped`,
+            code: dumpNotice.code,
+            message: dumpNotice.message,
           });
         }
         const breedingTag = herdBreedingSpecies(herd.speciesId);
@@ -1242,6 +1270,16 @@ export function createLivestockSystem(
             ],
           );
         }
+        // BCS trend buffer: appended at night only once seeded, so
+        // untracked herds keep legacy state.
+        const bcsHistory = nextBcsHistory({
+          history: herd.conditionScoreHistory,
+          conditionScore,
+          head: headAfterFox,
+          night,
+        });
+        const bcsHistorySpread =
+          bcsHistory === undefined ? {} : { conditionScoreHistory: bcsHistory };
         const finalHerd = {
           ...herd,
           ...thermallyStressed,
@@ -1249,13 +1287,17 @@ export function createLivestockSystem(
           ...retainedMinerals,
           daysSinceBirth: nextDaysSinceBirth,
           ...(avgWeightKg === undefined ? {} : { avgWeightKg }),
+          ...bcsHistorySpread,
           ...(herd.speciesId === 'dairy_cow'
             ? {
                 lactationDay,
                 scc: Math.round(scc),
                 mastitis,
                 missedMilkings: missed,
-                ...(night && coolerFailure ? { productUnits: 0 } : {}),
+                tankTempC,
+                ...(night && tankDumpShareValue >= 1
+                  ? { productUnits: 0 }
+                  : {}),
               }
             : {}),
           ...gestation,

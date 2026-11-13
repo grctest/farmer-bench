@@ -1,5 +1,5 @@
 /** Estimates standing-crop moisture changes from weather before harvest. */
-import type { DailyWeather } from './weather.ts';
+import { type DailyWeather, NEUTRAL_RELATIVE_HUMIDITY_PCT } from './weather.ts';
 
 const FIELD_REWET_CEILING_PCT = 35;
 
@@ -71,6 +71,16 @@ function validateMoistureInput(input: FieldHarvestMoistureInput): void {
       weather.precipMm < 0
     ) {
       throw new RangeError('field weather values are invalid');
+    }
+    // Days from the humidity-aware generator carry RH; legacy hand-built
+    // days omit it and fall back to neutral VPD downstream.
+    if (
+      weather.relativeHumidityPct !== undefined &&
+      (!Number.isFinite(weather.relativeHumidityPct) ||
+        weather.relativeHumidityPct < 0 ||
+        weather.relativeHumidityPct > 100)
+    ) {
+      throw new RangeError('field weather relative humidity is invalid');
     }
   }
 }
@@ -147,6 +157,48 @@ export function estimateFieldHarvestMoistureWithHumidityPct(
     moisturePct = Math.max(0, moisturePct - drydownPct + rewetPct);
   }
   return Math.round(moisturePct * 10) / 10;
+}
+
+/**
+ * Aeration humidity source decision (M7-19 follow-up): caller-supplied
+ * bin-air RH wins, generated weather RH is the fallback now that the weather
+ * path emits it (task C), and neutral VPD is the last resort. Returns the
+ * chosen RH plus where it came from so callers can log provenance.
+ */
+export function resolveAerationHumidity(input: {
+  readonly callerRelativeHumidityPct?: number;
+  readonly weatherRelativeHumidityPct?: number;
+}): {
+  readonly relativeHumidityPct: number;
+  readonly source: 'caller' | 'weather' | 'neutral';
+} {
+  for (const [label, value] of [
+    ['caller humidity', input.callerRelativeHumidityPct],
+    ['weather humidity', input.weatherRelativeHumidityPct],
+  ] as const) {
+    if (
+      value !== undefined &&
+      (!Number.isFinite(value) || value < 0 || value > 100)
+    ) {
+      throw new RangeError(`${label} must be between 0 and 100`);
+    }
+  }
+  if (input.callerRelativeHumidityPct !== undefined) {
+    return {
+      relativeHumidityPct: input.callerRelativeHumidityPct,
+      source: 'caller',
+    };
+  }
+  if (input.weatherRelativeHumidityPct !== undefined) {
+    return {
+      relativeHumidityPct: input.weatherRelativeHumidityPct,
+      source: 'weather',
+    };
+  }
+  return {
+    relativeHumidityPct: NEUTRAL_RELATIVE_HUMIDITY_PCT,
+    source: 'neutral',
+  };
 }
 
 /** Structured moisture harvest loss input exchanged between harvest moisture callers. */

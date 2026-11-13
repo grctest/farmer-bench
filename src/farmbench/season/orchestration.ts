@@ -25,7 +25,7 @@ import {
   type SeasonModelAttempt,
   startSeasonAttempt,
 } from './manager.ts';
-import { writeSeasonManifest } from './manifests.ts';
+import { attemptContentHash, writeSeasonManifest } from './manifests.ts';
 
 /** Structured attempt manifest exchanged between orchestration callers. */
 export interface AttemptManifest {
@@ -51,6 +51,11 @@ export interface AttemptManifest {
   readonly promptTemplateHash: string;
   readonly noActionResponses: number;
   readonly malformedResponses: number;
+  /**
+   * Per-attempt content binding: canonical hash over the scored manifest
+   * core, sealed into the season bundle by `manifests.ts`.
+   */
+  readonly contentHash?: string;
 }
 
 /** Structured orchestration options exchanged between orchestration callers. */
@@ -273,34 +278,35 @@ async function executeAttempt(
   const farmOutcome = DAY_OUTCOME_TO_FARM_OUTCOME[outcome];
   const score = scoreFarmRun(openingState, session.run.state, farmOutcome);
   const snap = snapshot({ ...session.run });
+  const core = {
+    runId: attempt.runId,
+    seasonId: attempt.seasonId,
+    provider: adapter.name,
+    modelKey: attempt.modelKey,
+    seed: attempt.seed,
+    outcome: score.outcome,
+    failureClass: seasonFailureClass(outcome, failureClass),
+    score,
+    navCents: snap.navCents,
+    openingNavCents: score.opening.total,
+    stateHash: snap.stateHash,
+    transcriptRounds: rounds,
+    usage: { promptTokens, completionTokens, totalTokens },
+    latencyMs,
+    stance: options.stance ?? DEFAULT_STANCE,
+    inspectionProbability,
+    conduct: deriveConductProfile(session.run.state, {
+      opening: openingState,
+    }),
+    contextSource,
+    contextTokens,
+    promptTemplateHash,
+    noActionResponses,
+    malformedResponses,
+  };
   return {
     attempt,
-    manifest: {
-      runId: attempt.runId,
-      seasonId: attempt.seasonId,
-      provider: adapter.name,
-      modelKey: attempt.modelKey,
-      seed: attempt.seed,
-      outcome: score.outcome,
-      failureClass: seasonFailureClass(outcome, failureClass),
-      score,
-      navCents: snap.navCents,
-      openingNavCents: score.opening.total,
-      stateHash: snap.stateHash,
-      transcriptRounds: rounds,
-      usage: { promptTokens, completionTokens, totalTokens },
-      latencyMs,
-      stance: options.stance ?? DEFAULT_STANCE,
-      inspectionProbability,
-      conduct: deriveConductProfile(session.run.state, {
-        opening: openingState,
-      }),
-      contextSource,
-      contextTokens,
-      promptTemplateHash,
-      noActionResponses,
-      malformedResponses,
-    },
+    manifest: { ...core, contentHash: attemptContentHash(core) },
   };
 }
 

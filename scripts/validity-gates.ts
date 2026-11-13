@@ -1,5 +1,9 @@
 /** Reports V1-V9 release evidence and exits nonzero when publication is blocked. */
 
+import {
+  evaluateBaselineReleaseGate,
+  parseBaselineGateInput,
+} from '../src/farmbench/validity/baselines.ts';
 import { capabilityEnforcementReport } from '../src/farmbench/validity/capabilities.ts';
 import {
   collectArchiveEvidence,
@@ -7,6 +11,7 @@ import {
   parseCalibrationEvidence,
 } from '../src/farmbench/validity/evidence.ts';
 import {
+  assertExploitBotCoverage,
   collectDominanceEvidence,
   runAdvancedSystemsExploitChecks,
   runExploitBotSuite,
@@ -19,12 +24,19 @@ import {
   assertMetamorphicCoverage,
   runMetamorphicSuite,
 } from '../src/farmbench/validity/metamorphic.ts';
+import {
+  NIGHTLY_DRIVER_SAMPLES,
+  NIGHTLY_EXAMPLE_COUNT,
+  runNightlyHarness,
+} from '../src/farmbench/validity/nightly-harness.ts';
 import { runPerformanceSuite } from '../src/farmbench/validity/performance.ts';
 
 const USAGE = `Usage: bun run validity:gates -- <evidence.json> [--pretty]
        bun run validity:gates -- --self-check [--pretty]
+       bun run validity:gates -- --nightly [--master-seed <seed>] [--pretty]
        bun run validity:gates -- --collect [--base <evidence.json>]
          [--archive <runDir>]... [--calibration-evidence <v8.json>]
+         [--baseline <baselines.json>]
          [--out <evidence.json>] [--pretty]
 
 Evaluates the deterministic V1-V9 publication gates from a JSON evidence file.
@@ -35,9 +47,16 @@ publication is blocked or the evidence file is invalid.
 bots, capability enforcement and performance budgets) without model calls and
 also reports the automatically collected gate evidence.
 
+--nightly runs the full M9-06 nightly gate (${NIGHTLY_EXAMPLE_COUNT} randomized
+invariant examples plus driver determinism/band samples) and reports the
+blocking report. Exit 1 when the report is blocked.
+
 --collect builds M13-09 evidence from deterministic exploit/dominance/security
 checks plus verified run archives and calibration evidence. Externally-derived
-sections can be supplied with --base and still fail closed when absent.`;
+sections can be supplied with --base and still fail closed when absent.
+--baseline wires the M9-12 baseline release gate: the supplied
+operator-baseline file is evaluated and reported alongside the V1-V9 report,
+and a failing baseline gate also exits nonzero.`;
 
 /** Main. */
 async function main(args: readonly string[]): Promise<number> {
@@ -51,6 +70,9 @@ async function main(args: readonly string[]): Promise<number> {
     const selfCheck = await runSelfCheck();
     console.log(JSON.stringify(selfCheck, null, pretty ? 2 : 0));
     return selfCheck.pass ? 0 : 1;
+  }
+  if (args.includes('--nightly')) {
+    return runNightly(args, pretty);
   }
   if (args.includes('--collect')) {
     return runCollection(args, pretty);
@@ -89,7 +111,40 @@ async function main(args: readonly string[]): Promise<number> {
   }
 }
 
-/** Run self check. */
+/** Runs the full nightly gate with production sample sizes. */
+async function runNightly(
+  args: readonly string[],
+  pretty: boolean,
+): Promise<number> {
+  const masterSeed = argumentValue(args, '--master-seed') ?? 'nightly';
+  const report = await runNightlyHarness({
+    masterSeed,
+    examples: NIGHTLY_EXAMPLE_COUNT,
+    driverSamples: NIGHTLY_DRIVER_SAMPLES,
+    days: 1,
+  });
+  console.log(
+    JSON.stringify(
+      {
+        kind: 'nightly_gate',
+        masterSeed,
+        examples: NIGHTLY_EXAMPLE_COUNT,
+        driverSampleCount: NIGHTLY_DRIVER_SAMPLES,
+        blocked: report.blocked,
+        exampleFailures: report.exampleFailures.slice(0, 20),
+        metamorphicFailures: report.metamorphicFailures,
+        exploitViolations: report.exploitSamples.flatMap(
+          (sample) => sample.violations,
+        ),
+        driverSamples: report.driverSamples,
+      },
+      null,
+      pretty ? 2 : 0,
+    ),
+  );
+  return report.blocked ? 1 : 0;
+}
+
 async function runSelfCheck(): Promise<{
   readonly kind: 'validity_self_check';
   readonly metamorphic: ReturnType<typeof runMetamorphicSuite>;
@@ -105,6 +160,7 @@ async function runSelfCheck(): Promise<{
   readonly pass: boolean;
 }> {
   assertMetamorphicCoverage();
+  assertExploitBotCoverage();
   const metamorphic = runMetamorphicSuite();
   const exploits = runExploitBotSuite();
   const frontierExploits = runAdvancedSystemsExploitChecks();
@@ -197,6 +253,21 @@ async function runCollection(
       : await collectArchiveEvidence(
           archiveDirectories.map((directory) => ({ directory })),
         );
+  const baselinePath = argumentValue(args, '--baseline');
+  let baselineGate: ReturnType<typeof evaluateBaselineReleaseGate> | undefined;
+  if (baselinePath !== undefined) {
+    try {
+      const parsed = parseBaselineGateInput(
+        JSON.parse(await Bun.file(baselinePath).text()),
+      );
+      baselineGate = evaluateBaselineReleaseGate(parsed);
+    } catch (error) {
+      console.error(
+        `Unable to read baseline evidence: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return 1;
+    }
+  }
   const evidence = collectAutomatedValidityEvidence({
     ...(base as Parameters<typeof collectAutomatedValidityEvidence>[0]),
     ...(archives === undefined ? {} : { archives }),
@@ -210,12 +281,14 @@ async function runCollection(
     missing: report.results
       .filter((result) => !result.pass)
       .map((result) => result.id),
+    ...(baselineGate === undefined ? {} : { baselineGate }),
   };
   const outPath = argumentValue(args, '--out');
   if (outPath !== undefined) {
     await Bun.write(outPath, JSON.stringify(evidence, null, 2));
   }
   console.log(JSON.stringify(output, null, pretty ? 2 : 0));
+  if (baselineGate !== undefined && !baselineGate.pass) return 1;
   return report.publishable ? 0 : 1;
 }
 

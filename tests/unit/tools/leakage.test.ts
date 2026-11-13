@@ -17,6 +17,7 @@ import {
   createWorkOrder,
   reserveWorkOrder,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import { terminalNavCents } from '../../../src/farmbench/engine/state/nav.ts';
 
 describe('observation leakage', () => {
   /** Completed order. */
@@ -185,8 +186,8 @@ describe('observation leakage', () => {
 
   test('phase deltas include changed records and omit unchanged history', async () => {
     const run = await createRun({ seed: 'observation-delta-test' });
-    const previous = buildObservation(run.state);
-    const current = buildObservation({
+    const previousState = run.state;
+    const currentState = {
       ...run.state,
       finance: {
         ...run.state.finance,
@@ -202,15 +203,23 @@ describe('observation leakage', () => {
           phase: run.state.clock.phase,
           startTick: run.state.clock.ticks,
           expiresAtTick: run.state.clock.ticks + 1,
-          severity: 'medium',
+          severity: 'medium' as const,
           affectedSystems: ['weather'],
         },
       ],
-    });
+    };
+
+    const previous = buildObservation(previousState);
+    const current = buildObservation(currentState);
 
     const delta = observationDelta(previous, current);
     if (!('changes' in delta)) throw new Error('phase delta missing changes');
-    expect(delta.financeDelta).toEqual({ cashCents: 100 });
+    // Per-run NAV telemetry rides the finance delta alongside cash movement.
+    expect(delta.financeDelta).toEqual({
+      cashCents: 100,
+      navCents:
+        terminalNavCents(currentState) - terminalNavCents(previousState),
+    });
     expect(delta.changes).toMatchObject({
       alerts: {
         added: [{ id: 'event:event-new' }],

@@ -8,8 +8,17 @@ import {
 } from './compliance-system.ts';
 import { isNitrogenFertilizerProductId } from './fertilizer.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import {
+  MMP_ANNUAL_FEE_CAP_CENTS,
+  MMP_ANNUAL_FEE_CENTS_PER_AU,
+  MMP_ANNUAL_FEE_MIN_CENTS,
+} from './manure-management.ts';
 import { forceMajeureGranted } from './operational-rule-helpers.ts';
-import { recordViolationReputation } from './reputation.ts';
+import {
+  adjustReputation,
+  COUNTERPARTY,
+  recordViolationReputation,
+} from './reputation.ts';
 import type {
   AnnualNitrogenApplicationRecordFiling,
   FarmState,
@@ -312,6 +321,14 @@ export function sweepComplianceFilings(
       requirement.id,
       evaluation.penaltyCents >= requirement.penaltyCapCents,
     );
+    // Counterparty-score integration: the schedule's published reputation
+    // hit lands on the regulator counterparty alongside the violation hit.
+    next = adjustReputation(
+      next,
+      COUNTERPARTY.regulator,
+      evaluation.reputationDelta,
+      `${requirement.id} ${evaluation.state}`,
+    );
     apps.push(penalizedKey);
     appsChanged = true;
   }
@@ -328,6 +345,330 @@ export function nightForceMajeureGranted(state: FarmState): boolean {
       state.forceMajeure.filed,
     )
   );
+}
+
+/** Marker recording a completed filing audit for a crop year. */
+export function complianceAuditedKey(yearIndex: number): string {
+  return `compliance_audited:${yearIndex}`;
+}
+
+/** First crop day the annual filing audit may run. */
+export const FILING_AUDIT_DAY = 330;
+
+/**
+ * Annual filing audit (day 330+): re-verifies the submitted nitrogen
+ * application snapshot against current history. A drifted or superseded
+ * snapshot posts the schedule's own 30-day penalty as an audit finding;
+ * a matching snapshot passes with a notice. Runs once per year and is a
+ * no-op when no snapshot was submitted.
+ */
+export function auditComplianceFilings(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  if (clock.day < FILING_AUDIT_DAY) return state;
+  const auditedKey = complianceAuditedKey(clock.yearIndex);
+  const applications = state.programsState?.applications ?? [];
+  if (applications.includes(auditedKey)) return state;
+  const latest = latestAnnualNitrogenApplicationFiling(state, clock.yearIndex);
+  if (latest === null) return state;
+  const history = nitrogenApplicationsForYear(state, clock.yearIndex);
+  const matches =
+    history.length > 0 && applicationRecordMatchesHistory(latest, history);
+  const apps = [...applications, auditedKey];
+  if (matches) {
+    return {
+      ...withApplications(state, apps),
+      notices: [
+        ...state.notices,
+        {
+          id: `NOTICE-COMPLIANCE-AUDIT-${clock.yearIndex}`,
+          day: clock.day,
+          phase: clock.phase,
+          code: 'COMPLIANCE_AUDIT_PASSED',
+          message: `Filing audit passed: nitrogen snapshot ${latest.id} matches history`,
+        },
+      ],
+    };
+  }
+  const requirement = COMPLIANCE_FILING_REQUIREMENTS.find(
+    (candidate) => candidate.id === 'application_records',
+  );
+  const penaltyCents =
+    requirement === undefined
+      ? 0
+      : compliancePenaltyCents(
+          30,
+          requirement.dailyPenaltyCents,
+          requirement.penaltyCapCents,
+        );
+  let next =
+    penaltyCents > 0
+      ? {
+          ...state,
+          ledger: postLedgerEntry(
+            state.ledger,
+            clock,
+            'Compliance audit finding: application_records',
+            [
+              {
+                accountId: 'fines',
+                direction: 'debit',
+                amountCents: penaltyCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: penaltyCents,
+              },
+            ],
+          ),
+        }
+      : { ...state };
+  next = {
+    ...next,
+    finance: {
+      ...next.finance,
+      cashCents: accountBalanceCents(next.ledger, 'cash'),
+    },
+    notices: [
+      ...next.notices,
+      {
+        id: `NOTICE-COMPLIANCE-AUDIT-${clock.yearIndex}`,
+        day: clock.day,
+        phase: clock.phase,
+        code: 'COMPLIANCE_AUDIT_FINDING',
+        message: `Filing audit finding: nitrogen snapshot ${latest.id} no longer matches history; penalty ${penaltyCents}c`,
+      },
+    ],
+  };
+  next = recordViolationReputation(next, 'application_records', true);
+  return withApplications(next, apps);
+}
+
+/** Grace days after the anniversary before an unpaid MMP update is late. */
+export const MMP_ANNUAL_UPDATE_GRACE_DAYS = 30;
+
+/** MMP late penalty as a share of the provisional annual fee. */
+export const MMP_LATE_PENALTY_PCT = 0.1;
+
+/** Cap on the MMP annual-update late penalty. */
+export const MMP_LATE_PENALTY_CAP_CENTS = 45_000;
+
+/** AU capacity that triggers construction-review enforcement. */
+export const CONSTRUCTION_REVIEW_AU_THRESHOLD = 1_000;
+
+/** Provisional one-time penalty when construction review is overdue. */
+export const CONSTRUCTION_REVIEW_PENALTY_CENTS = 25_000;
+
+/** Marker recording a Night-posted MMP late penalty for a crop year. */
+export const MMP_PENALTY_PREFIX = 'mmp_penalized:';
+
+/** Prefix for construction-review records: construction_review:<year>:passed. */
+export const CONSTRUCTION_REVIEW_PREFIX = 'construction_review:';
+
+/** Marker recording that construction review was checked for a crop year. */
+export function constructionReviewCheckedKey(yearIndex: number): string {
+  return `construction_review_checked:${yearIndex}`;
+}
+
+/** Marker recording a passed construction review for a crop year. */
+export function constructionReviewPassedKey(yearIndex: number): string {
+  return `${CONSTRUCTION_REVIEW_PREFIX}${yearIndex}:passed`;
+}
+
+/** Marker recording the one-time construction-review overdue penalty. */
+export const CONSTRUCTION_REVIEW_PENALIZED_KEY =
+  'construction_review_penalized';
+
+/** Reports whether any construction review was ever recorded as passed. */
+export function constructionReviewPassed(
+  applications: readonly string[],
+): boolean {
+  return applications.some(
+    (entry) =>
+      entry.startsWith(CONSTRUCTION_REVIEW_PREFIX) && entry.endsWith(':passed'),
+  );
+}
+
+/** Records a passed construction review for a crop year (writer for the Night check). */
+export function recordConstructionReview(
+  applications: readonly string[],
+  yearIndex: number,
+): string[] {
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('construction review year must be non-negative');
+  }
+  const key = constructionReviewPassedKey(yearIndex);
+  if (applications.includes(key)) return [...applications];
+  return [...applications, key];
+}
+
+/**
+ * Night MMP enforcement: an unpaid annual update past its anniversary grace
+ * posts a provisional late penalty, and a large confinement without a
+ * recorded construction review is flagged (penalized once). Reads only the
+ * recorded plan seam, so runs without catalog access.
+ */
+export function sweepMmpDeadlines(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const plan = state.extendedSystems?.compliance?.manureManagementPlan;
+  if (
+    plan?.initialFiledAt === undefined ||
+    plan.anniversaryDayOfCropYear === undefined
+  ) {
+    return state;
+  }
+  const anniversary = plan.anniversaryDayOfCropYear;
+  let next = state;
+  const apps = [...(state.programsState?.applications ?? [])];
+  let appsChanged = false;
+  const paidThrough = plan.lastAnnualFeePaidYearIndex;
+  for (
+    let dueYear = plan.initialFiledAt.yearIndex + 1;
+    dueYear <= clock.yearIndex;
+    dueYear += 1
+  ) {
+    const reached = dueYear < clock.yearIndex || clock.day >= anniversary;
+    if (!reached) continue;
+    if (paidThrough !== undefined && dueYear <= paidThrough) continue;
+    const penaltyKey = `${MMP_PENALTY_PREFIX}${dueYear}`;
+    if (apps.includes(penaltyKey)) continue;
+    const graceReached =
+      dueYear < clock.yearIndex ||
+      clock.day >= anniversary + MMP_ANNUAL_UPDATE_GRACE_DAYS;
+    if (!graceReached) continue;
+    const capacity =
+      plan.filings?.[plan.filings.length - 1]?.animalUnitCapacity ?? 0;
+    if (!(capacity > 0)) continue;
+    const fee = Math.min(
+      MMP_ANNUAL_FEE_CAP_CENTS,
+      Math.max(
+        MMP_ANNUAL_FEE_MIN_CENTS,
+        Math.round(capacity * MMP_ANNUAL_FEE_CENTS_PER_AU),
+      ),
+    );
+    const penalty = Math.min(
+      MMP_LATE_PENALTY_CAP_CENTS,
+      Math.round(fee * MMP_LATE_PENALTY_PCT),
+    );
+    if (penalty > 0) {
+      const ledger = postLedgerEntry(
+        next.ledger,
+        clock,
+        `MMP annual update late (${dueYear})`,
+        [
+          {
+            accountId: 'fines',
+            direction: 'debit',
+            amountCents: penalty,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: penalty,
+          },
+        ],
+      );
+      next = {
+        ...next,
+        ledger,
+        finance: {
+          ...next.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-MMP-LATE-${dueYear}`,
+            day: clock.day,
+            phase: clock.phase,
+            code: 'MMP_ANNUAL_UPDATE_LATE',
+            message: `MMP annual update for ${dueYear} is past its anniversary grace; penalty ${penalty}c`,
+          },
+        ],
+      };
+      next = adjustReputation(
+        next,
+        COUNTERPARTY.regulator,
+        -2,
+        'mmp annual update late',
+      );
+    }
+    apps.push(penaltyKey);
+    appsChanged = true;
+  }
+  const latestCapacity =
+    plan.filings?.[plan.filings.length - 1]?.animalUnitCapacity ?? 0;
+  if (latestCapacity >= CONSTRUCTION_REVIEW_AU_THRESHOLD) {
+    const checkedKey = constructionReviewCheckedKey(clock.yearIndex);
+    if (!apps.includes(checkedKey)) {
+      apps.push(checkedKey);
+      appsChanged = true;
+      if (!constructionReviewPassed(apps)) {
+        const initialAbs =
+          plan.initialFiledAt.yearIndex * 365 + (plan.initialFiledAt.day - 1);
+        const nowAbs = clock.yearIndex * 365 + (clock.day - 1);
+        if (nowAbs >= initialAbs + 90) {
+          if (!apps.includes(CONSTRUCTION_REVIEW_PENALIZED_KEY)) {
+            const ledger = postLedgerEntry(
+              next.ledger,
+              clock,
+              'Construction review overdue',
+              [
+                {
+                  accountId: 'fines',
+                  direction: 'debit',
+                  amountCents: CONSTRUCTION_REVIEW_PENALTY_CENTS,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: CONSTRUCTION_REVIEW_PENALTY_CENTS,
+                },
+              ],
+            );
+            next = {
+              ...next,
+              ledger,
+              finance: {
+                ...next.finance,
+                cashCents: accountBalanceCents(ledger, 'cash'),
+              },
+              notices: [
+                ...next.notices,
+                {
+                  id: `NOTICE-CONSTRUCTION-REVIEW-${clock.yearIndex}`,
+                  day: clock.day,
+                  phase: clock.phase,
+                  code: 'CONSTRUCTION_REVIEW_OVERDUE',
+                  message: `Construction review is overdue for ${latestCapacity} AU capacity; penalty ${CONSTRUCTION_REVIEW_PENALTY_CENTS}c`,
+                },
+              ],
+            };
+            apps.push(CONSTRUCTION_REVIEW_PENALIZED_KEY);
+          }
+        } else {
+          next = {
+            ...next,
+            notices: [
+              ...next.notices,
+              {
+                id: `NOTICE-CONSTRUCTION-REVIEW-${clock.yearIndex}`,
+                day: clock.day,
+                phase: clock.phase,
+                code: 'CONSTRUCTION_REVIEW_REQUIRED',
+                message: `Construction review is required for ${latestCapacity} AU capacity`,
+              },
+            ],
+          };
+        }
+      }
+    }
+  }
+  return appsChanged ? withApplications(next, apps) : next;
 }
 
 /** Every rule cut the inspection lottery can price. */

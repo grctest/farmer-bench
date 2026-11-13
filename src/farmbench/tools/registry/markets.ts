@@ -216,6 +216,8 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               rankedDestinations: rankedDestinations.map((offer) => ({
                 buyerId: offer.buyerId,
                 netRevenueCents: offer.netRevenueCents,
+                basisCents: offer.basisCents,
+                premiumCents: offer.premiumCents,
                 queueWaitHours: offer.queueWaitHours,
               })),
             },
@@ -543,6 +545,8 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
                     rankedDestinations: rankedDestinations.map((offer) => ({
                       buyerId: offer.buyerId,
                       netRevenueCents: offer.netRevenueCents,
+                      basisCents: offer.basisCents,
+                      premiumCents: offer.premiumCents,
                       queueWaitHours: offer.queueWaitHours,
                     })),
                   }
@@ -720,6 +724,9 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         }
         const basisValue = input.basisCentsPerUnit ?? input.basis;
         const floorValue = input.floorPriceCentsPerUnit ?? input.floor;
+        const capacityValue = input.capacityBu ?? input.capacity;
+        const maxMoistureValue =
+          input.maxMoisturePct ?? input.maxMoisture ?? input.max_moisture_pct;
         return signForwardContract(state, {
           type,
           cropId,
@@ -733,6 +740,12 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             numberArg(input, 'delivery_day', 0),
           ),
           deliverySlot,
+          ...(typeof capacityValue === 'number'
+            ? { capacityBu: capacityValue }
+            : {}),
+          ...(typeof maxMoistureValue === 'number'
+            ? { maxMoisturePct: maxMoistureValue }
+            : {}),
           ...(type === 'deferred_pay'
             ? {
                 paymentDay: numberArg(

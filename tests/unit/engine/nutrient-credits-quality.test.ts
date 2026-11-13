@@ -61,6 +61,8 @@ describe('soybean/cover N credits and corn-on-corn uplift', () => {
     expect(afterSoy?.creditLbNPerAcre).toBe(23);
     expect(afterSoy?.recommendedLbNPerAcre).toBeCloseTo(122);
     expect(afterSoy?.cornOnCornUpliftApplied).toBe(false);
+    expect(afterSoy?.creditKinds).toEqual(['residue_one_time']);
+    expect(afterSoy?.fallAdjustedLbNPerAcre).toBeNull();
     const afterCorn = cornNitrogenRecommendation({ previousCropId: 'corn' });
     expect(afterCorn?.cornOnCornUpliftApplied).toBe(true);
     expect(afterCorn?.recommendedLbNPerAcre).toBeCloseTo(195);
@@ -71,6 +73,118 @@ describe('soybean/cover N credits and corn-on-corn uplift', () => {
     expect(withCover?.creditLbNPerAcre).toBe(61);
     expect(withCover?.recommendedLbNPerAcre).toBeCloseTo(84);
     expect(cornNitrogenRecommendation({ previousCropId: 'wheat' })).toBeNull();
+  });
+
+  test('manure, organic-matter and nitrate credits stack on the band', () => {
+    const stacked = cornNitrogenRecommendation({
+      previousCropId: 'soybean',
+      manureLbNPerAcre: 40,
+      organicMatterPct: 5,
+      soilNitrateLbNPerAcre: 12,
+    });
+    // 23 residue + 40 manure + 30 OM ((5-3)*15) + 12 nitrate = 105.
+    expect(stacked?.manureLbNPerAcre).toBe(40);
+    expect(stacked?.organicMatterLbNPerAcre).toBe(30);
+    expect(stacked?.soilNitrateLbNPerAcre).toBe(12);
+    expect(stacked?.creditLbNPerAcre).toBe(105);
+    expect(stacked?.creditKinds).toEqual(['residue_one_time', 'soil_pool']);
+    expect(stacked?.recommendedLbNPerAcre).toBeCloseTo(40);
+  });
+
+  test('organic-matter credit floors at the 3% baseline and caps', () => {
+    expect(
+      cornNitrogenRecommendation({
+        previousCropId: 'corn',
+        organicMatterPct: 2,
+      })?.organicMatterLbNPerAcre,
+    ).toBe(0);
+    expect(
+      cornNitrogenRecommendation({
+        previousCropId: 'corn',
+        organicMatterPct: 10,
+      })?.organicMatterLbNPerAcre,
+    ).toBe(45);
+  });
+
+  test('alfalfa rotation rides the legume-base band with the stand credit', () => {
+    const good = cornNitrogenRecommendation({
+      previousCropId: 'alfalfa',
+      alfalfaStandQuality: 'good',
+    });
+    expect(good?.bandMinimumLbNPerAcre).toBe(140);
+    expect(good?.bandMaximumLbNPerAcre).toBe(150);
+    expect(good?.legumeLbNPerAcre).toBe(120);
+    expect(good?.recommendedLbNPerAcre).toBeCloseTo(25);
+    const fair = cornNitrogenRecommendation({ previousCropId: 'alfalfa' });
+    expect(fair?.legumeLbNPerAcre).toBe(60);
+    expect(fair?.recommendedLbNPerAcre).toBeCloseTo(85);
+    const beans = cornNitrogenRecommendation({ previousCropId: 'dry_bean' });
+    expect(beans).toBeNull();
+  });
+
+  test('fall-N gating blocks warm fall anhydrous and grosses up wet-spring loss', () => {
+    const gated = cornNitrogenRecommendation({
+      previousCropId: 'corn',
+      fallPlan: {
+        form: 'anhydrous',
+        rateLbNPerAcre: 150,
+        applicationDay: 280,
+        soilTempC: 12,
+        inhibitorUsed: false,
+        springPrecipMm: 300,
+      },
+    });
+    expect(gated?.fallAssessment?.allowed).toBe(false);
+    expect(gated?.fallAssessment?.retentionFactor).toBeLessThan(1);
+    expect(gated?.fallAdjustedLbNPerAcre).toBeGreaterThan(
+      gated?.recommendedLbNPerAcre ?? 0,
+    );
+    expect(
+      gated?.warnings.some((warning) => warning.startsWith('fall_n_gated')),
+    ).toBe(true);
+    const clean = cornNitrogenRecommendation({
+      previousCropId: 'corn',
+      fallPlan: {
+        form: 'anhydrous',
+        rateLbNPerAcre: 150,
+        applicationDay: 300,
+        soilTempC: 6,
+        inhibitorUsed: true,
+        springPrecipMm: 0,
+      },
+    });
+    expect(clean?.fallAssessment?.allowed).toBe(true);
+  });
+
+  test('rescue timing, price ratio and P/K/lime ride alongside the rate', () => {
+    const full = cornNitrogenRecommendation({
+      previousCropId: 'soybean',
+      rescue: { deficiencySeverity: 0.4, daysBeforeFlowering: 10 },
+      priceCheck: { nitrogenPriceCentsPerLb: 45, cornPriceCentsPerBu: 450 },
+      pkLime: { soilTestPpm: 18, soilPh: 6.1 },
+    });
+    expect(full?.rescueFactor).toBeLessThan(1);
+    expect(full?.priceRatio?.withinPublishedRange).toBe(true);
+    expect(full?.priceRatio?.ratio).toBeCloseTo(0.1);
+    expect(full?.pkLime?.phosphorus.recommendation).toBe('deferred');
+    expect(full?.pkLime?.soilPh).toBe(6.1);
+    const rich = cornNitrogenRecommendation({
+      previousCropId: 'soybean',
+      priceCheck: { nitrogenPriceCentsPerLb: 90, cornPriceCentsPerBu: 450 },
+    });
+    expect(rich?.priceRatio?.withinPublishedRange).toBe(false);
+    expect(
+      rich?.warnings.some((warning) => warning.includes('price ratio')),
+    ).toBe(true);
+  });
+
+  test('negative credit inputs are rejected', () => {
+    expect(() =>
+      cornNitrogenRecommendation({
+        previousCropId: 'corn',
+        manureLbNPerAcre: -5,
+      }),
+    ).toThrow(RangeError);
   });
 });
 

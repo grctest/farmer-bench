@@ -58,6 +58,53 @@ function clockOrdinal(clock: { yearIndex: number; day: number }): number {
   return clock.yearIndex * 365 + clock.day;
 }
 
+/** Structured mineral tick outcome exchanged between nutrition callers. */
+export interface MineralTickOutcome {
+  readonly inventoryKg: number;
+  readonly deficiencyFlags: readonly string[];
+  /** Oldest flag the overnight balancing dose cleared (null when none). */
+  readonly clearedFlag: string | null;
+}
+
+/**
+ * One tick of the mineral reserve: the herd eats its daily need, the
+ * 'minerals low' flag follows cover, and at night a covered herd eats one
+ * extra daily need to clear its oldest real deficiency flag. Herds without
+ * mineral state never reach this helper, so untracked herds are untouched.
+ */
+export function applyMineralTick(input: {
+  readonly minerals: HerdMineralState;
+  readonly head: number;
+  readonly night: boolean;
+}): MineralTickOutcome {
+  const dailyNeedKg = (Math.max(0, input.head) * MINERAL_KG_PER_HEAD_DAY) / 4;
+  const inventoryKg = Math.max(
+    0,
+    (input.minerals.inventoryKg ?? 0) - dailyNeedKg,
+  );
+  const low = inventoryKg < dailyNeedKg * 2;
+  const otherFlags = (input.minerals.deficiencyFlags ?? []).filter(
+    (flag) => flag !== 'minerals low',
+  );
+  const flags = low
+    ? [...new Set([...otherFlags, 'minerals low'])].slice(0, 16)
+    : otherFlags;
+  if (!input.night || flags.length === 0) {
+    return { inventoryKg, deficiencyFlags: flags, clearedFlag: null };
+  }
+  const dose = mineralBalancingDose({
+    head: input.head,
+    minerals: { ...input.minerals, inventoryKg },
+  });
+  if (dose.clearsFlag === null || dose.doseKg <= 0) {
+    return { inventoryKg, deficiencyFlags: flags, clearedFlag: null };
+  }
+  return {
+    inventoryKg: Math.max(0, inventoryKg - dose.doseKg),
+    deficiencyFlags: flags.filter((flag) => flag !== dose.clearsFlag),
+    clearedFlag: dose.clearsFlag,
+  };
+}
 /** Structured mineral status exchanged between livestock nutrition callers. */
 export interface MineralStatus {
   readonly inventoryKg: number;
@@ -132,6 +179,77 @@ export function setMineralDeficiencies(
     deficiencyFlags: [...new Set(flags)].slice(0, 16),
   };
   return { ...herd, minerals };
+}
+
+/** Structured mineral balancing dose exchanged between nutrition callers. */
+export interface MineralBalancingDose {
+  /** Extra mineral kg consumed overnight to work down the flag backlog. */
+  readonly doseKg: number;
+  /** Oldest deficiency flag the dose clears (null when nothing to clear). */
+  readonly clearsFlag: string | null;
+  readonly note: string;
+}
+
+/**
+ * Balancing consumption behind the mineral readout: when the reserve covers
+ * at least twice the daily need and a real deficiency flag is set, the herd
+ * eats one extra daily need overnight and clears the oldest flag. Well-fed
+ * herds work their flags down by themselves; short herds keep the flags and
+ * the existing 'minerals low' warning.
+ */
+export function mineralBalancingDose(input: {
+  readonly head: number;
+  readonly minerals?: HerdMineralState;
+}): MineralBalancingDose {
+  const inventoryKg = input.minerals?.inventoryKg ?? 0;
+  const dailyNeedKg = Math.max(0, input.head) * MINERAL_KG_PER_HEAD_DAY;
+  const flags = (input.minerals?.deficiencyFlags ?? []).filter(
+    (flag) => flag !== 'minerals low',
+  );
+  if (flags.length === 0 || dailyNeedKg <= 0 || inventoryKg < dailyNeedKg * 2) {
+    return { doseKg: 0, clearsFlag: null, note: 'no balancing dose due' };
+  }
+  return {
+    doseKg: Math.round(dailyNeedKg * 1000) / 1000,
+    clearsFlag: flags[0] ?? null,
+    note: `balancing dose clears ${flags[0] ?? 'nothing'}`,
+  };
+}
+
+/** Structured mineral balance chart row exchanged between nutrition callers. */
+export interface MineralBalanceReport {
+  readonly inventoryKg: number;
+  readonly dailyNeedKg: number;
+  /** Whole days of cover the reserve holds at the daily need. */
+  readonly daysOfCover: number;
+  readonly deficient: boolean;
+  readonly deficiencyFlags: readonly string[];
+  readonly daysSinceSupplemented: number | null;
+  readonly note: string;
+}
+
+/** Balance readout for charts: cover, flags and days since supplementation. */
+export function mineralBalanceReport(
+  herd: HerdState,
+  clock: { yearIndex: number; day: number },
+): MineralBalanceReport {
+  const status = mineralStatus(herd, clock);
+  const daysOfCover =
+    status.dailyNeedKg > 0
+      ? Math.floor(status.inventoryKg / status.dailyNeedKg)
+      : Number.POSITIVE_INFINITY;
+  return {
+    inventoryKg: status.inventoryKg,
+    dailyNeedKg: status.dailyNeedKg,
+    daysOfCover: Number.isFinite(daysOfCover) ? daysOfCover : 9_999,
+    deficient: status.deficient,
+    deficiencyFlags: status.deficiencyFlags,
+    daysSinceSupplemented: status.daysSinceSupplemented,
+    note:
+      status.deficient || status.inventoryKg < status.dailyNeedKg
+        ? 'mineral reserve short of the read-out need: supplement or balance down'
+        : 'mineral reserve covers the read-out need',
+  };
 }
 
 /** Structured colostrum status exchanged between livestock nutrition callers. */

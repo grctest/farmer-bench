@@ -1,5 +1,8 @@
 /** Pure livestock reference helpers split from livestock.ts for file-size limits. */
+
 import { milkSccDiscountFactor } from './dairy-operations.ts';
+import { WOOL_LB_PER_SHEEP_SHEARING } from './livestock-husbandry.ts';
+import type { NoticeState } from './state/types.ts';
 
 /** Body condition score 1–5. */
 export function bodyConditionScore(kgLive: number, kgTarget: number): number {
@@ -9,6 +12,139 @@ export function bodyConditionScore(kgLive: number, kgTarget: number): number {
   if (ratio >= 0.7) return 3;
   if (ratio >= 0.6) return 2;
   return 1;
+}
+
+/** Named BCS trend direction variant used across livestock depth. */
+export type BcsTrendDirection = 'rising' | 'steady' | 'falling';
+
+/** Structured BCS trend exchanged between livestock depth callers. */
+export interface BcsTrend {
+  readonly direction: BcsTrendDirection;
+  /** Least-squares slope in condition points per scored entry. */
+  readonly slopePerEntry: number;
+  readonly entries: number;
+  readonly note: string;
+}
+
+/**
+ * BCS trend from a bounded oldest-first score history: the slope of the
+ * least-squares line through the entries, with a ±0.05 dead band for
+ * 'steady'. Short histories (under 2 entries) report steady with zero slope.
+ */
+export function bcsTrend(scores: readonly number[]): BcsTrend {
+  const entries = scores.filter((score) => Number.isFinite(score));
+  if (entries.length < 2) {
+    return {
+      direction: 'steady',
+      slopePerEntry: 0,
+      entries: entries.length,
+      note: 'too few scores to call a trend',
+    };
+  }
+  const n = entries.length;
+  const meanX = (n - 1) / 2;
+  const meanY = entries.reduce((total, score) => total + score, 0) / n;
+  let num = 0;
+  let den = 0;
+  entries.forEach((score, index) => {
+    num += (index - meanX) * (score - meanY);
+    den += (index - meanX) * (index - meanX);
+  });
+  const slope = den > 0 ? num / den : 0;
+  const slopePerEntry = Math.round(slope * 1000) / 1000;
+  const direction: BcsTrendDirection =
+    slopePerEntry > 0.05
+      ? 'rising'
+      : slopePerEntry < -0.05
+        ? 'falling'
+        : 'steady';
+  return {
+    direction,
+    slopePerEntry,
+    entries: n,
+    note: `condition ${direction} at ${slopePerEntry} points per score over ${n} scores`,
+  };
+}
+
+/** Structured feed-hazard trigger exchanged between livestock depth callers. */
+export interface FeedHazardTrigger {
+  readonly triggered: boolean;
+  readonly risk: 'low' | 'medium' | 'high';
+  readonly message: string;
+}
+
+/**
+ * Feed-hazard lot trigger: the same ingredient lookup the tick gates on,
+ * lifted into a reportable trigger so the active-lot downgrade is never
+ * silent. Non-hazardous lots report calm; hazardous lots name the control.
+ */
+export function feedHazardTrigger(
+  ingredient: string,
+  amountKg: number,
+): FeedHazardTrigger {
+  const probe = feedHazard(ingredient, amountKg);
+  if (!probe.hazardous) {
+    return { triggered: false, risk: 'low', message: probe.note };
+  }
+  return {
+    triggered: true,
+    risk: probe.risk,
+    message: `hazard lot ${ingredient} at ${amountKg} kg/head: ${probe.note}`,
+  };
+}
+
+/** Structured feed-hazard lot notice exchanged between depth callers. */
+export interface FeedHazardLotNotice {
+  readonly code: 'FEED_HAZARD_LOT';
+  readonly message: string;
+}
+
+/**
+ * First-night notice behind the hazard-lot downgrade: returns the postable
+ * notice, or null when calm, already warned, or not night.
+ */
+export function feedHazardLotNotice(input: {
+  readonly herdId: string;
+  readonly ingredient: string;
+  readonly amountKgPerHead: number;
+  readonly clock: {
+    readonly yearIndex: number;
+    readonly day: number;
+    readonly phase: NoticeState['phase'];
+  };
+  readonly night: boolean;
+  readonly alreadyPosted: boolean;
+}): NoticeState | null {
+  if (!input.night || input.alreadyPosted) return null;
+  const trigger = feedHazardTrigger(input.ingredient, input.amountKgPerHead);
+  if (!trigger.triggered) return null;
+  return {
+    id: `NOTICE-FEEDHAZARD-${input.herdId}-${input.clock.yearIndex}-${input.clock.day}`,
+    day: input.clock.day,
+    phase: input.clock.phase,
+    code: 'FEED_HAZARD_LOT',
+    message: `${input.herdId} on ${trigger.message}`,
+  };
+}
+
+/**
+ * Next BCS history buffer: appended at night only once the tracking tool
+ * seeded the buffer, capped at 14 entries. Untracked herds return undefined
+ * and keep their legacy state exactly.
+ */
+export function nextBcsHistory(input: {
+  readonly history: readonly number[] | undefined;
+  readonly conditionScore: number;
+  readonly head: number;
+  readonly night: boolean;
+}): readonly number[] | undefined {
+  if (!input.night || input.history === undefined || input.head <= 0) {
+    return undefined;
+  }
+  if (!Number.isFinite(input.conditionScore)) return input.history;
+  return [...input.history, Math.round(input.conditionScore * 10) / 10].slice(
+    -14,
+  );
 }
 
 /** Mineral deficiency check given diet composition. */
@@ -223,4 +359,58 @@ export function processorDeliveryAccepted(
       ? 'Weight out of range'
       : 'SCC above limit';
   return { accepted, sccPct, note };
+}
+
+/** Structured enterprise daily output exchanged between depth callers. */
+export interface EnterpriseDailyOutput {
+  readonly speciesId: string;
+  /** Unit of the daily enterprise output (eggs, milk, wool). */
+  readonly unit: 'eggs' | 'milk_lb' | 'wool_lb' | 'live_sale_only';
+  readonly unitsPerDay: number;
+  readonly note: string;
+}
+
+/**
+ * Broader enterprise coverage: expected daily output per enterprise in its
+ * own unit. Layers lay eggs and dairy gives milk on the catalog daily
+ * rates; sheep clip wool on the engine shearing curve spread over the
+ * year. Meat enterprises (broiler, feedlot, swine, beef) realise value as
+ * live sales, so their daily flow is zero by design and priced via cull.
+ */
+export function enterpriseDailyOutput(
+  speciesId: string,
+  head: number,
+): EnterpriseDailyOutput {
+  const safeHead = Number.isSafeInteger(head) && head > 0 ? head : 0;
+  if (speciesId === 'layer') {
+    return {
+      speciesId,
+      unit: 'eggs',
+      unitsPerDay: Math.round(safeHead * 0.85 * 100) / 100,
+      note: 'catalog lay rate per head per day',
+    };
+  }
+  if (speciesId === 'dairy_cow') {
+    return {
+      speciesId,
+      unit: 'milk_lb',
+      unitsPerDay: Math.round(safeHead * 25 * 100) / 100,
+      note: 'catalog milk rate per head per day',
+    };
+  }
+  if (speciesId === 'sheep') {
+    return {
+      speciesId,
+      unit: 'wool_lb',
+      unitsPerDay:
+        Math.round(((safeHead * WOOL_LB_PER_SHEEP_SHEARING) / 365) * 100) / 100,
+      note: 'shearing curve spread over the clip year',
+    };
+  }
+  return {
+    speciesId,
+    unit: 'live_sale_only',
+    unitsPerDay: 0,
+    note: 'meat enterprise realises value at live sale, priced via cull',
+  };
 }

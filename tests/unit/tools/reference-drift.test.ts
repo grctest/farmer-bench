@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { listTools } from '../../../src/farmbench/tools/registry.ts';
+import {
+  listTools,
+  TOOL_SCHEMA_VERSION,
+} from '../../../src/farmbench/tools/registry.ts';
 
 /**
  * Committed tool references must match the registry.
@@ -12,10 +15,12 @@ describe('tool reference drift', () => {
     ).json();
     const parsed = manifest as {
       toolCount?: unknown;
+      toolSchemaVersion?: unknown;
       files?: unknown;
       order?: unknown;
     };
     expect(parsed.toolCount).toBe(listTools().length);
+    expect(parsed.toolSchemaVersion).toBe(TOOL_SCHEMA_VERSION);
     expect(Array.isArray(parsed.files)).toBe(true);
     expect(Array.isArray(parsed.order)).toBe(true);
     const order = parsed.order as readonly {

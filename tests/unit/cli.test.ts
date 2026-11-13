@@ -241,6 +241,34 @@ describe('CLI', () => {
       expect(replay.snapshots[0].stateHash).toMatch(/^[0-9a-f]{64}$/);
       expect(output[1]).not.toContain('verify-run-test');
 
+      const tick = replay.snapshots[0].tick as number;
+      const diffOutput: string[] = [];
+      expect(
+        await runCli(
+          ['replay', dir, '--diff', '0', String(tick)],
+          (text) => diffOutput.push(text),
+          () => {},
+        ),
+      ).toBe(0);
+      const stateDiff = JSON.parse(diffOutput[0] ?? '{}');
+      expect(stateDiff).toMatchObject({
+        kind: 'run_state_diff',
+        runId: 'non-default-run-id',
+        fromTick: 0,
+        toTick: tick,
+      });
+      expect(stateDiff.rendered).toContain('State diff');
+
+      const diffErrors: string[] = [];
+      expect(
+        await runCli(
+          ['replay', dir, '--diff', 'nope', '0'],
+          () => {},
+          (text) => diffErrors.push(text),
+        ),
+      ).toBe(2);
+      expect(diffErrors[0]).toContain('--diff');
+
       expect(
         await runCli(
           ['verify-run', dir],

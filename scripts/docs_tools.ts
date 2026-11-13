@@ -3,6 +3,7 @@ import { mkdir, readdir, unlink } from 'node:fs/promises';
 import {
   exportToolSchemas,
   listTools,
+  TOOL_SCHEMA_VERSION,
 } from '../src/farmbench/tools/registry.ts';
 
 const tools = listTools();
@@ -93,6 +94,7 @@ for (const fileName of await readdir(outputDirectory)) {
 
 const manifest = {
   schemaVersion: 1,
+  toolSchemaVersion: TOOL_SCHEMA_VERSION,
   toolCount: schemas.length,
   files,
   order: schemaLocations.map(({ domain, index }) => {

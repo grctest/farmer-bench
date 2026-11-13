@@ -14,6 +14,7 @@ import {
   assessCopperPoisoning,
   colostrumStatus,
   giveColostrum,
+  mineralBalanceReport,
   mineralStatus,
   setMineralDeficiencies,
   supplementMinerals,
@@ -563,6 +564,7 @@ export function manageLivestockFollowups(
           inventoryKg: dosed.herd.minerals?.inventoryKg ?? quantityKg,
           deficiencyFlags: dosed.herd.minerals?.deficiencyFlags ?? [],
           minerals: mineralStatus(dosed.herd, state.clock),
+          balance: mineralBalanceReport(dosed.herd, state.clock),
           outcome: poisoning.outcomeTag,
           warning: poisoning.warning,
           doseMgPerHead: poisoning.doseMgPerHead,
@@ -602,6 +604,7 @@ export function manageLivestockFollowups(
         inventoryKg: supplemented.minerals.inventoryKg,
         deficiencyFlags: supplemented.minerals.deficiencyFlags ?? [],
         minerals: mineralStatus(supplemented.herd, state.clock),
+        balance: mineralBalanceReport(supplemented.herd, state.clock),
       },
     };
   }
@@ -657,6 +660,7 @@ export function manageLivestockFollowups(
         herdId,
         deficiencyFlags: flagged.minerals?.deficiencyFlags ?? [],
         minerals: mineralStatus(flagged, state.clock),
+        balance: mineralBalanceReport(flagged, state.clock),
       },
     };
   }

@@ -18,6 +18,7 @@ import {
   type DriverResult,
   driverSeedSet,
   evaluateDriverBands,
+  formatDriverBandEvaluation,
   runLifecycleDriver,
 } from '../../../src/farmbench/runner/lifecycle-drivers.ts';
 import {
@@ -200,5 +201,55 @@ describe('G difficulty, drivers, scenarios and competitors', () => {
     const evidence = relativeNavEvidence(100_000_000, arena);
     expect(evidence.competitorCount).toBe(arena.competitors.length);
     expect(evidence.rows).toHaveLength(arena.competitors.length + 1);
+  });
+
+  test('crops-only direct and dispatcher paths reach the same state', async () => {
+    const direct = await runLifecycleDriver('crops_only', 'parity-crops', 60, {
+      executionPath: 'direct',
+    });
+    const dispatched = await runLifecycleDriver(
+      'crops_only',
+      'parity-crops',
+      60,
+      { executionPath: 'dispatcher' },
+    );
+    expect(direct.finalHash).toBe(dispatched.finalHash);
+    expect(direct.navCents).toBe(dispatched.navCents);
+  }, 180_000);
+
+  test('dairy and apiary day loops are deterministic working drivers', async () => {
+    for (const driverId of ['dairy_day_loop', 'apiary_season_loop'] as const) {
+      const first = await runLifecycleDriver(driverId, 'loop-accept', 30);
+      const second = await runLifecycleDriver(driverId, 'loop-accept', 30);
+      expect(first.finalHash).toBe(second.finalHash);
+      expect(first.choresOk).toBeGreaterThan(0);
+      expect(first.choresRejected).toBe(0);
+      expect(first.outcome).toBe('completed');
+    }
+  }, 180_000);
+
+  test('driver seed sets default to the 200-seed enforcement sweep', () => {
+    expect(driverSeedSet('standard').seeds).toHaveLength(200);
+    expect(driverSeedSet('stress').seeds).toHaveLength(200);
+  });
+
+  test('balance harness report cites per-check evidence without re-running', () => {
+    const evaluation = evaluateDriverBands(
+      [
+        driverResult('survivalist', 'rep-001', 1100),
+        driverResult('noop_loop', 'rep-001', 900),
+        driverResult('cash_out', 'rep-001', 800),
+        driverResult('survivalist', 'rep-002', 1150),
+        driverResult('noop_loop', 'rep-002', 950),
+        driverResult('cash_out', 'rep-002', 850),
+      ],
+      'standard',
+    );
+    const report = formatDriverBandEvaluation(evaluation);
+    expect(report).toContain('Balance harness (standard seeds)');
+    for (const check of evaluation.checks) {
+      expect(report).toContain(check.id);
+      expect(report).toContain(check.evidence);
+    }
   });
 });

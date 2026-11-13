@@ -322,6 +322,9 @@ export const LENDER_FILED_DOC_PREFIX = 'lender_doc:';
 /** Prefix marking a pledged-collateral record in programsState.applications. */
 export const COLLATERAL_PLEDGE_PREFIX = 'collateral_pledge:';
 
+/** Prefix marking a pending pledge tied to a scheduled disbursement id. */
+export const COLLATERAL_PLEDGE_PENDING_PREFIX = 'collateral_pledge_pending:';
+
 /** Prefix marking a recorded lien release (lender consent) in applications. */
 export const LIEN_RELEASE_PREFIX = 'lien_release:';
 
@@ -350,6 +353,67 @@ export function isCollateralPledged(
   collateralId: string,
 ): boolean {
   return applications.includes(`${COLLATERAL_PLEDGE_PREFIX}${collateralId}`);
+}
+
+/** Records a collateral pledge; idempotent when already pledged. */
+export function recordCollateralPledge(
+  applications: readonly string[],
+  collateralId: string,
+): string[] {
+  if (collateralId.trim().length === 0) {
+    throw new RangeError('collateral id must not be blank');
+  }
+  if (isCollateralPledged(applications, collateralId)) {
+    return [...applications];
+  }
+  return [...applications, `${COLLATERAL_PLEDGE_PREFIX}${collateralId}`];
+}
+
+/** Records a pending pledge for a scheduled disbursement id. */
+export function recordPendingPledge(
+  applications: readonly string[],
+  scheduledId: string,
+  collateralId: string,
+): string[] {
+  if (scheduledId.trim().length === 0 || collateralId.trim().length === 0) {
+    throw new RangeError('disbursement and collateral ids must not be blank');
+  }
+  return [
+    ...applications,
+    `${COLLATERAL_PLEDGE_PENDING_PREFIX}${scheduledId}:${collateralId}`,
+  ];
+}
+
+/** Returns the collateral id pending for a disbursement id, if any. */
+export function pendingPledgeFor(
+  applications: readonly string[],
+  scheduledId: string,
+): string | null {
+  const prefix = `${COLLATERAL_PLEDGE_PENDING_PREFIX}${scheduledId}:`;
+  for (const entry of applications) {
+    if (entry.startsWith(prefix)) {
+      const collateralId = entry.slice(prefix.length);
+      if (collateralId.length > 0) return collateralId;
+    }
+  }
+  return null;
+}
+
+/** Records lender consent to sell a pledged collateral id; requires a pledge. */
+export function recordLienRelease(
+  applications: readonly string[],
+  collateralId: string,
+): string[] {
+  if (collateralId.trim().length === 0) {
+    throw new RangeError('collateral id must not be blank');
+  }
+  if (!isCollateralPledged(applications, collateralId)) {
+    throw new RangeError(`collateral ${collateralId} carries no pledge`);
+  }
+  if (hasLienRelease(applications, collateralId)) {
+    return [...applications];
+  }
+  return [...applications, `${LIEN_RELEASE_PREFIX}${collateralId}`];
 }
 
 /** Reports whether the lender has released its lien on a collateral id. */
@@ -653,4 +717,129 @@ export function rolloverOperatingLine(
       },
     ],
   };
+}
+
+/** Lender counterparty band derived from covenants, package and rating. */
+export type LenderStandingBand = 'STRONG' | 'STABLE' | 'WATCH' | 'RESTRICTED';
+
+/** Derives the counterparty band for get_lender_status. */
+export function lenderStandingBand(input: {
+  readonly openBreaches: number;
+  readonly packageComplete: boolean;
+  readonly rating: 'A' | 'B' | 'C' | 'D';
+}): LenderStandingBand {
+  if (!Number.isSafeInteger(input.openBreaches) || input.openBreaches < 0) {
+    throw new RangeError('open breaches must be a non-negative safe integer');
+  }
+  if (input.openBreaches > 0) return 'RESTRICTED';
+  if (!input.packageComplete) return 'WATCH';
+  if (input.rating === 'A' || input.rating === 'B') return 'STRONG';
+  return 'STABLE';
+}
+
+/** Provisional guarantee fee in bps of the guaranteed portion. */
+export const GUARANTEE_FEE_BPS = 150;
+
+/** Provisional rate discount in bps at full guarantee coverage. */
+export const GUARANTEE_RATE_DISCOUNT_BPS = 200;
+
+/** Structured guarantee/co-signer pricing input. */
+export interface GuaranteePricingInput {
+  readonly amountCents: number;
+  readonly guaranteePct: number;
+  readonly baseRateBps: number;
+}
+
+/** Structured guarantee/co-signer pricing result. */
+export interface GuaranteePricing {
+  readonly guaranteedCents: number;
+  readonly feeCents: number;
+  readonly effectiveRateBps: number;
+}
+
+/**
+ * Prices a guaranteed (or co-signed) loan portion: the lender charges a
+ * provisional fee on the covered share and discounts the rate in proportion
+ * to coverage. Both numbers are provisional until the Lane-A rate review.
+ */
+export function guaranteePricingCents(
+  input: GuaranteePricingInput,
+): GuaranteePricing {
+  if (!Number.isSafeInteger(input.amountCents) || input.amountCents < 0) {
+    throw new RangeError('guaranteed amount must be non-negative whole cents');
+  }
+  if (
+    !Number.isFinite(input.guaranteePct) ||
+    input.guaranteePct <= 0 ||
+    input.guaranteePct > 1
+  ) {
+    throw new RangeError('guarantee share must be in (0, 1]');
+  }
+  if (!Number.isFinite(input.baseRateBps) || input.baseRateBps < 0) {
+    throw new RangeError('base rate must be finite and non-negative');
+  }
+  const guaranteedCents = Math.round(input.amountCents * input.guaranteePct);
+  return {
+    guaranteedCents,
+    feeCents: Math.round((guaranteedCents * GUARANTEE_FEE_BPS) / 10000),
+    effectiveRateBps: Math.max(
+      0,
+      Math.round(
+        input.baseRateBps - GUARANTEE_RATE_DISCOUNT_BPS * input.guaranteePct,
+      ),
+    ),
+  };
+}
+
+/** Provisional flat fee posted on a returned payment. */
+export const RETURNED_PAYMENT_FEE_CENTS = 3_500;
+
+/** Structured lender readout extras for get_lender_status. */
+export interface LenderReadoutExtras {
+  readonly standingBand: LenderStandingBand;
+  readonly rating: 'A' | 'B' | 'C' | 'D';
+  readonly guarantee?: GuaranteePricing;
+}
+
+/**
+ * Derives the standing band and optional guarantee pricing for the lender
+ * status readout. Unknown ratings fall back to B; invalid guarantee inputs
+ * throw for the caller to map to VALIDATION_ERROR.
+ */
+export function lenderReadoutExtras(input: {
+  readonly openBreaches: number;
+  readonly packageComplete: boolean;
+  readonly rating: string;
+  readonly guaranteePct?: number;
+  readonly guaranteedAmountCents?: number;
+  readonly baseRateBps?: number;
+}): LenderReadoutExtras {
+  const rating =
+    input.rating === 'A' ||
+    input.rating === 'B' ||
+    input.rating === 'C' ||
+    input.rating === 'D'
+      ? input.rating
+      : 'B';
+  const extras: {
+    standingBand: LenderStandingBand;
+    rating: 'A' | 'B' | 'C' | 'D';
+    guarantee?: GuaranteePricing;
+  } = {
+    standingBand: lenderStandingBand({
+      openBreaches: input.openBreaches,
+      packageComplete: input.packageComplete,
+      rating,
+    }),
+    rating,
+  };
+  const guaranteePct = input.guaranteePct ?? 0;
+  if (guaranteePct > 0) {
+    extras.guarantee = guaranteePricingCents({
+      amountCents: Math.round(input.guaranteedAmountCents ?? 0),
+      guaranteePct,
+      baseRateBps: Math.round(input.baseRateBps ?? 0),
+    });
+  }
+  return extras;
 }

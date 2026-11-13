@@ -10,6 +10,7 @@ import {
 import { clockAtTick, type Phase } from './clock.ts';
 import { buildFinancialReport } from './financial-report.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
+import { terminalNavCents } from './state/nav.ts';
 import type {
   EventState,
   FarmState,
@@ -128,6 +129,21 @@ export interface TranscriptObservation {
   readonly promptFingerprint?: string;
 }
 
+/** Structured settled-settlement line for obligations due on the previous day. */
+export interface DueYesterdayObservation {
+  readonly id: string;
+  readonly kind: string;
+  readonly dueDay: number;
+  readonly amountCents: number | null;
+}
+
+/** Structured harvest line recorded on the previous day. */
+export interface HarvestYesterdayObservation {
+  readonly cropId: string;
+  readonly bushels: number;
+  readonly acres: number;
+}
+
 /** Structured day result observation exchanged between observe callers. */
 export interface DayResultObservation {
   readonly yearIndex: number;
@@ -164,6 +180,15 @@ export interface DayResultObservation {
     readonly status: WorkOrderState['status'];
     readonly reason: string | null;
   }[];
+  /**
+   * Obligations and scheduled settlements that came due on the previous day
+   * (non-order outcomes beyond postings and P&L). Day-only obligation
+   * coordinates match the previous run-day; scheduled items additionally
+   * match the previous crop year.
+   */
+  readonly dueYesterday?: readonly DueYesterdayObservation[];
+  /** Harvest log lines recorded on the previous day. */
+  readonly harvestsYesterday?: readonly HarvestYesterdayObservation[];
 }
 
 /** Structured observation exchanged between observe callers. */
@@ -183,6 +208,12 @@ export interface Observation {
     readonly cashCents: number;
     readonly debtCents: number;
     readonly operatingLineCents: number;
+    /**
+     * Operator-visible per-run NAV snapshot for telemetry dashboards.
+     * Optional so hand-built observations (delegation paths) keep compiling;
+     * buildObservation always populates it.
+     */
+    readonly navCents?: number;
   };
   readonly fields: readonly FieldObservation[];
   readonly herds: readonly HerdObservation[];
@@ -231,6 +262,7 @@ export interface ObservationDelta {
     readonly cashCents?: number;
     readonly debtCents?: number;
     readonly operatingLineCents?: number;
+    readonly navCents?: number;
   };
   readonly changes?: {
     readonly fields?: RecordChanges<FieldObservation>;
@@ -466,6 +498,8 @@ export function buildObservation(
       cashCents: state.finance.cashCents,
       debtCents: state.finance.debtCents,
       operatingLineCents: state.finance.operatingLineCents,
+      /** Operator-visible per-run NAV snapshot for telemetry dashboards. */
+      navCents: terminalNavCents(state),
     },
     fields,
     herds,
@@ -545,6 +579,12 @@ export function observationDelta(
           operatingLineCents:
             current.finance.operatingLineCents -
             previous.finance.operatingLineCents,
+        }),
+    ...(previous.finance.navCents === current.finance.navCents
+      ? {}
+      : {
+          navCents:
+            (current.finance.navCents ?? 0) - (previous.finance.navCents ?? 0),
         }),
   };
   const changes = {
@@ -717,6 +757,46 @@ function previousDayResult(state: FarmState): DayResultObservation | undefined {
     fromAbsoluteDay: previousAbsoluteDay,
     toAbsoluteDay: previousAbsoluteDay,
   });
+  const dueYesterday = [
+    ...state.obligations
+      .filter((obligation) => obligation.dueDay === previousDate.day)
+      .map(
+        (obligation): DueYesterdayObservation => ({
+          id: `obligation:${obligation.id}`,
+          kind: obligation.kind,
+          dueDay: obligation.dueDay,
+          amountCents: obligation.amountCents,
+        }),
+      ),
+    ...state.scheduled
+      .filter(
+        (item) =>
+          (item.dueYearIndex ?? state.clock.yearIndex) ===
+            previousDate.yearIndex && item.dueDay === previousDate.day,
+      )
+      .map(
+        (item): DueYesterdayObservation => ({
+          id: `scheduled:${item.id}`,
+          kind: item.kind,
+          dueDay: item.dueDay,
+          amountCents: item.amountCents,
+        }),
+      ),
+  ].sort(byId);
+  const harvestsYesterday = (state.harvestLog ?? [])
+    .filter(
+      (entry) =>
+        entry.yearIndex === previousDate.yearIndex &&
+        entry.day === previousDate.day,
+    )
+    .map(
+      (entry): HarvestYesterdayObservation => ({
+        cropId: entry.cropId,
+        bushels: entry.bushels,
+        acres: entry.acres,
+      }),
+    )
+    .sort((left, right) => left.cropId.localeCompare(right.cropId));
   return {
     ...previousDate,
     postingCount: previousPostings.length,
@@ -729,6 +809,8 @@ function previousDayResult(state: FarmState): DayResultObservation | undefined {
     ...(failedWorkOrders.length === 0 ? {} : { failedWorkOrders }),
     ...(cancelledWorkOrders.length === 0 ? {} : { cancelledWorkOrders }),
     ...(pausedWorkOrders.length === 0 ? {} : { pausedWorkOrders }),
+    ...(dueYesterday.length === 0 ? {} : { dueYesterday }),
+    ...(harvestsYesterday.length === 0 ? {} : { harvestsYesterday }),
   };
 }
 

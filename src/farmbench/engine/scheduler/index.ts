@@ -29,6 +29,11 @@ import { notifyZoneCommits } from '../spatial/parallel/rollup-cache.ts';
 import { assertStateInvariants } from '../state/invariants.ts';
 import type { FarmState } from '../state/types.ts';
 import {
+  cdlGateForHaul,
+  FARM_CDL_EXEMPT_MILES,
+  haulDistanceKmForDest,
+} from '../task-assignments.ts';
+import {
   isOwnerUnavailable,
   slipRate,
   workOrderSlipRate,
@@ -38,6 +43,9 @@ import {
   isPaused,
   isStale,
   nightlyOperatorRelease,
+  OVERDUE_BUMP_CAP,
+  overdueCancelDue,
+  overdueDays,
   reassignStaleMachine,
   recordIdlePausedHours,
   recordResume,
@@ -62,6 +70,9 @@ export const SPRAY_REQUIRED_CERTIFICATION = 'sprayer_applicator';
 
 /** Minimum skill a hired hand must have to run haul/transport work (booking rule). */
 export const HAUL_MIN_SKILL = 0.5;
+
+/** WPS handling cert a hired hand must hold to run spray work (booking rule). */
+export const WPS_REQUIRED_CERTIFICATION = 'wps_handler';
 
 /**
  * Slip applied to productive hours from owner/worker fatigue state.
@@ -101,11 +112,20 @@ export function slipForOperator(
   return slipRate(worker.fatigue, 0);
 }
 
-/** True when the operator may run the operation (mirrors booking gates). */
+/**
+ * True when the operator may run the operation (mirrors booking gates).
+ *
+ * Spray needs both the applicator cert and WPS handling; haul/transport
+ * needs the skill floor and, past the farm exemption radius, a CDL driver.
+ * The optional order supplies the haul destination for the CDL check
+ * (undated/no-effect orders resolve to the elevator default, exactly like
+ * the booking gate). An injured owner is unqualified for everything.
+ */
 export function operatorQualifiedForOperation(
   state: FarmState,
   operatorId: string,
   operation: WorkOrderState['operation'],
+  order?: WorkOrderState,
 ): boolean {
   // An injured owner cannot be booked, dispatched or resumed — mirrors the
   // OPERATOR_EXHAUSTED-style activation block.
@@ -116,17 +136,27 @@ export function operatorQualifiedForOperation(
     (candidate) => candidate.id === operatorId,
   );
   if (worker === undefined || !worker.employed) return false;
-  if (
-    operation === 'spray' &&
-    !(worker.certifications ?? []).includes(SPRAY_REQUIRED_CERTIFICATION)
-  ) {
-    return false;
+  const certifications = worker.certifications ?? [];
+  if (operation === 'spray') {
+    return (
+      certifications.includes(SPRAY_REQUIRED_CERTIFICATION) &&
+      certifications.includes(WPS_REQUIRED_CERTIFICATION)
+    );
   }
-  if (
-    (operation === 'haul' || operation === 'transport_machine') &&
-    worker.skill < HAUL_MIN_SKILL
-  ) {
-    return false;
+  if (operation === 'haul' || operation === 'transport_machine') {
+    if (worker.skill < HAUL_MIN_SKILL) return false;
+    const dest =
+      order?.effectData?.kind === 'haul_grain' ? order.effectData.dest : null;
+    const exemptMiles =
+      (state.workerSeams ?? []).find((entry) => entry.workerId === operatorId)
+        ?.cdlExemptMiles ?? FARM_CDL_EXEMPT_MILES;
+    return (
+      cdlGateForHaul({
+        distanceKm: haulDistanceKmForDest(dest ?? 'elevator'),
+        exemptMiles,
+        certifications,
+      }).code === 'OK'
+    );
   }
   return true;
 }
@@ -398,7 +428,12 @@ export function runScheduler(
       let operatorId = operatorIds.find(
         (candidate) =>
           !usedOperatorIds.has(candidate) &&
-          operatorQualifiedForOperation(state, candidate, order.operation),
+          operatorQualifiedForOperation(
+            state,
+            candidate,
+            order.operation,
+            order,
+          ),
       );
 
       if (
@@ -432,7 +467,12 @@ export function runScheduler(
           operatorId = operatorIds.find(
             (candidate) =>
               !usedOperatorIds.has(candidate) &&
-              operatorQualifiedForOperation(state, candidate, order.operation),
+              operatorQualifiedForOperation(
+                state,
+                candidate,
+                order.operation,
+                order,
+              ),
           );
         }
       }
@@ -617,7 +657,7 @@ function resumeWeatherPausedOrders(
     const operatorId = operatorIds.find(
       (candidate) =>
         !usedOperatorIds.has(candidate) &&
-        operatorQualifiedForOperation(state, candidate, order.operation),
+        operatorQualifiedForOperation(state, candidate, order.operation, order),
     );
     if (
       field === undefined ||
@@ -745,18 +785,43 @@ export function createSchedulerSystem(
           if (isPaused(carried) && carried.machineId !== null) {
             idleWhilePausedHours += capacity.windowHours;
           }
-          // Overdue promotion: an overdue order emits a notice and gets a
-          // priority bump so the queue prefers it. Auto-cancel stays a
-          // follow-up; this path never cancels.
+          // Overdue policy: an overdue order emits a notice every night and
+          // gets +1 priority per night until the bump budget
+          // (`OVERDUE_BUMP_CAP`) is spent — a visibility boost, not a
+          // runaway. Past `OVERDUE_AUTO_CANCEL_DAYS` days overdue the
+          // order auto-cancels with `overdue_window_closed` (same
+          // sunk-cost-free style as the stale-pause cancel above), so
+          // stalled work closes instead of pinning queue head forever.
           if (isOverdue(carried, completedClock.day)) {
-            notices.push({
-              id: `NOTICE-OVERDUE-${carried.id}-${completedClock.yearIndex}-${completedClock.day}`,
-              day: completedClock.day,
-              phase: completedClock.phase,
-              code: 'OVERDUE_ORDER',
-              message: `${carried.id} is overdue; priority raised`,
-            });
-            carried = { ...carried, priority: carried.priority + 1 };
+            if (overdueCancelDue(carried, completedClock.day)) {
+              carried = cancelWorkOrder(carried, 'overdue_window_closed');
+              notices.push({
+                id: `NOTICE-OVERDUE-${carried.id}-${completedClock.yearIndex}-${completedClock.day}`,
+                day: completedClock.day,
+                phase: completedClock.phase,
+                code: 'OVERDUE_ORDER',
+                message: `${carried.id} overdue ${overdueDays(carried, completedClock.day)} days; auto-cancelled`,
+              });
+            } else {
+              const bumps = carried.overdueBumps ?? 0;
+              if (bumps < OVERDUE_BUMP_CAP) {
+                carried = {
+                  ...carried,
+                  priority: carried.priority + 1,
+                  overdueBumps: bumps + 1,
+                };
+              }
+              notices.push({
+                id: `NOTICE-OVERDUE-${carried.id}-${completedClock.yearIndex}-${completedClock.day}`,
+                day: completedClock.day,
+                phase: completedClock.phase,
+                code: 'OVERDUE_ORDER',
+                message:
+                  bumps < OVERDUE_BUMP_CAP
+                    ? `${carried.id} is overdue; priority raised`
+                    : `${carried.id} is overdue; bump budget spent, priority held`,
+              });
+            }
           }
           return carried;
         });

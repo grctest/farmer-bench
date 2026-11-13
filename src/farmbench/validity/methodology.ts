@@ -99,37 +99,39 @@ function withdrawalDiscipline(): { pass: boolean; detail: string } {
 export const METHODOLOGY_CHECKS: readonly MethodologyCheck[] = [
   {
     id: 'nav-identity',
-    planRef: ', ',
+    planRef: 'plans/11-scoring.md, plans/18-programming-todo-plan.md M9-02',
     statement: 'Assets equal liabilities plus equity plus retained profit',
     check: navIdentity,
   },
   {
     id: 'no-arbitrage',
-    planRef: ', ',
+    planRef:
+      'plans/20-adversarial-play-and-hardening.md, plans/18-programming-todo-plan.md M9-13',
     statement: 'Every round trip loses expected value',
     check: noArbitrage,
   },
   {
     id: 'margin-rule',
-    planRef: '',
+    planRef:
+      'plans/23-benchmark-validity-and-evaluation-protocol.md V6, plans/18-programming-todo-plan.md M9-13',
     statement: 'Exploit bots hold the zero-profit margin',
     check: marginRule,
   },
   {
     id: 'thermal-time',
-    planRef: '',
+    planRef: 'plans/04-agronomy.md, plans/18-programming-todo-plan.md M5-06',
     statement: 'Warming never reduces daily GDD',
     check: thermalTime,
   },
   {
     id: 'feed-response',
-    planRef: '',
+    planRef: 'plans/05-livestock.md, plans/18-programming-todo-plan.md M9-07',
     statement: 'Less feed never raises milk',
     check: feedResponse,
   },
   {
     id: 'withdrawal-discipline',
-    planRef: ', ',
+    planRef: 'plans/05-livestock.md, plans/18-programming-todo-plan.md M9-07',
     statement: 'Withdrawal blocks sale until clear',
     check: withdrawalDiscipline,
   },

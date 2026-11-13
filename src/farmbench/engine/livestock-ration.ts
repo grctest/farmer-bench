@@ -691,6 +691,186 @@ export function heatIntakeFactor(tMaxC: number): number {
   if (tMaxC >= 38) return 0.7;
   return Math.round((1 - ((tMaxC - 32) / 6) * 0.3) * 1000) / 1000;
 }
+/** Structured mitigated thermal load exchanged between ration callers. */
+export interface MitigatedThermalLoad {
+  readonly thermalMortality: number;
+  readonly thermalHealthPenalty: number;
+  /** True when standing shelter measurably cut the load this tick. */
+  readonly relieved: boolean;
+  readonly note: string | null;
+}
+
+/**
+ * Applies standing-shelter relief to the tick's raw thermal load: the heat
+ * and cold legs scale separately (barn shades and walls, windbreaks mostly
+ * cut wind chill) and open ground passes the load through untouched, so
+ * unmanaged herds keep the legacy bands bit-for-bit.
+ */
+export function mitigateThermalLoad(input: {
+  readonly thermalMortality: number;
+  readonly thermalHealthPenalty: number;
+  readonly tMaxC: number;
+  readonly shelterKind: string | undefined;
+}): MitigatedThermalLoad {
+  const relief = shelterThermalRelief(input.shelterKind);
+  if (!relief.applied || input.thermalHealthPenalty <= 0) {
+    return {
+      thermalMortality: input.thermalMortality,
+      thermalHealthPenalty: input.thermalHealthPenalty,
+      relieved: false,
+      note: null,
+    };
+  }
+  const heatLeg = input.tMaxC >= 32 ? input.thermalHealthPenalty : 0;
+  const coldLeg = input.thermalHealthPenalty - heatLeg;
+  const thermalHealthPenalty =
+    Math.round(
+      (heatLeg * relief.heatFactor + coldLeg * relief.coldFactor) * 1000,
+    ) / 1000;
+  return {
+    thermalMortality:
+      input.thermalMortality * Math.min(relief.heatFactor, relief.coldFactor),
+    thermalHealthPenalty,
+    relieved: true,
+    note: `sheltered (${input.shelterKind}): thermal stress cut to ${thermalHealthPenalty}`,
+  };
+}
+
+/** Structured daily thermal bands exchanged between ration callers. */
+export interface ThermalBands {
+  readonly tMaxC: number;
+  readonly tMinC: number;
+  readonly thermalMortality: number;
+  readonly thermalHealthPenalty: number;
+}
+
+/**
+ * Heat/cold stress bands from the day's weather path (provisional bands,
+ * moved verbatim from the livestock tick so shelter relief and the tick
+ * share one implementation). Falls back to mild air when the weather path
+ * is unavailable, matching the legacy tick behavior in seedless tests.
+ */
+export function thermalBandsForDay(
+  dailyWx: () => { tMaxC: number; tMinC: number },
+): ThermalBands {
+  let tMaxC = 10;
+  let tMinC = 10;
+  let thermalMortality = 0;
+  let thermalHealthPenalty = 0;
+  try {
+    const wx = dailyWx();
+    tMaxC = wx.tMaxC;
+    tMinC = wx.tMinC;
+    if (wx.tMaxC >= 35) {
+      thermalMortality += 0.02 / 365;
+      thermalHealthPenalty += 1;
+    } else if (wx.tMaxC >= 32) {
+      thermalHealthPenalty += 0.5;
+    }
+    if (wx.tMinC <= -20) {
+      thermalMortality += 0.03 / 365;
+      thermalHealthPenalty += 1.5;
+    } else if (wx.tMinC <= -15) {
+      thermalHealthPenalty += 0.5;
+    }
+  } catch {
+    // weather unavailable in unit tests without seed; skip thermal stress
+  }
+  return { tMaxC, tMinC, thermalMortality, thermalHealthPenalty };
+}
+/** Structured shelter relief exchanged between livestock ration callers. */
+export interface ShelterRelief {
+  /** Multiplier on the tick heat penalty (barn shades, open bakes). */
+  readonly heatFactor: number;
+  /** Multiplier on the tick cold penalty (barn breaks wind/wet/cold). */
+  readonly coldFactor: number;
+  readonly applied: boolean;
+  readonly note: string;
+}
+
+/**
+ * Thermal mitigation from standing shelter: the shelter seam the tool sets
+ * (open/windbreak/shelter/barn) measurably cuts the tick's heat and cold
+ * penalties. Open ground applies no relief, so unmanaged herds keep the
+ * legacy dynamics exactly; every reduction here is gated on a built asset.
+ */
+export function shelterThermalRelief(
+  shelterKind: string | undefined,
+): ShelterRelief {
+  if (shelterKind === undefined || shelterKind === 'open') {
+    return {
+      heatFactor: 1,
+      coldFactor: 1,
+      applied: false,
+      note: 'open ground: no shelter relief',
+    };
+  }
+  if (shelterKind === 'barn') {
+    return {
+      heatFactor: 0.5,
+      coldFactor: 0.1,
+      applied: true,
+      note: 'barn: shade halves heat, walls break cold',
+    };
+  }
+  if (shelterKind === 'shelter') {
+    return {
+      heatFactor: 0.6,
+      coldFactor: 0.35,
+      applied: true,
+      note: 'field shelter: shade and a dry lee cut both legs',
+    };
+  }
+  if (shelterKind === 'windbreak') {
+    return {
+      heatFactor: 0.8,
+      coldFactor: 0.6,
+      applied: true,
+      note: 'windbreak: wind chill cut, limited shade',
+    };
+  }
+  return {
+    heatFactor: 1,
+    coldFactor: 1,
+    applied: false,
+    note: 'unrecognised shelter: no relief applied',
+  };
+}
+
+/**
+ * Layer feed cost index by crop-year day: layer rations cost more in the
+ * cold months (demand + milling) and ease in summer. A smooth cosine around
+ * 1.0 (winter peak 1.06, summer trough 0.94); provisional estimate shape.
+ */
+export function layerFeedIndex(cropDay: number): number {
+  if (!Number.isSafeInteger(cropDay) || cropDay < 1 || cropDay > 365) {
+    throw new RangeError('crop-year day must be an integer from 1 to 365');
+  }
+  return (
+    Math.round(
+      (1 + 0.06 * Math.cos(((cropDay - 15) / 365) * 2 * Math.PI)) * 1000,
+    ) / 1000
+  );
+}
+
+/**
+ * Silage need adjustment from a 0–100 quality score: poor fermentation
+ * (low score) forces more kilograms through the bunk for the same energy.
+ * Absent quality keeps the legacy ration exactly (factor 1).
+ */
+export function silageNeedAdjustment(
+  silageQuality: number | undefined,
+): number {
+  if (silageQuality === undefined) return 1;
+  if (!Number.isFinite(silageQuality)) {
+    throw new RangeError('silage quality must be finite');
+  }
+  const clamped = Math.max(0, Math.min(100, silageQuality));
+  return (
+    Math.round(Math.min(1.3, Math.max(0.8, 1 + (70 - clamped) / 100)) * 1000) /
+    1000
+  );
+}
 
 /** Named shelter kind variant used across livestock ration. */
 export type ShelterKind = 'open' | 'windbreak' | 'shelter' | 'barn';

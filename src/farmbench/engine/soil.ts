@@ -1,4 +1,9 @@
-/** Models soil water, nutrients, trafficability, and daily soil-state changes. */
+/** Models soil water, nutrients, trafficability, and daily soil-state changes.
+ *
+ * Soil-layer decision (chunk 21): nitrate is a single 0–15 cm pool
+ * (`nitrateNitrogenKgHa`); Darcy multi-layer transport is a future chunk, not
+ * this one. Leaching, denitrification and uptake all draw on the one pool.
+ */
 export interface SoilState {
   readonly texture: SoilTexture;
   readonly organicMatterPct: number;
@@ -885,6 +890,61 @@ export function advanceWeedSeedbank(input: {
   const control = input.controlled ? 0.18 : 0;
   const cover = input.coverCrop ? 0.05 : 0;
   return Math.max(0, Math.min(1, current + growth - control - cover));
+}
+
+/**
+ * Multi-season weed-seedbank projection (M5-08): applies the nightly tick
+ * helper per escape/control event each season so resistance/rotation pressure
+ * compounds across years. Returns end-of-season seedbank after each season.
+ */
+export function projectWeedSeedbank(input: {
+  readonly initial?: number;
+  readonly seasons: number;
+  readonly escapesPerSeason?: number;
+  readonly controlsPerSeason?: number;
+  readonly coverCrop?: boolean;
+}): readonly number[] {
+  if (!Number.isSafeInteger(input.seasons) || input.seasons < 0) {
+    throw new RangeError('seasons must be a non-negative safe integer');
+  }
+  for (const [label, value] of [
+    ['escapes per season', input.escapesPerSeason ?? 0],
+    ['controls per season', input.controlsPerSeason ?? 0],
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(`${label} must be a non-negative safe integer`);
+    }
+  }
+  let current = Math.max(0, Math.min(1, input.initial ?? 0.15));
+  const trajectory: number[] = [];
+  for (let season = 0; season < input.seasons; season += 1) {
+    for (
+      let escapeEvent = 0;
+      escapeEvent < (input.escapesPerSeason ?? 1);
+      escapeEvent += 1
+    ) {
+      current = advanceWeedSeedbank({
+        current,
+        escaped: true,
+        controlled: false,
+        coverCrop: input.coverCrop ?? false,
+      });
+    }
+    for (
+      let controlPass = 0;
+      controlPass < (input.controlsPerSeason ?? 1);
+      controlPass += 1
+    ) {
+      current = advanceWeedSeedbank({
+        current,
+        escaped: false,
+        controlled: true,
+        coverCrop: input.coverCrop ?? false,
+      });
+    }
+    trajectory.push(Math.round(current * 10_000) / 10_000);
+  }
+  return trajectory;
 }
 
 /** Nightly herbicide-carryover decay; higher organic matter clears faster. */

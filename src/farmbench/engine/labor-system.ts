@@ -1,5 +1,6 @@
 /** Advances worker availability and settles labor pay during each simulation tick. */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { OVERDRAFT_DISTRESS_DAYS } from './credit.ts';
 import {
   disabilityCoverPays,
   familyObligationOwnerHours,
@@ -93,15 +94,39 @@ function rollInjury(
   };
 }
 
-/** Finance/event distress carried into the owner advance (0-100). */
+/**
+ * Finance/event distress carried into the owner advance (0-100).
+ *
+ * Same-tick signals (cash, payroll counters, the owner seam, persistent
+ * finance flags) read state directly so they cannot be missed by tick
+ * ordering — the finance Night pass runs after labour, so finance-posted
+ * notices of the same night are never visible here. Same-day notices are
+ * only trusted for events this system posts itself earlier in its own run
+ * (injury/quit/comp-claim), which are always visible.
+ */
 function ownerDistress(state: FarmState, clock: FarmState['clock']): number {
   let distress = 0;
   if (state.finance.cashCents < 0) distress += 50;
+  // Deep overdraft: persistent negative-cash days at the line limit. The
+  // threshold is owned by the credit module (chunk 24); read, never reset.
+  if ((state.finance.negativeCashDays ?? 0) >= OVERDRAFT_DISTRESS_DAYS) {
+    distress += 10;
+  }
+  // A mandatory payment actually failed (lease/property-tax shortfall).
+  if (state.finance.mandatoryPaymentFailure !== undefined) distress += 20;
+  // A loan defaulted, or the balance sheet is insolvent.
+  if (state.finance.defaultedLoanId !== undefined) distress += 20;
+  if ((state.finance.insolventDays ?? 0) > 0) distress += 10;
   if ((state.labour?.payrollOverdueDays ?? 0) > 0) distress += 30;
+  // The compounding late penalty actually posted (finance stamps the total).
+  if ((state.labour?.payrollPenaltyAssessedCents ?? 0) > 0) distress += 10;
+  // The owner's own injury is distress, not just hired-hand injuries.
+  if (isOwnerUnavailable(state.extendedSystems?.ownerInjury)) distress += 20;
   for (const notice of state.notices) {
     if (notice.day !== clock.day) continue;
     if (notice.code === 'WORKER_INJURY') distress += 20;
     else if (notice.code === 'WORKER_QUIT') distress += 10;
+    else if (notice.code === 'WORKER_COMP_CLAIM') distress += 10;
   }
   return Math.min(100, distress);
 }

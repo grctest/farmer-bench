@@ -3,6 +3,8 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import {
   auditChecklist,
+  auditChecklistWithMechanics,
+  mechanicsForChecklistItem,
   parseFarmingYearChecklist,
   toolsForChecklistItem,
 } from '../../../scripts/checklist-audit.ts';
@@ -41,5 +43,17 @@ describe('Plan 14 farming-year checklist audit', () => {
     expect(
       toolsForChecklistItem('An unmapped made-up duty', ['manage_livestock']),
     ).toEqual([]);
+    expect(mechanicsForChecklistItem('An unmapped made-up duty')).toEqual([]);
+  });
+
+  test('every checklist row resolves a tool path and a settling mechanic', () => {
+    const toolNames = listTools().map((tool) => tool.name);
+    const items = parseFarmingYearChecklist(markdown);
+    const audit = auditChecklistWithMechanics(items, toolNames);
+    expect(audit.gaps).toEqual([]);
+    expect(audit.covered).toBe(audit.total);
+    for (const item of items) {
+      expect(mechanicsForChecklistItem(item.text).length).toBeGreaterThan(0);
+    }
   });
 });

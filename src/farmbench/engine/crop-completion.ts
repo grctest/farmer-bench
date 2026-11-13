@@ -38,11 +38,16 @@ import {
 } from './harvest.ts';
 import {
   estimateFieldHarvestMoisturePct,
+  estimateFieldHarvestMoistureWithHumidityPct,
   moistureCoupledHarvestLossPct,
 } from './harvest-moisture.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { CropNutrientAmounts } from './nutrient-demand.ts';
-import { advanceCropStandTick, createCropStand } from './phenology.ts';
+import {
+  advanceCropStandTick,
+  createCropStand,
+  sensitivitiesForCrop,
+} from './phenology.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import {
   compactionUplift,
@@ -275,6 +280,21 @@ function estimateHarvestMoisture(
   ) {
     const day = ((ordinal - 1) % 365) + 1;
     weatherDays.push(dailyWeather(seed, day));
+  }
+  // Humidity/VPD path (task C): generated days carry RH, so drydown runs
+  // humidity-driven; legacy days without RH keep the neutral-VPD fallback.
+  const humiditySeries = weatherDays.map(
+    (weather) => weather.relativeHumidityPct,
+  );
+  if (humiditySeries.every((humidity) => humidity !== undefined)) {
+    return estimateFieldHarvestMoistureWithHumidityPct({
+      maturityMoisturePct: midpoint(profile.maturity_moisture_pct),
+      drydownRatePctPerDay: midpoint(profile.field_drydown_rate_pct_per_day),
+      rewetPctPerMm: profile.field_rewet_pct_per_mm,
+      baseTemperatureC: stand.baseTempC,
+      weatherDays,
+      relativeHumidityPct: humiditySeries as readonly number[],
+    });
   }
   return estimateFieldHarvestMoisturePct({
     maturityMoisturePct: midpoint(profile.maturity_moisture_pct),
@@ -526,21 +546,32 @@ export function applyCropWorkOrderCompletion(
             })
           : 1);
     // Named varieties reweight stress sensitivity: drought tolerance dulls
-    // water stress, disease resistance dulls pest stress. Provisional.
+    // water stress, disease resistance dulls pest stress. The base is the
+    // per-crop integration weight (task D); variety traits scale the water
+    // and pest slots. Provisional.
+    const cropBaseSensitivities = sensitivitiesForCrop(crop.id);
     const waterWeight = 1 - 0.3 * (varietyRecord?.droughtTolerance ?? 0);
     const pestWeight = 1 - 0.3 * (varietyRecord?.diseaseResistance ?? 0);
-    const weightTotal = waterWeight + pestWeight + 4;
-    const varietySensitivities =
-      varietyRecord === undefined
-        ? undefined
-        : ([
-            waterWeight / weightTotal,
-            1 / weightTotal,
-            1 / weightTotal,
-            pestWeight / weightTotal,
-            1 / weightTotal,
-            1 / weightTotal,
-          ] as const);
+    const scaledSensitivities = [
+      cropBaseSensitivities[0] * waterWeight,
+      cropBaseSensitivities[1],
+      cropBaseSensitivities[2],
+      cropBaseSensitivities[3] * pestWeight,
+      cropBaseSensitivities[4],
+      cropBaseSensitivities[5],
+    ] as const;
+    const weightTotal = scaledSensitivities.reduce(
+      (sum, weight) => sum + weight,
+      0,
+    );
+    const varietySensitivities = [
+      scaledSensitivities[0] / weightTotal,
+      scaledSensitivities[1] / weightTotal,
+      scaledSensitivities[2] / weightTotal,
+      scaledSensitivities[3] / weightTotal,
+      scaledSensitivities[4] / weightTotal,
+      scaledSensitivities[5] / weightTotal,
+    ] as const;
     const perennial = crop.gdd.basis === 'per_cut';
     const expectedCutsPerYear =
       perennial && crop.harvest.kind === 'months'

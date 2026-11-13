@@ -4,6 +4,7 @@ import {
   assessHiveSiting,
   beekeeperFallout,
   bloomBonusForField,
+  forageIndex,
 } from './apiary-quality.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { beeFeedTicksRemaining } from './operational-rule-helpers.ts';
@@ -400,9 +401,10 @@ export function createApiarySystem(
       const day = context.completedClock.day;
       const seed =
         typeof context.seed === 'string' ? context.seed : 'farmbench';
-      const forageWeather = forageWeatherFactor(
-        dailyWeather(seed, day).precipMm,
-      );
+      // Calibrated forage weather: temperature, wind and rain gate flight
+      // through the shared forage index (bloom-gated per colony below).
+      // The rain-only proxy stays exported as the no-weather fallback.
+      const wx = dailyWeather(seed, day);
       const completedClock = context.completedClock;
       const rentedColonyIds = activePollinationContractColonyIds(
         state.apiaryContracts,
@@ -496,7 +498,10 @@ export function createApiarySystem(
         const seam = seamByColony.get(entry.colony.id);
         // Forage linkage: a colony briefed onto a blooming field draws a
         // nectar bonus; a cut or bare field leaves it on dearth rations.
+        // The same bloom read drives the calibrated forage index, so heat,
+        // wind and rain measurably move honey, not just rain.
         let bloomMultiplier = 1;
+        let blooming = inNectarSeason;
         if (seam?.fieldId !== undefined) {
           const field = state.fields.find(
             (candidate) => candidate.id === seam.fieldId,
@@ -516,7 +521,15 @@ export function createApiarySystem(
                 }),
           });
           bloomMultiplier = bonus.nectarMultiplier;
+          blooming = bonus.blooming;
         }
+        const forageWeather = forageIndex({
+          tMaxC: wx.tMaxC,
+          tMinC: wx.tMinC,
+          windMs: wx.windMs,
+          precipMm: wx.precipMm,
+          blooming,
+        });
         let colony = updateColony(entry.colony, {
           nectarFlow:
             inNectarSeason &&

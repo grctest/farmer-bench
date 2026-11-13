@@ -29,10 +29,18 @@ import {
   verifySealedRunResultRecord,
 } from '../../../src/farmbench/runner/results.ts';
 import {
+  evaluateBaselineReleaseGate,
+  heuristicBeatsBaseline,
+  parseBaselineGateInput,
+} from '../../../src/farmbench/validity/baselines.ts';
+import {
   compareRunArchives,
   detectAdapterDrift,
 } from '../../../src/farmbench/validity/bundles.ts';
-import { capabilityEnforcementReport } from '../../../src/farmbench/validity/capabilities.ts';
+import {
+  aggregatePreflightChecks,
+  capabilityEnforcementReport,
+} from '../../../src/farmbench/validity/capabilities.ts';
 import {
   assertArchiveUnchanged,
   compareArchivedOutcomes,
@@ -58,7 +66,11 @@ import {
   metamorphicCoverage,
   runMetamorphicSuite,
 } from '../../../src/farmbench/validity/metamorphic.ts';
-import { runNightlyHarness } from '../../../src/farmbench/validity/nightly-harness.ts';
+import {
+  NIGHTLY_DRIVER_SAMPLES,
+  NIGHTLY_EXAMPLE_COUNT,
+  runNightlyHarness,
+} from '../../../src/farmbench/validity/nightly-harness.ts';
 import { checkBudget } from '../../../src/farmbench/validity/performance.ts';
 import {
   assertReplacementOnlyForHarnessError,
@@ -443,6 +455,78 @@ describe('G scoring and validity acceptance', () => {
     expect(recovered.corrected.savedProfitCents).toBe(150);
     expect(record('run-x', 1)).toEqual(
       validateRunResultRecord(record('run-x', 1)),
+    );
+  });
+
+  test('nightly gate defaults to 20k examples and the baseline gate wires into release', () => {
+    expect(NIGHTLY_EXAMPLE_COUNT).toBe(20_000);
+    expect(NIGHTLY_DRIVER_SAMPLES).toBe(2);
+    const baseline = (driverId: 'null' | 'cash_out', seed: string) => ({
+      driverId,
+      seed,
+      navCents: 1000,
+      finalHash: `${driverId}:${seed}`,
+      outcome: 'completed',
+    });
+    const parsed = parseBaselineGateInput({
+      baselines: [baseline('null', 's1'), baseline('cash_out', 's1')],
+      survivalistNavBySeed: { s1: 1100 },
+    });
+    expect(parsed.baselines).toHaveLength(2);
+    const gate = evaluateBaselineReleaseGate(parsed);
+    expect(gate.pass).toBe(true);
+    expect(gate.failures).toEqual([]);
+    const failing = evaluateBaselineReleaseGate({
+      ...parsed,
+      survivalistNavBySeed: { s1: 900 },
+    });
+    expect(failing.pass).toBe(false);
+    expect(failing.failures).toHaveLength(2);
+    expect(() => parseBaselineGateInput(null)).toThrow(TypeError);
+    expect(() =>
+      parseBaselineGateInput({ baselines: [], survivalistNavBySeed: {} }),
+    ).not.toThrow();
+    expect(heuristicBeatsBaseline(1000, 1100).beaten).toBe(true);
+  });
+
+  test('SDK/runtime + tool-schema + context-window preflight aggregates without I/O', () => {
+    const preflight = {
+      ok: true,
+      errors: [] as readonly string[],
+      warnings: [] as readonly string[],
+      metadata: {
+        provider: 'mock',
+        model: 'mock-model',
+        checkedAt: '2026-11-12T00:00:00.000Z',
+        contextTokens: 128_000,
+        contextSource: 'model-list' as const,
+        supportsTools: true,
+        toolSchemaCompatible: true,
+        latencyMs: 5,
+      },
+    };
+    const aggregated = aggregatePreflightChecks({
+      preflight,
+      declaredToolsOnly: true,
+      requiredContextTokens: 8_000,
+    });
+    expect(aggregated.pass).toBe(true);
+    expect(aggregated.providerOk).toBe(true);
+    expect(aggregated.toolSchemaOk).toBe(true);
+    expect(aggregated.contextWindowOk).toBe(true);
+    expect(aggregated.capabilitiesOk).toBe(true);
+    const short = aggregatePreflightChecks({
+      preflight: {
+        ...preflight,
+        metadata: { ...preflight.metadata, contextTokens: 100 },
+      },
+      declaredToolsOnly: false,
+      requiredContextTokens: 8_000,
+    });
+    expect(short.pass).toBe(false);
+    expect(short.contextWindowOk).toBe(false);
+    expect(short.errors.some((error) => error.includes('context window'))).toBe(
+      true,
     );
   });
 });

@@ -89,6 +89,10 @@ export interface ForwardMarketingContract {
   readonly basisCentsPerUnit?: number;
   /** True once an HTA contract has been priced via `price_hta`. */
   readonly htaPriced?: boolean;
+  /** Buyer receiving capacity for this contract (same unit as quantity). */
+  readonly capacityBu?: number;
+  /** Quality spec: lots wetter than this (moisture pct) are skipped at settle. */
+  readonly maxMoisturePct?: number;
 }
 
 const BASE_PRICES_CENTS: Readonly<Record<string, number>> = {

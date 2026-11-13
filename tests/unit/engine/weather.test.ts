@@ -5,6 +5,10 @@ import {
   fieldWeather,
   forecastWeather,
   forecastWeatherWithConfidence,
+  NEUTRAL_RELATIVE_HUMIDITY_PCT,
+  relativeHumidityForDay,
+  validateDailyWeather,
+  validateRelativeHumidityPct,
   weatherMonthForRunDay,
   weatherYear,
 } from '../../../src/farmbench/engine/weather.ts';
@@ -268,5 +272,73 @@ describe('weather generator', () => {
     expect(() => fieldWeather(regional, 'spatial-test', '', 120)).toThrow(
       RangeError,
     );
+  });
+
+  test('generated days carry bounded deterministic humidity', () => {
+    const year = weatherYear('humidity-sweep');
+    for (const day of year) {
+      expect(day.relativeHumidityPct).toBeGreaterThanOrEqual(30);
+      expect(day.relativeHumidityPct).toBeLessThanOrEqual(98);
+      validateDailyWeather(day);
+    }
+    expect(dailyWeather('humidity-sweep', 180)).toEqual(
+      dailyWeather('humidity-sweep', 180),
+    );
+    expect(NEUTRAL_RELATIVE_HUMIDITY_PCT).toBe(65);
+  });
+
+  test('humid model runs wetter on rainy days than hot dry days', () => {
+    const rainy = relativeHumidityForDay('humidity-contrast', 180, {
+      tMinC: 15,
+      tMaxC: 20,
+      precipMm: 12,
+    });
+    const hotDry = relativeHumidityForDay('humidity-contrast', 180, {
+      tMinC: 20,
+      tMaxC: 34,
+      precipMm: 0,
+    });
+    expect(rainy).toBeGreaterThan(hotDry);
+    expect(() =>
+      relativeHumidityForDay('humidity-contrast', 0, {
+        tMinC: 15,
+        tMaxC: 20,
+        precipMm: 0,
+      }),
+    ).toThrow(RangeError);
+    expect(() => validateRelativeHumidityPct(-1)).toThrow(RangeError);
+    expect(() => validateRelativeHumidityPct(101)).toThrow(RangeError);
+    expect(() =>
+      validateDailyWeather({
+        ...dailyWeather('humidity-contrast', 180),
+        relativeHumidityPct: 101,
+      }),
+    ).toThrow(RangeError);
+  });
+
+  test('forecasts carry humidity with horizon-widening bands', () => {
+    const point = forecastWeather('humidity-forecast', 180, 3, 177);
+    expect(point.relativeHumidityPct).toBeGreaterThanOrEqual(0);
+    expect(point.relativeHumidityPct).toBeLessThanOrEqual(100);
+    const narrow = forecastWeatherWithConfidence('humidity-band', 180, 1, 179);
+    const wide = forecastWeatherWithConfidence('humidity-band', 180, 7, 173);
+    expect(narrow.confidence.relativeHumidityPct.p50).toBe(
+      narrow.point.relativeHumidityPct,
+    );
+    expect(
+      wide.confidence.relativeHumidityPct.p90 -
+        wide.confidence.relativeHumidityPct.p10,
+    ).toBeGreaterThan(
+      narrow.confidence.relativeHumidityPct.p90 -
+        narrow.confidence.relativeHumidityPct.p10,
+    );
+  });
+
+  test('field weather preserves the regional humidity reading', () => {
+    const regional = dailyWeather('humidity-spatial', 180);
+    expect(
+      fieldWeather(regional, 'humidity-spatial', 'F-001', 180)
+        .relativeHumidityPct,
+    ).toBe(regional.relativeHumidityPct);
   });
 });

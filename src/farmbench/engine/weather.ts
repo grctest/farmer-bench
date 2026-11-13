@@ -17,7 +17,17 @@ export interface DailyWeather {
   readonly windMs: number;
   /** Direction the wind blows toward, degrees clockwise from north (0=N). */
   readonly windDirectionDeg: number;
+  /**
+   * Daily-mean relative humidity in percent (0..100). Deterministic
+   * generator output (provisional diurnal model, pending M13-10 review);
+   * consumers must tolerate legacy days that omit it via the neutral
+   * fallback (`NEUTRAL_RELATIVE_HUMIDITY_PCT`).
+   */
+  readonly relativeHumidityPct: number;
 }
+
+/** Neutral relative humidity (%) used when a weather day carries no RH reading. */
+export const NEUTRAL_RELATIVE_HUMIDITY_PCT = 65;
 
 /** Structured forecast interval exchanged between weather callers. */
 export interface ForecastInterval {
@@ -38,6 +48,7 @@ export interface WeatherForecast {
     readonly et0Mm: ForecastInterval;
     readonly solarMj: ForecastInterval;
     readonly windMs: ForecastInterval;
+    readonly relativeHumidityPct: ForecastInterval;
   };
 }
 
@@ -113,7 +124,94 @@ export function dailyWeather(seed: string, day: number): DailyWeather {
     solarMj: Math.round(solarMj * 10) / 10,
     windMs: Math.round(windMs * 10) / 10,
     windDirectionDeg,
+    relativeHumidityPct: relativeHumidityForDay(seed, day, {
+      tMinC,
+      tMaxC,
+      precipMm,
+    }),
   };
+}
+
+/**
+ * Deterministic daily-mean relative humidity (%) for a weather day.
+ * Provisional diurnal model pending M13-10 review: humid baseline, minus
+ * diurnal-range ventilation and heat drying, plus a wet-day bump and a
+ * seeded anomaly. Bounded 30..98. Uses its own `humidity` RNG coordinate so
+ * existing temperature/precipitation draws are bit-identical.
+ */
+export function relativeHumidityForDay(
+  seed: string,
+  day: number,
+  weather: {
+    readonly tMinC: number;
+    readonly tMaxC: number;
+    readonly precipMm: number;
+  },
+): number {
+  if (!Number.isSafeInteger(day) || day < 1 || day > 365) {
+    throw new RangeError('day must be between 1 and 365');
+  }
+  for (const [label, value] of [
+    ['minimum temperature', weather.tMinC],
+    ['maximum temperature', weather.tMaxC],
+    ['precipitation', weather.precipMm],
+  ] as const) {
+    if (!Number.isFinite(value)) {
+      throw new RangeError(`${label} must be finite`);
+    }
+  }
+  const meanC = (weather.tMinC + weather.tMaxC) / 2;
+  const diurnalRange = Math.max(0, weather.tMaxC - weather.tMinC);
+  const anomaly = (uniform(seed, 'weather', day, 'humidity', 0) - 0.5) * 16;
+  const humidity =
+    78 -
+    diurnalRange * 1.2 -
+    Math.max(0, meanC - 20) * 1.5 +
+    (weather.precipMm > 0 ? 12 : 0) +
+    anomaly;
+  return Math.round(Math.max(30, Math.min(98, humidity)) * 10) / 10;
+}
+
+/** Rejects out-of-range relative humidity from untrusted weather input. */
+export function validateRelativeHumidityPct(value: number): void {
+  if (!Number.isFinite(value) || value < 0 || value > 100) {
+    throw new RangeError('relative humidity must be between 0 and 100');
+  }
+}
+
+/** Validates a full daily weather record, including its humidity reading. */
+export function validateDailyWeather(weather: DailyWeather): void {
+  if (
+    !Number.isSafeInteger(weather.day) ||
+    weather.day < 1 ||
+    weather.day > 365
+  ) {
+    throw new RangeError('weather day must be an integer within 1-365');
+  }
+  for (const [label, value] of [
+    ['minimum temperature', weather.tMinC],
+    ['maximum temperature', weather.tMaxC],
+    ['evapotranspiration', weather.et0Mm],
+    ['solar radiation', weather.solarMj],
+    ['wind speed', weather.windMs],
+  ] as const) {
+    if (!Number.isFinite(value)) {
+      throw new RangeError(`weather ${label} must be finite`);
+    }
+  }
+  if (!Number.isFinite(weather.precipMm) || weather.precipMm < 0) {
+    throw new RangeError(
+      'weather precipitation must be finite and non-negative',
+    );
+  }
+  if (
+    !Number.isFinite(weather.windDirectionDeg) ||
+    weather.windDirectionDeg < 0 ||
+    weather.windDirectionDeg > 360
+  ) {
+    throw new RangeError('wind direction must be within 0-360 degrees');
+  }
+  validateRelativeHumidityPct(weather.relativeHumidityPct);
 }
 
 /** Generates a forecast for a future day with horizon-dependent error. */
@@ -151,6 +249,10 @@ export function forecastWeather(
     normal(seed, 'weather', issuedDay, `forecast-${targetDay}`, 1) *
     errorScale *
     20;
+  const humidityNoise =
+    normal(seed, 'weather', issuedDay, `forecast-${targetDay}`, 2) *
+    errorScale *
+    30;
   return {
     day: targetDay,
     tMinC: Math.round((truth.tMinC + tNoise) * 10) / 10,
@@ -160,6 +262,11 @@ export function forecastWeather(
     solarMj: Math.max(1, Math.round((truth.solarMj + tNoise * 0.3) * 10) / 10),
     windMs: Math.max(0, Math.round((truth.windMs + tNoise * 0.1) * 10) / 10),
     windDirectionDeg: truth.windDirectionDeg,
+    relativeHumidityPct:
+      Math.round(
+        Math.max(0, Math.min(100, truth.relativeHumidityPct + humidityNoise)) *
+          10,
+      ) / 10,
   };
 }
 
@@ -173,6 +280,7 @@ export function forecastWeatherWithConfidence(
   const point = forecastWeather(seed, targetDay, horizonDays, issuedDay);
   const temperatureSd = forecastErrorScale(horizonDays) * 5;
   const precipitationSd = forecastErrorScale(horizonDays) * 20;
+  const humiditySd = forecastErrorScale(horizonDays) * 30;
   return {
     targetDay,
     horizonDays,
@@ -184,6 +292,11 @@ export function forecastWeatherWithConfidence(
       et0Mm: forecastInterval(point.et0Mm, temperatureSd * 0.2, 0.1),
       solarMj: forecastInterval(point.solarMj, temperatureSd * 0.3, 1),
       windMs: forecastInterval(point.windMs, temperatureSd * 0.1, 0),
+      relativeHumidityPct: forecastInterval(
+        point.relativeHumidityPct,
+        humiditySd,
+        0,
+      ),
     },
   };
 }

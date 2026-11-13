@@ -636,6 +636,183 @@ export function filedAcreageFor(
 /** Prefix marking a posted FSA ARC/PLC payment for a crop and year. */
 export const FSA_PAID_PREFIX = 'fsa_paid:';
 
+/** Funds key carrying the recorded ARC benchmark revenue for a crop. */
+export function arcBenchmarkFundKey(crop: string): string {
+  if (crop.trim().length === 0) {
+    throw new RangeError('ARC crop must not be blank');
+  }
+  return `fsa_arc_benchmark_${crop}`;
+}
+
+/** Funds key carrying the recorded ARC base-history year count for a crop. */
+export function arcHistoryYearsFundKey(crop: string): string {
+  if (crop.trim().length === 0) {
+    throw new RangeError('ARC crop must not be blank');
+  }
+  return `fsa_arc_history_years_${crop}`;
+}
+
+/** Applications key recording one base-history yield for a crop and year. */
+export function arcBaseHistoryKey(
+  crop: string,
+  yearIndex: number,
+  yieldBuPerAcre: number,
+): string {
+  if (crop.trim().length === 0) {
+    throw new RangeError('ARC crop must not be blank');
+  }
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('ARC history year must be non-negative');
+  }
+  if (!Number.isFinite(yieldBuPerAcre) || yieldBuPerAcre <= 0) {
+    throw new RangeError('ARC history yield must be positive');
+  }
+  return `arc_base:${crop}:${yearIndex}:${yieldBuPerAcre}`;
+}
+
+/** One recorded ARC base-history yield. */
+export interface ArcBaseHistoryEntry {
+  readonly yearIndex: number;
+  readonly yieldBuPerAcre: number;
+}
+
+/** Parses one ARC base-history key, returning null for unrelated entries. */
+export function parseArcBaseHistoryKey(
+  application: string,
+): (ArcBaseHistoryEntry & { readonly crop: string }) | null {
+  const parts = application.split(':');
+  if (parts.length !== 4 || parts[0] !== 'arc_base') return null;
+  const crop = parts[1] ?? '';
+  const yearIndex = Number(parts[2]);
+  const yieldBuPerAcre = Number(parts[3]);
+  if (
+    crop.length === 0 ||
+    !Number.isSafeInteger(yearIndex) ||
+    yearIndex < 0 ||
+    !Number.isFinite(yieldBuPerAcre) ||
+    yieldBuPerAcre <= 0
+  ) {
+    return null;
+  }
+  return { crop, yearIndex, yieldBuPerAcre };
+}
+
+/** Recorded base-history yields for a crop, oldest first. */
+export function arcBaseHistoryFor(
+  applications: readonly string[],
+  crop: string,
+): readonly ArcBaseHistoryEntry[] {
+  return applications
+    .map((entry) => parseArcBaseHistoryKey(entry))
+    .filter(
+      (entry): entry is ArcBaseHistoryEntry & { readonly crop: string } =>
+        entry !== null && entry.crop === crop,
+    )
+    .map(({ yearIndex, yieldBuPerAcre }) => ({ yearIndex, yieldBuPerAcre }))
+    .sort((left, right) => left.yearIndex - right.yearIndex);
+}
+
+/**
+ * Olympic average of base-history yields: drops the high and low when three
+ * or more years are on record, otherwise takes the mean.
+ */
+export function olympicAverageYield(yields: readonly number[]): number {
+  if (yields.length === 0) {
+    throw new RangeError('ARC base history needs at least one yield');
+  }
+  if (yields.some((value) => !Number.isFinite(value) || value <= 0)) {
+    throw new RangeError('ARC base-history yields must be positive');
+  }
+  const sorted = [...yields].sort((left, right) => left - right);
+  const trimmed =
+    sorted.length >= 3 ? sorted.slice(1, sorted.length - 1) : sorted;
+  return (
+    Math.round(
+      (trimmed.reduce((total, value) => total + value, 0) / trimmed.length) *
+        1000,
+    ) / 1000
+  );
+}
+
+/** ARC benchmark revenue from an average yield and a price per bushel. */
+export function arcBenchmarkRevenueCents(
+  avgYieldBuPerAcre: number,
+  priceCentsPerBu: number,
+): number {
+  if (!Number.isFinite(avgYieldBuPerAcre) || avgYieldBuPerAcre <= 0) {
+    throw new RangeError('ARC average yield must be positive');
+  }
+  if (!Number.isSafeInteger(priceCentsPerBu) || priceCentsPerBu <= 0) {
+    throw new RangeError('ARC price must be positive whole cents');
+  }
+  return Math.round(avgYieldBuPerAcre * priceCentsPerBu);
+}
+
+/** Writer result for one crop's ARC benchmark and base history. */
+export interface ArcBenchmarkRecord {
+  readonly crop: string;
+  readonly benchmarkCentsPerAcre: number;
+  readonly historyYears: number;
+  readonly averageYieldBuPerAcre: number;
+  readonly priceCentsPerBu: number;
+  readonly fundEntries: Readonly<Record<string, number>>;
+  readonly applicationKeys: readonly string[];
+}
+
+/**
+ * Records an ARC benchmark from per-crop base history: the benchmark is the
+ * Olympic-average yield times the (Lane-A) price, stored on the funds seam
+ * the Night posting reads, with one base-history key per yield year.
+ */
+export function recordArcBenchmark(input: {
+  readonly crop: string;
+  readonly yieldsBuPerAcre: readonly number[];
+  readonly priceCentsPerBu: number;
+  readonly latestYearIndex: number;
+}): ArcBenchmarkRecord {
+  if (input.crop.trim().length === 0) {
+    throw new RangeError('ARC crop must not be blank');
+  }
+  if (input.yieldsBuPerAcre.length === 0) {
+    throw new RangeError('ARC base history needs at least one yield');
+  }
+  if (
+    !Number.isSafeInteger(input.latestYearIndex) ||
+    input.latestYearIndex < 0
+  ) {
+    throw new RangeError('ARC history year must be non-negative');
+  }
+  if (
+    !Number.isSafeInteger(input.priceCentsPerBu) ||
+    input.priceCentsPerBu <= 0
+  ) {
+    throw new RangeError('ARC price must be positive whole cents');
+  }
+  const averageYieldBuPerAcre = olympicAverageYield(input.yieldsBuPerAcre);
+  const benchmarkCentsPerAcre = arcBenchmarkRevenueCents(
+    averageYieldBuPerAcre,
+    input.priceCentsPerBu,
+  );
+  const firstYear = input.latestYearIndex - input.yieldsBuPerAcre.length + 1;
+  if (firstYear < 0) {
+    throw new RangeError('ARC base history reaches before year zero');
+  }
+  return {
+    crop: input.crop,
+    benchmarkCentsPerAcre,
+    historyYears: input.yieldsBuPerAcre.length,
+    averageYieldBuPerAcre,
+    priceCentsPerBu: input.priceCentsPerBu,
+    fundEntries: {
+      [arcBenchmarkFundKey(input.crop)]: benchmarkCentsPerAcre,
+      [arcHistoryYearsFundKey(input.crop)]: input.yieldsBuPerAcre.length,
+    },
+    applicationKeys: input.yieldsBuPerAcre.map((yieldBuPerAcre, index) =>
+      arcBaseHistoryKey(input.crop, firstYear + index, yieldBuPerAcre),
+    ),
+  };
+}
+
 /** Replaces the applications list while preserving the funds seam. */
 function withApplications(
   state: FarmState,

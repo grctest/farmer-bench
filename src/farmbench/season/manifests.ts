@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
+import { canonicalHash } from '../core/canonical.ts';
 import type { AttemptManifest } from './orchestration.ts';
 
 /** Structured season manifest bundle exchanged between manifests callers. */
@@ -10,6 +11,44 @@ export interface SeasonManifestBundle {
   readonly seasonId: string;
   readonly generatedAt: string;
   readonly attempts: readonly AttemptManifest[];
+  /**
+   * Sealed content binding carried over from `SeasonClosureSummary`: hash
+   * over the sorted per-attempt content hashes. Present when every attempt
+   * carries a content hash; absent otherwise (a missing seal fails open
+   * would hide gaps, so readers must treat absence as unsealed).
+   */
+  readonly archiveSeal?: string;
+}
+
+/**
+ * Binds one attempt's scored content: canonical hash over the manifest core
+ * (identity, outcome, score hashes, usage, provenance). Recomputed by
+ * readers to detect tampering without re-running the season.
+ */
+export function attemptContentHash(
+  manifest: Omit<AttemptManifest, 'contentHash'> & {
+    readonly contentHash?: string;
+  },
+): string {
+  const { contentHash: _ignored, ...core } = manifest;
+  void _ignored;
+  return canonicalHash(core);
+}
+
+/** Seals sorted per-attempt content hashes into one bundle binding. */
+export function sealManifestContentHashes(
+  manifests: readonly AttemptManifest[],
+): string {
+  return canonicalHash(
+    [...manifests]
+      .sort((left, right) =>
+        left.runId < right.runId ? -1 : left.runId > right.runId ? 1 : 0,
+      )
+      .map((manifest) => ({
+        runId: manifest.runId,
+        hash: manifest.contentHash ?? attemptContentHash(manifest),
+      })),
+  );
 }
 
 /** Builds a validated manifest bundle for one season. */
@@ -32,13 +71,19 @@ export function createSeasonManifestBundle(
       `manifest ${mismatched.runId} belongs to another season`,
     );
   }
+  const attempts = [...manifests].sort((left, right) =>
+    left.runId < right.runId ? -1 : left.runId > right.runId ? 1 : 0,
+  );
+  const sealed = attempts.every(
+    (attempt) =>
+      typeof attempt.contentHash === 'string' && attempt.contentHash.length > 0,
+  );
   return {
     schemaVersion: 1,
     seasonId,
     generatedAt,
-    attempts: [...manifests].sort((left, right) =>
-      left.runId < right.runId ? -1 : left.runId > right.runId ? 1 : 0,
-    ),
+    attempts,
+    ...(sealed ? { archiveSeal: sealManifestContentHashes(attempts) } : {}),
   };
 }
 

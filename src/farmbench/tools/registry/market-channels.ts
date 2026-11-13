@@ -16,6 +16,7 @@ import {
 } from '../../engine/direct-channels.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
+import { clearBuyerDefaultMarkers } from '../../engine/marketing-contracts.ts';
 import {
   createMarketState,
   marketCrop,
@@ -107,6 +108,18 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               (candidate) => candidate !== buyer,
             )
           : (prior.blacklistedBuyers ?? []);
+        // Appeal mirror for the buyer-default cascade: a granted appeal also
+        // clears this buyer's buyer_default markers, so the slate is clean on
+        // both the seller and buyer sides.
+        const contracts = state.market?.contracts ?? [];
+        const applications =
+          granted && (state.programsState?.applications ?? []).length > 0
+            ? clearBuyerDefaultMarkers(
+                state.programsState?.applications ?? [],
+                contracts,
+                buyer,
+              )
+            : (state.programsState?.applications ?? []);
         return {
           state: {
             ...state,
@@ -114,6 +127,10 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             finance: {
               ...state.finance,
               cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+            programsState: {
+              applications,
+              funds: state.programsState?.funds ?? {},
             },
             extendedSystems: {
               ...state.extendedSystems,
@@ -127,6 +144,18 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
                 },
               },
             },
+            notices: granted
+              ? [
+                  ...state.notices,
+                  {
+                    id: `NOTICE-APPEAL-GRANTED-${state.clock.yearIndex}-${state.clock.day}-${buyer}`,
+                    day: state.clock.day,
+                    phase: state.clock.phase,
+                    code: 'APPEAL_GRANTED',
+                    message: `Contract-default appeal granted for ${buyer}; buyer relationship restored`,
+                  },
+                ]
+              : state.notices,
           },
           code: 'OK',
           data: {

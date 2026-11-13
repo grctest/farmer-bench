@@ -17,6 +17,7 @@ import { arrivalStandstill } from '../engine/livestock-husbandry.ts';
 import { appendHerdMovement } from '../engine/livestock-movements.ts';
 import {
   auctionBidsFromPrice,
+  auctionFeeSchedule,
   auctionSale,
   DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD,
   processorDeliveryAcceptance,
@@ -238,19 +239,40 @@ export function manageLivestockDepth(
         index,
       ),
     );
+    // Ring fees: repeat sellers (a settled sale on the movement record)
+    // earn the loyalty commission; yardage prices handling per head.
+    const feeSchedule = auctionFeeSchedule({
+      head: headCount,
+      repeatSeller: (herd.movements ?? []).some(
+        (movement) => movement.kind === 'sale',
+      ),
+      premiumChannel: input.premiumChannel === true,
+    });
     const result = auctionSale({
       head: headCount,
       bids: auctionBidsFromPrice({
         head: headCount,
         priceCentsPerHead: baseCentsPerHead,
         seedDraws: draws,
+        ...(input.bidSpreadFraction === undefined
+          ? {}
+          : { spreadFraction: numberArg(input, 'bidSpreadFraction', 0.16) }),
       }),
       reserveCentsPerHead: numberArg(
         input,
         'reserveCentsPerHead',
         Math.round(baseCentsPerHead * 0.85),
       ),
-      commissionBps: numberArg(input, 'commissionBps', 200),
+      commissionBps: numberArg(
+        input,
+        'commissionBps',
+        feeSchedule.commissionBps,
+      ),
+      yardageCentsPerHead: numberArg(
+        input,
+        'yardageCentsPerHead',
+        feeSchedule.yardageCentsPerHead,
+      ),
       shrinkPct: numberArg(input, 'shrinkPct', 2.5),
       transportPayoutMultiplier: transport.payoutMultiplier,
     });
@@ -309,7 +331,13 @@ export function manageLivestockDepth(
         livestock,
       },
       code: 'OK',
-      data: { herdId, ...result, transportScore: transport.transportScore },
+      data: {
+        herdId,
+        ...result,
+        transportScore: transport.transportScore,
+        feeSchedule,
+        yardageCents: feeSchedule.yardageCentsPerHead * headCount,
+      },
     };
   }
 

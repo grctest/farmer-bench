@@ -227,7 +227,6 @@ export interface MaltingContractClaim {
   readonly moisturePct?: number;
   readonly germinationPct?: number;
 }
-
 /** Validates a malting contract claim against the published spec. */
 export function maltingContractClaimStatus(input: MaltingContractClaim): {
   readonly missingSpec: boolean;
@@ -292,4 +291,129 @@ export function maltingBarleySettlementCents(input: {
     return Math.round(quantity * contractPriceCents);
   }
   return Math.round(quantity * Math.max(0, feedPriceCents - discountCents));
+}
+
+/** Full contract-doc text for one premium programme. */
+export interface SpecialtyProgrammeTerms {
+  readonly programmeId: string;
+  readonly name: string;
+  /** Paperwork the premium pays for (mirrors the offers rows). */
+  readonly documents: readonly string[];
+  readonly premiumText: string;
+  readonly obligations: readonly string[];
+  readonly traps: readonly string[];
+}
+
+/**
+ * Catalogue documents per premium programme: the paperwork, the premium
+ * mechanism, the obligations and the traps, in contract text (not just doc
+ * ids). Rates stay provisional (Lane A); the mechanics text is the wiring.
+ */
+export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
+  {
+    programmeId: 'ip_corn',
+    name: 'Identity-preserved non-GMO corn',
+    documents: [
+      'approved_seed_sku',
+      'isolation_record',
+      'cleanout_log',
+      'off_type_sample',
+    ],
+    premiumText:
+      'Per-bushel premium over the local bid, paid on lots that sample inside the 2% off-type tolerance.',
+    obligations: [
+      'Plant an approved non-trait seed SKU; saved trait seed is licence-blocked.',
+      'Hold the published isolation distance from trait fields.',
+      'Log planter, combine, truck and bin cleanout hours before the IP harvest.',
+      'Deliver a lot sample inside the off-type tolerance at delivery.',
+    ],
+    traps: [
+      'Failed lots are paid commodity price less the published discount and the contract can be cancelled.',
+      'Trait herbicides are unavailable on IP acres (04 §2); weed control is harder.',
+    ],
+  },
+  {
+    programmeId: 'ip_soybean',
+    name: 'Identity-preserved non-GMO soybean',
+    documents: [
+      'approved_seed_sku',
+      'isolation_record',
+      'cleanout_log',
+      'off_type_sample',
+    ],
+    premiumText:
+      'Per-bushel premium over the local bid, paid on lots that sample inside the 2% off-type tolerance.',
+    obligations: [
+      'Plant an approved non-trait seed SKU; saved trait seed is licence-blocked.',
+      'Hold the published isolation distance from trait fields.',
+      'Log planter, combine, truck and bin cleanout hours before the IP harvest.',
+      'Deliver a lot sample inside the off-type tolerance at delivery.',
+    ],
+    traps: [
+      'Failed lots are paid commodity price less the published discount and the contract can be cancelled.',
+    ],
+  },
+  {
+    programmeId: 'malting_barley',
+    name: 'Malting barley contract',
+    documents: [
+      'approved_seed_sku',
+      'isolation_record',
+      'cleanout_log',
+      'off_type_sample',
+      'malting_spec',
+    ],
+    premiumText:
+      'Contract price on in-spec grain; failed spec falls back to feed price less discount.',
+    obligations: [
+      'Meet the protein band (9–12.5%), moisture at or under 13.5%, and germination at or above 95%.',
+      'File protein, moisture and germination spec with the claim; a claim without spec is rejected, never paid as malting.',
+    ],
+    traps: [
+      'Residue (chemical) limits and sprout damage reject the lot to feed.',
+      'Missing spec rejects the claim outright (MALTING_SPEC_REQUIRED).',
+    ],
+  },
+  {
+    programmeId: 'high_oleic_soybean',
+    name: 'High-oleic / food-grade soybean programme',
+    documents: [
+      'approved_seed_sku',
+      'isolation_record',
+      'cleanout_log',
+      'off_type_sample',
+    ],
+    premiumText:
+      'Premium per bushel, sometimes with a fixed delivery window; segregated storage required.',
+    obligations: [
+      'Plant the programme seed SKU on segregated acres.',
+      'Store segregated from commodity beans; quality test at delivery.',
+    ],
+    traps: ['Commingled storage forfeits the premium to the commodity price.'],
+  },
+  {
+    programmeId: 'ethanol_processor',
+    name: 'Ethanol-plant and processor delivery programme',
+    documents: ['delivery_slot', 'moisture_record', 'test_weight_record'],
+    premiumText:
+      'Basis premium for delivery inside the contracted period or slot.',
+    obligations: [
+      'Deliver inside the fixed window; observe gate hours and queue.',
+      'Meet moisture and test-weight limits at receiving.',
+    ],
+    traps: ['Missed windows lose the basis and cost counterparty standing.'],
+  },
+];
+
+/** Looks up the full terms text for a premium programme. */
+export function specialtyProgrammeTerms(
+  programmeId: string,
+): SpecialtyProgrammeTerms {
+  const terms = SPECIALTY_PROGRAMME_TERMS.find(
+    (entry) => entry.programmeId === programmeId,
+  );
+  if (terms === undefined) {
+    throw new RangeError(`unknown specialty programme: ${programmeId}`);
+  }
+  return terms;
 }

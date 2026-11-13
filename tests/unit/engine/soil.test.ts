@@ -10,6 +10,7 @@ import {
   nutrientMassBalance,
   nutrientSufficiency,
   p2o5KgHaToElementalPKgHa,
+  projectWeedSeedbank,
   soilTestPpmToKgHa,
   updateSoil,
   updateSoilWithFlux,
@@ -217,5 +218,46 @@ describe('soil model', () => {
         ratePerDay: 100,
       }),
     ).toBe(1);
+  });
+});
+
+describe('weed seedbank projection (M5-08)', () => {
+  test('escapes build the bank, control draws it down', () => {
+    // 0.15 + 0.06 escape + 0.01 base growth - 0.18 control = 0.04;
+    // the next season floors at 0.
+    expect(
+      projectWeedSeedbank({
+        seasons: 3,
+        escapesPerSeason: 1,
+        controlsPerSeason: 1,
+      }),
+    ).toEqual([0.04, 0, 0]);
+    // Uncontrolled escapes compound.
+    const neglected = projectWeedSeedbank({
+      seasons: 3,
+      escapesPerSeason: 1,
+      controlsPerSeason: 0,
+    });
+    expect(neglected).toEqual([0.21, 0.27, 0.33]);
+    expect(neglected[2]).toBeGreaterThan(neglected[0] as number);
+  });
+
+  test('cover crops add suppression on top of control', () => {
+    const bare = projectWeedSeedbank({
+      seasons: 2,
+      escapesPerSeason: 1,
+      controlsPerSeason: 1,
+    });
+    const covered = projectWeedSeedbank({
+      seasons: 2,
+      escapesPerSeason: 1,
+      controlsPerSeason: 1,
+      coverCrop: true,
+    });
+    expect(covered[0]).toBeLessThan(bare[0] as number);
+  });
+
+  test('rejects negative seasons', () => {
+    expect(() => projectWeedSeedbank({ seasons: -1 })).toThrow(RangeError);
   });
 });

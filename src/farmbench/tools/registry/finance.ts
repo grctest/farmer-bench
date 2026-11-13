@@ -29,7 +29,9 @@ import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   borrowingBaseCents,
   covenantBreached,
+  type LenderReadoutExtras,
   lenderPackageStatus,
+  lenderReadoutExtras,
   lenderReviewWindowOpen,
   operatingLineLimit,
   operatingLineRollover,
@@ -67,6 +69,8 @@ import {
   type OrderedToolDefinition,
   stringArg,
 } from '../registry-types.ts';
+import { financeCreditToolEntries } from './finance-credit.ts';
+import { financeFilingsToolEntries } from './finance-filings.ts';
 import { ARC_PLC_DEADLINE_DAY, ARC_PLC_REFERENCE_CENTS } from './programs.ts';
 
 /** Shared finance tool entries constant used across finance calculations. */
@@ -203,6 +207,8 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       },
     },
   },
+  ...financeCreditToolEntries,
+  ...financeFilingsToolEntries,
   {
     order: 22,
     tool: {
@@ -765,6 +771,10 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             )
           : [];
         const packageStatus = lenderPackageStatus(filed);
+        const openBreaches = Math.max(
+          0,
+          Math.round(numberArg(input, 'openBreaches', 0)),
+        );
         const lineLimit = operatingLineLimit(
           numberArg(input, 'tierCapCents', base),
           base,
@@ -773,11 +783,25 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const rollover = operatingLineRollover({
           day,
           packageStatus,
-          openBreaches: Math.max(
-            0,
-            Math.round(numberArg(input, 'openBreaches', 0)),
-          ),
+          openBreaches,
         });
+        let extras: LenderReadoutExtras;
+        try {
+          extras = lenderReadoutExtras({
+            openBreaches,
+            packageComplete: packageStatus.complete,
+            rating: stringArg(input, 'rating') || 'B',
+            guaranteePct: numberArg(input, 'guaranteePct', 0),
+            guaranteedAmountCents: numberArg(input, 'guaranteedAmountCents', 0),
+            baseRateBps: numberArg(input, 'baseRateBps', 0),
+          });
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { message: (error as Error).message },
+          };
+        }
         return {
           state,
           code: 'OK',
@@ -788,6 +812,11 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             package: packageStatus,
             lineLimit,
             rollover,
+            standingBand: extras.standingBand,
+            rating: extras.rating,
+            ...(extras.guarantee === undefined
+              ? {}
+              : { guarantee: extras.guarantee }),
             termLoans: (state.finance?.termLoans ?? []).map((loan) => ({
               id: loan.id,
               balanceCents: loan.balanceCents,
@@ -885,6 +914,18 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               : total;
           }, 0);
           const spotCheckRequested = input.spotCheck === true || filed !== null;
+          const election = electionEntry?.split(':')[1];
+          const funds = state.programsState?.funds ?? {};
+          const benchmarkCentsPerAcre = funds[`fsa_arc_benchmark_${crop}`] ?? 0;
+          const benchmarkHistoryYears =
+            funds[`fsa_arc_history_years_${crop}`] ?? 0;
+          const benchmark =
+            election === 'ARC'
+              ? {
+                  benchmarkCentsPerAcre,
+                  benchmarkHistoryYears,
+                }
+              : {};
           if (spotCheckRequested) {
             if (filed === null) {
               return {
@@ -938,6 +979,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
                 filedAcres: filed.filedAcres,
                 plantedAcres,
                 acreageSpotCheck: verification,
+                ...benchmark,
               },
             };
           }
@@ -953,6 +995,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               spotCentsPerUnit: spot,
               paymentCents,
               enrolled,
+              ...benchmark,
             },
           };
         }

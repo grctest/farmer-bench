@@ -13,6 +13,7 @@ import {
   parseAnimalScope,
   saleGateForHerd,
 } from '../../engine/livestock-cohorts.ts';
+import { bcsTrend } from '../../engine/livestock-depth.ts';
 import { vaccinateHerd } from '../../engine/livestock-disease.ts';
 import {
   disposalClock,
@@ -21,6 +22,7 @@ import {
   shearingYield,
 } from '../../engine/livestock-husbandry.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
+import { mineralBalanceReport } from '../../engine/livestock-nutrition.ts';
 import {
   farmWelfare,
   herdWelfare,
@@ -449,7 +451,7 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_welfare',
       phase: '*',
       description:
-        'Return the derived welfare index per herd and for the whole farm, including buyer-standard status and premium multiplier. Welfare is derived, never stored.',
+        'Return the derived welfare index per herd and for the whole farm, including buyer-standard status and premium multiplier. Welfare is derived, never stored. Tracked herds also report the BCS trend; mineral herds report the balance chart row.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const herdId = stringArgAny(input, 'herdId', 'herd_id');
@@ -460,13 +462,79 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
           if (herd === undefined) {
             return { state, code: 'UNKNOWN_HERD', data: { herdId } };
           }
+          const report = herdWelfare(state, herd);
           return {
             state,
             code: 'OK',
-            data: herdWelfare(state, herd),
+            data: {
+              ...report,
+              ...(herd.conditionScoreHistory === undefined
+                ? {}
+                : { bcsTrend: bcsTrend(herd.conditionScoreHistory) }),
+              ...(herd.minerals === undefined
+                ? {}
+                : {
+                    mineralBalance: mineralBalanceReport(herd, state.clock),
+                  }),
+            },
           };
         }
         return { state, code: 'OK', data: farmWelfare(state) };
+      },
+    },
+  },
+  {
+    order: 91.5,
+    tool: {
+      name: 'track_condition',
+      domain: 'livestock',
+      action: 'track_condition',
+      phase: 'M/A/E',
+      prerequisite: 'livestock',
+      description:
+        'Start or stop body-condition trend tracking for a herd: start seeds the bounded 14-entry score buffer the night tick appends to, stop clears it. Reports the current trend.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const herdId = stringArgAny(input, 'herdId', 'herd_id');
+        const herd = state.livestock.find(
+          (candidate) => candidate.id === herdId,
+        );
+        if (herd === undefined) {
+          return { state, code: 'UNKNOWN_HERD', data: { herdId } };
+        }
+        const mode = stringArg(input, 'mode') || 'start';
+        if (mode !== 'start' && mode !== 'stop') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { mode, allowed: ['start', 'stop'] },
+          };
+        }
+        const index = state.livestock.indexOf(herd);
+        const livestock = [...state.livestock];
+        if (mode === 'stop') {
+          const { conditionScoreHistory: _dropped, ...rest } = herd;
+          livestock[index] = rest;
+          return {
+            state: { ...state, livestock },
+            code: 'OK',
+            data: { herdId, tracking: false },
+          };
+        }
+        const seeded =
+          herd.conditionScoreHistory ??
+          (herd.conditionScore === undefined ? [] : [herd.conditionScore]);
+        livestock[index] = { ...herd, conditionScoreHistory: seeded };
+        return {
+          state: { ...state, livestock },
+          code: 'OK',
+          data: {
+            herdId,
+            tracking: true,
+            history: seeded,
+            trend: bcsTrend(seeded),
+          },
+        };
       },
     },
   },

@@ -56,6 +56,176 @@ export function tankCoolingOk(tankTempC: number): boolean {
   return tankTempC <= 4;
 }
 
+/** Bulk-tank target temperature (C) when the cooler holds. */
+export const TANK_TEMP_TARGET_C = 3;
+/** Warm-tank gate: at or below this the tank passes (matches tankCoolingOk). */
+export const TANK_TEMP_SAFE_MAX_C = 4;
+/** Sustained warmth at or above this spoils the whole tank (full dump). */
+export const TANK_TEMP_FULL_DUMP_C = 9;
+/** Warming per tick while the cooler failure event is active. */
+export const TANK_TEMP_RISE_PER_TICK_C = 3;
+/** Recovery per tick toward the target once the cooler holds again. */
+export const TANK_TEMP_RECOVERY_PER_TICK_C = 1.5;
+/** Ambient ceiling the tank drifts toward during a failure (shade shed air). */
+export const TANK_TEMP_AMBIENT_C = 20;
+
+/** Next stored tank temperature: failure warms toward ambient, else recover. */
+export function nextTankTempC(
+  currentTempC: number,
+  input: { readonly coolerFailure: boolean; readonly ambientC?: number },
+): number {
+  if (!Number.isFinite(currentTempC)) {
+    throw new RangeError('tank temperature must be finite');
+  }
+  const ambient = Number.isFinite(input.ambientC ?? Number.NaN)
+    ? (input.ambientC as number)
+    : TANK_TEMP_AMBIENT_C;
+  const next =
+    input.coolerFailure === true
+      ? Math.min(ambient, currentTempC + TANK_TEMP_RISE_PER_TICK_C)
+      : Math.max(
+          TANK_TEMP_TARGET_C,
+          currentTempC - TANK_TEMP_RECOVERY_PER_TICK_C,
+        );
+  return Math.round(next * 10) / 10;
+}
+/** Share of the tank dumped at a stored temperature (graded warm-tank gate). */
+export function tankDumpShare(tankTempC: number): number {
+  if (!Number.isFinite(tankTempC)) {
+    throw new RangeError('tank temperature must be finite');
+  }
+  if (tankTempC <= TANK_TEMP_SAFE_MAX_C) return 0;
+  if (tankTempC >= TANK_TEMP_FULL_DUMP_C) return 1;
+  return (
+    Math.round(
+      ((tankTempC - TANK_TEMP_SAFE_MAX_C) /
+        (TANK_TEMP_FULL_DUMP_C - TANK_TEMP_SAFE_MAX_C)) *
+        1000,
+    ) / 1000
+  );
+}
+
+/** Structured dairy tank tick exchanged between dairy operations callers. */
+export interface DairyTankTick {
+  readonly tankTempC: number;
+  readonly dumpShare: number;
+}
+
+/**
+ * One tick of the bulk tank: the failure event warms the stored temperature
+ * toward ambient, recovery cools back to target, and the graded dump share
+ * follows the stored temperature. Non-dairy callers hold the passing tank.
+ */
+export function dairyTankTick(input: {
+  readonly isDairy: boolean;
+  readonly priorTankTempC?: number;
+  readonly coolerFailure: boolean;
+  readonly ambientC?: number;
+}): DairyTankTick {
+  if (!input.isDairy) {
+    return { tankTempC: TANK_TEMP_TARGET_C, dumpShare: 0 };
+  }
+  const tankTempC = nextTankTempC(input.priorTankTempC ?? TANK_TEMP_TARGET_C, {
+    coolerFailure: input.coolerFailure,
+    ...(input.ambientC === undefined ? {} : { ambientC: input.ambientC }),
+  });
+  return { tankTempC, dumpShare: tankDumpShare(tankTempC) };
+}
+
+/** Structured tank dump notice exchanged between dairy operations callers. */
+export interface TankDumpNotice {
+  readonly idSuffix: 'WARM' | 'COOLER';
+  readonly code: 'WARM_TANK' | 'COOLER_FAILURE';
+  readonly message: string;
+}
+
+/**
+ * Tank dump notice behind the graded gate: the cooler-failure event keeps
+ * its COOLER_FAILURE notice, and a warm tank without the event raises
+ * WARM_TANK while it still dumps. Quiet when nothing dumped.
+ */
+export function tankDumpNotice(input: {
+  readonly herdId: string;
+  readonly isDairy: boolean;
+  readonly night: boolean;
+  readonly coolerFailure: boolean;
+  readonly dumpShare: number;
+  readonly productUnits: number;
+  readonly tankTempC: number;
+}): TankDumpNotice | null {
+  if (!input.isDairy || !input.night || input.productUnits <= 0) return null;
+  if (!input.coolerFailure && input.dumpShare <= 0) return null;
+  const warmOnly = !input.coolerFailure;
+  return {
+    idSuffix: warmOnly ? 'WARM' : 'COOLER',
+    code: warmOnly ? 'WARM_TANK' : 'COOLER_FAILURE',
+    message: warmOnly
+      ? `Bulk tank warm at ${input.tankTempC} C; ${input.herdId} milk partly dumped`
+      : `Bulk tank cooler failed; ${input.herdId} milk dumped`,
+  };
+}
+
+/** Share of held milk spoiled after hours in a warm tank (cold-chain break). */
+export function milkSpoilageShare(
+  tankTempC: number,
+  hoursUncollected: number,
+): number {
+  if (!Number.isFinite(tankTempC) || !Number.isFinite(hoursUncollected)) {
+    throw new RangeError('spoilage inputs must be finite');
+  }
+  if (hoursUncollected <= 0 || tankTempC <= TANK_TEMP_SAFE_MAX_C) return 0;
+  const warmth = Math.min(
+    1,
+    (tankTempC - TANK_TEMP_SAFE_MAX_C) /
+      (TANK_TEMP_FULL_DUMP_C - TANK_TEMP_SAFE_MAX_C),
+  );
+  return (
+    Math.round(Math.min(1, warmth * (hoursUncollected / 12)) * 1000) / 1000
+  );
+}
+
+/** Named milk grade variant used across dairy operations. */
+export type MilkGrade = 'premium' | 'standard' | 'utility';
+
+/** Structured milk grade exchanged between dairy operations callers. */
+export interface MilkGradeResult {
+  readonly grade: MilkGrade;
+  /** Share of the component price the grade commands (labels the multiplier). */
+  readonly multiplier: number;
+  readonly reasons: readonly string[];
+}
+
+/**
+ * Milk grade from the same component economics the settlement already pays:
+ * premium milk holds fat/protein on reference with low SCC, standard holds
+ * the line, utility pays the component discount. Pure labeling over the
+ * priced multiplier — no second discount is applied.
+ */
+export function milkGrade(input: {
+  readonly fatPct: number;
+  readonly proteinPct: number;
+  readonly scc: number;
+}): MilkGradeResult {
+  const pricing = milkComponentPricing({
+    fatPct: input.fatPct,
+    proteinPct: input.proteinPct,
+    scc: input.scc,
+  });
+  const reasons: string[] = [];
+  if (input.fatPct < MILK_REFERENCE_FAT_PCT)
+    reasons.push('fat below reference');
+  if (input.proteinPct < MILK_REFERENCE_PROTEIN_PCT)
+    reasons.push('protein below reference');
+  if (input.scc > 200) reasons.push('elevated SCC');
+  const grade: MilkGrade =
+    pricing.netMultiplier >= 0.95 && reasons.length === 0
+      ? 'premium'
+      : pricing.netMultiplier >= 0.8
+        ? 'standard'
+        : 'utility';
+  return { grade, multiplier: pricing.netMultiplier, reasons };
+}
+
 /**
  * Milking outcome with sale blocking: withdrawal, warm-tank temperature, or
  * high-SCC milk is dumped and the sale is blocked.

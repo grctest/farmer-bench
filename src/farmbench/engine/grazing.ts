@@ -24,6 +24,7 @@ import {
   FOX_RAID_TAKE_SHARE,
   RANGE_HEALTH_BONUS,
 } from './housing-grazing.ts';
+import { layerFeedIndex, silageNeedAdjustment } from './livestock-ration.ts';
 import { waterFreezeFraction } from './livestock-reserves.ts';
 import {
   isWithinProvisionalWinterManureBan,
@@ -421,13 +422,16 @@ const WINTER_SILAGE_KG: Readonly<Record<string, number>> = {
  * Winter switchover per housing: when pasture stalls, herds move to
  * hay/silage rations, bedding demand peaks, and unheated water freezes
  * (heaters vs ice-breaking labor). Layers/broilers always eat ration;
- * their winter signal is the cold uplift plus bedding peak.
+ * their winter signal is the cold uplift plus bedding peak. Poor silage
+ * quality (0–100 score, when measured) forces more silage kilograms for
+ * the same energy; absent quality keeps the legacy ration exactly.
  */
 export function winterRationForHousing(input: {
   readonly speciesId: string;
   readonly housing: HousingKind;
   readonly cropYearDay: number;
   readonly tMinC: number;
+  readonly silageQuality?: number;
 }): WinterRation {
   if (!Number.isFinite(input.tMinC)) {
     throw new RangeError('minimum temperature must be finite');
@@ -448,7 +452,11 @@ export function winterRationForHousing(input: {
     ? (WINTER_HAY_KG[input.speciesId] ?? 0) * (1 + uplift)
     : 0;
   const silageKgPerHeadDay = winterActive
-    ? (WINTER_SILAGE_KG[input.speciesId] ?? 0) * (1 + uplift)
+    ? (WINTER_SILAGE_KG[input.speciesId] ?? 0) *
+      (1 + uplift) *
+      (input.silageQuality === undefined
+        ? 1
+        : silageNeedAdjustment(input.silageQuality))
     : 0;
   const beddingKgPerHeadDay =
     dailyBeddingKg(1) * (winterActive ? WINTER_BEDDING_MULTIPLIER : 1);
@@ -594,8 +602,125 @@ export function penManureZoneSpread(input: {
   };
 }
 
-/* ---------------- 60+60 pair fixture: free-range vs indoor ---------------- */
+/* ---------------- Manure handling economics (explicitly unposted) ---------------- */
 
+/** Spreader + tractor cost per stored tonne handled (cents, provisional). */
+export const MANURE_EQUIPMENT_CENTS_PER_TONNE = 1_100;
+/** Labour hours per stored tonne from stack to spreader (provisional). */
+export const MANURE_LABOUR_HOURS_PER_TONNE = 0.4;
+/** Haul cost per tonne-km to the spreading field (cents, provisional). */
+export const MANURE_HAUL_CENTS_PER_TONNE_KM = 85;
+/** Snow depth (cm) at or above which spreading is blocked without clearing. */
+export const MANURE_SNOW_BLOCK_CM = 10;
+/** Organic-N release shares by year after application (later-year value). */
+export const MANURE_ORGANIC_N_RELEASE_SHARES = [0.6, 0.25, 0.15] as const;
+
+/** Structured manure handling economics exchanged between grazing callers. */
+export interface ManureHandlingEconomics {
+  readonly manureKg: number;
+  /** Equipment cost (cents) to load, haul and spread the stored volume. */
+  readonly equipmentCostCents: number;
+  /** Haul cost (cents) for the field distance. */
+  readonly haulCostCents: number;
+  readonly handlingCostCents: number;
+  readonly equipmentHours: number;
+  readonly labourHours: number;
+  /** Organic-N (kg) released per year after application. */
+  readonly organicNReleaseKg: readonly number[];
+  /** True while the provisional winter ban, frozen ground or snow blocks. */
+  readonly blocked: boolean;
+  readonly setbackBreach: boolean;
+  readonly warnings: readonly string[];
+  readonly note: string;
+}
+
+/**
+ * Manure handling economics for a stored pen volume: equipment + time to
+ * handle it, later-year organic-N release, and frozen/snow/setback blocks.
+ * Pure and unposted — the tick keeps booking manure kilograms only (see the
+ * not_modeled note on the tick); this prices the handling behind the
+ * existing pen-manure path without changing any posting.
+ */
+export function manureHandlingEconomics(input: {
+  readonly speciesId: string;
+  readonly head: number;
+  readonly housing: HousingKind;
+  readonly storageDays: number;
+  readonly distanceKm: number;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly groundFrozen?: boolean;
+  readonly snowCoverCm?: number;
+  readonly totalNKg?: number;
+  readonly labourRateCentsPerHour?: number;
+  readonly distanceToWaterM?: number;
+  readonly distanceToWellM?: number;
+  readonly distanceToHouseM?: number;
+}): ManureHandlingEconomics {
+  const manureKg =
+    penManureKgPerDay({
+      speciesId: input.speciesId,
+      head: input.head,
+      housing: input.housing,
+    }) * input.storageDays;
+  if (!Number.isFinite(input.distanceKm) || input.distanceKm < 0) {
+    throw new RangeError('distance must be finite and non-negative');
+  }
+  const tonnes = manureKg / 1000;
+  const equipmentCostCents = Math.round(
+    tonnes * MANURE_EQUIPMENT_CENTS_PER_TONNE,
+  );
+  const haulCostCents = Math.round(
+    tonnes * input.distanceKm * MANURE_HAUL_CENTS_PER_TONNE_KM,
+  );
+  const labourRate = Math.max(0, input.labourRateCentsPerHour ?? 1800);
+  const labourHours =
+    Math.round(tonnes * MANURE_LABOUR_HOURS_PER_TONNE * 10) / 10;
+  const handlingCostCents =
+    equipmentCostCents + haulCostCents + Math.round(labourHours * labourRate);
+  const totalN = input.totalNKg ?? Math.round(manureKg * 0.005 * 100) / 100;
+  const organicNReleaseKg = MANURE_ORGANIC_N_RELEASE_SHARES.map(
+    (share) => Math.round(totalN * share * 100) / 100,
+  );
+  const winterBan = isWithinProvisionalWinterManureBan(input.day);
+  const setback = manureSetbackCheck({
+    ...(input.distanceToWaterM === undefined
+      ? {}
+      : { distanceToWaterM: input.distanceToWaterM }),
+    ...(input.distanceToWellM === undefined
+      ? {}
+      : { distanceToWellM: input.distanceToWellM }),
+    ...(input.distanceToHouseM === undefined
+      ? {}
+      : { distanceToHouseM: input.distanceToHouseM }),
+  });
+  const warnings: string[] = [...setback.warnings];
+  if (winterBan) warnings.push('winter_ban:Dec21-Apr1_handling_waits');
+  if (input.groundFrozen === true)
+    warnings.push('ground_block:frozen_do_not_spread');
+  const snowCm = input.snowCoverCm ?? 0;
+  if (snowCm >= MANURE_SNOW_BLOCK_CM)
+    warnings.push('ground_block:snow_cover_do_not_spread');
+  const blocked =
+    winterBan || input.groundFrozen === true || snowCm >= MANURE_SNOW_BLOCK_CM;
+  return {
+    manureKg: Math.round(manureKg * 100) / 100,
+    equipmentCostCents,
+    haulCostCents,
+    handlingCostCents,
+    equipmentHours: Math.round(tonnes * 0.25 * 10) / 10,
+    labourHours,
+    organicNReleaseKg,
+    blocked,
+    setbackBreach: setback.breach,
+    warnings,
+    note: blocked
+      ? 'handling waits: winter ban, frozen ground or snow blocks spreading'
+      : 'stored volume priced: equipment, haul and later-year organic N',
+  };
+}
+
+/* ---------------- 60+60 pair fixture: free-range vs indoor ---------------- */
 export interface PairHerdLeg {
   readonly herdId: string;
   readonly housing: HousingKind;
@@ -648,6 +773,8 @@ export function runHousingPairFixture(input: {
   readonly layerHeadValueCents?: number;
   readonly feedKgPerHeadDay?: number;
   readonly eggsPerHeadDay?: number;
+  /** Crop-year day anchoring the layer feed-cost index; absent keeps 1.0. */
+  readonly cropDay?: number;
 }): PairFixtureResult {
   if (!Number.isSafeInteger(input.days) || input.days <= 0) {
     throw new RangeError('days must be a positive safe integer');
@@ -671,6 +798,10 @@ export function runHousingPairFixture(input: {
   const headValue = input.layerHeadValueCents ?? 800;
   const feedRate = input.feedKgPerHeadDay ?? 0.11;
   const layRate = input.eggsPerHeadDay ?? 0.85;
+  // Layer feed-index variation: anchoring the fixture to a crop-year day
+  // prices the ration on the seasonal index; unanchored runs keep 1.0.
+  const feedIndex =
+    input.cropDay === undefined ? 1 : layerFeedIndex(input.cropDay);
 
   const runLeg = (
     leg: PairHerdLeg,
@@ -719,7 +850,7 @@ export function runHousingPairFixture(input: {
     const endHead = Math.round(head * 1000) / 1000;
     const eggDozens = eggs / 12;
     const eggRevenueCents = Math.round(eggDozens * eggCentsPerDozen);
-    const feedCostCents = Math.round(feedKg * feedPrice);
+    const feedCostCents = Math.round(feedKg * feedPrice * feedIndex);
     const vetCostCents = Math.round(vetCents);
     const ventilationCostCents = Math.round(ventilationCents);
     const navContributionCents =

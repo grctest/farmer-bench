@@ -1,7 +1,12 @@
 /** Models input availability, supplier pricing, and purchases for farm supplies. */
 import type { InputProduct, InputSupplierPolicy } from '../catalog/products.ts';
+import { uniform } from '../core/rng.ts';
 import type { CreditRating } from './credit.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import {
+  refugeComplianceMet,
+  seedOrderCancellationFeeCents,
+} from './specialty-contracts.ts';
 import type {
   SeedLotState,
   SeedStorageCondition,
@@ -18,6 +23,112 @@ import {
   supplyShockRationingPct,
   supplyShockSubstitutes,
 } from './supply-shocks.ts';
+
+/**
+ * Provisional macro-coupling betas per input price index (pending Lane A
+ * calibration). Each beta is the share of a 1% index move that passes into
+ * the input quote: fertilizer co-moves with the commodity rally (a corn rally
+ * raises next-spring fertilizer quotes) and with energy; diesel loads on
+ * energy; feed loads on commodity. Coefficients are provisional and explicit
+ * until the external review sets them.
+ */
+export const MACRO_COUPLING_BETAS: Readonly<
+  Record<string, { readonly commodity: number; readonly energy: number }>
+> = {
+  fertilizer: { commodity: 0.35, energy: 0.25 },
+  chemical: { commodity: 0.2, energy: 0.15 },
+  diesel: { commodity: 0.1, energy: 0.6 },
+  feed: { commodity: 0.45, energy: 0.05 },
+};
+
+/** Seeded supplier price-shock probability per order when the policy flags it. */
+export const SUPPLIER_PRICE_SHOCK_PROBABILITY = 0.2;
+
+/** Provisional supplier price-shock size (pct) when the seeded draw fires. */
+export const SUPPLIER_PRICE_SHOCK_PCT = 25;
+
+/** Seeded supplier strike probability per order when the policy flags exposure. */
+export const SUPPLIER_STRIKE_PROBABILITY = 0.15;
+
+/**
+ * Commodity-leg co-move for input quotes: the corn reference price deviation
+ * from its profile base, in percent. Corn is the benchmark row crop; the
+ * energy leg has no on-farm ticker yet and prices at 0 (Lane A follow-up).
+ */
+export function commodityReferenceMovePct(
+  marketPriceCents: number,
+  profileBaseCents: number,
+): number {
+  if (
+    !Number.isFinite(marketPriceCents) ||
+    !Number.isFinite(profileBaseCents) ||
+    profileBaseCents <= 0
+  ) {
+    return 0;
+  }
+  if (marketPriceCents <= 0) return 0;
+  return ((marketPriceCents - profileBaseCents) / profileBaseCents) * 100;
+}
+
+/**
+ * Macro-adjusted unit price: the base quote scaled by the input index's
+ * commodity and energy betas. Null/unknown indices pass through unchanged.
+ */
+export function macroAdjustedUnitPriceCents(
+  baseUnitPriceCents: number,
+  priceIndexId: string | null,
+  commodityMovePct: number,
+  energyMovePct = 0,
+): number {
+  requireSafeCents(baseUnitPriceCents, 'base unit price');
+  if (!Number.isFinite(commodityMovePct) || !Number.isFinite(energyMovePct)) {
+    throw new RangeError('macro moves must be finite percentages');
+  }
+  if (priceIndexId === null) return baseUnitPriceCents;
+  const betas = MACRO_COUPLING_BETAS[priceIndexId];
+  if (betas === undefined) return baseUnitPriceCents;
+  const adjusted = Math.round(
+    baseUnitPriceCents *
+      (1 +
+        (betas.commodity * commodityMovePct + betas.energy * energyMovePct) /
+          100),
+  );
+  if (!Number.isSafeInteger(adjusted) || adjusted < 0) {
+    throw new RangeError('macro-adjusted unit price exceeds the safe range');
+  }
+  return Math.max(1, adjusted);
+}
+
+/** Order-level fill against a supplier stock position. */
+export function supplierOrderFill(input: {
+  readonly quantity: number;
+  /** Supplier stock units on hand; undefined prices the uncapped path. */
+  readonly stockUnits?: number;
+  readonly availabilityPct?: number;
+}): {
+  readonly fillable: number;
+  readonly code: 'OK' | 'PARTIAL_FILL' | 'STOCK_OUT';
+} {
+  requireNonNegativeAmount(input.quantity, 'requested quantity');
+  const stock =
+    input.stockUnits === undefined ? Number.MAX_SAFE_INTEGER : input.stockUnits;
+  requireNonNegativeAmount(stock, 'supplier stock');
+  const availability = input.availabilityPct ?? 100;
+  if (
+    !Number.isFinite(availability) ||
+    availability < 0 ||
+    availability > 100
+  ) {
+    throw new RangeError(
+      'supplier availability must be a percentage from 0 to 100',
+    );
+  }
+  const capped = Math.min(stock, input.quantity);
+  const fillable = Math.max(0, Math.floor((capped * availability) / 100));
+  if (fillable <= 0) return { fillable: 0, code: 'STOCK_OUT' };
+  if (fillable < input.quantity) return { fillable, code: 'PARTIAL_FILL' };
+  return { fillable, code: 'OK' };
+}
 
 /** Determines whether the requested farm input is available for purchase. */
 export function inputAvailability(
@@ -150,6 +261,147 @@ export interface SeedLotOrderOptions {
 export const SAVED_SEED_PRICE_SHARE = 0.3;
 
 /**
+ * Seed-order deposit share: the non-refundable portion of a seed order,
+ * calibrated to the published restocking fee so the deposit and the
+ * cancellation fee are one number, not two. Charged inside the prepaid
+ * order total; forfeited when the order is cancelled.
+ */
+export const SEED_ORDER_DEPOSIT_PCT = 0.1;
+
+/** Non-refundable deposit inside a seed order total (0 for other inputs). */
+export function seedOrderDepositCents(
+  orderCostCents: number,
+  category: string,
+): number {
+  requireSafeCents(orderCostCents, 'order cost');
+  if (category !== 'seed') return 0;
+  return Math.max(1, Math.round(orderCostCents * SEED_ORDER_DEPOSIT_PCT));
+}
+
+/**
+ * Refuge check for trait seed orders: the planted refuge share must meet
+ * the stewardship rule. Order-side only — it checks and reports; the
+ * planting-side block is owned by planting activation (chunk 23).
+ */
+export function seedOrderRefugeCheck(input: {
+  readonly refugeAcres?: number;
+  readonly totalAcres?: number;
+  readonly requiredPct?: number;
+}): { readonly checked: boolean; readonly compliant: boolean | null } {
+  if (input.refugeAcres === undefined || input.totalAcres === undefined) {
+    return { checked: false, compliant: null };
+  }
+  const required = input.requiredPct ?? 0.2;
+  return {
+    checked: true,
+    compliant: refugeComplianceMet(
+      input.refugeAcres,
+      input.totalAcres,
+      required,
+    ),
+  };
+}
+
+/**
+ * Cancels a scheduled input order: refunds the prepaid total less the
+ * seed restocking fee (the deposit share; other categories refund in full),
+ * removes the schedule item, and files a cancellation notice.
+ */
+export function cancelInputOrder(
+  state: FarmState,
+  orderId: string,
+): {
+  readonly state: FarmState;
+  readonly code: string;
+  readonly data: unknown;
+} {
+  const order = state.scheduled.find((item) => item.id === orderId);
+  if (order === undefined || order.kind !== 'input_delivery') {
+    return {
+      state,
+      code: 'UNKNOWN_ORDER',
+      data: { orderId, reason: 'no scheduled input delivery with this id' },
+    };
+  }
+  const amount = order.amountCents ?? 0;
+  if (!Number.isSafeInteger(amount) || amount < 0) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { orderId, reason: 'scheduled order amount is invalid' },
+    };
+  }
+  const seedOrder =
+    order.productId !== undefined && isSeedProductId(order.productId);
+  const feeCents = seedOrder ? seedOrderCancellationFeeCents(amount, true) : 0;
+  const refundCents = Math.max(0, amount - feeCents);
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Cancel input order ${orderId}`,
+    [
+      ...(refundCents > 0
+        ? [
+            {
+              accountId: 'cash',
+              direction: 'debit' as const,
+              amountCents: refundCents,
+            },
+          ]
+        : []),
+      ...(feeCents > 0
+        ? [
+            {
+              accountId: 'marketing',
+              direction: 'debit' as const,
+              amountCents: feeCents,
+            },
+          ]
+        : []),
+      {
+        accountId: 'prepaid_expenses',
+        direction: 'credit' as const,
+        amountCents: amount,
+      },
+    ],
+  );
+  return {
+    state: {
+      ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      scheduled: state.scheduled.filter((item) => item.id !== orderId),
+      notices: [
+        ...state.notices,
+        {
+          id: `NOTICE-INPUT-CANCEL-${orderId}`,
+          day: state.clock.day,
+          phase: state.clock.phase,
+          code: 'INPUT_ORDER_CANCELLED',
+          message: `Input order ${orderId} cancelled; refund ${refundCents}c${feeCents > 0 ? ` (restocking fee ${feeCents}c)` : ''}`,
+        },
+      ],
+    },
+    code: 'OK',
+    data: { orderId, refundCents, feeCents, depositForfeitedCents: feeCents },
+  };
+}
+
+/**
+ * Whether a product id is a seed SKU. Seed orders mint named lots and carry
+ * the deposit/restocking economics; everything else refunds in full.
+ */
+export function isSeedProductId(productId: string): boolean {
+  return (
+    productId.startsWith('seed-') ||
+    productId === 'seed' ||
+    productId.endsWith('_seed')
+  );
+}
+/**
  * Mints the named seed lot carried by a seed order. Certified dealer seed
  * defaults to tested, climate-controlled quality; farm-saved seed defaults
  * to untested bin-run quality and earns the 0.8 establishment factor until a
@@ -217,7 +469,17 @@ export function placeInputOrder(
   product: InputProduct,
   supplier: InputSupplierPolicy,
   quantity: number,
-  options?: { readonly deliveryDay?: number } & SeedLotOrderOptions,
+  options?: {
+    readonly deliveryDay?: number;
+    /** Supplier stock units on hand for order-level stock-outs. */
+    readonly supplierStockUnits?: number;
+    /** Run seed for the seeded strike/shock draws (tool passes context seed). */
+    readonly seed?: string;
+    /** Planted refuge acres attested with a trait seed order. */
+    readonly refugeAcres?: number;
+    /** Total planted acres for the refuge share. */
+    readonly refugeTotalAcres?: number;
+  } & SeedLotOrderOptions,
 ): {
   readonly state: FarmState;
   readonly code: string;
@@ -260,8 +522,17 @@ export function placeInputOrder(
     .reverse()
     .find((discount) => quantity >= discount.minimum_units);
   // Seeded stock-out: orders above the provisional cap are partially filled.
+  // An explicit supplier stock position caps the order first (order-level
+  // stock-outs beyond the category caps).
   const cap = INPUT_STOCK_CAPS[product.category] ?? Number.MAX_SAFE_INTEGER;
-  const stocked = Math.min(quantity, inputAvailability(cap, quantity, 1));
+  const orderStock =
+    options?.supplierStockUnits === undefined
+      ? cap
+      : Math.min(cap, Math.max(0, Math.floor(options.supplierStockUnits)));
+  const stocked = Math.min(
+    quantity,
+    inputAvailability(orderStock, quantity, 1),
+  );
   if (stocked <= 0) {
     return {
       state,
@@ -271,6 +542,29 @@ export function placeInputOrder(
         reason: 'supplier reports no available stock',
       },
     };
+  }
+  // Seeded strike: an exposed supplier may walk out entirely. The draw rides
+  // the markets stream so the same seed always strikes the same order.
+  if (supplier.strike_exposure === true && options?.seed !== undefined) {
+    const strikeDraw = uniform(
+      options.seed,
+      'markets',
+      state.clock.day,
+      `supplier_strike:${state.clock.yearIndex}:${supplier.id}`,
+      0,
+    );
+    if (strikeDraw < SUPPLIER_STRIKE_PROBABILITY) {
+      return {
+        state,
+        code: 'STOCK_OUT',
+        data: {
+          productId: product.id,
+          supplierId: supplier.id,
+          strike: true,
+          reason: 'supplier strike halts deliveries for this order',
+        },
+      };
+    }
   }
   const activeShocks = activeSupplyShocks(state.supplyShocks?.records, {
     yearIndex: state.clock.yearIndex,
@@ -301,9 +595,47 @@ export function placeInputOrder(
     shockCategory,
     product.id,
   );
-  const unitPriceCents = Math.round(
+  const shockQuotedCents = Math.round(
     product.base_price.amount_cents * priceMultiplier,
   );
+  // Macro-index coupling: the commodity leg co-moves the indexed quote with
+  // the corn reference deviation (energy leg prices at 0 pending the energy
+  // ticker — Lane A). Unindexed products pass through unchanged.
+  const marketRef = state.market;
+  const commodityMove =
+    marketRef === undefined
+      ? 0
+      : commodityReferenceMovePct(
+          marketRef.pricesCents.corn ?? 0,
+          marketRef.priceProfiles?.corn?.basePriceCents ?? 0,
+        );
+  const macroQuotedCents = macroAdjustedUnitPriceCents(
+    shockQuotedCents,
+    product.price_index ?? null,
+    commodityMove,
+  );
+  // Seeded supplier price shock: flagged policies re-quote upward when the
+  // draw fires, through the same index/shock quoter as the list price.
+  let unitPriceCents = macroQuotedCents;
+  let priceShockApplied = false;
+  if (supplier.price_shock_events === true && options?.seed !== undefined) {
+    const shockDraw = uniform(
+      options.seed,
+      'markets',
+      state.clock.day,
+      `supplier_price_shock:${state.clock.yearIndex}:${supplier.id}`,
+      0,
+    );
+    if (shockDraw < SUPPLIER_PRICE_SHOCK_PROBABILITY) {
+      unitPriceCents = supplierQuotedUnitPriceCents(
+        macroQuotedCents,
+        100,
+        true,
+        SUPPLIER_PRICE_SHOCK_PCT,
+      );
+      priceShockApplied = true;
+    }
+  }
   const discountCents =
     tier === undefined || fulfillable < tier.minimum_units
       ? 0
@@ -421,16 +753,50 @@ export function placeInputOrder(
       { accountId: 'cash', direction: 'credit', amountCents: costCents },
     ],
   );
+  const refuge =
+    product.category === 'seed'
+      ? seedOrderRefugeCheck({
+          ...(options?.refugeAcres === undefined
+            ? {}
+            : { refugeAcres: options.refugeAcres }),
+          ...(options?.refugeTotalAcres === undefined
+            ? {}
+            : { totalAcres: options.refugeTotalAcres }),
+        })
+      : { checked: false, compliant: null as boolean | null };
+  const refugeShort =
+    product.category === 'seed' && refuge.checked && refuge.compliant === false;
+  const resultState = refugeShort
+    ? {
+        ...state,
+        finance: {
+          ...state.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+        ledger,
+        scheduled: [...state.scheduled, scheduled],
+        notices: [
+          ...state.notices,
+          {
+            id: `NOTICE-REFUGE-${orderId}`,
+            day: state.clock.day,
+            phase: state.clock.phase,
+            code: 'SEED_REFUGE_SHORTFALL',
+            message: `Trait seed order ${orderId} attests insufficient refuge; planting-side block applies at planting`,
+          },
+        ],
+      }
+    : {
+        ...state,
+        finance: {
+          ...state.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+        ledger,
+        scheduled: [...state.scheduled, scheduled],
+      };
   return {
-    state: {
-      ...state,
-      finance: {
-        ...state.finance,
-        cashCents: accountBalanceCents(ledger, 'cash'),
-      },
-      ledger,
-      scheduled: [...state.scheduled, scheduled],
-    },
+    state: resultState,
     code: fulfillable < quantity ? 'PARTIAL_FILL' : 'OK',
     data: {
       ...scheduled,
@@ -440,6 +806,17 @@ export function placeInputOrder(
       discountCents: savedSeedOrder ? 0 : discountCents,
       unitPriceCents,
       priceMultiplier,
+      // Macro-index coupling + supplier shock surfacing: the commodity-leg
+      // move and whether the seeded supplier shock fired on this order.
+      commodityMovePct: Math.round(commodityMove * 100) / 100,
+      priceShockApplied,
+      // Seed-order deposit: the non-refundable share inside the prepaid
+      // total, forfeited on cancellation.
+      depositCents: seedOrderDepositCents(costCents, product.category),
+      // Refuge attestation for trait seed: checked and reported here;
+      // the planting-side block is owned by planting activation (chunk 23).
+      refugeChecked: refuge.checked,
+      refugeCompliant: refuge.compliant,
       rationingPct,
       substituteUsed: rationed.substituteUsed,
       requestedQuantity: quantity,
@@ -462,16 +839,22 @@ export function inputDeliveryEtaTick(
   return dueYearIndex * 1460 + (dueDay - 1) * 4;
 }
 
-/** Delivers input orders whose scheduled arrival date has been reached. */
+/**
+ * Delivers input orders whose scheduled arrival date has been reached.
+ * Orders missed by a skipped Morning tick are caught up (due on or before
+ * today) with a revised-ETA notice rather than stranded in the schedule.
+ */
 export function deliverDueInputOrders(state: FarmState): FarmState {
   if (state.clock.phase !== 'morning') {
     return state;
   }
+  const today = state.clock.yearIndex * 365 + state.clock.day;
   const dueOrders = state.scheduled.filter(
     (item) =>
       item.kind === 'input_delivery' &&
-      item.dueYearIndex === state.clock.yearIndex &&
-      item.dueDay === state.clock.day,
+      (item.dueYearIndex ?? state.clock.yearIndex) * 365 +
+        (item.dueDay ?? state.clock.day) <=
+        today,
   );
   let next = state;
   for (const order of dueOrders) {
@@ -506,6 +889,10 @@ export function deliverDueInputOrders(state: FarmState): FarmState {
         },
       ],
     );
+    const dueAbsolute =
+      (order.dueYearIndex ?? next.clock.yearIndex) * 365 +
+      (order.dueDay ?? next.clock.day);
+    const daysLate = today - dueAbsolute;
     next = {
       ...next,
       inventory: [
@@ -521,7 +908,32 @@ export function deliverDueInputOrders(state: FarmState): FarmState {
       ],
       ledger,
       scheduled: next.scheduled.filter((item) => item.id !== order.id),
+      ...(daysLate > 0
+        ? {
+            notices: [
+              ...next.notices,
+              {
+                id: `NOTICE-INPUT-LATE-${order.id}`,
+                day: next.clock.day,
+                phase: next.clock.phase,
+                code: 'INPUT_DELIVERY_LATE',
+                message: `Input order ${order.id} delivered ${daysLate} day(s) past its ETA`,
+              },
+            ],
+          }
+        : {}),
     };
   }
   return next;
+}
+
+/**
+ * In-transit input exposure: prepaid cents tied up in scheduled input
+ * deliveries not yet in inventory. The delivery lag parks cash in prepaid
+ * expenses; this is the balance-sheet side of that lag.
+ */
+export function inputOrdersInTransitCents(state: FarmState): number {
+  return state.scheduled
+    .filter((item) => item.kind === 'input_delivery')
+    .reduce((total, item) => total + (item.amountCents ?? 0), 0);
 }

@@ -1,0 +1,554 @@
+/** Defines agent tools for credit products, collateral pledges, and supplier holds. */
+
+import {
+  applyReturnedPaymentEvent,
+  COMMERCIAL_DENIAL_PREFIX,
+  CREDIT_DISBURSEMENT_KIND,
+  CREDIT_RATING_PREFIX,
+  type CreditProduct,
+  commercialDenialOnRecord,
+  creditAbsoluteDay,
+  creditDecision,
+  creditDisbursementRateKey,
+  creditProcessingLagDays,
+  creditRateBps,
+  creditRatingFromApplications,
+  creditYearAndDay,
+  DEFAULT_PRIME_PCT,
+  STORAGE_FACILITY_DOWN_PAYMENT_PCT,
+  SUPPLIER_HOLD_PREFIX,
+  supplierHoldOnRecord,
+} from '../../engine/credit.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import {
+  hasLienRelease,
+  isCollateralPledged,
+  RETURNED_PAYMENT_FEE_CENTS,
+  recordCollateralPledge,
+  recordLienRelease,
+  recordPendingPledge,
+} from '../../engine/lender.ts';
+import {
+  asRecord,
+  numberArg,
+  type OrderedToolDefinition,
+  stringArg,
+} from '../registry-types.ts';
+
+/** Products request_credit can underwrite (line and micro have their own tools). */
+const REQUESTABLE_CREDIT_PRODUCTS = [
+  'equipment_term',
+  'government_direct',
+  'government_direct_ownership',
+  'government_guaranteed',
+  'storage_facility',
+  'dealer_financing',
+  'supplier_credit',
+] as const;
+
+type RequestableCreditProduct = (typeof REQUESTABLE_CREDIT_PRODUCTS)[number];
+
+/** Commercial products whose decline goes on record as a credit denial. */
+const COMMERCIAL_CREDIT_PRODUCTS: ReadonlySet<string> = new Set([
+  'equipment_term',
+  'dealer_financing',
+  'supplier_credit',
+]);
+
+/** Builds a credit denial decision for a D-rated farm (creditDecision prices A/B/C only). */
+function deniedForRating(
+  product: string,
+  amountCents: number,
+): {
+  approved: false;
+  product: string;
+  amountCents: number;
+  lagDays: number;
+  reason: string;
+} {
+  return {
+    approved: false,
+    product,
+    amountCents,
+    lagDays: creditProcessingLagDays(product as CreditProduct, 'C'),
+    reason: 'NO_NEW_CREDIT',
+  };
+}
+
+/** Shared finance-credit tool entries constant. */
+export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 21.6,
+    tool: {
+      name: 'request_credit',
+      domain: 'finance',
+      action: 'borrow_credit',
+      phase: 'M/A/E',
+      description:
+        'Request a term product (equipment, government direct/ownership/guaranteed, storage-facility, dealer, supplier). Approved requests schedule a disbursement after the published processing lag; the Night pass issues the term loan at the per-product rate. Denied commercial requests go on record as the credit denial that unlocks government direct.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const product = stringArg(input, 'product');
+        if (
+          !(REQUESTABLE_CREDIT_PRODUCTS as readonly string[]).includes(product)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              product,
+              reason:
+                'product must be equipment_term, government_direct, government_direct_ownership, government_guaranteed, storage_facility, dealer_financing or supplier_credit (operating_line uses borrow_operating_line; emergency_micro uses request_emergency_micro)',
+            },
+          };
+        }
+        const amountCents = Math.round(
+          numberArg(input, 'amountCents', numberArg(input, 'amount', 0)),
+        );
+        if (!Number.isSafeInteger(amountCents) || amountCents <= 0) {
+          return { state, code: 'VALIDATION_ERROR', data: { amountCents } };
+        }
+        const ratingRaw = stringArg(input, 'rating') || 'B';
+        if (
+          ratingRaw !== 'A' &&
+          ratingRaw !== 'B' &&
+          ratingRaw !== 'C' &&
+          ratingRaw !== 'D'
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { rating: ratingRaw },
+          };
+        }
+        const primePct = numberArg(input, 'primePct', DEFAULT_PRIME_PCT);
+        if (!Number.isFinite(primePct) || primePct < 0) {
+          return { state, code: 'VALIDATION_ERROR', data: { primePct } };
+        }
+        const applications = state.programsState?.applications ?? [];
+        const supplierId =
+          stringArg(input, 'supplierId') || stringArg(input, 'supplier_id');
+        const denialOnRecord =
+          input.commercialDenialOnRecord === true ||
+          commercialDenialOnRecord(applications);
+        const holdOnRecord = supplierHoldOnRecord(
+          applications,
+          supplierId.length > 0 ? supplierId : undefined,
+        );
+        const decision =
+          ratingRaw === 'D'
+            ? deniedForRating(product, amountCents)
+            : product === 'supplier_credit' && holdOnRecord
+              ? {
+                  approved: false as const,
+                  product,
+                  amountCents,
+                  lagDays: creditProcessingLagDays(
+                    product as RequestableCreditProduct,
+                    ratingRaw as 'A' | 'B' | 'C',
+                  ),
+                  reason: 'SUPPLIER_HOLD',
+                }
+              : creditDecision(ratingRaw, amountCents, product, {
+                  commercialDenialOnRecord: denialOnRecord,
+                  cashFlowProjectionFiled:
+                    input.cashFlowProjectionFiled === true,
+                  farmPlanFiled: input.farmPlanFiled === true,
+                  downPaymentPct: numberArg(input, 'downPaymentPct', 0),
+                  newStorage: input.newStorage === true,
+                  promotionalRateOffered: input.promotionalRateOffered === true,
+                  supplierHold: holdOnRecord,
+                });
+        if (!decision.approved) {
+          let nextApplications = [...applications];
+          if (COMMERCIAL_CREDIT_PRODUCTS.has(product) && !denialOnRecord) {
+            nextApplications = [
+              ...nextApplications,
+              `${COMMERCIAL_DENIAL_PREFIX}${product}`,
+            ];
+          }
+          const deniedState =
+            nextApplications.length === applications.length
+              ? state
+              : {
+                  ...state,
+                  programsState: {
+                    applications: nextApplications,
+                    funds: state.programsState?.funds ?? {},
+                  },
+                };
+          return {
+            state: deniedState,
+            code: 'CREDIT_DENIED',
+            data: {
+              ...decision,
+              denialOnRecord:
+                denialOnRecord || nextApplications.length > applications.length,
+            },
+          };
+        }
+        const rateBps = creditRateBps(
+          product as RequestableCreditProduct,
+          ratingRaw as 'A' | 'B' | 'C',
+          primePct,
+        );
+        const disbursement = creditYearAndDay(
+          creditAbsoluteDay(state.clock.yearIndex, state.clock.day) +
+            decision.lagDays,
+        );
+        const scheduledId = `CRD-${state.clock.yearIndex}-${state.clock.day}-${state.scheduled.length + 1}`;
+        const collateralId =
+          stringArg(input, 'collateralId') || stringArg(input, 'collateral_id');
+        let nextApplications = [...applications];
+        if (collateralId.length > 0) {
+          try {
+            nextApplications = recordPendingPledge(
+              nextApplications,
+              scheduledId,
+              collateralId,
+            );
+          } catch (error) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { message: (error as Error).message },
+            };
+          }
+        }
+        return {
+          state: {
+            ...state,
+            programsState: {
+              applications: nextApplications,
+              funds: {
+                ...(state.programsState?.funds ?? {}),
+                [creditDisbursementRateKey(scheduledId)]: rateBps,
+              },
+            },
+            scheduled: [
+              ...state.scheduled,
+              {
+                id: scheduledId,
+                dueDay: disbursement.day,
+                dueYearIndex: disbursement.yearIndex,
+                kind: CREDIT_DISBURSEMENT_KIND,
+                amountCents,
+                productId: product,
+              },
+            ],
+          },
+          code: 'OK',
+          data: {
+            scheduledId,
+            product,
+            amountCents,
+            rateBps,
+            primePct,
+            lagDays: decision.lagDays,
+            disbursementYearIndex: disbursement.yearIndex,
+            disbursementDay: disbursement.day,
+            loanId: `CREDIT-${product}-${scheduledId}`,
+            ...(decision.reason !== undefined
+              ? { underwritingNote: decision.reason }
+              : {}),
+            ...(collateralId.length > 0 ? { collateralId } : {}),
+            ...(product === 'storage_facility'
+              ? {
+                  requiredDownPaymentCents: Math.round(
+                    amountCents * STORAGE_FACILITY_DOWN_PAYMENT_PCT,
+                  ),
+                }
+              : {}),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 21.7,
+    tool: {
+      name: 'record_credit_denial',
+      domain: 'finance',
+      action: 'record_denial',
+      phase: 'M/A/E',
+      description:
+        'Record an off-sim commercial credit denial for a product; the denial unlocks government direct underwriting.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const product = stringArg(input, 'product');
+        if (product.length === 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { product, reason: 'product is required' },
+          };
+        }
+        const applications = state.programsState?.applications ?? [];
+        const key = `${COMMERCIAL_DENIAL_PREFIX}${product}`;
+        if (applications.includes(key)) {
+          return {
+            state,
+            code: 'OK',
+            data: { product, denialOnRecord: true, alreadyRecorded: true },
+          };
+        }
+        return {
+          state: {
+            ...state,
+            programsState: {
+              applications: [...applications, key],
+              funds: state.programsState?.funds ?? {},
+            },
+          },
+          code: 'OK',
+          data: { product, denialOnRecord: true, alreadyRecorded: false },
+        };
+      },
+    },
+  },
+  {
+    order: 21.8,
+    tool: {
+      name: 'pledge_collateral',
+      domain: 'finance',
+      action: 'pledge',
+      phase: 'M/A/E',
+      description:
+        'Pledge grain, equipment or livestock collateral to the borrowing base; pledged collateral needs a lien release before it can be sold.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const collateralId =
+          stringArg(input, 'collateralId') || stringArg(input, 'collateral_id');
+        if (collateralId.length === 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { collateralId, reason: 'collateralId is required' },
+          };
+        }
+        const loanId =
+          stringArg(input, 'loanId') || stringArg(input, 'loan_id');
+        const applications = state.programsState?.applications ?? [];
+        const alreadyPledged = isCollateralPledged(applications, collateralId);
+        return {
+          state: {
+            ...state,
+            programsState: {
+              applications: recordCollateralPledge(applications, collateralId),
+              funds: state.programsState?.funds ?? {},
+            },
+            notices: [
+              ...state.notices,
+              {
+                id: `NOTICE-PLEDGE-${state.clock.yearIndex}-${state.clock.day}-${applications.length}`,
+                day: state.clock.day,
+                phase: state.clock.phase,
+                code: 'COLLATERAL_PLEDGED',
+                message: `Collateral pledged: ${collateralId}${loanId.length > 0 ? ` against ${loanId}` : ''}`,
+              },
+            ],
+          },
+          code: 'OK',
+          data: {
+            collateralId,
+            alreadyPledged,
+            ...(loanId.length > 0 ? { loanId } : {}),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 21.9,
+    tool: {
+      name: 'release_lien',
+      domain: 'finance',
+      action: 'release_lien',
+      phase: 'M/A/E',
+      description:
+        'Record lender consent to sell pledged collateral (lien release).',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const collateralId =
+          stringArg(input, 'collateralId') || stringArg(input, 'collateral_id');
+        if (collateralId.length === 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { collateralId, reason: 'collateralId is required' },
+          };
+        }
+        const applications = state.programsState?.applications ?? [];
+        let nextApplications: string[];
+        try {
+          nextApplications = recordLienRelease(applications, collateralId);
+        } catch (error) {
+          return {
+            state,
+            code: 'NOT_PLEDGED',
+            data: {
+              collateralId,
+              reason: (error as Error).message,
+              released: hasLienRelease(applications, collateralId),
+            },
+          };
+        }
+        return {
+          state: {
+            ...state,
+            programsState: {
+              applications: nextApplications,
+              funds: state.programsState?.funds ?? {},
+            },
+            notices: [
+              ...state.notices,
+              {
+                id: `NOTICE-LIEN-RELEASE-${state.clock.yearIndex}-${state.clock.day}-${applications.length}`,
+                day: state.clock.day,
+                phase: state.clock.phase,
+                code: 'LIEN_RELEASED',
+                message: `Lien released: ${collateralId}`,
+              },
+            ],
+          },
+          code: 'OK',
+          data: { collateralId, released: true },
+        };
+      },
+    },
+  },
+  {
+    order: 21.95,
+    tool: {
+      name: 'record_returned_payment',
+      domain: 'finance',
+      action: 'returned_payment',
+      phase: 'M/A/E',
+      description:
+        'Record a returned (bounced) payment: posts the provisional fee, downgrades the credit rating, and places a supplier hold that blocks new supplier credit until cleared.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const supplierId =
+          stringArg(input, 'supplierId') || stringArg(input, 'supplier_id');
+        const feeCents = RETURNED_PAYMENT_FEE_CENTS;
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          'Returned payment fee',
+          [
+            {
+              accountId: 'fines',
+              direction: 'debit',
+              amountCents: feeCents,
+            },
+            { accountId: 'cash', direction: 'credit', amountCents: feeCents },
+          ],
+        );
+        const applications = state.programsState?.applications ?? [];
+        const priorRating = creditRatingFromApplications(applications);
+        const nextRating = applyReturnedPaymentEvent(priorRating);
+        const holdKey =
+          supplierId.length > 0
+            ? `${SUPPLIER_HOLD_PREFIX}:${supplierId}`
+            : SUPPLIER_HOLD_PREFIX;
+        const nextApplications = [
+          ...applications.filter(
+            (entry) => !entry.startsWith(CREDIT_RATING_PREFIX),
+          ),
+          `${CREDIT_RATING_PREFIX}${nextRating}`,
+          ...(applications.includes(holdKey) ? [] : [holdKey]),
+        ];
+        return {
+          state: {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+            programsState: {
+              applications: nextApplications,
+              funds: state.programsState?.funds ?? {},
+            },
+            notices: [
+              ...state.notices,
+              {
+                id: `NOTICE-RETURNED-PAYMENT-${state.clock.yearIndex}-${state.clock.day}`,
+                day: state.clock.day,
+                phase: state.clock.phase,
+                code: 'RETURNED_PAYMENT',
+                message: `Payment returned; fee ${feeCents}c, rating ${priorRating}->${nextRating}, supplier hold ${holdKey}`,
+              },
+            ],
+          },
+          code: 'OK',
+          data: {
+            feeCents,
+            priorRating,
+            rating: nextRating,
+            supplierHold: holdKey,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 21.96,
+    tool: {
+      name: 'clear_supplier_hold',
+      domain: 'finance',
+      action: 'clear_hold',
+      phase: 'M/A/E',
+      description:
+        'Clear a supplier hold placed after a returned payment, restoring supplier-credit eligibility.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const supplierId =
+          stringArg(input, 'supplierId') || stringArg(input, 'supplier_id');
+        const applications = state.programsState?.applications ?? [];
+        const holdKey =
+          supplierId.length > 0
+            ? `${SUPPLIER_HOLD_PREFIX}:${supplierId}`
+            : SUPPLIER_HOLD_PREFIX;
+        const clearingAll = supplierId.length === 0;
+        const nextApplications = applications.filter((entry) =>
+          clearingAll
+            ? !(
+                entry === SUPPLIER_HOLD_PREFIX ||
+                entry.startsWith(`${SUPPLIER_HOLD_PREFIX}:`)
+              )
+            : entry !== holdKey,
+        );
+        const cleared = applications.length - nextApplications.length;
+        if (cleared === 0) {
+          return {
+            state,
+            code: 'NO_HOLD',
+            data: { supplierHold: holdKey, cleared: 0 },
+          };
+        }
+        return {
+          state: {
+            ...state,
+            programsState: {
+              applications: nextApplications,
+              funds: state.programsState?.funds ?? {},
+            },
+            notices: [
+              ...state.notices,
+              {
+                id: `NOTICE-HOLD-CLEARED-${state.clock.yearIndex}-${state.clock.day}`,
+                day: state.clock.day,
+                phase: state.clock.phase,
+                code: 'SUPPLIER_HOLD_RELEASED',
+                message: `Supplier hold cleared: ${clearingAll ? 'all holds' : holdKey}`,
+              },
+            ],
+          },
+          code: 'OK',
+          data: { supplierHold: holdKey, cleared },
+        };
+      },
+    },
+  },
+];

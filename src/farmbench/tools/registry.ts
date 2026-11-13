@@ -142,12 +142,21 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...foundationToolEntries,
 ];
 
+/** Version of the exported tool-schema shape. Bump when input/output schema fields change. */
+export const TOOL_SCHEMA_VERSION = 1;
+
 const DRY_RUN_DOMAINS: ReadonlySet<string> = new Set([
   'machinery',
   'labor',
   'markets',
   'finance',
 ]);
+
+/** True when the named tool accepts the public dry_run preview flag. */
+export function toolAcceptsDryRun(toolName: string): boolean {
+  const tool = TOOL_REGISTRY.find((entry) => entry.name === toolName);
+  return tool !== undefined && DRY_RUN_DOMAINS.has(tool.domain);
+}
 
 /** Shared tool registry constant used across registry calculations. */
 export const TOOL_REGISTRY: readonly ToolDefinition[] = [...orderedTools]
@@ -188,6 +197,8 @@ export function exportToolSchemas(): readonly {
   readonly domain: string;
   readonly action: string;
   readonly phase: string;
+  /** Shape version of this descriptor; see TOOL_SCHEMA_VERSION. */
+  readonly schemaVersion: number;
   readonly inputSchema: Record<string, unknown>;
   readonly outputSchema: Record<string, unknown>;
 }[] {
@@ -197,11 +208,23 @@ export function exportToolSchemas(): readonly {
     domain: tool.domain,
     action: tool.action,
     phase: tool.phase,
+    schemaVersion: TOOL_SCHEMA_VERSION,
     inputSchema: {
       title: `${tool.name}Input`,
       description: tool.description,
       type: 'object',
       additionalProperties: true,
+      ...(DRY_RUN_DOMAINS.has(tool.domain)
+        ? {
+            properties: {
+              dry_run: {
+                type: 'boolean',
+                description:
+                  'When true, preview the invocation against isolated state without mutating the farm.',
+              },
+            },
+          }
+        : {}),
     },
     outputSchema: {
       title: `${tool.name}Output`,

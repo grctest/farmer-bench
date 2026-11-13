@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { writeRunArchiveManifest } from '../../../src/farmbench/persistence/archive.ts';
 import { ScriptedProvider } from '../../../src/farmbench/providers/scripted.ts';
 import type { ProviderAdapter } from '../../../src/farmbench/providers/types.ts';
 import {
@@ -17,6 +18,8 @@ import { orchestrateSeason } from '../../../src/farmbench/season/orchestration.t
 import {
   buildSeasonLeaderboard,
   buildSeasonReport,
+  checkSeasonAttemptArchives,
+  collectSeasonEvidence,
   writeSeasonReport,
 } from '../../../src/farmbench/season/reports.ts';
 
@@ -99,6 +102,67 @@ describe('season orchestration and reporting', () => {
       });
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test('executed manifests carry content hashes that seal the bundle', async () => {
+    const planned = attempts(['model-seal']);
+    const result = await orchestrateSeason(planned, () => quietAdapter(), {
+      maxRoundsPerPhase: 1,
+    });
+    expect(result.manifests).toHaveLength(1);
+    expect(result.manifests[0]?.contentHash).toMatch(/^[0-9a-f]{64}$/);
+    const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-season-seal-'));
+    try {
+      const path = await writeSeasonManifest(
+        dataDir,
+        'season-h',
+        result.manifests,
+      );
+      expect(path).toContain('manifest.json');
+      const readBack = await readSeasonManifest(dataDir, 'season-h');
+      expect(readBack.archiveSeal).toMatch(/^[0-9a-f]{64}$/);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test('automated archive checks verify every season run without re-executing', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'farmbench-season-arch-'));
+    try {
+      const { mkdirSync, writeFileSync } = await import('node:fs');
+      const directory = join(root, 'attempt-1');
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(join(directory, 'run.sqlite'), 'saved');
+      await writeRunArchiveManifest(directory, 'attempt-1');
+      const checked = await checkSeasonAttemptArchives([
+        {
+          runId: 'attempt-1',
+          directory,
+          requiredRecordsPresent: true,
+          reportMatchesSavedScore: true,
+        },
+      ]);
+      expect(checked.pass).toBe(true);
+      expect(checked.failures).toEqual([]);
+      const missing = await checkSeasonAttemptArchives([
+        { runId: 'ghost', directory: join(root, 'absent') },
+      ]);
+      expect(missing.pass).toBe(false);
+      expect(missing.failures).toEqual(['ghost']);
+      const evidence = await collectSeasonEvidence([
+        {
+          runId: 'attempt-1',
+          directory,
+          requiredRecordsPresent: true,
+          reportMatchesSavedScore: true,
+        },
+      ]);
+      expect(evidence.exploits.confirmedScoreBreaking).toBe(0);
+      expect(evidence.dominance.obviousRiskFreeDominant).toBe(false);
+      expect(evidence.pass).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   }, 120_000);
 

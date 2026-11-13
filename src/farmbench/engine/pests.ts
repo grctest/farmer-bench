@@ -1,4 +1,5 @@
 /** Models pest pressure, crop risk, and the effects of pest-control actions. */
+import { resistanceFactorAfterSpray } from './application-constraints.ts';
 export interface PestPressure {
   readonly weeds: number;
   readonly insects: number;
@@ -467,4 +468,119 @@ export function pestDailyGrowth(input: {
       0.03 * thermal * wetness * (0.5 + stageRamp) * (1 + rotation),
     ),
   );
+}
+
+/** Untreated-vs-treated loss band for one pest profile at a crop value (M5-08). */
+export interface PestLossBand {
+  readonly profileId: string;
+  readonly pressure: number;
+  readonly cropValueCentsPerAcre: number;
+  readonly untreatedLossPct: number;
+  readonly treatedLossPct: number;
+  readonly preventableLossPct: number;
+  readonly untreatedLossCentsPerAcre: number;
+  readonly treatedLossCentsPerAcre: number;
+  readonly treatmentCostCentsPerAcre: number;
+  readonly netBenefitCentsPerAcre: number;
+}
+
+/**
+ * Loss-band scenario: full-season untreated loss vs the treated remainder at
+ * the profile's published efficacy. The band (untreated minus treated) is
+ * what scouting + timely treatment can still save; the treated remainder is
+ * the floor even perfect timing cannot remove.
+ */
+export function pestLossBand(input: {
+  readonly profile: PestProfile;
+  readonly cropValueCentsPerAcre: number;
+  readonly pressure?: number;
+  readonly treatmentCostCentsPerAcre?: number;
+  readonly efficacy?: number;
+}): PestLossBand {
+  if (
+    !Number.isFinite(input.cropValueCentsPerAcre) ||
+    input.cropValueCentsPerAcre < 0
+  ) {
+    throw new RangeError('crop value must be finite and non-negative');
+  }
+  const pressure = Math.max(0, Math.min(1, input.pressure ?? 1));
+  if (!Number.isFinite(input.pressure ?? 1)) {
+    throw new RangeError('pest pressure must be finite');
+  }
+  const efficacy = Math.max(
+    0,
+    Math.min(1, input.efficacy ?? input.profile.treatmentEfficacy),
+  );
+  const cost = Math.max(
+    0,
+    input.treatmentCostCentsPerAcre ?? input.profile.treatmentCostCentsPerAcre,
+  );
+  const maxLoss = Math.max(0, Math.min(1, input.profile.maxYieldLossPct));
+  const untreatedLossPct = Math.round(pressure * maxLoss * 10_000) / 10_000;
+  const treatedLossPct =
+    Math.round(pressure * maxLoss * (1 - efficacy) * 10_000) / 10_000;
+  const preventableLossPct =
+    Math.round((untreatedLossPct - treatedLossPct) * 10_000) / 10_000;
+  const untreatedLossCentsPerAcre = Math.round(
+    input.cropValueCentsPerAcre * untreatedLossPct,
+  );
+  const treatedLossCentsPerAcre = Math.round(
+    input.cropValueCentsPerAcre * treatedLossPct,
+  );
+  return {
+    profileId: input.profile.id,
+    pressure,
+    cropValueCentsPerAcre: input.cropValueCentsPerAcre,
+    untreatedLossPct,
+    treatedLossPct,
+    preventableLossPct,
+    untreatedLossCentsPerAcre,
+    treatedLossCentsPerAcre,
+    treatmentCostCentsPerAcre: cost,
+    netBenefitCentsPerAcre:
+      untreatedLossCentsPerAcre - treatedLossCentsPerAcre - cost,
+  };
+}
+
+/**
+ * Multi-season per-field/per-chemistry resistance projection (M5-08):
+ * repeats the spray-time resistance update each season so same-mode streaks,
+ * chronic under-dosing and antagonistic mixes compound across years.
+ * Returns the resistance factor after each season.
+ */
+export function projectResistanceTrajectory(input: {
+  readonly initial?: number;
+  readonly seasons: number;
+  readonly sameModeUsesPerSeason?: number;
+  readonly underDosed?: boolean;
+  readonly tankMixConflict?: boolean;
+}): readonly number[] {
+  if (!Number.isSafeInteger(input.seasons) || input.seasons < 0) {
+    throw new RangeError('seasons must be a non-negative safe integer');
+  }
+  if (
+    input.initial !== undefined &&
+    (!Number.isFinite(input.initial) || input.initial < 0 || input.initial > 1)
+  ) {
+    throw new RangeError('initial resistance must be between 0 and 1');
+  }
+  const uses = input.sameModeUsesPerSeason ?? 1;
+  if (!Number.isSafeInteger(uses) || uses < 0) {
+    throw new RangeError('uses per season must be a non-negative safe integer');
+  }
+  let current = input.initial ?? 0;
+  let streak = 0;
+  const trajectory: number[] = [];
+  for (let season = 0; season < input.seasons; season += 1) {
+    for (let use = 0; use < uses; use += 1) {
+      streak += 1;
+      current = resistanceFactorAfterSpray(current, {
+        underDosed: input.underDosed ?? false,
+        sameModeStreak: streak,
+        tankMixConflict: input.tankMixConflict ?? false,
+      });
+    }
+    trajectory.push(current);
+  }
+  return trajectory;
 }

@@ -10,13 +10,29 @@
  * execute a stale instruction.
  */
 import type { WorkOrderState } from './work-orders.ts';
-import { sortWorkOrders } from './work-orders.ts';
+import { isOverdue, sortWorkOrders } from './work-orders.ts';
 
 /** Days a machine stays committed to a paused order before it goes stale. */
 export const MACHINE_HOLD_DAYS = 5;
 
 /** Hard cap: a order paused longer than this is auto-cancelled. */
 export const AUTO_CANCEL_PAUSED_DAYS = 21;
+
+/**
+ * Hard cap: an order this many days past its due day is auto-cancelled by
+ * the Night pass. Mirrors `AUTO_CANCEL_PAUSED_DAYS` so stalled queued work
+ * cannot sit in the queue forever behind a permanent bump.
+ */
+export const OVERDUE_AUTO_CANCEL_DAYS = 21;
+
+/**
+ * Bump budget: the Night pass raises an overdue order's priority by one per
+ * night only while fewer than this many overdue bumps have been applied. The
+ * bump is a visibility boost, not a runaway — once the budget is spent the
+ * order keeps its (elevated) priority until it dispatches or the
+ * `OVERDUE_AUTO_CANCEL_DAYS` horizon cancels it.
+ */
+export const OVERDUE_BUMP_CAP = 7;
 
 /**
  * The published, closed set of resume gates an order may carry.
@@ -242,6 +258,34 @@ export function predictedClearTick(
     if (resumeConditionsMet(order, entry.observed)) return entry.tick;
   }
   return null;
+}
+
+/**
+ * Whole days an order is past its due day (0 when undated or not yet due).
+ *
+ * Pure; the Night pass uses it for both the bump budget and the
+ * auto-cancel horizon.
+ */
+export function overdueDays(order: WorkOrderState, currentDay: number): number {
+  if (!Number.isSafeInteger(currentDay) || currentDay < 1) {
+    throw new RangeError('current day must be a positive safe integer');
+  }
+  if (order.dueDay === null) return 0;
+  return Math.max(0, currentDay - order.dueDay);
+}
+
+/**
+ * True when a non-terminal dated order is overdue and has aged past the
+ * auto-cancel horizon. Terminal orders are never due for cancellation.
+ */
+export function overdueCancelDue(
+  order: WorkOrderState,
+  currentDay: number,
+): boolean {
+  return (
+    isOverdue(order, currentDay) &&
+    overdueDays(order, currentDay) > OVERDUE_AUTO_CANCEL_DAYS
+  );
 }
 
 /** Outcome of re-validating a paused order before it may resume. */

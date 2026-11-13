@@ -5,6 +5,7 @@ import {
   varietyOrderAvailability,
 } from '../../catalog/varieties.ts';
 import {
+  cancelInputOrder,
   placeInputOrder,
   supplierRequiresCashOnDelivery,
 } from '../../engine/input-market.ts';
@@ -150,6 +151,14 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
         const germinationRaw = input.germinationPct ?? input.germination_pct;
         const storageRaw = input.storageCondition ?? input.storage_condition;
         const harvestYearRaw = input.harvestYear ?? input.harvest_year;
+        // Refuge attestation for trait seed orders (checked, not blocked).
+        const refugeAcresRaw =
+          input.refugeAcres ?? input.refuge_acres ?? input.refuge;
+        const refugeTotalRaw =
+          input.refugeTotalAcres ??
+          input.refuge_total_acres ??
+          input.totalAcres ??
+          input.total_acres;
         const seedLotArgs = {
           ...(savedSeed ? { savedSeed: true as const } : {}),
           ...(typeof germinationRaw === 'number'
@@ -206,6 +215,20 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             ...(typeof deliveryDayValue === 'number'
               ? { deliveryDay: Math.trunc(deliveryDayValue) }
               : {}),
+            ...(typeof input.supplierStockUnits === 'number'
+              ? { supplierStockUnits: Math.trunc(input.supplierStockUnits) }
+              : typeof input.supplierStock === 'number'
+                ? { supplierStockUnits: Math.trunc(input.supplierStock) }
+                : {}),
+            ...(typeof refugeAcresRaw === 'number'
+              ? { refugeAcres: refugeAcresRaw }
+              : {}),
+            ...(typeof refugeTotalRaw === 'number'
+              ? { refugeTotalAcres: refugeTotalRaw }
+              : {}),
+            ...(typeof context?.seed === 'string'
+              ? { seed: context.seed }
+              : {}),
             ...(hasSeedLotArgs ? seedLotArgs : {}),
           },
         );
@@ -257,6 +280,29 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
                 }),
               },
             };
+      },
+    },
+  },
+  {
+    order: 51.2,
+    tool: {
+      name: 'cancel_input_order',
+      domain: 'inputs',
+      action: 'cancel_input_order',
+      phase: 'M/A/E',
+      description:
+        'Cancel a scheduled input order. Refunds the prepaid total less the seed restocking fee (deposit share); other categories refund in full.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const orderId = stringArgAny(input, 'orderId', 'order_id', 'order');
+        if (orderId.length === 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'orderId is required' },
+          };
+        }
+        return cancelInputOrder(state, orderId);
       },
     },
   },

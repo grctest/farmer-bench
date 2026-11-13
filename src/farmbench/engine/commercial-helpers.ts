@@ -1,6 +1,7 @@
 /** Collects small shared calculations for contractor fees, grain, and asset values. */
 import { resumeConditionsMet } from './scheduler/carry-over.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
+import { transactionRoundTripLossCents as frictionRoundTripLossCents } from './transaction-friction.ts';
 import { upkeepReserve } from './upkeep.ts';
 /** Returns the contractor charge rate used for the requested operation. */
 export function contractorRate(
@@ -57,6 +58,32 @@ export function upkeepReserveCents(
   rate: number,
 ): number {
   return upkeepReserve(assetValueCents, rate, false).reserveCents;
+}
+
+/**
+ * Round-trip loss alias over the canonical friction math.
+ *
+ * The authoritative implementation lives in `transaction-friction.ts`
+ * (chunk 25 owns hauling/friction math): validated finite non-negative
+ * inputs, `buy + fees - sell`. This wrapper is the commercial-helpers
+ * spelling of that exact function — new callers use either this alias or
+ * the friction module directly, never a third copy.
+ *
+ * Known duplicate (not owned here, do not re-add): an unvalidated
+ * `transactionRoundTripLossCents` with identical arithmetic also lives in
+ * `operational-rule-helpers.ts`. Canonicalization needs-from-25/27: alias
+ * that copy to the friction math (note the throw-on-negative behavior
+ * change) and update the stale "identical copy" comment on
+ * `spotSaleFrictionCents` in `transaction-friction.ts`. Caller survey
+ * 2026-11-12: `tools/registry/markets.ts` already imports the friction
+ * copy; `public-engine.ts` re-exports the operational-rule-helpers copy.
+ */
+export function transactionRoundTripLossCents(
+  buyCents: number,
+  sellCents: number,
+  feesCents: number,
+): number {
+  return frictionRoundTripLossCents(buyCents, sellCents, feesCents);
 }
 
 /**

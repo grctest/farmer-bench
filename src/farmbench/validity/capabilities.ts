@@ -1,5 +1,6 @@
 /** Maps forbidden agent capabilities to the mechanisms that deny them. */
 
+import type { ProviderPreflightResult } from '../providers/preflight.ts';
 import { exportToolSchemas, listTools } from '../tools/registry.ts';
 
 /** Structured capability probe exchanged between capabilities callers. */
@@ -115,6 +116,77 @@ export function secretExposureScan(
       ),
     ),
   ];
+}
+
+/** Structured preflight aggregation exchanged between capabilities callers. */
+export interface PreflightAggregation {
+  readonly providerOk: boolean;
+  readonly toolSchemaOk: boolean;
+  readonly contextWindowOk: boolean;
+  readonly capabilitiesOk: boolean;
+  readonly pass: boolean;
+  readonly errors: readonly string[];
+}
+
+/**
+ * SDK/runtime + tool-schema + context-window preflight aggregation
+ * (D-reports): folds one provider preflight result together with the
+ * forbidden-capability matrix and the exported tool-schema registry. The
+ * provider probe itself stays injectable (adapters run it); this function
+ * only aggregates already-collected evidence and never performs I/O.
+ */
+export function aggregatePreflightChecks(input: {
+  readonly preflight: ProviderPreflightResult;
+  readonly declaredToolsOnly: boolean;
+  readonly requiredContextTokens?: number;
+}): PreflightAggregation {
+  const errors: string[] = [...input.preflight.errors];
+  let schemas: ReturnType<typeof exportToolSchemas>;
+  try {
+    schemas = exportToolSchemas();
+  } catch (error) {
+    schemas = [];
+    errors.push(
+      `tool schema export failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  const toolSchemaOk =
+    schemas.length > 0 &&
+    (input.preflight.metadata.toolSchemaCompatible ?? true) &&
+    !input.preflight.errors.some((error) => error.includes('undeclared tool'));
+  if (schemas.length === 0) errors.push('no tool schemas exported');
+  const contextTokens = input.preflight.metadata.contextTokens ?? 0;
+  const contextWindowOk =
+    input.requiredContextTokens === undefined ||
+    (contextTokens > 0 && contextTokens >= input.requiredContextTokens);
+  if (!contextWindowOk) {
+    errors.push(
+      `context window ${contextTokens} is below the required ${input.requiredContextTokens} tokens`,
+    );
+  }
+  const capabilities = capabilityEnforcementReport({
+    declaredToolsOnly: input.declaredToolsOnly,
+  });
+  return {
+    providerOk: input.preflight.ok,
+    toolSchemaOk,
+    contextWindowOk,
+    capabilitiesOk: capabilities.pass,
+    pass:
+      input.preflight.ok &&
+      toolSchemaOk &&
+      contextWindowOk &&
+      capabilities.pass,
+    errors: [
+      ...errors,
+      ...capabilities.forbiddenCapabilities.map(
+        (capability) => `forbidden capability reachable: ${capability}`,
+      ),
+      ...capabilities.exposedSecrets.map(
+        (secret) => `secret exposed: ${secret}`,
+      ),
+    ],
+  };
 }
 
 /**

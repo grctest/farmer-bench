@@ -22,6 +22,8 @@ const REQUIRED_SCRIPTS = [
   'realities:check',
   'security',
   'validity:gates',
+  'checklist:check',
+  'methodology:check',
 ] as const;
 
 /** Runs release consistency checks without publishing or mutating metadata. */

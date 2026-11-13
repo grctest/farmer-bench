@@ -256,6 +256,13 @@ export interface WorkOrderState {
   readonly lastProgressHours?: number;
   readonly pausedReason: string | null;
   readonly pausedDay: number | null;
+  /**
+   * Overdue bumps consumed by the Night pass (absent means none). Caps the
+   * per-night +1 overdue promotion at `OVERDUE_BUMP_CAP` so an order that
+   * never dispatches stops growing in priority instead of dominating the
+   * queue forever. Reset is unnecessary: the budget is lifetime per order.
+   */
+  readonly overdueBumps?: number;
   /** Published resume gates; absent when the order carries none. */
   readonly resumeConditions?: ResumeConditions;
   /** Set once the machine hold expired and the binding was released. */

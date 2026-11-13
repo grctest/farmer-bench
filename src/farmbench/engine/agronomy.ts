@@ -73,14 +73,17 @@ import {
   waterloggingStressFactor,
 } from './yield.ts';
 
-/** Vernalization chilling hours required by winter wheat (provisional). */
-const WINTER_WHEAT_CHILLING_HOURS = 600;
+/** Vernalization chilling hours required by winter wheat (provisional, pending M13-10 review). */
+export const WINTER_WHEAT_CHILLING_HOURS = 600;
 
 /** Latitude for the day-length model in degrees (provisional, central Iowa). */
-const DAYLIGHT_LATITUDE_DEG = 42;
+export const DAYLIGHT_LATITUDE_DEG = 42;
 
 /** Critical day length for winter wheat photoperiod response in hours. */
-const WINTER_WHEAT_CRITICAL_DAY_HOURS = 12;
+export const WINTER_WHEAT_CRITICAL_DAY_HOURS = 12;
+
+/** Photoperiod sensitivity for winter wheat (provisional, pending M13-10 review). */
+export const WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY = 0.5;
 
 /** Hardiness threshold (°C) for emerged tissue by crop group (provisional). */
 function hardinessThresholdC(cropId: string): number {
@@ -299,9 +302,9 @@ export function chillingHoursSincePlanting(
 /**
  * Quarterly GDD for one tick: plain thermal time, except winter wheat which
  * integrates vernalization chilling and photoperiod day length. Other crops
- * keep byte-identical behavior.
+ * keep byte-identical behavior. Exported for the per-crop maturity sweep.
  */
-function quarterlyCropGdd(
+export function quarterlyCropGdd(
   stand: CropStand,
   tMinC: number,
   tMaxC: number,
@@ -325,7 +328,7 @@ function quarterlyCropGdd(
       {
         dayLengthHours: dayLengthHours(day, DAYLIGHT_LATITUDE_DEG),
         criticalDayLengthHours: WINTER_WHEAT_CRITICAL_DAY_HOURS,
-        sensitivity: 0.5,
+        sensitivity: WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY,
       },
     ) / 4
   );

@@ -278,6 +278,74 @@ export function siloHeatingRisk(
   return moisturePct > 20 && temperatureC > 20 && hours > 24;
 }
 
+/**
+ * Lot ids currently at silo-heating risk. Lots carry no temperature probe,
+ * so callers pass the provisional warm-grain assumption explicitly (the
+ * Night tick uses 25 C for warm wet holding).
+ */
+export function siloHeatingRiskLots(
+  lots: readonly {
+    readonly id: string;
+    readonly moisturePct?: number | null;
+    readonly wetHoldingHours?: number;
+  }[],
+  grainTemperatureC: number,
+): readonly string[] {
+  if (!Number.isFinite(grainTemperatureC)) {
+    throw new RangeError('grain temperature must be finite');
+  }
+  return lots
+    .filter(
+      (lot) =>
+        typeof lot.moisturePct === 'number' &&
+        typeof lot.wetHoldingHours === 'number' &&
+        siloHeatingRisk(
+          lot.moisturePct,
+          grainTemperatureC,
+          lot.wetHoldingHours,
+        ),
+    )
+    .map((lot) => lot.id);
+}
+
+/**
+ * Proposed `silo_heating` EVENT catalog row + roll rule (chunk 25 proposal;
+ * chunk 26 reviews determinism impact before anything is added to events.ts).
+ *
+ * The notice path (SILO_HEATING in the Night tick) already prices the loss;
+ * the event is the flare: "silo heating detected — aerate now", staged as a
+ * low/medium storage event on the affected lot. Trigger is lot-conditional:
+ * the seeded schedule draw fires only when at least one lot satisfies the
+ * siloHeatingRisk predicate above, so calm farms never roll it.
+ *
+ * Determinism note for 26: no new RNG stream. Either reuse the `events`
+ * stream with a per-lot phase coordinate (`silo_heating:<lotId>`, same
+ * addressing as seededBriefingRumours) or gate fully deterministically on
+ * the predicate (no draw at all). The predicate thresholds below must stay
+ * identical to siloHeatingRisk or the notice and the event disagree.
+ */
+export const SILO_HEATING_EVENT_PROPOSAL = {
+  catalogRow: {
+    id: 'silo_heating',
+    name: 'Silo heating detected',
+    trigger: 'storage',
+    annual_probability: 0.5,
+    duration_ticks: 4,
+    severity: 'medium',
+    affected_systems: ['storage'],
+  },
+  rollRule: {
+    gate: 'fires only when siloHeatingRiskLots(inventory, 25) is non-empty',
+    moisturePctAbove: 20,
+    temperatureCAbove: 20,
+    holdingHoursAbove: 24,
+    stream:
+      'events (existing; per-lot coordinate silo_heating:<lotId>) or fully deterministic gate — 26 decides',
+  },
+  determinismNote:
+    'predicate is a pure function of lot moisture/hours plus the provisional 25 C warm-grain assumption; no new stream required.',
+} as const;
+
 /** Estimates grain lost to silo heating over the supplied holding period. */
 export function siloHeatingLossBu(
   quantity: number,

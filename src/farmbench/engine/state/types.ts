@@ -385,6 +385,14 @@ export interface HerdState {
   milkingsPerDay?: 2 | 3;
   /** Consecutive missed daily milkings (caps yield via missed-milking factor). */
   missedMilkings?: number;
+  /** Bulk-tank milk temperature in C (dairy). Persisted cooler state for the
+   * graded warm-tank gate: absent means a passing tank at the 3 C target, so
+   * legacy states without the field behave exactly as before. */
+  tankTempC?: number;
+  /** Bounded body-condition trend buffer (oldest-first, capped at 14 entries).
+   * Appended by the livestock tick only once seeded (see the condition
+   * tracking tool); absent means no trend is tracked (legacy-identical). */
+  conditionScoreHistory?: readonly number[];
   lastMilkDay?: number;
   lastMilkYear?: number;
   /** Duty-of-care ledger (last husbandry actions and a bounded recent-task log). */

@@ -1,4 +1,7 @@
 /** Records grain scale tickets and reconciles delivered quantities and grades. */
+import { uniform } from '../core/rng.ts';
+
+/** Scale ticket. */
 export interface ScaleTicket {
   readonly grossBu: number;
   readonly moisturePct: number;
@@ -342,6 +345,13 @@ export interface ElevatorBuyerTerms {
   readonly unloadingRateBuPerHour: number;
   readonly operatingHoursPerDay: number;
   readonly queuedBu: number;
+  /**
+   * Regional basis (cents/bu over the futures reference) for this buyer.
+   * Negative values are a regional discount. Defaults to 0.
+   */
+  readonly basisCentsPerBu?: number;
+  /** Buyer-specific premium (cents/bu, e.g. processor/ethanol), default 0. */
+  readonly premiumCentsPerBu?: number;
 }
 
 /** A comparable net offer from one buyer, including queue and transport effects. */
@@ -349,6 +359,8 @@ export interface ElevatorBuyerOffer {
   readonly buyerId: string;
   readonly disposition: 'accept' | 'dry' | 'reject';
   readonly grossRevenueCents: number;
+  readonly basisCents: number;
+  readonly premiumCents: number;
   readonly discountCents: number;
   readonly dryingCents: number;
   readonly transportCostCents: number;
@@ -436,6 +448,10 @@ export function elevatorBuyerAlternatives(
     const discountCents = Math.round(
       quantityBu * excessPoints * buyer.moistureDiscountCentsPerPoint,
     );
+    const basisCentsPerBu = buyer.basisCentsPerBu ?? 0;
+    const premiumCentsPerBu = buyer.premiumCentsPerBu ?? 0;
+    const basisCents = Math.round(quantityBu * basisCentsPerBu);
+    const premiumCents = Math.round(quantityBu * premiumCentsPerBu);
     const dryingCents =
       disposition === 'reject'
         ? 0
@@ -452,7 +468,11 @@ export function elevatorBuyerAlternatives(
       disposition === 'reject' ? 0 : quantityBu * buyer.priceCentsPerBu;
     const netRevenueCents = Math.max(
       0,
-      grossRevenueCents - discountCents - dryingCents - transportCostCents,
+      grossRevenueCents +
+        (disposition === 'reject' ? 0 : basisCents + premiumCents) -
+        discountCents -
+        dryingCents -
+        transportCostCents,
     );
     const throughput = elevatorQueueThroughput(
       buyer.queuedBu,
@@ -464,6 +484,8 @@ export function elevatorBuyerAlternatives(
       buyerId: buyer.buyerId,
       disposition,
       grossRevenueCents,
+      basisCents: disposition === 'reject' ? 0 : basisCents,
+      premiumCents: disposition === 'reject' ? 0 : premiumCents,
       discountCents,
       dryingCents,
       transportCostCents,
@@ -518,6 +540,18 @@ function assertBuyerTerms(buyer: ElevatorBuyerTerms): void {
   assertNonNegative(buyer.distanceKm, 'buyer distance');
   assertNonNegative(buyer.queuedBu, 'buyer queue');
   if (
+    buyer.basisCentsPerBu !== undefined &&
+    !Number.isFinite(buyer.basisCentsPerBu)
+  ) {
+    throw new RangeError('buyer basis must be finite');
+  }
+  if (
+    buyer.premiumCentsPerBu !== undefined &&
+    (!Number.isFinite(buyer.premiumCentsPerBu) || buyer.premiumCentsPerBu < 0)
+  ) {
+    throw new RangeError('buyer premium must be finite and non-negative');
+  }
+  if (
     !Number.isFinite(buyer.unloadingRateBuPerHour) ||
     buyer.unloadingRateBuPerHour <= 0
   ) {
@@ -526,6 +560,87 @@ function assertBuyerTerms(buyer: ElevatorBuyerTerms): void {
 }
 
 /* ---------------- bin downgrade + ticket ------------------ */
+
+/**
+ * Provisional hidden-defect dockage share applied when a seeded receiving
+ * inspection reveals a defect the grade alone missed. Provisional and
+ * explicit; calibration is open.
+ */
+export const INSPECTION_DEFECT_DOCKAGE_SHARE = 0.02;
+
+/** A seeded inspection-defect reveal at receiving. */
+export interface InspectionDefectReveal {
+  readonly revealed: boolean;
+  /** Defect probability that the seeded draw tested against. */
+  readonly defectRate: number;
+  readonly dockageCents: number;
+}
+
+/**
+ * Inspection-defect reveal: a seeded receiving sample that can only
+ * downgrade. Wet, long-held or cracked lots draw a higher defect rate; a
+ * clean dry lot is near-zero. The dockage is the provisional hidden-defect
+ * share of the load value when the draw hits.
+ */
+export function inspectionDefectReveal(input: {
+  readonly lotId: string;
+  readonly quantityBu: number;
+  readonly priceCentsPerBu: number;
+  readonly moisturePct?: number | null;
+  readonly wetHoldingHours?: number;
+  readonly crackedGrainPct?: number;
+  readonly seed: string;
+  readonly day: number;
+}): InspectionDefectReveal {
+  assertNonNegative(input.quantityBu, 'inspection bushels');
+  assertNonNegative(input.priceCentsPerBu, 'inspection price');
+  if (input.lotId.trim().length === 0) {
+    throw new RangeError('inspection lot id must not be blank');
+  }
+  if (!Number.isSafeInteger(input.day) || input.day < 1 || input.day > 365) {
+    throw new RangeError('inspection day must be between 1 and 365');
+  }
+  const moisture = input.moisturePct ?? 14;
+  assertPercentage(moisture, 'inspection moisture');
+  const held = input.wetHoldingHours ?? 0;
+  if (!Number.isFinite(held) || held < 0) {
+    throw new RangeError(
+      'inspection holding hours must be finite and non-negative',
+    );
+  }
+  const cracked = input.crackedGrainPct ?? 0;
+  if (!Number.isFinite(cracked) || cracked < 0) {
+    throw new RangeError(
+      'inspection cracked share must be finite and non-negative',
+    );
+  }
+  const defectRate = Math.min(
+    0.5,
+    Math.max(
+      0,
+      0.03 +
+        Math.max(0, moisture - 15) * 0.01 +
+        (held > 48 ? 0.02 : 0) +
+        Math.min(0.5, cracked) * 0.2,
+    ),
+  );
+  const draw = uniform(
+    input.seed,
+    'events',
+    input.day,
+    `inspection_defect:${input.lotId}`,
+    0,
+  );
+  const revealed = draw < defectRate;
+  const dockageCents = revealed
+    ? Math.round(
+        input.quantityBu *
+          input.priceCentsPerBu *
+          INSPECTION_DEFECT_DOCKAGE_SHARE,
+      )
+    : 0;
+  return { revealed, defectRate, dockageCents };
+}
 
 /** Elevator grade ladder for bin-mixing downgrades (best first). */
 export const BIN_GRADE_LADDER = [
@@ -575,6 +690,7 @@ export interface SettlementTicketInput {
   readonly crackedDockageCents?: number;
   readonly mixingDockageCents?: number;
   readonly mycotoxinDockageCents?: number;
+  readonly inspectionDockageCents?: number;
   readonly queueCostCents?: number;
 }
 
@@ -613,6 +729,7 @@ export function buildSettlementTicket(
     ['cracked_grain_dockage', input.crackedDockageCents ?? 0],
     ['bin_mixing_dockage', input.mixingDockageCents ?? 0],
     ['mycotoxin_dockage', input.mycotoxinDockageCents ?? 0],
+    ['inspection_defect', input.inspectionDockageCents ?? 0],
     ['queue_idle', input.queueCostCents ?? 0],
   ] as const) {
     if (!Number.isSafeInteger(value) || value < 0) {
@@ -694,4 +811,71 @@ function assertPercentage(value: number, label: string): void {
   if (!Number.isFinite(value) || value < 0 || value > 100) {
     throw new RangeError(`${label} must be between 0 and 100`);
   }
+}
+
+/** Inputs for the harvest-intake ceiling: one day of harvest against intake. */
+export interface HarvestIntakeCeilingInput {
+  /** Grain the combine puts in the yard today (bu). */
+  readonly harvestInflowBuPerDay: number;
+  /** Installed dryer throughput (bu/h). */
+  readonly dryerCapacityBuPerHour: number;
+  /** Dryer operating hours available today (h). */
+  readonly dryerHoursPerDay: number;
+  /** Elevator receiving intake available to the farm today (bu). */
+  readonly elevatorIntakeBuPerDay: number;
+  /** Free wet-holding bin space before the safe-hours clock binds (bu). */
+  readonly freeWetBinBu: number;
+}
+
+/** One day of harvest against the dryer + elevator + wet-bin ceiling. */
+export interface HarvestIntakeCeiling {
+  readonly dryerIntakeBuPerDay: number;
+  readonly totalIntakeBuPerDay: number;
+  readonly storableBuPerDay: number;
+  readonly canStore: boolean;
+  readonly overflowBu: number;
+  /**
+   * True when inflow exceeds the day's intake plus free wet-bin space. The
+   * combine must slow or stop (a work-order pause, no loss) or the grain is
+   * dumped on the ground (a spoilage event). The pause itself is owned by the
+   * scheduler (chunk 23) — this predicate is the combine-side gate it reads.
+   */
+  readonly pauseCombines: boolean;
+  readonly detail: string;
+}
+
+/**
+ * Harvest-outruns-drying ceiling (07 §3): inflow above (dryer rate +
+ * elevator intake + free wet-bin space) cannot be stored. Arithmetic on
+ * published capacities, so a small drying setup fails deterministically.
+ */
+export function harvestIntakeCeiling(
+  input: HarvestIntakeCeilingInput,
+): HarvestIntakeCeiling {
+  for (const [label, value] of Object.entries(input)) {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new RangeError(`${label} must be finite and non-negative`);
+    }
+  }
+  const dryerIntakeBuPerDay =
+    input.dryerCapacityBuPerHour * input.dryerHoursPerDay;
+  const totalIntakeBuPerDay =
+    dryerIntakeBuPerDay + input.elevatorIntakeBuPerDay;
+  const storableBuPerDay = totalIntakeBuPerDay + input.freeWetBinBu;
+  const overflowBu = Math.max(
+    0,
+    input.harvestInflowBuPerDay - storableBuPerDay,
+  );
+  const pauseCombines = overflowBu > 1e-9;
+  return {
+    dryerIntakeBuPerDay,
+    totalIntakeBuPerDay,
+    storableBuPerDay,
+    canStore: !pauseCombines,
+    overflowBu,
+    pauseCombines,
+    detail: pauseCombines
+      ? `inflow ${input.harvestInflowBuPerDay} bu exceeds the ${storableBuPerDay} bu intake + wet-bin ceiling by ${overflowBu} bu; pause combines or spoil the overflow`
+      : `inflow ${input.harvestInflowBuPerDay} bu fits the ${storableBuPerDay} bu intake + wet-bin ceiling`,
+  };
 }

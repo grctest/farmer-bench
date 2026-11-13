@@ -358,6 +358,36 @@ export function deliveryLagDays(
   return Math.ceil(quantity / dailyCapacity);
 }
 
+/**
+ * Lien-lock mechanism status: MEMO ONLY, recorded with rationale (wont-wire
+ * for a hard lock today).
+ *
+ * A real lock would need three writers that do not exist yet: (1) a pledge
+ * writer recording collateral against a loan, (2) a release verifier proving
+ * the loan is settled, and (3) Night enforcement sweeping unreleased
+ * collateral. What exists today is the memo path: sell tools refuse
+ * pledged-but-unreleased collateral via lienSaleGuard (SALE_REQUIRES_LIEN_RELEASE),
+ * and default settlements note that later sales are liened to the buyer in
+ * the ledger memo. Building a hard lock on the applications-marker seam
+ * without the pledge writer would lock grain nobody pledged — a false
+ * encumbrance — so the lock stays a memo until the pledge writer lands.
+ */
+export const LIEN_LOCK_MODE = 'memo_only' as const;
+
+/** The lien-lock design status: memo-only today, with the rationale. */
+export function describeLienLock(): {
+  readonly mode: typeof LIEN_LOCK_MODE;
+  readonly enforced: boolean;
+  readonly rationale: string;
+} {
+  return {
+    mode: LIEN_LOCK_MODE,
+    enforced: false,
+    rationale:
+      'no pledge writer exists (nothing pledges collateral today), so a hard lock would encumber unpledged grain; sales are guarded by lienSaleGuard and defaults memo the lien instead.',
+  };
+}
+
 /** Require finite non negative. */
 function requireFiniteNonNegative(value: number, name: string): void {
   if (!Number.isFinite(value) || value < 0) {

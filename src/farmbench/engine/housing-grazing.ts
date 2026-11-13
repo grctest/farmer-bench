@@ -30,6 +30,27 @@ export const ANIMAL_UNITS: Readonly<Record<string, number>> = {
   layer_flock_100: 0.05,
 };
 
+/**
+ * Per-head animal units by livestock species. Ruminant classes mirror the
+ * legacy tick mapping exactly; poultry is refined from the per-100-bird
+ * flock unit to a per-bird share (the legacy mapping charged every layer
+ * 100x its pasture draw). Provisional estimate pending M13-10 review.
+ */
+export const AU_PER_HEAD_BY_SPECIES: Readonly<Record<string, number>> = {
+  beef_cow_calf: 1.0,
+  dairy_cow: 1.0,
+  feedlot: 0.6,
+  sheep: 0.2,
+  swine: 0.4,
+  layer: 0.005,
+  broiler: 0.004,
+};
+
+/** Per-head animal units for a livestock species (unknown species: 1.0). */
+export function auPerHeadForSpecies(speciesId: string): number {
+  return AU_PER_HEAD_BY_SPECIES[speciesId] ?? 1.0;
+}
+
 /** Daily pasture regrowth in kg/ha from rain and nitrogen. */
 export function pastureGrowthKgHa(
   rainMm: number,

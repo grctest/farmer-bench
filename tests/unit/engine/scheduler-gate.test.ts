@@ -458,6 +458,107 @@ describe('scheduler activation and status gates', () => {
     );
   });
 
+  test('planting activation enforces the SKU-licence block', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const machine = state.machinery.machines[0];
+    if (field === undefined || machine === undefined) {
+      throw new Error('missing starting field or machine');
+    }
+    const plant = (id: string) =>
+      createWorkOrder({
+        id,
+        operation: 'plant',
+        fieldId: field.id,
+        acres: 10,
+        plan: planOperation(
+          { acres: 10, widthM: 100, lengthM: 100 },
+          { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.8 },
+        ),
+        createdTick: 0,
+      });
+    const args = (id: string, extra: Record<string, unknown> = {}) => ({
+      id,
+      machineId: machine.machineId,
+      operatorId: 'W-owner',
+      ...extra,
+    });
+    // Flag form (chunk 25 contract side): saved trait seed refuses like
+    // the specialty settlement, mirroring the NOT_CERTIFIED refusal shape.
+    for (const flag of ['usedSavedTraitSeed', 'savedTraitSeed'] as const) {
+      const blocked = activateOperationWorkOrder(
+        { ...state, workOrders: [plant(`WO-SAVED-${flag}`)] },
+        args(`WO-SAVED-${flag}`, { [flag]: true }),
+        { crew: 2, machines: 2, trucks: 1 },
+      );
+      expect(blocked.code).toBe('PLANTING_BLOCKED');
+      expect(blocked.data).toMatchObject({
+        id: `WO-SAVED-${flag}`,
+        reason: 'saving patented trait seed is a licence breach',
+      });
+    }
+    // Untouched planting still activates.
+    const clean = activateOperationWorkOrder(
+      { ...state, workOrders: [plant('WO-PLANT-OK')] },
+      args('WO-PLANT-OK'),
+      { crew: 2, machines: 2, trucks: 1 },
+    );
+    expect(clean.code).toBe('OK');
+    // Named-lot form: a lot whose trait licence lapsed refuses with the
+    // same LICENSE_REQUIRED code as planting creation.
+    const lapsedLot = {
+      id: 'SEED-LAPSED',
+      productId: 'seed-corn',
+      quantity: 100,
+      unit: 'seeds/ac',
+      valueCents: 5000,
+      seedLot: { lotKey: 'LAPSED-1', traitLicensed: false as const },
+    };
+    const lapsedOrder = {
+      ...plant('WO-PLANT-LAPSED'),
+      effectData: {
+        kind: 'plant_crop' as const,
+        cropId: 'corn',
+        seedUnits: 10,
+        seedUnit: 'seeds/ac',
+        populationFactor: 1,
+        seedLotId: 'SEED-LAPSED',
+      },
+    };
+    const lapsed = activateOperationWorkOrder(
+      {
+        ...state,
+        inventory: [...state.inventory, lapsedLot],
+        workOrders: [lapsedOrder],
+      },
+      args('WO-PLANT-LAPSED'),
+      { crew: 2, machines: 2, trucks: 1 },
+    );
+    expect(lapsed.code).toBe('LICENSE_REQUIRED');
+    expect(lapsed.data).toMatchObject({ seedLotId: 'SEED-LAPSED' });
+    // A licensed lot activates.
+    const licensedLot = {
+      ...lapsedLot,
+      id: 'SEED-LICENSED',
+      seedLot: { lotKey: 'OK-1', traitLicensed: true as const },
+    };
+    const licensedOrder = {
+      ...lapsedOrder,
+      id: 'WO-PLANT-LICENSED',
+      effectData: { ...lapsedOrder.effectData, seedLotId: 'SEED-LICENSED' },
+    };
+    const licensed = activateOperationWorkOrder(
+      {
+        ...state,
+        inventory: [...state.inventory, licensedLot],
+        workOrders: [licensedOrder],
+      },
+      args('WO-PLANT-LICENSED'),
+      { crew: 2, machines: 2, trucks: 1 },
+    );
+    expect(licensed.code).toBe('OK');
+  });
+
   test('the capacity readout carries paused orders, telemetry, and live owner status', () => {
     const state = buildStartingState(catalog);
     const field = state.fields[0];

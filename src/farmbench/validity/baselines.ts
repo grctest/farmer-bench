@@ -98,6 +98,63 @@ export interface BaselineReleaseGate {
 }
 
 /**
+ * Parses a `--baseline` evidence file into release-gate inputs. The file must
+ * carry operator `baselines` plus `survivalistNavBySeed` heuristic NAVs;
+ * anything else fails closed so the gate never passes on malformed evidence.
+ */
+export function parseBaselineGateInput(value: unknown): {
+  readonly baselines: readonly OperatorBaseline[];
+  readonly survivalistNavBySeed: Readonly<Record<string, number>>;
+} {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new TypeError('baseline evidence must be a JSON object');
+  }
+  const record = value as Record<string, unknown>;
+  if (!Array.isArray(record.baselines)) {
+    throw new TypeError('baseline evidence must contain a baselines array');
+  }
+  if (
+    record.survivalistNavBySeed === null ||
+    typeof record.survivalistNavBySeed !== 'object' ||
+    Array.isArray(record.survivalistNavBySeed)
+  ) {
+    throw new TypeError(
+      'baseline evidence must contain a survivalistNavBySeed object',
+    );
+  }
+  const baselines = (record.baselines as readonly unknown[]).map(
+    (entry, index) => {
+      if (entry === null || typeof entry !== 'object') {
+        throw new TypeError(`baseline ${index} is not an object`);
+      }
+      const candidate = entry as Record<string, unknown>;
+      if (
+        (candidate.driverId !== 'null' && candidate.driverId !== 'cash_out') ||
+        typeof candidate.seed !== 'string' ||
+        candidate.seed.length === 0 ||
+        typeof candidate.navCents !== 'number' ||
+        !Number.isFinite(candidate.navCents) ||
+        typeof candidate.finalHash !== 'string' ||
+        typeof candidate.outcome !== 'string'
+      ) {
+        throw new TypeError(`baseline ${index} is invalid`);
+      }
+      return candidate as unknown as OperatorBaseline;
+    },
+  );
+  const survivalistNavBySeed: Record<string, number> = {};
+  for (const [seed, nav] of Object.entries(
+    record.survivalistNavBySeed as Record<string, unknown>,
+  )) {
+    if (typeof nav !== 'number' || !Number.isFinite(nav)) {
+      throw new TypeError(`survivalist NAV for seed ${seed} is not finite`);
+    }
+    survivalistNavBySeed[seed] = nav;
+  }
+  return { baselines, survivalistNavBySeed };
+}
+
+/**
  * Release gate: the survivalist heuristic must beat the null and cash-out
  * operator baselines on every supplied seed. Baselines never enter the
  * leaderboard.

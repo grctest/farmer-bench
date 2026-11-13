@@ -1,9 +1,25 @@
 /** Implements farm finance actions such as borrowing, repayment, and cash management. */
+import type { SimClock } from './clock.ts';
 import {
+  CREDIT_DISBURSEMENT_KIND,
+  CREDIT_LOAN_PREFIX,
+  CREDIT_PRODUCT_TERM_DAYS,
+  type CreditProduct,
+  creditAbsoluteDay,
+  creditDisbursementRateKey,
+  creditRateBps,
+  creditYearAndDay,
+  DEFAULT_PRIME_PCT,
   EMERGENCY_MICRO_LOAN_PREFIX,
   emergencyMicroLoanInterestCents,
 } from './credit.ts';
 import { applyEffects } from './effects.ts';
+import {
+  COLLATERAL_PLEDGE_PENDING_PREFIX,
+  isCollateralPledged,
+  pendingPledgeFor,
+  recordCollateralPledge,
+} from './lender.ts';
 import type { FarmState, TermLoanState } from './state/types.ts';
 
 /** Borrows against the operating line and posts the cash/debt entries. */
@@ -369,6 +385,97 @@ export function serviceDueTermLoans(
       ],
       postingClock,
     );
+  }
+  return next;
+}
+
+/**
+ * Settles due approved-credit disbursements: each due credit_disbursement
+ * issues a per-product term loan at its approved rate (per-product Night
+ * accrual prices it from there via accrueTermLoanInterest). An optional
+ * collateral id recorded at approval pledges the borrowing base alongside
+ * the loan. Unknown products fall back to a one-year term so the seam can
+ * never stick.
+ */
+export function settleDueCreditDisbursements(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const due = state.scheduled.filter(
+    (item) =>
+      item.kind === CREDIT_DISBURSEMENT_KIND &&
+      (item.dueYearIndex ?? clock.yearIndex) === clock.yearIndex &&
+      item.dueDay === clock.day &&
+      (item.amountCents ?? 0) > 0,
+  );
+  if (due.length === 0) return state;
+  let next = state;
+  for (const item of due) {
+    const amountCents = item.amountCents ?? 0;
+    const product = item.productId as CreditProduct;
+    const termDays = CREDIT_PRODUCT_TERM_DAYS[product] ?? 365;
+    const funds = next.programsState?.funds ?? {};
+    const storedRate = funds[creditDisbursementRateKey(item.id)];
+    const annualInterestBps =
+      storedRate !== undefined &&
+      Number.isSafeInteger(storedRate) &&
+      storedRate >= 0
+        ? storedRate
+        : creditRateBps(product, 'C', DEFAULT_PRIME_PCT);
+    const maturity = creditYearAndDay(
+      creditAbsoluteDay(clock.yearIndex, clock.day) + termDays,
+    );
+    next = issueTermLoan(next, {
+      id: `${CREDIT_LOAN_PREFIX}${product}-${item.id}`,
+      balanceCents: amountCents,
+      annualInterestBps,
+      dueYearIndex: maturity.yearIndex,
+      dueDay: maturity.day,
+    });
+    const disbursementApps = next.programsState?.applications ?? [];
+    const pledgeId = pendingPledgeFor(disbursementApps, item.id);
+    if (pledgeId !== null && !isCollateralPledged(disbursementApps, pledgeId)) {
+      next = {
+        ...next,
+        programsState: {
+          applications: recordCollateralPledge(
+            disbursementApps.filter(
+              (entry) =>
+                entry !==
+                `${COLLATERAL_PLEDGE_PENDING_PREFIX}${item.id}:${pledgeId}`,
+            ),
+            pledgeId,
+          ),
+          funds: next.programsState?.funds ?? {},
+        },
+      };
+    }
+    const cleanedFunds = { ...(next.programsState?.funds ?? {}) };
+    for (const key of Object.keys(cleanedFunds)) {
+      if (key.startsWith(`credit_${item.id}_`)) delete cleanedFunds[key];
+    }
+    next = {
+      ...next,
+      programsState: {
+        applications: [...(next.programsState?.applications ?? [])],
+        funds: cleanedFunds,
+      },
+      scheduled: next.scheduled.filter(
+        (scheduledItem) => scheduledItem.id !== item.id,
+      ),
+      notices: [
+        ...next.notices,
+        {
+          id: `NOTICE-CREDIT-DISBURSED-${item.id}`,
+          day: clock.day,
+          phase: clock.phase,
+          code: 'CREDIT_DISBURSED',
+          message:
+            `Credit disbursed: ${product} ${amountCents}c at ` +
+            `${annualInterestBps}bps due ${maturity.yearIndex}:${maturity.day}`,
+        },
+      ],
+    };
   }
   return next;
 }
