@@ -49,7 +49,9 @@ Season-seed commitment handling, leaderboard shared-tie ranking (exists — veri
 (no re-execution — exists, verify), committed-set season manager integration (exists — verify), outcome-classification
 wiring (durable evidence + stop-point scoring — verify against 26's telemetry), prompt-parity check (exists — verify +
 block cross-day provider memory), model-boundary checks (no secrets/seed in prompts — verify + planted-bad-adapter test).
-Mostly verify-and-close; write the missing tests, not new mechanics. Size M.
+Mostly verify-and-close; write the missing tests, not new mechanics. Named gaps (2026-11-13):
+`evaluateOutcomes` all-status matrix, seed-set fingerprint through `season/cli.ts` to V1, season-report-rebuild vs
+bundle match. Size M.
 
 ### F. M13-10 review mechanics
 Reviewer scope/findings record format + where it lives (before the first official season). Process doc + empty register.

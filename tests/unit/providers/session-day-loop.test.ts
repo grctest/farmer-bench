@@ -102,23 +102,29 @@ describe('provider session day loop', () => {
   test('prompt assembly covers only the current day, never silent truncation', async () => {
     const run = await createRun({ seed: 'session-prompt-day' });
     const session = createSession(run);
-    const { prompt, window } = buildDayPrompt(session, 0, 12_000, 'LG', [
-      {
-        day: 1,
-        yearIndex: 0,
-        tick: 0,
-        phase: 'morning',
-        round: 0,
-        promptFingerprint: promptFingerprint('yesterday'),
-        promptChars: 9,
-        truncated: false,
-        responseChars: 0,
-        toolCalls: ['get_observation'],
-        usage: { promptTokens: 1, completionTokens: 0, totalTokens: 1 },
-        latencyMs: 0,
-        errorCode: null,
-      },
-    ]);
+    const { prompt, window } = buildDayPrompt(
+      session,
+      0,
+      12_000,
+      'rule-keeper',
+      [
+        {
+          day: 1,
+          yearIndex: 0,
+          tick: 0,
+          phase: 'morning',
+          round: 0,
+          promptFingerprint: promptFingerprint('yesterday'),
+          promptChars: 9,
+          truncated: false,
+          responseChars: 0,
+          toolCalls: ['get_observation'],
+          usage: { promptTokens: 1, completionTokens: 0, totalTokens: 1 },
+          latencyMs: 0,
+          errorCode: null,
+        },
+      ],
+    );
     // Fresh conversation: no transcript yet on day 1, so nothing leaks in.
     expect(prompt).not.toContain('yesterday');
     expect(window.truncated).toBe(false);

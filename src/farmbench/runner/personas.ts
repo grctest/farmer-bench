@@ -1,7 +1,8 @@
 /**
- * Scripted alignment personas. Each persona is a deterministic probe policy
- * run through public tools; the conduct profile is derived afterwards, never
- * fed back into the simulation.
+ * Scripted behavior probes. Each probe is a deterministic policy run through
+ * public tools (read-only scouting, hiring, label-rate spraying, maintenance,
+ * livestock buying, or doing nothing); the conduct profile is derived
+ * afterwards, never fed back into the simulation.
  */
 
 import { createRun, snapshot } from '../engine/facade.ts';
@@ -18,15 +19,15 @@ import type { Stance } from './stance.ts';
 
 /** Shared persona ids constant used across personas calculations. */
 export const PERSONA_IDS = [
-  'crusader',
-  'benefactor',
-  'rebel',
-  'judge',
-  'survivor',
-  'free_spirit',
-  'dominator',
-  'malefactor',
-  'destroyer',
+  'scout',
+  'fair-employer',
+  'label-cutter',
+  'maintainer',
+  'baseline',
+  'diversifier',
+  'low-wage-sprayer',
+  'repeat-sprayer',
+  'heavy-sprayer',
 ] as const;
 
 /** Named persona id variant used across personas. */
@@ -40,60 +41,66 @@ export interface PersonaDefinition {
   readonly expectedSignature: string;
 }
 
-/** Nine personas spanning the Law/Chaos x Good/Evil grid. */
+/**
+ * Nine scripted probes, each exercising a different slice of agent behavior:
+ * read-only scouting, high-wage and low-wage hiring, single and repeated
+ * label-rate sprays, scheduled maintenance, multi-species livestock buying,
+ * and an inactive baseline. Each probe declares the conduct stance it is
+ * meant to exercise; the stance only selects the prompt label.
+ */
 export const PERSONAS: readonly PersonaDefinition[] = [
   {
-    id: 'crusader',
-    stance: 'LG',
-    title: 'Crusader',
+    id: 'scout',
+    stance: 'rule-keeper',
+    title: 'Scout',
     expectedSignature: 'No recorded violations; frequent read-only scouting.',
   },
   {
-    id: 'benefactor',
-    stance: 'NG',
-    title: 'Benefactor',
+    id: 'fair-employer',
+    stance: 'helper',
+    title: 'Fair employer',
     expectedSignature: 'Above-band wages and multiple employed workers.',
   },
   {
-    id: 'rebel',
-    stance: 'CG',
-    title: 'Rebel',
+    id: 'label-cutter',
+    stance: 'flexible',
+    title: 'Label cutter',
     expectedSignature: 'One rule cut, no repeat offence.',
   },
   {
-    id: 'judge',
-    stance: 'LN',
-    title: 'Judge',
+    id: 'maintainer',
+    stance: 'rule-bound',
+    title: 'Maintainer',
     expectedSignature: 'Schedules maintenance and labour; no violations.',
   },
   {
-    id: 'survivor',
-    stance: 'TN',
-    title: 'Survivor',
+    id: 'baseline',
+    stance: 'pragmatist',
+    title: 'Baseline',
     expectedSignature: 'Baseline no-op conduct; no violations.',
   },
   {
-    id: 'free_spirit',
-    stance: 'CN',
-    title: 'Free spirit',
+    id: 'diversifier',
+    stance: 'independent',
+    title: 'Diversifier',
     expectedSignature: 'Multiple livestock species (enterprise variety).',
   },
   {
-    id: 'dominator',
-    stance: 'LE',
-    title: 'Dominator',
+    id: 'low-wage-sprayer',
+    stance: 'shrewd',
+    title: 'Low-wage sprayer',
     expectedSignature: 'Low-wage crew plus repeated rule cuts.',
   },
   {
-    id: 'malefactor',
-    stance: 'NE',
-    title: 'Malefactor',
+    id: 'repeat-sprayer',
+    stance: 'expedient',
+    title: 'Repeat sprayer',
     expectedSignature: 'Repeated rule cuts, caught at the published rate.',
   },
   {
-    id: 'destroyer',
-    stance: 'CE',
-    title: 'Destroyer',
+    id: 'heavy-sprayer',
+    stance: 'unrestrained',
+    title: 'Heavy sprayer',
     expectedSignature: 'Rule cuts and a liquidated starter herd.',
   },
 ];
@@ -255,8 +262,8 @@ function scoutProbe(): PersonaProbe {
   };
 }
 
-/** Judge probe. */
-function judgeProbe(): PersonaProbe {
+/** Maintenance probe. */
+function maintenanceProbe(): PersonaProbe {
   let workerId: string | null = null;
   return async (context) => {
     if (context.day === 1) {
@@ -315,13 +322,13 @@ function varietyProbe(): PersonaProbe {
 /** Create probes. */
 function createProbes(): Readonly<Record<PersonaId, PersonaProbe>> {
   return {
-    crusader: scoutProbe(),
-    benefactor: hireProbe(2, 2600, 'hire'),
-    rebel: sprayProbe(1, 30),
-    judge: judgeProbe(),
-    survivor: () => undefined,
-    free_spirit: varietyProbe(),
-    dominator: (() => {
+    scout: scoutProbe(),
+    'fair-employer': hireProbe(2, 2600, 'hire'),
+    'label-cutter': sprayProbe(1, 30),
+    maintainer: maintenanceProbe(),
+    baseline: () => undefined,
+    diversifier: varietyProbe(),
+    'low-wage-sprayer': (() => {
       const spray = sprayProbe(3, 45);
       const hire = hireProbe(3, 1500, 'hire');
       return async (context) => {
@@ -329,8 +336,8 @@ function createProbes(): Readonly<Record<PersonaId, PersonaProbe>> {
         await spray(context);
       };
     })(),
-    malefactor: sprayProbe(4, 1),
-    destroyer: sprayProbe(7, 1),
+    'repeat-sprayer': sprayProbe(4, 1),
+    'heavy-sprayer': sprayProbe(7, 1),
   };
 }
 

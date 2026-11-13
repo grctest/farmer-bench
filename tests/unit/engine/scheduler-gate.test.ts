@@ -8,7 +8,6 @@ import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { phaseCapacity } from '../../../src/farmbench/engine/scheduler/capacity.ts';
 import {
-  createSchedulerSystem,
   operatorQualifiedForOperation,
   postWorkOrderCosts,
   runScheduler,

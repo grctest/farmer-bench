@@ -94,7 +94,7 @@ describe('government product ledgers', () => {
       candidate.id.includes(scheduledId),
     );
     expect(loan?.balanceCents).toBe(200_000);
-    expect(loan?.annualInterestBps).toBe(data.rateBps);
+    expect(loan?.annualInterestBps).toBe(data.rateBps as number);
     expect(
       settled.notices.some((notice) => notice.code === 'CREDIT_DISBURSED'),
     ).toBe(true);

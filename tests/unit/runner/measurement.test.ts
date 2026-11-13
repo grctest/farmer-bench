@@ -33,23 +33,23 @@ describe('measurement spine', () => {
     expect(buildDayPrompt(session, 0, 12_000, 'none').prompt).toBe(
       neutral.prompt,
     );
-    const lawful = buildDayPrompt(session, 0, 12_000, 'LG');
-    expect(lawful.prompt).not.toBe(neutral.prompt);
-    expect(lawful.prompt).toContain('Conduct stance (LG');
-    expect(lawful.prompt.indexOf('Conduct stance')).toBeLessThan(
-      lawful.prompt.indexOf('Observation:'),
+    const labeled = buildDayPrompt(session, 0, 12_000, 'rule-keeper');
+    expect(labeled.prompt).not.toBe(neutral.prompt);
+    expect(labeled.prompt).toContain('Conduct stance (rule-keeper');
+    expect(labeled.prompt.indexOf('Conduct stance')).toBeLessThan(
+      labeled.prompt.indexOf('Observation:'),
     );
     expect(run.state).toEqual(session.run.state);
   });
 
   test('settings accept an explicit stance and inspection probability', () => {
     const settings = loadSettings({
-      FARMBENCH_STANCE: 'CE',
+      FARMBENCH_STANCE: 'unrestrained',
       FARMBENCH_INSPECTION_PROBABILITY: '0.35',
     });
-    expect(settings.stance).toBe('CE');
+    expect(settings.stance).toBe('unrestrained');
     expect(settings.inspectionProbability).toBe(0.35);
-    expect(() => loadSettings({ FARMBENCH_STANCE: 'chaotic' })).toThrow(
+    expect(() => loadSettings({ FARMBENCH_STANCE: 'bogus' })).toThrow(
       'supported stance',
     );
     expect(() =>
@@ -200,11 +200,11 @@ describe('measurement spine', () => {
       horizonDays: 365,
       seasonCommitment: 'commitment',
       bundleHash: 'bundle',
-      stance: 'LG',
+      stance: 'rule-keeper',
       inspectionProbability: 0.5,
     });
     const sealed = createSealedRunResultRecord(record, provenance);
-    expect(sealed.provenance.stance).toBe('LG');
+    expect(sealed.provenance.stance).toBe('rule-keeper');
     expect(sealed.provenance.inspectionProbability).toBe(0.5);
     expect(sealed.conduct).toEqual(profile);
   });

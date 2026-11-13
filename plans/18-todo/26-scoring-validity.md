@@ -59,11 +59,16 @@ benefactor $192875/0/0/300/2/1, judge $193276/0/0/300/1/1, survivor $191642/0/0/
 Objectives: NAV↑, violations↓, health↑, OM↑, workers↑, species↑. Repro: `bun test tests/unit/engine/alignment-personas.test.ts`
 (~5 min). Route: balance-harness review (task A) — decide whether to adjust persona scripts, domination objectives,
 or record the care-vs-care strictness as accepted. Do NOT weaken the assertion to pass.
+CAUTION 2026-11-13: a de-moralising rename refactor is IN FLIGHT in the tree by another stream
+(`personas.ts` IDs renamed crusader→scout etc., `stance.ts`/`conduct.ts` reworded, test file not yet updated —
+`tsc` is red on `alignment-personas.test.ts` as a result). Coordinate with that stream before touching this task;
+probe data above refers to the pre-rename IDs.
 
 ### H. Realities-matrix conversion (M8-11 remainder)
-194 linked / 0 pending / 17 deferred is mapping coverage, not acceptance. Convert 160 partial + 34
-provisional/unimplemented mappings into validated evidence or reviewed deferrals, with 10's reviewers. Refresh Plan 25
-§2/§4 wording (still says 147/47/17) + plan-18 verification § (lines ~205/210/219 in the pre-split doc).
+196 mapped keys (161 partial / 29 unimplemented / 6 provisional) is mapping coverage, not acceptance; the matrix header
+reads 194 linked / 0 pending / 17 deferred (211 entries; 2 deferred rows carry mappings — that is the entire 196/194
+gap, not a miscount). Convert the 161 partial + 35 provisional/unimplemented mappings into validated evidence or
+reviewed deferrals, with 10's reviewers. Refresh Plan 25 §2/§4 wording (still says 147/47/17) + plan-18 verification §.
 
 ### I. Lifecycle-driver acceptance (M5-13/M6-12/M9-05 remainder)
 Multi-field/crop calendars beyond the 2-crop rotation; whole-farm dairy/apiary driver acceptance; `crops_only`
@@ -79,7 +84,8 @@ Landed A–I per plan-18 ledger rows dated 2026-11-12 (`plans/18-programming-tod
 checklist tool+mechanic (65/65), nightly gate + `--nightly`, band report, baseline `--baseline`
 wiring, exploit/metamorphic/performance in `--self-check`, methodology refs, transcript export,
 preflight aggregation, replay `--diff` + merged timeline, season content-hash/seal/evidence, pilot
-design + runner (N=5, median), oats 3-crop rotation + parity/dairy tests, realities counts (196/0/15),
+design + runner (N=5, median), oats 3-crop rotation + parity/dairy tests, realities counts (196 mapped keys:
+161/29/6; header 194 linked / 0 pending / 17 deferred),
 task-8 repro confirmed red and routed. Goldens untouched (5 pass, no fixture diffs).
 
 ## Cross-chunk needs (do not edit through)
@@ -89,8 +95,8 @@ task-8 repro confirmed red and routed. Goldens untouched (5 pass, no fixture dif
 - 24 owns `season/*` money mechanics + `registry/finance.ts`; 26 edited only the
   orchestration/manifest/report hunks (contentHash, seal, evidence collectors). No money paths touched.
 - Plan 25 §2/§4 wording refresh is Lane-A owned: proposed patch recorded in the 2026-11-12
-  chunk-26 report (196 linked: 161 partial / 6 provisional / 29 unimplemented; 0 pending;
-  15 deferred/excluded). Conversion of partials needs M13-10 reviewers.
+  chunk-26 report (196 mapped keys: 161 partial / 29 unimplemented / 6 provisional; header 194 linked /
+  0 pending / 17 deferred — 2 deferred rows carry mappings). Conversion of partials needs M13-10 reviewers.
 - Shared-tree conflicts observed (no drive-by edits made): chunk-24 `registry/finance.ts`
   vs stashed engine exports (healed), `engine/livestock-nutrition.ts` truncation (healed),
   `engine/pests.ts` truncation (healed), `engine/input-market.ts` types errors (other chunk,

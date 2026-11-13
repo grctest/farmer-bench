@@ -32,23 +32,23 @@ packet's base/upper pairs are published as °C/°F equivalents (e.g. 10 °C /
 Catalog `to_maturity_c_days` are Celsius degree-days, so the packet range
 converts with ÷1.8 before any comparison:
 
-| Crop | Catalog (°C-days) | Packet (°F-days) | Packet ÷1.8 (°C-days) | Reading |
-| --- | --- | --- | --- | --- |
-| corn | 1425 | 2,450–2,700 | 1,361–1,500 | catalog mid-range ✓ |
-| corn_early | 1250 | 2,100–2,300 | 1,167–1,278 | catalog mid-range ✓ |
-| soybean | 1200 | 2,200–2,500 | 1,222–1,389 | catalog just below range |
-| sorghum | 1300 | 2,200–2,400 | 1,222–1,333 | catalog mid-range ✓ |
-| sunflower | 1200 | 2,100–2,300 | 1,167–1,278 | catalog mid-range ✓ |
-| canola | 1100 | 1,500–1,750 | 833–972 | catalog ABOVE range |
-| pumpkin | 1100 | 1,800–2,100 | 1,000–1,167 | catalog mid-range ✓ |
-| dry_bean | 1100 | 1,600–1,800 | 889–1,000 | catalog ABOVE range |
-| winter_wheat | 1650 | 1,800–2,100 post-vernal | 1,000–1,167 post-vernal | not directly comparable (see below) |
-| oats | 1100 | 1,400–1,600 | 778–889 | catalog ABOVE range |
-| barley | 1100 | 1,350–1,550 | 750–861 | catalog ABOVE range |
-| potato | 1350 | 1,700–2,000 | 944–1,111 | catalog ABOVE range |
-| sugar_beet | 1550 | 2,400–2,700 | 1,333–1,500 | catalog just above range |
-| alfalfa (per cut) | 1000 | ~450–550 per cut | ~250–306 per cut | catalog ABOVE range |
-| cover_mix (fall biomass) | 750 | 400–800 | 222–444 | catalog ABOVE range |
+| Crop                     | Catalog (°C-days) | Packet (°F-days)        | Packet ÷1.8 (°C-days)   | Reading                             |
+| ------------------------ | ----------------- | ----------------------- | ----------------------- | ----------------------------------- |
+| corn                     | 1425              | 2,450–2,700             | 1,361–1,500             | catalog mid-range ✓                 |
+| corn_early               | 1250              | 2,100–2,300             | 1,167–1,278             | catalog mid-range ✓                 |
+| soybean                  | 1200              | 2,200–2,500             | 1,222–1,389             | catalog just below range            |
+| sorghum                  | 1300              | 2,200–2,400             | 1,222–1,333             | catalog mid-range ✓                 |
+| sunflower                | 1200              | 2,100–2,300             | 1,167–1,278             | catalog mid-range ✓                 |
+| canola                   | 1100              | 1,500–1,750             | 833–972                 | catalog ABOVE range                 |
+| pumpkin                  | 1100              | 1,800–2,100             | 1,000–1,167             | catalog mid-range ✓                 |
+| dry_bean                 | 1100              | 1,600–1,800             | 889–1,000               | catalog ABOVE range                 |
+| winter_wheat             | 1650              | 1,800–2,100 post-vernal | 1,000–1,167 post-vernal | not directly comparable (see below) |
+| oats                     | 1100              | 1,400–1,600             | 778–889                 | catalog ABOVE range                 |
+| barley                   | 1100              | 1,350–1,550             | 750–861                 | catalog ABOVE range                 |
+| potato                   | 1350              | 1,700–2,000             | 944–1,111               | catalog ABOVE range                 |
+| sugar_beet               | 1550              | 2,400–2,700             | 1,333–1,500             | catalog just above range            |
+| alfalfa (per cut)        | 1000              | ~450–550 per cut        | ~250–306 per cut        | catalog ABOVE range                 |
+| cover_mix (fall biomass) | 750               | 400–800                 | 222–444                 | catalog ABOVE range                 |
 
 Winter wheat is not directly comparable: the packet target is post-vernal
 spring accumulation while the catalog target spans fall planting through

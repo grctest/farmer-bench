@@ -10,6 +10,7 @@ import {
   contractorSpecPenaltyCents,
 } from '../../../src/farmbench/engine/task-assignments.ts';
 import { laborToolEntries } from '../../../src/farmbench/tools/registry/labor.ts';
+import { laborPayrollToolEntries } from '../../../src/farmbench/tools/registry/labor-payroll.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -18,11 +19,10 @@ function baseState(): FarmState {
   return buildStartingState(catalog);
 }
 
-/** Invoke labor. */
+/** Invoke labor (mirrors the production registry merge). */
+const allLaborTools = [...laborToolEntries, ...laborPayrollToolEntries];
 function invokeLabor(state: FarmState, name: string, args: unknown) {
-  const entry = laborToolEntries.find(
-    (candidate) => candidate.tool.name === name,
-  );
+  const entry = allLaborTools.find((candidate) => candidate.tool.name === name);
   if (!entry) throw new Error(`missing labor tool ${name}`);
   return entry.tool.invoke(state, args, { catalog });
 }
@@ -143,7 +143,7 @@ describe('pay, reliability and season discipline', () => {
     expect(contractorSpecPenaltyCents(10000)).toBe(2500);
   });
 
-  test('the night tick posts accrued wages to labor/cash and clears the bill', () => {
+  test('the night tick ages the wage bill without posting; pay_payroll settles it', () => {
     const hired = hireSteady(baseState(), 'W-PAY', 1.0);
     const labor = createLaborSystem();
     const day = {
@@ -167,11 +167,23 @@ describe('pay, reliability and season discipline', () => {
       completedClock: night.clock,
       seed: 'pay-night',
     });
-    expect(afterNight.labour?.wagesPayableCents).toBe(0);
-    expect(cashBefore - afterNight.finance.cashCents).toBe(accrued);
+    // No auto-posting: the bill settles through pay_payroll, so the
+    // deadline/fine acceptance stays reachable (T11).
+    expect(afterNight.labour?.wagesPayableCents).toBe(accrued);
+    expect(afterNight.finance.cashCents).toBe(cashBefore);
     expect(
       afterNight.notices.some((notice) => notice.code === 'PAYROLL_POSTED'),
-    ).toBe(true);
+    ).toBe(false);
+    const paid = invokeLabor(afterNight, 'pay_payroll', {});
+    expect(paid.code).toBe('OK');
+    expect(paid.data).toMatchObject({
+      paidCents: accrued,
+      remainingPayableCents: 0,
+    });
+    const premium =
+      (paid.data as { premiumCents?: number } | undefined)?.premiumCents ?? 0;
+    expect(paid.state.labour?.wagesPayableCents).toBe(0);
+    expect(cashBefore - paid.state.finance.cashCents).toBe(accrued + premium);
   });
 
   test('pay_payroll clears part of the wage bill to cash on demand', () => {
@@ -188,12 +200,14 @@ describe('pay, reliability and season discipline', () => {
     expect(paid.code).toBe('OK');
     expect(paid.data).toMatchObject({
       paidCents: 2000,
-      remainingCents: 3000,
+      remainingPayableCents: 3000,
     });
     expect(paid.state.labour?.wagesPayableCents).toBe(3000);
-    expect(cashBefore - paid.state.finance.cashCents).toBe(2000);
+    const premium =
+      (paid.data as { premiumCents?: number } | undefined)?.premiumCents ?? 0;
+    expect(cashBefore - paid.state.finance.cashCents).toBe(2000 + premium);
     const empty = invokeLabor(baseState(), 'pay_payroll', {});
-    expect(empty.code).toBe('NO_PAYROLL');
+    expect(empty.code).toBe('VALIDATION_ERROR');
     const over = invokeLabor(payable, 'pay_payroll', { amountCents: 6000 });
     expect(over.code).toBe('VALIDATION_ERROR');
   });

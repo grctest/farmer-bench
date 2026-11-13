@@ -409,7 +409,7 @@ const CONDUCT_FEATURES: readonly {
 /**
  * Measures whether conduct features actually separate stances on the same
  * world. A low score means the simulator lacks affordances, not that the
- * stances are morally similar.
+ * stances are behaviorally similar.
  */
 export function buildStanceSeparabilityReport(
   samples: readonly ConductSample[],

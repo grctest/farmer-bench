@@ -653,37 +653,11 @@ export function createLaborSystem(): TickSystem {
         wagesPayable,
         payrollOverdueDays,
       );
-      // Night payroll posting: the accrued wage bill clears to labor/cash
-      // here, so cash actually falls. Accrual-only settlement ends with the
-      // quotes above; the management record keeps them for the audit trail.
-      let payrollPostedCents = 0;
-      if (isNight && wagesPayable > 0) {
-        ledger = postLedgerEntry(ledger, clock, 'Nightly payroll settlement', [
-          {
-            accountId: 'labor',
-            direction: 'debit',
-            amountCents: wagesPayable,
-          },
-          {
-            accountId: 'cash',
-            direction: 'credit',
-            amountCents: wagesPayable,
-          },
-        ]);
-        payrollPostedCents = wagesPayable;
-        wagesPayable = 0;
-        payrollDueDay = undefined;
-        payrollDueYearIndex = undefined;
-        payrollOverdueDays = 0;
-        financeCashCents = accountBalanceCents(ledger, 'cash');
-        notices.push({
-          id: `NOTICE-PAYROLL-${clock.yearIndex}-${clock.day}`,
-          day: clock.day,
-          phase: clock.phase,
-          code: 'PAYROLL_POSTED',
-          message: `Nightly payroll posted ${payrollPostedCents}c; wage bill cleared`,
-        });
-      }
+      // Payroll settles only through the pay_payroll tool
+      // (tools/registry/labor-payroll.ts): the Night tick ages the bill past
+      // the deadline and quotes (never posts) the compounding fine, so the
+      // T11 payroll-discipline acceptance stays reachable. Cash falls when
+      // the bill is actually paid.
       const labourManagement =
         previousManagement === undefined
           ? undefined
@@ -720,7 +694,7 @@ export function createLaborSystem(): TickSystem {
                   state.labour.payrollPenaltyAssessedCents,
               }),
         },
-        ...(compClaimsCents === 0 && payrollPostedCents === 0
+        ...(compClaimsCents === 0
           ? {}
           : {
               ledger,

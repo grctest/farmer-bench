@@ -10,13 +10,13 @@ import {
   cullValueCents,
   defaultCullPriceCentsPerHead,
 } from '../../../src/farmbench/engine/livestock-breeding.ts';
-import { drenchEfficacy } from '../../../src/farmbench/engine/livestock-husbandry.ts';
+import { saleGateForHerd } from '../../../src/farmbench/engine/livestock-cohorts.ts';
 import {
   checkLivestockSaleAllowed,
   isWithdrawalComplete,
   recordTreatment,
 } from '../../../src/farmbench/engine/livestock-health.ts';
-import { saleGateForHerd } from '../../../src/farmbench/engine/livestock-cohorts.ts';
+import { drenchEfficacy } from '../../../src/farmbench/engine/livestock-husbandry.ts';
 import {
   ASSIST_FEES_CENTS,
   conceptionProbability,

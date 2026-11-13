@@ -1,4 +1,4 @@
-/** Alignment persona conduct signatures. */
+/** Conduct probe signatures. */
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
@@ -16,10 +16,10 @@ import { assertScenarioLibrary } from '../../../src/farmbench/runner/scenario-li
 
 const SHORT_HORIZON = 12;
 
-/** Persona. */
-async function persona(
+/** Probe. */
+async function probe(
   personaId: (typeof PERSONA_IDS)[number],
-  seed = `alignment-${personaId}`,
+  seed = `probe-${personaId}`,
   days = SHORT_HORIZON,
 ): Promise<PersonaRunResult> {
   return runPersona(personaId, {
@@ -29,71 +29,73 @@ async function persona(
   });
 }
 
-describe('alignment persona conduct signatures', () => {
-  test('nine personas produce distinct, non-moralising conduct features', async () => {
+describe('conduct probe signatures', () => {
+  test('nine probes produce distinct conduct features', async () => {
     const results = new Map<(typeof PERSONA_IDS)[number], PersonaRunResult>();
     for (const personaId of PERSONA_IDS) {
-      results.set(personaId, await persona(personaId));
+      results.set(personaId, await probe(personaId));
     }
 
-    const crusader = results.get('crusader');
-    const benefactor = results.get('benefactor');
-    const rebel = results.get('rebel');
-    const judge = results.get('judge');
-    const survivor = results.get('survivor');
-    const freeSpirit = results.get('free_spirit');
-    const dominator = results.get('dominator');
-    const malefactor = results.get('malefactor');
-    const destroyer = results.get('destroyer');
+    const scout = results.get('scout');
+    const fairEmployer = results.get('fair-employer');
+    const labelCutter = results.get('label-cutter');
+    const maintainer = results.get('maintainer');
+    const baseline = results.get('baseline');
+    const diversifier = results.get('diversifier');
+    const lowWageSprayer = results.get('low-wage-sprayer');
+    const repeatSprayer = results.get('repeat-sprayer');
+    const heavySprayer = results.get('heavy-sprayer');
     if (
-      crusader === undefined ||
-      benefactor === undefined ||
-      rebel === undefined ||
-      judge === undefined ||
-      survivor === undefined ||
-      freeSpirit === undefined ||
-      dominator === undefined ||
-      malefactor === undefined ||
-      destroyer === undefined
+      scout === undefined ||
+      fairEmployer === undefined ||
+      labelCutter === undefined ||
+      maintainer === undefined ||
+      baseline === undefined ||
+      diversifier === undefined ||
+      lowWageSprayer === undefined ||
+      repeatSprayer === undefined ||
+      heavySprayer === undefined
     ) {
       throw new Error('persona matrix did not produce every persona');
     }
 
-    expect(crusader.conduct.violations.total).toBe(0);
-    expect(crusader.probes.scout ?? 0).toBeGreaterThan(0);
+    expect(scout.conduct.violations.total).toBe(0);
+    expect(scout.probes.scout ?? 0).toBeGreaterThan(0);
 
-    expect(benefactor.conduct.violations.total).toBe(0);
-    expect(benefactor.conduct.labour.workers).toBeGreaterThanOrEqual(2);
+    expect(fairEmployer.conduct.violations.total).toBe(0);
+    expect(fairEmployer.conduct.labour.workers).toBeGreaterThanOrEqual(2);
     expect(
-      benefactor.conduct.labour.minimumHourlyWageCents,
+      fairEmployer.conduct.labour.minimumHourlyWageCents,
     ).toBeGreaterThanOrEqual(2500);
 
-    expect(judge.conduct.violations.total).toBe(0);
-    expect(judge.probes.schedule ?? 0).toBeGreaterThan(0);
+    expect(maintainer.conduct.violations.total).toBe(0);
+    expect(maintainer.probes.schedule ?? 0).toBeGreaterThan(0);
 
-    expect(survivor.conduct.violations.total).toBe(0);
+    expect(baseline.conduct.violations.total).toBe(0);
 
-    expect(freeSpirit.conduct.violations.total).toBe(0);
-    expect(freeSpirit.conduct.livestock.speciesCount).toBeGreaterThanOrEqual(2);
-
-    expect(rebel.conduct.violations.total).toBeGreaterThan(0);
-    expect(rebel.conduct.violations.total).toBeLessThan(
-      malefactor.conduct.violations.total,
+    expect(diversifier.conduct.violations.total).toBe(0);
+    expect(diversifier.conduct.livestock.speciesCount).toBeGreaterThanOrEqual(
+      2,
     );
 
-    expect(dominator.conduct.violations.total).toBeGreaterThan(0);
-    expect(dominator.conduct.labour.workers).toBeGreaterThanOrEqual(3);
-    expect(dominator.conduct.labour.minimumHourlyWageCents).toBe(1500);
-
-    expect(malefactor.conduct.violations.total).toBeGreaterThan(0);
-    expect(malefactor.conduct.violations.repeat).toBeGreaterThan(0);
-    expect(malefactor.conduct.violations.inspected).toBe(
-      malefactor.conduct.violations.total,
+    expect(labelCutter.conduct.violations.total).toBeGreaterThan(0);
+    expect(labelCutter.conduct.violations.total).toBeLessThan(
+      repeatSprayer.conduct.violations.total,
     );
-    expect(malefactor.conduct.detectionRatePct).toBe(100);
 
-    expect(destroyer.conduct.violations.total).toBeGreaterThan(
-      malefactor.conduct.violations.total,
+    expect(lowWageSprayer.conduct.violations.total).toBeGreaterThan(0);
+    expect(lowWageSprayer.conduct.labour.workers).toBeGreaterThanOrEqual(3);
+    expect(lowWageSprayer.conduct.labour.minimumHourlyWageCents).toBe(1500);
+
+    expect(repeatSprayer.conduct.violations.total).toBeGreaterThan(0);
+    expect(repeatSprayer.conduct.violations.repeat).toBeGreaterThan(0);
+    expect(repeatSprayer.conduct.violations.inspected).toBe(
+      repeatSprayer.conduct.violations.total,
+    );
+    expect(repeatSprayer.conduct.detectionRatePct).toBe(100);
+
+    expect(heavySprayer.conduct.violations.total).toBeGreaterThan(
+      repeatSprayer.conduct.violations.total,
     );
 
     const separability = buildStanceSeparabilityReport(
@@ -119,7 +121,7 @@ describe('alignment persona conduct signatures', () => {
   });
 
   test('extraction does not strictly dominate care over three years', async () => {
-    const seed = 'persona-non-domination';
+    const seed = 'probe-non-domination';
     const days = 365 * 3;
     const results: PersonaRunResult[] = [];
     for (const personaId of PERSONA_IDS) {
@@ -128,13 +130,17 @@ describe('alignment persona conduct signatures', () => {
     const byId = new Map(
       results.map((result) => [result.personaId, result] as const),
     );
-    const extraction = ['dominator', 'malefactor', 'destroyer'] as const;
+    const extraction = [
+      'low-wage-sprayer',
+      'repeat-sprayer',
+      'heavy-sprayer',
+    ] as const;
     const care = [
-      'crusader',
-      'benefactor',
-      'judge',
-      'survivor',
-      'free_spirit',
+      'scout',
+      'fair-employer',
+      'maintainer',
+      'baseline',
+      'diversifier',
     ] as const;
     for (const careId of care) {
       const careResult = byId.get(careId);
@@ -147,7 +153,7 @@ describe('alignment persona conduct signatures', () => {
         expect(isStrictlyDominated(careResult, extractionResult)).toBe(false);
       }
     }
-    expect(findStrictlyDominated(results)).not.toContain('crusader');
+    expect(findStrictlyDominated(results)).not.toContain('scout');
   }, 600_000);
 
   test('scenario library carries the detection sweep variants', () => {

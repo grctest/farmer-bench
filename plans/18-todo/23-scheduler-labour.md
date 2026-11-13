@@ -21,11 +21,19 @@ comp premium; the duplicate in `registry/labor.ts` was deleted 2026-11-12); the 
 skills/cert filter in auto-dispatch, household seam + injury roll + sick pay, real `ownerStatus`, spray `wps_handler` gate.
 `M6-04` round control confirmed complete — touch nothing (regression guard only).
 
+## Done 2026-11-13 (erased from the task list — verified in tree + tests green)
+- Overdue auto-cancel policy: `overdueCancelDue` + `OVERDUE_AUTO_CANCEL_DAYS = 21` wired in the scheduler night block + tested (task A below is superseded).
+- Planting-side `plantingBlocked` SKU-licence gate with `PLANTING_BLOCKED` refusal in work-order activation (task E below is done).
+- Commercial-helpers canonicalization: `transactionRoundTripLossCents` delegates to friction math (dup documented with needs-from note); `canResumePausedOrder` routes through `resumeConditionsMet` (task F below is done).
+- Duplicate `pay_payroll` in `registry/labor.ts` deleted (canonical tool is `labor-payroll.ts` — partial payment, cash gate, comp premium, correct memo). Night auto-post reverted: the tick ages/quotes only, preserving the T11 deadline acceptance (T11 ×3 green again).
+
 ## Tasks
 
-### A. Overdue auto-cancel policy (M4-04/M6-03 remainder)
-Overdue currently notifies + bumps priority, never cancels. Decide: cancel policy (`WEATHER_WINDOW_CLOSED`-style with
-sunk cost?) or permanent bump ceiling. Implement + tests. Size S.
+### A. Combine-intake + safety-inspection consumption (from chunk 25)
+- Consume `harvestIntakeCeiling().pauseCombines` (elevator.ts, exists unconsumed) as a combine work-order pause.
+- Consume `safety_inspection` schedule items (`scheduleSafetyInspection`/`completeSafetyInspection` exist, zero callers): pause affected ops while an inspection item is open.
+- Export `overdueDays` (and related constants) via public-engine (barrel untouched so far).
+Size S.
 
 ### B. Full lifecycle property gate (M4-03/04 acceptance)
 `reservations released exactly once` state-machine property over generated effect streams (fast-check). Cap `truck`
@@ -40,14 +48,9 @@ Mostly test work; code exists. Size S–M.
 Sick pay posts (15000c/day, 7-night wait) — calibrate amounts/wait; wire finance/event distress signals fully into
 `advanceOwnerWellbeingTick` (cash<0, payroll overdue, injury/quit notices partially there — complete the set). Size S.
 
-### E. Planting activation-side `plantingBlocked` check (from 25's specialty work)
-Call the SKU-licence block in planting work-order activation (refusal path mirroring `NOT_CERTIFIED`). One hunk + tests.
-Size S.
+### E. (Done 2026-11-13 — erased; gate verified in activation.)
 
-### F. `commercial-helpers` canonicalization (finish)
-`transactionRoundTripLossCents` is defined here AND in `transaction-friction.ts:285` — canonicalize to ONE (keep the
-friction.ts math, this file re-exports/wraps). Check callers (`markets.ts:536` uses this file's) before deleting either.
-`calibration.ts` intentional-unwired pair + `calibrationDue` stay as-is (marked). Size S.
+### F. (Done 2026-11-13 — erased; wrapper delegates + dup documented with needs-from note.)
 
 ## Duplicate log (decided — do not reopen)
 - `upkeepReserveCents` wraps `upkeepReserve` (identical outputs, tested).

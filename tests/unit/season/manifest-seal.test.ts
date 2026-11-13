@@ -53,7 +53,7 @@ function manifest(runId: string, navCents: number): AttemptManifest {
     transcriptRounds: 1,
     usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 },
     latencyMs: 1,
-    stance: 'TN',
+    stance: 'pragmatist',
     inspectionProbability: 0.1,
     conduct: {
       schemaVersion: 1,

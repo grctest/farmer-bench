@@ -51,6 +51,16 @@ per crop (rates themselves are Lane A). Size S–M.
 Audits + counterparty-score integration for the compliance schedule (sweeper posts penalties; audits of filings + score
 effects missing). Size M.
 
+### G. Programme engine depth + liability-rider issuance (from chunk 25 — engine side; tools/catalogue stay 25-C)
+`programs.ts` engine mechanics: catalogue docs per FSA/extended programme, ranking/tie-breaks, standing integration,
+per-programme handlers; CRP planting/insurance/rent interaction effects. Liability-rider issuance + pricing to back
+`pollutionLiabilityCents` caps (25 prices the rider's effects; the issuance lives here). No double-post with 25's
+handlers — engine computes, tools present. Size M.
+
+### H. Buyer-default + custom-offer producer seams (recorded open — no producers today)
+`buyerDefaultKey`, lender-docs, custom-offer/licence seams are test/agent-driven with no producer tools. Either add
+minimal producer paths or record wont-wire with rationale; do not leave implied coverage. Size S.
+
 ## Duplicate log (decided — do not reopen)
 - `covenantBreached` (readout) vs `covenantResults` (Night check): complementary, both live.
 - `splitLeaseRent` delegates to `leaseInstallments`; `leaseRenews` aliases unified; crop-share settle wrappers unified.

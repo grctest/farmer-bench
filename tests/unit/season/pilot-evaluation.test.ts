@@ -140,7 +140,7 @@ describe('pilot evaluation', () => {
           transcriptRounds: 3,
           usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
           latencyMs: 7,
-          stance: 'TN',
+          stance: 'pragmatist',
           inspectionProbability: 0.1,
           conduct: {
             schemaVersion: 1,

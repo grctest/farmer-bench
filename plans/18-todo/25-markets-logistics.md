@@ -57,6 +57,14 @@ determinism impact); open-air calibration (Lane A numbers); overflow/hauling int
 Lien-lock mechanism (memo only today — design the lock or record wont-wire with rationale); delivery-lag inventory
 effects; inspection-defect reveals. Size S–M.
 
+### H. Sale-side lien guards (needs from chunk 24 — filed 2026-11-12, not edited through)
+24 owns the guard helper (`lienSaleGuard` in lender.ts) and the policy; this chunk owns the sale tools. Add the
+one-block guard in: `tools/registry/machinery.ts` `sell_machine` (after the MACHINE_IN_USE check) and
+`tools/registry-livestock-sales.ts` `sellLivestockProduct` (after the inventory-availability check) —
+`if (!lien.allowed) return { state, code: 'SALE_REQUIRES_LIEN_RELEASE', ... }`. Optional: same block in
+`settle_machine_auction` if auction settlement should be covered. Nothing pledges collateral today so the guard
+never fires — wire now, pledges come via 24-D. Size S.
+
 ## Duplicate log (decided — do not reopen)
 - `haulLoads` NOT wired (deprecated note points at wired `truckLoadsForBushels`). Leave; do not wire.
 - `storageDecayBu` (drying.ts) wraps storage-logistics canonical. Leave.

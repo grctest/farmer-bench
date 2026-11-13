@@ -39,7 +39,9 @@ weather, buyer standing effects, external field geography, event/lifecycle accep
 ### D. Enterprise depth
 Species-specific rations, product grades/cold-chain/spoilage, reproduction/disease (M8-02/03/05 remainder); pasture
 capacity per AU refinement, silage quality scoring, daily feed allocation integration (M8-04 remainder); layer
-feed-index variation + broader enterprise coverage (M2-05 remainder). Size L.
+feed-index + enterprise coverage (M2-05 remainder). NOTE 2026-11-13: `winterRationForHousing(silageQuality?)` is wired
+but the tick passes nothing — no silage-test tool persists a score. Add the `silage_test` tool (sample → score into
+state) or record wont-wire. Size S. Layer remainder + full enterprise depth: Size L.
 
 ### E. Manure economics (explicitly `not_modeled` today)
 Handling cost, equipment/time, later organic-N release, frozen/snow-cover detection, setbacks. Needs state + tick + tool

@@ -44,5 +44,9 @@ Dryer caps + `CAPACITY_EXCEEDED`, `enter_bin` gate, grain `move` action, prep-ga
 
 ## Known failures routed to chunks (not regressions to hide)
 
-- `alignment-personas` non-domination (care-vs-care strictness; extraction-vs-care holds) → 26. Repro + probe data inside.
+- `alignment-personas` non-domination stays RED until the balance review rules (chunk 26-G). Probe data
+  (seed `persona-non-domination`, 3yr, verified 2026-11-12/13 against current tree): all 9 bankrupt in a $191–204k
+  band; dominated set = crusader, survivor (dominated BY benefactor/judge — fellow care personas, on NAV + workers),
+  malefactor, destroyer (by rebel). The pairwise extraction-vs-care loop passes; the failing assertion is care-vs-care
+  strictness in `findStrictlyDominated`. Do NOT weaken the test to pass.
 - `reference-drift` → regenerate via `bun run docs:tools` (gitignored artifact); green locally.

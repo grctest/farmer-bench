@@ -23,6 +23,7 @@ import {
   DEFAULT_MAX_INBREEDING_PCT,
   DEFAULT_REPLACEMENT_RATES,
 } from '../../../src/farmbench/engine/livestock-genetics.ts';
+import { mineralStatus } from '../../../src/farmbench/engine/livestock-nutrition.ts';
 import {
   AUCTION_BID_SPREAD_FRACTION,
   auctionBidsFromPrice,
@@ -30,7 +31,6 @@ import {
   processorDeliverySlots,
 } from '../../../src/farmbench/engine/livestock-processing.ts';
 import { standstillStatus } from '../../../src/farmbench/engine/livestock-reportable.ts';
-import { mineralStatus } from '../../../src/farmbench/engine/livestock-nutrition.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type {
