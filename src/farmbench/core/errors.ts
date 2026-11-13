@@ -1,4 +1,15 @@
-/** Defines stable protocol error codes, messages, and typed error classes. */
+/** Defines stable protocol error codes, messages, and typed error classes.
+ *
+ * Throw-kind convention (enforced in review):
+ * - TypeError: wrong shape or type (unparseable input, programmer bug).
+ * - RangeError: right type but out-of-domain value (negative acres, bad enum).
+ * - FarmBenchError: a valid call the farm rejects for domain reasons —
+ *   catch on the stable `code`, never on the message string.
+ * - FarmBenchValidationError: schema/input validation failures (code
+ *   VALIDATION_ERROR), thrown at trust boundaries (catalog JSON, tool args,
+ *   provider payloads, persisted reads).
+ * - bare Error: internal invariants that are never user input.
+ */
 export const ERROR_CODES = [
   'VALIDATION_ERROR',
   'UNKNOWN_ID',

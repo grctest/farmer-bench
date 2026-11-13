@@ -18,6 +18,7 @@ import {
   pauseWorkOrder,
   reserveWorkOrder,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { schedulerToolEntries } from '../../../src/farmbench/tools/registry/scheduler.ts';
 import { activateOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-order-activation.ts';
 
@@ -46,7 +47,7 @@ describe('scripted capacity gate', () => {
     });
     const reserved = reserveWorkOrder(proposed, 'chisel_plow_12ft', 'W-001');
     const active = activateWorkOrder(reserved, 0);
-    let current = { ...state, workOrders: [active] };
+    let current: FarmState = { ...state, workOrders: [active] };
 
     const before = stateHash(current);
     let progressed = false;

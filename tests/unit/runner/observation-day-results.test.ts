@@ -18,6 +18,7 @@ describe('prior-day observation results', () => {
     };
     const session = createSession(dayTwoRun);
     session.systems = [];
+    session.expectedSystems = [];
 
     const response = await invokeTool(session, 'get_observation');
 
@@ -31,6 +32,7 @@ describe('prior-day observation results', () => {
     const run = await createRun({ seed: 'observation-yesterday-reflection' });
     const session = createSession(run);
     session.systems = [];
+    session.expectedSystems = [];
 
     await invokeTool(session, 'end_phase');
     await invokeTool(session, 'end_phase');

@@ -1,6 +1,6 @@
 /** Defines and validates land parcel, soil-class, and parcel-feature catalog data. */
 import { type Static, Type } from '@sinclair/typebox';
-import Ajv from 'ajv';
+import { validateCatalogValue } from './validate.ts';
 
 const SoilClassSchema = Type.Union([
   Type.Literal('A+'),
@@ -100,10 +100,6 @@ export function totalParcelAcres(
     .reduce((total, parcel) => total + parcel.acres, 0);
 }
 
-const validateParcelCatalogSchema = new Ajv({ allErrors: true }).compile(
-  ParcelCatalogSchema,
-);
-
 /** Loads the base parcel listings shipped with the benchmark. */
 export async function loadParcelCatalog(): Promise<ParcelCatalog> {
   const input: unknown = await Bun.file(
@@ -114,15 +110,11 @@ export async function loadParcelCatalog(): Promise<ParcelCatalog> {
 
 /** Validates parcel records, unique IDs, and the canonical starting lease. */
 export function parseParcelCatalog(value: unknown): ParcelCatalog {
-  if (!validateParcelCatalogSchema(value)) {
-    throw new TypeError(
-      `Invalid parcel catalog: ${validationDetails(
-        validateParcelCatalogSchema.errors,
-      )}`,
-    );
-  }
-
-  const catalog = value as ParcelCatalog;
+  const catalog = validateCatalogValue<ParcelCatalog>(
+    ParcelCatalogSchema,
+    value,
+    'parcel catalog',
+  );
   const ids = new Set<string>();
   let startingAcres = 0;
   let startingParcels = 0;
@@ -159,24 +151,4 @@ export function parseParcelCatalog(value: unknown): ParcelCatalog {
     );
   }
   return catalog;
-}
-
-/** Formats schema validation errors without dropping their precise paths. */
-function validationDetails(
-  errors:
-    | Array<{
-        readonly instancePath: string;
-        readonly message?: string;
-      }>
-    | null
-    | undefined,
-): string {
-  return (
-    errors
-      ?.map(
-        (error) =>
-          `${error.instancePath || '/'} ${error.message ?? 'is invalid'}`,
-      )
-      .join('; ') ?? 'unknown schema validation error'
-  );
 }

@@ -16,6 +16,7 @@ import {
   queueWorkOrder,
   reserveWorkOrder,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
 
 const catalog = await loadCatalogBundle();
@@ -49,7 +50,7 @@ describe('scheduler wired into tick', () => {
       reserveWorkOrder(proposed, 'chisel_plow_12ft', 'W-001'),
       0,
     );
-    const seeded = { ...state, workOrders: [active] };
+    const seeded: FarmState = { ...state, workOrders: [active] };
     const scheduler = createSchedulerSystem({
       resources: { crew: 1, machines: 1, trucks: 0 },
     });

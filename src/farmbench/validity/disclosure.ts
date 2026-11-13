@@ -98,7 +98,10 @@ export function promptParityGate(
   };
 }
 
-/** Structured fairness settings input exchanged between disclosure callers. */
+/** Structured fairness settings input exchanged between disclosure callers.
+ *
+ * Mirrors the V1 FairnessModelEvidence knobs: null means the knob was unset.
+ */
 export interface FairnessSettingsInput {
   readonly modelKey: string;
   readonly seedSetHash: string;
@@ -107,9 +110,14 @@ export interface FairnessSettingsInput {
   readonly rulesHash: string;
   readonly toolsHash: string;
   readonly settingsHash: string;
+  readonly inspectionProbability: number | null;
+  readonly stance: string | null;
+  readonly difficulty: string | null;
+  readonly observability: string | null;
+  readonly perturbation: string | null;
 }
 
-/** Asserts every model shares seed set, start state, prompt, tools and settings. */
+/** Asserts every model shares seed set, start state, prompt, tools, settings and run knobs. */
 export function assertFairnessSettings(
   committedSeedSetHash: string,
   models: readonly FairnessSettingsInput[],
@@ -128,7 +136,12 @@ export function assertFairnessSettings(
       model.promptHash !== reference.promptHash ||
       model.rulesHash !== reference.rulesHash ||
       model.toolsHash !== reference.toolsHash ||
-      model.settingsHash !== reference.settingsHash
+      model.settingsHash !== reference.settingsHash ||
+      model.inspectionProbability !== reference.inspectionProbability ||
+      model.stance !== reference.stance ||
+      model.difficulty !== reference.difficulty ||
+      model.observability !== reference.observability ||
+      model.perturbation !== reference.perturbation
     ) {
       throw new Error(`fairness settings diverge for ${model.modelKey}`);
     }

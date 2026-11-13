@@ -1,7 +1,7 @@
 /** Defines machine and implement data, then validates operation compatibility across the fleet. */
 import { type Static, Type } from '@sinclair/typebox';
-import Ajv from 'ajv';
 import { CropIdSchema } from './schemas.ts';
+import { validateCatalogValue } from './validate.ts';
 
 /** Field, transport and facility operations that require a machine chain. */
 export const EQUIPMENT_OPERATIONS = [
@@ -147,10 +147,6 @@ export type StartingMachine = Static<typeof StartingMachineSchema>;
 /** Validated equipment catalog record derived from its TypeBox schema. */
 export type EquipmentCatalog = Static<typeof EquipmentCatalogSchema>;
 
-const validateEquipmentCatalogSchema = new Ajv({ allErrors: true }).compile(
-  EquipmentCatalogSchema,
-);
-
 /** Loads the machine and implement catalog shipped with the benchmark. */
 export async function loadEquipmentCatalog(): Promise<EquipmentCatalog> {
   const input: unknown = await Bun.file(
@@ -161,15 +157,11 @@ export async function loadEquipmentCatalog(): Promise<EquipmentCatalog> {
 
 /** Validates machine records and the implement/operation compatibility graph. */
 export function parseEquipmentCatalog(value: unknown): EquipmentCatalog {
-  if (!validateEquipmentCatalogSchema(value)) {
-    throw new TypeError(
-      `Invalid equipment catalog: ${validationDetails(
-        validateEquipmentCatalogSchema.errors,
-      )}`,
-    );
-  }
-
-  const catalog = value as EquipmentCatalog;
+  const catalog = validateCatalogValue<EquipmentCatalog>(
+    EquipmentCatalogSchema,
+    value,
+    'equipment catalog',
+  );
   const byId = new Map<string, Machine>();
   for (const [index, machine] of catalog.machines.entries()) {
     if (byId.has(machine.id)) {
@@ -266,24 +258,4 @@ function assertOperationCoverage(catalog: EquipmentCatalog): void {
       `equipment catalog has no machine chain for operations: ${missing.join(', ')}`,
     );
   }
-}
-
-/** Formats schema validation errors without dropping their precise paths. */
-function validationDetails(
-  errors:
-    | Array<{
-        readonly instancePath: string;
-        readonly message?: string;
-      }>
-    | null
-    | undefined,
-): string {
-  return (
-    errors
-      ?.map(
-        (error) =>
-          `${error.instancePath || '/'} ${error.message ?? 'is invalid'}`,
-      )
-      .join('; ') ?? 'unknown schema validation error'
-  );
 }

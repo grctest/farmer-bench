@@ -1,27 +1,30 @@
-# Farm State
+# Engine state: aggregate model, invariants, and NAV
 
-| File                                                                             | Implemented feature                                                                                                                                    |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [advanced-systems-state.ts](./advanced-systems-state.ts)                         | Holds optional advanced-systems state: run-config, negotiation, delegation, options, competitors, baselines, climate, genetics, ecosystem, and shocks. |
-| [canonical.ts](./canonical.ts)                                                   | Builds versioned canonical envelopes, digests, and round-trips for domain models.                                                                      |
-| [catalog-reference.ts](./catalog-reference.ts)                                   | Proves state holds catalog identity without embedding catalog objects.                                                                                 |
-| [foundation-seams.ts](./foundation-seams.ts)                                     | Defines foundation seams for future waves: shapes and whitelists only with bounded placeholders.                                                       |
-| [herd-care-state.ts](./herd-care-state.ts)                                       | Holds herd feed/water quality, movement, mineral, and disease care state.                                                                              |
-| [invariants-advanced-systems.ts](./invariants-advanced-systems.ts)               | Validates optional advanced-systems state.                                                                                                             |
-| [invariants-community.ts](./invariants-community.ts)                             | Validates neighbour, reputation, and care-ledger invariants.                                                                                           |
-| [invariants-extra.ts](./invariants-extra.ts)                                     | Validates scheduled items, conditions, and certifications.                                                                                             |
-| [invariants-foundation.ts](./invariants-foundation.ts)                           | Validates optional foundation seams.                                                                                                                   |
-| [invariants-livestock.ts](./invariants-livestock.ts)                             | Validates livestock depth, husbandry, colonies, and pollination contracts.                                                                             |
-| [invariants-sensing-marketing-water.ts](./invariants-sensing-marketing-water.ts) | Validates sensing, marketing, and water optional state.                                                                                                |
-| [invariants-waste.ts](./invariants-waste.ts)                                     | Validates waste collection and spill records.                                                                                                          |
-| [invariants.ts](./invariants.ts)                                                 | Validates cross-domain state consistency, including soil-test metadata and compliance filings.                                                         |
-| [manure-invariants.ts](./manure-invariants.ts)                                   | Validates manure application record arithmetic and tick-derived dates.                                                                                 |
-| [model-canonical.ts](./model-canonical.ts)                                       | Provides per-domain canonical envelopes, encoding, hashing, and round-trips.                                                                           |
-| [nav.ts](./nav.ts)                                                               | Computes net asset value and related opening/closing balance-sheet measures.                                                                           |
-| [opening-scenarios.ts](./opening-scenarios.ts)                                   | Provides the optional seed-varied opening pack; `standard` stays byte-identical to `buildStartingState`.                                               |
-| [realism-contracts.ts](./realism-contracts.ts)                                   | Freezes realism contracts (zones, grids, coverage, cohorts, animals) as read-only.                                                                     |
-| [types.ts](./types.ts)                                                           | Shared types for land, fields, machinery, inventory, finance, animals, manure application records, events, and aggregate farm state.                   |
+`types.ts` is the compatibility hub: `FarmState = FarmCore & Partial<ExtendedFarmSystems>`.
+Every symbol that used to live there now lives in the owned module below and
+is re-exported, so importers keep working while ownership is explicit.
 
-These modules define and guard the data boundary used by simulation systems and persistence. The state model is intentionally typed and validated, while domain transitions remain in `engine/` modules.
+| Module                                                   | Owns                                                                                                                                                 |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [types.ts](./types.ts)                                   | Hub: re-exports, `FarmCore`, `ExtendedFarmSystems`, `FarmState`. Add optional systems to `ExtendedFarmSystems`, never required fields to `FarmCore`. |
+| [land-state.ts](./land-state.ts)                         | Tenure, land parcels, machinery shells.                                                                                                              |
+| [field-state.ts](./field-state.ts)                       | Fields, management zones, prescriptions, scouting, crop quality, field history.                                                                      |
+| [herd-state.ts](./herd-state.ts)                         | Herd shell; care detail lives in [herd-care-state.ts](./herd-care-state.ts).                                                                         |
+| [finance-state.ts](./finance-state.ts)                   | Finance, term loans, mandatory payment failures, obligations.                                                                                        |
+| [record-state.ts](./record-state.ts)                     | Evidence, programs, notices, scheduled items, events.                                                                                                |
+| [manure-state.ts](./manure-state.ts)                     | Nutrient plans, fertilizer records, manure plans.                                                                                                    |
+| [compliance-state.ts](./compliance-state.ts)             | Certifications, waste spills, compliance violations.                                                                                                 |
+| [sensing-state.ts](./sensing-state.ts)                   | Harvest log, sensors, strip trials, marketing plans, forecasts.                                                                                      |
+| [water-state.ts](./water-state.ts)                       | Water rights, wells, irrigation events.                                                                                                              |
+| [land-auction-state.ts](./land-auction-state.ts)         | Land auctions and rent renegotiations.                                                                                                               |
+| [community-state.ts](./community-state.ts)               | Neighbours and reputation graph (relationships are not assets).                                                                                      |
+| [storage-state.ts](./storage-state.ts)                   | Inventory lots and structures.                                                                                                                       |
+| [advanced-systems-state.ts](./advanced-systems-state.ts) | Extended-system records (run config, competitors, genetics, markets, ...).                                                                           |
+| [foundation-seams.ts](./foundation-seams.ts)             | Foundation seam shapes shared across domains.                                                                                                        |
+| [realism-contracts.ts](./realism-contracts.ts)           | Realism zone/cohort/individual contracts (frozen, RFC-only).                                                                                         |
+| [invariants.ts](./invariants.ts) (+ `invariants-*.ts`)   | Per-domain validity gates run on every tick and snapshot read.                                                                                       |
+| [nav.ts](./nav.ts)                                       | Operating-NAV helpers over the scoring breakdown.                                                                                                    |
 
-**Plan fit:** M3 in [Plan 18](../../../../plans/18-programming-todo-plan.md), state/effect contracts in [Plan 17 §§4.1 and 4.6](../../../../plans/17-implementation-spec.md), and canonical opening NAV/bankruptcy rules in [Plan 24 §§4–5](../../../../plans/24-canonical-spec.md).
+Conventions (see CONTRIBUTING.md): no comment is ever deleted — enrich in
+place with Purpose / Owner / Sync. New domain state goes in a new owned
+module with a top-of-file doc block, plus a re-export line in `types.ts`.

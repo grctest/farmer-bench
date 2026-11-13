@@ -44,6 +44,7 @@ import {
   SPRAY_OVER_RATE_TRIGGER,
   sprayDamageForDeposit,
 } from './spatial-nutrients-spray-health.ts';
+import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 import { ROLL_WINDOW_DAYS } from './timing-curves.ts';
 import {
@@ -301,7 +302,7 @@ export function applyLimeWorkOrder(
   const tons = effectData.tonsPerAcre * order.acres;
   let remaining = tons;
   let valueTaken = 0;
-  const inventory: FarmState['inventory'] = [];
+  const inventory: InventoryLotState[] = [];
   for (const lot of state.inventory) {
     if (
       lot.productId !== 'lime' ||
@@ -452,7 +453,7 @@ export function applySprayWorkOrder(
   const quantityL = effectData.rateLPerAcre * order.acres;
   let remaining = quantityL;
   let valueTaken = 0;
-  const inventory: FarmState['inventory'] = [];
+  const inventory: InventoryLotState[] = [];
   for (const lot of state.inventory) {
     if (
       lot.productId !== effectData.productId ||

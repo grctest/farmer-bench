@@ -1,0 +1,110 @@
+/** Single spec-table CLI argument parser shared by every farmbench command.
+ *
+ * Purpose: one argument loop for the whole CLI so a new flag convention is
+ * fixed in exactly one place. Each flag owns its spec (key + value parser);
+ * values can only bind to their own flag, which fixes the old `--years`
+ * fall-through where any numeric value was misread as years.
+ * Owner: cli/args.ts. Sync: keep the exact error strings — cli tests assert
+ * several of them verbatim.
+ */
+
+/** Value parser for one flag; throws TypeError with the user-facing message. */
+export interface CliFlagSpec {
+  readonly flag: string;
+  readonly key: string;
+  readonly parse: (value: string) => string | number;
+  /** Overrides `${flag} requires a value.` for missing values. */
+  readonly missingMessage?: string;
+}
+
+/** Parses flag/value pairs against the spec table.
+ *
+ * Throws TypeError(`Unknown ${command} option: ...`) for unknown flags and
+ * TypeError(`${flag} requires a value.`) for missing values, matching the
+ * historical per-command parsers.
+ */
+export function parseCliOptions(
+  args: readonly string[],
+  command: string,
+  specs: readonly CliFlagSpec[],
+): Record<string, string | number> {
+  const byFlag = new Map(specs.map((spec) => [spec.flag, spec]));
+  const values: Record<string, string | number> = {};
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
+    if (argument === undefined) break;
+    const spec = byFlag.get(argument);
+    if (spec === undefined) {
+      throw new TypeError(`Unknown ${command} option: ${argument}`);
+    }
+    const value = args[index + 1];
+    if (value === undefined || value.startsWith('--') || value.length === 0) {
+      throw new TypeError(
+        spec.missingMessage ?? `${spec.flag} requires a value.`,
+      );
+    }
+    values[spec.key] = spec.parse(value);
+    index += 1;
+  }
+  return values;
+}
+
+/** String value with an optional maximum length. */
+export function stringFlag(
+  flag: string,
+  key: string,
+  maxLength: number,
+  tooLongMessage: string,
+): CliFlagSpec {
+  return {
+    flag,
+    key,
+    parse: (value) => {
+      if (value.length > maxLength) throw new TypeError(tooLongMessage);
+      return value;
+    },
+  };
+}
+
+/** Positive safe-integer value with an upper bound. */
+export function intFlag(
+  flag: string,
+  key: string,
+  min: number,
+  max: number,
+): CliFlagSpec {
+  return {
+    flag,
+    key,
+    parse: (value) => {
+      if (!/^[0-9]+$/.test(value)) {
+        throw new TypeError(`${flag} must be a positive safe integer.`);
+      }
+      const parsed = Number(value);
+      if (!Number.isSafeInteger(parsed) || parsed < min) {
+        throw new TypeError(`${flag} must be a positive safe integer.`);
+      }
+      if (parsed > max) {
+        throw new TypeError(`${flag} must be at most ${max}.`);
+      }
+      return parsed;
+    },
+  };
+}
+
+/** Closed-vocabulary value. */
+export function enumFlag(
+  flag: string,
+  key: string,
+  values: readonly string[],
+  message: string,
+): CliFlagSpec {
+  return {
+    flag,
+    key,
+    parse: (value) => {
+      if (!values.includes(value)) throw new TypeError(message);
+      return value;
+    },
+  };
+}

@@ -1,12 +1,8 @@
 /** Loads and validates animal definitions used to initialize and manage livestock. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
 import { type AnimalCatalog, AnimalCatalogSchema } from './schemas.ts';
-
-const validateAnimalCatalogSchema = new Ajv({ allErrors: true }).compile(
-  AnimalCatalogSchema,
-);
+import { validateCatalogValue } from './validate.ts';
 
 /** Loads the single animals catalog file and validates it. */
 export async function loadAnimalCatalog(): Promise<AnimalCatalog> {
@@ -18,18 +14,11 @@ export async function loadAnimalCatalog(): Promise<AnimalCatalog> {
 
 /** Validates the explicit animal catalog and rejects duplicate IDs. */
 export function parseAnimalCatalog(value: unknown): AnimalCatalog {
-  if (!validateAnimalCatalogSchema(value)) {
-    const details =
-      validateAnimalCatalogSchema.errors
-        ?.map(
-          (error) =>
-            `${error.instancePath || '/'} ${error.message ?? 'is invalid'}`,
-        )
-        .join('; ') ?? 'unknown schema validation error';
-    throw new TypeError(`Invalid animal catalog: ${details}`);
-  }
-
-  const catalog = value as AnimalCatalog;
+  const catalog = validateCatalogValue<AnimalCatalog>(
+    AnimalCatalogSchema,
+    value,
+    'animal catalog',
+  );
   const ids = new Set<string>();
   for (const animal of catalog.animals) {
     if (ids.has(animal.id)) {

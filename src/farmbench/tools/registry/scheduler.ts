@@ -667,18 +667,10 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             priorOrderId: prior.id,
             fieldId: prior.fieldId,
             ...(verifyZoneId.length === 0 ? {} : { zoneId: verifyZoneId }),
-            ...((
-              prior as unknown as {
-                zoneProgress?: Readonly<Record<string, number>>;
-              }
-            ).zoneProgress === undefined
+            ...(prior.zoneProgress === undefined
               ? {}
               : {
-                  zoneProgress: (
-                    prior as unknown as {
-                      zoneProgress: Readonly<Record<string, number>>;
-                    }
-                  ).zoneProgress,
+                  zoneProgress: prior.zoneProgress,
                 }),
             checkKind,
             finding: outcome.finding,

@@ -1,13 +1,9 @@
 /** Loads crop definitions and validates their planting and harvest windows. */
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
 import { runDayFromCalendarDate } from '../core/calendar.ts';
 import { type CropCatalog, CropCatalogSchema } from './schemas.ts';
-
-const validateCropCatalogSchema = new Ajv({ allErrors: true }).compile(
-  CropCatalogSchema,
-);
+import { validateCatalogValue } from './validate.ts';
 
 /** Loads one file per crop, checks filename-to-ID agreement, and validates the catalog. */
 export async function loadCropCatalog(): Promise<CropCatalog> {
@@ -42,18 +38,11 @@ export async function loadCropCatalog(): Promise<CropCatalog> {
 
 /** Validates the explicit crop catalog and rejects duplicate IDs or invalid dates. */
 export function parseCropCatalog(value: unknown): CropCatalog {
-  if (!validateCropCatalogSchema(value)) {
-    const details =
-      validateCropCatalogSchema.errors
-        ?.map(
-          (error) =>
-            `${error.instancePath || '/'} ${error.message ?? 'is invalid'}`,
-        )
-        .join('; ') ?? 'unknown schema validation error';
-    throw new TypeError(`Invalid crop catalog: ${details}`);
-  }
-
-  const catalog = value as CropCatalog;
+  const catalog = validateCatalogValue<CropCatalog>(
+    CropCatalogSchema,
+    value,
+    'crop catalog',
+  );
   const ids = new Set<string>();
   for (const crop of catalog.crops) {
     if (ids.has(crop.id)) {

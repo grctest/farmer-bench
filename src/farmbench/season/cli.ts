@@ -215,7 +215,14 @@ function createSeasonAdapter(
   return new OllamaProvider(settings.ollamaBaseUrl);
 }
 
-/** Parses the season command's explicit matrix and artifact options. */
+/** Parses the season command's explicit matrix and artifact options.
+ *
+ * Bespoke loop on purpose: repeatable/collecting flags (--model/--seed
+ * accumulation, --seeds CSV fan-out) do not fit the single-value spec table
+ * in cli/args.ts. Single-value flags added here should still reuse that
+ * table's error vocabulary (`Unknown season option: ...`,
+ * `<flag> requires a value.`).
+ */
 function parseSeasonOptions(
   args: readonly string[],
   writeError: (text: string) => void,

@@ -18,8 +18,8 @@ import type {
   FarmState,
   HerdState,
 } from '../../../src/farmbench/engine/state/types.ts';
-import { manageLivestock } from '../../../src/farmbench/tools/registry-livestock.ts';
-import { buyLivestock } from '../../../src/farmbench/tools/registry-livestock-sales.ts';
+import { manageLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
+import { buyLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 
 const catalog = await loadCatalogBundle();
 

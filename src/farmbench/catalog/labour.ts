@@ -1,10 +1,8 @@
 /** Loads and validates workforce roles, certifications, and labor-market rules. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
 import { type LabourMarketCatalog, LabourMarketSchema } from './schemas.ts';
-
-const validate = new Ajv({ allErrors: true }).compile(LabourMarketSchema);
+import { validateCatalogValue } from './validate.ts';
 
 /** Loads the bundled labour-market catalog used to configure workforce rules. */
 export async function loadLabourMarketCatalog(): Promise<LabourMarketCatalog> {
@@ -15,17 +13,11 @@ export async function loadLabourMarketCatalog(): Promise<LabourMarketCatalog> {
 
 /** Validates raw labour-market data and returns its typed catalog representation. */
 export function parseLabourMarketCatalog(value: unknown): LabourMarketCatalog {
-  if (!validate(value)) {
-    const details =
-      validate.errors
-        ?.map(
-          (validationError) =>
-            `${validationError.instancePath || '/'} ${validationError.message ?? 'is invalid'}`,
-        )
-        .join('; ') ?? 'unknown schema validation error';
-    throw new TypeError(`Invalid labour catalog: ${details}`);
-  }
-  const catalog = value as LabourMarketCatalog;
+  const catalog = validateCatalogValue<LabourMarketCatalog>(
+    LabourMarketSchema,
+    value,
+    'labour catalog',
+  );
   assertWageBandSanity(catalog);
   return catalog;
 }

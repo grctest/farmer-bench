@@ -15,16 +15,24 @@ async function createMemorySession(
   persistedStates: FarmState[],
 ): Promise<ToolSession> {
   const run = await createRun({ seed });
-  const store: Pick<RunStore, 'commitPhase'> = {
+  const store: Pick<
+    RunStore,
+    'commitPhase' | 'checkpointRun' | 'truncateRunAfter'
+  > = {
     commitPhase(_runId, _day, _phase, _tick, _payload, state) {
       persistedStates.push(state);
     },
+    checkpointRun() {
+      return { dayLogId: 0, snapshotId: 0, transcriptId: 0 };
+    },
+    truncateRunAfter() {},
   };
   const session = createSession(run, undefined, {
     runId: `scratchpad-${seed}`,
     store,
   });
   session.systems = [];
+  session.expectedSystems = [];
   session.run = {
     ...session.run,
     state: {

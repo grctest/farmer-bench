@@ -1114,7 +1114,7 @@ async function runPhaseLoop(
     const tail = await invoke('end_day');
     if (tail.code !== 'OK') break;
   }
-  const score = scoreFarmRun(run.state, session.run.state, 'completed');
+  const score = scoreFarmRun(run.state, session.run.state);
   const snap = snapshot(session.run);
   return {
     driverId,

@@ -17,8 +17,12 @@ import { migrateLegacySoilState } from './soil.ts';
 import { assertStateInvariants } from './state/invariants.ts';
 import { openingNavCents } from './state/nav.ts';
 import type { FarmState, RunConfigState } from './state/types.ts';
-import { createStandardSystems } from './systems.ts';
-import type { TickSystem } from './tick.ts';
+import {
+  createStandardSystems,
+  type StandardSystemOptions,
+  standardSystemNames,
+} from './systems.ts';
+import type { RunTickOptions, TickSystem, TickSystemName } from './tick.ts';
 import { runTick } from './tick.ts';
 
 /** Structured create run options exchanged between facade callers. */
@@ -139,7 +143,12 @@ function mergeRunConfig(
   };
 }
 
-/** Restores a validated snapshot only when its catalog matches the run record. */
+/** Restores a validated snapshot only when its catalog matches the run record.
+ *
+ * The snapshot is deep-isolated with structuredClone: mutating the restored
+ * run can never alias the caller's snapshot object. Legacy soil shapes are
+ * migrated after the clone.
+ */
 export async function restoreRun(options: RestoreRunOptions): Promise<FarmRun> {
   const catalog = options.catalog ?? (await loadCatalogBundle());
   if (options.catalogHash !== catalog.hash) {
@@ -147,9 +156,10 @@ export async function restoreRun(options: RestoreRunOptions): Promise<FarmRun> {
       'run snapshot catalog hash does not match loaded catalog',
     );
   }
+  const cloned = structuredClone(options.state);
   const state: FarmState = {
-    ...options.state,
-    fields: options.state.fields.map((field) => ({
+    ...cloned,
+    fields: cloned.fields.map((field) => ({
       ...field,
       soil: migrateLegacySoilState(field.soil),
     })),
@@ -163,10 +173,23 @@ export async function restoreRun(options: RestoreRunOptions): Promise<FarmRun> {
   };
 }
 
-/** Advances one phase-end tick. Systems are added milestone by milestone. */
+/** Advances one phase-end tick. Systems are added milestone by milestone.
+ *
+ * The default assembly is the standard system set for the run catalog; its exact
+ * names are asserted on the tick so a silently incomplete physics can never claim
+ * comparability. Explicitly supplied systems keep order-validation only.
+ *
+ * Validation runs on Night-close ticks (plus whenever FARMBENCH_VALIDATE=always):
+ * invariant scans are O(state) per tick and dominate small standard ticks, while
+ * the Night close already covers every subsystem exactly once per day.
+ */
 export function endPhase(
   run: FarmRun,
-  systems: readonly TickSystem[] = createStandardSystems({
+  systems?: readonly TickSystem[],
+  expected?: readonly TickSystemName[],
+  options: RunTickOptions = {},
+): FarmRun {
+  const defaultOptions: StandardSystemOptions = {
     animals: run.catalog.animals,
     apiary: run.catalog.apiary,
     crops: run.catalog.crops,
@@ -175,15 +198,30 @@ export function endPhase(
     ...(run.catalog.competitors === undefined
       ? {}
       : { competitors: createCompetitorSystem(run.catalog.competitors) }),
-  }),
-): FarmRun {
-  assertStateInvariants(run.state);
+  };
+  const resolvedSystems = systems ?? createStandardSystems(defaultOptions);
+  const resolvedExpected =
+    expected ??
+    (systems === undefined ? standardSystemNames(defaultOptions) : undefined);
+  const validate =
+    options.validate ??
+    (process.env.FARMBENCH_VALIDATE === 'always' ||
+      run.state.clock.phase === 'night');
+  if (validate) {
+    assertStateInvariants(run.state);
+  }
   if (isBankrupt(run.state)) {
     return run;
   }
   return {
     ...run,
-    state: runTick(run.state, systems, { seed: run.seed }),
+    state: runTick(
+      run.state,
+      resolvedSystems,
+      { seed: run.seed },
+      resolvedExpected,
+      { validate },
+    ),
   };
 }
 

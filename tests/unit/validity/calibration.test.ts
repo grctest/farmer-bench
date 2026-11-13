@@ -88,9 +88,13 @@ describe('calibration acceptance bands', () => {
       'soybean-planting-loss-late',
     ]);
     expect(evidence.rejected).toEqual([]);
-    expect(
-      evidence.metrics.filter((metric) => !metric.withinBand),
-    ).toHaveLength(0);
+    // Physics truth stays false for accepted deviations; the waiver is separate.
+    const outOfBand = evidence.metrics.filter((metric) => !metric.withinBand);
+    expect(outOfBand).toHaveLength(4);
+    for (const metric of outOfBand) {
+      expect(metric.waived).toBe(true);
+      expect(metric.decision).toBe('accept');
+    }
   });
 
   test('fails closed for an unaccepted out-of-band deviation', () => {

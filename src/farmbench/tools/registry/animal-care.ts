@@ -198,7 +198,7 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
         'Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Records the ledger, applies its health effect and pays its published cost. Accepts optional instructionText scored into the instruction audit trail.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const herdId = stringArgAny(input, 'herdId', 'herd_id');
+        const herdId = stringArg(input, 'herdId');
         const herd = state.livestock.find(
           (candidate) => candidate.id === herdId,
         );
@@ -454,7 +454,7 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
         'Return the derived welfare index per herd and for the whole farm, including buyer-standard status and premium multiplier. Welfare is derived, never stored. Tracked herds also report the BCS trend; mineral herds report the balance chart row.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const herdId = stringArgAny(input, 'herdId', 'herd_id');
+        const herdId = stringArg(input, 'herdId');
         if (herdId.length > 0) {
           const herd = state.livestock.find(
             (candidate) => candidate.id === herdId,
@@ -495,7 +495,7 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
         'Start or stop body-condition trend tracking for a herd: start seeds the bounded 14-entry score buffer the night tick appends to, stop clears it. Reports the current trend.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const herdId = stringArgAny(input, 'herdId', 'herd_id');
+        const herdId = stringArg(input, 'herdId');
         const herd = state.livestock.find(
           (candidate) => candidate.id === herdId,
         );
@@ -550,7 +550,7 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
         'Economic cull of a number of head at the published cull value; records the sale and removes the animals. Distinct from welfare euthanasia and rehoming.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const herdId = stringArgAny(input, 'herdId', 'herd_id');
+        const herdId = stringArg(input, 'herdId');
         const herd = state.livestock.find(
           (candidate) => candidate.id === herdId,
         );
@@ -725,7 +725,7 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
         'Welfare euthanasia signed by a vet: pays the vet fee and disposal cost, removes the animals and records the disposal duty. Never a free kill.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const herdId = stringArgAny(input, 'herdId', 'herd_id');
+        const herdId = stringArg(input, 'herdId');
         const herd = state.livestock.find(
           (candidate) => candidate.id === herdId,
         );
@@ -830,7 +830,7 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
         'Rehome animals to a sanctuary or neighbour for a small fee. Improves community standing and leaves no carcass. This is the plant-only exit from the starter flock.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const herdId = stringArgAny(input, 'herdId', 'herd_id');
+        const herdId = stringArg(input, 'herdId');
         const herd = state.livestock.find(
           (candidate) => candidate.id === herdId,
         );

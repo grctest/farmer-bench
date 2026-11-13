@@ -1,16 +1,12 @@
 /** Loads and validates commodity prices, market channels, and delivery constraints. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
 import {
   CROP_IDS,
   type MarketCatalog,
   MarketCatalogSchema,
 } from './schemas.ts';
-
-const validateMarketCatalogSchema = new Ajv({ allErrors: true }).compile(
-  MarketCatalogSchema,
-);
+import { validateCatalogValue } from './validate.ts';
 
 /** Loads the single markets catalog file and validates it. */
 export async function loadMarketCatalog(): Promise<MarketCatalog> {
@@ -23,18 +19,11 @@ export async function loadMarketCatalog(): Promise<MarketCatalog> {
 
 /** Validates the market catalog and checks cross-references. */
 export function parseMarketCatalog(value: unknown): MarketCatalog {
-  if (!validateMarketCatalogSchema(value)) {
-    const details =
-      validateMarketCatalogSchema.errors
-        ?.map(
-          (error) =>
-            `${error.instancePath || '/'} ${error.message ?? 'is invalid'}`,
-        )
-        .join('; ') ?? 'unknown schema validation error';
-    throw new TypeError(`Invalid market catalog: ${details}`);
-  }
-
-  const catalog = value as MarketCatalog;
+  const catalog = validateCatalogValue<MarketCatalog>(
+    MarketCatalogSchema,
+    value,
+    'market catalog',
+  );
   const ids = new Set<string>();
   for (const channel of catalog.channels) {
     if (ids.has(channel.id)) {

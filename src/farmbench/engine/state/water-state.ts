@@ -1,0 +1,54 @@
+/** Water rights, wells, and irrigation state.
+ *
+ * Purpose: owns WaterState and its allocation/well/event records.
+ * Owner: engine/state/. Sync: types.ts re-exports every symbol below; moving a symbol means updating the re-export list, not importers.
+ */
+
+export interface WaterAllocationState {
+  readonly id: string;
+  readonly sourceType: 'well' | 'surface' | 'reclaimed';
+  readonly acres: number;
+  /** Annual allocation in megalitres. */
+  readonly annualLimitMl: number;
+  readonly usedMl: number;
+  readonly priorityYear?: number;
+  readonly expiresYearIndex?: number;
+  /** Foundation seam (05): curtailment + metered use; undefined means unmetered. */
+  readonly allocationMl?: number;
+  readonly curtailmentPct?: number;
+  readonly meterReadingMl?: number;
+}
+
+/** One well/pump and its measured capacity, energy draw and condition. */
+export interface WellCapacityState {
+  readonly id: string;
+  readonly waterRightId?: string;
+  readonly capacityLpm: number;
+  readonly staticLevelM?: number;
+  readonly pumpingLevelM?: number;
+  readonly pumpEfficiency?: number;
+  readonly energyKwhPerMl?: number;
+  readonly condition?: number;
+  readonly lastTestYearIndex?: number;
+  readonly lastTestDay?: number;
+}
+
+/** One completed irrigation application retained for water/energy accounting. */
+export interface IrrigationEventState {
+  readonly id: string;
+  readonly fieldId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly volumeMl: number;
+  readonly energyKwh: number;
+  readonly costCents: number;
+}
+
+/** Water rights, well capacity and irrigation energy state. */
+export interface WaterState {
+  readonly rights?: readonly WaterAllocationState[];
+  readonly wells?: readonly WellCapacityState[];
+  readonly irrigationEvents?: readonly IrrigationEventState[];
+  readonly lastIrrigationYearIndex?: number;
+  readonly lastIrrigationDay?: number;
+}

@@ -16,10 +16,10 @@ import type {
   HerdState,
 } from '../../../src/farmbench/engine/state/types.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
+import { manageLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
+import { buyLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 import { animalCareToolEntries } from '../../../src/farmbench/tools/registry/animal-care.ts';
 import { laborToolEntries } from '../../../src/farmbench/tools/registry/labor.ts';
-import { manageLivestock } from '../../../src/farmbench/tools/registry-livestock.ts';
-import { buyLivestock } from '../../../src/farmbench/tools/registry-livestock-sales.ts';
 
 const catalog = await loadCatalogBundle();
 

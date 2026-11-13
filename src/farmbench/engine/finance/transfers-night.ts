@@ -1,0 +1,313 @@
+/** Night transfers subsystem: patronage, theft, grants, and CRP rental.
+ *
+ * Purpose: the once-in-a-while cash/equity legs — cooperative patronage,
+ * theft losses, cost-share grant receipts, and CRP annual rental (with breach
+ * handling). Owner: engine/finance/. Sync: patronage tenth, theft eleventh,
+ * grants twelfth, CRP fifteenth in the Night order.
+ */
+
+import { patronageSplitCents } from '../coop.ts';
+import { coopPatronageCents } from '../coop-system.ts';
+import { applyEffects } from '../effects.ts';
+import { accountBalanceCents } from '../ledger.ts';
+import type { FarmState } from '../state/types.ts';
+import type { FinanceNightContext } from './night-context.ts';
+
+/** Settles cooperative patronage once per crop year. */
+export function patronageNight(
+  state: FarmState,
+  ctx: FinanceNightContext,
+): FarmState {
+  // Cooperative patronage: a member receives a cash/equity split on
+  // eligible delivered business once per crop year. The split helper keeps
+  // the cash and illiquid-equity legs from drifting apart.
+  const clock = ctx.clock;
+  let next = state;
+  if (clock.day === 365 && next.extendedSystems?.coop !== undefined) {
+    const coop = next.extendedSystems.coop;
+    if (coop.lastPatronageYearIndex !== clock.yearIndex) {
+      const eligibleCents = Math.max(
+        0,
+        accountBalanceCents(next.ledger, 'crop_sales') +
+          accountBalanceCents(next.ledger, 'livestock_sales'),
+      );
+      const totalPatronage = coopPatronageCents(eligibleCents, 0.005);
+      if (totalPatronage > 0) {
+        const split = patronageSplitCents(totalPatronage, 0.5);
+        next = applyEffects(
+          next,
+          [
+            {
+              type: 'post',
+              memo: 'Cooperative patronage',
+              entries: [
+                {
+                  accountId: 'cash',
+                  direction: 'debit',
+                  amountCents: split.cashCents,
+                },
+                {
+                  accountId: 'coop_patronage',
+                  direction: 'credit',
+                  amountCents: split.cashCents,
+                },
+              ],
+            },
+          ],
+          clock,
+        );
+        next = {
+          ...next,
+          extendedSystems: {
+            ...next.extendedSystems,
+            coop: {
+              ...coop,
+              equityCents: coop.equityCents + split.equityCents,
+              cashPatronageCents:
+                (coop.cashPatronageCents ?? 0) + split.cashCents,
+              lastPatronageYearIndex: clock.yearIndex,
+            },
+          },
+          notices: [
+            ...next.notices,
+            {
+              id: `NOTICE-COOP-PATRONAGE-${clock.yearIndex}`,
+              day: clock.day,
+              phase: clock.phase,
+              code: 'COOP_PATRONAGE',
+              message: `Cooperative patronage: ${split.cashCents}c cash, ${split.equityCents}c equity`,
+            },
+          ],
+        };
+      } else {
+        next = {
+          ...next,
+          extendedSystems: {
+            ...next.extendedSystems,
+            coop: { ...coop, lastPatronageYearIndex: clock.yearIndex },
+          },
+        };
+      }
+    }
+  }
+  return next;
+}
+
+/** Applies one-time theft losses when a theft event triggers. */
+export function theftNight(
+  state: FarmState,
+  ctx: FinanceNightContext,
+): FarmState {
+  // Theft losses: one-time debit when a theft event triggers.
+  const clock = ctx.clock;
+  let next = state;
+  for (const event of next.events) {
+    if (event.eventId !== 'theft' || event.startTick !== clock.ticks) {
+      continue;
+    }
+    const lossBySeverity =
+      event.severity === 'high'
+        ? 25000
+        : event.severity === 'medium'
+          ? 10000
+          : 2500;
+    const lossCents = Math.min(next.finance.cashCents, lossBySeverity);
+    if (lossCents <= 0) continue;
+    next = applyEffects(
+      next,
+      [
+        {
+          type: 'post',
+          memo: `Theft loss: ${event.id}`,
+          entries: [
+            {
+              accountId: 'losses',
+              direction: 'debit',
+              amountCents: lossCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: lossCents,
+            },
+          ],
+        },
+      ],
+      clock,
+    );
+  }
+  return next;
+}
+
+/** Settles due cost-share grant payments from the approval receivable. */
+export function grantReceiptsNight(
+  state: FarmState,
+  ctx: FinanceNightContext,
+): FarmState {
+  // Cost-share grant receipts: settle due scheduled grant payments from
+  // the receivable posted when the application was approved.
+  const clock = ctx.clock;
+  let next = state;
+  const dueGrantPayments = next.scheduled.filter(
+    (item) =>
+      item.kind === 'grant_payment' &&
+      item.amountCents !== null &&
+      item.amountCents > 0 &&
+      (item.dueYearIndex ?? clock.yearIndex) === clock.yearIndex &&
+      item.dueDay === clock.day,
+  );
+  if (dueGrantPayments.length > 0) {
+    for (const item of dueGrantPayments) {
+      const amountCents = item.amountCents ?? 0;
+      next = applyEffects(
+        next,
+        [
+          {
+            type: 'post',
+            memo: `Grant receipt: ${item.productId ?? item.id}`,
+            entries: [
+              {
+                accountId: 'cash',
+                direction: 'debit',
+                amountCents,
+              },
+              {
+                accountId: 'receivables',
+                direction: 'credit',
+                amountCents,
+              },
+            ],
+          },
+        ],
+        clock,
+      );
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-GRANT-${item.id}`,
+            day: clock.day,
+            phase: clock.phase,
+            code: 'GRANT_PAYMENT',
+            message: `Cost-share payment received: ${item.productId ?? item.id}`,
+          },
+        ],
+      };
+    }
+    const settledIds = new Set(dueGrantPayments.map((item) => item.id));
+    next = {
+      ...next,
+      scheduled: next.scheduled.filter((item) => !settledIds.has(item.id)),
+    };
+  }
+  return next;
+}
+
+/** Pays CRP annual rental, withholding on planted-cover breaches. */
+export function crpRentalNight(
+  state: FarmState,
+  ctx: FinanceNightContext,
+): FarmState {
+  // CRP annual rental: enrolled owned parcels pay on day 200.
+  // Provisional $150/acre; mirrors the enroll_crp tool quote.
+  // Cash-crop planting on enrolled cover voids the rental: no payment,
+  // a $250 breach fine, and unenrollment (remote-sensing style).
+  const clock = ctx.clock;
+  let next = state;
+  if (clock.day === 200) {
+    const enrolled = (next.programsState?.applications ?? []).filter(
+      (application) => application.startsWith('crp:'),
+    );
+    const unenrolled: string[] = [];
+    for (const key of enrolled) {
+      const parcelId = key.slice('crp:'.length);
+      const parcel = next.land.parcels.find(
+        (candidate) =>
+          candidate.parcelId === parcelId && candidate.tenure === 'owned',
+      );
+      if (parcel === undefined) continue;
+      const breached = next.fields.some(
+        (field) => field.parcelId === parcelId && field.cropStand !== undefined,
+      );
+      if (breached) {
+        const fine = 25000;
+        if (next.finance.cashCents >= fine) {
+          next = applyEffects(
+            next,
+            [
+              {
+                type: 'post',
+                memo: `CRP breach: ${parcelId}`,
+                entries: [
+                  {
+                    accountId: 'fines',
+                    direction: 'debit',
+                    amountCents: fine,
+                  },
+                  {
+                    accountId: 'cash',
+                    direction: 'credit',
+                    amountCents: fine,
+                  },
+                ],
+              },
+            ],
+            clock,
+          );
+        }
+        unenrolled.push(key);
+        next = {
+          ...next,
+          notices: [
+            ...next.notices,
+            {
+              id: `NOTICE-CRP-BREACH-${parcelId}-${clock.yearIndex}`,
+              day: clock.day,
+              phase: clock.phase,
+              code: 'CRP_BREACH',
+              message: `CRP cover on ${parcelId} was planted; rental withheld, parcel unenrolled`,
+            },
+          ],
+        };
+        continue;
+      }
+      const amount = parcel.acres * 15000;
+      if (amount <= 0) continue;
+      next = applyEffects(
+        next,
+        [
+          {
+            type: 'post',
+            memo: `CRP rental ${parcelId}`,
+            entries: [
+              {
+                accountId: 'cash',
+                direction: 'debit',
+                amountCents: amount,
+              },
+              {
+                accountId: 'gov_payments',
+                direction: 'credit',
+                amountCents: amount,
+              },
+            ],
+          },
+        ],
+        clock,
+      );
+    }
+    if (unenrolled.length > 0) {
+      next = {
+        ...next,
+        programsState: {
+          applications: (next.programsState?.applications ?? []).filter(
+            (application) => !unenrolled.includes(application),
+          ),
+          funds: next.programsState?.funds ?? {},
+        },
+      };
+    }
+  }
+  return next;
+}

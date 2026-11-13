@@ -30,6 +30,7 @@ import {
   type WorkOrderState,
   type WorkOrderStatus,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -401,7 +402,7 @@ describe('work-order lifecycle property', () => {
               ),
             ),
           ];
-          let current = { ...state, workOrders: queued };
+          let current: FarmState = { ...state, workOrders: queued };
           const completions = new Map<string, number>();
           const resources = {
             crew: 3,

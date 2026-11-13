@@ -26,8 +26,8 @@ import type {
   HerdState,
 } from '../../../src/farmbench/engine/state/types.ts';
 import { runDetectionSweep } from '../../../src/farmbench/runner/detection-sweep.ts';
-import { manageLivestockFollowups } from '../../../src/farmbench/tools/registry-livestock-followups.ts';
-import { buyLivestock } from '../../../src/farmbench/tools/registry-livestock-sales.ts';
+import { manageLivestockFollowups } from '../../../src/farmbench/tools/livestock/registry-livestock-followups.ts';
+import { buyLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 
 const catalog = await loadCatalogBundle();
 

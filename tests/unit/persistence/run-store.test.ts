@@ -82,7 +82,7 @@ describe('run store persistence', () => {
       expect(
         readOne<{ user_version: number }>(store.db, 'PRAGMA user_version')
           .user_version,
-      ).toBe(3);
+      ).toBe(4);
       expect(
         readOne<{ count: number }>(
           store.db,
@@ -218,7 +218,7 @@ describe('run store persistence', () => {
         expect(
           readOne<{ user_version: number }>(store.db, 'PRAGMA user_version')
             .user_version,
-        ).toBe(3);
+        ).toBe(4);
         expect(
           readOne<{ count: number }>(
             store.db,

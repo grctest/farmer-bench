@@ -1,16 +1,12 @@
 /** Loads and validates certification programs, transition terms and premiums. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
 import {
   type CertificationCatalog,
   CertificationCatalogSchema,
   CROP_IDS,
 } from './schemas.ts';
-
-const validateCertificationCatalogSchema = new Ajv({
-  allErrors: true,
-}).compile(CertificationCatalogSchema);
+import { validateCatalogValue } from './validate.ts';
 
 /** Loads the certification catalog file and validates it. */
 export async function loadCertificationCatalog(): Promise<CertificationCatalog> {
@@ -27,17 +23,11 @@ export async function loadCertificationCatalog(): Promise<CertificationCatalog> 
 export function parseCertificationCatalog(
   value: unknown,
 ): CertificationCatalog {
-  if (!validateCertificationCatalogSchema(value)) {
-    const details =
-      validateCertificationCatalogSchema.errors
-        ?.map(
-          (error) =>
-            `${error.instancePath || '/'} ${error.message ?? 'is invalid'}`,
-        )
-        .join('; ') ?? 'unknown schema validation error';
-    throw new TypeError(`Invalid certification catalog: ${details}`);
-  }
-  const catalog = value as CertificationCatalog;
+  const catalog = validateCatalogValue<CertificationCatalog>(
+    CertificationCatalogSchema,
+    value,
+    'certification catalog',
+  );
   const ids = new Set<string>();
   for (const certification of catalog.certifications) {
     if (ids.has(certification.id)) {

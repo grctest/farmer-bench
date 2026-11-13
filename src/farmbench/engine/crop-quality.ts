@@ -345,9 +345,9 @@ export function fieldCropQuality(
 
 /** Applies one night of storage shrink to lots carrying a storability record. */
 export function advanceStoredCropQuality(
-  lots: InventoryLotState[],
+  lots: readonly InventoryLotState[],
   clock: SimClock,
-): InventoryLotState[] {
+): readonly InventoryLotState[] {
   const currentOrdinal = clock.yearIndex * 365 + clock.day;
   let changed = false;
   const next = lots.map((lot) => {

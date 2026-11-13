@@ -1,5 +1,9 @@
 /** Encodes supported values as canonical JSON and hashes them for stable run identity. */
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
+
 const TYPE_TAG = '$farmbenchType';
+const UTF8 = new TextEncoder();
 /** Shared canonical version constant used across canonical calculations. */
 export const CANONICAL_VERSION = 1;
 
@@ -8,12 +12,24 @@ export function canonicalStringify(value: unknown): string {
   return encode(value, new Set<object>());
 }
 
-/** Hashes canonical bytes with an explicit version domain to prevent cross-format reuse. */
+/** Hashes canonical bytes with an explicit version domain to prevent cross-format reuse.
+ *
+ * Single-vendor SHA-256 (@noble/hashes, like the RNG's blake2b); the digest is
+ * byte-identical to the former Bun.CryptoHasher computation.
+ */
 export function canonicalHash(value: unknown): string {
-  const hasher = new Bun.CryptoHasher('sha256');
-  hasher.update(`farmbench-canonical-json-v${CANONICAL_VERSION}\0`);
-  hasher.update(canonicalStringify(value));
-  return hasher.digest('hex');
+  return bytesToHex(
+    sha256(
+      UTF8.encode(
+        `farmbench-canonical-json-v${CANONICAL_VERSION}\0${canonicalStringify(value)}`,
+      ),
+    ),
+  );
+}
+
+/** Hashes a UTF-8 string with SHA-256 and returns lowercase hex. */
+export function sha256HexUtf8(value: string): string {
+  return bytesToHex(sha256(UTF8.encode(value)));
 }
 
 /** Recursively encodes values while tracking the current recursion path for cycles. */

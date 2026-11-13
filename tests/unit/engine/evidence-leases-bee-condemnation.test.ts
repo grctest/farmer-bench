@@ -21,7 +21,7 @@ import {
   forcedTreatmentStandingHit,
 } from '../../../src/farmbench/engine/operational-rule-helpers.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import { manageBees } from '../../../src/farmbench/tools/registry-livestock-bees.ts';
+import { manageBees } from '../../../src/farmbench/tools/livestock/registry-livestock-bees.ts';
 
 const catalog = await loadCatalogBundle();
 

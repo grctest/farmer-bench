@@ -2,7 +2,7 @@
 import { homedir, platform } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { type Static, Type } from '@sinclair/typebox';
-import Ajv from 'ajv';
+import { sharedAjv } from './catalog/validate.ts';
 import {
   isObservabilityLevel,
   type ObservabilityLevel,
@@ -44,9 +44,7 @@ type RawSettings = Static<typeof RawSettingsSchema>;
 /** Read-only view of the process environment consumed by settings loading. */
 export type FarmBenchEnvironment = Readonly<Record<string, string | undefined>>;
 
-const validateRawSettings = new Ajv({ allErrors: true, strict: true }).compile(
-  RawSettingsSchema,
-);
+const validateRawSettings = sharedAjv.compile<RawSettings>(RawSettingsSchema);
 
 /** Severity threshold controlling which log records are emitted. */
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';

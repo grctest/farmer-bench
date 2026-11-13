@@ -31,6 +31,7 @@ import {
   type ZoneApplicationLogEntry,
   type ZonePlot,
 } from './spatial-nutrients-spray-health.ts';
+import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Shared zone de ops constant used across crop zone commit calculations. */
@@ -60,7 +61,7 @@ export function deterministicDraw01(key: string): number {
 }
 
 function zonesOf(field: FarmState['fields'][number]): ZoneWithCrop[] | null {
-  const zones = field.zones as ZoneWithCrop[] | undefined;
+  const zones = field.zones as readonly ZoneWithCrop[] | undefined;
   if (zones === undefined || zones.length === 0) return null;
   return [...zones];
 }
@@ -70,13 +71,12 @@ function writeZones(
   fieldId: string,
   zones: readonly ZoneWithCrop[],
 ): FarmState {
-  const zoned = zones as unknown as NonNullable<
-    FarmState['fields'][number]['zones']
-  >;
+  // ZoneWithCrop is ZoneState, so no conversion is needed; the alias stays
+  // explicit at the boundary to keep the frozen-contract import visible.
   return {
     ...state,
     fields: state.fields.map((field) =>
-      field.id === fieldId ? { ...field, zones: zoned } : field,
+      field.id === fieldId ? { ...field, zones } : field,
     ),
   };
 }
@@ -534,7 +534,7 @@ function consumeFertilizer(
   const zoneAcres = order.zones?.find((zone) => zone.id === zoneId)?.acres ?? 1;
   const required = rateLbPerAcre * zoneAcres;
   let remaining = required;
-  const inventory: FarmState['inventory'] = [];
+  const inventory: InventoryLotState[] = [];
   for (const lot of state.inventory) {
     if (lot.productId !== productId || lot.unit !== 'lb' || remaining <= 1e-9) {
       inventory.push(lot);
@@ -570,7 +570,7 @@ function consumeSpray(
   const zoneAcres = order.zones?.find((zone) => zone.id === zoneId)?.acres ?? 1;
   const required = rateLPerAcre * zoneAcres;
   let remaining = required;
-  const inventory: FarmState['inventory'] = [];
+  const inventory: InventoryLotState[] = [];
   for (const lot of state.inventory) {
     if (lot.productId !== productId || lot.unit !== 'L' || remaining <= 1e-9) {
       inventory.push(lot);

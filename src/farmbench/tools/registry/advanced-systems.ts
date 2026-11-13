@@ -37,7 +37,7 @@ import {
   supplyShockPriceMultiplier,
   supplyShockRationingPct,
 } from '../../engine/supply-shocks.ts';
-import { getGeneticsStatus } from '../registry-livestock.ts';
+import { getGeneticsStatus } from '../livestock/registry-livestock.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 import { asRecord, numberArg, stringArg } from '../registry-types.ts';
 

@@ -18,6 +18,21 @@ export interface OllamaClient {
   list(): Promise<unknown>;
 }
 
+/** Asserts an unknown value exposes the Ollama chat/list surface. */
+function assertOllamaClient(value: unknown): asserts value is OllamaClient {
+  const record =
+    typeof value === 'object' && value !== null
+      ? (value as Record<string, unknown>)
+      : undefined;
+  if (
+    record === undefined ||
+    typeof record.chat !== 'function' ||
+    typeof record.list !== 'function'
+  ) {
+    throw new TypeError('Ollama client does not expose chat() and list()');
+  }
+}
+
 /** Optional client override and context-length fallback for local Ollama runs. */
 export interface OllamaProviderOptions {
   readonly client?: OllamaClient;
@@ -37,9 +52,9 @@ export class OllamaProvider implements ProviderAdapter {
     options: OllamaProviderOptions = {},
   ) {
     this.baseUrl = baseUrl;
-    this.client =
-      options.client ??
-      (new Ollama({ host: baseUrl }) as unknown as OllamaClient);
+    const raw: unknown = options.client ?? new Ollama({ host: baseUrl });
+    assertOllamaClient(raw);
+    this.client = raw;
     this.effectiveContextTokens =
       options.effectiveContextTokens !== undefined &&
       Number.isFinite(options.effectiveContextTokens) &&

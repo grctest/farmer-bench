@@ -26,7 +26,7 @@ import {
 import {
   sellLivestockProduct,
   speciesForLivestockProduct,
-} from '../registry-livestock.ts';
+} from '../livestock/registry-livestock.ts';
 import {
   asRecord,
   numberArg,

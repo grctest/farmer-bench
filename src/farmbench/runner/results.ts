@@ -10,7 +10,7 @@ import {
 } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { type Static, Type } from '@sinclair/typebox';
-import Ajv from 'ajv';
+import { sharedAjv } from '../catalog/validate.ts';
 import { canonicalHash, canonicalStringify } from '../core/canonical.ts';
 import {
   type FarmScoreBreakdown,
@@ -67,6 +67,14 @@ const NavBreakdownSchema = Type.Object(
   { additionalProperties: false },
 );
 
+const DualBasisNavSchema = Type.Object(
+  {
+    holding: NavBreakdownSchema,
+    forced: NavBreakdownSchema,
+  },
+  { additionalProperties: false },
+);
+
 const FarmScoreBreakdownSchema = Type.Object(
   {
     opening: NavBreakdownSchema,
@@ -74,6 +82,9 @@ const FarmScoreBreakdownSchema = Type.Object(
     profitCents: MoneySchema,
     profitable: Type.Boolean(),
     outcome: OutcomeSchema,
+    /** Both NAV bases when scored by scoreFarmRun; absent on hand-built cards. */
+    openingBases: Type.Optional(DualBasisNavSchema),
+    terminalBases: Type.Optional(DualBasisNavSchema),
   },
   { additionalProperties: false },
 );
@@ -221,7 +232,9 @@ export type SealedRunResultRecord = Static<typeof SealedRunResultRecordSchema>;
 const RunSummarySchema = Type.Object(
   {
     runId: Type.String({ minLength: 1 }),
+    openingNavCents: MoneySchema,
     terminalNavCents: MoneySchema,
+    profitCents: MoneySchema,
     outcome: OutcomeSchema,
   },
   { additionalProperties: false },
@@ -271,22 +284,17 @@ export const LeaderboardSchema = Type.Object(
 /** Validated leaderboard record derived from its TypeBox schema. */
 export type Leaderboard = Static<typeof LeaderboardSchema>;
 
-const validateRunResultSchema = new Ajv({
-  allErrors: true,
-  strict: true,
-}).compile<RunResultRecord>(RunResultRecordSchema);
-const validateLeaderboardSchema = new Ajv({
-  allErrors: true,
-  strict: true,
-}).compile<Leaderboard>(LeaderboardSchema);
-const validateResultProvenanceSchema = new Ajv({
-  allErrors: true,
-  strict: true,
-}).compile<ResultProvenance>(ResultProvenanceSchema);
-const validateSealedRunResultSchema = new Ajv({
-  allErrors: true,
-  strict: true,
-}).compile<SealedRunResultRecord>(SealedRunResultRecordSchema);
+const validateRunResultSchema = sharedAjv.compile<RunResultRecord>(
+  RunResultRecordSchema,
+);
+const validateLeaderboardSchema =
+  sharedAjv.compile<Leaderboard>(LeaderboardSchema);
+const validateResultProvenanceSchema = sharedAjv.compile<ResultProvenance>(
+  ResultProvenanceSchema,
+);
+const validateSealedRunResultSchema = sharedAjv.compile<SealedRunResultRecord>(
+  SealedRunResultRecordSchema,
+);
 
 /** Structured run result identity exchanged between results callers. */
 export interface RunResultIdentity extends RunIdentity {
@@ -688,6 +696,33 @@ function summarizeRunUsage(
   };
 }
 
+/** Single median definition shared by the leaderboard and season orchestration.
+ *
+ * Odd counts take the middle; even counts take the rounded mean of the two
+ * middles so the value stays integer cents. Owner: runner/results.ts. Sync:
+ * season/orchestration.ts medianNavByModel must call this helper.
+ */
+export function medianTerminalNavCents(values: readonly number[]): number {
+  if (values.length === 0) {
+    throw new RangeError('median needs at least one terminal NAV');
+  }
+  const sorted = [...values].sort((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) {
+    const value = sorted[middle];
+    if (value === undefined) {
+      throw new Error('sorted terminal NAVs unexpectedly lack a middle');
+    }
+    return value;
+  }
+  const lower = sorted[middle - 1];
+  const upper = sorted[middle];
+  if (lower === undefined || upper === undefined) {
+    throw new Error('sorted terminal NAVs unexpectedly lack middles');
+  }
+  return Math.round((lower + upper) / 2);
+}
+
 /** Builds a single-season median-NAV leaderboard; failures remain in each model's runs. */
 export function buildLeaderboard(records: readonly unknown[]): Leaderboard {
   if (records.length === 0) {
@@ -722,9 +757,6 @@ export function buildLeaderboard(records: readonly unknown[]): Leaderboard {
   if (expectedRunCount === undefined) {
     throw new Error('Validated run results unexpectedly contain no models');
   }
-  if (expectedRunCount % 2 !== 1) {
-    throw new RangeError('Each model must have an odd number of season runs');
-  }
   if (groups.some((runs) => runs.length !== expectedRunCount)) {
     throw new RangeError('Each model must have the same number of season runs');
   }
@@ -752,12 +784,16 @@ export function buildLeaderboard(records: readonly unknown[]): Leaderboard {
       modelKey: medianRun.modelKey,
       runCount: runs.length,
       medianRun,
-      medianTerminalNavCents: medianRun.score.terminal.total,
+      medianTerminalNavCents: medianTerminalNavCents(
+        sortedRuns.map((run) => run.score.terminal.total),
+      ),
       minTerminalNavCents: minRun.score.terminal.total,
       maxTerminalNavCents: maxRun.score.terminal.total,
       runs: runs.map((run) => ({
         runId: run.runId,
+        openingNavCents: run.score.opening.total,
         terminalNavCents: run.score.terminal.total,
+        profitCents: run.score.profitCents,
         outcome: run.score.outcome,
       })),
       ...(usage === undefined ? {} : { usage }),
@@ -806,8 +842,8 @@ export function validateLeaderboard(value: unknown): Leaderboard {
     if (
       entry.medianRun.provider !== entry.provider ||
       entry.medianRun.modelKey !== entry.modelKey ||
-      entry.medianRun.score.terminal.total !== entry.medianTerminalNavCents ||
-      entry.runCount !== entry.runs.length
+      entry.runCount !== entry.runs.length ||
+      !entry.runs.some((run) => run.runId === entry.medianRun.runId)
     ) {
       throw new TypeError('Invalid leaderboard: model summary is inconsistent');
     }
@@ -816,9 +852,6 @@ export function validateLeaderboard(value: unknown): Leaderboard {
       throw new TypeError('Invalid leaderboard: model appears more than once');
     }
     modelIds.add(modelId);
-    if (entry.runCount % 2 !== 1) {
-      throw new TypeError('Invalid leaderboard: model run count must be odd');
-    }
     if (expectedRunCount !== undefined && expectedRunCount !== entry.runCount) {
       throw new TypeError('Invalid leaderboard: model run counts differ');
     }
@@ -844,12 +877,20 @@ export function validateLeaderboard(value: unknown): Leaderboard {
     ) {
       throw new TypeError('Invalid leaderboard: usage summary is inconsistent');
     }
+    if (medianRunSummary === undefined) {
+      throw new TypeError('Invalid leaderboard: run summary is inconsistent');
+    }
+    for (const run of entry.runs) {
+      if (run.profitCents !== run.terminalNavCents - run.openingNavCents) {
+        throw new TypeError(
+          'Invalid leaderboard: run profit does not reconcile',
+        );
+      }
+    }
     if (
       terminals[0] !== entry.minTerminalNavCents ||
       terminals[terminals.length - 1] !== entry.maxTerminalNavCents ||
-      terminals[Math.floor(terminals.length / 2)] !==
-        entry.medianTerminalNavCents ||
-      medianRunSummary?.terminalNavCents !== entry.medianTerminalNavCents ||
+      medianTerminalNavCents(terminals) !== entry.medianTerminalNavCents ||
       medianRunSummary.outcome !== entry.medianRun.score.outcome
     ) {
       throw new TypeError('Invalid leaderboard: run summary is inconsistent');

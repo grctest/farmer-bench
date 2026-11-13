@@ -1,5 +1,4 @@
 /** Defines agent tools that advance or reflect on the simulation clock. */
-// REALISM: I begin (quiet-day wake triggers; validation only, rounds untouched)
 import {
   criticalWakeAlerts,
   quietDayHint,

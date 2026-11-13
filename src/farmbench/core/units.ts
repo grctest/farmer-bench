@@ -2,7 +2,13 @@
 import { assertSafeInteger } from './money.ts';
 import { assertFiniteNumber, roundHalfEven } from './numerics.ts';
 
-/** Shared canonical units constant used across units calculations. */
+/** Canonical unit vocabularies by dimension (area, mass, volume, temperature, GDD).
+ *
+ * Purpose: the single spelling authority for every unit string in catalog
+ * records, tool args, and ledger memos. Owner: core/units.ts.
+ * Sync: adding a unit here requires the matching converter pair below and
+ * the catalog schemas that validate unit strings.
+ */
 export const CANONICAL_UNITS = {
   area: ['m2', 'acre', 'ha'],
   mass: ['g', 'kg', 'lb', 'cwt', 'short_ton', 'tonne'],
@@ -11,7 +17,13 @@ export const CANONICAL_UNITS = {
   growthDegreeDays: ['C_day', 'F_day'],
 } as const;
 
-/** Shared bushel weight pounds constant used across units calculations. */
+/** Standard test weights in pounds per bushel, keyed by crop id.
+ *
+ * Purpose: converts bushel volumes to pounds for yield, storage, and
+ * settlement math. Owner: core/units.ts (values follow standard test
+ * weights). Sync: keys must stay aligned with BushelCrop and the crop
+ * catalog ids that price by the bushel.
+ */
 export const BUSHEL_WEIGHT_POUNDS = {
   corn: 56,
   sorghum: 56,
@@ -22,7 +34,12 @@ export const BUSHEL_WEIGHT_POUNDS = {
   canola: 50,
 } as const;
 
-/** Named bushel crop variant used across units. */
+/** Crops with a defined bushel test weight.
+ *
+ * Purpose: narrows bushel math to crops that actually have a test weight.
+ * Owner: core/units.ts. Sync: key set is exactly the keys of
+ * BUSHEL_WEIGHT_POUNDS above.
+ */
 export type BushelCrop = keyof typeof BUSHEL_WEIGHT_POUNDS;
 
 const SQUARE_METRES_PER_ACRE = 4046.8564224;

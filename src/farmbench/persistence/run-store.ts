@@ -26,6 +26,19 @@ export interface InferenceRequest {
   readonly status: 'started' | 'completed' | 'failed';
 }
 
+/** Transcript slice persisted atomically with a phase commit.
+ *
+ * Structural (not imported from engine/observe.ts) so persistence stays below
+ * the engine in the dependency graph; TranscriptObservation is assignable.
+ */
+export interface PersistedTranscriptEntry {
+  readonly tick: number;
+  readonly phase: string;
+  readonly round: number;
+  readonly toolCalls: readonly string[];
+  readonly errorCode: string | null;
+}
+
 /** Structured run store exchanged between run store callers. */
 export interface RunStore {
   readonly db: Database;
@@ -41,6 +54,41 @@ export interface RunStore {
     tick: number,
     payload: unknown,
     state: FarmState,
+    transcriptSlice?: readonly PersistedTranscriptEntry[],
+  ): void;
+  /** Appends transcript entries outside a phase commit (recovery paths only). */
+  appendTranscriptEntries(
+    runId: string,
+    entries: readonly PersistedTranscriptEntry[],
+  ): void;
+  /** Lists persisted transcript entries in commit order with their row order. */
+  listTranscriptEntries(runId: string): {
+    readonly seq: number;
+    readonly tick: number;
+    readonly phase: string;
+    readonly round: number;
+    readonly toolCalls: readonly string[];
+    readonly errorCode: string | null;
+  }[];
+  /** Captures day-log/snapshot/transcript watermarks for a later truncateRunAfter. */
+  checkpointRun(runId: string): {
+    readonly dayLogId: number;
+    readonly snapshotId: number;
+    readonly transcriptId: number;
+  };
+  /** Removes day-logs/snapshots (and their task/memory/transcript rows) past a checkpoint.
+   *
+   * Ledger/event rows are content-addressed (posting/event id with
+   * DO-NOTHING on conflict plus a payload-equality guard) and intentionally
+   * retained: re-committed runs converge instead of duplicating.
+   */
+  truncateRunAfter(
+    runId: string,
+    checkpoint: {
+      readonly dayLogId: number;
+      readonly snapshotId: number;
+      readonly transcriptId: number;
+    },
   ): void;
   writeSnapshot(runId: string, state: FarmState): void;
   readLatestSnapshot(runId: string): FarmState | null;
@@ -80,6 +128,8 @@ export interface RunStore {
     phase: string;
     tick: number;
     payload: string;
+    /** Commit order of the day-log row. */
+    seq: number;
   }[];
   close(): void;
 }
@@ -97,6 +147,7 @@ export type RunStoreReader = Pick<
   | 'listIncompleteInferenceRequests'
   | 'listInferenceRequests'
   | 'listDayLogs'
+  | 'listTranscriptEntries'
   | 'close'
 >;
 
@@ -184,6 +235,24 @@ CREATE TABLE IF NOT EXISTS run_score (
 `,
   },
   { version: 3, sql: '' },
+  {
+    version: 4,
+    sql: `
+CREATE TABLE IF NOT EXISTS transcript_entry (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ run_id TEXT NOT NULL,
+ tick INTEGER NOT NULL,
+ phase TEXT NOT NULL,
+ round INTEGER NOT NULL,
+ tool_calls_json TEXT NOT NULL,
+ error_code TEXT,
+ created_at TEXT NOT NULL,
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+CREATE INDEX IF NOT EXISTS idx_transcript_entry_run_id
+ ON transcript_entry (run_id, id);
+`,
+  },
 ] as const;
 
 /** Opens (or creates) a SQLite run store, optionally enforcing read-only access. */
@@ -374,10 +443,63 @@ export function openRunStore(
       db.transaction(() => writeSnapshotImpl(db, runId, state))();
     },
     /** Atomically appends a phase log entry and saves the matching state snapshot. */
-    commitPhase(runId, day, phase, tick, payload, state) {
+    commitPhase(runId, day, phase, tick, payload, state, transcriptSlice) {
       db.transaction(() => {
         appendDayLogImpl(db, runId, day, phase, tick, payload);
         writeSnapshotImpl(db, runId, state);
+        if (transcriptSlice !== undefined && transcriptSlice.length > 0) {
+          appendTranscriptEntriesImpl(db, runId, transcriptSlice);
+        }
+      })();
+    },
+    /** Appends transcript entries outside a phase commit (recovery paths only). */
+    appendTranscriptEntries(runId, entries) {
+      if (entries.length === 0) return;
+      db.transaction(() => {
+        appendTranscriptEntriesImpl(db, runId, entries);
+      })();
+    },
+    /** Lists persisted transcript entries in commit order with their row order. */
+    listTranscriptEntries(runId) {
+      const statement = db.prepare(
+        'SELECT id, tick, phase, round, tool_calls_json, error_code FROM transcript_entry WHERE run_id = ? ORDER BY id',
+      );
+      let rows: {
+        id: number;
+        tick: number;
+        phase: string;
+        round: number;
+        tool_calls_json: string;
+        error_code: string | null;
+      }[];
+      try {
+        rows = statement.all(runId) as typeof rows;
+      } finally {
+        statement.finalize();
+      }
+      return rows.map((row) => ({
+        seq: row.id,
+        tick: row.tick,
+        phase: row.phase,
+        round: row.round,
+        toolCalls: JSON.parse(row.tool_calls_json) as string[],
+        errorCode: row.error_code,
+      }));
+    },
+    /** Captures day-log/snapshot watermarks for a later truncateRunAfter. */
+    checkpointRun(runId) {
+      return checkpointRunImpl(db, runId);
+    },
+    /** Removes day-logs/snapshots (and their task/memory/transcript rows) past a checkpoint. */
+    truncateRunAfter(runId, checkpoint) {
+      db.transaction(() => {
+        truncateRunAfterImpl(
+          db,
+          runId,
+          checkpoint.dayLogId,
+          checkpoint.snapshotId,
+          checkpoint.transcriptId,
+        );
       })();
     },
     /** Returns the latest persisted state snapshot for a run. */
@@ -512,9 +634,10 @@ export function openRunStore(
     /** Returns a run's phase log entries in commit order. */
     listDayLogs(runId) {
       const statement = db.prepare(
-        'SELECT day, phase, tick, payload_json FROM day_log WHERE run_id = ? ORDER BY id',
+        'SELECT id, day, phase, tick, payload_json FROM day_log WHERE run_id = ? ORDER BY id',
       );
       let rows: {
+        id: number;
         day: number;
         phase: string;
         tick: number;
@@ -530,6 +653,7 @@ export function openRunStore(
         phase: row.phase,
         tick: row.tick,
         payload: row.payload_json,
+        seq: row.id,
       }));
     },
     /** Closes the SQLite connection owned by this store. */
@@ -726,6 +850,104 @@ function backfillNormalizedRecords(db: Database): void {
     const state = JSON.parse(snapshot.state_json) as FarmState;
     persistLedgerAndEvents(db, snapshot.run_id, state);
     persistTasksAndMemory(db, snapshot.run_id, snapshot.id, state);
+  }
+}
+
+/** Inserts transcript entries recorded since the previous phase commit. */
+function appendTranscriptEntriesImpl(
+  db: Database,
+  runId: string,
+  entries: readonly PersistedTranscriptEntry[],
+): void {
+  const statement = db.prepare(
+    'INSERT INTO transcript_entry (run_id, tick, phase, round, tool_calls_json, error_code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  );
+  try {
+    for (const entry of entries) {
+      statement.run(
+        runId,
+        entry.tick,
+        entry.phase,
+        entry.round,
+        canonicalStringify(entry.toolCalls),
+        entry.errorCode,
+        new Date().toISOString(),
+      );
+    }
+  } finally {
+    statement.finalize();
+  }
+}
+
+/** Captures day-log/snapshot/transcript high-water marks for batch rollback. */
+function checkpointRunImpl(
+  db: Database,
+  runId: string,
+): {
+  readonly dayLogId: number;
+  readonly snapshotId: number;
+  readonly transcriptId: number;
+} {
+  const dayLog = db.prepare(
+    'SELECT MAX(id) AS max_id FROM day_log WHERE run_id = ?',
+  );
+  const snapshot = db.prepare(
+    'SELECT MAX(id) AS max_id FROM state_snapshot WHERE run_id = ?',
+  );
+  const transcript = db.prepare(
+    'SELECT MAX(id) AS max_id FROM transcript_entry WHERE run_id = ?',
+  );
+  try {
+    const dayRow = dayLog.get(runId) as { max_id: number | null };
+    const snapshotRow = snapshot.get(runId) as { max_id: number | null };
+    const transcriptRow = transcript.get(runId) as { max_id: number | null };
+    return {
+      dayLogId: dayRow.max_id ?? 0,
+      snapshotId: snapshotRow.max_id ?? 0,
+      transcriptId: transcriptRow.max_id ?? 0,
+    };
+  } finally {
+    dayLog.finalize();
+    snapshot.finalize();
+    transcript.finalize();
+  }
+}
+
+/** Removes rows committed after a checkpoint; ledger/events are retained by design. */
+function truncateRunAfterImpl(
+  db: Database,
+  runId: string,
+  dayLogId: number,
+  snapshotId: number,
+  transcriptId: number,
+): void {
+  const deleteDayLogs = db.prepare(
+    'DELETE FROM day_log WHERE run_id = ? AND id > ?',
+  );
+  const deleteMemory = db.prepare(
+    'DELETE FROM memory_snapshot WHERE run_id = ? AND snapshot_id > ?',
+  );
+  const deleteTasks = db.prepare(
+    'DELETE FROM tasks WHERE run_id = ? AND snapshot_id > ?',
+  );
+  const deleteSnapshots = db.prepare(
+    'DELETE FROM state_snapshot WHERE run_id = ? AND id > ?',
+  );
+  const deleteTranscript = db.prepare(
+    'DELETE FROM transcript_entry WHERE run_id = ? AND id > ?',
+  );
+  try {
+    deleteDayLogs.run(runId, dayLogId);
+    deleteMemory.run(runId, snapshotId);
+    deleteTasks.run(runId, snapshotId);
+    deleteSnapshots.run(runId, snapshotId);
+    deleteTranscript.run(runId, transcriptId);
+  } finally {
+    deleteDayLogs.finalize();
+    deleteMemory.finalize();
+    deleteTasks.finalize();
+    deleteSnapshots.finalize();
+    deleteTranscript.finalize();
   }
 }
 

@@ -1,4 +1,11 @@
-/** Computes benchmark outcomes and farm viability measures from settled state. */
+/** Computes benchmark outcomes and farm viability measures from settled state.
+ *
+ * Purpose: single source of truth for NAV (holding + forced-liquidation bases),
+ * farm scores, and terminal settlement payouts.
+ * Owner: engine/scoring.ts; policy table FORCED_LIQUIDATION_HAIRCUTS below.
+ * Sync: keep the haircut table, navCore, and FarmScoreBreakdownSchema in
+ * runner/results.ts consistent; haircut or basis changes are comparability breaks.
+ */
 
 import { coopEquityValueCents } from './coop.ts';
 import {
@@ -6,14 +13,13 @@ import {
   perennialStandValueCents,
 } from './crop-valuation.ts';
 import { accountBalanceCents } from './ledger.ts';
+import { zoneCropValues } from './realism/zone-nav.ts';
 import type { FarmState } from './state/types.ts';
-// REALISM: I begin (per-zone/lot/head breakdown readers; totals unchanged)
 import {
   livestockNavLines,
   lotNavLines,
   zoneGrowingLines,
 } from './zone-observability.ts';
-// REALISM: I end
 
 /** Structured nav breakdown exchanged between scoring callers. */
 export interface NavBreakdown {
@@ -43,18 +49,54 @@ export type FarmOutcome =
   | 'provider_failure'
   | 'interrupted';
 
-/** Structured farm score breakdown exchanged between scoring callers. */
-export interface FarmScoreBreakdown {
-  readonly opening: NavBreakdown;
-  readonly terminal: NavBreakdown;
-  readonly profitCents: number;
-  readonly profitable: boolean;
-  readonly outcome: FarmOutcome;
+/** Domain pricers injected into the NAV fold so scoring owns the assembly, not the domains.
+ *
+ * Purpose: invert the scoring ↔ engine dependency (scoring no longer hard-codes coop,
+ * crop-valuation, and ledger layouts; tests can substitute pricers).
+ * Owner: engine/scoring.ts; default implementation is defaultPricers below.
+ */
+export interface AssetPricers {
+  readonly coopEquity: (state: FarmState) => number;
+  readonly cropValues: (state: FarmState) => {
+    readonly growing: number;
+    readonly perennial: number;
+  };
+  readonly accountBalance: (state: FarmState, account: string) => number;
 }
 
-/** Computes a simplified NAV from the current state. */
-export function computeNav(state: FarmState): NavBreakdown {
-  const cash = state.finance.cashCents;
+/** Default pricers binding the NAV fold to the canonical domain valuations. */
+const defaultPricers: AssetPricers = {
+  coopEquity: (state) =>
+    coopEquityValueCents(state.extendedSystems?.coop?.equityCents ?? 0),
+  cropValues: (state) => cropAssetValues(state),
+  accountBalance: (state, account) =>
+    accountBalanceCents(state.ledger, account),
+};
+
+/** Raw (unhaircut) bucket sums feeding the single NAV assembly. */
+interface RawNavSums {
+  readonly cash: number;
+  readonly inventory: number;
+  readonly machinery: number;
+  readonly structures: number;
+  readonly livestock: number;
+  readonly apiary: number;
+  readonly growing: number;
+  readonly perennial: number;
+  readonly land: number;
+  readonly receivables: number;
+  readonly prepaidExpenses: number;
+  readonly coopEquity: number;
+  readonly termLoanDebt: number;
+  readonly debt: number;
+  readonly obligations: number;
+}
+
+/** Collects raw bucket sums once; haircuts are applied later by assembleNav. */
+function collectRawSums(
+  state: FarmState,
+  pricers: AssetPricers = defaultPricers,
+): RawNavSums {
   const inventory =
     state.inventory.reduce(
       (runningTotal, lot) => runningTotal + lot.valueCents,
@@ -80,43 +122,26 @@ export function computeNav(state: FarmState): NavBreakdown {
     (total, colony) => total + colony.valueCents,
     0,
   );
-  const crops = cropAssetValues(state);
+  const crops = pricers.cropValues(state);
   const land = landMarketValueCents(state);
-  const receivables = accountBalanceCents(state.ledger, 'receivables');
-  const prepaidExpenses = accountBalanceCents(state.ledger, 'prepaid_expenses');
-  const coopEquity = coopEquityValueCents(
-    state.extendedSystems?.coop?.equityCents ?? 0,
-  );
+  const receivables = pricers.accountBalance(state, 'receivables');
+  const prepaidExpenses = pricers.accountBalance(state, 'prepaid_expenses');
+  const coopEquity = pricers.coopEquity(state);
   const termLoanDebt = (state.finance.termLoans ?? []).reduce(
     (total, loan) => total + loan.balanceCents,
     0,
   );
   const debt = state.finance.debtCents + termLoanDebt;
   const obligations = outstandingObligationsCents(state);
-  const total =
-    cash +
-    inventory +
-    machinery +
-    structures +
-    livestock +
-    apiary +
-    crops.growing +
-    crops.perennial +
-    land +
-    receivables +
-    prepaidExpenses +
-    coopEquity -
-    debt -
-    obligations;
   return {
-    cash,
+    cash: state.finance.cashCents,
     inventory,
     machinery,
     structures,
     livestock,
     apiary,
-    growingCrops: crops.growing,
-    perennialStands: crops.perennial,
+    growing: crops.growing,
+    perennial: crops.perennial,
     land,
     receivables,
     prepaidExpenses,
@@ -124,8 +149,86 @@ export function computeNav(state: FarmState): NavBreakdown {
     termLoanDebt,
     debt,
     obligations,
+  };
+}
+
+/** Applies one haircut factor per bucket with a single rounding per bucket.
+ *
+ * Rounding once on the summed bucket keeps lot/machine splits from shifting the
+ * forced NAV by more than 1c in total (per-line rounding biased reconciliations
+ * by up to 0.5c per line). A factor of 1 is an auditable no-haircut decision.
+ */
+function assembleNav(
+  sums: RawNavSums,
+  haircuts: Record<NavHaircutBucket, number>,
+): NavBreakdown {
+  const apply = (sum: number, bucket: NavHaircutBucket): number =>
+    Math.round(sum * haircuts[bucket]);
+  const inventory = apply(sums.inventory, 'inventory');
+  const machinery = apply(sums.machinery, 'machinery');
+  const structures = apply(sums.structures, 'structures');
+  const livestock = apply(sums.livestock, 'livestock');
+  const apiary = apply(sums.apiary, 'apiary');
+  const growingCrops = apply(sums.growing, 'growing');
+  const perennialStands = apply(sums.perennial, 'perennial');
+  const land = apply(sums.land, 'land');
+  const receivables = apply(sums.receivables, 'receivables');
+  const prepaidExpenses = apply(sums.prepaidExpenses, 'prepaid');
+  const coopEquity = apply(sums.coopEquity, 'coop');
+  const total =
+    sums.cash +
+    inventory +
+    machinery +
+    structures +
+    livestock +
+    apiary +
+    growingCrops +
+    perennialStands +
+    land +
+    receivables +
+    prepaidExpenses +
+    coopEquity -
+    sums.debt -
+    sums.obligations;
+  return {
+    cash: sums.cash,
+    inventory,
+    machinery,
+    structures,
+    livestock,
+    apiary,
+    growingCrops,
+    perennialStands,
+    land,
+    receivables,
+    prepaidExpenses,
+    coopEquity,
+    termLoanDebt: sums.termLoanDebt,
+    debt: sums.debt,
+    obligations: sums.obligations,
     total,
   };
+}
+
+/** Single NAV fold: raw prices in, haircut table selects the basis.
+ *
+ * Purpose: replaces the former duplicated computeNav / forcedLiquidationBreakdown
+ * bodies so a haircut change is edited in exactly one table.
+ */
+function navCore(
+  state: FarmState,
+  haircuts: Record<NavHaircutBucket, number>,
+  pricers: AssetPricers = defaultPricers,
+): NavBreakdown {
+  return assembleNav(collectRawSums(state, pricers), haircuts);
+}
+
+/** Computes a simplified NAV from the current state. */
+export function computeNav(
+  state: FarmState,
+  pricers: AssetPricers = defaultPricers,
+): NavBreakdown {
+  return navCore(state, RAW_HAIRCUTS, pricers);
 }
 
 /** Checks bankruptcy: NAV below threshold or negative cash with no credit. */
@@ -133,7 +236,13 @@ export function isBankrupt(state: FarmState): boolean {
   return bankruptcyReason(state) !== null;
 }
 
-/** Published forced-sale haircuts from */
+/** Published forced-sale haircuts by asset bucket.
+ *
+ * Purpose: single source of truth for the liquidation basis. A factor of 1 is an
+ * auditable no-haircut decision (receivables, prepaid, coop equity settle at par).
+ * Owner: engine/scoring.ts. Sync: keep the keys, NavHaircutBucket, and
+ * FarmScoreBreakdownSchema in runner/results.ts consistent.
+ */
 export const FORCED_LIQUIDATION_HAIRCUTS = {
   inventory: 0.85,
   machinery: 0.75,
@@ -141,32 +250,89 @@ export const FORCED_LIQUIDATION_HAIRCUTS = {
   land: 0.9,
   livestock: 0.85,
   apiary: 0.85,
+  growing: 0.85,
+  perennial: 0.85,
+  receivables: 1,
+  prepaid: 1,
+  coop: 1,
 } as const;
 
-/** Computes forced-liquidation NAV using the bankruptcy haircuts in */
-export function forcedLiquidationNav(state: FarmState): number {
-  return forcedLiquidationBreakdown(state).total;
+/** Asset bucket carrying a forced-liquidation haircut factor. */
+export type NavHaircutBucket = keyof typeof FORCED_LIQUIDATION_HAIRCUTS;
+
+/** Raw (holding) basis: every bucket at par. */
+const RAW_HAIRCUTS: Record<NavHaircutBucket, number> = {
+  inventory: 1,
+  machinery: 1,
+  structures: 1,
+  land: 1,
+  livestock: 1,
+  apiary: 1,
+  growing: 1,
+  perennial: 1,
+  receivables: 1,
+  prepaid: 1,
+  coop: 1,
+};
+
+/** Structured farm score breakdown exchanged between scoring callers. */
+export interface FarmScoreBreakdown {
+  readonly opening: NavBreakdown;
+  readonly terminal: NavBreakdown;
+  readonly profitCents: number;
+  readonly profitable: boolean;
+  readonly outcome: FarmOutcome;
+  /** Both NAV bases at opening; opening itself stays the holding mark. Never deleted: audit trail. */
+  readonly openingBases?: DualBasisNav;
+  /** Both NAV bases at termination; terminal is the policy-selected basis. Never deleted: audit trail. */
+  readonly terminalBases?: DualBasisNav;
 }
 
-/** Exposes the forced-liquidation component breakdown for audit exports. */
-export function computeForcedLiquidationNav(state: FarmState): NavBreakdown {
-  return forcedLiquidationBreakdown(state);
+/** Both NAV bases for one state: holding mark and forced-liquidation mark. */
+export interface DualBasisNav {
+  readonly holding: NavBreakdown;
+  readonly forced: NavBreakdown;
 }
 
-/** Scores a run using the same NAV components at opening and termination. */
+/** Computes forced-liquidation NAV using the bankruptcy haircuts in FORCED_LIQUIDATION_HAIRCUTS. */
+export function forcedLiquidationNav(
+  state: FarmState,
+  pricers: AssetPricers = defaultPricers,
+): number {
+  return forcedLiquidationBreakdown(state, pricers).total;
+}
+
+/** Scores a run using the same NAV components at opening and termination.
+ *
+ * Both bases are always carried (openingBases/terminalBases) so snapshots, drivers,
+ * and leaderboards cannot silently select different bases for the same terminal state.
+ * Opening stays the holding mark (start-of-run is never liquidated); terminal follows
+ * the resolved outcome (completed → holding, anything else → forced).
+ */
 export function scoreFarmRun(
   openingState: FarmState,
   terminalState: FarmState,
   outcome?: FarmOutcome,
+  pricers: AssetPricers = defaultPricers,
 ): FarmScoreBreakdown {
   const resolvedOutcome =
     outcome ??
     (bankruptcyReason(terminalState) === null ? 'completed' : 'bankrupt');
-  const opening = computeNav(openingState);
+  // Same-state scoring (snapshots, terminal NAV) shares one fold per basis:
+  // identical input states produce identical breakdowns, so computing twice
+  // would only burn CPU, never change the score.
+  const shared = openingState === terminalState;
+  const openingHolding = computeNav(openingState, pricers);
+  const openingForced = forcedLiquidationBreakdown(openingState, pricers);
+  const terminalHolding = shared
+    ? openingHolding
+    : computeNav(terminalState, pricers);
+  const terminalForced = shared
+    ? openingForced
+    : forcedLiquidationBreakdown(terminalState, pricers);
+  const opening = openingHolding;
   const terminal =
-    resolvedOutcome === 'completed'
-      ? computeNav(terminalState)
-      : forcedLiquidationBreakdown(terminalState);
+    resolvedOutcome === 'completed' ? terminalHolding : terminalForced;
   const profitCents = terminal.total - opening.total;
   return {
     opening,
@@ -174,84 +340,17 @@ export function scoreFarmRun(
     profitCents,
     profitable: profitCents > 0,
     outcome: resolvedOutcome,
+    openingBases: { holding: openingHolding, forced: openingForced },
+    terminalBases: { holding: terminalHolding, forced: terminalForced },
   };
 }
 
 /** Breaks down farm assets and obligations under a forced liquidation. */
-export function forcedLiquidationBreakdown(state: FarmState): NavBreakdown {
-  const cash = state.finance.cashCents;
-  const inventory =
-    state.inventory.reduce(
-      (total, lot) => total + Math.round(lot.valueCents * 0.85),
-      0,
-    ) +
-    state.livestock.reduce(
-      (total, herd) =>
-        total + Math.round((herd.feedReserveValueCents ?? 0) * 0.85),
-      0,
-    );
-  const machinery = state.machinery.machines.reduce(
-    (total, machine) => total + Math.round(machine.resaleValueCents * 0.75),
-    0,
-  );
-  const structures = state.structures.reduce(
-    (total, structure) => total + Math.round(structure.resaleValueCents * 0.5),
-    0,
-  );
-  const livestock = state.livestock.reduce(
-    (total, herd) => total + Math.round(herd.valueCents * 0.85),
-    0,
-  );
-  const apiary = state.apiary.reduce(
-    (total, colony) => total + Math.round(colony.valueCents * 0.85),
-    0,
-  );
-  const crops = cropAssetValues(state);
-  const land = Math.round(landMarketValueCents(state) * 0.9);
-  const receivables = accountBalanceCents(state.ledger, 'receivables');
-  const prepaidExpenses = accountBalanceCents(state.ledger, 'prepaid_expenses');
-  const coopEquity = coopEquityValueCents(
-    state.extendedSystems?.coop?.equityCents ?? 0,
-  );
-  const termLoanDebt = (state.finance.termLoans ?? []).reduce(
-    (total, loan) => total + loan.balanceCents,
-    0,
-  );
-  const debt = state.finance.debtCents + termLoanDebt;
-  const obligations = outstandingObligationsCents(state);
-  const total =
-    cash +
-    inventory +
-    machinery +
-    structures +
-    livestock +
-    apiary +
-    crops.growing +
-    crops.perennial +
-    land +
-    receivables +
-    prepaidExpenses +
-    coopEquity -
-    debt -
-    obligations;
-  return {
-    cash,
-    inventory,
-    machinery,
-    structures,
-    livestock,
-    apiary,
-    growingCrops: crops.growing,
-    perennialStands: crops.perennial,
-    land,
-    receivables,
-    prepaidExpenses,
-    coopEquity,
-    termLoanDebt,
-    debt,
-    obligations,
-    total,
-  };
+export function forcedLiquidationBreakdown(
+  state: FarmState,
+  pricers: AssetPricers = defaultPricers,
+): NavBreakdown {
+  return navCore(state, FORCED_LIQUIDATION_HAIRCUTS, pricers);
 }
 
 /** Adds the positive asset components of a NAV breakdown. */
@@ -328,34 +427,10 @@ function cropAssetValues(state: FarmState): {
 } {
   return state.fields.reduce(
     (total, field) => {
-      // REALISM: I — zone stands are the finer truth when present (no double
-      // count with the field stand; standard fields without zones are legacy).
-      const zones = (field.zones ?? []) as readonly {
-        readonly acres: number;
-        readonly cropStand?: {
-          readonly stage: string;
-          readonly valuation?: { readonly kind: string };
-        };
-      }[];
-      const zoneStands = zones.filter(
-        (zone) =>
-          zone.cropStand !== undefined &&
-          zone.cropStand.stage !== 'failed' &&
-          zone.cropStand.valuation !== undefined,
-      );
-      if (zoneStands.length > 0) {
-        for (const z of zoneStands) {
-          const zs = z.cropStand as Parameters<typeof growingCropValueCents>[0];
-          if (zs.valuation?.kind === 'perennial') {
-            total.perennial += perennialStandValueCents(
-              zs,
-              z.acres,
-              state.clock.yearIndex,
-            );
-          } else {
-            total.growing += growingCropValueCents(zs, z.acres);
-          }
-        }
+      const zoned = zoneCropValues(state, field);
+      if (zoned !== null) {
+        total.growing += zoned.growing;
+        total.perennial += zoned.perennial;
         return total;
       }
       const stand = field.cropStand;
@@ -429,18 +504,24 @@ export function deferredSaleClawbackCents(
 }
 
 /**
- * Accrued liabilities: unpaid obligations plus the interest accrued on term
- * loans plus the property tax accrued against owned land.
+ * Accrued liabilities: the interest accrued on term loans plus the property tax
+ * accrued against owned land.
+ *
+ * Purpose: flow-only accrual for terminal settlement. Stock obligations
+ * (scheduled, payables, taxes payable, mortgages) already sit inside
+ * liquidation.total via outstandingObligationsCents, so including them here
+ * would subtract obligations twice from the payout.
+ * Owner: engine/scoring.ts. Sync: payout identity is
+ * payout === liquidation.total - clawback - interest - tax (see tests).
  */
 export function accruedLiabilitiesCents(state: FarmState): number {
-  const obligations = outstandingObligationsCents(state);
   const accruedInterest = (state.finance.termLoans ?? []).reduce(
     (total, loan) =>
       total + Math.round((loan.balanceCents * loan.annualInterestBps) / 10_000),
     0,
   );
   const accruedTax = state.finance.propertyTaxAccruedCents ?? 0;
-  return Math.round(obligations + accruedInterest + accruedTax);
+  return Math.round(accruedInterest + accruedTax);
 }
 
 /**
@@ -554,9 +635,11 @@ export function terminalSettlementPayout(
 }
 
 /**
- * Terminal-gaming proof: forced liquidation applies haircuts and all accrued
- * liabilities, so liquidating in the final window cannot beat an ordinary
- * holding mark with the same assets and obligations.
+ * Terminal-gaming proof: forced liquidation applies haircuts and the flow-only
+ * accrued liabilities (term-loan interest + accrued property tax; stock
+ * obligations are already in the liquidation total exactly once), so liquidating
+ * in the final window cannot beat an ordinary holding mark with the same assets
+ * and obligations.
  */
 export function terminalLiquidationBeatsHolding(
   state: FarmState,
@@ -597,8 +680,11 @@ export function bankruptcyReason(state: FarmState): string | null {
   return null;
 }
 
-// REALISM: I begin (per-zone/lot/head NAV report; computeNav totals unchanged)
-/** Structured detailed nav breakdown exchanged between scoring callers. */
+/** Structured detailed nav breakdown exchanged between scoring callers.
+ *
+ * Per-zone/lot/head audit report; computeNav totals unchanged. The zone, lot,
+ * and head readers live in zone-observability.ts.
+ */
 export interface DetailedNavBreakdown extends NavBreakdown {
   readonly zoneLines: readonly {
     readonly fieldId: string;
@@ -648,4 +734,3 @@ export function computeDetailedNav(state: FarmState): DetailedNavBreakdown {
     headLines: heads.lines,
   };
 }
-// REALISM: I end

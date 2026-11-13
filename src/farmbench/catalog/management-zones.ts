@@ -1,13 +1,13 @@
 /** Loads and validates the management-zone catalog. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
 import {
   type ManagementZoneCatalog,
   ManagementZoneCatalogSchema,
 } from './schemas.ts';
+import { sharedAjv } from './validate.ts';
 
-const validate = new Ajv({ allErrors: true }).compile(
+const validate = sharedAjv.compile<ManagementZoneCatalog>(
   ManagementZoneCatalogSchema,
 );
 
@@ -34,7 +34,7 @@ export function parseManagementZoneCatalog(
         .join('; ') ?? 'unknown schema validation error';
     throw new TypeError(`Invalid management-zone catalog: ${details}`);
   }
-  const catalog = value as ManagementZoneCatalog;
+  const catalog = value;
   const ids = new Set<string>();
   for (const [index, template] of catalog.templates.entries()) {
     if (ids.has(template.id)) {

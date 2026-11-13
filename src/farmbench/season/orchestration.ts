@@ -17,6 +17,7 @@ import {
   deriveConductProfile,
 } from '../runner/conduct.ts';
 import { createSession } from '../runner/dispatcher.ts';
+import { medianTerminalNavCents } from '../runner/results.ts';
 import { DEFAULT_STANCE, type Stance } from '../runner/stance.ts';
 import {
   completeSeasonAttempt,
@@ -231,7 +232,15 @@ async function executeAttempt(
       `Season attempt ${attempt.runId} is not declared and will not run.`,
     );
   }
-  const run = await createRun({ seed: attempt.seed });
+  // 'missing' is a prompt-observation fidelity with no engine run-config
+  // counterpart, so it stays session-only; other levels ride the run config.
+  const runObservability = options.observability;
+  const run = await createRun({
+    seed: attempt.seed,
+    ...(runObservability === undefined || runObservability === 'missing'
+      ? {}
+      : { observability: runObservability }),
+  });
   const openingState = run.state;
   const inspectionProbability =
     options.inspectionProbability ?? DEFAULT_INSPECTION_PROBABILITY;
@@ -322,16 +331,7 @@ function medianNavByModel(
   }
   const medians: Record<string, number> = {};
   for (const [modelKey, navs] of byModel) {
-    const sorted = [...navs].sort(
-      (lowerNav, higherNav) => lowerNav - higherNav,
-    );
-    const middle = Math.floor(sorted.length / 2);
-    medians[modelKey] =
-      sorted.length % 2 === 1
-        ? (sorted[middle] as number)
-        : Math.round(
-            ((sorted[middle - 1] as number) + (sorted[middle] as number)) / 2,
-          );
+    medians[modelKey] = medianTerminalNavCents(navs);
   }
   return medians;
 }

@@ -10,11 +10,11 @@ import type { CropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
+import { manageApiaryContracts } from '../../../src/farmbench/tools/livestock/registry-apiary-contracts.ts';
+import { manageBees } from '../../../src/farmbench/tools/livestock/registry-livestock-bees.ts';
+import { sellLivestockProduct } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 import { animalCareToolEntries } from '../../../src/farmbench/tools/registry/animal-care.ts';
 import { fieldWorkToolEntries } from '../../../src/farmbench/tools/registry/field-work.ts';
-import { manageApiaryContracts } from '../../../src/farmbench/tools/registry-apiary-contracts.ts';
-import { manageBees } from '../../../src/farmbench/tools/registry-livestock-bees.ts';
-import { sellLivestockProduct } from '../../../src/farmbench/tools/registry-livestock-sales.ts';
 
 const catalog = await loadCatalogBundle();
 

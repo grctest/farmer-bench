@@ -1,7 +1,7 @@
 /** Defines calendar checkpoint schemas and validates their crop-year dates. */
 import { type Static, Type } from '@sinclair/typebox';
-import Ajv from 'ajv';
 import { runDayFromCalendarDate } from '../core/calendar.ts';
+import { sharedAjv } from './validate.ts';
 
 const CalendarDateSchema = Type.Object(
   {
@@ -54,7 +54,7 @@ export type CalendarCatalog = Static<typeof CalendarCatalogSchema>;
 /** Validated calendar checkpoint record derived from its TypeBox schema. */
 export type CalendarCheckpoint = Static<typeof CalendarCheckpointSchema>;
 
-const validateCalendarCatalogSchema = new Ajv({ allErrors: true }).compile(
+const validateCalendarCatalogSchema = sharedAjv.compile<CalendarCatalog>(
   CalendarCatalogSchema,
 );
 
@@ -79,7 +79,7 @@ export function parseCalendarCatalog(value: unknown): CalendarCatalog {
     throw new TypeError(`Invalid calendar catalog: ${details}`);
   }
 
-  const catalog = value as CalendarCatalog;
+  const catalog = value;
   const ids = new Set<string>();
   for (const checkpoint of catalog.checkpoints) {
     if (ids.has(checkpoint.id)) {

@@ -1,17 +1,15 @@
 // @intentional-unwired: public season-seed helper surface used by orchestration and tests.
 /** Handles operator-only season seeds and their public commitments. */
+import { sha256HexUtf8 } from '../core/canonical.ts';
 
 /**
  * Hashes a string with SHA-256 and returns lowercase hex.
  *
- * Engine code may not import `node:` builtins, so this uses the same Bun
- * hashing API the canonical encoder already relies on instead of pulling a
- * second hashing dependency into the engine layer.
+ * Single-vendor hashing (@noble/hashes, shared with core/canonical.ts);
+ * digest-identical to the former Bun.CryptoHasher computation.
  */
 function sha256Hex(value: string): string {
-  const hasher = new Bun.CryptoHasher('sha256');
-  hasher.update(value);
-  return hasher.digest('hex');
+  return sha256HexUtf8(value);
 }
 
 /** Creates a public commitment for an operator-held season seed. */

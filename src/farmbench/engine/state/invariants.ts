@@ -1,4 +1,14 @@
-/** Validates structural and domain invariants that every persisted farm state must satisfy. */
+/** Validates structural and domain invariants that every persisted farm state must satisfy.
+ *
+ * Purpose: the fail-fast gate run by runTick/facade on every tick and by
+ * persistence on every snapshot read — the single place that defines what a
+ * "valid farm" means. Owner: engine/state/invariants.ts (hub) with per-domain
+ * checks in invariants-*.ts (foundation, livestock, community, waste,
+ * sensing-marketing-water, extra); manure rules live in manure-invariants.ts.
+ * Sync: adding an optional state seam requires a matching invariant here (or
+ * an explicit documented exemption); the per-domain files must stay free of
+ * cross-domain imports so failures attribute to exactly one subsystem.
+ */
 import { clockAtTick, PHASES } from '../clock.ts';
 import {
   LEGACY_NMP_FILING_FEE_CENTS,

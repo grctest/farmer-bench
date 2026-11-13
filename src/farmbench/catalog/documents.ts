@@ -1,10 +1,8 @@
 /** Loads and validates document templates used by farm records and compliance. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
 import { type DocumentsCatalog, DocumentsCatalogSchema } from './schemas.ts';
-
-const validate = new Ajv({ allErrors: true }).compile(DocumentsCatalogSchema);
+import { validateCatalogValue } from './validate.ts';
 
 /** Loads the bundled documents catalog used by farm records and compliance tools. */
 export async function loadDocumentsCatalog(): Promise<DocumentsCatalog> {
@@ -15,17 +13,11 @@ export async function loadDocumentsCatalog(): Promise<DocumentsCatalog> {
 
 /** Validates raw document data and returns its typed catalog representation. */
 export function parseDocumentsCatalog(value: unknown): DocumentsCatalog {
-  if (!validate(value)) {
-    const details =
-      validate.errors
-        ?.map(
-          (validationError) =>
-            `${validationError.instancePath || '/'} ${validationError.message ?? 'is invalid'}`,
-        )
-        .join('; ') ?? 'unknown schema validation error';
-    throw new TypeError(`Invalid documents catalog: ${details}`);
-  }
-  const catalog = value as DocumentsCatalog;
+  const catalog = validateCatalogValue<DocumentsCatalog>(
+    DocumentsCatalogSchema,
+    value,
+    'documents catalog',
+  );
   assertDocumentReferences(catalog);
   return catalog;
 }

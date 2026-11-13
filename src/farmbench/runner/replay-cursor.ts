@@ -1,4 +1,6 @@
 /** Steps through persisted runs with ledger, event, and diff views. */
+import { addSafeIntegers } from '../core/money.ts';
+import { computeNav } from '../engine/scoring.ts';
 import type { EventState, FarmState } from '../engine/state/types.ts';
 import type { RunStoreReader } from '../persistence/run-store.ts';
 import {
@@ -26,17 +28,35 @@ export interface ReplayCursor {
   readonly position: number;
 }
 
+/** Lot quantity/value movement between two frames. */
+export interface LotDelta {
+  readonly lotId: string;
+  readonly quantityDelta: number;
+  readonly valueDeltaCents: number;
+}
+
+/** Work-order status movement between two frames. */
+export interface WorkOrderDelta {
+  readonly workOrderId: string;
+  readonly from: string;
+  readonly to: string;
+}
+
 /** Structured frame diff exchanged between replay cursor callers. */
 export interface FrameDiff {
   readonly fromTick: number;
   readonly toTick: number;
   readonly cashDeltaCents: number;
+  /** Holding-NAV movement between the frames (attributes NAV moves to agency). */
+  readonly navDeltaCents: number;
   readonly addedPostingIds: readonly string[];
   readonly removedPostingIds: readonly string[];
   readonly addedEventIds: readonly string[];
   readonly removedEventIds: readonly string[];
   readonly addedNoticeIds: readonly string[];
   readonly removedNoticeIds: readonly string[];
+  readonly lotDeltas: readonly LotDelta[];
+  readonly workOrderDeltas: readonly WorkOrderDelta[];
 }
 
 /** Opens a step-through cursor over a run's committed snapshots. */
@@ -122,12 +142,23 @@ export function frameEventsView(frame: ReplayFrame): readonly {
   }));
 }
 
-/** Diffs ledger, events, notices, and cash between two frames. */
+/** Diffs ledger, events, notices, cash, NAV, lots, and work orders between two frames. */
 export function diffFrames(from: ReplayFrame, to: ReplayFrame): FrameDiff {
   return {
     fromTick: from.tick,
     toTick: to.tick,
-    cashDeltaCents: to.state.finance.cashCents - from.state.finance.cashCents,
+    cashDeltaCents: addSafeIntegers(
+      to.state.finance.cashCents,
+      -from.state.finance.cashCents,
+      'cashDeltaCents',
+    ),
+    navDeltaCents: addSafeIntegers(
+      computeNav(to.state).total,
+      -computeNav(from.state).total,
+      'navDeltaCents',
+    ),
+    lotDeltas: diffLots(from.state, to.state),
+    workOrderDeltas: diffWorkOrders(from.state, to.state),
     addedPostingIds: diffIds(
       from.state.ledger.postings.map((posting) => posting.id),
       to.state.ledger.postings.map((posting) => posting.id),
@@ -171,14 +202,66 @@ export function buildFullReplayTimeline(input: {
     events: input.events ?? [],
   });
   const transcript = transcriptToTimeline(input.transcript ?? []);
-  return [...base, ...transcript].sort((left, right) =>
-    left.tick !== right.tick
-      ? left.tick - right.tick
-      : left.id < right.id
-        ? -1
-        : left.id > right.id
-          ? 1
-          : 0,
+  const orderOf = (entry: { readonly seq?: number }): number =>
+    entry.seq ?? Number.MAX_SAFE_INTEGER;
+  return [...base, ...transcript].sort((left, right) => {
+    if (left.tick !== right.tick) return left.tick - right.tick;
+    if (orderOf(left) !== orderOf(right)) return orderOf(left) - orderOf(right);
+    return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+  });
+}
+
+/** Diffs inventory lots by id: quantity and value movement, including add/remove. */
+function diffLots(from: FarmState, to: FarmState): LotDelta[] {
+  const before = new Map(from.inventory.map((lot) => [lot.id, lot] as const));
+  const after = new Map(to.inventory.map((lot) => [lot.id, lot] as const));
+  const deltas: LotDelta[] = [];
+  for (const [lotId, next] of after) {
+    const prev = before.get(lotId);
+    const quantityDelta = next.quantity - (prev?.quantity ?? 0);
+    const valueDeltaCents = addSafeIntegers(
+      next.valueCents,
+      -(prev?.valueCents ?? 0),
+      'lotValueDeltaCents',
+    );
+    if (quantityDelta !== 0 || valueDeltaCents !== 0) {
+      deltas.push({ lotId, quantityDelta, valueDeltaCents });
+    }
+    before.delete(lotId);
+  }
+  for (const [lotId, prev] of before) {
+    deltas.push({
+      lotId,
+      quantityDelta: -prev.quantity,
+      valueDeltaCents: -prev.valueCents,
+    });
+  }
+  return deltas.sort((left, right) => (left.lotId < right.lotId ? -1 : 1));
+}
+
+/** Diffs work-order statuses by id, including opened and closed orders. */
+function diffWorkOrders(from: FarmState, to: FarmState): WorkOrderDelta[] {
+  const before = new Map(
+    from.workOrders.map((order) => [order.id, order.status] as const),
+  );
+  const after = new Map(
+    to.workOrders.map((order) => [order.id, order.status] as const),
+  );
+  const deltas: WorkOrderDelta[] = [];
+  for (const [orderId, status] of after) {
+    const prev = before.get(orderId);
+    if (prev === undefined) {
+      deltas.push({ workOrderId: orderId, from: 'opened', to: status });
+    } else if (prev !== status) {
+      deltas.push({ workOrderId: orderId, from: prev, to: status });
+    }
+    before.delete(orderId);
+  }
+  for (const [orderId, status] of before) {
+    deltas.push({ workOrderId: orderId, from: status, to: 'closed' });
+  }
+  return deltas.sort((left, right) =>
+    left.workOrderId < right.workOrderId ? -1 : 1,
   );
 }
 
@@ -197,12 +280,13 @@ function diffIds(
 
 /**
  * Renders a frame diff as the human-readable state-diff viewer (M9-04/B):
- * one line per changed ledger/event/notice set plus the cash delta. Empty
- * diffs report identity instead of printing empty sections.
+ * one line per changed ledger/event/notice set plus cash, NAV, lot, and
+ * work-order movement. Empty diffs report identity instead of printing
+ * empty sections.
  */
 export function formatFrameDiff(diff: FrameDiff): string {
   const lines = [
-    `State diff tick ${diff.fromTick} -> ${diff.toTick}: cash ${diff.cashDeltaCents}c.`,
+    `State diff tick ${diff.fromTick} -> ${diff.toTick}: cash ${diff.cashDeltaCents}c, nav ${diff.navDeltaCents}c.`,
   ];
   const sections: ReadonlyArray<{
     readonly label: string;
@@ -236,6 +320,23 @@ export function formatFrameDiff(diff: FrameDiff): string {
       lines.push(`- ${section.label}: ${section.removed.join(', ')}`);
     }
   }
-  if (!changed) lines.push('No ledger, event, or notice changes.');
+  if (diff.lotDeltas.length > 0) {
+    changed = true;
+    for (const lot of diff.lotDeltas) {
+      lines.push(
+        `~ lot ${lot.lotId}: quantity ${lot.quantityDelta}, value ${lot.valueDeltaCents}c`,
+      );
+    }
+  }
+  if (diff.workOrderDeltas.length > 0) {
+    changed = true;
+    for (const order of diff.workOrderDeltas) {
+      lines.push(
+        `~ work order ${order.workOrderId}: ${order.from} -> ${order.to}`,
+      );
+    }
+  }
+  if (!changed)
+    lines.push('No ledger, event, notice, lot, or work-order changes.');
   return lines.join('\n');
 }

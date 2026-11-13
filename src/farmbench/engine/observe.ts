@@ -9,6 +9,10 @@ import {
 } from '../core/calendar.ts';
 import { clockAtTick, type Phase } from './clock.ts';
 import { buildFinancialReport } from './financial-report.ts';
+import {
+  zoneBriefingAlerts,
+  zoneWorkOrderSlice,
+} from './realism/zone-observation.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import { terminalNavCents } from './state/nav.ts';
 import type {
@@ -18,10 +22,6 @@ import type {
   ObligationState,
   ScheduledItemState,
 } from './state/types.ts';
-// REALISM: I begin (observability surfacing; pure readers only)
-import { buildZoneAlerts, type ZoneAlert } from './zone-observability.ts';
-
-// REALISM: I end
 
 const DAYS_PER_CROP_YEAR = 365;
 const TERMINAL_WORK_ORDER_STATUSES = new Set([
@@ -53,11 +53,10 @@ export type WorkOrderObservation = Pick<
   WorkOrderState,
   'id' | 'operation' | 'fieldId' | 'status' | 'progressPct' | 'pausedReason'
 > & {
-  // REALISM: I begin (additive; absent in standard)
+  /** Additive zone truth, absent in standard; populated by zoneWorkOrderSlice. */
   readonly zoneId?: string;
   readonly zoneProgress?: Readonly<Record<string, number>>;
   readonly doneAcres?: number;
-  // REALISM: I end
 };
 
 /** Structured alert observation exchanged between observe callers. */
@@ -324,40 +323,7 @@ export function buildObservation(
         status: order.status,
         progressPct: order.progressPct,
         pausedReason: order.pausedReason,
-        // REALISM: I begin (additive zone truth; absent in standard)
-        ...((
-          order as WorkOrderState & {
-            readonly zoneId?: string;
-            readonly zoneProgress?: Readonly<Record<string, number>>;
-            readonly zoneAcres?: number;
-            readonly coverage?: { readonly doneAcres: number };
-          }
-        ).zoneId === undefined
-          ? {}
-          : {
-              zoneId: (order as { readonly zoneId?: string }).zoneId,
-            }),
-        ...((order as { readonly zoneProgress?: unknown }).zoneProgress ===
-        undefined
-          ? {}
-          : {
-              zoneProgress: (
-                order as {
-                  readonly zoneProgress: Readonly<Record<string, number>>;
-                }
-              ).zoneProgress,
-            }),
-        ...((order as { readonly coverage?: { readonly doneAcres: number } })
-          .coverage === undefined
-          ? {}
-          : {
-              doneAcres: (
-                order as {
-                  readonly coverage: { readonly doneAcres: number };
-                }
-              ).coverage.doneAcres,
-            }),
-        // REALISM: I end
+        ...zoneWorkOrderSlice(order),
       }),
     )
     .sort(byId);
@@ -389,25 +355,11 @@ export function buildObservation(
     (left, right) =>
       alertPriority(left) - alertPriority(right) || byId(left, right),
   );
-  // REALISM: I begin (additive briefing deltas with cause chains; empty in standard)
-  const zoneAlerts: AlertObservation[] = buildZoneAlerts(state).map(
-    (alert) => ({
-      id: alert.id,
-      kind: 'event' as const,
-      message: `[${alert.type}] ${alert.message} Cause: ${alert.causeChain.join(' <- ')}`,
-      severity:
-        alert.severity === 'critical'
-          ? 'high'
-          : alert.severity === 'warn'
-            ? 'medium'
-            : 'low',
-    }),
-  );
+  const zoneAlerts = zoneBriefingAlerts(state);
   const allAlerts = [...alerts, ...zoneAlerts].sort(
     (left, right) =>
       alertPriority(left) - alertPriority(right) || byId(left, right),
   );
-  // REALISM: I end
   const deadlines = [
     ...state.obligations.map((obligation) =>
       obligationDeadline(obligation, clock.yearIndex, clock.day),
@@ -876,71 +828,14 @@ function byId(left: { readonly id: string }, right: { readonly id: string }) {
   return left.id.localeCompare(right.id);
 }
 
-// REALISM: I begin (quiet-day wake triggers; pure readers only)
-
-/** Multi-day sleep interrupt mode. `critical` wakes early on critical zone/pen events. */
-export type WakeInterrupt = 'critical' | 'none';
-
-/**
- * Wake-worthy alerts for a multi-day sleep: critical `ZONE_STRESS_ALERT`,
- * critical `PEN_HEALTH_ALERT`, or any `WITHDRAWAL_ACTIVE` (sale-blocking).
- * Single-phase sleeps are unchanged and never consult this list.
+/** Quiet-day wake helpers live in realism/zone-observation.ts.
+ *
+ * Re-exported here so existing observe.ts importers keep working; new code
+ * should import the realism module directly.
  */
-export function criticalWakeAlerts(state: FarmState): readonly ZoneAlert[] {
-  return buildZoneAlerts(state).filter(
-    (alert) =>
-      (alert.type === 'ZONE_STRESS_ALERT' && alert.severity === 'critical') ||
-      (alert.type === 'PEN_HEALTH_ALERT' && alert.severity === 'critical') ||
-      alert.type === 'WITHDRAWAL_ACTIVE',
-  );
-}
-
-/**
- * Returns true when a multi-day sleep with the given interrupt mode must wake
- * early for the supplied zone alerts. `interrupt: 'none'` never wakes;
- * single-phase sleeps never consult this helper.
- */
-export function shouldWakeEarlyForAlerts(
-  alerts: readonly ZoneAlert[],
-  interrupt: WakeInterrupt = 'critical',
-): boolean {
-  if (interrupt === 'none') return false;
-  return alerts.some(
-    (alert) =>
-      (alert.type === 'ZONE_STRESS_ALERT' && alert.severity === 'critical') ||
-      (alert.type === 'PEN_HEALTH_ALERT' && alert.severity === 'critical') ||
-      alert.type === 'WITHDRAWAL_ACTIVE',
-  );
-}
-
-/**
- * Morning `quiet_day_hint`: non-null only when nothing needs doing — no
- * unfinished work orders, no near-term (<=3d) obligation/scheduled deadlines,
- * and no warn-or-worse zone/pen alerts. Pure reader; never mutates state.
- */
-export function quietDayHint(state: FarmState): string | null {
-  const unfinished = state.workOrders.some(
-    (order) => !TERMINAL_WORK_ORDER_STATUSES.has(order.status),
-  );
-  if (unfinished) return null;
-  const nearDeadline =
-    state.obligations.some(
-      (obligation) => obligation.dueDay - state.clock.day <= 3,
-    ) ||
-    state.scheduled.some((item) => {
-      const dueYear = item.dueYearIndex ?? state.clock.yearIndex;
-      const daysUntil =
-        (dueYear - state.clock.yearIndex) * DAYS_PER_CROP_YEAR +
-        item.dueDay -
-        state.clock.day;
-      return daysUntil <= 3;
-    });
-  if (nearDeadline) return null;
-  const noisy = buildZoneAlerts(state).some(
-    (alert) => alert.severity === 'warn' || alert.severity === 'critical',
-  );
-  if (noisy) return null;
-  return 'Quiet day: no scheduled events, running work orders or near-term deadlines.';
-}
-
-// REALISM: I end
+export {
+  criticalWakeAlerts,
+  quietDayHint,
+  shouldWakeEarlyForAlerts,
+  type WakeInterrupt,
+} from './realism/zone-observation.ts';

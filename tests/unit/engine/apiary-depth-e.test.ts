@@ -11,7 +11,7 @@ import {
   repositionCost,
 } from '../../../src/farmbench/engine/apiary-quality.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import { manageBees } from '../../../src/farmbench/tools/registry-livestock.ts';
+import { manageBees } from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
 
 const catalog = await loadCatalogBundle();
 

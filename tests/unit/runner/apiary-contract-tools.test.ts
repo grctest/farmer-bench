@@ -3,8 +3,8 @@ import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
-import { manageApiaryContracts } from '../../../src/farmbench/tools/registry-apiary-contracts.ts';
-import { manageBees } from '../../../src/farmbench/tools/registry-livestock.ts';
+import { manageApiaryContracts } from '../../../src/farmbench/tools/livestock/registry-apiary-contracts.ts';
+import { manageBees } from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
 
 const catalog = await loadCatalogBundle();
 

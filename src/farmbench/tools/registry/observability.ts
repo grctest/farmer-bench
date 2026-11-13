@@ -335,11 +335,7 @@ const getGridStatus: OrderedToolDefinition = {
         const dirtyZones = [
           ...new Set(
             orders.flatMap((order) => {
-              const zoneProgress = (
-                order as unknown as {
-                  zoneProgress?: Readonly<Record<string, number>>;
-                }
-              ).zoneProgress;
+              const zoneProgress = order.zoneProgress;
               return zoneProgress === undefined
                 ? []
                 : Object.entries(zoneProgress)

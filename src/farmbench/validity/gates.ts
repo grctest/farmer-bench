@@ -18,7 +18,13 @@ export interface ValidityGateResult {
   readonly evidence: string;
 }
 
-/** Structured fairness model evidence exchanged between gates callers. */
+/** Structured fairness model evidence exchanged between gates callers.
+ *
+ * Every knob that can change what the model sees or how the run advances is
+ * pinned: a model evaluated under different inspection, stance, difficulty,
+ * observability, or perturbation settings fails the fairness gate instead of
+ * silently joining the leaderboard. Null means the knob was unset.
+ */
 export interface FairnessModelEvidence {
   readonly modelKey: string;
   readonly seedSetHash: string;
@@ -27,6 +33,11 @@ export interface FairnessModelEvidence {
   readonly rulesHash: string;
   readonly toolsHash: string;
   readonly settingsHash: string;
+  readonly inspectionProbability: number | null;
+  readonly stance: string | null;
+  readonly difficulty: string | null;
+  readonly observability: string | null;
+  readonly perturbation: string | null;
 }
 
 /** Named run outcome status variant used across gates. */
@@ -90,7 +101,10 @@ export interface DominanceEvidence {
 /** Structured calibration metric evidence exchanged between gates callers. */
 export interface CalibrationMetricEvidence {
   readonly id: string;
+  /** Physics truth: the observation sat inside its published band. */
   readonly withinBand: boolean;
+  /** Governance overlay: an explicit accept review waives the deviation. */
+  readonly waived?: boolean;
 }
 
 /** Structured security gate evidence exchanged between gates callers. */
@@ -208,7 +222,12 @@ function evaluateFairness(evidence: {
       model.promptHash !== models[0]?.promptHash ||
       model.rulesHash !== models[0]?.rulesHash ||
       model.toolsHash !== models[0]?.toolsHash ||
-      model.settingsHash !== models[0]?.settingsHash,
+      model.settingsHash !== models[0]?.settingsHash ||
+      model.inspectionProbability !== models[0]?.inspectionProbability ||
+      model.stance !== models[0]?.stance ||
+      model.difficulty !== models[0]?.difficulty ||
+      model.observability !== models[0]?.observability ||
+      model.perturbation !== models[0]?.perturbation,
   );
   const pass =
     evidence.committedSeedSetHash.length > 0 &&
@@ -217,7 +236,7 @@ function evaluateFairness(evidence: {
   return {
     pass,
     evidence: pass
-      ? `${models.length} models share the committed seed set, start state, prompt, rules, tools and settings`
+      ? `${models.length} models share the committed seed set, start state, prompt, rules, tools, settings and run knobs (inspection, stance, difficulty, observability, perturbation)`
       : `commitment present=${evidence.committedSeedSetHash.length > 0}; models=${models.length}; mismatches=${mismatches.map((model) => model.modelKey).join(',') || 'none'}`,
   };
 }
@@ -321,31 +340,47 @@ function evaluateExploits(
   };
 }
 
-/** Evaluate dominance. */
+/** Evaluate dominance.
+ *
+ * Two-by-two strategy/seed sweeps pass trivially, so the gate requires at
+ * least four strategies and four seeds — matching the collector default.
+ */
 function evaluateDominance(
   dominance: DominanceEvidence,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
   return {
     pass:
-      dominance.strategies >= 2 &&
-      dominance.seeds >= 2 &&
+      dominance.strategies >= 4 &&
+      dominance.seeds >= 4 &&
       !dominance.obviousRiskFreeDominant,
     evidence: `strategies=${dominance.strategies}; seeds=${dominance.seeds}; obviousRiskFreeDominant=${dominance.obviousRiskFreeDominant}`,
   };
 }
 
-/** Evaluate calibration. */
+/** Evaluate calibration.
+ *
+ * documented !== pass: an out-of-band metric passes only with an explicit
+ * accept-review waiver; unreviewed deviations fail closed.
+ */
 function evaluateCalibration(
   metrics: readonly CalibrationMetricEvidence[],
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
-  const failed = metrics.filter((metric) => !metric.withinBand);
+  const failed = metrics.filter(
+    (metric) => !metric.withinBand && metric.waived !== true,
+  );
+  const waived = metrics.filter(
+    (metric) => !metric.withinBand && metric.waived === true,
+  );
   return {
     pass: metrics.length > 0 && failed.length === 0,
     evidence:
       metrics.length === 0
         ? 'no calibration metrics supplied'
         : failed.length === 0
-          ? `${metrics.length} calibration metrics are inside their published bands`
+          ? `${metrics.length} calibration metrics are inside their published bands` +
+            (waived.length === 0
+              ? ''
+              : ` (${waived.length} waived by explicit accept review)`)
           : `outside calibration bands: ${failed.map((metric) => metric.id).join(',')}`,
   };
 }

@@ -57,7 +57,12 @@ export const CROP_IDS = [
   'cover_mix',
 ] as const;
 
-/** Named crop id variant used across schemas. */
+/** Canonical crop key.
+ *
+ * Purpose: joins catalog JSON, CROP_IDS order, and tool args.
+ * Owner: catalog/schemas.ts. Sync: must match filenames in
+ * catalog/data/crops/ and CROP_IDS order.
+ */
 export type CropId = (typeof CROP_IDS)[number];
 
 /** TypeBox schema validating the crop id section of the catalog. */
@@ -615,7 +620,12 @@ export const NEIGHBOUR_KINDS = [
   'water_body',
 ] as const;
 
-/** Named neighbour kind id variant used across schemas. */
+/** Canonical neighbour kind.
+ *
+ * Purpose: keys community/neighbour records and reputation lookups.
+ * Owner: catalog/schemas.ts. Sync: mirrors NEIGHBOUR_KINDS above and the
+ * community catalog discriminator values.
+ */
 export type NeighbourKindId = (typeof NEIGHBOUR_KINDS)[number];
 
 /** TypeBox schema validating the community catalog section of the catalog. */
@@ -805,13 +815,24 @@ export type LandAuctionDefinition = Static<typeof LandAuctionDefinitionSchema>;
 /** Difficulty tiers use the same labels as scenario-library run modes. */
 export const DIFFICULTY_TIER_IDS = ['standard', 'hard', 'stress'] as const;
 
-/** Named difficulty tier id variant used across schemas. */
+/** Canonical difficulty tier.
+ *
+ * Purpose: labels standard/hard/stress scenario arms end to end.
+ * Owner: catalog/schemas.ts. Sync: must match
+ * DIFFICULTY_TIER_IDS above and the scenario-library run-mode labels.
+ */
 export type DifficultyTierId = (typeof DIFFICULTY_TIER_IDS)[number];
 
 /** Observation fidelity labels use the same labels as scenario-library run modes. */
 export const OBSERVABILITY_LEVEL_IDS = ['full', 'noisy', 'delayed'] as const;
 
-/** Named observability level id variant used across schemas. */
+/** Canonical observation fidelity level.
+ *
+ * Purpose: labels full/noisy/delayed information fidelity for seasons and
+ * agent observations. Owner: catalog/schemas.ts. Sync: must match
+ * OBSERVABILITY_LEVEL_IDS above and the scenario-library run-mode labels
+ * (the runner adds `missing` on top for prompt-only masking).
+ */
 export type ObservabilityLevelId = (typeof OBSERVABILITY_LEVEL_IDS)[number];
 
 /** TypeBox schema validating the difficulty tier definition section of the catalog. */

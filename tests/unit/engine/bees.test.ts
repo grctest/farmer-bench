@@ -98,7 +98,7 @@ describe('pollination', () => {
   test('keeps seasonal honey production in the supplied per-hive range', async () => {
     const catalog = await loadCatalogBundle();
     const initial = buildStartingState(catalog);
-    let state = {
+    let state: FarmState = {
       ...initial,
       apiary: [
         {

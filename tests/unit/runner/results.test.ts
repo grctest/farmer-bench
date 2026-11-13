@@ -116,18 +116,32 @@ describe('leaderboard results', () => {
     ]);
     expect(leaderboard.entries[0]?.runs).toContainEqual({
       runId: 'z-2',
+      openingNavCents: 0,
       terminalNavCents: 200,
+      profitCents: 200,
       outcome: 'provider_failure',
     });
     expect(leaderboard.entries[1]?.runs).toContainEqual({
       runId: 'a-2',
+      openingNavCents: 0,
       terminalNavCents: 200,
+      profitCents: 200,
       outcome: 'interrupted',
     });
     expect(validateLeaderboard(leaderboard)).toEqual(leaderboard);
   });
 
-  test('rejects mixed seasons, duplicate runs, and uneven or even model samples', () => {
+  test('exports even-N medians as the rounded mean; rejects mixed seasons, duplicates, and uneven samples', () => {
+    const even = buildLeaderboard([
+      result('model', 'run-1', 10),
+      result('model', 'run-2', 21),
+    ]);
+    expect(even.entries[0]?.medianTerminalNavCents).toBe(16);
+    expect(even.entries[0]?.runs).toHaveLength(2);
+    expect(validateLeaderboard(even)).toEqual(even);
+  });
+
+  test('rejects mixed seasons, duplicate runs, and uneven model samples', () => {
     expect(() =>
       buildLeaderboard([
         result('model', 'run-1', 10),
@@ -144,12 +158,6 @@ describe('leaderboard results', () => {
         result('model', 'run-3', 30),
       ]),
     ).toThrow(/Duplicate run result/);
-    expect(() =>
-      buildLeaderboard([
-        result('model', 'run-1', 10),
-        result('model', 'run-2', 20),
-      ]),
-    ).toThrow(/odd number/);
     expect(() =>
       buildLeaderboard([
         result('model', 'run-1', 10),

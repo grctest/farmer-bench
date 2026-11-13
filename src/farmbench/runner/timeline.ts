@@ -8,6 +8,8 @@ export interface RunTimelineDayLog {
   readonly phase: string;
   readonly tick: number;
   readonly payload: unknown;
+  /** Commit order when sourced from the run store; absent for ad-hoc inputs. */
+  readonly seq?: number;
 }
 
 /** Structured run timeline entry exchanged between timeline callers. */
@@ -20,6 +22,8 @@ export interface RunTimelineEntry {
   readonly id: string;
   readonly summary: string;
   readonly linkedIds: readonly string[];
+  /** Commit order when sourced from the run store; absent for ad-hoc inputs. */
+  readonly seq?: number;
 }
 
 /** Named run timeline input variant used across timeline. */
@@ -64,6 +68,7 @@ export function buildRunTimeline(
       id: `day-log:${clock.yearIndex}:${log.day}:${log.phase}:${log.tick}`,
       summary: `Recorded ${log.phase} day log for day ${log.day}.`,
       linkedIds: [],
+      ...(log.seq === undefined ? {} : { seq: log.seq }),
     });
   }
   for (const event of normalized.events) {
@@ -101,6 +106,8 @@ export interface TranscriptTimelineEntry {
   readonly promptFingerprint: string;
   readonly toolCalls: readonly string[];
   readonly errorCode: string | null;
+  /** Commit order when sourced from the run store; absent for file inputs. */
+  readonly seq?: number;
 }
 
 /**
@@ -121,5 +128,6 @@ export function transcriptToTimeline(
       `Round ${entry.round} used ${entry.toolCalls.length} tool call(s)` +
       (entry.errorCode === null ? '.' : ` with error ${entry.errorCode}.`),
     linkedIds: [entry.promptFingerprint, ...entry.toolCalls],
+    ...(entry.seq === undefined ? {} : { seq: entry.seq }),
   }));
 }

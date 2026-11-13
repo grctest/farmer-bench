@@ -1,0 +1,212 @@
+/** Field, zone, scouting, and crop-quality state.
+ *
+ * Purpose: owns FieldState and its bounded sub-records.
+ * Owner: engine/state/. Sync: types.ts re-exports every symbol below; moving a symbol means updating the re-export list, not importers.
+ */
+
+import type { CropStand } from '../phenology.ts';
+import type { SoilState } from '../soil.ts';
+import type { SoilTestRecord } from '../soil-test.ts';
+import type {
+  ZoneApplicationLogEntry,
+  ZonePlot,
+} from '../spatial-nutrients-spray-health.ts';
+import type { FieldDrainage } from '../tile-drainage.ts';
+import type {
+  LimeIncorporationState,
+  ProteinInputState,
+  ReiBlockState,
+  SoilCeilingState,
+  TileRepairSeamState,
+  WeedSeedBankState,
+} from './foundation-seams.ts';
+import type { GridRef, ZoneState } from './realism-contracts.ts';
+
+/** Structured field state exchanged between types callers. */
+export interface FieldState {
+  readonly id: string;
+  readonly parcelId: string;
+  readonly acres: number;
+  readonly widthM: number;
+  readonly lengthM: number;
+  readonly soilClass: string;
+  readonly trafficable: boolean;
+  readonly gddAccrued: number;
+  readonly soil: SoilState;
+  readonly soilTests?: readonly SoilTestRecord[];
+  readonly cropStand?: CropStand;
+  readonly drainage?: FieldDrainage;
+  /** Surface residue carried after harvest (kg/ha); consumed by baling/mulch/till. Provisional. */
+  readonly residueKgHa?: number;
+  /** Compaction index 0..1 from wet-field work; decays nightly, eased by cover. Provisional. */
+  readonly compaction?: number;
+  /** Phytotoxicity from over-rate spray (0..0.5); decays nightly. Provisional. */
+  readonly sprayDamage?: number;
+  /** Cumulative completed spray passes on this field (resistance selection). Provisional. */
+  readonly sprayApplications?: number;
+  /** Season cumulative label rate by product (L/ac) for annual-rate ceilings. */
+  readonly sprayRateByProduct?: Readonly<Record<string, number>>;
+  /** First crop-year day on which a follow-on crop may be planted after a labelled spray. */
+  readonly plantBackUntilDay?: number;
+  readonly plantBackUntilYear?: number;
+  /** Day/crop-year the longest plant-back label was applied and its interval. */
+  readonly plantBackAppliedDay?: number;
+  readonly plantBackAppliedYear?: number;
+  readonly plantBackRequiredDays?: number;
+  /** Weed seedbank pressure 0..1; escapes raise it, controls lower it. Provisional. */
+  readonly weedSeedbank?: number;
+  /** Foundation seam (04): per-species seed counts; pressure stays derived in crop protection. */
+  readonly weedSeedBankState?: readonly WeedSeedBankState[];
+  /** Herbicide carryover risk 0..1; decays with time and organic matter. Provisional. */
+  readonly herbicideCarryover?: number;
+  /** Phosphorus stratification index 0..1 (surface enrichment under no-till). Provisional. */
+  readonly phosphorusStratification?: number;
+  /** Provisional annual erosion loss (kg/ha) from slope x rain x cover. */
+  readonly erosionLossKgHa?: number;
+  /** Acres of this field managed as pasture rather than cropland. */
+  readonly pastureAcres?: number;
+  /** Standing forage dry matter on pasture (kg/ha). */
+  readonly forageKgHa?: number;
+  /** Last pasture/forage cut on this field (the mower takes the flowers too). */
+  readonly lastForageCutYearIndex?: number;
+  readonly lastForageCutDay?: number;
+  /** Bounded prior-season crop history used by rotation and carryover rules. */
+  readonly fieldHistory?: readonly FieldHistoryEntry[];
+  /**
+   * REALISM (§A owner): per-zone crop history keyed by zone id.
+   * Present only in `realism_v1`; absent in `standard` (legacy fieldHistory
+   * is the truth there). When present, `fieldHistory` is the legacy merge
+   * of these per-zone series (latest record per year, bounded to 4).
+   * Canonical JSON omits absent keys, so `standard` hashes are unchanged.
+   */
+  readonly zoneHistories?: Readonly<
+    Record<string, readonly FieldHistoryEntry[]>
+  >;
+  /** Bounded scouting observations retained per field. */
+  readonly scoutingHistory?: readonly ScoutingObservationState[];
+  /** Crop-specific quality, curing and stand-age state for the field. */
+  readonly cropQuality?: FieldCropQualityState;
+  /** Optional 2–6 management zones for zonal observations and operations. */
+  readonly managementZones?: readonly ManagementZoneState[];
+  /** Optional variable-rate prescription maps keyed to management zones. */
+  readonly prescriptions?: readonly ManagementPrescriptionState[];
+  /** REALISM (PRE) reserved: 1..6 zones in realism_v1; absent in standard. */
+  readonly zones?: readonly ZoneState[];
+  /** REALISM (PRE) reserved: grid ref; absent in standard. */
+  readonly gridRef?: GridRef;
+  /**
+   * REALISM (spatial systems owner): per-zone soil truth keyed by zone id.
+   * Absent in `standard` (legacy field soil is the truth there); in
+   * `realism_v1` a present entry overrides the field mean for that zone.
+   * Canonical JSON omits absent keys, so `standard` hashes are unchanged.
+   */
+  readonly zoneSoils?: Readonly<Record<string, SoilState>>;
+  /**
+   * REALISM (spatial systems owner): per-zone spray/pest truth keyed by zone id
+   * (damage, seedbank, passes, annual rates, MOA resistance, REI/PHI).
+   * Absent in `standard`.
+   */
+  readonly zoneSpray?: Readonly<Record<string, ZonePlot>>;
+  /**
+   * REALISM (spatial systems owner): per-zone application log for NMP/label audits
+   * (product, rate, date, wind, PHI/REI). Surfaced by reporting. Absent in
+   * `standard`.
+   */
+  readonly zoneApplicationLogs?: Readonly<
+    Record<string, readonly ZoneApplicationLogEntry[]>
+  >;
+  /** Foundation seams (01/04/05): stones, plough flag, lime, REI, water setbacks, prep passes. */
+  readonly stoneLoad?: number;
+  readonly plowRequiredNext?: boolean;
+  readonly plowRequiredSinceYearIndex?: number;
+  readonly plowRequiredSinceDay?: number;
+  readonly lime?: LimeIncorporationState;
+  readonly rei?: ReiBlockState;
+  readonly distanceToWaterM?: number;
+  readonly distanceToWellM?: number;
+  readonly distanceToHouseM?: number;
+  readonly lastMulchYearIndex?: number;
+  readonly lastMulchDay?: number;
+  readonly lastRollYearIndex?: number;
+  readonly lastRollDay?: number;
+  readonly lastTillageYearIndex?: number;
+  readonly lastTillageDay?: number;
+  readonly establishmentBonusPct?: number;
+  readonly soilCeiling?: SoilCeilingState;
+  readonly tileRepair?: TileRepairSeamState;
+  readonly proteinInputs?: ProteinInputState;
+  readonly frostRiskFlag?: boolean;
+  readonly winterisedYearIndex?: number;
+  readonly winterisedDay?: number;
+  readonly pivotUniformityPct?: number;
+}
+
+/** One bounded management zone within a field. */
+export interface ManagementZoneState {
+  readonly id: string;
+  readonly name?: string;
+  /** Stable parent zone id for nested zone definitions. */
+  readonly parentZoneId?: string;
+  readonly acres: number;
+  readonly soilClass?: string;
+  readonly slopePct?: number;
+  readonly drainageClass?: 'poor' | 'moderate' | 'good' | 'excessive';
+  /** Relative yield potential index 0..200 (100 = field average). */
+  readonly yieldPotentialPct?: number;
+  readonly cropId?: string;
+  /** Soil samples aggregated into this zone, when built from grid sampling. */
+  readonly sampleCount?: number;
+  readonly phosphorusKgHa?: number;
+  readonly potassiumKgHa?: number;
+  readonly ph?: number;
+  readonly organicMatterPct?: number;
+}
+
+/** One planned or applied variable-rate prescription line for a zone. */
+export interface ManagementPrescriptionState {
+  readonly id: string;
+  readonly zoneId: string;
+  readonly productId: string;
+  readonly ratePerAcre: number;
+  readonly unit: string;
+  readonly status: 'planned' | 'applied' | 'failed';
+  readonly appliedYearIndex?: number;
+  readonly appliedDay?: number;
+}
+
+/** One dated scouting observation for a field. */
+export interface ScoutingObservationState {
+  readonly id: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  /** Observed pest/weed/disease pressure 0..1. */
+  readonly pressure: number;
+  /** Observation noise band 0..1; lower is more confident. */
+  readonly uncertainty: number;
+  readonly source: 'walk' | 'trap' | 'sensor' | 'drone' | 'report';
+  readonly note?: string;
+}
+
+/** Crop-specific quality state carried by a field/lot. */
+export interface FieldCropQualityState {
+  readonly cropId: string;
+  /** Alfalfa and other perennial stand age in completed years. */
+  readonly standAgeYears?: number;
+  /** Potato curing days accumulated since lifting. */
+  readonly curingDays?: number;
+  /** Potato blight pressure 0..1. */
+  readonly blightPressure?: number;
+  /** Sugar-beet sugar content share 0..1. */
+  readonly sugarContentPct?: number;
+  /** Sugar-beet tare/soil share 0..1. */
+  readonly tarePct?: number;
+  /** Expected storability index 0..1. */
+  readonly storability?: number;
+}
+
+/** One bounded prior-season record for rotation, yield and carryover. */
+export interface FieldHistoryEntry {
+  readonly cropId: string;
+  readonly yearIndex: number;
+  readonly yieldPerAcre?: number;
+}

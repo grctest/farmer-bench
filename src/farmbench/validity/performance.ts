@@ -56,24 +56,54 @@ export function checkBudget(label: string, elapsedMs: number): BudgetCheck {
   };
 }
 
-/** Measures a synchronous function and checks its budget. */
+/** Measures a synchronous function and checks its budget.
+ *
+ * One warmup call absorbs JIT/loading effects, then the median of four timed
+ * calls is budgeted: single wall-clock samples are NTP-step-vulnerable and too
+ * noisy for 1 m vs 10 m grid comparisons. performance.now() gives sub-ms
+ * monotonic time; Date.now() must not be used for budgets.
+ */
 export function measureBudget<T>(
   label: string,
   fn: () => T,
+  samples = 4,
 ): { readonly value: T; readonly check: BudgetCheck } {
-  const started = Date.now();
-  const value = fn();
-  return { value, check: checkBudget(label, Date.now() - started) };
+  fn();
+  let value = fn();
+  const elapsed: number[] = [];
+  for (let index = 0; index < Math.max(1, samples); index += 1) {
+    const started = performance.now();
+    value = fn();
+    elapsed.push(performance.now() - started);
+  }
+  return { value, check: checkBudget(label, medianElapsed(elapsed)) };
 }
 
-/** Measures an async function and checks its budget. */
+/** Measures an async function and checks its budget (warmed up, median of samples). */
 export async function measureBudgetAsync<T>(
   label: string,
   fn: () => Promise<T>,
+  samples = 4,
 ): Promise<{ readonly value: T; readonly check: BudgetCheck }> {
-  const started = Date.now();
-  const value = await fn();
-  return { value, check: checkBudget(label, Date.now() - started) };
+  await fn();
+  let value = await fn();
+  const elapsed: number[] = [];
+  for (let index = 0; index < Math.max(1, samples); index += 1) {
+    const started = performance.now();
+    value = await fn();
+    elapsed.push(performance.now() - started);
+  }
+  return { value, check: checkBudget(label, medianElapsed(elapsed)) };
+}
+
+/** Median of sampled elapsed times, rounded up to whole budget milliseconds. */
+function medianElapsed(elapsed: readonly number[]): number {
+  const sorted = [...elapsed].sort((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) {
+    return Math.ceil(sorted[middle] ?? 0);
+  }
+  return Math.ceil(((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2);
 }
 
 /** Summarizes budget checks with an overall pass flag. */

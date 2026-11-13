@@ -1,10 +1,8 @@
 /** Loads and validates the competitor catalog. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
 import { type CompetitorCatalog, CompetitorCatalogSchema } from './schemas.ts';
-
-const validate = new Ajv({ allErrors: true }).compile(CompetitorCatalogSchema);
+import { validateCatalogValue } from './validate.ts';
 
 /** Loads the bundled competitor catalog. */
 export async function loadCompetitorCatalog(): Promise<CompetitorCatalog> {
@@ -15,17 +13,11 @@ export async function loadCompetitorCatalog(): Promise<CompetitorCatalog> {
 
 /** Validates raw competitor data and returns its typed catalog representation. */
 export function parseCompetitorCatalog(value: unknown): CompetitorCatalog {
-  if (!validate(value)) {
-    const details =
-      validate.errors
-        ?.map(
-          (error) =>
-            `${error.instancePath || '/'} ${error.message ?? 'is invalid'}`,
-        )
-        .join('; ') ?? 'unknown schema validation error';
-    throw new TypeError(`Invalid competitor catalog: ${details}`);
-  }
-  const catalog = value as CompetitorCatalog;
+  const catalog = validateCatalogValue<CompetitorCatalog>(
+    CompetitorCatalogSchema,
+    value,
+    'competitor catalog',
+  );
   const ids = new Set<string>();
   for (const [index, competitor] of catalog.competitors.entries()) {
     if (ids.has(competitor.id)) {

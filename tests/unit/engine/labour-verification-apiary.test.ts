@@ -16,11 +16,11 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
+import { manageBees } from '../../../src/farmbench/tools/livestock/registry-livestock-bees.ts';
 import { certificationToolEntries } from '../../../src/farmbench/tools/registry/certification.ts';
 import { fieldWorkToolEntries } from '../../../src/farmbench/tools/registry/field-work.ts';
 import { laborToolEntries } from '../../../src/farmbench/tools/registry/labor.ts';
 import { schedulerToolEntries } from '../../../src/farmbench/tools/registry/scheduler.ts';
-import { manageBees } from '../../../src/farmbench/tools/registry-livestock-bees.ts';
 
 const catalog = await loadCatalogBundle();
 

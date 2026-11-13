@@ -586,7 +586,7 @@ function consumeDiesel(
 } {
   let remaining = litres;
   let consumedValueCents = 0;
-  const next: MachineryFarmState['inventory'] = [];
+  const next: MachineryFarmState['inventory'][number][] = [];
   for (const lot of inventory) {
     if (lot.productId !== 'diesel' || remaining <= 1e-9) {
       next.push(lot);

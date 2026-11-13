@@ -67,7 +67,13 @@ export function stringArg(args: Record<string, unknown>, key: string): string {
   return typeof value === 'string' ? value : '';
 }
 
-/** Returns the first non-empty string argument among the requested keys. */
+/** Returns the first non-empty string argument among the requested keys.
+ *
+ * Kept for semantic fallbacks across distinct names (transport vs
+ * transportCondition, pathogen vs disease). Pure snake_case/camelCase
+ * spellings of one key go through normalizeToolArgKeys at the invoke
+ * boundary instead, then read with stringArg.
+ */
 export function stringArgAny(
   args: Record<string, unknown>,
   ...keys: string[]
@@ -79,6 +85,48 @@ export function stringArgAny(
     }
   }
   return '';
+}
+
+/** Snake-case tool-arg aliases mirrored to their canonical camelCase keys.
+ *
+ * Canonical tool JSON is camelCase. Agents sending snake_case ids keep
+ * working because the invoke boundary mirrors them — without overwriting an
+ * explicitly supplied camelCase value, and without deleting the original key.
+ * dry_run is deliberately absent: it is the public preview flag read by
+ * dry-run.ts and exportToolSchemas, not an id alias. Owner:
+ * tools/registry-types.ts. Sync: adding a domain means extending this table
+ * and replacing the matching stringArgAny alias reads with stringArg.
+ */
+const TOOL_ARG_ALIASES: Readonly<Record<string, string>> = {
+  herd_id: 'herdId',
+  premises_id: 'premisesId',
+  colony_id: 'colonyId',
+};
+
+/** Mirrors snake_case id aliases to camelCase once per tool call.
+ *
+ * Returns the input unchanged when there is nothing to mirror, so the hot
+ * path allocates nothing. Pure and total over unknown inputs.
+ */
+export function normalizeToolArgKeys(args: unknown): unknown {
+  if (args === null || typeof args !== 'object' || Array.isArray(args)) {
+    return args;
+  }
+  const record = args as Record<string, unknown>;
+  let copy: Record<string, unknown> | null = null;
+  for (const [snake, camel] of Object.entries(TOOL_ARG_ALIASES)) {
+    // Mirror exactly when the legacy stringArgAny fallback would have
+    // selected the snake value: snake is a non-empty string and camel is
+    // not one (absent, empty, or mistyped). Explicit non-empty camelCase
+    // always wins; nothing is ever deleted.
+    const snakeValue = record[snake];
+    if (typeof snakeValue !== 'string' || snakeValue.length === 0) continue;
+    const camelValue = record[camel];
+    if (typeof camelValue === 'string' && camelValue.length > 0) continue;
+    copy ??= { ...record };
+    copy[camel] = snakeValue;
+  }
+  return copy ?? args;
 }
 
 /** Reads a finite numeric argument, using the fallback for missing or invalid values. */

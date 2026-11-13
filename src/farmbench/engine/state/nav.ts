@@ -9,7 +9,7 @@ import {
 } from '../scoring.ts';
 import type { FarmState } from './types.ts';
 
-/** Computes operating NAV from the canonical score breakdown in */
+/** Computes operating NAV (holding mark, never the forced-settlement basis) from the canonical score breakdown in */
 export function openingNavCents(state: FarmState): number {
   return assertSafeInteger(computeNav(state).total, 'operating NAV');
 }
@@ -47,10 +47,12 @@ export function terminalNavCents(
   return assessNavAcrossStates(state, state, outcome).terminalCents;
 }
 
-// REALISM: I begin (detailed per-zone/lot/head report; totals reconcile)
 export type { DetailedNavBreakdown };
-/** Computes the detailed per-zone/lot/head NAV breakdown with reconciled totals. */
+/** Computes the detailed per-zone/lot/head NAV breakdown with reconciled totals.
+ *
+ * Delegates to computeDetailedNav (scoring.ts), whose zone/lot/head readers
+ * live in zone-observability.ts.
+ */
 export function detailedNavSync(state: FarmState): DetailedNavBreakdown {
   return computeDetailedNav(state);
 }
-// REALISM: I end

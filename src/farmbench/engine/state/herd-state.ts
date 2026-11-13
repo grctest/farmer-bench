@@ -1,0 +1,139 @@
+/** Herd shell state.
+ *
+ * Purpose: owns HerdState; care detail lives in herd-care-state.ts.
+ * Owner: engine/state/. Sync: types.ts re-exports every symbol below; moving a symbol means updating the re-export list, not importers.
+ */
+
+import type { BreedingSpecies } from '../livestock-breeding.ts';
+import type { TreatmentRecord } from '../livestock-health.ts';
+import type {
+  BreedingInputsState,
+  FeedLotIdentityState,
+  ParasiteProgrammeState,
+  TreatmentPrecisionState,
+} from './foundation-seams.ts';
+import type {
+  HerdCareState,
+  HerdColostrumState,
+  HerdDiseaseState,
+  HerdFeedQualityState,
+  HerdMineralState,
+  HerdMovementRecordState,
+  HerdVaccinationRecord,
+  HerdWaterQualityState,
+} from './herd-care-state.ts';
+import type { AnimalState, CohortState } from './realism-contracts.ts';
+
+// REALISM contracts live in ./realism-contracts.ts (PRE frozen, RFC-only).
+// `standard` leaves them absent, which is legacy-identical because canonical
+// JSON omits absent keys.
+/** Structured herd state exchanged between types callers. */
+export interface HerdState {
+  id: string;
+  speciesId: string;
+  head: number;
+  valueCents: number;
+  feedReserveKg?: number;
+  feedReserveValueCents?: number;
+  waterReserveL?: number;
+  healthPct?: number;
+  productUnits?: number;
+  manureKg?: number;
+  treatments?: TreatmentRecord[];
+  breeding?: {
+    readonly status: 'bred' | 'open';
+    readonly daysBred: number;
+    readonly species: BreedingSpecies;
+  };
+  /** Dairy lactation clock (days in milk); resets at calving. Provisional. */
+  lactationDay?: number;
+  /** Somatic cell count (cells/mL) for dairy; rises with mastitis, decays after treatment. Provisional. */
+  scc?: number;
+  /** Milk fat share (percent) from the last component test. */
+  milkFatPct?: number;
+  /** Milk protein share (percent) from the last component test. */
+  milkProteinPct?: number;
+  /** Day/year of the last milk component test. */
+  componentTestYearIndex?: number;
+  componentTestDay?: number;
+  /** Consecutive processor pickup misses for this herd. */
+  pickupMisses?: number;
+  /** Last successful processor pickup. */
+  lastPickupYearIndex?: number;
+  lastPickupDay?: number;
+  /** Rebreeding pressure 0..1; rises with days open. */
+  rebreedingPressure?: number;
+  /** Days open since last calving/breeding eligibility. */
+  daysOpen?: number;
+  /** Last recorded calving interval in days. */
+  calvingIntervalDays?: number;
+  /** Active mastitis cases in a dairy herd. Provisional. */
+  mastitis?: number;
+  /** Average live weight (kg/head) tracked for growth-species herds. Provisional. */
+  avgWeightKg?: number;
+  /** TMR top-dress window: milk bonus applies while clock is at or before this day. Provisional. */
+  fedTMRUntilDay?: number;
+  fedTMRUntilYear?: number;
+  /** Housing system: confined (default) or free-range. Range risks predators; confinement risks disease. Provisional. */
+  housing?: 'confined' | 'range';
+  /** Phase 2 §G housing assignment: id of a `housings` entry. Absent means unassigned (legacy-identical). */
+  housingId?: string;
+  /** Milkings per day for dairy (2 default, 3 stresses udders). Provisional. */
+  milkingsPerDay?: 2 | 3;
+  /** Consecutive missed daily milkings (caps yield via missed-milking factor). */
+  missedMilkings?: number;
+  /** Bulk-tank milk temperature in C (dairy). Persisted cooler state for the
+   * graded warm-tank gate: absent means a passing tank at the 3 C target, so
+   * legacy states without the field behave exactly as before. */
+  tankTempC?: number;
+  /** Bounded body-condition trend buffer (oldest-first, capped at 14 entries).
+   * Appended by the livestock tick only once seeded (see the condition
+   * tracking tool); absent means no trend is tracked (legacy-identical). */
+  conditionScoreHistory?: readonly number[];
+  lastMilkDay?: number;
+  lastMilkYear?: number;
+  /** Duty-of-care ledger (last husbandry actions and a bounded recent-task log). */
+  care?: HerdCareState;
+  /** Active disease state; a positive test quarantines the herd. */
+  disease?: HerdDiseaseState;
+  /** Bounded vaccination records granting temporary immunity. */
+  vaccinations?: readonly HerdVaccinationRecord[];
+  /** Days since calving/lambing/farrowing used for rebreeding pressure. */
+  daysSinceBirth?: number;
+  /** Persisted body-condition score 1..5; derived from health when absent. */
+  conditionScore?: number;
+  /** Last retained feed-quality test for the herd's ration. */
+  feedQuality?: HerdFeedQualityState;
+  /** Last retained water-quality and freeze state. */
+  waterQuality?: HerdWaterQualityState;
+  /** Premises registration id used by movement records and inspections. */
+  premisesId?: string;
+  /** Bounded premises-to-premises movement records. */
+  movements?: readonly HerdMovementRecordState[];
+  /** Colostrum reserve and newborn-handling status. */
+  colostrum?: HerdColostrumState;
+  /** Mineral supplement inventory and deficiency flags. */
+  minerals?: HerdMineralState;
+  /** Foundation seams (07/08): ration identity, micro-environments, breeding, parasites. */
+  readonly feedLot?: FeedLotIdentityState;
+  readonly brooderTempC?: number;
+  readonly creepZoneWarmed?: boolean;
+  readonly predatorProofed?: boolean;
+  /** REALISM (PRE) reserved hooks; per-head truth in cohorts/individuals. */
+  readonly ageDays?: number;
+  readonly sireId?: string;
+  readonly damId?: string;
+  /** REALISM (PRE) reserved: absent/empty in standard. */
+  readonly cohorts?: readonly CohortState[];
+  readonly individuals?: readonly AnimalState[];
+  /** Foundation seam (07): windbreak/shelter/barn thermal state; open is worst. */
+  readonly shelterKind?: 'open' | 'windbreak' | 'shelter' | 'barn';
+  /** Foundation seam (08): lambing-kit inputs (pens + iodine) ready. */
+  readonly lambingKitReady?: boolean;
+  readonly breedingInputs?: BreedingInputsState;
+  readonly parasiteProgramme?: ParasiteProgrammeState;
+  readonly treatmentPrecision?: readonly TreatmentPrecisionState[];
+  readonly vetVisitDueYearIndex?: number;
+  readonly vetVisitDueDay?: number;
+  readonly aiTechnicianId?: string;
+}

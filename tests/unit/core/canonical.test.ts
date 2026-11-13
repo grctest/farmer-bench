@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   canonicalHash,
   canonicalStringify,
+  sha256HexUtf8,
 } from '../../../src/farmbench/core/canonical.ts';
 
 describe('canonicalStringify', () => {
@@ -47,5 +48,17 @@ describe('canonicalStringify', () => {
     expect(() => canonicalStringify({ $farmbenchType: 'Map' })).toThrow(
       TypeError,
     );
+  });
+
+  test('sha256 matches published test vectors (single-vendor hashing)', () => {
+    // NIST/SHA-256 known answers: the noble implementation must agree with
+    // the retired Bun.CryptoHasher digests bit-for-bit.
+    expect(sha256HexUtf8('')).toBe(
+      'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    );
+    expect(sha256HexUtf8('abc')).toBe(
+      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    );
+    expect(sha256HexUtf8('farmbench')).toHaveLength(64);
   });
 });

@@ -34,12 +34,12 @@ import {
 } from '../../engine/livestock-reserves.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { runProvenanceFromState } from '../../runner/run-provenance.ts';
-import { manageLivestock } from '../registry-livestock.ts';
-import { manageBees } from '../registry-livestock-bees.ts';
+import { manageLivestock } from '../livestock/registry-livestock.ts';
+import { manageBees } from '../livestock/registry-livestock-bees.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
-  stringArgAny,
+  stringArg,
 } from '../registry-types.ts';
 
 interface FoundationPlaceholder {
@@ -294,7 +294,7 @@ function invokeE2(
 ) {
   const input = asRecord(args);
   if (name === 'get_herd_status') {
-    const herdId = stringArgAny(input, 'herdId', 'herd_id');
+    const herdId = stringArg(input, 'herdId');
     const rawDetail = typeof input.detail === 'string' ? input.detail : 'herd';
     const detail =
       rawDetail === 'cohort' || rawDetail === 'individual' ? rawDetail : 'herd';
@@ -337,7 +337,7 @@ function invokeE2(
     };
   }
   if (name === 'get_livestock_movements') {
-    const herdId = stringArgAny(input, 'herdId', 'herd_id');
+    const herdId = stringArg(input, 'herdId');
     const cursor = typeof input.cursor === 'number' ? input.cursor : 0;
     const limit =
       typeof input.limit === 'number' ? (input.limit as number) : 50;
@@ -364,7 +364,7 @@ function invokeE2(
     return manageLivestock(state, { ...input, action: 'colostrum' }, context);
   }
   if (name === 'get_apiary_quality') {
-    const colonyId = stringArgAny(input, 'colonyId', 'colony_id');
+    const colonyId = stringArg(input, 'colonyId');
     return {
       state,
       code: 'OK',

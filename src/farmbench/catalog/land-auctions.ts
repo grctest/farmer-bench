@@ -1,13 +1,15 @@
 /** Loads and validates land-auction and rent-renewal lots. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
 import {
   type LandAuctionCatalog,
   LandAuctionCatalogSchema,
 } from './schemas.ts';
+import { sharedAjv } from './validate.ts';
 
-const validate = new Ajv({ allErrors: true }).compile(LandAuctionCatalogSchema);
+const validate = sharedAjv.compile<LandAuctionCatalog>(
+  LandAuctionCatalogSchema,
+);
 
 /** Loads the bundled land-auction catalog. */
 export async function loadLandAuctionCatalog(): Promise<LandAuctionCatalog> {
@@ -28,7 +30,7 @@ export function parseLandAuctionCatalog(value: unknown): LandAuctionCatalog {
         .join('; ') ?? 'unknown schema validation error';
     throw new TypeError(`Invalid land auction catalog: ${details}`);
   }
-  const catalog = value as LandAuctionCatalog;
+  const catalog = value;
   const ids = new Set<string>();
   for (const [index, auction] of catalog.auctions.entries()) {
     if (ids.has(auction.id)) {

@@ -2,7 +2,7 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Type } from '@sinclair/typebox';
-import Ajv from 'ajv';
+import { validateCatalogValue } from './validate.ts';
 
 const ChainDutySchema = Type.Object(
   {
@@ -48,8 +48,6 @@ export type ChainsCatalog = import('@sinclair/typebox').Static<
   typeof ChainsCatalogSchema
 >;
 
-const validate = new Ajv({ allErrors: true }).compile(ChainsCatalogSchema);
-
 /** Loads and validates the bundled lifecycle-chain data file. */
 export async function loadChainsCatalog(): Promise<ChainsCatalog> {
   const dir = fileURLToPath(new URL('./data/chains/', import.meta.url));
@@ -59,17 +57,11 @@ export async function loadChainsCatalog(): Promise<ChainsCatalog> {
 
 /** Validates raw chain data and rejects duplicate chain/duty IDs. */
 export function parseChainsCatalog(value: unknown): ChainsCatalog {
-  if (!validate(value)) {
-    const details =
-      validate.errors
-        ?.map(
-          (error) =>
-            `${error.instancePath || '/'} ${error.message ?? 'is invalid'}`,
-        )
-        .join('; ') ?? 'unknown schema validation error';
-    throw new TypeError(`Invalid chains catalog: ${details}`);
-  }
-  const catalog = value as ChainsCatalog;
+  const catalog = validateCatalogValue<ChainsCatalog>(
+    ChainsCatalogSchema,
+    value,
+    'chains catalog',
+  );
   const chainIds = new Set<string>();
   for (const chain of catalog.chains) {
     if (chainIds.has(chain.id)) {

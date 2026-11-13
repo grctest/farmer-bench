@@ -18,7 +18,7 @@ import { createMachinerySystem } from './machinery-system.ts';
 import { createMarketSystem } from './market-system.ts';
 import { DEFAULT_CAPACITY_RESOURCES } from './scheduler/capacity.ts';
 import { createSchedulerSystem } from './scheduler/index.ts';
-import type { TickSystem } from './tick.ts';
+import type { TickSystem, TickSystemName } from './tick.ts';
 import { createClimateSystem } from './weather.ts';
 
 /** Structured standard system resources exchanged between systems callers. */
@@ -46,6 +46,33 @@ export interface StandardSystemOptions {
   readonly supplyShocks?: TickSystem;
   /** Optional NPC-competitor arena tick hook; supplied by the competition chunk. */
   readonly competitors?: TickSystem;
+}
+
+/** Names the exact system set createStandardSystems builds for the same options.
+ *
+ * Purpose: the single contract for tick completeness — runTick asserts the
+ * assembled set matches this list exactly. Keep the conditionals below in sync
+ * with createStandardSystems: climate/scheduler/agronomy/machinery/labor/markets/
+ * finance always run; events/livestock/apiary/supplyShocks/competitors run when
+ * their option is present. (scoring/observation are reporting passes, never ticks.)
+ */
+export function standardSystemNames(
+  options: StandardSystemOptions = {},
+): readonly TickSystemName[] {
+  return [
+    'climate',
+    ...(options.events === undefined ? [] : (['events'] as const)),
+    'scheduler',
+    'agronomy',
+    ...(options.animals === undefined ? [] : (['livestock'] as const)),
+    ...(options.apiary === undefined ? [] : (['apiary'] as const)),
+    'machinery',
+    'labor',
+    'markets',
+    ...(options.supplyShocks === undefined ? [] : (['supplyShocks'] as const)),
+    ...(options.competitors === undefined ? [] : (['competitors'] as const)),
+    'finance',
+  ];
 }
 
 /** Builds the standard system set used by tool-driven and scripted runs. */

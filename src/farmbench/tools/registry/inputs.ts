@@ -198,8 +198,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             ? codRatingRaw.slice('credit_rating:'.length)
             : 'B';
         const codBelow =
-          (supplier as unknown as Record<string, unknown>)
-            .cash_on_delivery_below_rating === 'C'
+          supplier.cash_on_delivery_below_rating === 'C'
             ? ('C' as const)
             : null;
         const codRequired = supplierRequiresCashOnDelivery(

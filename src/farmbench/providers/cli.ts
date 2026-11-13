@@ -1,4 +1,5 @@
 /** Implements the `farmbench models` provider-discovery command. */
+import { type CliFlagSpec, enumFlag, parseCliOptions } from '../cli/args.ts';
 import { loadSettings } from '../settings.ts';
 import { MockProvider } from './mock.ts';
 import { OllamaProvider } from './ollama.ts';
@@ -125,47 +126,43 @@ async function describeAdapter(
   }
 }
 
+/** Shared spec-table parser; season/cli.ts keeps its bespoke loop for
+ * repeatable/collecting flags (see note there). */
+const MODELS_SPECS = [
+  enumFlag(
+    '--provider',
+    'provider',
+    ['all', 'mock', 'openrouter', 'ollama'],
+    '--provider must be one of all, mock, openrouter, or ollama.',
+  ),
+  {
+    flag: '--model',
+    key: 'model',
+    parse: (value: string) => value,
+  } satisfies CliFlagSpec,
+];
+
 /** Parses provider-discovery options and rejects unknown flags. */
 function parseModelsOptions(
   args: readonly string[],
   writeError: (text: string) => void,
 ): ModelsCliOptions | null {
-  let provider: ModelsProvider = 'all';
-  let model: string | undefined;
-  for (let index = 0; index < args.length; index += 1) {
-    const argument = args[index];
-    if (argument === '--help' || argument === '-h') {
-      writeError(
-        'Usage: farmbench models [--provider <all|mock|openrouter|ollama>] [--model <id>]',
-      );
-      return null;
-    }
-    if (argument !== '--provider' && argument !== '--model') {
-      writeError(`Unknown models option: ${argument}`);
-      return null;
-    }
-    const value = args[index + 1];
-    if (value === undefined || value.startsWith('--') || value.length === 0) {
-      writeError(`${argument} requires a value.`);
-      return null;
-    }
-    if (argument === '--provider') {
-      if (
-        value !== 'all' &&
-        value !== 'mock' &&
-        value !== 'openrouter' &&
-        value !== 'ollama'
-      ) {
-        writeError(
-          '--provider must be one of all, mock, openrouter, or ollama.',
-        );
-        return null;
-      }
-      provider = value;
-    } else {
-      model = value;
-    }
-    index += 1;
+  if (args.includes('--help') || args.includes('-h')) {
+    writeError(
+      'Usage: farmbench models [--provider <all|mock|openrouter|ollama>] [--model <id>]',
+    );
+    return null;
   }
+  let parsed: Record<string, string | number>;
+  try {
+    parsed = parseCliOptions(args, 'models', MODELS_SPECS);
+  } catch (error) {
+    writeError(
+      error instanceof Error ? error.message : 'Invalid models options.',
+    );
+    return null;
+  }
+  const provider = (parsed.provider as ModelsProvider | undefined) ?? 'all';
+  const model = parsed.model as string | undefined;
   return model === undefined ? { provider } : { provider, model };
 }

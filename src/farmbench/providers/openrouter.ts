@@ -27,6 +27,31 @@ export interface OpenRouterProviderOptions {
   readonly client?: OpenRouterClient;
 }
 
+/** Asserts an unknown value exposes the OpenRouter chat/models surface. */
+function assertOpenRouterClient(
+  value: unknown,
+): asserts value is OpenRouterClient {
+  const record =
+    typeof value === 'object' && value !== null
+      ? (value as Record<string, unknown>)
+      : undefined;
+  const chat = record === undefined ? undefined : record.chat;
+  const models = record === undefined ? undefined : record.models;
+  const chatSend =
+    typeof chat === 'object' && chat !== null
+      ? (chat as Record<string, unknown>).send
+      : undefined;
+  const modelsList =
+    typeof models === 'object' && models !== null
+      ? (models as Record<string, unknown>).list
+      : undefined;
+  if (typeof chatSend !== 'function' || typeof modelsList !== 'function') {
+    throw new TypeError(
+      'OpenRouter client does not expose chat.send() and models.list()',
+    );
+  }
+}
+
 /** Hosted OpenRouter LLM provider adapter implementing the shared provider contract. */
 export class OpenRouterProvider implements ProviderAdapter {
   readonly name = 'openrouter';
@@ -38,11 +63,16 @@ export class OpenRouterProvider implements ProviderAdapter {
     options: OpenRouterProviderOptions = {},
   ) {
     this.apiKey = apiKey;
-    this.client =
-      options.client ??
-      (apiKey === undefined
-        ? undefined
-        : (new OpenRouter({ apiKey }) as unknown as OpenRouterClient));
+    if (options.client !== undefined) {
+      assertOpenRouterClient(options.client);
+      this.client = options.client;
+    } else if (apiKey !== undefined) {
+      const raw: unknown = new OpenRouter({ apiKey });
+      assertOpenRouterClient(raw);
+      this.client = raw;
+    } else {
+      this.client = undefined;
+    }
   }
 
   /** Sends a chat request through OpenRouter and normalizes its response. */

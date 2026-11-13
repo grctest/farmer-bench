@@ -46,7 +46,7 @@ function resolveDryer(
   input: Record<string, unknown>,
   state: unknown,
 ): DryerState {
-  const node = (state as unknown as Record<string, unknown>).dryer;
+  const node = asRecord(state).dryer;
   if (node !== null && typeof node === 'object') {
     const record = node as Record<string, unknown>;
     const capacityBuPerHour =

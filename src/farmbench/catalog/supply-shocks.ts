@@ -1,13 +1,15 @@
 /** Loads and validates the supply-shock catalog. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
 import {
   type SupplyShockCatalog,
   SupplyShockCatalogSchema,
 } from './schemas.ts';
+import { sharedAjv } from './validate.ts';
 
-const validate = new Ajv({ allErrors: true }).compile(SupplyShockCatalogSchema);
+const validate = sharedAjv.compile<SupplyShockCatalog>(
+  SupplyShockCatalogSchema,
+);
 
 /** Loads the bundled supply-shock catalog. */
 export async function loadSupplyShockCatalog(): Promise<SupplyShockCatalog> {
@@ -28,7 +30,7 @@ export function parseSupplyShockCatalog(value: unknown): SupplyShockCatalog {
         .join('; ') ?? 'unknown schema validation error';
     throw new TypeError(`Invalid supply-shock catalog: ${details}`);
   }
-  const catalog = value as SupplyShockCatalog;
+  const catalog = value;
   const ids = new Set<string>();
   for (const [index, shock] of catalog.shocks.entries()) {
     if (ids.has(shock.id)) {

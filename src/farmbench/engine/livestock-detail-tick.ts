@@ -8,6 +8,8 @@
  * attaches consistent detail state (cohorts, individuals, movement animalIds,
  * revived genetics ledger rows).
  */
+
+import { firstOrThrow } from '../core/first.ts';
 import {
   advanceAnimalsGrowth,
   advanceAnimalsSeir,
@@ -430,10 +432,8 @@ export function advanceHerdDetail(
     0,
   );
   if (rolledHead !== herd.head && cohorts.length > 0) {
-    const [first, ...rest] = cohorts as unknown as [
-      CohortState,
-      ...CohortState[],
-    ];
+    const first = firstOrThrow(cohorts, 'herd cohorts');
+    const rest = cohorts.slice(1);
     cohorts = [
       { ...first, head: Math.max(0, first.head + (herd.head - rolledHead)) },
       ...rest,

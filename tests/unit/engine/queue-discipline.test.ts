@@ -28,6 +28,7 @@ import {
   sortWorkOrders,
   type WorkOrderState,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
 const catalog = await loadCatalogBundle();
 const resources: CapacityResources = { crew: 1, machines: 1, trucks: 0 };
@@ -331,7 +332,7 @@ describe('queue discipline', () => {
       order('CAPPED', { priority: 0, dueDay: 10 }),
       'phase_capacity',
     );
-    let seeded = {
+    let seeded: FarmState = {
       ...state,
       workOrders: [late],
       clock: { ...state.clock, day: 11, phase: 'night' as const },

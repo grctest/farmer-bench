@@ -1,13 +1,13 @@
 /** Loads and validates the ecosystem-market catalog. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
 import {
   type EcosystemMarketCatalog,
   EcosystemMarketCatalogSchema,
 } from './schemas.ts';
+import { sharedAjv } from './validate.ts';
 
-const validate = new Ajv({ allErrors: true }).compile(
+const validate = sharedAjv.compile<EcosystemMarketCatalog>(
   EcosystemMarketCatalogSchema,
 );
 
@@ -34,7 +34,7 @@ export function parseEcosystemMarketCatalog(
         .join('; ') ?? 'unknown schema validation error';
     throw new TypeError(`Invalid ecosystem-market catalog: ${details}`);
   }
-  const catalog = value as EcosystemMarketCatalog;
+  const catalog = value;
   const ids = new Set<string>();
   for (const [index, program] of catalog.programs.entries()) {
     if (ids.has(program.id)) {

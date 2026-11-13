@@ -34,6 +34,7 @@ import {
   applyZoneCompletion,
   zoneFactor,
 } from '../../../src/farmbench/engine/scheduler/zone-commit.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
 import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
@@ -429,7 +430,7 @@ describe('zone tools & scheduler integration (Agent C)', () => {
       reserveWorkOrder(proposed, machine.machineId, 'W-owner'),
       0,
     );
-    const seeded = { ...created.state, workOrders: [active] };
+    const seeded: FarmState = { ...created.state, workOrders: [active] };
     const scheduler = createSchedulerSystem({
       resources: { crew: 2, machines: 1, trucks: 0 },
     });

@@ -1,0 +1,175 @@
+/** Runs deterministic no-op or scripted farm years (not an AI evaluation). */
+
+import { type FarmBenchEnvironment, loadSettings } from '../../settings.ts';
+import { enumFlag, intFlag, parseCliOptions, stringFlag } from '../args.ts';
+
+/** Run-command flag specs; values bind to their own flag by construction. */
+const RUN_SPECS = [
+  stringFlag(
+    '--seed',
+    'seed',
+    128,
+    '--seed requires a value of at most 128 characters.',
+  ),
+  enumFlag(
+    '--driver',
+    'driver',
+    ['noop_loop', 'scripted_farm_year'],
+    '--driver must be either "noop_loop" or "scripted_farm_year".',
+  ),
+  intFlag('--years', 'years', 1, 100),
+  enumFlag(
+    '--observability',
+    'observability',
+    ['full', 'noisy', 'delayed', 'missing'],
+    '--observability must be one of full, noisy, delayed, missing.',
+  ),
+  enumFlag(
+    '--perturbation',
+    'perturbation',
+    ['baseline', 'reworded', 'renamed', 'reordered', 'units'],
+    '--perturbation must be one of baseline, reworded, renamed, reordered, units.',
+  ),
+  enumFlag(
+    '--execution-path',
+    'executionPath',
+    ['direct', 'dispatcher'],
+    '--execution-path must be either "direct" or "dispatcher".',
+  ),
+  enumFlag(
+    '--ruleset',
+    'ruleset',
+    ['standard', 'realism_v1'],
+    '--ruleset must be either "standard" or "realism_v1".',
+  ),
+  enumFlag(
+    '--cellM',
+    'cellM',
+    ['1', '5', '10'],
+    '--cellM must be one of 1, 5, 10.',
+  ),
+  enumFlag(
+    '--livestock-detail',
+    'livestockDetail',
+    ['herd', 'cohort', 'individual'],
+    '--livestock-detail must be one of herd, cohort, individual.',
+  ),
+];
+
+/** Runs deterministic no-op or scripted farm years (not an AI evaluation). */
+export async function runRunCommand(
+  args: readonly string[],
+  writeOutput: (text: string) => void,
+  writeError: (text: string) => void,
+  environment: FarmBenchEnvironment = process.env,
+): Promise<number> {
+  let parsed: Record<string, string | number>;
+  try {
+    parsed = parseCliOptions(args, 'run', RUN_SPECS);
+  } catch (error) {
+    writeError(error instanceof Error ? error.message : 'Invalid run options.');
+    return 2;
+  }
+  const seed = (parsed.seed as string | undefined) ?? '1';
+  const driver =
+    (parsed.driver as 'noop_loop' | 'scripted_farm_year' | undefined) ??
+    'noop_loop';
+  const years = (parsed.years as number | undefined) ?? 1;
+  const executionPath =
+    (parsed.executionPath as 'direct' | 'dispatcher' | undefined) ??
+    'dispatcher';
+  const observability = parsed.observability as
+    | import('../../runner/observability.ts').ObservabilityLevel
+    | undefined;
+  const perturbation = parsed.perturbation as
+    | import('../../runner/perturbation.ts').PerturbationProfileId
+    | undefined;
+  const ruleset = parsed.ruleset as string | undefined;
+  const cellM = parsed.cellM as string | undefined;
+  const livestockDetail = parsed.livestockDetail as string | undefined;
+  try {
+    const settings = loadSettings(environment);
+    const resolvedObservability = observability ?? settings.observability;
+    const resolvedPerturbation = perturbation ?? settings.perturbation;
+    const labels = {
+      ...(resolvedObservability === undefined
+        ? {}
+        : { observabilityLevel: resolvedObservability }),
+      ...(resolvedPerturbation === undefined
+        ? {}
+        : { perturbationProfile: resolvedPerturbation }),
+    };
+    const { hasExplicitRunProvenance, mergeRunProvenance } = await import(
+      '../../runner/run-provenance.ts'
+    );
+    const provenance = hasExplicitRunProvenance(labels)
+      ? mergeRunProvenance(undefined, labels)
+      : undefined;
+    const { parseRulesetId, parseSpatialCellM, parseLivestockDetail } =
+      await import('../../engine/run-config.ts');
+    const rulesetId =
+      ruleset === undefined ? undefined : parseRulesetId(ruleset);
+    const spatial =
+      cellM === undefined ? undefined : { cellM: parseSpatialCellM(cellM) };
+    const livestockDetailId =
+      livestockDetail === undefined
+        ? undefined
+        : parseLivestockDetail(livestockDetail);
+    const { applyRunProvenanceToState } = await import(
+      '../../runner/run-provenance.ts'
+    );
+    const result =
+      driver === 'scripted_farm_year'
+        ? await (await import('../../runner/scripted.ts')).runScriptedFarmYears(
+            seed,
+            years,
+            executionPath,
+            undefined,
+            {
+              ...(resolvedObservability === undefined
+                ? {}
+                : { observability: resolvedObservability }),
+              ...(rulesetId === undefined ? {} : { rulesetId }),
+              ...(spatial === undefined ? {} : { spatial }),
+              ...(livestockDetailId === undefined
+                ? {}
+                : { livestockDetail: livestockDetailId }),
+              ...(provenance === undefined
+                ? {}
+                : {
+                    transformState: (state) =>
+                      applyRunProvenanceToState(state, provenance),
+                  }),
+            },
+          )
+        : await (
+            await import('../../runner/dispatcher-scripted.ts')
+          ).runDispatcherNoopYears(seed, years, {
+            ...(resolvedObservability === undefined
+              ? {}
+              : { observability: resolvedObservability }),
+            ...(resolvedPerturbation === undefined
+              ? {}
+              : { perturbation: resolvedPerturbation }),
+            executionPath,
+            ...(rulesetId === undefined ? {} : { rulesetId }),
+            ...(spatial === undefined ? {} : { spatial }),
+            ...(livestockDetailId === undefined
+              ? {}
+              : { livestockDetail: livestockDetailId }),
+          });
+    writeOutput(
+      JSON.stringify(
+        provenance === undefined
+          ? result
+          : { ...result, runConfig: provenance },
+        null,
+        2,
+      ),
+    );
+    return 0;
+  } catch (error) {
+    writeError(error instanceof Error ? error.message : 'Farm run failed.');
+    return 1;
+  }
+}

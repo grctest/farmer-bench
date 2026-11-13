@@ -164,6 +164,8 @@ describe('G2 exploit, dominance and validity evidence', () => {
     expect(dominance.strategies).toBe(23);
     expect(dominance.seeds).toBe(2);
     expect(dominance.obviousRiskFreeDominant).toBe(false);
+    const swept = collectDominanceEvidence();
+    expect(swept.seeds).toBe(4);
 
     expect(
       runAdvancedSystemsExploitChecks({

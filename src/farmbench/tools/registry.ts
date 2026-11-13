@@ -1,10 +1,13 @@
 /** Builds the canonical tool catalog and exposes lookup, phase filtering, and schema export. */
 import type { FarmState } from '../engine/state/types.ts';
-import { withDryRun } from './dry-run.ts';
+import { withDryRunEntries } from './dry-run.ts';
+import {
+  apiaryToolEntries,
+  beesToolEntries,
+  livestockToolEntries,
+} from './livestock/index.ts';
 import { advancedSystemsToolEntries } from './registry/advanced-systems.ts';
 import { animalCareToolEntries } from './registry/animal-care.ts';
-import { apiaryToolEntries } from './registry/apiary.ts';
-import { beesToolEntries } from './registry/bees.ts';
 import { certificationToolEntries } from './registry/certification.ts';
 import { clockToolEntries } from './registry/clock.ts';
 import { communityToolEntries } from './registry/community.ts';
@@ -24,7 +27,7 @@ import { laborToolEntries } from './registry/labor.ts';
 import { laborPayrollToolEntries } from './registry/labor-payroll.ts';
 import { landAuctionsToolEntries } from './registry/land-auctions.ts';
 import { leasesToolEntries } from './registry/leases.ts';
-import { livestockToolEntries } from './registry/livestock.ts';
+
 import { logisticsToolEntries } from './registry/logistics.ts';
 import { machineryToolEntries } from './registry/machinery.ts';
 import { manureToolEntries } from './registry/manure.ts';
@@ -53,54 +56,11 @@ export type {
 export { isToolAvailableInPhase } from './registry-types.ts';
 
 /**
- * Foundation placeholder schemas for the possible-actions wave.
- * No dispatch logic here: chunks implement `assign_task`, `configure_machine`
- * and `pay_bonus`. Schemas are JSON-safe, bounded, and optional-field only
- * so tool-listing, docs and golden tests stay stable until chunks land.
+ * Foundation placeholder tools (assign_task, configure_machine, pay_bonus)
+ * live in registry/foundation.ts, which is the single truth for their schemas
+ * and NOT_IMPLEMENTED dispatch. The schema-only duplicate that used to sit
+ * here was deleted; see tools/README.md for the one-system rule.
  */
-export const FOUNDATION_PLACEHOLDER_TOOL_SCHEMAS = {
-  assign_task: {
-    title: 'assign_taskInput',
-    type: 'object',
-    properties: {
-      kind: { type: 'string' },
-      workerId: { type: 'string' },
-      targetId: { type: 'string' },
-      hours: { type: 'number' },
-      stopRule: { type: 'string' },
-      instructionText: { type: 'string', maxLength: 500 },
-    },
-    additionalProperties: true,
-  },
-  configure_machine: {
-    title: 'configure_machineInput',
-    type: 'object',
-    properties: {
-      machineId: { type: 'string' },
-      attachmentId: { type: 'string' },
-      headerId: { type: 'string' },
-      seedPlateId: { type: 'string' },
-      ballastKg: { type: 'number' },
-      tyrePressureKpa: { type: 'number' },
-    },
-    additionalProperties: true,
-  },
-  pay_bonus: {
-    title: 'pay_bonusInput',
-    type: 'object',
-    properties: {
-      workerId: { type: 'string' },
-      bonusCents: { type: 'number' },
-      raisePct: { type: 'number' },
-    },
-    additionalProperties: true,
-  },
-} as const;
-
-/** Named foundation placeholder tool name variant used across registry. */
-export type FoundationPlaceholderToolName =
-  keyof typeof FOUNDATION_PLACEHOLDER_TOOL_SCHEMAS;
-
 const orderedTools: readonly OrderedToolDefinition[] = [
   ...observeToolEntries,
   ...observabilityToolEntries,
@@ -159,11 +119,17 @@ export function toolAcceptsDryRun(toolName: string): boolean {
 }
 
 /** Shared tool registry constant used across registry calculations. */
-export const TOOL_REGISTRY: readonly ToolDefinition[] = [...orderedTools]
-  .sort((left, right) => left.order - right.order)
-  .map(({ tool }) =>
-    DRY_RUN_DOMAINS.has(tool.domain) ? withDryRun(tool) : tool,
+export const TOOL_REGISTRY: readonly ToolDefinition[] = (() => {
+  const sorted = [...orderedTools].sort(
+    (left, right) => left.order - right.order,
   );
+  const wrappedByName = new Map(
+    withDryRunEntries(
+      sorted.filter(({ tool }) => DRY_RUN_DOMAINS.has(tool.domain)),
+    ).map((entry) => [entry.tool.name, entry.tool] as const),
+  );
+  return sorted.map(({ tool }) => wrappedByName.get(tool.name) ?? tool);
+})();
 
 /** Locates tool that matches the supplied criteria. */
 export function findTool(name: string): ToolDefinition | undefined {

@@ -1,10 +1,8 @@
 /** Loads and validates event definitions consumed by the simulation event system. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
 import { type EventsCatalog, EventsCatalogSchema } from './schemas.ts';
-
-const validate = new Ajv({ allErrors: true }).compile(EventsCatalogSchema);
+import { validateCatalogValue } from './validate.ts';
 
 /** Loads the bundled event catalog used to schedule farm events. */
 export async function loadEventsCatalog(): Promise<EventsCatalog> {
@@ -15,17 +13,11 @@ export async function loadEventsCatalog(): Promise<EventsCatalog> {
 
 /** Validates raw event data and returns its typed catalog representation. */
 export function parseEventsCatalog(value: unknown): EventsCatalog {
-  if (!validate(value)) {
-    const details =
-      validate.errors
-        ?.map(
-          (validationError) =>
-            `${validationError.instancePath || '/'} ${validationError.message ?? 'is invalid'}`,
-        )
-        .join('; ') ?? 'unknown schema validation error';
-    throw new TypeError(`Invalid events catalog: ${details}`);
-  }
-  const catalog = value as EventsCatalog;
+  const catalog = validateCatalogValue<EventsCatalog>(
+    EventsCatalogSchema,
+    value,
+    'events catalog',
+  );
   assertEventReferences(catalog);
   return catalog;
 }

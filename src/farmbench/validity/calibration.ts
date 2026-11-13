@@ -1076,7 +1076,13 @@ export function deviationReviewFor(
   return reviews.find((review) => review.bandId === bandId) ?? null;
 }
 
-/** Produces V8-compatible calibration metrics for the validity release report. */
+/** Produces V8-compatible calibration metrics for the validity release report.
+ *
+ * withinBand is physics truth (the observation against the band); waived is
+ * the governance overlay (an explicit accept review). V8 passes waived
+ * metrics, but the two are never merged — a documented deviation without an
+ * accept review still fails closed.
+ */
 export function calibrationEvidence(
   results: readonly CalibrationBandResult[],
   reviews: readonly CalibrationDeviationReview[] = CALIBRATION_DEVIATION_REVIEWS,
@@ -1084,6 +1090,7 @@ export function calibrationEvidence(
   readonly metrics: readonly {
     readonly id: string;
     readonly withinBand: boolean;
+    readonly waived: boolean;
     readonly decision?: CalibrationDeviationDecision;
   }[];
   readonly documented: readonly string[];
@@ -1095,9 +1102,11 @@ export function calibrationEvidence(
       result.disposition === 'documented'
         ? deviationReviewFor(result.id, reviews)
         : null;
+    const waived = review?.decision === 'accept';
     return {
       id: result.id,
-      withinBand: result.withinBand || review?.decision === 'accept',
+      withinBand: result.withinBand,
+      waived,
       ...(review === null ? {} : { decision: review.decision }),
     };
   });

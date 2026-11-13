@@ -18,6 +18,7 @@ import {
   optionSettlementCashFlowCents,
   settleOptionPosition,
 } from './options.ts';
+import type { NoticeState } from './state/record-state.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Structured financial lifecycle options exchanged between financial lifecycle callers. */
@@ -337,7 +338,7 @@ export function advanceFinancialLifecycles(
 
 /** Push notice. */
 function pushNotice(
-  notices: FarmState['notices'],
+  notices: NoticeState[],
   ids: Set<string>,
   id: string,
   clock: SimClock,

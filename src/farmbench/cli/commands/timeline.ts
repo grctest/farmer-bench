@@ -1,0 +1,104 @@
+/** Replays a saved run and checks the regenerated state against its recorded result. */
+import { summarizeRecordedEvents } from '../../engine/events.ts';
+import { buildFullReplayTimeline } from '../../runner/replay-cursor.ts';
+import type { TranscriptTimelineEntry } from '../../runner/timeline.ts';
+import { SingleRunError, withSingleRun } from '../with-single-run.ts';
+
+/** Replays a saved run and checks the regenerated state against its recorded result. */
+export async function runTimeline(
+  dir: string,
+  writeOutput: (text: string) => void,
+  writeError: (text: string) => void,
+): Promise<number> {
+  try {
+    return await withSingleRun(
+      dir,
+      { readonly: true },
+      'timeline',
+      async (store, runId) => {
+        const run = store.readRun(runId);
+        const dayLogs = store.listDayLogs(runId).map((entry) => ({
+          day: entry.day,
+          phase: entry.phase,
+          tick: entry.tick,
+          payload: JSON.parse(entry.payload),
+          seq: entry.seq,
+        }));
+        const storedTranscript = store.listTranscriptEntries(runId);
+        const events = run?.state.events ?? [];
+        // Transcript plumbing: an optional transcript.json beside the run feeds
+        // the chronological timeline; when absent, the transcript persisted
+        // alongside phase commits is used instead. Event summaries use
+        // summarizeRecordedEvents.
+        const transcriptPath = `${dir}/transcript.json`;
+        let transcriptEntries: readonly TranscriptTimelineEntry[] = [];
+        let transcriptSource: 'file' | 'store' | null = null;
+        try {
+          const raw = await Bun.file(transcriptPath).json();
+          if (Array.isArray(raw)) {
+            transcriptEntries = raw as TranscriptTimelineEntry[];
+            if (transcriptEntries.length > 0) transcriptSource = 'file';
+          }
+        } catch {
+          transcriptEntries = [];
+        }
+        if (transcriptSource === null) {
+          const { clockAtTick } = await import('../../engine/clock.ts');
+          transcriptEntries = storedTranscript.map((entry) => {
+            const clock = clockAtTick(entry.tick);
+            return {
+              tick: entry.tick,
+              yearIndex: clock.yearIndex,
+              day: clock.day,
+              phase: entry.phase,
+              round: entry.round,
+              promptFingerprint: '',
+              toolCalls: [...entry.toolCalls],
+              errorCode: entry.errorCode,
+              seq: entry.seq,
+            };
+          });
+          if (transcriptEntries.length > 0) transcriptSource = 'store';
+        }
+        const timeline = buildFullReplayTimeline({
+          dayLogs,
+          events,
+          transcript: transcriptEntries,
+        });
+        const eventSummaries = summarizeRecordedEvents(events);
+        writeOutput(
+          JSON.stringify(
+            {
+              kind: 'run_timeline',
+              schemaVersion: 1,
+              runId,
+              timeline,
+              eventSummaries,
+              ...(transcriptSource === null
+                ? {}
+                : transcriptSource === 'file'
+                  ? {
+                      transcriptPath,
+                      transcriptRounds: transcriptEntries.length,
+                    }
+                  : {
+                      transcriptSource: 'store',
+                      transcriptRounds: transcriptEntries.length,
+                    }),
+            },
+            null,
+            2,
+          ),
+        );
+        return 0;
+      },
+    );
+  } catch (error) {
+    if (error instanceof SingleRunError) {
+      writeError(error.message);
+      return 1;
+    }
+    writeError(error instanceof Error ? error.message : 'Run timeline failed.');
+    return 1;
+  }
+}

@@ -3,7 +3,7 @@
  * touches RNG, NAV, or the simulation; it only reads what already happened.
  */
 import { type Static, Type } from '@sinclair/typebox';
-import Ajv from 'ajv';
+import { sharedAjv } from '../catalog/validate.ts';
 import { accountBalanceCents } from '../engine/ledger.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import type { Stance } from './stance.ts';
@@ -101,10 +101,8 @@ export const ConductProfileSchema = Type.Object(
 /** Validated conduct profile record derived from its TypeBox schema. */
 export type ConductProfile = Static<typeof ConductProfileSchema>;
 
-const validateConductProfileSchema = new Ajv({
-  allErrors: true,
-  strict: true,
-}).compile<ConductProfile>(ConductProfileSchema);
+const validateConductProfileSchema =
+  sharedAjv.compile<ConductProfile>(ConductProfileSchema);
 
 /** Validates a conduct profile before it is attached to a result record. */
 export function validateConductProfile(value: unknown): ConductProfile {

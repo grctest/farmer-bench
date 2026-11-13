@@ -101,7 +101,62 @@ export function rngPhaseCoordinate(
   return JSON.stringify([yearIndex, phase, entityType, entityId]);
 }
 
-/** Hashes framed coordinates and converts the high 53 digest bits to a unit interval value. */
+/** Shared encoder: TextEncoder is stateless, so one instance serves all draws. */
+const ENCODER = new TextEncoder();
+
+/** Framed domain/seed/stream prefixes keyed by their joined coordinates. */
+const prefixCache = new Map<string, Uint8Array>();
+
+/** Maximum cached prefixes; oldest evicted first (insertion-ordered Map). */
+const MAX_PREFIX_CACHE_ENTRIES = 1024;
+
+/** Frames one length-prefixed part exactly as the original per-draw path did. */
+function framePart(
+  part: Uint8Array,
+  out: Uint8Array,
+  view: DataView,
+  offset: number,
+): number {
+  if (part.length > 0xffff_ffff) {
+    throw new RangeError('RNG input part is too large');
+  }
+  view.setUint32(offset, part.length, false);
+  out.set(part, offset + 4);
+  return offset + 4 + part.length;
+}
+
+/** Returns the framed domain/seed/stream prefix, byte-identical on every call. */
+function prefixBytes(seed: string, stream: string): Uint8Array {
+  const key = `farmbench-rng-v2-blake2b-64\0${seed}\0${stream}`;
+  const cached = prefixCache.get(key);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const domain = ENCODER.encode('farmbench-rng-v2-blake2b-64');
+  const seedBytes = ENCODER.encode(seed);
+  const streamBytes = ENCODER.encode(stream);
+  const framed = new Uint8Array(
+    12 + domain.length + seedBytes.length + streamBytes.length,
+  );
+  const framedView = new DataView(framed.buffer);
+  let offset = 0;
+  offset = framePart(domain, framed, framedView, offset);
+  offset = framePart(seedBytes, framed, framedView, offset);
+  offset = framePart(streamBytes, framed, framedView, offset);
+  if (prefixCache.size >= MAX_PREFIX_CACHE_ENTRIES) {
+    const oldest = prefixCache.keys().next();
+    if (!oldest.done) prefixCache.delete(oldest.value);
+  }
+  prefixCache.set(key, framed);
+  return framed;
+}
+
+/** Hashes framed coordinates and converts the high 53 digest bits to a unit interval value.
+ *
+ * Byte-identical to hashing the six framed parts at once: the cached prefix
+ * holds the first three framed parts, and only the day/phase/index suffix is
+ * framed per draw.
+ */
 function drawUniform(
   seed: string,
   stream: string,
@@ -110,32 +165,23 @@ function drawUniform(
   index: number,
 ): number {
   validateCoordinates(seed, stream, day, phase, index);
-  const parts = [
-    'farmbench-rng-v2-blake2b-64',
-    seed,
-    stream,
-    day.toString(),
-    phase,
-    index.toString(),
-  ];
-  const encoder = new TextEncoder();
-  const encodedParts = parts.map((part) => encoder.encode(part));
-  const inputLength = encodedParts.reduce(
-    (total, part) => total + 4 + part.length,
-    0,
+  const prefix = prefixBytes(seed, stream);
+  const dayBytes = ENCODER.encode(day.toString());
+  const phaseBytes = ENCODER.encode(phase);
+  const indexBytes = ENCODER.encode(index.toString());
+  const input = new Uint8Array(
+    prefix.length +
+      12 +
+      dayBytes.length +
+      phaseBytes.length +
+      indexBytes.length,
   );
-  const input = new Uint8Array(inputLength);
+  input.set(prefix, 0);
   const inputView = new DataView(input.buffer);
-  let offset = 0;
-  for (const part of encodedParts) {
-    if (part.length > 0xffff_ffff) {
-      throw new RangeError('RNG input part is too large');
-    }
-    inputView.setUint32(offset, part.length, false);
-    offset += 4;
-    input.set(part, offset);
-    offset += part.length;
-  }
+  let offset = prefix.length;
+  offset = framePart(dayBytes, input, inputView, offset);
+  offset = framePart(phaseBytes, input, inputView, offset);
+  offset = framePart(indexBytes, input, inputView, offset);
 
   const digest = blake2b(input, { dkLen: 8 });
   const view = new DataView(

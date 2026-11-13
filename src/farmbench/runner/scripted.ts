@@ -12,6 +12,7 @@ import {
 } from '../engine/scoring.ts';
 import type { DifficultyTier, FarmState } from '../engine/state/types.ts';
 import { findTool, isToolAvailableInPhase } from '../tools/registry.ts';
+import { normalizeToolArgKeys } from '../tools/registry-types.ts';
 import {
   chargeSessionRound,
   createSession,
@@ -19,6 +20,7 @@ import {
   recordReflectionActivity,
   type ToolSession,
 } from './dispatcher.ts';
+import { isTerminatedCallBlocked } from './invoke-guards.ts';
 import type { ObservabilityLevel } from './observability.ts';
 
 const SCRIPTED_CROP_ROTATION = ['corn_early', 'soybean'] as const;
@@ -760,8 +762,7 @@ export function invokeDirectTool(
   }
   if (
     bankruptcyReason(session.run.state) !== null &&
-    name !== 'reflect' &&
-    !name.startsWith('get_')
+    isTerminatedCallBlocked(name)
   ) {
     return { ok: false, code: 'BANKRUPT' };
   }
@@ -798,7 +799,11 @@ export function invokeDirectTool(
       session.reflectionYearIndex = null;
     } else {
       do {
-        session.run = endPhase(session.run, session.systems);
+        session.run = endPhase(
+          session.run,
+          session.systems,
+          session.expectedSystems,
+        );
       } while (session.run.state.clock.phase !== 'morning');
     }
     session.roundsUsed = 0;
@@ -810,7 +815,7 @@ export function invokeDirectTool(
     return { ok: true, code: 'OK' };
   }
 
-  const result = tool.invoke(session.run.state, args, {
+  const result = tool.invoke(session.run.state, normalizeToolArgKeys(args), {
     catalog: session.run.catalog,
     capacityResources: session.capacityResources,
     seed: session.run.seed,
@@ -838,14 +843,14 @@ export function invokeDirectTool(
     const phaseDay = nextRun.state.clock.day;
     const phaseYearIndex = nextRun.state.clock.yearIndex;
     const beforeAdvance = nextRun.state;
-    nextRun = endPhase(nextRun, session.systems);
+    nextRun = endPhase(nextRun, session.systems, session.expectedSystems);
     recordReflectionActivity(session, beforeAdvance, nextRun.state);
     if (
       phaseBeforeAdvance === 'evening' &&
       nextRun.state.clock.phase === 'night'
     ) {
       const beforeNight = nextRun.state;
-      nextRun = endPhase(nextRun, session.systems);
+      nextRun = endPhase(nextRun, session.systems, session.expectedSystems);
       recordReflectionActivity(session, beforeNight, nextRun.state);
       if (nextRun.state.clock.phase === 'morning') {
         session.reflectionPhase =

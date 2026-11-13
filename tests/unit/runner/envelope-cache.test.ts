@@ -1,0 +1,32 @@
+/** Envelope cache: identical state reuses hash/NAV; changed state recomputes. */
+import { describe, expect, test } from 'bun:test';
+import { createRun, snapshot } from '../../../src/farmbench/engine/facade.ts';
+import { computeNav } from '../../../src/farmbench/engine/scoring.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
+
+describe('envelope cache', () => {
+  test('reuses the snapshot while state is identical, recomputes on change', async () => {
+    const run = await createRun({ seed: 'envelope-cache' });
+    const session = createSession(run);
+    session.systems = [];
+    session.expectedSystems = [];
+    const first = await invokeTool(session, 'get_observation');
+    expect(first.code).toBe('OK');
+    const second = await invokeTool(session, 'get_observation');
+    expect(second.code).toBe('OK');
+    expect(second.stateHash).toBe(first.stateHash);
+    expect(second.navCents).toBe(first.navCents);
+    expect(first.navCents).toBe(computeNav(session.run.state).total);
+
+    await invokeTool(session, 'end_phase');
+    const third = await invokeTool(session, 'get_observation');
+    expect(third.code).toBe('OK');
+    expect(third.stateHash).not.toBe(first.stateHash);
+    const fresh = snapshot(session.run);
+    expect(third.stateHash).toBe(fresh.stateHash);
+    expect(third.navCents).toBe(fresh.navCents);
+  });
+});

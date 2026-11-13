@@ -5,7 +5,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
   manageBees,
   sellLivestockProduct,
-} from '../../../src/farmbench/tools/registry-livestock.ts';
+} from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
 
 const catalog = await loadCatalogBundle();
 

@@ -25,8 +25,9 @@ export function invokeDryRun(
   args: unknown,
   context?: ToolInvocationContext,
 ): ToolInvocationResult {
-  const previewState = structuredClone(state) as FarmState;
-  const previewArgs = structuredClone(args) as unknown;
+  // structuredClone preserves the input type; no assertion needed.
+  const previewState = structuredClone(state);
+  const previewArgs = structuredClone(args);
   const result = tool.invoke(previewState, previewArgs, context);
   const preview: DryRunPreview = {
     dryRun: true,

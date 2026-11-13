@@ -427,6 +427,7 @@ describe('tool dispatcher', () => {
         store,
       });
       session.systems = [];
+      session.expectedSystems = [];
 
       await invokeTool(session, 'end_phase');
       await invokeTool(session, 'end_phase');
@@ -463,6 +464,10 @@ describe('tool dispatcher', () => {
         commitPhase() {
           throw new Error('disk write failed');
         },
+        checkpointRun() {
+          return { dayLogId: 0, snapshotId: 0, transcriptId: 0 };
+        },
+        truncateRunAfter() {},
       },
     });
 

@@ -48,6 +48,7 @@ import {
   cropPotentialNutrientUptakeKgHa,
 } from '../nutrient-demand.ts';
 import { qDayRollup } from '../spatial-nutrients-spray-health.ts';
+import type { NoticeState } from '../state/record-state.ts';
 import type { FarmState } from '../state/types.ts';
 import { dailyWeather, fieldWeather } from '../weather.ts';
 import {
@@ -622,7 +623,7 @@ export function applyGridTickToState(
   if (!gridTickEnabled(state)) return state;
   const maxGridMB = options.maxGridMB ?? DEFAULT_MAX_GRID_MB;
   const regional = dailyWeather(seed, clock.day);
-  const notices: FarmState['notices'] = [];
+  const notices: NoticeState[] = [];
   const stats: GridFieldStats[] = [];
   for (const field of state.fields) {
     if (field.gridRef === undefined || field.zones === undefined) continue;

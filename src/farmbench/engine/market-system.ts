@@ -24,6 +24,7 @@ import {
 } from './markets.ts';
 import { forceMajeureGranted } from './operational-rule-helpers.ts';
 import { getReputationScore, reputationPriceMultiplier } from './reputation.ts';
+import type { NoticeState } from './state/record-state.ts';
 import type { FarmState } from './state/types.ts';
 import {
   advanceWetHoldingClocks,
@@ -50,11 +51,11 @@ export function deliveryEnforcementEnabled(
   if (override === false) return false;
   if (state.elevator !== undefined) return true;
   if (state.configId.toLowerCase().includes('delivery')) return true;
-  const root = state as unknown as Record<string, unknown>;
-  if (root.deliveryEnforcement === true) return true;
-  const logistics = asRecordValue(root.logistics);
+  const root = asRecordValue(state);
+  if (root?.deliveryEnforcement === true) return true;
+  const logistics = asRecordValue(root?.logistics);
   if (logistics?.enforceDelivery === true) return true;
-  const extendedSystems = asRecordValue(root.extendedSystems);
+  const extendedSystems = asRecordValue(root?.extendedSystems);
   if (asRecordValue(extendedSystems?.delivery)?.enforcement === true)
     return true;
   if (asRecordValue(extendedSystems?.logistics)?.enforceDelivery === true)
@@ -189,7 +190,7 @@ export function createMarketSystem(
         const structuresById = new Map(
           next.structures.map((structure) => [structure.id, structure]),
         );
-        const siloHeatingNotices: typeof next.notices = [];
+        const siloHeatingNotices: NoticeState[] = [];
         const inventory = next.inventory.map((lot) => {
           if (lot.unit !== 'bu') {
             return lot;

@@ -82,6 +82,7 @@ describe('reflection and day end', () => {
     const quietRun = await createRun({ seed: 'quiet-reflection-test' });
     const quietSession = createSession(quietRun);
     quietSession.systems = [];
+    quietSession.expectedSystems = [];
     const invalidReflect = await invokeTool(quietSession, 'end_phase', {
       reflect: 'yes',
     });
@@ -95,6 +96,7 @@ describe('reflection and day end', () => {
     const requestedRun = await createRun({ seed: 'requested-reflection-test' });
     const requestedSession = createSession(requestedRun);
     requestedSession.systems = [];
+    requestedSession.expectedSystems = [];
     await invokeTool(requestedSession, 'end_phase', { reflect: true });
     await invokeTool(requestedSession, 'end_phase');
     await invokeTool(requestedSession, 'end_phase');

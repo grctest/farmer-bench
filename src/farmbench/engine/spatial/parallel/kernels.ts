@@ -74,14 +74,17 @@ export function referenceNightClose(
   );
 }
 
+/** Shared scratch for hashF32: hashing is synchronous, so one buffer suffices. */
+const F32_SCRATCH = new ArrayBuffer(4);
+const F32_VIEW = new DataView(F32_SCRATCH);
+
 /** FNV-1a 32-bit hash over float bits — deterministic raster fingerprint. */
 export function hashF32(values: Float32Array | readonly number[]): string {
   let fnvHash = 0x811c9dc5;
   for (let valueIndex = 0; valueIndex < values.length; valueIndex += 1) {
     const cellValue = values[valueIndex] ?? 0;
-    const bits = new DataView(new ArrayBuffer(4));
-    bits.setFloat32(0, cellValue, true);
-    fnvHash ^= bits.getUint32(0, true);
+    F32_VIEW.setFloat32(0, cellValue, true);
+    fnvHash ^= F32_VIEW.getUint32(0, true);
     fnvHash = Math.imul(fnvHash, 0x01000193) >>> 0;
   }
   return fnvHash.toString(16).padStart(8, '0');

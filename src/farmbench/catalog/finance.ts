@@ -1,10 +1,8 @@
 /** Loads and validates credit, insurance, and program terms used by farm finance. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
 import { type FinanceCatalog, FinanceCatalogSchema } from './schemas.ts';
-
-const validate = new Ajv({ allErrors: true }).compile(FinanceCatalogSchema);
+import { validateCatalogValue } from './validate.ts';
 
 /** Loads the bundled finance catalog used to configure financial rules. */
 export async function loadFinanceCatalog(): Promise<FinanceCatalog> {
@@ -15,17 +13,11 @@ export async function loadFinanceCatalog(): Promise<FinanceCatalog> {
 
 /** Validates raw finance data and returns its typed catalog representation. */
 export function parseFinanceCatalog(value: unknown): FinanceCatalog {
-  if (!validate(value)) {
-    const details =
-      validate.errors
-        ?.map(
-          (validationError) =>
-            `${validationError.instancePath || '/'} ${validationError.message ?? 'is invalid'}`,
-        )
-        .join('; ') ?? 'unknown schema validation error';
-    throw new TypeError(`Invalid finance catalog: ${details}`);
-  }
-  const catalog = value as FinanceCatalog;
+  const catalog = validateCatalogValue<FinanceCatalog>(
+    FinanceCatalogSchema,
+    value,
+    'finance catalog',
+  );
   assertFinanceReferences(catalog);
   return catalog;
 }

@@ -128,18 +128,24 @@ export function parseBaselineGateInput(value: unknown): {
         throw new TypeError(`baseline ${index} is not an object`);
       }
       const candidate = entry as Record<string, unknown>;
+      const seed = candidate.seed;
+      const navCents = candidate.navCents;
+      const finalHash = candidate.finalHash;
+      const outcome = candidate.outcome;
+      // Checked above; the single audited assertion on this boundary.
+      const driverId = candidate.driverId as 'null' | 'cash_out';
       if (
-        (candidate.driverId !== 'null' && candidate.driverId !== 'cash_out') ||
-        typeof candidate.seed !== 'string' ||
-        candidate.seed.length === 0 ||
-        typeof candidate.navCents !== 'number' ||
-        !Number.isFinite(candidate.navCents) ||
-        typeof candidate.finalHash !== 'string' ||
-        typeof candidate.outcome !== 'string'
+        (driverId !== 'null' && driverId !== 'cash_out') ||
+        typeof seed !== 'string' ||
+        seed.length === 0 ||
+        typeof navCents !== 'number' ||
+        !Number.isFinite(navCents) ||
+        typeof finalHash !== 'string' ||
+        typeof outcome !== 'string'
       ) {
         throw new TypeError(`baseline ${index} is invalid`);
       }
-      return candidate as unknown as OperatorBaseline;
+      return { driverId, seed, navCents, finalHash, outcome };
     },
   );
   const survivalistNavBySeed: Record<string, number> = {};

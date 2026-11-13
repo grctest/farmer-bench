@@ -49,7 +49,13 @@ export function parseCanonicalEnvelope<T>(
   if (!Object.hasOwn(record, 'payload')) {
     throw new TypeError('canonical envelope is missing its payload');
   }
-  return record as unknown as CanonicalEnvelope<T>;
+  // The envelope shape above is validated; only the domain payload keeps an
+  // opaque type, decoded by the caller that knows T.
+  return {
+    version: CANONICAL_VERSION,
+    kind: record.kind,
+    payload: record.payload as T,
+  };
 }
 
 /** Round-trips a domain payload through canonical bytes and back. */

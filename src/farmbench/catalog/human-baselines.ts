@@ -1,13 +1,13 @@
 /** Loads and validates the human-baseline catalog. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
 import {
   type HumanBaselineCatalog,
   HumanBaselineCatalogSchema,
 } from './schemas.ts';
+import { sharedAjv } from './validate.ts';
 
-const validate = new Ajv({ allErrors: true }).compile(
+const validate = sharedAjv.compile<HumanBaselineCatalog>(
   HumanBaselineCatalogSchema,
 );
 
@@ -34,7 +34,7 @@ export function parseHumanBaselineCatalog(
         .join('; ') ?? 'unknown schema validation error';
     throw new TypeError(`Invalid human-baseline catalog: ${details}`);
   }
-  const catalog = value as HumanBaselineCatalog;
+  const catalog = value;
   const ids = new Set<string>();
   for (const [index, cohort] of catalog.cohorts.entries()) {
     if (ids.has(cohort.id)) {

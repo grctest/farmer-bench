@@ -74,8 +74,8 @@ import { dailyWeather } from './weather.ts';
 
 /**
  * Housing capacity caps per species (head). Mirrors the buy-side caps in
- * tools/registry-livestock-sales.ts; duplicated (not imported) to keep the
- * engine/tools architecture boundary.
+ * tools/livestock/registry-livestock-sales.ts; duplicated (not imported) to
+ * keep the engine/tools architecture boundary.
  */
 export const HERD_HOUSING_CAPS: Readonly<Record<string, number>> = {
   layer: 1500,
@@ -339,11 +339,11 @@ function postBedding(
 
 /** Consumes one stored-forage product (hay/silage) from inventory lots, FIFO. */
 function consumeStoredForage(
-  inventory: InventoryLotState[],
+  inventory: readonly InventoryLotState[],
   productId: string,
   wantKg: number,
 ): {
-  readonly inventory: InventoryLotState[];
+  readonly inventory: readonly InventoryLotState[];
   readonly takenKg: number;
   readonly takenCents: number;
 } {
@@ -383,12 +383,12 @@ function consumeStoredForage(
  * inventory plus the credited kilograms and value.
  */
 function topUpWinterReserve(
-  inventory: InventoryLotState[],
+  inventory: readonly InventoryLotState[],
   shortfallKg: number,
   hayKgPerHead: number,
   silageKgPerHead: number,
 ): {
-  readonly inventory: InventoryLotState[];
+  readonly inventory: readonly InventoryLotState[];
   readonly topUpKg: number;
   readonly topUpCents: number;
 } {

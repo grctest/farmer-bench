@@ -339,11 +339,10 @@ export function activateOperationWorkOrder(
     targetField?.rei?.untilTick !== undefined &&
     reiEntryBlocked(targetField.rei.untilTick, state.clock.ticks)
   ) {
+    const rawOverride = asRecord(args).reiAcknowledgedBy;
     const overrideId =
       order.reiAcknowledgedBy ??
-      (typeof (asRecord(args).reiAcknowledgedBy ?? '') === 'string'
-        ? String((asRecord(args).reiAcknowledgedBy ?? '') as unknown as string)
-        : undefined);
+      (typeof rawOverride === 'string' ? rawOverride : undefined);
     const supervisorOverride =
       (asRecord(args).supervisorOverride === true ||
         (asRecord(args).reiOverride === 'supervisor_override' &&

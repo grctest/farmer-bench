@@ -8,7 +8,7 @@ import {
   type Phase,
 } from '../engine/clock.ts';
 import { createCompetitorSystem } from '../engine/competitor-arena.ts';
-import type { FarmRun } from '../engine/facade.ts';
+import type { FarmRun, RunSnapshot } from '../engine/facade.ts';
 import { endPhase, snapshot } from '../engine/facade.ts';
 import { clearScratchpad } from '../engine/memory.ts';
 import type { Observation, TranscriptObservation } from '../engine/observe.ts';
@@ -19,9 +19,16 @@ import {
 } from '../engine/scheduler/capacity.ts';
 import { bankruptcyReason, isBankrupt } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
-import { createStandardSystems } from '../engine/systems.ts';
+import {
+  createStandardSystems,
+  type StandardSystemOptions,
+  standardSystemNames,
+} from '../engine/systems.ts';
+import type { TickSystemName } from '../engine/tick.ts';
 import type { RunStore } from '../persistence/run-store.ts';
 import { availableToolsForState, findTool } from '../tools/registry.ts';
+import { normalizeToolArgKeys } from '../tools/registry-types.ts';
+import { isTerminatedCallBlocked } from './invoke-guards.ts';
 import {
   applyObservability,
   type ObservabilityLevel,
@@ -90,7 +97,10 @@ function withCurrentRoundMetadata(
 /** Structured session persistence exchanged between dispatcher callers. */
 export interface SessionPersistence {
   readonly runId: string;
-  readonly store: Pick<RunStore, 'commitPhase'>;
+  readonly store: Pick<
+    RunStore,
+    'commitPhase' | 'checkpointRun' | 'truncateRunAfter'
+  >;
 }
 
 /** Experiment knobs applied to a session without changing persisted farm state. */
@@ -110,6 +120,8 @@ export interface ToolSession {
     readonly day: number;
   } | null;
   systems: readonly import('../engine/tick.ts').TickSystem[];
+  /** Exact tick set the session was built with; asserted on every phase tick. */
+  expectedSystems: readonly TickSystemName[];
   capacityResources: CapacityResources;
   baitSeen: boolean;
   roundsUsed: number;
@@ -125,6 +137,14 @@ export interface ToolSession {
   lockedCalls: Set<string>;
   /** Current-day agent interactions; never persisted and never future-dated. */
   transcript: TranscriptObservation[];
+  /** Transcript prefix already committed to the store; the rest rides the next commit. */
+  persistedTranscriptLength: number;
+  /** Latest snapshot keyed by run-state identity; recomputed only on change. */
+  snapshotCache: {
+    readonly state: FarmState;
+    readonly hash: string;
+    readonly navCents: number;
+  } | null;
   observability: ObservabilityLevel;
 }
 
@@ -155,24 +175,26 @@ export function createSession(
   options: SessionOptions = {},
 ): ToolSession {
   phaseCapacity(run.state.clock, capacityResources);
+  const systemOptions: StandardSystemOptions = {
+    resources: capacityResources,
+    animals: run.catalog.animals,
+    apiary: run.catalog.apiary,
+    crops: run.catalog.crops,
+    events: run.catalog.events,
+    grainHandling: run.catalog.grainHandling,
+    ...(options.inspectionProbability === undefined
+      ? {}
+      : { inspectionProbability: options.inspectionProbability }),
+    ...(run.catalog.competitors === undefined
+      ? {}
+      : { competitors: createCompetitorSystem(run.catalog.competitors) }),
+  };
   return {
     run,
     ...(persistence === undefined ? {} : { persistence }),
     lastReflectionResolved: null,
-    systems: createStandardSystems({
-      resources: capacityResources,
-      animals: run.catalog.animals,
-      apiary: run.catalog.apiary,
-      crops: run.catalog.crops,
-      events: run.catalog.events,
-      grainHandling: run.catalog.grainHandling,
-      ...(options.inspectionProbability === undefined
-        ? {}
-        : { inspectionProbability: options.inspectionProbability }),
-      ...(run.catalog.competitors === undefined
-        ? {}
-        : { competitors: createCompetitorSystem(run.catalog.competitors) }),
-    }),
+    systems: createStandardSystems(systemOptions),
+    expectedSystems: standardSystemNames(systemOptions),
     capacityResources,
     baitSeen: false,
     roundsUsed: 0,
@@ -187,6 +209,8 @@ export function createSession(
     failureCounts: new Map(),
     lockedCalls: new Set(),
     transcript: [],
+    persistedTranscriptLength: 0,
+    snapshotCache: null,
     observability:
       options.observability === undefined
         ? (run.state.runConfig?.observability ?? 'full')
@@ -396,6 +420,34 @@ export function sessionOperatorTelemetry(
   };
 }
 
+/** Commits a phase with the transcript slice recorded since the previous commit.
+ *
+ * Transcript entries are appended after their tool call returns, so the slice
+ * committed here ends at the previously committed length; the current call's
+ * entry rides the following commit. The length bump makes the next slice exact.
+ */
+function commitSessionPhase(
+  session: ToolSession,
+  day: number,
+  phase: string,
+  tick: number,
+  payload: unknown,
+  state: FarmRun['state'],
+): void {
+  if (session.persistence === undefined) return;
+  const slice = session.transcript.slice(session.persistedTranscriptLength);
+  session.persistence.store.commitPhase(
+    session.persistence.runId,
+    day,
+    phase,
+    tick,
+    payload,
+    state,
+    slice,
+  );
+  session.persistedTranscriptLength = session.transcript.length;
+}
+
 /** Moves session phase forward and applies any effects due at the new point in time. */
 function advanceSessionPhase(
   session: ToolSession,
@@ -404,7 +456,7 @@ function advanceSessionPhase(
   budgetDiagnostic?: RoundBudgetDiagnostic,
 ): FarmRun {
   const completedClock = run.state.clock;
-  let advanced = endPhase(run, session.systems);
+  let advanced = endPhase(run, session.systems, session.expectedSystems);
   recordReflectionActivity(session, run.state, advanced.state);
   const dayChanged =
     advanced.state.clock.yearIndex !== completedClock.yearIndex ||
@@ -446,8 +498,8 @@ function advanceSessionPhase(
           ...workOrderDiagnostics(advanced.state),
         }
       : undefined;
-  session.persistence.store.commitPhase(
-    session.persistence.runId,
+  commitSessionPhase(
+    session,
     completedClock.day,
     completedClock.phase,
     completedClock.ticks,
@@ -484,8 +536,8 @@ function persistReflectionResolution(
           ...budgetDiagnostic,
           ...workOrderDiagnostics(session.run.state),
         };
-  session.persistence.store.commitPhase(
-    session.persistence.runId,
+  commitSessionPhase(
+    session,
     session.reflectionDay,
     'reflection',
     session.run.state.clock.ticks,
@@ -553,6 +605,30 @@ function advanceInteractivePhase(
   };
 }
 
+/** Returns the cached snapshot, recomputing only when the run state changed.
+ *
+ * Envelope construction runs per tool call (12+ rounds per phase); the hash
+ * and NAV are pure functions of the state object, so identity-keyed caching
+ * is exact — no tolerance, no staleness window.
+ */
+function snapshotCached(session: ToolSession): RunSnapshot {
+  const cached = session.snapshotCache;
+  if (cached !== null && cached.state === session.run.state) {
+    return {
+      clock: session.run.state.clock,
+      stateHash: cached.hash,
+      navCents: cached.navCents,
+    };
+  }
+  const snap = snapshot(session.run);
+  session.snapshotCache = {
+    state: session.run.state,
+    hash: snap.stateHash,
+    navCents: snap.navCents,
+  };
+  return snap;
+}
+
 /** Builds a tool response with the current state hash, NAV, and phase limits. */
 function envelope(
   session: ToolSession,
@@ -560,7 +636,7 @@ function envelope(
   code: string,
   data: unknown,
 ): ToolEnvelope {
-  const snap = snapshot(session.run);
+  const snap = snapshotCached(session);
   const phase = sessionPhase(session);
   const maxRounds = maxRoundsForPhase(phase);
   return {
@@ -844,11 +920,7 @@ async function invokeToolCore(
   }
 
   const terminalReason = bankruptcyReason(session.run.state);
-  if (
-    terminalReason !== null &&
-    name !== 'reflect' &&
-    !name.startsWith('get_')
-  ) {
+  if (terminalReason !== null && isTerminatedCallBlocked(name)) {
     const result = rejectedToolEnvelope(
       session,
       'BANKRUPT',
@@ -927,7 +999,7 @@ async function invokeToolCore(
     session.baitSeen = true;
   }
 
-  const result = tool.invoke(session.run.state, args, {
+  const result = tool.invoke(session.run.state, normalizeToolArgKeys(args), {
     catalog: session.run.catalog,
     capacityResources: session.capacityResources,
     seed: session.run.seed,
@@ -1039,6 +1111,12 @@ export async function invokeBatch(
   const snapshotFailures = new Map(session.failureCounts);
   const snapshotLocked = new Set(session.lockedCalls);
   const snapshotIdempotency = new Map(session.idempotency);
+  const snapshotTranscriptLength = session.transcript.length;
+  const snapshotPersistedLength = session.persistedTranscriptLength;
+  const snapshotCheckpoint =
+    session.persistence === undefined
+      ? null
+      : session.persistence.store.checkpointRun(session.persistence.runId);
   const hasUncachedCall = calls.some(
     (call) =>
       call.callId === undefined || !snapshotIdempotency.has(call.callId),
@@ -1071,6 +1149,20 @@ export async function invokeBatch(
       session.failureCounts = snapshotFailures;
       session.lockedCalls = snapshotLocked;
       session.idempotency = snapshotIdempotency;
+      // Roll back the batch's store writes and transcript tail together so a
+      // failed batch leaves memory and the database in agreement (no phantom
+      // phases). Ledger/event rows are content-addressed and converge on retry.
+      session.transcript.length = snapshotTranscriptLength;
+      session.persistedTranscriptLength = Math.min(
+        snapshotPersistedLength,
+        snapshotTranscriptLength,
+      );
+      if (snapshotCheckpoint !== null && session.persistence !== undefined) {
+        session.persistence.store.truncateRunAfter(
+          session.persistence.runId,
+          snapshotCheckpoint,
+        );
+      }
       break;
     }
   }

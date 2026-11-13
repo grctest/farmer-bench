@@ -68,8 +68,10 @@ export function grossRevenueCentsPerAcre(crop: CropDefinition): number | null {
     return basePrice.amount_cents;
   }
 
-  const yieldUnit = yieldCeiling.unit.split('/')[0];
-  if (yieldUnit !== basePrice.unit) {
+  // split() always yields at least one element; the fallback keeps the
+  // historical unpriceable-unit contract (null) instead of throwing.
+  const yieldUnit = yieldCeiling.unit.split('/')[0] ?? '';
+  if (yieldUnit.length === 0 || yieldUnit !== basePrice.unit) {
     return null;
   }
 
@@ -105,8 +107,10 @@ export function seedCostCentsPerAcre(
   }
   let total = 0;
   for (const rate of crop.planting.seed_rates) {
-    const rateUnit = rate.unit.split('/')[0];
-    if (rateUnit !== product.base_price.unit) {
+    // split() always yields at least one element; the fallback keeps the
+    // historical unpriceable-unit contract (null) instead of throwing.
+    const rateUnit = rate.unit.split('/')[0] ?? '';
+    if (rateUnit.length === 0 || rateUnit !== product.base_price.unit) {
       return null;
     }
     total += rate.quantity * product.base_price.amount_cents;

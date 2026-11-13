@@ -2,7 +2,7 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Static, Type } from '@sinclair/typebox';
-import Ajv from 'ajv';
+import { sharedAjv, validateCatalogValue } from './validate.ts';
 
 /** TypeBox schema validating the product category section of the catalog. */
 export const ProductCategorySchema = Type.Union([
@@ -205,15 +205,11 @@ export type ProductManifest = Static<typeof ProductManifestSchema>;
 /** Validated product catalog record derived from its TypeBox schema. */
 export type ProductCatalog = Static<typeof ProductCatalogSchema>;
 
-const validateProductManifestSchema = new Ajv({ allErrors: true }).compile(
+const validateProductManifestSchema = sharedAjv.compile<ProductManifest>(
   ProductManifestSchema,
 );
-const validateProductCategoryFileSchema = new Ajv({
-  allErrors: true,
-}).compile(ProductCategoryFileSchema);
-const validateProductCatalogSchema = new Ajv({ allErrors: true }).compile(
-  ProductCatalogSchema,
-);
+const validateProductCategoryFileSchema =
+  sharedAjv.compile<ProductCategoryFile>(ProductCategoryFileSchema);
 
 /** Loads shared metadata and each populated product category in stable order. */
 export async function loadProductCatalog(): Promise<ProductCatalog> {
@@ -228,7 +224,7 @@ export async function loadProductCatalog(): Promise<ProductCatalog> {
       )}`,
     );
   }
-  const manifest = manifestInput as ProductManifest;
+  const manifest = manifestInput;
 
   const files: string[] = [];
   for await (const file of new Bun.Glob('*.json').scan({
@@ -285,7 +281,7 @@ export function parseProductCategoryFile(
       )}`,
     );
   }
-  const categoryFile = value as ProductCategoryFile;
+  const categoryFile = value;
   if (categoryFile.category !== expectedCategory) {
     throw new TypeError(
       `Expected product category "${expectedCategory}", received "${categoryFile.category}"`,
@@ -303,15 +299,11 @@ export function parseProductCategoryFile(
 
 /** Rejects invalid product records, duplicate IDs, and missing index links. */
 export function parseProductCatalog(value: unknown): ProductCatalog {
-  if (!validateProductCatalogSchema(value)) {
-    throw new TypeError(
-      `Invalid product catalog: ${validationDetails(
-        validateProductCatalogSchema.errors,
-      )}`,
-    );
-  }
-
-  const catalog = value as ProductCatalog;
+  const catalog = validateCatalogValue<ProductCatalog>(
+    ProductCatalogSchema,
+    value,
+    'product catalog',
+  );
   const indexIds = new Set<string>();
   for (const index of catalog.price_indices) {
     if (indexIds.has(index.id)) {

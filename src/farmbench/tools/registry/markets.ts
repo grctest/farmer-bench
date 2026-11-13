@@ -49,7 +49,7 @@ import {
   spotSaleFrictionCents,
   transactionRoundTripLossCents,
 } from '../../engine/transaction-friction.ts';
-import { sellLivestockProduct } from '../registry-livestock.ts';
+import { sellLivestockProduct } from '../livestock/registry-livestock.ts';
 import {
   asRecord,
   numberArg,

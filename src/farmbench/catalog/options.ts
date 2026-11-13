@@ -1,10 +1,8 @@
 /** Loads and validates the options catalog. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
 import { type OptionsCatalog, OptionsCatalogSchema } from './schemas.ts';
-
-const validate = new Ajv({ allErrors: true }).compile(OptionsCatalogSchema);
+import { validateCatalogValue } from './validate.ts';
 
 /** Loads the bundled options catalog. */
 export async function loadOptionsCatalog(): Promise<OptionsCatalog> {
@@ -15,17 +13,11 @@ export async function loadOptionsCatalog(): Promise<OptionsCatalog> {
 
 /** Validates raw options data and returns its typed catalog representation. */
 export function parseOptionsCatalog(value: unknown): OptionsCatalog {
-  if (!validate(value)) {
-    const details =
-      validate.errors
-        ?.map(
-          (error) =>
-            `${error.instancePath || '/'} ${error.message ?? 'is invalid'}`,
-        )
-        .join('; ') ?? 'unknown schema validation error';
-    throw new TypeError(`Invalid options catalog: ${details}`);
-  }
-  const catalog = value as OptionsCatalog;
+  const catalog = validateCatalogValue<OptionsCatalog>(
+    OptionsCatalogSchema,
+    value,
+    'options catalog',
+  );
   const ids = new Set<string>();
   for (const [index, contract] of catalog.contracts.entries()) {
     if (ids.has(contract.id)) {

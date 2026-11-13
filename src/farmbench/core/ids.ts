@@ -79,10 +79,15 @@ export function createId<K extends IdKind>(
   return `${ID_PREFIXES[kind]}-${String(sequence).padStart(3, '0')}` as IdFor<K>;
 }
 
+/** Escapes a literal for interpolation into a RegExp source. */
+function escapeRegExp(literal: string): string {
+  return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /** Validates an external ID's kind and canonical format before branding it. */
 export function parseId<K extends IdKind>(kind: K, value: string): IdFor<K> {
   const prefix = ID_PREFIXES[kind];
-  const match = new RegExp(`^${prefix}-(\\d{3,})$`).exec(value);
+  const match = new RegExp(`^${escapeRegExp(prefix)}-(\\d{3,})$`).exec(value);
   if (match?.[1] === undefined) {
     throw new TypeError(`Expected a ${kind} ID in ${prefix}-### format`);
   }

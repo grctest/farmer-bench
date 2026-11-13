@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   accruedLiabilitiesCents,
+  computeNav,
   DEFERRED_SALE_SETTLEMENT_RISK_PCT,
   deferredSaleClawbackCents,
   forcedLiquidationBreakdown,
@@ -73,5 +74,128 @@ describe('terminal-period NAV hardening', () => {
     expect(late.settled).toBe(false);
     expect(late.reason).toBe('LIQUIDATION_WINDOW_CLOSED');
     expect(late.payoutCents).toBe(0);
+  });
+
+  test('settlement accrues only flow liabilities: obligations are not double-counted', async () => {
+    const run = await createRun({ seed: 'settlement-no-double-count' });
+    const base = run.state;
+    const withObligation = {
+      ...base,
+      obligations: [
+        ...base.obligations,
+        {
+          id: 'test-ob-1',
+          kind: 'lease_rent' as const,
+          dueDay: 10,
+          amountCents: 500_000,
+        },
+      ],
+    };
+    // Stock obligations live in liquidation.total; the accrual must ignore them.
+    expect(accruedLiabilitiesCents(withObligation)).toBe(
+      accruedLiabilitiesCents(base),
+    );
+    expect(withObligation.obligations).toHaveLength(
+      base.obligations.length + 1,
+    );
+    const assessment = terminalNavAssessment(withObligation, 360, 365, 100_000);
+    // The added obligation lands in the liquidation total exactly once.
+    expect(
+      assessment.liquidation.obligations -
+        forcedLiquidationBreakdown(base).obligations,
+    ).toBe(500_000);
+    const payout = terminalSettlementPayout(withObligation, 360, 365, 100_000);
+    expect(payout.payoutCents).toBe(
+      Math.max(
+        0,
+        assessment.liquidation.total -
+          assessment.deferredSaleClawbackCents -
+          assessment.accruedLiabilitiesCents,
+      ),
+    );
+  });
+
+  test('forced NAV rounds once per bucket: lot splits do not shift the mark', async () => {
+    const run = await createRun({ seed: 'lot-split-invariance' });
+    const whole = {
+      ...run.state,
+      inventory: [
+        {
+          id: 'lot-whole',
+          productId: 'corn',
+          quantity: 100,
+          unit: 'bu',
+          valueCents: 100,
+        },
+      ],
+    };
+    const split = {
+      ...run.state,
+      inventory: [
+        {
+          id: 'lot-a',
+          productId: 'corn',
+          quantity: 50,
+          unit: 'bu',
+          valueCents: 50,
+        },
+        {
+          id: 'lot-b',
+          productId: 'corn',
+          quantity: 50,
+          unit: 'bu',
+          valueCents: 50,
+        },
+      ],
+    };
+    // Per-line rounding would give 43 + 43 = 86 vs 85 for the whole lot.
+    expect(forcedLiquidationBreakdown(split).inventory).toBe(
+      forcedLiquidationBreakdown(whole).inventory,
+    );
+    expect(forcedLiquidationBreakdown(split).inventory).toBe(
+      Math.round(100 * 0.85),
+    );
+    expect(forcedLiquidationBreakdown(split).total).toBe(
+      forcedLiquidationBreakdown(whole).total,
+    );
+  });
+
+  test('same-state scoring shares one fold per basis', async () => {
+    const run = await createRun({ seed: 'dual-basis-shared' });
+    const score = scoreFarmRun(run.state, run.state);
+    expect(score.terminalBases?.holding).toBe(score.openingBases?.holding);
+    expect(score.terminalBases?.forced).toBe(score.openingBases?.forced);
+  });
+
+  test('scores always carry both bases; terminal follows the resolved outcome', async () => {
+    const run = await createRun({ seed: 'dual-basis' });
+    const completed = scoreFarmRun(run.state, run.state);
+    expect(completed.outcome).toBe('completed');
+    if (
+      completed.openingBases === undefined ||
+      completed.terminalBases === undefined
+    ) {
+      throw new Error('completed score is missing a NAV basis');
+    }
+    expect(completed.openingBases.holding.total).toBe(completed.opening.total);
+    expect(completed.openingBases.forced.total).toBe(
+      forcedLiquidationBreakdown(run.state).total,
+    );
+    expect(completed.terminalBases.holding.total).toBe(
+      completed.terminal.total,
+    );
+    expect(completed.terminalBases.forced.total).toBe(
+      forcedLiquidationBreakdown(run.state).total,
+    );
+    const interrupted = scoreFarmRun(run.state, run.state, 'interrupted');
+    if (interrupted.terminalBases === undefined) {
+      throw new Error('interrupted score is missing a NAV basis');
+    }
+    expect(interrupted.terminal.total).toBe(
+      interrupted.terminalBases.forced.total,
+    );
+    expect(interrupted.terminalBases.holding.total).toBe(
+      computeNav(run.state).total,
+    );
   });
 });

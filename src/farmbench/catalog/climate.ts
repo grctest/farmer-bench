@@ -1,10 +1,8 @@
 /** Loads and validates the climate catalog. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
 import { type ClimateCatalog, ClimateCatalogSchema } from './schemas.ts';
-
-const validate = new Ajv({ allErrors: true }).compile(ClimateCatalogSchema);
+import { validateCatalogValue } from './validate.ts';
 
 /** Loads the bundled climate catalog. */
 export async function loadClimateCatalog(): Promise<ClimateCatalog> {
@@ -15,17 +13,11 @@ export async function loadClimateCatalog(): Promise<ClimateCatalog> {
 
 /** Validates raw climate data and returns its typed catalog representation. */
 export function parseClimateCatalog(value: unknown): ClimateCatalog {
-  if (!validate(value)) {
-    const details =
-      validate.errors
-        ?.map(
-          (error) =>
-            `${error.instancePath || '/'} ${error.message ?? 'is invalid'}`,
-        )
-        .join('; ') ?? 'unknown schema validation error';
-    throw new TypeError(`Invalid climate catalog: ${details}`);
-  }
-  const catalog = value as ClimateCatalog;
+  const catalog = validateCatalogValue<ClimateCatalog>(
+    ClimateCatalogSchema,
+    value,
+    'climate catalog',
+  );
   const ids = new Set<string>();
   for (const [index, regime] of catalog.regimes.entries()) {
     if (ids.has(regime.id)) {

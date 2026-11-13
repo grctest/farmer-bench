@@ -36,7 +36,7 @@ import type {
   FarmState,
   HerdState,
 } from '../../../src/farmbench/engine/state/types.ts';
-import { buyLivestock } from '../../../src/farmbench/tools/registry-livestock-sales.ts';
+import { buyLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 
 /** Layer herd. */
 function layerHerd(head: number): HerdState {

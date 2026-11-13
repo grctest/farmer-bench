@@ -1,13 +1,15 @@
 /** Loads and validates the negotiation catalog. */
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
 import {
   type NegotiationCatalog,
   NegotiationCatalogSchema,
 } from './schemas.ts';
+import { sharedAjv } from './validate.ts';
 
-const validate = new Ajv({ allErrors: true }).compile(NegotiationCatalogSchema);
+const validate = sharedAjv.compile<NegotiationCatalog>(
+  NegotiationCatalogSchema,
+);
 
 /** Loads the bundled negotiation catalog. */
 export async function loadNegotiationCatalog(): Promise<NegotiationCatalog> {
@@ -28,7 +30,7 @@ export function parseNegotiationCatalog(value: unknown): NegotiationCatalog {
         .join('; ') ?? 'unknown schema validation error';
     throw new TypeError(`Invalid negotiation catalog: ${details}`);
   }
-  const catalog = value as NegotiationCatalog;
+  const catalog = value;
   const ids = new Set<string>();
   for (const [index, profile] of catalog.profiles.entries()) {
     if (ids.has(profile.id)) {

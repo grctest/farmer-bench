@@ -2,8 +2,8 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Static, Type } from '@sinclair/typebox';
-import Ajv from 'ajv';
 import { CROP_IDS, type CropId } from './schemas.ts';
+import { sharedAjv } from './validate.ts';
 
 const RangeSchema = Type.Object(
   {
@@ -79,7 +79,7 @@ export type GrainHandlingProfile = Static<typeof GrainHandlingProfileSchema>;
 /** Validated grain handling catalog record derived from its TypeBox schema. */
 export type GrainHandlingCatalog = Static<typeof GrainHandlingCatalogSchema>;
 
-const validateGrainHandlingCatalog = new Ajv({ allErrors: true }).compile(
+const validateGrainHandlingCatalog = sharedAjv.compile<GrainHandlingCatalog>(
   GrainHandlingCatalogSchema,
 );
 
@@ -107,7 +107,7 @@ export function parseGrainHandlingCatalog(
     throw new TypeError(`Invalid grain-handling catalog: ${details}`);
   }
 
-  const catalog = value as GrainHandlingCatalog;
+  const catalog = value;
   const ids = new Set<CropId>();
   for (const profile of catalog.profiles) {
     if (ids.has(profile.crop_id)) {

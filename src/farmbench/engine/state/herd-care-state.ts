@@ -3,6 +3,7 @@
  * Pure move with re-exports; no behavior change (POST hardening).
  */
 
+import type { SimClock } from '../clock.ts';
 /** Feed-quality reading retained for ration checks and reports. */
 export interface HerdFeedQualityState {
   /** Overall usable-feed share 0..1. */
@@ -89,4 +90,30 @@ export interface HerdVaccinationRecord {
   /** Day on which immunity lapses. */
   readonly expiresDay: number;
   readonly expiresYearIndex: number;
+}
+
+/** A single recorded husbandry action in a herd's bounded care log. */
+export interface CareTaskRecord {
+  readonly task: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly phase: SimClock['phase'];
+}
+
+/** Bounded duty-of-care ledger for one herd. */
+export interface HerdCareState {
+  readonly lastFedYearIndex?: number;
+  readonly lastFedDay?: number;
+  readonly lastWaterCheckYearIndex?: number;
+  readonly lastWaterCheckDay?: number;
+  readonly lastBeddingYearIndex?: number;
+  readonly lastBeddingDay?: number;
+  readonly lastVetYearIndex?: number;
+  readonly lastVetDay?: number;
+  readonly lastInspectionYearIndex?: number;
+  readonly lastInspectionDay?: number;
+  /** Last shearing (sheep tick relief seam; informational only). */
+  readonly lastShearYearIndex?: number;
+  readonly lastShearDay?: number;
+  readonly recentTasks: readonly CareTaskRecord[];
 }

@@ -1,4 +1,10 @@
-/** Defines deterministic system ordering and applies one simulation phase tick. */
+/** Defines deterministic system ordering and applies one simulation phase tick.
+ *
+ * Purpose: the single choke point for phase advancement — every caller runs the
+ * same canonical order and, when an expected set is supplied, the exact same set.
+ * Owner: engine/tick.ts. Sync: keep CANONICAL_SYSTEM_ORDER, standardSystemNames in
+ * systems.ts, and the facade/dispatcher assemblies consistent.
+ */
 import type { SimClock } from './clock.ts';
 import { advancePhase } from './clock.ts';
 import { assertStateInvariants } from './state/invariants.ts';
@@ -41,12 +47,28 @@ const SYSTEM_INDEX = new Map<TickSystemName, number>(
   CANONICAL_SYSTEM_ORDER.map((name, index) => [name, index]),
 );
 
-/** Advances the clock, runs registered systems in canonical order, then checks invariants. */
+/** Structured run-tick options exchanged between tick callers. */
+export interface RunTickOptions {
+  /** Defaults to true; pass false only on a validated Night-close cadence. */
+  readonly validate?: boolean;
+}
+
+/** Advances the clock, runs registered systems in canonical order, then checks invariants.
+ *
+ * When expected is supplied, the caller's system set must match it exactly (same
+ * names, no subsets): silent physics divergence between no-op, provider, and
+ * shock/competitor runs is a comparability break, so it throws instead.
+ */
 export function runTick(
   state: FarmState,
   systems: readonly TickSystem[] = [],
   context: Readonly<Record<string, unknown>> = {},
+  expected?: readonly TickSystemName[],
+  options: RunTickOptions = {},
 ): FarmState {
+  if (expected !== undefined) {
+    assertSameSystemSet(systems, expected);
+  }
   validateSystemOrder(systems);
   const systemContext: TickSystemContext = {
     ...context,
@@ -59,8 +81,31 @@ export function runTick(
   for (const system of systems) {
     current = system.run(current, systemContext);
   }
-  assertStateInvariants(current);
+  if (options.validate ?? true) {
+    assertStateInvariants(current);
+  }
   return current;
+}
+
+/** Checks that a tick runs exactly the expected system set: no subsets, no extras.
+ *
+ * Compares by system name so differently-configured instances of the same slot
+ * (e.g. climate overrides, shock hooks) still satisfy the contract.
+ */
+export function assertSameSystemSet(
+  systems: readonly TickSystem[],
+  expected: readonly TickSystemName[],
+): void {
+  const actual: readonly TickSystemName[] = systems.map(
+    (system) => system.name,
+  );
+  const missing = expected.filter((name) => !actual.includes(name));
+  const extra = actual.filter((name) => !expected.includes(name));
+  if (missing.length > 0 || extra.length > 0) {
+    throw new TypeError(
+      `tick systems must match the expected set exactly; missing [${missing.join(', ')}], extra [${extra.join(', ')}]`,
+    );
+  }
 }
 
 /** Checks that simulation systems run in the required deterministic order. */
