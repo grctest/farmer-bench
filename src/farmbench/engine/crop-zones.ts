@@ -21,6 +21,7 @@ Lot rules (authoritative for this module):
  lot, it does not dry it.
  */
 
+import { janDayOfYearFromRunDay } from '../core/calendar.ts';
 import {
   type FieldHistoryRecord,
   rotationAcceptance,
@@ -376,8 +377,12 @@ export function plantZone(
     throw new TypeError(`${validated.error}: ${validated.detail}`);
   }
   const slope = timingSlopeForCrop(input.cropId);
+  // Timing tables are Jan-based extension dates; zone inputs carry
+  // March-based run days, so convert before pricing.
   const plantingFitness =
-    slope === null ? 1 : plantingDateYieldFactor(slope.crop, input.day);
+    slope === null
+      ? 1
+      : plantingDateYieldFactor(slope.crop, janDayOfYearFromRunDay(input.day));
   const seedQuality = input.seedQuality ?? 1;
   const populationFactor = input.populationFactor ?? 1;
   const zoneFactor =

@@ -3,7 +3,9 @@ import { describe, expect, test } from 'bun:test';
 import {
   calendarDateFromRunDay,
   daylightHoursForRunDay,
+  janDayOfYearFromRunDay,
   runDayFromCalendarDate,
+  runDayFromJanDayOfYear,
   seasonForRunDay,
   weekdayForRunDay,
 } from '../../../src/farmbench/core/calendar.ts';
@@ -55,5 +57,32 @@ describe('fixed crop-year calendar', () => {
     expect(() => calendarDateFromRunDay(0)).toThrow(RangeError);
     expect(() => calendarDateFromRunDay(366)).toThrow(RangeError);
     expect(() => runDayFromCalendarDate(2, 29)).toThrow(RangeError);
+  });
+
+  test('converts run days to Jan-based day-of-year for published-date tables', () => {
+    // May 1 (corn optimum) is run day 62 and Jan day 121.
+    expect(janDayOfYearFromRunDay(62)).toBe(121);
+    // Oct 1 (wheat optimum) is run day 215 and Jan day 274.
+    expect(janDayOfYearFromRunDay(215)).toBe(274);
+    expect(janDayOfYearFromRunDay(1)).toBe(60);
+    expect(janDayOfYearFromRunDay(365)).toBe(59);
+    expect(() => janDayOfYearFromRunDay(0)).toThrow(RangeError);
+  });
+
+  test('wraps multi-year run days past 365', () => {
+    expect(janDayOfYearFromRunDay(366)).toBe(60);
+    expect(janDayOfYearFromRunDay(365 + 62)).toBe(121);
+  });
+
+  test('inverts Jan day-of-year back to run days', () => {
+    expect(runDayFromJanDayOfYear(121)).toBe(62);
+    expect(runDayFromJanDayOfYear(274)).toBe(215);
+    expect(runDayFromJanDayOfYear(60)).toBe(1);
+    expect(runDayFromJanDayOfYear(59)).toBe(365);
+    for (let jan = 1; jan <= 365; jan += 1) {
+      expect(janDayOfYearFromRunDay(runDayFromJanDayOfYear(jan))).toBe(jan);
+    }
+    expect(() => runDayFromJanDayOfYear(0)).toThrow(RangeError);
+    expect(() => runDayFromJanDayOfYear(366)).toThrow(RangeError);
   });
 });

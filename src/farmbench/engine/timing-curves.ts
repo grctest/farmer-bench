@@ -128,7 +128,10 @@ export const PLANTING_SLOPES: Readonly<Record<TimingCropId, PlantingSlope>> = {
   },
 };
 
-/** Yield factor for a planting day relative to the per-crop optimum. */
+/** Yield factor for a planting day relative to the per-crop optimum.
+ * `plantingDay` is a Jan-based day-of-year matching {@link PLANTING_SLOPES};
+ * callers holding March-based run days must convert with
+ * janDayOfYearFromRunDay() first. */
 export function plantingDateYieldFactor(
   cropId: TimingCropId,
   plantingDay: number,
@@ -439,10 +442,13 @@ export interface ReplantEconomics {
 }
 
 /**
- * provisional per-crop final planting dates (crop-year day).
- * Planting after the deadline is committable free will but voids insurance
- * coverage for the field (extra fitness penalty unless finalPlantingOverride
- * is set). Values are extension-service magnitudes pending calibration.
+ * per-crop final planting dates as Jan-based day-of-year (extension-service
+ * convention, NOT crop-year run days: corn 150 = May 30, wheat 290 = Oct 17).
+ * Callers pass March-based run days and must convert with
+ * janDayOfYearFromRunDay() first. Planting after the deadline is committable
+ * free will but voids insurance coverage for the field (extra fitness
+ * penalty unless finalPlantingOverride is set). Values are provisional
+ * extension-service magnitudes pending calibration.
  */
 export const FINAL_PLANTING_DAYS: Readonly<Record<string, number>> = {
   corn: 150,
@@ -459,7 +465,6 @@ export const FINAL_PLANTING_DAYS: Readonly<Record<string, number>> = {
   alfalfa: 250,
   dry_bean: 170,
   pumpkin: 160,
-  cover_mix: 280,
 };
 
 /** Final planting day for a crop, or null when unpublished. */
@@ -474,9 +479,6 @@ export function isPastFinalPlanting(
 ): boolean {
   const final = finalPlantingDayForCrop(cropId);
   if (final === null) return false;
-  // Winter wheat wraps the crop year: its Sep window is the deadline itself.
-  if (cropId === 'winter_wheat')
-    return plantingDay > final && plantingDay < 365;
   return plantingDay > final;
 }
 
@@ -491,7 +493,7 @@ export type FinalPlantingCoverage =
   | 'void_uninsured'
   | 'no_deadline_priced';
 
-/** Final planting coverage. */
+/** Final planting coverage. `plantingDay` is Jan-based; see {@link FINAL_PLANTING_DAYS}. */
 export function finalPlantingCoverage(
   cropId: string,
   plantingDay: number,

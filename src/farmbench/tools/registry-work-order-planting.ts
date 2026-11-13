@@ -3,6 +3,7 @@ import {
   varietyIdFromSeedProductId,
   varietySeedCostCentsPerAcre,
 } from '../catalog/varieties.ts';
+import { janDayOfYearFromRunDay } from '../core/calendar.ts';
 import { plantBackMet } from '../engine/application-constraints.ts';
 import { recordViolation } from '../engine/compliance.ts';
 import { cropOrdinal } from '../engine/crop-operations.ts';
@@ -550,13 +551,16 @@ export function createPlantingWorkOrder(
     warnings.push(`stone_load:${field.stoneLoad}:pick_before_lifting`);
   }
   const finalDay = finalPlantingDayForCrop(crop.id);
+  // Final-planting tables are Jan-based; the order clock is a March-based run
+  // day, so convert before comparing (matches the settlement pricing).
+  const plantingJanDay = janDayOfYearFromRunDay(state.clock.day);
   if (
     finalDay !== null &&
-    isPastFinalPlanting(crop.id, state.clock.day) &&
+    isPastFinalPlanting(crop.id, plantingJanDay) &&
     finalPlantingOverride !== true
   ) {
     warnings.push(
-      `past_final_planting:${state.clock.day}_after_${finalDay}:uninsured`,
+      `past_final_planting:${plantingJanDay}_after_${finalDay}:uninsured`,
     );
   }
   if (

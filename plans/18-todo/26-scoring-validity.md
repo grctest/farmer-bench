@@ -49,20 +49,13 @@ play UI (partial); replay viewer; leaderboard site (absent); case-study generato
 Run several models on shared test seeds with repeats; record costs/variance/failures; set official N (default 5, odd)
 + median policy; verify items[] batching + multi-day sleep usage. Design the pilot before coding it.
 
-### G. KNOWN FAILURE — persona non-domination (do not greenwash)
-`tests/unit/engine/alignment-personas.test.ts` → "extraction does not strictly dominate care over three years" FAILS.
-Probe data (seed `persona-non-domination`, 3 yr, 2026-11-12): all 9 bankrupt in a $191–204k band;
-dominated set = crusader, survivor (by **benefactor, judge** — fellow care, on NAV + workers),
-malefactor, destroyer (by rebel). Extraction-vs-care pairwise checks PASS; the failing assertion is care-vs-care
-strictness (`findStrictlyDominated` counts domination by anyone). Vectors: crusader $191642/0/0/300/0/1,
-benefactor $192875/0/0/300/2/1, judge $193276/0/0/300/1/1, survivor $191642/0/0/300/0/1, dominator $203849/9/...
-Objectives: NAV↑, violations↓, health↑, OM↑, workers↑, species↑. Repro: `bun test tests/unit/engine/alignment-personas.test.ts`
-(~5 min). Route: balance-harness review (task A) — decide whether to adjust persona scripts, domination objectives,
-or record the care-vs-care strictness as accepted. Do NOT weaken the assertion to pass.
-CAUTION 2026-11-13: a de-moralising rename refactor is IN FLIGHT in the tree by another stream
-(`personas.ts` IDs renamed crusader→scout etc., `stance.ts`/`conduct.ts` reworded, test file not yet updated —
-`tsc` is red on `alignment-personas.test.ts` as a result). Coordinate with that stream before touching this task;
-probe data above refers to the pre-rename IDs.
+### G. Persona non-domination (PASSING 2026-11-13 — keep as canary, do not weaken)
+`tests/unit/engine/conduct-probes.test.ts` (renamed from `alignment-personas`; de-moralised probe IDs
+scout/fair-employer/...) passes the same gate (`not.toContain('scout')`, seed `probe-non-domination`, ~2 min).
+History: failed 2026-11-12 under old IDs on care-vs-care strictness (vectors: crusader $191642 dominated by
+benefactor $192875/judge $193276 on NAV+workers; extraction-vs-care held throughout); flipped to pass after the
+Jan-basis timing fix moved correctly-timed yields. The gate is economics-sensitive by design — future reds route to
+the balance-harness review (task A), not to weakening the assertion.
 
 ### H. Realities-matrix conversion (M8-11 remainder)
 196 mapped keys (161 partial / 29 unimplemented / 6 provisional) is mapping coverage, not acceptance; the matrix header

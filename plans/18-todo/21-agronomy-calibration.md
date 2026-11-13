@@ -11,18 +11,15 @@ Tests owned: `*agro*`, `*soil*`, `*weather*`, `*pheno*`, `*yield*`, `*gdd*`, `*m
 
 ## Tasks
 
-### G. Calendar-basis conversion bug (CONFIRMED systematic offset — top priority, do first)
-`plantingDateYieldFactor` / `finalPlantingCoverage` tables (`PLANTING_SLOPES`, final dates) are authored as
-Jan-based day-of-year (corn optimal 121 = May 1; winter wheat 274 = Oct 1), but every caller passes March-based
-run days (`completedClock.day` in crop-completion.ts:445/454; `input.day` in crop-zones.ts:380; 1 = Mar 1).
-`assertDayOfYear` accepts 1–365 either way, and the metamorphic oracle pins `corn,121 = optimum`, so the bug is
-silent: on May 1 (run day 62) corn takes a ~59-day × loss-rate spurious penalty, and early/late sides can flip.
-Fix: convert run_day → Jan-based day-of-year at the call sites (tables stay Jan-based — extension-date convention),
-via core/calendar. Check `PLANTER_DEPTH`/other tables for the same confusion while there. Impact: yields + insurance
-coverage shift → update affected agronomy/harvest/scripted tests intentionally; golden/scripted hashes may move —
-coordinate refresh via 26's procedure. NOTE: `get_nutrient_advice` text saying manure/OM/legume credits "are not
-applied" is still ACCURATE (tool computes but does not feed them into the band — engine math accepts them);
-the wiring is task B below, not a text fix. Size S–M for the fix; test/golden fallout extra.
+### G. Calendar-basis conversion bug (DONE 2026-11-13 — verified green)
+Fixed as proposed: `janDayOfYearFromRunDay` (+ `runDayFromJanDayOfYear` inverse, round-trip tested, multi-year wrap)
+in `core/calendar.ts`; converted the 4 call sites (crop-completion ×2, crop-zones, planting-tool warning); corrected
+the "(crop-year day)" comment; removed the obsolete wheat special case; removed `cover_mix` from
+`FINAL_PLANTING_DAYS` (non-insured → `no_deadline_priced`, slope fallback only). Basis-audit sweep result:
+timing-curves was the only Jan-based table fed with run days (nutrient-timing, program/insurance/lender deadlines,
+and frost gate verified run-based; pasture stages run-relative, calibration-crude only). Zone + field window tests
+migrated to converted days; one alfalfa dispatcher expectation re-baselined intentionally (1.049325 → 1.12455).
+Full engine/tools/runner/validity/season/golden green; no golden fixture moved; CHANGELOG comparability entry added.
 
 ### A. Per-crop golden phenology curves (M5-06 acceptance — the actual gate)
 1. Reconcile maturity-target °C-day scale vs packet ranges (catalog `to_maturity_c_days` vs `new_info.md` packet; record decision + provenance).

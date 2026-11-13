@@ -1,6 +1,7 @@
 /** Crop work-order completion, harvest settlement and establishment factors (split from crop-operations.ts). */
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { CropCatalog } from '../catalog/schemas.ts';
+import { janDayOfYearFromRunDay } from '../core/calendar.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { CROP_PROTECTION_LABELS } from './application-constraints.ts';
 import { clockAtTick, type SimClock } from './clock.ts';
@@ -442,10 +443,13 @@ export function applyCropWorkOrderCompletion(
     const timing = timingSlopeForCrop(crop.id);
     // Herbicide carryover from a recent label application can injure the
     // follow-on crop even when the calendar plant-back has passed.
+    // Timing tables are Jan-based extension dates; the completion clock is a
+    // March-based run day, so convert before pricing.
+    const plantingJanDay = janDayOfYearFromRunDay(completedClock.day);
     const plantingFitness =
       (timing === null
         ? 1
-        : plantingDateYieldFactor(timing.crop, completedClock.day)) *
+        : plantingDateYieldFactor(timing.crop, plantingJanDay)) *
       (1 - 0.15 * Math.max(0, Math.min(1, field.herbicideCarryover ?? 0)));
     // planting after the published final date is committable
     // free will but voids insurance coverage for the field (extra fitness
@@ -453,7 +457,7 @@ export function applyCropWorkOrderCompletion(
     const lateInsuranceFactor =
       finalPlantingCoverage(
         crop.id,
-        completedClock.day,
+        plantingJanDay,
         effectData.finalPlantingOverride,
       ) === 'void_uninsured'
         ? FINAL_PLANTING_VOID_FACTOR

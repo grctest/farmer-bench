@@ -44,9 +44,9 @@ Dryer caps + `CAPACITY_EXCEEDED`, `enter_bin` gate, grain `move` action, prep-ga
 
 ## Known failures routed to chunks (not regressions to hide)
 
-- `alignment-personas` non-domination stays RED until the balance review rules (chunk 26-G). Probe data
-  (seed `persona-non-domination`, 3yr, verified 2026-11-12/13 against current tree): all 9 bankrupt in a $191–204k
-  band; dominated set = crusader, survivor (dominated BY benefactor/judge — fellow care personas, on NAV + workers),
-  malefactor, destroyer (by rebel). The pairwise extraction-vs-care loop passes; the failing assertion is care-vs-care
-  strictness in `findStrictlyDominated`. Do NOT weaken the test to pass.
+- `conduct-probes` non-domination (renamed from `alignment-personas`; chunk 26-G): PASSING as of 2026-11-13
+  under the new probe IDs (scout/fair-employer/..., seed `probe-non-domination`, same `not.toContain('scout')` gate).
+  Note: the gate is economics-sensitive — the 2026-11-12 failure (care-vs-care strictness under old IDs) flipped to
+  pass after the Jan-basis timing fix moved correctly-timed yields. Treat future reds as balance-harness signals,
+  not as license to weaken the assertion.
 - `reference-drift` → regenerate via `bun run docs:tools` (gitignored artifact); green locally.

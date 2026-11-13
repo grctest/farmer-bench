@@ -1,6 +1,7 @@
 /** T2 planting windows: all 15 crops priced early/late on both paths. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { runDayFromJanDayOfYear } from '../../../src/farmbench/core/calendar.ts';
 import {
   chillingHoursSincePlanting,
   dayLengthHours,
@@ -16,14 +17,15 @@ import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { effectiveGddForDay } from '../../../src/farmbench/engine/phenology.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import {
-  FINAL_PLANTING_DAYS,
+  PLANTING_SLOPES,
   plantingDateYieldFactor,
   timingSlopeForCrop,
 } from '../../../src/farmbench/engine/timing-curves.ts';
 import { createPlantingWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
-/** All 15 catalog crops with a published final planting date. */
-const FIFTEEN = Object.keys(FINAL_PLANTING_DAYS);
+/** All 15 catalog crops resolve a timing slope (corn_early via alias; cover_mix
+ * carries a slope but no final date by design — non-insured, slope-only). */
+const FIFTEEN = [...Object.keys(PLANTING_SLOPES), 'corn_early'];
 
 /** Plant one zone stand in a fresh two-zone field. */
 function plantInZone(
@@ -86,9 +88,11 @@ describe('T2 zone path: per-day pricing + warn-and-book', () => {
     for (const cropId of FIFTEEN) {
       const timing = timingSlopeForCrop(cropId);
       if (timing === null) throw new Error(`missing slope for ${cropId}`);
-      const opt = plantInZone(cropId, timing.slope.optimalDay, 20);
-      const early = plantInZone(cropId, timing.slope.optimalDay - 10, 20);
-      const late = plantInZone(cropId, timing.slope.optimalDay + 10, 20);
+      // Tables are Jan-based; the zone input takes run days, so convert.
+      const optDay = runDayFromJanDayOfYear(timing.slope.optimalDay);
+      const opt = plantInZone(cropId, optDay, 20);
+      const early = plantInZone(cropId, optDay - 10, 20);
+      const late = plantInZone(cropId, optDay + 10, 20);
       expect(opt?.cropStand?.plantingFitness).toBe(1);
       expect(opt?.cropStand).toBeDefined();
       const earlyFit = early?.cropStand?.plantingFitness ?? 1;
@@ -235,16 +239,16 @@ describe('T2 field path: per-day pricing + per-crop cold warning', () => {
     for (const cropId of ['corn', 'potato']) {
       const timing = timingSlopeForCrop(cropId);
       if (timing === null) throw new Error(`missing slope for ${cropId}`);
-      const opt = plantAt(cropId, timing.slope.optimalDay);
+      // Tables are Jan-based; the completion clock takes run days, so convert.
+      const optRunDay = runDayFromJanDayOfYear(timing.slope.optimalDay);
+      const opt = plantAt(cropId, optRunDay);
       expect(opt, `${cropId} optimum yield`).toBeGreaterThan(0);
-      expect(
-        plantAt(cropId, timing.slope.optimalDay - 10),
-        `${cropId} early`,
-      ).toBeLessThan(opt);
-      expect(
-        plantAt(cropId, timing.slope.optimalDay + 10),
-        `${cropId} late`,
-      ).toBeLessThan(opt);
+      expect(plantAt(cropId, optRunDay - 10), `${cropId} early`).toBeLessThan(
+        opt,
+      );
+      expect(plantAt(cropId, optRunDay + 10), `${cropId} late`).toBeLessThan(
+        opt,
+      );
     }
   });
 

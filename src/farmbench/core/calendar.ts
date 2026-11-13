@@ -134,3 +134,40 @@ function dayOfYearFromCalendarDate(date: CalendarDate): number {
   }
   return dayOfYear;
 }
+
+/**
+ * Converts a crop-year run day to its Jan-based (Gregorian, non-leap)
+ * day-of-year. Agronomy tables published against extension-service dates
+ * (planting optima, final planting dates) use this basis; call sites that
+ * feed those tables must convert instead of passing run days through.
+ * Multi-year clocks wrap cleanly: run day 366 is Jan 1 of the next cycle.
+ */
+export function janDayOfYearFromRunDay(runDay: number): number {
+  if (!Number.isSafeInteger(runDay) || runDay < 1) {
+    throw new RangeError('run day must be a positive safe integer');
+  }
+  const wrapped = ((runDay - 1) % 365) + 1;
+  return dayOfYearFromCalendarDate(calendarDateFromRunDay(wrapped));
+}
+
+/**
+ * Inverse of {@link janDayOfYearFromRunDay}: converts a Jan-based
+ * (Gregorian, non-leap) day-of-year to its crop-year run day. Used by tests
+ * and drivers that schedule on published calendar dates.
+ */
+export function runDayFromJanDayOfYear(janDay: number): number {
+  if (!Number.isSafeInteger(janDay) || janDay < 1 || janDay > 365) {
+    throw new RangeError(
+      'Jan day-of-year must be an integer from 1 through 365',
+    );
+  }
+  let month = 1;
+  let remaining = janDay;
+  while (month <= 12) {
+    const length = daysInMonth(month);
+    if (remaining <= length) break;
+    remaining -= length;
+    month += 1;
+  }
+  return runDayFromCalendarDate(month, remaining);
+}
