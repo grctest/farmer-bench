@@ -20,34 +20,22 @@ Tests owned: `*validity*`, `*gates*`, `*calibration*`, `*baseline*`, `*exploit*`
 stating exactly what moved and why (per the `Golden-Update: true` PR convention). 4. Never hand-edit fixtures.
 Line-ending-only diffs do not count as movement.
 
-## Tasks
+## Done 2026-11-12/13 (verified in tree + tests green — erased from the task list)
+- A. Checklist tool+mechanic (65/65) wired with release-check gate; nightly gate named + wired; metamorphic suite + coverage assert in `--self-check`; balance-harness report with cited band checks; calibration wired end-to-end (`--evidence-out` → V8); performance suite in `--self-check`; baselines release gate wired; exploit-bot coverage (18/18) + V6 evidence wired.
+- B. Replay viewer: frame diff + merged timeline + `farmbench replay --diff`; `timeline` renders through it; automated archive checks run per season run.
+- C. Season provenance: per-attempt `contentHash`, manifest seal, evidence collectors, orchestrator integration; manifest-seal + orchestration tests green.
+- D. Transcript export (per-round fingerprints/usage/latency) + optional narrative summary; SDK/runtime/tool-schema/context-window preflight aggregation; injectable, tested.
+- E (mostly). Methodology plan refs (6/6 checks); `docs/reference` generation green; replay viewer in CLI; season seal + evidence collectors.
+- F. Pilot designed + built (`season/pilot.ts`, N=5 median-of-N, projection tests green) — live multi-model run outstanding (needs operator keys; not code).
+- H. (Counts corrected 2026-11-13: 196 mapped keys = 161/29/6; header 194 linked / 0 pending / 17 deferred. Conversion itself is Lane-A review work, still open — see below.)
+- I. Lifecycle drivers: 3-crop rotation (corn_early/soybean/oats) in driver + parity + dairy/apiary loop tests green (`drivers-scenarios-competitors`, g2-integration).
 
-### A. Missing-ledger subsystems (code exists, no rows — add plan-18 progress rows as you land each)M8-09 checklist (tool-path half wired via `checklist-audit.ts`; acceptance needs tool **and mechanic** per item —
-extend the audit past keyword rules); M9-06 invariant fuzzing (20k nightly gate); M9-07 metamorphic suite;
-M9-08 balance harness + report; M9-09 calibration pass (bands → Lane A); M9-10 performance budgets; M9-12 baselines
-(`heuristicBeatsBaseline` exists — wire the release gate); M9-13 exploit bots (suite exists — wire into release).
-
-### B. Run-archive depth (M9-04/M13-04 remainder)
-State-diff viewer; recorded agent/tool transcript replay (plumbing exists — complete the viewer); automated archive
-checks across every season run.
-
-### C. Season + provenance depth (M13-05/09/12 remainder)
-Run-creation integration, operator archive execution, closed-season reporting; automated evidence collection from
-season archives + exploit/dominance sweeps + calibration runs; provenance population from operator archives/runs +
-sealed-record storage; per-attempt content hashes into the season manifest (seal lives in `SeasonClosureSummary` —
-carry it into `manifests.ts`/`orchestration.ts`).
-
-### D. Reports + telemetry depth (M9-18/19/20, M10-06/09 remainder)
-Full transcript export; optional summary integration; durable request evidence + session-loop integration + telemetry
-persistence; SDK/runtime + tool-schema + context-window preflight checks (basic support exists).
-
-### E. Product surface (M11/M12 — partial/absent)
-`docs/reference` generation (done — keep green); method docs; release workflow dry-run; operator + contributor guides;
-play UI (partial); replay viewer; leaderboard site (absent); case-study generator (absent).
-
-### F. Pilot evaluation (M10-10 — TRUE GAP, no code, no row)
-Run several models on shared test seeds with repeats; record costs/variance/failures; set official N (default 5, odd)
-+ median policy; verify items[] batching + multi-day sleep usage. Design the pilot before coding it.
+## Remaining (verified open 2026-11-13)
+- Transcript persistence: per-run durable transcript storage + operator docs for the diff viewer; transcript sidecar wiring into archives (plumbing + links exist, persistence per run open). Size S–M.
+- Operator + contributor guides; play UI polish; leaderboard site; case-study generator (all absent by design so far). Size M–L.
+- Pilot live run on shared seeds with real models (blocked on operator API keys, not code) + 200-seed standing/stress sweeps observed green (manual). Size: runs, not code.
+- Plan 25 §2/§4 wording refresh (proposed patch exists; Plan 25 is Lane-A owned).
+- M8-11 conversion of 161 partial + 35 provisional/unimplemented mappings (Lane-A reviewers).
 
 ### G. Persona non-domination (PASSING 2026-11-13 — keep as canary, do not weaken)
 `tests/unit/engine/conduct-probes.test.ts` (renamed from `alignment-personas`; de-moralised probe IDs
@@ -63,14 +51,13 @@ reads 194 linked / 0 pending / 17 deferred (211 entries; 2 deferred rows carry m
 gap, not a miscount). Convert the 161 partial + 35 provisional/unimplemented mappings into validated evidence or
 reviewed deferrals, with 10's reviewers. Refresh Plan 25 §2/§4 wording (still says 147/47/17) + plan-18 verification §.
 
-### I. Lifecycle-driver acceptance (M5-13/M6-12/M9-05 remainder)
-Multi-field/crop calendars beyond the 2-crop rotation; whole-farm dairy/apiary driver acceptance; `crops_only`
-direct-vs-dispatcher parity; driver bands (`survivalist` > `noop_loop`; greedy high-variance + >60 % bankruptcy on
-stress seeds; `oracle_partial` +10–30 %) enforced over 200 seeds; `survivalist`/`greedy_leveraged`/`oracle_partial`/
-`cash_out`/`noop`/`null` validation only. Size M–L.
+### I. Lifecycle-driver acceptance (landed 2026-11-12; residuals below)
+Multi-field/crop calendars, dairy/apiary loops, `crops_only` parity, driver bands + validation-only drivers wired
+and tested. Remaining: full 200-seed standing/stress sweeps observed green (manual runs, not code) + driver-band
+acceptance over 200 seeds. Size: runs, not code.
 
 ## Acceptance
-Owned tests green (except G, which stays red until the balance review rules); goldens move only via the procedure.
+Owned tests green (G passing since 2026-11-13 — keep as canary); goldens move only via the procedure.
 
 ## Status 2026-11-12 (chunk-26 landing)
 Landed A–I per plan-18 ledger rows dated 2026-11-12 (`plans/18-programming-todo-plan.md`):

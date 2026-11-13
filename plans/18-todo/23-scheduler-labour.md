@@ -23,6 +23,8 @@ skills/cert filter in auto-dispatch, household seam + injury roll + sick pay, re
 
 ## Done 2026-11-13 (erased from the task list — verified in tree + tests green)
 - Overdue auto-cancel policy: `overdueCancelDue` + `OVERDUE_AUTO_CANCEL_DAYS = 21` wired in the scheduler night block + tested (task A below is superseded).
+- Full lifecycle property gate: `work-order-lifecycle-property.test.ts` green (reservations released exactly once over generated streams; tick over-subscription guard incl. trucks).
+- Distress wiring complete: `ownerDistress` covers cash<0, overdraft days, mandatory-payment failure, default, insolvency, payroll overdue + assessed penalty, owner injury, injury/quit/comp-claim notices (task D wiring done; amounts are calibration).
 - Planting-side `plantingBlocked` SKU-licence gate with `PLANTING_BLOCKED` refusal in work-order activation (task E below is done).
 - Commercial-helpers canonicalization: `transactionRoundTripLossCents` delegates to friction math (dup documented with needs-from note); `canResumePausedOrder` routes through `resumeConditionsMet` (task F below is done).
 - Duplicate `pay_payroll` in `registry/labor.ts` deleted (canonical tool is `labor-payroll.ts` — partial payment, cash gate, comp premium, correct memo). Night auto-post reverted: the tick ages/quotes only, preserving the T11 deadline acceptance (T11 ×3 green again).
@@ -35,18 +37,16 @@ skills/cert filter in auto-dispatch, household seam + injury roll + sick pay, re
 - Export `overdueDays` (and related constants) via public-engine (barrel untouched so far).
 Size S.
 
-### B. Full lifecycle property gate (M4-03/04 acceptance)
-`reservations released exactly once` state-machine property over generated effect streams (fast-check). Cap `truck`
-overlap: `truckHours`/`truckLoads`/`haulLoads`/`truckLoadsForBushels` — one canonical loads path (25 owns hauling math;
-you own the slot integration — agree the canonical in a comment both sides reference). Size M.
+### B. Truck-loads canonical comment (remainder of the property gate; tests green)
+Property tests green. Remaining: agree the one canonical loads path with chunk 25 in a comment both sides reference
+(`truckHours`/`truckLoads`/`haulLoads`/`truckLoadsForBushels`). Size XS.
 
 ### C. Role/cert matching matrix (M4-04/M6-03 remainder)
 Systematic tests: spray cert, haul skill/CDL gate, injured-owner block, `wps_handler` — booking + auto-dispatch paths.
 Mostly test work; code exists. Size S–M.
 
-### D. Sick-cover + distress calibration (M7-26/M7-30 remainder)
-Sick pay posts (15000c/day, 7-night wait) — calibrate amounts/wait; wire finance/event distress signals fully into
-`advanceOwnerWellbeingTick` (cash<0, payroll overdue, injury/quit notices partially there — complete the set). Size S.
+### D. Sick-cover + distress calibration (wiring done 2026-11-13; amounts are calibration)
+`ownerDistress` now covers the full signal set; sick pay posts (15000c/day, 7-night wait). Remaining: calibrate amounts/wait (Lane-A-adjacent magnitudes, no code structure change). Size XS.
 
 ### E. (Done 2026-11-13 — erased; gate verified in activation.)
 

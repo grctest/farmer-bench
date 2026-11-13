@@ -20,20 +20,18 @@ milk-gate unification (`milkAndBlock`), bee condemnation + standing + feed ETA, 
 mineral write path, withdrawal gates, auction/direct-channel pricing, housing/grazing tick (density, bedding, raid/outbreak),
 disposal compounding. Deleted as dead: `salePathSettlementCents`, `deferredPaymentDay`.
 
-## Tasks
+## Done 2026-11-12/13 (verified in tree + tests green)
+- A. Graded tank-temperature gate: `dairyTankTick` persists `tankTempC`, cooler-failure events warm the tank, milk scales with the graded dump share + dump notices (livestock.ts tick). Tick `coolerFailure` path now feeds the graded gate.
 
-### A. Graded tank-temperature gate (follow-up)
-`milkAndBlock` is unified in collect/sell; the live tick still uses binary `coolerFailure`. Add stored tank-temp state
-(additive optional on herd state) and drive `tankCoolingOk` from it instead of the event flag. Behavior change: graded
-warm-tank dumps. Size S–M. Tests: dairy-depth, cooler-failure.
+## Tasks
 
 ### B. Mitigation loops (helpers exist, no loop closed)
 BCS trend tracking, mineral balance charts, feed-hazard lot triggers, heat/cold-stress mitigation (shade/water/housing).
 Close at least: thermal-index → mitigation action → measurable outcome; mineral readout → deficiency setter already exists,
 add the balancing consumption. Size M.
 
-### C. Market + product depth
-Auction bid variation/fees, honey grades, extraction labor, dry honey storage, colony repositioning, calibrated forage
+### C. Market + product depth (honey grades partially wired to foundation inspect readout 2026-11-13; rest open)
+Auction bid variation/fees, honey grades (engine helpers + inspect readout exist), extraction labor, dry honey storage (`dryStorageSuitability` exists, no tool path), colony repositioning (`repositionCost` exists, `reposition` action exists — verify end-to-end), calibrated forage
 weather, buyer standing effects, external field geography, event/lifecycle acceptance (M8-06 remainder). Size M–L.
 
 ### D. Enterprise depth

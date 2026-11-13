@@ -26,10 +26,10 @@ ancillary caps + dominance + offers + licence, custom-work P&L pickup.
 
 ## Tasks
 
-### A. Slot throughput + buyer depth (M7-06/18 remainder)
-Elevator hours/queue model pauses combines (exists?) — verify + complete; contract capacity/quality specs, counterparty
-default full cascade (buyer-side outcome exists — complete the appeal mirror + collection-delay path); regional
-bids/basis, buyer-specific premiums, throughput/queues/hauling for remaining channels. Size M.
+### A. Slot throughput + buyer depth (M7-06/18 remainder — appeal mirror exists 2026-11-13)
+Buyer-side default + appeal mirror wired (`appeal_contract_default`, buyer relationship restore). Remaining: elevator
+hours/queue model pausing combines (verify `pauseCombines` consumption); contract capacity/quality specs; regional
+bids/basis, buyer-specific premiums, throughput/queues/hauling for remaining channels; collection-delay path. Size M.
 
 ### B. Input-price correlation + supplier depth (M7-05/08 remainder)
 Correlated input/output price moves, macro index coupling (data tables exist — wire the coupling); order-level stockouts
@@ -44,10 +44,9 @@ Incident plumbing (record → tool surfacing), safety inspection scheduling (lot
 needs its own schedule), road/width closures by design (helper-only today — decide: wire or record wont-wire);
 waste inspection sampling, pollution-rider liability wiring, regulation-catalogue linkage. Size M.
 
-### E. Specialty + IP depth (M7-29 remainder)
-Contract docs surfaced in offers (rows exist — complete terms text), processor delivery slot reservation/consumption on
-settle (data exists — wire the consume), seed-order deposit/restocking + refuge checks. Planting-side
-`plantingBlocked` enforcement is 23's hunk (filed as need). Size M.
+### E. Specialty + IP depth (M7-29 remainder — docs/slots/restocking wired 2026-11-13)
+Contract doc rows + terms text surfaced in offers; processor slot reservation/consumption on settle wired;
+seed-order deposit/restocking wired. Remaining: refuge checks. Planting-side `plantingBlocked` enforcement is done (23). Size S.
 
 ### F. Storage/silo depth (M7-07/37 remainder — math is wired, events not)
 `silo_heating` EVENT emission (notice exists; catalog + roll rule in `events.ts` — propose the event row, 26 reviews

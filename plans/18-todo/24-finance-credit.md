@@ -22,20 +22,17 @@ depreciation/expensing + Night underpayment penalty, non-crop registry + premium
 failure, crop-share settle + renewal + auto-renew + landlord standing, FSA day-215 PLC/ARC posting, terminal payout +
 window gate, compliance sweeps + filing types, force-majeure extension/waiver. Deleted as dead: `yearEndTaxSettlement`.
 
+## Done 2026-11-13 (verified in tree + tests green — erased from the task list)
+- A. Government product ledgers: `request_credit` maps products to `issueTermLoan` with per-product Night accrual rates + processing lags + credit-denial prerequisite path (`finance-credit.test.ts` green).
+- B. Lender standing + guarantee pricing: `lenderStandingBand` + `lenderReadoutExtras` (standing + rating + guarantee) wired into `get_lender_status`; `RETURNED_PAYMENT_FEE_CENTS` wired in finance-credit; supplier-hold gating in credit decisions.
+- C (mostly). MMP late penalty Night-posts with annual-grace + cap; construction-review penalized key wired; `depreciationScheduleCents` + `taxFormReadout` exist and are tool-wired (`finance-filings.ts`).
+- E. ARC benchmark writer: `record_arc_benchmark` tool writes the funds seam the Night FSA posting reads (tested).
+- F. Filing-tool inspection wiring: `auditComplianceFilings` wired into finance Night; counterparty-score effects via standing/reputation wiring.
+
 ## Tasks
 
-### A. Government product ledgers (M7-24 remainder)
-Direct/guaranteed/ownership, storage-facility, dealer, supplier credit: map each product to `issueTermLoan` + Night
-accrual rate per product (today all non-line borrowing collapses to generic termLoans or nothing). Processing lags +
-`credit-denial prerequisite` path per product. Size M.
-
-### B. Lender standing + guarantee pricing (M7-27 remainder)
-Derive a lender counterparty band (covenants + package + rating) for `get_lender_status`; guarantee/co-signer pricing;
-returned-payment/supplier-hold effects. Size M.
-
-### C. MMP + tax depth (M7-16/M5-19 edge)
-MMP deadline/penalty/construction-review enforcement (dates exist unconfigured); depreciation schedules + form-generation
-readouts (postings exist); income-tax + estimated-payment + year-end settlement completion. Size M.
+### C-tail. Income-tax + year-end settlement (remainder of M7-16)
+Estimated payments + depreciation + expensing + forms exist; income-tax computation and year-end settlement completion remain open. Size S–M.
 
 ### D. Pledge writer (lien guard is armed but never fires)
 Nothing pledges collateral today (`lienSaleGuard` + `SALE_REQUIRES_LIEN_RELEASE` wired, zero pledgers). Add the pledge
@@ -43,13 +40,9 @@ path (borrowing-base advance posts a pledge on grain/equipment) + extend the gua
 (machinery-auction tool lives in 25 — file the exact hunk as "needs from 25", do not edit it). No lock mechanism:
 ledger memo only (inventing a lock is out of scope). Size M.
 
-### E. ARC benchmark writer + FSA depth (M7-17 remainder)
-`postFsaArcPlc` reads an ARC benchmark seam with no writer tool — add the base-history writer + catalog-sourced rates
-per crop (rates themselves are Lane A). Size S–M.
+### E. (Done 2026-11-13 — erased; `record_arc_benchmark` writes the funds seam the Night posting reads. Catalog rates stay Lane A.)
 
-### F. Filing-tool inspection wiring (M7-10 remainder)
-Audits + counterparty-score integration for the compliance schedule (sweeper posts penalties; audits of filings + score
-effects missing). Size M.
+### F. (Done 2026-11-13 — erased; `auditComplianceFilings` runs in the finance Night pass + counterparty-score effects via standing wiring. Remaining audits are per-programme specifics under task G.)
 
 ### G. Programme engine depth + liability-rider issuance (from chunk 25 — engine side; tools/catalogue stay 25-C)
 `programs.ts` engine mechanics: catalogue docs per FSA/extended programme, ranking/tie-breaks, standing integration,

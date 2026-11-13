@@ -22,10 +22,10 @@ overflow flag, `TOOL_NOT_AVAILABLE` gating, `docs:tools` manifest (225 schemas a
 
 ## Tasks
 
-### A. CI restoration (M0-09, M9-11, X-08)
-`.github/workflows/` is absent at HEAD. Restore `ci.yml` (pinned Bun 1.3.14, frozen lockfile, lint/types/arch/catalog/
-realities/unit/smoke) + `golden-update.yml` (the `Golden-Update: true` + CHANGELOG-comparability PR check) + PR template;
-observe one green PR run. Re-verify full `bun run check` green (a dirty-HEAD report had lint/types red — confirm or fix).
+### A. CI restoration (M0-09, M9-11, X-08 — workflows restored 2026-11-12, UNCOMMITTED)
+`.github/workflows/ci.yml` + `golden-update.yml` exist in the working tree (untracked — commit them). Local `bun run check`
+components verified green 2026-11-13 (lint clean, tsc clean, arch/file-size/catalog/realities/checklist green, goldens green).
+Remaining: commit + observe one green PR run (impossible without push permission — earliest opportunity).
 Size S.
 
 ### B. Observation depth (M6-05 remainder)
@@ -53,9 +53,7 @@ Mostly verify-and-close; write the missing tests, not new mechanics. Named gaps 
 `evaluateOutcomes` all-status matrix, seed-set fingerprint through `season/cli.ts` to V1, season-report-rebuild vs
 bundle match. Size M.
 
-### F. M13-10 review mechanics
-Reviewer scope/findings record format + where it lives (before the first official season). Process doc + empty register.
-Size S.
+### F. M13-10 review mechanics (DONE 2026-11-12 — `plans/28-external-review-register.md` + `plans/review-findings.json` exist, register empty).
 
 ### G. Cross-cutting hygiene (X-02/03/04/06/07)
 Magic-number lint on `engine/systems/`; new-system checklist (state model, tick registration, invariants, metamorphic,
@@ -66,16 +64,8 @@ per-system NAV); estimate registry (`source: estimate` + owner + issue); count-s
 Owned tests green; `bun run check` fully green in CI; no mechanic behavior changes (any failing mechanic test is a
 regression in your diff — revert, don't "fix" the test).
 
-## Needs from other chunks (2026-11-12 session, chunk 27 — do not edit their files)
-
-- 23: `pay_payroll` defined twice (`tools/registry/labor.ts:1173` + `tools/registry/labor-payroll.ts:17`).
-  Breaks `tests/unit/tools/registry-schemas.test.ts` uniqueness (owned by 27). Keep `labor-payroll.ts` canonical.
-- 22: three `bun run lint` failures in livestock tests (`e2-husbandry-followups`, `livestock-breeding-health`
-  organizeImports; `scheduler-gate` unused import is 23's). Safe `biome check --write` on those files.
-- 24/21: `bun run types` failures in `finance-credit-chunk24.test.ts` (expect overload) and `pests.test.ts`
-  (`PestProfile | undefined`). Both in-flight; re-verify after their landing.
-- 26: three validity tests outside 27's test turf still missing — `evaluateOutcomes` all-status matrix
-  (`validity/gates.ts`), committed-seed-set fingerprint through `season/cli.ts` into V1 evidence, and rebuilt
-  season report vs verified bundle match (`season/reports.ts` vs `persistence/archive.ts` rootHash).
-- 22/23/24 (info): shared-tree `git stash -u` sweeps uncommitted work across chunks (recovered once via stash
-  pop this session); prefer per-path stashing until chunks merge.
+## Needs from other chunks (2026-11-12 session — ALL RESOLVED 2026-11-13, verified green)
+- ~~23: duplicate `pay_payroll`~~ — deleted; canonical `labor-payroll.ts` kept; registry-schemas green.
+- ~~22/23 lint failures~~ — fixed via `biome check --write`; full `biome check` clean.
+- ~~24/21 tsc failures~~ — fixed (test-only cast); `tsc --noEmit` clean.
+- 26: three validity tests still missing (`evaluateOutcomes` matrix confirmed absent; seed fingerprint + report-rebuild need verify-vs-write decision — see task E).

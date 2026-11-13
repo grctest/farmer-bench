@@ -42,11 +42,20 @@ Rules:
 
 Dryer caps + `CAPACITY_EXCEEDED`, `enter_bin` gate, grain `move` action, prep-gated night-shrink decay + `SILO_HEATING` notice, `shouldDryOff`/`isWithdrawalComplete`/breeding gates/cull defaults/feed-term dairy yield/winter rations/feed-hazard/mineral write path/bee condemnation + standing/feed ETA/milk-gate unification, slip coupling/reserve dispatch/upkeep accrual/predicted-clear readout/resume telemetry + handover/truck slots/overdue notices/payroll posting/skills filter/household seam + injury + sick pay/real owner status/spray safety gate/`pay_payroll`, micro-loans/overdraft distress/covenants/lien guard/rollover/PP insurance/tax depreciation/expensing/underpayment/non-crop registry + premium + claims/co-op capital + departure + failure/crop-share settle + renewal/FSA day-215/terminal payout/compliance sweeps/FM extension/specialty docs + licence + slots/COD + ETA/waste tick/rumours/friction fees/buyer default/ancillary dominance + offers/exploit evidence/transcript plumbing/season seal. Deleted: `salePathSettlementCents`, `deferredPaymentDay`, `yearEndTaxSettlement` (all dead, zero callers).
 
+## Status 2026-11-13 (re-audit — verified in tree + tests green)
+Second wave landed since the wiring wave: per-crop maturity scale + golden curves + sweep, nutrient credit wiring,
+RH schema + humidity drydown, stress weights + golden curves, pest loss-bands + resistance + labels (21); Jan-basis
+timing fix (converted call sites, wheat special-case removed, cover_mix de-insured); graded tank-temp gate (22);
+lifecycle property gate, overdue auto-cancel, distress signal set, pay_payroll dedup + Night auto-post revert (23);
+gov product→loan mapping, lender standing band + guarantee, MMP penalties, tax forms/readouts, ARC writer, filing
+audits in Night (24); appeal mirror, specialty docs/slots/restocking (25); M8-09/M9-06..13 ledger rows + evidence
+wiring (checklist 65/65 tool+mechanic, nightly gate, metamorphic/baseline/exploit/performance in release path),
+replay viewer + diff, season seal/content-hash, transcript export, pilot built, 3-crop driver + parity (26);
+CI workflows restored (untracked), 28-register + findings (27). Personas gate flipped to pass. All duplicate-tool/
+lint/tsc fallout from parallel sessions fixed and re-verified (T11 ×3, registry-schemas, scheduler-gate,
+finance-credit test cast).
+
 ## Known failures routed to chunks (not regressions to hide)
 
-- `conduct-probes` non-domination (renamed from `alignment-personas`; chunk 26-G): PASSING as of 2026-11-13
-  under the new probe IDs (scout/fair-employer/..., seed `probe-non-domination`, same `not.toContain('scout')` gate).
-  Note: the gate is economics-sensitive — the 2026-11-12 failure (care-vs-care strictness under old IDs) flipped to
-  pass after the Jan-basis timing fix moved correctly-timed yields. Treat future reds as balance-harness signals,
-  not as license to weaken the assertion.
+- (None open. `conduct-probes` non-domination passes as of 2026-11-13 — keep as canary per 26-G.)
 - `reference-drift` → regenerate via `bun run docs:tools` (gitignored artifact); green locally.

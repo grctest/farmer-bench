@@ -21,29 +21,20 @@ and frost gate verified run-based; pasture stages run-relative, calibration-crud
 migrated to converted days; one alfalfa dispatcher expectation re-baselined intentionally (1.049325 → 1.12455).
 Full engine/tools/runner/validity/season/golden green; no golden fixture moved; CHANGELOG comparability entry added.
 
-### A. Per-crop golden phenology curves (M5-06 acceptance — the actual gate)
-1. Reconcile maturity-target °C-day scale vs packet ranges (catalog `to_maturity_c_days` vs `new_info.md` packet; record decision + provenance).
-2. Build per-crop golden curves + a typical-weather maturity-in-window sweep for all 15 crops (currently missing — the reason M5-06 stays Partial).
-3. Calibrate winter-wheat chilling/photoperiod targets; decide photoperiod for all other crops (currently only wheat wired; non-wheat path must stay byte-identical until decided).
-4. Size: harness + sweep M; with calibration L.
+## Done 2026-11-12/13 (verified in tree + tests green — erased from the task list)
+- A. Maturity scale reconciled (°F packet ÷1.8, decision table in `catalog/data/crops/README.md`); per-crop golden phenology curves + typical-weather sweep committed (`phenology-maturity-sweep.test.ts` green).
+- B. Manure/OM/legume/nitrate credits + fall-N gating + wet-spring retention + late-spring/rescue + P/K/lime guidance + price-ratio validation wired into `cornNitrogenRecommendation`; alfalfa on the legume band. Tool reports credits with `appliedToBand: false` (provisional values shown, not applied) — text accurate as-is; wiring tool→engine is a future decision, not a text fix.
+- C. RH schema change landed (`relativeHumidityPct` + generator + forecast band + validators) and humidity-driven drydown threaded with neutral-VPD fallback; harvest tests updated. No state migration needed (weather derived); no golden moved.
+- D. Per-crop stress weights (`CROP_STRESS_WEIGHTS`/`sensitivitiesForCrop`) wired at planting with variety composition; golden yield curves committed.
+- E (mostly). Loss-band scenarios (`pestLossBand`, all 7 profiles), multi-season resistance projection, label coverage for all 4 SKUs, soil-layer decision recorded (nitrate stays one 0–15 cm pool). Complaint-event emission confirmed wired in crop-interventions.
 
-### B. Nutrient credits integration (M5-05/M5-19 remainder)
-Wire into the recommendation band (currently nitrate-only): manure credits + OM credits + legume credits; fall-N gating (`fallAnhydrousAllowed<10C/day≥274` exists in `nutrient-timing.ts` — wire it); wet-spring loss calibrated to form/timing; late-spring/rescue timing; P/K/lime outputs; price-ratio validation; remaining rotations. Size M.
-Duplicate note: `propertyTaxLiabilityCents` (tax.ts) vs `property-tax.ts:18` — engine file is canonical; leave both (24 owns tax.ts).
+## Remaining (verified open 2026-11-13)
+- Weed-seedbank projection: the ledger row claims `projectWeedSeedbank`, but no such export/test exists — only `weedSeedbank` state + in-tick penalty in agronomy.ts. Either implement the projection or correct the row. Size S.
+- `grain-handling.json` provenance note still says RH is not generated (now false — RH wired). One-line text fix + catalog-hash refresh via 26's procedure (hash changes; verify no golden movement). Size XS.
+- Aeration night-tick application (helper + caller>weather>neutral source exist; tick does not call it — now unblocked by RH). Size S.
+- `get_nutrient_advice` tool→engine credit wiring (currently reports-but-doesn't-apply by design; Landing it changes band values → intentional test updates + Lane-A sign-off on magnitudes). Size S–M.
 
-### C. Humidity/VPD path (M5-10 remainder — the one schema change in this chunk)
-Wire `estimateFieldHarvestMoistureWithHumidityPct` (helpers exist, engine uses neutral-VPD):
-1. Add RH to `DailyWeather` (`weather.ts:10-20`) + generators (`dailyWeather`, `weatherYear`), forecast confidence, validators.
-2. Thread through `estimateHarvestMoisture` (`crop-completion.ts:279`) with neutral fallback.
-3. Requires: state migration + `bun run golden:update` + CHANGELOG comparability entry (only sanctioned golden movement; coordinate via 26's refresh procedure).
-4. Size M. Compat: humid days dry slower — update harvest tests intentionally.
-
-### D. Stress integration weights + golden yield curves (M5-07 remainder)
-Helpers + tick wiring exist. Add integration weights + golden yield curves; calibrate to USDA-like ranges per crop (bands feed Lane A item 16). Size M–L.
-
-### E. Remaining agronomy acceptance
-- Untreated-vs-treated loss-band scenarios + resistance/seedbank dynamics (M5-08 — no ledger row existed; add progress rows to plan 18).
-- Catalog crop-protection products/labels; complaint-event emission (M5-17 remainder; `spray_field` wiring itself is DONE).
+### E. (Done 2026-11-12 — erased; loss bands + resistance + labels verified, soil decision recorded.)
 - Soil-layer follow-up: nitrate is one 0–15 cm pool; Darcy layering is a future chunk, not this one (record decision).
 - Aeration night-tick application (helper exists 25-side; RH source decision lives here — caller-supplied temp/RH first, weather-RH after task C).
 
