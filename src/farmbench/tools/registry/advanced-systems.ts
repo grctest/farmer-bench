@@ -1157,6 +1157,7 @@ export const advancedSystemsToolEntries: readonly OrderedToolDefinition[] = [
       action: entry.action,
       phase: '*',
       description: entry.description,
+      placeholder: true,
       invoke: (state: FarmState) => ({
         state,
         code: 'NOT_IMPLEMENTED',

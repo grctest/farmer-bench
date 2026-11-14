@@ -28,7 +28,10 @@ import {
   type Stance,
   stancePromptLine,
 } from '../runner/stance.ts';
-import { exportToolSchemas } from '../tools/registry.ts';
+import {
+  exportToolSchemas,
+  PLACEHOLDER_TOOL_NAMES,
+} from '../tools/registry.ts';
 import { withProviderTimeout } from './transport.ts';
 import {
   classifyProviderError,
@@ -300,7 +303,9 @@ export function buildDayPrompt(
       .replace('{version}', PROMPT_TEMPLATE_VERSION)
       .replace('{hash}', PROMPT_TEMPLATE_HASH),
     `FarmBench day ${clock.day} (${clock.yearIndex}), phase ${clock.phase}, round ${round}.`,
-    `Available tools: ${availableTools(session).join(', ')}.`,
+    `Available tools: ${availableTools(session)
+      .filter((name) => !PLACEHOLDER_TOOL_NAMES.has(name))
+      .join(', ')}.`,
     PROMPT_TEMPLATE_LINES[1],
     PROMPT_TEMPLATE_LINES[2],
     ...(stanceLine === null ? [] : [stanceLine]),
@@ -483,7 +488,9 @@ export async function runProviderDay(
         },
       );
       const fingerprint = canonicalHash({ prompt });
-      const requestId = `provider-${session.run.state.clock.yearIndex}-${session.run.state.clock.day}-${expected}-${round}`;
+      // Identity includes the session token, seed, and model: concurrent
+      // attempts (same day/phase/round) never collide in a shared telemetry store.
+      const requestId = `${session.telemetryId}:${session.run.seed}:${options.model}:${session.run.state.clock.yearIndex}-${session.run.state.clock.day}-${expected}-${round}`;
       options.observer?.({
         requestId,
         day: session.run.state.clock.day,

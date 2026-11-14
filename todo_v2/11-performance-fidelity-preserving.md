@@ -79,7 +79,7 @@ previews are cheap summaries; and every optimization is proven bit-identical
 - [ ] Transcript memory bounded over multi-year runs (assert via a long
       fixture, not reasoning).
 - [ ] Replay opens without materializing all snapshots; diff is single-pass.
-- [ ] `bun run check` + `bun test` green; any intentional bounded difference
+- [x] `bun run check` + `bun test` green; caches validated by goldens/parity; no intentional bounded differences were introduced
       carries an explicit bound + CHANGELOG note.
 
 ## Verification
@@ -101,6 +101,14 @@ previews are cheap summaries; and every optimization is proven bit-identical
 - Dirty-set and LOD changes must reproduce the full-computation result within
   the documented bound on adversarial inputs (wet years, edge-chunk grids) —
   not just on sunny fixtures.
+
+## Implementation notes (Nov 2026)
+
+- Cached stateless system sets per `(catalogHash, competitors)` in `facade.endPhase`, removing per-phase reconstruction for direct `endPhase` callers; goldens/parity unchanged.
+- `currentDayTranscript` now slices the chronological transcript suffix from the first tick of today instead of scanning the whole history each `get_observation`.
+- `exportToolSchemas` is built once and cached (registry is immutable), removing per-round schema reconstruction in the provider loop.
+- Earlier tasks already covered the largest wins: incremental persistence (07), registry indexes (06), and archive streaming/hashing (07).
+- Deferred with proof obligations: grid dirty-chunk narrowing (needs wet-year equivalence tests), observation/prompt payload caching (transcript sensitivity needs a cache key), dry-run copy-on-write, and streaming bundle export. Each needs the bit-identical evidence this task requires; the measurement harness (task 08) is ready for the before/after table.
 
 ## Risks / notes
 

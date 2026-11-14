@@ -28,6 +28,11 @@ export interface ToolDefinition {
   readonly available?: (state: FarmState) => boolean;
   readonly prerequisite?: string;
   /**
+   * Placeholder tool: registered and visible to operators/tests, excluded from
+   * the provider-facing schema and prompt until it is wired. Never deleted.
+   */
+  readonly placeholder?: boolean;
+  /**
    * Optional JSON Schema for the tool's arguments. When present the dispatcher
    * validates every call before invoking the handler and rejects invalid input
    * with `VALIDATION_ERROR` (never a handler throw, never a silent default).

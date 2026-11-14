@@ -6,6 +6,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { verifyRunArchiveManifest } from '../persistence/archive.ts';
+import { exportToolSchemas, providerVisibleTools } from '../tools/registry.ts';
 import { capabilityEnforcementReport } from './capabilities.ts';
 import {
   collectDominanceEvidence,
@@ -93,6 +94,10 @@ export function missingEvidenceSections(
 export interface AutomatedValidityEvidenceInput extends ValidityEvidenceInput {
   /** Skip deterministic exploit/dominance/security collection when supplied. */
   readonly collectDeterministicChecks?: boolean;
+  /** Real credential values to scan for in public payloads (never names). */
+  readonly secrets?: readonly string[];
+  /** Public payloads that must not contain a secret. */
+  readonly publicPayloads?: readonly unknown[];
 }
 
 /**
@@ -103,14 +108,30 @@ export interface AutomatedValidityEvidenceInput extends ValidityEvidenceInput {
 export function collectAutomatedValidityEvidence(
   input: AutomatedValidityEvidenceInput = {},
 ): ValidityEvidence {
-  const { collectDeterministicChecks = true, ...base } = input;
+  const {
+    collectDeterministicChecks = true,
+    secrets,
+    publicPayloads,
+    ...base
+  } = input;
   if (!collectDeterministicChecks) return buildValidityEvidence(base);
+  // Measure the boundary from the live registry instead of asserting it:
+  // declared = registered tools, exposed = the provider-facing schema surface.
+  // Declared allowlist = provider-visible registry (placeholders are gated).
+  const declaredTools = providerVisibleTools().map((tool) => tool.name);
+  const exposedTools = exportToolSchemas().map((schema) => schema.name);
   return buildValidityEvidence({
     ...base,
     exploits: base.exploits ?? collectExploitSuiteEvidence(),
     dominance: base.dominance ?? collectDominanceEvidence(),
     security:
-      base.security ?? capabilityEnforcementReport({ declaredToolsOnly: true }),
+      base.security ??
+      capabilityEnforcementReport({
+        declaredTools,
+        exposedTools,
+        ...(secrets === undefined ? {} : { secrets }),
+        ...(publicPayloads === undefined ? {} : { publicPayloads }),
+      }),
   });
 }
 
@@ -188,6 +209,10 @@ export function parseCalibrationEvidence(
     ) {
       throw new TypeError(`calibration metric ${index} is invalid`);
     }
-    return { id: record.id, withinBand: record.withinBand };
+    return {
+      id: record.id,
+      withinBand: record.withinBand,
+      ...(record.waived === true ? { waived: true } : {}),
+    };
   });
 }

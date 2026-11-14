@@ -193,3 +193,44 @@ export function evaluateBaselineReleaseGate(input: {
     failures,
   };
 }
+
+/**
+ * Strict release gate: recomputes each operator baseline from its committed
+ * seed and driver before applying the beatability check. Supplied NAV/hash
+ * values are treated as evidence to verify, not truth to trust — a fabricated
+ * baseline file fails closed with the measured values in the failure string.
+ */
+export async function evaluateRecomputedBaselineReleaseGate(
+  input: {
+    readonly baselines: readonly OperatorBaseline[];
+    readonly survivalistNavBySeed: Readonly<Record<string, number>>;
+  },
+  options: { readonly days?: number } = {},
+): Promise<BaselineReleaseGate> {
+  const days = options.days ?? 365;
+  const mismatches: string[] = [];
+  for (const baseline of input.baselines) {
+    if (baseline.driverId !== 'null' && baseline.driverId !== 'cash_out') {
+      continue;
+    }
+    const measured = await runLifecycleDriver(
+      baseline.driverId,
+      baseline.seed,
+      days,
+    );
+    if (
+      measured.navCents !== baseline.navCents ||
+      measured.finalHash !== baseline.finalHash
+    ) {
+      mismatches.push(
+        `${baseline.driverId}:${baseline.seed} evidence mismatch (supplied nav=${baseline.navCents} hash=${baseline.finalHash}; recomputed nav=${measured.navCents} hash=${measured.finalHash})`,
+      );
+    }
+  }
+  const gate = evaluateBaselineReleaseGate(input);
+  return {
+    ...gate,
+    pass: gate.pass && mismatches.length === 0,
+    failures: [...mismatches, ...gate.failures],
+  };
+}

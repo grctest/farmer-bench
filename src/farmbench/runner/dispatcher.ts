@@ -1,11 +1,11 @@
 /** Dispatches agent turns, tools, and simulation phases through the provider protocol. */
 
-import { sharedAjv } from '../catalog/validate.ts';
+import { randomUUID } from 'node:crypto';
 import { activeDomains } from '../engine/active-domains.ts';
 import {
-  clockAtTick,
   MAX_REFLECTION_ROUNDS,
   PHASE_WINDOWS,
+  PHASES,
   type Phase,
 } from '../engine/clock.ts';
 import { createCompetitorSystem } from '../engine/competitor-arena.ts';
@@ -41,11 +41,15 @@ import { availableToolsForState, findTool } from '../tools/registry.ts';
 import {
   asRecord,
   normalizeToolArgKeys,
-  type ToolDefinition,
   type ToolInvocationResult,
 } from '../tools/registry-types.ts';
 import { classifyToolError } from '../tools/tool-codes.ts';
 import { isTerminatedCallBlocked } from './invoke-guards.ts';
+import {
+  DAYS_PER_CROP_YEAR,
+  MAX_ARGS_BYTES,
+  MAX_TOOL_CALLS_PER_ROUND,
+} from './limits.ts';
 import {
   applyObservability,
   type ObservabilityLevel,
@@ -58,10 +62,7 @@ import {
   type SleepRequest,
   type SleepWakeReason,
 } from './phase-controller.ts';
-
-const MAX_ARGS_BYTES = 64 * 1024;
-const MAX_TOOL_CALLS_PER_ROUND = 12;
-const DAYS_PER_CROP_YEAR = 365;
+import { hasValidArgShape, validateToolArgs } from './tool-validation.ts';
 
 type SessionPhase = Phase | 'reflection';
 
@@ -141,6 +142,8 @@ export interface ToolSession {
   persistence?: SessionPersistence;
   /** Run-scoped grid world: rasters never leak across sessions. */
   readonly gridWorld: GridWorld;
+  /** Opaque per-session token for telemetry request identity (never persisted). */
+  readonly telemetryId: string;
   lastReflectionResolved: {
     readonly yearIndex: number;
     readonly day: number;
@@ -222,6 +225,7 @@ export function createSession(
     run,
     ...(persistence === undefined ? {} : { persistence }),
     gridWorld,
+    telemetryId: randomUUID(),
     lastReflectionResolved: null,
     systems: createStandardSystems(systemOptions),
     expectedSystems: standardSystemNames(systemOptions),
@@ -806,66 +810,6 @@ function rejectedToolEnvelope(
   return envelope(session, false, code, data);
 }
 
-/** Minimal structural view of a compiled Ajv validator (shared instance). */
-interface CompiledToolValidator {
-  (value: unknown): boolean;
-  errors?:
-    | readonly {
-        readonly instancePath?: string;
-        readonly message?: string;
-      }[]
-    | null;
-}
-
-/** Compiled tool-arg validators keyed by schema object identity. */
-const TOOL_ARG_VALIDATORS = new Map<object, CompiledToolValidator>();
-
-/** Structured tool-arg validation outcome. */
-type ToolArgValidation =
-  | { readonly ok: true }
-  | {
-      readonly ok: false;
-      readonly issues: readonly {
-        readonly path: string;
-        readonly message: string;
-      }[];
-    };
-
-/**
- * Validates agent arguments at the boundary, before any handler runs.
- *
- * Tools without a declared `inputSchema` stay permissive during the staged
- * rollout; declared schemas are enforced with the shared Ajv instance (same
- * strict options as catalog validation), and failures return structured
- * issues instead of reaching a handler that might throw or silently default.
- */
-function validateToolArgs(
-  tool: ToolDefinition,
-  args: unknown,
-): ToolArgValidation {
-  const schema = tool.inputSchema;
-  if (schema === undefined) return { ok: true };
-  let validate = TOOL_ARG_VALIDATORS.get(schema);
-  if (validate === undefined) {
-    validate = sharedAjv.compile(schema) as unknown as CompiledToolValidator;
-    TOOL_ARG_VALIDATORS.set(schema, validate);
-  }
-  if (validate(args)) return { ok: true };
-  return {
-    ok: false,
-    issues: (validate.errors ?? []).map((issue) => ({
-      path: issue.instancePath === undefined ? '/' : issue.instancePath,
-      message: issue.message ?? 'invalid',
-    })),
-  };
-}
-
-/** Tool arguments must be a JSON object (null/undefined mean "no arguments"). */
-function hasValidArgShape(args: unknown): boolean {
-  if (args === undefined || args === null) return true;
-  return typeof args === 'object' && !Array.isArray(args);
-}
-
 /** Close phase at round limit. */
 function closePhaseAtRoundLimit(
   session: ToolSession,
@@ -997,13 +941,19 @@ async function invokeToolInternal(
 /** Current day transcript. */
 function currentDayTranscript(session: ToolSession): TranscriptObservation[] {
   const clock = session.run.state.clock;
-  return session.transcript.filter((entry) => {
-    if (entry.tick > clock.ticks) return false;
-    const entryClock = clockAtTick(entry.tick);
-    return (
-      entryClock.yearIndex === clock.yearIndex && entryClock.day === clock.day
-    );
-  });
+  // Transcript is chronological and time only moves forward, so the current
+  // day is a suffix: start at the first tick of today and take the tail.
+  const dayStartTick =
+    clock.yearIndex * DAYS_PER_CROP_YEAR * PHASES.length +
+    (clock.day - 1) * PHASES.length;
+  const entries = session.transcript;
+  let start = entries.length;
+  while (start > 0) {
+    const entry = entries[start - 1];
+    if (entry === undefined || entry.tick < dayStartTick) break;
+    start -= 1;
+  }
+  return entries.slice(start);
 }
 
 /** Observation with session context. */

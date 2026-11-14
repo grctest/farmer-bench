@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   exportToolSchemas,
-  listTools,
+  providerVisibleTools,
   TOOL_SCHEMA_VERSION,
   toolAcceptsDryRun,
 } from '../../../src/farmbench/tools/registry.ts';
@@ -17,7 +17,7 @@ describe('tool schema version and dry_run surface', () => {
 
   test('dry_run-capable tools declare an explicit dry_run argument schema', () => {
     const schemas = exportToolSchemas();
-    const dryRunTools = listTools().filter((tool) =>
+    const dryRunTools = providerVisibleTools().filter((tool) =>
       toolAcceptsDryRun(tool.name),
     );
     expect(dryRunTools.length).toBeGreaterThan(0);
@@ -37,7 +37,7 @@ describe('tool schema version and dry_run surface', () => {
 
   test('tools without dry_run support never declare a dry_run property', () => {
     const schemas = exportToolSchemas();
-    const plainTools = listTools().filter(
+    const plainTools = providerVisibleTools().filter(
       (tool) => !toolAcceptsDryRun(tool.name),
     );
     expect(plainTools.length).toBeGreaterThan(0);

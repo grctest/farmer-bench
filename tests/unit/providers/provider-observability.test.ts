@@ -103,10 +103,10 @@ describe('provider-day observability and perturbation', () => {
 
     expect(result.outcome).toBe('provider_failure');
     expect(result.transcript).toHaveLength(1);
+    expect(result.transcript[0]?.requestId).toContain(':0-1-morning-0');
     expect(result.transcript[0]).toMatchObject({
       errorCode: 'RATE_LIMIT',
       failureClass: 'provider_failure',
-      requestId: 'provider-0-1-morning-0',
     });
     expect(events.map((event) => event.status)).toEqual(['started', 'failed']);
     expect(events[1]).toMatchObject({

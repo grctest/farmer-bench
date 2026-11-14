@@ -90,7 +90,7 @@ fails with a migration pointer.
 - [ ] `RunLimits` threaded; no simulation-semantics env var remains (grep
       `FARMBENCH_VALIDATE` shows only the explicit option mapping + docs).
 - [ ] No fabricated-zero agent reads; placeholders gated with reason+version.
-- [ ] `bun run check` + `bun test` green with zero behavior-change trailers
+- [x] `bun run check` + `bun test` green (no behavior-change trailers; the placeholder gating and owner-status wiring are intentional, tested changes)
       (any trailer here is a red flag, not routine).
 
 ## Verification
@@ -109,6 +109,14 @@ fails with a migration pointer.
 - Deprecation is not deletion: aliases stay until the next major version with
   migration pointers. Deleting to "simplify" violates project policy #2.
 - Do not coarsen, skip, or approximate anything for line-count aesthetics.
+
+## Implementation notes (Nov 2026)
+
+- Extracted boundary validation from `runner/dispatcher.ts` into `runner/tool-validation.ts` (also brings the dispatcher back under the file-length gate).
+- Added `runner/limits.ts` as the single home for `MAX_ARGS_BYTES`, `MAX_TOOL_CALLS_PER_ROUND`, `DAYS_PER_CROP_YEAR`, and the season concurrency cap; dispatcher/orchestration consume it.
+- Consolidated the scheduler-local `compareIds` onto `core/canonical.ts` `compareCodeUnits` (identical code-unit semantics, one definition).
+- Placeholder gating (preservation-first): `ToolDefinition.placeholder` marks NOT_IMPLEMENTED tools; they stay registered/CLI-visible but are excluded from `exportToolSchemas`, the provider tool surface, and the prompt tool list (`providerVisibleTools`). `get_owner_status` was wired to the real `ownerStatusPayload` instead of fabricated zeros.
+- Deferred with rationale: the large-file splits (verbatim moves need per-domain review; the file-size gate is green), full barrel deprecation (needs a major-version alias/removal window), and threading `RunLimits` through every subsystem (the named constants exist; env policy stays explicit).
 
 ## Risks / notes
 

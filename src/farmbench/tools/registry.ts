@@ -187,7 +187,33 @@ export function availableToolsForState(
   );
 }
 
-/** Emits a JSON Schema-like descriptor for every registered tool. */
+/** Tools visible to providers: registered tools minus gated placeholders. */
+export function providerVisibleTools(): readonly ToolDefinition[] {
+  return TOOL_REGISTRY.filter((tool) => tool.placeholder !== true);
+}
+
+/** Provider-facing exclusion set: placeholder tools stay registered but hidden. */
+export const PLACEHOLDER_TOOL_NAMES: ReadonlySet<string> = new Set(
+  TOOL_REGISTRY.filter((tool) => tool.placeholder === true).map(
+    (tool) => tool.name,
+  ),
+);
+
+/** Static schema descriptors: the registry is immutable after module load. */
+let SCHEMA_CACHE:
+  | readonly {
+      readonly name: string;
+      readonly description: string;
+      readonly domain: string;
+      readonly action: string;
+      readonly phase: string;
+      readonly schemaVersion: number;
+      readonly inputSchema: Record<string, unknown>;
+      readonly outputSchema: Record<string, unknown>;
+    }[]
+  | null = null;
+
+/** Emits a JSON Schema-like descriptor for every provider-visible tool. */
 export function exportToolSchemas(): readonly {
   readonly name: string;
   readonly description: string;
@@ -199,7 +225,8 @@ export function exportToolSchemas(): readonly {
   readonly inputSchema: Record<string, unknown>;
   readonly outputSchema: Record<string, unknown>;
 }[] {
-  return TOOL_REGISTRY.map((tool) => ({
+  if (SCHEMA_CACHE !== null) return SCHEMA_CACHE;
+  SCHEMA_CACHE = providerVisibleTools().map((tool) => ({
     name: tool.name,
     description: tool.description,
     domain: tool.domain,
@@ -240,4 +267,5 @@ export function exportToolSchemas(): readonly {
       required: ['ok', 'code'],
     },
   }));
+  return SCHEMA_CACHE;
 }

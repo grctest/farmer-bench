@@ -320,10 +320,10 @@ describe('provider session contracts', () => {
     });
     expect(result.outcome).toBe('provider_failure');
     expect(result.failureClass).toBe('provider_failure');
+    expect(result.transcript[0]?.requestId).toContain(':0-1-morning-0');
     expect(result.transcript[0]).toMatchObject({
       errorCode: 'RATE_LIMIT',
       failureClass: 'provider_failure',
-      requestId: 'provider-0-1-morning-0',
     });
     expect(events.map((event) => event.status)).toEqual(['started', 'failed']);
   });

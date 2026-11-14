@@ -74,8 +74,10 @@ function comparison(
     },
     officialArchiveHash,
     counterfactualArchiveHash,
+    // Unverified is NOT unchanged: without the retained hash the comparison
+    // cannot prove the official archive was untouched, so it fails closed.
     archiveUnchanged:
-      expectedOfficialHash === undefined ||
+      expectedOfficialHash !== undefined &&
       expectedOfficialHash === officialArchiveHash,
     ranked: false,
   };
@@ -95,6 +97,9 @@ export function compareArchivedOutcomes(
 ): CounterfactualComparison {
   const validatedOfficial = validateRunResultRecord(official);
   const validatedCandidate = validateRunResultRecord(candidate);
+  if (validatedOfficial.runId === validatedCandidate.runId) {
+    throw new Error('counterfactual candidate must be a distinct run');
+  }
   const officialHash = canonicalHash(validatedOfficial);
   const candidateHash = canonicalHash(validatedCandidate);
   return comparison(
@@ -121,6 +126,11 @@ export function labelCounterfactualExperiment(input: {
 }): CounterfactualExperiment {
   if (input.decision.trim().length === 0) {
     throw new RangeError('counterfactual decision label must be non-empty');
+  }
+  if (input.expectedOfficialHash === undefined) {
+    throw new RangeError(
+      'counterfactual evidence requires the retained official archive hash',
+    );
   }
   const official = validateRunResultRecord(input.official);
   const candidate = validateRunResultRecord(input.candidate);

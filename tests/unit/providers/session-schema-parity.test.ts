@@ -10,7 +10,10 @@ import {
   availableTools,
   createSession,
 } from '../../../src/farmbench/runner/dispatcher.ts';
-import { exportToolSchemas } from '../../../src/farmbench/tools/registry.ts';
+import {
+  exportToolSchemas,
+  PLACEHOLDER_TOOL_NAMES,
+} from '../../../src/farmbench/tools/registry.ts';
 
 /** Tool names stay comparable across adapters; schemas must not drift. */
 describe('provider tool-schema parity', () => {
@@ -78,7 +81,9 @@ describe('provider tool-schema parity', () => {
       if (!schemasByName.has(schema.name))
         schemasByName.set(schema.name, schema);
     }
-    const names = availableTools(session);
+    const names = availableTools(session).filter(
+      (name) => !PLACEHOLDER_TOOL_NAMES.has(name),
+    );
     expect(sessionTools.length).toBeGreaterThan(0);
     expect(sessionTools.map((tool) => tool.name).sort()).toEqual(
       [...new Set(names)].sort(),

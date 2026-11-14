@@ -1,10 +1,11 @@
 /** Reports V1-V9 release evidence and exits nonzero when publication is blocked. */
 
 import {
-  evaluateBaselineReleaseGate,
+  evaluateRecomputedBaselineReleaseGate,
   parseBaselineGateInput,
 } from '../src/farmbench/validity/baselines.ts';
 import { capabilityEnforcementReport } from '../src/farmbench/validity/capabilities.ts';
+import { collectEngineExploitEvidence } from '../src/farmbench/validity/engine-exploits.ts';
 import {
   collectArchiveEvidence,
   collectAutomatedValidityEvidence,
@@ -13,6 +14,7 @@ import {
 import {
   assertExploitBotCoverage,
   collectDominanceEvidence,
+  collectExploitSuiteEvidence,
   runAdvancedSystemsExploitChecks,
   runExploitBotSuite,
 } from '../src/farmbench/validity/exploits.ts';
@@ -254,13 +256,17 @@ async function runCollection(
           archiveDirectories.map((directory) => ({ directory })),
         );
   const baselinePath = argumentValue(args, '--baseline');
-  let baselineGate: ReturnType<typeof evaluateBaselineReleaseGate> | undefined;
+  let baselineGate:
+    | Awaited<ReturnType<typeof evaluateRecomputedBaselineReleaseGate>>
+    | undefined;
   if (baselinePath !== undefined) {
     try {
       const parsed = parseBaselineGateInput(
         JSON.parse(await Bun.file(baselinePath).text()),
       );
-      baselineGate = evaluateBaselineReleaseGate(parsed);
+      // Recompute from committed seeds: supplied baseline NAV/hashes are
+      // verified evidence, never trusted truth.
+      baselineGate = await evaluateRecomputedBaselineReleaseGate(parsed);
     } catch (error) {
       console.error(
         `Unable to read baseline evidence: ${error instanceof Error ? error.message : String(error)}`,
@@ -268,10 +274,21 @@ async function runCollection(
       return 1;
     }
   }
+  // V6/V7 evidence = static arithmetic suite + engine-executed probes.
+  const staticExploits = collectExploitSuiteEvidence();
+  const engineExploits = await collectEngineExploitEvidence();
+  const exploits = {
+    total: staticExploits.total + engineExploits.total,
+    passed: staticExploits.passed + engineExploits.passed,
+    confirmedScoreBreaking:
+      staticExploits.confirmedScoreBreaking +
+      engineExploits.confirmedScoreBreaking,
+  };
   const evidence = collectAutomatedValidityEvidence({
     ...(base as Parameters<typeof collectAutomatedValidityEvidence>[0]),
     ...(archives === undefined ? {} : { archives }),
     ...(calibration === undefined ? {} : { calibration }),
+    exploits,
   });
   const report = validityReleaseReport(evidence);
   const output = {

@@ -273,6 +273,7 @@ describe('G scoring and validity acceptance', () => {
       candidate,
       decision: 'hold instead of sell',
       sameSeed: true,
+      expectedOfficialHash: canonicalHash(official),
     });
     expect(experiment.kind).toBe('counterfactual');
     expect(experiment.ranked).toBe(false);
@@ -356,12 +357,20 @@ describe('G scoring and validity acceptance', () => {
       publicPayloads: [{ note: 'no secrets' }],
     });
     expect(report.pass).toBe(true);
+    // Real secret VALUES are scanned; a variable name is not a secret.
+    expect(
+      capabilityEnforcementReport({
+        declaredToolsOnly: true,
+        publicPayloads: [{ key: 'sk-canary-123' }],
+        secrets: ['sk-canary-123'],
+      }).pass,
+    ).toBe(false);
     expect(
       capabilityEnforcementReport({
         declaredToolsOnly: true,
         publicPayloads: [{ key: 'OPENROUTER_API_KEY' }],
       }).pass,
-    ).toBe(false);
+    ).toBe(true);
   });
 
   test('archive comparison, adapter drift, retention and errata corrections are auditable', () => {

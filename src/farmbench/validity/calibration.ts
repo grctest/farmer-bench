@@ -903,13 +903,18 @@ export function evaluateCalibrationBand(
       disposition: 'missing-observation',
     };
   }
+  // Tolerance is part of the band contract: the published percentage of the
+  // band width is accepted on either side before a value is a deviation.
+  const tolerance = ((band.max - band.min) * band.tolerancePct) / 100;
+  const lower = band.min - tolerance;
+  const upper = band.max + tolerance;
   let deviationPct = 0;
-  if (observed < band.min) {
-    deviationPct = ((band.min - observed) / band.min) * 100;
-  } else if (observed > band.max) {
-    deviationPct = ((observed - band.max) / band.max) * 100;
+  if (observed < lower) {
+    deviationPct = ((lower - observed) / band.min) * 100;
+  } else if (observed > upper) {
+    deviationPct = ((observed - upper) / band.max) * 100;
   }
-  const withinBand = observed >= band.min && observed <= band.max;
+  const withinBand = observed >= lower && observed <= upper;
   return {
     ...base,
     observed,
@@ -974,6 +979,8 @@ export function summarizeCalibrationBands(
  */
 export function calibrationAcceptanceGate(
   results: readonly CalibrationBandResult[],
+  reviews: readonly CalibrationDeviationReview[] = CALIBRATION_DEVIATION_REVIEWS,
+  asOf: string = CALIBRATION_REVIEW_AS_OF,
 ): CalibrationAcceptanceGate {
   const blockers: string[] = [];
   for (const result of results) {
@@ -994,6 +1001,20 @@ export function calibrationAcceptanceGate(
   const documented = results.filter(
     (result) => result.disposition === 'documented',
   );
+  // A documented deviation needs a scoped accept review; none auto-passes.
+  for (const result of documented) {
+    if (deviationReviewFor(result, reviews, asOf)?.decision !== 'accept') {
+      blockers.push(`${result.id}: unreviewed out-of-band deviation`);
+    }
+  }
+  if (blockers.length > 0) {
+    return {
+      ok: false,
+      status: 'blocked',
+      reason: `${blockers.length} calibration deviation(s) are not covered by a scoped review`,
+      blockers,
+    };
+  }
   return {
     ok: true,
     status: documented.length > 0 ? 'documented' : 'pass',
@@ -1021,6 +1042,13 @@ export interface CalibrationDeviationReview {
   readonly rationale: string;
   readonly owner: string;
   readonly issue: string;
+  /** Source packet/version the sign-off applies to (scope binding). */
+  readonly sourceVersion?: string;
+  /** Inclusive observation range the sign-off covers; outside it, fail closed. */
+  readonly observedMin?: number;
+  readonly observedMax?: number;
+  /** ISO date after which the waiver no longer applies. */
+  readonly expiresOn?: string;
   /** Follow-up owner request when the review cannot be closed in this chunk. */
   readonly seamRequest?: string;
 }
@@ -1030,6 +1058,10 @@ export const CALIBRATION_DEVIATION_REVIEWS: readonly CalibrationDeviationReview[
   [
     {
       bandId: 'corn-gdd-to-maturity',
+      sourceVersion: 'packet-v1',
+      observedMin: 1400,
+      observedMax: 1450,
+      expiresOn: '2027-12-31',
       sourceId: 'corn-gdd-to-maturity-c-days',
       decision: 'accept',
       rationale:
@@ -1039,6 +1071,10 @@ export const CALIBRATION_DEVIATION_REVIEWS: readonly CalibrationDeviationReview[
     },
     {
       bandId: 'soybean-gdd-to-maturity',
+      sourceVersion: 'packet-v1',
+      observedMin: 1190,
+      observedMax: 1210,
+      expiresOn: '2027-12-31',
       sourceId: 'soybean-gdd-to-maturity-c-days',
       decision: 'accept',
       rationale:
@@ -1048,6 +1084,10 @@ export const CALIBRATION_DEVIATION_REVIEWS: readonly CalibrationDeviationReview[
     },
     {
       bandId: 'soil-denitrification-onset',
+      sourceVersion: 'packet-v1',
+      observedMin: 0.59,
+      observedMax: 0.61,
+      expiresOn: '2027-12-31',
       sourceId: 'soil-denitrification-wfps-threshold',
       decision: 'accept',
       rationale:
@@ -1059,6 +1099,10 @@ export const CALIBRATION_DEVIATION_REVIEWS: readonly CalibrationDeviationReview[
     },
     {
       bandId: 'soybean-planting-loss-late',
+      sourceVersion: 'packet-v1',
+      observedMin: 0.0068,
+      observedMax: 0.0072,
+      expiresOn: '2027-12-31',
       sourceId: 'soybean-planting-loss-late-pct-per-day',
       decision: 'accept',
       rationale:
@@ -1069,11 +1113,42 @@ export const CALIBRATION_DEVIATION_REVIEWS: readonly CalibrationDeviationReview[
   ];
 
 /** Finds the recorded decision for a band, or null when none was needed. */
+/** Review baseline date used when callers do not pass an artifact date. */
+export const CALIBRATION_REVIEW_AS_OF = '2026-11-14';
+
+/**
+ * Finds the review that actually covers this observed deviation.
+ *
+ * A waiver is scoped: same band, observation inside the signed-off range, and
+ * not past its expiry. An out-of-range or expired sign-off is not a waiver, so
+ * the deviation fails closed instead of being auto-accepted forever.
+ */
 export function deviationReviewFor(
-  bandId: string,
+  result: Pick<CalibrationBandResult, 'id' | 'observed'>,
   reviews: readonly CalibrationDeviationReview[] = CALIBRATION_DEVIATION_REVIEWS,
+  asOf: string = CALIBRATION_REVIEW_AS_OF,
 ): CalibrationDeviationReview | null {
-  return reviews.find((review) => review.bandId === bandId) ?? null;
+  return (
+    reviews.find((review) => {
+      if (review.bandId !== result.id) return false;
+      if (
+        review.observedMin !== undefined &&
+        (result.observed === null || result.observed < review.observedMin)
+      ) {
+        return false;
+      }
+      if (
+        review.observedMax !== undefined &&
+        (result.observed === null || result.observed > review.observedMax)
+      ) {
+        return false;
+      }
+      if (review.expiresOn !== undefined && review.expiresOn < asOf) {
+        return false;
+      }
+      return true;
+    }) ?? null
+  );
 }
 
 /** Produces V8-compatible calibration metrics for the validity release report.
@@ -1100,7 +1175,7 @@ export function calibrationEvidence(
   const metrics = results.map((result) => {
     const review =
       result.disposition === 'documented'
-        ? deviationReviewFor(result.id, reviews)
+        ? deviationReviewFor(result, reviews)
         : null;
     const waived = review?.decision === 'accept';
     return {
@@ -1122,14 +1197,14 @@ export function calibrationEvidence(
       .filter(
         (result) =>
           result.disposition === 'documented' &&
-          deviationReviewFor(result.id, reviews)?.decision === 'accept',
+          deviationReviewFor(result, reviews)?.decision === 'accept',
       )
       .map((result) => result.id),
     rejected: results
       .filter(
         (result) =>
           result.disposition === 'documented' &&
-          deviationReviewFor(result.id, reviews)?.decision !== 'accept',
+          deviationReviewFor(result, reviews)?.decision !== 'accept',
       )
       .map((result) => result.id),
   };

@@ -2,13 +2,15 @@
 import { describe, expect, test } from 'bun:test';
 import {
   exportToolSchemas,
-  listTools,
+  providerVisibleTools,
 } from '../../../src/farmbench/tools/registry.ts';
 
 /** Registry emits JSON Schema for all registered tools. */
 describe('tool registry schema export', () => {
   test('emits one valid JSON-Schema descriptor per tool with stable identity', () => {
-    const tools = listTools();
+    // Provider-visible tools only: gated placeholders stay registered but are
+    // intentionally absent from the provider schema surface.
+    const tools = providerVisibleTools();
     const schemas = exportToolSchemas();
     expect(tools.length).toBeGreaterThan(0);
     expect(schemas).toHaveLength(tools.length);
@@ -45,9 +47,9 @@ describe('tool registry schema export', () => {
     }
   });
 
-  test('schema export is deterministic across calls', () => {
-    expect(JSON.stringify(exportToolSchemas())).toBe(
-      JSON.stringify(exportToolSchemas()),
-    );
+  test('schema export is deterministic and cached across calls', () => {
+    const first = exportToolSchemas();
+    expect(exportToolSchemas()).toBe(first);
+    expect(JSON.stringify(first)).toBe(JSON.stringify(exportToolSchemas()));
   });
 });

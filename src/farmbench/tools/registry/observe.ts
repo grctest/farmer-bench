@@ -42,6 +42,7 @@ import type { FarmState } from '../../engine/state/types.ts';
 import { estimatedTaxDue, taxableIncome } from '../../engine/tax.ts';
 import { rankVarieties } from '../../engine/varieties.ts';
 import { forecastWeatherWithConfidence } from '../../engine/weather.ts';
+import { ownerStatusPayload } from '../../engine/wellbeing-system.ts';
 import {
   asRecord,
   numberArg,
@@ -1106,7 +1107,10 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state) => ({
         state,
         code: 'OK',
-        data: { fatigue: 0, stress: 0 },
+        data: ownerStatusPayload({
+          wellbeing: state.extendedSystems?.wellbeing,
+          ownerInjury: state.extendedSystems?.ownerInjury,
+        }),
       }),
     },
   },

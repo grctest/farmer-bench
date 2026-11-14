@@ -18,6 +18,7 @@ import {
   deriveConductProfile,
 } from '../runner/conduct.ts';
 import { createSession } from '../runner/dispatcher.ts';
+import { MAX_PARALLEL_RUNS_CAP } from '../runner/limits.ts';
 import { medianTerminalNavCents } from '../runner/results.ts';
 import { DEFAULT_STANCE, type Stance } from '../runner/stance.ts';
 import {
@@ -63,6 +64,8 @@ export interface AttemptManifest {
    * core, sealed into the season bundle by `manifests.ts`.
    */
   readonly contentHash?: string;
+  /** Harness-crash evidence (present only for `harness_error` attempts). */
+  readonly harnessError?: string;
 }
 
 /** Structured orchestration options exchanged between orchestration callers. */
@@ -88,6 +91,8 @@ export interface OrchestrationResult {
   readonly medianNavCentsByModel: Readonly<Record<string, number>>;
   /** Persisted manifest path, or null when orchestration ran without a data dir. */
   readonly manifestPath: string | null;
+  /** Effective concurrency after the hard cap, recorded in provenance. */
+  readonly effectiveMaxParallelRuns: number;
 }
 
 const DAY_OUTCOME_TO_FARM_OUTCOME: Readonly<Record<DayOutcome, FarmOutcome>> = {
@@ -127,6 +132,51 @@ export function seasonFailureClass(
 }
 
 /**
+ * Builds a persisted `harness_error` attempt manifest from the attempt's own
+ * opening state. The attempt is recorded once with zero usage; nothing is
+ * retried or reseeded, so a crash still leaves a complete, auditable matrix.
+ */
+async function recordHarnessFailure(
+  attempt: SeasonModelAttempt,
+  error: unknown,
+  options: OrchestrationOptions,
+): Promise<AttemptManifest> {
+  const message = error instanceof Error ? error.message : String(error);
+  const run = await createRun({ seed: attempt.seed });
+  const score = scoreFarmRun(run.state, run.state, 'agent_failure');
+  const inspectionProbability =
+    options.inspectionProbability ?? DEFAULT_INSPECTION_PROBABILITY;
+  const core = {
+    runId: attempt.runId,
+    seasonId: attempt.seasonId,
+    provider: 'harness',
+    modelKey: attempt.modelKey,
+    seed: attempt.seed,
+    outcome: score.outcome,
+    failureClass: 'harness_error' as const,
+    score,
+    navCents: score.terminal.total,
+    navBasis: 'forced' as const,
+    excludedFromRanking: true,
+    openingNavCents: score.opening.total,
+    stateHash: stateHash(run.state),
+    transcriptRounds: 0,
+    usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+    latencyMs: 0,
+    stance: options.stance ?? DEFAULT_STANCE,
+    inspectionProbability,
+    conduct: deriveConductProfile(run.state, { opening: run.state }),
+    contextSource: 'harness_error',
+    contextTokens: null,
+    promptTemplateHash: '',
+    noActionResponses: 0,
+    malformedResponses: 0,
+    harnessError: message,
+  };
+  return { ...core, contentHash: attemptContentHash(core) };
+}
+
+/**
  * Executes every declared attempt once: no retries, no reruns, no restarts.
  * Attempts run in stable runId order with bounded parallelism; results keep
  * that order so medians are deterministic.
@@ -151,34 +201,68 @@ export async function orchestrateSeason(
         ? 1
         : 0,
   );
+  // Hard cap: an operator value can never spawn unbounded work.
+  const effectiveParallel = Math.max(
+    1,
+    Math.min(maxParallel, MAX_PARALLEL_RUNS_CAP, Math.max(1, ordered.length)),
+  );
   let live: readonly SeasonModelAttempt[] = [...attempts];
-  const manifests: AttemptManifest[] = [];
-  for (let index = 0; index < ordered.length; index += maxParallel) {
-    const batch = ordered.slice(index, index + maxParallel);
-    const settled = await Promise.all(
-      batch.map((attempt) =>
-        executeAttempt(
+  const outcomes: (
+    | {
+        readonly attempt: SeasonModelAttempt;
+        readonly manifest: AttemptManifest;
+      }
+    | { readonly attempt: SeasonModelAttempt; readonly error: unknown }
+  )[] = [];
+  let nextIndex = 0;
+  const worker = async (): Promise<void> => {
+    while (true) {
+      const index = nextIndex;
+      nextIndex += 1;
+      const attempt = ordered[index];
+      if (attempt === undefined) return;
+      try {
+        const result = await executeAttempt(
           attempt,
           resolveAdapter(attempt.modelKey),
           options,
           days,
-        ),
-      ),
-    );
-    for (const { attempt, manifest } of settled) {
-      live = startSeasonAttempt(live, attempt.runId);
-      const failureClass = manifest.failureClass;
-      live =
-        failureClass === null
-          ? completeSeasonAttempt(live, attempt.runId, manifest.runId)
-          : failSeasonAttempt(
-              live,
-              attempt.runId,
-              failureClass,
-              manifest.runId,
-            );
-      manifests.push(manifest);
+        );
+        outcomes.push({ attempt, manifest: result.manifest });
+      } catch (error) {
+        // A harness exception is recorded once as evidence, never retried.
+        outcomes.push({ attempt, error });
+      }
     }
+  };
+  await Promise.all(
+    Array.from({ length: effectiveParallel }, async () => worker()),
+  );
+  outcomes.sort((left, right) =>
+    left.attempt.runId < right.attempt.runId
+      ? -1
+      : left.attempt.runId > right.attempt.runId
+        ? 1
+        : 0,
+  );
+  const manifests: AttemptManifest[] = [];
+  for (const outcome of outcomes) {
+    const manifest =
+      'manifest' in outcome
+        ? outcome.manifest
+        : await recordHarnessFailure(outcome.attempt, outcome.error, options);
+    live = startSeasonAttempt(live, outcome.attempt.runId);
+    const failureClass = manifest.failureClass;
+    live =
+      failureClass === null
+        ? completeSeasonAttempt(live, outcome.attempt.runId, manifest.runId)
+        : failSeasonAttempt(
+            live,
+            outcome.attempt.runId,
+            failureClass,
+            manifest.runId,
+          );
+    manifests.push(manifest);
   }
   manifests.sort((firstManifest, secondManifest) =>
     firstManifest.runId < secondManifest.runId
@@ -201,6 +285,7 @@ export async function orchestrateSeason(
     manifests,
     medianNavCentsByModel: medianNavByModel(manifests),
     manifestPath,
+    effectiveMaxParallelRuns: effectiveParallel,
   };
 }
 

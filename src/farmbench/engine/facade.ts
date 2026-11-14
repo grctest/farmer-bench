@@ -25,6 +25,9 @@ import {
 import type { RunTickOptions, TickSystem, TickSystemName } from './tick.ts';
 import { runTick } from './tick.ts';
 
+/** Cached stateless system sets keyed by catalog identity + competitor flag. */
+const SYSTEM_SET_CACHE = new Map<string, readonly TickSystem[]>();
+
 /** Structured create run options exchanged between facade callers. */
 export interface CreateRunOptions extends RunConfigSelection {
   seed: string;
@@ -204,6 +207,9 @@ export function endPhase(
   expected?: readonly TickSystemName[],
   options: RunTickOptions = {},
 ): FarmRun {
+  const cacheKey = `${run.catalog.hash}:${run.catalog.competitors === undefined ? 0 : 1}`;
+  const cached =
+    systems === undefined ? SYSTEM_SET_CACHE.get(cacheKey) : undefined;
   const defaultOptions: StandardSystemOptions = {
     animals: run.catalog.animals,
     apiary: run.catalog.apiary,
@@ -214,7 +220,11 @@ export function endPhase(
       ? {}
       : { competitors: createCompetitorSystem(run.catalog.competitors) }),
   };
-  const resolvedSystems = systems ?? createStandardSystems(defaultOptions);
+  const resolvedSystems =
+    systems ?? cached ?? createStandardSystems(defaultOptions);
+  if (systems === undefined && cached === undefined) {
+    SYSTEM_SET_CACHE.set(cacheKey, resolvedSystems);
+  }
   const resolvedExpected =
     expected ??
     (systems === undefined ? standardSystemNames(defaultOptions) : undefined);

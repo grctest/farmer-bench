@@ -1,4 +1,10 @@
 /** Deterministic V1-V9 publication gates evaluated from explicit evidence. */
+import { PHASES } from '../engine/clock.ts';
+
+/** Frozen crop-year length used by the reference policy (365 days). */
+const REFERENCE_CROP_YEAR_DAYS = 365;
+/** Expected reference horizon: a full crop year of four-phase ticks. */
+const REFERENCE_TICKS = REFERENCE_CROP_YEAR_DAYS * PHASES.length;
 export type ValidityGateId =
   | 'V1'
   | 'V2'
@@ -317,13 +323,15 @@ function evaluateGolden(
 function evaluateReference(
   reference: ReferencePolicyEvidence,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
+  // Derived from the clock contract, not a magic literal: a reference policy
+  // that claims a different horizon than one crop year fails closed.
   const pass =
-    reference.ticks === 1460 &&
+    reference.ticks === REFERENCE_TICKS &&
     Number.isFinite(reference.navCents) &&
     reference.viable;
   return {
     pass,
-    evidence: `ticks=${reference.ticks}; finiteNav=${Number.isFinite(reference.navCents)}; viable=${reference.viable}`,
+    evidence: `ticks=${reference.ticks} (expected ${REFERENCE_TICKS}); finiteNav=${Number.isFinite(reference.navCents)}; viable=${reference.viable}`,
   };
 }
 

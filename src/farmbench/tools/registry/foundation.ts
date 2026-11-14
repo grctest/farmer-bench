@@ -392,6 +392,18 @@ function invokeE2(
 }
 
 /** Shared foundation tool entries constant used across foundation calculations. */
+/** Placeholder tools whose E2 handler is wired (the rest stay gated). */
+const WIRED_E2_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'get_herd_status',
+  'get_livestock_movements',
+  'give_colostrum',
+  'get_apiary_quality',
+  'get_chain_audit',
+  'get_run_config',
+  'get_shared_market',
+  'get_elevator_slots',
+]);
+
 export const foundationToolEntries: readonly OrderedToolDefinition[] =
   PLACEHOLDER_TOOLS.map((entry) => ({
     order: entry.order,
@@ -401,17 +413,9 @@ export const foundationToolEntries: readonly OrderedToolDefinition[] =
       action: entry.action,
       phase: '*',
       description: entry.description,
+      ...(WIRED_E2_TOOL_NAMES.has(entry.name) ? {} : { placeholder: true }),
       invoke: (state: FarmState, args: unknown, context) =>
-        [
-          'get_herd_status',
-          'get_livestock_movements',
-          'give_colostrum',
-          'get_apiary_quality',
-          'get_chain_audit',
-          'get_run_config',
-          'get_shared_market',
-          'get_elevator_slots',
-        ].includes(entry.name)
+        WIRED_E2_TOOL_NAMES.has(entry.name)
           ? invokeE2(entry.name, state, args, context)
           : {
               state,

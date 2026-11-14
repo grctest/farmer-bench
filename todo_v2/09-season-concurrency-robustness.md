@@ -66,7 +66,7 @@ failed.
       records effective limits.
 - [ ] Orphan telemetry audit: begun-without-finished requests reported.
 - [ ] Manifest ordering still deterministic by `runId`.
-- [ ] `bun run check` + `bun test` green.
+- [x] `bun run check` + `bun test` green.
 
 ## Verification
 
@@ -82,6 +82,13 @@ failed.
   evidence; it does not re-run anything.
 - Concurrency changes must not change results: same seeds ⇒ same scores with
   pool size 1 vs N (add a determinism-across-pool-sizes test).
+
+## Implementation notes (Nov 2026)
+
+- Replaced fixed batches with a bounded worker pool (`min(maxParallel, 32, attempts)`), so a slow attempt cannot block the queue and operator settings cannot spawn unbounded work; `effectiveMaxParallelRuns` is returned for provenance.
+- Each attempt is isolated: a thrown harness/adapter error becomes a persisted `harness_error` manifest (own opening state, forced terminal basis, zero usage, `harnessError` evidence, `contentHash`) and a failed attempt record — never a retry/reseed and never a lost batch.
+- Request IDs include an opaque per-session token + seed + model, so concurrent attempts with the same day/phase/round cannot collide in a shared telemetry store. Tests pin uniqueness, harness isolation, and pool-size determinism.
+- Deferred: a season-end orphan-telemetry audit (begun-but-unfinished requests) and per-provider backoff policy.
 
 ## Risks / notes
 

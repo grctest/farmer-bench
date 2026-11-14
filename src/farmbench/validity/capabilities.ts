@@ -189,12 +189,47 @@ export function aggregatePreflightChecks(input: {
   };
 }
 
+/** Structured measured tool-boundary result exchanged between callers. */
+export interface ToolBoundaryMeasurement {
+  /** True when every exposed tool is declared and every declared tool is exposed. */
+  readonly declaredToolsOnly: boolean;
+  readonly undeclared: readonly string[];
+  readonly missing: readonly string[];
+}
+
+/**
+ * Measures the real tool boundary: the exposed provider surface must equal the
+ * declared allowlist. A constant `true` here would let an undeclared tool ship
+ * unnoticed, so callers pass both lists.
+ */
+export function measureToolBoundary(input: {
+  readonly declaredTools: readonly string[];
+  readonly exposedTools: readonly string[];
+}): ToolBoundaryMeasurement {
+  const declared = new Set(input.declaredTools);
+  const exposed = new Set(input.exposedTools);
+  const undeclared = [...exposed].filter((name) => !declared.has(name)).sort();
+  const missing = [...declared].filter((name) => !exposed.has(name)).sort();
+  return {
+    declaredToolsOnly: undeclared.length === 0 && missing.length === 0,
+    undeclared,
+    missing,
+  };
+}
+
 /**
  * Combines the forbidden-capability matrix with an explicit secret scan for
  * the release gate. Missing declared-tool evidence fails closed.
+ *
+ * - Pass `declaredTools` + `exposedTools` to *measure* the boundary; without
+ *   them, the legacy boolean is honored (and defaults to false).
+ * - `secrets` are real credential VALUES to scan for. The default is empty:
+ *   scanning for variable *names* is not evidence of leakage.
  */
 export function capabilityEnforcementReport(input: {
-  readonly declaredToolsOnly: boolean;
+  readonly declaredToolsOnly?: boolean;
+  readonly declaredTools?: readonly string[];
+  readonly exposedTools?: readonly string[];
   readonly publicPayloads?: readonly unknown[];
   readonly secrets?: readonly string[];
 }): CapabilityEnforcementReport {
@@ -204,14 +239,23 @@ export function capabilityEnforcementReport(input: {
     .map((probe) => probe.capability);
   const exposedSecrets = secretExposureScan(
     input.publicPayloads ?? [],
-    input.secrets ?? SECRET_TOKENS,
+    input.secrets ?? [],
   );
+  const measured =
+    input.declaredTools !== undefined && input.exposedTools !== undefined
+      ? measureToolBoundary({
+          declaredTools: input.declaredTools,
+          exposedTools: input.exposedTools,
+        })
+      : null;
+  const declaredToolsOnly =
+    measured?.declaredToolsOnly ?? input.declaredToolsOnly ?? false;
   return {
-    declaredToolsOnly: input.declaredToolsOnly,
+    declaredToolsOnly,
     forbiddenCapabilities,
     exposedSecrets,
     pass:
-      input.declaredToolsOnly &&
+      declaredToolsOnly &&
       forbiddenCapabilities.length === 0 &&
       exposedSecrets.length === 0,
   };

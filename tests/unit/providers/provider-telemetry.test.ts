@@ -50,9 +50,9 @@ describe('durable provider telemetry', () => {
             'SELECT request_id, status FROM inference_request WHERE run_id = ?',
           )
           .all('telemetry-run') as { request_id: string; status: string }[];
-        expect(rows).toEqual([
-          { request_id: 'provider-0-1-morning-0', status: 'failed' },
-        ]);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.status).toBe('failed');
+        expect(rows[0]?.request_id).toContain(':0-1-morning-0');
       } finally {
         store.close();
       }

@@ -1,6 +1,7 @@
 /** Coordinates work-order planning, capacity checks, and scheduled execution. */
 import type { GrainHandlingCatalog } from '../../catalog/grain-handling.ts';
 import type { CropCatalog } from '../../catalog/schemas.ts';
+import { compareCodeUnits } from '../../core/canonical.ts';
 import type { SimClock } from '../clock.ts';
 import {
   applyCropWorkOrderCompletion,
@@ -386,7 +387,7 @@ export function runScheduler(
         (machine) => machine.condition > 0 && machine.outOfService !== true,
       )
       .map((machine) => machine.machineId)
-      .sort(compareIds);
+      .sort(compareCodeUnits);
     const operatorIds = availableOperatorIds(state, fieldHours);
     let pendingQueued = workingOrders.filter(
       (order) => order.status === 'queued',
@@ -557,7 +558,7 @@ function preemptQueuedOrder(
     )
     .sort(
       (left, right) =>
-        left.priority - right.priority || compareIds(left.id, right.id),
+        left.priority - right.priority || compareCodeUnits(left.id, right.id),
     );
   for (const candidate of candidates) {
     const result = preemptForHigherPriority(
@@ -620,7 +621,7 @@ function resumeWeatherPausedOrders(
           !usedMachineIds.has(machine.machineId),
       )
       .map((machine) => machine.machineId)
-      .sort(compareIds)[0];
+      .sort(compareCodeUnits)[0];
     if (freeMachineId === undefined) break;
     byId.set(
       order.id,
@@ -695,14 +696,9 @@ function availableOperatorIds(state: FarmState, fieldHours: number): string[] {
       ...(state.labour?.workers
         .filter((worker) => workerAvailable(worker, fieldHours))
         .map((worker) => worker.id)
-        .sort(compareIds) ?? []),
+        .sort(compareCodeUnits) ?? []),
     ]),
   ];
-}
-
-/** Orders identifiers consistently for deterministic processing. */
-function compareIds(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 /** Posts fuel and wear for a completed or progressed work order. */

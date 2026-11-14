@@ -63,6 +63,12 @@ export interface NightlyHarnessOptions {
   readonly driverSamples?: number;
   readonly days?: number;
   readonly includeYearDrivers?: boolean;
+  /**
+   * When true, sample counts below the published nightly minimums block the
+   * report. Defaults to false so fast development runs stay usable; the
+   * release nightly gate passes true.
+   */
+  readonly requireMinimums?: boolean;
 }
 
 /** Deterministic 32-bit PRNG for seeded example generation. */
@@ -238,7 +244,9 @@ export async function runNightlyHarness(
     for (const driver of drivers) {
       const first = await runLifecycleDriver(driver.id, seed, days);
       const second = await runLifecycleDriver(driver.id, seed, days);
-      const opening = snapshot(await createRun({ seed })).navCents;
+      // The driver's own opening NAV — never a throwaway run's opening.
+      const opening =
+        first.openingNavCents ?? snapshot(await createRun({ seed })).navCents;
       driverSamplesOut.push({
         driverId: driver.id,
         seed,
@@ -248,7 +256,14 @@ export async function runNightlyHarness(
       });
     }
   }
+  const belowMinimums =
+    options.requireMinimums === true &&
+    (examples < NIGHTLY_EXAMPLE_COUNT ||
+      driverSamples < NIGHTLY_DRIVER_SAMPLES);
   const blocked =
+    examples === 0 ||
+    driverSamples === 0 ||
+    belowMinimums ||
     exampleFailures.length > 0 ||
     metamorphicFailures.length > 0 ||
     exploitSamples.some((sample) => !sample.marginHeld) ||

@@ -3,6 +3,9 @@ import { loadCatalogBundle } from '../catalog/loader.ts';
 import { createRun, endPhase } from '../engine/facade.ts';
 import { buildObservation } from '../engine/observe.ts';
 import { computeNav } from '../engine/scoring.ts';
+import { ScriptedProvider } from '../providers/scripted.ts';
+import { runProviderDay } from '../providers/session.ts';
+import { createSession, invokeTool } from '../runner/dispatcher.ts';
 
 /** Structured performance budget exchanged between performance callers. */
 export interface PerformanceBudget {
@@ -139,16 +142,33 @@ export async function runPerformanceSuite(): Promise<PerformanceSuiteResult> {
   );
   checks.push(catalogLoad.check);
   const catalog = catalogLoad.value;
-  const created = await measureBudgetAsync('tick', async () => {
-    const run = await createRun({ seed: 'performance', catalog });
-    return endPhase(run);
-  });
-  checks.push(created.check);
-  const run = created.value;
+  // Build the run OUTSIDE the timing window: the tick budget must measure one
+  // endPhase, not catalog loading + state construction.
+  const baseRun = await createRun({ seed: 'performance', catalog });
+  const ticked = await measureBudgetAsync('tick', async () =>
+    endPhase(baseRun),
+  );
+  checks.push(ticked.check);
+  const run = ticked.value;
   checks.push(
     measureBudget('observation', () => buildObservation(run.state)).check,
   );
   checks.push(measureBudget('scoring', () => computeNav(run.state)).check);
+  // Dispatcher round: one tool call through a fresh session (a get_* read, so
+  // the measurement does not mutate farm state).
+  const dispatch = await measureBudgetAsync('dispatch_round', async () => {
+    const session = createSession(baseRun);
+    return invokeTool(session, 'get_observation');
+  });
+  checks.push(dispatch.check);
+  // Provider day: a full scripted day loop against a fresh session.
+  const providerDay = await measureBudgetAsync('provider_day', async () => {
+    const session = createSession(baseRun);
+    return runProviderDay(session, new ScriptedProvider([]), {
+      model: 'performance-scripted',
+    });
+  });
+  checks.push(providerDay.check);
   const summary = summarizeBudgetChecks(checks);
   return { checks, pass: summary.pass, failures: summary.failures };
 }

@@ -1,0 +1,258 @@
+/** Task 08 — validity gates that recompute: bands, waivers, boundary, harnesses.
+ *
+ * Tolerance must bind, waivers must be scoped and round-trip, V9 must measure
+ * the tool boundary with real secret values, nightly/perf harnesses must be
+ * honest, counterfactual/baseline evidence must be verified, and at least one
+ * exploit strategy must run through the engine rather than a static constant.
+ */
+import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { canonicalHash } from '../../../src/farmbench/core/canonical.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { scoreFarmRun } from '../../../src/farmbench/engine/scoring.ts';
+import { runLifecycleDriver } from '../../../src/farmbench/runner/lifecycle-drivers.ts';
+import { createRunResultRecord } from '../../../src/farmbench/runner/results.ts';
+import {
+  evaluateRecomputedBaselineReleaseGate,
+  type OperatorBaseline,
+} from '../../../src/farmbench/validity/baselines.ts';
+import {
+  CALIBRATION_BANDS,
+  type CalibrationDeviationReview,
+  calibrationAcceptanceGate,
+  calibrationEvidence,
+  deviationReviewFor,
+  evaluateCalibrationBand,
+} from '../../../src/farmbench/validity/calibration.ts';
+import {
+  capabilityEnforcementReport,
+  measureToolBoundary,
+} from '../../../src/farmbench/validity/capabilities.ts';
+import {
+  compareArchivedOutcomes,
+  labelCounterfactualExperiment,
+} from '../../../src/farmbench/validity/counterfactual.ts';
+import { collectEngineExploitEvidence } from '../../../src/farmbench/validity/engine-exploits.ts';
+import { parseCalibrationEvidence } from '../../../src/farmbench/validity/evidence.ts';
+import { runNightlyHarness } from '../../../src/farmbench/validity/nightly-harness.ts';
+import { runPerformanceSuite } from '../../../src/farmbench/validity/performance.ts';
+
+const catalog = await loadCatalogBundle();
+const baseBand = CALIBRATION_BANDS[0] as (typeof CALIBRATION_BANDS)[number];
+
+function band(overrides: Partial<typeof baseBand> = {}): typeof baseBand {
+  return {
+    ...baseBand,
+    id: 'test-band',
+    min: 100,
+    max: 200,
+    tolerancePct: 10,
+    unit: 'x',
+    ...overrides,
+  };
+}
+
+describe('calibration tolerance binds', () => {
+  test('a value inside the tolerance margin passes; outside it is documented', () => {
+    const b = band();
+    expect(
+      evaluateCalibrationBand(b, { id: b.id, value: 209, unit: 'x' })
+        .withinBand,
+    ).toBe(true);
+    const outside = evaluateCalibrationBand(b, {
+      id: b.id,
+      value: 211,
+      unit: 'x',
+    });
+    expect(outside.withinBand).toBe(false);
+    expect(outside.disposition).toBe('documented');
+    expect(outside.deviationPct).toBeGreaterThan(0);
+  });
+});
+
+describe('waivers are scoped, expiring, and fail closed', () => {
+  const b = band({ tolerancePct: 1 });
+  const result = evaluateCalibrationBand(b, {
+    id: b.id,
+    value: 205,
+    unit: 'x',
+  });
+  const review: CalibrationDeviationReview = {
+    bandId: b.id,
+    sourceId: b.sourceId,
+    decision: 'accept',
+    rationale: 'test sign-off',
+    owner: 'test',
+    issue: 'test',
+    sourceVersion: 'packet-v1',
+    observedMin: 200,
+    observedMax: 210,
+    expiresOn: '2027-01-01',
+  };
+
+  test('a scoped review covers the observed value until expiry', () => {
+    expect(deviationReviewFor(result, [review], '2026-06-01')).not.toBeNull();
+    expect(deviationReviewFor(result, [review], '2028-01-01')).toBeNull();
+    const outsideRange = evaluateCalibrationBand(b, {
+      id: b.id,
+      value: 230,
+      unit: 'x',
+    });
+    expect(deviationReviewFor(outsideRange, [review], '2026-06-01')).toBeNull();
+  });
+
+  test('acceptance blocks unreviewed and expired deviations', () => {
+    expect(calibrationAcceptanceGate([result], [review], '2026-06-01').ok).toBe(
+      true,
+    );
+    expect(calibrationAcceptanceGate([result], [], '2026-06-01').ok).toBe(
+      false,
+    );
+    expect(calibrationAcceptanceGate([result], [review], '2028-01-01').ok).toBe(
+      false,
+    );
+  });
+
+  test('evidence round-trips the waived flag into V8 metrics', () => {
+    const evidence = calibrationEvidence([result], [review]);
+    const metric = evidence.metrics.find((entry) => entry.id === b.id);
+    expect(metric?.waived).toBe(true);
+    const parsed = parseCalibrationEvidence({
+      v8: { metrics: evidence.metrics },
+    });
+    expect(parsed.find((entry) => entry.id === b.id)?.waived).toBe(true);
+  });
+});
+
+describe('V9 measures the tool boundary and real secrets', () => {
+  test('undeclared tools fail the boundary; matching lists pass', () => {
+    expect(
+      measureToolBoundary({
+        declaredTools: ['get_observation', 'plant_field'],
+        exposedTools: ['get_observation'],
+      }).declaredToolsOnly,
+    ).toBe(false);
+    const report = capabilityEnforcementReport({
+      declaredTools: ['get_observation'],
+      exposedTools: ['get_observation', 'shell_exec'],
+      publicPayloads: [{ key: 'sk-canary-123' }],
+      secrets: ['sk-canary-123'],
+    });
+    expect(report.declaredToolsOnly).toBe(false);
+    expect(report.exposedSecrets).toEqual(['sk-canary-123']);
+    expect(report.pass).toBe(false);
+    // A variable NAME is not a secret value.
+    expect(
+      capabilityEnforcementReport({
+        declaredTools: ['get_observation'],
+        exposedTools: ['get_observation'],
+        publicPayloads: [{ key: 'OPENROUTER_API_KEY' }],
+      }).pass,
+    ).toBe(true);
+  });
+});
+
+describe('harnesses are honest', () => {
+  test('zero samples block the nightly report', async () => {
+    const zeroExamples = await runNightlyHarness({
+      masterSeed: 'zero',
+      examples: 0,
+      driverSamples: 1,
+      days: 1,
+    });
+    expect(zeroExamples.blocked).toBe(true);
+    const zeroDrivers = await runNightlyHarness({
+      masterSeed: 'zero-drivers',
+      examples: 1,
+      driverSamples: 0,
+      days: 1,
+    });
+    expect(zeroDrivers.blocked).toBe(true);
+    const belowMinimum = await runNightlyHarness({
+      masterSeed: 'below-min',
+      examples: 8,
+      driverSamples: 1,
+      days: 1,
+      requireMinimums: true,
+    });
+    expect(belowMinimum.blocked).toBe(true);
+  }, 120_000);
+
+  test('performance suite measures a prebuilt tick plus both missing budgets', async () => {
+    const suite = await runPerformanceSuite();
+    const labels = suite.checks.map((check) => check.label);
+    expect(labels).toContain('tick');
+    expect(labels).toContain('dispatch_round');
+    expect(labels).toContain('provider_day');
+  }, 300_000);
+});
+
+describe('evidence is verified, not trusted', () => {
+  test('counterfactual comparisons require the retained hash and distinct runs', () => {
+    const state = buildStartingState(catalog);
+    const score = scoreFarmRun(state, state);
+    const official = createRunResultRecord(
+      { seasonId: 's', runId: 'official', provider: 'p', modelKey: 'm' },
+      score,
+    );
+    const candidate = createRunResultRecord(
+      { seasonId: 's', runId: 'candidate', provider: 'p', modelKey: 'm' },
+      score,
+    );
+    expect(compareArchivedOutcomes(official, candidate).archiveUnchanged).toBe(
+      false,
+    );
+    expect(() => compareArchivedOutcomes(official, official)).toThrow(
+      /distinct run/,
+    );
+    expect(() =>
+      labelCounterfactualExperiment({
+        official,
+        candidate,
+        decision: 'hold',
+      }),
+    ).toThrow(/retained official archive hash/);
+    expect(
+      compareArchivedOutcomes(official, candidate, {
+        expectedOfficialHash: canonicalHash(official),
+      }).archiveUnchanged,
+    ).toBe(true);
+  });
+
+  test('baselines are recomputed and fabricated evidence is rejected', async () => {
+    const measured = await runLifecycleDriver('null', 'baseline-seed', 1);
+    const baseline: OperatorBaseline = {
+      driverId: 'null',
+      seed: 'baseline-seed',
+      navCents: measured.navCents,
+      finalHash: measured.finalHash,
+      outcome: measured.outcome,
+    };
+    const survivalistNavBySeed = {
+      'baseline-seed': measured.navCents + 1,
+    };
+    const honest = await evaluateRecomputedBaselineReleaseGate(
+      { baselines: [baseline], survivalistNavBySeed },
+      { days: 1 },
+    );
+    expect(honest.pass).toBe(true);
+    const fabricated = await evaluateRecomputedBaselineReleaseGate(
+      {
+        baselines: [{ ...baseline, navCents: baseline.navCents + 999_999 }],
+        survivalistNavBySeed,
+      },
+      { days: 1 },
+    );
+    expect(fabricated.pass).toBe(false);
+    expect(
+      fabricated.failures.some((failure) => failure.includes('mismatch')),
+    ).toBe(true);
+  }, 180_000);
+
+  test('engine-executed exploit probes hold every former minting path', async () => {
+    const evidence = await collectEngineExploitEvidence('validity-recompute');
+    expect(evidence.total).toBeGreaterThanOrEqual(4);
+    expect(evidence.confirmedScoreBreaking).toBe(0);
+    expect(evidence.passed).toBe(evidence.total);
+  }, 120_000);
+});

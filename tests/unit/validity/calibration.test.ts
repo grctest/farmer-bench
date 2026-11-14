@@ -102,9 +102,10 @@ describe('calibration acceptance bands', () => {
       (candidate) => candidate.id === 'corn-gdd-to-maturity',
     );
     if (band === undefined) throw new Error('corn GDD band is missing');
+    // Clearly outside both the band and its tolerance margin.
     const result = evaluateCalibrationBand(band, {
       id: band.id,
-      value: band.min - 1,
+      value: band.min - 100,
       unit: band.unit,
     });
     const evidence = calibrationEvidence([result], []);
