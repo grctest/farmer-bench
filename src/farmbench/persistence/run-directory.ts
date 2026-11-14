@@ -7,6 +7,7 @@ import {
   readFile,
   unlink,
 } from 'node:fs/promises';
+import { hostname } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 /** Structured run identity exchanged between run directory callers. */
@@ -94,6 +95,82 @@ export async function createRunDirectory(
   return directory;
 }
 
+/** Structured lock record persisted alongside a run. */
+interface RunLockRecord {
+  readonly pid: number;
+  readonly acquiredAt: string;
+  readonly token: string;
+  readonly hostname?: string;
+}
+
+/** Parses a lock file, returning null when it is malformed. */
+function parseLockRecord(raw: string): RunLockRecord | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null) return null;
+  const record = parsed as Record<string, unknown>;
+  if (
+    typeof record.pid !== 'number' ||
+    !Number.isSafeInteger(record.pid) ||
+    record.pid <= 0 ||
+    typeof record.acquiredAt !== 'string' ||
+    typeof record.token !== 'string'
+  ) {
+    return null;
+  }
+  return {
+    pid: record.pid,
+    acquiredAt: record.acquiredAt,
+    token: record.token,
+    ...(typeof record.hostname === 'string'
+      ? { hostname: record.hostname }
+      : {}),
+  };
+}
+
+/** True when a PID is provably dead on this host. */
+function isProvablyDead(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return isErrnoException(error) && error.code === 'ESRCH';
+  }
+}
+
+/**
+ * Reclaims a lock only when it is provably stale: same host (recorded by this
+ * code path) and the owning PID no longer exists. Legacy locks without a host
+ * are never reclaimed automatically — an operator can force-unlock instead.
+ */
+async function reclaimStaleLock(lockPath: string): Promise<boolean> {
+  let raw: string;
+  try {
+    raw = await readFile(lockPath, 'utf8');
+  } catch (error) {
+    if (isErrnoException(error) && error.code === 'ENOENT') return true;
+    throw error;
+  }
+  const record = parseLockRecord(raw);
+  if (record === null || record.hostname !== hostname()) return false;
+  if (!isProvablyDead(record.pid)) return false;
+  await unlink(lockPath);
+  return true;
+}
+
+/** Operator escape hatch: removes a lock regardless of liveness. */
+export async function forceReleaseRunLock(runDirectory: string): Promise<void> {
+  try {
+    await unlink(join(runDirectory, 'run.lock'));
+  } catch (error) {
+    if (!isErrnoException(error) || error.code !== 'ENOENT') throw error;
+  }
+}
+
 /** Acquires an exclusive writer lock and returns its explicit release operation. */
 export async function acquireRunLock(runDirectory: string): Promise<RunLock> {
   const lockPath = join(runDirectory, 'run.lock');
@@ -102,18 +179,24 @@ export async function acquireRunLock(runDirectory: string): Promise<RunLock> {
     pid: process.pid,
     acquiredAt: new Date().toISOString(),
     token,
-  });
+    hostname: hostname(),
+  } satisfies RunLockRecord);
 
-  let file: FileHandle;
-  try {
-    file = await open(lockPath, 'wx', 0o600);
-  } catch (error) {
-    if (isErrnoException(error) && error.code === 'EEXIST') {
+  let file: FileHandle | undefined;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      file = await open(lockPath, 'wx', 0o600);
+      break;
+    } catch (error) {
+      if (!isErrnoException(error) || error.code !== 'EEXIST') throw error;
+      if (attempt === 0 && (await reclaimStaleLock(lockPath))) continue;
       throw new Error(`Run is already locked: ${runDirectory}`, {
         cause: error,
       });
     }
-    throw error;
+  }
+  if (file === undefined) {
+    throw new Error(`Run is already locked: ${runDirectory}`);
   }
 
   try {
@@ -149,16 +232,21 @@ export async function acquireRunLock(runDirectory: string): Promise<RunLock> {
       if (released) {
         return;
       }
-      const currentContents = await readFile(lockPath, 'utf8');
-      if (currentContents !== contents) {
-        throw new Error(`Run lock ownership changed: ${lockPath}`);
+      try {
+        const currentContents = await readFile(lockPath, 'utf8');
+        if (currentContents !== contents) {
+          throw new Error(`Run lock ownership changed: ${lockPath}`);
+        }
+        await unlink(lockPath);
+        released = true;
+      } finally {
+        // Always close the handle, even when ownership changed or the lock
+        // file vanished: leaking a file descriptor is never acceptable.
+        if (!closed) {
+          await file.close();
+          closed = true;
+        }
       }
-      if (!closed) {
-        await file.close();
-        closed = true;
-      }
-      await unlink(lockPath);
-      released = true;
     },
   };
 }

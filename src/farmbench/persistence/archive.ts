@@ -1,4 +1,8 @@
 /** Exports and imports portable run archives with integrity and schema validation. */
+
+import { Database } from 'bun:sqlite';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import {
   lstat,
   mkdir,
@@ -8,10 +12,10 @@ import {
   readFile,
   rename,
   rm,
-  writeFile,
 } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { canonicalHash } from '../core/canonical.ts';
+import { writeFileAtomic } from './atomic-write.ts';
 
 /** Structured archive entry exchanged between archive callers. */
 export interface ArchiveEntry {
@@ -29,14 +33,85 @@ export interface RunArchive {
 
 const ARCHIVE_FILENAME = 'archive.json';
 const TRANSIENT_FILES = new Set(['run.sqlite-wal', 'run.sqlite-shm']);
+const SQLITE_FILENAME = 'run.sqlite';
+
+/** Structured archive limits exchanged between archive callers. */
+export interface ArchiveLimits {
+  readonly maxEntries: number;
+  readonly maxEntryBytes: number;
+  readonly maxTotalBytes: number;
+}
+
+/** Default limits: generous for real runs, bounded so a hostile bundle fails. */
+export const DEFAULT_ARCHIVE_LIMITS: ArchiveLimits = {
+  maxEntries: 10_000,
+  maxEntryBytes: 2 * 1024 * 1024 * 1024,
+  maxTotalBytes: 8 * 1024 * 1024 * 1024,
+};
+
+/** Explicit failure for archive size limits (never silent truncation). */
+export class ArchiveLimitError extends Error {
+  readonly code = 'ARCHIVE_TOO_LARGE' as const;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'ArchiveLimitError';
+  }
+}
+
+/** Streaming SHA-256 over file bytes (no whole-file JS number arrays). */
+async function hashFile(path: string): Promise<string> {
+  const hash = createHash('sha256');
+  const stream = Bun.file(path).stream();
+  for await (const chunk of stream) {
+    hash.update(chunk);
+  }
+  return hash.digest('hex');
+}
+
+/** SHA-256 over an in-memory buffer (bundled files). */
+function hashBytes(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+/**
+ * Folds any WAL back into the main SQLite file before archiving.
+ *
+ * WAL mode keeps recent commits in `run.sqlite-wal`, which archives exclude as
+ * transient. Checkpointing first (works while a writer is open) guarantees the
+ * main file contains every committed row, so an exported bundle is complete.
+ */
+function checkpointSqlite(runDirectory: string): void {
+  const sqlitePath = join(runDirectory, SQLITE_FILENAME);
+  if (!existsSync(sqlitePath)) return;
+  let db: Database;
+  try {
+    db = new Database(sqlitePath);
+  } catch (error) {
+    // A non-SQLite file named run.sqlite is archived as-is (fixtures/tests);
+    // there is no WAL to fold in. Real I/O failures still propagate.
+    if ((error as { code?: string }).code === 'SQLITE_NOTADB') return;
+    throw error;
+  }
+  try {
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+  } catch (error) {
+    if ((error as { code?: string }).code !== 'SQLITE_NOTADB') throw error;
+  } finally {
+    db.close();
+  }
+}
 
 /** Builds an archive manifest for a run directory. */
 export async function buildRunArchive(
   runDirectory: string,
   runId: string,
+  limits: ArchiveLimits = DEFAULT_ARCHIVE_LIMITS,
 ): Promise<RunArchive> {
+  // Consistent evidence first: WAL is folded in before any file is hashed.
+  checkpointSqlite(runDirectory);
   const entries: ArchiveEntry[] = [];
-  await walk(runDirectory, runDirectory, entries);
+  await walk(runDirectory, runDirectory, entries, limits, { bytes: 0 });
   entries.sort((left, right) =>
     left.path < right.path ? -1 : left.path > right.path ? 1 : 0,
   );
@@ -56,6 +131,8 @@ async function walk(
   root: string,
   dir: string,
   entries: ArchiveEntry[],
+  limits: ArchiveLimits,
+  totals: { bytes: number },
 ): Promise<void> {
   const items = await readdir(dir, { withFileTypes: true });
   for (const item of items) {
@@ -68,16 +145,30 @@ async function walk(
     }
     const full = join(dir, item.name);
     if (item.isDirectory()) {
-      await walk(root, full, entries);
+      await walk(root, full, entries, limits, totals);
     } else if (item.isFile()) {
       const info = await lstat(full);
-      const bytes = await Bun.file(full).arrayBuffer();
-      const hash = canonicalHash(Array.from(new Uint8Array(bytes)));
+      if (info.size > limits.maxEntryBytes) {
+        throw new ArchiveLimitError(
+          `archive entry ${relative(root, full)} exceeds ${limits.maxEntryBytes} bytes`,
+        );
+      }
       entries.push({
         path: relative(root, full).split(sep).join('/'),
         size: info.size,
-        hash,
+        hash: await hashFile(full),
       });
+      totals.bytes += info.size;
+      if (entries.length > limits.maxEntries) {
+        throw new ArchiveLimitError(
+          `archive has more than ${limits.maxEntries} entries`,
+        );
+      }
+      if (totals.bytes > limits.maxTotalBytes) {
+        throw new ArchiveLimitError(
+          `archive exceeds ${limits.maxTotalBytes} total bytes`,
+        );
+      }
     } else {
       throw new Error(`Unsupported file type in run directory: ${full}`);
     }
@@ -88,12 +179,12 @@ async function walk(
 export async function writeRunArchiveManifest(
   runDirectory: string,
   runId: string,
+  limits: ArchiveLimits = DEFAULT_ARCHIVE_LIMITS,
 ): Promise<RunArchive> {
-  const archive = await buildRunArchive(runDirectory, runId);
-  await writeFile(
+  const archive = await buildRunArchive(runDirectory, runId, limits);
+  await writeFileAtomic(
     join(runDirectory, ARCHIVE_FILENAME),
     JSON.stringify(archive, null, 2),
-    'utf8',
   );
   return archive;
 }
@@ -126,8 +217,9 @@ export async function verifyRunArchiveManifest(
 export async function verifyRunArchive(
   runDirectory: string,
   archive: RunArchive,
+  limits: ArchiveLimits = DEFAULT_ARCHIVE_LIMITS,
 ): Promise<boolean> {
-  const rebuilt = await buildRunArchive(runDirectory, archive.runId);
+  const rebuilt = await buildRunArchive(runDirectory, archive.runId, limits);
   return canonicalHash(rebuilt) === canonicalHash(archive);
 }
 
@@ -293,7 +385,7 @@ async function verifyBundledFiles(
       throw new Error(`Run bundle checksum mismatch: ${path}`);
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
-    if (canonicalHash(Array.from(bytes)) !== entry.hash) {
+    if (hashBytes(bytes) !== entry.hash) {
       throw new Error(`Run bundle checksum mismatch: ${path}`);
     }
     expected.delete(path);

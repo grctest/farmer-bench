@@ -1,0 +1,39 @@
+/** Atomic durable file writes: temp file + fsync + rename.
+ *
+ * A crash mid-write must never leave a truncated JSON artifact that later
+ * parses as valid-ish garbage. `rename` is atomic within a filesystem, so the
+ * destination is either the previous complete file or the new complete file.
+ */
+
+import { randomUUID } from 'node:crypto';
+import { open, rename, unlink } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+
+/** Writes `contents` to `path` atomically (temp + fsync + rename). */
+export async function writeFileAtomic(
+  path: string,
+  contents: string,
+): Promise<void> {
+  const temp = join(dirname(path), `.${randomUUID()}.tmp`);
+  const handle = await open(temp, 'wx', 0o600);
+  let closed = false;
+  try {
+    await handle.writeFile(contents, 'utf8');
+    await handle.sync();
+    await handle.close();
+    closed = true;
+    await rename(temp, path);
+  } catch (error) {
+    try {
+      if (!closed) await handle.close();
+    } catch {
+      // Preserve the original failure; cleanup is best-effort.
+    }
+    try {
+      await unlink(temp);
+    } catch {
+      // Temp file may not exist if open() failed; ignore.
+    }
+    throw error;
+  }
+}

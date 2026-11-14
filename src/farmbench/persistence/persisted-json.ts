@@ -1,0 +1,125 @@
+/** Structural parsers for persisted JSON: validate once, then narrow.
+ *
+ * Persistence reads must not trust `JSON.parse(...) as T`. A full engine schema
+ * would duplicate the state model, so these guards check the load-bearing
+ * shape every reader depends on (clock, finance, ledger, collections) and throw
+ * a typed integrity error instead of letting `undefined` leak into the engine.
+ * Tamper detection beyond shape lives in the stored `state_hash` check.
+ */
+import type { FarmOutcome, FarmScoreBreakdown } from '../engine/scoring.ts';
+import type { FarmState } from '../engine/state/types.ts';
+
+/** Raised when persisted evidence is malformed or fails its integrity check. */
+export class PersistedDataError extends Error {
+  readonly code: 'INVALID_PERSISTED_DATA' | 'STATE_HASH_MISMATCH';
+
+  constructor(
+    code: 'INVALID_PERSISTED_DATA' | 'STATE_HASH_MISMATCH',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'PersistedDataError';
+    this.code = code;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function requireRecord(value: unknown, label: string): Record<string, unknown> {
+  if (!isRecord(value)) {
+    throw new PersistedDataError(
+      'INVALID_PERSISTED_DATA',
+      `${label} must be an object`,
+    );
+  }
+  return value;
+}
+
+function requireArray(value: unknown, label: string): readonly unknown[] {
+  if (!Array.isArray(value)) {
+    throw new PersistedDataError(
+      'INVALID_PERSISTED_DATA',
+      `${label} must be an array`,
+    );
+  }
+  return value;
+}
+
+function requireFiniteNumber(value: unknown, label: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new PersistedDataError(
+      'INVALID_PERSISTED_DATA',
+      `${label} must be a finite number`,
+    );
+  }
+  return value;
+}
+
+/** Parses and structurally validates a persisted farm state. */
+export function parsePersistedState(value: unknown): FarmState {
+  const state = requireRecord(value, 'state');
+  const clock = requireRecord(state.clock, 'state.clock');
+  requireFiniteNumber(clock.ticks, 'state.clock.ticks');
+  requireFiniteNumber(clock.yearIndex, 'state.clock.yearIndex');
+  requireFiniteNumber(clock.day, 'state.clock.day');
+  const finance = requireRecord(state.finance, 'state.finance');
+  requireFiniteNumber(finance.cashCents, 'state.finance.cashCents');
+  const ledger = requireRecord(state.ledger, 'state.ledger');
+  requireArray(ledger.postings, 'state.ledger.postings');
+  requireArray(state.inventory, 'state.inventory');
+  requireArray(state.fields, 'state.fields');
+  requireArray(state.workOrders, 'state.workOrders');
+  requireArray(state.events, 'state.events');
+  requireArray(state.livestock, 'state.livestock');
+  return value as FarmState;
+}
+
+/** Parses and structurally validates a persisted score breakdown. */
+export function parsePersistedScore(value: unknown): FarmScoreBreakdown {
+  const score = requireRecord(value, 'score');
+  const opening = requireRecord(score.opening, 'score.opening');
+  const terminal = requireRecord(score.terminal, 'score.terminal');
+  requireFiniteNumber(opening.total, 'score.opening.total');
+  requireFiniteNumber(terminal.total, 'score.terminal.total');
+  requireFiniteNumber(score.profitCents, 'score.profitCents');
+  if (typeof score.outcome !== 'string' || score.outcome.length === 0) {
+    throw new PersistedDataError(
+      'INVALID_PERSISTED_DATA',
+      'score.outcome must be a non-empty string',
+    );
+  }
+  return value as FarmScoreBreakdown;
+}
+
+/** Parses a persisted tool-call name array. */
+export function parsePersistedToolCalls(value: unknown): readonly string[] {
+  const calls = requireArray(value, 'toolCalls');
+  for (const call of calls) {
+    if (typeof call !== 'string') {
+      throw new PersistedDataError(
+        'INVALID_PERSISTED_DATA',
+        'toolCalls must contain only strings',
+      );
+    }
+  }
+  return calls as readonly string[];
+}
+
+/** Narrows an outcome string to the engine enum (unknown strings fail closed). */
+export function parsePersistedOutcome(value: string): FarmOutcome {
+  if (
+    value === 'completed' ||
+    value === 'bankrupt' ||
+    value === 'agent_failure' ||
+    value === 'provider_failure' ||
+    value === 'interrupted'
+  ) {
+    return value;
+  }
+  throw new PersistedDataError(
+    'INVALID_PERSISTED_DATA',
+    `unknown run outcome: ${value}`,
+  );
+}

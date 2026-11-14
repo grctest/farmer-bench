@@ -63,15 +63,22 @@ export interface FrameDiff {
 export function openReplayCursor(
   store: RunStoreReader,
   runId: string,
+  options: { readonly offset?: number; readonly limit?: number } = {},
 ): ReplayCursor {
-  const snapshots = store.readSnapshotStates(runId);
+  // Paged replay: callers can load a window instead of the whole run. Indices
+  // stay absolute so `seekCursor`/frame labels match the full timeline.
+  const offset = options.offset ?? 0;
+  const snapshots = store.readSnapshotStates(runId, {
+    ...(options.offset === undefined ? {} : { offset }),
+    ...(options.limit === undefined ? {} : { limit: options.limit }),
+  });
   if (snapshots.length === 0) {
     throw new RangeError(`run ${runId} has no committed snapshots to replay`);
   }
   return {
     runId,
     frames: snapshots.map((snapshot, index) => ({
-      index,
+      index: offset + index,
       tick: snapshot.tick,
       day: snapshot.clock.day,
       phase: snapshot.clock.phase,
@@ -108,10 +115,20 @@ export function seekCursor(cursor: ReplayCursor, tick: number): ReplayCursor {
   if (!Number.isSafeInteger(tick) || tick < 0) {
     throw new RangeError('replay tick must be a non-negative integer');
   }
+  // Frames are tick-ordered; binary-search the last frame at or before tick.
+  let low = 0;
+  let high = cursor.frames.length - 1;
   let position = 0;
-  for (const [index, frame] of cursor.frames.entries()) {
-    if (frame.tick <= tick) position = index;
-    else break;
+  while (low <= high) {
+    const middle = (low + high) >>> 1;
+    const frame = cursor.frames[middle];
+    if (frame === undefined) break;
+    if (frame.tick <= tick) {
+      position = middle;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
   }
   return { ...cursor, position };
 }
@@ -159,30 +176,42 @@ export function diffFrames(from: ReplayFrame, to: ReplayFrame): FrameDiff {
     ),
     lotDeltas: diffLots(from.state, to.state),
     workOrderDeltas: diffWorkOrders(from.state, to.state),
-    addedPostingIds: diffIds(
-      from.state.ledger.postings.map((posting) => posting.id),
-      to.state.ledger.postings.map((posting) => posting.id),
-    ).added,
-    removedPostingIds: diffIds(
-      from.state.ledger.postings.map((posting) => posting.id),
-      to.state.ledger.postings.map((posting) => posting.id),
-    ).removed,
-    addedEventIds: diffIds(
-      from.state.events.map((event) => event.id),
-      to.state.events.map((event) => event.id),
-    ).added,
-    removedEventIds: diffIds(
-      from.state.events.map((event) => event.id),
-      to.state.events.map((event) => event.id),
-    ).removed,
-    addedNoticeIds: diffIds(
-      from.state.notices.map((notice) => notice.id),
-      to.state.notices.map((notice) => notice.id),
-    ).added,
-    removedNoticeIds: diffIds(
-      from.state.notices.map((notice) => notice.id),
-      to.state.notices.map((notice) => notice.id),
-    ).removed,
+    ...diffAllIds(from.state, to.state),
+  };
+}
+
+/** One pass per id collection; results expanded into the FrameDiff fields. */
+function diffAllIds(
+  from: FarmState,
+  to: FarmState,
+): Pick<
+  FrameDiff,
+  | 'addedPostingIds'
+  | 'removedPostingIds'
+  | 'addedEventIds'
+  | 'removedEventIds'
+  | 'addedNoticeIds'
+  | 'removedNoticeIds'
+> {
+  const postings = diffIds(
+    from.ledger.postings.map((posting) => posting.id),
+    to.ledger.postings.map((posting) => posting.id),
+  );
+  const events = diffIds(
+    from.events.map((event) => event.id),
+    to.events.map((event) => event.id),
+  );
+  const notices = diffIds(
+    from.notices.map((notice) => notice.id),
+    to.notices.map((notice) => notice.id),
+  );
+  return {
+    addedPostingIds: postings.added,
+    removedPostingIds: postings.removed,
+    addedEventIds: events.added,
+    removedEventIds: events.removed,
+    addedNoticeIds: notices.added,
+    removedNoticeIds: notices.removed,
   };
 }
 

@@ -1,12 +1,18 @@
 /** Persists farm state and run history in SQLite, including forward schema migrations. */
 import { Database } from 'bun:sqlite';
-import { canonicalHash, canonicalStringify } from '../core/canonical.ts';
+import { canonicalStringify, sha256HexUtf8 } from '../core/canonical.ts';
 import {
   type FarmOutcome,
   type FarmScoreBreakdown,
   scoreFarmRun,
 } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
+import {
+  PersistedDataError,
+  parsePersistedScore,
+  parsePersistedState,
+  parsePersistedToolCalls,
+} from './persisted-json.ts';
 
 /** Structured run meta exchanged between run store callers. */
 export interface RunMeta {
@@ -92,13 +98,19 @@ export interface RunStore {
   ): void;
   writeSnapshot(runId: string, state: FarmState): void;
   readLatestSnapshot(runId: string): FarmState | null;
-  readSnapshotStates(runId: string): {
+  readSnapshotStates(
+    runId: string,
+    options?: { readonly offset?: number; readonly limit?: number },
+  ): {
     tick: number;
     clock: FarmState['clock'];
     stateHash: string;
     state: FarmState;
   }[];
-  listSnapshots(runId: string): {
+  listSnapshots(
+    runId: string,
+    options?: { readonly offset?: number; readonly limit?: number },
+  ): {
     tick: number;
     clock: FarmState['clock'];
     stateHash: string;
@@ -251,6 +263,18 @@ CREATE TABLE IF NOT EXISTS transcript_entry (
 );
 CREATE INDEX IF NOT EXISTS idx_transcript_entry_run_id
  ON transcript_entry (run_id, id);
+`,
+  },
+  {
+    // Stored state hashes make reads tamper-evident; per-run watermarks make
+    // phase commits append only records newer than the last commit.
+    version: 5,
+    sql: `
+ALTER TABLE state_snapshot ADD COLUMN state_hash TEXT;
+ALTER TABLE run_meta ADD COLUMN posting_watermark INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE run_meta ADD COLUMN event_watermark INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_state_snapshot_run
+ ON state_snapshot (run_id, id);
 `,
   },
 ] as const;
@@ -436,7 +460,7 @@ export function openRunStore(
       }
       return row === null
         ? null
-        : (JSON.parse(row.score_json) as FarmScoreBreakdown);
+        : parsePersistedScore(JSON.parse(row.score_json));
     },
     /** Stores a state snapshot in a transaction. */
     writeSnapshot(runId, state) {
@@ -482,7 +506,7 @@ export function openRunStore(
         tick: row.tick,
         phase: row.phase,
         round: row.round,
-        toolCalls: JSON.parse(row.tool_calls_json) as string[],
+        toolCalls: parsePersistedToolCalls(JSON.parse(row.tool_calls_json)),
         errorCode: row.error_code,
       }));
     },
@@ -507,43 +531,55 @@ export function openRunStore(
       return readLatestSnapshotImpl(db, runId);
     },
     /** Returns every persisted snapshot state in commit order for replay. */
-    readSnapshotStates(runId) {
+    readSnapshotStates(runId, options) {
+      const offset = options?.offset ?? 0;
+      const limit = options?.limit ?? -1;
       const statement = db.prepare(
-        'SELECT tick, state_json FROM state_snapshot WHERE run_id = ? ORDER BY id',
+        'SELECT tick, state_json, state_hash FROM state_snapshot WHERE run_id = ? ORDER BY id LIMIT ? OFFSET ?',
       );
-      let rows: { tick: number; state_json: string }[];
+      let rows: {
+        tick: number;
+        state_json: string;
+        state_hash: string | null;
+      }[];
       try {
-        rows = statement.all(runId) as typeof rows;
+        rows = statement.all(runId, limit, offset) as typeof rows;
       } finally {
         statement.finalize();
       }
       return rows.map((row) => {
-        const state = JSON.parse(row.state_json) as FarmState;
+        const parsed = parseSnapshotRow(row);
         return {
           tick: row.tick,
-          clock: state.clock,
-          stateHash: canonicalHash(state),
-          state,
+          clock: parsed.state.clock,
+          stateHash: parsed.stateHash,
+          state: parsed.state,
         };
       });
     },
-    /** Lists saved snapshot clocks and hashes in commit order. */
-    listSnapshots(runId) {
+    /** Lists saved snapshot clocks and hashes in commit order (paged). */
+    listSnapshots(runId, options) {
+      const offset = options?.offset ?? 0;
+      const limit = options?.limit ?? -1;
       const statement = db.prepare(
-        'SELECT tick, state_json FROM state_snapshot WHERE run_id = ? ORDER BY id',
+        'SELECT tick, state_json, state_hash FROM state_snapshot WHERE run_id = ? ORDER BY id LIMIT ? OFFSET ?',
       );
-      let rows: { tick: number; state_json: string }[];
+      let rows: {
+        tick: number;
+        state_json: string;
+        state_hash: string | null;
+      }[];
       try {
-        rows = statement.all(runId) as typeof rows;
+        rows = statement.all(runId, limit, offset) as typeof rows;
       } finally {
         statement.finalize();
       }
       return rows.map((row) => {
-        const state = JSON.parse(row.state_json) as FarmState;
+        const parsed = parseSnapshotRow(row);
         return {
           tick: row.tick,
-          clock: state.clock,
-          stateHash: canonicalHash(state),
+          clock: parsed.state.clock,
+          stateHash: parsed.stateHash,
         };
       });
     },
@@ -680,6 +716,12 @@ function migrate(db: Database): void {
         backfillNormalizedRecords(db);
         db.exec(`PRAGMA user_version = ${migration.version}`);
       })();
+    } else if (migration.version === 5) {
+      db.transaction(() => {
+        db.exec(migration.sql);
+        backfillStateHashes(db);
+        db.exec(`PRAGMA user_version = ${migration.version}`);
+      })();
     } else {
       db.transaction(() => {
         db.exec(migration.sql);
@@ -723,15 +765,20 @@ function writeSnapshotImpl(
   state: FarmState,
 ): void {
   persistLedgerAndEvents(db, runId, state);
+  // One serialization feeds both the stored JSON and its integrity hash
+  // (canonicalHash = sha256 over the canonical string).
+  const stateJson = canonicalStringify(state);
+  const stateHash = sha256HexUtf8(stateJson);
   const statement = db.prepare(
-    'INSERT INTO state_snapshot (run_id, tick, state_json, created_at) VALUES (?, ?, ?, ?)',
+    'INSERT INTO state_snapshot (run_id, tick, state_json, state_hash, created_at) VALUES (?, ?, ?, ?, ?)',
   );
   let snapshotId: number;
   try {
     const result = statement.run(
       runId,
       state.clock.ticks,
-      canonicalStringify(state),
+      stateJson,
+      stateHash,
       new Date().toISOString(),
     );
     snapshotId = Number(result.lastInsertRowid);
@@ -742,11 +789,64 @@ function writeSnapshotImpl(
 }
 
 /** Writes ledger and events to durable storage as part of run completion. */
+/** Reads the per-run append watermarks (records already persisted). */
+function readWatermarks(
+  db: Database,
+  runId: string,
+): { readonly postingCount: number; readonly eventCount: number } {
+  const statement = db.prepare(
+    'SELECT posting_watermark, event_watermark FROM run_meta WHERE run_id = ?',
+  );
+  try {
+    const row = statement.get(runId) as {
+      posting_watermark: number;
+      event_watermark: number;
+    } | null;
+    return {
+      postingCount: row?.posting_watermark ?? 0,
+      eventCount: row?.event_watermark ?? 0,
+    };
+  } finally {
+    statement.finalize();
+  }
+}
+
+/** Stores the new append watermarks after a commit. */
+function writeWatermarks(
+  db: Database,
+  runId: string,
+  postingCount: number,
+  eventCount: number,
+): void {
+  const statement = db.prepare(
+    'UPDATE run_meta SET posting_watermark = ?, event_watermark = ? WHERE run_id = ?',
+  );
+  try {
+    statement.run(postingCount, eventCount, runId);
+  } finally {
+    statement.finalize();
+  }
+}
+
 function persistLedgerAndEvents(
   db: Database,
   runId: string,
   state: FarmState,
 ): void {
+  // Migration v3 backfills normalized rows before v5 adds the watermark
+  // columns, so the legacy full scan runs until the schema reaches v5.
+  const hasWatermarks = readSchemaVersion(db) >= 5;
+  const watermarks = hasWatermarks
+    ? readWatermarks(db, runId)
+    : { postingCount: 0, eventCount: 0 };
+  // A rollback can shrink the arrays below the stored watermark; rescan from
+  // zero then (content-addressed inserts make re-persistence idempotent).
+  const postingStart =
+    state.ledger.postings.length < watermarks.postingCount
+      ? 0
+      : watermarks.postingCount;
+  const eventStart =
+    state.events.length < watermarks.eventCount ? 0 : watermarks.eventCount;
   const insertPosting = db.prepare(
     'INSERT INTO ledger (run_id, posting_id, tick, payload_json) VALUES (?, ?, ?, ?) ON CONFLICT (run_id, posting_id) DO NOTHING',
   );
@@ -760,7 +860,7 @@ function persistLedgerAndEvents(
     'SELECT payload_json FROM events WHERE run_id = ? AND event_id = ?',
   );
   try {
-    for (const posting of state.ledger.postings) {
+    for (const posting of state.ledger.postings.slice(postingStart)) {
       const payload = canonicalStringify(posting);
       const result = insertPosting.run(
         runId,
@@ -777,7 +877,7 @@ function persistLedgerAndEvents(
         }
       }
     }
-    for (const event of state.events) {
+    for (const event of state.events.slice(eventStart)) {
       const payload = canonicalStringify(event);
       const result = insertEvent.run(runId, event.id, event.startTick, payload);
       if (result.changes === 0) {
@@ -794,6 +894,14 @@ function persistLedgerAndEvents(
     readPosting.finalize();
     insertEvent.finalize();
     readEvent.finalize();
+  }
+  if (hasWatermarks) {
+    writeWatermarks(
+      db,
+      runId,
+      state.ledger.postings.length,
+      state.events.length,
+    );
   }
 }
 
@@ -832,6 +940,53 @@ function persistTasksAndMemory(
     );
   } finally {
     insertMemory.finalize();
+  }
+}
+
+/**
+ * Parses one stored snapshot and verifies it against its stored hash.
+ *
+ * Recomputing the canonical hash is the tamper check: a modified `state_json`
+ * cannot match the `state_hash` written at commit time. Legacy rows migrated
+ * by v5 are backfilled, so a null hash here means a genuinely old store.
+ */
+function parseSnapshotRow(row: {
+  readonly state_json: string;
+  readonly state_hash?: string | null;
+}): { readonly state: FarmState; readonly stateHash: string } {
+  const state = parsePersistedState(JSON.parse(row.state_json));
+  const recomputed = sha256HexUtf8(canonicalStringify(state));
+  const stored = row.state_hash ?? null;
+  if (stored !== null && stored !== recomputed) {
+    throw new PersistedDataError(
+      'STATE_HASH_MISMATCH',
+      'snapshot state hash does not match its stored digest',
+    );
+  }
+  return { state, stateHash: stored ?? recomputed };
+}
+
+/** Migration v5: computes the stored state hash for existing snapshots. */
+function backfillStateHashes(db: Database): void {
+  const read = db.prepare(
+    'SELECT id, state_json FROM state_snapshot WHERE state_hash IS NULL',
+  );
+  let rows: { id: number; state_json: string }[];
+  try {
+    rows = read.all() as typeof rows;
+  } finally {
+    read.finalize();
+  }
+  const update = db.prepare(
+    'UPDATE state_snapshot SET state_hash = ? WHERE id = ?',
+  );
+  try {
+    for (const row of rows) {
+      const state = parsePersistedState(JSON.parse(row.state_json));
+      update.run(sha256HexUtf8(canonicalStringify(state)), row.id);
+    }
+  } finally {
+    update.finalize();
   }
 }
 
@@ -936,18 +1091,25 @@ function truncateRunAfterImpl(
   const deleteTranscript = db.prepare(
     'DELETE FROM transcript_entry WHERE run_id = ? AND id > ?',
   );
+  const resetWatermarks = db.prepare(
+    'UPDATE run_meta SET posting_watermark = 0, event_watermark = 0 WHERE run_id = ?',
+  );
   try {
     deleteDayLogs.run(runId, dayLogId);
     deleteMemory.run(runId, snapshotId);
     deleteTasks.run(runId, snapshotId);
     deleteSnapshots.run(runId, snapshotId);
     deleteTranscript.run(runId, transcriptId);
+    // Rolled-back state may be shorter than the persisted arrays; resetting
+    // the watermark forces the next commit to rescan (idempotent inserts).
+    resetWatermarks.run(runId);
   } finally {
     deleteDayLogs.finalize();
     deleteMemory.finalize();
     deleteTasks.finalize();
     deleteSnapshots.finalize();
     deleteTranscript.finalize();
+    resetWatermarks.finalize();
   }
 }
 
@@ -982,9 +1144,9 @@ function readSnapshotImpl(
   order: 'ASC' | 'DESC',
 ): FarmState | null {
   const statement = db.prepare(
-    `SELECT state_json FROM state_snapshot WHERE run_id = ? ORDER BY id ${order} LIMIT 1`,
+    `SELECT state_json, state_hash FROM state_snapshot WHERE run_id = ? ORDER BY id ${order} LIMIT 1`,
   );
-  let row: { state_json: string } | null;
+  let row: { state_json: string; state_hash: string | null } | null;
   try {
     row = statement.get(runId) as typeof row;
   } finally {
@@ -993,5 +1155,5 @@ function readSnapshotImpl(
   if (row == null) {
     return null;
   }
-  return JSON.parse(row.state_json) as FarmState;
+  return parseSnapshotRow(row).state;
 }

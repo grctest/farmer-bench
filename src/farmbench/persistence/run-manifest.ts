@@ -1,5 +1,5 @@
 /** Reads, validates, and writes versioned metadata manifests for persisted runs. */
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { canonicalHash } from '../core/canonical.ts';
 import type {
@@ -9,6 +9,7 @@ import type {
 } from '../engine/state/types.ts';
 import type { ObservabilityLevel } from '../runner/observability.ts';
 import { runProvenanceFromState } from '../runner/run-provenance.ts';
+import { writeFileAtomic } from './atomic-write.ts';
 
 /** Structured run manifest exchanged between run manifest callers. */
 export interface RunManifest {
@@ -41,10 +42,9 @@ export async function writeRunManifest(
     observabilityLevel: provenance.observabilityLevel,
     perturbationProfile: provenance.perturbationProfile,
   };
-  await writeFile(
+  await writeFileAtomic(
     join(runDirectory, 'manifest.json'),
     JSON.stringify(manifest, null, 2),
-    'utf8',
   );
 }
 
@@ -74,7 +74,18 @@ export async function verifyRunManifest(
       manifest.catalogHash === catalogHash &&
       provenanceMatches
     );
-  } catch {
-    return false;
+  } catch (error) {
+    // Only "missing" or "not valid JSON" mean tampered/absent. Permission and
+    // I/O failures must surface: they are operational errors, not evidence.
+    if (
+      error instanceof SyntaxError ||
+      (typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        (error.code === 'ENOENT' || error.code === 'ENOTDIR'))
+    ) {
+      return false;
+    }
+    throw error;
   }
 }
