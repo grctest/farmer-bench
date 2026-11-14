@@ -73,6 +73,7 @@ export function patronageNight(
             {
               id: `NOTICE-COOP-PATRONAGE-${clock.yearIndex}`,
               day: clock.day,
+              yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'COOP_PATRONAGE',
               message: `Cooperative patronage: ${split.cashCents}c cash, ${split.equityCents}c equity`,
@@ -188,6 +189,7 @@ export function grantReceiptsNight(
           {
             id: `NOTICE-GRANT-${item.id}`,
             day: clock.day,
+            yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'GRANT_PAYMENT',
             message: `Cost-share payment received: ${item.productId ?? item.id}`,
@@ -264,6 +266,7 @@ export function crpRentalNight(
             {
               id: `NOTICE-CRP-BREACH-${parcelId}-${clock.yearIndex}`,
               day: clock.day,
+              yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'CRP_BREACH',
               message: `CRP cover on ${parcelId} was planted; rental withheld, parcel unenrolled`,

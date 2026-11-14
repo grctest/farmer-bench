@@ -753,30 +753,29 @@ export interface ThermalBands {
 export function thermalBandsForDay(
   dailyWx: () => { tMaxC: number; tMinC: number },
 ): ThermalBands {
-  let tMaxC = 10;
-  let tMinC = 10;
+  // Weather is required input: unit tests without a seed fail loudly instead
+  // of silently skipping thermal stress under mild defaults.
+  const wx = dailyWx();
   let thermalMortality = 0;
   let thermalHealthPenalty = 0;
-  try {
-    const wx = dailyWx();
-    tMaxC = wx.tMaxC;
-    tMinC = wx.tMinC;
-    if (wx.tMaxC >= 35) {
-      thermalMortality += 0.02 / 365;
-      thermalHealthPenalty += 1;
-    } else if (wx.tMaxC >= 32) {
-      thermalHealthPenalty += 0.5;
-    }
-    if (wx.tMinC <= -20) {
-      thermalMortality += 0.03 / 365;
-      thermalHealthPenalty += 1.5;
-    } else if (wx.tMinC <= -15) {
-      thermalHealthPenalty += 0.5;
-    }
-  } catch {
-    // weather unavailable in unit tests without seed; skip thermal stress
+  if (wx.tMaxC >= 35) {
+    thermalMortality += 0.02 / 365;
+    thermalHealthPenalty += 1;
+  } else if (wx.tMaxC >= 32) {
+    thermalHealthPenalty += 0.5;
   }
-  return { tMaxC, tMinC, thermalMortality, thermalHealthPenalty };
+  if (wx.tMinC <= -20) {
+    thermalMortality += 0.03 / 365;
+    thermalHealthPenalty += 1.5;
+  } else if (wx.tMinC <= -15) {
+    thermalHealthPenalty += 0.5;
+  }
+  return {
+    tMaxC: wx.tMaxC,
+    tMinC: wx.tMinC,
+    thermalMortality,
+    thermalHealthPenalty,
+  };
 }
 /** Structured shelter relief exchanged between livestock ration callers. */
 export interface ShelterRelief {

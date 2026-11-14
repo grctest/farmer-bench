@@ -1,4 +1,5 @@
 /** Agent tools for husbandry duties and animal life-and-death decisions. */
+import { compareCodeUnits } from '../../core/canonical.ts';
 import {
   CARE_TASK_SPECS,
   careStatus,
@@ -103,7 +104,7 @@ function removeHead(
   let culledIndividuals: HerdState['individuals'] | undefined;
   if (sourceIndividuals !== undefined && sourceIndividuals.length > 0) {
     const sorted = [...sourceIndividuals].sort((firstAnimal, secondAnimal) =>
-      firstAnimal.id.localeCompare(secondAnimal.id),
+      compareCodeUnits(firstAnimal.id, secondAnimal.id),
     );
     let remainingToCull = headCount;
     culledIndividuals = sorted.map((animal) => {
@@ -631,28 +632,29 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
           welfareScore: herdWelfare(state, herd).score,
         });
         const removed = removeHead(state, herdId, headCount);
-        // Default price: the cull value (weighed average or species default
-        // at the caller or species-default price per kg with the condition
-        // discount). An explicit caller price still wins.
+        // Culls settle at the engine cull value: caller price marks would let
+        // the agent set its own cull revenue, so they are accepted for
+        // compatibility but never used (no counterparty/contract path exists).
         const callerCullPrice = numberArg(input, 'priceCentsPerHead', -1);
         const cullPricePerKg = numberArg(input, 'priceCentsPerKg', Number.NaN);
-        const priceDefaulted = !(
-          Number.isSafeInteger(callerCullPrice) && callerCullPrice >= 0
-        );
-        const priceCentsPerHead = priceDefaulted
-          ? defaultCullPriceCentsPerHead({
-              speciesId: herd.speciesId,
-              ...(herd.avgWeightKg === undefined
-                ? {}
-                : { avgWeightKg: herd.avgWeightKg }),
-              ...(Number.isFinite(cullPricePerKg) && cullPricePerKg >= 0
-                ? { priceCentsPerKg: cullPricePerKg }
-                : {}),
-              ...(herd.conditionScore === undefined
-                ? {}
-                : { conditionScore: herd.conditionScore }),
-            })
-          : callerCullPrice;
+        const ignoredCullPriceArgs = [
+          ...(Number.isSafeInteger(callerCullPrice) && callerCullPrice >= 0
+            ? ['priceCentsPerHead']
+            : []),
+          ...(Number.isFinite(cullPricePerKg) && cullPricePerKg >= 0
+            ? ['priceCentsPerKg']
+            : []),
+        ];
+        const priceDefaulted = true;
+        const priceCentsPerHead = defaultCullPriceCentsPerHead({
+          speciesId: herd.speciesId,
+          ...(herd.avgWeightKg === undefined
+            ? {}
+            : { avgWeightKg: herd.avgWeightKg }),
+          ...(herd.conditionScore === undefined
+            ? {}
+            : { conditionScore: herd.conditionScore }),
+        });
         if (!Number.isSafeInteger(priceCentsPerHead) || priceCentsPerHead < 0) {
           return {
             state,
@@ -698,6 +700,7 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
             headCount,
             priceCentsPerHead,
             ...(priceDefaulted ? { priceSource: 'cull-value-default' } : {}),
+            ignoredArgs: ignoredCullPriceArgs,
             payoutCents,
             remainingHead: Math.max(0, herd.head - headCount),
             reason: stringArg(input, 'reason') || 'economic cull',

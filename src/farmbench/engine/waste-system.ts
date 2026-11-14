@@ -7,6 +7,7 @@
  * a regulator notice-to-comply has a hard deadline before a fine accrues.
  */
 
+import { compareCodeUnits } from '../core/canonical.ts';
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
@@ -277,6 +278,7 @@ export function advanceWasteNightTick(
           {
             id: `NOTICE-WASTE-MISSED-${clock.yearIndex}`,
             day: clock.day,
+            yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'COLLECTION_MISSED',
             message: `Waste collection missed (last pickup day ${waste.lastCollectionDay})`,
@@ -332,6 +334,7 @@ export function advanceWasteNightTick(
         {
           id: `NOTICE-SPILL-${spill.id}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'SPILL_PENALTY',
           message: `Uncontained spill ${spill.id} penalized (${penalty}c)`,
@@ -339,6 +342,7 @@ export function advanceWasteNightTick(
         {
           id: `NOTICE-COMPLAINT-SPILL-${spill.id}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'COMMUNITY_COMPLAINT',
           message: `Neighbour complaint likely over uncontained spill ${spill.id}`,
@@ -462,7 +466,7 @@ export function sampleWasteDutiesForInspection(
     }))
     .sort(
       (left, right) =>
-        left.draw - right.draw || left.duty.localeCompare(right.duty),
+        left.draw - right.draw || compareCodeUnits(left.duty, right.duty),
     )
     .slice(0, sampleSize)
     .map((entry) => entry.duty);

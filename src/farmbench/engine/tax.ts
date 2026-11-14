@@ -202,6 +202,7 @@ export function postYearEndTaxExtension(
       {
         id: `NOTICE-TAX-EXTENSION-${clock.yearIndex}`,
         day: clock.day,
+        yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: 'TAX_EXTENSION_FILED',
         message: `Year-end extension memo recorded for ${clock.yearIndex}; file the return to settle`,
@@ -324,6 +325,7 @@ export function postUnderpaymentPenalty(
       {
         id: `NOTICE-UNDERPAYMENT-${clock.yearIndex}`,
         day: clock.day,
+        yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: 'UNDERPAYMENT_PENALTY',
         message: `Estimated-tax shortfall ${due - prepaidAppliedCents}c; penalty ${penalty}c`,

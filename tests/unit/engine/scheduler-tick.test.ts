@@ -263,6 +263,7 @@ describe('scheduler wired into tick', () => {
       'weather',
       'field not trafficable',
       state.clock.day,
+      state.clock.yearIndex,
     );
 
     const result = runScheduler(
@@ -564,7 +565,13 @@ describe('scheduler wiring: slip, reserve, trucks, skills, handover, overdue', (
       0,
     );
     const stale = {
-      ...pauseWorkOrder(active, 'weather', 'wet', state.clock.day),
+      ...pauseWorkOrder(
+        active,
+        'weather',
+        'wet',
+        state.clock.day,
+        state.clock.yearIndex,
+      ),
       machineId: null as string | null,
       stale: true,
     };

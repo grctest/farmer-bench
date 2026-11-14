@@ -64,6 +64,7 @@ const models: { readonly [K in StateModelKind]: StateModelMap[K] } = {
   notice: {
     id: 'NOTICE-CANONICAL',
     day: 1,
+    yearIndex: 0,
     phase: 'morning',
     code: 'INFO',
     message: 'canonical notice',

@@ -879,6 +879,7 @@ export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
           {
             id: `NOTICE-FSA-SPOTCHECK-${crop}-${clock.yearIndex}`,
             day: clock.day,
+            yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'FSA_SPOT_CHECK_FAILED',
             message: `FSA payment withheld for ${crop}: ${spotCheck.code}`,
@@ -948,6 +949,7 @@ export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
         {
           id: `NOTICE-FSA-PAYMENT-${crop}-${clock.yearIndex}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'FSA_PAYMENT',
           message: `FSA ${electionKind} payment for ${crop}: ${paymentCents}c (receivable haircut ${valuation.haircutCents}c)`,

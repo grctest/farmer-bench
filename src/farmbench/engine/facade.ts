@@ -12,10 +12,10 @@ import {
   resolveRunConfig,
 } from './run-config.ts';
 import { buildStartingState } from './scenario.ts';
-import { isBankrupt } from './scoring.ts';
+import { isBankrupt, scoreFarmRun } from './scoring.ts';
 import { migrateLegacySoilState } from './soil.ts';
 import { assertStateInvariants } from './state/invariants.ts';
-import { openingNavCents } from './state/nav.ts';
+import type { NavBasis } from './state/nav.ts';
 import type { FarmState, RunConfigState } from './state/types.ts';
 import {
   createStandardSystems,
@@ -56,6 +56,8 @@ export interface RunSnapshot {
   readonly clock: FarmState['clock'];
   readonly stateHash: string;
   readonly navCents: number;
+  /** Valuation basis of navCents: forced liquidation when bankrupt. */
+  readonly navBasis: NavBasis;
 }
 
 /** Creates a run from the canonical starting farm and the shipped catalogs. */
@@ -70,32 +72,45 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
     options.spatial !== undefined ||
     options.livestockDetail !== undefined ||
     (options.profileIds !== undefined && options.profileIds.length > 0);
-  let state = buildStartingState(catalog);
-  if (explicitConfig) {
-    const config = mergeRunConfig(
-      resolveRunConfig(catalog, {
-        ...(options.rulesetId === undefined
-          ? {}
-          : { rulesetId: options.rulesetId }),
-        ...(options.spatial === undefined ? {} : { spatial: options.spatial }),
-        ...(options.livestockDetail === undefined
-          ? {}
-          : { livestockDetail: options.livestockDetail }),
-        ...(options.difficulty === undefined
-          ? {}
-          : { difficulty: options.difficulty }),
-        ...(options.observability === undefined
-          ? {}
-          : { observability: options.observability }),
-        ...(options.perturbationProfile === undefined
-          ? {}
-          : { perturbationProfile: options.perturbationProfile }),
-        ...(options.profileIds === undefined
-          ? {}
-          : { profileIds: options.profileIds }),
-      }),
-      options.runConfig,
-    );
+  // Resolve the run config first: the starting state must be built with the
+  // resolved ruleset/spatial parameters, otherwise a realism_v1 run carries
+  // realism labels on standard spatial truth (no zones/gridRef, grid tick
+  // disabled). applyRunConfigToState only adjusts capital and provenance.
+  const config = explicitConfig
+    ? mergeRunConfig(
+        resolveRunConfig(catalog, {
+          ...(options.rulesetId === undefined
+            ? {}
+            : { rulesetId: options.rulesetId }),
+          ...(options.spatial === undefined
+            ? {}
+            : { spatial: options.spatial }),
+          ...(options.livestockDetail === undefined
+            ? {}
+            : { livestockDetail: options.livestockDetail }),
+          ...(options.difficulty === undefined
+            ? {}
+            : { difficulty: options.difficulty }),
+          ...(options.observability === undefined
+            ? {}
+            : { observability: options.observability }),
+          ...(options.perturbationProfile === undefined
+            ? {}
+            : { perturbationProfile: options.perturbationProfile }),
+          ...(options.profileIds === undefined
+            ? {}
+            : { profileIds: options.profileIds }),
+        }),
+        options.runConfig,
+      )
+    : undefined;
+  let state = buildStartingState(catalog, {
+    ...(config?.rulesetId === undefined ? {} : { rulesetId: config.rulesetId }),
+    ...(config?.spatial?.cellM === undefined
+      ? {}
+      : { cellM: config.spatial.cellM }),
+  });
+  if (config !== undefined) {
     state = applyRunConfigToState(state, config, catalog);
   }
   if (
@@ -225,12 +240,20 @@ export function endPhase(
   };
 }
 
-/** Returns the canonical hash and NAV for the current state. */
+/** Returns the canonical hash and NAV for the current state.
+ *
+ * NAV follows the same terminal-basis rule as scoring: bankrupt states report
+ * forced-liquidation NAV, all others the holding mark. The basis travels with
+ * the number so snapshots, observations, and season manifests cannot silently
+ * disagree about which valuation they carry.
+ */
 export function snapshot(run: FarmRun): RunSnapshot {
+  const score = scoreFarmRun(run.state, run.state);
   return {
     clock: run.state.clock,
     stateHash: stateHash(run.state),
-    navCents: openingNavCents(run.state),
+    navCents: score.terminal.total,
+    navBasis: score.outcome === 'completed' ? 'holding' : 'forced',
   };
 }
 

@@ -698,32 +698,21 @@ function summarizeRunUsage(
 
 /** Single median definition shared by the leaderboard and season orchestration.
  *
- * Odd counts take the middle; even counts take the rounded mean of the two
- * middles so the value stays integer cents. Owner: runner/results.ts. Sync:
- * season/orchestration.ts medianNavByModel must call this helper.
+ * The implementation lives in runner/stats.ts and is re-exported here so
+ * existing import sites keep working. season/orchestration.ts
+ * medianNavByModel must call this helper, not a local copy.
  */
-export function medianTerminalNavCents(values: readonly number[]): number {
-  if (values.length === 0) {
-    throw new RangeError('median needs at least one terminal NAV');
-  }
-  const sorted = [...values].sort((left, right) => left - right);
-  const middle = Math.floor(sorted.length / 2);
-  if (sorted.length % 2 === 1) {
-    const value = sorted[middle];
-    if (value === undefined) {
-      throw new Error('sorted terminal NAVs unexpectedly lack a middle');
-    }
-    return value;
-  }
-  const lower = sorted[middle - 1];
-  const upper = sorted[middle];
-  if (lower === undefined || upper === undefined) {
-    throw new Error('sorted terminal NAVs unexpectedly lack middles');
-  }
-  return Math.round((lower + upper) / 2);
-}
+export { medianTerminalNavCents } from './stats.ts';
 
-/** Builds a single-season median-NAV leaderboard; failures remain in each model's runs. */
+import { medianTerminalNavCents } from './stats.ts';
+
+/** Builds a single-season median-NAV leaderboard from ranked runs.
+ *
+ * Callers exclude unranked attempts before converting (see season
+ * buildSeasonLeaderboard); models may contribute different run counts, and
+ * each entry reports its own runCount. Rankings compare per-model medians;
+ * exact median ties share a rank.
+ */
 export function buildLeaderboard(records: readonly unknown[]): Leaderboard {
   if (records.length === 0) {
     throw new RangeError('Cannot build a leaderboard without run results');
@@ -753,12 +742,8 @@ export function buildLeaderboard(records: readonly unknown[]): Leaderboard {
   }
 
   const groups = [...models.values()];
-  const expectedRunCount = groups[0]?.length;
-  if (expectedRunCount === undefined) {
+  if (groups.length === 0) {
     throw new Error('Validated run results unexpectedly contain no models');
-  }
-  if (groups.some((runs) => runs.length !== expectedRunCount)) {
-    throw new RangeError('Each model must have the same number of season runs');
   }
 
   const entries = groups.map((runs) => {
@@ -767,7 +752,22 @@ export function buildLeaderboard(records: readonly unknown[]): Leaderboard {
       .sort(
         (left, right) => left.score.terminal.total - right.score.terminal.total,
       );
-    const medianRun = sortedRuns[Math.floor(sortedRuns.length / 2)];
+    const medianValue = medianTerminalNavCents(
+      sortedRuns.map((run) => run.score.terminal.total),
+    );
+    // Representative run: closest to the reported median (lower index wins
+    // ties), so the median run always matches the median rule — including
+    // even counts, where no single run equals the rounded mean.
+    let medianRun: (typeof sortedRuns)[number] | undefined;
+    for (const candidate of sortedRuns) {
+      if (
+        medianRun === undefined ||
+        Math.abs(candidate.score.terminal.total - medianValue) <
+          Math.abs(medianRun.score.terminal.total - medianValue)
+      ) {
+        medianRun = candidate;
+      }
+    }
     const minRun = sortedRuns[0];
     const maxRun = sortedRuns[sortedRuns.length - 1];
     if (
@@ -784,9 +784,7 @@ export function buildLeaderboard(records: readonly unknown[]): Leaderboard {
       modelKey: medianRun.modelKey,
       runCount: runs.length,
       medianRun,
-      medianTerminalNavCents: medianTerminalNavCents(
-        sortedRuns.map((run) => run.score.terminal.total),
-      ),
+      medianTerminalNavCents: medianValue,
       minTerminalNavCents: minRun.score.terminal.total,
       maxTerminalNavCents: maxRun.score.terminal.total,
       runs: runs.map((run) => ({
@@ -830,7 +828,6 @@ export function validateLeaderboard(value: unknown): Leaderboard {
   const leaderboard = value;
   let priorNav: number | undefined;
   let priorRank = 0;
-  let expectedRunCount: number | undefined;
   const modelIds = new Set<string>();
   for (const [index, entry] of leaderboard.entries.entries()) {
     validateRunResultRecord(entry.medianRun);
@@ -852,10 +849,9 @@ export function validateLeaderboard(value: unknown): Leaderboard {
       throw new TypeError('Invalid leaderboard: model appears more than once');
     }
     modelIds.add(modelId);
-    if (expectedRunCount !== undefined && expectedRunCount !== entry.runCount) {
-      throw new TypeError('Invalid leaderboard: model run counts differ');
-    }
-    expectedRunCount = entry.runCount;
+    // Ranked run counts may differ across models: failed attempts are
+    // excluded from rankings but kept beside them, and each entry reports
+    // its own runCount. Equality of counts is no longer required.
     const runIds = new Set<string>();
     for (const run of entry.runs) {
       if (runIds.has(run.runId)) {

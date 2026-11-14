@@ -1,4 +1,5 @@
 /** Records grain scale tickets and reconciles delivered quantities and grades. */
+import { compareCodeUnits } from '../core/canonical.ts';
 import { uniform } from '../core/rng.ts';
 
 /** Scale ticket. */
@@ -501,7 +502,7 @@ export function elevatorBuyerAlternatives(
     (left, right) =>
       right.netRevenueCents - left.netRevenueCents ||
       left.queueWaitHours - right.queueWaitHours ||
-      left.buyerId.localeCompare(right.buyerId),
+      compareCodeUnits(left.buyerId, right.buyerId),
   );
 }
 

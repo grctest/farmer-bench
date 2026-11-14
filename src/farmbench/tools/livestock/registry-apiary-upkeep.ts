@@ -242,6 +242,7 @@ export function withHiveMoveStressNotice(
     {
       id: `NOTICE-HIVE-MOVE-${colonyId}-${clock.yearIndex}-${clock.day}`,
       day: clock.day,
+      yearIndex: clock.yearIndex,
       phase: clock.phase,
       code: 'HIVE_MOVE_STRESS',
       message: `${colonyId}: ${stress.note}`,

@@ -211,6 +211,7 @@ export function manageLivestockFollowups(
               {
                 id: `NOTICE-EVASION-SPREAD-${contacted.id}-${state.clock.yearIndex}-${state.clock.day}`,
                 day: state.clock.day,
+                yearIndex: state.clock.yearIndex,
                 phase: state.clock.phase,
                 code: 'EVASION_SPREAD',
                 message: `${contacted.id} exposed by unreported movement from ${herdId}; standstill imposed`,
@@ -230,6 +231,7 @@ export function manageLivestockFollowups(
           {
             id: `NOTICE-EVASION-${herdId}-${state.clock.yearIndex}-${state.clock.day}`,
             day: state.clock.day,
+            yearIndex: state.clock.yearIndex,
             phase: state.clock.phase,
             code: 'AVIAN_EVASION',
             message: `${herdId} moved unreported under ${permit.evasion.pathogen} standstill`,
@@ -310,6 +312,7 @@ export function manageLivestockFollowups(
             {
               id: `NOTICE-STANDSTILL-${herd.id}-${state.clock.yearIndex}-${state.clock.day}`,
               day: state.clock.day,
+              yearIndex: state.clock.yearIndex,
               phase: state.clock.phase,
               code: 'STANDSTILL_ORDER',
               message: `${herd.id} placed under standstill for ${pathogen}`,
@@ -412,6 +415,7 @@ export function manageLivestockFollowups(
           {
             id: `NOTICE-DEPOP-${herd.id}-${state.clock.yearIndex}-${state.clock.day}`,
             day: state.clock.day,
+            yearIndex: state.clock.yearIndex,
             phase: state.clock.phase,
             code: 'DEPOPULATION_ORDER',
             message: `${herd.id} depopulated ${plan.headCount} head under reportable-disease order`,

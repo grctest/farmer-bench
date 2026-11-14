@@ -18,6 +18,7 @@ import { createMachinerySystem } from './machinery-system.ts';
 import { createMarketSystem } from './market-system.ts';
 import { DEFAULT_CAPACITY_RESOURCES } from './scheduler/capacity.ts';
 import { createSchedulerSystem } from './scheduler/index.ts';
+import type { GridWorld } from './spatial/grid-tick.ts';
 import type { TickSystem, TickSystemName } from './tick.ts';
 import { createClimateSystem } from './weather.ts';
 
@@ -46,6 +47,8 @@ export interface StandardSystemOptions {
   readonly supplyShocks?: TickSystem;
   /** Optional NPC-competitor arena tick hook; supplied by the competition chunk. */
   readonly competitors?: TickSystem;
+  /** Run-scoped grid world; sessions supply one, direct engine calls share the default. */
+  readonly gridWorld?: GridWorld;
 }
 
 /** Names the exact system set createStandardSystems builds for the same options.
@@ -92,7 +95,11 @@ export function createStandardSystems(
         ? {}
         : { grainHandling: options.grainHandling }),
     }),
-    createAgronomySystem(10),
+    createAgronomySystem(10, {
+      ...(options.gridWorld === undefined
+        ? {}
+        : { gridWorld: options.gridWorld }),
+    }),
   );
   if (options.animals !== undefined) {
     systems.push(createLivestockSystem(options.animals));

@@ -245,6 +245,13 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           const dueYearIndex = Math.floor((maturityTick - 1) / 365);
           const dueDay = ((maturityTick - 1) % 365) + 1;
           const loanId = `equipment-loan-${machineId}`;
+          // Financing funds the purchase: issueTermLoan already credits the
+          // loan proceeds to cash via the ledger, and the purchase posting
+          // below debits it back — cash-neutral (plus debt) with no manual
+          // top-up. (A bare finance.cashCents bump here would be dead code:
+          // every ledger post recomputes cashCents from the ledger, so only
+          // posted entries move cash. Verified by the financed-purchase
+          // conservation test.)
           fundedState = issueTermLoan(state, {
             id: loanId,
             balanceCents: costCents,
@@ -252,15 +259,6 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             dueYearIndex,
             dueDay,
           });
-          // Financing funds the purchase: credit loan proceeds so the buy is
-          // cash-neutral (plus debt), instead of requiring cash AND adding debt.
-          fundedState = {
-            ...fundedState,
-            finance: {
-              ...fundedState.finance,
-              cashCents: fundedState.finance.cashCents + costCents,
-            },
-          };
           loanDue = { dueYearIndex, dueDay };
         }
         if (costCents > fundedState.finance.cashCents) {
@@ -1011,6 +1009,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               lastProgressTick: state.clock.ticks,
               pausedReason: null,
               pausedDay: null,
+              pausedYearIndex: null,
               effectData: {
                 kind: 'harvest_crop' as const,
                 cropId: field.cropStand.cropId,
@@ -1051,6 +1050,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             lastProgressTick: state.clock.ticks,
             pausedReason: null,
             pausedDay: null,
+            pausedYearIndex: null,
           };
           next = applyFieldOperationCompletion(next, syntheticTill, next.clock);
           effectNote = 'tilled';
@@ -1094,6 +1094,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           lastProgressTick: next.clock.ticks,
           pausedReason: null,
           pausedDay: null,
+          pausedYearIndex: null,
         };
         return {
           state: {

@@ -210,6 +210,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
               {
                 id: `NOTICE-INS-APPEAL-${state.clock.yearIndex}-${state.clock.day}`,
                 day: state.clock.day,
+                yearIndex: state.clock.yearIndex,
                 phase: state.clock.phase,
                 code: 'INSURANCE_APPEAL_GRANTED',
                 message: `Denied claim overturned on appeal: ${decision.paidCents}c`,
@@ -487,6 +488,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
               {
                 id: `NOTICE-NONCROP-CLAIM-${policyId}-${state.clock.yearIndex}-${state.clock.day}`,
                 day: state.clock.day,
+                yearIndex: state.clock.yearIndex,
                 phase: state.clock.phase,
                 code: 'NON_CROP_CLAIM_PAID',
                 message: `Non-crop claim paid on ${policyId}: ${payout}c`,

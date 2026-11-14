@@ -448,6 +448,7 @@ export function applyOverdraftDistress(
       {
         id: `NOTICE-OVERDRAFT-DISTRESS-${clock.yearIndex}-${clock.day}`,
         day: clock.day,
+        yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: 'OVERDRAFT_DISTRESS',
         message: `Persistent overdraft at the line limit; distress fee ${OVERDRAFT_DISTRESS_FEE_CENTS}c and rating downgrade`,

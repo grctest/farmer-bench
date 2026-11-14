@@ -73,18 +73,10 @@ export interface PilotReport {
   readonly recommendation: PilotRecommendation;
 }
 
-/** Median of a non-empty sample (a real attempt for odd counts). */
-export function pilotMedian(values: readonly number[]): number {
-  if (values.length === 0) {
-    throw new RangeError('pilot median requires at least one value');
-  }
-  const sorted = [...values].sort((left, right) => left - right);
-  const middle = Math.floor(sorted.length / 2);
-  if (sorted.length % 2 === 1) return sorted[middle] as number;
-  return Math.round(
-    ((sorted[middle - 1] as number) + (sorted[middle] as number)) / 2,
-  );
-}
+/** Median of a non-empty sample (single shared definition; see runner/stats.ts). */
+import { median as pilotMedian } from '../runner/stats.ts';
+
+export { pilotMedian };
 
 /** Population variance of a sample; 0 for a single observation. */
 export function pilotVariance(values: readonly number[]): number {
@@ -107,8 +99,8 @@ export function pilotAttemptsFromManifests(
     seed: manifest.seed,
     runNumber: index + 1,
     navCents: manifest.navCents,
-    failed: manifest.outcome !== 'completed' && manifest.outcome !== 'bankrupt',
-    failureClass: manifest.failureClass ?? manifest.outcome,
+    failed: manifest.excludedFromRanking,
+    failureClass: manifest.failureClass,
     costCents:
       priceCentsPerToken === undefined
         ? null

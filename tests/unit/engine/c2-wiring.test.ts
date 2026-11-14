@@ -57,6 +57,7 @@ function baseOrder(
     lastProgressTick: state.clock.ticks,
     pausedReason: null,
     pausedDay: null,
+    pausedYearIndex: null,
     ...(input.effectData === undefined ? {} : { effectData: input.effectData }),
   };
 }

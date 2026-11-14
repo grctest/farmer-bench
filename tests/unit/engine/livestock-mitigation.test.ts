@@ -71,16 +71,14 @@ describe('thermal shelter mitigation', () => {
     expect(barnHeat.thermalHealthPenalty).toBeCloseTo(0.5, 6);
   });
 
-  test('thermalBandsForDay falls back mild when weather is unavailable', () => {
-    const mild = thermalBandsForDay(() => {
-      throw new Error('no weather');
-    });
-    expect(mild).toEqual({
-      tMaxC: 10,
-      tMinC: 10,
-      thermalMortality: 0,
-      thermalHealthPenalty: 0,
-    });
+  test('thermalBandsForDay fails loudly when weather is unavailable', () => {
+    // No silent mild defaults: a throwing weather source propagates instead
+    // of silently skipping thermal stress.
+    expect(() =>
+      thermalBandsForDay(() => {
+        throw new Error('no weather');
+      }),
+    ).toThrow('no weather');
     const hot = thermalBandsForDay(() => ({ tMaxC: 36, tMinC: 20 }));
     expect(hot.thermalHealthPenalty).toBe(1);
     const cold = thermalBandsForDay(() => ({ tMaxC: 5, tMinC: -22 }));

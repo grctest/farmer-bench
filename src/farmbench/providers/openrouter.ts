@@ -1,5 +1,6 @@
 /** Adapts OpenRouter chat completions to the benchmark's agent-provider contract. */
 import { OpenRouter } from '@openrouter/sdk';
+import { withProviderTimeout } from './transport.ts';
 import {
   classifyProviderError,
   type ProviderAdapter,
@@ -107,10 +108,11 @@ export class OpenRouterProvider implements ProviderAdapter {
       const pending = this.client.chat.send({
         chatRequest: chatRequest as never,
       });
-      const response =
-        request.timeoutMs === undefined
-          ? await pending
-          : await withTimeout(pending, request.timeoutMs, this.name);
+      const response = await withProviderTimeout(pending, {
+        timeoutMs: request.timeoutMs,
+        provider: this.name,
+        signal: request.signal,
+      });
       const record = asRecord(response);
       const choices = Array.isArray(record.choices) ? record.choices : [];
       const choice = asRecord(choices[0]);
@@ -143,7 +145,12 @@ export class OpenRouterProvider implements ProviderAdapter {
     }
   }
 
-  /** Reports configured models; empty when no API key is configured. */
+  /** Reports configured models; empty when no API key is configured.
+   *
+   * Listing failures throw a classified ProviderError (never an empty list)
+   * so preflight and context discovery can tell "no models" apart from
+   * "could not ask".
+   */
   async listModels(): Promise<readonly ProviderModel[]> {
     if (this.apiKey === undefined || this.client === undefined) return [];
     try {
@@ -161,8 +168,8 @@ export class OpenRouterProvider implements ProviderAdapter {
           contextTokens: readContextTokens(model),
           supportsTools: readSupportsTools(model),
         }));
-    } catch {
-      return [];
+    } catch (error) {
+      throw classifyProviderError(this.name, error);
     }
   }
 
@@ -176,36 +183,6 @@ export class OpenRouterProvider implements ProviderAdapter {
       };
     }
     return { ok: true, provider: this.name, message: 'credentials present' };
-  }
-}
-
-/** Races a provider promise against a timeout that classifies as TIMEOUT. */
-async function withTimeout<T>(
-  pending: Promise<T>,
-  timeoutMs: number,
-  provider: string,
-): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      pending,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () =>
-            reject(
-              new ProviderError(
-                'TIMEOUT',
-                provider,
-                `provider request timed out after ${timeoutMs}ms`,
-                true,
-              ),
-            ),
-          timeoutMs,
-        );
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
   }
 }
 

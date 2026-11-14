@@ -31,7 +31,7 @@ import {
   RANGE_HEALTH_BONUS,
   stockingDensityAuHa,
 } from './housing-grazing.ts';
-import { type LedgerState, postLedgerEntry } from './ledger.ts';
+import { postLedgerEntry } from './ledger.ts';
 import {
   advanceHerdGestation,
   BREEDING_WINDOWS,
@@ -57,7 +57,12 @@ import {
 } from './livestock-health.ts';
 import { dystociaAtCalving, herdDiscipline } from './livestock-husbandry.ts';
 import { appendHerdMovement } from './livestock-movements.ts';
-import { applyMineralTick, recordHerdBirth } from './livestock-nutrition.ts';
+import {
+  applyMineralTick,
+  postBedding,
+  recordHerdBirth,
+  topUpWinterReserve,
+} from './livestock-nutrition.ts';
 import { mitigateThermalLoad, thermalBandsForDay } from './livestock-ration.ts';
 import {
   conditionDrift,
@@ -67,10 +72,9 @@ import {
   waterFreezeFraction,
 } from './livestock-reserves.ts';
 import { adjustReputation, COUNTERPARTY } from './reputation.ts';
-import type { InventoryLotState } from './state/storage-state.ts';
 import type { HerdState } from './state/types.ts';
 import { unattendedLossCoverFactor } from './task-assignments.ts';
-import { dailyWeather } from './weather.ts';
+import { weatherForRunDay } from './weather.ts';
 
 /**
  * Housing capacity caps per species (head). Mirrors the buy-side caps in
@@ -325,87 +329,6 @@ export function productionEstimate(group: LivestockGroup): number {
   return 0;
 }
 
-/** Posts bedding consumption: inventory credit against the bedding expense debit. */
-function postBedding(
-  ledger: LedgerState,
-  clock: Parameters<typeof postLedgerEntry>[1],
-  valueCents: number,
-): LedgerState {
-  return postLedgerEntry(ledger, clock, 'Coop bedding', [
-    { accountId: 'bedding', direction: 'debit', amountCents: valueCents },
-    { accountId: 'inventory', direction: 'credit', amountCents: valueCents },
-  ]);
-}
-
-/** Consumes one stored-forage product (hay/silage) from inventory lots, FIFO. */
-function consumeStoredForage(
-  inventory: readonly InventoryLotState[],
-  productId: string,
-  wantKg: number,
-): {
-  readonly inventory: readonly InventoryLotState[];
-  readonly takenKg: number;
-  readonly takenCents: number;
-} {
-  let remaining = Math.max(0, wantKg);
-  let takenKg = 0;
-  let takenCents = 0;
-  const next = inventory.map((lot) => {
-    if (
-      lot.productId !== productId ||
-      lot.unit !== 'kg' ||
-      remaining <= 1e-9 ||
-      lot.quantity <= 1e-9
-    ) {
-      return lot;
-    }
-    const take = Math.min(lot.quantity, remaining);
-    remaining -= take;
-    takenKg += take;
-    const valueTaken =
-      lot.quantity <= take + 1e-9
-        ? lot.valueCents
-        : Math.round((lot.valueCents * take) / lot.quantity);
-    takenCents += valueTaken;
-    return {
-      ...lot,
-      quantity: lot.quantity - take,
-      valueCents: lot.valueCents - valueTaken,
-    };
-  });
-  return { inventory: takenKg > 0 ? next : inventory, takenKg, takenCents };
-}
-
-/**
- * Winter reserve top-up: moves the herd's hay/silage shortfall from stored
- * forage lots into the feed reserve (no ledger posting — the feed expense
- * books at consumption, matching the feed tool). Returns the topped-up
- * inventory plus the credited kilograms and value.
- */
-function topUpWinterReserve(
-  inventory: readonly InventoryLotState[],
-  shortfallKg: number,
-  hayKgPerHead: number,
-  silageKgPerHead: number,
-): {
-  readonly inventory: readonly InventoryLotState[];
-  readonly topUpKg: number;
-  readonly topUpCents: number;
-} {
-  const totalPerHead = hayKgPerHead + silageKgPerHead;
-  if (!(shortfallKg > 1e-9) || !(totalPerHead > 0)) {
-    return { inventory, topUpKg: 0, topUpCents: 0 };
-  }
-  const hayWant = (shortfallKg * hayKgPerHead) / totalPerHead;
-  const silageWant = shortfallKg - hayWant;
-  const hay = consumeStoredForage(inventory, 'hay', hayWant);
-  const silage = consumeStoredForage(hay.inventory, 'silage', silageWant);
-  return {
-    inventory: silage.inventory,
-    topUpKg: hay.takenKg + silage.takenKg,
-    topUpCents: hay.takenCents + silage.takenCents,
-  };
-}
 /** Creates the daily system that updates herds, feed reserves, and livestock finances. */
 export function createLivestockSystem(
   catalog: import('../catalog/schemas.ts').AnimalCatalog,
@@ -443,6 +366,13 @@ export function createLivestockSystem(
       );
       const seed =
         typeof context.seed === 'string' ? context.seed : 'farmbench';
+      // Single regime-aware weather source for the tick.
+      const runWx = weatherForRunDay({
+        seed,
+        climate: state.climate,
+        yearIndex: context.completedClock.yearIndex,
+        day: context.completedClock.day,
+      });
       const night = context.completedClock.phase === 'night';
       let ledger = state.ledger;
       // Coop bedding draw for litter species (provisional 0.5 kg/head/day).
@@ -462,33 +392,28 @@ export function createLivestockSystem(
       let inventory = state.inventory;
       let fields = state.fields;
       if (night) {
-        try {
-          const wx = dailyWeather(seed, context.completedClock.day);
-          const stage =
-            context.completedClock.day < 150
-              ? 'early'
-              : context.completedClock.day < 260
-                ? 'peak'
-                : 'late';
-          fields = fields.map((field) =>
-            (field.pastureAcres ?? 0) > 0
-              ? {
-                  ...field,
-                  forageKgHa: Math.min(
-                    4_000,
-                    (field.forageKgHa ?? 0) +
-                      pastureGrowthKgHa(
-                        wx.precipMm,
-                        field.soil.nitrogenKgHa,
-                        stage,
-                      ),
-                  ),
-                }
-              : field,
-          );
-        } catch {
-          // weather unavailable in unit tests without a seed; skip growth
-        }
+        const stage =
+          context.completedClock.day < 150
+            ? 'early'
+            : context.completedClock.day < 260
+              ? 'peak'
+              : 'late';
+        fields = fields.map((field) =>
+          (field.pastureAcres ?? 0) > 0
+            ? {
+                ...field,
+                forageKgHa: Math.min(
+                  4_000,
+                  (field.forageKgHa ?? 0) +
+                    pastureGrowthKgHa(
+                      runWx.precipMm,
+                      field.soil.nitrogenKgHa,
+                      stage,
+                    ),
+                ),
+              }
+            : field,
+        );
       }
       if (beddingNeedKg > 0) {
         let remaining = beddingNeedKg;
@@ -527,6 +452,7 @@ export function createLivestockSystem(
         notices.push({
           id: `NOTICE-BEDDING-${context.completedClock.yearIndex}-${context.completedClock.day}`,
           day: context.completedClock.day,
+          yearIndex: context.completedClock.yearIndex,
           phase: context.completedClock.phase,
           code: 'BEDDING_SHORT',
           message: 'Coop bedding ran short; flock health is slipping',
@@ -578,6 +504,7 @@ export function createLivestockSystem(
           notices.push({
             id: `NOTICE-FOX-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
             day: context.completedClock.day,
+            yearIndex: context.completedClock.yearIndex,
             phase: context.completedClock.phase,
             code: 'FOX_RAID',
             message: `Foxes took ${taken} head from ranging ${herd.id}`,
@@ -588,6 +515,7 @@ export function createLivestockSystem(
           notices.push({
             id: `NOTICE-PROOFED-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
             day: context.completedClock.day,
+            yearIndex: context.completedClock.yearIndex,
             phase: context.completedClock.phase,
             code: 'PREDATOR_PROOFED',
             message: `Predator proofing held off the fox raid on ${herd.id}`,
@@ -617,6 +545,7 @@ export function createLivestockSystem(
           clockOrdinal:
             context.completedClock.yearIndex * 365 + context.completedClock.day,
           calvedSwine: calved && herd.speciesId === 'swine',
+          climate: state.climate,
         });
         const dHealth = night ? discipline.healthPenalty : 0;
         const dMortality = night ? discipline.mortalityRate / 4 : 0;
@@ -628,6 +557,7 @@ export function createLivestockSystem(
             notices.push({
               id: `NOTICE-DISC-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}-${noticeIndex}`,
               day: context.completedClock.day,
+              yearIndex: context.completedClock.yearIndex,
               phase: context.completedClock.phase,
               code: 'HUSBANDRY_DISCIPLINE',
               message: `${herd.id}: ${message}`,
@@ -652,6 +582,7 @@ export function createLivestockSystem(
           notices.push({
             id: `NOTICE-DYSTOCIA-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
             day: context.completedClock.day,
+            yearIndex: context.completedClock.yearIndex,
             phase: context.completedClock.phase,
             code: 'DYSTOCIA',
             message: dystocia.notice,
@@ -716,6 +647,7 @@ export function createLivestockSystem(
           notices.push({
             id: `NOTICE-DRYOFF-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
             day: context.completedClock.day,
+            yearIndex: context.completedClock.yearIndex,
             phase: context.completedClock.phase,
             code: 'DRY_OFF',
             message: `${herd.id} dried off for the pre-calving rest period`,
@@ -723,9 +655,7 @@ export function createLivestockSystem(
         }
         // Heat/cold stress (provisional bands) with the standing-shelter
         // mitigation loop applied after: shelter cuts its leg, open keeps legacy.
-        const bands = thermalBandsForDay(() =>
-          dailyWeather(seed, context.completedClock.day),
-        );
+        const bands = thermalBandsForDay(() => runWx);
         const tMaxC = bands.tMaxC;
         const tMinC = bands.tMinC;
         let thermalMortality = bands.thermalMortality;
@@ -742,6 +672,7 @@ export function createLivestockSystem(
           notices.push({
             id: `NOTICE-SHELTER-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
             day: context.completedClock.day,
+            yearIndex: context.completedClock.yearIndex,
             phase: context.completedClock.phase,
             code: 'THERMAL_SHELTERED',
             message: `${herd.id} ${relief.note}`,
@@ -772,6 +703,7 @@ export function createLivestockSystem(
             notices.push({
               id: `NOTICE-MINERAL-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
               day: context.completedClock.day,
+              yearIndex: context.completedClock.yearIndex,
               phase: context.completedClock.phase,
               code: 'MINERAL_BALANCED',
               message: `${herd.id} worked down ${outcome.clearedFlag} from the mineral reserve`,
@@ -811,6 +743,7 @@ export function createLivestockSystem(
           notices.push({
             id: `NOTICE-INFECTION-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
             day: context.completedClock.day,
+            yearIndex: context.completedClock.yearIndex,
             phase: context.completedClock.phase,
             code: 'HERD_INFECTION',
             message: `${herd.id} tested positive for ${diseaseAdvance.newInfection}; herd quarantined`,
@@ -830,6 +763,7 @@ export function createLivestockSystem(
           notices.push({
             id: `NOTICE-DISEASE-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
             day: context.completedClock.day,
+            yearIndex: context.completedClock.yearIndex,
             phase: context.completedClock.phase,
             code: 'DISEASE_OUTBREAK',
             message: `Respiratory disease hits confined ${herd.id}`,
@@ -1207,6 +1141,7 @@ export function createLivestockSystem(
           notices.push({
             id: `NOTICE-CARE-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
             day: context.completedClock.day,
+            yearIndex: context.completedClock.yearIndex,
             phase: context.completedClock.phase,
             code: 'CARE_OVERDUE',
             message: `Herd ${herd.id} has overdue husbandry duties`,
@@ -1225,6 +1160,7 @@ export function createLivestockSystem(
           notices.push({
             id: `NOTICE-${dumpNotice.idSuffix}-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
             day: context.completedClock.day,
+            yearIndex: context.completedClock.yearIndex,
             phase: context.completedClock.phase,
             code: dumpNotice.code,
             message: dumpNotice.message,
@@ -1242,6 +1178,7 @@ export function createLivestockSystem(
             notices.push({
               id: `NOTICE-REBREED-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
               day: context.completedClock.day,
+              yearIndex: context.completedClock.yearIndex,
               phase: context.completedClock.phase,
               code: 'REBREEDING_OVERDUE',
               message: `${herd.id} is 60 days past the target rebreeding window`,
@@ -1390,13 +1327,7 @@ export function createLivestockSystem(
       let scheduled = state.scheduled;
       let pickupMisses = 0;
       if (night) {
-        let wx: { precipMm: number; tMaxC: number } | null = null;
-        try {
-          const weather = dailyWeather(seed, context.completedClock.day);
-          wx = { precipMm: weather.precipMm, tMaxC: weather.tMaxC };
-        } catch {
-          wx = null;
-        }
+        const wx = { precipMm: runWx.precipMm, tMaxC: runWx.tMaxC };
         const todayOrdinal =
           context.completedClock.yearIndex * 365 + context.completedClock.day;
         scheduled = state.scheduled.map((item) => {
@@ -1424,7 +1355,7 @@ export function createLivestockSystem(
             phase: context.completedClock.phase,
             itemId: item.id,
             welfareScore,
-            ...(wx === null ? {} : wx),
+            ...wx,
           });
           if (!outcome.missed) return item;
           pickupMisses += 1;
@@ -1437,6 +1368,7 @@ export function createLivestockSystem(
           notices.push({
             id: `NOTICE-PICKUP-${item.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
             day: context.completedClock.day,
+            yearIndex: context.completedClock.yearIndex,
             phase: context.completedClock.phase,
             code: 'PROCESSOR_PICKUP_MISSED',
             message: `Processor pickup missed (${outcome.reason}); delivery rescheduled and payment cut ${outcome.penaltyPct}%`,

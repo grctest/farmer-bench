@@ -605,6 +605,7 @@ describe('scheduler activation and status gates', () => {
             'weather',
             'wet',
             3,
+            0,
           ),
         },
       ],

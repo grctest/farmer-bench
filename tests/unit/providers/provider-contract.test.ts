@@ -157,7 +157,7 @@ describe('Ollama adapter contract', () => {
     expect((await provider.preflight()).ok).toBe(true);
   });
 
-  test('reports unreachable servers without throwing', async () => {
+  test('reports unreachable servers with classified listing errors', async () => {
     const provider = new OllamaProvider('http://localhost:11434', {
       client: {
         chat: async () => {
@@ -171,7 +171,11 @@ describe('Ollama adapter contract', () => {
     const preflight = await provider.preflight();
     expect(preflight.ok).toBe(false);
     expect(preflight.message).toContain('unreachable');
-    expect(await provider.listModels()).toEqual([]);
+    // Listing failures throw a classified error (never a silent empty list)
+    // so callers can tell "unreachable" apart from "no models".
+    await expect(provider.listModels()).rejects.toMatchObject({
+      code: 'UNKNOWN',
+    });
     await expect(
       provider.invoke({ model: 'llama', prompt: 'hi' }),
     ).rejects.toMatchObject({ code: 'UNKNOWN' });
@@ -355,7 +359,7 @@ describe('provider session contracts', () => {
     );
     expect(overflow.outcome).toBe('provider_failure');
     expect(overflow.transcript[0]?.errorCode).toBe('CONTEXT_OVERFLOW');
-    expect(overflow.transcript[0]?.truncated).toBe(false);
+    expect(overflow.transcript[0]?.channel).toBe('none');
     expect(overflowEvents.map((event) => event.status)).toEqual([
       'started',
       'failed',

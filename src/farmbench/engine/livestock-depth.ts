@@ -121,6 +121,7 @@ export function feedHazardLotNotice(input: {
   return {
     id: `NOTICE-FEEDHAZARD-${input.herdId}-${input.clock.yearIndex}-${input.clock.day}`,
     day: input.clock.day,
+    yearIndex: input.clock.yearIndex,
     phase: input.clock.phase,
     code: 'FEED_HAZARD_LOT',
     message: `${input.herdId} on ${trigger.message}`,

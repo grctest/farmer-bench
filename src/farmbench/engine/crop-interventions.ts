@@ -280,6 +280,7 @@ export function applySprayDriftComplaints(
     notices.push({
       id: noticeId,
       day: completedClock.day,
+      yearIndex: completedClock.yearIndex,
       phase: completedClock.phase,
       code: 'SPRAY_DRIFT_COMPLAINT',
       message: `${neighbour.name} reported spray drift from ${field.id}`,

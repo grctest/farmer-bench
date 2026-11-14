@@ -895,36 +895,34 @@ export function manageLivestock(
 
   if (action === 'sell') {
     const head = numberArg(input, 'head', 0);
+    // Settlement always uses the engine cull value: caller price marks would
+    // let the agent set its own sale revenue, so they are accepted for
+    // compatibility but never used (no counterparty/contract path exists).
     const callerPriceCentsPerHead = numberArg(input, 'priceCentsPerHead', -1);
-    // Default price: the cull value (weighed average or species default at
-    // the caller or species-default price per kg with the condition
-    // discount). An explicit caller price still wins.
-    const priceCentsPerKgInput = numberArg(
+    const callerPriceCentsPerKg = numberArg(
       input,
       'priceCentsPerKg',
       Number.NaN,
     );
-    const listedPriceCentsPerHead =
-      Number.isSafeInteger(callerPriceCentsPerHead) &&
+    const ignoredPriceArgs = [
+      ...(Number.isSafeInteger(callerPriceCentsPerHead) &&
       callerPriceCentsPerHead >= 0
-        ? callerPriceCentsPerHead
-        : defaultCullPriceCentsPerHead({
-            speciesId: herd.speciesId,
-            ...(herd.avgWeightKg === undefined
-              ? {}
-              : { avgWeightKg: herd.avgWeightKg }),
-            ...(Number.isFinite(priceCentsPerKgInput) &&
-            priceCentsPerKgInput >= 0
-              ? { priceCentsPerKg: priceCentsPerKgInput }
-              : {}),
-            ...(herd.conditionScore === undefined
-              ? {}
-              : { conditionScore: herd.conditionScore }),
-          });
-    const priceDefaulted = !(
-      Number.isSafeInteger(callerPriceCentsPerHead) &&
-      callerPriceCentsPerHead >= 0
-    );
+        ? ['priceCentsPerHead']
+        : []),
+      ...(Number.isFinite(callerPriceCentsPerKg) && callerPriceCentsPerKg >= 0
+        ? ['priceCentsPerKg']
+        : []),
+    ];
+    const listedPriceCentsPerHead = defaultCullPriceCentsPerHead({
+      speciesId: herd.speciesId,
+      ...(herd.avgWeightKg === undefined
+        ? {}
+        : { avgWeightKg: herd.avgWeightKg }),
+      ...(herd.conditionScore === undefined
+        ? {}
+        : { conditionScore: herd.conditionScore }),
+    });
+    const priceDefaulted = true;
     const cullClass = stringArg(input, 'cullClass') || 'prime';
     const monthsLate = numberArg(input, 'monthsLate', 0);
     // Cull timing as an economics decision: open cows, spent hens and lame
@@ -1114,13 +1112,22 @@ export function manageLivestock(
       note: 'live-animal sale',
     });
     return {
-      state: { ...saleState, ledger, livestock },
+      state: {
+        ...saleState,
+        ledger,
+        finance: {
+          ...saleState.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+        livestock,
+      },
       code: 'OK',
       data: {
         herdId,
         head,
         priceCentsPerHead: priceCentsPerHead,
         ...(priceDefaulted ? { priceSource: 'cull-value-default' } : {}),
+        ignoredArgs: ignoredPriceArgs,
         revenueCents,
         shrinkCents,
         commissionCents,

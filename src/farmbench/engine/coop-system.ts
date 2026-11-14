@@ -97,6 +97,7 @@ export function settleDueCoopCapitalCalls(
         {
           id: `NOTICE-COOP-CAPITAL-${item.id}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'COOP_CAPITAL_CALL',
           message: `Co-op capital call posted: ${callCents}c`,
@@ -153,6 +154,7 @@ export function writeDownCoopFailure(
       {
         id: `NOTICE-COOP-FAILURE-${clock.yearIndex}`,
         day: clock.day,
+        yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: 'COOP_FAILURE',
         message: `Co-op failure: equity ${exposure.equityLostCents}c written down, total exposure ${exposure.totalExposureCents}c`,

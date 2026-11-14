@@ -379,6 +379,7 @@ export function cancelInputOrder(
         {
           id: `NOTICE-INPUT-CANCEL-${orderId}`,
           day: state.clock.day,
+          yearIndex: state.clock.yearIndex,
           phase: state.clock.phase,
           code: 'INPUT_ORDER_CANCELLED',
           message: `Input order ${orderId} cancelled; refund ${refundCents}c${feeCents > 0 ? ` (restocking fee ${feeCents}c)` : ''}`,
@@ -780,6 +781,7 @@ export function placeInputOrder(
           {
             id: `NOTICE-REFUGE-${orderId}`,
             day: state.clock.day,
+            yearIndex: state.clock.yearIndex,
             phase: state.clock.phase,
             code: 'SEED_REFUGE_SHORTFALL',
             message: `Trait seed order ${orderId} attests insufficient refuge; planting-side block applies at planting`,
@@ -915,6 +917,7 @@ export function deliverDueInputOrders(state: FarmState): FarmState {
               {
                 id: `NOTICE-INPUT-LATE-${order.id}`,
                 day: next.clock.day,
+                yearIndex: next.clock.yearIndex,
                 phase: next.clock.phase,
                 code: 'INPUT_DELIVERY_LATE',
                 message: `Input order ${order.id} delivered ${daysLate} day(s) past its ETA`,

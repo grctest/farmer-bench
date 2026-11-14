@@ -79,6 +79,7 @@ export function taxAuditNight(
               {
                 id: `NOTICE-TAX-AUDIT-WAIVED-${clock.yearIndex}`,
                 day: clock.day,
+                yearIndex: clock.yearIndex,
                 phase: clock.phase,
                 code: 'TAX_AUDIT_WAIVED',
                 message: `Tax audit assessment waived under granted force majeure (${clock.yearIndex})`,
@@ -117,6 +118,7 @@ export function taxAuditNight(
               {
                 id: `NOTICE-TAX-AUDIT-${clock.yearIndex}`,
                 day: clock.day,
+                yearIndex: clock.yearIndex,
                 phase: clock.phase,
                 code: 'TAX_AUDIT',
                 message: `Filed income was understated; back tax plus penalty assessed (${due}c)`,

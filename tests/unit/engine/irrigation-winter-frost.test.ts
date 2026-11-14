@@ -69,6 +69,7 @@ function irrigateOrder(
     lastProgressTick: state.clock.ticks,
     pausedReason: null,
     pausedDay: null,
+    pausedYearIndex: null,
     effectData: {
       kind: 'irrigate_field',
       mm,

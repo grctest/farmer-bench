@@ -219,6 +219,7 @@ describe('T2 field path: per-day pricing + per-crop cold warning', () => {
         lastProgressTick: 0,
         pausedReason: null,
         pausedDay: null,
+        pausedYearIndex: null,
         effectData: {
           kind: 'plant_crop',
           cropId,

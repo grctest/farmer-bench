@@ -8,7 +8,7 @@ import {
 } from './apiary-quality.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { beeFeedTicksRemaining } from './operational-rule-helpers.ts';
-import { dailyWeather } from './weather.ts';
+import { weatherForRunDay } from './weather.ts';
 
 /** Structured colony state exchanged between bees callers. */
 export interface ColonyState {
@@ -404,8 +404,13 @@ export function createApiarySystem(
       // Calibrated forage weather: temperature, wind and rain gate flight
       // through the shared forage index (bloom-gated per colony below).
       // The rain-only proxy stays exported as the no-weather fallback.
-      const wx = dailyWeather(seed, day);
       const completedClock = context.completedClock;
+      const wx = weatherForRunDay({
+        seed,
+        climate: state.climate,
+        yearIndex: completedClock.yearIndex,
+        day,
+      });
       const rentedColonyIds = activePollinationContractColonyIds(
         state.apiaryContracts,
         completedClock.yearIndex,
@@ -580,6 +585,7 @@ export function createApiarySystem(
               {
                 id: `NOTICE-HIVE-${entry.colony.id}-${completedClock.yearIndex}-${completedClock.day}`,
                 day: completedClock.day,
+                yearIndex: completedClock.yearIndex,
                 phase: completedClock.phase,
                 code: 'HIVE_STOCK_HAZARD',
                 message: `${entry.colony.id}: ${siting.note}`,
@@ -841,6 +847,7 @@ export function createApiarySystem(
                 {
                   id: `NOTICE-BEEKEEPER-${completedClock.yearIndex}-${completedClock.day}`,
                   day: completedClock.day,
+                  yearIndex: completedClock.yearIndex,
                   phase: completedClock.phase,
                   code: 'BEEKEEPER_FALLOUT',
                   message:

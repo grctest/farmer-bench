@@ -116,7 +116,7 @@ describe('provider session day loop', () => {
           round: 0,
           promptFingerprint: promptFingerprint('yesterday'),
           promptChars: 9,
-          truncated: false,
+          channel: 'text',
           responseChars: 0,
           toolCalls: ['get_observation'],
           usage: { promptTokens: 1, completionTokens: 0, totalTokens: 1 },
@@ -127,7 +127,6 @@ describe('provider session day loop', () => {
     );
     // Fresh conversation: no transcript yet on day 1, so nothing leaks in.
     expect(prompt).not.toContain('yesterday');
-    expect(window.truncated).toBe(false);
     expect(window.overflow).toBe(false);
     expect(window.maxObservationChars).toBe(12_000);
 
@@ -135,7 +134,7 @@ describe('provider session day loop', () => {
     expect(tiny.window.estimatedChars).toBeGreaterThan(10);
     expect(tiny.window.overflow).toBe(true);
     // Overflow is explicit on the window; prompts are never silently cut.
-    expect(tiny.window.truncated).toBe(false);
+    expect('truncated' in tiny.window).toBe(false);
     expect(tiny.prompt.length).toBe(tiny.window.estimatedChars);
   });
 

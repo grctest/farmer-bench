@@ -1,11 +1,12 @@
 /** Orchestrates season seed x model execution with concurrency controls. */
-import { createRun, snapshot } from '../engine/facade.ts';
+import { createRun, stateHash } from '../engine/facade.ts';
 import { DEFAULT_INSPECTION_PROBABILITY } from '../engine/finance-system.ts';
 import {
   type FarmOutcome,
   type FarmScoreBreakdown,
   scoreFarmRun,
 } from '../engine/scoring.ts';
+import type { NavBasis } from '../engine/state/nav.ts';
 import {
   type DayOutcome,
   type ProviderDayOptions,
@@ -38,7 +39,12 @@ export interface AttemptManifest {
   readonly outcome: FarmOutcome;
   readonly failureClass: SeasonFailureClass | null;
   readonly score: FarmScoreBreakdown;
+  /** Terminal NAV on the scored basis; always equals score.terminal.total. */
   readonly navCents: number;
+  /** Valuation basis of navCents: forced liquidation unless completed. */
+  readonly navBasis: NavBasis;
+  /** Failed attempts are preserved for audit but excluded from rankings. */
+  readonly excludedFromRanking: boolean;
   readonly openingNavCents: number;
   readonly stateHash: string;
   readonly transcriptRounds: number;
@@ -102,12 +108,17 @@ const DAY_OUTCOME_TO_FAILURE_CLASS: Readonly<
   interrupted: 'interrupted',
 };
 
-/** Maps a provider-day failure label onto the season failure taxonomy. */
-function seasonFailureClass(
+/** Maps a provider-day failure label onto the season failure taxonomy.
+ *
+ * Exported for contract tests: the day-outcome → season-class mapping is a
+ * published ranking input, so its cases are pinned directly.
+ */
+export function seasonFailureClass(
   outcome: DayOutcome,
   failureClass: string | null,
 ): SeasonFailureClass | null {
   if (outcome === 'completed' || outcome === 'bankrupt') return null;
+  if (failureClass === 'round_budget') return 'round_budget';
   if (failureClass === 'no_action_response') return 'no_action_response';
   if (failureClass === 'agent_failure') return 'agent_failure';
   if (failureClass === 'provider_failure') return 'provider_failure';
@@ -286,7 +297,9 @@ async function executeAttempt(
   }
   const farmOutcome = DAY_OUTCOME_TO_FARM_OUTCOME[outcome];
   const score = scoreFarmRun(openingState, session.run.state, farmOutcome);
-  const snap = snapshot({ ...session.run });
+  const failure = seasonFailureClass(outcome, failureClass);
+  const navBasis: NavBasis =
+    score.outcome === 'completed' ? 'holding' : 'forced';
   const core = {
     runId: attempt.runId,
     seasonId: attempt.seasonId,
@@ -294,11 +307,15 @@ async function executeAttempt(
     modelKey: attempt.modelKey,
     seed: attempt.seed,
     outcome: score.outcome,
-    failureClass: seasonFailureClass(outcome, failureClass),
+    failureClass: failure,
     score,
-    navCents: snap.navCents,
+    // One terminal number everywhere: the scored terminal on its basis.
+    navCents: score.terminal.total,
+    navBasis,
+    // Failed attempts stay in the manifest for audit but never rank.
+    excludedFromRanking: failure !== null,
     openingNavCents: score.opening.total,
-    stateHash: snap.stateHash,
+    stateHash: stateHash(session.run.state),
     transcriptRounds: rounds,
     usage: { promptTokens, completionTokens, totalTokens },
     latencyMs,
@@ -319,19 +336,26 @@ async function executeAttempt(
   };
 }
 
-/** Per-model median terminal NAV across executed manifests. */
+/**
+ * Per-provider-model median terminal NAV across executed manifests.
+ *
+ * Keyed by provider + modelKey: two providers serving the same model name
+ * must not merge into one median. Medians read the scored terminal NAV, not
+ * the snapshot mark, so holding-vs-forced can never disagree here.
+ */
 function medianNavByModel(
   manifests: readonly AttemptManifest[],
 ): Record<string, number> {
   const byModel = new Map<string, number[]>();
   for (const manifest of manifests) {
-    const navs = byModel.get(manifest.modelKey) ?? [];
-    navs.push(manifest.navCents);
-    byModel.set(manifest.modelKey, navs);
+    const key = JSON.stringify([manifest.provider, manifest.modelKey]);
+    const navs = byModel.get(key) ?? [];
+    navs.push(manifest.score.terminal.total);
+    byModel.set(key, navs);
   }
   const medians: Record<string, number> = {};
-  for (const [modelKey, navs] of byModel) {
-    medians[modelKey] = medianTerminalNavCents(navs);
+  for (const [key, navs] of byModel) {
+    medians[key] = medianTerminalNavCents(navs);
   }
   return medians;
 }
@@ -396,7 +420,8 @@ export function buildModelCostReports(
           priceCentsPerToken === undefined
             ? null
             : Math.round(totalTokens * priceCentsPerToken),
-        medianNavCents: medians[modelKey] ?? 0,
+        medianNavCents:
+          medians[JSON.stringify([first.provider, modelKey])] ?? 0,
       };
     })
     .sort((left, right) =>

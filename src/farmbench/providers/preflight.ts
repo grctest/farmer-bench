@@ -88,7 +88,10 @@ export async function preflightProvider(
         warnings.push(`${adapter.name} did not advertise any models`);
       }
     } catch (error) {
-      warnings.push(
+      // A failed listing is an error, not an empty catalog: falling back to a
+      // default window on auth/server failures would silently misconfigure
+      // the session. "No listModels hook" stays a warning (unsupported).
+      errors.push(
         `model listing failed: ${diagnostic(adapter.name, error, secrets)}`,
       );
     }

@@ -9,6 +9,7 @@
  * revived genetics ledger rows).
  */
 
+import { compareCodeUnits } from '../core/canonical.ts';
 import { firstOrThrow } from '../core/first.ts';
 import {
   advanceAnimalsGrowth,
@@ -129,7 +130,7 @@ export function advanceHerdDetail(
   let sentinel: boolean;
   if (existing !== undefined && existing.length > 0) {
     animals = [...existing].sort((firstAnimal, secondAnimal) =>
-      firstAnimal.id.localeCompare(secondAnimal.id),
+      compareCodeUnits(firstAnimal.id, secondAnimal.id),
     );
     sentinel = herd.head > fullCap;
     // Purchase gap (head grew without individual records): top the table up
@@ -164,7 +165,7 @@ export function advanceHerdDetail(
         });
       }
       animals.sort((firstAnimal, secondAnimal) =>
-        firstAnimal.id.localeCompare(secondAnimal.id),
+        compareCodeUnits(firstAnimal.id, secondAnimal.id),
       );
     }
   } else if (input.detail === 'individual' && herd.head > 0) {

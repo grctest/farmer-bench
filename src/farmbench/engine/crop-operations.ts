@@ -715,6 +715,7 @@ export function applySprayWorkOrder(
         {
           id: noticeId,
           day: completedClock.day,
+          yearIndex: completedClock.yearIndex,
           phase: completedClock.phase,
           code: 'EXPIRED_STOCK_APPLIED',
           message: `Expired product applied on ${order.fieldId} under supervisor override`,

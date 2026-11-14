@@ -38,6 +38,7 @@ function fertilizerOrder(
     lastProgressTick,
     pausedReason: null,
     pausedDay: null,
+    pausedYearIndex: null,
     effectData: {
       kind: 'fertilize_soil',
       productId,

@@ -16,6 +16,8 @@ export interface ProviderRequest {
   readonly temperature?: number;
   readonly tools?: readonly ProviderTool[];
   readonly timeoutMs?: number;
+  /** Operator cancellation; adapters must stop waiting when it aborts. */
+  readonly signal?: AbortSignal;
 }
 
 /** Structured provider usage exchanged between types callers. */

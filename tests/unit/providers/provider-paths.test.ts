@@ -118,7 +118,7 @@ describe('OpenRouter adapter branch paths', () => {
     ]);
   });
 
-  test('reads alternate model-list shapes and returns empty on listing errors', async () => {
+  test('reads alternate model-list shapes and throws classified listing errors', async () => {
     const alternate = openRouter(
       { choices: [] },
       {
@@ -144,7 +144,9 @@ describe('OpenRouter adapter branch paths', () => {
         },
       },
     });
-    expect(await failing.listModels()).toEqual([]);
+    await expect(failing.listModels()).rejects.toMatchObject({
+      code: 'UNKNOWN',
+    });
   });
 
   test('classifies provider timeouts without leaking raw request text', async () => {
@@ -267,7 +269,7 @@ describe('provider session helper branch paths', () => {
     ).toEqual({
       maxChars: 100,
       source: 'explicit',
-      contextTokens: 400,
+      contextTokens: 25,
     });
     const model = new MockProvider([
       { id: 'm', contextTokens: 500, supportsTools: true },
@@ -325,7 +327,7 @@ describe('provider session helper branch paths', () => {
           round: 0,
           promptFingerprint: 'a',
           promptChars: 1,
-          truncated: false,
+          channel: 'none',
           responseChars: 1,
           toolCalls: [],
           usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },

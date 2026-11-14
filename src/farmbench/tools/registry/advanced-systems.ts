@@ -612,7 +612,7 @@ const settleOptionTool: OrderedToolDefinition = {
     action: 'settle',
     phase: '*',
     description:
-      'Exercise or expire an option position at the chosen or current underlying price and post the realized cash.',
+      'Exercise or expire an option position at the current engine market price and post the realized cash. A caller-supplied underlyingPriceCents is accepted but ignored (reported in ignoredArgs); settlement never uses a self-reported mark.',
     invoke: (state, args) => {
       const input = asRecord(args);
       const positionId = stringArg(input, 'positionId');
@@ -624,10 +624,15 @@ const settleOptionTool: OrderedToolDefinition = {
         return { state, code: 'UNKNOWN_POSITION', data: { positionId } };
       }
       const market = state.market ?? createMarketState();
-      const underlyingPriceCents = numberArg(
-        input,
-        'underlyingPriceCents',
-        marketPrice(market, position.underlyingCropId),
+      // Settlement marks to the engine market: a caller-supplied underlying
+      // price would let the agent set its own payout, so it is accepted for
+      // compatibility but never used. There is no counterparty/OTC path in
+      // this engine; any future off-market settlement needs a contract record
+      // and a published band.
+      const callerMark = numberArg(input, 'underlyingPriceCents', Number.NaN);
+      const underlyingPriceCents = marketPrice(
+        market,
+        position.underlyingCropId,
       );
       const exercise =
         typeof input.exercise === 'boolean'
@@ -725,6 +730,9 @@ const settleOptionTool: OrderedToolDefinition = {
           settlementCashDeltaCents: flows.settlementCashDeltaCents,
           marginReleasedCents: flows.marginReleaseCents,
           realizedCents: settlement.realizedCents,
+          ignoredArgs: Number.isFinite(callerMark)
+            ? ['underlyingPriceCents']
+            : [],
         },
       };
     },

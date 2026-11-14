@@ -1,5 +1,7 @@
 /** Generates deterministic daily and field-local weather from run coordinates. */
+
 import { calendarDateFromRunDay } from '../core/calendar.ts';
+import { compareCodeUnits } from '../core/canonical.ts';
 import { normal, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import type { ClimateRegimeState, ClimateState } from './state/types.ts';
@@ -909,6 +911,31 @@ export function applyClimateRegimeState(
   };
 }
 
+/**
+ * Single source of truth for daily weather with the year's climate regime
+ * applied — the exact resolution agronomy uses, shared by every subsystem.
+ *
+ * A persisted state regime wins when present (multi-year spells outlive the
+ * calendar year); otherwise the deterministic per-year regime applies. Year
+ * zero stays neutral, so baseline scenarios and replay goldens are unchanged.
+ */
+export function weatherForRunDay(input: {
+  readonly seed: string;
+  readonly climate: ClimateState | undefined;
+  readonly yearIndex: number;
+  readonly day: number;
+}): DailyWeather {
+  const regional = dailyWeather(input.seed, input.day);
+  const regime = input.climate?.regime;
+  if (regime === undefined) {
+    return applyClimateRegime(
+      regional,
+      climateRegimeForYear(input.seed, input.yearIndex),
+    );
+  }
+  return applyClimateRegimeState(regional, regime);
+}
+
 /** Shock types that can be stacked into a compound disaster campaign. */
 export type CompoundDisasterKind =
   | 'derecho'
@@ -1030,7 +1057,8 @@ export function compoundDisasterSchedule(
     }))
     .sort(
       (left, right) =>
-        left.startDay - right.startDay || left.kind.localeCompare(right.kind),
+        left.startDay - right.startDay ||
+        compareCodeUnits(left.kind, right.kind),
     );
 }
 

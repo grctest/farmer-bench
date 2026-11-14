@@ -454,8 +454,10 @@ describe('agent I observability + scoring', () => {
   });
 
   test('quiet-day wake triggers on critical zone alert; floor preserved', async () => {
-    // Fresh sessions per end_phase call: each advance moves morning->afternoon
-    // only, so no Night tick is ever executed by this test.
+    // Fresh sessions per end_phase call. Wake args execute multi-day sleep:
+    // a critical alert wakes immediately with the clock unmoved, while
+    // interrupt 'none' sleeps through the requested days. Single-phase calls
+    // (no wake args) still advance exactly one phase.
     const stressed = async (seed: string) => {
       const run = await createRun({ seed });
       const session = createSession(run);
@@ -498,31 +500,32 @@ describe('agent I observability + scoring', () => {
     expect(shouldWakeEarlyForAlerts(wakeable, 'critical')).toBe(true);
     expect(shouldWakeEarlyForAlerts(wakeable, 'none')).toBe(false);
 
-    // Multi-day sleep previews the early wake; single-phase sleep unchanged.
-    const multi = await invokeTool(
-      await stressed('agent-i-wake-multi'),
-      'end_phase',
-      {
-        wake_in_days: 7,
-      },
-    );
+    // Multi-day sleep executes the early wake; single-phase sleep unchanged.
+    const multiSession = await stressed('agent-i-wake-multi');
+    const multi = await invokeTool(multiSession, 'end_phase', {
+      wake_in_days: 7,
+    });
     expect(multi.code).toBe('OK');
-    expect(
-      (multi.data as { sleep?: { wouldWakeNow?: boolean } }).sleep
-        ?.wouldWakeNow,
-    ).toBe(true);
-    const silent = await invokeTool(
-      await stressed('agent-i-wake-none'),
-      'end_phase',
-      {
-        wake_in_days: 7,
-        interrupt: 'none',
-      },
-    );
-    expect(
-      (silent.data as { sleep?: { wouldWakeNow?: boolean } }).sleep
-        ?.wouldWakeNow,
-    ).toBe(false);
+    const multiSleep = multi.data as {
+      sleep?: { wouldWakeNow?: boolean; simulatedDays?: number };
+    };
+    expect(multiSleep.sleep?.wouldWakeNow).toBe(true);
+    // Immediate critical wake: no simulated days, clock unmoved.
+    expect(multiSleep.sleep?.simulatedDays).toBe(0);
+    expect(sessionStateOf(multiSession).clock.phase).toBe('morning');
+    const silentSession = await stressed('agent-i-wake-none');
+    const silent = await invokeTool(silentSession, 'end_phase', {
+      wake_in_days: 7,
+      interrupt: 'none',
+    });
+    const silentSleep = silent.data as {
+      sleep?: { wouldWakeNow?: boolean; simulatedDays?: number };
+    };
+    expect(silentSleep.sleep?.wouldWakeNow).toBe(false);
+    // Interrupt 'none' sleeps through: seven mornings reached.
+    expect(silentSleep.sleep?.simulatedDays).toBe(7);
+    expect(sessionStateOf(silentSession).clock.day).toBe(8);
+    expect(sessionStateOf(silentSession).clock.phase).toBe('morning');
     const single = await invokeTool(
       await stressed('agent-i-wake-single'),
       'end_phase',

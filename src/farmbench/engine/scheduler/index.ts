@@ -276,6 +276,7 @@ export function runScheduler(
         'weather',
         field === undefined ? 'unknown field' : 'field not trafficable',
         completedClock.day,
+        completedClock.yearIndex,
       );
       byId.set(order.id, pausedOrder);
       paused.push(order.id);
@@ -297,6 +298,7 @@ export function runScheduler(
           ? 'assigned machine unavailable'
           : 'machine breakdown',
         completedClock.day,
+        completedClock.yearIndex,
       );
       byId.set(order.id, pausedOrder);
       paused.push(order.id);
@@ -445,6 +447,7 @@ export function runScheduler(
           workingOrders,
           order,
           completedClock.day,
+          completedClock.yearIndex,
         );
         if (preempted !== null) {
           workingOrders = preempted.orders;
@@ -540,6 +543,7 @@ function preemptQueuedOrder(
   orders: readonly WorkOrderState[],
   incoming: WorkOrderState,
   currentDay: number,
+  currentYearIndex: number,
 ): {
   readonly orders: WorkOrderState[];
   readonly preemptedIds: string[];
@@ -564,6 +568,7 @@ function preemptQueuedOrder(
         machineId: candidate.machineId,
       },
       currentDay,
+      currentYearIndex,
     );
     if (result.preemptedIds.length > 0) {
       return result;
@@ -798,6 +803,7 @@ export function createSchedulerSystem(
               notices.push({
                 id: `NOTICE-OVERDUE-${carried.id}-${completedClock.yearIndex}-${completedClock.day}`,
                 day: completedClock.day,
+                yearIndex: completedClock.yearIndex,
                 phase: completedClock.phase,
                 code: 'OVERDUE_ORDER',
                 message: `${carried.id} overdue ${overdueDays(carried, completedClock.day)} days; auto-cancelled`,
@@ -814,6 +820,7 @@ export function createSchedulerSystem(
               notices.push({
                 id: `NOTICE-OVERDUE-${carried.id}-${completedClock.yearIndex}-${completedClock.day}`,
                 day: completedClock.day,
+                yearIndex: completedClock.yearIndex,
                 phase: completedClock.phase,
                 code: 'OVERDUE_ORDER',
                 message:

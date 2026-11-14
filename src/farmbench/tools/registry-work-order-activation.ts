@@ -379,6 +379,7 @@ export function activateOperationWorkOrder(
             {
               id: noticeId,
               day: gatedState.clock.day,
+              yearIndex: gatedState.clock.yearIndex,
               phase: gatedState.clock.phase,
               code: consequence.noticeCode,
               message: `${consequence.detail} (field ${order.fieldId}, worker ${operatorId})`,

@@ -1,5 +1,6 @@
 /** Variable-rate prescriptions and management zones (split from soil.ts). */
 
+import { compareCodeUnits } from '../core/canonical.ts';
 import type { ZoneState } from './state/realism-contracts.ts';
 import type {
   FieldState,
@@ -98,7 +99,7 @@ export function buildManagementZones(input: {
     (left, right) =>
       left.phosphorusKgHa - right.phosphorusKgHa ||
       left.potassiumKgHa - right.potassiumKgHa ||
-      (left.id ?? '').localeCompare(right.id ?? ''),
+      compareCodeUnits(left.id ?? '', right.id ?? ''),
   );
   const zones: ManagementZone[] = [];
   for (let zoneIndex = 0; zoneIndex < zoneCount; zoneIndex += 1) {

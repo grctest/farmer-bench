@@ -167,6 +167,7 @@ export function applyEffect(
           {
             id: `NOTICE-${String(state.notices.length + 1).padStart(6, '0')}`,
             day: state.clock.day,
+            yearIndex: state.clock.yearIndex,
             phase: state.clock.phase,
             code: effect.code,
             message: effect.message,

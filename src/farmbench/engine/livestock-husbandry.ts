@@ -31,7 +31,7 @@ import {
 import { waterFreezeFraction } from './livestock-reserves.ts';
 import type { FarmState, HerdState } from './state/types.ts';
 import { deadStockCompliance, deadStockDeadlineHours } from './waste-system.ts';
-import { dailyWeather } from './weather.ts';
+import { weatherForRunDay } from './weather.ts';
 
 /** A herd is under active management when any husbandry seam is present. */
 export function herdUnderManagement(herd: {
@@ -104,6 +104,8 @@ export function herdDiscipline(
     readonly night: boolean;
     readonly clockOrdinal: number;
     readonly calvedSwine: boolean;
+    /** Persisted climate when available; absent in unit tests (year regime). */
+    readonly climate?: FarmState['climate'];
   },
 ): HerdDiscipline {
   const quiet: HerdDiscipline = {
@@ -116,13 +118,19 @@ export function herdDiscipline(
     notices: [],
   };
   if (!herdUnderManagement(herd)) return quiet;
-  let weather = { tMaxC: 20, tMinC: 10, precipMm: 0 };
-  try {
-    const wx = dailyWeather(input.seed, input.day);
-    weather = { tMaxC: wx.tMaxC, tMinC: wx.tMinC, precipMm: wx.precipMm };
-  } catch {
-    // weather unavailable in unit tests without a seed; use mild defaults
-  }
+  // Weather is required input: unit tests without a seed fail loudly instead
+  // of silently running under mild defaults.
+  const resolved = weatherForRunDay({
+    seed: input.seed,
+    climate: input.climate,
+    yearIndex: input.yearIndex,
+    day: input.day,
+  });
+  const weather = {
+    tMaxC: resolved.tMaxC,
+    tMinC: resolved.tMinC,
+    precipMm: resolved.precipMm,
+  };
   const notices: string[] = [];
   let healthPenalty = 0;
   let mortalityRate = 0;
@@ -1126,6 +1134,7 @@ export function advanceDisposalCompounding(
           {
             id: noticeId,
             day: clock.day,
+            yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'DISPOSAL_COMPOUND',
             message: `${herd.id} dead stock undisposed ${stale.daysLate}d past the deadline`,

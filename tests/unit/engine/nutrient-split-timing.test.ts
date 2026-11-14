@@ -247,6 +247,7 @@ describe('split-vs-upfront settling', () => {
       lastProgressTick: state.clock.ticks,
       pausedReason: null,
       pausedDay: null,
+      pausedYearIndex: null,
       effectData: {
         kind: 'fertilize_soil',
         productId: 'fertilizer-n',

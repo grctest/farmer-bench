@@ -50,7 +50,7 @@ import {
 import { qDayRollup } from '../spatial-nutrients-spray-health.ts';
 import type { NoticeState } from '../state/record-state.ts';
 import type { FarmState } from '../state/types.ts';
-import { dailyWeather, fieldWeather } from '../weather.ts';
+import { fieldWeather, weatherForRunDay } from '../weather.ts';
 import {
   CHUNK_CELLS,
   cellsOfChunk,
@@ -152,12 +152,39 @@ export function lastGridTickStats(): readonly GridFieldStats[] {
   return lastStats;
 }
 
+/**
+ * Run-scoped grid world: raster truth lives here instead of in farm state,
+ * keyed `${seed}::${fieldId}`. Sessions own one world each (see
+ * runner/phase-controller and dispatcher createSession); the module-global
+ * store below remains the default for direct engine calls and legacy tests.
+ * Worlds are disposed by dropping the reference (plus resetGridTickStore for
+ * the shared default); snapshot/restore functions move truth between worlds.
+ */
+export interface GridWorld {
+  readonly store: Map<string, GridFieldEntry>;
+}
+
+/** Allocates an empty run-scoped grid world. */
+export function createGridWorld(): GridWorld {
+  return { store: new Map<string, GridFieldEntry>() };
+}
+
 /** Run-scoped live store: key `${seed}::${fieldId}` (single run per key). */
 const gridStore = new Map<string, GridFieldEntry>();
 
-/** Clears the live store (tests; the runner owns one store per process). */
-export function resetGridTickStore(): void {
-  gridStore.clear();
+/** Resolves the store for an explicit world, else the shared default. */
+function resolveStore(
+  world: GridWorld | undefined,
+): Map<string, GridFieldEntry> {
+  return world?.store ?? gridStore;
+}
+
+/**
+ * Clears a grid world (the shared default when omitted). Tests use this for
+ * the default store; sessions dispose their own worlds by dropping them.
+ */
+export function resetGridTickStore(world?: GridWorld): void {
+  resolveStore(world).clear();
   lastStats = [];
 }
 
@@ -244,6 +271,8 @@ export function ensureFieldGrid(input: {
   readonly requestedCellM: 1 | 5 | 10;
   readonly soils: AllocSoils;
   readonly maxGridMB?: number;
+  /** Run-scoped world; the shared default preserves legacy behavior. */
+  readonly world?: GridWorld;
 }): GridFieldEntry {
   const maxGridMB = input.maxGridMB ?? DEFAULT_MAX_GRID_MB;
   const key = storeKey(input.seed, input.fieldId);
@@ -258,7 +287,8 @@ export function ensureFieldGrid(input: {
     requestedCellM: input.requestedCellM,
     maxGridMB,
   });
-  const existing = gridStore.get(key);
+  const store = resolveStore(input.world);
+  const existing = store.get(key);
   if (
     existing !== undefined &&
     existing.cellM === decision.cellM &&
@@ -294,7 +324,7 @@ export function ensureFieldGrid(input: {
     zoneIndexCacheKey: null,
     zoneIndexCache: null,
   };
-  gridStore.set(key, entry);
+  store.set(key, entry);
   return entry;
 }
 
@@ -302,8 +332,9 @@ export function ensureFieldGrid(input: {
 export function gridEntryFor(
   seed: string,
   fieldId: string,
+  world?: GridWorld,
 ): GridFieldEntry | undefined {
-  return gridStore.get(storeKey(seed, fieldId));
+  return resolveStore(world).get(storeKey(seed, fieldId));
 }
 
 /** Refreshes the archive checksum over all rasters of one entry. */
@@ -618,11 +649,16 @@ export function applyGridTickToState(
   state: FarmState,
   seed: string,
   clock: SimClock,
-  options: { readonly maxGridMB?: number } = {},
+  options: { readonly maxGridMB?: number; readonly world?: GridWorld } = {},
 ): FarmState {
   if (!gridTickEnabled(state)) return state;
   const maxGridMB = options.maxGridMB ?? DEFAULT_MAX_GRID_MB;
-  const regional = dailyWeather(seed, clock.day);
+  const regional = weatherForRunDay({
+    seed,
+    climate: state.climate,
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+  });
   const notices: NoticeState[] = [];
   const stats: GridFieldStats[] = [];
   for (const field of state.fields) {
@@ -637,6 +673,7 @@ export function applyGridTickToState(
       requestedCellM: cellM,
       soils: allocSoilsForField(field),
       maxGridMB,
+      ...(options.world === undefined ? {} : { world: options.world }),
     });
     if (entry.lodWarning !== null && !entry.lodWarned) {
       entry.lodWarned = true;
@@ -645,6 +682,7 @@ export function applyGridTickToState(
         notices.push({
           id: noticeId,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: GRID_LOD_NOTICE_CODE,
           message: entry.lodWarning,
@@ -802,8 +840,12 @@ function nutrientTotalsForStand(
 }
 
 /** Field-mean moisture over the whole grid (equivalence probe). */
-export function gridMoistureMean(seed: string, fieldId: string): number {
-  const entry = gridStore.get(storeKey(seed, fieldId));
+export function gridMoistureMean(
+  seed: string,
+  fieldId: string,
+  world?: GridWorld,
+): number {
+  const entry = resolveStore(world).get(storeKey(seed, fieldId));
   if (entry === undefined) throw new RangeError(`no live grid for ${fieldId}`);
   return fieldMean(entry.field, 'moistureMm');
 }
@@ -829,8 +871,9 @@ export interface GridTickSnapshot extends GridSnapshot {
 export function snapshotFieldGrid(
   seed: string,
   fieldId: string,
+  world?: GridWorld,
 ): GridTickSnapshot {
-  const entry = gridStore.get(storeKey(seed, fieldId));
+  const entry = resolveStore(world).get(storeKey(seed, fieldId));
   if (entry === undefined) throw new RangeError(`no live grid for ${fieldId}`);
   const base = snapshotGrid(entry.field, entry.dirty);
   return {
@@ -851,6 +894,7 @@ export function snapshotFieldGrid(
 export function restoreFieldGrid(
   snapshot: GridSnapshot,
   seed: string,
+  world?: GridWorld,
 ): GridFieldEntry {
   const { field, dirty } = restoreGrid(snapshot);
   const tickSnapshot = snapshot as Partial<GridTickSnapshot>;
@@ -868,7 +912,8 @@ export function restoreFieldGrid(
   ) {
     throw new RangeError('grid snapshot thermal arrays are mis-sized');
   }
-  const existing = gridStore.get(storeKey(seed, snapshot.fieldId));
+  const store = resolveStore(world);
+  const existing = store.get(storeKey(seed, snapshot.fieldId));
   const entry: GridFieldEntry = {
     seed,
     field,
@@ -883,7 +928,7 @@ export function restoreFieldGrid(
     zoneIndexCacheKey: null,
     zoneIndexCache: null,
   };
-  gridStore.set(storeKey(seed, snapshot.fieldId), entry);
+  store.set(storeKey(seed, snapshot.fieldId), entry);
   return entry;
 }
 
@@ -913,8 +958,9 @@ export function encodeFieldDelta(
   seed: string,
   fieldId: string,
   layer: LayerName = 'moistureMm',
+  world?: GridWorld,
 ): GridChunkDelta {
-  const entry = gridStore.get(storeKey(seed, fieldId));
+  const entry = resolveStore(world).get(storeKey(seed, fieldId));
   if (entry === undefined) throw new RangeError(`no live grid for ${fieldId}`);
   const gridChunks = entry.dirty.dirtyList();
   const cellsPerChunk = CHUNK_CELLS * CHUNK_CELLS;

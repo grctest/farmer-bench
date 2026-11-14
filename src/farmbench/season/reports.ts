@@ -23,6 +23,8 @@ export interface SeasonReportTotals {
   readonly runCount: number;
   readonly completed: number;
   readonly failed: number;
+  /** Attempts preserved but excluded from the ranked leaderboard. */
+  readonly excludedFromRanking: number;
   readonly promptTokens: number;
   readonly completionTokens: number;
   readonly totalTokens: number;
@@ -36,7 +38,10 @@ export interface SeasonReport {
   readonly schemaVersion: 1;
   readonly seasonId: string;
   readonly generatedAt: string;
+  /** Ranked leaderboard: failed attempts are excluded (see excluded count). */
   readonly leaderboard: Leaderboard;
+  /** All-attempts leaderboard including excluded failures, for audit. */
+  readonly allAttemptsLeaderboard: Leaderboard;
   readonly modelCosts: readonly ModelCostReport[];
   readonly failures: Readonly<Record<string, number>>;
   readonly totals: SeasonReportTotals;
@@ -66,11 +71,28 @@ export function manifestsToResultRecords(
   );
 }
 
-/** Builds a median-NAV leaderboard directly from executed attempt manifests. */
+/**
+ * Builds a median-NAV leaderboard directly from executed attempt manifests.
+ *
+ * Failed attempts are excluded from the ranked board by default (they stay in
+ * storage, costs, and failure tallies); pass `{ includeExcluded: true }` for
+ * the audit view. Throws when nothing is rankable — a fully failed season has
+ * no leaderboard, which callers must surface instead of fabricating ranks.
+ */
 export function buildSeasonLeaderboard(
   manifests: readonly AttemptManifest[],
+  options: { readonly includeExcluded?: boolean } = {},
 ): Leaderboard {
-  return buildLeaderboard(manifestsToResultRecords(manifests));
+  const ranked =
+    options.includeExcluded === true
+      ? manifests
+      : manifests.filter((manifest) => !manifest.excludedFromRanking);
+  if (ranked.length === 0) {
+    throw new RangeError(
+      'Cannot build a ranked leaderboard: every attempt was excluded',
+    );
+  }
+  return buildLeaderboard(manifestsToResultRecords(ranked));
 }
 
 /** Builds the season report joining leaderboard rank, cost, tokens and failures. */
@@ -110,10 +132,16 @@ export function buildSeasonReport(
     seasonId,
     generatedAt,
     leaderboard: buildSeasonLeaderboard(manifests),
+    allAttemptsLeaderboard: buildSeasonLeaderboard(manifests, {
+      includeExcluded: true,
+    }),
     modelCosts,
     failures,
     totals: {
       runCount: manifests.length,
+      excludedFromRanking: manifests.filter(
+        (manifest) => manifest.excludedFromRanking,
+      ).length,
       completed: manifests.filter(
         (manifest) =>
           manifest.outcome === 'completed' || manifest.outcome === 'bankrupt',

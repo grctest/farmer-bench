@@ -315,9 +315,10 @@ export function scoreFarmRun(
   outcome?: FarmOutcome,
   pricers: AssetPricers = defaultPricers,
 ): FarmScoreBreakdown {
-  const resolvedOutcome =
-    outcome ??
-    (bankruptcyReason(terminalState) === null ? 'completed' : 'bankrupt');
+  // Bankruptcy is authoritative: a caller-supplied 'completed' must never
+  // select the holding basis for a bankrupt terminal state.
+  const bankrupt = bankruptcyReason(terminalState) !== null;
+  const resolvedOutcome = bankrupt ? 'bankrupt' : (outcome ?? 'completed');
   // Same-state scoring (snapshots, terminal NAV) shares one fold per basis:
   // identical input states produce identical breakdowns, so computing twice
   // would only burn CPU, never change the score.

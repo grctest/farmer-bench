@@ -52,6 +52,7 @@ export function applyUpkeepDeferredAccrual(
       {
         id: `NOTICE-UPKEEP-ACCRUAL-${clock.yearIndex}-${clock.day}`,
         day: clock.day,
+        yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: 'UPKEEP_DEBT_ACCRUAL',
         message: `Deferred upkeep accrues ${accrualCents} cents on ${totalPoints} debt points`,

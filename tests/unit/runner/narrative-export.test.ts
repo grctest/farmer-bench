@@ -38,7 +38,7 @@ function entry(overrides: Partial<TranscriptEntry> = {}): TranscriptEntry {
     round: 1,
     promptFingerprint: 'fingerprint',
     promptChars: 10,
-    truncated: false,
+    channel: 'text',
     responseChars: 5,
     toolCalls: ['scout_field'],
     usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },

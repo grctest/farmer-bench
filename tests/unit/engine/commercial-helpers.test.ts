@@ -84,6 +84,7 @@ describe('extended-systems helpers', () => {
           lastProgressTick: null,
           pausedReason: null,
           pausedDay: null,
+          pausedYearIndex: null,
         },
         {
           soilTempC: 20,

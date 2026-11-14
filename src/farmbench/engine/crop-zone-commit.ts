@@ -200,8 +200,16 @@ export function applyZoneDECommit(
                   : { plantBackUntilYear: field.plantBackUntilYear }),
               });
         next = writeZones(next, field.id, planted);
-      } catch {
-        return state; // fan-out skip: zone stays unplanted, order still books
+      } catch (error) {
+        // Fail loudly: swallowing this converts a programming error into a
+        // silently unplanted zone while the order still books. Expected skips
+        // (immature, blocked, missing zone) return early above; only
+        // unexpected failures reach this tool boundary, and task 06 will
+        // convert them into HARNESS_ERROR envelopes.
+        throw new Error(
+          `zone commit failed for order ${order.id} zone ${zoneId} (plant): ${error instanceof Error ? error.message : String(error)}`,
+          { cause: error },
+        );
       }
       return applySpilloverProducer(next, field.id, completedClock, seed);
     }
@@ -289,8 +297,11 @@ export function applyZoneDECommit(
           ],
         };
         next = withResidue;
-      } catch {
-        return state;
+      } catch (error) {
+        throw new Error(
+          `zone commit failed for order ${order.id} zone ${zoneId} (harvest): ${error instanceof Error ? error.message : String(error)}`,
+          { cause: error },
+        );
       }
       return applySpilloverProducer(next, field.id, completedClock, seed);
     }
@@ -348,8 +359,11 @@ export function applyZoneDECommit(
         });
         next = writeZonePlots(next, field.id, zones, fed, log);
         next = consumeFertilizer(next, productId, rateLbPerAcre, zoneId, order);
-      } catch {
-        return state;
+      } catch (error) {
+        throw new Error(
+          `zone commit failed for order ${order.id} zone ${zoneId} (fertilize): ${error instanceof Error ? error.message : String(error)}`,
+          { cause: error },
+        );
       }
       return applySpilloverProducer(next, field.id, completedClock, seed);
     }
@@ -374,8 +388,14 @@ export function applyZoneDECommit(
         });
         sprayed = result.zones;
         sprayLog = result.log;
-      } catch {
-        return state;
+      } catch (error) {
+        // Fail loudly: swallowing this converts a programming error into a
+        // silently untreated zone while the order still books. Expected skips
+        // return early above; only unexpected failures reach here.
+        throw new Error(
+          `zone commit failed for order ${order.id} zone ${zoneId} (spray): ${error instanceof Error ? error.message : String(error)}`,
+          { cause: error },
+        );
       }
       next = writeZonePlots(next, field.id, zones, sprayed, sprayLog);
       // PHI block per zone (legal-mirror): neighbors harvest while this zone waits.

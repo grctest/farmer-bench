@@ -4,6 +4,7 @@ export type FailureClass =
   | 'provider_failure'
   | 'interrupted'
   | 'agent_failure'
+  | 'round_budget'
   | 'harness_error';
 
 /** Structured failure classification input exchanged between failure classification callers. */

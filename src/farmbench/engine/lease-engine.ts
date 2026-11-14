@@ -1,4 +1,5 @@
 /** Defines lease agreements and calculates their active terms and obligations. */
+import { compareCodeUnits } from '../core/canonical.ts';
 import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
 import { landlordStandingDelta, leaseInstallments } from './leases.ts';
@@ -572,7 +573,7 @@ export function neighbourAuctionBids(input: {
     })
     .sort((left, right) =>
       right.bidCentsPerAcre === left.bidCentsPerAcre
-        ? left.neighbourId.localeCompare(right.neighbourId)
+        ? compareCodeUnits(left.neighbourId, right.neighbourId)
         : right.bidCentsPerAcre - left.bidCentsPerAcre,
     );
 }
@@ -921,6 +922,7 @@ export function settleDueCropShare(
         {
           id: `NOTICE-CROP-SHARE-${item.id}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'CROP_SHARE_SETTLED',
           message: `Lease ${leaseId} settlement posted (${item.unit === 'flex' ? 'flex' : 'crop-share'})`,
@@ -1005,6 +1007,7 @@ export function renewLeasesOnNoticeDay(
         {
           id: `NOTICE-LEASE-RENEWAL-${agreement.leaseId}-${clock.yearIndex}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'LEASE_RENEWAL',
           message: `Lease ${agreement.leaseId} renewal: ${terms.renews ? `renews at ${terms.annualRentCents}c` : 'refused'} (discount ${terms.discountPct}%)`,

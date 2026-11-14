@@ -1,5 +1,5 @@
 /** Defines agent tools for field operations and crop work-order management. */
-
+import { compareCodeUnits } from '../../core/canonical.ts';
 import {
   fieldPestQuality,
   pestPressureComponents,
@@ -36,7 +36,7 @@ import {
   irrigationWindowAdvice,
   walkPivotInspection,
 } from '../../engine/water-rights.ts';
-import { dailyWeather, fieldWeather } from '../../engine/weather.ts';
+import { fieldWeather, weatherForRunDay } from '../../engine/weather.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 import { asRecord, numberArg, stringArgAny } from '../registry-types.ts';
 import {
@@ -388,7 +388,12 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         );
         const expectedLoss = Math.round((1 - quality) * 100);
         const weather = fieldWeather(
-          dailyWeather(seed, state.clock.day),
+          weatherForRunDay({
+            seed,
+            climate: state.climate,
+            yearIndex: state.clock.yearIndex,
+            day: state.clock.day,
+          }),
           seed,
           fieldId,
           state.clock.day,
@@ -1028,7 +1033,7 @@ function pestProfileForCrop(
   return [...candidates].sort(
     (left, right) =>
       pressureFor(right.kind) - pressureFor(left.kind) ||
-      left.id.localeCompare(right.id),
+      compareCodeUnits(left.id, right.id),
   )[0];
 }
 
@@ -1113,7 +1118,12 @@ function soilTestSamplingConditions(
   ) {
     const day = (absoluteDay % 365) + 1;
     precipitationPastSevenDaysMm += fieldWeather(
-      dailyWeather(seed, day),
+      weatherForRunDay({
+        seed,
+        climate: state.climate,
+        yearIndex: Math.floor(absoluteDay / 365),
+        day,
+      }),
       seed,
       fieldId,
       day,

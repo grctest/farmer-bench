@@ -472,6 +472,7 @@ describe('role/cert matching matrix: auto-dispatch and resume', () => {
       'weather',
       'wet',
       state.clock.day,
+      state.clock.yearIndex,
     );
     const resumed = runScheduler(
       { ...injured, workOrders: [paused] },

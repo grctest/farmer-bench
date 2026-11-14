@@ -96,6 +96,7 @@ describe('current-day transcript and date-resolved briefings', () => {
           code: 'TEST',
           message: 'dated notice',
           day: run.state.clock.day,
+          yearIndex: run.state.clock.yearIndex,
           phase: run.state.clock.phase,
         },
       ],

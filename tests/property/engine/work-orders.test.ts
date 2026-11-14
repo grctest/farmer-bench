@@ -80,6 +80,7 @@ describe('work-order lifecycle properties', () => {
             weatherPause ? 'weather' : 'operator',
             'property test',
             day,
+            0,
           );
           expect(boundMachineIds([paused])).toEqual(['M-001']);
           expect(boundOperatorIds([paused])).toEqual(

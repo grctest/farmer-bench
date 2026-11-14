@@ -56,6 +56,7 @@ export function insuranceBillingNight(
           {
             id: `NOTICE-INS-${policy.policyId}-${clock.yearIndex}-${clock.day}`,
             day: clock.day,
+            yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'INSURANCE_PREMIUM_DUE',
             message: `Insurance premium due for ${policy.policyId}`,
@@ -146,6 +147,7 @@ export function insuranceSettlementNight(
           {
             id: `NOTICE-INS-FRAUD-${policy.policyId}-${clock.yearIndex}`,
             day: clock.day,
+            yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'INSURANCE_FRAUD',
             message: `Insured acres exceed planted acres on ${policy.policyId}; indemnity denied`,

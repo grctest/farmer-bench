@@ -100,6 +100,7 @@ export function settleDueCollections(
         {
           id: `NOTICE-COLLECTION-${item.id}`,
           day: postingClock.day,
+          yearIndex: postingClock.yearIndex,
           phase: postingClock.phase,
           code: 'COLLECTION_RECEIVED',
           message: `Collection from ${item.productId ?? 'buyer'} received (${amount}c)`,
@@ -593,6 +594,7 @@ export function settleDueForwardContracts(
           {
             id: `NOTICE-BUYER-DEFAULT-${contract.id}`,
             day: postingClock.day,
+            yearIndex: postingClock.yearIndex,
             phase: postingClock.phase,
             code: 'BUYER_DEFAULT',
             message: `Buyer ${contract.buyer} defaulted on ${contract.id}; receivable haircut ${haircutCents}c`,
@@ -602,6 +604,7 @@ export function settleDueForwardContracts(
                 {
                   id: `NOTICE-COLLECTION-PENDING-${contract.id}`,
                   day: postingClock.day,
+                  yearIndex: postingClock.yearIndex,
                   phase: postingClock.phase,
                   code: 'COLLECTION_PENDING',
                   message: `Collection of ${haircutCents}c from ${contract.buyer} due in ${BUYER_DEFAULT_COLLECTION_DELAY_DAYS} days (${collectionId})`,

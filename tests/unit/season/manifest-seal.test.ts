@@ -48,6 +48,8 @@ function manifest(runId: string, navCents: number): AttemptManifest {
       outcome: 'completed',
     },
     navCents,
+    navBasis: 'holding',
+    excludedFromRanking: false,
     openingNavCents: 1,
     stateHash: `state-${runId}`,
     transcriptRounds: 1,

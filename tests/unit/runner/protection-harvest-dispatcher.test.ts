@@ -589,16 +589,28 @@ describe('dispatcher: combine, forage, malting settlement', () => {
       state: {
         ...session.run.state,
         clock: { ...session.run.state.clock, phase: 'evening' },
+        inventory: [
+          {
+            id: 'LOT-MALT',
+            productId: 'barley',
+            quantity: 1_000,
+            unit: 'bu',
+            valueCents: 450_000,
+            storageStructureId: 'bin-1',
+          },
+        ],
       },
     };
     const rejected = await invokeTool(session, 'settle_specialty_contract', {
       contractKind: 'malting_barley',
+      lotId: 'LOT-MALT',
       quantity: 100,
       priceCentsPerUnit: 700,
     });
     expect(rejected.code).toBe('MALTING_SPEC_REQUIRED');
     const settled = await invokeTool(session, 'settle_specialty_contract', {
       contractKind: 'malting_barley',
+      lotId: 'LOT-MALT',
       quantity: 100,
       priceCentsPerUnit: 700,
       proteinPct: 11,

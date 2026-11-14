@@ -135,6 +135,8 @@ describe('pilot evaluation', () => {
             outcome: 'completed',
           },
           navCents: 2,
+          navBasis: 'holding',
+          excludedFromRanking: false,
           openingNavCents: 1,
           stateHash: 'hash',
           transcriptRounds: 3,

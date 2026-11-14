@@ -73,6 +73,7 @@ export function payrollPenaltyNight(
           {
             id: `NOTICE-PAYROLL-LATE-${clock.yearIndex}-${clock.day}`,
             day: clock.day,
+            yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'PAYROLL_LATE_PENALTY',
             message:

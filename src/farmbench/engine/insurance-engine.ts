@@ -200,6 +200,7 @@ export function settleDuePreventedPlanting(
         {
           id: `NOTICE-PREVENTED-PLANTING-${item.id}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'PREVENTED_PLANTING_PAID',
           message: `Prevented-planting indemnity paid: ${amountCents}c`,

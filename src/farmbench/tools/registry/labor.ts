@@ -616,6 +616,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             {
               id: `NOTICE-TASK-${taskId}`,
               day: next.clock.day,
+              yearIndex: next.clock.yearIndex,
               phase: next.clock.phase,
               code:
                 plan.attendance === 'no_show'
@@ -836,6 +837,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
                 {
                   id: `NOTICE-EMERGENCY-${state.clock.yearIndex}-${state.clock.day}-${emergency}`,
                   day: state.clock.day,
+                  yearIndex: state.clock.yearIndex,
                   phase: state.clock.phase,
                   code: 'NIGHT_EMERGENCY_COVERED',
                   message: outcome.note,
@@ -874,6 +876,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             {
               id: `NOTICE-EMERGENCY-${state.clock.yearIndex}-${state.clock.day}-${emergency}`,
               day: state.clock.day,
+              yearIndex: state.clock.yearIndex,
               phase: state.clock.phase,
               code: 'NIGHT_EMERGENCY_LOSS',
               message: outcome.note,
@@ -998,6 +1001,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
               {
                 id: `NOTICE-AUDIT-${state.clock.yearIndex}-${state.clock.day}`,
                 day: state.clock.day,
+                yearIndex: state.clock.yearIndex,
                 phase: state.clock.phase,
                 code:
                   inspection.suspendedApplicationIds.length === 0

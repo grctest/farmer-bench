@@ -75,6 +75,7 @@ describe('winterise completion dispatch', () => {
       lastProgressTick: run.state.clock.ticks,
       pausedReason: null,
       pausedDay: null,
+      pausedYearIndex: null,
       effectData: { kind: 'winterise_irrigation' },
     } as unknown as WorkOrderState;
     const next = applyCropWorkOrderCompletion(
@@ -115,6 +116,7 @@ describe('winterise completion dispatch', () => {
       lastProgressTick: run.state.clock.ticks,
       pausedReason: null,
       pausedDay: null,
+      pausedYearIndex: null,
       effectData: { kind: 'verify_field', checkKind: 'dig_check' },
     } as unknown as WorkOrderState;
     const next = applyCropWorkOrderCompletion(
@@ -226,6 +228,7 @@ describe('irrigation allocation violation', () => {
       lastProgressTick: state.clock.ticks,
       pausedReason: null,
       pausedDay: null,
+      pausedYearIndex: null,
       effectData: { kind: 'irrigate_field', mm: 50 },
     } as unknown as WorkOrderState;
     if (order.effectData?.kind !== 'irrigate_field')

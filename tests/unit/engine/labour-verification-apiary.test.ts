@@ -138,6 +138,7 @@ function priorOrder(
     lastProgressHours: 1,
     pausedReason: null,
     pausedDay: null,
+    pausedYearIndex: null,
     ...(effectData === undefined ? {} : { effectData }),
   };
 }
@@ -1055,6 +1056,7 @@ describe('hive-livestock interaction and the shared forage record', () => {
           lastProgressTick: 400,
           pausedReason: null,
           pausedDay: null,
+          pausedYearIndex: null,
         },
       ],
     };

@@ -13,11 +13,21 @@ import { endPhase, snapshot } from '../engine/facade.ts';
 import { clearScratchpad } from '../engine/memory.ts';
 import type { Observation, TranscriptObservation } from '../engine/observe.ts';
 import {
+  criticalWakeAlerts,
+  quietDayHint,
+  shouldWakeEarlyForAlerts,
+} from '../engine/realism/zone-observation.ts';
+import {
   type CapacityResources,
   DEFAULT_CAPACITY_RESOURCES,
   phaseCapacity,
 } from '../engine/scheduler/capacity.ts';
 import { bankruptcyReason, isBankrupt } from '../engine/scoring.ts';
+import {
+  createGridWorld,
+  type GridWorld,
+} from '../engine/spatial/grid-tick.ts';
+import type { NavBasis } from '../engine/state/nav.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
   createStandardSystems,
@@ -27,13 +37,20 @@ import {
 import type { TickSystemName } from '../engine/tick.ts';
 import type { RunStore } from '../persistence/run-store.ts';
 import { availableToolsForState, findTool } from '../tools/registry.ts';
-import { normalizeToolArgKeys } from '../tools/registry-types.ts';
+import { asRecord, normalizeToolArgKeys } from '../tools/registry-types.ts';
 import { isTerminatedCallBlocked } from './invoke-guards.ts';
 import {
   applyObservability,
   type ObservabilityLevel,
   parseObservabilityLevel,
 } from './observability.ts';
+import {
+  criticalAlertIds,
+  MAX_END_DAY_TRANSITIONS,
+  parseSleepRequest,
+  type SleepRequest,
+  type SleepWakeReason,
+} from './phase-controller.ts';
 
 const MAX_ARGS_BYTES = 64 * 1024;
 const MAX_TOOL_CALLS_PER_ROUND = 12;
@@ -115,6 +132,8 @@ export interface SessionOptions {
 export interface ToolSession {
   run: FarmRun;
   persistence?: SessionPersistence;
+  /** Run-scoped grid world: rasters never leak across sessions. */
+  readonly gridWorld: GridWorld;
   lastReflectionResolved: {
     readonly yearIndex: number;
     readonly day: number;
@@ -144,6 +163,7 @@ export interface ToolSession {
     readonly state: FarmState;
     readonly hash: string;
     readonly navCents: number;
+    readonly basis: NavBasis;
   } | null;
   observability: ObservabilityLevel;
 }
@@ -175,6 +195,7 @@ export function createSession(
   options: SessionOptions = {},
 ): ToolSession {
   phaseCapacity(run.state.clock, capacityResources);
+  const gridWorld = createGridWorld();
   const systemOptions: StandardSystemOptions = {
     resources: capacityResources,
     animals: run.catalog.animals,
@@ -188,10 +209,12 @@ export function createSession(
     ...(run.catalog.competitors === undefined
       ? {}
       : { competitors: createCompetitorSystem(run.catalog.competitors) }),
+    gridWorld,
   };
   return {
     run,
     ...(persistence === undefined ? {} : { persistence }),
+    gridWorld,
     lastReflectionResolved: null,
     systems: createStandardSystems(systemOptions),
     expectedSystems: standardSystemNames(systemOptions),
@@ -605,6 +628,113 @@ function advanceInteractivePhase(
   };
 }
 
+/** Structured multi-day sleep outcome exchanged between sleep callers. */
+interface SleepOutcome {
+  readonly run: FarmRun;
+  readonly simulatedDays: number;
+  readonly reflectionsSkipped: number;
+  readonly wakeReason: SleepWakeReason;
+}
+
+/**
+ * Simulates a multi-day sleep: advances phase-by-phase through the normal
+ * cascade (evening flows through night; persistence commits per phase via
+ * advanceInteractivePhase) and counts each morning reached as a simulated day.
+ *
+ * Stops early with a recorded reason on critical alerts (interrupt
+ * 'critical') or bankruptcy; reflection windows are suppressed and counted
+ * (see SleepWakeReason) so sleep remains usable on active farms. An immediate
+ * critical-alert state wakes with zero simulated days, matching the tool's
+ * wouldWakeNow preview. The caller resets round accounting and merges the
+ * outcome into the tool envelope; every simulated phase is already committed,
+ * so skipped days leave a full day_log + snapshot trail.
+ */
+function advanceSleepDays(
+  session: ToolSession,
+  run: FarmRun,
+  request: SleepRequest,
+): SleepOutcome {
+  if (
+    request.interrupt === 'critical' &&
+    shouldWakeEarlyForAlerts(criticalWakeAlerts(run.state), 'critical')
+  ) {
+    return {
+      run,
+      simulatedDays: 0,
+      reflectionsSkipped: 0,
+      wakeReason: {
+        reason: 'critical_alert',
+        alertIds: criticalAlertIds(run.state),
+      },
+    };
+  }
+  let current = run;
+  let mornings = 0;
+  let reflectionsSkipped = 0;
+  let guard = 0;
+  while (mornings < request.wakeInDays) {
+    // Bankruptcy freezes the clock, so check before stepping, not after.
+    if (isBankrupt(current.state)) {
+      return {
+        run: current,
+        simulatedDays: mornings,
+        reflectionsSkipped,
+        wakeReason: { reason: 'bankrupt' },
+      };
+    }
+    const transition = advanceInteractivePhase(
+      session,
+      current,
+      current.state.clock.phase,
+    );
+    current = transition.run;
+    session.run = current;
+    guard += 1;
+    if (guard > request.wakeInDays * MAX_END_DAY_TRANSITIONS) {
+      throw new Error('sleep failed to advance the simulation clock');
+    }
+    if (current.state.clock.phase === 'morning') {
+      mornings += 1;
+      if (
+        mornings < request.wakeInDays &&
+        request.interrupt === 'critical' &&
+        shouldWakeEarlyForAlerts(criticalWakeAlerts(current.state), 'critical')
+      ) {
+        return {
+          run: current,
+          simulatedDays: mornings,
+          reflectionsSkipped,
+          wakeReason: {
+            reason: 'critical_alert',
+            alertIds: criticalAlertIds(current.state),
+          },
+        };
+      }
+    }
+    if (transition.entersReflection) {
+      // Sleep suppresses the window instead of waking: the model explicitly
+      // chose not to interact, and waking would make multi-day sleep unusable
+      // on any active farm. The skipped window is counted in the sleep
+      // record; the scratchpad is cleared once at sleep end, like any
+      // unreflected day close.
+      reflectionsSkipped += 1;
+      session.reflectionPhase = false;
+      session.reflectionDay = null;
+      session.reflectionYearIndex = null;
+    }
+  }
+  if (reflectionsSkipped > 0) {
+    current = clearRunScratchpad(current);
+    session.run = current;
+  }
+  return {
+    run: current,
+    simulatedDays: mornings,
+    reflectionsSkipped,
+    wakeReason: { reason: 'completed' },
+  };
+}
+
 /** Returns the cached snapshot, recomputing only when the run state changed.
  *
  * Envelope construction runs per tool call (12+ rounds per phase); the hash
@@ -618,6 +748,7 @@ function snapshotCached(session: ToolSession): RunSnapshot {
       clock: session.run.state.clock,
       stateHash: cached.hash,
       navCents: cached.navCents,
+      navBasis: cached.basis,
     };
   }
   const snap = snapshot(session.run);
@@ -625,6 +756,7 @@ function snapshotCached(session: ToolSession): RunSnapshot {
     state: session.run.state,
     hash: snap.stateHash,
     navCents: snap.navCents,
+    basis: snap.navBasis,
   };
   return snap;
 }
@@ -972,9 +1104,17 @@ async function invokeToolCore(
       session.reflectionYearIndex = null;
     } else {
       let nextRun = session.run;
+      let guard = 0;
       do {
         nextRun = advanceSessionPhase(session, nextRun, 'end_day');
         session.run = nextRun;
+        // Bankruptcy freezes the clock (endPhase returns the run unchanged),
+        // so a mid-cascade bankruptcy must stop the cascade, not spin it.
+        if (isBankrupt(nextRun.state)) break;
+        guard += 1;
+        if (guard > MAX_END_DAY_TRANSITIONS) {
+          throw new Error('end_day failed to reach morning');
+        }
       } while (nextRun.state.clock.phase !== 'morning');
       session.reflectionDay = null;
       session.reflectionYearIndex = null;
@@ -1034,14 +1174,40 @@ async function invokeToolCore(
   }
   let nextRun = { ...session.run, state: nextState };
   const isEndPhase = name === 'end_phase';
+  let data: unknown = result.data;
   if (isEndPhase && result.code === 'OK') {
-    const transition = advanceInteractivePhase(session, nextRun, phase);
-    nextRun = transition.run;
-    session.reflectionPhase = transition.entersReflection;
-    session.roundsUsed = 0;
-    session.reflectionRoundsUsed = 0;
-    session.failureCounts.clear();
-    session.lockedCalls.clear();
+    const sleep = parseSleepRequest(args);
+    if (sleep !== null) {
+      const outcome = advanceSleepDays(session, nextRun, sleep);
+      nextRun = outcome.run;
+      session.run = nextRun;
+      session.roundsUsed = 0;
+      session.reflectionRoundsUsed = 0;
+      session.failureCounts.clear();
+      session.lockedCalls.clear();
+      const toolData = asRecord(result.data);
+      data = {
+        ...toolData,
+        sleep: {
+          // Preserve the tool's advisory preview (wouldWakeNow, wakeTriggers)
+          // alongside the executed outcome; providers key off the preview.
+          ...asRecord(toolData.sleep ?? {}),
+          requestedDays: sleep.wakeInDays,
+          simulatedDays: outcome.simulatedDays,
+          reflectionsSkipped: outcome.reflectionsSkipped,
+          wakeReason: outcome.wakeReason,
+          quietDay: quietDayHint(nextState) !== null,
+        },
+      };
+    } else {
+      const transition = advanceInteractivePhase(session, nextRun, phase);
+      nextRun = transition.run;
+      session.reflectionPhase = transition.entersReflection;
+      session.roundsUsed = 0;
+      session.reflectionRoundsUsed = 0;
+      session.failureCounts.clear();
+      session.lockedCalls.clear();
+    }
   } else {
     if (countRound) chargeSessionRound(session);
   }
@@ -1058,7 +1224,7 @@ async function invokeToolCore(
     session.failureCounts.delete(failureKey);
   }
 
-  const final = envelope(session, ok, result.code, result.data);
+  const final = envelope(session, ok, result.code, data);
   if (callId !== undefined) session.idempotency.set(callId, final);
   return final;
 }

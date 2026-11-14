@@ -1,6 +1,11 @@
 /** Specialty-contract settlement market tools (split from markets.ts). */
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
+  createMarketState,
+  marketCrop,
+  marketPrice,
+} from '../../engine/markets.ts';
+import {
   cleanoutComplete,
   contaminationDowngrade,
   contractSettlementCents,
@@ -13,11 +18,13 @@ import {
   specialtyProgrammeTerms,
 } from '../../engine/specialty-contracts.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { consumeInventoryQuantity } from '../../engine/storage-logistics.ts';
 import {
   asRecord,
   numberArg,
   type OrderedToolDefinition,
   stringArg,
+  stringArgAny,
 } from '../registry-types.ts';
 
 /** Shared specialty market tool entries constant used across markets specialty calculations. */
@@ -73,7 +80,8 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'markets',
       action: 'settle_specialty',
       phase: 'M/A/E',
-      description: 'Settle a specialty contract.',
+      description:
+        'Settle a specialty contract against a real inventory lot (lotId required; quantity capped at the lot and decremented). Prices mark to the engine market; caller price marks are accepted but ignored (see ignoredArgs).',
       invoke: (state, args) => {
         const input = asRecord(args);
         // Licence block enforced at the owned seed-order/contract tool:
@@ -119,8 +127,57 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           }
           return reserveProcessorSlot(state, reserveBuyer, reserveSlot);
         }
-        const quantity = numberArg(input, 'quantity', 0);
-        const price = numberArg(input, 'priceCentsPerUnit', 0);
+        // Settlement consumes a real inventory lot: uncapped caller quantities
+        // mint cash from nothing. The base price is the engine market price
+        // for the lot's crop; caller price marks are accepted for
+        // compatibility but never used (no counterparty/OTC path exists —
+        // any future off-market settlement needs a contract record and a
+        // published band).
+        const lotId = stringArgAny(input, 'lotId', 'lot_id') || undefined;
+        if (lotId === undefined) {
+          return {
+            state,
+            code: 'UNKNOWN_LOT',
+            data: {
+              reason: 'specialty settlement requires a lotId',
+            },
+          };
+        }
+        const lot = state.inventory.find((candidate) => candidate.id === lotId);
+        if (lot === undefined) {
+          return { state, code: 'UNKNOWN_LOT', data: { lotId } };
+        }
+        const requested = numberArg(input, 'quantity', 0);
+        if (!Number.isFinite(requested) || requested <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'quantity must be finite and positive' },
+          };
+        }
+        const quantity = Math.min(requested, lot.quantity);
+        if (!(quantity > 0)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'lot is empty', lotId },
+          };
+        }
+        const market = state.market ?? createMarketState();
+        const marketPriceCents =
+          marketPrice(market, marketCrop(lot.productId)) ?? 0;
+        if (!(marketPriceCents > 0)) {
+          return {
+            state,
+            code: 'INVALID_SALE',
+            data: { lotId, reason: 'no market price available' },
+          };
+        }
+        const callerPrice = numberArg(input, 'priceCentsPerUnit', 0);
+        const price = marketPriceCents;
+        const ignoredArgs: string[] = [
+          ...(callerPrice > 0 ? ['priceCentsPerUnit'] : []),
+        ];
         const amount = contractSettlementCents(
           quantity,
           price,
@@ -186,29 +243,47 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
-          const feedPrice =
+          // Malting marks are market-derived like the base price: without a
+          // linked forward contract there is no engine source for a malting
+          // premium, so caller marks are ignored (see above).
+          if (
             typeof input.feedPriceCentsPerBu === 'number' &&
-            Number.isFinite(input.feedPriceCentsPerBu)
-              ? (input.feedPriceCentsPerBu as number)
-              : price;
+            Number.isFinite(input.feedPriceCentsPerBu) &&
+            input.feedPriceCentsPerBu > 0
+          ) {
+            ignoredArgs.push('feedPriceCentsPerBu');
+          }
+          if (
+            typeof input.maltingPriceCentsPerBu === 'number' &&
+            Number.isFinite(input.maltingPriceCentsPerBu) &&
+            input.maltingPriceCentsPerBu > 0
+          ) {
+            ignoredArgs.push('maltingPriceCentsPerBu');
+          }
+          const feedPrice = price;
           const maltingSettlementCents = maltingBarleySettlementCents({
             quantity,
-            contractPriceCents:
-              typeof input.maltingPriceCentsPerBu === 'number' &&
-              Number.isFinite(input.maltingPriceCentsPerBu)
-                ? (input.maltingPriceCentsPerBu as number)
-                : price,
+            contractPriceCents: price,
             feedPriceCents: feedPrice,
             discountCents: numberArg(input, 'discountCents', 0),
             specsMet: claim.specsMet === true,
           });
           return postSpecialtySettlement(
-            state,
+            {
+              ...state,
+              inventory: consumeInventoryQuantity(
+                state.inventory,
+                lotId,
+                quantity,
+              ),
+            },
             input,
             contractLabel,
             maltingSettlementCents,
             {
               settlementCents: amount,
+              lotId,
+              ignoredArgs,
               grade: claim.specsMet === true ? 'malting' : 'feed',
               maltingSettlementCents,
               maltingSpecsMet: claim.specsMet,
@@ -218,13 +293,28 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
             },
           );
         }
-        return postSpecialtySettlement(state, input, contractLabel, amount, {
-          settlementCents: amount,
-          grade,
-          ipSettlementCents,
-          cleanoutMet,
-          offTypeMet,
-        });
+        return postSpecialtySettlement(
+          {
+            ...state,
+            inventory: consumeInventoryQuantity(
+              state.inventory,
+              lotId,
+              quantity,
+            ),
+          },
+          input,
+          contractLabel,
+          amount,
+          {
+            settlementCents: amount,
+            lotId,
+            ignoredArgs,
+            grade,
+            ipSettlementCents,
+            cleanoutMet,
+            offTypeMet,
+          },
+        );
       },
     },
   },

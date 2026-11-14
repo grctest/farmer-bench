@@ -524,6 +524,7 @@ describe('09 gaps: combine settings and auction economics', () => {
           lastProgressTick: completedClock.ticks,
           pausedReason: null,
           pausedDay: null,
+          pausedYearIndex: null,
         },
       ],
     };

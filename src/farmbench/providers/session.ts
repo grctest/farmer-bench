@@ -1,5 +1,6 @@
 /** Runs one recorded provider day: fresh context per phase, explicit failures. */
 import { canonicalHash } from '../core/canonical.ts';
+import { PHASE_WINDOWS, type Phase } from '../engine/clock.ts';
 import {
   buildObservation,
   type TranscriptObservation,
@@ -11,10 +12,7 @@ import {
   invokeTool,
   type ToolSession,
 } from '../runner/dispatcher.ts';
-import {
-  classifyFailure,
-  type FailureClass,
-} from '../runner/failure-classification.ts';
+import type { FailureClass } from '../runner/failure-classification.ts';
 import {
   applyObservability,
   type ObservabilityLevel,
@@ -31,6 +29,7 @@ import {
   stancePromptLine,
 } from '../runner/stance.ts';
 import { exportToolSchemas } from '../tools/registry.ts';
+import { withProviderTimeout } from './transport.ts';
 import {
   classifyProviderError,
   type ProviderAdapter,
@@ -47,13 +46,15 @@ export type DayOutcome =
   | 'agent_failure'
   | 'interrupted';
 
+/** Call channel that produced a transcript entry's tool calls. */
+export type ToolCallChannel = 'native' | 'text' | 'none';
+
 /** Structured prompt window exchanged between session callers. */
 export interface PromptWindow {
   readonly day: number;
   readonly phase: string;
   readonly round: number;
   readonly maxObservationChars: number;
-  readonly truncated: boolean;
   readonly overflow: boolean;
   readonly estimatedChars: number;
   readonly observability?: ObservabilityLevel;
@@ -70,7 +71,8 @@ export interface TranscriptEntry {
   readonly promptFingerprint: string;
   readonly promptTemplateHash?: string;
   readonly promptChars: number;
-  readonly truncated: boolean;
+  /** Which channel produced toolCalls: native tool calls, fenced text, or none. */
+  readonly channel: ToolCallChannel;
   readonly contextSource?: string;
   readonly contextTokens?: number | null;
   readonly responseChars: number;
@@ -218,7 +220,7 @@ export async function discoverObservationChars(
     return {
       maxChars: explicitMaxChars,
       source: 'explicit',
-      contextTokens: Math.round(explicitMaxChars * CHARS_PER_TOKEN),
+      contextTokens: Math.floor(explicitMaxChars / CHARS_PER_TOKEN),
     };
   }
   try {
@@ -236,7 +238,14 @@ export async function discoverObservationChars(
       };
     }
   } catch {
-    // Undiscoverable budgets fall through to the default window.
+    // A failed listing is not an empty listing: fall through to the default
+    // window but record the degraded source so reports do not mistake a
+    // 12_000-char fallback for a discovered budget.
+    return {
+      maxChars: 12_000,
+      source: 'fallback:list-error',
+      contextTokens: null,
+    };
   }
   return { maxChars: 12_000, source: 'default', contextTokens: null };
 }
@@ -308,7 +317,6 @@ export function buildDayPrompt(
       phase: clock.phase,
       round,
       maxObservationChars,
-      truncated: false,
       overflow: estimatedChars > maxObservationChars,
       estimatedChars,
       observability,
@@ -398,7 +406,12 @@ export async function runProviderDay(
   adapter: ProviderAdapter,
   options: ProviderDayOptions,
 ): Promise<ProviderDayResult> {
-  const maxRounds = options.maxRoundsPerPhase ?? 5;
+  // Single budget table: PHASE_WINDOWS owns the default per phase. An explicit
+  // operator override applies to every phase; the dispatcher remains
+  // authoritative, so an override above the table is still closed (without a
+  // double advance) by closePhaseAtRoundLimit.
+  const maxRoundsFor = (phase: Phase): number =>
+    options.maxRoundsPerPhase ?? PHASE_WINDOWS[phase].maxRounds;
   const discovered = await discoverObservationChars(
     adapter,
     options.model,
@@ -447,7 +460,7 @@ export async function runProviderDay(
       return result('bankrupt', null);
     }
     let closed = false;
-    for (let round = 0; round < maxRounds; round += 1) {
+    for (let round = 0; round < maxRoundsFor(expected); round += 1) {
       if (isAborted(options.signal)) {
         return result('interrupted', 'interrupted');
       }
@@ -490,7 +503,7 @@ export async function runProviderDay(
           promptFingerprint: fingerprint,
           promptTemplateHash: PROMPT_TEMPLATE_HASH,
           promptChars: prompt.length,
-          truncated: false,
+          channel: 'none',
           contextSource: discovered.source,
           contextTokens: discovered.contextTokens,
           responseChars: 0,
@@ -525,6 +538,7 @@ export async function runProviderDay(
       };
       let latencyMs = 0;
       let echoedFingerprint: string | undefined;
+      let nativeToolCalls: readonly { name: string; args: unknown }[] = [];
       requestCount += 1;
       const telemetryStartedAt = (
         options.telemetry?.now ?? (() => new Date())
@@ -536,30 +550,50 @@ export async function runProviderDay(
           telemetryStartedAt.toISOString(),
         );
       }
-      try {
-        const response = await adapter.invoke({
-          model: options.model,
-          prompt,
-          tools:
-            options.tools ??
-            providerToolsForSession(
-              session,
-              options.perturbation ?? 'baseline',
-            ),
-          ...(options.maxTokens !== undefined
-            ? { maxTokens: options.maxTokens }
-            : {}),
-          ...(options.temperature !== undefined
-            ? { temperature: options.temperature }
-            : {}),
-          ...(options.timeoutMs !== undefined
-            ? { timeoutMs: options.timeoutMs }
-            : {}),
+      const requestStartedAt = performance.now();
+      const controller = new AbortController();
+      const onOperatorAbort = (): void => {
+        controller.abort();
+      };
+      if (options.signal !== undefined) {
+        options.signal.addEventListener('abort', onOperatorAbort, {
+          once: true,
         });
+      }
+      try {
+        const response = await withProviderTimeout(
+          adapter.invoke({
+            model: options.model,
+            prompt,
+            tools:
+              options.tools ??
+              providerToolsForSession(
+                session,
+                options.perturbation ?? 'baseline',
+              ),
+            ...(options.maxTokens !== undefined
+              ? { maxTokens: options.maxTokens }
+              : {}),
+            ...(options.temperature !== undefined
+              ? { temperature: options.temperature }
+              : {}),
+            ...(options.timeoutMs !== undefined
+              ? { timeoutMs: options.timeoutMs }
+              : {}),
+            signal: controller.signal,
+          }),
+          {
+            timeoutMs: options.timeoutMs,
+            provider: adapter.name,
+            signal: options.signal,
+            onTimeout: () => controller.abort(),
+          },
+        );
         text = response.text;
         usage = response.usage;
         latencyMs = response.latencyMs;
         echoedFingerprint = response.promptFingerprint;
+        nativeToolCalls = response.toolCalls;
         if (options.telemetry !== undefined) {
           const finishedAt = (options.telemetry.now ?? (() => new Date()))();
           options.telemetry.store.finishInferenceRequest(
@@ -583,6 +617,7 @@ export async function runProviderDay(
         const failureClass: FailureClass = isAborted(options.signal)
           ? 'interrupted'
           : 'provider_failure';
+        latencyMs = Math.ceil(performance.now() - requestStartedAt);
         options.observer?.({
           requestId,
           day: session.run.state.clock.day,
@@ -603,7 +638,7 @@ export async function runProviderDay(
           promptFingerprint: fingerprint,
           promptTemplateHash: PROMPT_TEMPLATE_HASH,
           promptChars: prompt.length,
-          truncated: false,
+          channel: 'none',
           contextSource: discovered.source,
           contextTokens: discovered.contextTokens,
           responseChars: 0,
@@ -619,6 +654,8 @@ export async function runProviderDay(
           return result('interrupted', 'interrupted');
         }
         return result('provider_failure', 'provider_failure');
+      } finally {
+        options.signal?.removeEventListener('abort', onOperatorAbort);
       }
       promptTokens += usage.promptTokens;
       completionTokens += usage.completionTokens;
@@ -626,19 +663,79 @@ export async function runProviderDay(
       const parsed = parseToolCallsFromText(text);
       const promptMismatch =
         echoedFingerprint !== undefined && echoedFingerprint !== fingerprint;
-      if (text.trim().length === 0 && parsed.calls.length === 0) {
+      // Native tool calls win when present; fenced-text parsing is the
+      // fallback. A model that responds through native calls with empty text
+      // is acting, not silent.
+      const useNative = nativeToolCalls.length > 0;
+      const rawCalls = useNative ? nativeToolCalls : parsed.calls;
+      const channel: ToolCallChannel = useNative
+        ? 'native'
+        : parsed.calls.length > 0
+          ? 'text'
+          : 'none';
+      if (rawCalls.length === 0 && text.trim().length === 0) {
         noActionResponses += 1;
       }
       if (parsed.parseError !== null) malformedResponses += 1;
       let toolNames: readonly string[] = [];
-      let errorCode = parsed.parseError;
+      let errorCode = useNative ? null : parsed.parseError;
       if (promptMismatch) errorCode = 'PROMPT_MISMATCH';
-      else if (errorCode === null && text.trim().length === 0) {
+      else if (
+        errorCode === null &&
+        rawCalls.length === 0 &&
+        text.trim().length === 0
+      ) {
+        // Empty text with no native calls: the model said nothing. An
+        // explicit {"calls": []} payload stays a clean no-op round.
         errorCode = 'NO_ACTION_RESPONSE';
       }
-      const canonicalCalls = parsed.calls.map((call) =>
+      const canonicalCalls = rawCalls.map((call) =>
         translatePerturbedCall(call, options.perturbation),
       );
+      let results: Awaited<ReturnType<typeof invokeBatch>> = [];
+      if (canonicalCalls.length > 0) {
+        try {
+          results = await invokeBatch(session, canonicalCalls);
+          toolNames = canonicalCalls.map((call) => call.name);
+        } catch (error) {
+          const batchErrorCode =
+            error instanceof Error ? error.message : 'INVALID_BATCH';
+          options.observer?.({
+            requestId,
+            day: session.run.state.clock.day,
+            yearIndex: session.run.state.clock.yearIndex,
+            tick: session.run.state.clock.ticks,
+            phase: session.run.state.clock.phase,
+            round,
+            status: 'failed',
+            errorCode: batchErrorCode,
+            failureClass: 'agent_failure',
+          });
+          transcript.push({
+            day: session.run.state.clock.day,
+            yearIndex: session.run.state.clock.yearIndex,
+            tick: session.run.state.clock.ticks,
+            phase: expected,
+            round,
+            promptFingerprint: fingerprint,
+            promptTemplateHash: PROMPT_TEMPLATE_HASH,
+            promptChars: prompt.length,
+            channel,
+            contextSource: discovered.source,
+            contextTokens: discovered.contextTokens,
+            responseChars: text.length,
+            toolCalls: canonicalCalls.map((call) => call.name),
+            usage,
+            latencyMs,
+            errorCode: batchErrorCode,
+            promptMismatch,
+            requestId,
+          });
+          return result('agent_failure', 'agent_failure');
+        }
+      }
+      // Completed is emitted only after the batch succeeds: a batch throw
+      // ends in failed above, never in a premature completed.
       options.observer?.({
         requestId,
         day: session.run.state.clock.day,
@@ -649,35 +746,6 @@ export async function runProviderDay(
         status: 'completed',
         ...(errorCode === null ? {} : { errorCode }),
       });
-      let results: Awaited<ReturnType<typeof invokeBatch>> = [];
-      if (canonicalCalls.length > 0) {
-        try {
-          results = await invokeBatch(session, canonicalCalls);
-          toolNames = canonicalCalls.map((call) => call.name);
-        } catch (error) {
-          transcript.push({
-            day: session.run.state.clock.day,
-            yearIndex: session.run.state.clock.yearIndex,
-            tick: session.run.state.clock.ticks,
-            phase: expected,
-            round,
-            promptFingerprint: fingerprint,
-            promptTemplateHash: PROMPT_TEMPLATE_HASH,
-            promptChars: prompt.length,
-            truncated: false,
-            contextSource: discovered.source,
-            contextTokens: discovered.contextTokens,
-            responseChars: text.length,
-            toolCalls: canonicalCalls.map((call) => call.name),
-            usage,
-            latencyMs,
-            errorCode: error instanceof Error ? error.message : 'INVALID_BATCH',
-            promptMismatch,
-            requestId,
-          });
-          return result('agent_failure', 'agent_failure');
-        }
-      }
       transcript.push({
         day: session.run.state.clock.day,
         yearIndex: session.run.state.clock.yearIndex,
@@ -687,7 +755,7 @@ export async function runProviderDay(
         promptFingerprint: fingerprint,
         promptTemplateHash: PROMPT_TEMPLATE_HASH,
         promptChars: prompt.length,
-        truncated: false,
+        channel,
         contextSource: discovered.source,
         contextTokens: discovered.contextTokens,
         responseChars: text.length,
@@ -714,12 +782,17 @@ export async function runProviderDay(
         break;
       }
     }
-    const advanced = await invokeTool(session, 'end_phase');
+    // Advance only when the round loop left the clock unmoved. A model
+    // end_phase or a dispatcher budget closure already advanced exactly once;
+    // a backstop here would skip the next phase (or a whole day on evening).
+    const phaseMoved =
+      session.run.state.clock.phase !== expected ||
+      session.run.state.clock.day !== startDay;
+    if (!phaseMoved) {
+      await invokeTool(session, 'end_phase');
+    }
     phasesCompleted.push(expected);
-    if (
-      advanced.phaseClosed !== undefined ||
-      session.run.state.clock.day !== startDay
-    ) {
+    if (session.run.state.clock.day !== startDay) {
       break;
     }
     if (!closed && availableTools(session).length === 0) {
@@ -734,12 +807,10 @@ export async function runProviderDay(
   if (tail.code === 'OK' && session.run.state.clock.day !== startDay) {
     return result('completed', null);
   }
-  const failureClass = classifyFailure({
-    responseText: '',
-    toolCallCount: 0,
-    phaseClosedWithRoundsRemaining: false,
-  });
-  return result('round_budget', failureClass);
+  // A day that never advanced exhausted its rounds without progress; that is
+  // a budget outcome, not model passivity. The literal keeps the provider and
+  // season taxonomies aligned (see seasonFailureClass).
+  return result('round_budget', 'round_budget');
 }
 
 /** Structured tool-schema parity report exchanged between session callers. */

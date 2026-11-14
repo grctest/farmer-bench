@@ -5,6 +5,10 @@ import { loadOptionsCatalog } from '../../../src/farmbench/catalog/options.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { assertLedgerBalanced } from '../../../src/farmbench/engine/ledger.ts';
 import {
+  createMarketState,
+  marketPrice,
+} from '../../../src/farmbench/engine/markets.ts';
+import {
   counterQuoteForRound,
   createNegotiationSession,
   expireNegotiationSession,
@@ -401,7 +405,14 @@ describe('/ action-tool execution', () => {
       opened.state.options?.positions?.[0] as { id?: string } | undefined
     )?.id;
     if (positionId === undefined) throw new TypeError('missing option');
-    const settled = tool(
+    // Settlement marks to the engine market: a caller-supplied underlying
+    // price is accepted but ignored (benchmark integrity over caller marks).
+    const marketPriceCents = marketPrice(
+      opened.state.market ?? createMarketState(),
+      'corn',
+    );
+    const expectedIntrinsic = Math.max(0, marketPriceCents - 500) * 1_000;
+    const marked = tool(
       'settle_option',
       opened.state,
       {
@@ -411,13 +422,23 @@ describe('/ action-tool execution', () => {
       },
       context,
     );
+    expect(marked.code).toBe('OK');
+    expect(marked.data).toMatchObject({
+      ignoredArgs: ['underlyingPriceCents'],
+    });
+    const settled = tool(
+      'settle_option',
+      opened.state,
+      { positionId, exercise: true },
+      context,
+    );
     expect(settled.code).toBe('OK');
     expect(settled.data).toMatchObject({
-      cashCents: 60_000,
+      cashCents: expectedIntrinsic,
       reason: 'exercised',
     });
     expect(settled.state.finance.cashCents).toBe(
-      opened.state.finance.cashCents + 60_000,
+      opened.state.finance.cashCents + expectedIntrinsic,
     );
     assertLedgerBalanced(settled.state.ledger);
     expect(

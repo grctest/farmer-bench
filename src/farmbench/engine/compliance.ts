@@ -1,4 +1,5 @@
 /** Evaluates filing, licensing, label, and regulatory requirements for farm actions. */
+import { compareCodeUnits } from '../core/canonical.ts';
 import { clockAtTick, type SimClock } from './clock.ts';
 import {
   COMPLIANCE_FILING_REQUIREMENTS,
@@ -75,7 +76,7 @@ export function completedFertilizerApplications(
     .sort(
       (left, right) =>
         left.completedTick - right.completedTick ||
-        left.workOrderId.localeCompare(right.workOrderId),
+        compareCodeUnits(left.workOrderId, right.workOrderId),
     );
 }
 
@@ -273,6 +274,7 @@ export function sweepComplianceFilings(
           {
             id: `NOTICE-COMPLIANCE-WAIVED-${requirement.id}-${clock.yearIndex}`,
             day: clock.day,
+            yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'COMPLIANCE_WAIVED',
             message: `${requirement.name} penalty waived (due day ${dueDay} extended under force majeure)`,
@@ -310,6 +312,7 @@ export function sweepComplianceFilings(
         {
           id: `NOTICE-COMPLIANCE-PENALTY-${requirement.id}-${clock.yearIndex}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'COMPLIANCE_PENALTY',
           message: `${requirement.name} filed late (${evaluation.daysLate}d); penalty ${evaluation.penaltyCents}c`,
@@ -384,6 +387,7 @@ export function auditComplianceFilings(
         {
           id: `NOTICE-COMPLIANCE-AUDIT-${clock.yearIndex}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'COMPLIANCE_AUDIT_PASSED',
           message: `Filing audit passed: nitrogen snapshot ${latest.id} matches history`,
@@ -436,6 +440,7 @@ export function auditComplianceFilings(
       {
         id: `NOTICE-COMPLIANCE-AUDIT-${clock.yearIndex}`,
         day: clock.day,
+        yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: 'COMPLIANCE_AUDIT_FINDING',
         message: `Filing audit finding: nitrogen snapshot ${latest.id} no longer matches history; penalty ${penaltyCents}c`,
@@ -584,6 +589,7 @@ export function sweepMmpDeadlines(
           {
             id: `NOTICE-MMP-LATE-${dueYear}`,
             day: clock.day,
+            yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'MMP_ANNUAL_UPDATE_LATE',
             message: `MMP annual update for ${dueYear} is past its anniversary grace; penalty ${penalty}c`,
@@ -642,6 +648,7 @@ export function sweepMmpDeadlines(
                 {
                   id: `NOTICE-CONSTRUCTION-REVIEW-${clock.yearIndex}`,
                   day: clock.day,
+                  yearIndex: clock.yearIndex,
                   phase: clock.phase,
                   code: 'CONSTRUCTION_REVIEW_OVERDUE',
                   message: `Construction review is overdue for ${latestCapacity} AU capacity; penalty ${CONSTRUCTION_REVIEW_PENALTY_CENTS}c`,
@@ -658,6 +665,7 @@ export function sweepMmpDeadlines(
               {
                 id: `NOTICE-CONSTRUCTION-REVIEW-${clock.yearIndex}`,
                 day: clock.day,
+                yearIndex: clock.yearIndex,
                 phase: clock.phase,
                 code: 'CONSTRUCTION_REVIEW_REQUIRED',
                 message: `Construction review is required for ${latestCapacity} AU capacity`,

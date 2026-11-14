@@ -8,6 +8,8 @@
  */
 
 /** Calibrated default live-auction bid spread around the reference price. */
+import { compareCodeUnits } from '../core/canonical.ts';
+
 export const AUCTION_BID_SPREAD_FRACTION = 0.16;
 
 /** Base auction commission (basis points) before seller-history discounts. */
@@ -134,7 +136,7 @@ export function auctionSale(input: AuctionInput): AuctionResult {
   const winning = [...input.bids].sort(
     (left, right) =>
       right.priceCentsPerHead - left.priceCentsPerHead ||
-      left.bidderId.localeCompare(right.bidderId),
+      compareCodeUnits(left.bidderId, right.bidderId),
   )[0];
   if (
     winning === undefined ||
@@ -232,7 +234,7 @@ export function processorDeliverySlots(input: {
         left.readyDay - right.readyDay ||
         (right.priority ?? 0) - (left.priority ?? 0) ||
         right.welfareScore - left.welfareScore ||
-        left.id.localeCompare(right.id),
+        compareCodeUnits(left.id, right.id),
     );
   const accepted: DeliverySlot[] = [];
   const queued: DeliverySlot[] = [];

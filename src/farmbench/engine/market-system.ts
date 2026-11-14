@@ -161,6 +161,7 @@ export function createMarketSystem(
             ...wetHolding.limitsReached.map((lot) => ({
               id: `NOTICE-WET-LIMIT-${clock.yearIndex}-${clock.day}-${lot.lotId}`,
               day: clock.day,
+              yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'WET_HOLDING_LIMIT',
               message: `Lot ${lot.lotId} reached its provisional ${lot.limitHours}-hour wet-holding limit; wet-bin spoilage prices via Night shrink (bin prep cuts it in realism_v1).`,
@@ -246,6 +247,7 @@ export function createMarketSystem(
               siloHeatingNotices.push({
                 id: `NOTICE-SILO-HEATING-${clock.yearIndex}-${clock.day}-${lot.id}`,
                 day: clock.day,
+                yearIndex: clock.yearIndex,
                 phase: clock.phase,
                 code: 'SILO_HEATING',
                 message: `Lot ${lot.id} shows silo-heating risk (warm wet holding); Night shrink prices it via the silo path.`,
@@ -308,6 +310,7 @@ export function createMarketSystem(
               {
                 id: `NOTICE-ELEVATOR-${clock.yearIndex}-${clock.day}`,
                 day: clock.day,
+                yearIndex: clock.yearIndex,
                 phase: clock.phase,
                 code: 'ELEVATOR_QUEUE',
                 message: 'Elevator queue is active',
@@ -323,6 +326,7 @@ export function createMarketSystem(
               {
                 id: `NOTICE-DRYING-${clock.yearIndex}-${clock.day}`,
                 day: clock.day,
+                yearIndex: clock.yearIndex,
                 phase: clock.phase,
                 code: 'DRYING_ACTIVE',
                 message: 'Drying bins are active',
@@ -338,6 +342,7 @@ export function createMarketSystem(
               {
                 id: `NOTICE-CONTRACTOR-${clock.yearIndex}-${clock.day}`,
                 day: clock.day,
+                yearIndex: clock.yearIndex,
                 phase: clock.phase,
                 code: 'CONTRACTOR_UNAVAILABLE',
                 message: 'Contractor capacity is exhausted',
@@ -360,6 +365,7 @@ export function createMarketSystem(
               {
                 id: `NOTICE-FORCE-MAJEURE-${clock.yearIndex}-${clock.day}`,
                 day: clock.day,
+                yearIndex: clock.yearIndex,
                 phase: clock.phase,
                 code: 'FORCE_MAJEURE_GRANTED',
                 message: 'Force majeure extension granted',
@@ -381,6 +387,7 @@ export function createMarketSystem(
                 {
                   id: `NOTICE-WET-HOLDING-${clock.yearIndex}-${clock.day}`,
                   day: clock.day,
+                  yearIndex: clock.yearIndex,
                   phase: clock.phase,
                   code: 'WET_HOLDING_SPOILAGE',
                   message: `Wet holding spoilage: ${spoiled}`,
@@ -399,6 +406,7 @@ export function createMarketSystem(
             {
               id: `NOTICE-MARKET-SALE-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
+              yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'MARKET_SALE_PATHS',
               message: 'Market sale paths updated',
@@ -414,6 +422,7 @@ export function createMarketSystem(
             {
               id: `NOTICE-STORAGE-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
+              yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'STORAGE_LOGISTICS',
               message: 'Storage logistics updated',
@@ -429,6 +438,7 @@ export function createMarketSystem(
             {
               id: `NOTICE-INPUT-MARKET-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
+              yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'INPUT_MARKET',
               message: 'Input market updated',
@@ -444,6 +454,7 @@ export function createMarketSystem(
             {
               id: `NOTICE-ELEVATOR-GRADING-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
+              yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'ELEVATOR_GRADING',
               message: 'Elevator grading updated',
@@ -459,6 +470,7 @@ export function createMarketSystem(
             {
               id: `NOTICE-DRYING-BIN-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
+              yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'DRYING_BIN',
               message: 'Drying bin updated',
@@ -474,6 +486,7 @@ export function createMarketSystem(
             {
               id: `NOTICE-TX-FRICTION-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
+              yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'TRANSACTION_FRICTION',
               message: 'Transaction friction applied',
@@ -489,6 +502,7 @@ export function createMarketSystem(
             {
               id: `NOTICE-AUTO-RESUME-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
+              yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'AUTO_RESUME',
               message: 'Work order auto-resume evaluated',
@@ -543,6 +557,7 @@ export function applyDeliveryWindowMisses(
     notices.push({
       id: `NOTICE-DELIVERY-MISSED-${clock.yearIndex}-${clock.day}-${item.id}`,
       day: clock.day,
+      yearIndex: clock.yearIndex,
       phase: clock.phase,
       code: 'DELIVERY_WINDOW_MISSED',
       message: `Delivery booking ${item.id} to ${buyer} missed its window by ${daysLate} day(s)`,
@@ -712,6 +727,7 @@ function enforceFuturesMaintenance(
         {
           id: `NOTICE-MARGIN-${position.id}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'MARGIN_LIQUIDATION',
           message: `Futures position ${position.id} liquidated below maintenance margin`,

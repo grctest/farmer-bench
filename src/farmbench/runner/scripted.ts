@@ -2,17 +2,28 @@
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { runDayFromCalendarDate } from '../core/calendar.ts';
 import { MAX_REFLECTION_ROUNDS, PHASE_WINDOWS } from '../engine/clock.ts';
-import { createRun, endPhase, snapshot } from '../engine/facade.ts';
+import {
+  createRun,
+  endPhase,
+  type FarmRun,
+  snapshot,
+} from '../engine/facade.ts';
 import { accountBalanceCents } from '../engine/ledger.ts';
 import { machineGrounded } from '../engine/machinery.ts';
 import {
+  criticalWakeAlerts,
+  quietDayHint,
+  shouldWakeEarlyForAlerts,
+} from '../engine/realism/zone-observation.ts';
+import {
   bankruptcyReason,
   type FarmScoreBreakdown,
+  isBankrupt,
   scoreFarmRun,
 } from '../engine/scoring.ts';
 import type { DifficultyTier, FarmState } from '../engine/state/types.ts';
 import { findTool, isToolAvailableInPhase } from '../tools/registry.ts';
-import { normalizeToolArgKeys } from '../tools/registry-types.ts';
+import { asRecord, normalizeToolArgKeys } from '../tools/registry-types.ts';
 import {
   chargeSessionRound,
   createSession,
@@ -22,6 +33,13 @@ import {
 } from './dispatcher.ts';
 import { isTerminatedCallBlocked } from './invoke-guards.ts';
 import type { ObservabilityLevel } from './observability.ts';
+import {
+  criticalAlertIds,
+  MAX_END_DAY_TRANSITIONS,
+  parseSleepRequest,
+  type SleepRequest,
+  type SleepWakeReason,
+} from './phase-controller.ts';
 
 const SCRIPTED_CROP_ROTATION = ['corn_early', 'soybean'] as const;
 
@@ -751,11 +769,139 @@ export function runScriptedFarmYear(seed: string): Promise<ScriptedRunResult> {
 export const runScriptedCropYear = runScriptedFarmYear;
 
 /** Applies a registered action and canonical tick directly, without dispatcher envelopes. */
+/** Advances one interactive phase on the direct path.
+ *
+ * Verbatim extraction of the inline evening-cascade logic: a single endPhase,
+ * plus the night close when starting from evening, with reflection bookkeeping.
+ * The caller resets round accounting.
+ */
+function directPhaseStep(
+  session: ToolSession,
+  nextRun: FarmRun,
+): { readonly run: FarmRun; readonly entersReflection: boolean } {
+  const phaseBeforeAdvance = nextRun.state.clock.phase;
+  const phaseDay = nextRun.state.clock.day;
+  const phaseYearIndex = nextRun.state.clock.yearIndex;
+  const beforeAdvance = nextRun.state;
+  let advanced = endPhase(nextRun, session.systems, session.expectedSystems);
+  recordReflectionActivity(session, beforeAdvance, advanced.state);
+  if (
+    phaseBeforeAdvance === 'evening' &&
+    advanced.state.clock.phase === 'night'
+  ) {
+    const beforeNight = advanced.state;
+    advanced = endPhase(advanced, session.systems, session.expectedSystems);
+    recordReflectionActivity(session, beforeNight, advanced.state);
+    if (advanced.state.clock.phase === 'morning') {
+      session.reflectionPhase =
+        session.reflectionEligible || session.reflectionRequested;
+      session.reflectionDay = session.reflectionPhase ? phaseDay : null;
+      session.reflectionYearIndex = session.reflectionPhase
+        ? phaseYearIndex
+        : null;
+      session.reflectionEligible = false;
+      session.reflectionRequested = false;
+      return { run: advanced, entersReflection: session.reflectionPhase };
+    }
+  }
+  return { run: advanced, entersReflection: false };
+}
+
+/** Structured direct sleep outcome exchanged between direct sleep callers. */
+interface DirectSleepOutcome {
+  readonly run: FarmRun;
+  readonly simulatedDays: number;
+  readonly reflectionsSkipped: number;
+  readonly wakeReason: SleepWakeReason;
+}
+
+/**
+ * Simulates multi-day sleep on the direct path; mirrors the dispatcher's
+ * advanceSleepDays step for step (minus persistence commits, which direct
+ * sessions never perform). A dedicated parity test pins identical hashes for
+ * identical sleeps on both paths.
+ */
+function advanceDirectSleep(
+  session: ToolSession,
+  run: FarmRun,
+  request: SleepRequest,
+): DirectSleepOutcome {
+  if (
+    request.interrupt === 'critical' &&
+    shouldWakeEarlyForAlerts(criticalWakeAlerts(run.state), 'critical')
+  ) {
+    return {
+      run,
+      simulatedDays: 0,
+      reflectionsSkipped: 0,
+      wakeReason: {
+        reason: 'critical_alert',
+        alertIds: criticalAlertIds(run.state),
+      },
+    };
+  }
+  let current = run;
+  let mornings = 0;
+  let reflectionsSkipped = 0;
+  let guard = 0;
+  while (mornings < request.wakeInDays) {
+    // Bankruptcy freezes the clock, so check before stepping, not after.
+    if (isBankrupt(current.state)) {
+      return {
+        run: current,
+        simulatedDays: mornings,
+        reflectionsSkipped,
+        wakeReason: { reason: 'bankrupt' },
+      };
+    }
+    const step = directPhaseStep(session, current);
+    current = step.run;
+    session.run = current;
+    guard += 1;
+    if (guard > request.wakeInDays * MAX_END_DAY_TRANSITIONS) {
+      throw new Error('sleep failed to advance the simulation clock');
+    }
+    if (current.state.clock.phase === 'morning') {
+      mornings += 1;
+      if (
+        mornings < request.wakeInDays &&
+        request.interrupt === 'critical' &&
+        shouldWakeEarlyForAlerts(criticalWakeAlerts(current.state), 'critical')
+      ) {
+        return {
+          run: current,
+          simulatedDays: mornings,
+          reflectionsSkipped,
+          wakeReason: {
+            reason: 'critical_alert',
+            alertIds: criticalAlertIds(current.state),
+          },
+        };
+      }
+    }
+    if (step.entersReflection) {
+      // Mirror the dispatcher: sleep suppresses the window instead of waking.
+      // The direct path never clears scratchpads, so no clearing here either
+      // (parity gap is pre-existing and out of scope for task 01).
+      reflectionsSkipped += 1;
+      session.reflectionPhase = false;
+      session.reflectionDay = null;
+      session.reflectionYearIndex = null;
+    }
+  }
+  return {
+    run: current,
+    simulatedDays: mornings,
+    reflectionsSkipped,
+    wakeReason: { reason: 'completed' },
+  };
+}
+
 export function invokeDirectTool(
   session: ToolSession,
   name: string,
   args: unknown,
-): { readonly ok: boolean; readonly code: string } {
+): { readonly ok: boolean; readonly code: string; readonly data?: unknown } {
   const tool = findTool(name);
   if (tool === undefined) {
     return { ok: false, code: 'UNKNOWN_TOOL' };
@@ -798,12 +944,20 @@ export function invokeDirectTool(
       session.reflectionDay = null;
       session.reflectionYearIndex = null;
     } else {
+      let guard = 0;
       do {
         session.run = endPhase(
           session.run,
           session.systems,
           session.expectedSystems,
         );
+        // Bankruptcy freezes the clock (endPhase returns the run unchanged),
+        // so a mid-cascade bankruptcy must stop the cascade, not spin it.
+        if (isBankrupt(session.run.state)) break;
+        guard += 1;
+        if (guard > MAX_END_DAY_TRANSITIONS) {
+          throw new Error('end_day failed to reach morning');
+        }
       } while (session.run.state.clock.phase !== 'morning');
     }
     session.roundsUsed = 0;
@@ -838,38 +992,45 @@ export function invokeDirectTool(
     );
   }
   let nextRun = { ...session.run, state: result.state };
+  let data: unknown;
   if (name === 'end_phase' && result.code === 'OK') {
-    const phaseBeforeAdvance = phase;
-    const phaseDay = nextRun.state.clock.day;
-    const phaseYearIndex = nextRun.state.clock.yearIndex;
-    const beforeAdvance = nextRun.state;
-    nextRun = endPhase(nextRun, session.systems, session.expectedSystems);
-    recordReflectionActivity(session, beforeAdvance, nextRun.state);
-    if (
-      phaseBeforeAdvance === 'evening' &&
-      nextRun.state.clock.phase === 'night'
-    ) {
-      const beforeNight = nextRun.state;
-      nextRun = endPhase(nextRun, session.systems, session.expectedSystems);
-      recordReflectionActivity(session, beforeNight, nextRun.state);
-      if (nextRun.state.clock.phase === 'morning') {
-        session.reflectionPhase =
-          session.reflectionEligible || session.reflectionRequested;
-        session.reflectionDay = session.reflectionPhase ? phaseDay : null;
-        session.reflectionYearIndex = session.reflectionPhase
-          ? phaseYearIndex
-          : null;
-        session.reflectionEligible = false;
-        session.reflectionRequested = false;
-      }
+    const sleep = parseSleepRequest(args);
+    if (sleep !== null) {
+      const outcome = advanceDirectSleep(session, nextRun, sleep);
+      nextRun = outcome.run;
+      session.roundsUsed = 0;
+      session.reflectionRoundsUsed = 0;
+      session.failureCounts.clear();
+      session.lockedCalls.clear();
+      // Preserve the tool's advisory preview (wouldWakeNow, wakeTriggers)
+      // alongside the executed outcome, mirroring the dispatcher path.
+      const toolData = asRecord(result.data);
+      data = {
+        ...toolData,
+        sleep: {
+          ...asRecord(toolData.sleep ?? {}),
+          requestedDays: sleep.wakeInDays,
+          simulatedDays: outcome.simulatedDays,
+          reflectionsSkipped: outcome.reflectionsSkipped,
+          wakeReason: outcome.wakeReason,
+          quietDay: quietDayHint(result.state) !== null,
+        },
+      };
+    } else {
+      const step = directPhaseStep(session, nextRun);
+      nextRun = step.run;
+      session.roundsUsed = 0;
+      session.reflectionRoundsUsed = 0;
+      session.failureCounts.clear();
+      session.lockedCalls.clear();
     }
-    session.roundsUsed = 0;
-    session.reflectionRoundsUsed = 0;
-    session.failureCounts.clear();
-    session.lockedCalls.clear();
   } else {
     chargeSessionRound(session);
   }
   session.run = nextRun;
-  return { ok: result.code === 'OK', code: result.code };
+  return {
+    ok: result.code === 'OK',
+    code: result.code,
+    ...(data === undefined ? {} : { data }),
+  };
 }

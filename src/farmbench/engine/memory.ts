@@ -1,4 +1,6 @@
 /** Defines the bounded, schema-checked agent memory state stored with a farm run. */
+import { compareCodeUnits } from '../core/canonical.ts';
+
 export const MEMORY_SECTIONS = [
   'plans',
   'commitments',
@@ -690,7 +692,7 @@ export function paginateMemory(
   limit = 10,
 ): MemoryPage {
   const entries = Object.entries(memory.sections).sort(([a], [b]) =>
-    a.localeCompare(b),
+    compareCodeUnits(a, b),
   );
   const items = entries.slice(cursor, cursor + limit).map(([key, value]) => ({
     key,
@@ -709,7 +711,7 @@ export function paginateMemoryEntries(
   entryId?: string,
 ): MemoryEntryPage {
   const entries = Object.entries(memory.entries?.[section] ?? {}).sort(
-    ([left], [right]) => left.localeCompare(right),
+    ([left], [right]) => compareCodeUnits(left, right),
   );
   const filtered =
     entryId === undefined ? entries : entries.filter(([id]) => id === entryId);

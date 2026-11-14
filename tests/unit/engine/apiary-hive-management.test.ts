@@ -383,6 +383,7 @@ describe('beekeeper and spray coordination fallout', () => {
           lastProgressTick: 400,
           pausedReason: null,
           pausedDay: null,
+          pausedYearIndex: null,
         },
       ],
     };

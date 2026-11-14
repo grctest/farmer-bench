@@ -141,7 +141,7 @@ describe('leaderboard results', () => {
     expect(validateLeaderboard(even)).toEqual(even);
   });
 
-  test('rejects mixed seasons, duplicate runs, and uneven model samples', () => {
+  test('rejects mixed seasons and duplicate runs but ranks uneven samples', () => {
     expect(() =>
       buildLeaderboard([
         result('model', 'run-1', 10),
@@ -158,14 +158,26 @@ describe('leaderboard results', () => {
         result('model', 'run-3', 30),
       ]),
     ).toThrow(/Duplicate run result/);
-    expect(() =>
-      buildLeaderboard([
-        result('model', 'run-1', 10),
-        result('model', 'run-2', 20),
-        result('model', 'run-3', 30),
-        result('other', 'other-1', 10),
-      ]),
-    ).toThrow(/same number/);
+    // Uneven model samples are allowed: excluded attempts shrink one side,
+    // and each entry carries its own runCount for auditability.
+    const uneven = buildLeaderboard([
+      result('model', 'run-1', 10),
+      result('model', 'run-2', 20),
+      result('model', 'run-3', 30),
+      result('other', 'other-1', 10),
+    ]);
+    expect(uneven.entries).toHaveLength(2);
+    expect(
+      uneven.entries.find((entry) => entry.modelKey === 'model')
+        ?.medianTerminalNavCents,
+    ).toBe(20);
+    expect(
+      uneven.entries.find((entry) => entry.modelKey === 'model')?.runCount,
+    ).toBe(3);
+    expect(
+      uneven.entries.find((entry) => entry.modelKey === 'other')?.runCount,
+    ).toBe(1);
+    expect(validateLeaderboard(uneven)).toEqual(uneven);
   });
 
   test('persists immutable score cards and exports a leaderboard from disk', async () => {

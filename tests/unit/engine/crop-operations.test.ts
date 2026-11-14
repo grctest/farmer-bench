@@ -90,6 +90,7 @@ describe('perennial crop lifecycle', () => {
       lastProgressTick: state.clock.ticks,
       pausedReason: null,
       pausedDay: null,
+      pausedYearIndex: null,
       effectData: { kind: 'harvest_crop', cropId: 'alfalfa' },
     };
 
@@ -167,6 +168,7 @@ describe('perennial crop lifecycle', () => {
       lastProgressTick: state.clock.ticks,
       pausedReason: null,
       pausedDay: null,
+      pausedYearIndex: null,
       effectData: { kind: 'harvest_crop', cropId: 'corn' },
     };
 
@@ -251,6 +253,7 @@ describe('perennial crop lifecycle', () => {
       lastProgressTick: state.clock.ticks,
       pausedReason: null,
       pausedDay: null,
+      pausedYearIndex: null,
       effectData: { kind: 'harvest_crop', cropId: 'corn' },
     };
     const weatherDays = [181, 182, 183, 184, 185].map((day) =>
@@ -383,6 +386,7 @@ describe('perennial crop lifecycle', () => {
       lastProgressTick: state.clock.ticks,
       pausedReason: null,
       pausedDay: null,
+      pausedYearIndex: null,
       effectData: {
         kind: 'fertilize_soil',
         productId: 'fertilizer-n',

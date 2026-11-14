@@ -167,6 +167,7 @@ export function recordSafetyIncident(
       {
         id: `NOTICE-SAFETY-${state.clock.yearIndex}-${state.clock.day}-${incidents}`,
         day: state.clock.day,
+        yearIndex: state.clock.yearIndex,
         phase: state.clock.phase,
         code: 'SAFETY_INCIDENT',
         message: `${input.category}: ${input.detail}`,
@@ -284,6 +285,7 @@ export function completeSafetyInspection(
       {
         id: `NOTICE-SAFETY-INSPECT-${item.dueYearIndex ?? state.clock.yearIndex}`,
         day: state.clock.day,
+        yearIndex: state.clock.yearIndex,
         phase: state.clock.phase,
         code: 'SAFETY_INSPECTION_DONE',
         message: `Safety inspection ${itemId} completed`,

@@ -178,9 +178,12 @@ describe('season orchestration and reporting', () => {
     expect(result.manifests[0]).toMatchObject({
       outcome: 'provider_failure',
       failureClass: 'provider_failure',
+      navBasis: 'forced',
+      excludedFromRanking: true,
     });
+    // Failed attempts report the forced terminal NAV, not the opening mark.
     expect(result.manifests[0]?.navCents).toBe(
-      result.manifests[0]?.openingNavCents,
+      result.manifests[0]?.score.terminal.total,
     );
     expect(result.manifests[0]?.score.profitCents).toBe(
       (result.manifests[0]?.score.terminal.total ?? 0) -
@@ -191,8 +194,9 @@ describe('season orchestration and reporting', () => {
       failureClass: 'provider_failure',
       archivePath: 'season-h:model-fail:season-seed:1',
     });
-    expect(result.medianNavCentsByModel['model-fail']).toBe(
-      result.manifests[0]?.navCents,
-    );
+    // Medians are keyed by provider + model so same-named models never merge.
+    expect(
+      result.medianNavCentsByModel[JSON.stringify(['scripted', 'model-fail'])],
+    ).toBe(result.manifests[0]?.navCents);
   }, 120_000);
 });

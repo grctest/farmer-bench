@@ -28,6 +28,7 @@
  * avoided: per-cow draws use herd.individual so `dairy` stream is untouched)
  */
 
+import { compareCodeUnits } from '../core/canonical.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
   dailyMilkKg,
@@ -236,7 +237,7 @@ export function ensureIndividuals(
   if (existing.length > 0) {
     return {
       animals: [...existing].sort((firstAnimal, secondAnimal) =>
-        firstAnimal.id.localeCompare(secondAnimal.id),
+        compareCodeUnits(firstAnimal.id, secondAnimal.id),
       ),
       sentinel: existing.length < herd.head,
       ...(existing.length < herd.head
@@ -378,7 +379,7 @@ export function ensureIndividuals(
     }
   }
   animals.sort((firstAnimal, secondAnimal) =>
-    firstAnimal.id.localeCompare(secondAnimal.id),
+    compareCodeUnits(firstAnimal.id, secondAnimal.id),
   );
   return {
     animals,
@@ -522,7 +523,7 @@ export function advanceAnimalsSeir(
   input: SeirTickInput,
 ): readonly AnimalState[] {
   const sorted = [...animals].sort((firstAnimal, secondAnimal) =>
-    firstAnimal.id.localeCompare(secondAnimal.id),
+    compareCodeUnits(firstAnimal.id, secondAnimal.id),
   );
   return sorted.map((animal, headIdx) => {
     if (animal.status !== 'active' && animal.status !== undefined)

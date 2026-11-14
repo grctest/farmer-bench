@@ -230,6 +230,7 @@ describe('owner-distress signal set', () => {
     const notice = (code: string, day: number) => ({
       id: `NOTICE-${code}-${day}`,
       day,
+      yearIndex: base.clock.yearIndex,
       phase: 'night' as const,
       code,
       message: code,
@@ -293,6 +294,7 @@ describe('owner-distress signal set', () => {
         {
           id: `NOTICE-WORKER_INJURY-${day}`,
           day,
+          yearIndex: base.clock.yearIndex,
           phase: 'night' as const,
           code: 'WORKER_INJURY',
           message: 'hurt',

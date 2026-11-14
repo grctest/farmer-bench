@@ -128,5 +128,17 @@ function encode(value: unknown, active: Set<object>): string {
 
 /** Orders keys by UTF-16 code units so canonical output is insertion-order independent. */
 function compareStrings(left: string, right: string): number {
+  return compareCodeUnits(left, right);
+}
+
+/**
+ * Compares strings by UTF-16 code units (never locale-sensitive).
+ *
+ * Use this — never `localeCompare` — for any ordering that can reach hashes,
+ * prompts, transcripts, bundles, or leaderboards. `localeCompare` varies with
+ * ICU/locale configuration, so identical state can hash differently across
+ * machines. Reserve `localeCompare` for human-facing display strings only.
+ */
+export function compareCodeUnits(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }

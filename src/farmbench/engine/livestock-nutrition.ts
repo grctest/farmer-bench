@@ -1,11 +1,14 @@
 /** Persisted mineral inventory and newborn colostrum decisions. */
 
+import { compareCodeUnits } from '../core/canonical.ts';
 import type { SimClock } from './clock.ts';
+import { type LedgerState, postLedgerEntry } from './ledger.ts';
 import { recordTreatment, type TreatmentRecord } from './livestock-health.ts';
 import type {
   HerdColostrumState,
   HerdMineralState,
   HerdState,
+  InventoryLotState,
 } from './state/types.ts';
 
 /** Shared mineral kg per head day constant used across livestock nutrition calculations. */
@@ -554,7 +557,7 @@ export function applyCopperPoisoning(
     };
   }
   const sorted = [...individuals].sort((firstAnimal, secondAnimal) =>
-    firstAnimal.id.localeCompare(secondAnimal.id),
+    compareCodeUnits(firstAnimal.id, secondAnimal.id),
   );
   const markCount = Math.min(sorted.length, COPPER_DOSING_PER_HEAD_CAP);
   const until = copperWithdrawalUntilDay({
@@ -613,5 +616,87 @@ export function applyCopperPoisoning(
     dosedHead: markCount,
     capped: head > COPPER_DOSING_PER_HEAD_CAP,
     deathsHead: dead.size,
+  };
+}
+
+/** Posts bedding consumption: inventory credit against the bedding expense debit. */
+export function postBedding(
+  ledger: LedgerState,
+  clock: Parameters<typeof postLedgerEntry>[1],
+  valueCents: number,
+): LedgerState {
+  return postLedgerEntry(ledger, clock, 'Coop bedding', [
+    { accountId: 'bedding', direction: 'debit', amountCents: valueCents },
+    { accountId: 'inventory', direction: 'credit', amountCents: valueCents },
+  ]);
+}
+
+/** Consumes one stored-forage product (hay/silage) from inventory lots, FIFO. */
+export function consumeStoredForage(
+  inventory: readonly InventoryLotState[],
+  productId: string,
+  wantKg: number,
+): {
+  readonly inventory: readonly InventoryLotState[];
+  readonly takenKg: number;
+  readonly takenCents: number;
+} {
+  let remaining = Math.max(0, wantKg);
+  let takenKg = 0;
+  let takenCents = 0;
+  const next = inventory.map((lot) => {
+    if (
+      lot.productId !== productId ||
+      lot.unit !== 'kg' ||
+      remaining <= 1e-9 ||
+      lot.quantity <= 1e-9
+    ) {
+      return lot;
+    }
+    const take = Math.min(lot.quantity, remaining);
+    remaining -= take;
+    takenKg += take;
+    const valueTaken =
+      lot.quantity <= take + 1e-9
+        ? lot.valueCents
+        : Math.round((lot.valueCents * take) / lot.quantity);
+    takenCents += valueTaken;
+    return {
+      ...lot,
+      quantity: lot.quantity - take,
+      valueCents: lot.valueCents - valueTaken,
+    };
+  });
+  return { inventory: takenKg > 0 ? next : inventory, takenKg, takenCents };
+}
+
+/**
+ * Winter reserve top-up: moves the herd's hay/silage shortfall from stored
+ * forage lots into the feed reserve (no ledger posting — the feed expense
+ * books at consumption, matching the feed tool). Returns the topped-up
+ * inventory plus the credited kilograms and value.
+ */
+export function topUpWinterReserve(
+  inventory: readonly InventoryLotState[],
+  shortfallKg: number,
+  hayKgPerHead: number,
+  silageKgPerHead: number,
+): {
+  readonly inventory: readonly InventoryLotState[];
+  readonly topUpKg: number;
+  readonly topUpCents: number;
+} {
+  const totalPerHead = hayKgPerHead + silageKgPerHead;
+  if (!(shortfallKg > 1e-9) || !(totalPerHead > 0)) {
+    return { inventory, topUpKg: 0, topUpCents: 0 };
+  }
+  const hayWant = (shortfallKg * hayKgPerHead) / totalPerHead;
+  const silageWant = shortfallKg - hayWant;
+  const hay = consumeStoredForage(inventory, 'hay', hayWant);
+  const silage = consumeStoredForage(hay.inventory, 'silage', silageWant);
+  return {
+    inventory: silage.inventory,
+    topUpKg: hay.takenKg + silage.takenKg,
+    topUpCents: hay.takenCents + silage.takenCents,
   };
 }

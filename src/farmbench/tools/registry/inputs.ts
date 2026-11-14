@@ -257,6 +257,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
                 {
                   id: `NOTICE-INPUT-ETA-${state.clock.yearIndex}-${state.clock.day}`,
                   day: result.state.clock.day,
+                  yearIndex: result.state.clock.yearIndex,
                   phase: result.state.clock.phase,
                   code: 'INPUT_ETA_REVISED',
                   message: `Order rationed by supply shock; revised delivery ETA tick ${String(etaTick)}`,

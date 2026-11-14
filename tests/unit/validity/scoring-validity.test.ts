@@ -289,7 +289,7 @@ describe('G scoring and validity acceptance', () => {
       round: 1,
       promptFingerprint: fingerprint,
       promptChars: 10,
-      truncated: false,
+      channel: 'none' as const,
       responseChars: 5,
       toolCalls: [],
       usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 },

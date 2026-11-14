@@ -31,6 +31,7 @@ function completedFertilizerOrder(): WorkOrderState {
     lastProgressTick: 0,
     pausedReason: null,
     pausedDay: null,
+    pausedYearIndex: null,
     effectData: {
       kind: 'fertilize_soil',
       productId: 'fertilizer-n',

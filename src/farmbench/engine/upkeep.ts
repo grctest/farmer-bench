@@ -385,6 +385,7 @@ export function postUpkeepTimeWeightedAccrual(
       {
         id: `NOTICE-UPKEEP-ACCRUAL-TW-${clock.yearIndex}-${clock.day}`,
         day: clock.day,
+        yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: 'UPKEEP_DEBT_ACCRUAL',
         message: `Time-weighted deferred upkeep accrues ${accrualCents} cents on ${incremental} incremental debt points`,

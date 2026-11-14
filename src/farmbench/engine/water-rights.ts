@@ -870,6 +870,7 @@ export function applyIrrigateCompletion(
       ? {
           id: `NOTICE-PIVOT-UNIFORMITY-${order.id}`,
           day: completedClock.day,
+          yearIndex: completedClock.yearIndex,
           phase: completedClock.phase,
           code: 'PIVOT_UNIFORMITY',
           message:

@@ -5,19 +5,39 @@ import {
   computeNav,
   type DetailedNavBreakdown,
   type FarmOutcome,
+  forcedLiquidationBreakdown,
   scoreFarmRun,
 } from '../scoring.ts';
 import type { FarmState } from './types.ts';
 
+/** Named NAV basis variant used across nav callers. */
+export type NavBasis = 'holding' | 'forced';
+
+/** Structured NAV value exchanged between nav callers. */
+export interface NavValue {
+  readonly cents: number;
+  readonly basis: NavBasis;
+}
+
 /** Computes operating NAV (holding mark, never the forced-settlement basis) from the canonical score breakdown in */
 export function openingNavCents(state: FarmState): number {
-  return assertSafeInteger(computeNav(state).total, 'operating NAV');
+  return navFor(state, 'holding').cents;
+}
+
+/** Computes one NAV basis for a state, labeling the result with its basis. */
+export function navFor(state: FarmState, basis: NavBasis): NavValue {
+  const total =
+    basis === 'holding'
+      ? computeNav(state).total
+      : forcedLiquidationBreakdown(state).total;
+  return { cents: assertSafeInteger(total, 'operating NAV'), basis };
 }
 
 /** Structured nav valuation exchanged between nav callers. */
 export interface NavValuation {
   readonly openingCents: number;
   readonly terminalCents: number;
+  readonly terminalBasis: NavBasis;
   readonly profitCents: number;
   readonly profitable: boolean;
   readonly outcome: FarmOutcome;
@@ -33,6 +53,7 @@ export function assessNavAcrossStates(
   return {
     openingCents: assertSafeInteger(score.opening.total, 'opening NAV'),
     terminalCents: assertSafeInteger(score.terminal.total, 'terminal NAV'),
+    terminalBasis: score.outcome === 'completed' ? 'holding' : 'forced',
     profitCents: assertSafeInteger(score.profitCents, 'NAV profit'),
     profitable: score.profitable,
     outcome: score.outcome,

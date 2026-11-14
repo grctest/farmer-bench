@@ -824,16 +824,18 @@ describe('cull value defaults the cull/sale price', () => {
       priceCentsPerHead: expected,
       priceSource: 'cull-value-default',
     });
-    // An explicit caller price still wins.
+    // An explicit caller price is accepted but ignored: settlement always
+    // uses the engine cull value (benchmark integrity over caller marks).
     const priced = manageLivestock(
       settled,
       { action: 'sell', herdId: herd.id, head: 2, priceCentsPerHead: 20000 },
       { catalog },
     );
     expect(priced.code).toBe('OK');
-    expect(priced.data).toMatchObject({ priceCentsPerHead: 20000 });
-    expect(priced.data).not.toMatchObject({
+    expect(priced.data).toMatchObject({
+      priceCentsPerHead: expected,
       priceSource: 'cull-value-default',
+      ignoredArgs: ['priceCentsPerHead'],
     });
   });
 

@@ -38,7 +38,7 @@ import {
   updateSoil,
   waterStress,
 } from './soil.ts';
-import { applyGridTickToState } from './spatial/grid-tick.ts';
+import { applyGridTickToState, type GridWorld } from './spatial/grid-tick.ts';
 import type { FarmState, NoticeState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
 import {
@@ -56,13 +56,10 @@ import {
 } from './water-rights.ts';
 import {
   advanceClimateState,
-  applyClimateRegime,
-  applyClimateRegimeState,
-  climateRegimeForYear,
-  dailyWeather,
   fieldWeather,
   hailDamageForField,
   hailSwathIntensity,
+  weatherForRunDay,
 } from './weather.ts';
 import {
   frostStressFactor,
@@ -335,7 +332,10 @@ export function quarterlyCropGdd(
 }
 
 /** Agronomy system: soil water/temp, GDD accrual, trafficability. */
-export function createAgronomySystem(baseTempC = 10): TickSystem {
+export function createAgronomySystem(
+  baseTempC = 10,
+  options: { readonly gridWorld?: GridWorld } = {},
+): TickSystem {
   return {
     name: 'agronomy',
     run: (state, context) => {
@@ -346,14 +346,14 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
         context.completedClock,
         seed,
       );
-      const regionalWeather = dailyWeather(seed, context.completedClock.day);
-      const weather =
-        climate?.regime === undefined
-          ? applyClimateRegime(
-              regionalWeather,
-              climateRegimeForYear(seed, context.completedClock.yearIndex),
-            )
-          : applyClimateRegimeState(regionalWeather, climate.regime);
+      // Single regime resolution shared by every subsystem (see
+      // weatherForRunDay): identical inputs, identical weather.
+      const weather = weatherForRunDay({
+        seed,
+        climate,
+        yearIndex: context.completedClock.yearIndex,
+        day: context.completedClock.day,
+      });
       const drought = isEventActive(
         state.events,
         'drought',
@@ -433,6 +433,7 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
                 notices.push({
                   id: noticeId,
                   day: context.completedClock.day,
+                  yearIndex: context.completedClock.yearIndex,
                   phase: context.completedClock.phase,
                   code: 'TILE_BLOWOUT',
                   message: `Storm blew out tile on ${field.id}; repair work queued`,
@@ -506,6 +507,7 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
             notices.push({
               id: noticeId,
               day: context.completedClock.day,
+              yearIndex: context.completedClock.yearIndex,
               phase: context.completedClock.phase,
               code: 'BURST_PIPE',
               message: `Unwinterised irrigation on ${field.id} burst in the freeze; emergency repair posted`,
@@ -957,7 +959,11 @@ export function createAgronomySystem(baseTempC = 10): TickSystem {
       // chunks only; Night closes q_day for cropped chunks. No-op by
       // reference for `standard` (no field carries gridRef), so the legacy
       // path is bit-identical.
-      return applyGridTickToState(withInventory, seed, context.completedClock);
+      return applyGridTickToState(withInventory, seed, context.completedClock, {
+        ...(options.gridWorld === undefined
+          ? {}
+          : { world: options.gridWorld }),
+      });
     },
   };
 }

@@ -202,12 +202,24 @@ function applyWalkCommand(
     case 'pause_weather':
       return orders.with(
         index,
-        pauseWorkOrder(order, 'weather', 'walk', command.day),
+        pauseWorkOrder(
+          order,
+          'weather',
+          'walk',
+          command.day,
+          Math.floor(command.tick / 1460),
+        ),
       );
     case 'pause_operator':
       return orders.with(
         index,
-        pauseWorkOrder(order, 'operator', 'walk', command.day),
+        pauseWorkOrder(
+          order,
+          'operator',
+          'walk',
+          command.day,
+          Math.floor(command.tick / 1460),
+        ),
       );
     case 'resume':
       if (boundOperatorIds(others).includes(command.operator)) {
@@ -250,6 +262,7 @@ function applyWalkCommand(
           machineId: order.machineId,
         },
         command.day,
+        Math.floor(command.tick / 1460),
       );
       return result.orders;
     }
@@ -333,7 +346,7 @@ describe('work-order lifecycle property', () => {
               () => reserveWorkOrder(order, 'M-1', 'W-1'),
               () => activateWorkOrder(order, 99),
               () => queueWorkOrder(order, 'walk'),
-              () => pauseWorkOrder(order, 'weather', 'walk', 99),
+              () => pauseWorkOrder(order, 'weather', 'walk', 99, 0),
               () => resumeWorkOrder(order, 'W-1', 99),
               () => advanceWorkOrder(order, 1, 99),
               () => cancelWorkOrder(order, 'walk'),

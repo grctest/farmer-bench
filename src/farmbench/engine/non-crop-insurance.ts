@@ -401,6 +401,7 @@ export function settleDueNonCropPremiums(
             {
               id: `NOTICE-NONCROP-LAPSED-${policy.policyId}-${clock.yearIndex}`,
               day: clock.day,
+              yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'NON_CROP_LAPSED',
               message: `Non-crop policy ${policy.policyId} lapsed; re-enrol before claiming`,
@@ -453,6 +454,7 @@ export function settleDueNonCropPremiums(
         {
           id: `NOTICE-NONCROP-PREMIUM-${policy.policyId}-${clock.yearIndex}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'NON_CROP_PREMIUM_DUE',
           message: `Non-crop premium posted for ${policy.policyId} (${premium}c)`,

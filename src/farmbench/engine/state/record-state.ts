@@ -32,6 +32,8 @@ export interface ProgramState {
 export interface NoticeState {
   id: string;
   day: number;
+  /** Crop year the notice was recorded in; required so cross-year days do not leak into "yesterday". */
+  yearIndex: number;
   phase: SimClock['phase'];
   code: string;
   message: string;

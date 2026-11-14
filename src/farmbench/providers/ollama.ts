@@ -1,5 +1,6 @@
 /** Adapts the Ollama client to the benchmark's agent-provider request contract. */
 import { Ollama } from 'ollama';
+import { withProviderTimeout } from './transport.ts';
 import {
   classifyProviderError,
   type ProviderAdapter,
@@ -95,10 +96,11 @@ export class OllamaProvider implements ProviderAdapter {
             : { num_ctx: this.effectiveContextTokens }),
         },
       });
-      const response =
-        request.timeoutMs === undefined
-          ? await pending
-          : await withTimeout(pending, request.timeoutMs, this.name);
+      const response = await withProviderTimeout(pending, {
+        timeoutMs: request.timeoutMs,
+        provider: this.name,
+        signal: request.signal,
+      });
       const record = asRecord(response);
       const usage = splitUsage(
         numeric(record.prompt_eval_count),
@@ -123,7 +125,12 @@ export class OllamaProvider implements ProviderAdapter {
     }
   }
 
-  /** Lists models served by the configured Ollama instance. */
+  /** Lists models served by the configured Ollama instance.
+   *
+   * Listing failures throw a classified ProviderError (never an empty list)
+   * so preflight and context discovery can tell "no models" apart from
+   * "could not ask".
+   */
   async listModels(): Promise<readonly ProviderModel[]> {
     try {
       const listing = asRecord(await this.client.list());
@@ -143,8 +150,8 @@ export class OllamaProvider implements ProviderAdapter {
           contextTokens: this.effectiveContextTokens,
           supportsTools: true,
         }));
-    } catch {
-      return [];
+    } catch (error) {
+      throw classifyProviderError(this.name, error);
     }
   }
 
@@ -165,36 +172,6 @@ export class OllamaProvider implements ProviderAdapter {
         message: `unreachable at ${this.baseUrl}: ${message}`,
       };
     }
-  }
-}
-
-/** Races a provider promise against a timeout that classifies as TIMEOUT. */
-async function withTimeout<T>(
-  pending: Promise<T>,
-  timeoutMs: number,
-  provider: string,
-): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      pending,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () =>
-            reject(
-              new ProviderError(
-                'TIMEOUT',
-                provider,
-                `provider request timed out after ${timeoutMs}ms`,
-                true,
-              ),
-            ),
-          timeoutMs,
-        );
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
   }
 }
 

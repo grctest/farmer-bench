@@ -641,6 +641,7 @@ export function checkLenderCovenants(
         {
           id: `NOTICE-COVENANT-WAIVER-${clock.yearIndex}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'COVENANT_WAIVER',
           message: `Covenant breach waived for a ${remedy.waiverFeeCents}c fee; cure by day ${remedy.cureByDay}`,
@@ -664,6 +665,7 @@ export function checkLenderCovenants(
         {
           id: `NOTICE-COVENANT-DEFAULT-${clock.yearIndex}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'COVENANT_DEFAULT',
           message: `Uncured covenant breach past day ${COVENANT_CHECK_DAY}; line in default`,
@@ -711,6 +713,7 @@ export function rolloverOperatingLine(
       {
         id: `NOTICE-LINE-FROZEN-${clock.yearIndex}`,
         day: clock.day,
+        yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: 'OPERATING_LINE_FROZEN',
         message: `Operating line did not roll (${decision.reason}); frozen at ${frozen}c — repay from sales`,

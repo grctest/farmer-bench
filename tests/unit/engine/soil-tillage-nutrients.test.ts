@@ -62,6 +62,7 @@ function plantOrder(
     lastProgressTick: 0,
     pausedReason: null,
     pausedDay: null,
+    pausedYearIndex: null,
     effectData: {
       kind: 'plant_crop',
       cropId,
@@ -99,6 +100,7 @@ function fieldOp(
     lastProgressTick: 0,
     pausedReason: null,
     pausedDay: null,
+    pausedYearIndex: null,
     ...(effectData === undefined ? {} : { effectData }),
   };
 }

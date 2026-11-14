@@ -1,4 +1,5 @@
 /** Implements farm finance actions such as borrowing, repayment, and cash management. */
+import { compareCodeUnits } from '../core/canonical.ts';
 import type { SimClock } from './clock.ts';
 import {
   CREDIT_DISBURSEMENT_KIND,
@@ -326,7 +327,7 @@ export function serviceDueTermLoans(
     (left, right) =>
       left.dueYearIndex - right.dueYearIndex ||
       left.dueDay - right.dueDay ||
-      left.id.localeCompare(right.id),
+      compareCodeUnits(left.id, right.id),
   );
   for (const loan of dueLoans) {
     if (
@@ -468,6 +469,7 @@ export function settleDueCreditDisbursements(
         {
           id: `NOTICE-CREDIT-DISBURSED-${item.id}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'CREDIT_DISBURSED',
           message:

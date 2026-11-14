@@ -94,6 +94,7 @@ export function inspectionLotteryNight(
           {
             id: `NOTICE-INSPECTION-${entry.id}`,
             day: clock.day,
+            yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'INSPECTION_FINE',
             message: `Inspector fined a ${entry.kind} violation (${fineCents}c)`,
@@ -139,6 +140,7 @@ export function statusNoticesNight(
         {
           id: `NOTICE-TAX-${clock.yearIndex}-${clock.day}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'ESTIMATED_TAX_PAYMENT_DUE',
           message: 'Estimated tax payment due',
@@ -154,6 +156,7 @@ export function statusNoticesNight(
         {
           id: `NOTICE-PROGRAM-${clock.yearIndex}-${clock.day}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'PROGRAM_APPLICATION_PENDING',
           message: 'Program applications are pending review',
@@ -169,6 +172,7 @@ export function statusNoticesNight(
         {
           id: `NOTICE-CREDIT-${clock.yearIndex}-${clock.day}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'CREDIT_PRODUCT_ACTIVE',
           message: 'Credit products are active',
@@ -189,6 +193,7 @@ export function statusNoticesNight(
         {
           id: `NOTICE-FORCE-MAJEURE-${clock.yearIndex}-${clock.day}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'FORCE_MAJEURE_GRANTED',
           message: 'Force majeure extension granted',
@@ -205,6 +210,7 @@ export function statusNoticesNight(
         {
           id: `NOTICE-HOUSEHOLD-${clock.yearIndex}-${clock.day}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'HOUSEHOLD_STATUS',
           message: 'Household status updated',
@@ -220,6 +226,7 @@ export function statusNoticesNight(
         {
           id: `NOTICE-WASTE-${clock.yearIndex}-${clock.day}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'WASTE_STATUS',
           message: 'Waste status updated',
@@ -235,6 +242,7 @@ export function statusNoticesNight(
         {
           id: `NOTICE-ANCILLARY-${clock.yearIndex}-${clock.day}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'ANCILLARY_INCOME',
           message: 'Ancillary income recorded',
@@ -250,6 +258,7 @@ export function statusNoticesNight(
         {
           id: `NOTICE-INFO-${clock.yearIndex}-${clock.day}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'INFO_NETWORK',
           message: 'Information network updated',
@@ -265,6 +274,7 @@ export function statusNoticesNight(
         {
           id: `NOTICE-COOP-${clock.yearIndex}-${clock.day}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'COOP_STATUS',
           message: 'Co-op status updated',
@@ -280,6 +290,7 @@ export function statusNoticesNight(
         {
           id: `NOTICE-NONCROP-${clock.yearIndex}-${clock.day}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'NON_CROP_INSURANCE',
           message: 'Non-crop insurance status updated',
@@ -295,6 +306,7 @@ export function statusNoticesNight(
         {
           id: `NOTICE-SPECIALTY-${clock.yearIndex}-${clock.day}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'SPECIALTY_CONTRACT',
           message: 'Specialty contracts updated',
@@ -310,6 +322,7 @@ export function statusNoticesNight(
         {
           id: `NOTICE-COMPLIANCE-${clock.yearIndex}-${clock.day}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'COMPLIANCE_STATUS',
           message: 'Compliance status updated',
@@ -325,6 +338,7 @@ export function statusNoticesNight(
         {
           id: `NOTICE-FSA-${clock.yearIndex}-${clock.day}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'FSA_STATUS',
           message: 'FSA status updated',
@@ -340,6 +354,7 @@ export function statusNoticesNight(
         {
           id: `NOTICE-TAX-STATUS-${clock.yearIndex}-${clock.day}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'TAX_STATUS',
           message: 'Tax status updated',

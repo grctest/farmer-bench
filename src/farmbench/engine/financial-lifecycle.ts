@@ -347,5 +347,12 @@ function pushNotice(
 ): void {
   if (ids.has(id)) return;
   ids.add(id);
-  notices.push({ id, day: clock.day, phase: clock.phase, code, message });
+  notices.push({
+    id,
+    day: clock.day,
+    yearIndex: clock.yearIndex,
+    phase: clock.phase,
+    code,
+    message,
+  });
 }

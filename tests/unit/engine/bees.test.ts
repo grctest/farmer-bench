@@ -462,6 +462,7 @@ describe('pollination', () => {
       lastProgressTick: 396,
       pausedReason: null,
       pausedDay: null,
+      pausedYearIndex: null,
     };
     const state: FarmState = {
       ...initial,

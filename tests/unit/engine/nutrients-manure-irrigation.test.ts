@@ -620,6 +620,7 @@ describe('growth-stage irrigation weighting', () => {
       lastProgressTick: state.clock.ticks,
       pausedReason: null,
       pausedDay: null,
+      pausedYearIndex: null,
       effectData: { kind: 'irrigate_field', mm },
     } as WorkOrderState;
   }
@@ -828,6 +829,7 @@ describe('winterisation with teeth', () => {
       lastProgressTick: skipped.clock.ticks,
       pausedReason: null,
       pausedDay: null,
+      pausedYearIndex: null,
       effectData: { kind: 'winterise_irrigation' },
     };
     const winterised = applyWinteriseCompletion(
@@ -953,6 +955,7 @@ describe('frost gating and runoff routing', () => {
       lastProgressTick: 0,
       pausedReason: null,
       pausedDay: null,
+      pausedYearIndex: null,
       effectData: { kind: 'irrigate_field', mm: 20 },
     });
     const water = {
@@ -1142,6 +1145,7 @@ describe('pivot uniformity failures', () => {
       lastProgressTick: state.clock.ticks,
       pausedReason: null,
       pausedDay: null,
+      pausedYearIndex: null,
       effectData: { kind: 'irrigate_field', mm: 8 },
     });
     const fullState = mkState(undefined);

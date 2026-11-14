@@ -179,6 +179,7 @@ export function createMachinerySystem(
             'operator',
             'machine breakdown',
             clock.day,
+            clock.yearIndex,
           );
         }
         if (
@@ -191,6 +192,7 @@ export function createMachinerySystem(
             'operator',
             'machine refuel — tank dry',
             clock.day,
+            clock.yearIndex,
           );
         }
         return order;
@@ -225,6 +227,7 @@ export function createMachinerySystem(
             {
               id: `NOTICE-SAFETY-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
+              yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'SAFETY_INCIDENT',
               message: 'Safety incidents require review',
@@ -241,6 +244,7 @@ export function createMachinerySystem(
             {
               id: `NOTICE-CALIBRATION-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
+              yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'CALIBRATION_STATUS',
               message: 'Calibration status updated',
@@ -256,6 +260,7 @@ export function createMachinerySystem(
             {
               id: `NOTICE-EQUIPMENT-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
+              yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'EQUIPMENT_ACQUISITION',
               message: 'Equipment acquisition updated',
@@ -374,6 +379,7 @@ function completeReadyRepairs(state: FarmState, clock: SimClock): FarmState {
       {
         id: `NOTICE-REPAIR-COMPLETED-${clock.yearIndex}-${clock.day}`,
         day: clock.day,
+        yearIndex: clock.yearIndex,
         phase: state.clock.phase,
         code: 'REPAIR_COMPLETED',
         message:
@@ -451,6 +457,7 @@ function deliverDueFuel(state: FarmState): FarmState {
         {
           id: `NOTICE-FUEL-DELIVERED-${order.id}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: ledger.clock.phase,
           code: 'FUEL_DELIVERED',
           message: `Yard diesel delivery arrived (${order.quantity} L)`,
@@ -529,6 +536,7 @@ function applyCalibrationConsequences(
       next = addNoticeOnce(next, {
         id: `NOTICE-SPRAY-CALIBRATION-${clock.yearIndex}-${clock.day}-${order.id}`,
         day: clock.day,
+        yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: 'SPRAYER_UNCALIBRATED',
         message:
@@ -541,6 +549,7 @@ function applyCalibrationConsequences(
       next = addNoticeOnce(next, {
         id: `NOTICE-PLANTER-CALIBRATION-${clock.yearIndex}-${clock.day}-${order.id}`,
         day: clock.day,
+        yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: 'PLANTER_UNCALIBRATED',
         message:
@@ -552,6 +561,7 @@ function applyCalibrationConsequences(
       next = addNoticeOnce(next, {
         id: `NOTICE-TYRE-CALIBRATION-${clock.yearIndex}-${clock.day}-${machine.machineId}`,
         day: clock.day,
+        yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: 'TYRES_UNCALIBRATED',
         message:
@@ -653,6 +663,7 @@ function applyCombineLoss(state: FarmState, clock: SimClock): FarmState {
       {
         id: `NOTICE-COMBINE-LOSS-${clock.yearIndex}-${clock.day}-${order.id}`,
         day: clock.day,
+        yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: 'COMBINE_SETTINGS_LOSS',
         message:
@@ -689,6 +700,7 @@ function applyDeliveryNotices(state: FarmState, clock: SimClock): FarmState {
     next = addNoticeOnce(next, {
       id: `NOTICE-MACHINE-DELIVERED-${machine.machineId}`,
       day: clock.day,
+      yearIndex: clock.yearIndex,
       phase: clock.phase,
       code: 'MACHINE_DELIVERED',
       message:
@@ -729,6 +741,7 @@ function applyFuelColdNotice(state: FarmState, clock: SimClock): FarmState {
     next = addNoticeOnce(next, {
       id: `NOTICE-FUEL-GELLING-${clock.yearIndex}-${clock.day}-${machine.machineId}`,
       day: clock.day,
+      yearIndex: clock.yearIndex,
       phase: clock.phase,
       code: 'FUEL_GELLING_RISK',
       message:
@@ -822,6 +835,7 @@ function applyMachineLayUp(state: FarmState, clock: SimClock): FarmState {
       {
         id: `NOTICE-LAY-UP-${clock.yearIndex}-${clock.day}-${machine.machineId}`,
         day: clock.day,
+        yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: MACHINE_LAY_UP_NOTICE,
         message:
@@ -862,6 +876,7 @@ function runScheduledMaintenance(state: FarmState): FarmState {
           {
             id: `NOTICE-MAINTENANCE-DEFERRED-${next.clock.yearIndex}-${next.clock.day}-${machineId}`,
             day: next.clock.day,
+            yearIndex: next.clock.yearIndex,
             phase: next.clock.phase,
             code: 'MAINTENANCE_DEFERRED',
             message: `Maintenance for ${machineId} could not run because cash was insufficient`,
@@ -907,6 +922,7 @@ function runScheduledMaintenance(state: FarmState): FarmState {
         {
           id: `NOTICE-MAINTENANCE-COMPLETED-${posted.clock.yearIndex}-${posted.clock.day}-${machineId}`,
           day: posted.clock.day,
+          yearIndex: posted.clock.yearIndex,
           phase: posted.clock.phase,
           code: 'MAINTENANCE_COMPLETED',
           message: `Scheduled maintenance completed for ${machineId}`,

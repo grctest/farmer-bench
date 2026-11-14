@@ -208,6 +208,7 @@ function advanceOwnerWellbeingTick(
       notices.push({
         id: `NOTICE-OWNER-INJURY-${clock.yearIndex}-${clock.day}`,
         day: clock.day,
+        yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: 'OWNER_INJURY',
         message:
@@ -244,6 +245,7 @@ function advanceOwnerWellbeingTick(
       notices.push({
         id: `NOTICE-OWNER-SICKPAY-${clock.yearIndex}-${clock.day}`,
         day: clock.day,
+        yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: 'OWNER_SICK_PAY',
         message: `Disability cover pays ${ownerInjury.sickPayCentsPerDay}c sick pay`,
@@ -270,6 +272,7 @@ function advanceOwnerWellbeingTick(
       {
         id: `NOTICE-WELLBEING-${clock.yearIndex}-${clock.day}`,
         day: clock.day,
+        yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: 'WELLBEING_STATUS',
         message: 'Wellbeing status updated',
@@ -359,6 +362,7 @@ function applyHouseholdNight(
       {
         id: `NOTICE-HOUSEHOLD-LABOUR-${clock.yearIndex}-${clock.day}`,
         day: clock.day,
+        yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: 'HOUSEHOLD_LABOUR',
         message: 'Household labour status updated',
@@ -489,6 +493,7 @@ export function createLaborSystem(): TickSystem {
           notices.push({
             id: `NOTICE-INJURY-${worker.id}-${clock.yearIndex}-${clock.day}`,
             day: clock.day,
+            yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'WORKER_INJURY',
             message: `${worker.id} injured (${rolledInjury.kind}); wages remain payable`,
@@ -526,6 +531,7 @@ export function createLaborSystem(): TickSystem {
             notices.push({
               id: `NOTICE-QUIT-${worker.id}-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
+              yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'WORKER_QUIT',
               message: `${worker.id} resigned; accrued wages remain payable`,
@@ -615,6 +621,7 @@ export function createLaborSystem(): TickSystem {
             notices.push({
               id: `NOTICE-COMP-${claim.workerId}-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
+              yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'WORKER_COMP_CLAIM',
               message:
@@ -722,6 +729,7 @@ export function createLaborSystem(): TickSystem {
             {
               id: `NOTICE-HOUSEHOLD-LABOUR-${clock.yearIndex}-${clock.day}`,
               day: clock.day,
+              yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'HOUSEHOLD_LABOUR',
               message: 'Household labour status updated',

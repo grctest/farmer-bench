@@ -560,9 +560,13 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         const cropId = lot.productId;
         const market = state.market ?? createMarketState();
         const marketCrop = cropId === 'corn_early' ? 'corn' : cropId;
-        const quoted = numberArg(input, 'priceCentsPerBu', 0);
-        const price =
-          quoted > 0 ? quoted : (marketPrice(market, marketCrop) ?? 0);
+        // Lot settlement marks to the engine market price (see the tool
+        // description). A caller quote would let the agent set its own elevator
+        // revenue, so it is accepted for compatibility but never used here.
+        // The no-lot legacy calculator above keeps the caller price because it
+        // posts no ledger entry.
+        const callerPrice = numberArg(input, 'priceCentsPerBu', 0);
+        const price = marketPrice(market, marketCrop) ?? 0;
         if (!(price > 0)) {
           return {
             state,
@@ -814,6 +818,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
                     {
                       id: `NOTICE-INSPECTION-${lot.id}`,
                       day: state.clock.day,
+                      yearIndex: state.clock.yearIndex,
                       phase: state.clock.phase,
                       code: 'INSPECTION_DEFECT',
                       message: `Receiving inspection revealed a hidden defect in ${lot.id}; dockage ${reveal.dockageCents}c`,
@@ -828,6 +833,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             quantity,
             paidQuantity: settlement.paidQuantityBu,
             priceCentsPerUnit: price,
+            ignoredArgs: callerPrice > 0 ? ['priceCentsPerBu'] : [],
             dryingFeeCents,
             shrinkQuantityBu: settlement.shrinkQuantityBu,
             grade: effectiveGrade,

@@ -7,6 +7,7 @@ import {
   type Weekday,
   weekdayForRunDay,
 } from '../core/calendar.ts';
+import { compareCodeUnits } from '../core/canonical.ts';
 import { clockAtTick, type Phase } from './clock.ts';
 import { buildFinancialReport } from './financial-report.ts';
 import {
@@ -14,6 +15,7 @@ import {
   zoneWorkOrderSlice,
 } from './realism/zone-observation.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
+import { isBankrupt } from './scoring.ts';
 import { terminalNavCents } from './state/nav.ts';
 import type {
   EventState,
@@ -75,6 +77,8 @@ export interface NoticeObservation {
   readonly code: string;
   readonly message: string;
   readonly day: number;
+  /** Crop year the notice was recorded in; lets agents place cross-year notices. */
+  readonly yearIndex: number;
   readonly phase: Phase;
   /** Calendar date resolved from the run clock for this notice. */
   readonly date?: DateObservation;
@@ -379,6 +383,7 @@ export function buildObservation(
         code: notice.code,
         message: notice.message,
         day: notice.day,
+        yearIndex: notice.yearIndex ?? state.clock.yearIndex,
         phase: notice.phase,
         date: resolveDate(state.clock.yearIndex, notice.day, notice.phase),
       }),
@@ -450,8 +455,13 @@ export function buildObservation(
       cashCents: state.finance.cashCents,
       debtCents: state.finance.debtCents,
       operatingLineCents: state.finance.operatingLineCents,
-      /** Operator-visible per-run NAV snapshot for telemetry dashboards. */
-      navCents: terminalNavCents(state),
+      /** Operator-visible per-run NAV snapshot for telemetry dashboards.
+       * Follows the same terminal-basis rule as scoring: forced when bankrupt.
+       */
+      navCents: terminalNavCents(
+        state,
+        isBankrupt(state) ? 'bankrupt' : 'completed',
+      ),
     },
     fields,
     herds,
@@ -648,13 +658,18 @@ function previousDayResult(state: FarmState): DayResultObservation | undefined {
     }))
     .sort(byId);
   const notices = state.notices
-    .filter((notice) => notice.day === previousDate.day)
+    .filter(
+      (notice) =>
+        notice.day === previousDate.day &&
+        (notice.yearIndex ?? previousDate.yearIndex) === previousDate.yearIndex,
+    )
     .map(
       (notice): NoticeObservation => ({
         id: notice.id,
         code: notice.code,
         message: notice.message,
         day: notice.day,
+        yearIndex: notice.yearIndex ?? previousDate.yearIndex,
         phase: notice.phase,
         date: resolveDate(previousDate.yearIndex, notice.day, notice.phase),
       }),
@@ -695,7 +710,9 @@ function previousDayResult(state: FarmState): DayResultObservation | undefined {
       (order) =>
         (order.status === 'paused_weather' ||
           order.status === 'paused_operator') &&
-        order.pausedDay === previousDate.day,
+        order.pausedDay === previousDate.day &&
+        (order.pausedYearIndex ?? previousDate.yearIndex) ===
+          previousDate.yearIndex,
     )
     .map((order) => ({
       id: order.id,
@@ -748,7 +765,7 @@ function previousDayResult(state: FarmState): DayResultObservation | undefined {
         acres: entry.acres,
       }),
     )
-    .sort((left, right) => left.cropId.localeCompare(right.cropId));
+    .sort((left, right) => compareCodeUnits(left.cropId, right.cropId));
   return {
     ...previousDate,
     postingCount: previousPostings.length,
@@ -823,9 +840,13 @@ function alertPriority(alert: AlertObservation): number {
   return 3;
 }
 
-/** By id. */
+/** Orders records by id with code-unit comparison (never locale-sensitive).
+ *
+ * This ordering reaches observation JSON, prompts, and transcript hashes, so
+ * it must be identical on every ICU/locale configuration.
+ */
 function byId(left: { readonly id: string }, right: { readonly id: string }) {
-  return left.id.localeCompare(right.id);
+  return compareCodeUnits(left.id, right.id);
 }
 
 /** Quiet-day wake helpers live in realism/zone-observation.ts.

@@ -193,6 +193,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           'operator',
           reason,
           state.clock.day,
+          state.clock.yearIndex,
         );
         const workOrders = [...state.workOrders];
         workOrders[index] = paused;
@@ -651,6 +652,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
                   {
                     id: `NOTICE-VERIFY-${verifyId}`,
                     day: next.clock.day,
+                    yearIndex: next.clock.yearIndex,
                     phase: next.clock.phase,
                     code: downstreamCode,
                     message: `${checkKind} on ${prior.fieldId} found ${outcome.reasons.join(', ')}`,

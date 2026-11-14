@@ -51,16 +51,17 @@ function order(
   });
 }
 
-/** Paused. */
+/** Paused (single-year fixtures pause in year 0 unless stated). */
 function paused(
   id: string,
   kind: 'weather' | 'operator',
   day: number,
   options: { priority?: number; createdTick?: number; acres?: number } = {},
+  yearIndex = 0,
 ): WorkOrderState {
   const reserved = reserveWorkOrder(order(id, options), `M-${id}`, `W-${id}`);
   const active = activateWorkOrder(reserved, day * 4);
-  return pauseWorkOrder(active, kind, 'rain', day);
+  return pauseWorkOrder(active, kind, 'rain', day, yearIndex);
 }
 
 describe('paused-order carry-over', () => {
@@ -378,6 +379,7 @@ describe('paused-order carry-over', () => {
       machineId: 'M-r1',
       pausedReason: 'rain',
       pausedDay: 1,
+      pausedYearIndex: 0,
     };
     const second: WorkOrderState = {
       ...order('r2', { priority: 0, createdTick: 3 }),
@@ -385,6 +387,7 @@ describe('paused-order carry-over', () => {
       machineId: 'M-r2',
       pausedReason: 'rain',
       pausedDay: 1,
+      pausedYearIndex: 0,
     };
     const state = { ...run.state, workOrders: [proposed, second] };
 

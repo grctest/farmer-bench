@@ -9,6 +9,8 @@
  */
 
 /** Calibrated maximum acceptable inbreeding coefficient (percent). */
+import { compareCodeUnits } from '../core/canonical.ts';
+
 export const DEFAULT_MAX_INBREEDING_PCT = 6.25;
 
 /** Calibrated annual replacement rates by enterprise. */
@@ -235,8 +237,8 @@ export function selectMatings(input: {
       (left, right) =>
         Number(right.accepted) - Number(left.accepted) ||
         right.selectionIndex - left.selectionIndex ||
-        left.sireId.localeCompare(right.sireId) ||
-        left.damId.localeCompare(right.damId),
+        compareCodeUnits(left.sireId, right.sireId) ||
+        compareCodeUnits(left.damId, right.damId),
     )
     .slice(0, maxPairs);
 }

@@ -228,6 +228,7 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
           ...triggered.map((event) => ({
             id: `NOTICE-${event.id}`,
             day: event.day,
+            yearIndex: event.yearIndex,
             phase: event.phase,
             code: `EVENT_${event.eventId.toUpperCase()}`,
             message: `${event.name} event (${event.severity})`,
@@ -235,6 +236,7 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
           ...chainNotices.map((notice) => ({
             id: notice.id,
             day: clock.day,
+            yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: notice.code,
             message: notice.message,

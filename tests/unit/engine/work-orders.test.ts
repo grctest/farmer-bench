@@ -69,7 +69,7 @@ describe('work orders', () => {
       2,
       2,
     );
-    const paused = pauseWorkOrder(active, 'weather', 'rain', 2);
+    const paused = pauseWorkOrder(active, 'weather', 'rain', 2, 0);
     expect(paused.status).toBe('paused_weather');
     expect(paused.machineId).toBe('M-001');
     expect(paused.operatorId).toBeNull();
@@ -89,7 +89,7 @@ describe('work orders', () => {
       reserveWorkOrder(newOrder(), 'M-001', 'W-001'),
       1,
     );
-    const paused = pauseWorkOrder(active, 'operator', 'manual', 2);
+    const paused = pauseWorkOrder(active, 'operator', 'manual', 2, 0);
     expect(paused.operatorId).toBe('W-001');
     expect(boundOperatorIds([paused])).toEqual(['W-001']);
   });

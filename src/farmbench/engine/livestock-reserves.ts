@@ -9,6 +9,8 @@
  */
 
 /** Derived quality of the feed and water a group can actually use. */
+import { compareCodeUnits } from '../core/canonical.ts';
+
 export interface ReserveQuality {
   /** Usable feed share 0..1 after spoilage/mould discount. */
   readonly feedQuality: number;
@@ -426,7 +428,7 @@ export function allocateSequentialShares(
   assertUsable(usableFeed, 'usable feed reserve');
   assertUsable(usableWater, 'usable water reserve');
   const sorted = [...needs].sort((firstNeed, secondNeed) =>
-    firstNeed.id.localeCompare(secondNeed.id),
+    compareCodeUnits(firstNeed.id, secondNeed.id),
   );
   let feedLeft = usableFeed;
   let waterLeft = usableWater;

@@ -342,6 +342,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
               {
                 id: `NOTICE-PLEDGE-${state.clock.yearIndex}-${state.clock.day}-${applications.length}`,
                 day: state.clock.day,
+                yearIndex: state.clock.yearIndex,
                 phase: state.clock.phase,
                 code: 'COLLATERAL_PLEDGED',
                 message: `Collateral pledged: ${collateralId}${loanId.length > 0 ? ` against ${loanId}` : ''}`,
@@ -405,6 +406,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
               {
                 id: `NOTICE-LIEN-RELEASE-${state.clock.yearIndex}-${state.clock.day}-${applications.length}`,
                 day: state.clock.day,
+                yearIndex: state.clock.yearIndex,
                 phase: state.clock.phase,
                 code: 'LIEN_RELEASED',
                 message: `Lien released: ${collateralId}`,
@@ -475,6 +477,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
               {
                 id: `NOTICE-RETURNED-PAYMENT-${state.clock.yearIndex}-${state.clock.day}`,
                 day: state.clock.day,
+                yearIndex: state.clock.yearIndex,
                 phase: state.clock.phase,
                 code: 'RETURNED_PAYMENT',
                 message: `Payment returned; fee ${feeCents}c, rating ${priorRating}->${nextRating}, supplier hold ${holdKey}`,
@@ -539,6 +542,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
               {
                 id: `NOTICE-HOLD-CLEARED-${state.clock.yearIndex}-${state.clock.day}`,
                 day: state.clock.day,
+                yearIndex: state.clock.yearIndex,
                 phase: state.clock.phase,
                 code: 'SUPPLIER_HOLD_RELEASED',
                 message: `Supplier hold cleared: ${clearingAll ? 'all holds' : holdKey}`,

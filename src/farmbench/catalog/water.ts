@@ -1,6 +1,8 @@
 /** Loads and validates water-right, well-capacity and irrigation-energy sources. */
+
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { compareCodeUnits } from '../core/canonical.ts';
 import { type WaterCatalog, WaterCatalogSchema } from './schemas.ts';
 import { validateCatalogValue } from './validate.ts';
 
@@ -108,6 +110,6 @@ export function selectWaterSource(input: {
         waterSourceCostCents(left, input.requiredMl) -
           waterSourceCostCents(right, input.requiredMl) ||
         right.reliability_pct - left.reliability_pct ||
-        left.id.localeCompare(right.id),
+        compareCodeUnits(left.id, right.id),
     )[0];
 }

@@ -150,6 +150,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
                   {
                     id: `NOTICE-APPEAL-GRANTED-${state.clock.yearIndex}-${state.clock.day}-${buyer}`,
                     day: state.clock.day,
+                    yearIndex: state.clock.yearIndex,
                     phase: state.clock.phase,
                     code: 'APPEAL_GRANTED',
                     message: `Contract-default appeal granted for ${buyer}; buyer relationship restored`,

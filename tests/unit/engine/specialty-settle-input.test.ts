@@ -16,21 +16,51 @@ function eveningSession(run: Awaited<ReturnType<typeof createRun>>) {
   });
 }
 
+/** Stages a corn inventory lot the settle tests consume. */
+function stageLot(session: ReturnType<typeof createSession>): void {
+  session.run = {
+    ...session.run,
+    state: {
+      ...session.run.state,
+      inventory: [
+        {
+          id: 'LOT-SPEC',
+          productId: 'corn',
+          quantity: 1_000,
+          unit: 'bu',
+          valueCents: 500_000,
+          storageStructureId: 'bin-1',
+        },
+      ],
+    },
+  };
+}
+
 describe('specialty settlement wiring', () => {
   test('posts a cash/crop_sales ledger memo on settle', async () => {
     const session = eveningSession(await createRun({ seed: 'specialty-memo' }));
+    stageLot(session);
     const cashBefore = session.run.state.finance.cashCents;
     const settled = await invokeTool(session, 'settle_specialty_contract', {
       contractKind: 'ip_corn',
+      lotId: 'LOT-SPEC',
       quantity: 100,
       priceCentsPerUnit: 500,
     });
     expect(settled.code).toBe('OK');
     const data = settled.data as Record<string, unknown>;
-    expect(data.payableCents).toBe(50_000);
-    expect(data.settlementCents).toBe(50_000);
+    // Caller marks are ignored: the engine market prices the settlement.
+    expect(data.ignoredArgs).toEqual(['priceCentsPerUnit']);
+    expect(data.payableCents).toBeGreaterThan(0);
+    expect(data.settlementCents).toBe(data.payableCents);
     expect(data.slotConsumed).toBeUndefined();
-    expect(session.run.state.finance.cashCents).toBe(cashBefore + 50_000);
+    expect(session.run.state.finance.cashCents).toBe(
+      cashBefore + (data.payableCents as number),
+    );
+    expect(
+      session.run.state.inventory.find((lot) => lot.id === 'LOT-SPEC')
+        ?.quantity,
+    ).toBe(900);
     expect(
       session.run.state.ledger.postings.some((posting) =>
         posting.memo.startsWith('Specialty settlement'),
@@ -40,8 +70,10 @@ describe('specialty settlement wiring', () => {
 
   test('consumes one processor delivery slot when buyer and slot are given', async () => {
     const session = eveningSession(await createRun({ seed: 'specialty-slot' }));
+    stageLot(session);
     const settled = await invokeTool(session, 'settle_specialty_contract', {
       contractKind: 'ip_corn',
+      lotId: 'LOT-SPEC',
       quantity: 100,
       priceCentsPerUnit: 500,
       buyer: 'specialty_processor',

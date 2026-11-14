@@ -1,5 +1,6 @@
 /** Models paid scouting visits, per-field observation history and noisy reads. */
 
+import { compareCodeUnits } from '../core/canonical.ts';
 import { normal, rngPhaseCoordinate } from '../core/rng.ts';
 import { pestPressureComponents } from './agronomy.ts';
 import type { SimClock } from './clock.ts';
@@ -10,8 +11,8 @@ import {
   type ScoutingObservation,
   type ScoutingRecord,
 } from './info-state.ts';
-import type { FieldState } from './state/types.ts';
-import { dailyWeather, fieldWeather } from './weather.ts';
+import type { FarmState, FieldState } from './state/types.ts';
+import { fieldWeather, weatherForRunDay } from './weather.ts';
 
 /** Fixed call-out fee for a scouting visit, in cents. */
 export const SCOUTING_BASE_FEE_CENTS = 1_500;
@@ -52,6 +53,7 @@ export function scoutingTruth(
   clock: SimClock,
   focus: ScoutingFocus,
   seed: string,
+  climate?: FarmState['climate'],
 ): Readonly<Record<string, number>> {
   if (focus === 'pest' || focus === 'weed') {
     const stand = field.cropStand;
@@ -98,7 +100,12 @@ export function scoutingTruth(
       if (absolute < 0) continue;
       const day = (absolute % 365) + 1;
       const weather = fieldWeather(
-        dailyWeather(seed, day),
+        weatherForRunDay({
+          seed,
+          climate,
+          yearIndex: Math.floor(absolute / 365),
+          day,
+        }),
         seed,
         field.id,
         day,
@@ -288,7 +295,7 @@ export function summarizeScoutingHistory(
     byFocus.set(record.focus, records);
   }
   return [...byFocus.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
+    .sort(([left], [right]) => compareCodeUnits(left, right))
     .map(([focus, records]) => {
       const latest = records[0];
       return {

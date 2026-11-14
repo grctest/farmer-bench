@@ -11,6 +11,7 @@ import type {
 import { difficultyRunConfig } from './difficulty.ts';
 import { createSession, invokeTool } from './dispatcher.ts';
 import type { ObservabilityLevel } from './observability.ts';
+import { advanceDriverDay } from './phase-controller.ts';
 import {
   applyRunProvenanceToState,
   hasExplicitRunProvenance,
@@ -24,6 +25,7 @@ import {
   type ScriptedRunOptions,
   type ScriptedRunResult,
 } from './scripted.ts';
+import { median } from './stats.ts';
 
 /** Named lifecycle driver id variant used across lifecycle drivers. */
 export type LifecycleDriverId =
@@ -294,15 +296,6 @@ export interface DriverBandEvaluation {
   readonly tier: DriverSeedTier;
   readonly checks: readonly DriverBandCheck[];
   readonly pass: boolean;
-}
-
-/** Median. */
-function median(values: readonly number[]): number {
-  if (values.length === 0) {
-    throw new RangeError('median requires at least one value');
-  }
-  const sorted = [...values].sort((left, right) => left - right);
-  return sorted[Math.floor(sorted.length / 2)] as number;
 }
 
 /** Evaluates the published driver bands over a sample of driver results. */
@@ -1108,11 +1101,8 @@ async function runPhaseLoop(
       if (result.code === 'OK') choresOk += 1;
       else choresRejected += 1;
     }
-    await invoke('end_phase');
-    await invoke('end_phase');
-    await invoke('end_phase');
-    const tail = await invoke('end_day');
-    if (tail.code !== 'OK') break;
+    const tail = await advanceDriverDay(session, invoke);
+    if (tail !== null && tail.code !== 'OK') break;
   }
   const score = scoreFarmRun(run.state, session.run.state);
   const snap = snapshot(session.run);

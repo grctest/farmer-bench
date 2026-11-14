@@ -192,6 +192,46 @@ export function haulLoads(quantity: number, truckCapacity: number): number {
   return Math.ceil(quantity / truckCapacity);
 }
 
+/**
+ * Decrements an inventory lot by a settled quantity, pro-rating its value.
+ *
+ * Settlement paths must consume what they sell: uncapped caller quantities
+ * mint cash from nothing. Throws on unknown lots and over-draws; callers cap
+ * first and map the throw to a coded envelope at the tool boundary.
+ */
+export function consumeInventoryQuantity(
+  inventory: readonly InventoryLotState[],
+  lotId: string,
+  quantity: number,
+): readonly InventoryLotState[] {
+  const lot = inventory.find((candidate) => candidate.id === lotId);
+  if (lot === undefined) {
+    throw new RangeError(`inventory lot does not exist: ${lotId}`);
+  }
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    throw new RangeError('settlement quantity must be finite and positive');
+  }
+  if (quantity - lot.quantity > 1e-9) {
+    throw new RangeError(
+      `settlement quantity ${quantity} exceeds lot ${lotId} quantity ${lot.quantity}`,
+    );
+  }
+  const take = Math.min(quantity, lot.quantity);
+  const reduction =
+    take >= lot.quantity
+      ? lot.valueCents
+      : Math.round((lot.valueCents * take) / lot.quantity);
+  return inventory.map((candidate) =>
+    candidate.id === lotId
+      ? {
+          ...candidate,
+          quantity: candidate.quantity - take,
+          valueCents: Math.max(0, candidate.valueCents - reduction),
+        }
+      : candidate,
+  );
+}
+
 /** Transfers a grain lot to another structure when capacity allows. */
 export function transferGrainLot(
   inventory: readonly InventoryLotState[],

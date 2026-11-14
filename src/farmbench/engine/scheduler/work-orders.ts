@@ -256,6 +256,8 @@ export interface WorkOrderState {
   readonly lastProgressHours?: number;
   readonly pausedReason: string | null;
   readonly pausedDay: number | null;
+  /** Crop year the pause began; always set alongside pausedDay. */
+  readonly pausedYearIndex: number | null;
   /**
    * Overdue bumps consumed by the Night pass (absent means none). Caps the
    * per-night +1 overdue promotion at `OVERDUE_BUMP_CAP` so an order that
@@ -373,6 +375,7 @@ export function createWorkOrder(input: CreateWorkOrderInput): WorkOrderState {
     lastProgressHours: 0,
     pausedReason: null,
     pausedDay: null,
+    pausedYearIndex: null,
     ...(input.effectData === undefined ? {} : { effectData: input.effectData }),
   };
 }
@@ -458,6 +461,7 @@ export function activateWorkOrder(
     lastProgressHours: 0,
     pausedReason: null,
     pausedDay: null,
+    pausedYearIndex: null,
   };
 }
 
@@ -486,6 +490,7 @@ export function pauseWorkOrder(
   kind: 'weather' | 'operator' | 'zone_blocked',
   reason: string,
   day: number,
+  yearIndex: number,
 ): WorkOrderState {
   const status =
     kind === 'weather'
@@ -501,6 +506,7 @@ export function pauseWorkOrder(
       kind === 'weather' || kind === 'zone_blocked' ? null : order.operatorId,
     pausedReason: reason,
     pausedDay: day,
+    pausedYearIndex: yearIndex,
   };
 }
 
@@ -528,6 +534,7 @@ export function resumeWorkOrder(
     lastProgressHours: 0,
     pausedReason: null,
     pausedDay: null,
+    pausedYearIndex: null,
   };
 }
 
@@ -1058,6 +1065,7 @@ export function preemptForHigherPriority(
   orders: readonly WorkOrderState[],
   incoming: Pick<WorkOrderState, 'id' | 'priority' | 'machineId'>,
   currentDay: number,
+  currentYearIndex: number,
 ): { readonly orders: WorkOrderState[]; readonly preemptedIds: string[] } {
   if (!Number.isSafeInteger(currentDay) || currentDay < 1) {
     throw new RangeError('current day must be a positive safe integer');
@@ -1082,6 +1090,7 @@ export function preemptForHigherPriority(
       status: 'paused_operator' as const,
       pausedReason: `preempted by higher-priority order ${incoming.id}`,
       pausedDay: currentDay,
+      pausedYearIndex: currentYearIndex,
       machineId: null,
       operatorId: null,
       stale: true,

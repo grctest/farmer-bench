@@ -5,6 +5,7 @@
  * not assets: no NAV value, no yield effect. They give the agent second parties
  * to help, trade with, complain to, or harm (and be remembered by).
  */
+import { compareCodeUnits } from '../core/canonical.ts';
 import type { SimClock } from './clock.ts';
 import type { NeighbourKind, NeighbourState } from './state/types.ts';
 
@@ -240,7 +241,8 @@ export function nearestSensitiveNeighbour(state: {
     )
     .sort(
       (left, right) =>
-        left.distanceKm - right.distanceKm || left.id.localeCompare(right.id),
+        left.distanceKm - right.distanceKm ||
+        compareCodeUnits(left.id, right.id),
     )[0];
 }
 
@@ -318,6 +320,7 @@ export function applyCommunityComplaintEvents<
         {
           id: noticeId,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'COMMUNITY_COMPLAINT',
           message: `${target.name} filed a ${kind} complaint`,

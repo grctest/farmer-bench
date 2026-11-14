@@ -210,7 +210,11 @@ export function createPlantingWorkOrder(
       });
     }
   }
-  state = flagged;
+  // Transactional planting: violations are recorded into `flagged`, but the
+  // live state stays pristine until the order is actually created. Every
+  // failure return below yields the unmodified input state; only the success
+  // path below applies the flagged base, so a rejected order never leaks
+  // diagnostic records.
   if (
     state.workOrders.some(
       (order) =>
@@ -630,11 +634,14 @@ export function createPlantingWorkOrder(
   }
   warnings.push(...frostGate.warnings);
   const proposed = createOperationWorkOrder(
-    state,
+    flagged,
     'plant',
     { ...input, fieldId },
     effectData,
   );
+  // Transactional: a rejected proposal must not leak the violation records
+  // staged in `flagged`; only the success path below keeps them.
+  if (proposed.code !== 'OK') return { ...proposed, state };
   const result = maybeActivateCropWorkOrder(state, args, context, proposed);
   if (
     seedCostCents === 0 ||

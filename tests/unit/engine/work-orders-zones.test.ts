@@ -139,7 +139,7 @@ describe('work-order zones & coverage (Agent C)', () => {
     const killedAcres = doneAcresOf(order);
     expect(killedAcres).toBeCloseTo(20, 9);
     // Kill at 50%: pause (weather) then resume on the same order object.
-    const paused = pauseWorkOrder(order, 'weather', 'rain', 3);
+    const paused = pauseWorkOrder(order, 'weather', 'rain', 3, 0);
     expect(doneAcresOf(paused)).toBeCloseTo(killedAcres, 9);
     expect(paused.coverage?.doneRuns).toEqual(killedRuns);
     const resumed = resumeWorkOrder(paused, 'W-002', 4);
@@ -159,7 +159,7 @@ describe('work-order zones & coverage (Agent C)', () => {
     expect(committed.committedZones).toEqual(['Z-1']);
     // Re-commit returns the identical reference: replay can never double-apply.
     expect(commitZone(committed, 'Z-1')).toBe(committed);
-    const paused = pauseWorkOrder(committed, 'weather', 'rain', 3);
+    const paused = pauseWorkOrder(committed, 'weather', 'rain', 3, 0);
     expect(paused.zoneProgress).toEqual(committed.zoneProgress);
     expect(paused.coverage).toEqual(committed.coverage);
     expect(paused.committedZones).toEqual(['Z-1']);
@@ -175,7 +175,7 @@ describe('work-order zones & coverage (Agent C)', () => {
     const rate = legacyPlan.areaRateAcH;
     let order = zonedOrder('WO-Z-006', [20, 20]);
     order = advanceWorkOrder(order, 10 / rate, 1);
-    const blocked = pauseWorkOrder(order, 'zone_blocked', 'wet spot', 3);
+    const blocked = pauseWorkOrder(order, 'zone_blocked', 'wet spot', 3, 0);
     expect(blocked.status).toBe('paused_zone_blocked');
     expect(blocked.machineId).toBe('M-001');
     expect(blocked.operatorId).toBeNull();
@@ -480,7 +480,7 @@ describe('work-order cell masks (Phase 2 §C)', () => {
     const killedAcres = doneAcresOf(killed);
     // Kill at 50% via rain pause; resume must keep cells and finish exactly
     // like an uninterrupted run to the same total.
-    const paused = pauseWorkOrder(killed, 'weather', 'rain', 3);
+    const paused = pauseWorkOrder(killed, 'weather', 'rain', 3, 0);
     expect(paused.coverage?.doneRuns).toEqual(killedRuns);
     expect(doneAcresOf(paused)).toBeCloseTo(killedAcres, 12);
     const resumed = resumeWorkOrder(paused, 'W-002', 4);
@@ -506,7 +506,7 @@ describe('work-order cell masks (Phase 2 §C)', () => {
       'Z-1',
     );
     expect(commitZone(committed, 'Z-1')).toBe(committed);
-    const paused = pauseWorkOrder(order, 'weather', 'rain', 3);
+    const paused = pauseWorkOrder(order, 'weather', 'rain', 3, 0);
     expect(paused.coverage?.doneRuns).toEqual(before);
     expect(doneAcresOf(paused)).toBeCloseTo(doneAcresOf(order), 12);
     expect(paused.committedZones ?? []).toEqual([]);

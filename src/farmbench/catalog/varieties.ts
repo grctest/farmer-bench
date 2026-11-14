@@ -1,6 +1,8 @@
 /** Loads and validates crop variety definitions used by strip trials and planting. */
+
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { compareCodeUnits } from '../core/canonical.ts';
 import {
   type VarietyCatalog,
   VarietyCatalogSchema,
@@ -273,7 +275,7 @@ export function rankCatalogVarieties(input: {
     .sort(
       (left, right) =>
         right.expectedYieldFactor - left.expectedYieldFactor ||
-        left.variety.id.localeCompare(right.variety.id),
+        compareCodeUnits(left.variety.id, right.variety.id),
     );
 }
 
@@ -289,7 +291,7 @@ export function stripTrialVarietyPair(
   readonly control?: VarietyDefinition;
 } {
   const candidates = [...varietiesForCropFromCatalog(catalog, cropId)].sort(
-    (left, right) => left.id.localeCompare(right.id),
+    (left, right) => compareCodeUnits(left.id, right.id),
   );
   return {
     ...(candidates[0] === undefined ? {} : { treatment: candidates[0] }),

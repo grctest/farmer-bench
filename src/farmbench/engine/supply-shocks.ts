@@ -446,6 +446,7 @@ export function revalidateSupplyShockExposure(input: {
       notices.push({
         id: noticeId,
         day: input.clock.day,
+        yearIndex: input.clock.yearIndex,
         phase: next.clock.phase,
         code: 'SUPPLY_SHOCK_ORDER_RATIONED',
         message: `Input order ${order.id} revalidated to ${quantity} ${order.unit ?? 'units'} after ${shockCategory} rationing`,
@@ -580,6 +581,7 @@ function appendShockNotices(
     notices.push({
       id,
       day: clock.day,
+      yearIndex: clock.yearIndex,
       phase: state.clock.phase,
       code: 'SUPPLY_SHOCK_STARTED',
       message: `${record.shockId} started in ${record.category}`,
@@ -592,6 +594,7 @@ function appendShockNotices(
     notices.push({
       id,
       day: clock.day,
+      yearIndex: clock.yearIndex,
       phase: state.clock.phase,
       code: 'SUPPLY_SHOCK_EXPIRED',
       message: `${record.shockId} expired`,

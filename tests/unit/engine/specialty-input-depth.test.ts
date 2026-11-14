@@ -73,18 +73,47 @@ describe('specialty programme catalogue docs', () => {
 
   test('settle carries the programme terms for named kinds', async () => {
     const session = funded(await createRun({ seed: 'terms-settle' }));
+    stageLot(session, 1_000);
     const settled = await invokeTool(session, 'settle_specialty_contract', {
       contractKind: 'ip_corn',
+      lotId: 'LOT-SPEC',
       quantity: 100,
       priceCentsPerUnit: 500,
     });
     expect(settled.code).toBe('OK');
+    // Caller prices are reported as ignored; the market mark settles.
+    expect((settled.data as Record<string, unknown>).ignoredArgs).toEqual([
+      'priceCentsPerUnit',
+    ]);
     const terms = (settled.data as Record<string, unknown>)
       .programmeTerms as Record<string, unknown>;
     expect(terms.programmeId).toBe('ip_corn');
     expect(terms.documents).toContain('isolation_record');
   });
 });
+
+/** Stages a corn inventory lot the settle tests can consume. */
+function stageLot(
+  session: ReturnType<typeof createSession>,
+  quantity: number,
+): void {
+  session.run = {
+    ...session.run,
+    state: {
+      ...session.run.state,
+      inventory: [
+        {
+          id: 'LOT-SPEC',
+          productId: 'corn',
+          quantity,
+          unit: 'bu',
+          valueCents: quantity * 500,
+          storageStructureId: 'bin-1',
+        },
+      ],
+    },
+  };
+}
 
 describe('processor slot reservation and consumption', () => {
   test('reservation books intent; settle consumes it', async () => {
@@ -100,8 +129,10 @@ describe('processor slot reservation and consumption', () => {
         'reserved:processor_a:morning'
       ],
     ).toBe(1);
+    stageLot(session, 1_000);
     const settled = await invokeTool(session, 'settle_specialty_contract', {
       contractKind: 'ip_corn',
+      lotId: 'LOT-SPEC',
       quantity: 10,
       priceCentsPerUnit: 500,
       buyer: 'processor_a',
@@ -123,8 +154,10 @@ describe('processor slot reservation and consumption', () => {
 
   test('unreserved settle is a flagged walk-in', async () => {
     const session = funded(await createRun({ seed: 'slot-walkin' }));
+    stageLot(session, 1_000);
     const settled = await invokeTool(session, 'settle_specialty_contract', {
       contractKind: 'ip_soybean',
+      lotId: 'LOT-SPEC',
       quantity: 10,
       priceCentsPerUnit: 500,
       buyer: 'processor_b',

@@ -112,6 +112,7 @@ describe('queue discipline', () => {
       [low, equal, otherMachine],
       { id: 'INCOMING', priority: 5, machineId: 'M-1' },
       12,
+      0,
     );
     expect(result.preemptedIds).toEqual(['LOW']);
     const preempted = result.orders.find((entry) => entry.id === 'LOW');
@@ -137,6 +138,7 @@ describe('queue discipline', () => {
           machineId: null,
         },
         12,
+        0,
       ).preemptedIds,
     ).toEqual([]);
   });
@@ -275,12 +277,14 @@ describe('queue discipline', () => {
       'operator',
       'agent paused',
       5,
+      0,
     );
     const weatherPaused = pauseWorkOrder(
       order('OLD-WEATHER', { machineId: secondMachine.machineId }),
       'weather',
       'rain',
       1,
+      0,
     );
     const seeded = {
       ...state,
@@ -377,7 +381,7 @@ describe('queue discipline', () => {
       ),
       0,
     );
-    const paused = pauseWorkOrder(active, 'weather', 'rain', 12);
+    const paused = pauseWorkOrder(active, 'weather', 'rain', 12, 0);
     const seeded = {
       ...state,
       workOrders: [paused],

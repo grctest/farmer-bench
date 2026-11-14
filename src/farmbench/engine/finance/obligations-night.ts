@@ -146,6 +146,7 @@ export function propertyTaxNight(
         {
           id: `NOTICE-PROPERTY-TAX-${clock.yearIndex}-${clock.day}`,
           day: clock.day,
+          yearIndex: clock.yearIndex,
           phase: clock.phase,
           code:
             propertyTax.paymentDueCents > 0
