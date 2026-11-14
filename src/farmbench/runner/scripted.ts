@@ -32,7 +32,11 @@ import {
   type ToolSession,
 } from './dispatcher.ts';
 import { isTerminatedCallBlocked } from './invoke-guards.ts';
-import type { ObservabilityLevel } from './observability.ts';
+import {
+  applyAgentObservability,
+  applyObservability,
+  type ObservabilityLevel,
+} from './observability.ts';
 import {
   criticalAlertIds,
   MAX_END_DAY_TRANSITIONS,
@@ -1028,9 +1032,28 @@ export function invokeDirectTool(
     chargeSessionRound(session);
   }
   session.run = nextRun;
+  const projectedData =
+    data === undefined
+      ? undefined
+      : name === 'get_observation'
+        ? applyObservability(
+            data as import('../engine/observe.ts').Observation,
+            {
+              level: session.observability,
+              seed: session.run.seed,
+            },
+          )
+        : name.startsWith('get_')
+          ? applyAgentObservability(data, {
+              level: session.observability,
+              seed: session.run.seed,
+              currentDay: session.run.state.clock.day,
+              currentYearIndex: session.run.state.clock.yearIndex,
+            })
+          : data;
   return {
     ok: result.code === 'OK',
     code: result.code,
-    ...(data === undefined ? {} : { data }),
+    ...(projectedData === undefined ? {} : { data: projectedData }),
   };
 }

@@ -1,4 +1,10 @@
 /** Provides the fixed crop-year calendar and date, season, weekday, and daylight conversions. */
+/** Frozen crop-year length in days. Owner: core/calendar.ts. */
+export const DAYS_PER_CROP_YEAR = 365;
+/** Simulation phases in one day; the clock phase list owns the canonical four. */
+export const PHASES_PER_DAY = 4;
+/** Ticks (phase ends) in one crop year. */
+export const TICKS_PER_CROP_YEAR = DAYS_PER_CROP_YEAR * PHASES_PER_DAY;
 export const CROP_YEAR_MONTHS = [
   3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2,
 ] as const;
@@ -146,7 +152,7 @@ export function janDayOfYearFromRunDay(runDay: number): number {
   if (!Number.isSafeInteger(runDay) || runDay < 1) {
     throw new RangeError('run day must be a positive safe integer');
   }
-  const wrapped = ((runDay - 1) % 365) + 1;
+  const wrapped = ((runDay - 1) % DAYS_PER_CROP_YEAR) + 1;
   return dayOfYearFromCalendarDate(calendarDateFromRunDay(wrapped));
 }
 

@@ -6,6 +6,7 @@
  * to per-zone cropping, presentation to reporting.
  */
 
+import { zoneHistoryKey } from './field-history.ts';
 import type { SoilState } from './soil.ts';
 import { buildManagementZones } from './soil-variable-rate.ts';
 import type { ZoneState } from './state/realism-contracts.ts';
@@ -394,12 +395,7 @@ export interface ZonedHistoryEntry extends FieldHistoryEntry {
 }
 
 /** Zone history key. */
-export function zoneHistoryKey(fieldId: string, zoneId: string): string {
-  if (fieldId.length === 0 || zoneId.length === 0) {
-    throw new RangeError('field and zone ids must not be empty');
-  }
-  return `${fieldId}:${zoneId}`;
-}
+export { zoneHistoryKey };
 
 /**
  * Appends a zone history record, keeping only the most recent four seasons for

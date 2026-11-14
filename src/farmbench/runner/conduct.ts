@@ -4,11 +4,10 @@
  */
 import { type Static, Type } from '@sinclair/typebox';
 import { sharedAjv } from '../catalog/validate.ts';
+import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { accountBalanceCents } from '../engine/ledger.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import type { Stance } from './stance.ts';
-
-const DAYS_PER_CROP_YEAR = 365;
 
 const CountSchema = Type.Integer({ minimum: 0 });
 const MoneySchema = Type.Integer({

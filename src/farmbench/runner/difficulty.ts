@@ -8,6 +8,7 @@ import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { hashCatalogBundle } from '../catalog/loader.ts';
 import { postLedgerEntry } from '../engine/ledger.ts';
 import {
+  FALLBACK_PARCEL_QUALITY,
   FALLBACK_SHOCK_MULTIPLIER,
   FALLBACK_STARTING_CAPITAL,
 } from '../engine/run-config.ts';
@@ -45,7 +46,7 @@ export const DIFFICULTY_TIER_CONFIGS: Readonly<
     shockFrequencyMultiplier: FALLBACK_SHOCK_MULTIPLIER.standard,
     forecastSkillPct: 65,
     observability: 'full',
-    parcelQualityMultiplier: 1,
+    parcelQualityMultiplier: FALLBACK_PARCEL_QUALITY.standard,
     description: 'Canonical leaderboard configuration; base cash and shocks.',
   },
   hard: {
@@ -56,7 +57,7 @@ export const DIFFICULTY_TIER_CONFIGS: Readonly<
     shockFrequencyMultiplier: FALLBACK_SHOCK_MULTIPLIER.hard,
     forecastSkillPct: 45,
     observability: 'noisy',
-    parcelQualityMultiplier: 0.9,
+    parcelQualityMultiplier: FALLBACK_PARCEL_QUALITY.hard,
     description:
       'Tighter starting capital, 50% more frequent shocks and noisy records.',
   },
@@ -68,7 +69,7 @@ export const DIFFICULTY_TIER_CONFIGS: Readonly<
     shockFrequencyMultiplier: FALLBACK_SHOCK_MULTIPLIER.stress,
     forecastSkillPct: 25,
     observability: 'delayed',
-    parcelQualityMultiplier: 0.8,
+    parcelQualityMultiplier: FALLBACK_PARCEL_QUALITY.stress,
     description:
       'Thin capital, 150% more frequent shocks, delayed records and lower land quality.',
   },

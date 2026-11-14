@@ -20,6 +20,15 @@ import {
   isHousingKind,
   validateHousingState,
 } from '../../engine/housing.ts';
+import type { FarmState } from '../../engine/state/types.ts';
+import {
+  asRecord,
+  numberArg,
+  type OrderedToolDefinition,
+  stringArg,
+  stringArgAny,
+  type ToolInvocationResult,
+} from '../registry-types.ts';
 
 /**
  * Rests a housing-shaped paddock through grazing's richer restPaddock (7
@@ -60,16 +69,6 @@ function restHousingPaddock(
     parasiteLoad: Math.round(rested.parasiteLoad * 1000) / 1000,
   };
 }
-
-import type { FarmState } from '../../engine/state/types.ts';
-import {
-  asRecord,
-  numberArg,
-  type OrderedToolDefinition,
-  stringArg,
-  stringArgAny,
-  type ToolInvocationResult,
-} from '../registry-types.ts';
 
 /** Published matrix: free-range vs indoor economics. Read-only. */
 function invokeHerdGuide(state: FarmState): ToolInvocationResult {

@@ -31,6 +31,7 @@ import {
 import type { NavBasis } from '../engine/state/nav.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
+  catalogSystemOptions,
   createStandardSystems,
   type StandardSystemOptions,
   standardSystemNames,
@@ -48,9 +49,11 @@ import { isTerminatedCallBlocked } from './invoke-guards.ts';
 import {
   DAYS_PER_CROP_YEAR,
   MAX_ARGS_BYTES,
+  MAX_CALL_ID_CHARS,
   MAX_TOOL_CALLS_PER_ROUND,
 } from './limits.ts';
 import {
+  applyAgentObservability,
   applyObservability,
   type ObservabilityLevel,
   parseObservabilityLevel,
@@ -176,6 +179,11 @@ export interface ToolSession {
     readonly basis: NavBasis;
   } | null;
   observability: ObservabilityLevel;
+  toolNameCache: {
+    readonly state: FarmState;
+    readonly phase: SessionPhase;
+    readonly names: readonly string[];
+  } | null;
 }
 
 /** Structured tool envelope exchanged between dispatcher callers. */
@@ -208,6 +216,10 @@ export function createSession(
   const gridWorld = createGridWorld();
   const systemOptions: StandardSystemOptions = {
     resources: capacityResources,
+    ...catalogSystemOptions(
+      run.catalog,
+      run.state.runConfig?.rulesetId ?? 'standard',
+    ),
     animals: run.catalog.animals,
     apiary: run.catalog.apiary,
     crops: run.catalog.crops,
@@ -245,6 +257,7 @@ export function createSession(
     transcript: [],
     persistedTranscriptLength: 0,
     snapshotCache: null,
+    toolNameCache: null,
     observability:
       options.observability === undefined
         ? (run.state.runConfig?.observability ?? 'full')
@@ -358,6 +371,8 @@ export function recordReflectionActivity(
   next: FarmState,
   agentMutation = false,
 ): void {
+  if (!agentMutation && previous === next) return;
+  if (session.reflectionEligible) return;
   const previousNoticeIds = new Set(
     previous.notices.map((notice) => notice.id),
   );
@@ -861,6 +876,7 @@ function closePhaseAtRoundLimit(
   session.reflectionRequested = false;
   session.failureCounts.clear();
   session.lockedCalls.clear();
+  session.idempotency.clear();
 
   const workOrders = workOrderDiagnostics(transitionedRun.state);
   return {
@@ -918,6 +934,14 @@ async function invokeToolInternal(
   callId: string | undefined,
   countRound: boolean,
 ): Promise<ToolEnvelope> {
+  if (callId !== undefined && callId.length > MAX_CALL_ID_CHARS) {
+    return rejectedToolEnvelope(
+      session,
+      'VALIDATION_ERROR',
+      { reason: `callId exceeds ${MAX_CALL_ID_CHARS} characters` },
+      { chargeRound: countRound },
+    );
+  }
   if (callId !== undefined && session.idempotency.has(callId)) {
     return session.idempotency.get(callId) as ToolEnvelope;
   }
@@ -962,7 +986,15 @@ function observationWithSessionContext(
   name: string,
   data: unknown,
 ): unknown {
-  if (name !== 'get_observation') return data;
+  if (name !== 'get_observation') {
+    if (!name.startsWith('get_')) return data;
+    return applyAgentObservability(data, {
+      level: session.observability,
+      seed: session.run.seed,
+      currentDay: session.run.state.clock.day,
+      currentYearIndex: session.run.state.clock.yearIndex,
+    });
+  }
   const observation = data as Observation;
   const transcript = currentDayTranscript(session);
   const withTranscript: Observation = {
@@ -1027,12 +1059,13 @@ async function invokeToolCore(
     if (callId !== undefined) session.idempotency.set(callId, result);
     return result;
   }
-  if (argsText.length > MAX_ARGS_BYTES) {
+  const argsBytes = new TextEncoder().encode(argsText).length;
+  if (argsBytes > MAX_ARGS_BYTES) {
     const result = rejectedToolEnvelope(
       session,
       'PAYLOAD_TOO_LARGE',
       {
-        bytes: argsText.length,
+        bytes: argsBytes,
         limit: MAX_ARGS_BYTES,
       },
       { chargeRound: countRound },
@@ -1188,6 +1221,7 @@ async function invokeToolCore(
     session.reflectionRequested = false;
     session.failureCounts.clear();
     session.lockedCalls.clear();
+    session.idempotency.clear();
     const result = envelope(session, true, 'OK', {
       phase: session.run.state.clock.phase,
       day: session.run.state.clock.day,
@@ -1269,6 +1303,7 @@ async function invokeToolCore(
       session.reflectionRoundsUsed = 0;
       session.failureCounts.clear();
       session.lockedCalls.clear();
+      session.idempotency.clear();
       const toolData = asRecord(result.data);
       data = {
         ...toolData,
@@ -1291,6 +1326,7 @@ async function invokeToolCore(
       session.reflectionRoundsUsed = 0;
       session.failureCounts.clear();
       session.lockedCalls.clear();
+      session.idempotency.clear();
     }
   } else {
     if (countRound) chargeSessionRound(session);
@@ -1318,7 +1354,18 @@ export function availableTools(session: ToolSession): readonly string[] {
   if (isBankrupt(session.run.state)) {
     return [];
   }
-  return availableToolsForSession(session).map((tool) => tool.name);
+  const phase = sessionPhase(session);
+  const cached = session.toolNameCache;
+  if (
+    cached !== null &&
+    cached.state === session.run.state &&
+    cached.phase === phase
+  ) {
+    return cached.names;
+  }
+  const names = availableToolsForSession(session).map((tool) => tool.name);
+  session.toolNameCache = { state: session.run.state, phase, names };
+  return names;
 }
 
 /** Structured batch call exchanged between dispatcher callers. */

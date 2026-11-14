@@ -1,6 +1,10 @@
 /** Runs deterministic no-op or scripted farm years (not an AI evaluation). */
 
-import { type FarmBenchEnvironment, loadSettings } from '../../settings.ts';
+import {
+  type FarmBenchEnvironment,
+  loadSettings,
+  resolveSeed,
+} from '../../settings.ts';
 import { enumFlag, intFlag, parseCliOptions, stringFlag } from '../args.ts';
 
 /** Run-command flag specs; values bind to their own flag by construction. */
@@ -70,7 +74,6 @@ export async function runRunCommand(
     writeError(error instanceof Error ? error.message : 'Invalid run options.');
     return 2;
   }
-  const seed = (parsed.seed as string | undefined) ?? '1';
   const driver =
     (parsed.driver as 'noop_loop' | 'scripted_farm_year' | undefined) ??
     'noop_loop';
@@ -89,6 +92,8 @@ export async function runRunCommand(
   const livestockDetail = parsed.livestockDetail as string | undefined;
   try {
     const settings = loadSettings(environment);
+    const seed =
+      (parsed.seed as string | undefined) ?? resolveSeed(settings, '1');
     const resolvedObservability = observability ?? settings.observability;
     const resolvedPerturbation = perturbation ?? settings.perturbation;
     const labels = {

@@ -14,12 +14,15 @@ import { applyMachineWear, machineWorkRateFactor } from '../machinery.ts';
 import {
   activateWorkOrder,
   advanceWorkOrder,
+  boundMachineIds,
+  boundOperatorIds,
   cancelWorkOrder,
   commitZone,
   isOverdue,
   newlyCompletedZones,
   pauseWorkOrder,
   preemptForHigherPriority,
+  queueWorkOrder,
   reserveWorkOrder,
   resumeWorkOrder,
   selectNextQueuedOrder,
@@ -34,11 +37,18 @@ import {
   FARM_CDL_EXEMPT_MILES,
   haulDistanceKmForDest,
 } from '../task-assignments.ts';
+import type { TickSystem } from '../tick.ts';
 import {
   isOwnerUnavailable,
   slipRate,
   workOrderSlipRate,
 } from '../wellbeing-system.ts';
+import {
+  type CapacityResources,
+  DEFAULT_CAPACITY_RESOURCES,
+  phaseCapacity,
+  reservePhaseShareHours,
+} from './capacity.ts';
 import {
   createResumeTelemetry,
   isPaused,
@@ -735,19 +745,6 @@ export function postWorkOrderCosts(
     postingClock,
   );
 }
-
-import type { TickSystem } from '../tick.ts';
-import {
-  type CapacityResources,
-  DEFAULT_CAPACITY_RESOURCES,
-  phaseCapacity,
-  reservePhaseShareHours,
-} from './capacity.ts';
-import {
-  boundMachineIds,
-  boundOperatorIds,
-  queueWorkOrder,
-} from './work-orders.ts';
 
 /** Structured scheduler system options exchanged between index callers. */
 export interface SchedulerSystemOptions {

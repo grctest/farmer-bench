@@ -19,6 +19,7 @@ import {
   navLiabilityTotalCents,
   reconcileNavBreakdown,
 } from '../engine/scoring.ts';
+import { writeFileAtomicExclusive } from '../persistence/atomic-write.ts';
 import {
   type RunIdentity,
   resultsDirectoryPath,
@@ -29,7 +30,9 @@ import {
   ConductProfileSchema,
   validateConductProfile,
 } from './conduct.ts';
+import type { FailureClass } from './failure-classification.ts';
 import { STANCES } from './stance.ts';
+import { medianTerminalNavCents } from './stats.ts';
 import type { StewardshipReport } from './stewardship.ts';
 
 const MoneySchema = Type.Integer({
@@ -43,6 +46,15 @@ const OutcomeSchema = Type.Union([
   Type.Literal('agent_failure'),
   Type.Literal('provider_failure'),
   Type.Literal('interrupted'),
+]);
+
+const FailureClassSchema = Type.Union([
+  Type.Literal('no_action_response'),
+  Type.Literal('provider_failure'),
+  Type.Literal('interrupted'),
+  Type.Literal('agent_failure'),
+  Type.Literal('round_budget'),
+  Type.Literal('harness_error'),
 ]);
 
 const NavBreakdownSchema = Type.Object(
@@ -151,6 +163,9 @@ export const RunResultRecordSchema = Type.Object(
     /** Optional non-scoring human-baseline row; never merged into model rows. */
     humanBaseline: Type.Optional(HumanBaselineRunSchema),
     usage: Type.Optional(RunUsageSchema),
+    /** True for attempts preserved for audit but excluded from rankings. */
+    excludedFromRanking: Type.Optional(Type.Boolean()),
+    failureClass: Type.Optional(FailureClassSchema),
   },
   { additionalProperties: false },
 );
@@ -221,6 +236,8 @@ export const SealedRunResultRecordSchema = Type.Object(
     stewardship: Type.Optional(StewardshipReportSchema),
     humanBaseline: Type.Optional(HumanBaselineRunSchema),
     usage: Type.Optional(RunUsageSchema),
+    excludedFromRanking: Type.Optional(Type.Boolean()),
+    failureClass: Type.Optional(FailureClassSchema),
     provenance: ResultProvenanceSchema,
   },
   { additionalProperties: false },
@@ -308,6 +325,8 @@ export function createRunResultRecord(
   conduct?: ConductProfile,
   stewardship?: StewardshipReport,
   usage?: RunUsage,
+  excludedFromRanking?: boolean,
+  failureClass?: FailureClass,
 ): RunResultRecord {
   return validateRunResultRecord({
     schemaVersion: 1,
@@ -318,6 +337,8 @@ export function createRunResultRecord(
       : { conduct: validateConductProfile(conduct) }),
     ...(stewardship === undefined ? {} : { stewardship }),
     ...(usage === undefined ? {} : { usage }),
+    ...(excludedFromRanking === undefined ? {} : { excludedFromRanking }),
+    ...(failureClass === undefined ? {} : { failureClass }),
   });
 }
 
@@ -577,6 +598,12 @@ export function createSealedRunResultRecord(
       ? {}
       : { stewardship: record.stewardship }),
     ...(record.usage === undefined ? {} : { usage: record.usage }),
+    ...(record.excludedFromRanking === undefined
+      ? {}
+      : { excludedFromRanking: record.excludedFromRanking }),
+    ...(record.failureClass === undefined
+      ? {}
+      : { failureClass: record.failureClass }),
     provenance: validatedProvenance,
   };
   if (!validateSealedRunResultSchema(sealed)) {
@@ -596,20 +623,14 @@ export async function writeRunResultRecord(
   const record = validateRunResultRecord(value);
   const path = runResultFilePath(dataDir, record);
   await mkdir(dirname(path), { recursive: true });
-  try {
-    await writeFile(path, JSON.stringify(record, null, 2), {
-      encoding: 'utf8',
-      flag: 'wx',
-    });
-  } catch (error) {
-    if (!isErrnoException(error) || error.code !== 'EEXIST') {
-      throw error;
-    }
+  const created = await writeFileAtomicExclusive(
+    path,
+    JSON.stringify(record, null, 2),
+  );
+  if (!created) {
     const existing = await readRunResultFile(path);
     if (canonicalStringify(existing) !== canonicalStringify(record)) {
-      throw new Error(`Conflicting run result already exists: ${path}`, {
-        cause: error,
-      });
+      throw new Error(`Conflicting run result already exists: ${path}`);
     }
   }
   return path;
@@ -702,9 +723,7 @@ function summarizeRunUsage(
  * existing import sites keep working. season/orchestration.ts
  * medianNavByModel must call this helper, not a local copy.
  */
-export { medianTerminalNavCents } from './stats.ts';
-
-import { medianTerminalNavCents } from './stats.ts';
+export { medianTerminalNavCents };
 
 /** Builds a single-season median-NAV leaderboard from ranked runs.
  *
@@ -913,7 +932,12 @@ export async function exportLeaderboard(
   if (seasonId.length === 0) {
     throw new RangeError('season ID must not be empty');
   }
-  const records = await loadRunResultRecords(dataDir, seasonId);
+  const records = (await loadRunResultRecords(dataDir, seasonId)).filter(
+    (record) => record.excludedFromRanking !== true,
+  );
+  if (records.length === 0) {
+    throw new RangeError('no ranked results for this season');
+  }
   const leaderboard = buildLeaderboard(records);
   await writeLeaderboard(dataDir, leaderboard);
   return leaderboard;

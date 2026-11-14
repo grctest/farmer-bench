@@ -11,8 +11,11 @@ export const MAX_ARGS_BYTES = 64 * 1024;
 /** Maximum tool calls a single round may batch. */
 export const MAX_TOOL_CALLS_PER_ROUND = 12;
 
+/** Maximum retained idempotency call identifier length. */
+export const MAX_CALL_ID_CHARS = 256;
+
 /** Frozen crop-year length (days) used by the clock and date helpers. */
-export const DAYS_PER_CROP_YEAR = 365;
+export { DAYS_PER_CROP_YEAR, TICKS_PER_CROP_YEAR } from '../core/calendar.ts';
 
 /** Hard ceiling on season concurrency, regardless of operator settings. */
 export const MAX_PARALLEL_RUNS_CAP = 32;

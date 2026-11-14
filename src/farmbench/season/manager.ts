@@ -1,9 +1,10 @@
 /** Plans and closes shared-seed model seasons without reseeding failed attempts. */
+import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { canonicalHash } from '../core/canonical.ts';
 import type { FailureClass } from '../runner/failure-classification.ts';
 
 /** Shared season horizon days constant used across manager calculations. */
-export const SEASON_HORIZON_DAYS = 365;
+export const SEASON_HORIZON_DAYS = DAYS_PER_CROP_YEAR;
 
 /** Declared attempts only move forward; finished attempts are never restarted. */
 export type SeasonAttemptStatus =
@@ -29,6 +30,8 @@ export interface SeasonModelAttempt {
   readonly seasonId: string;
   readonly modelKey: string;
   readonly seed: string;
+  /** Committed base seed before replicate derivation. */
+  readonly baseSeed?: string;
   readonly seedIndex: number;
   readonly runNumber: number;
   readonly status: SeasonAttemptStatus;
@@ -95,7 +98,8 @@ export function planSeasonAttempts(input: {
           runId: `${input.seasonId}:${modelKey}:${seed}:${runNumber}`,
           seasonId: input.seasonId,
           modelKey,
-          seed,
+          seed: effectiveSeedFor(seed, runNumber),
+          baseSeed: seed,
           seedIndex,
           runNumber,
           status: 'declared',
@@ -104,6 +108,18 @@ export function planSeasonAttempts(input: {
     });
   }
   return attempts;
+}
+
+/**
+ * Derives a distinct environment seed for each replicate while keeping the
+ * same effective seed set across models. Run 1 preserves the committed seed.
+ */
+export function effectiveSeedFor(baseSeed: string, runNumber: number): string {
+  if (!Number.isSafeInteger(runNumber) || runNumber < 1) {
+    throw new RangeError('run number must be a positive safe integer');
+  }
+  if (runNumber === 1) return baseSeed;
+  return `${baseSeed}:replicate:${runNumber}`;
 }
 
 /** Confirms that runners cannot reseed or reroll a committed attempt set. */
@@ -260,6 +276,9 @@ export function replaceHarnessFailedAttempt(
         seasonId: attempt.seasonId,
         modelKey: attempt.modelKey,
         seed: attempt.seed,
+        ...(attempt.baseSeed === undefined
+          ? {}
+          : { baseSeed: attempt.baseSeed }),
         seedIndex: attempt.seedIndex,
         runNumber: attempt.runNumber,
         status: 'declared',

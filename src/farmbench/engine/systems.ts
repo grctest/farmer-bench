@@ -2,10 +2,12 @@
 
 import type { EquipmentCatalog } from '../catalog/equipment.ts';
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
+import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import type {
   AnimalCatalog,
   ApiaryCatalog,
   CropCatalog,
+  EcosystemProgram,
   EventsCatalog,
 } from '../catalog/schemas.ts';
 import { createAgronomySystem } from './agronomy.ts';
@@ -19,6 +21,7 @@ import { createMarketSystem } from './market-system.ts';
 import { DEFAULT_CAPACITY_RESOURCES } from './scheduler/capacity.ts';
 import { createSchedulerSystem } from './scheduler/index.ts';
 import type { GridWorld } from './spatial/grid-tick.ts';
+import { createSupplyShockSystem } from './supply-shocks.ts';
 import type { TickSystem, TickSystemName } from './tick.ts';
 import { createClimateSystem } from './weather.ts';
 
@@ -43,12 +46,45 @@ export interface StandardSystemOptions {
   readonly inspectionProbability?: number;
   /** Optional climate-regime tick hook override; defaults to the standard rollover. */
   readonly climate?: TickSystem;
+  /** Catalog-backed ecosystem programmes settled by finance. */
+  readonly ecosystemPrograms?: readonly EcosystemProgram[];
   /** Optional supply-shock tick hook; supplied by the markets chunk. */
   readonly supplyShocks?: TickSystem;
   /** Optional NPC-competitor arena tick hook; supplied by the competition chunk. */
   readonly competitors?: TickSystem;
   /** Run-scoped grid world; sessions supply one, direct engine calls share the default. */
   readonly gridWorld?: GridWorld;
+}
+
+/** Catalog-driven options that every standard run must pass through.
+ *
+ * Centralizing this prevents the facade and dispatcher from silently omitting
+ * equipment, supply shocks, or ecosystem programmes.
+ */
+export function catalogSystemOptions(
+  catalog: LoadedCatalogBundle,
+  rulesetId: string,
+): Pick<
+  StandardSystemOptions,
+  'equipment' | 'supplyShocks' | 'ecosystemPrograms'
+> {
+  // Standard runs are comparability-frozen; catalog-backed systems are wired
+  // only for the opt-in realism ruleset.
+  if (rulesetId !== 'realism_v1') return {};
+  return {
+    equipment: catalog.equipment,
+    ...(catalog.supplyShocks === undefined
+      ? {}
+      : {
+          supplyShocks: createSupplyShockSystem({
+            definitions: catalog.supplyShocks.shocks,
+            products: catalog.products,
+          }),
+        }),
+    ...(catalog.ecosystemMarkets === undefined
+      ? {}
+      : { ecosystemPrograms: catalog.ecosystemMarkets.programs }),
+  };
 }
 
 /** Names the exact system set createStandardSystems builds for the same options.
@@ -121,11 +157,14 @@ export function createStandardSystems(
     systems.push(options.competitors);
   }
   systems.push(
-    createFinanceSystem(
-      options.inspectionProbability === undefined
+    createFinanceSystem({
+      ...(options.inspectionProbability === undefined
         ? {}
-        : { inspectionProbability: options.inspectionProbability },
-    ),
+        : { inspectionProbability: options.inspectionProbability }),
+      ...(options.ecosystemPrograms === undefined
+        ? {}
+        : { ecosystemPrograms: options.ecosystemPrograms }),
+    }),
   );
   return systems;
 }

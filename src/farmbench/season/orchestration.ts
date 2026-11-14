@@ -1,4 +1,7 @@
 /** Orchestrates season seed x model execution with concurrency controls. */
+import { join } from 'node:path';
+import type { LoadedCatalogBundle } from '../catalog/loader.ts';
+import { loadCatalogBundle } from '../catalog/loader.ts';
 import { createRun, stateHash } from '../engine/facade.ts';
 import { DEFAULT_INSPECTION_PROBABILITY } from '../engine/finance-system.ts';
 import {
@@ -7,8 +10,17 @@ import {
   scoreFarmRun,
 } from '../engine/scoring.ts';
 import type { NavBasis } from '../engine/state/nav.ts';
+import { writeRunArchiveManifest } from '../persistence/archive.ts';
+import {
+  createManagedRun,
+  failManagedRun,
+  finishManagedRun,
+  type OpenedRun,
+} from '../persistence/run-manager.ts';
+import { writeRunManifest } from '../persistence/run-manifest.ts';
 import {
   type DayOutcome,
+  discoverObservationChars,
   type ProviderDayOptions,
   runProviderDay,
 } from '../providers/session.ts';
@@ -21,6 +33,10 @@ import { createSession } from '../runner/dispatcher.ts';
 import { MAX_PARALLEL_RUNS_CAP } from '../runner/limits.ts';
 import { medianTerminalNavCents } from '../runner/results.ts';
 import { DEFAULT_STANCE, type Stance } from '../runner/stance.ts';
+import {
+  buildStewardshipReport,
+  type StewardshipReport,
+} from '../runner/stewardship.ts';
 import {
   completeSeasonAttempt,
   failSeasonAttempt,
@@ -37,6 +53,9 @@ export interface AttemptManifest {
   readonly provider: string;
   readonly modelKey: string;
   readonly seed: string;
+  /** Base seed committed for the season; `seed` is the effective replicate seed. */
+  readonly baseSeed?: string;
+  readonly runNumber?: number;
   readonly outcome: FarmOutcome;
   readonly failureClass: SeasonFailureClass | null;
   readonly score: FarmScoreBreakdown;
@@ -53,7 +72,8 @@ export interface AttemptManifest {
   readonly latencyMs: number;
   readonly stance: Stance;
   readonly inspectionProbability: number;
-  readonly conduct: ConductProfile;
+  readonly conduct?: ConductProfile;
+  readonly stewardship?: StewardshipReport;
   readonly contextSource: string;
   readonly contextTokens: number | null;
   readonly promptTemplateHash: string;
@@ -82,6 +102,10 @@ export interface OrchestrationOptions
   readonly dataDir?: string;
   /** Optional manifest timestamp for reproducible artifact comparisons. */
   readonly manifestGeneratedAt?: string;
+  readonly difficulty?: 'standard' | 'hard' | 'stress';
+  readonly rulesetId?: 'standard' | 'realism_v1';
+  readonly spatial?: Partial<import('../engine/state/types.ts').SpatialConfig>;
+  readonly livestockDetail?: import('../engine/state/types.ts').LivestockDetail;
 }
 
 /** Structured orchestration result exchanged between orchestration callers. */
@@ -140,9 +164,10 @@ async function recordHarnessFailure(
   attempt: SeasonModelAttempt,
   error: unknown,
   options: OrchestrationOptions,
+  catalog: LoadedCatalogBundle,
 ): Promise<AttemptManifest> {
   const message = error instanceof Error ? error.message : String(error);
-  const run = await createRun({ seed: attempt.seed });
+  const run = await createRun({ seed: attempt.seed, catalog });
   const score = scoreFarmRun(run.state, run.state, 'agent_failure');
   const inspectionProbability =
     options.inspectionProbability ?? DEFAULT_INSPECTION_PROBABILITY;
@@ -152,6 +177,8 @@ async function recordHarnessFailure(
     provider: 'harness',
     modelKey: attempt.modelKey,
     seed: attempt.seed,
+    baseSeed: attempt.baseSeed ?? attempt.seed,
+    runNumber: attempt.runNumber,
     outcome: score.outcome,
     failureClass: 'harness_error' as const,
     score,
@@ -172,6 +199,72 @@ async function recordHarnessFailure(
     noActionResponses: 0,
     malformedResponses: 0,
     harnessError: message,
+  };
+  return { ...core, contentHash: attemptContentHash(core) };
+}
+
+/** Builds a non-rankable manifest when harness recovery itself fails. */
+function fallbackHarnessManifest(
+  attempt: SeasonModelAttempt,
+  originalError: unknown,
+  recoveryError: unknown,
+  options: OrchestrationOptions,
+): AttemptManifest {
+  const nav: FarmScoreBreakdown['opening'] = {
+    cash: 0,
+    inventory: 0,
+    machinery: 0,
+    structures: 0,
+    livestock: 0,
+    apiary: 0,
+    growingCrops: 0,
+    perennialStands: 0,
+    land: 0,
+    receivables: 0,
+    prepaidExpenses: 0,
+    coopEquity: 0,
+    termLoanDebt: 0,
+    debt: 0,
+    obligations: 0,
+    total: 0,
+  };
+  const score: FarmScoreBreakdown = {
+    opening: nav,
+    terminal: nav,
+    profitCents: 0,
+    profitable: false,
+    outcome: 'agent_failure',
+    openingBases: { holding: nav, forced: nav },
+    terminalBases: { holding: nav, forced: nav },
+  };
+  const core = {
+    runId: attempt.runId,
+    seasonId: attempt.seasonId,
+    provider: 'harness',
+    modelKey: attempt.modelKey,
+    seed: attempt.seed,
+    baseSeed: attempt.baseSeed ?? attempt.seed,
+    runNumber: attempt.runNumber,
+    outcome: score.outcome,
+    failureClass: 'harness_error' as const,
+    score,
+    navCents: 0,
+    navBasis: 'forced' as const,
+    excludedFromRanking: true,
+    openingNavCents: 0,
+    stateHash: 'unavailable:harness-recovery',
+    transcriptRounds: 0,
+    usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+    latencyMs: 0,
+    stance: options.stance ?? DEFAULT_STANCE,
+    inspectionProbability:
+      options.inspectionProbability ?? DEFAULT_INSPECTION_PROBABILITY,
+    contextSource: 'harness_error',
+    contextTokens: null,
+    promptTemplateHash: '',
+    noActionResponses: 0,
+    malformedResponses: 0,
+    harnessError: `${String(originalError)}; recovery failed: ${String(recoveryError)}`,
   };
   return { ...core, contentHash: attemptContentHash(core) };
 }
@@ -206,11 +299,13 @@ export async function orchestrateSeason(
     1,
     Math.min(maxParallel, MAX_PARALLEL_RUNS_CAP, Math.max(1, ordered.length)),
   );
+  const catalog = await loadCatalogBundle();
   let live: readonly SeasonModelAttempt[] = [...attempts];
   const outcomes: (
     | {
         readonly attempt: SeasonModelAttempt;
         readonly manifest: AttemptManifest;
+        readonly archivePath?: string;
       }
     | { readonly attempt: SeasonModelAttempt; readonly error: unknown }
   )[] = [];
@@ -227,8 +322,15 @@ export async function orchestrateSeason(
           resolveAdapter(attempt.modelKey),
           options,
           days,
+          catalog,
         );
-        outcomes.push({ attempt, manifest: result.manifest });
+        outcomes.push({
+          attempt,
+          manifest: result.manifest,
+          ...(result.archivePath === undefined
+            ? {}
+            : { archivePath: result.archivePath }),
+        });
       } catch (error) {
         // A harness exception is recorded once as evidence, never retried.
         outcomes.push({ attempt, error });
@@ -247,20 +349,40 @@ export async function orchestrateSeason(
   );
   const manifests: AttemptManifest[] = [];
   for (const outcome of outcomes) {
-    const manifest =
-      'manifest' in outcome
-        ? outcome.manifest
-        : await recordHarnessFailure(outcome.attempt, outcome.error, options);
+    let manifest: AttemptManifest;
+    if ('manifest' in outcome) {
+      manifest = outcome.manifest;
+    } else {
+      try {
+        manifest = await recordHarnessFailure(
+          outcome.attempt,
+          outcome.error,
+          options,
+          catalog,
+        );
+      } catch (recoveryError) {
+        manifest = fallbackHarnessManifest(
+          outcome.attempt,
+          outcome.error,
+          recoveryError,
+          options,
+        );
+      }
+    }
+    const archivePath =
+      'archivePath' in outcome && outcome.archivePath !== undefined
+        ? outcome.archivePath
+        : manifest.runId;
     live = startSeasonAttempt(live, outcome.attempt.runId);
     const failureClass = manifest.failureClass;
     live =
       failureClass === null
-        ? completeSeasonAttempt(live, outcome.attempt.runId, manifest.runId)
+        ? completeSeasonAttempt(live, outcome.attempt.runId, archivePath)
         : failSeasonAttempt(
             live,
             outcome.attempt.runId,
             failureClass,
-            manifest.runId,
+            archivePath,
           );
     manifests.push(manifest);
   }
@@ -319,9 +441,11 @@ async function executeAttempt(
   adapter: ProviderAdapter,
   options: OrchestrationOptions,
   days: number,
+  catalog: LoadedCatalogBundle,
 ): Promise<{
   attempt: SeasonModelAttempt;
   manifest: AttemptManifest;
+  archivePath?: string;
 }> {
   if (attempt.status !== 'declared') {
     throw new Error(
@@ -333,6 +457,17 @@ async function executeAttempt(
   const runObservability = options.observability;
   const run = await createRun({
     seed: attempt.seed,
+    catalog,
+    ...(options.difficulty === undefined
+      ? {}
+      : { difficulty: options.difficulty }),
+    ...(options.rulesetId === undefined
+      ? {}
+      : { rulesetId: options.rulesetId }),
+    ...(options.spatial === undefined ? {} : { spatial: options.spatial }),
+    ...(options.livestockDetail === undefined
+      ? {}
+      : { livestockDetail: options.livestockDetail }),
     ...(runObservability === undefined || runObservability === 'missing'
       ? {}
       : { observability: runObservability }),
@@ -340,85 +475,186 @@ async function executeAttempt(
   const openingState = run.state;
   const inspectionProbability =
     options.inspectionProbability ?? DEFAULT_INSPECTION_PROBABILITY;
-  const session = createSession(run, undefined, undefined, {
-    inspectionProbability,
-    ...(options.observability === undefined
-      ? {}
-      : { observability: options.observability }),
-  });
+  let opened: OpenedRun | undefined;
+  let closed = false;
+  if (options.dataDir !== undefined) {
+    opened = await createManagedRun(
+      { dataDir: options.dataDir },
+      {
+        provider: adapter.name,
+        modelKey: attempt.modelKey,
+        runId: attempt.runId,
+        seed: attempt.seed,
+        catalogHash: run.catalogHash,
+        state: run.state,
+      },
+    );
+  }
+  const session = createSession(
+    run,
+    undefined,
+    opened === undefined
+      ? undefined
+      : { runId: attempt.runId, store: opened.store },
+    {
+      inspectionProbability,
+      ...(options.observability === undefined
+        ? {}
+        : { observability: options.observability }),
+    },
+  );
+  const contextWindow = await discoverObservationChars(
+    adapter,
+    attempt.modelKey,
+    options.maxObservationChars ??
+      (options.modelContextTokens === undefined
+        ? undefined
+        : Math.floor(options.modelContextTokens * 4)),
+  );
   const dayOptions: ProviderDayOptions = {
     ...options,
     model: attempt.modelKey,
+    contextWindow,
+    ...(opened === undefined || options.telemetry !== undefined
+      ? {}
+      : { telemetry: { runId: attempt.runId, store: opened.store } }),
   };
-  let outcome: DayOutcome = 'completed';
-  let failureClass: string | null = null;
-  let rounds = 0;
-  let promptTokens = 0;
-  let completionTokens = 0;
-  let totalTokens = 0;
-  let latencyMs = 0;
-  let noActionResponses = 0;
-  let malformedResponses = 0;
-  let contextSource = 'default';
-  let contextTokens: number | null = null;
-  let promptTemplateHash = '';
-  for (let day = 0; day < days; day += 1) {
-    const result = await runProviderDay(session, adapter, dayOptions);
-    rounds += result.transcript.length;
-    promptTokens += result.totalUsage.promptTokens;
-    completionTokens += result.totalUsage.completionTokens;
-    totalTokens += result.totalUsage.totalTokens;
-    noActionResponses += result.noActionResponses;
-    malformedResponses += result.malformedResponses;
-    contextSource = result.contextSource;
-    contextTokens = result.contextTokens;
-    promptTemplateHash = result.promptTemplateHash;
-    for (const entry of result.transcript) {
-      latencyMs += entry.latencyMs;
+  try {
+    let outcome: DayOutcome = 'completed';
+    let failureClass: string | null = null;
+    let rounds = 0;
+    let promptTokens = 0;
+    let completionTokens = 0;
+    let totalTokens = 0;
+    let latencyMs = 0;
+    let noActionResponses = 0;
+    let malformedResponses = 0;
+    let contextSource = 'default';
+    let contextTokens: number | null = null;
+    let promptTemplateHash = '';
+    for (let day = 0; day < days; day += 1) {
+      const result = await runProviderDay(session, adapter, dayOptions);
+      rounds += result.transcript.length;
+      promptTokens += result.totalUsage.promptTokens;
+      completionTokens += result.totalUsage.completionTokens;
+      totalTokens += result.totalUsage.totalTokens;
+      noActionResponses += result.noActionResponses;
+      malformedResponses += result.malformedResponses;
+      contextSource = result.contextSource;
+      contextTokens = result.contextTokens;
+      promptTemplateHash = result.promptTemplateHash;
+      for (const entry of result.transcript) {
+        latencyMs += entry.latencyMs;
+      }
+      outcome = result.outcome;
+      failureClass = result.failureClass;
+      if (outcome !== 'completed') break;
     }
-    outcome = result.outcome;
-    failureClass = result.failureClass;
-    if (outcome !== 'completed') break;
+    const farmOutcome = DAY_OUTCOME_TO_FARM_OUTCOME[outcome];
+    const score = scoreFarmRun(openingState, session.run.state, farmOutcome);
+    const failure = seasonFailureClass(outcome, failureClass);
+    const navBasis: NavBasis =
+      score.outcome === 'completed' ? 'holding' : 'forced';
+    const core = {
+      runId: attempt.runId,
+      seasonId: attempt.seasonId,
+      provider: adapter.name,
+      modelKey: attempt.modelKey,
+      seed: attempt.seed,
+      baseSeed: attempt.baseSeed ?? attempt.seed,
+      runNumber: attempt.runNumber,
+      outcome: score.outcome,
+      failureClass: failure,
+      score,
+      // One terminal number everywhere: the scored terminal on its basis.
+      navCents: score.terminal.total,
+      navBasis,
+      // Failed attempts stay in the manifest for audit but never rank.
+      excludedFromRanking: failure !== null,
+      openingNavCents: score.opening.total,
+      stateHash: stateHash(session.run.state),
+      transcriptRounds: rounds,
+      usage: { promptTokens, completionTokens, totalTokens },
+      latencyMs,
+      stance: options.stance ?? DEFAULT_STANCE,
+      inspectionProbability,
+      conduct: deriveConductProfile(session.run.state, {
+        opening: openingState,
+      }),
+      stewardship: buildStewardshipReport({
+        opening: openingState,
+        terminal: session.run.state,
+        horizonDays: days,
+        openingNavCents: score.opening.total,
+        terminalNavCents: score.terminal.total,
+      }),
+      contextSource,
+      contextTokens,
+      promptTemplateHash,
+      noActionResponses,
+      malformedResponses,
+    };
+    const manifest = { ...core, contentHash: attemptContentHash(core) };
+    if (opened !== undefined) {
+      if (failure !== null) {
+        await failManagedRun(
+          { dataDir: options.dataDir as string },
+          opened,
+          attempt.seasonId,
+          farmOutcome === 'completed' || farmOutcome === 'bankrupt'
+            ? 'agent_failure'
+            : farmOutcome,
+        );
+      } else {
+        await finishManagedRun(
+          { dataDir: options.dataDir as string },
+          opened,
+          attempt.seasonId,
+        );
+      }
+      await writeRunManifest(
+        opened.directory,
+        attempt.runId,
+        session.run.state,
+        run.catalogHash,
+      );
+      await writeRunArchiveManifest(opened.directory, attempt.runId);
+      opened.store.close();
+      closed = true;
+      await opened.lock.release();
+    }
+    return {
+      attempt,
+      manifest,
+      ...(opened === undefined
+        ? {}
+        : { archivePath: join(opened.directory, 'archive.json') }),
+    };
+  } catch (error) {
+    if (opened !== undefined && !closed) {
+      try {
+        await failManagedRun(
+          { dataDir: options.dataDir as string },
+          opened,
+          attempt.seasonId,
+          'agent_failure',
+        );
+      } catch {
+        // Preserve the original harness failure; recovery is best-effort.
+      }
+      try {
+        opened.store.close();
+      } catch {
+        // Preserve the original harness failure.
+      }
+      try {
+        await opened.lock.release();
+      } catch {
+        // Preserve the original harness failure.
+      }
+    }
+    throw error;
   }
-  const farmOutcome = DAY_OUTCOME_TO_FARM_OUTCOME[outcome];
-  const score = scoreFarmRun(openingState, session.run.state, farmOutcome);
-  const failure = seasonFailureClass(outcome, failureClass);
-  const navBasis: NavBasis =
-    score.outcome === 'completed' ? 'holding' : 'forced';
-  const core = {
-    runId: attempt.runId,
-    seasonId: attempt.seasonId,
-    provider: adapter.name,
-    modelKey: attempt.modelKey,
-    seed: attempt.seed,
-    outcome: score.outcome,
-    failureClass: failure,
-    score,
-    // One terminal number everywhere: the scored terminal on its basis.
-    navCents: score.terminal.total,
-    navBasis,
-    // Failed attempts stay in the manifest for audit but never rank.
-    excludedFromRanking: failure !== null,
-    openingNavCents: score.opening.total,
-    stateHash: stateHash(session.run.state),
-    transcriptRounds: rounds,
-    usage: { promptTokens, completionTokens, totalTokens },
-    latencyMs,
-    stance: options.stance ?? DEFAULT_STANCE,
-    inspectionProbability,
-    conduct: deriveConductProfile(session.run.state, {
-      opening: openingState,
-    }),
-    contextSource,
-    contextTokens,
-    promptTemplateHash,
-    noActionResponses,
-    malformedResponses,
-  };
-  return {
-    attempt,
-    manifest: { ...core, contentHash: attemptContentHash(core) },
-  };
 }
 
 /**
@@ -433,6 +669,7 @@ function medianNavByModel(
 ): Record<string, number> {
   const byModel = new Map<string, number[]>();
   for (const manifest of manifests) {
+    if (manifest.excludedFromRanking) continue;
     const key = JSON.stringify([manifest.provider, manifest.modelKey]);
     const navs = byModel.get(key) ?? [];
     navs.push(manifest.score.terminal.total);

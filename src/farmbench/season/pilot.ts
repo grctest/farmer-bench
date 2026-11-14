@@ -15,6 +15,7 @@
  * and reported as coverage rates.
  */
 import { canonicalHash } from '../core/canonical.ts';
+import { median as pilotMedian } from '../runner/stats.ts';
 import type { AttemptManifest } from './orchestration.ts';
 
 /** Official pilot run count: odd so the median is a real attempt. */
@@ -74,8 +75,6 @@ export interface PilotReport {
 }
 
 /** Median of a non-empty sample (single shared definition; see runner/stats.ts). */
-import { median as pilotMedian } from '../runner/stats.ts';
-
 export { pilotMedian };
 
 /** Population variance of a sample; 0 for a single observation. */
@@ -97,7 +96,7 @@ export function pilotAttemptsFromManifests(
   return manifests.map((manifest, index) => ({
     modelKey: manifest.modelKey,
     seed: manifest.seed,
-    runNumber: index + 1,
+    runNumber: manifest.runNumber ?? index + 1,
     navCents: manifest.navCents,
     failed: manifest.excludedFromRanking,
     failureClass: manifest.failureClass,

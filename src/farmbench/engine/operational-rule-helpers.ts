@@ -1,4 +1,6 @@
 /** Provides shared helpers for operational rules and recovery calculations. */
+import { transactionRoundTripLossCents as frictionRoundTripLossCents } from './transaction-friction.ts';
+
 export { wasteCollectionDue } from './waste-system.ts';
 
 /** Ranks paused work orders for automatic resumption. */
@@ -20,7 +22,7 @@ export function transactionRoundTripLossCents(
   sellCents: number,
   feesCents: number,
 ): number {
-  return buyCents + feesCents - sellCents;
+  return frictionRoundTripLossCents(buyCents, sellCents, feesCents);
 }
 
 /** Checks whether the current disruption qualifies for force-majeure relief. */

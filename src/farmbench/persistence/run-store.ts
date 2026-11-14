@@ -8,6 +8,7 @@ import {
 } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
+  decodeJsonArtifact,
   PersistedDataError,
   parsePersistedScore,
   parsePersistedState,
@@ -460,7 +461,9 @@ export function openRunStore(
       }
       return row === null
         ? null
-        : parsePersistedScore(JSON.parse(row.score_json));
+        : parsePersistedScore(
+            decodeJsonArtifact(row.score_json, `run ${runId} score`),
+          );
     },
     /** Stores a state snapshot in a transaction. */
     writeSnapshot(runId, state) {
@@ -954,7 +957,9 @@ function parseSnapshotRow(row: {
   readonly state_json: string;
   readonly state_hash?: string | null;
 }): { readonly state: FarmState; readonly stateHash: string } {
-  const state = parsePersistedState(JSON.parse(row.state_json));
+  const state = parsePersistedState(
+    decodeJsonArtifact(row.state_json, 'state snapshot'),
+  );
   const recomputed = sha256HexUtf8(canonicalStringify(state));
   const stored = row.state_hash ?? null;
   if (stored !== null && stored !== recomputed) {
@@ -982,7 +987,9 @@ function backfillStateHashes(db: Database): void {
   );
   try {
     for (const row of rows) {
-      const state = parsePersistedState(JSON.parse(row.state_json));
+      const state = parsePersistedState(
+        decodeJsonArtifact(row.state_json, 'state snapshot'),
+      );
       update.run(sha256HexUtf8(canonicalStringify(state)), row.id);
     }
   } finally {

@@ -49,12 +49,11 @@ export function createLogger(options: LoggerOptions): StructuredLogger {
       if (context.run_id !== undefined) {
         entry.run_id = redact(context.run_id, secrets);
       }
-      if (context.day !== undefined) {
-        if (!Number.isSafeInteger(context.day) || context.day < 0) {
-          throw new RangeError(
-            'log context day must be a non-negative safe integer',
-          );
-        }
+      if (
+        context.day !== undefined &&
+        Number.isSafeInteger(context.day) &&
+        context.day >= 0
+      ) {
         entry.day = context.day;
       }
       if (context.phase !== undefined) {
@@ -66,7 +65,11 @@ export function createLogger(options: LoggerOptions): StructuredLogger {
       if (context.request_id !== undefined) {
         entry.request_id = redact(context.request_id, secrets);
       }
-      writeLine(JSON.stringify(entry));
+      try {
+        writeLine(JSON.stringify(entry));
+      } catch {
+        // Logging is best-effort and must never change run behavior.
+      }
     },
   };
 }

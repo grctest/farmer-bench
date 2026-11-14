@@ -57,6 +57,18 @@ function requireFiniteNumber(value: unknown, label: string): number {
   return value;
 }
 
+/** Decodes a persisted JSON artifact with contextual error evidence. */
+export function decodeJsonArtifact(raw: string, label: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new PersistedDataError(
+      'INVALID_PERSISTED_DATA',
+      `${label} contains invalid JSON`,
+    );
+  }
+}
+
 /** Parses and structurally validates a persisted farm state. */
 export function parsePersistedState(value: unknown): FarmState {
   const state = requireRecord(value, 'state');
@@ -73,6 +85,30 @@ export function parsePersistedState(value: unknown): FarmState {
   requireArray(state.workOrders, 'state.workOrders');
   requireArray(state.events, 'state.events');
   requireArray(state.livestock, 'state.livestock');
+  for (const key of [
+    'scheduled',
+    'obligations',
+    'notices',
+    'apiary',
+    'structures',
+  ] as const) {
+    if (Object.hasOwn(state, key)) requireArray(state[key], `state.${key}`);
+  }
+  if (Object.hasOwn(state, 'memory')) {
+    requireRecord(state.memory, 'state.memory');
+  }
+  const phase = clock.phase;
+  if (
+    phase !== 'morning' &&
+    phase !== 'afternoon' &&
+    phase !== 'evening' &&
+    phase !== 'night'
+  ) {
+    throw new PersistedDataError(
+      'INVALID_PERSISTED_DATA',
+      'state.clock.phase must be a simulation phase',
+    );
+  }
   return value as FarmState;
 }
 

@@ -54,7 +54,13 @@ export async function createManagedRun(
     runId: input.runId,
   });
   const lock = await acquireRunLock(directory);
-  const store = openRunStore(`${directory}/run.sqlite`);
+  let store: ReturnType<typeof openRunStore>;
+  try {
+    store = openRunStore(`${directory}/run.sqlite`);
+  } catch (error) {
+    await lock.release();
+    throw error;
+  }
   try {
     store.createRun(
       {
@@ -144,7 +150,7 @@ export async function failManagedRun(
 ): Promise<RunResultRecord> {
   validateManagedResultTarget(options, run, seasonId);
   const score = markRunFailed(run.store, run.identity.runId, outcome);
-  return persistManagedRunResult(options, run, seasonId, score);
+  return persistManagedRunResult(options, run, seasonId, score, true, outcome);
 }
 
 /** Rebuilds a missing score card from the persisted score without engine replay. */
@@ -179,6 +185,8 @@ async function persistManagedRunResult(
   run: OpenedRun,
   seasonId: string,
   score: FarmScoreBreakdown,
+  excludedFromRanking = false,
+  failureClass?: 'agent_failure' | 'provider_failure' | 'interrupted',
 ): Promise<RunResultRecord> {
   const record = createRunResultRecord(
     {
@@ -186,6 +194,11 @@ async function persistManagedRunResult(
       seasonId,
     },
     score,
+    undefined,
+    undefined,
+    undefined,
+    excludedFromRanking ? true : undefined,
+    failureClass,
   );
   await writeRunResultRecord(options.dataDir, record);
   return record;

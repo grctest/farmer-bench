@@ -1,5 +1,8 @@
 /** Competitor-arena evidence for relative net-asset-value reporting. */
 
+import type { CompetitorArena } from '../runner/competitors.ts';
+import { relativeNavRanking } from '../runner/competitors.ts';
+
 export type {
   CompetitorArena,
   CompetitorFarm,
@@ -14,9 +17,6 @@ export {
   relativeNavRanking,
   shareArenaCapacity,
 } from '../runner/competitors.ts';
-
-import type { CompetitorArena } from '../runner/competitors.ts';
-import { relativeNavRanking } from '../runner/competitors.ts';
 
 /** Structured relative nav evidence exchanged between competitors callers. */
 export interface RelativeNavEvidence {

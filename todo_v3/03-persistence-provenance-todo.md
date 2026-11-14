@@ -1,0 +1,370 @@
+# Persistence, Provenance & Artifact Integrity Todo
+
+Covers the storage and evidence layer: run lifecycle, score cards, provider
+transcripts, sealed provenance, snapshot strategy, archive safety, and JSON
+decode boundaries.
+
+Related benchmark items: B-01, B-05, B-06, B-10, B-11, B-15.
+Related performance items: PF-01, PF-05, PF-08, PF-11.
+Related error items: EH-09, EH-10, EH-11, EH-12, EH-13.
+Related integration items: INT-01, INT-02, INT-03, INT-04, INT-14.
+
+---
+
+## INT-01 / B-01 — Managed run lifecycle
+
+**Status: Confirmed · Severity: High**
+
+### Target contract
+
+`createManagedRun` returns an explicit disposable resource. One function owns
+close/release, and every terminal path uses it.
+
+### Checklist
+
+- [ ] Change `OpenedRun` to expose `close(): Promise<void>` or implement
+  `AsyncDisposable`.
+- [ ] `createManagedRun` must release the lock if `openRunStore` or
+  `store.createRun` throws.
+- [ ] `finishManagedRun`/`failManagedRun` must either close the handle or
+  explicitly require the caller to use `try/finally`.
+- [ ] `close()` is idempotent: release lock, close store, tolerate double
+  close.
+- [ ] `writeRunManifest` and `writeRunArchiveManifest` happen before close.
+- [ ] A failed archive write does not lose the score card; record partial
+  artifact evidence.
+- [ ] Use `join(directory, 'run.sqlite')` rather than string interpolation.
+
+### Test matrix
+
+- [ ] Success path creates all artifacts and closes cleanly.
+- [ ] Provider failure writes failed score and closes.
+- [ ] Harness throw writes harness evidence and closes.
+- [ ] Store-open failure releases lock.
+- [ ] Score-card write failure closes and leaves a recoverable run DB.
+- [ ] Double close is safe.
+
+---
+
+## INT-02 — Phase persistence producer
+
+**Status: Confirmed · Severity: High**
+
+- [ ] Pass `SessionPersistence` from the managed run into `createSession`.
+- [ ] Verify every phase commit writes day log + snapshot/checkpoint +
+  transcript slice atomically.
+- [ ] Ensure `checkpointRun`/`truncateRunAfter` are exercised on a failed batch.
+- [ ] Write `inference_request` rows from the provider session when telemetry
+  is enabled.
+- [ ] Add a one-day integration test that asserts row counts/contents.
+- [ ] Add a replay test that opens the produced run and reconstructs frames.
+- [ ] Add a crash-window test: abrupt process termination leaves a valid DB
+  and no half-written score card.
+
+---
+
+## PF-01 — Replace full-state-per-phase snapshots
+
+**Status: Confirmed (latent) · Severity: High once wired**
+
+### Verified cost
+
+`commitPhase` writes `appendDayLogImpl`, `writeSnapshotImpl` (full canonical
+state + hash), and `appendTranscriptEntriesImpl` in one transaction
+(`persistence/run-store.ts:470-478`). `writeSnapshotImpl` also persists
+duplicate work-order and memory rows (`:909-944`). Four phases/day × 365 days =
+~1,460 full state blobs.
+
+### Options
+
+Choose one explicit policy and document its replay granularity:
+
+**Option A: periodic checkpoints + deltas**
+
+- [ ] Write opening + daily/nightly checkpoints (or every N phases).
+- [ ] Store per-phase state hash and a compact delta/event log.
+- [ ] Rebuild any phase by checkpoint + deltas.
+- [ ] Replay metadata can list frames without full state.
+
+**Option B: nightly full snapshots only**
+
+- [ ] Commit day logs/transcripts every phase, full state only at night close.
+- [ ] Replay from day boundaries; document the lower granularity.
+
+**Option C: store compressed snapshots and retention**
+
+- [ ] Compress state JSON, retain recent N snapshots, archive old ones.
+- [ ] Add retention configuration and a manifest fingerprint.
+
+Do not silently change replay semantics; record the policy in provenance and
+the run manifest.
+
+### Additional checklist
+
+- [ ] Stop duplicating `tasks`/`memory_snapshot`; either keep them as the
+  authoritative normalized store or derive them from snapshots, not both.
+- [ ] Make `synchronous`/WAL durability configurable or explicitly trade off
+  evidence durability vs benchmark throughput.
+- [ ] Measure serialization, hashing, fsync, and storage per phase.
+- [ ] Add a storage budget test for a 365-day run.
+- [ ] Update replay/timeline tests to the chosen granularity.
+
+---
+
+## PF-05 — Metadata-only snapshot listing
+
+**Status: Confirmed · Severity: Medium**
+
+- [ ] Add clock columns (`year_index`, `day`, `phase`) and/or a
+  `listSnapshotMetadata` query that does not select `state_json`.
+- [ ] Return `tick`, clock, `state_hash`, and row id only.
+- [ ] Keep full parse/hash verification in `readSnapshotStates`/`readRun`.
+- [ ] Page snapshot listing by default; avoid unbounded arrays in CLI replay.
+- [ ] Add a test with many large snapshots proving listing does not parse
+  state JSON.
+
+---
+
+## B-06 — Provider and tool evidence schema
+
+**Status: Confirmed · Severity: High**
+
+### Recommended schema
+
+```ts
+interface PersistedToolCall {
+  readonly name: string;
+  readonly argsHash: string; // canonical hash over normalized args
+  readonly argsPreview?: unknown; // bounded, redacted, opt-in
+}
+
+interface PersistedProviderTurn {
+  readonly runId: string;
+  readonly requestId: string;
+  readonly day: number;
+  readonly yearIndex: number;
+  readonly tick: number;
+  readonly phase: Phase;
+  readonly round: number;
+  readonly promptHash: string;
+  readonly promptTemplateHash: string;
+  readonly promptChars: number;
+  readonly channel: 'native' | 'text' | 'none';
+  readonly responseChars: number;
+  readonly toolCalls: readonly PersistedToolCall[];
+  readonly usage: ProviderUsage;
+  readonly latencyMs: number;
+  readonly errorCode: string | null;
+  readonly failureClass: FailureClass | null;
+}
+```
+
+### Checklist
+
+- [ ] Add a forward SQLite migration for `provider_turn` (and indexes on
+  run/day/phase/request).
+- [ ] Persist turns in the same phase transaction or in bounded batches; do
+  not add unbounded fsyncs.
+- [ ] Store canonical arg hashes, not raw secrets; bounded preview opt-in.
+- [ ] Record prompt hash/template identity and response character count.
+- [ ] Record model settings on the attempt manifest/provenance.
+- [ ] Link inference request IDs to turns.
+- [ ] Add retention/size caps and redaction tests.
+- [ ] Expose transcript in replay/timeline and report links.
+
+### Required tests
+
+- [ ] Every provider turn has prompt hash, usage, latency, and status.
+- [ ] Every tool call has an args hash.
+- [ ] Arg hashes are key-order independent.
+- [ ] Redaction removes API keys/operator seeds.
+- [ ] Replay shows a complete day.
+- [ ] Retention cap drops oldest turns without breaking a run.
+
+---
+
+## B-05 / INT-03 — Sealed result provenance
+
+**Status: Confirmed · Severity: High**
+
+### Checklist
+
+- [ ] Add `provenanceFingerprint` to `SealedRunResultRecordSchema` and
+  `SealedRunResultRecord`.
+- [ ] `createSealedRunResultRecord` computes and stores the fingerprint.
+- [ ] `verifySealedRunResultRecord` recomputes and compares it.
+- [ ] `readRunResultFile` uses the sealed verifier for schema-version 2.
+- [ ] Build provenance in the actual attempt runner with real hashes:
+  rules, catalog, scoring, engine build, CLI identity, provider, model,
+  canonical model settings, horizon, season commitment, bundle hash,
+  stance, inspection probability, difficulty/observability/perturbation.
+- [ ] Record `cliRunnerIdentity` and engine build deterministically, not from
+  environment-specific paths unless hashed/redacted.
+- [ ] Add tests for every provenance field changing the fingerprint.
+- [ ] Keep v1 results readable but mark them unsealed; publication can require
+  v2.
+
+### Before/after
+
+```ts
+// Before: plain v1 record
+await writeRunResultRecord(dataDir, record);
+
+// After: sealed v2 record
+const provenance = buildResultProvenance({ ...realInputs });
+const sealed = createSealedRunResultRecord(record, provenance);
+await writeRunResultRecord(dataDir, sealed);
+```
+
+---
+
+## B-05 / EH-11 — Manifest immutability and seal verification
+
+**Status: Confirmed · Severity: High**
+
+### Checklist
+
+- [ ] Add a `writeFileAtomicExclusive`/`writeJsonExclusive` helper:
+  temp + fsync + exclusive final create; identical content is idempotent;
+  different content is an error.
+- [ ] Use it for season manifests, run manifests where appropriate, and score
+  cards.
+- [ ] `readSeasonManifest` must:
+  verify schema shape, season ID, every `contentHash`, and `archiveSeal`;
+  report the first mismatch with run ID/path.
+- [ ] Validate attempt count/order and unique run IDs.
+- [ ] Reject/flag manifests without a seal when publication requires one.
+- [ ] Add an explicit `legacyUnsealed` compatibility mode with warnings.
+- [ ] Ensure archive paths are real paths or digests, never run IDs.
+
+### Tests
+
+- [ ] Existing identical manifest write is idempotent.
+- [ ] Different manifest content fails.
+- [ ] One changed attempt content hash fails read.
+- [ ] One changed seal fails read.
+- [ ] Missing archive path fails.
+- [ ] Legacy manifest behavior is explicit.
+
+---
+
+## EH-10 — Atomic score cards and resilient loading
+
+**Status: Confirmed · Severity: High**
+
+### Checklist
+
+- [ ] Replace direct `writeFile(path, ..., { flag: 'wx' })` with the atomic
+  exclusive writer.
+- [ ] Keep conflict detection: existing identical card succeeds; different
+  card fails with path and run ID.
+- [ ] `loadRunResultRecords` should collect invalid artifacts rather than
+  aborting on the first one.
+- [ ] Publication gates fail if any required artifact is invalid; do not
+  silently rank a subset.
+- [ ] Handle unexpected files (`README`, OS metadata) with a policy:
+  ignore known benign files or fail with a list; do not throw raw ENOENT.
+- [ ] Add tests for truncated JSON, wrong path identity, duplicate run ID,
+  and atomic-write crash simulation.
+
+---
+
+## EH-09 — Contextual JSON decoding
+
+**Status: Confirmed · Severity: Medium**
+
+- [ ] Add `decodeJsonArtifact(raw, label)` with path/run context and
+  `PersistedDataError` cause.
+- [ ] Use it in `readRunScore`, snapshot parsing, season manifest read,
+  run manifest read, archive manifest read, and result file read.
+- [ ] Preserve the original cause and code; never replace a database/I/O error
+  with "not found."
+- [ ] Use full validators for score/state where practical; structural parsers
+  must cover all required arrays/seams.
+- [ ] Add tests for invalid JSON, truncated files, missing files, permission
+  errors, and legacy schema versions.
+
+---
+
+## BP-06 / INT-02 — Full persisted-state validation
+
+**Status: Confirmed · Severity: Medium**
+
+- [ ] Decide whether to add a generated persisted-state schema or extend the
+  structural parser to all load-bearing arrays/seams.
+- [ ] Validate `notices`, `scheduled`, `obligations`, `apiary`, `memory`,
+  extended systems, and optional run-config values.
+- [ ] Reconcile persisted score with NAV breakdown and safe-integer checks.
+- [ ] Keep stored state hash verification as an independent tamper check.
+- [ ] Add fuzz/property tests for state round-trip: canonical encode → parse →
+  hash equal.
+- [ ] Migration tests: v4 → v5 and legacy snapshots.
+
+---
+
+## PF-08 / EH-12 — Archive memory and type safety
+
+**Status: Confirmed (corrected) · Severity: Medium/High**
+
+### Verified correction
+
+`verifyBundledFiles` validates paths, sizes, and hashes before extraction, but
+`readFile` + `Bun.Archive.files()` materializes/decompresses the whole bundle
+first, and member link types are not explicitly rejected before `tar.extract`.
+
+### Checklist
+
+- [ ] Enforce compressed size limit before reading the whole bundle.
+- [ ] Enforce uncompressed total/entry limits before decompression where the
+  archive API allows; otherwise reject over-limit metadata before reading
+  file contents.
+- [ ] Reject symlinks/hardlinks/non-regular entries explicitly.
+- [ ] Stream export entries instead of collecting a full in-memory map.
+- [ ] Stream import/verify hashes to staging; never read an 8 GiB bundle into
+  memory.
+- [ ] Keep path traversal validation (already present) and add tests for:
+  `../`, absolute paths, backslashes, drive letters, duplicate paths,
+  symlink entries, hardlink entries, decompression bomb size.
+- [ ] Remove staging on any error and never overwrite destination.
+
+---
+
+## INT-04 — Stewardship and NAV audit producers
+
+**Status: Confirmed · Severity: Medium**
+
+- [ ] Call `buildStewardshipReport` in attempt finalization.
+- [ ] Include stewardship in the result record and manifest (non-scoring).
+- [ ] Call `buildRunNavAudit` when building reports/evidence; include the
+  audit in the report output, not the score.
+- [ ] Add a test that a non-reconciling NAV breakdown fails the audit.
+- [ ] Document that stewardship never affects leaderboard rank.
+
+---
+
+## INT-14 — One leaderboard/result publication path
+
+**Status: Confirmed · Severity: Medium**
+
+- [ ] Season report and CLI `leaderboard` must call the same
+  filtered-record loader and `buildLeaderboard`.
+- [ ] Write the leaderboard through `writeLeaderboard` with the same
+  schema/validation.
+- [ ] Use a season-specific leaderboard path to avoid cross-season overwrite.
+- [ ] Write report and leaderboard atomically.
+- [ ] Add a test comparing the season report's leaderboard with the CLI
+  leaderboard from the same artifacts.
+
+---
+
+## Persistence release gate
+
+- [ ] Every ranked attempt has run DB, manifest, score card, archive, and
+  transcript evidence.
+- [ ] Close/release semantics are idempotent and tested on every failure path.
+- [ ] Full snapshots are checkpointed, not per-phase by default.
+- [ ] Snapshot listing does not parse full state.
+- [ ] Score cards and manifests are atomic and immutable when finalized.
+- [ ] Seals/fingerprints are written and verified.
+- [ ] Archive import/export is bounded in memory and rejects unsafe entries.
+- [ ] JSON decode errors identify the artifact and preserve the cause.

@@ -1,8 +1,9 @@
 /** Persists explicit season attempt manifests for reproducible reruns and reports. */
-import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
-import { isAbsolute, join, resolve } from 'node:path';
-import { canonicalHash } from '../core/canonical.ts';
+import { mkdir, readFile } from 'node:fs/promises';
+import { isAbsolute, resolve } from 'node:path';
+import { canonicalHash, canonicalStringify } from '../core/canonical.ts';
+import { writeFileAtomicExclusive } from '../persistence/atomic-write.ts';
+import { decodeJsonArtifact } from '../persistence/persisted-json.ts';
 import type { AttemptManifest } from './orchestration.ts';
 
 /** Structured season manifest bundle exchanged between manifests callers. */
@@ -110,39 +111,46 @@ export async function writeSeasonManifest(
   manifests: readonly AttemptManifest[],
   generatedAt?: string,
 ): Promise<string> {
-  const bundle = createSeasonManifestBundle(
+  const rawBundle = createSeasonManifestBundle(
     seasonId,
     manifests,
     generatedAt ?? new Date().toISOString(),
   );
+  // Hash exactly what will be serialized. This also rejects accidental
+  // non-plain objects (for example a test matcher) before they can make the
+  // on-disk manifest disagree with its stored content hashes.
+  const normalized = JSON.parse(
+    JSON.stringify(rawBundle),
+  ) as SeasonManifestBundle;
+  const { archiveSeal: _ignoredSeal, ...rest } = normalized;
+  void _ignoredSeal;
+  const attempts = normalized.attempts.map((attempt) =>
+    attempt.contentHash === undefined
+      ? attempt
+      : { ...attempt, contentHash: attemptContentHash(attempt) },
+  );
+  const sealed = attempts.every(
+    (attempt) =>
+      typeof attempt.contentHash === 'string' && attempt.contentHash.length > 0,
+  );
+  const bundle: SeasonManifestBundle = {
+    ...rest,
+    attempts,
+    ...(sealed ? { archiveSeal: sealManifestContentHashes(attempts) } : {}),
+  };
   const path = seasonManifestPath(dataDir, seasonId);
   await mkdir(resolve(path, '..'), { recursive: true });
-  const temporaryPath = join(
-    resolve(path, '..'),
-    `.manifest-${randomUUID()}.tmp`,
+  const created = await writeFileAtomicExclusive(
+    path,
+    JSON.stringify(bundle, null, 2),
   );
-  try {
-    await writeFile(temporaryPath, JSON.stringify(bundle, null, 2), {
-      encoding: 'utf8',
-      flag: 'wx',
-    });
-    await rename(temporaryPath, path);
-  } catch (error) {
-    try {
-      await unlink(temporaryPath);
-    } catch (cleanupError) {
-      if (
-        !(cleanupError instanceof Error) ||
-        !('code' in cleanupError) ||
-        cleanupError.code !== 'ENOENT'
-      ) {
-        throw new AggregateError(
-          [error, cleanupError],
-          `Could not write or clean up season manifest: ${path}`,
-        );
-      }
+  if (!created) {
+    const existing: unknown = JSON.parse(await readFile(path, 'utf8'));
+    if (canonicalStringify(existing) !== canonicalStringify(bundle)) {
+      throw new Error(
+        `Season manifest already exists with different content: ${path}`,
+      );
     }
-    throw error;
   }
   return path;
 }
@@ -153,9 +161,26 @@ export async function readSeasonManifest(
   seasonId: string,
 ): Promise<SeasonManifestBundle> {
   const path = seasonManifestPath(dataDir, seasonId);
-  const parsed: unknown = JSON.parse(await readFile(path, 'utf8'));
+  const parsed: unknown = decodeJsonArtifact(
+    await readFile(path, 'utf8'),
+    `season manifest ${path}`,
+  );
   if (!isSeasonManifestBundle(parsed) || parsed.seasonId !== seasonId) {
     throw new TypeError(`Invalid season manifest: ${path}`);
+  }
+  for (const attempt of parsed.attempts) {
+    if (attempt.contentHash === undefined) continue;
+    if (attemptContentHash(attempt) !== attempt.contentHash) {
+      throw new TypeError(
+        `Invalid season manifest: content hash mismatch for ${attempt.runId}`,
+      );
+    }
+  }
+  if (
+    parsed.archiveSeal !== undefined &&
+    sealManifestContentHashes(parsed.attempts) !== parsed.archiveSeal
+  ) {
+    throw new TypeError('Invalid season manifest: archive seal mismatch');
   }
   return parsed;
 }

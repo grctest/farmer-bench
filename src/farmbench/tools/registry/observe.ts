@@ -1,5 +1,6 @@
 /** Defines agent tools for observing farm state, reports, and operational notices. */
 
+import { DAYS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import { standingRating } from '../../engine/advisories.ts';
 import { communityReport } from '../../engine/community.ts';
 import { completedFertilizerApplications } from '../../engine/compliance.ts';
@@ -52,7 +53,6 @@ import {
 import { informationNetworkSnapshot } from './info-economy.ts';
 
 const KG_HA_TO_LB_ACRE = 0.892179;
-const DAYS_PER_CROP_YEAR = 365;
 
 /**
  * Specialty contract documentation rows appended to get_market_offers:

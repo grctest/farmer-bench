@@ -1,6 +1,7 @@
 /** Builds compact agent-visible observations and deltas from internal farm state. */
 import {
   calendarDateFromRunDay,
+  DAYS_PER_CROP_YEAR,
   daylightHoursForRunDay,
   type Season,
   seasonForRunDay,
@@ -25,7 +26,6 @@ import type {
   ScheduledItemState,
 } from './state/types.ts';
 
-const DAYS_PER_CROP_YEAR = 365;
 const TERMINAL_WORK_ORDER_STATUSES = new Set([
   'complete',
   'cancelled',

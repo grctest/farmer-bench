@@ -18,6 +18,7 @@ import { assertStateInvariants } from './state/invariants.ts';
 import type { NavBasis } from './state/nav.ts';
 import type { FarmState, RunConfigState } from './state/types.ts';
 import {
+  catalogSystemOptions,
   createStandardSystems,
   type StandardSystemOptions,
   standardSystemNames,
@@ -36,6 +37,8 @@ export interface CreateRunOptions extends RunConfigSelection {
   runConfig?: RunConfigState;
   /** Seed the NPC arena even when no non-default run label is supplied. */
   competitors?: boolean;
+  /** Validate state invariants on every tick, not only Night close. */
+  validateAlways?: boolean;
 }
 
 /** Structured restore run options exchanged between facade callers. */
@@ -44,6 +47,7 @@ export interface RestoreRunOptions {
   state: FarmState;
   catalogHash: string;
   catalog?: LoadedCatalogBundle;
+  validateAlways?: boolean;
 }
 
 /** Structured farm run exchanged between facade callers. */
@@ -52,6 +56,8 @@ export interface FarmRun {
   readonly catalogHash: string;
   readonly catalog: LoadedCatalogBundle;
   readonly state: FarmState;
+  /** Resolved validation policy; never re-read from the environment mid-tick. */
+  readonly validateAlways?: boolean;
 }
 
 /** Structured run snapshot exchanged between facade callers. */
@@ -134,6 +140,9 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
     catalogHash: catalog.hash,
     catalog,
     state,
+    validateAlways:
+      options.validateAlways === true ||
+      process.env.FARMBENCH_VALIDATE === 'always',
   };
 }
 
@@ -188,6 +197,10 @@ export async function restoreRun(options: RestoreRunOptions): Promise<FarmRun> {
     catalogHash: catalog.hash,
     catalog,
     state,
+    ...(options.validateAlways === true ||
+    process.env.FARMBENCH_VALIDATE === 'always'
+      ? { validateAlways: true }
+      : {}),
   };
 }
 
@@ -207,10 +220,14 @@ export function endPhase(
   expected?: readonly TickSystemName[],
   options: RunTickOptions = {},
 ): FarmRun {
-  const cacheKey = `${run.catalog.hash}:${run.catalog.competitors === undefined ? 0 : 1}`;
+  const cacheKey = `${run.catalog.hash}:${run.catalog.competitors === undefined ? 0 : 1}:${run.state.runConfig?.rulesetId ?? 'standard'}`;
   const cached =
     systems === undefined ? SYSTEM_SET_CACHE.get(cacheKey) : undefined;
   const defaultOptions: StandardSystemOptions = {
+    ...catalogSystemOptions(
+      run.catalog,
+      run.state.runConfig?.rulesetId ?? 'standard',
+    ),
     animals: run.catalog.animals,
     apiary: run.catalog.apiary,
     crops: run.catalog.crops,
@@ -230,8 +247,7 @@ export function endPhase(
     (systems === undefined ? standardSystemNames(defaultOptions) : undefined);
   const validate =
     options.validate ??
-    (process.env.FARMBENCH_VALIDATE === 'always' ||
-      run.state.clock.phase === 'night');
+    (run.validateAlways === true || run.state.clock.phase === 'night');
   if (validate) {
     assertStateInvariants(run.state);
   }

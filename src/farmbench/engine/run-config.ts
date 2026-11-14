@@ -131,6 +131,17 @@ export const FALLBACK_SHOCK_MULTIPLIER: Readonly<
   stress: 2.5,
 };
 
+/**
+ * Fallback parcel-quality multiplier by difficulty. Standard is frozen at 1;
+ * harder tiers reduce owned-parcel market values.
+ */
+export const FALLBACK_PARCEL_QUALITY: Readonly<Record<DifficultyTier, number>> =
+  {
+    standard: 1,
+    hard: 0.9,
+    stress: 0.8,
+  };
+
 /** Shared fallback starting capital constant used across run config calculations. */
 export const FALLBACK_STARTING_CAPITAL: Readonly<
   Record<DifficultyTier, number>
@@ -299,10 +310,29 @@ export function applyRunConfigToState(
             },
           ],
         );
+  const parcelMultiplier =
+    FALLBACK_PARCEL_QUALITY[config.difficulty ?? 'standard'];
+  const land =
+    parcelMultiplier === 1
+      ? state.land
+      : {
+          ...state.land,
+          parcels: state.land.parcels.map((parcel) =>
+            parcel.tenure === 'owned' && parcel.marketValueCents !== undefined
+              ? {
+                  ...parcel,
+                  marketValueCents: Math.round(
+                    parcel.marketValueCents * parcelMultiplier,
+                  ),
+                }
+              : parcel,
+          ),
+        };
   return {
     ...state,
     finance: { ...state.finance, cashCents: targetCash },
     ledger,
+    land,
     runConfig: config,
   };
 }

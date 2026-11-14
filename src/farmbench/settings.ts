@@ -1,4 +1,5 @@
 /** Loads and validates user settings, environment overrides, and runtime defaults. */
+import { randomUUID } from 'node:crypto';
 import { homedir, platform } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { type Static, Type } from '@sinclair/typebox';
@@ -65,6 +66,14 @@ export interface FarmBenchSettings {
   readonly observability?: ObservabilityLevel;
   /** Prompt/interface perturbation profile; omitted when unset (baseline). */
   readonly perturbation?: PerturbationProfileId;
+}
+
+/** Resolves a run seed according to the configured seed mode. */
+export function resolveSeed(
+  settings: Pick<FarmBenchSettings, 'seedMode'>,
+  fallback = '1',
+): string {
+  return settings.seedMode === 'fixed' ? fallback : randomUUID();
 }
 
 /** Converts process environment values into validated, normalized settings. */

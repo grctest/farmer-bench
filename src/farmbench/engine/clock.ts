@@ -1,6 +1,7 @@
 /** Defines simulation phases, their interaction windows, and crop-year clock advancement. */
+import { DAYS_PER_CROP_YEAR, PHASES_PER_DAY } from '../core/calendar.ts';
+
 export const PHASES = ['morning', 'afternoon', 'evening', 'night'] as const;
-const DAYS_PER_CROP_YEAR = 365;
 
 /** Named phase variant used across clock. */
 export type Phase = (typeof PHASES)[number];
@@ -48,8 +49,12 @@ export const PHASE_WINDOWS: Readonly<Record<Phase, PhaseWindow>> = {
 
 /** Shared max reflection rounds constant used across clock calculations. */
 export const MAX_REFLECTION_ROUNDS = 3;
-/** Shared max rounds per day constant used across clock calculations. */
-export const MAX_ROUNDS_PER_DAY = 16;
+/** Shared max rounds per day, including the reflection window. */
+export const MAX_ROUNDS_PER_DAY =
+  PHASE_WINDOWS.morning.maxRounds +
+  PHASE_WINDOWS.afternoon.maxRounds +
+  PHASE_WINDOWS.evening.maxRounds +
+  MAX_REFLECTION_ROUNDS;
 
 const NEXT_PHASE: Record<Phase, Phase> = {
   morning: 'afternoon',
@@ -76,7 +81,7 @@ export function clockAtTick(tick: number): SimClock {
   if (!Number.isSafeInteger(tick) || tick < 0) {
     throw new RangeError('tick must be a non-negative safe integer');
   }
-  const daysElapsed = Math.floor(tick / PHASES.length);
+  const daysElapsed = Math.floor(tick / PHASES_PER_DAY);
   const phase = PHASES[tick % PHASES.length];
   if (phase === undefined) {
     throw new RangeError('tick does not map to a simulation phase');

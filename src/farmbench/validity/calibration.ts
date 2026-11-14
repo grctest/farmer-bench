@@ -7,6 +7,7 @@ import {
   type SourceConfidence,
   type SourceRecord,
 } from '../catalog/source-register.ts';
+import { LATE_CALIBRATION_BANDS } from './calibration-bands-late.ts';
 
 export type {
   CalibrationSourceCoverage,
@@ -17,8 +18,6 @@ export {
   CALIBRATION_SOURCE_EXCLUSIONS,
   summarizeCalibrationSourceCoverage,
 } from './calibration-coverage.ts';
-
-import { LATE_CALIBRATION_BANDS } from './calibration-bands-late.ts';
 
 /** Structured crop revenue exchanged between calibration callers. */
 export interface CropRevenue {

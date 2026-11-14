@@ -60,6 +60,7 @@ export interface PromptWindow {
   readonly maxObservationChars: number;
   readonly overflow: boolean;
   readonly estimatedChars: number;
+  readonly toolSchemaChars?: number;
   readonly observability?: ObservabilityLevel;
   readonly perturbation?: PerturbationProfileId;
 }
@@ -149,6 +150,12 @@ export interface ProviderDayOptions {
   readonly perturbation?: PerturbationProfileId;
   /** Optional observer for start/completion/failure events. */
   readonly observer?: ProviderAttemptObserver;
+  /** Reuse a context discovery result across days/attempts. */
+  readonly contextWindow?: {
+    readonly maxChars: number;
+    readonly source: string;
+    readonly contextTokens: number | null;
+  };
 }
 
 /** Structured provider attempt event exchanged between session callers. */
@@ -172,6 +179,8 @@ export interface PromptBuildOptions {
   readonly observability?: ObservabilityLevel;
   readonly perturbation?: PerturbationProfileId;
   readonly transcript?: readonly TranscriptObservation[];
+  /** Native tool-schema characters counted against the prompt budget. */
+  readonly toolSchemaChars?: number;
 }
 
 const DAY_PHASES = ['morning', 'afternoon', 'evening', 'night'] as const;
@@ -309,12 +318,13 @@ export function buildDayPrompt(
     PROMPT_TEMPLATE_LINES[1],
     PROMPT_TEMPLATE_LINES[2],
     ...(stanceLine === null ? [] : [stanceLine]),
-    `Memory: ${JSON.stringify(session.run.state.memory ?? { sections: {}, scratchpad: '' })}`,
+    `Memory: ${JSON.stringify(session.run.state.memory === undefined ? { sections: {}, scratchpad: '' } : { sections: session.run.state.memory.sections, scratchpad: session.run.state.memory.scratchpad })}`,
     `Today transcript: ${JSON.stringify(todayTranscript)}`,
     `Observation: ${body}`,
   ].join('\n');
   const prompt = applyPromptPerturbation(basePrompt, perturbation);
   const estimatedChars = prompt.length;
+  const toolSchemaChars = options.toolSchemaChars ?? 0;
   return {
     prompt,
     window: {
@@ -322,8 +332,9 @@ export function buildDayPrompt(
       phase: clock.phase,
       round,
       maxObservationChars,
-      overflow: estimatedChars > maxObservationChars,
+      overflow: estimatedChars + toolSchemaChars > maxObservationChars,
       estimatedChars,
+      ...(toolSchemaChars === 0 ? {} : { toolSchemaChars }),
       observability,
       perturbation,
     },
@@ -417,14 +428,16 @@ export async function runProviderDay(
   // double advance) by closePhaseAtRoundLimit.
   const maxRoundsFor = (phase: Phase): number =>
     options.maxRoundsPerPhase ?? PHASE_WINDOWS[phase].maxRounds;
-  const discovered = await discoverObservationChars(
-    adapter,
-    options.model,
-    options.maxObservationChars ??
-      (options.modelContextTokens !== undefined
-        ? Math.floor(options.modelContextTokens * CHARS_PER_TOKEN)
-        : undefined),
-  );
+  const discovered =
+    options.contextWindow ??
+    (await discoverObservationChars(
+      adapter,
+      options.model,
+      options.maxObservationChars ??
+        (options.modelContextTokens !== undefined
+          ? Math.floor(options.modelContextTokens * CHARS_PER_TOKEN)
+          : undefined),
+    ));
   const maxChars = discovered.maxChars;
   const transcript: TranscriptEntry[] = [];
   const phasesCompleted: string[] = [];
@@ -440,6 +453,13 @@ export async function runProviderDay(
     totalTokens,
   });
   const startDay = session.run.state.clock.day;
+  const notify = (event: ProviderAttemptEvent): void => {
+    try {
+      options.observer?.(event);
+    } catch {
+      // Observers are telemetry; they must not change a provider outcome.
+    }
+  };
   const result = (
     outcome: DayOutcome,
     failureClass: FailureClass | null,
@@ -464,6 +484,15 @@ export async function runProviderDay(
     if (availableTools(session).length === 0) {
       return result('bankrupt', null);
     }
+    const tools =
+      options.tools ??
+      providerToolsForSession(session, options.perturbation ?? 'baseline');
+    const includeToolSchemaChars =
+      discovered.source !== 'default' &&
+      discovered.source !== 'fallback:list-error';
+    const toolSchemaChars = includeToolSchemaChars
+      ? JSON.stringify(tools).length
+      : 0;
     let closed = false;
     for (let round = 0; round < maxRoundsFor(expected); round += 1) {
       if (isAborted(options.signal)) {
@@ -485,13 +514,14 @@ export async function runProviderDay(
           ...(session.transcript.length === 0
             ? {}
             : { transcript: session.transcript }),
+          ...(toolSchemaChars === 0 ? {} : { toolSchemaChars }),
         },
       );
       const fingerprint = canonicalHash({ prompt });
       // Identity includes the session token, seed, and model: concurrent
       // attempts (same day/phase/round) never collide in a shared telemetry store.
       const requestId = `${session.telemetryId}:${session.run.seed}:${options.model}:${session.run.state.clock.yearIndex}-${session.run.state.clock.day}-${expected}-${round}`;
-      options.observer?.({
+      notify({
         requestId,
         day: session.run.state.clock.day,
         yearIndex: session.run.state.clock.yearIndex,
@@ -524,7 +554,7 @@ export async function runProviderDay(
           errorCode: 'CONTEXT_OVERFLOW',
           promptMismatch: false,
         });
-        options.observer?.({
+        notify({
           requestId,
           day: session.run.state.clock.day,
           yearIndex: session.run.state.clock.yearIndex,
@@ -551,11 +581,15 @@ export async function runProviderDay(
         options.telemetry?.now ?? (() => new Date())
       )();
       if (options.telemetry !== undefined) {
-        options.telemetry.store.beginInferenceRequest(
-          options.telemetry.runId,
-          requestId,
-          telemetryStartedAt.toISOString(),
-        );
+        try {
+          options.telemetry.store.beginInferenceRequest(
+            options.telemetry.runId,
+            requestId,
+            telemetryStartedAt.toISOString(),
+          );
+        } catch {
+          // Evidence persistence is best-effort; provider outcome is authoritative.
+        }
       }
       const requestStartedAt = performance.now();
       const controller = new AbortController();
@@ -572,12 +606,7 @@ export async function runProviderDay(
           adapter.invoke({
             model: options.model,
             prompt,
-            tools:
-              options.tools ??
-              providerToolsForSession(
-                session,
-                options.perturbation ?? 'baseline',
-              ),
+            tools,
             ...(options.maxTokens !== undefined
               ? { maxTokens: options.maxTokens }
               : {}),
@@ -602,30 +631,38 @@ export async function runProviderDay(
         echoedFingerprint = response.promptFingerprint;
         nativeToolCalls = response.toolCalls;
         if (options.telemetry !== undefined) {
-          const finishedAt = (options.telemetry.now ?? (() => new Date()))();
-          options.telemetry.store.finishInferenceRequest(
-            options.telemetry.runId,
-            requestId,
-            finishedAt.toISOString(),
-            'completed',
-          );
+          try {
+            const finishedAt = (options.telemetry.now ?? (() => new Date()))();
+            options.telemetry.store.finishInferenceRequest(
+              options.telemetry.runId,
+              requestId,
+              finishedAt.toISOString(),
+              'completed',
+            );
+          } catch {
+            // Best-effort evidence write; never reclassify a success.
+          }
         }
       } catch (error) {
         const classified = classifyProviderError(adapter.name, error);
         if (options.telemetry !== undefined) {
-          const finishedAt = (options.telemetry.now ?? (() => new Date()))();
-          options.telemetry.store.finishInferenceRequest(
-            options.telemetry.runId,
-            requestId,
-            finishedAt.toISOString(),
-            'failed',
-          );
+          try {
+            const finishedAt = (options.telemetry.now ?? (() => new Date()))();
+            options.telemetry.store.finishInferenceRequest(
+              options.telemetry.runId,
+              requestId,
+              finishedAt.toISOString(),
+              'failed',
+            );
+          } catch {
+            // Best-effort evidence write; preserve the provider failure.
+          }
         }
         const failureClass: FailureClass = isAborted(options.signal)
           ? 'interrupted'
           : 'provider_failure';
         latencyMs = Math.ceil(performance.now() - requestStartedAt);
-        options.observer?.({
+        notify({
           requestId,
           day: session.run.state.clock.day,
           yearIndex: session.run.state.clock.yearIndex,
@@ -707,7 +744,7 @@ export async function runProviderDay(
         } catch (error) {
           const batchErrorCode =
             error instanceof Error ? error.message : 'INVALID_BATCH';
-          options.observer?.({
+          notify({
             requestId,
             day: session.run.state.clock.day,
             yearIndex: session.run.state.clock.yearIndex,
@@ -743,7 +780,7 @@ export async function runProviderDay(
       }
       // Completed is emitted only after the batch succeeds: a batch throw
       // ends in failed above, never in a premature completed.
-      options.observer?.({
+      notify({
         requestId,
         day: session.run.state.clock.day,
         yearIndex: session.run.state.clock.yearIndex,

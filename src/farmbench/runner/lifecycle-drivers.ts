@@ -1096,12 +1096,17 @@ async function runPhaseLoop(
   let choresOk = 0;
   let choresRejected = 0;
   for (let day = 0; day < days; day += 1) {
+    if (bankruptcyReason(session.run.state) !== null) break;
     for (const chore of chores) {
       const result = await invoke(chore.name, chore.args);
       if (result.code === 'OK') choresOk += 1;
       else choresRejected += 1;
     }
+    const beforeTicks = session.run.state.clock.ticks;
     const tail = await advanceDriverDay(session, invoke);
+    if (session.run.state.clock.ticks === beforeTicks) {
+      throw new Error('driver day failed to advance the clock');
+    }
     if (tail !== null && tail.code !== 'OK') break;
   }
   const score = scoreFarmRun(run.state, session.run.state);

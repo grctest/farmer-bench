@@ -194,9 +194,13 @@ describe('season orchestration and reporting', () => {
       failureClass: 'provider_failure',
       archivePath: 'season-h:model-fail:season-seed:1',
     });
-    // Medians are keyed by provider + model so same-named models never merge.
+    // Failed attempts are preserved for audit but never enter the ranked
+    // median map. The manifest remains the source of stop-point NAV.
     expect(
       result.medianNavCentsByModel[JSON.stringify(['scripted', 'model-fail'])],
-    ).toBe(result.manifests[0]?.navCents);
+    ).toBeUndefined();
+    expect(result.manifests[0]?.navCents).toBe(
+      result.manifests[0]?.score.terminal.total,
+    );
   }, 120_000);
 });

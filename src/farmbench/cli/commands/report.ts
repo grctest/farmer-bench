@@ -1,5 +1,5 @@
 /** Run report. */
-import { buildRunReport } from '../../runner/results.ts';
+import { rebuildReportFromStoredScore } from '../../runner/results.ts';
 import { SingleRunError, withSingleRun } from '../with-single-run.ts';
 
 /** Run report. */
@@ -30,21 +30,11 @@ export async function runReport(
           yearIndex: entry.yearIndex,
           day: entry.day,
         }));
-        const report = buildRunReport(
-          {
-            schemaVersion: 1,
-            seasonId: 'local',
-            runId,
-            provider: 'local',
-            modelKey: 'local',
-            score,
-          },
-          {
-            archivePath,
-            transcriptPath,
-            ...(exploitEvidence.length === 0 ? {} : { exploitEvidence }),
-          },
-        );
+        const report = rebuildReportFromStoredScore(runId, score, {
+          archivePath,
+          transcriptPath,
+          ...(exploitEvidence.length === 0 ? {} : { exploitEvidence }),
+        });
         writeOutput(JSON.stringify(report, null, 2));
         return 0;
       },

@@ -1,4 +1,6 @@
 /** Summarizes ledger income and expense entries over a requested crop-year window. */
+
+import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { assertSafeInteger } from '../core/money.ts';
 import { clockAtTick } from './clock.ts';
 import {
@@ -11,7 +13,6 @@ import {
 import { calendarMonthForCropYearDay } from './manure-management.ts';
 import type { FarmState } from './state/types.ts';
 
-const DAYS_PER_CROP_YEAR = 365;
 const MONTH_NAMES = [
   'January',
   'February',

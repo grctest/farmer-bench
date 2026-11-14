@@ -15,7 +15,6 @@ export interface DryRunPreview {
   readonly code: string;
   readonly data: unknown;
   readonly stateChanged: boolean;
-  readonly previewState: FarmState;
 }
 
 /** Executes a tool against cloned state and leaves the supplied state untouched. */
@@ -34,8 +33,7 @@ export function invokeDryRun(
     tool: tool.name,
     code: result.code,
     data: result.data,
-    stateChanged: JSON.stringify(state) !== JSON.stringify(result.state),
-    previewState: result.state,
+    stateChanged: state !== result.state,
   };
   return { state, code: result.code, data: preview };
 }

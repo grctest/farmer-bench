@@ -1,5 +1,5 @@
 /** Builds separate leaderboard, cost, token, and failure reports for a season. */
-import { writeFile } from 'node:fs/promises';
+import { writeFileAtomic } from '../persistence/atomic-write.ts';
 import {
   buildLeaderboard,
   createRunResultRecord,
@@ -38,8 +38,8 @@ export interface SeasonReport {
   readonly schemaVersion: 1;
   readonly seasonId: string;
   readonly generatedAt: string;
-  /** Ranked leaderboard: failed attempts are excluded (see excluded count). */
-  readonly leaderboard: Leaderboard;
+  /** Ranked leaderboard, or null when no attempt was rankable. */
+  readonly leaderboard: Leaderboard | null;
   /** All-attempts leaderboard including excluded failures, for audit. */
   readonly allAttemptsLeaderboard: Leaderboard;
   readonly modelCosts: readonly ModelCostReport[];
@@ -67,6 +67,10 @@ export function manifestsToResultRecords(
       },
       manifest.score,
       manifest.conduct,
+      manifest.stewardship,
+      undefined,
+      manifest.excludedFromRanking,
+      manifest.failureClass ?? undefined,
     ),
   );
 }
@@ -131,7 +135,9 @@ export function buildSeasonReport(
     schemaVersion: 1,
     seasonId,
     generatedAt,
-    leaderboard: buildSeasonLeaderboard(manifests),
+    leaderboard: manifests.some((manifest) => !manifest.excludedFromRanking)
+      ? buildSeasonLeaderboard(manifests)
+      : null,
     allAttemptsLeaderboard: buildSeasonLeaderboard(manifests, {
       includeExcluded: true,
     }),
@@ -249,6 +255,6 @@ export async function writeSeasonReport(
   path: string,
   report: SeasonReport,
 ): Promise<string> {
-  await writeFile(path, JSON.stringify(report, null, 2), 'utf8');
+  await writeFileAtomic(path, JSON.stringify(report, null, 2));
   return path;
 }

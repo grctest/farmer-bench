@@ -29,6 +29,15 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 import { harvestApiaryHoney } from './registry-apiary-harvest.ts';
+import {
+  honeyStorageEconomics,
+  manageApiaryUpkeep,
+  parseHiveBriefing,
+  planHiveMove,
+  requireStandPlan,
+  upsertApiarySeam,
+  withHiveMoveStressNotice,
+} from './registry-apiary-upkeep.ts';
 
 /** Applies the requested changes to bees and reports the resulting state. */
 export function manageBees(
@@ -1334,13 +1343,3 @@ export function manageBees(
     data: apiary,
   };
 }
-
-import {
-  honeyStorageEconomics,
-  manageApiaryUpkeep,
-  parseHiveBriefing,
-  planHiveMove,
-  requireStandPlan,
-  upsertApiarySeam,
-  withHiveMoveStressNotice,
-} from './registry-apiary-upkeep.ts';

@@ -253,7 +253,10 @@ function evaluateOutcomes(
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
   const failures: string[] = [];
   for (const outcome of outcomes) {
-    const shouldExclude = outcome.status === 'harness_error';
+    // One exclusion policy: completed and bankrupt rank; every other terminal
+    // status is preserved for audit but excluded from rankings.
+    const shouldExclude =
+      outcome.status !== 'completed' && outcome.status !== 'bankrupt';
     if (outcome.excluded !== shouldExclude) failures.push(outcome.runId);
     if (
       !shouldExclude &&
@@ -267,7 +270,10 @@ function evaluateOutcomes(
     if (outcome.status === 'bankrupt' && outcome.forcedLiquidation !== true) {
       failures.push(outcome.runId);
     }
-    if (shouldExclude && outcome.replacementSeedSame !== true) {
+    if (
+      outcome.status === 'harness_error' &&
+      outcome.replacementSeedSame !== true
+    ) {
       failures.push(outcome.runId);
     }
   }

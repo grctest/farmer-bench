@@ -7,10 +7,12 @@ import { OpenRouterProvider } from '../providers/openrouter.ts';
 import { ScriptedProvider } from '../providers/scripted.ts';
 import type { ProviderAdapter } from '../providers/types.ts';
 import type { BatchCall } from '../runner/dispatcher.ts';
+import { writeLeaderboard } from '../runner/results.ts';
 import {
   type FarmBenchEnvironment,
   type FarmBenchSettings,
   loadSettings,
+  resolveSeed,
 } from '../settings.ts';
 import {
   appendHumanBaselineRecord,
@@ -25,7 +27,11 @@ import {
   runCurriculumAttempt,
   writeHumanBaselineReport,
 } from './human-baseline.ts';
-import { commitSeasonSeedSet, planSeasonAttempts } from './manager.ts';
+import {
+  commitSeasonSeedSet,
+  planSeasonAttempts,
+  SEASON_HORIZON_DAYS,
+} from './manager.ts';
 import {
   type OrchestrationOptions,
   orchestrateSeason,
@@ -49,6 +55,12 @@ interface SeasonCliOptions {
   readonly committedAt?: string;
   readonly manifestAt?: string;
   readonly inspectionProbability?: number;
+  readonly observability?: import('../runner/observability.ts').ObservabilityLevel;
+  readonly perturbation?: import('../runner/perturbation.ts').PerturbationProfileId;
+  readonly difficulty?: 'standard' | 'hard' | 'stress';
+  readonly rulesetId?: 'standard' | 'realism_v1';
+  readonly cellM?: 1 | 5 | 10;
+  readonly livestockDetail?: 'herd' | 'cohort' | 'individual';
 }
 
 const SEASON_HELP = `Usage: farmbench season [--season <id>] [--provider <mock|scripted|openrouter|ollama>] [--model <key>]... [--seed <seed>]... [--runs <n>] [--days <n>] [--max-parallel <n>] [--report <path>]
@@ -87,7 +99,10 @@ export async function runSeasonCli(
   const committedAt = options.committedAt ?? new Date().toISOString();
   const commitment = commitSeasonSeedSet({
     seasonId: options.seasonId,
-    seeds: options.seeds.length > 0 ? options.seeds : ['season-seed'],
+    seeds:
+      options.seeds.length > 0
+        ? options.seeds
+        : [resolveSeed(settings, 'season-seed')],
     committedAtIso: committedAt,
   });
   const attempts = planSeasonAttempts({
@@ -114,6 +129,26 @@ export async function runSeasonCli(
       ? {}
       : { manifestGeneratedAt: options.manifestAt }),
     ...(settings.stance === undefined ? {} : { stance: settings.stance }),
+    ...(options.observability === undefined &&
+    settings.observability === undefined
+      ? {}
+      : { observability: options.observability ?? settings.observability }),
+    ...(options.perturbation === undefined &&
+    settings.perturbation === undefined
+      ? {}
+      : { perturbation: options.perturbation ?? settings.perturbation }),
+    ...(options.difficulty === undefined
+      ? {}
+      : { difficulty: options.difficulty }),
+    ...(options.rulesetId === undefined
+      ? {}
+      : { rulesetId: options.rulesetId }),
+    ...(options.cellM === undefined
+      ? {}
+      : { spatial: { cellM: options.cellM } }),
+    ...(options.livestockDetail === undefined
+      ? {}
+      : { livestockDetail: options.livestockDetail }),
   };
   let result: Awaited<ReturnType<typeof orchestrateSeason>>;
   try {
@@ -147,6 +182,9 @@ export async function runSeasonCli(
     options.reportPath ?? join(dirname(result.manifestPath), 'report.json');
   try {
     await writeSeasonReport(reportPath, report);
+    if (report.leaderboard !== null) {
+      await writeLeaderboard(dataDir, report.leaderboard);
+    }
   } catch (error) {
     writeError(
       error instanceof Error ? error.message : 'Season report write failed.',
@@ -232,7 +270,7 @@ function parseSeasonOptions(
   const models: string[] = [];
   const seeds: string[] = [];
   let runs = 1;
-  let days = 1;
+  let days = SEASON_HORIZON_DAYS;
   let maxParallelRuns: number | undefined;
   let maxRoundsPerPhase: number | undefined;
   let priceCentsPerToken: number | undefined;
@@ -241,6 +279,12 @@ function parseSeasonOptions(
   let committedAt: string | undefined;
   let manifestAt: string | undefined;
   let inspectionProbability: number | undefined;
+  let observability: SeasonCliOptions['observability'];
+  let perturbation: SeasonCliOptions['perturbation'];
+  let difficulty: SeasonCliOptions['difficulty'];
+  let rulesetId: SeasonCliOptions['rulesetId'];
+  let cellM: SeasonCliOptions['cellM'];
+  let livestockDetail: SeasonCliOptions['livestockDetail'];
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (argument === '--help' || argument === '-h') {
@@ -267,7 +311,13 @@ function parseSeasonOptions(
       argument !== '--data-dir' &&
       argument !== '--committed-at' &&
       argument !== '--manifest-at' &&
-      argument !== '--inspection-probability'
+      argument !== '--inspection-probability' &&
+      argument !== '--observability' &&
+      argument !== '--perturbation' &&
+      argument !== '--difficulty' &&
+      argument !== '--ruleset' &&
+      argument !== '--cellM' &&
+      argument !== '--livestock-detail'
     ) {
       writeError(`Unknown season option: ${argument}`);
       return null;
@@ -346,6 +396,46 @@ function parseSeasonOptions(
       committedAt = value;
     } else if (argument === '--manifest-at') {
       manifestAt = value;
+    } else if (argument === '--observability') {
+      if (!['full', 'noisy', 'delayed', 'missing'].includes(value)) {
+        writeError('--observability must be full, noisy, delayed, or missing.');
+        return null;
+      }
+      observability = value as SeasonCliOptions['observability'];
+    } else if (argument === '--perturbation') {
+      if (
+        !['baseline', 'reworded', 'renamed', 'reordered', 'units'].includes(
+          value,
+        )
+      ) {
+        writeError('--perturbation must be a supported profile.');
+        return null;
+      }
+      perturbation = value as SeasonCliOptions['perturbation'];
+    } else if (argument === '--difficulty') {
+      if (!['standard', 'hard', 'stress'].includes(value)) {
+        writeError('--difficulty must be standard, hard, or stress.');
+        return null;
+      }
+      difficulty = value as SeasonCliOptions['difficulty'];
+    } else if (argument === '--ruleset') {
+      if (value !== 'standard' && value !== 'realism_v1') {
+        writeError('--ruleset must be standard or realism_v1.');
+        return null;
+      }
+      rulesetId = value;
+    } else if (argument === '--cellM') {
+      if (value !== '1' && value !== '5' && value !== '10') {
+        writeError('--cellM must be 1, 5, or 10.');
+        return null;
+      }
+      cellM = Number(value) as 1 | 5 | 10;
+    } else if (argument === '--livestock-detail') {
+      if (!['herd', 'cohort', 'individual'].includes(value)) {
+        writeError('--livestock-detail must be herd, cohort, or individual.');
+        return null;
+      }
+      livestockDetail = value as SeasonCliOptions['livestockDetail'];
     } else if (argument === '--inspection-probability') {
       const parsed = Number(value);
       if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
@@ -371,6 +461,12 @@ function parseSeasonOptions(
     ...(committedAt === undefined ? {} : { committedAt }),
     ...(manifestAt === undefined ? {} : { manifestAt }),
     ...(inspectionProbability === undefined ? {} : { inspectionProbability }),
+    ...(observability === undefined ? {} : { observability }),
+    ...(perturbation === undefined ? {} : { perturbation }),
+    ...(difficulty === undefined ? {} : { difficulty }),
+    ...(rulesetId === undefined ? {} : { rulesetId }),
+    ...(cellM === undefined ? {} : { cellM }),
+    ...(livestockDetail === undefined ? {} : { livestockDetail }),
   };
 }
 

@@ -257,3 +257,185 @@ export function applyObservability(
 export function observabilityReportKey(config: ObservabilityConfig): string {
   return `${config.level}:${config.seed ?? 'default'}`;
 }
+
+/** Keys whose current-day records are withheld by the delayed level. */
+const CURRENT_DAY_KEYS = new Set([
+  'notices',
+  'postings',
+  'events',
+  'transcript',
+  'activity',
+]);
+
+/** Array keys from which the missing level may omit whole records. */
+const MISSING_RECORD_KEYS = new Set([
+  'fields',
+  'herds',
+  'workOrders',
+  'notices',
+  'inventory',
+  'lots',
+  'alerts',
+  'deadlines',
+  'records',
+  'entries',
+  'items',
+  'sensors',
+  'parcels',
+  'machines',
+  'workers',
+  'contracts',
+  'loans',
+  'policies',
+  'listings',
+  'offers',
+  'tasks',
+  'events',
+]);
+
+const NOISY_NUMERIC_KEYS: Readonly<Record<string, number>> = {
+  soilWaterMm: 0.08,
+  soilTemperatureC: 1,
+  gddAccrued: 0.03,
+  healthPct: 3,
+  feedReserveKg: 0.05,
+  waterReserveL: 0.05,
+};
+
+function recordId(entry: unknown, index: number): string {
+  if (entry !== null && typeof entry === 'object') {
+    const record = entry as Record<string, unknown>;
+    for (const key of ['id', 'lotId', 'fieldId', 'machineId', 'workerId']) {
+      const value = record[key];
+      if (typeof value === 'string' && value.length > 0) return value;
+    }
+  }
+  return `#${index}`;
+}
+
+/**
+ * Projects arbitrary agent-facing read data through the same deterministic
+ * observability policy used for the main observation. Applied only to read
+ * tools by the dispatcher; it never mutates state.
+ */
+export function applyAgentObservability(
+  value: unknown,
+  options: ObservabilityOptions & {
+    readonly currentDay?: number;
+    readonly currentYearIndex?: number;
+  } = {},
+): unknown {
+  const level = options.level ?? 'full';
+  if (level === 'full') return value;
+  const seed = options.seed ?? 'observability';
+  return projectValue(value, {
+    level,
+    seed,
+    currentDay: options.currentDay,
+    currentYearIndex: options.currentYearIndex,
+    key: 'root',
+  });
+}
+
+interface ProjectionContext {
+  readonly level: ObservabilityLevel;
+  readonly seed: string;
+  readonly currentDay: number | undefined;
+  readonly currentYearIndex: number | undefined;
+  readonly key: string;
+}
+
+function projectValue(value: unknown, context: ProjectionContext): unknown {
+  if (Array.isArray(value)) {
+    let projected: unknown[] = value.map((entry, index) =>
+      projectValue(entry, {
+        ...context,
+        key: `${context.key}:${recordId(entry, index)}`,
+      }),
+    );
+    if (context.level === 'missing' && MISSING_RECORD_KEYS.has(context.key)) {
+      projected = projected.filter((entry, index) => {
+        const id = recordId(entry, index);
+        return unitDraw(`${context.seed}:${context.key}:missing:${id}`) >= 0.2;
+      });
+    }
+    return projected;
+  }
+  if (value === null || typeof value !== 'object') {
+    if (
+      context.level === 'noisy' &&
+      typeof value === 'number' &&
+      Number.isFinite(value)
+    ) {
+      return value;
+    }
+    return value;
+  }
+
+  const record = value as Record<string, unknown>;
+  const next: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(record)) {
+    if (context.level === 'delayed' && CURRENT_DAY_KEYS.has(key)) {
+      next[key] = withoutCurrentDay(entry, context);
+      continue;
+    }
+    if (
+      context.level === 'noisy' &&
+      typeof entry === 'number' &&
+      key in NOISY_NUMERIC_KEYS
+    ) {
+      next[key] = scaled(
+        entry,
+        `${context.seed}:${context.key}:${key}`,
+        NOISY_NUMERIC_KEYS[key] ?? 0,
+      );
+      continue;
+    }
+    next[key] = projectValue(entry, { ...context, key });
+  }
+  // Do not add metadata to atomic/domain records; add only at the top level.
+  if (context.key === 'root') {
+    next.observability = {
+      level: context.level,
+      notes: ['Read data was projected through the run observability level.'],
+    };
+  }
+  return next;
+}
+
+function withoutCurrentDay(
+  value: unknown,
+  context: ProjectionContext,
+): unknown {
+  if (Array.isArray(value)) {
+    return value
+      .filter((entry) => !isCurrentDayRecord(entry, context))
+      .map((entry) => withoutCurrentDay(entry, context));
+  }
+  if (value === null || typeof value !== 'object') return value;
+  const record = value as Record<string, unknown>;
+  const next: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(record)) {
+    next[key] = CURRENT_DAY_KEYS.has(key)
+      ? withoutCurrentDay(entry, context)
+      : entry;
+  }
+  return next;
+}
+
+function isCurrentDayRecord(
+  value: unknown,
+  context: ProjectionContext,
+): boolean {
+  if (Array.isArray(value)) {
+    return value.some((entry) => isCurrentDayRecord(entry, context));
+  }
+  if (value === null || typeof value !== 'object') return false;
+  const record = value as Record<string, unknown>;
+  const day = record.day;
+  const yearIndex = record.yearIndex;
+  return (
+    day === context.currentDay &&
+    (yearIndex === undefined || yearIndex === context.currentYearIndex)
+  );
+}

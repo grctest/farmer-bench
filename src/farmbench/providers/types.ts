@@ -102,6 +102,25 @@ export function classifyProviderError(
     error instanceof Error ? error.message : String(error),
   );
   const status = (error as { status?: unknown })?.status;
+  const numericStatus = typeof status === 'number' ? status : undefined;
+  if (numericStatus === 401 || numericStatus === 403) {
+    return new ProviderError('AUTH', provider, message, false);
+  }
+  if (numericStatus === 404) {
+    return new ProviderError('MODEL_NOT_FOUND', provider, message, false);
+  }
+  if (numericStatus === 429) {
+    return new ProviderError('RATE_LIMIT', provider, message, true);
+  }
+  if (numericStatus === 408 || numericStatus === 504) {
+    return new ProviderError('TIMEOUT', provider, message, true);
+  }
+  if (
+    numericStatus === 400 &&
+    /context|too long|maximum context|token limit/i.test(message)
+  ) {
+    return new ProviderError('CONTEXT_OVERFLOW', provider, message, false);
+  }
   const code = (error as { code?: unknown })?.code;
   const text = `${String(status ?? '')} ${String(code ?? '')} ${message}`;
   if (/401|403|unauthorized|forbidden|api key|api_key/i.test(text)) {
