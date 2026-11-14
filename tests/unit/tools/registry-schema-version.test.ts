@@ -24,9 +24,10 @@ describe('tool schema version and dry_run surface', () => {
     for (const tool of dryRunTools) {
       const schema = schemas.find((entry) => entry.name === tool.name);
       expect(schema).toBeDefined();
+      // Tools still on the permissive migration path carry the implicit
+      // dry_run property; tools with a declared schema must include it.
       expect(schema?.inputSchema).toMatchObject({
         type: 'object',
-        additionalProperties: true,
         properties: {
           dry_run: { type: 'boolean' },
         },
@@ -34,7 +35,7 @@ describe('tool schema version and dry_run surface', () => {
     }
   });
 
-  test('tools without dry_run support declare no explicit properties', () => {
+  test('tools without dry_run support never declare a dry_run property', () => {
     const schemas = exportToolSchemas();
     const plainTools = listTools().filter(
       (tool) => !toolAcceptsDryRun(tool.name),
@@ -43,7 +44,10 @@ describe('tool schema version and dry_run surface', () => {
     for (const tool of plainTools) {
       const schema = schemas.find((entry) => entry.name === tool.name);
       expect(schema).toBeDefined();
-      expect(schema?.inputSchema).not.toHaveProperty('properties');
+      const properties = schema?.inputSchema.properties as
+        | Record<string, unknown>
+        | undefined;
+      expect(properties?.dry_run).toBeUndefined();
     }
   });
 });

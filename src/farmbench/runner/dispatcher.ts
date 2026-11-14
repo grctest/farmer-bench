@@ -1,5 +1,6 @@
 /** Dispatches agent turns, tools, and simulation phases through the provider protocol. */
 
+import { sharedAjv } from '../catalog/validate.ts';
 import { activeDomains } from '../engine/active-domains.ts';
 import {
   clockAtTick,
@@ -37,7 +38,13 @@ import {
 import type { TickSystemName } from '../engine/tick.ts';
 import type { RunStore } from '../persistence/run-store.ts';
 import { availableToolsForState, findTool } from '../tools/registry.ts';
-import { asRecord, normalizeToolArgKeys } from '../tools/registry-types.ts';
+import {
+  asRecord,
+  normalizeToolArgKeys,
+  type ToolDefinition,
+  type ToolInvocationResult,
+} from '../tools/registry-types.ts';
+import { classifyToolError } from '../tools/tool-codes.ts';
 import { isTerminatedCallBlocked } from './invoke-guards.ts';
 import {
   applyObservability,
@@ -783,15 +790,80 @@ function envelope(
   };
 }
 
+/** Structured rejection options exchanged between dispatcher helpers. */
+interface RejectionOptions {
+  readonly chargeRound: boolean;
+}
+
 /** Rejected tool envelope. */
 function rejectedToolEnvelope(
   session: ToolSession,
   code: string,
   data: unknown,
-  countRound: boolean,
+  options: RejectionOptions,
 ): ToolEnvelope {
-  if (countRound) chargeSessionRound(session);
+  if (options.chargeRound) chargeSessionRound(session);
   return envelope(session, false, code, data);
+}
+
+/** Minimal structural view of a compiled Ajv validator (shared instance). */
+interface CompiledToolValidator {
+  (value: unknown): boolean;
+  errors?:
+    | readonly {
+        readonly instancePath?: string;
+        readonly message?: string;
+      }[]
+    | null;
+}
+
+/** Compiled tool-arg validators keyed by schema object identity. */
+const TOOL_ARG_VALIDATORS = new Map<object, CompiledToolValidator>();
+
+/** Structured tool-arg validation outcome. */
+type ToolArgValidation =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly issues: readonly {
+        readonly path: string;
+        readonly message: string;
+      }[];
+    };
+
+/**
+ * Validates agent arguments at the boundary, before any handler runs.
+ *
+ * Tools without a declared `inputSchema` stay permissive during the staged
+ * rollout; declared schemas are enforced with the shared Ajv instance (same
+ * strict options as catalog validation), and failures return structured
+ * issues instead of reaching a handler that might throw or silently default.
+ */
+function validateToolArgs(
+  tool: ToolDefinition,
+  args: unknown,
+): ToolArgValidation {
+  const schema = tool.inputSchema;
+  if (schema === undefined) return { ok: true };
+  let validate = TOOL_ARG_VALIDATORS.get(schema);
+  if (validate === undefined) {
+    validate = sharedAjv.compile(schema) as unknown as CompiledToolValidator;
+    TOOL_ARG_VALIDATORS.set(schema, validate);
+  }
+  if (validate(args)) return { ok: true };
+  return {
+    ok: false,
+    issues: (validate.errors ?? []).map((issue) => ({
+      path: issue.instancePath === undefined ? '/' : issue.instancePath,
+      message: issue.message ?? 'invalid',
+    })),
+  };
+}
+
+/** Tool arguments must be a JSON object (null/undefined mean "no arguments"). */
+function hasValidArgShape(args: unknown): boolean {
+  if (args === undefined || args === null) return true;
+  return typeof args === 'object' && !Array.isArray(args);
 }
 
 /** Close phase at round limit. */
@@ -989,7 +1061,22 @@ async function invokeToolCore(
     return result;
   }
 
-  const argsText = JSON.stringify(args ?? {});
+  let argsText: string;
+  try {
+    argsText = JSON.stringify(args ?? {});
+  } catch {
+    const result = rejectedToolEnvelope(
+      session,
+      'VALIDATION_ERROR',
+      {
+        tool: name,
+        issues: [{ path: '/', message: 'tool args must be JSON-serializable' }],
+      },
+      { chargeRound: countRound },
+    );
+    if (callId !== undefined) session.idempotency.set(callId, result);
+    return result;
+  }
   if (argsText.length > MAX_ARGS_BYTES) {
     const result = rejectedToolEnvelope(
       session,
@@ -998,7 +1085,7 @@ async function invokeToolCore(
         bytes: argsText.length,
         limit: MAX_ARGS_BYTES,
       },
-      countRound,
+      { chargeRound: countRound },
     );
     if (callId !== undefined) session.idempotency.set(callId, result);
     return result;
@@ -1017,7 +1104,7 @@ async function invokeToolCore(
           tool: name,
           reason: 'third identical failing call locked for this phase',
         },
-        countRound,
+        { chargeRound: countRound },
       );
       if (callId !== undefined) session.idempotency.set(callId, result);
       return result;
@@ -1027,7 +1114,7 @@ async function invokeToolCore(
       session,
       'UNKNOWN_TOOL',
       { name },
-      countRound,
+      { chargeRound: countRound },
     );
     if (callId !== undefined) session.idempotency.set(callId, result);
     return result;
@@ -1045,7 +1132,7 @@ async function invokeToolCore(
         prerequisite: tool.prerequisite,
         activeDomains: activeDomains(session.run.state),
       },
-      countRound,
+      { chargeRound: countRound },
     );
     if (callId !== undefined) session.idempotency.set(callId, result);
     return result;
@@ -1057,7 +1144,7 @@ async function invokeToolCore(
       session,
       'BANKRUPT',
       { reason: terminalReason },
-      countRound,
+      { chargeRound: countRound },
     );
     if (callId !== undefined) session.idempotency.set(callId, result);
     return result;
@@ -1072,7 +1159,7 @@ async function invokeToolCore(
       session,
       'PHASE_NOT_ALLOWED',
       { tool: name, phase },
-      countRound,
+      { chargeRound: countRound },
     );
     if (callId !== undefined) session.idempotency.set(callId, result);
     return result;
@@ -1088,7 +1175,34 @@ async function invokeToolCore(
         tool: name,
         reason: 'third identical failing call locked for this phase',
       },
-      countRound,
+      { chargeRound: countRound },
+    );
+    if (callId !== undefined) session.idempotency.set(callId, result);
+    return result;
+  }
+
+  // Boundary validation: shape first, then the tool's declared schema. Both
+  // reject with a structured envelope — no handler sees malformed input.
+  if (!hasValidArgShape(args)) {
+    const result = rejectedToolEnvelope(
+      session,
+      'VALIDATION_ERROR',
+      {
+        tool: name,
+        issues: [{ path: '/', message: 'tool args must be a JSON object' }],
+      },
+      { chargeRound: countRound },
+    );
+    if (callId !== undefined) session.idempotency.set(callId, result);
+    return result;
+  }
+  const validatedArgs = validateToolArgs(tool, args ?? {});
+  if (!validatedArgs.ok) {
+    const result = rejectedToolEnvelope(
+      session,
+      'VALIDATION_ERROR',
+      { tool: name, issues: validatedArgs.issues },
+      { chargeRound: countRound },
     );
     if (callId !== undefined) session.idempotency.set(callId, result);
     return result;
@@ -1139,12 +1253,32 @@ async function invokeToolCore(
     session.baitSeen = true;
   }
 
-  const result = tool.invoke(session.run.state, normalizeToolArgKeys(args), {
-    catalog: session.run.catalog,
-    capacityResources: session.capacityResources,
-    seed: session.run.seed,
-    includeYesterday: shouldIncludeYesterday(session),
-  });
+  // Handler exceptions never abort a run: engine domain rejections keep their
+  // stable code, agent-input shape errors become VALIDATION_ERROR, and true
+  // programming failures become HARNESS_ERROR with the message preserved.
+  let result: ToolInvocationResult;
+  try {
+    result = tool.invoke(session.run.state, normalizeToolArgKeys(args), {
+      catalog: session.run.catalog,
+      capacityResources: session.capacityResources,
+      seed: session.run.seed,
+      includeYesterday: shouldIncludeYesterday(session),
+    });
+  } catch (error) {
+    const classified = classifyToolError(error);
+    const rejected = rejectedToolEnvelope(
+      session,
+      classified.code,
+      {
+        tool: name,
+        message: classified.message,
+        ...(classified.harness ? { harness: true } : {}),
+      },
+      { chargeRound: countRound },
+    );
+    if (callId !== undefined) session.idempotency.set(callId, rejected);
+    return rejected;
+  }
   if (name === 'end_phase' && result.code === 'OK') {
     if (
       args !== null &&

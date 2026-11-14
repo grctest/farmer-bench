@@ -1,0 +1,291 @@
+import { FarmBenchError } from '../core/errors.ts';
+
+/** Tool result-code inventory and boundary error taxonomy.
+ *
+ * Every code a tool handler can return is registered here. The boundary test
+ * re-extracts `code: '...'` literals from src/farmbench/tools and fails when a
+ * new code appears without registration, so tools cannot invent free-form codes
+ * silently. Canonical codes are the small taxonomy consumers should branch on;
+ * legacy `UNKNOWN_*` codes stay returnable for compatibility and map to
+ * `NOT_FOUND` through `canonicalToolCode`.
+ */
+
+/** Canonical tool-error taxonomy (branch on these, not on legacy codes). */
+export const CANONICAL_TOOL_ERROR_CODES = [
+  'VALIDATION_ERROR',
+  'NOT_FOUND',
+  'PHASE_NOT_ALLOWED',
+  'PRECONDITION_FAILED',
+  'INSUFFICIENT_CASH',
+  'INVENTORY_SHORT',
+  'HARNESS_ERROR',
+] as const;
+
+/** Named canonical tool-error code variant used across the runner/tools boundary. */
+export type CanonicalToolErrorCode =
+  (typeof CANONICAL_TOOL_ERROR_CODES)[number];
+
+/** Legacy -> canonical mapping for codes retained for compatibility. */
+export const LEGACY_TOOL_CODE_ALIASES: Readonly<
+  Record<string, CanonicalToolErrorCode>
+> = {
+  UNKNOWN_ID: 'NOT_FOUND',
+  UNKNOWN_TOOL: 'NOT_FOUND',
+  UNKNOWN_ACTION: 'VALIDATION_ERROR',
+  INSUFFICIENT_FUNDS: 'INSUFFICIENT_CASH',
+  TOOL_NOT_AVAILABLE: 'PHASE_NOT_ALLOWED',
+};
+
+/** Codes the dispatcher itself can return before/without a handler. */
+export const BOUNDARY_RESULT_CODES: ReadonlySet<string> = new Set([
+  'PAYLOAD_TOO_LARGE',
+  'BANKRUPT',
+  'ROUND_BUDGET_EXHAUSTED',
+  'LIMIT_REACHED',
+  'UNKNOWN_TOOL',
+  'PHASE_NOT_ALLOWED',
+  'TOOL_NOT_AVAILABLE',
+  'VALIDATION_ERROR',
+  'HARNESS_ERROR',
+  'NOT_FOUND',
+  'OK',
+]);
+
+/** Every handler result code currently in the tool surface (generated inventory). */
+export const TOOL_RESULT_CODES: ReadonlySet<string> = new Set([
+  'ACREAGE_REPORT_MISSING',
+  'ACREAGE_SPOT_CHECK_FAILED',
+  'ALREADY_ACTIVE',
+  'ALREADY_ATTENDED',
+  'ALREADY_CONTAINED',
+  'ALREADY_ENROLLED',
+  'ALREADY_FILED',
+  'ALREADY_HELD',
+  'ALREADY_LISTED',
+  'ALREADY_SETTLED',
+  'ANIMAL_NOT_FOUND',
+  'APPEAL_DENIED',
+  'APPEAL_GRANTED',
+  'AUCTION_CLOSED',
+  'AUCTION_LIMIT_EXCEEDED',
+  'AUCTION_STATE',
+  'AUCTION_UNSOLD',
+  'AVIAN_EVASION',
+  'BATCH_TOO_LARGE',
+  'BIN_MOISTURE_SPREAD',
+  'BOOKING_LIMIT_EXCEEDED',
+  'BREEDING_NOT_READY',
+  'CAPACITY_EXCEEDED',
+  'CERTIFICATION_REQUIRED',
+  'CLAIM_DENIED',
+  'COD_REQUIRED',
+  'COLLATERAL_PLEDGED',
+  'COMBINE_SETUP_OUT_OF_BOUNDS',
+  'COMPOST_COLD',
+  'CONCEPTION_FAILED',
+  'CONFIRM_REQUIRED',
+  'CONTRACTOR_UNAVAILABLE',
+  'CREDIT_DENIED',
+  'CROP_FAILED',
+  'CROP_NOT_MATURE',
+  'DEADLINE_PASSED',
+  'DELIVERY_DEFERRED',
+  'DELIVERY_REJECTED',
+  'DELIVERY_REQUIRED',
+  'DELIVERY_SCHEDULED',
+  'DEPOPULATION_ORDER',
+  'DUPLICATE_MACHINE',
+  'DUPLICATE_WORKER',
+  'ELEVATOR_REJECTED',
+  'ENTRY_DENIED',
+  'EVASION_SPREAD',
+  'EXPIRED_PRODUCT',
+  'EXPIRED_STOCK',
+  'FIELD_CROP_WORK_PENDING',
+  'FIELD_HAS_CROP',
+  'FIELD_NOT_TRAFFICABLE',
+  'FIELD_OCCUPIED',
+  'FROST_RISK',
+  'FUNDS_EXHAUSTED',
+  'GRAIN_HANDLING_PROFILE_UNAVAILABLE',
+  'HEADCOUNT_EXCEEDED',
+  'HIVE_MOVE_STRESS',
+  'HOE_NON_ROW_CROP',
+  'HOUSING_CAP_EXCEEDED',
+  'IMPLEMENT_INCOMPATIBLE',
+  'INPUT_ETA_REVISED',
+  'INSPECTION_DEFECT',
+  'INSUFFICIENT_CASH',
+  'INSUFFICIENT_FORAGE',
+  'INSUFFICIENT_FUNDS',
+  'INSUFFICIENT_INVENTORY',
+  'INSUFFICIENT_SKILL',
+  'INSURANCE_APPEAL_GRANTED',
+  'INVALID_AMOUNT',
+  'INVALID_FORECAST_WINDOW',
+  'INVALID_HEDGE',
+  'INVALID_SALE',
+  'LABEL_VIOLATION',
+  'LEASED_MACHINE',
+  'LEASE_TERMINATED',
+  'LEASE_UNAVAILABLE',
+  'LICENCE_REQUIRED',
+  'LICENSE_REQUIRED',
+  'LIEN_RELEASED',
+  'LIME_SPREADER_INCOMPATIBLE',
+  'LIMIT_REACHED',
+  'LOAN_LIMIT_EXCEEDED',
+  'MACHINE_AT_FULL_CONDITION',
+  'MACHINE_BUSY',
+  'MACHINE_IN_USE',
+  'MACHINE_NOT_DELIVERED',
+  'MACHINE_OUT_OF_SERVICE',
+  'MAINTENANCE_ALREADY_SCHEDULED',
+  'MALTING_SPEC_REQUIRED',
+  'MEMORY_SCHEMA_VIOLATION',
+  'MEMORY_SECTION_FULL',
+  'NEEDS_RELIST',
+  'NEGATIVE_MARGIN',
+  'NIGHT_EMERGENCY_COVERED',
+  'NIGHT_EMERGENCY_LOSS',
+  'NON_CROP_CLAIM_PAID',
+  'NON_GRAIN_STORAGE_PROFILE',
+  'NOTHING_TO_SETTLE',
+  'NOT_AT_ELEVATOR',
+  'NOT_CERTIFIED',
+  'NOT_COLLECTED',
+  'NOT_ENROLLED',
+  'NOT_FOR_SALE',
+  'NOT_IMPLEMENTED',
+  'NOT_PLEDGED',
+  'NOT_VERIFIED',
+  'NO_CAPABLE_EQUIPMENT',
+  'NO_CROP',
+  'NO_DELIVERY_SLOT',
+  'NO_HOLD',
+  'NO_IRRIGATION_SYSTEM',
+  'NO_OFFER',
+  'NO_OPERATOR',
+  'NO_RESIDUE',
+  'OPERATOR_BUSY',
+  'OPERATOR_EXHAUSTED',
+  'PARTS_UNAVAILABLE',
+  'PLANTING_BLOCKED',
+  'PREREQUISITE',
+  'QUARANTINE_BLOCK',
+  'REBREEDING_TOO_SOON',
+  'REGULATORY_BLOCK',
+  'RENEGOTIATION_REFUSED',
+  'REPLANT_REQUIRED',
+  'RESIDUE_REJECTED',
+  'RETURNED_PAYMENT',
+  'SAFETY_BLOCK',
+  'SALE_REQUIRES_LIEN_RELEASE',
+  'SKILL_CAPPED',
+  'SLOT_FULL',
+  'SLOT_REQUIRED',
+  'SLOT_RESERVED',
+  'SPRAYER_SETUP_OUT_OF_BOUNDS',
+  'STANDSTILL_ORDER',
+  'STAND_PLAN_REQUIRED',
+  'STOCK_OUT',
+  'STRUCTURE_AT_FULL_CONDITION',
+  'SUPPLIER_HOLD_RELEASED',
+  'TANK_CAPACITY',
+  'TANK_FULL',
+  'TANK_MIX_INCOMPATIBLE',
+  'TANK_MIX_TOO_LARGE',
+  'TOP_DRESS_CUTOFF',
+  'UNKNOWN_AUCTION',
+  'UNKNOWN_BOOKING',
+  'UNKNOWN_CERTIFICATION',
+  'UNKNOWN_CHANNEL',
+  'UNKNOWN_CONTRACT',
+  'UNKNOWN_CROP',
+  'UNKNOWN_FIELD',
+  'UNKNOWN_HERD',
+  'UNKNOWN_ID',
+  'UNKNOWN_LEASE',
+  'UNKNOWN_LISTING',
+  'UNKNOWN_LOAN',
+  'UNKNOWN_LOT',
+  'UNKNOWN_MACHINE',
+  'UNKNOWN_NEIGHBOUR',
+  'UNKNOWN_PARCEL',
+  'UNKNOWN_POLICY',
+  'UNKNOWN_POSITION',
+  'UNKNOWN_PRODUCT',
+  'UNKNOWN_PROFILE',
+  'UNKNOWN_PROGRAM',
+  'UNKNOWN_PROGRAMME',
+  'UNKNOWN_RECORD',
+  'UNKNOWN_SERVICE',
+  'UNKNOWN_SESSION',
+  'UNKNOWN_SOURCE',
+  'UNKNOWN_SPECIES',
+  'UNKNOWN_STRUCTURE',
+  'UNKNOWN_TASK',
+  'UNKNOWN_EQUIPMENT',
+  'UNKNOWN_VARIETY',
+  'UNKNOWN_WELL',
+  'UNKNOWN_WORKER',
+  'UNKNOWN_WORK_ORDER',
+  'UNKNOWN_ZONE',
+  'UNPRICED_CROP',
+  'UNSAFE_STORAGE',
+  'UNSUPPORTED',
+  'UNSUPPORTED_CROP',
+  'USED_UNAVAILABLE',
+  'VALIDATION_ERROR',
+  'WAGE_OUT_OF_BAND',
+  'WEATHER_SEED_UNAVAILABLE',
+  'WEED_TOO_LARGE_FOR_MECHANICAL',
+  'WITHDRAWAL_BLOCKED',
+  'ZONE_NOT_FOUND',
+  'ZONE_NOT_MATURE',
+]);
+
+/** Maps a result code to its canonical taxonomy entry (identity when canonical). */
+export function canonicalToolCode(
+  code: string,
+): CanonicalToolErrorCode | string {
+  if ((CANONICAL_TOOL_ERROR_CODES as readonly string[]).includes(code))
+    return code;
+  return LEGACY_TOOL_CODE_ALIASES[code] ?? code;
+}
+
+/** True when the code is a registered handler result code. */
+export function isKnownToolCode(code: string): boolean {
+  return (
+    code === 'OK' ||
+    TOOL_RESULT_CODES.has(code) ||
+    BOUNDARY_RESULT_CODES.has(code) ||
+    (CANONICAL_TOOL_ERROR_CODES as readonly string[]).includes(code)
+  );
+}
+
+/** Structured classification of an exception thrown by a tool handler. */
+export interface ClassifiedToolError {
+  readonly code: string;
+  readonly message: string;
+  readonly harness: boolean;
+}
+
+/**
+ * Classifies a thrown handler exception at the tool boundary.
+ *
+ * - FarmBenchError (domain rejection thrown by an engine helper): use its
+ *   stable code — the engine already decided this is a valid-call rejection.
+ * - RangeError/TypeError on agent-controlled input: VALIDATION_ERROR.
+ * - Anything else: HARNESS_ERROR, preserving the message as evidence.
+ */
+export function classifyToolError(error: unknown): ClassifiedToolError {
+  const message = error instanceof Error ? error.message : String(error);
+  if (error instanceof FarmBenchError) {
+    return { code: error.code, message, harness: false };
+  }
+  if (error instanceof RangeError || error instanceof TypeError) {
+    return { code: 'VALIDATION_ERROR', message, harness: false };
+  }
+  return { code: 'HARNESS_ERROR', message, harness: true };
+}

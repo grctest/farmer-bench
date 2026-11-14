@@ -27,6 +27,14 @@ export interface ToolDefinition {
   readonly description: string;
   readonly available?: (state: FarmState) => boolean;
   readonly prerequisite?: string;
+  /**
+   * Optional JSON Schema for the tool's arguments. When present the dispatcher
+   * validates every call before invoking the handler and rejects invalid input
+   * with `VALIDATION_ERROR` (never a handler throw, never a silent default).
+   * Closed schemas (`additionalProperties: false`) roll out per tool; tools
+   * without a schema keep the permissive boundary during the migration.
+   */
+  readonly inputSchema?: Record<string, unknown>;
   readonly invoke: (
     state: FarmState,
     args: unknown,
@@ -97,10 +105,27 @@ export function stringArgAny(
  * tools/registry-types.ts. Sync: adding a domain means extending this table
  * and replacing the matching stringArgAny alias reads with stringArg.
  */
-const TOOL_ARG_ALIASES: Readonly<Record<string, string>> = {
+export const TOOL_ARG_ALIASES: Readonly<Record<string, string>> = {
   herd_id: 'herdId',
   premises_id: 'premisesId',
   colony_id: 'colonyId',
+  field_id: 'fieldId',
+  crop_id: 'cropId',
+  product_id: 'productId',
+  machine_id: 'machineId',
+  operator_id: 'operatorId',
+  work_order_id: 'workOrderId',
+  order_id: 'orderId',
+  lot_id: 'lotId',
+  loan_id: 'loanId',
+  policy_id: 'policyId',
+  worker_id: 'workerId',
+  contract_id: 'contractId',
+  supplier_id: 'supplierId',
+  program_id: 'programId',
+  zone_id: 'zoneId',
+  implement_id: 'implementId',
+  animal_id: 'animalId',
 };
 
 /** Mirrors snake_case id aliases to camelCase once per tool call.

@@ -114,7 +114,7 @@ const DRY_RUN_DOMAINS: ReadonlySet<string> = new Set([
 
 /** True when the named tool accepts the public dry_run preview flag. */
 export function toolAcceptsDryRun(toolName: string): boolean {
-  const tool = TOOL_REGISTRY.find((entry) => entry.name === toolName);
+  const tool = TOOL_BY_NAME.get(toolName);
   return tool !== undefined && DRY_RUN_DOMAINS.has(tool.domain);
 }
 
@@ -131,9 +131,40 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = (() => {
   return sorted.map(({ tool }) => wrappedByName.get(tool.name) ?? tool);
 })();
 
-/** Locates tool that matches the supplied criteria. */
+/** Immutable name index; uniqueness is asserted at construction. */
+const TOOL_BY_NAME: ReadonlyMap<string, ToolDefinition> = (() => {
+  const index = new Map<string, ToolDefinition>();
+  for (const tool of TOOL_REGISTRY) {
+    if (index.has(tool.name)) {
+      throw new Error(`duplicate tool name in registry: ${tool.name}`);
+    }
+    index.set(tool.name, tool);
+  }
+  return index;
+})();
+
+/** Immutable phase index (`'*'` tools belong to every phase). */
+const TOOLS_BY_PHASE: ReadonlyMap<string, readonly ToolDefinition[]> = (() => {
+  const phases = [
+    'morning',
+    'afternoon',
+    'evening',
+    'night',
+    'reflection',
+  ] as const;
+  return new Map(
+    phases.map((phase) => [
+      phase,
+      Object.freeze(
+        TOOL_REGISTRY.filter((tool) => isToolAvailableInPhase(tool, phase)),
+      ),
+    ]),
+  );
+})();
+
+/** Locates tool that matches the supplied criteria (O(1)). */
 export function findTool(name: string): ToolDefinition | undefined {
-  return TOOL_REGISTRY.find((tool) => tool.name === name);
+  return TOOL_BY_NAME.get(name);
 }
 
 /** Returns the available tools in a stable order. */
@@ -143,7 +174,7 @@ export function listTools(): readonly ToolDefinition[] {
 
 /** Selects registered tools whose phase declaration includes the requested phase. */
 export function toolsForPhase(phase: string): readonly ToolDefinition[] {
-  return TOOL_REGISTRY.filter((tool) => isToolAvailableInPhase(tool, phase));
+  return TOOLS_BY_PHASE.get(phase) ?? [];
 }
 
 /** Filters registered tools by both phase and the current farm state. */
@@ -178,19 +209,23 @@ export function exportToolSchemas(): readonly {
     inputSchema: {
       title: `${tool.name}Input`,
       description: tool.description,
-      type: 'object',
-      additionalProperties: true,
-      ...(DRY_RUN_DOMAINS.has(tool.domain)
-        ? {
-            properties: {
-              dry_run: {
-                type: 'boolean',
-                description:
-                  'When true, preview the invocation against isolated state without mutating the farm.',
+      // Declared schemas are the single source of truth; tools still on the
+      // migration list keep the permissive shape until they are closed.
+      ...(tool.inputSchema ?? {
+        type: 'object',
+        additionalProperties: true,
+        ...(DRY_RUN_DOMAINS.has(tool.domain)
+          ? {
+              properties: {
+                dry_run: {
+                  type: 'boolean',
+                  description:
+                    'When true, preview the invocation against isolated state without mutating the farm.',
+                },
               },
-            },
-          }
-        : {}),
+            }
+          : {}),
+      }),
     },
     outputSchema: {
       title: `${tool.name}Output`,

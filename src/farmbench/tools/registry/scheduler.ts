@@ -59,6 +59,36 @@ import {
   createOperationWorkOrder,
 } from '../registry-work-orders.ts';
 
+/**
+ * Work-order id acceptance: canonical `id` plus the alias spellings the
+ * boundary mirrors (`workOrderId`/`orderId`) and the legacy snake_case form.
+ * `anyOf` keeps each branch self-contained so strict Ajv can compile it.
+ */
+const WORK_ORDER_ID_PROPERTIES = {
+  id: { type: 'string', minLength: 1 },
+  workOrderId: { type: 'string', minLength: 1 },
+  work_order_id: { type: 'string', minLength: 1 },
+  orderId: { type: 'string', minLength: 1 },
+} as const;
+
+const WORK_ORDER_ID_ANY_OF = {
+  anyOf: [
+    { required: ['id'], properties: { id: WORK_ORDER_ID_PROPERTIES.id } },
+    {
+      required: ['workOrderId'],
+      properties: { workOrderId: WORK_ORDER_ID_PROPERTIES.workOrderId },
+    },
+    {
+      required: ['work_order_id'],
+      properties: { work_order_id: WORK_ORDER_ID_PROPERTIES.work_order_id },
+    },
+    {
+      required: ['orderId'],
+      properties: { orderId: WORK_ORDER_ID_PROPERTIES.orderId },
+    },
+  ],
+} as const;
+
 /** Shared scheduler tool entries constant used across scheduler calculations. */
 export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -176,9 +206,22 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       action: 'pause',
       phase: 'M/A/E',
       description: 'Pause an active work order.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ...WORK_ORDER_ID_PROPERTIES,
+          reason: { type: 'string' },
+        },
+        ...WORK_ORDER_ID_ANY_OF,
+      },
+
       invoke: (state, args) => {
         const input = asRecord(args);
-        const id = stringArg(input, 'id');
+        const id =
+          stringArg(input, 'id') ||
+          stringArg(input, 'workOrderId') ||
+          stringArg(input, 'orderId');
         const reason = stringArg(input, 'reason') || 'operator';
         const index = state.workOrders.findIndex((order) => order.id === id);
         if (index < 0) {
@@ -209,9 +252,22 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       action: 'cancel',
       phase: 'M/A/E',
       description: 'Cancel a work order.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ...WORK_ORDER_ID_PROPERTIES,
+          reason: { type: 'string' },
+        },
+        ...WORK_ORDER_ID_ANY_OF,
+      },
+
       invoke: (state, args) => {
         const input = asRecord(args);
-        const id = stringArg(input, 'id');
+        const id =
+          stringArg(input, 'id') ||
+          stringArg(input, 'workOrderId') ||
+          stringArg(input, 'orderId');
         const reason = stringArg(input, 'reason') || 'cancelled';
         const index = state.workOrders.findIndex((order) => order.id === id);
         if (index < 0) {
@@ -237,9 +293,22 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Set a work order priority. Paused orders resume by priority, then age, then id.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ...WORK_ORDER_ID_PROPERTIES,
+          priority: { type: 'integer' },
+        },
+        required: ['priority'],
+        ...WORK_ORDER_ID_ANY_OF,
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
-        const id = stringArg(input, 'id');
+        const id =
+          stringArg(input, 'id') ||
+          stringArg(input, 'workOrderId') ||
+          stringArg(input, 'orderId');
         const priority = numberArg(input, 'priority', Number.NaN);
         if (!Number.isSafeInteger(priority)) {
           return {
