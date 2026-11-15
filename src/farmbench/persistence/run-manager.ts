@@ -3,6 +3,7 @@ import type { FarmOutcome, FarmScoreBreakdown } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
   createRunResultRecord,
+  createSealedRunResultRecord,
   type ResultProvenance,
   type RunResultIdentity,
   type RunResultRecord,
@@ -15,7 +16,11 @@ import {
   runDirectoryPath,
   runResultFilePath,
 } from './run-directory.ts';
-import { openRunStore, type RunStoreReader } from './run-store.ts';
+import {
+  openRunStore,
+  type RunStoreReader,
+  type SnapshotMode,
+} from './run-store.ts';
 
 /** Structured run manager options exchanged between run manager callers. */
 export interface RunManagerOptions {
@@ -30,6 +35,8 @@ export interface CreateRunInput {
   readonly seed: string;
   readonly catalogHash: string;
   readonly state: FarmState;
+  /** Snapshot cadence for this managed run (defaults to per-phase). */
+  readonly snapshotMode?: SnapshotMode;
 }
 
 /** Structured opened run exchanged between run manager callers. */
@@ -42,6 +49,8 @@ export interface OpenedRun {
   };
   readonly lock: { release(): Promise<void> };
   readonly store: ReturnType<typeof openRunStore>;
+  /** Idempotently closes the store and releases the lock. */
+  close(): Promise<void>;
 }
 
 /** Creates a run directory, acquires its lock, and initializes the store. */
@@ -57,7 +66,12 @@ export async function createManagedRun(
   const lock = await acquireRunLock(directory);
   let store: ReturnType<typeof openRunStore>;
   try {
-    store = openRunStore(`${directory}/run.sqlite`);
+    store = openRunStore(
+      `${directory}/run.sqlite`,
+      input.snapshotMode === undefined
+        ? {}
+        : { snapshotMode: input.snapshotMode },
+    );
   } catch (error) {
     await lock.release();
     throw error;
@@ -78,6 +92,23 @@ export async function createManagedRun(
     await lock.release();
     throw error;
   }
+  let closed = false;
+  const close = async (): Promise<void> => {
+    if (closed) return;
+    closed = true;
+    let closeError: unknown;
+    try {
+      store.close();
+    } catch (error) {
+      closeError = error;
+    }
+    try {
+      await lock.release();
+    } catch (error) {
+      if (closeError === undefined) closeError = error;
+    }
+    if (closeError !== undefined) throw closeError;
+  };
   return {
     directory,
     identity: {
@@ -87,6 +118,7 @@ export async function createManagedRun(
     },
     lock,
     store,
+    close,
   };
 }
 
@@ -216,8 +248,15 @@ async function persistManagedRunResult(
     flags.failureClass,
     flags.provenance,
   );
-  await writeRunResultRecord(options.dataDir, record);
-  return record;
+  const published =
+    flags.provenance === undefined
+      ? record
+      : (createSealedRunResultRecord(
+          record,
+          flags.provenance,
+        ) as unknown as RunResultRecord);
+  await writeRunResultRecord(options.dataDir, published);
+  return published;
 }
 
 /** Rejects invalid managed result target values before downstream processing. */

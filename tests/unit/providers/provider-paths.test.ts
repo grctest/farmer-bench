@@ -270,6 +270,7 @@ describe('provider session helper branch paths', () => {
       maxChars: 100,
       source: 'explicit',
       contextTokens: 25,
+      degraded: false,
     });
     const model = new MockProvider([
       { id: 'm', contextTokens: 500, supportsTools: true },
@@ -278,11 +279,13 @@ describe('provider session helper branch paths', () => {
       maxChars: 2000,
       source: 'model-context:500',
       contextTokens: 500,
+      degraded: false,
     });
     expect(await discoverObservationChars(new MockProvider(), 'm')).toEqual({
       maxChars: 12_000,
       source: 'default',
       contextTokens: null,
+      degraded: false,
     });
   });
 

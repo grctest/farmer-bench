@@ -7,6 +7,8 @@
  */
 import { canonicalHash } from '../core/canonical.ts';
 import {
+  compareRunResultRecords,
+  type RunResultDifference,
   type RunResultRecord,
   validateRunResultRecord,
 } from '../runner/results.ts';
@@ -28,6 +30,8 @@ export interface CounterfactualComparison {
   readonly officialArchiveHash: string;
   readonly counterfactualArchiveHash: string;
   readonly archiveUnchanged: boolean;
+  /** Identity-preserving field differences including usage/provenance. */
+  readonly differences: readonly RunResultDifference[];
   readonly ranked: false;
 }
 
@@ -79,6 +83,7 @@ function comparison(
     archiveUnchanged:
       expectedOfficialHash !== undefined &&
       expectedOfficialHash === officialArchiveHash,
+    differences: compareRunResultRecords(official, candidate),
     ranked: false,
   };
 }

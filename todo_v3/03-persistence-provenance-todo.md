@@ -383,7 +383,7 @@ first, and member link types are not explicitly rejected before `tar.extract`.
 
 ---
 
-## Persistence release gate
+## Persistence local acceptance checklist
 
 - [ ] Every ranked attempt has run DB, manifest, score card, archive, and
   transcript evidence.

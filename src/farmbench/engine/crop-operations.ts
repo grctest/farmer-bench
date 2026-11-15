@@ -1,4 +1,6 @@
 /** Applies crop lifecycle and fertilizer work-order effects. */
+
+import { recordFallbackWarning } from '../core/fallback-warnings.ts';
 import {
   CROP_PROTECTION_LABELS,
   hasRecentScouting,
@@ -576,8 +578,13 @@ export function applySprayWorkOrder(
         bufferM: labelBufferM,
         maxDistanceM: Math.max(2000, distM * 2),
       });
-    } catch {
+    } catch (error) {
       driftFactor = 0;
+      recordFallbackWarning({
+        code: 'SPRAY_DRIFT_FALLBACK',
+        source: 'engine/crop-operations.ts',
+        message: error instanceof Error ? error.message : String(error),
+      });
     }
     const efficacyFactor = sprayCoverageEfficacy({
       baseEfficacy: 1,

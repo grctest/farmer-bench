@@ -244,3 +244,50 @@ export function displayArea(
 }
 
 export { ACRE_TO_HECTARE };
+
+const AREA_KEYS = new Set([
+  'acres',
+  'areaAcres',
+  'area_acres',
+  'fieldAcres',
+  'zoneAcres',
+  'zone_acres',
+  'baseAcres',
+  'acresEnrolled',
+  'parcelAcres',
+  'totalAcres',
+]);
+
+/** Recursively converts agent-visible acre fields for the hectares profile. */
+export function displayAreaFields(
+  value: unknown,
+  id: PerturbationProfileId | undefined,
+): unknown {
+  if (perturbationProfile(id).areaUnit !== 'hectares') return value;
+  if (Array.isArray(value)) {
+    return value.map((entry) => displayAreaFields(entry, id));
+  }
+  if (value === null || typeof value !== 'object') return value;
+  const next: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    next[key] =
+      AREA_KEYS.has(key) && typeof entry === 'number' && Number.isFinite(entry)
+        ? displayArea(entry, id)
+        : displayAreaFields(entry, id);
+  }
+  return next;
+}
+
+/** Reorders a closed JSON-schema object's visible properties deterministically. */
+export function reorderSchemaProperties(
+  schema: Record<string, unknown>,
+  id: PerturbationProfileId | undefined,
+): Record<string, unknown> {
+  if (!perturbationProfile(id).reverseParameterOrder) return schema;
+  const properties = schema.properties;
+  if (properties === null || typeof properties !== 'object') return schema;
+  return {
+    ...schema,
+    properties: reverseKeys(properties as Record<string, unknown>),
+  };
+}

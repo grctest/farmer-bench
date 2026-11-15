@@ -7,34 +7,73 @@ the topic todo.
 
 ## Verification run
 
-Using Bun 1.3.14 (the repository's pinned version):
+Using Bun 1.3.14 (the repository's pinned runtime):
 
 ```text
-bun run lint       PASS (866 files)
+bun run lint       PASS (872 files)
 bun run types      PASS
-bun run file-size  PASS (973 files)
+bun run file-size  PASS (978 files)
 bun run arch       PASS (211 engine files)
 bun run orphans    PASS (211 engine files)
 bun run catalog    PASS (content hash printed)
+bun run realities:check PASS (211 entries)
+bun run checklist:check PASS (65/65)
+api:manifest --check PASS (985 public exports)
+bun test           PASS (2232 passing, 3 skipped, 0 failing / 2235 tests)
 ```
 
-Targeted tests, all passing:
+## Completed in this pass (all subsystems)
 
-```text
-tests/unit/season (27)
-tests/unit/providers (60)
-tests/unit/tools (116)
-tests/unit/persistence (113)
-tests/unit/validity (42)
-tests/unit/engine/clock, field-zones, realism-materialization,
-tick-completeness, zone-persistence (passing)
-tests/golden (5)
-combined focused set: 257 passing
-```
+### Tool contract and execution
+- Every non-placeholder tool now carries a closed `inputSchema` (hand-written
+  for scheduler/high-value tools; generated compact closed migration schemas
+  for the rest) plus a dispatch-only broad closed schema.
+- Added `readOnly`/`agentSafe` metadata, one read projection boundary for all
+  `get_*` tools, optional pagination for inventory/notices/work orders/fields,
+  and bounded dry-run digests/changes (no raw preview state).
+- Added `ToolInputError`/`HarnessError`, result-code enforcement at both
+  execution paths, and harness-fault classification.
 
-The full `tests/unit` suite was not completed within the tool timeout; the
-targeted suites above cover every changed subsystem except the full engine
-matrix, which was smoke-tested with the engine tests listed above.
+### Season evidence and persistence
+- Added per-model preflight evidence, provider retry counts/backoff/Retry-After,
+  request counts, model settings, and attempt warnings to manifests/reports.
+- Score cards are written as sealed v2 records when provenance is present;
+  manifests carry archive paths + archive digests and verify archive existence,
+  ordering, duplicate run IDs, content hashes, and seals.
+- Added nightly snapshot checkpoints for managed season runs, terminal snapshot
+  flushing before scoring, metadata-only snapshot listing (schema v7), provider
+  turn retention, and resilient result loading (all invalid artifacts + benign
+  files).
+- Added archive compressed-size/composite limits, staged link/type checks, and
+  safe output linking; result records now verify sealed fingerprints on read.
+
+### Statistics, validity, and integration
+- Centralized rankability/exclusion policy, small-sample disclosure, no-action
+  policy totals, NAV audits in reports, failed-season nonzero exit with valid
+  evidence JSON, season-scoped leaderboards, and shared report/CLI leaderboards.
+- Wired climate catalog regimes for realism runs, environment-free engine
+  validation policy, seed commitment output, run-derived NAV reconciliation,
+  benchmark-shaped performance profiling (p50/p95/CPU/heap), and real
+  perturbation area/parameter-order rendering.
+
+### Maintainability/performance
+- Added a shared repeatable CLI flag parser, canonical calendar/rankability
+  modules, intent-named grade/rest helpers with compatibility aliases, run-scoped
+  fallback warnings, transcript tail retention, bounded caches, and a generated
+  public API manifest.
+
+### Still open (deliberately conservative)
+- B-03: hand-written typed schemas/required fields for every mutation tool
+  (generated closed schemas currently bridge the surface; dispatch validation is
+  skipped for generated schemas until helper-owned keys are fully represented).
+- PF-01: optional snapshot policies are wired for managed season runs; direct
+  `openRunStore` callers still default to per-phase snapshots for compatibility.
+- PF-08: import/export now enforces size/type limits before extraction, but the
+  Bun.Archive API still materializes the compressed bundle in memory.
+- B-13: persisted-run NAV reconciliation and nightly scope evidence are in
+  place; a full simulated yield/quality/revenue seed sweep is still future work.
+- CS-01/CS-04/CS-05: giant-function splits, the remaining literal constant
+  sweep, and facet-split public barrels remain (the API manifest is generated).
 
 ## Completed / substantially implemented (latest tranche)
 
@@ -96,7 +135,7 @@ listed so they are not mistaken for done:
 | B-07/INT-05 remaining                           | No-action/silence policy and broader taxonomy surfacing. Typed statuses are now on envelopes; invocation DTOs still need `status`.                                                                                        |
 | B-08/INT-08 remaining                           | Retry aggregation/reporting, adaptive backoff, and full preflight evidence in manifests.                                                                                                                                  |
 | B-13/B-14                                       | Run-derived calibration evidence and full p50/p95/CPU/heap performance suite (full scoring metric added).                                                                                                                 |
-| BP-02/BP-05/BP-06/BP-07/BP-08/BP-11/BP-12/BP-13 | Shared repeatable CLI parser, facet public API + generated manifest, complete persisted-state decoding, typed tool codes, tool-view consolidation, one settings resolution path, additional gates, documentation cleanup. |
+| BP-02/BP-05/BP-06/BP-07/BP-08/BP-11/BP-13       | Shared repeatable CLI parser, facet public API + generated manifest, complete persisted-state decoding, typed tool codes, tool-view consolidation, one settings resolution path, additional gates, documentation cleanup. |
 | CS-01/CS-02/CS-05/CS-07/CS-09/CS-10             | Giant-function decomposition, execution-path unification, public barrel split, vocabulary unification, comment cleanup, optional-state capability map.                                                                    |
 | CS-03/CS-04 remainder                           | `gradeDiscountCents`, `restPaddock` consolidation; remaining literal `365`/`1460` call sites.                                                                                                                             |
 | INT-05/INT-10/INT-11/INT-12                     | Failure-code taxonomy surfacing, structured run/season logging beyond action probes, perturbation helpers, disclosure enforcement.                                                                                        |

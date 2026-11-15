@@ -138,3 +138,27 @@ export class FarmBenchValidationError extends FarmBenchError {
     this.name = 'FarmBenchValidationError';
   }
 }
+
+/** Agent-controlled input rejected at the tool boundary (never a harness fault). */
+export class ToolInputError extends FarmBenchValidationError {
+  constructor(
+    message = ERROR_MESSAGES.VALIDATION_ERROR,
+    options: FarmBenchErrorOptions = {},
+  ) {
+    super(message, options);
+    this.name = 'ToolInputError';
+  }
+}
+
+/** Internal/programming fault that must fail the attempt instead of scoring it. */
+export class HarnessError extends Error {
+  readonly code = 'HARNESS_ERROR' as const;
+
+  constructor(message: string, options: { readonly cause?: unknown } = {}) {
+    super(
+      message,
+      options.cause === undefined ? undefined : { cause: options.cause },
+    );
+    this.name = 'HarnessError';
+  }
+}

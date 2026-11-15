@@ -1,17 +1,18 @@
 /** Exports and imports portable run archives with integrity and schema validation. */
 
 import { Database } from 'bun:sqlite';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import {
+  link,
   lstat,
   mkdir,
   mkdtemp,
-  open,
   readdir,
   readFile,
   rename,
   rm,
+  stat,
 } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { canonicalHash } from '../core/canonical.ts';
@@ -41,6 +42,8 @@ export interface ArchiveLimits {
   readonly maxEntries: number;
   readonly maxEntryBytes: number;
   readonly maxTotalBytes: number;
+  /** Largest compressed bundle accepted for verification/import. */
+  readonly maxBundleBytes?: number;
 }
 
 /** Default limits: generous for real runs, bounded so a hostile bundle fails. */
@@ -48,6 +51,7 @@ export const DEFAULT_ARCHIVE_LIMITS: ArchiveLimits = {
   maxEntries: 10_000,
   maxEntryBytes: 2 * 1024 * 1024 * 1024,
   maxTotalBytes: 8 * 1024 * 1024 * 1024,
+  maxBundleBytes: 8 * 1024 * 1024 * 1024,
 };
 
 /** Explicit failure for archive size limits (never silent truncation). */
@@ -248,29 +252,38 @@ export async function exportRunBundle(
     throw new Error('Run archive checksum verification failed.');
   }
 
+  // Values are lazy BunFile blobs: Bun.Archive.write streams them to disk
+  // instead of materializing the whole run in a single in-memory buffer.
   const files: Record<string, Uint8Array | string> = {};
   await collectBundleFiles(root, root, files);
   files[ARCHIVE_FILENAME] = await readFile(join(root, ARCHIVE_FILENAME));
-  const bundle = await new Bun.Archive(files, { compress: 'gzip' }).bytes();
-
-  const handle = await open(output, 'wx');
+  const temporary = `${output}.${randomUUID()}.tmp`;
+  await Bun.Archive.write(temporary, files, { compress: 'gzip' });
   try {
-    await handle.writeFile(bundle);
+    await link(temporary, output);
   } catch (error) {
-    await handle.close();
-    await rm(output, { force: true });
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      (error as NodeJS.ErrnoException).code === 'EEXIST'
+    ) {
+      throw new Error('Run bundle destination already exists.');
+    }
     throw error;
+  } finally {
+    await rm(temporary, { force: true });
   }
-  await handle.close();
   return archive;
 }
 
 /** Verifies a portable bundle from saved checksums without extracting it. */
-export async function verifyRunBundle(bundlePath: string): Promise<RunArchive> {
-  const bundle = await readFile(resolve(bundlePath));
+export async function verifyRunBundle(
+  bundlePath: string,
+  limits: ArchiveLimits = DEFAULT_ARCHIVE_LIMITS,
+): Promise<RunArchive> {
+  const bundle = await readBoundedBundle(bundlePath, limits);
   const tar = new Bun.Archive(bundle);
-  const files = await tar.files();
-  const manifestFile = files.get(ARCHIVE_FILENAME);
+  const manifestFile = (await tar.files()).get(ARCHIVE_FILENAME);
   if (manifestFile === undefined) {
     throw new Error('Run bundle does not contain archive.json.');
   }
@@ -281,7 +294,10 @@ export async function verifyRunBundle(bundlePath: string): Promise<RunArchive> {
   if (!isRunArchive(parsed) || !hasValidRootHash(parsed)) {
     throw new Error('Run bundle contains an invalid archive manifest.');
   }
-  await verifyBundledFiles(files, parsed);
+  assertArchiveWithinLimits(parsed, limits);
+  // Verification still needs each entry's bytes; the size limits above are
+  // enforced before any content is read, preventing decompression bombs.
+  await verifyBundledFiles(await tar.files(), parsed);
   return parsed;
 }
 
@@ -289,15 +305,15 @@ export async function verifyRunBundle(bundlePath: string): Promise<RunArchive> {
 export async function importRunBundle(
   bundlePath: string,
   destinationDirectory: string,
+  limits: ArchiveLimits = DEFAULT_ARCHIVE_LIMITS,
 ): Promise<RunArchive> {
-  const bundle = await readFile(bundlePath);
+  const bundle = await readBoundedBundle(bundlePath, limits);
   const tar = new Bun.Archive(bundle);
   const files = await tar.files();
   const manifestFile = files.get(ARCHIVE_FILENAME);
   if (manifestFile === undefined) {
     throw new Error('Run bundle does not contain archive.json.');
   }
-
   const parsed: unknown = decodeJsonArtifact(
     await manifestFile.text(),
     'run bundle archive manifest',
@@ -305,6 +321,9 @@ export async function importRunBundle(
   if (!isRunArchive(parsed) || !hasValidRootHash(parsed)) {
     throw new Error('Run bundle contains an invalid archive manifest.');
   }
+  // Enforce declared sizes before extraction; the bytes are already bounded
+  // by the compressed-bundle cap above.
+  assertArchiveWithinLimits(parsed, limits);
   await verifyBundledFiles(files, parsed);
 
   const destination = resolve(destinationDirectory);
@@ -320,6 +339,7 @@ export async function importRunBundle(
   const staging = await mkdtemp(join(parent, '.farmbench-import-'));
   try {
     await tar.extract(staging);
+    await assertRegularExtractedFiles(staging);
     if (!(await verifyRunArchiveManifest(staging, parsed.runId))) {
       throw new Error('Imported run archive checksum verification failed.');
     }
@@ -329,6 +349,70 @@ export async function importRunBundle(
     await rm(staging, { recursive: true, force: true });
     throw error;
   }
+}
+
+/** Opens a bundle only after checking its compressed size against the cap. */
+async function readBoundedBundle(
+  bundlePath: string,
+  limits: ArchiveLimits,
+): Promise<Uint8Array> {
+  const path = resolve(bundlePath);
+  const info = await stat(path);
+  const cap = limits.maxBundleBytes ?? DEFAULT_ARCHIVE_LIMITS.maxBundleBytes;
+  if (cap !== undefined && info.size > cap) {
+    throw new ArchiveLimitError(
+      `run bundle exceeds ${cap} compressed bytes: ${path}`,
+    );
+  }
+  // Bun.Archive currently needs the compressed bytes; the stat check above
+  // bounds that allocation and prevents an attacker-chosen huge read.
+  return Bun.file(path).bytes();
+}
+
+/** Rejects manifests whose declared uncompressed footprint exceeds limits. */
+function assertArchiveWithinLimits(
+  archive: RunArchive,
+  limits: ArchiveLimits,
+): void {
+  if (archive.entries.length > limits.maxEntries) {
+    throw new ArchiveLimitError(
+      `archive has more than ${limits.maxEntries} entries`,
+    );
+  }
+  let total = 0;
+  for (const entry of archive.entries) {
+    if (entry.size > limits.maxEntryBytes) {
+      throw new ArchiveLimitError(
+        `archive entry ${entry.path} exceeds ${limits.maxEntryBytes} bytes`,
+      );
+    }
+    total += entry.size;
+  }
+  if (total > limits.maxTotalBytes) {
+    throw new ArchiveLimitError(
+      `archive exceeds ${limits.maxTotalBytes} total bytes`,
+    );
+  }
+}
+
+/** Rejects symlink/hardlink/non-regular entries after staged extraction. */
+async function assertRegularExtractedFiles(root: string): Promise<void> {
+  const walk = async (dir: string): Promise<void> => {
+    for (const item of await readdir(dir, { withFileTypes: true })) {
+      const full = join(dir, item.name);
+      if (item.isDirectory()) {
+        await walk(full);
+      } else if (!item.isFile()) {
+        throw new Error(`Run bundle contains a non-regular entry: ${full}`);
+      } else {
+        const info = await lstat(full);
+        if (!info.isFile()) {
+          throw new Error(`Run bundle contains a non-regular entry: ${full}`);
+        }
+      }
+    }
+  };
+  await walk(root);
 }
 
 /** Reads regular run files into the archive bundle, excluding transient files. */

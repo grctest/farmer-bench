@@ -419,7 +419,7 @@ failure/lock maps, idempotency, transcript, and store rows. It does not restore
 
 ---
 
-## Execution/error release gate
+## Execution/error local acceptance checklist
 
 - [ ] One execution core; differential tests across paths.
 - [ ] Harness faults fail/exclude attempts; agent/domain errors continue.

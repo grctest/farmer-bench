@@ -1,4 +1,5 @@
 /** Supports non-mutating dry-run previews for public agent tools. */
+import { canonicalHash } from '../core/canonical.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
   asRecord,
@@ -15,6 +16,10 @@ export interface DryRunPreview {
   readonly code: string;
   readonly data: unknown;
   readonly stateChanged: boolean;
+  /** Digest of the isolated preview state; never the state itself. */
+  readonly previewDigest: string;
+  /** Top-level state sections whose preview differed. */
+  readonly previewChanges: readonly string[];
 }
 
 /** Executes a tool against cloned state and leaves the supplied state untouched. */
@@ -28,12 +33,29 @@ export function invokeDryRun(
   const previewState = structuredClone(state);
   const previewArgs = structuredClone(args);
   const result = tool.invoke(previewState, previewArgs, context);
+  const previewDigest = canonicalHash(result.state);
+  const previewChanges =
+    previewDigest === canonicalHash(state)
+      ? []
+      : Object.keys(state)
+          .filter(
+            (key) =>
+              canonicalHash(
+                (state as unknown as Record<string, unknown>)[key],
+              ) !==
+              canonicalHash(
+                (result.state as unknown as Record<string, unknown>)[key],
+              ),
+          )
+          .sort();
   const preview: DryRunPreview = {
     dryRun: true,
     tool: tool.name,
     code: result.code,
     data: result.data,
-    stateChanged: state !== result.state,
+    stateChanged: previewChanges.length > 0,
+    previewDigest,
+    previewChanges,
   };
   return { state, code: result.code, data: preview };
 }

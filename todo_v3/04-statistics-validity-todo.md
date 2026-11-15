@@ -279,7 +279,7 @@ the CLI can pass them.
   archive write/verify, manifest verification.
 - [ ] Use warmup + N samples; report p50/p95/max, CPU, heap delta.
 - [ ] Separate engine, persistence, and provider I/O.
-- [ ] Dedicated performance CI job and committed baseline.
+- [ ] Committed local performance baseline.
 - [ ] Stable tolerance; no single-sample pass/fail.
 - [ ] Record machine/run-mode metadata.
 - [ ] Add regression tests for snapshot/prompt/hash cost.
@@ -316,7 +316,7 @@ the CLI can pass them.
 
 ---
 
-## Validity release gate
+## Validity local acceptance checklist
 
 - [ ] One effective-seed policy, with commitments and per-attempt IDs.
 - [ ] One rankability predicate across manifest/card/leaderboard/gate.

@@ -9,7 +9,10 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { FarmBenchError } from '../../../src/farmbench/core/errors.ts';
+import {
+  FarmBenchError,
+  ToolInputError,
+} from '../../../src/farmbench/core/errors.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   createSession,
@@ -43,13 +46,19 @@ describe('exception classification', () => {
     });
   });
 
-  test('RangeError/TypeError are agent-input validation failures', () => {
-    expect(classifyToolError(new RangeError('bad value')).code).toBe(
-      'VALIDATION_ERROR',
-    );
-    expect(classifyToolError(new TypeError('bad type')).code).toBe(
-      'VALIDATION_ERROR',
-    );
+  test('unexpected RangeError/TypeError are harness faults', () => {
+    expect(classifyToolError(new RangeError('bad value'))).toMatchObject({
+      code: 'HARNESS_ERROR',
+      harness: true,
+    });
+    expect(classifyToolError(new TypeError('bad type'))).toMatchObject({
+      code: 'HARNESS_ERROR',
+      harness: true,
+    });
+    expect(classifyToolError(new ToolInputError('bad input'))).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      harness: false,
+    });
   });
 
   test('anything else is a harness error with the message preserved', () => {

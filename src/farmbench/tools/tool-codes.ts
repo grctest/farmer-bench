@@ -1,4 +1,8 @@
-import { FarmBenchError } from '../core/errors.ts';
+import {
+  FarmBenchError,
+  FarmBenchValidationError,
+  HarnessError,
+} from '../core/errors.ts';
 
 /** Tool result-code inventory and boundary error taxonomy.
  *
@@ -183,6 +187,9 @@ export const TOOL_RESULT_CODES: ReadonlySet<string> = new Set([
   'RESIDUE_REJECTED',
   'RETURNED_PAYMENT',
   'SAFETY_BLOCK',
+  'SCC_DUMPED',
+  'UNKNOWN_ORDER',
+  'ANCILLARY_CAPPED',
   'SALE_REQUIRES_LIEN_RELEASE',
   'SKILL_CAPPED',
   'SLOT_FULL',
@@ -191,6 +198,9 @@ export const TOOL_RESULT_CODES: ReadonlySet<string> = new Set([
   'SPRAYER_SETUP_OUT_OF_BOUNDS',
   'STANDSTILL_ORDER',
   'STAND_PLAN_REQUIRED',
+  'STANDSTILL_BLOCK',
+  'NEEDS_SUPERVISION',
+  'ZONE_PHI_BLOCKED',
   'STOCK_OUT',
   'STRUCTURE_AT_FULL_CONDITION',
   'SUPPLIER_HOLD_RELEASED',
@@ -284,11 +294,16 @@ export interface ClassifiedToolError {
  */
 export function classifyToolError(error: unknown): ClassifiedToolError {
   const message = error instanceof Error ? error.message : String(error);
+  if (error instanceof HarnessError) {
+    return { code: 'HARNESS_ERROR', message, harness: true };
+  }
+  if (error instanceof FarmBenchValidationError) {
+    return { code: 'VALIDATION_ERROR', message, harness: false };
+  }
   if (error instanceof FarmBenchError) {
     return { code: error.code, message, harness: false };
   }
-  if (error instanceof RangeError || error instanceof TypeError) {
-    return { code: 'VALIDATION_ERROR', message, harness: false };
-  }
+  // An unexpected TypeError/RangeError escaping a handler is a programming
+  // fault, not agent input: boundary parsers throw ToolInputError explicitly.
   return { code: 'HARNESS_ERROR', message, harness: true };
 }

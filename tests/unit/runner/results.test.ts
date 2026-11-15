@@ -13,6 +13,7 @@ import {
   createRunResultRecord,
   exportLeaderboard,
   loadRunResultRecords,
+  seasonLeaderboardPath,
   validateLeaderboard,
   validateRunResultRecord,
   writeRunResultRecord,
@@ -25,6 +26,7 @@ function result(
   terminalNavCents: number,
   outcome: FarmOutcome = 'completed',
 ) {
+  const rankable = outcome === 'completed' || outcome === 'bankrupt';
   return createRunResultRecord(
     {
       seasonId: 'season-1',
@@ -33,6 +35,11 @@ function result(
       modelKey,
     },
     score(terminalNavCents, outcome),
+    undefined,
+    undefined,
+    undefined,
+    rankable ? undefined : true,
+    rankable ? undefined : outcome,
   );
 }
 
@@ -90,8 +97,8 @@ describe('leaderboard results', () => {
     ).toThrow(/Invalid run result record/);
   });
 
-  test('ranks model medians, shares exact ties, and retains failed runs', () => {
-    const leaderboard = buildLeaderboard([
+  test('ranks model medians, shares exact ties, and audits excluded runs only on request', () => {
+    const records = [
       result('z-model', 'z-1', 100),
       result('z-model', 'z-2', 200, 'provider_failure'),
       result('z-model', 'z-3', 300),
@@ -101,7 +108,9 @@ describe('leaderboard results', () => {
       result('lower-model', 'l-1', -100, 'bankrupt'),
       result('lower-model', 'l-2', 50, 'agent_failure'),
       result('lower-model', 'l-3', 150),
-    ]);
+    ];
+    expect(() => buildLeaderboard(records)).toThrow(/Cannot rank/);
+    const leaderboard = buildLeaderboard(records, { allowExcluded: true });
 
     expect(
       leaderboard.entries.map((entry) => [
@@ -198,15 +207,16 @@ describe('leaderboard results', () => {
 
       expect(await loadRunResultRecords(dataDir, 'season-1')).toEqual(records);
       const leaderboard = await exportLeaderboard(dataDir, 'season-1');
-      expect(leaderboard).toEqual(buildLeaderboard(records));
+      expect(leaderboard).toEqual(
+        buildLeaderboard(
+          records.filter((record) => record.excludedFromRanking !== true),
+        ),
+      );
       expect(await exportLeaderboard(dataDir, 'season-1')).toEqual(leaderboard);
       expect(
         validateLeaderboard(
           JSON.parse(
-            await readFile(
-              join(dataDir, 'results', 'leaderboard.json'),
-              'utf8',
-            ),
+            await readFile(seasonLeaderboardPath(dataDir, 'season-1'), 'utf8'),
           ),
         ),
       ).toEqual(leaderboard);

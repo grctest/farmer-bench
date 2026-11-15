@@ -1,4 +1,6 @@
 /** Encodes methodology formulas from the plans as executable checks. */
+
+import { canonicalHash } from '../core/canonical.ts';
 import {
   balanceSheetCents,
   createLedgerState,
@@ -11,6 +13,11 @@ import {
 } from '../engine/livestock-health.ts';
 import { gddForDay } from '../engine/phenology.ts';
 import { roundTripNetCents } from '../engine/transaction-friction.ts';
+import {
+  buildRunNavAudit,
+  type RunResultRecord,
+  validateRunResultRecord,
+} from '../runner/results.ts';
 import { evaluateExploitBots } from './exploits.ts';
 
 /** Structured methodology check exchanged between methodology callers. */
@@ -136,6 +143,45 @@ export const METHODOLOGY_CHECKS: readonly MethodologyCheck[] = [
     check: withdrawalDiscipline,
   },
 ];
+
+/**
+ * B-13: reconciles persisted scored runs against their NAV breakdowns. This
+ * is run-derived evidence, not a fabricated ledger fixture: corrupt, unbalanced,
+ * or contradictory score cards fail the check.
+ */
+export function reconcilePersistedRunEvidence(records: readonly unknown[]): {
+  readonly pass: boolean;
+  readonly sampleSize: number;
+  readonly seedSetHash: string;
+  readonly failures: readonly string[];
+} {
+  const failures: string[] = [];
+  const commitments: string[] = [];
+  for (const value of records) {
+    try {
+      const record: RunResultRecord = validateRunResultRecord(value);
+      const audit = buildRunNavAudit(record);
+      if (!audit.opening.balanced || !audit.terminal.balanced) {
+        failures.push(`${record.runId}: NAV breakdown does not reconcile`);
+      }
+      if (
+        audit.profitCents !==
+        audit.terminal.totalCents - audit.opening.totalCents
+      ) {
+        failures.push(`${record.runId}: profit does not reconcile`);
+      }
+      commitments.push(record.provenance?.seasonCommitment ?? record.seasonId);
+    } catch (error) {
+      failures.push(error instanceof Error ? error.message : String(error));
+    }
+  }
+  return {
+    pass: records.length > 0 && failures.length === 0,
+    sampleSize: records.length,
+    seedSetHash: canonicalHash([...new Set(commitments)].sort()),
+    failures,
+  };
+}
 
 /** Runs every methodology formula check and reports per-formula results. */
 export function runMethodologyChecks(): {

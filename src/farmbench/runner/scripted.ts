@@ -26,9 +26,11 @@ import { findTool, isToolAvailableInPhase } from '../tools/registry.ts';
 import type { ToolInvocationResult } from '../tools/registry-types.ts';
 import {
   asRecord,
+  isReadOnlyTool,
   normalizeToolArgKeys,
   toolStatusForCode,
 } from '../tools/registry-types.ts';
+import { classifyToolError, isKnownToolCode } from '../tools/tool-codes.ts';
 import {
   chargeSessionRound,
   createSession,
@@ -49,6 +51,7 @@ import {
   type SleepRequest,
   type SleepWakeReason,
 } from './phase-controller.ts';
+import { hasValidArgShape, validateToolArgs } from './tool-validation.ts';
 
 const SCRIPTED_CROP_ROTATION = ['corn_early', 'soybean'] as const;
 
@@ -947,6 +950,24 @@ export function invokeDirectTool(
   ) {
     return { ok: false, code: 'ROUND_BUDGET_EXHAUSTED' };
   }
+  if (!hasValidArgShape(args)) {
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      data: {
+        tool: name,
+        issues: [{ path: '/', message: 'tool args must be a JSON object' }],
+      },
+    };
+  }
+  const validatedArgShape = validateToolArgs(tool, args ?? {});
+  if (!validatedArgShape.ok) {
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      data: { tool: name, issues: validatedArgShape.issues },
+    };
+  }
   if (name === 'end_day') {
     if (session.reflectionPhase) {
       session.reflectionPhase = false;
@@ -986,6 +1007,22 @@ export function invokeDirectTool(
       seed: session.run.seed,
     });
   } catch (error) {
+    const classified = classifyToolError(error);
+    if (classified.harness) session.harnessErrors.push(error);
+    return {
+      ok: false,
+      code: classified.code,
+      data: {
+        tool: name,
+        message: classified.message,
+        ...(classified.harness ? { harness: true } : {}),
+      },
+    };
+  }
+  if (!isKnownToolCode(result.code)) {
+    const error = new Error(
+      `tool ${name} returned unregistered result code ${String(result.code)}`,
+    );
     session.harnessErrors.push(error);
     throw error;
   }
@@ -1046,22 +1083,22 @@ export function invokeDirectTool(
   const projectedData =
     data === undefined
       ? undefined
-      : name === 'get_observation'
-        ? applyObservability(
-            data as import('../engine/observe.ts').Observation,
-            {
-              level: session.observability,
-              seed: session.run.seed,
-            },
-          )
-        : name.startsWith('get_')
-          ? applyAgentObservability(data, {
+      : !isReadOnlyTool(tool)
+        ? data
+        : name === 'get_observation'
+          ? applyObservability(
+              data as import('../engine/observe.ts').Observation,
+              {
+                level: session.observability,
+                seed: session.run.seed,
+              },
+            )
+          : applyAgentObservability(data, {
               level: session.observability,
               seed: session.run.seed,
               currentDay: session.run.state.clock.day,
               currentYearIndex: session.run.state.clock.yearIndex,
-            })
-          : data;
+            });
   return {
     ok:
       toolStatusForCode(result.code) !== 'error' &&

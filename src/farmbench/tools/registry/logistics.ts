@@ -22,7 +22,7 @@ import {
   truckLoadsForBushels,
 } from '../../engine/elevator.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
-import { gradeDiscountCents } from '../../engine/market-sale-paths.ts';
+import { gradeDiscountFromPriceCents } from '../../engine/market-sale-paths.ts';
 import {
   createMarketState,
   marketCrop,
@@ -719,7 +719,11 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             : null;
         const inspectionDockage = reveal?.dockageCents ?? 0;
         const gradeDiscount =
-          gradeDiscountCents(effectiveGrade, price, settlement.paidQuantityBu) +
+          gradeDiscountFromPriceCents(
+            effectiveGrade,
+            price,
+            settlement.paidQuantityBu,
+          ) +
           crackedDockage +
           mixingDockage +
           inspectionDockage;

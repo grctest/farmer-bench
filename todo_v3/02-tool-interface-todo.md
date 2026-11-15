@@ -347,7 +347,7 @@ the tool layer:
 
 ---
 
-## Tool-interface release gate
+## Tool-interface local acceptance checklist
 
 Before ranking a model season:
 

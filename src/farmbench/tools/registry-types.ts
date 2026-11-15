@@ -34,6 +34,15 @@ export interface ToolDefinition {
   readonly available?: (state: FarmState) => boolean;
   readonly prerequisite?: string;
   /**
+   * Read-only tools never mutate state. Their result data is projected through
+   * the run's observability level exactly once at the dispatcher boundary.
+   */
+  readonly readOnly?: boolean;
+  /** Agent-safe tools may be exposed to a provider; defaults to true. */
+  readonly agentSafe?: boolean;
+  /** Optional JSON Schema for projected read output; used by contract tests. */
+  readonly outputSchema?: Record<string, unknown>;
+  /**
    * Placeholder tool: registered and visible to operators/tests, excluded from
    * the provider-facing schema and prompt until it is wired. Never deleted.
    */
@@ -46,6 +55,10 @@ export interface ToolDefinition {
    * without a schema keep the permissive boundary during the migration.
    */
   readonly inputSchema?: Record<string, unknown>;
+  /** Broader closed schema used for dispatch validation of generated tools. */
+  readonly validationInputSchema?: Record<string, unknown>;
+  /** True when `inputSchema` is the generated B-03 closed migration schema. */
+  readonly inputSchemaGenerated?: boolean;
   readonly invoke: (
     state: FarmState,
     args: unknown,
@@ -63,6 +76,11 @@ export const ACCEPTED_TOOL_RESULT_CODES: ReadonlySet<string> = new Set([
 /** One success predicate shared by dispatch, drivers, and telemetry. */
 export function toolSucceeded(code: string): boolean {
   return ACCEPTED_TOOL_RESULT_CODES.has(code);
+}
+
+/** True when a tool is a read-only projection (explicit flag or `get_*`). */
+export function isReadOnlyTool(tool: ToolDefinition): boolean {
+  return tool.readOnly === true || tool.name.startsWith('get_');
 }
 
 /** Shared phase codes constant used across registry types calculations. */

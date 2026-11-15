@@ -346,7 +346,7 @@ Covered in `02-tool-interface-todo.md` INT-11. Wiring points:
 
 ---
 
-## Integration release gate
+## Integration local acceptance checklist
 
 - [ ] Managed run lifecycle is the only scored path.
 - [ ] Persistence/transcript/score-card/archive/seal all produced and verified.

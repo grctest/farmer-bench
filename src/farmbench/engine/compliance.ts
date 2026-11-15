@@ -1,5 +1,6 @@
 /** Evaluates filing, licensing, label, and regulatory requirements for farm actions. */
 import { compareCodeUnits } from '../core/canonical.ts';
+import { recordFallbackWarning } from '../core/fallback-warnings.ts';
 import { clockAtTick, type SimClock } from './clock.ts';
 import {
   COMPLIANCE_FILING_REQUIREMENTS,
@@ -248,7 +249,12 @@ export function sweepComplianceFilings(
                 complianceAppliedDay(apps, requirement.id) ?? filedDay,
             }),
       });
-    } catch {
+    } catch (error) {
+      recordFallbackWarning({
+        code: 'COMPLIANCE_DUE_DAY_FALLBACK',
+        source: 'engine/compliance.ts',
+        message: error instanceof Error ? error.message : String(error),
+      });
       continue;
     }
     const penalizedKey = compliancePenalizedKey(

@@ -33,14 +33,19 @@ export async function runTimeline(
         const transcriptPath = `${dir}/transcript.json`;
         let transcriptEntries: readonly TranscriptTimelineEntry[] = [];
         let transcriptSource: 'file' | 'store' | null = null;
+        let transcriptWarning: string | undefined;
         try {
           const raw = await Bun.file(transcriptPath).json();
           if (Array.isArray(raw)) {
             transcriptEntries = raw as TranscriptTimelineEntry[];
             if (transcriptEntries.length > 0) transcriptSource = 'file';
+          } else {
+            transcriptWarning = 'transcript.json is not a JSON array';
           }
-        } catch {
+        } catch (error) {
           transcriptEntries = [];
+          transcriptWarning =
+            error instanceof Error ? error.message : String(error);
         }
         if (transcriptSource === null) {
           const { clockAtTick } = await import('../../engine/clock.ts');
@@ -74,6 +79,7 @@ export async function runTimeline(
               runId,
               timeline,
               eventSummaries,
+              ...(transcriptWarning === undefined ? {} : { transcriptWarning }),
               ...(transcriptSource === null
                 ? {}
                 : transcriptSource === 'file'

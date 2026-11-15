@@ -108,3 +108,55 @@ export function enumFlag(
     },
   };
 }
+
+/** Repeatable string flag: values accumulate in encounter order. */
+export interface RepeatableCliFlagSpec extends CliFlagSpec {
+  readonly repeatable: true;
+}
+
+/** Repeatable string value with an optional maximum length. */
+export function repeatableStringFlag(
+  flag: string,
+  key: string,
+  maxLength: number,
+  tooLongMessage: string,
+): RepeatableCliFlagSpec {
+  return {
+    ...stringFlag(flag, key, maxLength, tooLongMessage),
+    repeatable: true,
+  };
+}
+
+/** Parses flags where repeatable specs collect strings instead of overwriting. */
+export function parseCliOptionsCollecting(
+  args: readonly string[],
+  command: string,
+  specs: readonly (CliFlagSpec | RepeatableCliFlagSpec)[],
+): Record<string, string | number | string[]> {
+  const byFlag = new Map(specs.map((spec) => [spec.flag, spec]));
+  const values: Record<string, string | number | string[]> = {};
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
+    if (argument === undefined) break;
+    const spec = byFlag.get(argument);
+    if (spec === undefined) {
+      throw new TypeError(`Unknown ${command} option: ${argument}`);
+    }
+    const value = args[index + 1];
+    if (value === undefined || value.startsWith('--') || value.length === 0) {
+      throw new TypeError(
+        spec.missingMessage ?? `${spec.flag} requires a value.`,
+      );
+    }
+    if ('repeatable' in spec && spec.repeatable) {
+      const prior = values[spec.key];
+      const list = Array.isArray(prior) ? prior : [];
+      list.push(String(spec.parse(value)));
+      values[spec.key] = list;
+    } else {
+      values[spec.key] = spec.parse(value);
+    }
+    index += 1;
+  }
+  return values;
+}

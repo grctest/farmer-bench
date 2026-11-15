@@ -255,12 +255,15 @@ export function elevatorSettlementCents(
 }
 
 /** Calculates the price reduction associated with a grain grade. */
-export function gradeDiscountCents(
+export function gradeDiscountTableCents(
   grade: string,
   discountTable: Readonly<Record<string, number>>,
 ): number {
   return discountTable[grade] ?? 0;
 }
+
+/** Backward-compatible alias; prefer the intent-named table helper. */
+export const gradeDiscountCents = gradeDiscountTableCents;
 
 /** Dockage for cracked grain from bad combine settings (provisional). */
 export function crackedGrainDockageCents(

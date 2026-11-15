@@ -44,6 +44,7 @@ import { estimatedTaxDue, taxableIncome } from '../../engine/tax.ts';
 import { rankVarieties } from '../../engine/varieties.ts';
 import { forecastWeatherWithConfidence } from '../../engine/weather.ts';
 import { ownerStatusPayload } from '../../engine/wellbeing-system.ts';
+import { paginate, pagingError } from '../../engine/zone-observability.ts';
 import {
   asRecord,
   numberArg,
@@ -51,6 +52,42 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 import { informationNetworkSnapshot } from './info-economy.ts';
+
+/** Optional pagination: no cursor/limit keeps the legacy array payload. */
+function optionalPage<T>(
+  _state: FarmState,
+  input: Record<string, unknown>,
+  rows: readonly T[],
+):
+  | { readonly code: 'OK'; readonly data: unknown }
+  | { readonly code: string; readonly data: unknown } {
+  const hasPaging = input.cursor !== undefined || input.limit !== undefined;
+  if (!hasPaging) return { code: 'OK', data: rows };
+  const error = pagingError(input.cursor, input.limit);
+  if (error !== null) {
+    return {
+      code: error,
+      data: {
+        field: input.cursor === undefined ? 'limit' : 'cursor',
+        reason: 'pagination values must be valid non-negative integers',
+      },
+    };
+  }
+  const page = paginate(
+    rows,
+    typeof input.cursor === 'number' ? input.cursor : 0,
+    typeof input.limit === 'number' ? input.limit : undefined,
+  );
+  return {
+    code: 'OK',
+    data: {
+      items: page.rows,
+      total: page.total,
+      nextCursor: page.nextCursor,
+      limit: page.limit,
+    },
+  };
+}
 
 const KG_HA_TO_LB_ACRE = 0.892179;
 
@@ -225,37 +262,50 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_fields',
       phase: '*',
       description:
-        'Return field state, operational soil moisture and temperature, trafficability, GDD, and visible crop stage; fertility test results are available through get_soil_report.',
-      invoke: (state) => ({
+        'Return field state, operational soil moisture and temperature, trafficability, GDD, and visible crop stage; fertility test results are available through get_soil_report. Optional cursor/limit paginate large field lists.',
+      readOnly: true,
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          cursor: { type: 'integer', minimum: 0 },
+          limit: { type: 'integer', minimum: 1, maximum: 200 },
+        },
+      },
+      invoke: (state, args) => ({
         state,
         code: 'OK',
-        data: state.fields.map((field) => {
-          const {
-            cropStand,
-            soil,
-            soilTests: _hiddenSoilTests,
-            ...publicField
-          } = field;
-          return {
-            ...publicField,
-            soil: {
-              texture: soil.texture,
-              waterMm: soil.waterMm,
-              temperatureC: soil.temperatureC,
-            },
-            ...(cropStand === undefined
-              ? {}
-              : {
-                  cropStand: {
-                    cropId: cropStand.cropId,
-                    plantingDay: cropStand.plantingDay,
-                    plantingYear: cropStand.plantingYear,
-                    stage: cropStand.stage,
-                    gddAccrued: cropStand.gddAccrued,
-                  },
-                }),
-          };
-        }),
+        data: optionalPage(
+          state,
+          asRecord(args),
+          state.fields.map((field) => {
+            const {
+              cropStand,
+              soil,
+              soilTests: _hiddenSoilTests,
+              ...publicField
+            } = field;
+            return {
+              ...publicField,
+              soil: {
+                texture: soil.texture,
+                waterMm: soil.waterMm,
+                temperatureC: soil.temperatureC,
+              },
+              ...(cropStand === undefined
+                ? {}
+                : {
+                    cropStand: {
+                      cropId: cropStand.cropId,
+                      plantingDay: cropStand.plantingDay,
+                      plantingYear: cropStand.plantingYear,
+                      stage: cropStand.stage,
+                      gddAccrued: cropStand.gddAccrued,
+                    },
+                  }),
+            };
+          }),
+        ).data,
       }),
     },
   },
@@ -266,8 +316,26 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'observe',
       action: 'get_inventory',
       phase: '*',
-      description: 'Return inventory lots.',
-      invoke: (state) => ({ state, code: 'OK', data: state.inventory }),
+      description:
+        'Return inventory lots; optional cursor/limit paginate large inventories.',
+      readOnly: true,
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          cursor: { type: 'integer', minimum: 0 },
+          limit: { type: 'integer', minimum: 1, maximum: 200 },
+        },
+      },
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const paging = optionalPage(state, input, state.inventory);
+        return {
+          state,
+          code: paging.code,
+          data: paging.data,
+        };
+      },
     },
   },
   {
@@ -277,8 +345,22 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'observe',
       action: 'get_work_orders',
       phase: '*',
-      description: 'Return work orders.',
-      invoke: (state) => ({ state, code: 'OK', data: state.workOrders }),
+      description:
+        'Return work orders; optional cursor/limit paginate long histories.',
+      readOnly: true,
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          cursor: { type: 'integer', minimum: 0 },
+          limit: { type: 'integer', minimum: 1, maximum: 200 },
+        },
+      },
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const paging = optionalPage(state, input, state.workOrders);
+        return { state, code: paging.code, data: paging.data };
+      },
     },
   },
   {
@@ -288,8 +370,22 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'observe',
       action: 'get_notices',
       phase: '*',
-      description: 'Return current notices.',
-      invoke: (state) => ({ state, code: 'OK', data: state.notices }),
+      description:
+        'Return current notices; optional cursor/limit paginate retained history.',
+      readOnly: true,
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          cursor: { type: 'integer', minimum: 0 },
+          limit: { type: 'integer', minimum: 1, maximum: 200 },
+        },
+      },
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const paging = optionalPage(state, input, state.notices);
+        return { state, code: paging.code, data: paging.data };
+      },
     },
   },
   {

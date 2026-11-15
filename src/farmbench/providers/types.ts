@@ -55,18 +55,24 @@ export class ProviderError extends Error {
   readonly code: ProviderErrorCode;
   readonly provider: string;
   readonly retryable: boolean;
+  /** Server-advertised retry delay when available (milliseconds). */
+  readonly retryAfterMs?: number;
 
   constructor(
     code: ProviderErrorCode,
     provider: string,
     message: string,
     retryable = false,
+    retryAfterMs?: number,
   ) {
     super(message);
     this.name = 'ProviderError';
     this.code = code;
     this.provider = provider;
     this.retryable = retryable;
+    if (retryAfterMs !== undefined && Number.isFinite(retryAfterMs)) {
+      this.retryAfterMs = Math.max(0, Math.round(retryAfterMs));
+    }
   }
 }
 
@@ -93,6 +99,30 @@ export function redactProviderText(
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]');
 }
 
+/** Reads Retry-After seconds/date from common provider error shapes. */
+function readRetryAfterMs(error: unknown): number | undefined {
+  const record =
+    error !== null && typeof error === 'object'
+      ? (error as Record<string, unknown>)
+      : undefined;
+  if (record === undefined) return undefined;
+  const headers = record.headers;
+  const raw =
+    record.retryAfter ??
+    record.retry_after ??
+    (headers !== null && typeof headers === 'object'
+      ? (headers as Record<string, unknown>)['retry-after']
+      : undefined);
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return raw > 1000 ? raw : raw * 1000;
+  }
+  if (typeof raw !== 'string') return undefined;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+  const date = Date.parse(raw);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
+}
+
 /** Maps HTTP/status failures onto the provider error taxonomy. */
 export function classifyProviderError(
   provider: string,
@@ -101,44 +131,81 @@ export function classifyProviderError(
   const message = redactProviderText(
     error instanceof Error ? error.message : String(error),
   );
+  const retryAfterMs = readRetryAfterMs(error);
   const status = (error as { status?: unknown })?.status;
   const numericStatus = typeof status === 'number' ? status : undefined;
   if (numericStatus === 401 || numericStatus === 403) {
-    return new ProviderError('AUTH', provider, message, false);
+    return new ProviderError('AUTH', provider, message, false, retryAfterMs);
   }
   if (numericStatus === 404) {
-    return new ProviderError('MODEL_NOT_FOUND', provider, message, false);
+    return new ProviderError(
+      'MODEL_NOT_FOUND',
+      provider,
+      message,
+      false,
+      retryAfterMs,
+    );
   }
   if (numericStatus === 429) {
-    return new ProviderError('RATE_LIMIT', provider, message, true);
+    return new ProviderError(
+      'RATE_LIMIT',
+      provider,
+      message,
+      true,
+      retryAfterMs,
+    );
   }
   if (numericStatus === 408 || numericStatus === 504) {
-    return new ProviderError('TIMEOUT', provider, message, true);
+    return new ProviderError('TIMEOUT', provider, message, true, retryAfterMs);
   }
   if (
     numericStatus === 400 &&
     /context|too long|maximum context|token limit/i.test(message)
   ) {
-    return new ProviderError('CONTEXT_OVERFLOW', provider, message, false);
+    return new ProviderError(
+      'CONTEXT_OVERFLOW',
+      provider,
+      message,
+      false,
+      retryAfterMs,
+    );
   }
   const code = (error as { code?: unknown })?.code;
   const text = `${String(status ?? '')} ${String(code ?? '')} ${message}`;
   if (/401|403|unauthorized|forbidden|api key|api_key/i.test(text)) {
-    return new ProviderError('AUTH', provider, message, false);
+    return new ProviderError('AUTH', provider, message, false, retryAfterMs);
   }
   if (/404|not.?found|no such model|unknown model/i.test(text)) {
-    return new ProviderError('MODEL_NOT_FOUND', provider, message, false);
+    return new ProviderError(
+      'MODEL_NOT_FOUND',
+      provider,
+      message,
+      false,
+      retryAfterMs,
+    );
   }
   if (/429|rate.?limit|quota|too many requests/i.test(text)) {
-    return new ProviderError('RATE_LIMIT', provider, message, true);
+    return new ProviderError(
+      'RATE_LIMIT',
+      provider,
+      message,
+      true,
+      retryAfterMs,
+    );
   }
   if (/timeout|timed out|ETIMEDOUT|abort/i.test(text)) {
-    return new ProviderError('TIMEOUT', provider, message, true);
+    return new ProviderError('TIMEOUT', provider, message, true, retryAfterMs);
   }
   if (/context|too long|maximum context|token limit/i.test(text)) {
-    return new ProviderError('CONTEXT_OVERFLOW', provider, message, false);
+    return new ProviderError(
+      'CONTEXT_OVERFLOW',
+      provider,
+      message,
+      false,
+      retryAfterMs,
+    );
   }
-  return new ProviderError('UNKNOWN', provider, message, false);
+  return new ProviderError('UNKNOWN', provider, message, false, retryAfterMs);
 }
 
 /** Structured provider model exchanged between types callers. */

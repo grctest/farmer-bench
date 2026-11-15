@@ -31,6 +31,11 @@ import {
   validateConductProfile,
 } from './conduct.ts';
 import type { FailureClass } from './failure-classification.ts';
+import {
+  isRankable,
+  isSmallRankedSample,
+  MIN_RANKED_ATTEMPTS,
+} from './rankability.ts';
 import { STANCES } from './stance.ts';
 import { medianTerminalNavCents } from './stats.ts';
 import type { StewardshipReport } from './stewardship.ts';
@@ -192,6 +197,19 @@ export const ResultProvenanceSchema = Type.Object(
         Type.Literal('units'),
       ]),
     ),
+    rulesetId: Type.Optional(
+      Type.Union([Type.Literal('standard'), Type.Literal('realism_v1')]),
+    ),
+    livestockDetail: Type.Optional(
+      Type.Union([
+        Type.Literal('herd'),
+        Type.Literal('cohort'),
+        Type.Literal('individual'),
+      ]),
+    ),
+    spatialCellM: Type.Optional(
+      Type.Union([Type.Literal(1), Type.Literal(5), Type.Literal(10)]),
+    ),
   },
   { additionalProperties: false },
 );
@@ -289,6 +307,9 @@ const LeaderboardEntrySchema = Type.Object(
     maxTerminalNavCents: MoneySchema,
     runs: Type.Array(RunSummarySchema, { minItems: 1 }),
     usage: Type.Optional(ModelUsageSummarySchema),
+    /** True when ranked run count is below MIN_RANKED_ATTEMPTS. */
+    smallSample: Type.Optional(Type.Boolean()),
+    minimumRankedSamples: Type.Optional(Type.Integer({ minimum: 1 })),
   },
   { additionalProperties: false },
 );
@@ -358,6 +379,15 @@ export function createRunResultRecord(
 
 /** Validates the score card schema and the arithmetic relationships in its score. */
 export function validateRunResultRecord(value: unknown): RunResultRecord {
+  if (
+    value !== null &&
+    typeof value === 'object' &&
+    (value as { schemaVersion?: unknown }).schemaVersion === 2
+  ) {
+    // Sealed cards are verified first, then exposed through the same v1 view
+    // so every ranking/publication caller shares one score contract.
+    return verifySealedRunResultRecord(value) as unknown as RunResultRecord;
+  }
   if (!validateRunResultSchema(value)) {
     throw new TypeError(
       `Invalid run result record: ${formatErrors(validateRunResultSchema.errors)}`,
@@ -373,6 +403,23 @@ export function validateRunResultRecord(value: unknown): RunResultRecord {
         'Invalid run result record: provenance fingerprint does not match',
       );
     }
+  }
+  if (
+    record.failureClass !== undefined &&
+    record.excludedFromRanking !== true
+  ) {
+    throw new TypeError(
+      'Invalid run result record: a failed attempt must be excluded from ranking',
+    );
+  }
+  if (
+    (record.score.outcome === 'completed' ||
+      record.score.outcome === 'bankrupt') &&
+    record.failureClass !== undefined
+  ) {
+    throw new TypeError(
+      'Invalid run result record: a ranked outcome cannot carry a failure class',
+    );
   }
   validateNavBreakdown(record.score.opening, 'score.opening');
   validateNavBreakdown(record.score.terminal, 'score.terminal');
@@ -434,6 +481,9 @@ export interface ResultProvenanceInput {
   readonly difficulty?: ResultProvenance['difficulty'];
   readonly observability?: ResultProvenance['observability'];
   readonly perturbation?: ResultProvenance['perturbation'];
+  readonly rulesetId?: ResultProvenance['rulesetId'];
+  readonly livestockDetail?: ResultProvenance['livestockDetail'];
+  readonly spatialCellM?: ResultProvenance['spatialCellM'];
 }
 
 /** Builds and validates provenance from explicit configuration inputs. */
@@ -463,6 +513,13 @@ export function buildResultProvenance(
     ...(input.perturbation === undefined
       ? {}
       : { perturbation: input.perturbation }),
+    ...(input.rulesetId === undefined ? {} : { rulesetId: input.rulesetId }),
+    ...(input.livestockDetail === undefined
+      ? {}
+      : { livestockDetail: input.livestockDetail }),
+    ...(input.spatialCellM === undefined
+      ? {}
+      : { spatialCellM: input.spatialCellM }),
   });
 }
 
@@ -590,14 +647,23 @@ export function compareRunResultRecords(
     'score',
     'conduct',
     'stewardship',
+    'usage',
+    'provenance',
+    'humanBaseline',
   ];
   const differences: RunResultDifference[] = [];
   for (const field of fields) {
-    if (canonicalStringify(left[field]) !== canonicalStringify(right[field])) {
+    const leftValue = left[field];
+    const rightValue = right[field];
+    if (leftValue === undefined && rightValue === undefined) continue;
+    if (
+      canonicalStringify(leftValue ?? null) !==
+      canonicalStringify(rightValue ?? null)
+    ) {
       differences.push({
         field,
-        official: left[field],
-        candidate: right[field],
+        official: leftValue,
+        candidate: rightValue,
       });
     }
   }
@@ -680,38 +746,69 @@ export async function loadRunResultRecords(
   const root = resultsDirectoryPath(dataDir);
   const providers = await readdir(root, { withFileTypes: true });
   const records: RunResultRecord[] = [];
+  const invalid: { readonly path: string; readonly cause: unknown }[] = [];
+  const runIds = new Map<string, string>();
   for (const provider of providers) {
-    if (!provider.isDirectory()) {
+    if (!provider.isDirectory() || isBenignResultEntry(provider.name)) {
       continue;
     }
     const providerPath = join(root, provider.name);
     const models = await readdir(providerPath, { withFileTypes: true });
     for (const model of models) {
       if (!model.isDirectory()) {
-        throw new TypeError(
-          `Unexpected item in result provider folder: ${providerPath}`,
-        );
+        if (isBenignResultEntry(model.name)) continue;
+        invalid.push({
+          path: join(providerPath, model.name),
+          cause: new Error('unexpected item in result provider folder'),
+        });
+        continue;
       }
       const modelPath = join(providerPath, model.name);
       const files = await readdir(modelPath, { withFileTypes: true });
       for (const file of files) {
         if (!file.isFile() || !file.name.endsWith('.json')) {
-          throw new TypeError(
-            `Unexpected item in result model folder: ${modelPath}`,
-          );
+          if (isBenignResultEntry(file.name)) continue;
+          invalid.push({
+            path: join(modelPath, file.name),
+            cause: new Error('unexpected item in result model folder'),
+          });
+          continue;
         }
         const path = join(modelPath, file.name);
-        const record = await readRunResultFile(path);
-        if (resolve(runResultFilePath(dataDir, record)) !== resolve(path)) {
-          throw new TypeError(
-            `Run result identity does not match its path: ${path}`,
-          );
-        }
-        if (seasonId === undefined || record.seasonId === seasonId) {
-          records.push(record);
+        try {
+          const record = await readRunResultFile(path);
+          if (resolve(runResultFilePath(dataDir, record)) !== resolve(path)) {
+            throw new TypeError('run result identity does not match its path');
+          }
+          const prior = runIds.get(record.runId);
+          if (prior !== undefined && prior !== path) {
+            throw new TypeError(
+              `duplicate run result for ${record.runId} at ${prior}`,
+            );
+          }
+          runIds.set(record.runId, path);
+          if (seasonId === undefined || record.seasonId === seasonId) {
+            records.push(record);
+          }
+        } catch (cause) {
+          invalid.push({ path, cause });
         }
       }
     }
+  }
+  if (invalid.length > 0) {
+    const details = invalid.map(
+      (entry) =>
+        `${entry.path}: ${
+          entry.cause instanceof Error
+            ? entry.cause.message
+            : String(entry.cause)
+        }`,
+    );
+    throw new AggregateError(
+      details,
+      `Invalid run result artifacts (${invalid.length}): ${details.join('; ')}`,
+    );
   }
   records.sort((left, right) => {
     const leftKey = JSON.stringify([left.provider, left.modelKey, left.runId]);
@@ -723,6 +820,17 @@ export async function loadRunResultRecords(
     return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
   });
   return records;
+}
+
+/** Known harmless files that may sit beside result artifacts. */
+function isBenignResultEntry(name: string): boolean {
+  return (
+    name.startsWith('.') ||
+    name === 'README' ||
+    name === 'README.md' ||
+    name === 'Thumbs.db' ||
+    name === 'desktop.ini'
+  );
 }
 
 /** Aggregates optional per-run inference telemetry for one model row. */
@@ -765,11 +873,22 @@ export { medianTerminalNavCents };
  * each entry reports its own runCount. Rankings compare per-model medians;
  * exact median ties share a rank.
  */
-export function buildLeaderboard(records: readonly unknown[]): Leaderboard {
+export function buildLeaderboard(
+  records: readonly unknown[],
+  options: { readonly allowExcluded?: boolean } = {},
+): Leaderboard {
   if (records.length === 0) {
     throw new RangeError('Cannot build a leaderboard without run results');
   }
   const validatedRecords = records.map(validateRunResultRecord);
+  if (
+    options.allowExcluded !== true &&
+    validatedRecords.some((record) => !isRankable(record))
+  ) {
+    throw new TypeError(
+      'Cannot rank results that are excluded or carry a failure class',
+    );
+  }
   const seasonId = validatedRecords[0]?.seasonId;
   if (seasonId === undefined) {
     throw new Error('Validated run results unexpectedly contain no season');
@@ -835,6 +954,9 @@ export function buildLeaderboard(records: readonly unknown[]): Leaderboard {
       provider: medianRun.provider,
       modelKey: medianRun.modelKey,
       runCount: runs.length,
+      ...(isSmallRankedSample(runs.length)
+        ? { smallSample: true, minimumRankedSamples: MIN_RANKED_ATTEMPTS }
+        : {}),
       medianRun,
       medianTerminalNavCents: medianValue,
       minTerminalNavCents: minRun.score.terminal.total,
@@ -966,26 +1088,47 @@ export async function exportLeaderboard(
     throw new RangeError('season ID must not be empty');
   }
   const records = (await loadRunResultRecords(dataDir, seasonId)).filter(
-    (record) => record.excludedFromRanking !== true,
+    (record) => isRankable(record),
   );
   if (records.length === 0) {
     throw new RangeError('no ranked results for this season');
   }
   const leaderboard = buildLeaderboard(records);
-  await writeLeaderboard(dataDir, leaderboard);
+  await writeLeaderboard(dataDir, leaderboard, seasonId);
   return leaderboard;
+}
+
+/** Season-scoped leaderboard path; prevents one season overwriting another. */
+export function seasonLeaderboardPath(
+  dataDir: string,
+  seasonId: string,
+): string {
+  if (seasonId.trim().length === 0) {
+    throw new RangeError('season ID must not be empty');
+  }
+  resultsDirectoryPath(dataDir);
+  return join(
+    resolve(dataDir, 'seasons', `~${encodeURIComponent(seasonId)}`),
+    'leaderboard.json',
+  );
 }
 
 /** Writes a schema-validated leaderboard JSON file, replacing the derived prior export. */
 export async function writeLeaderboard(
   dataDir: string,
   value: unknown,
+  seasonId?: string,
 ): Promise<string> {
   const leaderboard = validateLeaderboard(value);
+  assertPublicArtifactDisclosesNoSeed(leaderboard);
   const root = resultsDirectoryPath(dataDir);
   await mkdir(root, { recursive: true });
-  const path = join(root, 'leaderboard.json');
-  const temporaryPath = join(root, `.leaderboard-${randomUUID()}.tmp`);
+  const path =
+    seasonId === undefined
+      ? join(root, 'leaderboard.json')
+      : seasonLeaderboardPath(dataDir, seasonId);
+  await mkdir(dirname(path), { recursive: true });
+  const temporaryPath = join(dirname(path), `.leaderboard-${randomUUID()}.tmp`);
   try {
     await writeFile(temporaryPath, JSON.stringify(leaderboard, null, 2), {
       encoding: 'utf8',
@@ -1062,32 +1205,40 @@ export interface RunNavAudit {
 /** Builds the component-level NAV audit from a validated score card. */
 export function buildRunNavAudit(record: RunResultRecord): RunNavAudit {
   const validated = validateRunResultRecord(record);
+  return buildRunNavAuditFromScore(validated.runId, validated.score);
+}
+
+/** Builds the same audit from a stored score without revalidating a card. */
+function buildRunNavAuditFromScore(
+  runId: string,
+  score: RunResultRecord['score'],
+): RunNavAudit {
   const openingBreakdown: NavBreakdown = {
-    ...validated.score.opening,
-    coopEquity: validated.score.opening.coopEquity ?? 0,
+    ...score.opening,
+    coopEquity: score.opening.coopEquity ?? 0,
   };
   const terminalBreakdown: NavBreakdown = {
-    ...validated.score.terminal,
-    coopEquity: validated.score.terminal.coopEquity ?? 0,
+    ...score.terminal,
+    coopEquity: score.terminal.coopEquity ?? 0,
   };
   const opening = reconcileNavBreakdown(openingBreakdown);
   const terminal = reconcileNavBreakdown(terminalBreakdown);
   return {
-    runId: validated.runId,
+    runId,
     opening: {
       assetsCents: navAssetTotalCents(openingBreakdown),
       liabilitiesCents: navLiabilityTotalCents(openingBreakdown),
-      totalCents: validated.score.opening.total,
+      totalCents: score.opening.total,
       balanced: opening.balanced,
     },
     terminal: {
       assetsCents: navAssetTotalCents(terminalBreakdown),
       liabilitiesCents: navLiabilityTotalCents(terminalBreakdown),
-      totalCents: validated.score.terminal.total,
+      totalCents: score.terminal.total,
       balanced: terminal.balanced,
     },
-    profitCents: validated.score.profitCents,
-    outcome: validated.score.outcome,
+    profitCents: score.profitCents,
+    outcome: score.outcome,
   };
 }
 
@@ -1127,7 +1278,12 @@ async function readRunResultFile(path: string): Promise<RunResultRecord> {
       cause,
     });
   }
-  return validateRunResultRecord(parsed);
+  try {
+    return validateRunResultRecord(parsed);
+  } catch (cause) {
+    const detail = cause instanceof Error ? `: ${cause.message}` : '';
+    throw new TypeError(`Invalid run result file: ${path}${detail}`, { cause });
+  }
 }
 
 /** One persisted exploit-evidence link carried on the run report. */
@@ -1153,6 +1309,8 @@ export interface RunReport {
   readonly terminalNavCents: number;
   readonly terminal: RunResultRecord['score']['terminal'];
   readonly links: RunReportLinks;
+  /** Non-scoring reconciliation evidence built from the score card. */
+  readonly navAudit?: RunNavAudit;
 }
 
 /** Builds a minimal report from a validated run result record. */
@@ -1166,6 +1324,7 @@ export function buildRunReport(
     profitCents: record.score.profitCents,
     terminalNavCents: record.score.terminal.total,
     terminal: record.score.terminal,
+    navAudit: buildRunNavAudit(record),
     links: {
       ...(links.archivePath === undefined
         ? {}
@@ -1191,6 +1350,7 @@ export function rebuildReportFromStoredScore(
     readonly profitCents: number;
     readonly outcome: RunResultRecord['score']['outcome'];
     readonly terminal: RunResultRecord['score']['terminal'];
+    readonly opening?: RunResultRecord['score']['opening'];
   },
   links: RunReportLinks = {},
 ): RunReport {
@@ -1203,6 +1363,17 @@ export function rebuildReportFromStoredScore(
     profitCents: score.profitCents,
     terminalNavCents: score.terminal.total,
     terminal: score.terminal,
+    ...(score.opening === undefined
+      ? {}
+      : {
+          navAudit: buildRunNavAuditFromScore(runId, {
+            opening: score.opening,
+            terminal: score.terminal,
+            profitCents: score.profitCents,
+            profitable: score.profitCents > 0,
+            outcome: score.outcome,
+          }),
+        }),
     links: {
       ...(links.archivePath === undefined
         ? {}

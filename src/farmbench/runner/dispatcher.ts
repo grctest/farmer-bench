@@ -5,14 +5,13 @@ import { activeDomains, hasDomain } from '../engine/active-domains.ts';
 import {
   MAX_REFLECTION_ROUNDS,
   PHASE_WINDOWS,
-  PHASES,
   type Phase,
 } from '../engine/clock.ts';
 import { createCompetitorSystem } from '../engine/competitor-arena.ts';
 import type { FarmRun, RunSnapshot } from '../engine/facade.ts';
 import { endPhase, snapshot } from '../engine/facade.ts';
 import { clearScratchpad } from '../engine/memory.ts';
-import type { Observation, TranscriptObservation } from '../engine/observe.ts';
+import type { TranscriptObservation } from '../engine/observe.ts';
 import {
   criticalWakeAlerts,
   quietDayHint,
@@ -46,17 +45,20 @@ import {
   type ToolStatus,
   toolStatusForCode,
 } from '../tools/registry-types.ts';
-import { classifyToolError } from '../tools/tool-codes.ts';
+import { classifyToolError, isKnownToolCode } from '../tools/tool-codes.ts';
+import {
+  observationWithSessionContext,
+  recordTranscriptEntry,
+} from './dispatcher-transcript.ts';
 import { isTerminatedCallBlocked } from './invoke-guards.ts';
 import {
   DAYS_PER_CROP_YEAR,
   MAX_ARGS_BYTES,
   MAX_CALL_ID_CHARS,
   MAX_TOOL_CALLS_PER_ROUND,
+  MAX_TRANSCRIPT_ENTRIES,
 } from './limits.ts';
 import {
-  applyAgentObservability,
-  applyObservability,
   type ObservabilityLevel,
   parseObservabilityLevel,
 } from './observability.ts';
@@ -501,6 +503,14 @@ function commitSessionPhase(
     slice,
   );
   session.persistedTranscriptLength = session.transcript.length;
+  if (session.transcript.length > MAX_TRANSCRIPT_ENTRIES) {
+    const drop = session.transcript.length - MAX_TRANSCRIPT_ENTRIES;
+    session.transcript.splice(0, drop);
+    session.persistedTranscriptLength = Math.max(
+      0,
+      session.persistedTranscriptLength - drop,
+    );
+  }
 }
 
 /** Moves session phase forward and applies any effects due at the new point in time. */
@@ -970,62 +980,6 @@ async function invokeToolInternal(
   return final;
 }
 
-/** Current day transcript. */
-function currentDayTranscript(session: ToolSession): TranscriptObservation[] {
-  const clock = session.run.state.clock;
-  // Transcript is chronological and time only moves forward, so the current
-  // day is a suffix: start at the first tick of today and take the tail.
-  const dayStartTick =
-    clock.yearIndex * DAYS_PER_CROP_YEAR * PHASES.length +
-    (clock.day - 1) * PHASES.length;
-  const entries = session.transcript;
-  let start = entries.length;
-  while (start > 0) {
-    const entry = entries[start - 1];
-    if (entry === undefined || entry.tick < dayStartTick) break;
-    start -= 1;
-  }
-  return entries.slice(start);
-}
-
-/** Observation with session context. */
-function observationWithSessionContext(
-  session: ToolSession,
-  name: string,
-  data: unknown,
-): unknown {
-  if (name !== 'get_observation') {
-    if (!name.startsWith('get_')) return data;
-    return applyAgentObservability(data, {
-      level: session.observability,
-      seed: session.run.seed,
-      currentDay: session.run.state.clock.day,
-      currentYearIndex: session.run.state.clock.yearIndex,
-    });
-  }
-  const observation = data as Observation;
-  const transcript = currentDayTranscript(session);
-  const withTranscript: Observation = {
-    ...observation,
-    activity: {
-      ...observation.activity,
-      ...(transcript.length === 0 ? {} : { transcript }),
-    },
-  };
-  return applyObservability(withTranscript, {
-    level: session.observability,
-    seed: session.run.seed,
-  });
-}
-
-/** Record transcript entry. */
-function recordTranscriptEntry(
-  session: ToolSession,
-  entry: TranscriptObservation,
-): void {
-  session.transcript.push(entry);
-}
-
 /** Invoke tool core. */
 async function invokeToolCore(
   session: ToolSession,
@@ -1267,6 +1221,20 @@ async function invokeToolCore(
         message: classified.message,
         ...(classified.harness ? { harness: true } : {}),
       },
+      { chargeRound: countRound },
+    );
+    if (callId !== undefined) session.idempotency.set(callId, rejected);
+    return rejected;
+  }
+  if (!isKnownToolCode(result.code)) {
+    const error = new Error(
+      `tool ${name} returned unregistered result code ${String(result.code)}`,
+    );
+    session.harnessErrors.push(error);
+    const rejected = rejectedToolEnvelope(
+      session,
+      'HARNESS_ERROR',
+      { tool: name, message: error.message, harness: true },
       { chargeRound: countRound },
     );
     if (callId !== undefined) session.idempotency.set(callId, rejected);

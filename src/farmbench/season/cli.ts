@@ -65,7 +65,7 @@ interface SeasonCliOptions {
   readonly livestockDetail?: 'herd' | 'cohort' | 'individual';
 }
 
-const SEASON_HELP = `Usage: farmbench season [--season <id>] [--provider <mock|scripted|openrouter|ollama>] [--model <key>]... [--seed <seed>]... [--runs <n>] [--days <n>] [--max-parallel <n>] [--report <path>]
+const SEASON_HELP = `Usage: farmbench season [--season <id>] [--provider <mock|scripted|openrouter|ollama>] [--model <key>]... [--seed <seed>]... [--seeds <csv>] [--runs <n>] [--days <n>] [--max-parallel <n>] [--max-rounds-per-phase <n>] [--provider-retries <n>] [--inspection-probability <0-1>] [--observability <full|noisy|delayed|missing>] [--perturbation <baseline|reworded|renamed|reordered|units>] [--difficulty <standard|hard|stress>] [--ruleset <standard|realism_v1>] [--cellM <1|5|10>] [--livestock-detail <herd|cohort|individual>] [--price-cents-per-token <n>] [--report <path>] [--data-dir <path>] [--committed-at <iso>] [--manifest-at <iso>]
 
 Runs a committed model season and writes the manifest and report automatically.`;
 
@@ -187,11 +187,22 @@ export async function runSeasonCli(
   };
   logger.log('info', 'season started', { tool: options.seasonId });
   let result: Awaited<ReturnType<typeof orchestrateSeason>>;
+  const adaptersByModel = new Map<string, ProviderAdapter>();
   try {
     result = await orchestrateSeason(
       attempts,
-      (modelKey) =>
-        createSeasonAdapter(options.provider, modelKey, settings, writeError),
+      (modelKey) => {
+        const cached = adaptersByModel.get(modelKey);
+        if (cached !== undefined) return cached;
+        const adapter = createSeasonAdapter(
+          options.provider,
+          modelKey,
+          settings,
+          writeError,
+        );
+        adaptersByModel.set(modelKey, adapter);
+        return adapter;
+      },
       orchestrationOptions,
     );
   } catch (error) {
@@ -208,22 +219,47 @@ export async function runSeasonCli(
     options.priceCentsPerToken === undefined
       ? {}
       : { priceCentsPerToken: options.priceCentsPerToken };
-  const report = buildSeasonReport(result.manifests, {
-    ...reportOptions,
-    ...(options.manifestAt === undefined
-      ? {}
-      : { generatedAt: options.manifestAt }),
-  });
+  let report: ReturnType<typeof buildSeasonReport>;
+  try {
+    report = buildSeasonReport(result.manifests, {
+      ...reportOptions,
+      ...(options.manifestAt === undefined
+        ? {}
+        : { generatedAt: options.manifestAt }),
+    });
+  } catch (error) {
+    writeError(
+      `Season report build failed; manifest: ${result.manifestPath}: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+    writeOutput(
+      JSON.stringify(
+        {
+          kind: 'season_report_failed',
+          schemaVersion: 1,
+          seasonId: options.seasonId,
+          manifestPath: result.manifestPath,
+          reason: error instanceof Error ? error.message : String(error),
+        },
+        null,
+        2,
+      ),
+    );
+    return 1;
+  }
   const reportPath =
     options.reportPath ?? join(dirname(result.manifestPath), 'report.json');
   try {
     await writeSeasonReport(reportPath, report);
     if (report.leaderboard !== null) {
-      await writeLeaderboard(dataDir, report.leaderboard);
+      await writeLeaderboard(dataDir, report.leaderboard, options.seasonId);
     }
   } catch (error) {
     writeError(
-      error instanceof Error ? error.message : 'Season report write failed.',
+      `Season report write failed; manifest: ${result.manifestPath}: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
     );
     return 1;
   }
@@ -236,8 +272,8 @@ export async function runSeasonCli(
         seasonId: options.seasonId,
         provider: options.provider,
         models,
-        seeds: commitment.seeds,
-        seedFingerprint: commitment.fingerprint,
+        seedCommitment: commitment.fingerprint,
+        seedCount: commitment.seeds.length,
         manifestPath: result.manifestPath,
         reportPath,
         attempts: result.attempts,
@@ -250,7 +286,9 @@ export async function runSeasonCli(
       2,
     ),
   );
-  return 0;
+  // A valid but non-rankable season is still a failed publication: emit the
+  // evidence report and return nonzero so CI cannot mistake it for success.
+  return report.leaderboard === null ? 1 : 0;
 }
 
 /** Defaults deterministic local models while requiring a real hosted model key. */
@@ -326,9 +364,7 @@ function parseSeasonOptions(
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (argument === '--help' || argument === '-h') {
-      writeError(
-        'Usage: farmbench season [--season <id>] [--provider <mock|scripted|openrouter|ollama>] [--model <key>]... [--seed <seed>]... [--runs <n>] [--days <n>] [--max-parallel <n>] [--report <path>]',
-      );
+      writeError(SEASON_HELP);
       return null;
     }
     if (argument === undefined) continue;

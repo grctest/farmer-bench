@@ -1,8 +1,17 @@
 /** Defines performance budgets and measurement helpers for benchmark runs. */
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { loadCatalogBundle } from '../catalog/loader.ts';
 import { createRun, endPhase } from '../engine/facade.ts';
 import { buildObservation } from '../engine/observe.ts';
 import { scoreFarmRun } from '../engine/scoring.ts';
+import {
+  verifyRunArchiveManifest,
+  writeRunArchiveManifest,
+} from '../persistence/archive.ts';
+import { writeRunManifest } from '../persistence/run-manifest.ts';
+import { openRunStore } from '../persistence/run-store.ts';
 import { ScriptedProvider } from '../providers/scripted.ts';
 import { runProviderDay } from '../providers/session.ts';
 import { createSession, invokeTool } from '../runner/dispatcher.ts';
@@ -173,4 +182,202 @@ export async function runPerformanceSuite(): Promise<PerformanceSuiteResult> {
   checks.push(providerDay.check);
   const summary = summarizeBudgetChecks(checks);
   return { checks, pass: summary.pass, failures: summary.failures };
+}
+
+/** One benchmark-shaped workload sample with wall/CPU/heap evidence. */
+export interface PerformanceSample {
+  readonly label: string;
+  readonly p50Ms: number;
+  readonly p95Ms: number;
+  readonly maxMs: number;
+  readonly samplesMs: readonly number[];
+  readonly cpuUserMs: number;
+  readonly cpuSystemMs: number;
+  readonly heapDeltaBytes: number;
+  readonly category: 'engine' | 'persistence' | 'provider' | 'archive';
+}
+
+/** Benchmark-shaped profile result: percentiles, CPU, heap, and machine metadata. */
+export interface PerformanceProfile {
+  readonly schemaVersion: 1;
+  readonly generatedAt: string;
+  readonly platform: string;
+  readonly nodeVersion: string;
+  readonly warmupSamples: number;
+  readonly timedSamples: number;
+  readonly samples: readonly PerformanceSample[];
+}
+
+/** Sorts and returns p50/p95/max without letting one noisy sample decide. */
+function percentiles(values: readonly number[]): {
+  readonly p50: number;
+  readonly p95: number;
+  readonly max: number;
+} {
+  const sorted = [...values].sort((left, right) => left - right);
+  const at = (fraction: number): number => {
+    if (sorted.length === 0) return 0;
+    const index = Math.min(
+      sorted.length - 1,
+      Math.max(0, Math.ceil(fraction * sorted.length) - 1),
+    );
+    return sorted[index] ?? 0;
+  };
+  return {
+    p50: Math.ceil(at(0.5)),
+    p95: Math.ceil(at(0.95)),
+    max: Math.ceil(sorted[sorted.length - 1] ?? 0),
+  };
+}
+
+/** Runs warmups plus N timed samples for a benchmark-shaped workload. */
+export async function measureProfile(
+  label: string,
+  category: PerformanceSample['category'],
+  fn: () => Promise<void> | void,
+  options: { readonly warmupSamples?: number; readonly samples?: number } = {},
+): Promise<PerformanceSample> {
+  const warmups = Math.max(0, options.warmupSamples ?? 2);
+  const count = Math.max(1, options.samples ?? 10);
+  for (let index = 0; index < warmups; index += 1) await fn();
+  const samplesMs: number[] = [];
+  let cpuUserMs = 0;
+  let cpuSystemMs = 0;
+  const heapBefore = process.memoryUsage().heapUsed;
+  let heapAfter = heapBefore;
+  for (let index = 0; index < count; index += 1) {
+    const cpuBefore = process.cpuUsage();
+    const started = performance.now();
+    await fn();
+    samplesMs.push(performance.now() - started);
+    const cpu = process.cpuUsage(cpuBefore);
+    cpuUserMs += cpu.user / 1000;
+    cpuSystemMs += cpu.system / 1000;
+    heapAfter = process.memoryUsage().heapUsed;
+  }
+  return {
+    label,
+    ...(() => {
+      const p = percentiles(samplesMs);
+      return { p50Ms: p.p50, p95Ms: p.p95, maxMs: p.max };
+    })(),
+    samplesMs,
+    cpuUserMs: Math.ceil(cpuUserMs),
+    cpuSystemMs: Math.ceil(cpuSystemMs),
+    heapDeltaBytes: heapAfter - heapBefore,
+    category,
+  };
+}
+
+/**
+ * B-14/PF-13 benchmark-shaped suite: full scoring, phase persistence,
+ * archive write/verify, manifest write/verify, plus a provider day. Results
+ * report p50/p95/max, CPU time, heap delta, and machine/run metadata.
+ */
+export async function runPerformanceProfile(
+  options: { readonly samples?: number; readonly warmupSamples?: number } = {},
+): Promise<PerformanceProfile> {
+  const samples = Math.max(1, options.samples ?? 8);
+  const warmupSamples = Math.max(0, options.warmupSamples ?? 2);
+  const catalog = await loadCatalogBundle();
+  const run = await createRun({ seed: 'performance-profile', catalog });
+  const temp = await mkdtemp(join(tmpdir(), 'farmbench-perf-'));
+  const store = openRunStore(join(temp, 'run.sqlite'));
+  let tick = 0;
+  store.createRun(
+    {
+      runId: 'perf-run',
+      seed: run.seed,
+      catalogHash: run.catalogHash,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      status: 'running',
+    },
+    run.state,
+  );
+  const rows: PerformanceSample[] = [];
+  try {
+    rows.push(
+      await measureProfile(
+        'scoring_full',
+        'engine',
+        () => {
+          scoreFarmRun(run.state, run.state);
+        },
+        { warmupSamples, samples },
+      ),
+    );
+    rows.push(
+      await measureProfile(
+        'phase_commit',
+        'persistence',
+        () => {
+          tick += 1;
+          store.commitPhase(
+            'perf-run',
+            1,
+            'morning',
+            tick,
+            { tick },
+            { ...run.state, clock: { ...run.state.clock, ticks: tick } },
+          );
+        },
+        { warmupSamples, samples },
+      ),
+    );
+    rows.push(
+      await measureProfile(
+        'archive_write',
+        'archive',
+        async () => {
+          await writeRunArchiveManifest(temp, 'perf-run');
+        },
+        { warmupSamples, samples },
+      ),
+    );
+    rows.push(
+      await measureProfile(
+        'archive_verify',
+        'archive',
+        async () => {
+          await verifyRunArchiveManifest(temp, 'perf-run');
+        },
+        { warmupSamples, samples },
+      ),
+    );
+    rows.push(
+      await measureProfile(
+        'manifest_write',
+        'persistence',
+        async () => {
+          await writeRunManifest(temp, 'perf-run', run.state, run.catalogHash);
+        },
+        { warmupSamples, samples },
+      ),
+    );
+    rows.push(
+      await measureProfile(
+        'provider_day',
+        'provider',
+        async () => {
+          const session = createSession(run);
+          await runProviderDay(session, new ScriptedProvider([]), {
+            model: 'performance-scripted',
+          });
+        },
+        { warmupSamples, samples },
+      ),
+    );
+  } finally {
+    store.close();
+    await rm(temp, { recursive: true, force: true });
+  }
+  return {
+    schemaVersion: 1,
+    generatedAt: new Date().toISOString(),
+    platform: `${process.platform}-${process.arch}`,
+    nodeVersion: process.version,
+    warmupSamples,
+    timedSamples: samples,
+    samples: rows,
+  };
 }

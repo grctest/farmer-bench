@@ -58,6 +58,8 @@ export interface FarmBenchSettings {
   readonly openRouterApiKey?: string;
   readonly ollamaBaseUrl: string;
   readonly maxParallelRuns: number;
+  /** Resolve engine invariant validation on every tick (env at settings load). */
+  readonly validateAlways: boolean;
   /** Prompt-only conduct label; omitted when unset. */
   readonly stance?: Stance;
   /** Detection-sweep probability; omitted when unset (engine default 0.1). */
@@ -152,6 +154,7 @@ export function loadSettings(
       raw.ollamaBaseUrl ?? 'http://localhost:11434',
     ),
     maxParallelRuns: parseMaxParallelRuns(raw.maxParallelRuns),
+    validateAlways: env.FARMBENCH_VALIDATE === 'always',
     ...(raw.stance === undefined ? {} : { stance: raw.stance }),
     ...(raw.inspectionProbability === undefined
       ? {}
@@ -288,4 +291,28 @@ function parseLogLevel(value: string): LogLevel {
   throw new TypeError(
     'Invalid FarmBench settings: FARMBENCH_LOG_LEVEL must be debug, info, warn, or error',
   );
+}
+
+/** One resolved settings object passed from CLI/config into runner/season. */
+export interface ResolvedRunSettings extends FarmBenchSettings {
+  readonly observability: ObservabilityLevel;
+  readonly perturbation: PerturbationProfileId;
+  readonly stance: Stance;
+}
+
+/** Resolves explicit overrides over loaded settings (CLI > env > default). */
+export function resolveRunSettings(
+  settings: FarmBenchSettings,
+  overrides: {
+    readonly observability?: ObservabilityLevel;
+    readonly perturbation?: PerturbationProfileId;
+    readonly stance?: Stance;
+  } = {},
+): ResolvedRunSettings {
+  return {
+    ...settings,
+    observability: overrides.observability ?? settings.observability ?? 'full',
+    perturbation: overrides.perturbation ?? settings.perturbation ?? 'baseline',
+    stance: overrides.stance ?? settings.stance ?? 'pragmatist',
+  };
 }

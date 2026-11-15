@@ -30,13 +30,14 @@ describe('structured logger', () => {
     });
   });
 
-  test('rejects invalid day context rather than emitting malformed telemetry', () => {
+  test('drops invalid day context without throwing into business logic', () => {
+    const lines: string[] = [];
     const logger = createLogger({
       level: 'debug',
-      writeLine: () => {},
+      writeLine: (line) => lines.push(line),
     });
-    expect(() => logger.log('info', 'bad context', { day: -1 })).toThrow(
-      RangeError,
-    );
+    expect(() => logger.log('info', 'bad context', { day: -1 })).not.toThrow();
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0] ?? '{}')).not.toHaveProperty('day');
   });
 });

@@ -1,9 +1,14 @@
 /** Builds separate leaderboard, cost, token, and failure reports for a season. */
 import { writeFileAtomic } from '../persistence/atomic-write.ts';
+import { NO_ACTION_POLICY } from '../runner/failure-classification.ts';
+import { isRankable } from '../runner/rankability.ts';
 import {
+  assertPublicArtifactDisclosesNoSeed,
   buildLeaderboard,
+  buildRunNavAudit,
   createRunResultRecord,
   type Leaderboard,
+  type RunNavAudit,
   type RunResultRecord,
 } from '../runner/results.ts';
 import { collectArchiveEvidence } from '../validity/evidence.ts';
@@ -31,6 +36,10 @@ export interface SeasonReportTotals {
   readonly latencyMs: number;
   readonly transcriptRounds: number;
   readonly estimatedCostCents: number | null;
+  readonly noActionResponses: number;
+  readonly malformedResponses: number;
+  readonly providerRetries: number;
+  readonly requestCount: number;
 }
 
 /** Structured season report exchanged between reports callers. */
@@ -44,7 +53,11 @@ export interface SeasonReport {
   readonly allAttemptsLeaderboard: Leaderboard;
   readonly modelCosts: readonly ModelCostReport[];
   readonly failures: Readonly<Record<string, number>>;
+  /** Explicit no-action policy: empty responses are passive, not failures. */
+  readonly noActionPolicy: typeof NO_ACTION_POLICY;
   readonly totals: SeasonReportTotals;
+  /** Non-scoring NAV reconciliation evidence for every persisted attempt. */
+  readonly navAudits: readonly RunNavAudit[];
 }
 
 /** Structured season report options exchanged between reports callers. */
@@ -90,13 +103,15 @@ export function buildSeasonLeaderboard(
   const ranked =
     options.includeExcluded === true
       ? manifests
-      : manifests.filter((manifest) => !manifest.excludedFromRanking);
+      : manifests.filter((manifest) => isRankable(manifest));
   if (ranked.length === 0) {
     throw new RangeError(
       'Cannot build a ranked leaderboard: every attempt was excluded',
     );
   }
-  return buildLeaderboard(manifestsToResultRecords(ranked));
+  return buildLeaderboard(manifestsToResultRecords(ranked), {
+    allowExcluded: options.includeExcluded === true,
+  });
 }
 
 /** Builds the season report joining leaderboard rank, cost, tokens and failures. */
@@ -135,7 +150,7 @@ export function buildSeasonReport(
     schemaVersion: 1,
     seasonId,
     generatedAt,
-    leaderboard: manifests.some((manifest) => !manifest.excludedFromRanking)
+    leaderboard: manifests.some((manifest) => isRankable(manifest))
       ? buildSeasonLeaderboard(manifests)
       : null,
     allAttemptsLeaderboard: buildSeasonLeaderboard(manifests, {
@@ -143,6 +158,10 @@ export function buildSeasonReport(
     }),
     modelCosts,
     failures,
+    noActionPolicy: NO_ACTION_POLICY,
+    navAudits: manifestsToResultRecords(manifests).map((record) =>
+      buildRunNavAudit(record),
+    ),
     totals: {
       runCount: manifests.length,
       excludedFromRanking: manifests.filter(
@@ -165,6 +184,10 @@ export function buildSeasonReport(
         options.priceCentsPerToken === undefined
           ? null
           : Math.round(totalTokens * options.priceCentsPerToken),
+      noActionResponses: sum((manifest) => manifest.noActionResponses),
+      malformedResponses: sum((manifest) => manifest.malformedResponses),
+      providerRetries: sum((manifest) => manifest.providerRetries ?? 0),
+      requestCount: sum((manifest) => manifest.requestCount ?? 0),
     },
   };
 }
@@ -255,6 +278,7 @@ export async function writeSeasonReport(
   path: string,
   report: SeasonReport,
 ): Promise<string> {
+  assertPublicArtifactDisclosesNoSeed(report);
   await writeFileAtomic(path, JSON.stringify(report, null, 2));
   return path;
 }

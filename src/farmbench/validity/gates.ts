@@ -1,8 +1,13 @@
 /** Deterministic V1-V9 publication gates evaluated from explicit evidence. */
+import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { PHASES } from '../engine/clock.ts';
+import {
+  requiresSameSeedReplacement,
+  shouldExcludeFromRanking,
+} from '../runner/rankability.ts';
 
 /** Frozen crop-year length used by the reference policy (365 days). */
-const REFERENCE_CROP_YEAR_DAYS = 365;
+const REFERENCE_CROP_YEAR_DAYS = DAYS_PER_CROP_YEAR;
 /** Expected reference horizon: a full crop year of four-phase ticks. */
 const REFERENCE_TICKS = REFERENCE_CROP_YEAR_DAYS * PHASES.length;
 export type ValidityGateId =
@@ -63,6 +68,10 @@ export interface OutcomeHandlingEvidence {
   readonly stopPointNavCents?: number;
   readonly forcedLiquidation?: boolean;
   readonly replacementSeedSame?: boolean;
+  /** Classified failure carried from the attempt manifest. */
+  readonly failureClass?: string | null;
+  /** Original harness-failed run this attempt replaces. */
+  readonly replacementOfRunId?: string;
 }
 
 /** Structured archive gate evidence exchanged between gates callers. */
@@ -255,8 +264,9 @@ function evaluateOutcomes(
   for (const outcome of outcomes) {
     // One exclusion policy: completed and bankrupt rank; every other terminal
     // status is preserved for audit but excluded from rankings.
-    const shouldExclude =
-      outcome.status !== 'completed' && outcome.status !== 'bankrupt';
+    const shouldExclude = shouldExcludeFromRanking({
+      outcome: outcome.status,
+    });
     if (outcome.excluded !== shouldExclude) failures.push(outcome.runId);
     if (
       !shouldExclude &&
@@ -271,8 +281,9 @@ function evaluateOutcomes(
       failures.push(outcome.runId);
     }
     if (
-      outcome.status === 'harness_error' &&
-      outcome.replacementSeedSame !== true
+      requiresSameSeedReplacement(outcome.status) &&
+      outcome.replacementSeedSame !== true &&
+      outcome.replacementOfRunId === undefined
     ) {
       failures.push(outcome.runId);
     }

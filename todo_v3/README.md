@@ -11,7 +11,7 @@ status, and expanded into concrete steps, tests, and acceptance criteria.
 | ------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
 | [verification.md](./verification.md)                                     | Double-check matrix for all 85 findings, with corrections and evidence |
 | [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md)                   | What was implemented in this pass, tests run, and what remains         |
-| [00-roadmap.md](./00-roadmap.md)                                         | Dependency-ordered work packages and release gates                     |
+| [00-roadmap.md](./00-roadmap.md)                                         | Dependency-ordered work packages and status                            |
 | [01-benchmark-todo.md](./01-benchmark-todo.md)                           | B-01 through B-15                                                      |
 | [02-tool-interface-todo.md](./02-tool-interface-todo.md)                 | Tool schemas, observability, dry-run, result codes                     |
 | [03-persistence-provenance-todo.md](./03-persistence-provenance-todo.md) | Run storage, score cards, seals, archives, transcripts                 |

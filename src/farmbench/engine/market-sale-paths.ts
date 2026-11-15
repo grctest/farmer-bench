@@ -20,8 +20,8 @@ const GRADE_DISCOUNTS: Readonly<Record<string, number>> = {
   sample: 0.15,
 };
 
-/** Returns a quality discount in cents for a given grade. */
-export function gradeDiscountCents(
+/** Returns a quality discount in cents from a unit price and quantity. */
+export function gradeDiscountFromPriceCents(
   grade: string,
   priceCentsPerUnit: number,
   quantity: number,
@@ -29,6 +29,9 @@ export function gradeDiscountCents(
   const rate = GRADE_DISCOUNTS[grade] ?? 0;
   return Math.round(priceCentsPerUnit * quantity * rate);
 }
+
+/** Backward-compatible alias; prefer the intent-named price helper. */
+export const gradeDiscountCents = gradeDiscountFromPriceCents;
 
 /** Returns a quality-adjusted price per unit. */
 export function qualityAdjustedPriceCents(

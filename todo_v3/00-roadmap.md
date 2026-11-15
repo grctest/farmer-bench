@@ -13,15 +13,15 @@ record and [verification.md](./verification.md) for the original evidence.
 
 | Phase                                  | Status      | Notes                                                                                                                                                                                                                                                                                             |
 | -------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Phase 0 — Measurement integrity        | Mostly done | Managed runs, persistence, score cards, provenance fingerprints, observation projection, effective seeds, ranking exclusions, provider preflight/retries, and harness fail-fast are wired. Full tool schemas and complete typed tool status remain.                                               |
-| Phase 1 — Reproducible season evidence | Mostly done | Exclusive/seal-verified manifests, provenance on v1 cards, atomic result writes, season mode/horizon flags, stewardship, and failed-season reports are implemented. Bundle publication evidence and full retry reporting remain.                                                                  |
-| Phase 2 — Reliability and efficiency   | Partial     | Snapshot metadata listing, snapshot cache, context/catalog reuse, reflection fast path, bounded system cache, batch rollback, and provider abort signals are done. Snapshot deltas, streaming archives, provider-aware concurrency, telemetry batching, p95/CPU/heap suite, and retention remain. |
-| Phase 3 — Maintainability              | Partial     | Constants, imports, zoneHistoryKey, round-trip helper, comments, and capability predicate are improved. Execution-path unification, giant-function splits, barrel generation, and broad vocabulary/config cleanup remain.                                                                         |
+| Phase 0 — Measurement integrity        | Mostly done | Managed runs, persistence, score cards, provenance fingerprints, observation projection, effective seeds, ranking exclusions, preflight/retries, typed statuses, closed generated schemas, and harness fail-fast are wired. Hand-written required schemas for every mutation tool remain.       |
+| Phase 1 — Reproducible season evidence | Mostly done | Exclusive/seal-verified manifests, sealed v2 provenance cards, archive paths/digests, atomic result writes, season mode/horizon flags, stewardship/NAV audits, disclosure-safe reports, and failed-season reports are implemented. Streaming bundle import and full calibration sweeps remain.  |
+| Phase 2 — Reliability and efficiency   | Partial     | Nightly snapshot checkpoints, metadata-only snapshot listing, caches, provider-aware concurrency, abort signals, retry backoff, telemetry error evidence, warnings, transcript retention, and benchmark-shaped p50/p95/CPU/heap profiling are done. Telemetry fsync batching and full streaming archives remain. |
+| Phase 3 — Maintainability              | Partial     | Constants, imports, intent-named helpers, rankability policy, repeatable CLI flags, capability/fallback warnings, and a generated API manifest are improved. Execution-path unification, giant-function splits, facet barrels, and the remaining literal sweep remain.                         |
 
-**Highest-value remaining work:** B-03 (closed tool schemas), CS-02
-(execution-path unification), PF-01/PF-08/PF-11 (snapshot/archive/telemetry
-cost), B-13/B-14 (calibration/performance evidence), and EH-07/EH-08/EH-17
-(degraded context, silent-catch evidence, no-action policy).
+**Highest-value remaining work:** B-03 (hand-written required schemas),
+CS-01/CS-02 (giant functions and one execution core), PF-08/PF-11 (streaming
+archives and telemetry batching), B-13 (full run-derived calibration sweep),
+and CS-05 (facet public barrels).
 
 ## Dependency principles
 
@@ -105,17 +105,16 @@ performance report that reflects full scoring plus persistence.
 **Goal:** reduce the cost of the next change without altering benchmark
 semantics accidentally.
 
-| Order | Work item                     | Findings                   | Primary deliverable                                                  |
-| ----- | ----------------------------- | -------------------------- | -------------------------------------------------------------------- |
-| 1     | Unify execution paths         | CS-02, EH-01, B-07         | One core with envelope/persistence strategies                        |
-| 2     | Tool/action decomposition     | CS-01                      | Action tables and named phase helpers; function-complexity gate      |
-| 3     | Helper/constant consolidation | CS-03, CS-04, BP-10        | One canonical helper per concept; core calendar constants            |
-| 4     | Naming/contracts              | CS-07, BP-07               | Typed status, one run-mode vocabulary, canonical error codes         |
-| 5     | CLI/config consolidation      | BP-02, BP-11               | Shared repeatable-flag parser; one `RunSettings` resolution          |
-| 6     | Public API surface            | CS-05, BP-05               | Facet modules + generated API manifest                               |
-| 7     | Import/docs hygiene           | CS-08, CS-09, BP-09, BP-13 | Organize imports; comments state invariants only                     |
-| 8     | Optional state model          | CS-10                      | Capability map and per-domain invariant registration                 |
-| 9     | Gate completion               | BP-12                      | Schema/observability/seal/status/complexity tests in `bun run check` |
+| Order | Work item                     | Findings                   | Primary deliverable                                             |
+| ----- | ----------------------------- | -------------------------- | --------------------------------------------------------------- |
+| 1     | Unify execution paths         | CS-02, EH-01, B-07         | One core with envelope/persistence strategies                   |
+| 2     | Tool/action decomposition     | CS-01                      | Action tables and named phase helpers; function-complexity gate |
+| 3     | Helper/constant consolidation | CS-03, CS-04, BP-10        | One canonical helper per concept; core calendar constants       |
+| 4     | Naming/contracts              | CS-07, BP-07               | Typed status, one run-mode vocabulary, canonical error codes    |
+| 5     | CLI/config consolidation      | BP-02, BP-11               | Shared repeatable-flag parser; one `RunSettings` resolution     |
+| 6     | Public API surface            | CS-05, BP-05               | Facet modules + generated API manifest                          |
+| 7     | Import/docs hygiene           | CS-08, CS-09, BP-09, BP-13 | Organize imports; comments state invariants only                |
+| 8     | Optional state model          | CS-10                      | Capability map and per-domain invariant registration            |
 
 **Exit gate:** the dispatcher/direct duplication is gone; no file above 1,000
 lines without a documented exception; every major helper has one
@@ -133,47 +132,3 @@ Detailed, checkbox-level guidance lives in:
 - [06-performance-todo.md](./06-performance-todo.md)
 - [07-maintainability-todo.md](./07-maintainability-todo.md)
 - [08-integration-todo.md](./08-integration-todo.md)
-
-## Release gates
-
-Add these to CI or the release checklist in dependency order:
-
-1. **Artifact gate:** every ranked attempt has a verified run store, score
-   card, manifest, and archive.
-2. **Provenance gate:** sealed result fingerprint and season manifest seal
-   recompute correctly.
-3. **Observation gate:** every `get_*` tool output is projection-tested at all
-   observability levels; dry-run never exposes raw state.
-4. **Tool-contract gate:** every non-placeholder tool declares a closed input
-   schema; every result code is registered; success predicate is uniform.
-5. **Failure gate:** harness errors, no-action policy, and provider failures
-   are classified and excluded consistently across manifest/card/leaderboard.
-6. **Ranking gate:** unique effective seeds (or documented sampling repeats),
-   minimum ranked samples, consistent median source, no failed attempts ranked.
-7. **Determinism gate:** same seed/settings produces identical state hash and
-   same artifacts (modulo recorded timestamps).
-8. **Performance gate:** p50/p95 CPU/heap/wall metrics for full scored path,
-   with a committed baseline.
-9. **Disclosure gate:** public artifacts contain commitments/hashes, not raw
-   seeds or credentials.
-10. **Manifest immutability gate:** a finalized manifest cannot be silently
-    replaced with different content.
-
-## Recommended PR slicing
-
-Keep each PR independently verifiable and comparability-aware:
-
-- **PR 1:** managed attempt lifecycle + score card write + cleanup tests.
-- **PR 2:** provider transcript schema/table and argument digests.
-- **PR 3:** observation projection for all read tools + dry-run safe result.
-- **PR 4:** input schemas for mutation tools + registry contract test.
-- **PR 5:** result status/failure taxonomy/harness exclusion.
-- **PR 6:** seed identity/ranking exclusion + V2 reconciliation.
-- **PR 7:** manifest sealing/immutability + atomic result writes.
-- **PR 8:** season mode/horizon/preflight/preflight evidence.
-- **PR 9:** snapshot/context/memory performance.
-- **PR 10:** execution path unification and maintainability refactors.
-
-Do not combine a comparability-changing PR with a pure refactor PR. Record the
-comparability impact in the changelog and use the golden-update process for any
-state/prompt/tool-schema/scoring change.

@@ -364,7 +364,7 @@ export function isFenceDown(paddock: PaddockState): boolean {
  * through grazing.ts's richer restPaddock (ceiling/parasite/recovery)
  * instead.
  */
-export function restPaddock(
+export function extendPaddockRest(
   paddock: PaddockState,
   extraDays: number,
   regrowthKgHa = 0,
@@ -386,6 +386,9 @@ export function restPaddock(
       : { parasiteLoad: Math.round(decayedParasite * 1000) / 1000 }),
   };
 }
+
+/** Backward-compatible alias; prefer the intent-named paddock extension. */
+export const restPaddock = extendPaddockRest;
 
 /**
  * Structural + capacity invariants for persisted housing/paddock state.

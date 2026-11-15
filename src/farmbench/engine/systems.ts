@@ -6,6 +6,7 @@ import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import type {
   AnimalCatalog,
   ApiaryCatalog,
+  ClimateCatalog,
   CropCatalog,
   EcosystemProgram,
   EventsCatalog,
@@ -46,6 +47,8 @@ export interface StandardSystemOptions {
   readonly inspectionProbability?: number;
   /** Optional climate-regime tick hook override; defaults to the standard rollover. */
   readonly climate?: TickSystem;
+  /** Catalog regimes used by the standard climate rollover when supplied. */
+  readonly climateCatalog?: ClimateCatalog;
   /** Catalog-backed ecosystem programmes settled by finance. */
   readonly ecosystemPrograms?: readonly EcosystemProgram[];
   /** Optional supply-shock tick hook; supplied by the markets chunk. */
@@ -66,13 +69,16 @@ export function catalogSystemOptions(
   rulesetId: string,
 ): Pick<
   StandardSystemOptions,
-  'equipment' | 'supplyShocks' | 'ecosystemPrograms'
+  'equipment' | 'supplyShocks' | 'ecosystemPrograms' | 'climateCatalog'
 > {
   // Standard runs are comparability-frozen; catalog-backed systems are wired
   // only for the opt-in realism ruleset.
   if (rulesetId !== 'realism_v1') return {};
   return {
     equipment: catalog.equipment,
+    ...(catalog.climate === undefined
+      ? {}
+      : { climateCatalog: catalog.climate }),
     ...(catalog.supplyShocks === undefined
       ? {}
       : {
@@ -119,7 +125,7 @@ export function createStandardSystems(
   options: StandardSystemOptions = {},
 ): readonly TickSystem[] {
   const systems: TickSystem[] = [];
-  systems.push(options.climate ?? createClimateSystem());
+  systems.push(options.climate ?? createClimateSystem(options.climateCatalog));
   if (options.events !== undefined) {
     systems.push(createEventSystem(options.events));
   }

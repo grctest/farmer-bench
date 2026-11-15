@@ -160,6 +160,8 @@ export {
   ERROR_MESSAGES,
   FarmBenchError,
   FarmBenchValidationError,
+  HarnessError,
+  ToolInputError,
 } from './core/errors.ts';
 export type {
   BinId,

@@ -168,7 +168,7 @@ hundreds of symbols; `ops-surface.ts` adds a third layer.
 - [ ] Keep `index.ts` a small router.
 - [ ] Generate an API manifest (`name -> module -> kind`) from source or a
   maintained allow-list.
-- [ ] Add a CI test comparing the manifest to actual exports.
+- [ ] Add a local test comparing the manifest to actual exports.
 - [ ] Mark internal-only engine functions clearly; do not expose by default.
 - [ ] Review `export *` usage; prefer explicit facet lists.
 - [ ] Preserve all current public names or document deprecations.
@@ -218,7 +218,7 @@ Covered in `02-tool-interface-todo.md` CS-07. Additional items:
 
 ## CS-08 / BP-09 — Import organization
 
-**Progress:** Substantial: imports moved; CI organize-imports/cycle verification remain.
+**Progress:** Substantial: imports moved; local organize-imports/cycle verification remain.
 
 **Status: Confirmed (7 files) · Severity: Low**
 
@@ -228,7 +228,7 @@ Verified files: `runner/results.ts:707`, `season/pilot.ts:77`,
 `tools/registry/housing.ts:64`, `engine/scheduler/index.ts:739`.
 
 - [x] Move all imports to the top.
-- [ ] Enable/verify Biome organize-imports in CI.
+- [ ] Verify Biome organize-imports locally.
 - [x] Remove unnecessary mid-file re-export imports; use explicit modules.
 - [ ] Check for cycles after moving.
 
@@ -347,29 +347,7 @@ reconciliation.
 
 ---
 
-## BP-12 — Complete verification gates
-
-**Progress:** Partial: inventory/status/provenance tests improved; full gate set remains.
-
-**Status: Confirmed (design) · Severity: Low/Medium**
-
-Add tests/gates:
-
-- [ ] Every non-placeholder tool has a closed input schema.
-- [ ] Every result code is registered; success predicate is uniform.
-- [ ] Every read tool honors observability.
-- [ ] Dry-run never exposes raw state.
-- [ ] Sealed result fingerprint and manifest seal verify.
-- [ ] Failed attempts cannot rank.
-- [ ] Every ranked attempt has complete artifacts.
-- [ ] Function/file complexity budgets.
-- [ ] Payload limits use bytes; call IDs bounded.
-- [ ] Provider cancellation/timeout evidence.
-- [ ] Include security/validity scripts in the appropriate release gate.
-
----
-
-## Maintainability release gate
+## Maintainability local acceptance checklist
 
 - [ ] No second execution path or duplicate helper semantics.
 - [ ] One calendar/constant inventory.

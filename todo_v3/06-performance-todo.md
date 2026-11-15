@@ -277,7 +277,7 @@ Cross-reference: `05-execution-error-todo.md` EH-03.
 - [ ] Add workloads for full scoring, phase commit, representative provider
   day, archive, manifest verification.
 - [ ] Warm up; sample N; report p50/p95/max, CPU, heap.
-- [ ] Dedicated CI job + committed baseline/tolerance.
+- [ ] Committed local baseline/tolerance.
 - [ ] Separate I/O from compute.
 - [ ] Add regression detection for prompt/hash/snapshot changes.
 - [ ] Keep smoke budgets only as secondary.
@@ -316,13 +316,13 @@ Cross-reference: `05-execution-error-todo.md` EH-03.
 
 ---
 
-## Performance release gate
+## Performance local acceptance checklist
 
 - [ ] A 365-day run has bounded memory and storage growth.
 - [ ] No full-state serialization on read-only tool calls.
 - [ ] One catalog load per season; one context discovery per attempt.
 - [ ] Prompt budget includes schemas/output and trims history.
 - [ ] Timeout/cancellation evidence is honest.
-- [ ] Performance CI measures the full scored path with p95/CPU/heap.
+- [ ] Performance run measures the full scored path with p95/CPU/heap.
 - [ ] Caches are bounded/process-safe.
 - [ ] Retention policy is explicit and tested.

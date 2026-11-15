@@ -7,6 +7,18 @@ export type FailureClass =
   | 'round_budget'
   | 'harness_error';
 
+/** Observable response facts used to classify a day without guessing. */
+export interface ResponseEvidence {
+  readonly channel: 'native' | 'text' | 'none';
+  readonly empty: boolean;
+  readonly malformed: boolean;
+  readonly promptMismatch: boolean;
+  readonly toolCallCount: number;
+}
+
+/** Explicit policy: an empty-but-well-formed response is passive, not failure. */
+export const NO_ACTION_POLICY = 'passive_completed' as const;
+
 /** Structured failure classification input exchanged between failure classification callers. */
 export interface FailureClassificationInput {
   readonly hasProviderError?: boolean;
@@ -16,6 +28,7 @@ export interface FailureClassificationInput {
   readonly responseText?: string;
   readonly toolCallCount?: number;
   readonly phaseClosedWithRoundsRemaining?: boolean;
+  readonly response?: ResponseEvidence;
 }
 
 /** Classifies a failed inference attempt without guessing unobservable causes. */
@@ -26,6 +39,10 @@ export function classifyFailure(
   if (input.interrupted === true) return 'interrupted';
   if (input.hasProviderError === true) return 'provider_failure';
   if (input.agentFailure === true) return 'agent_failure';
+  if (input.response?.promptMismatch === true) return 'no_action_response';
+  if (input.response?.malformed === true && input.response.empty) {
+    return 'no_action_response';
+  }
   if (isNoActionResponse(input.responseText, input.toolCallCount)) {
     return 'no_action_response';
   }

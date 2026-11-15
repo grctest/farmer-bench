@@ -12,15 +12,20 @@ import {
   invokeTool,
   type ToolSession,
 } from '../runner/dispatcher.ts';
-import type { FailureClass } from '../runner/failure-classification.ts';
+import type {
+  FailureClass,
+  ResponseEvidence,
+} from '../runner/failure-classification.ts';
 import {
   applyObservability,
   type ObservabilityLevel,
 } from '../runner/observability.ts';
 import {
   applyPromptPerturbation,
+  displayAreaFields,
   type PerturbationProfileId,
   perturbedToolName,
+  reorderSchemaProperties,
   translatePerturbedCall,
 } from '../runner/perturbation.ts';
 import {
@@ -58,9 +63,13 @@ export interface PromptWindow {
   readonly phase: string;
   readonly round: number;
   readonly maxObservationChars: number;
+  /** Prompt-only budget after schemas and output reserve are accounted for. */
+  readonly maxPromptChars: number;
   readonly overflow: boolean;
   readonly estimatedChars: number;
   readonly toolSchemaChars?: number;
+  readonly outputReserveChars?: number;
+  readonly trimmedSections?: readonly string[];
   readonly observability?: ObservabilityLevel;
   readonly perturbation?: PerturbationProfileId;
 }
@@ -89,6 +98,13 @@ export interface TranscriptEntry {
   readonly promptMismatch?: boolean;
   readonly failureClass?: FailureClass;
   readonly requestId?: string;
+  /** Timeout/cancellation evidence: whether the underlying request aborted. */
+  readonly timeoutMs?: number;
+  readonly timedOut?: boolean;
+  readonly operatorAborted?: boolean;
+  readonly underlyingAborted?: boolean;
+  /** Observable response facts feeding the shared failure classifier. */
+  readonly responseEvidence?: ResponseEvidence;
 }
 
 /** Structured provider day result exchanged between session callers. */
@@ -100,11 +116,17 @@ export interface ProviderDayResult {
   readonly failureClass: FailureClass | null;
   readonly contextSource: string;
   readonly contextTokens: number | null;
+  readonly contextDegraded?: boolean;
+  readonly contextError?: string;
   readonly promptTemplateHash: string;
   readonly noActionResponses: number;
   readonly malformedResponses: number;
   readonly requestCount: number;
+  readonly providerRetries: number;
   readonly interrupted: boolean;
+  /** Non-fatal telemetry/observer failures retained as attempt evidence. */
+  readonly telemetryErrors?: readonly string[];
+  readonly observerErrors?: readonly string[];
 }
 
 /** Structured provider telemetry store exchanged between session callers. */
@@ -163,6 +185,8 @@ export interface ProviderDayOptions {
     readonly maxChars: number;
     readonly source: string;
     readonly contextTokens: number | null;
+    readonly degraded?: boolean;
+    readonly error?: string;
   };
 }
 
@@ -189,6 +213,10 @@ export interface PromptBuildOptions {
   readonly transcript?: readonly TranscriptObservation[];
   /** Native tool-schema characters counted against the prompt budget. */
   readonly toolSchemaChars?: number;
+  /** Reserved completion tokens converted to characters (default 0). */
+  readonly outputTokenReserve?: number;
+  /** Render compact tool argument signatures into the text prompt. */
+  readonly includeToolSignatures?: boolean;
 }
 
 const DAY_PHASES = ['morning', 'afternoon', 'evening', 'night'] as const;
@@ -235,12 +263,15 @@ export async function discoverObservationChars(
   readonly maxChars: number;
   readonly source: string;
   readonly contextTokens: number | null;
+  readonly degraded: boolean;
+  readonly error?: string;
 }> {
   if (explicitMaxChars !== undefined) {
     return {
       maxChars: explicitMaxChars,
       source: 'explicit',
       contextTokens: Math.floor(explicitMaxChars / CHARS_PER_TOKEN),
+      degraded: false,
     };
   }
   try {
@@ -255,9 +286,10 @@ export async function discoverObservationChars(
         maxChars: Math.floor(match.contextTokens * CHARS_PER_TOKEN),
         source: `model-context:${match.contextTokens}`,
         contextTokens: match.contextTokens,
+        degraded: false,
       };
     }
-  } catch {
+  } catch (error) {
     // A failed listing is not an empty listing: fall through to the default
     // window but record the degraded source so reports do not mistake a
     // 12_000-char fallback for a discovered budget.
@@ -265,9 +297,16 @@ export async function discoverObservationChars(
       maxChars: 12_000,
       source: 'fallback:list-error',
       contextTokens: null,
+      degraded: true,
+      error: error instanceof Error ? error.message : String(error),
     };
   }
-  return { maxChars: 12_000, source: 'default', contextTokens: null };
+  return {
+    maxChars: 12_000,
+    source: 'default',
+    contextTokens: null,
+    degraded: false,
+  };
 }
 
 /** Builds fresh daily context for one phase with an explicit window record. */
@@ -301,7 +340,7 @@ export function buildDayPrompt(
       seed: session.run.seed,
     },
   );
-  const body = JSON.stringify(observation);
+  const body = JSON.stringify(displayAreaFields(observation, perturbation));
   const clock = session.run.state.clock;
   const stanceLine = stancePromptLine(stance);
   const todayTranscript = transcript
@@ -323,6 +362,13 @@ export function buildDayPrompt(
     `Available tools: ${availableTools(session)
       .filter((name) => !PLACEHOLDER_TOOL_NAMES.has(name))
       .join(', ')}.`,
+    ...(options.includeToolSignatures === true
+      ? [
+          `Tool signatures: ${renderToolSignatures(
+            providerToolsForSession(session, perturbation),
+          )}`,
+        ]
+      : []),
     PROMPT_TEMPLATE_LINES[1],
     PROMPT_TEMPLATE_LINES[2],
     ...(stanceLine === null ? [] : [stanceLine]),
@@ -333,6 +379,14 @@ export function buildDayPrompt(
   const prompt = applyPromptPerturbation(basePrompt, perturbation);
   const estimatedChars = prompt.length;
   const toolSchemaChars = options.toolSchemaChars ?? 0;
+  const outputReserveChars = Math.max(
+    0,
+    Math.round((options.outputTokenReserve ?? 0) * CHARS_PER_TOKEN),
+  );
+  const maxPromptChars = Math.max(
+    0,
+    maxObservationChars - toolSchemaChars - outputReserveChars,
+  );
   return {
     prompt,
     window: {
@@ -340,13 +394,57 @@ export function buildDayPrompt(
       phase: clock.phase,
       round,
       maxObservationChars,
-      overflow: estimatedChars + toolSchemaChars > maxObservationChars,
+      maxPromptChars,
+      overflow: estimatedChars > maxPromptChars,
       estimatedChars,
       ...(toolSchemaChars === 0 ? {} : { toolSchemaChars }),
+      ...(outputReserveChars === 0 ? {} : { outputReserveChars }),
       observability,
       perturbation,
     },
   };
+}
+
+/** Renders compact, budgeted text signatures for native tool schemas. */
+export function renderToolSignatures(
+  tools: readonly ProviderTool[],
+  maxChars = 24_000,
+): string {
+  const lines: string[] = [];
+  let used = 0;
+  for (const tool of tools) {
+    const properties = asRecordRecord(tool.inputSchema.properties);
+    const required = new Set(
+      Array.isArray(tool.inputSchema.required)
+        ? tool.inputSchema.required.filter(
+            (value): value is string => typeof value === 'string',
+          )
+        : [],
+    );
+    const args = Object.entries(properties)
+      .map(([name, schema]) => {
+        const type =
+          schema !== null &&
+          typeof schema === 'object' &&
+          typeof (schema as { type?: unknown }).type === 'string'
+            ? (schema as { type: string }).type
+            : 'any';
+        return `${name}${required.has(name) ? '!' : ''}:${type}`;
+      })
+      .join(',');
+    const line = `${tool.name}(${args})`;
+    if (used + line.length + 2 > maxChars) break;
+    lines.push(line);
+    used += line.length + 2;
+  }
+  return lines.join('; ');
+}
+
+/** Narrows an unknown schema property map. */
+function asRecordRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
 }
 
 /** Parses the provider tool-call contract from free text. */
@@ -414,7 +512,7 @@ export function providerToolsForSession(
     tools.push({
       name: perturbedToolName(schema.name, perturbation),
       description: schema.description,
-      inputSchema: schema.inputSchema,
+      inputSchema: reorderSchemaProperties(schema.inputSchema, perturbation),
     });
   }
   return tools;
@@ -455,6 +553,9 @@ export async function runProviderDay(
   let noActionResponses = 0;
   let malformedResponses = 0;
   let requestCount = 0;
+  let providerRetries = 0;
+  const telemetryErrors: string[] = [];
+  const observerErrors: string[] = [];
   const sleepAbortable = async (ms: number): Promise<void> => {
     if (ms <= 0) return;
     await new Promise<void>((resolve) => {
@@ -486,7 +587,7 @@ export async function runProviderDay(
           ? {}
           : {
               toolCallArgsPreview: preview.map((call) => {
-                const text = JSON.stringify(call.args ?? {});
+                const text = JSON.stringify(redactPreviewArgs(call.args ?? {}));
                 return text.length > 2000
                   ? `${text.slice(0, 2000)}…[truncated]`
                   : text;
@@ -504,16 +605,24 @@ export async function runProviderDay(
             ? {}
             : { timeoutMs: options.timeoutMs }),
           toolMode: options.tools === undefined ? 'session' : 'explicit',
+          contextSource: discovered.source,
+          contextTokens: discovered.contextTokens,
         },
       });
-    } catch {
+    } catch (error) {
+      telemetryErrors.push(
+        error instanceof Error ? error.message : String(error),
+      );
       // Evidence persistence is best-effort; never change provider outcome.
     }
   };
   const notify = (event: ProviderAttemptEvent): void => {
     try {
       options.observer?.(event);
-    } catch {
+    } catch (error) {
+      observerErrors.push(
+        error instanceof Error ? error.message : String(error),
+      );
       // Observers are telemetry; they must not change a provider outcome.
     }
   };
@@ -528,11 +637,22 @@ export async function runProviderDay(
     failureClass,
     contextSource: discovered.source,
     contextTokens: discovered.contextTokens,
+    ...(discovered.degraded ? { contextDegraded: true } : {}),
+    ...(discovered.error === undefined
+      ? {}
+      : { contextError: discovered.error }),
     promptTemplateHash: PROMPT_TEMPLATE_HASH,
     noActionResponses,
     malformedResponses,
     requestCount,
+    providerRetries,
     interrupted: isAborted(options.signal),
+    ...(telemetryErrors.length === 0
+      ? {}
+      : { telemetryErrors: [...telemetryErrors] }),
+    ...(observerErrors.length === 0
+      ? {}
+      : { observerErrors: [...observerErrors] }),
   });
 
   for (const expected of DAY_PHASES) {
@@ -572,6 +692,9 @@ export async function runProviderDay(
             ? {}
             : { transcript: session.transcript }),
           ...(toolSchemaChars === 0 ? {} : { toolSchemaChars }),
+          ...(options.maxTokens === undefined
+            ? {}
+            : { outputTokenReserve: options.maxTokens }),
         },
       );
       const fingerprint = canonicalHash({ prompt });
@@ -656,6 +779,7 @@ export async function runProviderDay(
               ? requestId
               : `${requestId}:retry${providerAttempt}`;
           requestCount += 1;
+          if (providerAttempt > 0) providerRetries += 1;
           notify({
             requestId: attemptRequestId,
             day: session.run.state.clock.day,
@@ -672,7 +796,10 @@ export async function runProviderDay(
                 attemptRequestId,
                 telemetryNow().toISOString(),
               );
-            } catch {
+            } catch (error) {
+              telemetryErrors.push(
+                error instanceof Error ? error.message : String(error),
+              );
               // Evidence persistence is best-effort; provider outcome is authoritative.
             }
           }
@@ -720,7 +847,10 @@ export async function runProviderDay(
                   telemetryNow().toISOString(),
                   'completed',
                 );
-              } catch {
+              } catch (error) {
+                telemetryErrors.push(
+                  error instanceof Error ? error.message : String(error),
+                );
                 // Best-effort evidence write; never reclassify a success.
               }
             }
@@ -735,7 +865,10 @@ export async function runProviderDay(
                   telemetryNow().toISOString(),
                   'failed',
                 );
-              } catch {
+              } catch (error) {
+                telemetryErrors.push(
+                  error instanceof Error ? error.message : String(error),
+                );
                 // Best-effort evidence write; preserve the provider failure.
               }
             }
@@ -780,6 +913,14 @@ export async function runProviderDay(
               promptMismatch: false,
               failureClass: failedClass,
               requestId: attemptRequestId,
+              ...(options.timeoutMs === undefined
+                ? {}
+                : { timeoutMs: options.timeoutMs }),
+              timedOut:
+                classified.code === 'TIMEOUT' && !isAborted(options.signal),
+              operatorAborted: isAborted(options.signal),
+              underlyingAborted:
+                classified.code === 'TIMEOUT' || isAborted(options.signal),
             });
             recordTurn(transcript[transcript.length - 1] as TranscriptEntry);
             const retryable =
@@ -793,7 +934,10 @@ export async function runProviderDay(
               latencyMs = attemptLatencyMs;
               return result('provider_failure', 'provider_failure');
             }
-            await sleepAbortable(retryDelayMs);
+            const backoffMs = Math.round(retryDelayMs * 2 ** providerAttempt);
+            await sleepAbortable(
+              Math.max(backoffMs, classified.retryAfterMs ?? 0),
+            );
           }
         }
       } finally {
@@ -838,6 +982,13 @@ export async function runProviderDay(
       const toolCallArgHashes = canonicalCalls.map((call) =>
         canonicalHash({ name: call.name, args: call.args ?? {} }),
       );
+      const responseEvidence: ResponseEvidence = {
+        channel,
+        empty: rawCalls.length === 0 && text.trim().length === 0,
+        malformed: parsed.parseError !== null,
+        promptMismatch,
+        toolCallCount: rawCalls.length,
+      };
       let results: Awaited<ReturnType<typeof invokeBatch>> = [];
       if (canonicalCalls.length > 0) {
         try {
@@ -877,6 +1028,7 @@ export async function runProviderDay(
             errorCode: batchErrorCode,
             promptMismatch,
             requestId,
+            responseEvidence,
           });
           recordTurn(transcript[transcript.length - 1] as TranscriptEntry);
           return result('agent_failure', 'agent_failure');
@@ -914,6 +1066,7 @@ export async function runProviderDay(
         errorCode,
         promptMismatch,
         requestId,
+        responseEvidence,
       });
       recordTurn(
         transcript[transcript.length - 1] as TranscriptEntry,
@@ -967,6 +1120,28 @@ export async function runProviderDay(
   // a budget outcome, not model passivity. The literal keeps the provider and
   // season taxonomies aligned (see seasonFailureClass).
   return result('round_budget', 'round_budget');
+}
+
+const PREVIEW_SECRET_KEYS = new Set([
+  'seed',
+  'rawSeed',
+  'seasonSeed',
+  'apiKey',
+  'api_key',
+  'OPENROUTER_API_KEY',
+  'authorization',
+]);
+
+/** Removes secret/operator-only keys from bounded tool-arg previews. */
+function redactPreviewArgs(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redactPreviewArgs);
+  if (value === null || typeof value !== 'object') return value;
+  const next: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (PREVIEW_SECRET_KEYS.has(key)) continue;
+    next[key] = redactPreviewArgs(entry);
+  }
+  return next;
 }
 
 /** Structured tool-schema parity report exchanged between session callers. */

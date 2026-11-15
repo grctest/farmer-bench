@@ -41,6 +41,7 @@
  *   cache via `markRollupDirty` so §H readers recompute once, then hit.
  */
 
+import { recordFallbackWarning } from '../../core/fallback-warnings.ts';
 import type { SimClock } from '../clock.ts';
 import { isEventActive } from '../events.ts';
 import {
@@ -812,7 +813,12 @@ function nutrientTotalsForStand(
       yieldPotentialPerAcre,
       yieldUnit,
     });
-  } catch {
+  } catch (error) {
+    recordFallbackWarning({
+      code: 'NUTRIENT_SCALE_FALLBACK',
+      source: 'engine/spatial/grid-tick.ts',
+      message: error instanceof Error ? error.message : String(error),
+    });
     return null;
   }
   const nitrogenKgHa = cropPotentialNutrientUptakeKgHa(

@@ -1,4 +1,8 @@
 /** Generates deterministic daily and field-local weather from run coordinates. */
+import type {
+  ClimateCatalog,
+  ClimateRegimeDefinition,
+} from '../catalog/schemas.ts';
 
 import { calendarDateFromRunDay } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
@@ -387,12 +391,23 @@ export function fieldWeather(
 export function climateRegimeForYear(
   seed: string,
   yearIndex: number,
+  catalog?: ClimateCatalog,
 ): ClimateRegime {
   if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
     throw new RangeError('year index must be a non-negative safe integer');
   }
   if (yearIndex === 0) return 'neutral';
   const draw = uniform(seed, 'weather', yearIndex, 'climate-regime', 0);
+  if (catalog !== undefined) {
+    let cumulative = 0;
+    for (const regime of catalog.regimes) {
+      cumulative += Math.max(0, Math.min(1, regime.annual_probability));
+      if (draw < cumulative) {
+        return regime.kind === 'variable' ? 'neutral' : regime.kind;
+      }
+    }
+    return 'neutral';
+  }
   if (draw < 0.12) return 'drought';
   if (draw < 0.24) return 'wet';
   if (draw < 0.34) return 'heat';
@@ -404,13 +419,14 @@ export function climateRegimeForYear(
 export function climateRegimeSequence(
   seed: string,
   years: number,
+  catalog?: ClimateCatalog,
 ): readonly ClimateRegime[] {
   if (!Number.isSafeInteger(years) || years < 0) {
     throw new RangeError('years must be a non-negative safe integer');
   }
   const out: ClimateRegime[] = [];
   for (let yearIndex = 0; yearIndex < years; yearIndex += 1) {
-    out.push(climateRegimeForYear(seed, yearIndex));
+    out.push(climateRegimeForYear(seed, yearIndex, catalog));
   }
   return out;
 }
@@ -469,9 +485,23 @@ const CLIMATE_REGIME_SHAPE: Readonly<
 function climateRegimeStateForYear(
   seed: string,
   yearIndex: number,
+  catalog?: ClimateCatalog,
 ): ClimateRegimeState {
-  const kind = climateRegimeForYear(seed, yearIndex);
-  const shape = CLIMATE_REGIME_SHAPE[kind];
+  const kind = climateRegimeForYear(seed, yearIndex, catalog);
+  const definition: ClimateRegimeDefinition | undefined = catalog?.regimes.find(
+    (regime) => regime.kind === kind,
+  );
+  const fallback = CLIMATE_REGIME_SHAPE[kind];
+  const shape =
+    definition === undefined
+      ? fallback
+      : {
+          minYears: definition.min_years,
+          maxYears: definition.max_years,
+          precipitationMultiplier: definition.precipitation_multiplier,
+          temperatureDeltaC: definition.temperature_delta_c,
+          growingSeasonShiftDays: definition.growing_season_shift_days,
+        };
   const durationDraw = uniform(
     seed,
     'weather',
@@ -492,7 +522,7 @@ function climateRegimeStateForYear(
     ) / 1000;
   return {
     id: `CLIMATE-${yearIndex}`,
-    regimeId: `climate-${kind}`,
+    regimeId: definition?.id ?? `climate-${kind}`,
     kind,
     startedYearIndex: yearIndex,
     startedDay: 1,
@@ -514,6 +544,7 @@ export function advanceClimateState(
   climate: ClimateState | undefined,
   clock: SimClock,
   seed: string,
+  catalog?: ClimateCatalog,
 ): ClimateState | undefined {
   const active = climate?.regime;
   const activeStillRunning =
@@ -524,7 +555,7 @@ export function advanceClimateState(
     );
   if (activeStillRunning) return climate;
   if (clock.yearIndex === 0 && active === undefined) return climate;
-  const nextRegime = climateRegimeStateForYear(seed, clock.yearIndex);
+  const nextRegime = climateRegimeStateForYear(seed, clock.yearIndex, catalog);
   const history =
     active === undefined
       ? (climate?.history ?? [])
@@ -545,13 +576,18 @@ export function advanceClimateState(
  * the scheduler asserts invariants — keeps an expired regime from reaching
  * the scheduler on the tick that crosses a regime boundary.
  */
-export function createClimateSystem(): TickSystem {
+export function createClimateSystem(catalog?: ClimateCatalog): TickSystem {
   return {
     name: 'climate',
     run: (state, context) => {
       const seed =
         typeof context.seed === 'string' ? context.seed : 'farmbench';
-      const climate = advanceClimateState(state.climate, state.clock, seed);
+      const climate = advanceClimateState(
+        state.climate,
+        state.clock,
+        seed,
+        catalog,
+      );
       if (climate === undefined || climate === state.climate) return state;
       return { ...state, climate };
     },

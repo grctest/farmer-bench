@@ -122,6 +122,15 @@ export {
   startPlayDay,
   submitPlayCalls,
 } from './runner/play.ts';
+export type { RankabilityRecord } from './runner/rankability.ts';
+export {
+  isRankable,
+  isSmallRankedSample,
+  MIN_RANKED_ATTEMPTS,
+  RANKABLE_OUTCOMES,
+  requiresSameSeedReplacement,
+  shouldExcludeFromRanking,
+} from './runner/rankability.ts';
 export type {
   Leaderboard,
   ResultProvenance,

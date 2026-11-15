@@ -36,7 +36,9 @@
     "play": "bun src/farmbench/runner/play.ts",
     "release": "bun run scripts/release.ts",
     "methodology:check": "bun run scripts/methodology-check.ts",
-    "checklist:check": "bun run scripts/checklist-audit.ts"
+    "checklist:check": "bun run scripts/checklist-audit.ts",
+    "api:manifest": "bun run scripts/generate-api-manifest.ts",
+    "api:check": "bun run scripts/generate-api-manifest.ts --check"
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",

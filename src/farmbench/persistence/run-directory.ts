@@ -190,9 +190,10 @@ export async function acquireRunLock(runDirectory: string): Promise<RunLock> {
     } catch (error) {
       if (!isErrnoException(error) || error.code !== 'EEXIST') throw error;
       if (attempt === 0 && (await reclaimStaleLock(lockPath))) continue;
-      throw new Error(`Run is already locked: ${runDirectory}`, {
-        cause: error,
-      });
+      throw new Error(
+        `Run is already locked: ${runDirectory} (operator escape hatch: force release the malformed/stale lock)`,
+        { cause: error },
+      );
     }
   }
   if (file === undefined) {

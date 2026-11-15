@@ -784,7 +784,7 @@ actual benchmark claims.
 
 **Target**
 
-Performance evidence measures the scored pipeline, is stable in CI, and uses
+Performance evidence measures the scored pipeline, is repeatable locally, and uses
 CPU/heap/wall metrics with committed baselines.
 
 **Implementation steps**
@@ -794,7 +794,7 @@ CPU/heap/wall metrics with committed baselines.
   and manifest verification.
 - [ ] Measure p50/p95/max over N warm samples; record CPU and heap delta.
 - [ ] Separate engine CPU, persistence I/O, and provider I/O.
-- [ ] Run in a dedicated job; compare to committed baselines with tolerance.
+- [ ] Compare to a committed local baseline with tolerance.
 - [ ] Remove/replace misleading fixed budgets only after baselines exist;
   keep smoke budgets if useful.
 - [ ] Record hardware/run-mode metadata with every performance report.
@@ -804,7 +804,7 @@ CPU/heap/wall metrics with committed baselines.
 - [ ] Full scored one-day path is covered.
 - [ ] p95 and heap metrics are reported; no single noisy sample decides pass.
 - [ ] A regression in snapshot or prompt cost is detected.
-- [ ] Baseline comparison is stable across two consecutive CI runs.
+- [ ] Baseline comparison is stable across two consecutive local runs.
 
 **Dependencies**
 

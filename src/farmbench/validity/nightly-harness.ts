@@ -44,6 +44,13 @@ export interface BlockingReport {
   readonly exploitSamples: readonly HarnessExploitSample[];
   readonly metamorphicFailures: readonly HarnessFailure[];
   readonly blocked: boolean;
+  /** Drivers actually sampled, so the gate cannot hide its scope. */
+  readonly driversSampled: readonly string[];
+  /** Calendar horizons sampled (days per driver). */
+  readonly horizonsSampled: readonly number[];
+  readonly yearDriversIncluded: boolean;
+  /** Seed set commitment over the sampled driver seeds. */
+  readonly seedSetHash: string;
 }
 
 /**
@@ -275,6 +282,10 @@ export async function runNightlyHarness(
     exploitSamples,
     metamorphicFailures,
     blocked,
+    driversSampled: [...new Set(drivers.map((driver) => driver.id))].sort(),
+    horizonsSampled: [...new Set([days])],
+    yearDriversIncluded: options.includeYearDrivers === true,
+    seedSetHash: canonicalHash({ seeds, exploitSeeds }),
   };
 }
 

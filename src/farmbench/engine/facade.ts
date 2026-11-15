@@ -143,9 +143,7 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
     catalogHash: catalog.hash,
     catalog,
     state,
-    validateAlways:
-      options.validateAlways === true ||
-      process.env.FARMBENCH_VALIDATE === 'always',
+    validateAlways: options.validateAlways === true,
   };
 }
 
@@ -200,10 +198,7 @@ export async function restoreRun(options: RestoreRunOptions): Promise<FarmRun> {
     catalogHash: catalog.hash,
     catalog,
     state,
-    ...(options.validateAlways === true ||
-    process.env.FARMBENCH_VALIDATE === 'always'
-      ? { validateAlways: true }
-      : {}),
+    ...(options.validateAlways === true ? { validateAlways: true } : {}),
   };
 }
 

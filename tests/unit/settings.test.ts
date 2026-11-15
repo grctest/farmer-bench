@@ -31,6 +31,7 @@ describe('settings', () => {
       openRouterApiKey: 'secret-token',
       ollamaBaseUrl: 'https://localhost:11434',
       maxParallelRuns: 3,
+      validateAlways: false,
     });
   });
 

@@ -1,5 +1,5 @@
 /** Persists explicit season attempt manifests for reproducible reruns and reports. */
-import { mkdir, readFile } from 'node:fs/promises';
+import { access, mkdir, readFile } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import { canonicalHash, canonicalStringify } from '../core/canonical.ts';
 import { writeFileAtomicExclusive } from '../persistence/atomic-write.ts';
@@ -168,13 +168,36 @@ export async function readSeasonManifest(
   if (!isSeasonManifestBundle(parsed) || parsed.seasonId !== seasonId) {
     throw new TypeError(`Invalid season manifest: ${path}`);
   }
+  const runIds = new Set<string>();
   for (const attempt of parsed.attempts) {
+    if (runIds.has(attempt.runId)) {
+      throw new TypeError(
+        `Invalid season manifest: duplicate run ${attempt.runId}`,
+      );
+    }
+    runIds.add(attempt.runId);
     if (attempt.contentHash === undefined) continue;
     if (attemptContentHash(attempt) !== attempt.contentHash) {
       throw new TypeError(
         `Invalid season manifest: content hash mismatch for ${attempt.runId}`,
       );
     }
+    if (attempt.archivePath !== undefined) {
+      try {
+        await access(attempt.archivePath);
+      } catch (cause) {
+        throw new TypeError(
+          `Invalid season manifest: archive path missing for ${attempt.runId}`,
+          { cause },
+        );
+      }
+    }
+  }
+  const ordered = [...parsed.attempts].sort((left, right) =>
+    left.runId < right.runId ? -1 : left.runId > right.runId ? 1 : 0,
+  );
+  if (ordered.some((attempt, index) => attempt !== parsed.attempts[index])) {
+    throw new TypeError('Invalid season manifest: attempts are not ordered');
   }
   if (
     parsed.archiveSeal !== undefined &&

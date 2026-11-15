@@ -46,6 +46,9 @@ export interface PersistedTranscriptEntry {
   readonly errorCode: string | null;
 }
 
+/** Maximum provider-turn rows retained per run (oldest are dropped first). */
+export const PROVIDER_TURN_RETENTION = 5_000;
+
 /** Structured run store exchanged between run store callers. */
 export interface RunStore {
   readonly db: Database;
@@ -298,26 +301,51 @@ CREATE INDEX IF NOT EXISTS idx_provider_turn_run
  ON provider_turn (run_id, id);
 `,
   },
+  {
+    // PF-05: metadata-only snapshot listing never selects state_json.
+    version: 7,
+    sql: `
+ALTER TABLE state_snapshot ADD COLUMN year_index INTEGER;
+ALTER TABLE state_snapshot ADD COLUMN day INTEGER;
+ALTER TABLE state_snapshot ADD COLUMN phase TEXT;
+UPDATE state_snapshot SET
+ year_index = json_extract(state_json, '$.clock.yearIndex'),
+ day = json_extract(state_json, '$.clock.day'),
+ phase = json_extract(state_json, '$.clock.phase');
+CREATE INDEX IF NOT EXISTS idx_state_snapshot_clock
+ ON state_snapshot (run_id, year_index, day, phase);
+`,
+  },
 ] as const;
 
 /** Opens (or creates) a SQLite run store, optionally enforcing read-only access. */
+/** Snapshot cadence: every phase (legacy) or night checkpoints only. */
+export type SnapshotMode = 'phase' | 'nightly';
+
+/** Structured run store options exchanged between run store callers. */
+export interface RunStoreOptions {
+  readonly readonly?: boolean;
+  readonly snapshotMode?: SnapshotMode;
+}
+
 export function openRunStore(path: string): RunStore;
 /** Opens run store and prepares it for the requested access mode. */
 export function openRunStore(
   path: string,
-  options: { readonly: true },
+  options: { readonly: true; readonly snapshotMode?: SnapshotMode },
 ): RunStoreReader;
 /** Opens run store and prepares it for the requested access mode. */
 export function openRunStore(
   path: string,
-  options: { readonly?: false },
+  options: { readonly?: false; readonly snapshotMode?: SnapshotMode },
 ): RunStore;
 /** Opens run store and prepares it for the requested access mode. */
 export function openRunStore(
   path: string,
-  options: { readonly?: boolean } = {},
+  options: RunStoreOptions = {},
 ): RunStore | RunStoreReader {
   const readonly = options.readonly === true;
+  const snapshotMode = options.snapshotMode ?? 'phase';
   const db = new Database(
     path,
     readonly ? { readonly: true } : { create: true },
@@ -493,7 +521,11 @@ export function openRunStore(
     commitPhase(runId, day, phase, tick, payload, state, transcriptSlice) {
       db.transaction(() => {
         appendDayLogImpl(db, runId, day, phase, tick, payload);
-        writeSnapshotImpl(db, runId, state);
+        // Nightly mode keeps one full checkpoint per crop day (plus tick 0)
+        // and relies on day logs/transcripts for intra-day replay.
+        if (snapshotMode === 'phase' || tick === 0 || phase === 'night') {
+          writeSnapshotImpl(db, runId, state);
+        }
         if (transcriptSlice !== undefined && transcriptSlice.length > 0) {
           appendTranscriptEntriesImpl(db, runId, transcriptSlice);
         }
@@ -585,15 +617,11 @@ export function openRunStore(
       const offset = options?.offset ?? 0;
       const limit = options?.limit ?? -1;
       const statement = db.prepare(
-        `SELECT tick, state_json, state_hash,
-          json_extract(state_json, '$.clock.yearIndex') AS year_index,
-          json_extract(state_json, '$.clock.day') AS day,
-          json_extract(state_json, '$.clock.phase') AS phase
+        `SELECT tick, state_hash, year_index, day, phase
          FROM state_snapshot WHERE run_id = ? ORDER BY id LIMIT ? OFFSET ?`,
       );
       let rows: {
         tick: number;
-        state_json: string;
         state_hash: string | null;
         year_index: number | null;
         day: number | null;
@@ -611,12 +639,9 @@ export function openRunStore(
           row.phase === null ||
           row.state_hash === null
         ) {
-          const parsed = parseSnapshotRow(row);
-          return {
-            tick: row.tick,
-            clock: parsed.state.clock,
-            stateHash: parsed.stateHash,
-          };
+          throw new TypeError(
+            `snapshot metadata is incomplete for run ${runId} tick ${row.tick}`,
+          );
         }
         return {
           tick: row.tick,
@@ -683,6 +708,16 @@ export function openRunStore(
         );
       } finally {
         statement.finalize();
+      }
+      const prune = db.prepare(
+        `DELETE FROM provider_turn WHERE run_id = ? AND id <= (
+           SELECT id FROM provider_turn WHERE run_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?
+         )`,
+      );
+      try {
+        prune.run(runId, runId, PROVIDER_TURN_RETENTION - 1);
+      } finally {
+        prune.finalize();
       }
     },
     /** Lists started provider requests in deterministic start-time and ID order. */
@@ -853,7 +888,7 @@ function writeSnapshotImpl(
   const stateJson = canonicalStringify(state);
   const stateHash = sha256HexUtf8(stateJson);
   const statement = db.prepare(
-    'INSERT INTO state_snapshot (run_id, tick, state_json, state_hash, created_at) VALUES (?, ?, ?, ?, ?)',
+    'INSERT INTO state_snapshot (run_id, tick, state_json, state_hash, created_at, year_index, day, phase) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
   );
   let snapshotId: number;
   try {
@@ -863,6 +898,9 @@ function writeSnapshotImpl(
       stateJson,
       stateHash,
       new Date().toISOString(),
+      state.clock.yearIndex,
+      state.clock.day,
+      state.clock.phase,
     );
     snapshotId = Number(result.lastInsertRowid);
   } finally {

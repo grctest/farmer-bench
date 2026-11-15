@@ -2,6 +2,10 @@
 import type { FarmState } from '../engine/state/types.ts';
 import { withDryRunEntries } from './dry-run.ts';
 import {
+  ALL_TOOL_ARG_KEYS,
+  TOOL_ARG_KEYS_BY_NAME,
+} from './input-schema-fallbacks.ts';
+import {
   apiaryToolEntries,
   beesToolEntries,
   livestockToolEntries,
@@ -118,6 +122,91 @@ export function toolAcceptsDryRun(toolName: string): boolean {
   return tool !== undefined && DRY_RUN_DOMAINS.has(tool.domain);
 }
 
+/** Shared broad validation schema per domain (generated tools only). */
+const VALIDATION_SCHEMAS = new Map<string, Record<string, unknown>>();
+
+/** Returns the dispatch-only closed schema for a generated tool. */
+function validationSchemaFor(domain: string): Record<string, unknown> {
+  const cached = VALIDATION_SCHEMAS.get(domain);
+  if (cached !== undefined) return cached;
+  const schema = {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      ...Object.fromEntries(ALL_TOOL_ARG_KEYS.map((key) => [key, {}])),
+      ...(DRY_RUN_DOMAINS.has(domain) ? { dry_run: { type: 'boolean' } } : {}),
+    },
+  };
+  VALIDATION_SCHEMAS.set(domain, schema);
+  return schema;
+}
+
+/** Closed migration schema for a tool without a hand-written input schema. */
+function fallbackInputSchema(
+  name: string,
+  domain: string,
+): Record<string, unknown> {
+  // The generated key set is the compact closed surface for this tool. The
+  // dispatcher still skips generated schemas during migration (see
+  // tool-validation.ts), so helper-owned keys cannot be rejected silently.
+  const keys = TOOL_ARG_KEYS_BY_NAME[name] ?? ['action'];
+  return {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      ...Object.fromEntries(keys.map((key) => [key, {}])),
+      ...(DRY_RUN_DOMAINS.has(domain) ? { dry_run: { type: 'boolean' } } : {}),
+    },
+  };
+}
+
+/** Required argument alternatives for high-value mutation tools (B-03). */
+const REQUIRED_TOOL_ARGS: Readonly<
+  Record<string, readonly (readonly string[])[]>
+> = {
+  plant_field: [
+    ['field_id', 'fieldId'],
+    ['crop', 'cropId'],
+    ['seed_units', 'seedUnits'],
+  ],
+  spray_field: [
+    ['field_id', 'fieldId'],
+    ['product_id', 'productId'],
+    ['rate_l_ac', 'rateLPerAc'],
+  ],
+  fertilise_field: [
+    ['field_id', 'fieldId'],
+    ['product_id', 'productId'],
+    ['rate_lb_ac', 'rateLbPerAc'],
+  ],
+  harvest_field: [['field_id', 'fieldId']],
+  irrigate_field: [['field_id', 'fieldId'], ['mm']],
+  terminate_crop: [['field_id', 'fieldId']],
+};
+
+/** Adds closed required alternatives without duplicating property tables. */
+function withRequiredArgs(
+  name: string,
+  schema: Record<string, unknown>,
+): Record<string, unknown> {
+  const required = REQUIRED_TOOL_ARGS[name];
+  if (required === undefined) return schema;
+  const perTool = (schema.properties ?? {}) as Record<string, unknown>;
+  const properties = Object.fromEntries(
+    [...ALL_TOOL_ARG_KEYS, 'operator'].map((key) => [key, perTool[key] ?? {}]),
+  );
+  return {
+    ...schema,
+    properties,
+    anyOf: required.map((alternatives) => ({
+      anyOf: alternatives.map((key) => ({
+        required: [key],
+        properties: { [key]: properties[key] ?? {} },
+      })),
+    })),
+  };
+}
+
 /** Shared tool registry constant used across registry calculations. */
 export const TOOL_REGISTRY: readonly ToolDefinition[] = (() => {
   const sorted = [...orderedTools].sort(
@@ -128,7 +217,25 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = (() => {
       sorted.filter(({ tool }) => DRY_RUN_DOMAINS.has(tool.domain)),
     ).map((entry) => [entry.tool.name, entry.tool] as const),
   );
-  return sorted.map(({ tool }) => wrappedByName.get(tool.name) ?? tool);
+  return sorted.map(({ tool }) => {
+    const wrapped = wrappedByName.get(tool.name) ?? tool;
+    if (wrapped.inputSchema !== undefined) return wrapped;
+    const requiredSchema = withRequiredArgs(
+      wrapped.name,
+      fallbackInputSchema(wrapped.name, wrapped.domain),
+    );
+    return REQUIRED_TOOL_ARGS[wrapped.name] === undefined
+      ? {
+          ...wrapped,
+          inputSchema: requiredSchema,
+          validationInputSchema: validationSchemaFor(wrapped.domain),
+          inputSchemaGenerated: true,
+        }
+      : {
+          ...wrapped,
+          inputSchema: requiredSchema,
+        };
+  });
 })();
 
 /** Immutable name index; uniqueness is asserted at construction. */
@@ -236,23 +343,26 @@ export function exportToolSchemas(): readonly {
     inputSchema: {
       title: `${tool.name}Input`,
       description: tool.description,
-      // Declared schemas are the single source of truth; tools still on the
-      // migration list keep the permissive shape until they are closed.
+      // Every non-placeholder tool now has a closed schema. Hand-written
+      // schemas keep their required/typed fields; generated migration schemas
+      // reject unknown properties while the typed migration continues.
       ...(tool.inputSchema ?? {
         type: 'object',
-        additionalProperties: true,
-        ...(DRY_RUN_DOMAINS.has(tool.domain)
-          ? {
-              properties: {
-                dry_run: {
-                  type: 'boolean',
-                  description:
-                    'When true, preview the invocation against isolated state without mutating the farm.',
-                },
-              },
-            }
-          : {}),
+        additionalProperties: false,
       }),
+      ...(DRY_RUN_DOMAINS.has(tool.domain)
+        ? {
+            properties: {
+              ...((tool.inputSchema?.properties as Record<string, unknown>) ??
+                {}),
+              dry_run: {
+                type: 'boolean',
+                description:
+                  'When true, preview the invocation against isolated state without mutating the farm.',
+              },
+            },
+          }
+        : {}),
     },
     outputSchema: {
       title: `${tool.name}Output`,

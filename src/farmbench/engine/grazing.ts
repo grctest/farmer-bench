@@ -270,7 +270,7 @@ export interface RestResult {
  * past the required rest — recover a degraded ceiling toward max. This is
  * the recover leg of overgraze → degrade → recover.
  */
-export function restPaddock(
+export function restPaddockGrowth(
   paddock: PaddockState,
   input: {
     readonly days: number;
@@ -320,6 +320,9 @@ export function restPaddock(
     recovered,
   };
 }
+
+/** Backward-compatible alias; prefer the intent-named growth/rest helper. */
+export const restPaddock = restPaddockGrowth;
 
 /* ---------------- Rotation move checks ---------------- */
 
