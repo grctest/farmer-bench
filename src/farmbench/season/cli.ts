@@ -117,24 +117,8 @@ export async function runSeasonCli(
     writeLine: (line: string) => console.error(line),
   });
   const dataDir = options.dataDir ?? settings.dataDir;
-  if (options.provider === 'openrouter' || options.provider === 'ollama') {
-    for (const model of models) {
-      const adapter = createSeasonAdapter(
-        options.provider,
-        model,
-        settings,
-        writeError,
-      );
-      if (adapter.preflight === undefined) continue;
-      const preflight = await adapter.preflight();
-      if (!preflight.ok) {
-        writeError(
-          `Provider preflight failed for ${model}: ${preflight.message}`,
-        );
-        return 1;
-      }
-    }
-  }
+  // Provider preflight is owned by orchestrateSeason (one shared service).
+  // The CLI must not duplicate discovery calls before the matrix starts.
   const committedAt = options.committedAt ?? new Date().toISOString();
   const commitment = commitSeasonSeedSet({
     seasonId: options.seasonId,

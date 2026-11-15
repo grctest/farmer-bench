@@ -7,6 +7,7 @@
  * runner/results.ts consistent; haircut or basis changes are comparability breaks.
  */
 
+import { canonicalHash } from '../core/canonical.ts';
 import { coopEquityValueCents } from './coop.ts';
 import {
   growingCropValueCents,
@@ -274,6 +275,23 @@ const RAW_HAIRCUTS: Record<NavHaircutBucket, number> = {
   prepaid: 1,
   coop: 1,
 };
+
+/** Versioned scoring-policy identity for publication provenance. */
+export const SCORING_POLICY_VERSION = 'farmbench-scoring-v1';
+
+/**
+ * Hash of every score-affecting policy input.
+ *
+ * Bump SCORING_POLICY_VERSION when the outcome→basis rule or any component
+ * semantics change outside the haircut table. Haircuts and holding/forced
+ * bases are included directly so a policy edit invalidates provenance.
+ */
+export const SCORING_POLICY_HASH = canonicalHash({
+  version: SCORING_POLICY_VERSION,
+  forcedHaircuts: FORCED_LIQUIDATION_HAIRCUTS,
+  holdingHaircuts: RAW_HAIRCUTS,
+  outcomeBasis: { completed: 'holding', other: 'forced' },
+});
 
 /** Structured farm score breakdown exchanged between scoring callers. */
 export interface FarmScoreBreakdown {

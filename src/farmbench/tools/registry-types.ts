@@ -24,6 +24,10 @@ export interface ToolInvocationContext {
   readonly capacityResources?: CapacityResources;
   readonly seed?: string;
   readonly includeYesterday?: boolean;
+  /** Run-scoped grid truth; absent for direct/legacy callers. */
+  readonly gridWorld?: import('../engine/spatial/grid-tick.ts').GridWorld;
+  /** Run-scoped roll-up memo paired with gridWorld. */
+  readonly rollupCache?: import('../engine/spatial/parallel/rollup-cache.ts').RollupCache;
 }
 
 /** Structured tool definition exchanged between registry types callers. */

@@ -42,6 +42,12 @@ export interface ProviderPreflightOptions {
   /** Credential values that must never appear in preflight diagnostics. */
   readonly secrets?: readonly string[];
   readonly now?: () => Date;
+  /** Abort discovery/preflight requests when the season is cancelled. */
+  readonly signal?: AbortSignal;
+  /** Bound each provider discovery call (default 30s). */
+  readonly timeoutMs?: number;
+  /** Set false for a lightweight preflight that does not send a probe prompt. */
+  readonly probe?: boolean;
 }
 
 const DEFAULT_PROMPT = 'FarmBench provider preflight.';
@@ -65,7 +71,12 @@ export async function preflightProvider(
 
   if (adapter.preflight !== undefined) {
     try {
-      const result = await adapter.preflight();
+      const result = await adapter.preflight({
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+        ...(options.timeoutMs === undefined
+          ? {}
+          : { timeoutMs: options.timeoutMs }),
+      });
       if (!result.ok) {
         errors.push(redactProviderText(result.message, secrets));
       }
@@ -76,7 +87,12 @@ export async function preflightProvider(
 
   if (adapter.listModels !== undefined) {
     try {
-      models = await adapter.listModels();
+      models = await adapter.listModels({
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+        ...(options.timeoutMs === undefined
+          ? {}
+          : { timeoutMs: options.timeoutMs }),
+      });
       match = models.find((candidate) => candidate.id === model);
       if (
         models.length > 0 &&
@@ -139,56 +155,58 @@ export async function preflightProvider(
   };
   let latencyMs: number | null = null;
   let toolSchemaCompatible: boolean | null = null;
-  try {
-    const response = await adapter.invoke(probeRequest);
-    latencyMs = response.latencyMs;
-    toolSchemaCompatible = tools === undefined ? null : true;
-    if (response.model.trim().length === 0) {
-      warnings.push('provider did not return a model identifier');
-    }
-    if (
-      !Number.isFinite(response.tokensUsed) ||
-      response.tokensUsed < 0 ||
-      response.usage.totalTokens < 0 ||
-      response.usage.promptTokens < 0 ||
-      response.usage.completionTokens < 0
-    ) {
-      warnings.push('provider returned an invalid token count');
-    }
-    if (!Number.isFinite(response.latencyMs) || response.latencyMs < 0) {
-      warnings.push('provider returned an invalid latency');
-    }
-    const names = new Set(tools?.map((tool) => tool.name) ?? []);
-    for (const call of response.toolCalls) {
+  if (options.probe !== false) {
+    try {
+      const response = await adapter.invoke(probeRequest);
+      latencyMs = response.latencyMs;
+      toolSchemaCompatible = tools === undefined ? null : true;
+      if (response.model.trim().length === 0) {
+        warnings.push('provider did not return a model identifier');
+      }
       if (
-        typeof call.name !== 'string' ||
-        call.name.length === 0 ||
-        call.args === null ||
-        typeof call.args !== 'object'
+        !Number.isFinite(response.tokensUsed) ||
+        response.tokensUsed < 0 ||
+        response.usage.totalTokens < 0 ||
+        response.usage.promptTokens < 0 ||
+        response.usage.completionTokens < 0
       ) {
-        errors.push('provider returned a malformed tool call');
-        toolSchemaCompatible = false;
-        break;
+        warnings.push('provider returned an invalid token count');
       }
-      if (tools !== undefined && !names.has(call.name)) {
-        errors.push(`provider returned undeclared tool ${call.name}`);
-        toolSchemaCompatible = false;
-        break;
+      if (!Number.isFinite(response.latencyMs) || response.latencyMs < 0) {
+        warnings.push('provider returned an invalid latency');
       }
+      const names = new Set(tools?.map((tool) => tool.name) ?? []);
+      for (const call of response.toolCalls) {
+        if (
+          typeof call.name !== 'string' ||
+          call.name.length === 0 ||
+          call.args === null ||
+          typeof call.args !== 'object'
+        ) {
+          errors.push('provider returned a malformed tool call');
+          toolSchemaCompatible = false;
+          break;
+        }
+        if (tools !== undefined && !names.has(call.name)) {
+          errors.push(`provider returned undeclared tool ${call.name}`);
+          toolSchemaCompatible = false;
+          break;
+        }
+      }
+      if (
+        tools !== undefined &&
+        response.toolCalls.length === 0 &&
+        options.requireToolSupport === true &&
+        match?.supportsTools === true
+      ) {
+        warnings.push(
+          'probe returned no tool call; native tool support remains unconfirmed',
+        );
+      }
+    } catch (error) {
+      errors.push(diagnostic(adapter.name, error, secrets));
+      toolSchemaCompatible = tools === undefined ? null : false;
     }
-    if (
-      tools !== undefined &&
-      response.toolCalls.length === 0 &&
-      options.requireToolSupport === true &&
-      match?.supportsTools === true
-    ) {
-      warnings.push(
-        'probe returned no tool call; native tool support remains unconfirmed',
-      );
-    }
-  } catch (error) {
-    errors.push(diagnostic(adapter.name, error, secrets));
-    toolSchemaCompatible = tools === undefined ? null : false;
   }
 
   return {

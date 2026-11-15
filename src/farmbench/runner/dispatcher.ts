@@ -2,7 +2,6 @@
 
 import { randomUUID } from 'node:crypto';
 import { absoluteRunDay } from '../core/calendar.ts';
-import { canonicalStringifyCached } from '../core/canonical.ts';
 import { activeDomains, hasDomain } from '../engine/active-domains.ts';
 import {
   MAX_REFLECTION_ROUNDS,
@@ -27,7 +26,10 @@ import {
 import { bankruptcyReason, isBankrupt } from '../engine/scoring.ts';
 import {
   createGridWorld,
+  type GridSnapshotRecord,
   type GridWorld,
+  restoreFieldGrid,
+  snapshotFieldGrid,
 } from '../engine/spatial/grid-tick.ts';
 import {
   globalRollupCache,
@@ -59,11 +61,17 @@ import {
 } from './dispatcher-transcript.ts';
 import { isTerminatedCallBlocked } from './invoke-guards.ts';
 import {
+  createReflectionTracker,
+  type ReflectionTracker,
+  recordReflectionActivity,
+} from './reflection.ts';
+import {
   restoreSessionMutable,
   snapshotPhaseFor,
   snapshotSessionMutable,
 } from './session-snapshot.ts';
 
+export { recordReflectionActivity } from './reflection.ts';
 export {
   restoreSessionMutable,
   type SessionMutableSnapshot,
@@ -162,15 +170,8 @@ export interface SessionOptions {
   readonly observability?: ObservabilityLevel;
   /** Absolute run day (see core/calendar absoluteRunDay) the attempt must stop at. */
   readonly horizonEndAbsoluteDay?: number;
-}
-
-/** Mutable reflection bookkeeping scoped to one session (never process-global). */
-export interface ReflectionTracker {
-  nextRevision: number;
-  lastPostingCount: number;
-  readonly objectRevisions: WeakMap<object, number>;
-  /** Bounded content cache preserves equal-content semantics without leaking. */
-  readonly contentRevisions: Map<string, number>;
+  /** Persisted grid records to restore into this session (realism replay/resume). */
+  readonly gridSnapshots?: readonly GridSnapshotRecord[];
 }
 
 /** Structured tool session exchanged between dispatcher callers. */
@@ -246,6 +247,24 @@ export interface ToolEnvelope {
   };
 }
 
+/** Captures all live grid entries as persistence-safe snapshot records. */
+export function snapshotSessionGrid(
+  session: ToolSession,
+): readonly GridSnapshotRecord[] {
+  const records: GridSnapshotRecord[] = [];
+  for (const entry of session.gridWorld.store.values()) {
+    records.push({
+      seed: entry.seed,
+      record: snapshotFieldGrid(
+        entry.seed,
+        entry.field.grid.fieldId,
+        session.gridWorld,
+      ),
+    });
+  }
+  return records;
+}
+
 /** Initializes session from the supplied inputs, applying required defaults. */
 export function createSession(
   run: FarmRun,
@@ -255,6 +274,9 @@ export function createSession(
 ): ToolSession {
   phaseCapacity(run.state.clock, capacityResources);
   const gridWorld = createGridWorld();
+  for (const { seed, record } of options.gridSnapshots ?? []) {
+    restoreFieldGrid(record, seed, gridWorld);
+  }
   const systemOptions: StandardSystemOptions = {
     resources: capacityResources,
     ...catalogSystemOptions(
@@ -293,12 +315,7 @@ export function createSession(
     reflectionRequested: false,
     reflectionDay: null,
     reflectionYearIndex: null,
-    reflectionTracker: {
-      nextRevision: 1,
-      lastPostingCount: 0,
-      objectRevisions: new WeakMap(),
-      contentRevisions: new Map(),
-    },
+    reflectionTracker: createReflectionTracker(),
     idempotency: new Map(),
     failureCounts: new Map(),
     lockedCalls: new Set(),
@@ -385,152 +402,6 @@ export function chargeSessionRound(session: ToolSession): void {
   if (phase === 'reflection') session.reflectionRoundsUsed += 1;
   const key = phaseRoundKey(yearIndex, day, phase);
   session.roundsByPhase.set(key, (session.roundsByPhase.get(key) ?? 0) + 1);
-}
-
-const ROUTINE_POSTING_PREFIXES = [
-  'Nightly household draw',
-  'Upkeep reserve',
-  'Lease rent ',
-  'Insurance premium ',
-] as const;
-
-/** Maximum content-cache entries per session before oldest eviction. */
-const MAX_REFLECTION_CONTENT_REVISIONS = 1_024;
-
-/**
- * Monotonic revision for an object's canonical content within one session.
- *
- * Engine state is immutable, so identity alone would be safe, but equal
- * content can arrive as new objects. A bounded per-session content cache keeps
- * the original equal-content semantics without the old process-global map that
- * grew for every state fragment.
- */
-function collectionRevision(
-  tracker: ReflectionTracker,
-  value: unknown,
-): number {
-  if (value === null || typeof value !== 'object') return 0;
-  const cached = tracker.objectRevisions.get(value);
-  if (cached !== undefined) return cached;
-  const content = canonicalStringifyCached(value);
-  let revision = tracker.contentRevisions.get(content);
-  if (revision === undefined) {
-    revision = tracker.nextRevision;
-    tracker.nextRevision += 1;
-    if (tracker.contentRevisions.size >= MAX_REFLECTION_CONTENT_REVISIONS) {
-      const oldest = tracker.contentRevisions.keys().next();
-      if (!oldest.done) tracker.contentRevisions.delete(oldest.value);
-    }
-    tracker.contentRevisions.set(content, revision);
-  }
-  tracker.objectRevisions.set(value, revision);
-  return revision;
-}
-
-/** Serialized value changed. */
-function serializedValueChanged(
-  tracker: ReflectionTracker,
-  left: unknown,
-  right: unknown,
-): boolean {
-  if (left === right) return false;
-  if (Array.isArray(left) && Array.isArray(right)) {
-    if (left.length !== right.length) return true;
-  }
-  if (
-    (left === null || typeof left !== 'object') &&
-    (right === null || typeof right !== 'object')
-  ) {
-    return left !== right;
-  }
-  return (
-    collectionRevision(tracker, left) !== collectionRevision(tracker, right)
-  );
-}
-
-/** Has non routine posting. Postings are append-only; inspect only the suffix. */
-function hasNonRoutinePosting(
-  previous: FarmState,
-  next: FarmState,
-  tracker: ReflectionTracker,
-): boolean {
-  if (previous.ledger.postings === next.ledger.postings) return false;
-  const start = Math.min(
-    tracker.lastPostingCount,
-    previous.ledger.postings.length,
-  );
-  for (let index = start; index < next.ledger.postings.length; index += 1) {
-    const posting = next.ledger.postings[index];
-    if (posting === undefined) continue;
-    if (
-      !ROUTINE_POSTING_PREFIXES.some((prefix) =>
-        posting.memo.startsWith(prefix),
-      )
-    ) {
-      tracker.lastPostingCount = next.ledger.postings.length;
-      return true;
-    }
-  }
-  tracker.lastPostingCount = next.ledger.postings.length;
-  return false;
-}
-
-/** Record reflection activity. */
-export function recordReflectionActivity(
-  session: ToolSession,
-  previous: FarmState,
-  next: FarmState,
-  agentMutation = false,
-): void {
-  if (!agentMutation && previous === next) return;
-  if (session.reflectionEligible) return;
-  const previousNoticeIds = new Set(
-    previous.notices.map((notice) => notice.id),
-  );
-  if (
-    agentMutation ||
-    serializedValueChanged(
-      session.reflectionTracker,
-      previous.events,
-      next.events,
-    ) ||
-    serializedValueChanged(
-      session.reflectionTracker,
-      previous.workOrders,
-      next.workOrders,
-    ) ||
-    next.notices.some((notice) => !previousNoticeIds.has(notice.id)) ||
-    serializedValueChanged(
-      session.reflectionTracker,
-      previous.finance.termLoans,
-      next.finance.termLoans,
-    ) ||
-    previous.finance.operatingLineCents !== next.finance.operatingLineCents ||
-    previous.finance.defaultedLoanId !== next.finance.defaultedLoanId ||
-    serializedValueChanged(
-      session.reflectionTracker,
-      previous.finance.mandatoryPaymentFailure,
-      next.finance.mandatoryPaymentFailure,
-    ) ||
-    serializedValueChanged(
-      session.reflectionTracker,
-      previous.market?.contracts,
-      next.market?.contracts,
-    ) ||
-    serializedValueChanged(
-      session.reflectionTracker,
-      previous.apiaryContracts,
-      next.apiaryContracts,
-    ) ||
-    serializedValueChanged(
-      session.reflectionTracker,
-      previous.obligations,
-      next.obligations,
-    ) ||
-    hasNonRoutinePosting(previous, next, session.reflectionTracker)
-  ) {
-    session.reflectionEligible = true;
-  }
 }
 
 /** Available tools for session. */
@@ -626,6 +497,7 @@ function commitSessionPhase(
     payload,
     state,
     slice,
+    () => snapshotSessionGrid(session),
   );
   session.persistedTranscriptLength = session.transcript.length;
   if (session.transcript.length > MAX_TRANSCRIPT_ENTRIES) {
@@ -1355,6 +1227,8 @@ export function invokeToolCore(
       capacityResources: session.capacityResources,
       seed: session.run.seed,
       includeYesterday: shouldIncludeYesterday(session),
+      gridWorld: session.gridWorld,
+      rollupCache: session.gridWorld.rollupCache,
     });
   } catch (error) {
     const classified = classifyToolError(error);

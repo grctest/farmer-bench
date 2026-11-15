@@ -1,7 +1,8 @@
 /** Persists explicit season attempt manifests for reproducible reruns and reports. */
 import { access, mkdir, readFile } from 'node:fs/promises';
-import { isAbsolute, resolve } from 'node:path';
+import { dirname, isAbsolute, resolve } from 'node:path';
 import { canonicalHash, canonicalStringify } from '../core/canonical.ts';
+import { verifyRunArchiveManifest } from '../persistence/archive.ts';
 import { writeFileAtomicExclusive } from '../persistence/atomic-write.ts';
 import { decodeJsonArtifact } from '../persistence/persisted-json.ts';
 import type { AttemptManifest } from './orchestration.ts';
@@ -167,7 +168,11 @@ export async function writeSeasonManifest(
 export async function readSeasonManifest(
   dataDir: string,
   seasonId: string,
-  options: { readonly allowUnsealed?: boolean } = {},
+  options: {
+    readonly allowUnsealed?: boolean;
+    /** Verify each archive manifest/root hash (default true for publication). */
+    readonly verifyArchives?: boolean;
+  } = {},
 ): Promise<SeasonManifestBundle> {
   const path = seasonManifestPath(dataDir, seasonId);
   const parsed: unknown = decodeJsonArtifact(
@@ -199,6 +204,17 @@ export async function readSeasonManifest(
           `Invalid season manifest: archive path missing for ${attempt.runId}`,
           { cause },
         );
+      }
+      if (options.verifyArchives !== false) {
+        const archiveOk = await verifyRunArchiveManifest(
+          dirname(attempt.archivePath),
+          attempt.runId,
+        );
+        if (!archiveOk) {
+          throw new TypeError(
+            `Invalid season manifest: archive verification failed for ${attempt.runId}`,
+          );
+        }
       }
     }
   }

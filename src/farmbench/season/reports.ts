@@ -8,6 +8,7 @@ import {
   buildRunNavAudit,
   createRunResultRecord,
   type Leaderboard,
+  type LeaderboardBasis,
   normalizeRunUsage,
   type RunNavAudit,
   type RunResultRecord,
@@ -105,7 +106,11 @@ export function manifestsToResultRecords(
  */
 export function buildSeasonLeaderboard(
   manifests: readonly AttemptManifest[],
-  options: { readonly includeExcluded?: boolean } = {},
+  options: {
+    readonly includeExcluded?: boolean;
+    /** Defaults to forced so completed and bankrupt outcomes share a basis. */
+    readonly basis?: LeaderboardBasis;
+  } = {},
 ): Leaderboard {
   const ranked =
     options.includeExcluded === true
@@ -118,6 +123,7 @@ export function buildSeasonLeaderboard(
   }
   return buildLeaderboard(manifestsToResultRecords(ranked), {
     allowExcluded: options.includeExcluded === true,
+    basis: options.basis ?? 'forced',
   });
 }
 

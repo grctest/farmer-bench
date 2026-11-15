@@ -14,6 +14,7 @@ import { DEFAULT_INSPECTION_PROBABILITY } from '../engine/finance-system.ts';
 import {
   type FarmOutcome,
   type FarmScoreBreakdown,
+  SCORING_POLICY_HASH,
   scoreFarmRun,
 } from '../engine/scoring.ts';
 import type { NavBasis } from '../engine/state/nav.ts';
@@ -27,6 +28,7 @@ import {
   type OpenedRun,
 } from '../persistence/run-manager.ts';
 import { writeRunManifest } from '../persistence/run-manifest.ts';
+import { preflightProvider } from '../providers/preflight.ts';
 import {
   type DayOutcome,
   discoverObservationChars,
@@ -41,6 +43,7 @@ import {
 import {
   createSession,
   sessionOperatorTelemetry,
+  snapshotSessionGrid,
 } from '../runner/dispatcher.ts';
 import { classifyFailure } from '../runner/failure-classification.ts';
 import { MAX_PARALLEL_RUNS_CAP } from '../runner/limits.ts';
@@ -751,56 +754,34 @@ async function preflightModels(
       // errors; they must not abort the rest of the matrix here.
       continue;
     }
-    const errors: string[] = [];
-    const warnings: string[] = [];
-    if (adapter.preflight !== undefined) {
-      try {
-        const result = await adapter.preflight({
-          timeoutMs,
-          ...(signal === undefined ? {} : { signal }),
-        });
-        if (!result.ok) errors.push(result.message);
-      } catch (error) {
-        errors.push(error instanceof Error ? error.message : String(error));
-      }
+    try {
+      const report = await preflightProvider(adapter, modelKey, undefined, {
+        probe: false,
+        timeoutMs,
+        ...(signal === undefined ? {} : { signal }),
+      });
+      results[modelKey] = {
+        provider: adapter.name,
+        modelKey,
+        ok: report.ok,
+        errors: [...report.errors],
+        warnings: [...report.warnings],
+        contextTokens: report.metadata.contextTokens,
+        contextSource: report.metadata.contextSource,
+        supportsTools: report.metadata.supportsTools,
+      };
+    } catch (error) {
+      results[modelKey] = {
+        provider: adapter.name,
+        modelKey,
+        ok: false,
+        errors: [error instanceof Error ? error.message : String(error)],
+        warnings: [],
+        contextTokens: null,
+        contextSource: 'unknown',
+        supportsTools: null,
+      };
     }
-    let contextTokens: number | null = null;
-    let contextSource: 'model-list' | 'explicit' | 'unknown' = 'unknown';
-    let supportsTools: boolean | null = null;
-    if (adapter.listModels !== undefined) {
-      try {
-        const modelsList = await adapter.listModels({
-          timeoutMs,
-          ...(signal === undefined ? {} : { signal }),
-        });
-        const match = modelsList.find((candidate) => candidate.id === modelKey);
-        if (modelsList.length === 0) {
-          warnings.push(`${adapter.name} did not advertise any models`);
-        } else if (match === undefined) {
-          errors.push(`model ${modelKey} is not listed by ${adapter.name}`);
-        } else {
-          contextTokens = match.contextTokens > 0 ? match.contextTokens : null;
-          contextSource = contextTokens === null ? 'unknown' : 'model-list';
-          supportsTools = match.supportsTools;
-        }
-      } catch (error) {
-        errors.push(
-          `model listing failed: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-    } else {
-      warnings.push(`${adapter.name} does not support model listing`);
-    }
-    results[modelKey] = {
-      provider: adapter.name,
-      modelKey,
-      ok: errors.length === 0,
-      errors,
-      warnings,
-      contextTokens,
-      contextSource,
-      supportsTools,
-    };
   }
   return results;
 }
@@ -851,7 +832,7 @@ function buildAttemptProvenance(input: {
   return buildResultProvenance({
     rulesHash: canonicalHash(input.runConfig ?? {}),
     catalogHash: input.runCatalogHash,
-    scoringHash: canonicalHash('farmbench-scoring-v1'),
+    scoringHash: SCORING_POLICY_HASH,
     engineBuildHash: ENGINE_VERSION,
     cliRunnerIdentity: `farmbench ${ENGINE_VERSION}`,
     provider: input.adapterName,
@@ -1168,7 +1149,11 @@ async function executeAttemptInner(
       });
       // The run store may use nightly checkpoints; persist the exact terminal
       // state before scoring so stop-point evidence is never stale.
-      opened.store.writeSnapshot(attempt.runId, session.run.state);
+      opened.store.writeSnapshot(
+        attempt.runId,
+        session.run.state,
+        snapshotSessionGrid(session),
+      );
       if (failure !== null) {
         await failManagedRun(
           { dataDir: options.dataDir as string },
@@ -1224,7 +1209,11 @@ async function executeAttemptInner(
       try {
         // Persist the stop point before scoring. Without this a failure after
         // intra-day actions would score the previous Night checkpoint.
-        opened.store.writeSnapshot(attempt.runId, session.run.state);
+        opened.store.writeSnapshot(
+          attempt.runId,
+          session.run.state,
+          snapshotSessionGrid(session),
+        );
       } catch {
         // Preserve the original harness failure; snapshot recovery is best-effort.
       }
@@ -1266,7 +1255,12 @@ function medianNavByModel(
     if (!isRankable(manifest)) continue;
     const key = JSON.stringify([manifest.provider, manifest.modelKey]);
     const navs = byModel.get(key) ?? [];
-    navs.push(manifest.score.terminal.total);
+    // Season rankings use one forced-liquidation basis for completed and
+    // bankrupt outcomes; legacy manifests without dual bases fall back.
+    navs.push(
+      manifest.score.terminalBases?.forced.total ??
+        manifest.score.terminal.total,
+    );
     byModel.set(key, navs);
   }
   const medians: Record<string, number> = {};

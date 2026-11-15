@@ -10,7 +10,12 @@ import {
   type FarmScoreBreakdown,
   scoreFarmRun,
 } from '../engine/scoring.ts';
+import type { GridSnapshotRecord } from '../engine/spatial/grid-tick.ts';
 import type { FarmState } from '../engine/state/types.ts';
+import {
+  persistGridSnapshots,
+  readLatestGridSnapshots,
+} from './grid-snapshots.ts';
 import {
   decodeJsonArtifact,
   PersistedDataError,
@@ -71,6 +76,7 @@ export interface RunStore {
     payload: unknown,
     state: FarmState,
     transcriptSlice?: readonly PersistedTranscriptEntry[],
+    gridSnapshots?: () => readonly GridSnapshotRecord[],
   ): void;
   /** Appends transcript entries outside a phase commit (recovery paths only). */
   appendTranscriptEntries(
@@ -106,8 +112,14 @@ export interface RunStore {
       readonly transcriptId: number;
     },
   ): void;
-  writeSnapshot(runId: string, state: FarmState): void;
+  writeSnapshot(
+    runId: string,
+    state: FarmState,
+    gridSnapshots?: readonly GridSnapshotRecord[],
+  ): void;
   readLatestSnapshot(runId: string): FarmState | null;
+  /** Grid records stored with the newest state snapshot. */
+  readLatestGridSnapshots(runId: string): readonly GridSnapshotRecord[];
   readSnapshotStates(
     runId: string,
     options?: { readonly offset?: number; readonly limit?: number },
@@ -171,6 +183,7 @@ export type RunStoreReader = Pick<
   | 'readRunScore'
   | 'readOpeningState'
   | 'readLatestSnapshot'
+  | 'readLatestGridSnapshots'
   | 'readSnapshotStates'
   | 'listSnapshots'
   | 'listIncompleteInferenceRequests'
@@ -339,6 +352,28 @@ CREATE TABLE IF NOT EXISTS run_opening (
 );
 `,
   },
+  {
+    // Grid truth lives outside FarmState; bind each field snapshot to the
+    // phase snapshot so realism replay can restore its rasters.
+    version: 9,
+    sql: `
+CREATE TABLE IF NOT EXISTS grid_snapshot (
+ snapshot_id INTEGER NOT NULL,
+ run_id TEXT NOT NULL,
+ field_id TEXT NOT NULL,
+ seed TEXT NOT NULL,
+ record_json TEXT NOT NULL,
+ record_hash TEXT NOT NULL,
+ PRIMARY KEY (snapshot_id, field_id),
+ FOREIGN KEY (snapshot_id) REFERENCES state_snapshot(id),
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+CREATE INDEX IF NOT EXISTS idx_grid_snapshot_run
+ ON grid_snapshot (run_id, snapshot_id);
+CREATE INDEX IF NOT EXISTS idx_day_log_run
+ ON day_log (run_id, id);
+`,
+  },
 ] as const;
 
 /** Opens (or creates) a SQLite run store, optionally enforcing read-only access. */
@@ -386,6 +421,7 @@ export function openRunStore(
   );
   try {
     db.exec('PRAGMA foreign_keys = ON;');
+    db.exec('PRAGMA busy_timeout = 5000;');
     if (readonly) {
       assertCurrentSchema(db);
     } else {
@@ -565,20 +601,31 @@ export function openRunStore(
       return readOpeningStateImpl(db, runId);
     },
     /** Stores a state snapshot in a transaction. */
-    writeSnapshot(runId, state) {
+    writeSnapshot(runId, state, gridSnapshots) {
       db.transaction(() => {
-        writeSnapshotImpl(db, runId, state);
+        writeSnapshotImpl(db, runId, state, gridSnapshots);
         pruneSnapshots(db, runId, snapshotRetention);
       })();
     },
     /** Atomically appends a phase log entry and saves the matching state snapshot. */
-    commitPhase(runId, day, phase, tick, payload, state, transcriptSlice) {
+    commitPhase(
+      runId,
+      day,
+      phase,
+      tick,
+      payload,
+      state,
+      transcriptSlice,
+      gridSnapshots,
+    ) {
       db.transaction(() => {
         appendDayLogImpl(db, runId, day, phase, tick, payload);
         // Nightly mode keeps one full checkpoint per crop day (plus tick 0)
         // and relies on day logs/transcripts for intra-day replay.
-        if (snapshotMode === 'phase' || tick === 0 || phase === 'night') {
-          writeSnapshotImpl(db, runId, state);
+        const takeSnapshot =
+          snapshotMode === 'phase' || tick === 0 || phase === 'night';
+        if (takeSnapshot) {
+          writeSnapshotImpl(db, runId, state, gridSnapshots?.());
         }
         if (transcriptSlice !== undefined && transcriptSlice.length > 0) {
           appendTranscriptEntriesImpl(db, runId, transcriptSlice);
@@ -639,6 +686,10 @@ export function openRunStore(
     /** Returns the latest persisted state snapshot for a run. */
     readLatestSnapshot(runId) {
       return readLatestSnapshotImpl(db, runId);
+    },
+    /** Returns grid records stored with the newest state snapshot. */
+    readLatestGridSnapshots(runId) {
+      return readLatestGridSnapshots(db, runId);
     },
     /** Returns every persisted snapshot state in commit order for replay. */
     readSnapshotStates(runId, options) {
@@ -988,14 +1039,19 @@ function pruneSnapshots(db: Database, runId: string, retention: number): void {
   const removeMemory = db.prepare(
     'DELETE FROM memory_snapshot WHERE snapshot_id IN (SELECT id FROM state_snapshot WHERE run_id = ? AND id < ?)',
   );
+  const removeGrid = db.prepare(
+    'DELETE FROM grid_snapshot WHERE run_id = ? AND snapshot_id < ?',
+  );
   const removeSnapshots = db.prepare(
     'DELETE FROM state_snapshot WHERE run_id = ? AND id < ?',
   );
   try {
     removeTasks.run(runId, row.id);
     removeMemory.run(runId, row.id);
+    removeGrid.run(runId, row.id);
     removeSnapshots.run(runId, row.id);
   } finally {
+    removeGrid.finalize();
     removeTasks.finalize();
     removeMemory.finalize();
     removeSnapshots.finalize();
@@ -1075,6 +1131,7 @@ function writeSnapshotImpl(
   db: Database,
   runId: string,
   state: FarmState,
+  gridSnapshots?: readonly GridSnapshotRecord[],
 ): void {
   persistLedgerAndEvents(db, runId, state);
   // One serialization feeds both the stored JSON and its integrity hash
@@ -1101,6 +1158,9 @@ function writeSnapshotImpl(
     statement.finalize();
   }
   persistTasksAndMemory(db, runId, snapshotId, state);
+  if (gridSnapshots !== undefined && gridSnapshots.length > 0) {
+    persistGridSnapshots(db, runId, snapshotId, gridSnapshots);
+  }
 }
 
 /** Writes ledger and events to durable storage as part of run completion. */
@@ -1408,6 +1468,9 @@ function truncateRunAfterImpl(
   const deleteTasks = db.prepare(
     'DELETE FROM tasks WHERE run_id = ? AND snapshot_id > ?',
   );
+  const deleteGrid = db.prepare(
+    'DELETE FROM grid_snapshot WHERE run_id = ? AND snapshot_id > ?',
+  );
   const deleteSnapshots = db.prepare(
     'DELETE FROM state_snapshot WHERE run_id = ? AND id > ?',
   );
@@ -1421,6 +1484,7 @@ function truncateRunAfterImpl(
     deleteDayLogs.run(runId, dayLogId);
     deleteMemory.run(runId, snapshotId);
     deleteTasks.run(runId, snapshotId);
+    deleteGrid.run(runId, snapshotId);
     deleteSnapshots.run(runId, snapshotId);
     deleteTranscript.run(runId, transcriptId);
     // Rolled-back state may be shorter than the persisted arrays; resetting
@@ -1430,6 +1494,7 @@ function truncateRunAfterImpl(
     deleteDayLogs.finalize();
     deleteMemory.finalize();
     deleteTasks.finalize();
+    deleteGrid.finalize();
     deleteSnapshots.finalize();
     deleteTranscript.finalize();
     resetWatermarks.finalize();

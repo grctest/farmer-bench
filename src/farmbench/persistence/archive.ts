@@ -368,7 +368,7 @@ export async function importRunBundle(
 async function readBoundedBundle(
   bundlePath: string,
   limits: ArchiveLimits,
-): Promise<Uint8Array> {
+): Promise<Blob> {
   const path = resolve(bundlePath);
   const info = await stat(path);
   const cap = limits.maxBundleBytes ?? DEFAULT_ARCHIVE_LIMITS.maxBundleBytes;
@@ -377,9 +377,9 @@ async function readBoundedBundle(
       `run bundle exceeds ${cap} compressed bytes: ${path}`,
     );
   }
-  // Bun.Archive currently needs the compressed bytes; the stat check above
-  // bounds that allocation and prevents an attacker-chosen huge read.
-  return Bun.file(path).bytes();
+  // Keep the compressed bundle lazy: Bun.Archive accepts a Blob, and the
+  // stat check above bounds any allocation the archive reader may perform.
+  return Bun.file(path);
 }
 
 /** Rejects manifests whose declared uncompressed footprint exceeds limits. */

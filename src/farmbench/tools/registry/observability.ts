@@ -15,6 +15,12 @@ import {
 import { describeFieldZones } from '../../engine/field-zones.ts';
 import { dairyPerCow } from '../../engine/livestock-cohorts.ts';
 import { computeDetailedNav } from '../../engine/scoring.ts';
+import {
+  gridEntryFor,
+  gridMoistureMean,
+  zoneStripsForField,
+} from '../../engine/spatial/grid-tick.ts';
+import { cachedZoneMean } from '../../engine/spatial/parallel/rollup-cache.ts';
 import type { ZoneApplicationLogEntry } from '../../engine/spatial-nutrients-spray-health.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -30,6 +36,7 @@ import {
   asRecord,
   type OrderedToolDefinition,
   stringArgAny,
+  type ToolInvocationContext,
 } from '../registry-types.ts';
 
 /** Read cursor limit. */
@@ -292,6 +299,45 @@ const getZoneDetail: OrderedToolDefinition = {
   },
 };
 
+/** Optional live-grid summary; null for standard/direct calls without a world. */
+function liveGridSummary(
+  field: FarmState['fields'][number],
+  context: ToolInvocationContext | undefined,
+): unknown {
+  if (
+    context?.gridWorld === undefined ||
+    context.seed === undefined ||
+    context.rollupCache === undefined
+  ) {
+    return null;
+  }
+  const entry = gridEntryFor(context.seed, field.id, context.gridWorld);
+  if (entry === undefined) return null;
+  const zones = (field.zones ?? []).map((zone) => ({
+    id: zone.id,
+    acres: zone.acres,
+  }));
+  const strips = zoneStripsForField(entry.field, field.acres, zones);
+  const zoneMoistureMm = Object.fromEntries(
+    zones.map((zone) => [
+      zone.id,
+      cachedZoneMean(
+        context.rollupCache as NonNullable<typeof context.rollupCache>,
+        entry.field,
+        'moistureMm',
+        zone.id,
+        strips[zone.id] ?? [],
+      ),
+    ]),
+  );
+  return {
+    cellM: entry.cellM,
+    checksum: entry.checksum,
+    moistureMm: gridMoistureMean(context.seed, field.id, context.gridWorld),
+    zoneMoistureMm,
+  };
+}
+
 const getGridStatus: OrderedToolDefinition = {
   order: 1.7,
   tool: {
@@ -301,7 +347,7 @@ const getGridStatus: OrderedToolDefinition = {
     phase: '*',
     description:
       'Grid geometry + work-order coverage per field, paginated. Never dumps the full raster; cells page at 25 with dirty-zone highlights.',
-    invoke: (state, args) => {
+    invoke: (state, args, context) => {
       const input = asRecord(args);
       const err = pagingError(input.cursor ?? input.offset, input.limit);
       if (err !== null) {
@@ -349,6 +395,7 @@ const getGridStatus: OrderedToolDefinition = {
         return {
           fieldId: field.id,
           grid: gridRef ?? null,
+          liveGrid: liveGridSummary(field, context),
           activeOrders: orders
             .filter(
               (workOrder) =>

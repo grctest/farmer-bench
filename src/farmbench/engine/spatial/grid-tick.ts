@@ -84,7 +84,12 @@ import {
   decideLOD,
   estimateGridMB,
 } from './parallel/lod.ts';
-import { globalRollupCache, markRollupDirty } from './parallel/rollup-cache.ts';
+import {
+  createRollupCache,
+  globalRollupCache,
+  markRollupDirty,
+  type RollupCache,
+} from './parallel/rollup-cache.ts';
 import {
   decodeDelta,
   encodeDelta,
@@ -163,11 +168,15 @@ export function lastGridTickStats(): readonly GridFieldStats[] {
  */
 export interface GridWorld {
   readonly store: Map<string, GridFieldEntry>;
+  /** Roll-up memo scoped to this run; never share across concurrent runs. */
+  readonly rollupCache: RollupCache;
 }
 
 /** Allocates an empty run-scoped grid world. */
-export function createGridWorld(): GridWorld {
-  return { store: new Map<string, GridFieldEntry>() };
+export function createGridWorld(
+  rollupCache: RollupCache = createRollupCache(),
+): GridWorld {
+  return { store: new Map<string, GridFieldEntry>(), rollupCache };
 }
 
 /** Run-scoped live store: key `${seed}::${fieldId}` (single run per key). */
@@ -376,6 +385,7 @@ function updateDirtyChunks(input: {
   readonly fieldId: string;
   readonly cropId: string | null;
   readonly baseTempC: number;
+  readonly world?: GridWorld;
   /** Full-season nutrient totals (null when the crop has no demand profile). */
   readonly totals: {
     readonly nitrogenKgHa: number;
@@ -505,7 +515,10 @@ function updateDirtyChunks(input: {
         (entry.thermalCount[cellIndex] ?? 0) + weight.thermalCount;
     }
   }
-  markRollupDirty(globalRollupCache, `grid-tick:${input.fieldId}`);
+  markRollupDirty(
+    input.world?.rollupCache ?? globalRollupCache,
+    `grid-tick:${input.fieldId}`,
+  );
 }
 
 /**
@@ -769,6 +782,7 @@ export function applyGridTickToState(
         fieldId: field.id,
         cropId: stand?.cropId ?? null,
         baseTempC: stand?.baseTempC ?? 10,
+        ...(options.world === undefined ? {} : { world: options.world }),
         totals,
       });
       // No checksum refresh here: the archive checksum refreshes at the
@@ -871,6 +885,12 @@ export function gridMemoryMBForEstimate(cells: number): number {
 export interface GridTickSnapshot extends GridSnapshot {
   readonly thermalUnweighted: number[];
   readonly thermalCount: number[];
+}
+
+/** Snapshot record plus the seed needed to restore it into a run world. */
+export interface GridSnapshotRecord {
+  readonly seed: string;
+  readonly record: GridTickSnapshot;
 }
 
 /** Snapshot record for one field grid (extended with thermal fallback). */

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { advancePhase } from '../../../src/farmbench/engine/clock.ts';
-import { stateHash } from '../../../src/farmbench/engine/facade.ts';
+import { createRun, stateHash } from '../../../src/farmbench/engine/facade.ts';
 import { postLedgerEntry } from '../../../src/farmbench/engine/ledger.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { createWorkOrder } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
@@ -16,6 +16,11 @@ import {
   forcedLiquidationNav,
 } from '../../../src/farmbench/engine/scoring.ts';
 import { openRunStore } from '../../../src/farmbench/persistence/run-store.ts';
+import {
+  createSession,
+  invokeTool,
+  snapshotSessionGrid,
+} from '../../../src/farmbench/runner/dispatcher.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -82,7 +87,7 @@ describe('run store persistence', () => {
       expect(
         readOne<{ user_version: number }>(store.db, 'PRAGMA user_version')
           .user_version,
-      ).toBe(8);
+      ).toBe(9);
       expect(
         readOne<{ count: number }>(
           store.db,
@@ -250,7 +255,7 @@ describe('run store persistence', () => {
         expect(
           readOne<{ user_version: number }>(store.db, 'PRAGMA user_version')
             .user_version,
-        ).toBe(8);
+        ).toBe(9);
         expect(
           readOne<{ count: number }>(
             store.db,
@@ -397,6 +402,47 @@ describe('run store persistence', () => {
       const score = store.scoreRunAtStop('run-retained');
       expect(score.opening.total).toBe(computeNav(opening).total);
       expect(score.terminal.total).toBe(computeNav(current).total);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('persists and restores grid snapshots with realism state', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'farmbench-grid-store-'));
+    const store = openRunStore(join(dir, 'run.sqlite'));
+    try {
+      const run = await createRun({
+        seed: 'grid-store',
+        rulesetId: 'realism_v1',
+      });
+      store.createRun(
+        {
+          runId: 'grid-store-run',
+          seed: run.seed,
+          catalogHash: run.catalogHash,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'running',
+        },
+        run.state,
+      );
+      const session = createSession(run, undefined, {
+        runId: 'grid-store-run',
+        store,
+      });
+      await invokeTool(session, 'end_phase');
+      const records = snapshotSessionGrid(session);
+      expect(records.length).toBeGreaterThan(0);
+      store.writeSnapshot('grid-store-run', session.run.state, records);
+
+      const loaded = store.readLatestGridSnapshots('grid-store-run');
+      expect(loaded).toHaveLength(records.length);
+      expect(loaded[0]?.record.checksum).toBe(records[0]?.record.checksum);
+
+      const restored = createSession(run, undefined, undefined, {
+        gridSnapshots: loaded,
+      });
+      expect(restored.gridWorld.store.size).toBe(loaded.length);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });

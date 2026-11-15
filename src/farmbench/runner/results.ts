@@ -367,6 +367,14 @@ export const LeaderboardSchema = Type.Object(
   {
     schemaVersion: Type.Literal(1),
     seasonId: Type.String({ minLength: 1 }),
+    /** NAV basis used for ordering/medians; absent on legacy terminal boards. */
+    basis: Type.Optional(
+      Type.Union([
+        Type.Literal('terminal'),
+        Type.Literal('holding'),
+        Type.Literal('forced'),
+      ]),
+    ),
     entries: Type.Array(LeaderboardEntrySchema, { minItems: 1 }),
   },
   { additionalProperties: false },
@@ -933,9 +941,32 @@ export { medianTerminalNavCents };
  * each entry reports its own runCount. Rankings compare per-model medians;
  * exact median ties share a rank.
  */
+export type LeaderboardBasis = 'terminal' | 'holding' | 'forced';
+
+/** One consistent terminal NAV for ranking, with legacy fallback. */
+function rankedTerminalNav(
+  record: RunResultRecord,
+  basis: LeaderboardBasis,
+): number {
+  if (basis === 'holding') {
+    return (
+      record.score.terminalBases?.holding.total ?? record.score.terminal.total
+    );
+  }
+  if (basis === 'forced') {
+    return (
+      record.score.terminalBases?.forced.total ?? record.score.terminal.total
+    );
+  }
+  return record.score.terminal.total;
+}
+
 export function buildLeaderboard(
   records: readonly unknown[],
-  options: { readonly allowExcluded?: boolean } = {},
+  options: {
+    readonly allowExcluded?: boolean;
+    readonly basis?: LeaderboardBasis;
+  } = {},
 ): Leaderboard {
   if (records.length === 0) {
     throw new RangeError('Cannot build a leaderboard without run results');
@@ -977,14 +1008,16 @@ export function buildLeaderboard(
     throw new Error('Validated run results unexpectedly contain no models');
   }
 
+  const basis = options.basis ?? 'terminal';
   const entries = groups.map((runs) => {
     const sortedRuns = runs
       .slice()
       .sort(
-        (left, right) => left.score.terminal.total - right.score.terminal.total,
+        (left, right) =>
+          rankedTerminalNav(left, basis) - rankedTerminalNav(right, basis),
       );
     const medianValue = medianTerminalNavCents(
-      sortedRuns.map((run) => run.score.terminal.total),
+      sortedRuns.map((run) => rankedTerminalNav(run, basis)),
     );
     // Representative run: closest to the reported median (lower index wins
     // ties), so the median run always matches the median rule — including
@@ -993,8 +1026,8 @@ export function buildLeaderboard(
     for (const candidate of sortedRuns) {
       if (
         medianRun === undefined ||
-        Math.abs(candidate.score.terminal.total - medianValue) <
-          Math.abs(medianRun.score.terminal.total - medianValue)
+        Math.abs(rankedTerminalNav(candidate, basis) - medianValue) <
+          Math.abs(rankedTerminalNav(medianRun, basis) - medianValue)
       ) {
         medianRun = candidate;
       }
@@ -1029,13 +1062,13 @@ export function buildLeaderboard(
         : {}),
       medianRun,
       medianTerminalNavCents: medianValue,
-      minTerminalNavCents: minRun.score.terminal.total,
-      maxTerminalNavCents: maxRun.score.terminal.total,
+      minTerminalNavCents: rankedTerminalNav(minRun, basis),
+      maxTerminalNavCents: rankedTerminalNav(maxRun, basis),
       runs: runs.map((run) => ({
         runId: run.runId,
         openingNavCents: run.score.opening.total,
-        terminalNavCents: run.score.terminal.total,
-        profitCents: run.score.profitCents,
+        terminalNavCents: rankedTerminalNav(run, basis),
+        profitCents: rankedTerminalNav(run, basis) - run.score.opening.total,
         outcome: run.score.outcome,
       })),
       ...(usage === undefined ? {} : { usage }),
@@ -1058,6 +1091,7 @@ export function buildLeaderboard(
   return validateLeaderboard({
     schemaVersion: 1,
     seasonId,
+    basis,
     entries,
   });
 }
@@ -1070,6 +1104,12 @@ export function validateLeaderboard(value: unknown): Leaderboard {
     );
   }
   const leaderboard = value;
+  if (
+    leaderboard.basis !== undefined &&
+    !['terminal', 'holding', 'forced'].includes(leaderboard.basis)
+  ) {
+    throw new TypeError('Invalid leaderboard: unknown NAV basis');
+  }
   let priorNav: number | undefined;
   let priorRank = 0;
   const modelIds = new Set<string>();

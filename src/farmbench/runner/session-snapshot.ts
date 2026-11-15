@@ -129,6 +129,9 @@ export function restoreSessionMutable(
   for (const [key, value] of snapshot.gridStore) {
     session.gridWorld.store.set(key, value);
   }
+  // Any roll-up computed before the failed batch may refer to rolled-back
+  // rasters; clearing forces recomputation under the restored version.
+  session.gridWorld.rollupCache.entries.clear();
   session.lastReflectionResolved = snapshot.lastReflectionResolved;
   session.toolNameCache = snapshot.toolNameCache;
   session.snapshotCache = null;

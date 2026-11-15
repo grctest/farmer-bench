@@ -439,35 +439,86 @@ export function buildDayPrompt(
   );
   let rendered = render(observation);
   const trimmedSections: string[] = [];
-  if (rendered.prompt.length > maxPromptChars) {
-    const base: Observation = {
-      ...observation,
-      notices: observation.notices.slice(-25),
-      alerts: observation.alerts.slice(-25),
-    };
-    if (base.notices.length < observation.notices.length) {
-      trimmedSections.push('notices');
-    }
-    if (base.alerts.length < observation.alerts.length) {
-      trimmedSections.push('alerts');
-    }
-    const transcriptTail = observation.activity.transcript;
-    const trimmed =
-      options.transcript !== undefined &&
-      transcriptTail !== undefined &&
-      transcriptTail.length > 10
-        ? (() => {
-            trimmedSections.push('transcript');
-            return {
-              ...base,
+  type TrimStep = {
+    readonly name: string;
+    readonly apply: (value: Observation) => Observation | null;
+  };
+  const trimSteps: readonly TrimStep[] = [
+    {
+      name: 'notices',
+      apply: (value) =>
+        value.notices.length <= 25
+          ? null
+          : { ...value, notices: value.notices.slice(-25) },
+    },
+    {
+      name: 'alerts',
+      apply: (value) =>
+        value.alerts.length <= 25
+          ? null
+          : { ...value, alerts: value.alerts.slice(-25) },
+    },
+    {
+      name: 'transcript',
+      apply: (value) => {
+        const tail = value.activity.transcript;
+        if (
+          options.transcript === undefined ||
+          tail === undefined ||
+          tail.length <= 10
+        ) {
+          return null;
+        }
+        return {
+          ...value,
+          activity: { ...value.activity, transcript: tail.slice(-10) },
+        };
+      },
+    },
+    {
+      name: 'postings',
+      apply: (value) =>
+        value.activity.postings.length <= 25
+          ? null
+          : {
+              ...value,
               activity: {
-                ...base.activity,
-                transcript: transcriptTail.slice(-10),
+                ...value.activity,
+                postings: value.activity.postings.slice(-25),
               },
-            };
-          })()
-        : base;
-    if (trimmedSections.length > 0) rendered = render(trimmed, false);
+            },
+    },
+    {
+      name: 'events',
+      apply: (value) =>
+        value.activity.events.length <= 25
+          ? null
+          : {
+              ...value,
+              activity: {
+                ...value.activity,
+                events: value.activity.events.slice(-25),
+              },
+            },
+    },
+    {
+      name: 'yesterday',
+      apply: (value) => {
+        if (value.yesterday === undefined) return null;
+        const { yesterday: _ignored, ...rest } = value;
+        void _ignored;
+        return rest;
+      },
+    },
+  ];
+  let currentObservation = observation;
+  for (const step of trimSteps) {
+    if (rendered.prompt.length <= maxPromptChars) break;
+    const next = step.apply(currentObservation);
+    if (next === null) continue;
+    trimmedSections.push(step.name);
+    currentObservation = next;
+    rendered = render(currentObservation, false);
   }
   const prompt = rendered.prompt;
   const estimatedChars = prompt.length;
