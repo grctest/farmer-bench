@@ -1,7 +1,7 @@
 /** Exposes the run lifecycle: creation, restoration, ticking, and state snapshots. */
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { loadCatalogBundle } from '../catalog/loader.ts';
-import { canonicalHash } from '../core/canonical.ts';
+import { canonicalHashCached } from '../core/canonical.ts';
 import {
   createCompetitorArenaState,
   createCompetitorSystem,
@@ -12,7 +12,7 @@ import {
   resolveRunConfig,
 } from './run-config.ts';
 import { buildStartingState } from './scenario.ts';
-import { isBankrupt, scoreFarmRun } from './scoring.ts';
+import { computeNav, forcedLiquidationNav, isBankrupt } from './scoring.ts';
 import { migrateLegacySoilState } from './soil.ts';
 import { assertStateInvariants } from './state/invariants.ts';
 import type { NavBasis } from './state/nav.ts';
@@ -277,12 +277,16 @@ export function endPhase(
 export function snapshot(run: FarmRun): RunSnapshot {
   const cached = SNAPSHOT_CACHE.get(run.state);
   if (cached !== undefined) return cached;
-  const score = scoreFarmRun(run.state, run.state);
+  const navBasis: NavBasis = isBankrupt(run.state) ? 'forced' : 'holding';
+  const navCents =
+    navBasis === 'holding'
+      ? computeNav(run.state).total
+      : forcedLiquidationNav(run.state);
   const snap: RunSnapshot = {
     clock: run.state.clock,
     stateHash: stateHash(run.state),
-    navCents: score.terminal.total,
-    navBasis: score.outcome === 'completed' ? 'holding' : 'forced',
+    navCents,
+    navBasis,
   };
   SNAPSHOT_CACHE.set(run.state, snap);
   return snap;
@@ -290,5 +294,5 @@ export function snapshot(run: FarmRun): RunSnapshot {
 
 /** Hashes the complete canonical state. */
 export function stateHash(state: FarmState): string {
-  return canonicalHash(state);
+  return canonicalHashCached(state);
 }

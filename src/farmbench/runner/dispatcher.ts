@@ -1,6 +1,7 @@
 /** Dispatches agent turns, tools, and simulation phases through the provider protocol. */
 
 import { randomUUID } from 'node:crypto';
+import { canonicalStringifyCached } from '../core/canonical.ts';
 import { activeDomains, hasDomain } from '../engine/active-domains.ts';
 import {
   MAX_REFLECTION_ROUNDS,
@@ -27,6 +28,10 @@ import {
   createGridWorld,
   type GridWorld,
 } from '../engine/spatial/grid-tick.ts';
+import {
+  globalRollupCache,
+  rollupCacheStats,
+} from '../engine/spatial/parallel/rollup-cache.ts';
 import type { NavBasis } from '../engine/state/nav.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
@@ -47,10 +52,23 @@ import {
 } from '../tools/registry-types.ts';
 import { classifyToolError, isKnownToolCode } from '../tools/tool-codes.ts';
 import {
+  boundToolResultData,
   observationWithSessionContext,
   recordTranscriptEntry,
 } from './dispatcher-transcript.ts';
 import { isTerminatedCallBlocked } from './invoke-guards.ts';
+import {
+  restoreSessionMutable,
+  snapshotPhaseFor,
+  snapshotSessionMutable,
+} from './session-snapshot.ts';
+
+export {
+  restoreSessionMutable,
+  type SessionMutableSnapshot,
+  snapshotSessionMutable,
+} from './session-snapshot.ts';
+
 import {
   DAYS_PER_CROP_YEAR,
   MAX_ARGS_BYTES,
@@ -353,13 +371,51 @@ const ROUTINE_POSTING_PREFIXES = [
   'Insurance premium ',
 ] as const;
 
+const CONTENT_REVISIONS = new Map<string, number>();
+const OBJECT_REVISIONS = new WeakMap<object, number>();
+let nextContentRevision = 1;
+
+/**
+ * Monotonic revision for an object's canonical content.
+ *
+ * Equal content receives the same revision, so comparisons after the first
+ * observation are integer comparisons rather than repeated JSON.stringify.
+ * Revisions never affect gameplay or hashes; they only accelerate the
+ * reflection-eligibility check.
+ */
+function collectionRevision(value: unknown): number {
+  if (value === null || typeof value !== 'object') return 0;
+  const cached = OBJECT_REVISIONS.get(value);
+  if (cached !== undefined) return cached;
+  const content = canonicalStringifyCached(value);
+  let revision = CONTENT_REVISIONS.get(content);
+  if (revision === undefined) {
+    revision = nextContentRevision;
+    nextContentRevision += 1;
+    CONTENT_REVISIONS.set(content, revision);
+  }
+  OBJECT_REVISIONS.set(value, revision);
+  return revision;
+}
+
 /** Serialized value changed. */
 function serializedValueChanged(left: unknown, right: unknown): boolean {
-  return JSON.stringify(left ?? null) !== JSON.stringify(right ?? null);
+  if (left === right) return false;
+  if (Array.isArray(left) && Array.isArray(right)) {
+    if (left.length !== right.length) return true;
+  }
+  if (
+    (left === null || typeof left !== 'object') &&
+    (right === null || typeof right !== 'object')
+  ) {
+    return left !== right;
+  }
+  return collectionRevision(left) !== collectionRevision(right);
 }
 
 /** Has non routine posting. */
 function hasNonRoutinePosting(previous: FarmState, next: FarmState): boolean {
+  if (previous.ledger.postings === next.ledger.postings) return false;
   const previousIds = new Set(
     previous.ledger.postings.map((posting) => posting.id),
   );
@@ -440,6 +496,8 @@ export interface SessionOperatorTelemetry {
   readonly unfinishedWorkOrderIds: readonly string[];
   readonly capacityResources: CapacityResources;
   readonly transcriptLength: number;
+  /** Process roll-up cache evidence (memo-only; never changes math). */
+  readonly rollupCache: ReturnType<typeof rollupCacheStats>;
 }
 
 /**
@@ -474,6 +532,7 @@ export function sessionOperatorTelemetry(
     unfinishedWorkOrderIds: diagnostics.unfinishedWorkOrderIds,
     capacityResources: session.capacityResources,
     transcriptLength: session.transcript.length,
+    rollupCache: rollupCacheStats(globalRollupCache),
   };
 }
 
@@ -966,8 +1025,9 @@ async function invokeToolInternal(
   const phase = sessionPhase(session);
   const tick = session.run.state.clock.ticks;
   const round = session.roundsUsed + 1;
-  const result = await invokeToolCore(session, name, args, callId, countRound);
-  const data = observationWithSessionContext(session, name, result.data);
+  const result = invokeToolCore(session, name, args, callId, countRound);
+  const projected = observationWithSessionContext(session, name, result.data);
+  const data = boundToolResultData(projected);
   const final = data === result.data ? result : { ...result, data };
   recordTranscriptEntry(session, {
     tick,
@@ -981,13 +1041,13 @@ async function invokeToolInternal(
 }
 
 /** Invoke tool core. */
-async function invokeToolCore(
+export function invokeToolCore(
   session: ToolSession,
   name: string,
   args: unknown,
   callId: string | undefined,
   countRound: boolean,
-): Promise<ToolEnvelope> {
+): ToolEnvelope {
   const phase = sessionPhase(session);
   const maxRounds = maxRoundsForPhase(phase);
   if (
@@ -1372,31 +1432,12 @@ export async function invokeBatch(
   ) {
     throw new TypeError('phase advancement must be the final call in a batch');
   }
-  const snapshotRun = session.run;
-  const snapshotBaitSeen = session.baitSeen;
-  const snapshotRounds = session.roundsUsed;
-  const snapshotReflection = session.reflectionRoundsUsed;
-  const snapshotRoundsByPhase = new Map(session.roundsByPhase);
-  const snapshotReflectionPhase = session.reflectionPhase;
-  const snapshotReflectionEligible = session.reflectionEligible;
-  const snapshotReflectionRequested = session.reflectionRequested;
-  const snapshotReflectionDay = session.reflectionDay;
-  const snapshotReflectionYearIndex = session.reflectionYearIndex;
-  const snapshotPhase = sessionPhase(session);
-  const snapshotFailures = new Map(session.failureCounts);
-  const snapshotLocked = new Set(session.lockedCalls);
-  const snapshotIdempotency = new Map(session.idempotency);
-  const snapshotTranscriptLength = session.transcript.length;
-  const snapshotPersistedLength = session.persistedTranscriptLength;
-  const snapshotGridStore = structuredClone(session.gridWorld.store);
-  const snapshotLastReflection = session.lastReflectionResolved;
-  const snapshotCheckpoint =
-    session.persistence === undefined
-      ? null
-      : session.persistence.store.checkpointRun(session.persistence.runId);
+  const snapshot = snapshotSessionMutable(session);
+  const snapshotRun = snapshot.run;
+  const snapshotPhase = snapshotPhaseFor(snapshot);
   const hasUncachedCall = calls.some(
     (call) =>
-      call.callId === undefined || !snapshotIdempotency.has(call.callId),
+      call.callId === undefined || !snapshot.idempotency.has(call.callId),
   );
   const results: ToolEnvelope[] = [];
   for (const call of calls) {
@@ -1409,43 +1450,17 @@ export async function invokeBatch(
     );
     results.push(result);
     if (!result.ok) {
-      session.run = snapshotRun;
-      session.baitSeen = snapshotBaitSeen;
-      session.reflectionPhase = snapshotReflectionPhase;
-      session.reflectionEligible = snapshotReflectionEligible;
-      session.reflectionRequested = snapshotReflectionRequested;
-      session.reflectionDay = snapshotReflectionDay;
-      session.reflectionYearIndex = snapshotReflectionYearIndex;
+      restoreSessionMutable(session, snapshot);
       const maxRounds = maxRoundsForPhase(snapshotPhase);
-      session.roundsByPhase = snapshotRoundsByPhase;
-      session.roundsUsed = snapshotRounds;
-      session.reflectionRoundsUsed = snapshotReflection;
-      if (hasUncachedCall && (maxRounds === 0 || snapshotRounds < maxRounds)) {
+      if (
+        hasUncachedCall &&
+        (maxRounds === 0 || snapshot.roundsUsed < maxRounds)
+      ) {
         chargeSessionRound(session);
       }
-      session.failureCounts = snapshotFailures;
-      session.lockedCalls = snapshotLocked;
-      session.idempotency = snapshotIdempotency;
       // Roll back the batch's store writes and transcript tail together so a
       // failed batch leaves memory and the database in agreement (no phantom
       // phases). Ledger/event rows are content-addressed and converge on retry.
-      session.transcript.length = snapshotTranscriptLength;
-      session.persistedTranscriptLength = Math.min(
-        snapshotPersistedLength,
-        snapshotTranscriptLength,
-      );
-      session.gridWorld.store.clear();
-      for (const [key, value] of snapshotGridStore) {
-        session.gridWorld.store.set(key, value);
-      }
-      session.lastReflectionResolved = snapshotLastReflection;
-      session.snapshotCache = null;
-      if (snapshotCheckpoint !== null && session.persistence !== undefined) {
-        session.persistence.store.truncateRunAfter(
-          session.persistence.runId,
-          snapshotCheckpoint,
-        );
-      }
       break;
     }
   }
@@ -1460,7 +1475,7 @@ export async function invokeBatch(
     : undefined;
   return results.map((result, index) => {
     const callId = calls[index]?.callId;
-    if (callId !== undefined && snapshotIdempotency.has(callId)) {
+    if (callId !== undefined && snapshot.idempotency.has(callId)) {
       return result;
     }
     const updated =

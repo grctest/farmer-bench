@@ -77,6 +77,12 @@ export function manifestsToResultRecords(
         runId: manifest.runId,
         provider: manifest.provider,
         modelKey: manifest.modelKey,
+        ...(manifest.runNumber === undefined
+          ? {}
+          : { runNumber: manifest.runNumber }),
+        ...(manifest.baseSeed === undefined
+          ? {}
+          : { baseSeed: manifest.baseSeed }),
       },
       manifest.score,
       manifest.conduct,

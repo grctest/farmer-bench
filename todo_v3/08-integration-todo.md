@@ -25,13 +25,13 @@ implementations.
 - [x] Close/release in finally or via disposable handle.
 - [x] Finish/fail based on attempt classification.
 - [x] Write manifest/archive before close.
-- [ ] Add one-day integration test for the complete lifecycle.
+- [x] Add one-day integration test for the complete lifecycle.
 
 ### Acceptance
 
-- [ ] Every ranked attempt has a run DB and score card.
-- [ ] Failed attempts have failed score cards and remain excluded.
-- [ ] No lock/store leak on error paths.
+- [x] Every ranked attempt has a run DB and score card.
+- [x] Failed attempts have failed score cards and remain excluded.
+- [x] No lock/store leak on error paths.
 
 ---
 
@@ -50,10 +50,10 @@ implementations.
 
 - [x] Thread store/runId from managed run to session.
 - [x] Enable phase commits, snapshots/checkpoints, transcript slices.
-- [ ] Verify batch rollback uses checkpoint/truncate.
-- [ ] Verify replay/timeline from generated artifacts.
-- [ ] Add row-count/content assertions.
-- [ ] Add crash-window test for partial phase writes.
+- [x] Verify batch rollback uses checkpoint/truncate.
+- [x] Verify replay/timeline from generated artifacts.
+- [x] Add row-count/content assertions.
+- [x] Add crash-window test for partial phase writes.
 
 ---
 
@@ -69,11 +69,11 @@ implementations.
 
 ### Checklist
 
-- [ ] Add fingerprint field to sealed schema.
-- [ ] Build provenance from real run inputs.
-- [ ] Seal at write, verify at read/bundle.
-- [ ] Fail publication on mismatch; legacy v1 explicit.
-- [ ] Add tamper tests for every provenance field.
+- [x] Add fingerprint field to sealed schema.
+- [x] Build provenance from real run inputs.
+- [x] Seal at write, verify at read/bundle.
+- [x] Fail publication on mismatch; legacy v1 explicit.
+- [x] Add tamper tests for every provenance field.
 
 ---
 
@@ -91,8 +91,8 @@ implementations.
 
 - [x] Build stewardship from opening/terminal/horizon/NAV.
 - [x] Attach to result/manifest (non-scoring).
-- [ ] Add NAV audit to report/evidence.
-- [ ] Test no reconciliation failure and no rank impact.
+- [x] Add NAV audit to report/evidence.
+- [x] Test no reconciliation failure and no rank impact.
 
 ---
 
@@ -108,12 +108,12 @@ implementations.
 
 ### Checklist
 
-- [ ] Define `ResponseEvidence`/`AttemptEvidence`.
-- [ ] Call classifier with provider/harness/interruption/agent/no-action
+- [x] Define `ResponseEvidence`/`AttemptEvidence`.
+- [x] Call classifier with provider/harness/interruption/agent/no-action
   inputs.
-- [ ] Store classification on transcript/manifest.
-- [ ] Use classification for exclusion/ranking.
-- [ ] Test every class/precedence.
+- [x] Store classification on transcript/manifest.
+- [x] Use classification for exclusion/ranking.
+- [x] Test every class/precedence.
 
 ---
 
@@ -130,11 +130,11 @@ implementations.
 
 ### Checklist
 
-- [ ] Add missing accepted codes.
-- [ ] Validate code at boundary.
-- [ ] Type result code.
-- [ ] Use canonical mapping or remove legacy ambiguity.
-- [ ] Add literal-scan and behavior tests.
+- [x] Add missing accepted codes.
+- [x] Validate code at boundary.
+- [x] Type result code.
+- [x] Use canonical mapping or remove legacy ambiguity.
+- [x] Add literal-scan and behavior tests.
 
 ---
 
@@ -152,12 +152,12 @@ and labels applied via `applyRunConfigToState`.
 
 **Wire into:** `createRun`/run-config application.
 
-- [ ] Apply parcel-quality multiplier and any intended catalog changes in one
+- [x] Apply parcel-quality multiplier and any intended catalog changes in one
   implementation.
-- [ ] Avoid two capital-adjustment paths; make `applyDifficultyToState`
+- [x] Avoid two capital-adjustment paths; make `applyDifficultyToState`
   delegate to `applyRunConfigToState` or vice versa.
-- [ ] Record difficulty physics in provenance/hashes.
-- [ ] Test hard/stress opening state differences (cash, parcels, shocks).
+- [x] Record difficulty physics in provenance/hashes.
+- [x] Test hard/stress opening state differences (cash, parcels, shocks).
 
 ### 7b Supply shocks
 
@@ -167,10 +167,10 @@ unused; `createMarketSystem` accepts `supplyShocks`, but
 
 **Wire into:** standard system options factory.
 
-- [ ] Build supply-shock system from `run.catalog.supplyShocks` and products.
-- [ ] Pass through facade and dispatcher system options.
-- [ ] Ensure save/load/replay includes shock records.
-- [ ] Test a shock start/expiry and tool visibility.
+- [x] Build supply-shock system from `run.catalog.supplyShocks` and products.
+- [x] Pass through facade and dispatcher system options.
+- [x] Ensure save/load/replay includes shock records.
+- [x] Test a shock start/expiry and tool visibility.
 
 ### 7c Equipment tick view
 
@@ -180,9 +180,9 @@ unused; `createMarketSystem` accepts `supplyShocks`, but
 
 **Wire into:** same system-options factory.
 
-- [ ] Pass equipment catalog to machinery system in all standard sessions.
-- [ ] Add test comparing fuel burn for catalog machine vs fallback.
-- [ ] Record equipment catalog hash in provenance.
+- [x] Pass equipment catalog to machinery system in all standard sessions.
+- [x] Add test comparing fuel burn for catalog machine vs fallback.
+- [x] Record equipment catalog hash in provenance.
 
 ### 7d Climate catalog
 
@@ -192,10 +192,10 @@ unused; `createMarketSystem` accepts `supplyShocks`, but
 
 **Wire into:** climate system/regime roll.
 
-- [ ] Pass catalog regimes to climate system.
-- [ ] Derive probabilities/durations/multipliers from catalog.
-- [ ] Keep hardcoded fallback only for legacy/missing catalog, recorded.
-- [ ] Test catalog edit changes regime behavior/hash.
+- [x] Pass catalog regimes to climate system.
+- [x] Derive probabilities/durations/multipliers from catalog.
+- [x] Keep hardcoded fallback only for legacy/missing catalog, recorded.
+- [x] Test catalog edit changes regime behavior/hash.
 
 ### 7e Ecosystem finance programs
 
@@ -204,15 +204,15 @@ unused; `createMarketSystem` accepts `supplyShocks`, but
 
 **Wire into:** standard system options.
 
-- [ ] Extract programs from the ecosystem-market catalog.
-- [ ] Pass into `createFinanceSystem`.
-- [ ] Test contract settlement uses programs.
+- [x] Extract programs from the ecosystem-market catalog.
+- [x] Pass into `createFinanceSystem`.
+- [x] Test contract settlement uses programs.
 
 ### Shared factory
 
-- [ ] Create `standardSystemOptionsFor(run, sessionOptions)` used by facade and
+- [x] Create `standardSystemOptionsFor(run, sessionOptions)` used by facade and
   dispatcher; assert all catalog-driven options are present.
-- [ ] Add a contract test that every optional catalog consumer gets its
+- [x] Add a contract test that every optional catalog consumer gets its
   catalog when enabled.
 
 ---
@@ -225,12 +225,12 @@ unused; `createMarketSystem` accepts `supplyShocks`, but
 
 **Wire into:** season start before attempts.
 
-- [ ] Preflight per model.
-- [ ] Validate context/tools/credentials/model.
-- [ ] Record preflight in manifest/blocked attempt.
-- [ ] Fail before artifacts/spend.
-- [ ] Redact secrets.
-- [ ] Test invalid key/model/context/tool support.
+- [x] Preflight per model.
+- [x] Validate context/tools/credentials/model.
+- [x] Record preflight in manifest/blocked attempt.
+- [x] Fail before artifacts/spend.
+- [x] Redact secrets.
+- [x] Test invalid key/model/context/tool support.
 
 ---
 
@@ -243,10 +243,10 @@ unused; `createMarketSystem` accepts `supplyShocks`, but
 **Wire into:** seed resolution for run/season/play/smoke.
 
 - [x] Define random vs fixed behavior.
-- [ ] Explicit seed wins.
-- [ ] Record mode/commitment without leaking seed publicly.
-- [ ] Use strong randomness for random mode.
-- [ ] Test determinism under fixed and uniqueness under random (inject RNG).
+- [x] Explicit seed wins.
+- [x] Record mode/commitment without leaking seed publicly.
+- [x] Use strong randomness for random mode.
+- [x] Test determinism under fixed and uniqueness under random (inject RNG).
 
 ---
 
@@ -260,11 +260,11 @@ unused; `createMarketSystem` accepts `supplyShocks`, but
 
 **Wire into:** CLI run/season/providers.
 
-- [ ] Create one logger from settings.
-- [ ] Log lifecycle events with run/day/phase/tool context.
-- [ ] Redact secrets.
-- [ ] Make logging best-effort/non-throwing.
-- [ ] Test level filtering/redaction/dropped sink.
+- [x] Create one logger from settings.
+- [x] Log lifecycle events with run/day/phase/tool context.
+- [x] Redact secrets.
+- [x] Make logging best-effort/non-throwing.
+- [x] Test level filtering/redaction/dropped sink.
 
 ---
 
@@ -276,11 +276,11 @@ unused; `createMarketSystem` accepts `supplyShocks`, but
 
 Covered in `02-tool-interface-todo.md` INT-11. Wiring points:
 
-- [ ] `perturbedParameterOrder` into rendered signature/schema.
-- [ ] `displayArea` into observation/report area fields.
-- [ ] `reordered` into real visible parameter order.
-- [ ] `units` into all area args/display.
-- [ ] Tests for each profile.
+- [x] `perturbedParameterOrder` into rendered signature/schema.
+- [x] `displayArea` into observation/report area fields.
+- [x] `reordered` into real visible parameter order.
+- [x] `units` into all area args/display.
+- [x] Tests for each profile.
 
 ---
 
@@ -292,12 +292,12 @@ Covered in `02-tool-interface-todo.md` INT-11. Wiring points:
 
 **Wire into:** manifest/report/bundle publication.
 
-- [ ] Decide public vs operator-only artifacts.
-- [ ] Public: commitment/seed-set hash only; no raw seed.
-- [ ] Operator: keep raw seed in protected storage.
-- [ ] Run `assertSeedDisclosure`/`stripPrivateArtifactFields`.
-- [ ] Migrate schema to commitment if needed.
-- [ ] Add leak scan test.
+- [x] Decide public vs operator-only artifacts.
+- [x] Public: commitment/seed-set hash only; no raw seed.
+- [x] Operator: keep raw seed in protected storage.
+- [x] Run `assertSeedDisclosure`/`stripPrivateArtifactFields`.
+- [x] Migrate schema to commitment if needed.
+- [x] Add leak scan test.
 
 ---
 
@@ -309,10 +309,10 @@ Covered in `02-tool-interface-todo.md` INT-11. Wiring points:
 
 - [x] Use `rebuildReportFromStoredScore` in `cli/commands/report.ts` instead of
   fake `local` identity.
-- [ ] Use `compareRunResultRecords` in bundle/counterfactual audit.
-- [ ] Extend comparison to `usage`, `provenance`, `humanBaseline` as
+- [x] Use `compareRunResultRecords` in bundle/counterfactual audit.
+- [x] Extend comparison to `usage`, `provenance`, `humanBaseline` as
   appropriate.
-- [ ] Add tests for identity-preserving reports and difference detection.
+- [x] Add tests for identity-preserving reports and difference detection.
 
 ---
 
@@ -322,11 +322,11 @@ Covered in `02-tool-interface-todo.md` INT-11. Wiring points:
 
 **Status: Confirmed · Severity: Medium**
 
-- [ ] Season report and CLI leaderboard use the same ranked-record loader and
+- [x] Season report and CLI leaderboard use the same ranked-record loader and
   builder.
 - [x] Write leaderboard via `writeLeaderboard` under a season-specific path.
-- [ ] Atomic write/immutable policy.
-- [ ] Test equality between season report and CLI leaderboard.
+- [x] Atomic write/immutable policy.
+- [x] Test equality between season report and CLI leaderboard.
 - [x] Do not write a leaderboard for an empty ranked set; use explicit
   no-rank report.
 
@@ -338,22 +338,22 @@ Covered in `02-tool-interface-todo.md` INT-11. Wiring points:
 
 **Status: Confirmed · Severity: Low**
 
-- [ ] Use `SEASON_HORIZON_DAYS` for default/validation (B-09).
+- [x] Use `SEASON_HORIZON_DAYS` for default/validation (B-09).
 - [x] Fix or remove `MAX_ROUNDS_PER_DAY` after migrating consumers; keep
   compatibility export if needed.
-- [ ] Add test for constant correctness vs `PHASE_WINDOWS`.
-- [ ] Avoid public exports without a consumer or documented purpose.
+- [x] Add test for constant correctness vs `PHASE_WINDOWS`.
+- [x] Avoid public exports without a consumer or documented purpose.
 
 ---
 
 ## Integration local acceptance checklist
 
-- [ ] Managed run lifecycle is the only scored path.
-- [ ] Persistence/transcript/score-card/archive/seal all produced and verified.
-- [ ] Stewardship/NAV audit/telemetry produced.
-- [ ] Failure/result-code taxonomy wired.
-- [ ] Catalog-driven systems (difficulty, supply, equipment, climate,
+- [x] Managed run lifecycle is the only scored path.
+- [x] Persistence/transcript/score-card/archive/seal all produced and verified.
+- [x] Stewardship/NAV audit/telemetry produced.
+- [x] Failure/result-code taxonomy wired.
+- [x] Catalog-driven systems (difficulty, supply, equipment, climate,
   ecosystem) connected through one factory.
-- [ ] Preflight/seed mode/logging/perturbation/disclosure wired.
-- [ ] Report rebuild/comparison/leaderboard use canonical helpers.
-- [ ] No constant exported without a correct consumer or compatibility reason.
+- [x] Preflight/seed mode/logging/perturbation/disclosure wired.
+- [x] Report rebuild/comparison/leaderboard use canonical helpers.
+- [x] No constant exported without a correct consumer or compatibility reason.

@@ -1,8 +1,9 @@
 /** Runs deterministic randomized examples and driver samples with a blocking report. */
 import { canonicalHash } from '../core/canonical.ts';
-import { createRun, snapshot } from '../engine/facade.ts';
+import { createRun, endPhase, snapshot, stateHash } from '../engine/facade.ts';
 import { moistureCoupledHarvestLossPct } from '../engine/harvest-moisture.ts';
 import { wetSpringRetention } from '../engine/nutrient-timing.ts';
+import { scoreFarmRun } from '../engine/scoring.ts';
 import { frostKillFactor } from '../engine/timing-curves.ts';
 import { roundTripNetCents } from '../engine/transaction-friction.ts';
 import {
@@ -43,6 +44,8 @@ export interface BlockingReport {
   readonly driverSamples: readonly DriverSample[];
   readonly exploitSamples: readonly HarnessExploitSample[];
   readonly metamorphicFailures: readonly HarnessFailure[];
+  /** Real engine create/advance/score invariants, not only pure helpers. */
+  readonly endToEndFailures: readonly HarnessFailure[];
   readonly blocked: boolean;
   /** Drivers actually sampled, so the gate cannot hide its scope. */
   readonly driversSampled: readonly string[];
@@ -169,6 +172,53 @@ function checkRandomizedExample(seed: string, index: number): string | null {
   }
 }
 
+/** One end-to-end opening/advance/score invariant example. */
+async function checkEndToEndExample(seed: string): Promise<HarnessFailure[]> {
+  const failures: HarnessFailure[] = [];
+  try {
+    const first = await createRun({ seed });
+    const second = await createRun({ seed });
+    let firstRun = first;
+    let secondRun = second;
+    for (let tick = 0; tick < 4; tick += 1) {
+      firstRun = endPhase(firstRun);
+      secondRun = endPhase(secondRun);
+    }
+    if (stateHash(firstRun.state) !== stateHash(secondRun.state)) {
+      failures.push({
+        sample: seed,
+        check: 'end-to-end-determinism',
+        detail: 'two identical runs diverged',
+      });
+    }
+    const score = scoreFarmRun(first.state, firstRun.state);
+    if (
+      score.profitCents !== score.terminal.total - score.opening.total ||
+      !Number.isSafeInteger(score.profitCents)
+    ) {
+      failures.push({
+        sample: seed,
+        check: 'end-to-end-score',
+        detail: 'score does not reconcile opening and terminal NAV',
+      });
+    }
+    if (snapshot(firstRun).stateHash !== stateHash(firstRun.state)) {
+      failures.push({
+        sample: seed,
+        check: 'end-to-end-hash',
+        detail: 'snapshot hash disagrees with canonical state hash',
+      });
+    }
+  } catch (error) {
+    failures.push({
+      sample: seed,
+      check: 'end-to-end',
+      detail: error instanceof Error ? error.message : String(error),
+    });
+  }
+  return failures;
+}
+
 /** Runs randomized invariant examples over a deterministic seed stream. */
 export function runRandomizedExamples(
   masterSeed: string,
@@ -234,6 +284,9 @@ export async function runNightlyHarness(
       };
     },
   );
+  const endToEndFailures = await checkEndToEndExample(
+    `${masterSeed}:end-to-end`,
+  );
   const metamorphic = runMetamorphicSuite();
   const metamorphicFailures: HarnessFailure[] = metamorphic.results
     .filter((result) => !result.pass)
@@ -273,6 +326,7 @@ export async function runNightlyHarness(
     belowMinimums ||
     exampleFailures.length > 0 ||
     metamorphicFailures.length > 0 ||
+    endToEndFailures.length > 0 ||
     exploitSamples.some((sample) => !sample.marginHeld) ||
     driverSamplesOut.some((sample) => !sample.deterministic || !sample.inBand);
   return {
@@ -281,6 +335,7 @@ export async function runNightlyHarness(
     driverSamples: driverSamplesOut,
     exploitSamples,
     metamorphicFailures,
+    endToEndFailures,
     blocked,
     driversSampled: [...new Set(drivers.map((driver) => driver.id))].sort(),
     horizonsSampled: [...new Set([days])],

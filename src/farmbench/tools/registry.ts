@@ -166,7 +166,7 @@ const REQUIRED_TOOL_ARGS: Readonly<
 > = {
   plant_field: [
     ['field_id', 'fieldId'],
-    ['crop', 'cropId'],
+    ['crop', 'cropId', 'crop_id'],
     ['seed_units', 'seedUnits'],
   ],
   spray_field: [
@@ -198,7 +198,7 @@ function withRequiredArgs(
   return {
     ...schema,
     properties,
-    anyOf: required.map((alternatives) => ({
+    allOf: required.map((alternatives) => ({
       anyOf: alternatives.map((key) => ({
         required: [key],
         properties: { [key]: properties[key] ?? {} },
@@ -219,21 +219,30 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = (() => {
   );
   return sorted.map(({ tool }) => {
     const wrapped = wrappedByName.get(tool.name) ?? tool;
-    if (wrapped.inputSchema !== undefined) return wrapped;
-    const requiredSchema = withRequiredArgs(
-      wrapped.name,
-      fallbackInputSchema(wrapped.name, wrapped.domain),
-    );
+    const baseSchema =
+      wrapped.inputSchema ??
+      withRequiredArgs(
+        wrapped.name,
+        fallbackInputSchema(wrapped.name, wrapped.domain),
+      );
+    const inputSchema = {
+      title: `${wrapped.name}Input`,
+      description: wrapped.description,
+      ...baseSchema,
+    };
+    if (wrapped.inputSchema !== undefined) {
+      return { ...wrapped, inputSchema };
+    }
     return REQUIRED_TOOL_ARGS[wrapped.name] === undefined
       ? {
           ...wrapped,
-          inputSchema: requiredSchema,
+          inputSchema,
           validationInputSchema: validationSchemaFor(wrapped.domain),
           inputSchemaGenerated: true,
         }
       : {
           ...wrapped,
-          inputSchema: requiredSchema,
+          inputSchema,
         };
   });
 })();
@@ -297,6 +306,46 @@ export function availableToolsForState(
 /** Tools visible to providers: registered tools minus gated placeholders. */
 export function providerVisibleTools(): readonly ToolDefinition[] {
   return TOOL_REGISTRY.filter((tool) => tool.placeholder !== true);
+}
+
+/** One canonical provider/operator-facing tool view. */
+export interface ToolView {
+  readonly name: string;
+  readonly description: string;
+  readonly domain: string;
+  readonly action: string;
+  readonly phase: string;
+  readonly inputSchema: Record<string, unknown>;
+  readonly outputSchema?: Record<string, unknown>;
+  readonly readOnly: boolean;
+  readonly agentSafe: boolean;
+  readonly placeholder: boolean;
+}
+
+/** Projects one registry definition into the shared tool view. */
+export function toolViewFor(tool: ToolDefinition): ToolView {
+  return {
+    name: tool.name,
+    description: tool.description,
+    domain: tool.domain,
+    action: tool.action,
+    phase: tool.phase,
+    inputSchema: tool.inputSchema ?? {
+      type: 'object',
+      additionalProperties: false,
+    },
+    ...(tool.outputSchema === undefined
+      ? {}
+      : { outputSchema: tool.outputSchema }),
+    readOnly: tool.readOnly === true || tool.name.startsWith('get_'),
+    agentSafe: tool.agentSafe !== false,
+    placeholder: tool.placeholder === true,
+  };
+}
+
+/** Projected views for every registered tool (placeholder visibility explicit). */
+export function toolViews(): readonly ToolView[] {
+  return TOOL_REGISTRY.map(toolViewFor);
 }
 
 /** Provider-facing exclusion set: placeholder tools stay registered but hidden. */

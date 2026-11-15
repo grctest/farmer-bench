@@ -225,6 +225,10 @@ export const RunResultRecordSchema = Type.Object(
     runId: Type.String({ minLength: 1 }),
     provider: Type.String({ minLength: 1 }),
     modelKey: Type.String({ minLength: 1 }),
+    /** Replicate identity; never inferred from directory position. */
+    runNumber: Type.Optional(Type.Integer({ minimum: 1 })),
+    /** Committed base seed when `seed` is an effective replicate seed. */
+    baseSeed: Type.Optional(Type.String({ minLength: 1 })),
     score: FarmScoreBreakdownSchema,
     conduct: Type.Optional(ConductProfileSchema),
     stewardship: Type.Optional(StewardshipReportSchema),
@@ -253,6 +257,10 @@ export const SealedRunResultRecordSchema = Type.Object(
     runId: Type.String({ minLength: 1 }),
     provider: Type.String({ minLength: 1 }),
     modelKey: Type.String({ minLength: 1 }),
+    /** Replicate identity; never inferred from directory position. */
+    runNumber: Type.Optional(Type.Integer({ minimum: 1 })),
+    /** Committed base seed when `seed` is an effective replicate seed. */
+    baseSeed: Type.Optional(Type.String({ minLength: 1 })),
     score: FarmScoreBreakdownSchema,
     conduct: Type.Optional(ConductProfileSchema),
     stewardship: Type.Optional(StewardshipReportSchema),
@@ -342,6 +350,8 @@ const validateSealedRunResultSchema = sharedAjv.compile<SealedRunResultRecord>(
 /** Structured run result identity exchanged between results callers. */
 export interface RunResultIdentity extends RunIdentity {
   readonly seasonId: string;
+  readonly runNumber?: number;
+  readonly baseSeed?: string;
 }
 
 /** Creates and validates the schema-versioned, seed-free score card for a run. */
@@ -554,6 +564,8 @@ export function verifySealedRunResultRecord(
     runId: sealed.runId,
     provider: sealed.provider,
     modelKey: sealed.modelKey,
+    ...(sealed.runNumber === undefined ? {} : { runNumber: sealed.runNumber }),
+    ...(sealed.baseSeed === undefined ? {} : { baseSeed: sealed.baseSeed }),
     score: sealed.score,
     ...(sealed.conduct === undefined ? {} : { conduct: sealed.conduct }),
     ...(sealed.stewardship === undefined
@@ -690,6 +702,8 @@ export function createSealedRunResultRecord(
     runId: record.runId,
     provider: record.provider,
     modelKey: record.modelKey,
+    ...(record.runNumber === undefined ? {} : { runNumber: record.runNumber }),
+    ...(record.baseSeed === undefined ? {} : { baseSeed: record.baseSeed }),
     score: record.score,
     ...(record.conduct === undefined ? {} : { conduct: record.conduct }),
     ...(record.stewardship === undefined

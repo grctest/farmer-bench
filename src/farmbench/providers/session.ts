@@ -3,6 +3,7 @@ import { canonicalHash } from '../core/canonical.ts';
 import { PHASE_WINDOWS, type Phase } from '../engine/clock.ts';
 import {
   buildObservation,
+  type Observation,
   type TranscriptObservation,
 } from '../engine/observe.ts';
 import {
@@ -103,6 +104,10 @@ export interface TranscriptEntry {
   readonly timedOut?: boolean;
   readonly operatorAborted?: boolean;
   readonly underlyingAborted?: boolean;
+  /** Retry evidence: attempt number, delay before this attempt, original code. */
+  readonly retryAttempt?: number;
+  readonly retryDelayMs?: number;
+  readonly originalErrorCode?: string;
   /** Observable response facts feeding the shared failure classifier. */
   readonly responseEvidence?: ResponseEvidence;
 }
@@ -133,6 +138,8 @@ export interface ProviderDayResult {
 export interface ProviderTelemetryStore {
   /** Optional durable provider-turn transcript hook. */
   recordProviderTurn?(runId: string, turn: unknown): void;
+  /** Optional batched hook used to reduce fsyncs per day. */
+  recordProviderTurns?(runId: string, turns: readonly unknown[]): void;
   beginInferenceRequest(
     runId: string,
     requestId: string,
@@ -245,6 +252,9 @@ const PROMPT_TEMPLATE_LINES = [
   'Use only the listed tools; older observations remain available through memory and retrieval tools.',
 ] as const;
 
+/** Serialized observation bodies keyed by state identity + view version. */
+const OBSERVATION_BODY_CACHE = new WeakMap<object, Map<string, string>>();
+
 /** Canonical hash of the fixed prompt scaffold, excluding dynamic context. */
 export const PROMPT_TEMPLATE_HASH = canonicalHash({
   version: PROMPT_TEMPLATE_VERSION,
@@ -340,7 +350,6 @@ export function buildDayPrompt(
       seed: session.run.seed,
     },
   );
-  const body = JSON.stringify(displayAreaFields(observation, perturbation));
   const clock = session.run.state.clock;
   const stanceLine = stancePromptLine(stance);
   const todayTranscript = transcript
@@ -354,30 +363,51 @@ export function buildDayPrompt(
       errorCode: entry.errorCode,
       promptFingerprint: entry.promptFingerprint,
     }));
-  const basePrompt = [
-    PROMPT_TEMPLATE_LINES[0]
-      .replace('{version}', PROMPT_TEMPLATE_VERSION)
-      .replace('{hash}', PROMPT_TEMPLATE_HASH),
-    `FarmBench day ${clock.day} (${clock.yearIndex}), phase ${clock.phase}, round ${round}.`,
-    `Available tools: ${availableTools(session)
-      .filter((name) => !PLACEHOLDER_TOOL_NAMES.has(name))
-      .join(', ')}.`,
-    ...(options.includeToolSignatures === true
-      ? [
-          `Tool signatures: ${renderToolSignatures(
-            providerToolsForSession(session, perturbation),
-          )}`,
-        ]
-      : []),
-    PROMPT_TEMPLATE_LINES[1],
-    PROMPT_TEMPLATE_LINES[2],
-    ...(stanceLine === null ? [] : [stanceLine]),
-    `Memory: ${JSON.stringify(session.run.state.memory === undefined ? { sections: {}, scratchpad: '' } : { sections: session.run.state.memory.sections, scratchpad: session.run.state.memory.scratchpad })}`,
-    `Today transcript: ${JSON.stringify(todayTranscript)}`,
-    `Observation: ${body}`,
-  ].join('\n');
-  const prompt = applyPromptPerturbation(basePrompt, perturbation);
-  const estimatedChars = prompt.length;
+  const observationCacheKey = [
+    observability,
+    perturbation,
+    options.transcript?.length ?? -1,
+    session.transcript.length,
+  ].join(':');
+  const render = (
+    view: Observation,
+    useCache = true,
+  ): { readonly prompt: string; readonly body: string } => {
+    let cache = useCache
+      ? OBSERVATION_BODY_CACHE.get(session.run.state)
+      : undefined;
+    if (useCache && cache === undefined) {
+      cache = new Map();
+      OBSERVATION_BODY_CACHE.set(session.run.state, cache);
+    }
+    const body =
+      cache?.get(observationCacheKey) ??
+      JSON.stringify(displayAreaFields(view, perturbation));
+    cache?.set(observationCacheKey, body);
+    const basePrompt = [
+      PROMPT_TEMPLATE_LINES[0]
+        .replace('{version}', PROMPT_TEMPLATE_VERSION)
+        .replace('{hash}', PROMPT_TEMPLATE_HASH),
+      `FarmBench day ${clock.day} (${clock.yearIndex}), phase ${clock.phase}, round ${round}.`,
+      `Available tools: ${availableTools(session)
+        .filter((name) => !PLACEHOLDER_TOOL_NAMES.has(name))
+        .join(', ')}.`,
+      ...(options.includeToolSignatures === true
+        ? [
+            `Tool signatures: ${renderToolSignatures(
+              providerToolsForSession(session, perturbation),
+            )}`,
+          ]
+        : []),
+      PROMPT_TEMPLATE_LINES[1],
+      PROMPT_TEMPLATE_LINES[2],
+      ...(stanceLine === null ? [] : [stanceLine]),
+      `Memory: ${JSON.stringify(session.run.state.memory === undefined ? { sections: {}, scratchpad: '' } : { sections: session.run.state.memory.sections, scratchpad: session.run.state.memory.scratchpad })}`,
+      `Today transcript: ${JSON.stringify(todayTranscript)}`,
+      `Observation: ${body}`,
+    ].join('\n');
+    return { prompt: applyPromptPerturbation(basePrompt, perturbation), body };
+  };
   const toolSchemaChars = options.toolSchemaChars ?? 0;
   const outputReserveChars = Math.max(
     0,
@@ -387,6 +417,40 @@ export function buildDayPrompt(
     0,
     maxObservationChars - toolSchemaChars - outputReserveChars,
   );
+  let rendered = render(observation);
+  const trimmedSections: string[] = [];
+  if (rendered.prompt.length > maxPromptChars) {
+    const base: Observation = {
+      ...observation,
+      notices: observation.notices.slice(-25),
+      alerts: observation.alerts.slice(-25),
+    };
+    if (base.notices.length < observation.notices.length) {
+      trimmedSections.push('notices');
+    }
+    if (base.alerts.length < observation.alerts.length) {
+      trimmedSections.push('alerts');
+    }
+    const transcriptTail = observation.activity.transcript;
+    const trimmed =
+      options.transcript !== undefined &&
+      transcriptTail !== undefined &&
+      transcriptTail.length > 10
+        ? (() => {
+            trimmedSections.push('transcript');
+            return {
+              ...base,
+              activity: {
+                ...base.activity,
+                transcript: transcriptTail.slice(-10),
+              },
+            };
+          })()
+        : base;
+    if (trimmedSections.length > 0) rendered = render(trimmed, false);
+  }
+  const prompt = rendered.prompt;
+  const estimatedChars = prompt.length;
   return {
     prompt,
     window: {
@@ -399,6 +463,7 @@ export function buildDayPrompt(
       estimatedChars,
       ...(toolSchemaChars === 0 ? {} : { toolSchemaChars }),
       ...(outputReserveChars === 0 ? {} : { outputReserveChars }),
+      ...(trimmedSections.length === 0 ? {} : { trimmedSections }),
       observability,
       perturbation,
     },
@@ -576,12 +641,31 @@ export async function runProviderDay(
     totalTokens,
   });
   const startDay = session.run.state.clock.day;
+  const pendingTurns: unknown[] = [];
+  const flushTurns = (): void => {
+    if (pendingTurns.length === 0 || options.telemetry === undefined) return;
+    const store = options.telemetry.store;
+    const batch = pendingTurns.splice(0);
+    try {
+      if (store.recordProviderTurns !== undefined) {
+        store.recordProviderTurns(options.telemetry.runId, batch);
+      } else {
+        for (const turn of batch) {
+          store.recordProviderTurn?.(options.telemetry.runId, turn);
+        }
+      }
+    } catch (error) {
+      telemetryErrors.push(
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  };
   const recordTurn = (
     entry: TranscriptEntry,
     preview?: readonly { readonly name: string; readonly args?: unknown }[],
   ): void => {
     try {
-      options.telemetry?.store.recordProviderTurn?.(options.telemetry.runId, {
+      const turn = {
         ...entry,
         ...(preview === undefined
           ? {}
@@ -608,7 +692,9 @@ export async function runProviderDay(
           contextSource: discovered.source,
           contextTokens: discovered.contextTokens,
         },
-      });
+      };
+      pendingTurns.push(turn);
+      if (pendingTurns.length >= 32) flushTurns();
     } catch (error) {
       telemetryErrors.push(
         error instanceof Error ? error.message : String(error),
@@ -629,31 +715,34 @@ export async function runProviderDay(
   const result = (
     outcome: DayOutcome,
     failureClass: FailureClass | null,
-  ): ProviderDayResult => ({
-    transcript,
-    phasesCompleted,
-    totalUsage: totalUsage(),
-    outcome,
-    failureClass,
-    contextSource: discovered.source,
-    contextTokens: discovered.contextTokens,
-    ...(discovered.degraded ? { contextDegraded: true } : {}),
-    ...(discovered.error === undefined
-      ? {}
-      : { contextError: discovered.error }),
-    promptTemplateHash: PROMPT_TEMPLATE_HASH,
-    noActionResponses,
-    malformedResponses,
-    requestCount,
-    providerRetries,
-    interrupted: isAborted(options.signal),
-    ...(telemetryErrors.length === 0
-      ? {}
-      : { telemetryErrors: [...telemetryErrors] }),
-    ...(observerErrors.length === 0
-      ? {}
-      : { observerErrors: [...observerErrors] }),
-  });
+  ): ProviderDayResult => {
+    flushTurns();
+    return {
+      transcript,
+      phasesCompleted,
+      totalUsage: totalUsage(),
+      outcome,
+      failureClass,
+      contextSource: discovered.source,
+      contextTokens: discovered.contextTokens,
+      ...(discovered.degraded ? { contextDegraded: true } : {}),
+      ...(discovered.error === undefined
+        ? {}
+        : { contextError: discovered.error }),
+      promptTemplateHash: PROMPT_TEMPLATE_HASH,
+      noActionResponses,
+      malformedResponses,
+      requestCount,
+      providerRetries,
+      interrupted: isAborted(options.signal),
+      ...(telemetryErrors.length === 0
+        ? {}
+        : { telemetryErrors: [...telemetryErrors] }),
+      ...(observerErrors.length === 0
+        ? {}
+        : { observerErrors: [...observerErrors] }),
+    };
+  };
 
   for (const expected of DAY_PHASES) {
     if (session.run.state.clock.day !== startDay) break;
@@ -913,6 +1002,12 @@ export async function runProviderDay(
               promptMismatch: false,
               failureClass: failedClass,
               requestId: attemptRequestId,
+              retryAttempt: providerAttempt,
+              ...(providerAttempt === 0
+                ? { originalErrorCode: classified.code }
+                : {
+                    ...(retryDelayMs === 0 ? {} : { retryDelayMs }),
+                  }),
               ...(options.timeoutMs === undefined
                 ? {}
                 : { timeoutMs: options.timeoutMs }),

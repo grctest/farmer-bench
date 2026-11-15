@@ -1,11 +1,16 @@
 /** Transcript and read-projection helpers shared by dispatcher paths. */
 
+import { canonicalHash } from '../core/canonical.ts';
 import { PHASES } from '../engine/clock.ts';
 import type { Observation, TranscriptObservation } from '../engine/observe.ts';
 import { findTool } from '../tools/registry.ts';
 import { isReadOnlyTool } from '../tools/registry-types.ts';
 import type { ToolSession } from './dispatcher.ts';
-import { DAYS_PER_CROP_YEAR, MAX_TRANSCRIPT_ENTRIES } from './limits.ts';
+import {
+  DAYS_PER_CROP_YEAR,
+  MAX_TOOL_RESULT_BYTES,
+  MAX_TRANSCRIPT_ENTRIES,
+} from './limits.ts';
 import {
   applyAgentObservability,
   applyObservability,
@@ -77,4 +82,23 @@ export function recordTranscriptEntry(
       session.transcript.length - MAX_TRANSCRIPT_ENTRIES,
     );
   }
+}
+
+/** Bounds oversized read payloads without returning the raw state object. */
+export function boundToolResultData(data: unknown): unknown {
+  let text: string;
+  try {
+    text = JSON.stringify(data);
+  } catch {
+    return data;
+  }
+  if (text.length <= MAX_TOOL_RESULT_BYTES) return data;
+  const bytes = new TextEncoder().encode(text).length;
+  return {
+    truncated: true,
+    bytes,
+    limit: MAX_TOOL_RESULT_BYTES,
+    digest: canonicalHash(data),
+    preview: text.slice(0, Math.min(2_000, MAX_TOOL_RESULT_BYTES)),
+  };
 }

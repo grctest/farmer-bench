@@ -49,7 +49,10 @@ import {
   createCropStand,
   sensitivitiesForCrop,
 } from './phenology.ts';
-import type { WorkOrderState } from './scheduler/work-orders.ts';
+import type {
+  WorkOrderEffectData,
+  WorkOrderState,
+} from './scheduler/work-orders.ts';
 import {
   compactionUplift,
   managementZoneYieldFactor,
@@ -329,361 +332,306 @@ function midpoint(range: {
 }
 
 /** Apply crop work order completion. */
-export function applyCropWorkOrderCompletion(
+/** Applies a completed planting work order. */
+function applyPlantCompletion(
   state: FarmState,
   order: WorkOrderState,
-  crops: CropCatalog,
+  effectData: Extract<WorkOrderEffectData, { readonly kind: 'plant_crop' }>,
+  field: FarmState['fields'][number],
+  fieldIndex: number,
+  crop: CropCatalog['crops'][number],
   completedClock: SimClock,
-  grainHandling?: GrainHandlingCatalog,
-  seed?: string,
+  _seed: string | undefined,
 ): FarmState {
-  const effectData = order.effectData;
-  if (effectData === undefined) {
-    return state;
+  const replanting =
+    effectData.replant === true && field.cropStand?.stage === 'failed';
+  if (
+    order.operation !== 'plant' ||
+    (field.cropStand !== undefined && !replanting) ||
+    order.acres !== field.acres
+  ) {
+    throw new TypeError(`planting work order ${order.id} cannot be applied`);
   }
-  if (effectData.kind === 'fertilize_soil') {
-    return applyFertilizerWorkOrder(state, order, effectData, completedClock);
-  }
-  if (effectData.kind === 'lime_soil') {
-    return applyLimeWorkOrder(state, order, effectData, completedClock);
-  }
-  if (effectData.kind === 'spray_field') {
-    return applySprayWorkOrder(state, order, effectData, completedClock, seed);
-  }
-  if (effectData.kind === 'irrigate_field') {
-    return applyIrrigateCompletion(state, order, effectData, completedClock);
-  }
-  if (effectData.kind === 'winterise_irrigation') {
-    return applyWinteriseCompletion(state, order, completedClock);
-  }
-  if (effectData.kind === 'verify_field') {
-    return state;
-  }
-  if (effectData.kind === 'terminate_crop') {
-    const tFieldIndex = state.fields.findIndex(
-      (field) => field.id === order.fieldId,
+  const seedRate = crop.planting.seed_rates[0];
+  const isCoverCrop = crop.yield_ceiling === null && crop.base_price === null;
+  if (seedRate === undefined || (crop.yield_ceiling === null && !isCoverCrop)) {
+    throw new TypeError(
+      `crop ${crop.id} lacks a supported planting yield rate`,
     );
-    const tField = state.fields[tFieldIndex];
-    if (tField === undefined) return state;
-    if (tField.cropStand === undefined) return state;
-    const fields = [...state.fields];
-    const { cropStand: _removed, ...cleared } = tField;
-    fields[tFieldIndex] = cleared;
-    return { ...state, fields };
   }
-  const fieldIndex = state.fields.findIndex(
-    (field) => field.id === order.fieldId,
+  const expectedPopulationFactor = Math.min(
+    1,
+    effectData.seedUnits / (seedRate.quantity * order.acres),
   );
-  const field = state.fields[fieldIndex];
-  if (field === undefined) {
+  if (
+    effectData.seedUnit !== seedRate.unit ||
+    Math.abs(effectData.populationFactor - expectedPopulationFactor) > 1e-9
+  ) {
     throw new TypeError(
-      `crop work order ${order.id} references an unknown field`,
+      `planting work order ${order.id} has inconsistent seed data`,
     );
   }
-  if (effectData.kind === 'haul_grain') {
-    return applyHaulWorkOrder(state, order, effectData, completedClock);
+  if (
+    !isCoverCrop &&
+    (crop.base_price === null ||
+      crop.yield_ceiling === null ||
+      crop.base_price.unit !== crop.yield_ceiling.unit.split('/')[0])
+  ) {
+    throw new TypeError(`crop ${crop.id} has no compatible reference price`);
   }
-  if (!('cropId' in effectData) || typeof effectData.cropId !== 'string') {
-    throw new TypeError(
-      `crop work order ${order.id} carries no crop reference`,
-    );
-  }
-  const crop = crops.crops.find(
-    (candidate) => candidate.id === effectData.cropId,
+  // soil-class ceiling from catalog/data/realism/grading.json
+  // via soilClassYieldMultiplier (provisional pending external review).
+  const soilClassMultiplier = soilClassYieldMultiplier(field.soilClass);
+  const timing = timingSlopeForCrop(crop.id);
+  // Herbicide carryover from a recent label application can injure the
+  // follow-on crop even when the calendar plant-back has passed.
+  // Timing tables are Jan-based extension dates; the completion clock is a
+  // March-based run day, so convert before pricing.
+  const plantingJanDay = janDayOfYearFromRunDay(completedClock.day);
+  const plantingFitness =
+    (timing === null
+      ? 1
+      : plantingDateYieldFactor(timing.crop, plantingJanDay)) *
+    (1 - 0.15 * Math.max(0, Math.min(1, field.herbicideCarryover ?? 0)));
+  // planting after the published final date is committable
+  // free will but voids insurance coverage for the field (extra fitness
+  // penalty unless a finalPlantingOverride was booked).
+  const lateInsuranceFactor =
+    finalPlantingCoverage(
+      crop.id,
+      plantingJanDay,
+      effectData.finalPlantingOverride,
+    ) === 'void_uninsured'
+      ? FINAL_PLANTING_VOID_FACTOR
+      : 1;
+  const varietyRecord =
+    effectData.varietyId === undefined
+      ? undefined
+      : varietiesForCrop(crop.id).find(
+          (candidate) => candidate.id === effectData.varietyId,
+        );
+  // seed-lot identity. A named lot prices germination, vigor,
+  // purity, storage and age into seedQuality; ungraded bulk stays neutral.
+  const seedLot =
+    effectData.seedLotId === undefined
+      ? undefined
+      : state.inventory.find((lot) => lot.id === effectData.seedLotId)?.seedLot;
+  const seedLotFactor = seedLotEstablishmentFactor(seedLot, completedClock);
+  const germinationBase =
+    timing === null
+      ? 1
+      : germinationFactor(
+          field.soil.temperatureC,
+          timing.slope.minSoilTempC - (varietyRecord?.coldTolerance ?? 0) * 4,
+          1,
+        );
+  const seedQuality = Math.max(
+    0,
+    Math.min(1, Math.round(germinationBase * seedLotFactor * 10_000) / 10_000),
   );
-  if (crop === undefined) {
-    throw new TypeError(
-      `crop work order ${order.id} references unknown crop ${effectData.cropId}`,
-    );
-  }
-
-  if (effectData.kind === 'plant_crop') {
-    const replanting =
-      effectData.replant === true && field.cropStand?.stage === 'failed';
-    if (
-      order.operation !== 'plant' ||
-      (field.cropStand !== undefined && !replanting) ||
-      order.acres !== field.acres
-    ) {
-      throw new TypeError(`planting work order ${order.id} cannot be applied`);
-    }
-    const seedRate = crop.planting.seed_rates[0];
-    const isCoverCrop = crop.yield_ceiling === null && crop.base_price === null;
-    if (
-      seedRate === undefined ||
-      (crop.yield_ceiling === null && !isCoverCrop)
-    ) {
-      throw new TypeError(
-        `crop ${crop.id} lacks a supported planting yield rate`,
-      );
-    }
-    const expectedPopulationFactor = Math.min(
-      1,
-      effectData.seedUnits / (seedRate.quantity * order.acres),
-    );
-    if (
-      effectData.seedUnit !== seedRate.unit ||
-      Math.abs(effectData.populationFactor - expectedPopulationFactor) > 1e-9
-    ) {
-      throw new TypeError(
-        `planting work order ${order.id} has inconsistent seed data`,
-      );
-    }
-    if (
-      !isCoverCrop &&
-      (crop.base_price === null ||
-        crop.yield_ceiling === null ||
-        crop.base_price.unit !== crop.yield_ceiling.unit.split('/')[0])
-    ) {
-      throw new TypeError(`crop ${crop.id} has no compatible reference price`);
-    }
-    // soil-class ceiling from catalog/data/realism/grading.json
-    // via soilClassYieldMultiplier (provisional pending external review).
-    const soilClassMultiplier = soilClassYieldMultiplier(field.soilClass);
-    const timing = timingSlopeForCrop(crop.id);
-    // Herbicide carryover from a recent label application can injure the
-    // follow-on crop even when the calendar plant-back has passed.
-    // Timing tables are Jan-based extension dates; the completion clock is a
-    // March-based run day, so convert before pricing.
-    const plantingJanDay = janDayOfYearFromRunDay(completedClock.day);
-    const plantingFitness =
-      (timing === null
-        ? 1
-        : plantingDateYieldFactor(timing.crop, plantingJanDay)) *
-      (1 - 0.15 * Math.max(0, Math.min(1, field.herbicideCarryover ?? 0)));
-    // planting after the published final date is committable
-    // free will but voids insurance coverage for the field (extra fitness
-    // penalty unless a finalPlantingOverride was booked).
-    const lateInsuranceFactor =
-      finalPlantingCoverage(
-        crop.id,
-        plantingJanDay,
-        effectData.finalPlantingOverride,
-      ) === 'void_uninsured'
-        ? FINAL_PLANTING_VOID_FACTOR
-        : 1;
-    const varietyRecord =
-      effectData.varietyId === undefined
-        ? undefined
-        : varietiesForCrop(crop.id).find(
-            (candidate) => candidate.id === effectData.varietyId,
-          );
-    // seed-lot identity. A named lot prices germination, vigor,
-    // purity, storage and age into seedQuality; ungraded bulk stays neutral.
-    const seedLot =
-      effectData.seedLotId === undefined
-        ? undefined
-        : state.inventory.find((lot) => lot.id === effectData.seedLotId)
-            ?.seedLot;
-    const seedLotFactor = seedLotEstablishmentFactor(seedLot, completedClock);
-    const germinationBase =
-      timing === null
-        ? 1
-        : germinationFactor(
-            field.soil.temperatureC,
-            timing.slope.minSoilTempC - (varietyRecord?.coldTolerance ?? 0) * 4,
-            1,
-          );
-    const seedQuality = Math.max(
-      0,
-      Math.min(
-        1,
-        Math.round(germinationBase * seedLotFactor * 10_000) / 10_000,
+  // planter setup + executed down-force. Wrong plates cost
+  // emergence through the priced setup factor; down-force rides the
+  // seedbed factor (poor soil-fit + wrong setting loses the stand there).
+  const setupFactor =
+    plateMeterEstablishmentFactor(
+      crop.id,
+      effectData.seedPlateId,
+      effectData.meterSetting,
+    ) * (effectData.tenderCleanoutVerified === false ? 0.97 : 1);
+  // mulch-before-cultivate leg. Mulch recorded before the most
+  // recent tillage earns +2.5% on stubble crops; wrong order earns nothing.
+  const mulchOrdinal =
+    field.lastMulchYearIndex !== undefined && field.lastMulchDay !== undefined
+      ? cropOrdinal(field.lastMulchYearIndex, field.lastMulchDay)
+      : null;
+  const tillOrdinal =
+    field.lastTillageYearIndex !== undefined &&
+    field.lastTillageDay !== undefined
+      ? cropOrdinal(field.lastTillageYearIndex, field.lastTillageDay)
+      : null;
+  const mulchBeforeTill =
+    mulchOrdinal !== null &&
+    (tillOrdinal === null || mulchOrdinal < tillOrdinal) &&
+    MULCH_BONUS_CROPS.has(crop.id);
+  const establishmentBonus = establishmentBonusPct({
+    mulchBeforeTill,
+    rollInWindow: false,
+    priorBonusPct: 0,
+  });
+  // skipping the plough on flagged ground costs stand health.
+  const plowPenaltyFactor = field.plowRequiredNext === true ? 0.85 : 1;
+  const annualYieldPotentialPerAcre = isCoverCrop
+    ? 0
+    : yieldPotential({
+        catalogMaxYield: crop.yield_ceiling?.quantity ?? 0,
+        soilClassMultiplier,
+        plantingFitness: plantingFitness * lateInsuranceFactor,
+        seedQuality,
+        populationFactor: effectData.populationFactor,
+      }) *
+      managementZoneYieldFactor(field.managementZones) *
+      plantingSeedbedFactor({
+        cropId: crop.id,
+        acres: order.acres,
+        effectData,
+        saturation: field.soil.saturation,
+      }) *
+      setupFactor *
+      (1 + establishmentBonus) *
+      plowPenaltyFactor *
+      (effectData.varietyYieldFactor ?? 1) *
+      (crop.id === 'alfalfa'
+        ? alfalfaEstablishmentFactor({
+            populationFactor: effectData.populationFactor,
+            soilWaterFraction: soilWaterFraction(field),
+            plantingDay: completedClock.day,
+          })
+        : 1);
+  // Named varieties reweight stress sensitivity: drought tolerance dulls
+  // water stress, disease resistance dulls pest stress. The base is the
+  // per-crop integration weight (task D); variety traits scale the water
+  // and pest slots. Provisional.
+  const cropBaseSensitivities = sensitivitiesForCrop(crop.id);
+  const waterWeight = 1 - 0.3 * (varietyRecord?.droughtTolerance ?? 0);
+  const pestWeight = 1 - 0.3 * (varietyRecord?.diseaseResistance ?? 0);
+  const scaledSensitivities = [
+    cropBaseSensitivities[0] * waterWeight,
+    cropBaseSensitivities[1],
+    cropBaseSensitivities[2],
+    cropBaseSensitivities[3] * pestWeight,
+    cropBaseSensitivities[4],
+    cropBaseSensitivities[5],
+  ] as const;
+  const weightTotal = scaledSensitivities.reduce(
+    (sum, weight) => sum + weight,
+    0,
+  );
+  const varietySensitivities = [
+    scaledSensitivities[0] / weightTotal,
+    scaledSensitivities[1] / weightTotal,
+    scaledSensitivities[2] / weightTotal,
+    scaledSensitivities[3] / weightTotal,
+    scaledSensitivities[4] / weightTotal,
+    scaledSensitivities[5] / weightTotal,
+  ] as const;
+  const perennial = crop.gdd.basis === 'per_cut';
+  const expectedCutsPerYear =
+    perennial && crop.harvest.kind === 'months'
+      ? crop.harvest.months.length
+      : 1;
+  const yieldPotentialPerAcre =
+    annualYieldPotentialPerAcre / expectedCutsPerYear;
+  const referencePriceCentsPerUnit = crop.base_price?.amount_cents ?? 0;
+  const soilCredit = crop.soil_service_credit_cents_ac ?? 0;
+  const cropStand = createCropStand({
+    cropId: crop.id,
+    baseTempC: crop.gdd.base_c,
+    upperTempC: crop.gdd.upper_c,
+    gddTarget: effectData.varietyGddTarget ?? crop.gdd.to_maturity_c_days,
+    plantingDay: completedClock.day,
+    plantingYear: completedClock.yearIndex,
+    populationFactor: effectData.populationFactor,
+    seedQuality,
+    soilClassMultiplier,
+    plantingFitness,
+    yieldPotentialPerAcre,
+    ...(varietySensitivities === undefined
+      ? {}
+      : { sensitivities: varietySensitivities }),
+    yieldUnit:
+      crop.yield_ceiling?.unit.split('/')[0] ??
+      crop.yield_ceiling?.unit ??
+      'lb',
+    valuation: {
+      kind: perennial ? 'perennial' : 'annual',
+      referencePriceCentsPerUnit,
+      harvestCostCentsPerUnit: Math.round(
+        referencePriceCentsPerUnit * PROVISIONAL_HARVEST_COST_RATE,
       ),
-    );
-    // planter setup + executed down-force. Wrong plates cost
-    // emergence through the priced setup factor; down-force rides the
-    // seedbed factor (poor soil-fit + wrong setting loses the stand there).
-    const setupFactor =
-      plateMeterEstablishmentFactor(
-        crop.id,
-        effectData.seedPlateId,
-        effectData.meterSetting,
-      ) * (effectData.tenderCleanoutVerified === false ? 0.97 : 1);
-    // mulch-before-cultivate leg. Mulch recorded before the most
-    // recent tillage earns +2.5% on stubble crops; wrong order earns nothing.
-    const mulchOrdinal =
-      field.lastMulchYearIndex !== undefined && field.lastMulchDay !== undefined
-        ? cropOrdinal(field.lastMulchYearIndex, field.lastMulchDay)
-        : null;
-    const tillOrdinal =
-      field.lastTillageYearIndex !== undefined &&
-      field.lastTillageDay !== undefined
-        ? cropOrdinal(field.lastTillageYearIndex, field.lastTillageDay)
-        : null;
-    const mulchBeforeTill =
-      mulchOrdinal !== null &&
-      (tillOrdinal === null || mulchOrdinal < tillOrdinal) &&
-      MULCH_BONUS_CROPS.has(crop.id);
-    const establishmentBonus = establishmentBonusPct({
-      mulchBeforeTill,
-      rollInWindow: false,
-      priorBonusPct: 0,
-    });
-    // skipping the plough on flagged ground costs stand health.
-    const plowPenaltyFactor = field.plowRequiredNext === true ? 0.85 : 1;
-    const annualYieldPotentialPerAcre = isCoverCrop
-      ? 0
-      : yieldPotential({
-          catalogMaxYield: crop.yield_ceiling?.quantity ?? 0,
-          soilClassMultiplier,
-          plantingFitness: plantingFitness * lateInsuranceFactor,
-          seedQuality,
-          populationFactor: effectData.populationFactor,
-        }) *
-        managementZoneYieldFactor(field.managementZones) *
-        plantingSeedbedFactor({
-          cropId: crop.id,
-          acres: order.acres,
-          effectData,
-          saturation: field.soil.saturation,
-        }) *
-        setupFactor *
-        (1 + establishmentBonus) *
-        plowPenaltyFactor *
-        (effectData.varietyYieldFactor ?? 1) *
-        (crop.id === 'alfalfa'
-          ? alfalfaEstablishmentFactor({
-              populationFactor: effectData.populationFactor,
-              soilWaterFraction: soilWaterFraction(field),
-              plantingDay: completedClock.day,
-            })
-          : 1);
-    // Named varieties reweight stress sensitivity: drought tolerance dulls
-    // water stress, disease resistance dulls pest stress. The base is the
-    // per-crop integration weight (task D); variety traits scale the water
-    // and pest slots. Provisional.
-    const cropBaseSensitivities = sensitivitiesForCrop(crop.id);
-    const waterWeight = 1 - 0.3 * (varietyRecord?.droughtTolerance ?? 0);
-    const pestWeight = 1 - 0.3 * (varietyRecord?.diseaseResistance ?? 0);
-    const scaledSensitivities = [
-      cropBaseSensitivities[0] * waterWeight,
-      cropBaseSensitivities[1],
-      cropBaseSensitivities[2],
-      cropBaseSensitivities[3] * pestWeight,
-      cropBaseSensitivities[4],
-      cropBaseSensitivities[5],
-    ] as const;
-    const weightTotal = scaledSensitivities.reduce(
-      (sum, weight) => sum + weight,
-      0,
-    );
-    const varietySensitivities = [
-      scaledSensitivities[0] / weightTotal,
-      scaledSensitivities[1] / weightTotal,
-      scaledSensitivities[2] / weightTotal,
-      scaledSensitivities[3] / weightTotal,
-      scaledSensitivities[4] / weightTotal,
-      scaledSensitivities[5] / weightTotal,
-    ] as const;
-    const perennial = crop.gdd.basis === 'per_cut';
-    const expectedCutsPerYear =
-      perennial && crop.harvest.kind === 'months'
-        ? crop.harvest.months.length
-        : 1;
-    const yieldPotentialPerAcre =
-      annualYieldPotentialPerAcre / expectedCutsPerYear;
-    const referencePriceCentsPerUnit = crop.base_price?.amount_cents ?? 0;
-    const soilCredit = crop.soil_service_credit_cents_ac ?? 0;
-    const cropStand = createCropStand({
-      cropId: crop.id,
-      baseTempC: crop.gdd.base_c,
-      upperTempC: crop.gdd.upper_c,
-      gddTarget: effectData.varietyGddTarget ?? crop.gdd.to_maturity_c_days,
-      plantingDay: completedClock.day,
-      plantingYear: completedClock.yearIndex,
-      populationFactor: effectData.populationFactor,
-      seedQuality,
-      soilClassMultiplier,
-      plantingFitness,
-      yieldPotentialPerAcre,
-      ...(varietySensitivities === undefined
-        ? {}
-        : { sensitivities: varietySensitivities }),
-      yieldUnit:
-        crop.yield_ceiling?.unit.split('/')[0] ??
-        crop.yield_ceiling?.unit ??
-        'lb',
-      valuation: {
-        kind: perennial ? 'perennial' : 'annual',
-        referencePriceCentsPerUnit,
-        harvestCostCentsPerUnit: Math.round(
-          referencePriceCentsPerUnit * PROVISIONAL_HARVEST_COST_RATE,
-        ),
-        expectedCutsPerYear,
-        standLifeYears: perennial ? 4 : 1,
-        establishmentCostCentsPerAcre: isCoverCrop
-          ? 0
-          : perennial
-            ? Math.round(
-                annualYieldPotentialPerAcre * referencePriceCentsPerUnit * 0.5,
-              )
-            : 0,
-      },
-    });
-    void soilCredit;
-    const fields = [...state.fields];
-    // lane-aware compaction. Effect physics win; machine
-    // configure is the fallback; saturated uplift folds into compaction.
-    const fallbackPhysics = machinePhysicsForOrder(state, order);
-    const uplift = compactionUplift({
-      ...(effectData.implementWeightKg === undefined &&
-      fallbackPhysics.implementWeightKg === undefined
-        ? {}
-        : {
-            implementWeightKg:
-              effectData.implementWeightKg ??
-              fallbackPhysics.implementWeightKg ??
-              0,
-          }),
-      ...(effectData.tyrePressureKpa === undefined &&
-      fallbackPhysics.tyrePressureKpa === undefined
-        ? {}
-        : {
-            tyrePressureKpa:
-              effectData.tyrePressureKpa ??
-              fallbackPhysics.tyrePressureKpa ??
-              0,
-          }),
-      ...(effectData.trafficLaneId === undefined &&
-      fallbackPhysics.trafficLaneId === undefined
-        ? {}
-        : {
-            trafficLaneId:
-              effectData.trafficLaneId ?? fallbackPhysics.trafficLaneId ?? '',
-          }),
-      saturation: field.soil.saturation,
-    });
-    const compacted = Math.min(
-      1,
-      (field.compaction ?? 0) +
-        (field.soil.saturation > 0.85 ? 0.15 : 0) +
-        uplift,
-    );
-    // Tender contamination without a cleanout seeds the next weed flush.
-    const weedSeedbank =
-      effectData.tenderCleanoutVerified === false
-        ? Math.min(1, (field.weedSeedbank ?? 0.15) + 0.05)
-        : (field.weedSeedbank ?? 0.15);
-    fields[fieldIndex] = {
-      ...field,
-      cropStand,
-      soilCeiling: {
-        soilClass: field.soilClass,
-        ceilingMult: Math.round(soilClassMultiplier * 10_000) / 10_000,
-      },
-      ...(establishmentBonus > 0
-        ? { establishmentBonusPct: establishmentBonus }
-        : {}),
-      weedSeedbank,
-      ...(field.phosphorusStratification === undefined
-        ? { phosphorusStratification: 0.2 }
-        : {}),
-      ...(compacted <= 0 ? {} : { compaction: compacted }),
-    };
-    return { ...state, fields };
-  }
+      expectedCutsPerYear,
+      standLifeYears: perennial ? 4 : 1,
+      establishmentCostCentsPerAcre: isCoverCrop
+        ? 0
+        : perennial
+          ? Math.round(
+              annualYieldPotentialPerAcre * referencePriceCentsPerUnit * 0.5,
+            )
+          : 0,
+    },
+  });
+  void soilCredit;
+  const fields = [...state.fields];
+  // lane-aware compaction. Effect physics win; machine
+  // configure is the fallback; saturated uplift folds into compaction.
+  const fallbackPhysics = machinePhysicsForOrder(state, order);
+  const uplift = compactionUplift({
+    ...(effectData.implementWeightKg === undefined &&
+    fallbackPhysics.implementWeightKg === undefined
+      ? {}
+      : {
+          implementWeightKg:
+            effectData.implementWeightKg ??
+            fallbackPhysics.implementWeightKg ??
+            0,
+        }),
+    ...(effectData.tyrePressureKpa === undefined &&
+    fallbackPhysics.tyrePressureKpa === undefined
+      ? {}
+      : {
+          tyrePressureKpa:
+            effectData.tyrePressureKpa ?? fallbackPhysics.tyrePressureKpa ?? 0,
+        }),
+    ...(effectData.trafficLaneId === undefined &&
+    fallbackPhysics.trafficLaneId === undefined
+      ? {}
+      : {
+          trafficLaneId:
+            effectData.trafficLaneId ?? fallbackPhysics.trafficLaneId ?? '',
+        }),
+    saturation: field.soil.saturation,
+  });
+  const compacted = Math.min(
+    1,
+    (field.compaction ?? 0) +
+      (field.soil.saturation > 0.85 ? 0.15 : 0) +
+      uplift,
+  );
+  // Tender contamination without a cleanout seeds the next weed flush.
+  const weedSeedbank =
+    effectData.tenderCleanoutVerified === false
+      ? Math.min(1, (field.weedSeedbank ?? 0.15) + 0.05)
+      : (field.weedSeedbank ?? 0.15);
+  fields[fieldIndex] = {
+    ...field,
+    cropStand,
+    soilCeiling: {
+      soilClass: field.soilClass,
+      ceilingMult: Math.round(soilClassMultiplier * 10_000) / 10_000,
+    },
+    ...(establishmentBonus > 0
+      ? { establishmentBonusPct: establishmentBonus }
+      : {}),
+    weedSeedbank,
+    ...(field.phosphorusStratification === undefined
+      ? { phosphorusStratification: 0.2 }
+      : {}),
+    ...(compacted <= 0 ? {} : { compaction: compacted }),
+  };
+  return { ...state, fields };
+}
 
+/** Applies a completed harvest work order (including cover termination). */
+function applyHarvestCompletion(
+  state: FarmState,
+  order: WorkOrderState,
+  effectData: Extract<WorkOrderEffectData, { readonly kind: 'harvest_crop' }>,
+  field: FarmState['fields'][number],
+  fieldIndex: number,
+  crop: CropCatalog['crops'][number],
+  completedClock: SimClock,
+  grainHandling: GrainHandlingCatalog | undefined,
+  seed: string | undefined,
+): FarmState {
   if (
     order.operation !== 'harvest' ||
     order.acres !== field.acres ||
@@ -1140,6 +1088,104 @@ export function applyCropWorkOrderCompletion(
       },
     ],
   };
+}
+
+export function applyCropWorkOrderCompletion(
+  state: FarmState,
+  order: WorkOrderState,
+  crops: CropCatalog,
+  completedClock: SimClock,
+  grainHandling?: GrainHandlingCatalog,
+  seed?: string,
+): FarmState {
+  const effectData = order.effectData;
+  if (effectData === undefined) {
+    return state;
+  }
+  if (effectData.kind === 'fertilize_soil') {
+    return applyFertilizerWorkOrder(state, order, effectData, completedClock);
+  }
+  if (effectData.kind === 'lime_soil') {
+    return applyLimeWorkOrder(state, order, effectData, completedClock);
+  }
+  if (effectData.kind === 'spray_field') {
+    return applySprayWorkOrder(state, order, effectData, completedClock, seed);
+  }
+  if (effectData.kind === 'irrigate_field') {
+    return applyIrrigateCompletion(state, order, effectData, completedClock);
+  }
+  if (effectData.kind === 'winterise_irrigation') {
+    return applyWinteriseCompletion(state, order, completedClock);
+  }
+  if (effectData.kind === 'verify_field') {
+    return state;
+  }
+  if (effectData.kind === 'terminate_crop') {
+    const tFieldIndex = state.fields.findIndex(
+      (field) => field.id === order.fieldId,
+    );
+    const tField = state.fields[tFieldIndex];
+    if (tField === undefined) return state;
+    if (tField.cropStand === undefined) return state;
+    const fields = [...state.fields];
+    const { cropStand: _removed, ...cleared } = tField;
+    fields[tFieldIndex] = cleared;
+    return { ...state, fields };
+  }
+  const fieldIndex = state.fields.findIndex(
+    (field) => field.id === order.fieldId,
+  );
+  const field = state.fields[fieldIndex];
+  if (field === undefined) {
+    throw new TypeError(
+      `crop work order ${order.id} references an unknown field`,
+    );
+  }
+  if (effectData.kind === 'haul_grain') {
+    return applyHaulWorkOrder(state, order, effectData, completedClock);
+  }
+  if (!('cropId' in effectData) || typeof effectData.cropId !== 'string') {
+    throw new TypeError(
+      `crop work order ${order.id} carries no crop reference`,
+    );
+  }
+  const crop = crops.crops.find(
+    (candidate) => candidate.id === effectData.cropId,
+  );
+  if (crop === undefined) {
+    throw new TypeError(
+      `crop work order ${order.id} references unknown crop ${effectData.cropId}`,
+    );
+  }
+
+  if (effectData.kind === 'plant_crop') {
+    return applyPlantCompletion(
+      state,
+      order,
+      effectData,
+      field,
+      fieldIndex,
+      crop,
+      completedClock,
+      seed,
+    );
+  }
+  if (effectData.kind !== 'harvest_crop') {
+    throw new TypeError(
+      `crop work order ${order.id} carries no harvest effect`,
+    );
+  }
+  return applyHarvestCompletion(
+    state,
+    order,
+    effectData,
+    field,
+    fieldIndex,
+    crop,
+    completedClock,
+    grainHandling,
+    seed,
+  );
 }
 
 /** Advances an established crop by one phase using its computed thermal time. */

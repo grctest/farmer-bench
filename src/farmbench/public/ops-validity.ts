@@ -1,0 +1,45 @@
+/** Generated operational public facet: validity. */
+export type {
+  ArchiveEvidenceInput,
+  AutomatedValidityEvidenceInput,
+  ValidityEvidenceInput,
+} from '../validity/evidence.ts';
+export {
+  buildValidityEvidence,
+  collectArchiveEvidence,
+  collectAutomatedValidityEvidence,
+  missingEvidenceSections,
+  parseCalibrationEvidence,
+  validityEvidenceComplete,
+} from '../validity/evidence.ts';
+export type {
+  AdvancedSystemsExploitCheckId,
+  AdvancedSystemsExploitInput,
+  AdvancedSystemsExploitResult,
+} from '../validity/exploits.ts';
+export {
+  ADVANCED_SYSTEMS_EXPLOIT_CHECK_IDS,
+  collectDominanceEvidence,
+  collectExploitSuiteEvidence,
+  runAdvancedSystemsExploitChecks,
+} from '../validity/exploits.ts';
+export type {
+  ArchiveGateEvidence,
+  CalibrationMetricEvidence,
+  DominanceEvidence,
+  ExploitSuiteEvidence,
+  FairnessModelEvidence,
+  GoldenCoverageEvidence,
+  OutcomeHandlingEvidence,
+  ReferencePolicyEvidence,
+  RunOutcomeStatus,
+  SecurityGateEvidence,
+  ValidityEvidence,
+  ValidityGateId,
+  ValidityGateResult,
+  ValidityReleaseReport,
+} from '../validity/gates.ts';
+export {
+  evaluateValidityGates,
+  validityReleaseReport,
+} from '../validity/gates.ts';

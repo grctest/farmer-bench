@@ -7,6 +7,8 @@ import {
   type SourceConfidence,
   type SourceRecord,
 } from '../catalog/source-register.ts';
+import { canonicalHash } from '../core/canonical.ts';
+import type { LifecycleDriverId } from '../runner/lifecycle-drivers.ts';
 import { LATE_CALIBRATION_BANDS } from './calibration-bands-late.ts';
 
 export type {
@@ -126,6 +128,76 @@ export function summarizeCalibration(records: readonly CalibrationRecord[]): {
     deviations: records
       .filter((record) => record.disposition !== 'pass')
       .map((record) => `${record.cropId}: ${record.note}`),
+  };
+}
+
+/** Real-run calibration sweep options. */
+export interface RunCalibrationSweepOptions {
+  readonly seeds?: readonly string[];
+  readonly days?: number;
+  readonly driverIds?: readonly LifecycleDriverId[];
+}
+
+/** Run-derived calibration evidence over a deterministic seed/driver sweep. */
+export interface RunCalibrationSweep {
+  readonly pass: boolean;
+  readonly sampleSize: number;
+  readonly seedSetHash: string;
+  readonly metrics: readonly {
+    readonly id: string;
+    readonly withinBand: boolean;
+    readonly waived: boolean;
+    readonly evidence: string;
+  }[];
+}
+
+/**
+ * B-13: measures real lifecycle runs over a seed sweep and compares each
+ * driver's terminal/opening NAV ratio to its published band. This is separate
+ * from catalog plausibility (`catalogCropRevenueCents`).
+ */
+export async function runCalibrationSweep(
+  options: RunCalibrationSweepOptions = {},
+): Promise<RunCalibrationSweep> {
+  const { driverWithinBand, runLifecycleDriver } = await import(
+    '../runner/lifecycle-drivers.ts'
+  );
+  const seeds = options.seeds ?? ['sweep-1', 'sweep-2', 'sweep-3'];
+  const days = options.days ?? 30;
+  const driverIds = options.driverIds ?? ['noop_loop', 'scripted_farm_year'];
+  if (!Number.isSafeInteger(days) || days < 1) {
+    throw new RangeError('calibration sweep days must be a positive integer');
+  }
+  const metrics: {
+    id: string;
+    withinBand: boolean;
+    waived: boolean;
+    evidence: string;
+  }[] = [];
+  let sampleSize = 0;
+  for (const seed of seeds) {
+    for (const driverId of driverIds) {
+      const result = await runLifecycleDriver(driverId, seed, days);
+      const opening = result.openingNavCents ?? result.navCents;
+      const withinBand = driverWithinBand(
+        result.driverId,
+        opening,
+        result.navCents,
+      );
+      sampleSize += 1;
+      metrics.push({
+        id: `run:${driverId}:${seed}`,
+        withinBand,
+        waived: false,
+        evidence: `opening=${opening}; terminal=${result.navCents}; days=${days}`,
+      });
+    }
+  }
+  return {
+    pass: sampleSize > 0 && metrics.every((metric) => metric.withinBand),
+    sampleSize,
+    seedSetHash: canonicalHash({ seeds, driverIds, days }),
+    metrics,
   };
 }
 

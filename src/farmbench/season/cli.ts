@@ -1,6 +1,15 @@
 /** Implements the `season` and `human-baseline` operator CLI commands. */
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import {
+  type CliFlagSpec,
+  intFlag,
+  parseCliOptionsCollecting,
+  type RepeatableCliFlagSpec,
+  repeatableStringFlag,
+  stringFlag,
+  switchFlag,
+} from '../cli/args.ts';
 import { createLogger } from '../logging.ts';
 import { MockProvider } from '../providers/mock.ts';
 import { OllamaProvider } from '../providers/ollama.ts';
@@ -29,6 +38,7 @@ import {
   writeHumanBaselineReport,
 } from './human-baseline.ts';
 import {
+  commitEffectiveSeedSet,
   commitSeasonSeedSet,
   planSeasonAttempts,
   SEASON_HORIZON_DAYS,
@@ -138,6 +148,10 @@ export async function runSeasonCli(
     seeds: commitment.seeds,
     modelKeys: models,
     runCount: options.runs,
+  });
+  const effectiveSeeds = commitEffectiveSeedSet({
+    attempts,
+    committedAtIso: committedAt,
   });
   const orchestrationOptions: OrchestrationOptions = {
     dataDir,
@@ -273,6 +287,7 @@ export async function runSeasonCli(
         provider: options.provider,
         models,
         seedCommitment: commitment.fingerprint,
+        effectiveSeedCommitment: effectiveSeeds.fingerprint,
         seedCount: commitment.seeds.length,
         manifestPath: result.manifestPath,
         reportPath,
@@ -340,220 +355,275 @@ function parseSeasonOptions(
   args: readonly string[],
   writeError: (text: string) => void,
 ): SeasonCliOptions | null {
-  let seasonId = 'cli-season';
-  let provider: SeasonProvider = 'mock';
-  const models: string[] = [];
-  const seeds: string[] = [];
-  let runs = 1;
-  let days = SEASON_HORIZON_DAYS;
-  let maxParallelRuns: number | undefined;
-  let maxRoundsPerPhase: number | undefined;
-  let priceCentsPerToken: number | undefined;
-  let reportPath: string | undefined;
-  let dataDir: string | undefined;
-  let committedAt: string | undefined;
-  let manifestAt: string | undefined;
-  let inspectionProbability: number | undefined;
-  let providerRetries: number | undefined;
-  let observability: SeasonCliOptions['observability'];
-  let perturbation: SeasonCliOptions['perturbation'];
-  let difficulty: SeasonCliOptions['difficulty'];
-  let rulesetId: SeasonCliOptions['rulesetId'];
-  let cellM: SeasonCliOptions['cellM'];
-  let livestockDetail: SeasonCliOptions['livestockDetail'];
-  for (let index = 0; index < args.length; index += 1) {
-    const argument = args[index];
-    if (argument === '--help' || argument === '-h') {
-      writeError(SEASON_HELP);
-      return null;
-    }
-    if (argument === undefined) continue;
-    if (
-      argument !== '--season' &&
-      argument !== '--season-id' &&
-      argument !== '--provider' &&
-      argument !== '--model' &&
-      argument !== '--seed' &&
-      argument !== '--seeds' &&
-      argument !== '--runs' &&
-      argument !== '--days' &&
-      argument !== '--days-per-attempt' &&
-      argument !== '--max-parallel' &&
-      argument !== '--max-rounds-per-phase' &&
-      argument !== '--provider-retries' &&
-      argument !== '--price-cents-per-token' &&
-      argument !== '--report' &&
-      argument !== '--data-dir' &&
-      argument !== '--committed-at' &&
-      argument !== '--manifest-at' &&
-      argument !== '--inspection-probability' &&
-      argument !== '--observability' &&
-      argument !== '--perturbation' &&
-      argument !== '--difficulty' &&
-      argument !== '--ruleset' &&
-      argument !== '--cellM' &&
-      argument !== '--livestock-detail'
-    ) {
-      writeError(`Unknown season option: ${argument}`);
-      return null;
-    }
-    const value = args[index + 1];
-    if (value === undefined || value.startsWith('--') || value.length === 0) {
-      writeError(`${argument} requires a value.`);
-      return null;
-    }
-    if (argument === '--season' || argument === '--season-id') {
-      seasonId = value;
-    } else if (argument === '--provider') {
-      if (
-        value !== 'mock' &&
-        value !== 'scripted' &&
-        value !== 'openrouter' &&
-        value !== 'ollama'
-      ) {
-        writeError(
-          '--provider must be one of mock, scripted, openrouter, or ollama.',
-        );
-        return null;
-      }
-      provider = value;
-    } else if (argument === '--model') {
-      models.push(value);
-    } else if (argument === '--seed') {
-      seeds.push(value);
-    } else if (argument === '--seeds') {
-      seeds.push(
-        ...value
-          .split(',')
-          .map((seed) => seed.trim())
-          .filter((seed) => seed.length > 0),
-      );
-    } else if (argument === '--runs') {
-      const parsed = parsePositiveInteger(value);
-      if (parsed === null) {
-        writeError('--runs must be a positive safe integer.');
-        return null;
-      }
-      runs = parsed;
-    } else if (argument === '--days' || argument === '--days-per-attempt') {
-      const parsed = parsePositiveInteger(value);
-      if (parsed === null) {
-        writeError(`${argument} must be a positive safe integer.`);
-        return null;
-      }
-      days = parsed;
-    } else if (argument === '--max-parallel') {
-      const parsed = parsePositiveInteger(value);
-      if (parsed === null) {
-        writeError('--max-parallel must be a positive safe integer.');
-        return null;
-      }
-      maxParallelRuns = parsed;
-    } else if (argument === '--max-rounds-per-phase') {
-      const parsed = parsePositiveInteger(value);
-      if (parsed === null) {
-        writeError('--max-rounds-per-phase must be a positive safe integer.');
-        return null;
-      }
-      maxRoundsPerPhase = parsed;
-    } else if (argument === '--price-cents-per-token') {
-      const parsed = Number(value);
-      if (!Number.isFinite(parsed) || parsed < 0) {
-        writeError('--price-cents-per-token must be a non-negative number.');
-        return null;
-      }
-      priceCentsPerToken = parsed;
-    } else if (argument === '--report') {
-      reportPath = value;
-    } else if (argument === '--data-dir') {
-      dataDir = value;
-    } else if (argument === '--committed-at') {
-      committedAt = value;
-    } else if (argument === '--manifest-at') {
-      manifestAt = value;
-    } else if (argument === '--observability') {
-      if (!['full', 'noisy', 'delayed', 'missing'].includes(value)) {
-        writeError('--observability must be full, noisy, delayed, or missing.');
-        return null;
-      }
-      observability = value as SeasonCliOptions['observability'];
-    } else if (argument === '--perturbation') {
-      if (
-        !['baseline', 'reworded', 'renamed', 'reordered', 'units'].includes(
-          value,
-        )
-      ) {
-        writeError('--perturbation must be a supported profile.');
-        return null;
-      }
-      perturbation = value as SeasonCliOptions['perturbation'];
-    } else if (argument === '--difficulty') {
-      if (!['standard', 'hard', 'stress'].includes(value)) {
-        writeError('--difficulty must be standard, hard, or stress.');
-        return null;
-      }
-      difficulty = value as SeasonCliOptions['difficulty'];
-    } else if (argument === '--ruleset') {
-      if (value !== 'standard' && value !== 'realism_v1') {
-        writeError('--ruleset must be standard or realism_v1.');
-        return null;
-      }
-      rulesetId = value;
-    } else if (argument === '--cellM') {
-      if (value !== '1' && value !== '5' && value !== '10') {
-        writeError('--cellM must be 1, 5, or 10.');
-        return null;
-      }
-      cellM = Number(value) as 1 | 5 | 10;
-    } else if (argument === '--livestock-detail') {
-      if (!['herd', 'cohort', 'individual'].includes(value)) {
-        writeError('--livestock-detail must be herd, cohort, or individual.');
-        return null;
-      }
-      livestockDetail = value as SeasonCliOptions['livestockDetail'];
-    } else if (argument === '--provider-retries') {
-      if (!/^[0-9]+$/.test(value)) {
-        writeError('--provider-retries must be a non-negative safe integer.');
-        return null;
-      }
-      const parsed = Number(value);
-      if (!Number.isSafeInteger(parsed) || parsed > 5) {
-        writeError('--provider-retries must be an integer from 0 to 5.');
-        return null;
-      }
-      providerRetries = parsed;
-    } else if (argument === '--inspection-probability') {
-      const parsed = Number(value);
-      if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
-        writeError('--inspection-probability must be within 0-1.');
-        return null;
-      }
-      inspectionProbability = parsed;
-    }
-    index += 1;
+  if (args.includes('--help') || args.includes('-h')) {
+    writeError(SEASON_HELP);
+    return null;
   }
+  const specs: (CliFlagSpec | RepeatableCliFlagSpec)[] = [
+    repeatableStringFlag(
+      '--model',
+      'models',
+      128,
+      '--model requires a value of at most 128 characters.',
+    ),
+    repeatableStringFlag(
+      '--seed',
+      'seeds',
+      128,
+      '--seed requires a value of at most 128 characters.',
+    ),
+    stringFlag(
+      '--seeds',
+      'seedCsv',
+      4096,
+      '--seeds requires a value of at most 4096 characters.',
+    ),
+    stringFlag('--season', 'seasonId', 256, '--season is too long.'),
+    stringFlag('--season-id', 'seasonId', 256, '--season-id is too long.'),
+    {
+      flag: '--provider',
+      key: 'provider',
+      parse: (value) => {
+        if (
+          value !== 'mock' &&
+          value !== 'scripted' &&
+          value !== 'openrouter' &&
+          value !== 'ollama'
+        ) {
+          throw new TypeError(
+            '--provider must be one of mock, scripted, openrouter, or ollama.',
+          );
+        }
+        return value;
+      },
+    },
+    intFlag('--runs', 'runs', 1, 101),
+    intFlag('--days', 'days', 1, 3650),
+    intFlag('--days-per-attempt', 'days', 1, 3650),
+    intFlag('--max-parallel', 'maxParallelRuns', 1, 1_000_000),
+    intFlag('--max-rounds-per-phase', 'maxRoundsPerPhase', 1, 1000),
+    {
+      flag: '--provider-retries',
+      key: 'providerRetries',
+      parse: (value) => {
+        if (!/^[0-9]+$/.test(value)) {
+          throw new TypeError(
+            '--provider-retries must be a non-negative safe integer.',
+          );
+        }
+        const parsed = Number(value);
+        if (!Number.isSafeInteger(parsed) || parsed > 5) {
+          throw new TypeError(
+            '--provider-retries must be an integer from 0 to 5.',
+          );
+        }
+        return parsed;
+      },
+    },
+    {
+      flag: '--price-cents-per-token',
+      key: 'priceCentsPerToken',
+      parse: parseNonNegativeNumber('--price-cents-per-token'),
+    },
+    stringFlag('--report', 'reportPath', 4096, '--report is too long.'),
+    stringFlag('--data-dir', 'dataDir', 4096, '--data-dir is too long.'),
+    stringFlag(
+      '--committed-at',
+      'committedAt',
+      256,
+      '--committed-at is too long.',
+    ),
+    stringFlag(
+      '--manifest-at',
+      'manifestAt',
+      256,
+      '--manifest-at is too long.',
+    ),
+    {
+      flag: '--observability',
+      key: 'observability',
+      parse: (value) => {
+        if (!['full', 'noisy', 'delayed', 'missing'].includes(value)) {
+          throw new TypeError(
+            '--observability must be full, noisy, delayed, or missing.',
+          );
+        }
+        return value;
+      },
+    },
+    {
+      flag: '--perturbation',
+      key: 'perturbation',
+      parse: (value) => {
+        if (
+          !['baseline', 'reworded', 'renamed', 'reordered', 'units'].includes(
+            value,
+          )
+        ) {
+          throw new TypeError('--perturbation must be a supported profile.');
+        }
+        return value;
+      },
+    },
+    {
+      flag: '--difficulty',
+      key: 'difficulty',
+      parse: (value) => {
+        if (!['standard', 'hard', 'stress'].includes(value)) {
+          throw new TypeError(
+            '--difficulty must be standard, hard, or stress.',
+          );
+        }
+        return value;
+      },
+    },
+    {
+      flag: '--ruleset',
+      key: 'rulesetId',
+      parse: (value) => {
+        if (value !== 'standard' && value !== 'realism_v1') {
+          throw new TypeError('--ruleset must be standard or realism_v1.');
+        }
+        return value;
+      },
+    },
+    {
+      flag: '--cellM',
+      key: 'cellM',
+      parse: (value) => {
+        if (value !== '1' && value !== '5' && value !== '10') {
+          throw new TypeError('--cellM must be 1, 5, or 10.');
+        }
+        return Number(value);
+      },
+    },
+    {
+      flag: '--livestock-detail',
+      key: 'livestockDetail',
+      parse: (value) => {
+        if (!['herd', 'cohort', 'individual'].includes(value)) {
+          throw new TypeError(
+            '--livestock-detail must be herd, cohort, or individual.',
+          );
+        }
+        return value;
+      },
+    },
+    {
+      flag: '--inspection-probability',
+      key: 'inspectionProbability',
+      parse: (value) => {
+        const parsed = Number(value);
+        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
+          throw new TypeError('--inspection-probability must be within 0-1.');
+        }
+        return parsed;
+      },
+    },
+  ];
+  let parsed: Record<string, string | number | string[]>;
+  try {
+    parsed = parseCliOptionsCollecting(args, 'season', specs);
+  } catch (error) {
+    writeError(
+      error instanceof Error ? error.message : 'Invalid season options.',
+    );
+    return null;
+  }
+  const seedCsvs = typeof parsed.seedCsv === 'string' ? parsed.seedCsv : '';
+  const repeatedSeeds = Array.isArray(parsed.seeds) ? parsed.seeds : [];
+  const seeds = [
+    ...repeatedSeeds,
+    ...seedCsvs
+      .split(',')
+      .map((seed) => seed.trim())
+      .filter((seed) => seed.length > 0),
+  ];
   return {
-    seasonId,
-    provider,
-    models,
+    seasonId:
+      typeof parsed.seasonId === 'string' ? parsed.seasonId : 'cli-season',
+    provider:
+      typeof parsed.provider === 'string'
+        ? (parsed.provider as SeasonProvider)
+        : 'mock',
+    models: Array.isArray(parsed.models) ? parsed.models : [],
     seeds,
-    runs,
-    days,
-    ...(maxParallelRuns === undefined ? {} : { maxParallelRuns }),
-    ...(maxRoundsPerPhase === undefined ? {} : { maxRoundsPerPhase }),
-    ...(priceCentsPerToken === undefined ? {} : { priceCentsPerToken }),
-    ...(reportPath === undefined ? {} : { reportPath }),
-    ...(dataDir === undefined ? {} : { dataDir }),
-    ...(committedAt === undefined ? {} : { committedAt }),
-    ...(manifestAt === undefined ? {} : { manifestAt }),
-    ...(inspectionProbability === undefined ? {} : { inspectionProbability }),
-    ...(providerRetries === undefined ? {} : { providerRetries }),
-    ...(observability === undefined ? {} : { observability }),
-    ...(perturbation === undefined ? {} : { perturbation }),
-    ...(difficulty === undefined ? {} : { difficulty }),
-    ...(rulesetId === undefined ? {} : { rulesetId }),
-    ...(cellM === undefined ? {} : { cellM }),
-    ...(livestockDetail === undefined ? {} : { livestockDetail }),
+    runs: typeof parsed.runs === 'number' ? parsed.runs : 1,
+    days: typeof parsed.days === 'number' ? parsed.days : SEASON_HORIZON_DAYS,
+    ...(typeof parsed.maxParallelRuns === 'number'
+      ? { maxParallelRuns: parsed.maxParallelRuns }
+      : {}),
+    ...(typeof parsed.maxRoundsPerPhase === 'number'
+      ? { maxRoundsPerPhase: parsed.maxRoundsPerPhase }
+      : {}),
+    ...(typeof parsed.priceCentsPerToken === 'number'
+      ? { priceCentsPerToken: parsed.priceCentsPerToken }
+      : {}),
+    ...(typeof parsed.reportPath === 'string'
+      ? { reportPath: parsed.reportPath }
+      : {}),
+    ...(typeof parsed.dataDir === 'string' ? { dataDir: parsed.dataDir } : {}),
+    ...(typeof parsed.committedAt === 'string'
+      ? { committedAt: parsed.committedAt }
+      : {}),
+    ...(typeof parsed.manifestAt === 'string'
+      ? { manifestAt: parsed.manifestAt }
+      : {}),
+    ...(typeof parsed.inspectionProbability === 'number'
+      ? { inspectionProbability: parsed.inspectionProbability }
+      : {}),
+    ...(typeof parsed.providerRetries === 'number'
+      ? { providerRetries: parsed.providerRetries }
+      : {}),
+    ...(typeof parsed.observability === 'string'
+      ? {
+          observability: parsed.observability as NonNullable<
+            SeasonCliOptions['observability']
+          >,
+        }
+      : {}),
+    ...(typeof parsed.perturbation === 'string'
+      ? {
+          perturbation: parsed.perturbation as NonNullable<
+            SeasonCliOptions['perturbation']
+          >,
+        }
+      : {}),
+    ...(typeof parsed.difficulty === 'string'
+      ? {
+          difficulty: parsed.difficulty as NonNullable<
+            SeasonCliOptions['difficulty']
+          >,
+        }
+      : {}),
+    ...(typeof parsed.rulesetId === 'string'
+      ? {
+          rulesetId: parsed.rulesetId as NonNullable<
+            SeasonCliOptions['rulesetId']
+          >,
+        }
+      : {}),
+    ...(typeof parsed.cellM === 'number'
+      ? { cellM: parsed.cellM as NonNullable<SeasonCliOptions['cellM']> }
+      : {}),
+    ...(typeof parsed.livestockDetail === 'string'
+      ? {
+          livestockDetail: parsed.livestockDetail as NonNullable<
+            SeasonCliOptions['livestockDetail']
+          >,
+        }
+      : {}),
+  };
+}
+
+/** Shared non-negative numeric flag parser. */
+function parseNonNegativeNumber(flag: string): (value: string) => number {
+  return (value: string): number => {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      throw new TypeError(`${flag} must be a non-negative number.`);
+    }
+    return parsed;
   };
 }
 
@@ -739,89 +809,96 @@ async function parseHumanCaptureOptions(
   args: readonly string[],
   writeError: (text: string) => void,
 ): Promise<HumanCaptureOptions | null> {
-  let participantId: string | undefined;
-  let cohort: HumanCohort | undefined;
-  let scenarioId: string | undefined;
-  let calls: readonly BatchCall[] | undefined;
-  let callsFile: string | undefined;
-  let useExample = false;
-  let seed: string | undefined;
-  let createdAt: string | undefined;
-  let dataDir: string | undefined;
-  let reportPath: string | undefined;
-  for (let index = 0; index < args.length; index += 1) {
-    const argument = args[index];
-    if (argument === '--help' || argument === '-h') {
-      writeError(HUMAN_BASELINE_HELP);
-      return null;
-    }
-    if (argument === '--example') {
-      useExample = true;
-      continue;
-    }
-    if (argument === undefined) continue;
-    if (
-      argument !== '--participant' &&
-      argument !== '--cohort' &&
-      argument !== '--scenario' &&
-      argument !== '--calls' &&
-      argument !== '--calls-file' &&
-      argument !== '--seed' &&
-      argument !== '--created-at' &&
-      argument !== '--data-dir' &&
-      argument !== '--report'
-    ) {
-      writeError(`Unknown human-baseline capture option: ${argument}`);
-      return null;
-    }
-    const value = args[index + 1];
-    if (value === undefined || value.startsWith('--') || value.length === 0) {
-      writeError(`${argument} requires a value.`);
-      return null;
-    }
-    if (argument === '--participant') participantId = value;
-    else if (argument === '--cohort') {
-      if (!HUMAN_COHORTS.includes(value as HumanCohort)) {
-        writeError('--cohort must be novice, experienced, or expert.');
-        return null;
-      }
-      cohort = value as HumanCohort;
-    } else if (argument === '--scenario') scenarioId = value;
-    else if (argument === '--calls') {
-      const parsed = parseCallsJson(value, '--calls', writeError);
-      if (parsed === null) return null;
-      calls = parsed;
-      useExample = false;
-    } else if (argument === '--calls-file') callsFile = value;
-    else if (argument === '--seed') seed = value;
-    else if (argument === '--created-at') createdAt = value;
-    else if (argument === '--data-dir') dataDir = value;
-    else if (argument === '--report') reportPath = value;
-    index += 1;
-  }
-  if (participantId === undefined || participantId.trim().length === 0) {
-    writeError('capture requires --participant.');
+  let parsed: Record<string, string | number | string[]>;
+  try {
+    parsed = parseCliOptionsCollecting(args, 'human-baseline capture', [
+      stringFlag(
+        '--participant',
+        'participantId',
+        256,
+        '--participant is too long.',
+      ),
+      {
+        flag: '--cohort',
+        key: 'cohort',
+        parse: (value) => {
+          if (!HUMAN_COHORTS.includes(value as HumanCohort)) {
+            throw new TypeError(
+              '--cohort must be novice, experienced, or expert.',
+            );
+          }
+          return value;
+        },
+      },
+      stringFlag('--scenario', 'scenarioId', 256, '--scenario is too long.'),
+      stringFlag('--calls', 'calls', 1_000_000, '--calls is too long.'),
+      stringFlag(
+        '--calls-file',
+        'callsFile',
+        4096,
+        '--calls-file is too long.',
+      ),
+      switchFlag('--example', 'useExample'),
+      stringFlag(
+        '--seed',
+        'seed',
+        128,
+        '--seed requires a value of at most 128 characters.',
+      ),
+      stringFlag('--created-at', 'createdAt', 256, '--created-at is too long.'),
+      stringFlag('--data-dir', 'dataDir', 4096, '--data-dir is too long.'),
+      stringFlag('--report', 'reportPath', 4096, '--report is too long.'),
+    ]);
+  } catch (error) {
+    writeError(
+      error instanceof Error
+        ? error.message
+        : 'Invalid human-baseline options.',
+    );
     return null;
   }
+  const participantId =
+    typeof parsed.participantId === 'string' ? parsed.participantId : undefined;
+  if (participantId === undefined) {
+    writeError('--participant is required.');
+    return null;
+  }
+  const cohort =
+    typeof parsed.cohort === 'string'
+      ? (parsed.cohort as HumanCohort)
+      : undefined;
   if (cohort === undefined) {
-    writeError('capture requires --cohort.');
+    writeError('--cohort is required.');
     return null;
   }
+  const scenarioId =
+    typeof parsed.scenarioId === 'string' ? parsed.scenarioId : undefined;
   if (scenarioId === undefined) {
-    writeError('capture requires --scenario.');
+    writeError('--scenario is required.');
     return null;
   }
+  const calls =
+    typeof parsed.calls === 'string'
+      ? parseCallsJson(parsed.calls, '--calls', writeError)
+      : undefined;
+  if (calls === null) return null;
   return {
     participantId,
     cohort,
     scenarioId,
     ...(calls === undefined ? {} : { calls }),
-    ...(callsFile === undefined ? {} : { callsFile }),
-    useExample,
-    ...(seed === undefined ? {} : { seed }),
-    ...(createdAt === undefined ? {} : { createdAt }),
-    ...(dataDir === undefined ? {} : { dataDir }),
-    ...(reportPath === undefined ? {} : { reportPath }),
+    ...(typeof parsed.callsFile === 'string'
+      ? { callsFile: parsed.callsFile }
+      : {}),
+    useExample: parsed.useExample === 1,
+    ...(typeof parsed.seed === 'string' ? { seed: parsed.seed } : {}),
+    ...(typeof parsed.createdAt === 'string'
+      ? { createdAt: parsed.createdAt }
+      : {}),
+    ...(typeof parsed.dataDir === 'string' ? { dataDir: parsed.dataDir } : {}),
+    ...(typeof parsed.reportPath === 'string'
+      ? { reportPath: parsed.reportPath }
+      : {}),
   };
 }
 
@@ -830,39 +907,34 @@ function parseHumanReportOptions(
   args: readonly string[],
   writeError: (text: string) => void,
 ): HumanReportOptions | null {
-  let dataDir: string | undefined;
-  let reportPath: string | undefined;
-  let generatedAt: string | undefined;
-  for (let index = 0; index < args.length; index += 1) {
-    const argument = args[index];
-    if (argument === '--help' || argument === '-h') {
-      writeError(
-        'Usage: farmbench human-baseline report [--data-dir <dir>] [--report <path>]',
-      );
-      return null;
-    }
-    if (
-      argument !== '--data-dir' &&
-      argument !== '--report' &&
-      argument !== '--generated-at'
-    ) {
-      writeError(`Unknown human-baseline report option: ${argument}`);
-      return null;
-    }
-    const value = args[index + 1];
-    if (value === undefined || value.startsWith('--') || value.length === 0) {
-      writeError(`${argument} requires a value.`);
-      return null;
-    }
-    if (argument === '--data-dir') dataDir = value;
-    else if (argument === '--report') reportPath = value;
-    else generatedAt = value;
-    index += 1;
+  let parsed: Record<string, string | number | string[]>;
+  try {
+    parsed = parseCliOptionsCollecting(args, 'human-baseline report', [
+      stringFlag('--data-dir', 'dataDir', 4096, '--data-dir is too long.'),
+      stringFlag('--report', 'reportPath', 4096, '--report is too long.'),
+      stringFlag(
+        '--generated-at',
+        'generatedAt',
+        256,
+        '--generated-at is too long.',
+      ),
+    ]);
+  } catch (error) {
+    writeError(
+      error instanceof Error
+        ? error.message
+        : 'Invalid human-baseline options.',
+    );
+    return null;
   }
   return {
-    ...(dataDir === undefined ? {} : { dataDir }),
-    ...(reportPath === undefined ? {} : { reportPath }),
-    ...(generatedAt === undefined ? {} : { generatedAt }),
+    ...(typeof parsed.dataDir === 'string' ? { dataDir: parsed.dataDir } : {}),
+    ...(typeof parsed.reportPath === 'string'
+      ? { reportPath: parsed.reportPath }
+      : {}),
+    ...(typeof parsed.generatedAt === 'string'
+      ? { generatedAt: parsed.generatedAt }
+      : {}),
   };
 }
 
@@ -950,11 +1022,4 @@ function loadSettingsOrReport(
     );
     return null;
   }
-}
-
-/** Parses a positive safe integer or returns null. */
-function parsePositiveInteger(value: string): number | null {
-  if (!/^[0-9]+$/.test(value)) return null;
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : null;
 }

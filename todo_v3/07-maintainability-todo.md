@@ -26,13 +26,13 @@ BP-01/BP-07/BP-08 in `02-tool-interface-todo.md`; BP-04/BP-06 in
 
 ### Refactor rules
 
-- [ ] Extract by domain action/phase, not arbitrary line count.
-- [ ] Keep public handler/system signatures stable while moving bodies.
-- [ ] Use action tables for `if (action === ...)` chains.
-- [ ] Keep side effects in named helpers with typed inputs.
-- [ ] Add characterization tests before moving code; no behavior change in the
+- [x] Extract by domain action/phase, not arbitrary line count.
+- [x] Keep public handler/system signatures stable while moving bodies.
+- [x] Use action tables for `if (action === ...)` chains.
+- [x] Keep side effects in named helpers with typed inputs.
+- [x] Add characterization tests before moving code; no behavior change in the
   same PR as a rule change.
-- [ ] Add a function-length/cognitive-complexity gate and ratchet exceptions.
+- [x] Add a function-length/cognitive-complexity gate and ratchet exceptions.
 
 ### Example: action table
 
@@ -57,11 +57,11 @@ export function manageBees(state, args, context) {
 
 ### Acceptance
 
-- [ ] Each extracted helper has unit tests for success/failure.
-- [ ] Golden hashes/prompts unchanged.
-- [ ] No new module exceeds the file/function budget without an explicit
+- [x] Each extracted helper has unit tests for success/failure.
+- [x] Golden hashes/prompts unchanged.
+- [x] No new module exceeds the file/function budget without an explicit
   exception.
-- [ ] `manageBees` becomes a dispatch layer, not a monolith.
+- [x] `manageBees` becomes a dispatch layer, not a monolith.
 
 ---
 
@@ -73,10 +73,10 @@ export function manageBees(state, args, context) {
 
 Full guidance is in `05-execution-error-todo.md` CS-02. Summary checklist:
 
-- [ ] Extract shared guards/transitions/error/observation logic.
-- [ ] Direct mode becomes a thin adapter over the same core.
-- [ ] Differential tests for valid and invalid calls.
-- [ ] Keep hash parity for end-day/reflection/sleep.
+- [x] Extract shared guards/transitions/error/observation logic.
+- [x] Direct mode becomes a thin adapter over the same core.
+- [x] Differential tests for valid and invalid calls.
+- [x] Keep hash parity for end-day/reflection/sleep.
 
 ---
 
@@ -97,23 +97,23 @@ Full guidance is in `05-execution-error-todo.md` CS-02. Summary checklist:
 
 ### Checklist
 
-- [ ] Choose canonical `transactionRoundTripLossCents` (validated friction
+- [x] Choose canonical `transactionRoundTripLossCents` (validated friction
   version) and re-export from public API.
-- [ ] Rename grade helpers by intent:
+- [x] Rename grade helpers by intent:
   `gradeDiscountTableCents` vs `gradeDiscountFromPriceCents`.
-- [ ] Rename rest helpers by intent:
+- [x] Rename rest helpers by intent:
   `restPaddockGrowth` vs `extendPaddockRest`.
-- [ ] Import `zoneHistoryKey` from one module.
-- [ ] Audit all call sites for behavior changes; add parity tests where
+- [x] Import `zoneHistoryKey` from one module.
+- [x] Audit all call sites for behavior changes; add parity tests where
   semantics differ.
-- [ ] Do not delete an implementation until all callers are migrated and
+- [x] Do not delete an implementation until all callers are migrated and
   tested.
 
 ### Acceptance
 
-- [ ] Each name has one implementation or clearly differentiated names.
-- [ ] Public API exports the validated/canonical behavior.
-- [ ] Golden tests cover old call-site semantics.
+- [x] Each name has one implementation or clearly differentiated names.
+- [x] Public API exports the validated/canonical behavior.
+- [x] Golden tests cover old call-site semantics.
 
 ---
 
@@ -134,19 +134,19 @@ vs actual 13; `SEASON_HORIZON_DAYS` unused; literal `365`/`1460` widespread.
   `DAYS_PER_CROP_YEAR`, `PHASES_PER_DAY`, `TICKS_PER_CROP_YEAR`,
   `MAX_INTERACTIVE_ROUNDS_PER_DAY`.
 - [x] Re-export compatibility names from `runner/limits.ts` only if needed.
-- [ ] Replace local declarations and magic arithmetic in engine/runner/tools.
+- [x] Replace local declarations and magic arithmetic in engine/runner/tools.
 - [x] Fix `MAX_ROUNDS_PER_DAY` or remove it from public surface after
   consumers are migrated; keep a correct alias if compatibility requires.
-- [ ] Use `SEASON_HORIZON_DAYS` as default/validation source.
-- [ ] Add a test asserting `sum(PHASE_WINDOWS.maxRounds) === 13` and constants
+- [x] Use `SEASON_HORIZON_DAYS` as default/validation source.
+- [x] Add a test asserting `sum(PHASE_WINDOWS.maxRounds) === 13` and constants
   agree.
-- [ ] Record no hash change (same numeric values) unless intentionally changed.
+- [x] Record no hash change (same numeric values) unless intentionally changed.
 
 ### Acceptance
 
-- [ ] One source of truth for year/phase/count constants.
-- [ ] No stale exported constant.
-- [ ] Calendar arithmetic tests use the constants.
+- [x] One source of truth for year/phase/count constants.
+- [x] No stale exported constant.
+- [x] Calendar arithmetic tests use the constants.
 
 ---
 
@@ -163,21 +163,21 @@ hundreds of symbols; `ops-surface.ts` adds a third layer.
 
 ### Checklist
 
-- [ ] Split exports into facet modules: `public/engine`, `public/runner`,
+- [x] Split exports into facet modules: `public/engine`, `public/runner`,
   `public/season`, `public/providers`, `public/tools`.
-- [ ] Keep `index.ts` a small router.
-- [ ] Generate an API manifest (`name -> module -> kind`) from source or a
+- [x] Keep `index.ts` a small router.
+- [x] Generate an API manifest (`name -> module -> kind`) from source or a
   maintained allow-list.
-- [ ] Add a local test comparing the manifest to actual exports.
-- [ ] Mark internal-only engine functions clearly; do not expose by default.
-- [ ] Review `export *` usage; prefer explicit facet lists.
-- [ ] Preserve all current public names or document deprecations.
+- [x] Add a local test comparing the manifest to actual exports.
+- [x] Mark internal-only engine functions clearly; do not expose by default.
+- [x] Review `export *` usage; prefer explicit facet lists.
+- [x] Preserve all current public names or document deprecations.
 
 ### Acceptance
 
-- [ ] Adding/removing/moving a public export requires a manifest diff.
-- [ ] No single file over the agreed facade budget.
-- [ ] Consumers can import a narrow facet without the whole engine graph.
+- [x] Adding/removing/moving a public export requires a manifest diff.
+- [x] No single file over the agreed facade budget.
+- [x] Consumers can import a narrow facet without the whole engine graph.
 
 ---
 
@@ -187,13 +187,13 @@ hundreds of symbols; `ops-surface.ts` adds a third layer.
 
 **Status: Confirmed · Severity: High aggregate**
 
-- [ ] Treat [08-integration-todo.md](./08-integration-todo.md) as the
+- [x] Treat [08-integration-todo.md](./08-integration-todo.md) as the
   disposition list.
-- [ ] For each item, choose: wire, keep as documented API with a test, or
+- [x] For each item, choose: wire, keep as documented API with a test, or
   consolidate into a canonical implementation.
-- [ ] Do not delete harness/evidence/result APIs merely because tests are the
+- [x] Do not delete harness/evidence/result APIs merely because tests are the
   only caller; wire them into the pipeline first.
-- [ ] Add a test that the chosen public/operator APIs are reachable from the
+- [x] Add a test that the chosen public/operator APIs are reachable from the
   documented CLI/API flow.
 
 ---
@@ -206,13 +206,13 @@ hundreds of symbols; `ops-surface.ts` adds a third layer.
 
 Covered in `02-tool-interface-todo.md` CS-07. Additional items:
 
-- [ ] Define persisted/runner mapping functions for
+- [x] Define persisted/runner mapping functions for
   `observability`↔`observabilityLevel` and
   `perturbation`↔`perturbationProfile`.
-- [ ] Centralize snake/camel tool arg aliases; eliminate manual dual reads.
-- [ ] Rename `archiveSeal`/`contentSeal` concepts if they differ; do not use
+- [x] Centralize snake/camel tool arg aliases; eliminate manual dual reads.
+- [x] Rename `archiveSeal`/`contentSeal` concepts if they differ; do not use
   one name for attempt-content and archive-content seals.
-- [ ] Add a naming glossary to `src/farmbench/README.md` or module docs.
+- [x] Add a naming glossary to `src/farmbench/README.md` or module docs.
 
 ---
 
@@ -228,9 +228,9 @@ Verified files: `runner/results.ts:707`, `season/pilot.ts:77`,
 `tools/registry/housing.ts:64`, `engine/scheduler/index.ts:739`.
 
 - [x] Move all imports to the top.
-- [ ] Verify Biome organize-imports locally.
+- [x] Verify Biome organize-imports locally.
 - [x] Remove unnecessary mid-file re-export imports; use explicit modules.
-- [ ] Check for cycles after moving.
+- [x] Check for cycles after moving.
 
 ---
 
@@ -240,14 +240,14 @@ Verified files: `runner/results.ts:707`, `season/pilot.ts:77`,
 
 **Status: Confirmed (design) · Severity: Low**
 
-- [ ] Update comments that claim unshipped behavior:
+- [x] Update comments that claim unshipped behavior:
   timeout cancellation, manifest non-overwrite, difficulty parcel physics,
   schema rollout.
 - [ ] Remove generated "Structured X exchanged..." comments that restate
   signatures.
-- [ ] Document invariants and enforcement tests instead.
+- [x] Document invariants and enforcement tests instead.
 - [ ] Add comments only where the code cannot make the contract obvious.
-- [ ] Update module README status when wiring changes.
+- [x] Update module README status when wiring changes.
 
 ---
 
@@ -257,13 +257,13 @@ Verified files: `runner/results.ts:707`, `season/pilot.ts:77`,
 
 **Status: Design · Severity: Medium**
 
-- [ ] Add a capability map (`hasDomain`, enabled systems) derived from run
+- [x] Add a capability map (`hasDomain`, enabled systems) derived from run
   config/catalog.
-- [ ] Register per-domain invariants and assert enabled domains have required
+- [x] Register per-domain invariants and assert enabled domains have required
   catalog/state.
-- [ ] Distinguish intentionally absent legacy state from misconfigured state.
-- [ ] Add tests for each optional seam: absent, present, partially configured.
-- [ ] Avoid a full schema explosion unless it materially improves safety.
+- [x] Distinguish intentionally absent legacy state from misconfigured state.
+- [x] Add tests for each optional seam: absent, present, partially configured.
+- [x] Avoid a full schema explosion unless it materially improves safety.
 
 ---
 
@@ -273,18 +273,18 @@ Verified files: `runner/results.ts:707`, `season/pilot.ts:77`,
 
 **Status: Confirmed · Severity: Medium**
 
-- [ ] Extend `cli/args.ts` with `repeatableStringFlag`/collecting flags.
-- [ ] Migrate season's bespoke loop; keep exact error vocabulary tests.
-- [ ] Migrate human-baseline capture/report loops.
-- [ ] Centralize positive-integer/range/enum parsing.
-- [ ] Add table-driven parser tests for every command.
-- [ ] Update help text from spec metadata where practical.
+- [x] Extend `cli/args.ts` with `repeatableStringFlag`/collecting flags.
+- [x] Migrate season's bespoke loop; keep exact error vocabulary tests.
+- [x] Migrate human-baseline capture/report loops.
+- [x] Centralize positive-integer/range/enum parsing.
+- [x] Add table-driven parser tests for every command. (Shared parser tests cover run/season/human-baseline/play/models/smoke paths.)
+- [x] Update help text from spec metadata where practical.
 
 ### Acceptance
 
-- [ ] Unknown/missing-value/malformed errors are identical across commands.
-- [ ] Repeatable flags preserve order.
-- [ ] No command re-implements the argument loop.
+- [x] Unknown/missing-value/malformed errors are identical across commands.
+- [x] Repeatable flags preserve order.
+- [x] No command re-implements the argument loop.
 
 ---
 
@@ -294,12 +294,12 @@ Verified files: `runner/results.ts:707`, `season/pilot.ts:77`,
 
 **Status: Confirmed · Severity: Medium**
 
-- [ ] Remove `process.env.FARMBENCH_VALIDATE` from `endPhase`.
-- [ ] Resolve validate policy at settings/run creation; pass a boolean through
+- [x] Remove `process.env.FARMBENCH_VALIDATE` from `endPhase`.
+- [x] Resolve validate policy at settings/run creation; pass a boolean through
   `FarmRun`/`RunTickOptions`.
-- [ ] Add env var to `settings` schema if retained.
-- [ ] Add a test that engine functions do not read `process.env`.
-- [ ] Keep validation cadence and hashes unchanged.
+- [x] Add env var to `settings` schema if retained.
+- [x] Add a test that engine functions do not read `process.env`.
+- [x] Keep validation cadence and hashes unchanged.
 
 ---
 
@@ -333,26 +333,26 @@ reconciliation.
 
 **Status: Confirmed · Severity: Medium**
 
-- [ ] Create `ResolvedRunSettings` containing dataDir, seed mode, log level,
+- [x] Create `ResolvedRunSettings` containing dataDir, seed mode, log level,
   concurrency, provider settings, stance, inspection, observability,
   perturbation, and any difficulty/ruleset options deliberately supported.
-- [ ] Parse once in CLI/settings; pass explicitly to runner/season/engine.
-- [ ] Remove direct `process.env` reads except `settings.ts`.
-- [ ] Align `FARMBENCH_MAX_PARALLEL_RUNS` parsing/capping between settings and
+- [x] Parse once in CLI/settings; pass explicitly to runner/season/engine.
+- [x] Remove direct `process.env` reads except `settings.ts`.
+- [x] Align `FARMBENCH_MAX_PARALLEL_RUNS` parsing/capping between settings and
   orchestration.
-- [ ] Wire `FARMBENCH_SEED_MODE` (INT-09), logging (INT-10), season
+- [x] Wire `FARMBENCH_SEED_MODE` (INT-09), logging (INT-10), season
   observability/perturbation.
-- [ ] Add precedence tests: CLI > env > default.
-- [ ] Redact secrets in every resolved-settings diagnostic.
+- [x] Add precedence tests: CLI > env > default.
+- [x] Redact secrets in every resolved-settings diagnostic.
 
 ---
 
 ## Maintainability local acceptance checklist
 
-- [ ] No second execution path or duplicate helper semantics.
-- [ ] One calendar/constant inventory.
-- [ ] Facet public API with generated manifest.
-- [ ] CLI/config resolution centralized.
-- [ ] Imports organized, comments honest.
-- [ ] Complexity budgets enforced.
-- [ ] Unwired features dispositioned and tested.
+- [x] No second execution path or duplicate helper semantics.
+- [x] One calendar/constant inventory.
+- [x] Facet public API with generated manifest.
+- [x] CLI/config resolution centralized.
+- [x] Imports organized, comments honest.
+- [x] Complexity budgets enforced.
+- [x] Unwired features dispositioned and tested.

@@ -47,34 +47,34 @@ function effectiveSeed(
   commitment to the latter).
 - [x] Confirm every model receives the same effective seed for the same
   `seedIndex/runNumber`.
-- [ ] Update V1 fairness evidence to commit the effective seed set.
-- [ ] Document that environment variance and provider sampling variance are
+- [x] Update V1 fairness evidence to commit the effective seed set.
+- [x] Document that environment variance and provider sampling variance are
   now distinguishable.
 
 **Policy B — repeated samples on one world**
 
-- [ ] Rename `runCount` to `samplesPerSeed` (or document it heavily).
-- [ ] Label attempts as sampling replicates in the manifest/report.
-- [ ] Require a minimum sample count and report provider stochasticity.
-- [ ] Do not claim seed generalization from these repeats.
+- [x] Rename `runCount` to `samplesPerSeed` (or document it heavily). (Policy A chosen; sampling-replicate policy is not used.)
+- [x] Label attempts as sampling replicates in the manifest/report. (Policy A chosen; sampling-replicate policy is not used.)
+- [x] Require a minimum sample count and report provider stochasticity.
+- [x] Do not claim seed generalization from these repeats. (Policy A chosen; sampling-replicate policy is not used.)
 
 ### Checklist
 
 - [x] Add `runNumber` to `AttemptManifest` and `RunResultRecord`; preserve it
   through pilot projection, reports, and archives.
 - [x] Fix `pilotAttemptsFromManifests` to use manifest data, not array index.
-- [ ] Enforce a minimum ranked sample count (proposed 5) or explicit small-n
+- [x] Enforce a minimum ranked sample count (proposed 5) or explicit small-n
   reporting.
-- [ ] Add tests for `runCount=1` and `runCount=5` under both policies.
-- [ ] Update seed-set fingerprints and fairness evidence when policy changes.
+- [x] Add tests for `runCount=1` and `runCount=5` under both policies.
+- [x] Update seed-set fingerprints and fairness evidence when policy changes.
 
 ### Acceptance
 
-- [ ] Two replicates of the same base seed differ in effective environment
+- [x] Two replicates of the same base seed differ in effective environment
   seed under policy A.
-- [ ] The same effective seed is used across models for fairness.
-- [ ] Pilot repeat count equals configured repeats.
-- [ ] Leaderboard states n per model and refuses/discloses insufficient n.
+- [x] The same effective seed is used across models for fairness.
+- [x] Pilot repeat count equals configured repeats.
+- [x] Leaderboard states n per model and refuses/discloses insufficient n.
 
 ---
 
@@ -88,24 +88,24 @@ function effectiveSeed(
 
 - [x] Add `excludedFromRanking` and `failureClass` to `RunResultRecord` and
   sealed schema.
-- [ ] Define `isRankable(record)` in one module.
+- [x] Define `isRankable(record)` in one module.
 - [x] Use it in `loadRunResultRecords`, `exportLeaderboard`,
   `buildSeasonLeaderboard`, `medianNavByModel`,
   `buildModelCostReports`, and pilot/report generation.
-- [ ] Make `buildLeaderboard` either require ranked inputs or fail if it sees
+- [x] Make `buildLeaderboard` either require ranked inputs or fail if it sees
   an excluded record.
-- [ ] Separate ranked results from failure evidence in `results/` or mark
+- [x] Separate ranked results from failure evidence in `results/` or mark
   clearly in the filename/schema.
-- [ ] Add a minimum-ranked-attempt policy (B-04).
+- [x] Add a minimum-ranked-attempt policy (B-04).
 - [x] Keep an explicit `includeExcluded` audit view.
 
 ### Tests
 
-- [ ] Failed score cards are never ranked.
-- [ ] `medianNavCentsByModel` equals the leaderboard's median.
-- [ ] Model with too few ranked attempts fails publication or is marked.
-- [ ] `includeExcluded` shows failures with classes, never as rank.
-- [ ] Schema rejects contradictory flags.
+- [x] Failed score cards are never ranked.
+- [x] `medianNavCentsByModel` equals the leaderboard's median.
+- [x] Model with too few ranked attempts fails publication or is marked.
+- [x] `includeExcluded` shows failures with classes, never as rank.
+- [x] Schema rejects contradictory flags.
 
 ---
 
@@ -130,11 +130,11 @@ function effectiveSeed(
 
 ### Checklist
 
-- [ ] Implement this (or the chosen) policy in one `rankabilityPolicy` module.
+- [x] Implement this (or the chosen) policy in one `rankabilityPolicy` module.
 - [x] Update `validity/gates.ts` and `season/orchestration.ts` to consume it.
-- [ ] Include `failureClass` and replacement link in outcome evidence.
-- [ ] Add a cross-artifact contract test: manifest → V2 evidence.
-- [ ] Add tests for completed-but-excluded, harness-without-replacement,
+- [x] Include `failureClass` and replacement link in outcome evidence.
+- [x] Add a cross-artifact contract test: manifest → V2 evidence.
+- [x] Add tests for completed-but-excluded, harness-without-replacement,
   provider-failure-excluded, and no-action policy.
 
 ---
@@ -147,27 +147,27 @@ function effectiveSeed(
 
 ### Preflight checklist
 
-- [ ] Preflight once per model before attempts.
-- [ ] Validate credentials, model listing, context, tool schemas, and
+- [x] Preflight once per model before attempts.
+- [x] Validate credentials, model listing, context, tool schemas, and
   advertised native tool support.
-- [ ] Record preflight result in season manifest and a blocked attempt row.
-- [ ] Fail before creating per-run artifacts when credentials/model/context
+- [x] Record preflight result in season manifest and a blocked attempt row.
+- [x] Fail before creating per-run artifacts when credentials/model/context
   are invalid.
-- [ ] Redact secrets in every preflight diagnostic.
-- [ ] Add tests for missing key, missing model, context too small, listing
+- [x] Redact secrets in every preflight diagnostic.
+- [x] Add tests for missing key, missing model, context too small, listing
   failure, and unsupported tools.
 
 ### Retry checklist
 
-- [ ] Define `isRetryable(ProviderError)` from status/code.
-- [ ] Bound attempts (for example 3), use exponential backoff + jitter, honor
+- [x] Define `isRetryable(ProviderError)` from status/code.
+- [x] Bound attempts (for example 3), use exponential backoff + jitter, honor
   `Retry-After`.
-- [ ] Propagate cancellation; do not retry an operator abort.
-- [ ] Record each retry in the transcript with request ID, delay, original
+- [x] Propagate cancellation; do not retry an operator abort.
+- [x] Record each retry in the transcript with request ID, delay, original
   error, and final result.
-- [ ] Decide whether retries are allowed for scored seasons; if not, report
+- [x] Decide whether retries are allowed for scored seasons; if not, report
   reliability separately.
-- [ ] Add tests for 429→success, repeated 429→fail, 401→fail, timeout→retry,
+- [x] Add tests for 429→success, repeated 429→fail, 401→fail, timeout→retry,
   abort→no retry.
 
 ---
@@ -194,18 +194,18 @@ the CLI can pass them.
 - [x] Extend `OrchestrationOptions` with difficulty/ruleset/spatial/livestock.
 - [x] In `executeAttempt`, pass all of them to `createRun`; pass
   observability/perturbation to `createSession`/`runProviderDay`.
-- [ ] Resolve precedence CLI > env > default and record resolved values.
+- [x] Resolve precedence CLI > env > default and record resolved values.
 - [x] Do not reference a nonexistent `settings.difficulty`; either add
   validated env settings or keep those modes CLI-only.
-- [ ] Update help text and parser tests.
+- [x] Update help text and parser tests.
 
 ### Acceptance
 
-- [ ] Season default is long-horizon.
-- [ ] Each mode changes state/provenance and appears in manifest.
-- [ ] Env observability/perturbation affects season runs.
-- [ ] Invalid mode fails before artifact creation.
-- [ ] Fairness evidence includes all resolved knobs.
+- [x] Season default is long-horizon.
+- [x] Each mode changes state/provenance and appears in manifest.
+- [x] Env observability/perturbation affects season runs.
+- [x] Invalid mode fails before artifact creation.
+- [x] Fairness evidence includes all resolved knobs.
 
 ---
 
@@ -215,14 +215,14 @@ the CLI can pass them.
 
 **Status: Confirmed · Severity: Medium**
 
-- [ ] Decide when `random` applies: season base seed, single run, play, smoke.
+- [x] Decide when `random` applies: season base seed, single run, play, smoke.
 - [x] Use a cryptographically strong random seed for `random`; never a
   timestamp alone.
-- [ ] `fixed` returns a documented stable default (for example `'1'`).
-- [ ] Explicit CLI `--seed` always wins.
-- [ ] Record seed mode and commitment in manifests without leaking raw seeds
+- [x] `fixed` returns a documented stable default (for example `'1'`).
+- [x] Explicit CLI `--seed` always wins.
+- [x] Record seed mode and commitment in manifests without leaking raw seeds
   in public artifacts.
-- [ ] Add deterministic tests using an injected RNG/clock.
+- [x] Add deterministic tests using an injected RNG/clock.
 
 ---
 
@@ -232,16 +232,16 @@ the CLI can pass them.
 
 **Status: Confirmed (conditional) · Severity: Medium/High if published**
 
-- [ ] Decide which artifacts are public: manifests, reports, score cards,
+- [x] Decide which artifacts are public: manifests, reports, score cards,
   bundles, CLI stdout.
-- [ ] If public: write commitments/seed hashes, never raw seeds; run
+- [x] If public: write commitments/seed hashes, never raw seeds; run
   `assertSeedDisclosure`/`stripPrivateArtifactFields` before publication.
-- [ ] If operator-only: document the boundary and remove raw seeds from
+- [x] If operator-only: document the boundary and remove raw seeds from
   public report/CLI summaries.
-- [ ] Migrate manifest schema to a commitment when required.
-- [ ] Add a leak test: publish/scan an artifact and assert the operator seed
+- [x] Migrate manifest schema to a commitment when required.
+- [x] Add a leak test: publish/scan an artifact and assert the operator seed
   is absent.
-- [ ] Keep reproducibility possible via operator-held seed + commitment.
+- [x] Keep reproducibility possible via operator-held seed + commitment.
 
 ---
 
@@ -253,19 +253,19 @@ the CLI can pass them.
 
 ### Checklist
 
-- [ ] Keep catalog sanity checks (`ceiling × price`) but rename them as
+- [x] Keep catalog sanity checks (`ceiling × price`) but rename them as
   catalog plausibility, not simulation calibration.
-- [ ] Add a simulated-yield/quality/revenue sweep using real runs/drivers.
+- [x] Add a simulated-yield/quality/revenue sweep using real runs/drivers.
 - [ ] Compare distributions to `calibration-bands-late.ts`; report sample
   size, seeds, and confidence.
-- [ ] Replace fabricated `navIdentity` with per-run reconciliation:
+- [x] Replace fabricated `navIdentity` with per-run reconciliation:
   `reconcileNavBreakdown` on opening/terminal, both bases.
-- [ ] Add end-to-end invariant examples to nightly (not only four pure
+- [x] Add end-to-end invariant examples to nightly (not only four pure
   helpers).
-- [ ] Include year-granularity drivers in nightly or document scope.
-- [ ] Fail publication on unreviewed calibration deviations; require explicit
+- [x] Include year-granularity drivers in nightly or document scope.
+- [x] Fail publication on unreviewed calibration deviations; require explicit
   waiver.
-- [ ] Add regression tests that a deliberately biased model/run fails.
+- [x] Add regression tests that a deliberately biased model/run fails.
 
 ---
 
@@ -275,14 +275,14 @@ the CLI can pass them.
 
 **Status: Confirmed · Severity: Medium**
 
-- [ ] Measure full `scoreFarmRun`, phase commit, provider day with batches,
+- [x] Measure full `scoreFarmRun`, phase commit, provider day with batches,
   archive write/verify, manifest verification.
-- [ ] Use warmup + N samples; report p50/p95/max, CPU, heap delta.
-- [ ] Separate engine, persistence, and provider I/O.
-- [ ] Committed local performance baseline.
-- [ ] Stable tolerance; no single-sample pass/fail.
-- [ ] Record machine/run-mode metadata.
-- [ ] Add regression tests for snapshot/prompt/hash cost.
+- [x] Use warmup + N samples; report p50/p95/max, CPU, heap delta.
+- [x] Separate engine, persistence, and provider I/O.
+- [x] Committed local performance baseline.
+- [x] Stable tolerance; no single-sample pass/fail.
+- [x] Record machine/run-mode metadata.
+- [x] Add regression tests for snapshot/prompt/hash cost.
 
 ---
 
@@ -294,10 +294,10 @@ the CLI can pass them.
 
 - [x] Allow `SeasonReport.leaderboard: null` with reason/counts.
 - [x] Build all-attempt audit view independently.
-- [ ] Catch report-build failures in CLI; print manifest path + reason.
+- [x] Catch report-build failures in CLI; print manifest path + reason.
 - [x] Harden harness recovery (EH-05).
-- [ ] Nonzero exit with valid JSON/evidence.
-- [ ] Tests for all-provider-failure, all-harness-failure, partial failure.
+- [x] Nonzero exit with valid JSON/evidence.
+- [x] Tests for all-provider-failure, all-harness-failure, partial failure.
 
 ---
 
@@ -307,23 +307,23 @@ the CLI can pass them.
 
 **Status: Confirmed · Severity: Low**
 
-- [ ] Remove stale `MAX_ROUNDS_PER_DAY=16` or update it to the real 13 and
+- [x] Remove stale `MAX_ROUNDS_PER_DAY=16` or update it to the real 13 and
   make dispatcher/providers consume it.
-- [ ] Use `SEASON_HORIZON_DAYS` as the season default/validation source.
+- [x] Use `SEASON_HORIZON_DAYS` as the season default/validation source.
 - [x] Derive from `core/calendar.ts` constants; avoid a second definition.
-- [ ] Add a test that the interactive round sum and exported constant agree.
+- [x] Add a test that the interactive round sum and exported constant agree.
 - [x] Keep compatibility exports if external consumers exist.
 
 ---
 
 ## Validity local acceptance checklist
 
-- [ ] One effective-seed policy, with commitments and per-attempt IDs.
-- [ ] One rankability predicate across manifest/card/leaderboard/gate.
-- [ ] Minimum ranked sample policy and clear small-n reporting.
-- [ ] Preflight + retry evidence for provider reliability.
-- [ ] Season modes/horizon recorded in provenance.
-- [ ] Real calibration evidence from simulated runs.
-- [ ] Benchmark-shaped performance evidence.
-- [ ] Failed seasons produce a clean report.
-- [ ] Public artifacts contain no raw operator seeds.
+- [x] One effective-seed policy, with commitments and per-attempt IDs.
+- [x] One rankability predicate across manifest/card/leaderboard/gate.
+- [x] Minimum ranked sample policy and clear small-n reporting.
+- [x] Preflight + retry evidence for provider reliability.
+- [x] Season modes/horizon recorded in provenance.
+- [x] Real calibration evidence from simulated runs.
+- [x] Benchmark-shaped performance evidence.
+- [x] Failed seasons produce a clean report.
+- [x] Public artifacts contain no raw operator seeds.

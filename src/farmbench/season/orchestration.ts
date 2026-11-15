@@ -34,7 +34,10 @@ import {
   type ConductProfile,
   deriveConductProfile,
 } from '../runner/conduct.ts';
-import { createSession } from '../runner/dispatcher.ts';
+import {
+  createSession,
+  sessionOperatorTelemetry,
+} from '../runner/dispatcher.ts';
 import { classifyFailure } from '../runner/failure-classification.ts';
 import { MAX_PARALLEL_RUNS_CAP } from '../runner/limits.ts';
 import { isRankable, shouldExcludeFromRanking } from '../runner/rankability.ts';
@@ -120,6 +123,10 @@ export interface AttemptManifest {
   readonly harnessError?: string;
   /** Recoverable engine fallbacks recorded during the attempt. */
   readonly warnings?: readonly FallbackWarning[];
+  /** Operator telemetry (tool/error counts, queue depth) from the session. */
+  readonly operatorTelemetry?: ReturnType<typeof sessionOperatorTelemetry>;
+  /** Snapshot/replay granularity used by this attempt. */
+  readonly snapshotPolicy?: 'phase' | 'nightly';
 }
 
 /** Structured orchestration options exchanged between orchestration callers. */
@@ -614,12 +621,9 @@ function resolveSeasonId(
 
 /** Reads the run-concurrency setting without crashing on bad input. */
 function readMaxParallelRuns(options: OrchestrationOptions): number {
-  if (options.maxParallelRuns !== undefined) return options.maxParallelRuns;
-  const configured = Number.parseInt(
-    process.env.FARMBENCH_MAX_PARALLEL_RUNS ?? '1',
-    10,
-  );
-  return Number.isSafeInteger(configured) && configured >= 1 ? configured : 1;
+  // Environment resolution belongs to settings.ts; orchestration only sees
+  // explicit options so embedded runs cannot be silently reconfigured.
+  return options.maxParallelRuns ?? 1;
 }
 
 /** Builds sealed publication provenance for one persisted attempt. */
@@ -768,6 +772,7 @@ async function executeAttemptInner(
         catalogHash: run.catalogHash,
         state: run.state,
         snapshotMode: 'nightly',
+        snapshotRetention: 730,
       },
     );
   }
@@ -891,6 +896,8 @@ async function executeAttemptInner(
       providerRetries,
       ...(warnings.length === 0 ? {} : { warnings: [...warnings] }),
       ...(preflight === undefined ? {} : { preflight }),
+      operatorTelemetry: sessionOperatorTelemetry(session),
+      ...(opened === undefined ? {} : { snapshotPolicy: 'nightly' as const }),
       modelSettings: {
         ...(options.maxTokens === undefined
           ? {}

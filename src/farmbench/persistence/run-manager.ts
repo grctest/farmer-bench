@@ -37,6 +37,8 @@ export interface CreateRunInput {
   readonly state: FarmState;
   /** Snapshot cadence for this managed run (defaults to per-phase). */
   readonly snapshotMode?: SnapshotMode;
+  /** Snapshot retention for this managed run (0 disables pruning). */
+  readonly snapshotRetention?: number;
 }
 
 /** Structured opened run exchanged between run manager callers. */
@@ -66,12 +68,14 @@ export async function createManagedRun(
   const lock = await acquireRunLock(directory);
   let store: ReturnType<typeof openRunStore>;
   try {
-    store = openRunStore(
-      `${directory}/run.sqlite`,
-      input.snapshotMode === undefined
+    store = openRunStore(`${directory}/run.sqlite`, {
+      ...(input.snapshotMode === undefined
         ? {}
-        : { snapshotMode: input.snapshotMode },
-    );
+        : { snapshotMode: input.snapshotMode }),
+      ...(input.snapshotRetention === undefined
+        ? {}
+        : { snapshotRetention: input.snapshotRetention }),
+    });
   } catch (error) {
     await lock.release();
     throw error;

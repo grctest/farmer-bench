@@ -41,6 +41,14 @@ import type {
   RunConfigState,
   SupplyShockState,
 } from './advanced-systems-state.ts';
+import type { NeighbourState, ReputationState } from './community-state.ts';
+import type {
+  CertificationState,
+  ComplianceViolation,
+  WasteSpillRecordState,
+} from './compliance-state.ts';
+import type { FieldState } from './field-state.ts';
+import type { FinanceState, ObligationState } from './finance-state.ts';
 import type {
   ApiarySeamState,
   HealthEpisodeState,
@@ -52,17 +60,7 @@ import type {
   TaskAssignmentState,
   WorkerSeamState,
 } from './foundation-seams.ts';
-
 /** Named tenure variant used across types. */
-
-import type { NeighbourState, ReputationState } from './community-state.ts';
-import type {
-  CertificationState,
-  ComplianceViolation,
-  WasteSpillRecordState,
-} from './compliance-state.ts';
-import type { FieldState } from './field-state.ts';
-import type { FinanceState, ObligationState } from './finance-state.ts';
 import type { HerdState } from './herd-state.ts';
 import type { LandAuctionState } from './land-auction-state.ts';
 import type { LandParcelState, MachineState } from './land-state.ts';

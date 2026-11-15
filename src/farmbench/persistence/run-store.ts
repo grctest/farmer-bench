@@ -1,6 +1,10 @@
 /** Persists farm state and run history in SQLite, including forward schema migrations. */
 import { Database } from 'bun:sqlite';
-import { canonicalStringify, sha256HexUtf8 } from '../core/canonical.ts';
+import {
+  canonicalStringify,
+  canonicalStringifyCached,
+  sha256HexUtf8,
+} from '../core/canonical.ts';
 import {
   type FarmOutcome,
   type FarmScoreBreakdown,
@@ -139,6 +143,8 @@ export interface RunStore {
   ): void;
   /** Persists one provider turn payload (transcript evidence). */
   recordProviderTurn(runId: string, turn: unknown): void;
+  /** Persists a bounded batch of provider turns in one transaction. */
+  recordProviderTurns(runId: string, turns: readonly unknown[]): void;
   listIncompleteInferenceRequests(runId: string): InferenceRequest[];
   listInferenceRequests(runId: string): InferenceRequest[];
   /** Lists persisted provider-turn evidence in commit order. */
@@ -326,18 +332,28 @@ export type SnapshotMode = 'phase' | 'nightly';
 export interface RunStoreOptions {
   readonly readonly?: boolean;
   readonly snapshotMode?: SnapshotMode;
+  /** Keep at most this many newest snapshots per run (0 disables pruning). */
+  readonly snapshotRetention?: number;
 }
 
 export function openRunStore(path: string): RunStore;
 /** Opens run store and prepares it for the requested access mode. */
 export function openRunStore(
   path: string,
-  options: { readonly: true; readonly snapshotMode?: SnapshotMode },
+  options: {
+    readonly: true;
+    readonly snapshotMode?: SnapshotMode;
+    readonly snapshotRetention?: number;
+  },
 ): RunStoreReader;
 /** Opens run store and prepares it for the requested access mode. */
 export function openRunStore(
   path: string,
-  options: { readonly?: false; readonly snapshotMode?: SnapshotMode },
+  options: {
+    readonly?: false;
+    readonly snapshotMode?: SnapshotMode;
+    readonly snapshotRetention?: number;
+  },
 ): RunStore;
 /** Opens run store and prepares it for the requested access mode. */
 export function openRunStore(
@@ -346,6 +362,7 @@ export function openRunStore(
 ): RunStore | RunStoreReader {
   const readonly = options.readonly === true;
   const snapshotMode = options.snapshotMode ?? 'phase';
+  const snapshotRetention = Math.max(0, options.snapshotRetention ?? 0);
   const db = new Database(
     path,
     readonly ? { readonly: true } : { create: true },
@@ -515,7 +532,10 @@ export function openRunStore(
     },
     /** Stores a state snapshot in a transaction. */
     writeSnapshot(runId, state) {
-      db.transaction(() => writeSnapshotImpl(db, runId, state))();
+      db.transaction(() => {
+        writeSnapshotImpl(db, runId, state);
+        pruneSnapshots(db, runId, snapshotRetention);
+      })();
     },
     /** Atomically appends a phase log entry and saves the matching state snapshot. */
     commitPhase(runId, day, phase, tick, payload, state, transcriptSlice) {
@@ -529,6 +549,7 @@ export function openRunStore(
         if (transcriptSlice !== undefined && transcriptSlice.length > 0) {
           appendTranscriptEntriesImpl(db, runId, transcriptSlice);
         }
+        pruneSnapshots(db, runId, snapshotRetention);
       })();
     },
     /** Appends transcript entries outside a phase commit (recovery paths only). */
@@ -720,6 +741,38 @@ export function openRunStore(
         prune.finalize();
       }
     },
+    /** Persists a batch of provider turns in one transaction (PF-11). */
+    recordProviderTurns(runId, turns) {
+      if (turns.length === 0) return;
+      const insert = db.prepare(
+        'INSERT INTO provider_turn (run_id, request_id, payload_json, created_at) VALUES (?, ?, ?, ?)',
+      );
+      const createdAt = new Date().toISOString();
+      try {
+        db.transaction(() => {
+          for (const turn of turns) {
+            const record = turn as { readonly requestId?: unknown } | null;
+            const requestId =
+              record !== null && typeof record.requestId === 'string'
+                ? record.requestId
+                : '';
+            insert.run(runId, requestId, canonicalStringify(turn), createdAt);
+          }
+        })();
+      } finally {
+        insert.finalize();
+      }
+      const prune = db.prepare(
+        `DELETE FROM provider_turn WHERE run_id = ? AND id <= (
+           SELECT id FROM provider_turn WHERE run_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?
+         )`,
+      );
+      try {
+        prune.run(runId, runId, PROVIDER_TURN_RETENTION - 1);
+      } finally {
+        prune.finalize();
+      }
+    },
     /** Lists started provider requests in deterministic start-time and ID order. */
     listIncompleteInferenceRequests(runId) {
       const statement = db.prepare(
@@ -876,6 +929,39 @@ function readSchemaVersion(db: Database): number {
   }
 }
 
+/** Drops snapshots older than the configured retention window. */
+function pruneSnapshots(db: Database, runId: string, retention: number): void {
+  if (retention <= 0) return;
+  const cutoff = db.prepare(
+    'SELECT id FROM state_snapshot WHERE run_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?',
+  );
+  let row: { id: number } | null;
+  try {
+    row = cutoff.get(runId, retention - 1) as { id: number } | null;
+  } finally {
+    cutoff.finalize();
+  }
+  if (row === null) return;
+  const removeTasks = db.prepare(
+    'DELETE FROM tasks WHERE snapshot_id IN (SELECT id FROM state_snapshot WHERE run_id = ? AND id < ?)',
+  );
+  const removeMemory = db.prepare(
+    'DELETE FROM memory_snapshot WHERE snapshot_id IN (SELECT id FROM state_snapshot WHERE run_id = ? AND id < ?)',
+  );
+  const removeSnapshots = db.prepare(
+    'DELETE FROM state_snapshot WHERE run_id = ? AND id < ?',
+  );
+  try {
+    removeTasks.run(runId, row.id);
+    removeMemory.run(runId, row.id);
+    removeSnapshots.run(runId, row.id);
+  } finally {
+    removeTasks.finalize();
+    removeMemory.finalize();
+    removeSnapshots.finalize();
+  }
+}
+
 /** Persists snapshot impl so it can be restored by a later operation. */
 function writeSnapshotImpl(
   db: Database,
@@ -885,7 +971,7 @@ function writeSnapshotImpl(
   persistLedgerAndEvents(db, runId, state);
   // One serialization feeds both the stored JSON and its integrity hash
   // (canonicalHash = sha256 over the canonical string).
-  const stateJson = canonicalStringify(state);
+  const stateJson = canonicalStringifyCached(state);
   const stateHash = sha256HexUtf8(stateJson);
   const statement = db.prepare(
     'INSERT INTO state_snapshot (run_id, tick, state_json, state_hash, created_at, year_index, day, phase) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -1026,7 +1112,11 @@ function persistLedgerAndEvents(
   }
 }
 
-/** Writes tasks and memory to durable storage as part of run completion. */
+/**
+ * Tasks and memory tables are the authoritative normalized read model for
+ * queued work and memory, while `state_json` remains the replay frame. They
+ * are intentionally written together so a replay and querying operator agree.
+ */
 function persistTasksAndMemory(
   db: Database,
   runId: string,
@@ -1078,7 +1168,7 @@ function parseSnapshotRow(row: {
   const state = parsePersistedState(
     decodeJsonArtifact(row.state_json, 'state snapshot'),
   );
-  const recomputed = sha256HexUtf8(canonicalStringify(state));
+  const recomputed = sha256HexUtf8(canonicalStringifyCached(state));
   const stored = row.state_hash ?? null;
   if (stored !== null && stored !== recomputed) {
     throw new PersistedDataError(
@@ -1108,7 +1198,7 @@ function backfillStateHashes(db: Database): void {
       const state = parsePersistedState(
         decodeJsonArtifact(row.state_json, 'state snapshot'),
       );
-      update.run(sha256HexUtf8(canonicalStringify(state)), row.id);
+      update.run(sha256HexUtf8(canonicalStringifyCached(state)), row.id);
     }
   } finally {
     update.finalize();

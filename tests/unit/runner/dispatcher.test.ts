@@ -234,7 +234,7 @@ describe('tool dispatcher', () => {
       fieldId,
     });
 
-    expect(result.code).toBe('UNKNOWN_ID');
+    expect(result.code).toBe('VALIDATION_ERROR');
     expect(session.run.state.workOrders).toBe(initialWorkOrders);
   });
 

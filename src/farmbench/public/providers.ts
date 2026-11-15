@@ -1,0 +1,71 @@
+/** Generated public API facet: providers. */
+export { runModelsCli } from '../providers/cli.ts';
+export { MockProvider } from '../providers/mock.ts';
+export type {
+  OllamaClient,
+  OllamaProviderOptions,
+} from '../providers/ollama.ts';
+export { OllamaProvider } from '../providers/ollama.ts';
+export type {
+  OpenRouterClient,
+  OpenRouterProviderOptions,
+} from '../providers/openrouter.ts';
+export { OpenRouterProvider } from '../providers/openrouter.ts';
+export type {
+  ProviderPreflightOptions,
+  ProviderPreflightResult,
+} from '../providers/preflight.ts';
+export {
+  checkProvider,
+  preflightProvider,
+  providerPreflight,
+} from '../providers/preflight.ts';
+export type {
+  ScriptedProviderOptions,
+  ScriptedStep,
+  ScriptedToolCall,
+  ScriptedTurn,
+} from '../providers/scripted.ts';
+export { ScriptedProvider } from '../providers/scripted.ts';
+export type {
+  DayOutcome,
+  PromptBuildOptions,
+  PromptParityReport,
+  PromptWindow,
+  ProviderAttemptEvent,
+  ProviderAttemptObserver,
+  ProviderDayOptions,
+  ProviderDayResult,
+  ProviderTelemetry,
+  ProviderTelemetryStore,
+  TranscriptEntry,
+} from '../providers/session.ts';
+export {
+  buildDayPrompt,
+  CHARS_PER_TOKEN,
+  comparePromptParity,
+  discoverObservationChars,
+  PROMPT_TEMPLATE_HASH,
+  PROMPT_TEMPLATE_VERSION,
+  parseToolCallsFromText,
+  providerToolsForSession,
+  runProviderDay,
+} from '../providers/session.ts';
+export type {
+  ProviderAdapter,
+  ProviderErrorCode,
+  ProviderModel,
+  ProviderPreflight,
+  ProviderRequest,
+  ProviderResponse,
+  ProviderTool,
+  ProviderUsage,
+} from '../providers/types.ts';
+export {
+  classifyProviderError,
+  ProviderError,
+  promptFingerprint,
+  redactProviderText,
+  splitUsage,
+  usageFromTotal,
+} from '../providers/types.ts';

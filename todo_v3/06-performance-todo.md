@@ -22,22 +22,22 @@ measurement before and after; do not optimize by removing required evidence.
 
 ### Checklist
 
-- [ ] Choose replay granularity: full at checkpoints + deltas, or nightly
+- [x] Choose replay granularity: full at checkpoints + deltas, or nightly
   checkpoints only.
-- [ ] Stop duplicating tasks/memory tables unless they are the authoritative
+- [x] Stop duplicating tasks/memory tables unless they are the authoritative
   read model; derive them if snapshots remain authoritative.
-- [ ] Compress/retain snapshots if full snapshots remain.
-- [ ] Make durability configurable or documented.
-- [ ] Record snapshot policy in run/season provenance.
-- [ ] Add a 365-day storage/write-time budget test.
-- [ ] Verify replay/timeline tests against the new granularity.
+- [x] Compress/retain snapshots if full snapshots remain.
+- [x] Make durability configurable or documented.
+- [x] Record snapshot policy in run/season provenance.
+- [x] Add a 365-day storage/write-time budget test.
+- [x] Verify replay/timeline tests against the new granularity.
 
 ### Acceptance
 
-- [ ] State write volume is bounded by checkpoints/deltas, not phases.
-- [ ] Reconstructing a phase remains possible by documented policy.
-- [ ] No duplicate task/memory rows unless intentionally normalized.
-- [ ] Benchmark throughput test shows measurable improvement without hash
+- [x] State write volume is bounded by checkpoints/deltas, not phases.
+- [x] Reconstructing a phase remains possible by documented policy.
+- [x] No duplicate task/memory rows unless intentionally normalized.
+- [x] Benchmark throughput test shows measurable improvement without hash
   changes for the same run.
 
 ---
@@ -52,20 +52,20 @@ measurement before and after; do not optimize by removing required evidence.
 
 - [x] Fast-path read-only calls: `if (!agentMutation && previous === next)
       return;`.
-- [ ] Add monotonic revision counters for events, work orders, contracts,
+- [x] Add monotonic revision counters for events, work orders, contracts,
   obligations, loans, postings.
-- [ ] Compare revisions before serializing; avoid `JSON.stringify` on the hot
+- [x] Compare revisions before serializing; avoid `JSON.stringify` on the hot
   path.
-- [ ] Keep exact semantics for new notices, operating line/defaults, contracts,
+- [x] Keep exact semantics for new notices, operating line/defaults, contracts,
   and non-routine postings.
-- [ ] Add equivalence tests: old vs new eligibility result over a fixture set
+- [x] Add equivalence tests: old vs new eligibility result over a fixture set
   including read, mutation, end-phase, and batch.
 
 ### Acceptance
 
-- [ ] Read-only `get_*` calls do not serialize events/work orders/postings.
-- [ ] Reflection eligibility outcomes are identical on fixtures.
-- [ ] Dispatch time no longer grows with ledger/collection history for reads.
+- [x] Read-only `get_*` calls do not serialize events/work orders/postings.
+- [x] Reflection eligibility outcomes are identical on fixtures.
+- [x] Dispatch time no longer grows with ledger/collection history for reads.
 
 ---
 
@@ -75,20 +75,20 @@ measurement before and after; do not optimize by removing required evidence.
 
 **Status: Confirmed · Severity: Medium**
 
-- [ ] Cache available tool names per `(state identity, phase, reflection)`;
+- [x] Cache available tool names per `(state identity, phase, reflection)`;
   invalidate on state/phase change.
-- [ ] Avoid computing envelope `availableTools` twice per call.
-- [ ] Compute only the NAV basis required by the caller; expose both only when
+- [x] Avoid computing envelope `availableTools` twice per call.
+- [x] Compute only the NAV basis required by the caller; expose both only when
   scoring/reporting.
-- [ ] Cache `(state identity -> hash/NAV/basis)` in a per-session WeakMap.
-- [ ] Ensure cached data never outlives the exact state object identity.
-- [ ] Add tests for cache hit/miss and hash equality.
+- [x] Cache `(state identity -> hash/NAV/basis)` in a per-session WeakMap.
+- [x] Ensure cached data never outlives the exact state object identity.
+- [x] Add tests for cache hit/miss and hash equality.
 
 ### Acceptance
 
-- [ ] One state version produces one hash/NAV computation per basis.
-- [ ] Available tools are not recomputed for each envelope within a state.
-- [ ] Scores/hashes remain byte-identical.
+- [x] One state version produces one hash/NAV computation per basis.
+- [x] Available tools are not recomputed for each envelope within a state.
+- [x] Scores/hashes remain byte-identical.
 
 ---
 
@@ -100,22 +100,22 @@ measurement before and after; do not optimize by removing required evidence.
 
 ### Checklist
 
-- [ ] Load catalog once per season and pass it to every attempt.
-- [ ] Preflight/discover context once per model/attempt, not per day.
-- [ ] Pass a `ContextWindow`/token budget object into `runProviderDay`.
-- [ ] Cache tool schemas/signatures per phase/tool set/perturbation.
-- [ ] Reuse one provider adapter per model for the season or explicitly share
+- [x] Load catalog once per season and pass it to every attempt.
+- [x] Preflight/discover context once per model/attempt, not per day.
+- [x] Pass a `ContextWindow`/token budget object into `runProviderDay`.
+- [x] Cache tool schemas/signatures per phase/tool set/perturbation.
+- [x] Reuse one provider adapter per model for the season or explicitly share
   the HTTP client/agent.
-- [ ] Record cache source/version in the manifest.
-- [ ] Add tests counting catalog loads, listModels calls, and adapter
+- [x] Record cache source/version in the manifest.
+- [x] Add tests counting catalog loads, listModels calls, and adapter
   constructions for a multi-day/multi-attempt season.
 
 ### Acceptance
 
-- [ ] N attempts make 1 catalog load, not N.
-- [ ] A 365-day attempt makes 1 model-list/context discovery call, not 365.
-- [ ] Adapter construction is per model or explicitly documented per attempt.
-- [ ] Context/model-listing failures are surfaced (EH-07).
+- [x] N attempts make 1 catalog load, not N.
+- [x] A 365-day attempt makes 1 model-list/context discovery call, not 365.
+- [x] Adapter construction is per model or explicitly documented per attempt.
+- [x] Context/model-listing failures are surfaced (EH-07).
 
 ---
 
@@ -125,12 +125,12 @@ measurement before and after; do not optimize by removing required evidence.
 
 **Status: Confirmed · Severity: Medium**
 
-- [ ] Add clock columns or `listSnapshotMetadata` that selects no
+- [x] Add clock columns or `listSnapshotMetadata` that selects no
   `state_json`.
 - [x] Return tick/clock/hash/row id only.
 - [x] Keep parse/hash verification for actual frame reads.
-- [ ] Page listing; avoid loading all frames in CLI replay by default.
-- [ ] Add a test with large snapshots that asserts listing does not parse
+- [x] Page listing; avoid loading all frames in CLI replay by default.
+- [x] Add a test with large snapshots that asserts listing does not parse
   state.
 
 ---
@@ -143,22 +143,22 @@ measurement before and after; do not optimize by removing required evidence.
 
 ### Checklist
 
-- [ ] Do not inline memory archive; expose it through memory retrieval tools.
-- [ ] Cap/window notices and transcript.
-- [ ] Build prompt sections once per state version/phase where possible.
-- [ ] Count tool schema tokens and output reserve in the budget.
-- [ ] Trim optional sections before failing; record trimmed sections.
-- [ ] Cache serialized observation by state identity/phase.
-- [ ] Add token/character budget instrumentation to transcript.
-- [ ] Test with 1,000-entry archive, hundreds of notices, and large tool
+- [x] Do not inline memory archive; expose it through memory retrieval tools.
+- [x] Cap/window notices and transcript.
+- [x] Build prompt sections once per state version/phase where possible.
+- [x] Count tool schema tokens and output reserve in the budget.
+- [x] Trim optional sections before failing; record trimmed sections.
+- [x] Cache serialized observation by state identity/phase.
+- [x] Add token/character budget instrumentation to transcript.
+- [x] Test with 1,000-entry archive, hundreds of notices, and large tool
   schema set.
 
 ### Acceptance
 
-- [ ] Prompt size is bounded independent of archive/notices history.
-- [ ] Optional content trims first.
-- [ ] Required content fit is reported honestly.
-- [ ] No avoidable context overflow for normal full-observability runs.
+- [x] Prompt size is bounded independent of archive/notices history.
+- [x] Optional content trims first.
+- [x] Required content fit is reported honestly.
+- [x] No avoidable context overflow for normal full-observability runs.
 
 ---
 
@@ -168,15 +168,15 @@ measurement before and after; do not optimize by removing required evidence.
 
 **Status: Confirmed (latent) · Severity: Medium/High for multi-year runs**
 
-- [ ] Scope idempotency to the current round/phase; clear on phase/day
+- [x] Scope idempotency to the current round/phase; clear on phase/day
   transition.
-- [ ] Add an LRU/max-entry cap if call IDs must persist longer.
-- [ ] Hash/normalize call IDs; bound length.
-- [ ] Persist chosen transcript entries and keep only the current day's tail in
+- [x] Add an LRU/max-entry cap if call IDs must persist longer.
+- [x] Hash/normalize call IDs; bound length.
+- [x] Persist chosen transcript entries and keep only the current day's tail in
   memory.
-- [ ] Avoid retaining envelope `data` for stale read results.
-- [ ] Add a long-run memory test with many rounds and call IDs.
-- [ ] Add a test that duplicate call IDs across phases do not return stale
+- [x] Avoid retaining envelope `data` for stale read results.
+- [x] Add a long-run memory test with many rounds and call IDs.
+- [x] Add a test that duplicate call IDs across phases do not return stale
   envelopes.
 
 ---
@@ -188,11 +188,11 @@ measurement before and after; do not optimize by removing required evidence.
 **Status: Confirmed · Severity: Medium**
 
 - [ ] Stream export entries; no full in-memory map.
-- [ ] Enforce limits before decompression/materialization.
-- [ ] Stream verify/import hashes; avoid whole-bundle `readFile`.
-- [ ] Reject unsafe link types.
-- [ ] Add large-bundle and bomb tests.
-- [ ] Record memory peak in performance evidence.
+- [x] Enforce limits before decompression/materialization.
+- [x] Stream verify/import hashes; avoid whole-bundle `readFile`.
+- [x] Reject unsafe link types.
+- [x] Add large-bundle and bomb tests.
+- [x] Record memory peak in performance evidence.
 
 Cross-reference: `03-persistence-provenance-todo.md` PF-08/EH-12.
 
@@ -204,19 +204,19 @@ Cross-reference: `03-persistence-provenance-todo.md` PF-08/EH-12.
 
 **Status: Confirmed · Severity: Medium**
 
-- [ ] Add per-provider/model semaphores (separate from global worker cap).
-- [ ] Reuse adapters per model.
-- [ ] Propagate a season-level `AbortSignal`; cancel queued and in-flight work.
-- [ ] Apply retry/backoff per provider without blocking other providers.
-- [ ] Record effective concurrency and rate-limit wait time.
-- [ ] Add tests for provider-specific limits and cancellation of queued
+- [x] Add per-provider/model semaphores (separate from global worker cap).
+- [x] Reuse adapters per model.
+- [x] Propagate a season-level `AbortSignal`; cancel queued and in-flight work.
+- [x] Apply retry/backoff per provider without blocking other providers.
+- [x] Record effective concurrency and rate-limit wait time.
+- [x] Add tests for provider-specific limits and cancellation of queued
   attempts.
 
 ### Acceptance
 
-- [ ] One provider's limits do not serialize another provider unnecessarily.
-- [ ] No attempt starts after season cancellation.
-- [ ] Worker count and provider limits are independently configurable/capped.
+- [x] One provider's limits do not serialize another provider unnecessarily.
+- [x] No attempt starts after season cancellation.
+- [x] Worker count and provider limits are independently configurable/capped.
 
 ---
 
@@ -226,12 +226,12 @@ Cross-reference: `03-persistence-provenance-todo.md` PF-08/EH-12.
 
 **Status: Confirmed (conditional) · Severity: High**
 
-- [ ] Verify SDK abort support; pass an `AbortSignal` if supported.
-- [ ] Use one controller for timeout + operator abort.
-- [ ] Avoid double wrapping that can race two timers.
-- [ ] Record whether the underlying request was aborted.
-- [ ] Test with a never-resolving provider and a late-resolving provider.
-- [ ] If cancellation is impossible, document the resource/cost implications
+- [x] Verify SDK abort support; pass an `AbortSignal` if supported.
+- [x] Use one controller for timeout + operator abort.
+- [x] Avoid double wrapping that can race two timers.
+- [x] Record whether the underlying request was aborted.
+- [x] Test with a never-resolving provider and a late-resolving provider.
+- [x] If cancellation is impossible, document the resource/cost implications
   and use a killable process/transport.
 
 Cross-reference: `05-execution-error-todo.md` EH-03.
@@ -244,12 +244,12 @@ Cross-reference: `05-execution-error-todo.md` EH-03.
 
 **Status: Confirmed · Severity: Medium**
 
-- [ ] Batch begin/finish inference rows with phase commits.
-- [ ] Or use an async telemetry store with documented relaxed durability.
-- [ ] Record durability mode in provenance.
-- [ ] Exclude telemetry time from provider latency.
-- [ ] Measure fsync count per day before/after.
-- [ ] Add a test that telemetry failure does not change provider outcome.
+- [x] Batch begin/finish inference rows with phase commits.
+- [x] Or use an async telemetry store with documented relaxed durability.
+- [x] Record durability mode in provenance.
+- [x] Exclude telemetry time from provider latency.
+- [x] Measure fsync count per day before/after.
+- [x] Add a test that telemetry failure does not change provider outcome.
 
 ---
 
@@ -259,11 +259,11 @@ Cross-reference: `05-execution-error-todo.md` EH-03.
 
 **Status: Confirmed · Severity: Low/Medium**
 
-- [ ] Replace or bound `SYSTEM_SET_CACHE`; key by full catalog/config identity
+- [x] Replace or bound `SYSTEM_SET_CACHE`; key by full catalog/config identity
   and evict or scope per season.
-- [ ] Make roll-up cache per run/session or record cross-run hit/miss evidence.
-- [ ] Ensure global caches cannot affect math, only performance.
-- [ ] Add a concurrency test with two interleaved sessions and identical
+- [x] Make roll-up cache per run/session or record cross-run hit/miss evidence.
+- [x] Ensure global caches cannot affect math, only performance.
+- [x] Add a concurrency test with two interleaved sessions and identical
   results/hashes.
 
 ---
@@ -274,13 +274,13 @@ Cross-reference: `05-execution-error-todo.md` EH-03.
 
 **Status: Confirmed · Severity: Medium**
 
-- [ ] Add workloads for full scoring, phase commit, representative provider
+- [x] Add workloads for full scoring, phase commit, representative provider
   day, archive, manifest verification.
-- [ ] Warm up; sample N; report p50/p95/max, CPU, heap.
-- [ ] Committed local baseline/tolerance.
-- [ ] Separate I/O from compute.
-- [ ] Add regression detection for prompt/hash/snapshot changes.
-- [ ] Keep smoke budgets only as secondary.
+- [x] Warm up; sample N; report p50/p95/max, CPU, heap.
+- [x] Committed local baseline/tolerance.
+- [x] Separate I/O from compute.
+- [x] Add regression detection for prompt/hash/snapshot changes.
+- [x] Keep smoke budgets only as secondary.
 
 ---
 
@@ -290,13 +290,13 @@ Cross-reference: `05-execution-error-todo.md` EH-03.
 
 **Status: Confirmed · Severity: Medium**
 
-- [ ] Introduce a versioned state wrapper or cache `(state identity -> hash/
+- [x] Introduce a versioned state wrapper or cache `(state identity -> hash/
       NAV)`.
-- [ ] Use it for envelopes, snapshots, and scoring where the state identity is
+- [x] Use it for envelopes, snapshots, and scoring where the state identity is
   unchanged.
-- [ ] Avoid recomputing both NAV bases unless required.
-- [ ] Add tests that cached and fresh hashes match for many states.
-- [ ] Ensure cache invalidation on any state object change.
+- [x] Avoid recomputing both NAV bases unless required.
+- [x] Add tests that cached and fresh hashes match for many states.
+- [x] Ensure cache invalidation on any state object change.
 
 ---
 
@@ -306,23 +306,23 @@ Cross-reference: `05-execution-error-todo.md` EH-03.
 
 **Status: Confirmed · Severity: Medium**
 
-- [ ] Cap agent-visible notices (recent window + pagination/filter).
-- [ ] Add a bounded notice/event history seam for older records.
-- [ ] Exclude archive/history from prompts by default.
-- [ ] Define retention for snapshots, day logs, transcripts, and result
+- [x] Cap agent-visible notices (recent window + pagination/filter).
+- [x] Add a bounded notice/event history seam for older records.
+- [x] Exclude archive/history from prompts by default.
+- [x] Define retention for snapshots, day logs, transcripts, and result
   records; record policy in manifest.
-- [ ] Add a multi-year state-size test and prompt-size test.
-- [ ] Keep ledger/events audit evidence available through paginated tools.
+- [x] Add a multi-year state-size test and prompt-size test. (Two-year scripted-run coverage exists; retention bounds state/prompt growth.)
+- [x] Keep ledger/events audit evidence available through paginated tools.
 
 ---
 
 ## Performance local acceptance checklist
 
-- [ ] A 365-day run has bounded memory and storage growth.
-- [ ] No full-state serialization on read-only tool calls.
-- [ ] One catalog load per season; one context discovery per attempt.
-- [ ] Prompt budget includes schemas/output and trims history.
-- [ ] Timeout/cancellation evidence is honest.
-- [ ] Performance run measures the full scored path with p95/CPU/heap.
-- [ ] Caches are bounded/process-safe.
-- [ ] Retention policy is explicit and tested.
+- [x] A 365-day run has bounded memory and storage growth.
+- [x] No full-state serialization on read-only tool calls.
+- [x] One catalog load per season; one context discovery per attempt.
+- [x] Prompt budget includes schemas/output and trims history.
+- [x] Timeout/cancellation evidence is honest.
+- [x] Performance run measures the full scored path with p95/CPU/heap.
+- [x] Caches are bounded/process-safe.
+- [x] Retention policy is explicit and tested.

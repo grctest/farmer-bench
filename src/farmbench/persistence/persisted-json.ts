@@ -99,7 +99,19 @@ export function parsePersistedState(value: unknown): FarmState {
   requireArray(state.scheduled, 'state.scheduled');
   requireArray(state.workOrders, 'state.workOrders');
   if (Object.hasOwn(state, 'memory')) {
-    requireRecord(state.memory, 'state.memory');
+    const memory = requireRecord(state.memory, 'state.memory');
+    if (Object.hasOwn(memory, 'sections')) {
+      requireRecord(memory.sections, 'state.memory.sections');
+    }
+    if (Object.hasOwn(memory, 'archive')) {
+      requireArray(memory.archive, 'state.memory.archive');
+    }
+  }
+  if (Object.hasOwn(state, 'extendedSystems')) {
+    requireRecord(state.extendedSystems, 'state.extendedSystems');
+  }
+  if (Object.hasOwn(state, 'coop')) {
+    requireRecord(state.coop, 'state.coop');
   }
   const phase = clock.phase;
   if (
@@ -124,6 +136,27 @@ export function parsePersistedScore(value: unknown): FarmScoreBreakdown {
   requireFiniteNumber(opening.total, 'score.opening.total');
   requireFiniteNumber(terminal.total, 'score.terminal.total');
   requireFiniteNumber(score.profitCents, 'score.profitCents');
+  for (const [label, amount] of [
+    ['score.opening.total', opening.total],
+    ['score.terminal.total', terminal.total],
+    ['score.profitCents', score.profitCents],
+  ] as const) {
+    if (!Number.isSafeInteger(amount)) {
+      throw new PersistedDataError(
+        'INVALID_PERSISTED_DATA',
+        `${label} must be a safe integer`,
+      );
+    }
+  }
+  if (
+    score.profitCents !==
+    (terminal.total as number) - (opening.total as number)
+  ) {
+    throw new PersistedDataError(
+      'INVALID_PERSISTED_DATA',
+      'score.profitCents does not reconcile opening and terminal NAV',
+    );
+  }
   if (typeof score.outcome !== 'string' || score.outcome.length === 0) {
     throw new PersistedDataError(
       'INVALID_PERSISTED_DATA',

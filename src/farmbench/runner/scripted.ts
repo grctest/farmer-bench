@@ -1,7 +1,6 @@
 /** Parses and executes deterministic scripted farm actions for benchmark scenarios. */
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { runDayFromCalendarDate } from '../core/calendar.ts';
-import { MAX_REFLECTION_ROUNDS, PHASE_WINDOWS } from '../engine/clock.ts';
 import {
   createRun,
   endPhase,
@@ -12,7 +11,6 @@ import { accountBalanceCents } from '../engine/ledger.ts';
 import { machineGrounded } from '../engine/machinery.ts';
 import {
   criticalWakeAlerts,
-  quietDayHint,
   shouldWakeEarlyForAlerts,
 } from '../engine/realism/zone-observation.ts';
 import {
@@ -22,36 +20,21 @@ import {
   scoreFarmRun,
 } from '../engine/scoring.ts';
 import type { DifficultyTier, FarmState } from '../engine/state/types.ts';
-import { findTool, isToolAvailableInPhase } from '../tools/registry.ts';
-import type { ToolInvocationResult } from '../tools/registry-types.ts';
 import {
-  asRecord,
-  isReadOnlyTool,
-  normalizeToolArgKeys,
-  toolStatusForCode,
-} from '../tools/registry-types.ts';
-import { classifyToolError, isKnownToolCode } from '../tools/tool-codes.ts';
-import {
-  chargeSessionRound,
   createSession,
   invokeTool,
+  invokeToolCore,
   recordReflectionActivity,
   type ToolSession,
 } from './dispatcher.ts';
-import { isTerminatedCallBlocked } from './invoke-guards.ts';
-import {
-  applyAgentObservability,
-  applyObservability,
-  type ObservabilityLevel,
-} from './observability.ts';
+import { observationWithSessionContext } from './dispatcher-transcript.ts';
+import type { ObservabilityLevel } from './observability.ts';
 import {
   criticalAlertIds,
   MAX_END_DAY_TRANSITIONS,
-  parseSleepRequest,
   type SleepRequest,
   type SleepWakeReason,
 } from './phase-controller.ts';
-import { hasValidArgShape, validateToolArgs } from './tool-validation.ts';
 
 const SCRIPTED_CROP_ROTATION = ['corn_early', 'soybean'] as const;
 
@@ -833,7 +816,7 @@ interface DirectSleepOutcome {
  * sessions never perform). A dedicated parity test pins identical hashes for
  * identical sleeps on both paths.
  */
-function advanceDirectSleep(
+function _advanceDirectSleep(
   session: ToolSession,
   run: FarmRun,
   request: SleepRequest,
@@ -914,196 +897,14 @@ export function invokeDirectTool(
   name: string,
   args: unknown,
 ): { readonly ok: boolean; readonly code: string; readonly data?: unknown } {
-  const tool = findTool(name);
-  if (tool === undefined) {
-    return { ok: false, code: 'UNKNOWN_TOOL' };
-  }
-  if (
-    bankruptcyReason(session.run.state) !== null &&
-    isTerminatedCallBlocked(name)
-  ) {
-    return { ok: false, code: 'BANKRUPT' };
-  }
-  const phase = session.reflectionPhase
-    ? 'reflection'
-    : session.run.state.clock.phase;
-  if (
-    session.reflectionPhase &&
-    tool.domain !== 'memory' &&
-    name !== 'end_day' &&
-    name !== 'reflect'
-  ) {
-    return { ok: false, code: 'PHASE_NOT_ALLOWED' };
-  }
-  if (!isToolAvailableInPhase(tool, phase)) {
-    return { ok: false, code: 'PHASE_NOT_ALLOWED' };
-  }
-  const maxRounds =
-    phase === 'reflection'
-      ? MAX_REFLECTION_ROUNDS
-      : PHASE_WINDOWS[phase].maxRounds;
-  if (
-    maxRounds > 0 &&
-    session.roundsUsed >= maxRounds &&
-    name !== 'end_phase' &&
-    name !== 'end_day'
-  ) {
-    return { ok: false, code: 'ROUND_BUDGET_EXHAUSTED' };
-  }
-  if (!hasValidArgShape(args)) {
-    return {
-      ok: false,
-      code: 'VALIDATION_ERROR',
-      data: {
-        tool: name,
-        issues: [{ path: '/', message: 'tool args must be a JSON object' }],
-      },
-    };
-  }
-  const validatedArgShape = validateToolArgs(tool, args ?? {});
-  if (!validatedArgShape.ok) {
-    return {
-      ok: false,
-      code: 'VALIDATION_ERROR',
-      data: { tool: name, issues: validatedArgShape.issues },
-    };
-  }
-  if (name === 'end_day') {
-    if (session.reflectionPhase) {
-      session.reflectionPhase = false;
-      session.reflectionDay = null;
-      session.reflectionYearIndex = null;
-    } else {
-      let guard = 0;
-      do {
-        session.run = endPhase(
-          session.run,
-          session.systems,
-          session.expectedSystems,
-        );
-        // Bankruptcy freezes the clock (endPhase returns the run unchanged),
-        // so a mid-cascade bankruptcy must stop the cascade, not spin it.
-        if (isBankrupt(session.run.state)) break;
-        guard += 1;
-        if (guard > MAX_END_DAY_TRANSITIONS) {
-          throw new Error('end_day failed to reach morning');
-        }
-      } while (session.run.state.clock.phase !== 'morning');
-    }
-    session.roundsUsed = 0;
-    session.reflectionRoundsUsed = 0;
-    session.reflectionEligible = false;
-    session.reflectionRequested = false;
-    session.failureCounts.clear();
-    session.lockedCalls.clear();
-    return { ok: true, code: 'OK' };
-  }
-
-  let result: ToolInvocationResult;
-  try {
-    result = tool.invoke(session.run.state, normalizeToolArgKeys(args), {
-      catalog: session.run.catalog,
-      capacityResources: session.capacityResources,
-      seed: session.run.seed,
-    });
-  } catch (error) {
-    const classified = classifyToolError(error);
-    if (classified.harness) session.harnessErrors.push(error);
-    return {
-      ok: false,
-      code: classified.code,
-      data: {
-        tool: name,
-        message: classified.message,
-        ...(classified.harness ? { harness: true } : {}),
-      },
-    };
-  }
-  if (!isKnownToolCode(result.code)) {
-    const error = new Error(
-      `tool ${name} returned unregistered result code ${String(result.code)}`,
-    );
-    session.harnessErrors.push(error);
-    throw error;
-  }
-  if (
-    name === 'end_phase' &&
-    result.code === 'OK' &&
-    args !== null &&
-    typeof args === 'object' &&
-    Object.hasOwn(args, 'reflect')
-  ) {
-    session.reflectionRequested =
-      (args as Record<string, unknown>).reflect === true;
-  } else if (name !== 'update_memory') {
-    recordReflectionActivity(
-      session,
-      session.run.state,
-      result.state,
-      result.state !== session.run.state,
-    );
-  }
-  let nextRun = { ...session.run, state: result.state };
-  let data: unknown;
-  if (name === 'end_phase' && result.code === 'OK') {
-    const sleep = parseSleepRequest(args);
-    if (sleep !== null) {
-      const outcome = advanceDirectSleep(session, nextRun, sleep);
-      nextRun = outcome.run;
-      session.roundsUsed = 0;
-      session.reflectionRoundsUsed = 0;
-      session.failureCounts.clear();
-      session.lockedCalls.clear();
-      // Preserve the tool's advisory preview (wouldWakeNow, wakeTriggers)
-      // alongside the executed outcome, mirroring the dispatcher path.
-      const toolData = asRecord(result.data);
-      data = {
-        ...toolData,
-        sleep: {
-          ...asRecord(toolData.sleep ?? {}),
-          requestedDays: sleep.wakeInDays,
-          simulatedDays: outcome.simulatedDays,
-          reflectionsSkipped: outcome.reflectionsSkipped,
-          wakeReason: outcome.wakeReason,
-          quietDay: quietDayHint(result.state) !== null,
-        },
-      };
-    } else {
-      const step = directPhaseStep(session, nextRun);
-      nextRun = step.run;
-      session.roundsUsed = 0;
-      session.reflectionRoundsUsed = 0;
-      session.failureCounts.clear();
-      session.lockedCalls.clear();
-    }
-  } else {
-    chargeSessionRound(session);
-  }
-  session.run = nextRun;
-  const projectedData =
-    data === undefined
-      ? undefined
-      : !isReadOnlyTool(tool)
-        ? data
-        : name === 'get_observation'
-          ? applyObservability(
-              data as import('../engine/observe.ts').Observation,
-              {
-                level: session.observability,
-                seed: session.run.seed,
-              },
-            )
-          : applyAgentObservability(data, {
-              level: session.observability,
-              seed: session.run.seed,
-              currentDay: session.run.state.clock.day,
-              currentYearIndex: session.run.state.clock.yearIndex,
-            });
+  // Direct mode is a thin adapter over the canonical execution core: it keeps
+  // the same guards, schema validation, transitions, status, and error
+  // classification while omitting envelopes, transcripts, and call IDs.
+  const result = invokeToolCore(session, name, args, undefined, true);
+  const projected = observationWithSessionContext(session, name, result.data);
   return {
-    ok:
-      toolStatusForCode(result.code) !== 'error' &&
-      toolStatusForCode(result.code) !== 'rejected',
+    ok: result.ok,
     code: result.code,
-    ...(projectedData === undefined ? {} : { data: projectedData }),
+    ...(projected === undefined ? {} : { data: projected }),
   };
 }

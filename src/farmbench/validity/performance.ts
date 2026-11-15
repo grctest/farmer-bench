@@ -381,3 +381,38 @@ export async function runPerformanceProfile(
     samples: rows,
   };
 }
+
+/** Committed local baseline tolerances for benchmark-shaped workloads. */
+export const PERFORMANCE_BASELINE = {
+  schemaVersion: 1,
+  label: 'local-reference-v1',
+  toleranceMultiplier: 3,
+  expectedP95Ms: {
+    scoring_full: 250,
+    phase_commit: 500,
+    archive_write: 2_000,
+    archive_verify: 2_000,
+    manifest_write: 1_000,
+    provider_day: 120_000,
+  },
+} as const;
+
+/** Compares a measured profile to the committed baseline using p95, not one sample. */
+export function comparePerformanceProfile(
+  profile: PerformanceProfile,
+  baseline = PERFORMANCE_BASELINE,
+): { readonly pass: boolean; readonly failures: readonly string[] } {
+  const failures: string[] = [];
+  for (const sample of profile.samples) {
+    const expected =
+      baseline.expectedP95Ms[
+        sample.label as keyof typeof baseline.expectedP95Ms
+      ];
+    if (expected === undefined) continue;
+    const limit = Math.ceil(expected * baseline.toleranceMultiplier);
+    if (sample.p95Ms > limit) {
+      failures.push(`${sample.label}: p95 ${sample.p95Ms}ms > ${limit}ms`);
+    }
+  }
+  return { pass: failures.length === 0, failures };
+}

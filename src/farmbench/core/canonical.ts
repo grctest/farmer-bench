@@ -12,6 +12,20 @@ export function canonicalStringify(value: unknown): string {
   return encode(value, new Set<object>());
 }
 
+/** Weak identity cache for canonical subtree strings (PF-14 incremental hashing). */
+const CANONICAL_STRING_CACHE = new WeakMap<object, string>();
+
+/**
+ * Serializes state with an identity-keyed subtree cache.
+ *
+ * The output is byte-identical to `canonicalStringify`, but unchanged child
+ * objects are not serialized again when a new parent object references them.
+ * Callers must treat cached objects as immutable, as the engine does.
+ */
+export function canonicalStringifyCached(value: unknown): string {
+  return encode(value, new Set<object>(), CANONICAL_STRING_CACHE);
+}
+
 /** Hashes canonical bytes with an explicit version domain to prevent cross-format reuse.
  *
  * Single-vendor SHA-256 (@noble/hashes, like the RNG's blake2b); the digest is
@@ -27,13 +41,28 @@ export function canonicalHash(value: unknown): string {
   );
 }
 
+/** Hash using the incremental subtree serializer; byte-identical to canonicalHash. */
+export function canonicalHashCached(value: unknown): string {
+  return bytesToHex(
+    sha256(
+      UTF8.encode(
+        `farmbench-canonical-json-v${CANONICAL_VERSION}\0${canonicalStringifyCached(value)}`,
+      ),
+    ),
+  );
+}
+
 /** Hashes a UTF-8 string with SHA-256 and returns lowercase hex. */
 export function sha256HexUtf8(value: string): string {
   return bytesToHex(sha256(UTF8.encode(value)));
 }
 
 /** Recursively encodes values while tracking the current recursion path for cycles. */
-function encode(value: unknown, active: Set<object>): string {
+function encode(
+  value: unknown,
+  active: Set<object>,
+  cache?: WeakMap<object, string>,
+): string {
   if (value === null) {
     return 'null';
   }
@@ -64,13 +93,15 @@ function encode(value: unknown, active: Set<object>): string {
     throw new TypeError('Canonical JSON does not allow circular references');
   }
 
+  const cached = cache?.get(value);
+  if (cached !== undefined) return cached;
+
   active.add(value);
   try {
+    let encoded: string;
     if (Array.isArray(value)) {
-      return `[${value.map((item) => encode(item, active)).join(',')}]`;
-    }
-
-    if (value instanceof Map) {
+      encoded = `[${value.map((item) => encode(item, active, cache)).join(',')}]`;
+    } else if (value instanceof Map) {
       const entries: [string, unknown][] = [];
       for (const [key, item] of value) {
         if (typeof key !== 'string') {
@@ -81,46 +112,49 @@ function encode(value: unknown, active: Set<object>): string {
       entries.sort(([left], [right]) => compareStrings(left, right));
       const encodedEntries = entries
         .map(
-          ([key, item]) => `[${JSON.stringify(key)},${encode(item, active)}]`,
+          ([key, item]) =>
+            `[${JSON.stringify(key)},${encode(item, active, cache)}]`,
         )
         .join(',');
-      return `{"${TYPE_TAG}":"Map","entries":[${encodedEntries}]}`;
-    }
-
-    if (value instanceof Set) {
-      const encodedValues = [...value].map((item) => encode(item, active));
-      encodedValues.sort(compareStrings);
-      return `{"${TYPE_TAG}":"Set","values":[${encodedValues.join(',')}]}`;
-    }
-
-    const prototype = Object.getPrototypeOf(value);
-    if (prototype !== Object.prototype && prototype !== null) {
-      throw new TypeError('Canonical JSON only allows plain objects');
-    }
-
-    const symbols = Object.getOwnPropertySymbols(value);
-    if (symbols.length > 0) {
-      throw new TypeError('Canonical JSON does not allow symbol keys');
-    }
-
-    const record = value as Record<string, unknown>;
-    if (Object.hasOwn(record, TYPE_TAG)) {
-      throw new TypeError(
-        `Canonical JSON objects cannot use the reserved key "${TYPE_TAG}"`,
+      encoded = `{"${TYPE_TAG}":"Map","entries":[${encodedEntries}]}`;
+    } else if (value instanceof Set) {
+      const encodedValues = [...value].map((item) =>
+        encode(item, active, cache),
       );
-    }
+      encodedValues.sort(compareStrings);
+      encoded = `{"${TYPE_TAG}":"Set","values":[${encodedValues.join(',')}]}`;
+    } else {
+      const prototype = Object.getPrototypeOf(value);
+      if (prototype !== Object.prototype && prototype !== null) {
+        throw new TypeError('Canonical JSON only allows plain objects');
+      }
 
-    const keys = Object.keys(record).sort(compareStrings);
-    const fields = keys.map((key) => {
-      const descriptor = Object.getOwnPropertyDescriptor(record, key);
-      if (descriptor === undefined || !Object.hasOwn(descriptor, 'value')) {
+      const symbols = Object.getOwnPropertySymbols(value);
+      if (symbols.length > 0) {
+        throw new TypeError('Canonical JSON does not allow symbol keys');
+      }
+
+      const record = value as Record<string, unknown>;
+      if (Object.hasOwn(record, TYPE_TAG)) {
         throw new TypeError(
-          'Canonical JSON does not allow accessor properties',
+          `Canonical JSON objects cannot use the reserved key "${TYPE_TAG}"`,
         );
       }
-      return `${JSON.stringify(key)}:${encode(descriptor.value, active)}`;
-    });
-    return `{${fields.join(',')}}`;
+
+      const keys = Object.keys(record).sort(compareStrings);
+      const fields = keys.map((key) => {
+        const descriptor = Object.getOwnPropertyDescriptor(record, key);
+        if (descriptor === undefined || !Object.hasOwn(descriptor, 'value')) {
+          throw new TypeError(
+            'Canonical JSON does not allow accessor properties',
+          );
+        }
+        return `${JSON.stringify(key)}:${encode(descriptor.value, active, cache)}`;
+      });
+      encoded = `{${fields.join(',')}}`;
+    }
+    cache?.set(value, encoded);
+    return encoded;
   } finally {
     active.delete(value);
   }

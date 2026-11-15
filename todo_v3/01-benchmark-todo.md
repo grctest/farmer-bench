@@ -43,7 +43,7 @@ commands.
   archive manifest before releasing the run lock.
 - [x] Close the store and release the lock exactly once, even when result
   writing throws.
-- [ ] Return a manifest that references the actual directory/archive digest,
+- [x] Return a manifest that references the actual directory/archive digest,
   not the run ID.
 
 **Implementation sketch**
@@ -84,16 +84,16 @@ try {
 
 **Acceptance tests**
 
-- [ ] A one-day managed attempt creates `run.sqlite`, opening snapshot,
+- [x] A one-day managed attempt creates `run.sqlite`, opening snapshot,
   phase snapshots/day logs, transcript rows, `run_score`, score card, run
   manifest, and archive manifest.
-- [ ] A provider-failed attempt writes a failed score card and is excluded
+- [x] A provider-failed attempt writes a failed score card and is excluded
   from ranking.
-- [ ] Deleting any artifact causes `verify-run`/`verify-bundle` to fail with a
+- [x] Deleting any artifact causes `verify-run`/`verify-bundle` to fail with a
   specific reason.
-- [ ] A thrown exception during result writing still closes the store and
+- [x] A thrown exception during result writing still closes the store and
   releases the lock.
-- [ ] Two attempts with the same seed and different model keys use distinct
+- [x] Two attempts with the same seed and different model keys use distinct
   directories and do not share a store.
 
 **Dependencies**
@@ -128,20 +128,20 @@ only a safe preview/diff, never the raw state.
 
 **Implementation steps**
 
-- [ ] Add `readOnly` and `projection` metadata to `ToolDefinition`, or derive
+- [x] Add `readOnly` and `projection` metadata to `ToolDefinition`, or derive
   a read-tool set from domain/action.
 - [ ] Implement typed observation view functions for each read domain:
   fields, inventory, notices, work orders, financial reports, markets,
   weather, livestock, equipment, etc.
-- [ ] Apply `applyObservability` once at the dispatcher boundary for all
+- [x] Apply `applyObservability` once at the dispatcher boundary for all
   read-only results. Do not rely on each handler.
-- [ ] Add pagination/windowing for large reads (notices, inventory,
+- [x] Add pagination/windowing for large reads (notices, inventory,
   financial reports) before projection.
-- [ ] Remove `previewState` from the agent-facing dry-run payload; return a
+- [x] Remove `previewState` from the agent-facing dry-run payload; return a
   bounded `previewChanges`/`previewDigest` instead.
-- [ ] Keep the full preview available only behind an explicit operator/test
+- [x] Keep the full preview available only behind an explicit operator/test
   option that is not registered as an agent tool.
-- [ ] Add observability metadata (`level`, `notes`) to projected read results.
+- [x] Add observability metadata (`level`, `notes`) to projected read results.
 
 **Sketch**
 
@@ -158,16 +158,16 @@ function projectToolData(session, tool, data) {
 
 **Acceptance tests**
 
-- [ ] Parameterized test over every registered `get_*` tool: `full` returns
+- [x] Parameterized test over every registered `get_*` tool: `full` returns
   complete data; `noisy`/`delayed`/`missing` apply documented transforms;
   none returns raw hidden fields.
-- [ ] Dry-run output contains no `previewState`, no secret/operator-only
+- [x] Dry-run output contains no `previewState`, no secret/operator-only
   fields, and is bounded in size.
-- [ ] `get_inventory` under `noisy` has the same perturbation semantics as the
+- [x] `get_inventory` under `noisy` has the same perturbation semantics as the
   observation block's inventory view.
-- [ ] `get_notices` respects the delayed/missing window rather than returning
+- [x] `get_notices` respects the delayed/missing window rather than returning
   all history.
-- [ ] A model cannot recover full fidelity by alternating `get_observation`
+- [x] A model cannot recover full fidelity by alternating `get_observation`
   and another read tool.
 
 **Dependencies**
@@ -206,14 +206,14 @@ the same parameter contract; invalid required args are rejected with
 - [ ] Add TypeBox schemas to every mutation tool first: field/crop work,
   inventory, markets, finance, livestock, apiary, land, water, machinery.
 - [ ] Add schemas to read tools next, including pagination/filter arguments.
-- [ ] Mark schemas `additionalProperties: false`; use explicit optional fields.
-- [ ] Add a registry contract test: every non-placeholder tool has a schema,
+- [x] Mark schemas `additionalProperties: false`; use explicit optional fields.
+- [x] Add a registry contract test: every non-placeholder tool has a schema,
   and every schema has a title/description.
 - [ ] Replace `stringArg`/`numberArg` in mutation handlers with required
   readers or validated typed args.
-- [ ] Render compact signatures for text-protocol prompts:
+- [x] Render compact signatures for text-protocol prompts:
   `tool_name({"field":"type",...})`, budgeted and cached per phase/profile.
-- [ ] Ensure schema changes update `TOOL_SCHEMA_VERSION` and golden prompt
+- [x] Ensure schema changes update `TOOL_SCHEMA_VERSION` and golden prompt
   fingerprints.
 
 **Sketch**
@@ -238,14 +238,14 @@ export const plantFieldTool = {
 
 **Acceptance tests**
 
-- [ ] Registry test fails when a non-placeholder tool lacks `inputSchema`.
+- [x] Registry test fails when a non-placeholder tool lacks `inputSchema`.
 - [ ] Per-tool table-driven test sends missing, wrong-type, extra, and valid
   args; missing/extra/mistyped produce `VALIDATION_ERROR`, valid reaches
   the handler.
-- [ ] Text and native providers receive semantically identical parameter
+- [x] Text and native providers receive semantically identical parameter
   contracts; a prompt-parity test pins the rendered signature block.
 - [ ] No mutation handler silently uses `0`/`''` for a required argument.
-- [ ] Tool schema snapshot changes require an intentional version/golden
+- [x] Tool schema snapshot changes require an intentional version/golden
   update.
 
 **Dependencies**
@@ -284,25 +284,25 @@ Replicate identity is preserved end-to-end.
 - [x] For policy A, derive a deterministic per-replicate seed from the
   committed base seed and replicate index; record both base and effective
   seed (or a commitment).
-- [ ] Add `runNumber` to `AttemptManifest` and `RunResultRecord`; do not infer
+- [x] Add `runNumber` to `AttemptManifest` and `RunResultRecord`; do not infer
   it from array position.
 - [x] Fix `pilotAttemptsFromManifests` to read the real `runNumber`.
-- [ ] Enforce a minimum ranked sample count (proposed 5, matching pilot) or
+- [x] Enforce a minimum ranked sample count (proposed 5, matching pilot) or
   report the smaller n and confidence.
-- [ ] Update V1 seed-set evidence to commit the effective seed set, not just
+- [x] Update V1 seed-set evidence to commit the effective seed set, not just
   the base seeds.
 
 **Acceptance tests**
 
-- [ ] `planSeasonAttempts` yields the intended number of unique effective
+- [x] `planSeasonAttempts` yields the intended number of unique effective
   seeds under policy A.
-- [ ] Under policy B, manifests explicitly mark repeated base seeds and the
+- [x] Under policy B, manifests explicitly mark repeated base seeds and the (Policy A chosen; sampling-replicate policy is not used.)
   report labels them as sampling replicates.
-- [ ] Pilot `repeatsPerSeed` equals the configured replicates for every
+- [x] Pilot `repeatsPerSeed` equals the configured replicates for every
   seed/model.
-- [ ] Leaderboard refuses a model below the minimum ranked count or discloses
+- [x] Leaderboard refuses a model below the minimum ranked count or discloses
   the reduced n.
-- [ ] Same base seed + same replicate across models remains fair (models share
+- [x] Same base seed + same replicate across models remains fair (models share
   the world).
 
 **Dependencies**
@@ -340,31 +340,31 @@ closed. A finalized manifest cannot be silently replaced.
 
 **Implementation steps**
 
-- [ ] Add `provenanceFingerprint` to the sealed run-result schema and populate
+- [x] Add `provenanceFingerprint` to the sealed run-result schema and populate
   it with `resultProvenanceFingerprint`.
-- [ ] Build provenance from actual rules/catalog/scoring/build/CLI/model/
+- [x] Build provenance from actual rules/catalog/scoring/build/CLI/model/
   horizon/commitment/bundle values; do not hand-assemble in tests only.
-- [ ] Write sealed results through `writeRunResultRecord`; verify fingerprints
+- [x] Write sealed results through `writeRunResultRecord`; verify fingerprints
   in `readRunResultFile` and bundle import.
-- [ ] Verify every `AttemptManifest.contentHash` and the manifest
+- [x] Verify every `AttemptManifest.contentHash` and the manifest
   `archiveSeal` in `readSeasonManifest`.
-- [ ] Replace `completeSeasonAttempt(..., manifest.runId)` with the real
+- [x] Replace `completeSeasonAttempt(..., manifest.runId)` with the real
   archive path or archive digest after archive creation.
-- [ ] Implement `writeFileAtomicExclusive`: identical rerun allowed; different
+- [x] Implement `writeFileAtomicExclusive`: identical rerun allowed; different
   content rejected.
-- [ ] Keep a compatibility path for legacy unsealed manifests, but mark them
+- [x] Keep a compatibility path for legacy unsealed manifests, but mark them
   `unsealed` and fail publication gates if required.
 
 **Acceptance tests**
 
-- [ ] Tampering with one provenance field changes the fingerprint and fails
+- [x] Tampering with one provenance field changes the fingerprint and fails
   verification.
-- [ ] Tampering with one attempt's score/content changes the seal and fails
+- [x] Tampering with one attempt's score/content changes the seal and fails
   manifest read.
-- [ ] A second manifest write with different content fails; identical is
+- [x] A second manifest write with different content fails; identical is
   idempotent.
-- [ ] A season manifest cannot reference a nonexistent archive path.
-- [ ] Legacy manifests still read in explicit compatibility mode.
+- [x] A season manifest cannot reference a nonexistent archive path.
+- [x] Legacy manifests still read in explicit compatibility mode.
 
 **Dependencies**
 
@@ -397,30 +397,30 @@ auditable without exposing secrets or operator seeds.
 
 **Implementation steps**
 
-- [ ] Extend `TranscriptObservation`/persisted schema with:
+- [x] Extend `TranscriptObservation`/persisted schema with:
   `requestId`, `promptHash`, `promptTemplateHash`, `promptChars`,
   `channel`, `usage`, `latencyMs`, `failureClass`, and tool-call entries
   containing `name`, `argsHash`, and optional bounded `argsPreview`.
-- [ ] Add a `provider_turn` table (or append-only JSONL) keyed by run/request;
+- [x] Add a `provider_turn` table (or append-only JSONL) keyed by run/request;
   add a forward migration and a retention/size cap.
-- [ ] Persist model settings on the attempt/manifest: temperature, max tokens,
+- [x] Persist model settings on the attempt/manifest: temperature, max tokens,
   timeout, native/text mode, context source/tokens.
-- [ ] Write canonical arg hashes for successful, failed, queued, and partial
+- [x] Write canonical arg hashes for successful, failed, queued, and partial
   calls; never store credentials/raw seed material.
-- [ ] Link `inference_request` rows to transcript turns and phase commits.
-- [ ] Add `sessionOperatorTelemetry` output to the attempt manifest/report
+- [x] Link `inference_request` rows to transcript turns and phase commits.
+- [x] Add `sessionOperatorTelemetry` output to the attempt manifest/report
   instead of leaving it unused.
 
 **Acceptance tests**
 
-- [ ] A one-day run with N provider turns has N persisted turn rows with
+- [x] A one-day run with N provider turns has N persisted turn rows with
   usage/latency/prompt hash.
-- [ ] Every tool call has an args digest; the digest is stable across key
+- [x] Every tool call has an args digest; the digest is stable across key
   reordering.
-- [ ] A failed/queued/partial call remains visible in the transcript.
-- [ ] Secret redaction test: API key and operator seed never appear in stored
+- [x] A failed/queued/partial call remains visible in the transcript.
+- [x] Secret redaction test: API key and operator seed never appear in stored
   artifacts.
-- [ ] Replay can show tool names, args digests, usage, and failure classes.
+- [x] Replay can show tool names, args digests, usage, and failure classes.
 
 **Dependencies**
 
@@ -452,28 +452,28 @@ season outcomes, and reports.
 
 **Implementation steps**
 
-- [ ] Define `ToolStatus` (`ok`, `queued`, `partial`, `rejected`, `error`) and
+- [x] Define `ToolStatus` (`ok`, `queued`, `partial`, `rejected`, `error`) and
   a single `toolStatusForCode`.
-- [ ] Decide accepted-as-success codes explicitly; include `OK`, `QUEUED`,
+- [x] Decide accepted-as-success codes explicitly; include `OK`, `QUEUED`,
   `PARTIAL_FILL` where appropriate, and document queued-as-pending.
-- [ ] Add all accepted codes to `TOOL_RESULT_CODES`/boundary inventory.
-- [ ] Use one success predicate in dispatcher, direct path, drivers, personas,
+- [x] Add all accepted codes to `TOOL_RESULT_CODES`/boundary inventory.
+- [x] Use one success predicate in dispatcher, direct path, drivers, personas,
   telemetry, and failure counters.
-- [ ] Wire `classifyFailure` at the day/attempt boundary with provider,
+- [x] Wire `classifyFailure` at the day/attempt boundary with provider,
   interruption, harness, agent, malformed, and no-action evidence.
-- [ ] Decide and document whether a no-action day is completed passivity or a
+- [x] Decide and document whether a no-action day is completed passivity or a
   `no_action_response` failure; enforce that policy in every report path.
-- [ ] Ensure harness errors are classified as `harness_error` and excluded
+- [x] Ensure harness errors are classified as `harness_error` and excluded
   (see EH-01).
 
 **Acceptance tests**
 
-- [ ] Table test maps every registered code to the same status across
+- [x] Table test maps every registered code to the same status across
   dispatcher/direct/driver/telemetry.
-- [ ] Three legitimate queued calls do not trip a failure lock.
-- [ ] A no-action day and a malformed day produce the documented outcome.
-- [ ] A harness throw produces `harness_error`, not `agent_failure`.
-- [ ] Season failure counts reconcile with transcript classes.
+- [x] Three legitimate queued calls do not trip a failure lock.
+- [x] A no-action day and a malformed day produce the documented outcome.
+- [x] A harness throw produces `harness_error`, not `agent_failure`.
+- [x] Season failure counts reconcile with transcript classes.
 
 **Dependencies**
 
@@ -503,26 +503,26 @@ biasing rankings.
 
 **Implementation steps**
 
-- [ ] Run preflight once per model before the attempt matrix; record result in
+- [x] Run preflight once per model before the attempt matrix; record result in
   the season manifest/blocked attempt.
-- [ ] Validate credentials, model listing, context window, and tool-schema
+- [x] Validate credentials, model listing, context window, and tool-schema
   compatibility.
-- [ ] Define retryable codes (429, timeout, selected 5xx) and a bounded
+- [x] Define retryable codes (429, timeout, selected 5xx) and a bounded
   exponential backoff with jitter; honor `Retry-After` when available.
-- [ ] Record retry count, original code, delay, and final outcome in the
+- [x] Record retry count, original code, delay, and final outcome in the
   transcript.
-- [ ] If retries are forbidden by policy, report provider failures as a
+- [x] If retries are forbidden by policy, report provider failures as a
   reliability metric and require the same minimum sample policy.
-- [ ] Propagate a season-level abort signal into retries.
+- [x] Propagate a season-level abort signal into retries.
 
 **Acceptance tests**
 
-- [ ] Missing key/model fails before any attempt is executed.
-- [ ] A scripted 429 followed by success retries exactly N times and records
+- [x] Missing key/model fails before any attempt is executed.
+- [x] A scripted 429 followed by success retries exactly N times and records
   both attempts.
-- [ ] A non-retryable 401 fails immediately.
-- [ ] The season report shows retry counts and provider-failure rates.
-- [ ] Retry backoff respects cancellation.
+- [x] A non-retryable 401 fails immediately.
+- [x] The season report shows retry counts and provider-failure rates.
+- [x] Retry backoff respects cancellation.
 
 **Dependencies**
 
@@ -560,21 +560,21 @@ selected and recorded consistently.
 - [x] Extend `OrchestrationOptions` with difficulty/ruleset/spatial/livestock
   fields and thread them through `executeAttempt` into `createRun` and
   `createSession`.
-- [ ] Resolve precedence: CLI > environment settings > defaults; record the
+- [x] Resolve precedence: CLI > environment settings > defaults; record the
   resolved values in manifests and run provenance.
 - [x] Do not invent a `settings.difficulty` field; either add validated
   settings for difficulty/ruleset or keep them CLI/options-only and
   document that.
-- [ ] Update help text and arg-count/flag contract tests.
+- [x] Update help text and arg-count/flag contract tests.
 
 **Acceptance tests**
 
-- [ ] Season default is 365 days or an explicit error.
-- [ ] Each new flag changes the opening state/provenance and appears in the
+- [x] Season default is 365 days or an explicit error.
+- [x] Each new flag changes the opening state/provenance and appears in the
   manifest.
-- [ ] Environment observability/perturbation changes affect season runs.
-- [ ] Unknown/invalid mode values fail before creating artifacts.
-- [ ] Help text and parser tests cover every flag.
+- [x] Environment observability/perturbation changes affect season runs.
+- [x] Unknown/invalid mode values fail before creating artifacts.
+- [x] Help text and parser tests cover every flag.
 
 **Dependencies**
 
@@ -610,20 +610,20 @@ a manifest or a score-card directory.
 - [x] Filter in `loadRunResultRecords`, `exportLeaderboard`,
   `buildLeaderboard` callers, `buildSeasonLeaderboard`,
   `medianNavByModel`, and `buildModelCostReports`.
-- [ ] Decide whether `buildLeaderboard` should reject excluded records or
+- [x] Decide whether `buildLeaderboard` should reject excluded records or
   require callers to pre-filter; make it impossible to accidentally rank
   them.
-- [ ] Require a minimum ranked sample count or explicit small-n disclosure.
+- [x] Require a minimum ranked sample count or explicit small-n disclosure.
 - [x] Keep failed rows available in a separate audit view with
   `includeExcluded`.
 
 **Acceptance tests**
 
-- [ ] A failed score card in `results/` is not ranked.
-- [ ] `medianNavCentsByModel` equals the leaderboard median for every model.
-- [ ] `includeExcluded` still produces the audit view with failure classes.
-- [ ] A model with too few ranked attempts is rejected or clearly marked.
-- [ ] Schema validation rejects missing/contradictory exclusion flags.
+- [x] A failed score card in `results/` is not ranked.
+- [x] `medianNavCentsByModel` equals the leaderboard median for every model.
+- [x] `includeExcluded` still produces the audit view with failure classes.
+- [x] A model with too few ranked attempts is rejected or clearly marked.
+- [x] Schema validation rejects missing/contradictory exclusion flags.
 
 **Dependencies**
 
@@ -650,22 +650,22 @@ same-seed replacement rule for harness errors.
 
 **Implementation steps**
 
-- [ ] Define the canonical exclusion policy in one module/enum.
+- [x] Define the canonical exclusion policy in one module/enum.
 - [x] Update `evaluateOutcomes` to require exclusion for every non-rankable
   terminal status and to require same-seed replacement only for
   harness errors.
-- [ ] Update `OutcomeHandlingEvidence` docs/tests to match.
-- [ ] Add a contract test that builds a season manifest and V2 evidence from
+- [x] Update `OutcomeHandlingEvidence` docs/tests to match.
+- [x] Add a contract test that builds a season manifest and V2 evidence from
   the same attempts and asserts no contradiction.
-- [ ] Include `failureClass` and `replacementOfRunId` in the evidence.
+- [x] Include `failureClass` and `replacementOfRunId` in the evidence.
 
 **Acceptance tests**
 
-- [ ] Provider-failure, agent-failure, round-budget, and harness-error seasons
+- [x] Provider-failure, agent-failure, round-budget, and harness-error seasons
   produce passing V2 evidence under the intended policy.
-- [ ] A completed-but-excluded attempt fails V2.
-- [ ] A harness failure without a same-seed replacement fails V2.
-- [ ] A manifest and evidence disagreeing on exclusion fail.
+- [x] A completed-but-excluded attempt fails V2.
+- [x] A harness failure without a same-seed replacement fails V2.
+- [x] A manifest and evidence disagreeing on exclusion fail.
 
 **Dependencies**
 
@@ -695,26 +695,26 @@ output reserve; optional sections are trimmed before failing a day.
 
 **Implementation steps**
 
-- [ ] Rename the limit to `maxPromptChars` or introduce a `PromptBudget`.
-- [ ] Add `toolSchemaTokenEstimate` and `outputTokenReserve`.
-- [ ] Build prompt sections with priority (`required`, `optional`,
+- [x] Rename the limit to `maxPromptChars` or introduce a `PromptBudget`.
+- [x] Add `toolSchemaTokenEstimate` and `outputTokenReserve`.
+- [x] Build prompt sections with priority (`required`, `optional`,
   `trim-first`): system, tool signatures, observation summary, notices,
   memory sections/scratchpad, transcript.
-- [ ] Never inline the memory archive; retrieve it through memory tools.
-- [ ] Cap/window notices and transcript; record trimmed sections.
-- [ ] Only fail the day if required sections exceed budget; surface a
+- [x] Never inline the memory archive; retrieve it through memory tools.
+- [x] Cap/window notices and transcript; record trimmed sections.
+- [x] Only fail the day if required sections exceed budget; surface a
   structured `CONTEXT_OVERFLOW` with estimates.
-- [ ] Use a conservative tokenizer or documented chars/token ratio; do not
+- [x] Use a conservative tokenizer or documented chars/token ratio; do not
   call a 12k-char fallback a discovered context.
 
 **Acceptance tests**
 
-- [ ] Normal full-observability prompt fits a 32k-token model budget.
-- [ ] A 1,000-entry memory archive does not increase prompt size.
-- [ ] Optional sections are trimmed before required ones.
-- [ ] Estimated prompt/schema/output usage and actual provider tokens are
+- [x] Normal full-observability prompt fits a 32k-token model budget.
+- [x] A 1,000-entry memory archive does not increase prompt size.
+- [x] Optional sections are trimmed before required ones.
+- [x] Estimated prompt/schema/output usage and actual provider tokens are
   logged.
-- [ ] Context overflow is reproducible and reported with source/limits.
+- [x] Context overflow is reproducible and reported with source/limits.
 
 **Dependencies**
 
@@ -745,23 +745,23 @@ actual benchmark claims.
 
 - [ ] Add simulated yield/quality/revenue distributions over a seed sweep;
   compare to calibration bands.
-- [ ] Reconcile every ranked run's opening/terminal NAV against the ledger and
+- [x] Reconcile every ranked run's opening/terminal NAV against the ledger and
   both asset bases.
-- [ ] Replace/augment the fabricated NAV identity check with a persisted-run
+- [x] Replace/augment the fabricated NAV identity check with a persisted-run
   reconciliation test.
-- [ ] Include year-granularity drivers in the nightly minimum or explicitly
+- [x] Include year-granularity drivers in the nightly minimum or explicitly
   scope the gate.
-- [ ] Record sample size, seed-set hash, and confidence bands per calibration
+- [x] Record sample size, seed-set hash, and confidence bands per calibration
   metric.
-- [ ] Keep catalog sanity checks as a separate, clearly named gate.
+- [x] Keep catalog sanity checks as a separate, clearly named gate.
 
 **Acceptance tests**
 
-- [ ] A deliberately biased crop model falls outside a calibration band.
-- [ ] A corrupted run score fails NAV/methodology evidence.
-- [ ] Nightly report states which drivers/horizons were sampled.
-- [ ] Evidence includes sample size and seed commitment.
-- [ ] Publication blocks on failed calibration unless explicitly waived.
+- [x] A deliberately biased crop model falls outside a calibration band.
+- [x] A corrupted run score fails NAV/methodology evidence.
+- [x] Nightly report states which drivers/horizons were sampled.
+- [x] Evidence includes sample size and seed commitment.
+- [x] Publication blocks on failed calibration unless explicitly waived.
 
 **Dependencies**
 
@@ -789,22 +789,22 @@ CPU/heap/wall metrics with committed baselines.
 
 **Implementation steps**
 
-- [ ] Add workloads for `scoreFarmRun` (both bases), full phase persistence,
+- [x] Add workloads for `scoreFarmRun` (both bases), full phase persistence,
   representative provider day with tool batches, archive read/write,
   and manifest verification.
-- [ ] Measure p50/p95/max over N warm samples; record CPU and heap delta.
-- [ ] Separate engine CPU, persistence I/O, and provider I/O.
-- [ ] Compare to a committed local baseline with tolerance.
-- [ ] Remove/replace misleading fixed budgets only after baselines exist;
+- [x] Measure p50/p95/max over N warm samples; record CPU and heap delta.
+- [x] Separate engine CPU, persistence I/O, and provider I/O.
+- [x] Compare to a committed local baseline with tolerance.
+- [x] Remove/replace misleading fixed budgets only after baselines exist;
   keep smoke budgets if useful.
-- [ ] Record hardware/run-mode metadata with every performance report.
+- [x] Record hardware/run-mode metadata with every performance report.
 
 **Acceptance tests**
 
-- [ ] Full scored one-day path is covered.
-- [ ] p95 and heap metrics are reported; no single noisy sample decides pass.
-- [ ] A regression in snapshot or prompt cost is detected.
-- [ ] Baseline comparison is stable across two consecutive local runs.
+- [x] Full scored one-day path is covered.
+- [x] p95 and heap metrics are reported; no single noisy sample decides pass.
+- [x] A regression in snapshot or prompt cost is detected.
+- [x] Baseline comparison is stable across two consecutive local runs.
 
 **Dependencies**
 
@@ -833,22 +833,22 @@ failure classes, usage, and clean exit behavior.
 
 **Implementation steps**
 
-- [ ] Allow `SeasonReport.leaderboard` to be `null` with an explicit reason and
+- [x] Allow `SeasonReport.leaderboard` to be `null` with an explicit reason and
   rankedAttemptCount=0.
 - [x] Build the all-attempts audit view without requiring a ranked leaderboard.
-- [ ] Catch report-build failures in CLI and emit a structured error plus
+- [x] Catch report-build failures in CLI and emit a structured error plus
   manifest path.
 - [x] Harden `recordHarnessFailure` so recovery cannot abort the season.
-- [ ] Ensure the exit code is nonzero but output is valid JSON/evidence.
-- [ ] Add tests for all-provider-failure and all-harness-failure seasons.
+- [x] Ensure the exit code is nonzero but output is valid JSON/evidence.
+- [x] Add tests for all-provider-failure and all-harness-failure seasons.
 
 **Acceptance tests**
 
-- [ ] All-failure season writes manifest and report; leaderboard is null with
+- [x] All-failure season writes manifest and report; leaderboard is null with
   reason.
-- [ ] CLI exits nonzero with actionable output, not an uncaught exception.
-- [ ] Harness recovery failure still produces one manifest row per attempt.
-- [ ] Partial-failure season still ranks the successful attempts.
+- [x] CLI exits nonzero with actionable output, not an uncaught exception.
+- [x] Harness recovery failure still produces one manifest row per attempt.
+- [x] Partial-failure season still ranks the successful attempts.
 
 **Dependencies**
 

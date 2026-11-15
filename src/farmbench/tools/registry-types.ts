@@ -1,16 +1,18 @@
 /** Defines tool contracts and shared argument parsing and phase-availability helpers. */
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
+import { ToolInputError } from '../core/errors.ts';
 import type { CapacityResources } from '../engine/scheduler/capacity.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
   BOUNDARY_RESULT_CODES,
   CANONICAL_TOOL_ERROR_CODES,
+  type ToolResultCode,
 } from './tool-codes.ts';
 
 /** Structured tool invocation result exchanged between registry types callers. */
 export interface ToolInvocationResult {
   readonly state: FarmState;
-  readonly code: string;
+  readonly code: ToolResultCode;
   readonly data: unknown;
   /** Agent-visible execution status derived from `code`. */
   readonly status?: ToolStatus;
@@ -108,6 +110,41 @@ export function asRecord(args: unknown): Record<string, unknown> {
   return args !== null && typeof args === 'object'
     ? (args as Record<string, unknown>)
     : {};
+}
+
+/** Reads a required string argument or throws ToolInputError at the boundary. */
+export function requiredStringArg(
+  args: Record<string, unknown>,
+  key: string,
+): string {
+  const value = args[key];
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new ToolInputError(
+      `tool argument "${key}" must be a non-empty string`,
+    );
+  }
+  return value;
+}
+
+/** Reads a required finite number argument or throws ToolInputError. */
+export function requiredNumberArg(
+  args: Record<string, unknown>,
+  key: string,
+): number {
+  const value = args[key];
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new ToolInputError(`tool argument "${key}" must be a finite number`);
+  }
+  return value;
+}
+
+/** Reads an optional string argument without inventing a required default. */
+export function optionalStringArg(
+  args: Record<string, unknown>,
+  key: string,
+): string | undefined {
+  const value = args[key];
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
 /** Reads a string argument, returning an empty string when it is absent or invalid. */

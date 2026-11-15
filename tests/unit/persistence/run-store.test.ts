@@ -103,7 +103,7 @@ describe('run store persistence', () => {
     }
   });
 
-  for (const version of [1, 2] as const) {
+  for (const version of [1, 2, 4] as const) {
     test(`migrates schema version ${version} and backfills its snapshot`, () => {
       const dir = mkdtempSync(join(tmpdir(), `farmbench-migrate-v${version}-`));
       const dbPath = join(dir, 'run.sqlite');
@@ -196,15 +196,47 @@ describe('run store persistence', () => {
         const snapshotInsert = legacy.prepare(
           'INSERT INTO state_snapshot (run_id, tick, state_json, created_at) VALUES (?, ?, ?, ?)',
         );
+        let snapshotId = 0;
         try {
-          snapshotInsert.run(
+          const result = snapshotInsert.run(
             'historical-run',
             state.clock.ticks,
             JSON.stringify(state),
             '2026-01-01T00:00:00.000Z',
           );
+          snapshotId = Number(result.lastInsertRowid);
         } finally {
           snapshotInsert.finalize();
+        }
+        if (version >= 3) {
+          const taskInsert = legacy.prepare(
+            'INSERT INTO tasks (snapshot_id, run_id, task_id, status, payload_json) VALUES (?, ?, ?, ?, ?)',
+          );
+          try {
+            for (const task of state.workOrders) {
+              taskInsert.run(
+                snapshotId,
+                'historical-run',
+                task.id,
+                task.status,
+                JSON.stringify(task),
+              );
+            }
+          } finally {
+            taskInsert.finalize();
+          }
+          const memoryInsert = legacy.prepare(
+            'INSERT INTO memory_snapshot (snapshot_id, run_id, memory_json) VALUES (?, ?, ?)',
+          );
+          try {
+            memoryInsert.run(
+              snapshotId,
+              'historical-run',
+              JSON.stringify(state.memory ?? { sections: {}, scratchpad: '' }),
+            );
+          } finally {
+            memoryInsert.finalize();
+          }
         }
       } finally {
         legacy.close();

@@ -17,6 +17,9 @@ export const MAX_CALL_ID_CHARS = 256;
 /** In-memory transcript tail retained after phase persistence (PF-07/PF-15). */
 export const MAX_TRANSCRIPT_ENTRIES = 5_000;
 
+/** Largest agent-visible tool result payload before a bounded summary. */
+export const MAX_TOOL_RESULT_BYTES = 512 * 1024;
+
 /** Frozen crop-year length (days) used by the clock and date helpers. */
 export { DAYS_PER_CROP_YEAR, TICKS_PER_CROP_YEAR } from '../core/calendar.ts';
 

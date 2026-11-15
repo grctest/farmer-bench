@@ -18,10 +18,13 @@ record and [verification.md](./verification.md) for the original evidence.
 | Phase 2 — Reliability and efficiency   | Partial     | Nightly snapshot checkpoints, metadata-only snapshot listing, caches, provider-aware concurrency, abort signals, retry backoff, telemetry error evidence, warnings, transcript retention, and benchmark-shaped p50/p95/CPU/heap profiling are done. Telemetry fsync batching and full streaming archives remain. |
 | Phase 3 — Maintainability              | Partial     | Constants, imports, intent-named helpers, rankability policy, repeatable CLI flags, capability/fallback warnings, and a generated API manifest are improved. Execution-path unification, giant-function splits, facet barrels, and the remaining literal sweep remain.                         |
 
-**Highest-value remaining work:** B-03 (hand-written required schemas),
-CS-01/CS-02 (giant functions and one execution core), PF-08/PF-11 (streaming
-archives and telemetry batching), B-13 (full run-derived calibration sweep),
-and CS-05 (facet public barrels).
+**Highest-value remaining work:** B-03 (hand-written required schemas for every
+tool), PF-08 (true streaming archives; Bun.Archive currently materializes
+bundles), B-13 (yield/quality/revenue distribution sweep), and the remaining
+fault-injection coverage boxes. The CS-01/CS-02 execution core, CS-05 facet
+routers, and PF-02/PF-14 revision/incremental-hash work are now implemented.
+The remaining unchecked checklist items are listed in
+[IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md).
 
 ## Dependency principles
 

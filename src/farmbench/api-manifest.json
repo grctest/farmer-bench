@@ -511,6 +511,7 @@
     "forwardDefaultOutcome",
     "forwardDefaultPenaltyCents",
     "forwardOfferPriceCents",
+    "fromPersistedRunModeLabels",
     "fromScaledInteger",
     "frostStress",
     "frostStressFactor",
@@ -923,6 +924,7 @@
     "taxableIncome",
     "terminalNavAssessment",
     "terminalNavCents",
+    "toPersistedRunModeLabels",
     "toScaledInteger",
     "tonnesToKilograms",
     "traceabilityComplete",
@@ -995,5 +997,5 @@
     "writeSeasonReport",
     "yieldPotential"
   ],
-  "fingerprint": "023b1e7f790f6cf88d3c88c9cc96390f599faee441fc10954e86d3d39d83255c"
+  "fingerprint": "7591cdd0f9cef2ed6a90a325786a7468c78b2324071fd5cf0e95416ca181fb5c"
 }

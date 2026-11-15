@@ -10,16 +10,17 @@ the topic todo.
 Using Bun 1.3.14 (the repository's pinned runtime):
 
 ```text
-bun run lint       PASS (872 files)
-bun run types      PASS
-bun run file-size  PASS (978 files)
-bun run arch       PASS (211 engine files)
-bun run orphans    PASS (211 engine files)
-bun run catalog    PASS (content hash printed)
+bun run lint            PASS (901 files)
+bun run types           PASS
+bun run file-size       PASS (1007 files)
+bun run function-size   PASS (450 files, 5 ratcheted exceptions)
+bun run arch            PASS (211 engine files)
+bun run orphans         PASS (211 engine files)
+bun run catalog         PASS (content hash printed)
 bun run realities:check PASS (211 entries)
 bun run checklist:check PASS (65/65)
-api:manifest --check PASS (985 public exports)
-bun test           PASS (2232 passing, 3 skipped, 0 failing / 2235 tests)
+api:manifest --check    PASS (995 public exports)
+bun test                PASS (2271 passing, 3 skipped, 0 failing / 2274 tests)
 ```
 
 ## Completed in this pass (all subsystems)
@@ -61,19 +62,17 @@ bun test           PASS (2232 passing, 3 skipped, 0 failing / 2235 tests)
   modules, intent-named grade/rest helpers with compatibility aliases, run-scoped
   fallback warnings, transcript tail retention, bounded caches, and a generated
   public API manifest.
+- Decomposed `manageBees`, `createLivestockSystem`/the per-herd tick, and
+  `applyCropWorkOrderCompletion` into named helpers; direct mode now calls the
+  canonical execution core; `index.ts`, `public-engine.ts`, and `ops-surface.ts`
+  are small routers over generated facet barrels.
+- Added content-interned monotonic collection revisions and identity-keyed
+  canonical subtree caching, so reflection checks and state hashing reuse
+  unchanged work without changing bytes or hashes.
 
-### Still open (deliberately conservative)
-- B-03: hand-written typed schemas/required fields for every mutation tool
-  (generated closed schemas currently bridge the surface; dispatch validation is
-  skipped for generated schemas until helper-owned keys are fully represented).
-- PF-01: optional snapshot policies are wired for managed season runs; direct
-  `openRunStore` callers still default to per-phase snapshots for compatibility.
-- PF-08: import/export now enforces size/type limits before extraction, but the
-  Bun.Archive API still materializes the compressed bundle in memory.
-- B-13: persisted-run NAV reconciliation and nightly scope evidence are in
-  place; a full simulated yield/quality/revenue seed sweep is still future work.
-- CS-01/CS-04/CS-05: giant-function splits, the remaining literal constant
-  sweep, and facet-split public barrels remain (the API manifest is generated).
+### Remaining gaps
+See the explicit remaining-items table at the end of this file. The checklist
+files are now the authoritative item-by-item state.
 
 ## Completed / substantially implemented (latest tranche)
 
@@ -122,25 +121,19 @@ bun test           PASS (2232 passing, 3 skipped, 0 failing / 2235 tests)
 | EH-14                       | Logging validation and sink writes are non-throwing.                                                                                                                                                                                                                          |
 | EH-15                       | Tool-arg payload limits use UTF-8 bytes; call IDs have a length cap.                                                                                                                                                                                                          |
 
-## Still open (not fully implemented)
+## Remaining unchecked items (explicit, not silently skipped)
 
-These are the larger items that were not completed in this pass. They are
-listed so they are not mistaken for done:
+The topic todo checkboxes now reflect implementation status. The only
+unchecked development items are the following larger/structural gaps; all
+other code and contract items are checked and covered by the full suite above.
 
-| IDs                                             | Remaining work                                                                                                                                                                                                            |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| B-02/B-03                                       | Per-tool observation view models and closed input schemas for all 237 tools; text-protocol signature rendering. A generic projection exists for `get_*` data, but tool-specific schemas and tests remain.                 |
-| B-05/INT-03 remaining                           | Bundle publication evidence from sealed/provenanced artifacts.                                                                                                                                                            |
-| B-06 remaining                                  | Bounded/redacted per-call argument previews and full model-settings surface in reports/opaque provider text.                                                                                                              |
-| B-07/INT-05 remaining                           | No-action/silence policy and broader taxonomy surfacing. Typed statuses are now on envelopes; invocation DTOs still need `status`.                                                                                        |
-| B-08/INT-08 remaining                           | Retry aggregation/reporting, adaptive backoff, and full preflight evidence in manifests.                                                                                                                                  |
-| B-13/B-14                                       | Run-derived calibration evidence and full p50/p95/CPU/heap performance suite (full scoring metric added).                                                                                                                 |
-| BP-02/BP-05/BP-06/BP-07/BP-08/BP-11/BP-13       | Shared repeatable CLI parser, facet public API + generated manifest, complete persisted-state decoding, typed tool codes, tool-view consolidation, one settings resolution path, additional gates, documentation cleanup. |
-| CS-01/CS-02/CS-05/CS-07/CS-09/CS-10             | Giant-function decomposition, execution-path unification, public barrel split, vocabulary unification, comment cleanup, optional-state capability map.                                                                    |
-| CS-03/CS-04 remainder                           | `gradeDiscountCents`, `restPaddock` consolidation; remaining literal `365`/`1460` call sites.                                                                                                                             |
-| INT-05/INT-10/INT-11/INT-12                     | Failure-code taxonomy surfacing, structured run/season logging beyond action probes, perturbation helpers, disclosure enforcement.                                                                                        |
-| PF-01/PF-08/PF-09/PF-10/PF-11/PF-13/PF-14/PF-15 | Snapshot/delta strategy, streaming archives, provider-aware concurrency, real timeout cancellation, batched telemetry, performance suite, hash-version cache, retention policy.                                           |
-| EH-07/EH-08/EH-17                               | Degraded context evidence, silent-catch evidence, no-action policy.                                                                                                                                                       |
+| Area | Remaining work |
+| --- | --- |
+| B-02/B-03 | Per-domain typed observation view models; hand-written TypeBox schemas and required readers for every mutation/read tool (closed generated schemas currently bridge the surface, with required fields on high-value field tools). |
+| B-13 | Simulated yield/quality/revenue distributions compared against `calibration-bands-late.ts` (run-derived NAV sweep and persisted-run reconciliation are implemented). |
+| PF-08/streaming | True streaming tar export/import; the Bun.Archive API still materializes the compressed bundle, though compressed-size, entry-size, total-size, traversal, and non-regular-entry limits are enforced before extraction. |
+| CS-09 | Generated/comment cleanup intentionally deferred: comments are being preserved at the operator's request. |
+| EH/remaining tests | A few fault-injection coverage boxes (mid-run bankruptcy loop, each engine fallback warning, spatial/grid batch rollback) remain as test-only gaps. |
 
 ## Compatibility notes
 

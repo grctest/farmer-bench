@@ -25,6 +25,7 @@ export async function runTimeline(
           seq: entry.seq,
         }));
         const storedTranscript = store.listTranscriptEntries(runId);
+        const providerTurns = store.listProviderTurns(runId);
         const events = run?.state.events ?? [];
         // Transcript plumbing: an optional transcript.json beside the run feeds
         // the chronological timeline; when absent, the transcript persisted
@@ -79,6 +80,7 @@ export async function runTimeline(
               runId,
               timeline,
               eventSummaries,
+              providerTurns,
               ...(transcriptWarning === undefined ? {} : { transcriptWarning }),
               ...(transcriptSource === null
                 ? {}

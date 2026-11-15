@@ -32,3 +32,73 @@ export function activeDomains(state: FarmState): readonly string[] {
 
 /** Shared active enterprise domains constant used across active domains calculations. */
 export const activeEnterpriseDomains = activeDomains;
+
+/** Optional state domain and the evidence that proves it is configured. */
+export interface DomainCapability {
+  readonly domain: string;
+  readonly enabled: boolean;
+  readonly present: boolean;
+  readonly note: string;
+}
+
+/** Capability map distinguishing intentionally absent state from misconfigured state. */
+export function domainCapabilityMap(
+  state: FarmState,
+): readonly DomainCapability[] {
+  const has = (domain: string): boolean =>
+    activeDomains(state).includes(domain);
+  return [
+    {
+      domain: 'livestock',
+      enabled: has('livestock'),
+      present: Array.isArray(state.livestock),
+      note: has('livestock') ? 'herd state present' : 'no herd state (legacy)',
+    },
+    {
+      domain: 'apiary',
+      enabled: has('apiary'),
+      present: Array.isArray(state.apiary),
+      note: has('apiary') ? 'colonies present' : 'no apiary state (legacy)',
+    },
+    {
+      domain: 'machinery',
+      enabled: has('machinery'),
+      present: Array.isArray(state.machinery?.machines),
+      note: has('machinery') ? 'fleet present' : 'no machines (legacy)',
+    },
+    {
+      domain: 'storage',
+      enabled: has('storage'),
+      present: Array.isArray(state.structures),
+      note: has('storage') ? 'structures present' : 'no structures (legacy)',
+    },
+    {
+      domain: 'manure',
+      enabled: has('manure'),
+      present:
+        state.extendedSystems?.compliance?.manureManagementPlan
+          ?.initialFiledAt !== undefined,
+      note: has('manure') ? 'MMP filed' : 'no MMP (legacy)',
+    },
+    {
+      domain: 'extendedSystems',
+      enabled: state.extendedSystems !== undefined,
+      present: state.extendedSystems !== undefined,
+      note:
+        state.extendedSystems === undefined
+          ? 'legacy state intentionally omits extensions'
+          : 'extended systems present',
+    },
+  ];
+}
+
+/** Fails when an enabled domain lacks the state that proves it is configured. */
+export function assertDomainCapabilities(state: FarmState): void {
+  for (const capability of domainCapabilityMap(state)) {
+    if (capability.enabled && !capability.present) {
+      throw new Error(
+        `enabled domain ${capability.domain} is not configured: ${capability.note}`,
+      );
+    }
+  }
+}

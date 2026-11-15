@@ -19,6 +19,8 @@ export interface SeasonManifestBundle {
    * would hide gaps, so readers must treat absence as unsealed).
    */
   readonly archiveSeal?: string;
+  /** Computed on read; legacy manifests stay readable but visibly unsealed. */
+  readonly sealStatus?: 'sealed' | 'legacyUnsealed';
 }
 
 /**
@@ -75,10 +77,13 @@ export function createSeasonManifestBundle(
   const attempts = [...manifests].sort((left, right) =>
     left.runId < right.runId ? -1 : left.runId > right.runId ? 1 : 0,
   );
-  const sealed = attempts.every(
-    (attempt) =>
-      typeof attempt.contentHash === 'string' && attempt.contentHash.length > 0,
-  );
+  const sealed =
+    attempts.length > 0 &&
+    attempts.every(
+      (attempt) =>
+        typeof attempt.contentHash === 'string' &&
+        attempt.contentHash.length > 0,
+    );
   return {
     schemaVersion: 1,
     seasonId,
@@ -129,10 +134,13 @@ export async function writeSeasonManifest(
       ? attempt
       : { ...attempt, contentHash: attemptContentHash(attempt) },
   );
-  const sealed = attempts.every(
-    (attempt) =>
-      typeof attempt.contentHash === 'string' && attempt.contentHash.length > 0,
-  );
+  const sealed =
+    attempts.length > 0 &&
+    attempts.every(
+      (attempt) =>
+        typeof attempt.contentHash === 'string' &&
+        attempt.contentHash.length > 0,
+    );
   const bundle: SeasonManifestBundle = {
     ...rest,
     attempts,
@@ -159,6 +167,7 @@ export async function writeSeasonManifest(
 export async function readSeasonManifest(
   dataDir: string,
   seasonId: string,
+  options: { readonly allowUnsealed?: boolean } = {},
 ): Promise<SeasonManifestBundle> {
   const path = seasonManifestPath(dataDir, seasonId);
   const parsed: unknown = decodeJsonArtifact(
@@ -205,7 +214,15 @@ export async function readSeasonManifest(
   ) {
     throw new TypeError('Invalid season manifest: archive seal mismatch');
   }
-  return parsed;
+  if (parsed.archiveSeal === undefined && options.allowUnsealed === false) {
+    throw new TypeError(
+      'Invalid season manifest: publication requires an archive seal',
+    );
+  }
+  return {
+    ...parsed,
+    sealStatus: parsed.archiveSeal === undefined ? 'legacyUnsealed' : 'sealed',
+  };
 }
 
 /** Validates the minimum serialized manifest shape used by reports. */

@@ -37,6 +37,10 @@ export function parseCliOptions(
     if (spec === undefined) {
       throw new TypeError(`Unknown ${command} option: ${argument}`);
     }
+    if ('switch' in spec && spec.switch) {
+      values[spec.key] = 1;
+      continue;
+    }
     const value = args[index + 1];
     if (value === undefined || value.startsWith('--') || value.length === 0) {
       throw new TypeError(
@@ -114,6 +118,16 @@ export interface RepeatableCliFlagSpec extends CliFlagSpec {
   readonly repeatable: true;
 }
 
+/** Value-less boolean switch. */
+export interface SwitchCliFlagSpec extends CliFlagSpec {
+  readonly switch: true;
+}
+
+/** Declares a value-less operator switch (`--example`). */
+export function switchFlag(flag: string, key: string): SwitchCliFlagSpec {
+  return { flag, key, switch: true, parse: () => 1 };
+}
+
 /** Repeatable string value with an optional maximum length. */
 export function repeatableStringFlag(
   flag: string,
@@ -131,7 +145,7 @@ export function repeatableStringFlag(
 export function parseCliOptionsCollecting(
   args: readonly string[],
   command: string,
-  specs: readonly (CliFlagSpec | RepeatableCliFlagSpec)[],
+  specs: readonly (CliFlagSpec | RepeatableCliFlagSpec | SwitchCliFlagSpec)[],
 ): Record<string, string | number | string[]> {
   const byFlag = new Map(specs.map((spec) => [spec.flag, spec]));
   const values: Record<string, string | number | string[]> = {};
@@ -141,6 +155,10 @@ export function parseCliOptionsCollecting(
     const spec = byFlag.get(argument);
     if (spec === undefined) {
       throw new TypeError(`Unknown ${command} option: ${argument}`);
+    }
+    if ('switch' in spec && spec.switch) {
+      values[spec.key] = 1;
+      continue;
     }
     const value = args[index + 1];
     if (value === undefined || value.startsWith('--') || value.length === 0) {

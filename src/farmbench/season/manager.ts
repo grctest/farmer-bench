@@ -440,3 +440,49 @@ function assertNonBlankText(value: string, label: string): void {
     throw new RangeError(`${label} must be a non-empty string`);
   }
 }
+
+/**
+ * Commits the effective per-attempt seed set (base seed + replicate index),
+ * not just the raw base seeds. V1 fairness evidence uses this commitment.
+ */
+export function commitEffectiveSeedSet(input: {
+  readonly attempts: readonly SeasonModelAttempt[];
+  readonly committedAtIso: string;
+}): SeasonSeedSet {
+  assertNonBlankText(input.committedAtIso, 'commitment timestamp');
+  if (input.attempts.length === 0) {
+    throw new RangeError('an effective seed set requires at least one attempt');
+  }
+  const seasonId = input.attempts[0]?.seasonId;
+  if (seasonId === undefined) {
+    throw new RangeError('effective seed set requires a season ID');
+  }
+  const seeds = [
+    ...new Set(input.attempts.map((attempt) => attempt.seed)),
+  ].sort();
+  return {
+    seasonId,
+    seeds,
+    committedAtIso: input.committedAtIso,
+    fingerprint: canonicalHash({
+      domain: 'farmbench-effective-seed-set-v1',
+      seasonId,
+      attempts: input.attempts
+        .map((attempt) => ({
+          modelKey: attempt.modelKey,
+          seedIndex: attempt.seedIndex,
+          runNumber: attempt.runNumber,
+          seed: attempt.seed,
+        }))
+        .sort((left, right) =>
+          left.modelKey < right.modelKey
+            ? -1
+            : left.modelKey > right.modelKey
+              ? 1
+              : left.seedIndex !== right.seedIndex
+                ? left.seedIndex - right.seedIndex
+                : left.runNumber - right.runNumber,
+        ),
+    }),
+  };
+}

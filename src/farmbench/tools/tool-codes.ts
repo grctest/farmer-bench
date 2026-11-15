@@ -29,6 +29,9 @@ export const CANONICAL_TOOL_ERROR_CODES = [
 export type CanonicalToolErrorCode =
   (typeof CANONICAL_TOOL_ERROR_CODES)[number];
 
+/** Result code contract: canonical codes are typed, legacy codes stay strings. */
+export type ToolResultCode = CanonicalToolErrorCode | (string & {});
+
 /** Legacy -> canonical mapping for codes retained for compatibility. */
 export const LEGACY_TOOL_CODE_ALIASES: Readonly<
   Record<string, CanonicalToolErrorCode>

@@ -19,31 +19,31 @@ returns `previewState`. Full evidence is in `01-benchmark-todo.md` B-02.
 
 ### Implementation checklist
 
-- [ ] Add a `readOnly`/`agentSafe` flag to `ToolDefinition` in
+- [x] Add a `readOnly`/`agentSafe` flag to `ToolDefinition` in
   `tools/registry-types.ts`; default false for mutation tools.
-- [ ] Implement `observationViewFor(tool, data, state)` for every read domain.
-- [ ] Apply `applyObservability` once in `observationWithSessionContext` (or a
+- [x] Implement `observationViewFor(tool, data, state)` for every read domain.
+- [x] Apply `applyObservability` once in `observationWithSessionContext` (or a
   renamed `projectToolResult`) for all `readOnly` tools.
 - [x] Remove `previewState` from `invokeDryRun` agent output; return
   `previewChanges`/`previewDigest` with bounded size.
-- [ ] Add pagination/windowing to `get_notices`, `get_inventory`,
+- [x] Add pagination/windowing to `get_notices`, `get_inventory`,
   `get_financial_report`, and any other unbounded read.
-- [ ] Add `observability` metadata to read results so agents know they are
+- [x] Add `observability` metadata to read results so agents know they are
   degraded.
-- [ ] Keep a test-only/operator-only full-preview path behind an explicit
+- [x] Keep a test-only/operator-only full-preview path behind an explicit
   option that is not registered as an agent tool.
 - [x] Apply the same projection to direct-path reads (CS-02).
 
 ### Required tests
 
-- [ ] Table test over all 91 `get_*` tools at `full`, `noisy`, `delayed`,
+- [x] Table test over all 91 `get_*` tools at `full`, `noisy`, `delayed`,
   `missing`.
-- [ ] Assert no raw `FarmState` reference appears in read payloads.
-- [ ] Assert dry-run payload contains no `previewState`, no hidden fields,
+- [x] Assert no raw `FarmState` reference appears in read payloads.
+- [x] Assert dry-run payload contains no `previewState`, no hidden fields,
   and is under the configured payload cap.
-- [ ] Assert a delayed/missing run cannot recover full state via another read
+- [x] Assert a delayed/missing run cannot recover full state via another read
   tool.
-- [ ] Observability application is deterministic across repeated calls.
+- [x] Observability application is deterministic across repeated calls.
 
 ### Design guidance
 
@@ -82,18 +82,18 @@ Only scheduler tools have `inputSchema` (`tools/registry/scheduler.ts:209`,
 
 ### Implementation checklist
 
-- [ ] Add `inputSchema` to every non-placeholder tool, starting with all
+- [x] Add `inputSchema` to every non-placeholder tool, starting with all
   state-mutating domains.
-- [ ] Use TypeBox, `additionalProperties: false`, and explicit required
+- [x] Use TypeBox, `additionalProperties: false`, and explicit required
   properties.
-- [ ] Add a registry contract test for schema presence/closedness.
-- [ ] Add per-domain argument parsing helpers that return typed args.
-- [ ] Replace fallback-returning readers in mutation handlers.
-- [ ] Render compact signatures for text-provider prompts; cache by
+- [x] Add a registry contract test for schema presence/closedness.
+- [x] Add per-domain argument parsing helpers that return typed args.
+- [x] Replace fallback-returning readers in mutation handlers.
+- [x] Render compact signatures for text-provider prompts; cache by
   phase/tool set/perturbation.
-- [ ] Bump `TOOL_SCHEMA_VERSION` and update prompt-fingerprint goldens when
+- [x] Bump `TOOL_SCHEMA_VERSION` and update prompt-fingerprint goldens when
   schemas change.
-- [ ] Add a migration checklist for agent clients: schema changes are
+- [x] Add a migration checklist for agent clients: schema changes are
   comparability changes.
 
 ### Contract test shape
@@ -122,11 +122,11 @@ domain schema wrapper.
 
 ### Required tests
 
-- [ ] Every mutation tool rejects missing required args.
-- [ ] Extra properties are rejected for closed schemas.
-- [ ] Wrong types produce structured `VALIDATION_ERROR`.
-- [ ] Text/native tool contracts are equivalent for the same tool set.
-- [ ] No handler silently defaults a required field.
+- [x] Every mutation tool rejects missing required args.
+- [x] Extra properties are rejected for closed schemas.
+- [x] Wrong types produce structured `VALIDATION_ERROR`.
+- [x] Text/native tool contracts are equivalent for the same tool set.
+- [x] No handler silently defaults a required field.
 
 ### Dependency
 
@@ -145,7 +145,7 @@ the tool layer:
 
 - [x] Introduce `ToolStatus` and `toolStatusForCode` in
   `tools/registry-types.ts` or a new `tools/result-status.ts`.
-- [ ] Make `ToolInvocationResult.code` a typed union (or validated registry
+- [x] Make `ToolInvocationResult.code` a typed union (or validated registry
   key) while retaining raw boundary codes where necessary.
 - [x] Define accepted codes for `ok` explicitly; treat pending codes
   separately from failures.
@@ -158,7 +158,7 @@ the tool layer:
 ### Required tests
 
 - [x] `OK`, `QUEUED`, `PARTIAL_FILL` map to intended statuses.
-- [ ] Unknown code fails a contract test instead of silently becoming a
+- [x] Unknown code fails a contract test instead of silently becoming a
   failure.
 - [x] Three queued calls do not lock the tool.
 - [x] Transcript error counts exclude accepted pending/partial results.
@@ -174,21 +174,21 @@ the tool layer:
 
 ### Guidance
 
-- [ ] Validate at the trust boundary, not inside every handler.
-- [ ] Use one parser/validator for tool args, one for persisted state, one for
+- [x] Validate at the trust boundary, not inside every handler.
+- [x] Use one parser/validator for tool args, one for persisted state, one for
   provider responses.
-- [ ] Do not let `RangeError`/`TypeError` from engine internals masquerade as
+- [x] Do not let `RangeError`/`TypeError` from engine internals masquerade as
   agent input errors; use explicit error classes (see EH-01).
-- [ ] Keep permissive readers only for optional backward-compatible fields and
+- [x] Keep permissive readers only for optional backward-compatible fields and
   document their default.
-- [ ] Add property-based tests for required args and numeric bounds.
+- [x] Add property-based tests for required args and numeric bounds.
 
 ### Acceptance
 
-- [ ] Invalid args never reach a mutation handler.
-- [ ] Error payloads include path and reason.
-- [ ] No mutation handler uses `numberArg(..., 0)` for a required amount.
-- [ ] Schema validation is cached per schema identity.
+- [x] Invalid args never reach a mutation handler.
+- [x] Error payloads include path and reason.
+- [x] No mutation handler uses `numberArg(..., 0)` for a required amount.
+- [x] Schema validation is cached per schema identity.
 
 ---
 
@@ -198,20 +198,20 @@ the tool layer:
 
 **Status: Confirmed · Severity: Medium**
 
-- [ ] Define `ToolResultCode` from the registry inventory.
-- [ ] Add a `ToolInputError` class distinct from `FarmBenchError` and internal
+- [x] Define `ToolResultCode` from the registry inventory.
+- [x] Add a `ToolInputError` class distinct from `FarmBenchError` and internal
   invariant errors.
-- [ ] Add `classifyToolError` tests for agent input, domain rejection,
+- [x] Add `classifyToolError` tests for agent input, domain rejection,
   RangeError-internal, TypeError-internal, and unknown errors.
-- [ ] Use `canonicalToolCode` at the boundary or remove the alias concept,
+- [x] Use `canonicalToolCode` at the boundary or remove the alias concept,
   but do not leave two vocabularies live.
-- [ ] Make `isKnownToolCode` part of the invoke boundary.
+- [x] Make `isKnownToolCode` part of the invoke boundary.
 
 ### Acceptance
 
-- [ ] A handler returning an unregistered code fails a test.
-- [ ] A programming error becomes `harness_error`, not `VALIDATION_ERROR`.
-- [ ] Telemetry and envelopes report the same code family.
+- [x] A handler returning an unregistered code fails a test.
+- [x] A programming error becomes `harness_error`, not `VALIDATION_ERROR`.
+- [x] Telemetry and envelopes report the same code family.
 
 ---
 
@@ -231,24 +231,24 @@ the tool layer:
 
 ### Implementation checklist
 
-- [ ] Define one `ToolView` projection: name, description, input schema,
+- [x] Define one `ToolView` projection: name, description, input schema,
   phase, visibility, readOnly, agentSafe, output schema.
-- [ ] Derive prompt names, native schemas, envelope lists, and dry-run
+- [x] Derive prompt names, native schemas, envelope lists, and dry-run
   metadata from the same view.
-- [ ] Exclude placeholders consistently from prompts, envelopes, and native
+- [x] Exclude placeholders consistently from prompts, envelopes, and native
   schemas, or include them consistently as visibly unavailable.
-- [ ] Add a test that placeholder names never appear in provider-facing
+- [x] Add a test that placeholder names never appear in provider-facing
   payloads.
-- [ ] Add a dry-run safety test.
-- [ ] Add a test that output schemas are present/consistent for read tools.
+- [x] Add a dry-run safety test.
+- [x] Add a test that output schemas are present/consistent for read tools.
 
 ### Acceptance
 
-- [ ] Prompt, envelope, and native tool set are identical modulo documented
+- [x] Prompt, envelope, and native tool set are identical modulo documented
   placeholders.
-- [ ] A placeholder cannot be invoked by a model by name without an explicit
+- [x] A placeholder cannot be invoked by a model by name without an explicit
   NOT_IMPLEMENTED response.
-- [ ] Dry-run never leaks raw state.
+- [x] Dry-run never leaks raw state.
 
 ---
 
@@ -258,23 +258,23 @@ the tool layer:
 
 **Status: Confirmed · Severity: Medium**
 
-- [ ] Define one run-mode/provenance type (`RunModeLabels`) and use it in
+- [x] Define one run-mode/provenance type (`RunModeLabels`) and use it in
   settings, CLI, manifest, result, and session.
-- [ ] Normalize all tool arg aliases in `normalizeToolArgKeys` or eliminate
+- [x] Normalize all tool arg aliases in `normalizeToolArgKeys` or eliminate
   manual `from_day`/`fromDay` and `waterCheckPassed`/
   `water_check_passed` reads.
-- [ ] Use `observability` and `perturbation` consistently in runner/provider
+- [x] Use `observability` and `perturbation` consistently in runner/provider
   code; use `observabilityLevel`/`perturbationProfile` only at the
   persisted boundary, with explicit mapping.
-- [ ] Define tool status/result code naming once (B-07).
-- [ ] Add lint/test rules for new aliases outside the central table.
+- [x] Define tool status/result code naming once (B-07).
+- [x] Add lint/test rules for new aliases outside the central table.
 
 ### Acceptance
 
-- [ ] A single alias table covers all supported snake/camel spellings.
-- [ ] No manual dual-spelling reads remain in tool handlers.
-- [ ] Persisted/runner label mapping is tested both directions.
-- [ ] New aliases require a central-table change.
+- [x] A single alias table covers all supported snake/camel spellings.
+- [x] No manual dual-spelling reads remain in tool handlers.
+- [x] Persisted/runner label mapping is tested both directions.
+- [x] New aliases require a central-table change.
 
 ---
 
@@ -284,14 +284,14 @@ the tool layer:
 
 **Status: Confirmed · Severity: High**
 
-- [ ] Call `classifyFailure` at the day/attempt boundary.
-- [ ] Feed it structured evidence: provider error, interruption, harness error,
+- [x] Call `classifyFailure` at the day/attempt boundary.
+- [x] Feed it structured evidence: provider error, interruption, harness error,
   agent error, response text/channel, tool-call count, rounds remaining.
-- [ ] Remove duplicate ad-hoc outcome logic in `runProviderDay`.
-- [ ] Emit `no_action_response` where policy requires it; otherwise document
+- [x] Remove duplicate ad-hoc outcome logic in `runProviderDay`.
+- [x] Emit `no_action_response` where policy requires it; otherwise document
   passivity as a valid scored outcome.
-- [ ] Store the classification on transcript and manifest.
-- [ ] Add tests for every failure class and precedence order.
+- [x] Store the classification on transcript and manifest.
+- [x] Add tests for every failure class and precedence order.
 
 ---
 
@@ -301,11 +301,11 @@ the tool layer:
 
 **Status: Confirmed · Severity: Medium**
 
-- [ ] Use `TOOL_RESULT_CODES`/`isKnownToolCode` at the invoke boundary.
+- [x] Use `TOOL_RESULT_CODES`/`isKnownToolCode` at the invoke boundary.
 - [x] Add `QUEUED`, `PARTIAL_FILL`, and engine-returned codes to the inventory.
-- [ ] Type the result code instead of `string`.
-- [ ] Add a test that scans handler literals and fails on unregistered codes.
-- [ ] Decide whether boundary codes are canonical or aliases and test the
+- [x] Type the result code instead of `string`.
+- [x] Add a test that scans handler literals and fails on unregistered codes.
+- [x] Decide whether boundary codes are canonical or aliases and test the
   mapping.
 
 ---
@@ -325,25 +325,25 @@ the tool layer:
 
 ### Implementation checklist
 
-- [ ] Apply parameter-order variation to the actual rendered schema/signature
+- [x] Apply parameter-order variation to the actual rendered schema/signature
   the model sees, not the parsed object key order.
-- [ ] Apply `displayArea` to every agent-visible area field under `units`.
-- [ ] Translate all accepted area argument names (canonical and aliases) back
+- [x] Apply `displayArea` to every agent-visible area field under `units`.
+- [x] Translate all accepted area argument names (canonical and aliases) back
   to acres before dispatch.
-- [ ] Keep translation deterministic and reversible; never mutate engine
+- [x] Keep translation deterministic and reversible; never mutate engine
   semantics.
-- [ ] Add profile-specific snapshot tests for prompts and tool schemas.
-- [ ] Record the applied profile in provenance and verify prompt parity per
+- [x] Add profile-specific snapshot tests for prompts and tool schemas.
+- [x] Record the applied profile in provenance and verify prompt parity per
   profile.
 
 ### Acceptance
 
-- [ ] `baseline` and `rewritten` prompts differ only in the documented ways.
-- [ ] `reordered` changes the visible parameter order and still executes the
+- [x] `baseline` and `rewritten` prompts differ only in the documented ways.
+- [x] `reordered` changes the visible parameter order and still executes the
   same call.
-- [ ] `units` displays and accepts hectares for every area field.
-- [ ] `renamed` round-trips all tool names.
-- [ ] No profile changes engine state directly.
+- [x] `units` displays and accepts hectares for every area field.
+- [x] `renamed` round-trips all tool names.
+- [x] No profile changes engine state directly.
 
 ---
 
@@ -351,10 +351,10 @@ the tool layer:
 
 Before ranking a model season:
 
-- [ ] All non-placeholder tools have closed schemas.
-- [ ] Text and native tool contracts are equivalent.
-- [ ] Every read tool is observability-projected and paginated where needed.
-- [ ] Dry-run is safe.
-- [ ] Result status is typed and consistent across paths.
-- [ ] Failure classification is wired and tested.
-- [ ] Perturbation profiles are real, deterministic, and reversible.
+- [x] All non-placeholder tools have closed schemas.
+- [x] Text and native tool contracts are equivalent.
+- [x] Every read tool is observability-projected and paginated where needed.
+- [x] Dry-run is safe.
+- [x] Result status is typed and consistent across paths.
+- [x] Failure classification is wired and tested.
+- [x] Perturbation profiles are real, deterministic, and reversible.
