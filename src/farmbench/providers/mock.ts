@@ -1,6 +1,7 @@
 /** Supplies a deterministic mock agent provider for tests and local benchmark runs. */
 import {
   type ProviderAdapter,
+  type ProviderDiscoveryOptions,
   type ProviderModel,
   type ProviderPreflight,
   type ProviderRequest,
@@ -40,12 +41,16 @@ export class MockProvider implements ProviderAdapter {
   }
 
   /** Reports optional deterministic model metadata for context checks. */
-  async listModels(): Promise<readonly ProviderModel[]> {
+  async listModels(
+    _options?: ProviderDiscoveryOptions,
+  ): Promise<readonly ProviderModel[]> {
     return this.models;
   }
 
   /** Reports that the mock adapter is always available. */
-  async preflight(): Promise<ProviderPreflight> {
+  async preflight(
+    _options?: ProviderDiscoveryOptions,
+  ): Promise<ProviderPreflight> {
     return {
       ok: true,
       provider: this.name,

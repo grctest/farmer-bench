@@ -246,6 +246,8 @@ export interface ObservationOptions {
   readonly includeYesterday?: boolean;
   /** Session transcript entries; only entries for the current day are exposed. */
   readonly transcript?: readonly TranscriptObservation[];
+  /** Precomputed run NAV from the session snapshot; avoids a full rescore. */
+  readonly navCents?: number;
 }
 
 /** Structured record changes exchanged between observe callers. */
@@ -463,10 +465,9 @@ export function buildObservation(
       /** Operator-visible per-run NAV snapshot for telemetry dashboards.
        * Follows the same terminal-basis rule as scoring: forced when bankrupt.
        */
-      navCents: terminalNavCents(
-        state,
-        isBankrupt(state) ? 'bankrupt' : 'completed',
-      ),
+      navCents:
+        options.navCents ??
+        terminalNavCents(state, isBankrupt(state) ? 'bankrupt' : 'completed'),
     },
     fields,
     herds,

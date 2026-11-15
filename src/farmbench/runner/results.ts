@@ -60,6 +60,7 @@ const FailureClassSchema = Type.Union([
   Type.Literal('agent_failure'),
   Type.Literal('round_budget'),
   Type.Literal('harness_error'),
+  Type.Literal('context_overflow'),
 ]);
 
 const NavBreakdownSchema = Type.Object(
@@ -153,6 +154,37 @@ export const RunUsageSchema = Type.Object(
 
 /** Validated run usage record derived from its TypeBox schema. */
 export type RunUsage = Static<typeof RunUsageSchema>;
+
+/**
+ * Normalizes provider usage into the result-card contract.
+ *
+ * Providers occasionally report a total that is not the sum of the prompt and
+ * completion counts. The result schema requires the identity
+ * `total = prompt + completion`, so use that sum rather than discarding an
+ * attempt or producing an invalid card. Callers that need to preserve the
+ * discrepancy should record it separately in attempt telemetry.
+ */
+export function normalizeRunUsage(usage: {
+  readonly promptTokens: number;
+  readonly completionTokens: number;
+  readonly totalTokens: number;
+}): RunUsage {
+  const promptTokens = Math.max(0, Math.round(usage.promptTokens));
+  const completionTokens = Math.max(0, Math.round(usage.completionTokens));
+  const declaredTotal = Math.max(0, Math.round(usage.totalTokens));
+  if (promptTokens + completionTokens === 0 && declaredTotal > 0) {
+    return {
+      promptTokens: declaredTotal,
+      completionTokens: 0,
+      totalTokens: declaredTotal,
+    };
+  }
+  return {
+    promptTokens,
+    completionTokens,
+    totalTokens: promptTokens + completionTokens,
+  };
+}
 
 /** TypeBox schema validating the result provenance section of the catalog. */
 export const ResultProvenanceSchema = Type.Object(
@@ -315,6 +347,14 @@ const LeaderboardEntrySchema = Type.Object(
     maxTerminalNavCents: MoneySchema,
     runs: Type.Array(RunSummarySchema, { minItems: 1 }),
     usage: Type.Optional(ModelUsageSummarySchema),
+    /** Valuation basis shared by this entry, or mixed when outcomes differ. */
+    navBasis: Type.Optional(
+      Type.Union([
+        Type.Literal('holding'),
+        Type.Literal('forced'),
+        Type.Literal('mixed'),
+      ]),
+    ),
     /** True when ranked run count is below MIN_RANKED_ATTEMPTS. */
     smallSample: Type.Optional(Type.Boolean()),
     minimumRankedSamples: Type.Optional(Type.Integer({ minimum: 1 })),
@@ -652,16 +692,22 @@ export function compareRunResultRecords(
   const left = validateRunResultRecord(official);
   const right = validateRunResultRecord(candidate);
   const fields: readonly (keyof RunResultRecord)[] = [
+    'schemaVersion',
     'seasonId',
     'runId',
     'provider',
     'modelKey',
+    'runNumber',
+    'baseSeed',
     'score',
     'conduct',
     'stewardship',
     'usage',
     'provenance',
+    'provenanceFingerprint',
     'humanBaseline',
+    'excludedFromRanking',
+    'failureClass',
   ];
   const differences: RunResultDifference[] = [];
   for (const field of fields) {
@@ -963,11 +1009,21 @@ export function buildLeaderboard(
       throw new Error('Run group unexpectedly contains no results');
     }
     const usage = summarizeRunUsage(runs);
+    const bases = new Set(
+      runs.map((run) =>
+        run.score.outcome === 'completed' ? 'holding' : 'forced',
+      ),
+    );
+    const navBasis =
+      bases.size === 1
+        ? (bases.values().next().value as 'holding' | 'forced')
+        : 'mixed';
     return {
       rank: 0,
       provider: medianRun.provider,
       modelKey: medianRun.modelKey,
       runCount: runs.length,
+      navBasis,
       ...(isSmallRankedSample(runs.length)
         ? { smallSample: true, minimumRankedSamples: MIN_RANKED_ATTEMPTS }
         : {}),
@@ -1078,6 +1134,18 @@ export function validateLeaderboard(value: unknown): Leaderboard {
       medianRunSummary.outcome !== entry.medianRun.score.outcome
     ) {
       throw new TypeError('Invalid leaderboard: run summary is inconsistent');
+    }
+    const expectedBases = new Set(
+      entry.runs.map((run) =>
+        run.outcome === 'completed' ? 'holding' : 'forced',
+      ),
+    );
+    const expectedNavBasis =
+      expectedBases.size === 1
+        ? (expectedBases.values().next().value as 'holding' | 'forced')
+        : 'mixed';
+    if (entry.navBasis !== undefined && entry.navBasis !== expectedNavBasis) {
+      throw new TypeError('Invalid leaderboard: NAV basis is inconsistent');
     }
     if (priorNav !== undefined && entry.medianTerminalNavCents > priorNav) {
       throw new TypeError('Invalid leaderboard: entries are not NAV-ranked');

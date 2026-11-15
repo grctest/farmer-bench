@@ -1,6 +1,7 @@
 /** Provides a deterministic scripted adapter for evaluation-contract tests. */
 import {
   type ProviderAdapter,
+  type ProviderDiscoveryOptions,
   ProviderError,
   type ProviderErrorCode,
   type ProviderModel,
@@ -106,12 +107,16 @@ export class ScriptedProvider implements ProviderAdapter {
   }
 
   /** Reports optional scripted model metadata for context discovery tests. */
-  async listModels(): Promise<readonly ProviderModel[]> {
+  async listModels(
+    _options?: ProviderDiscoveryOptions,
+  ): Promise<readonly ProviderModel[]> {
     return this.models;
   }
 
   /** Reports that the scripted adapter is always available. */
-  async preflight(): Promise<ProviderPreflight> {
+  async preflight(
+    _options?: ProviderDiscoveryOptions,
+  ): Promise<ProviderPreflight> {
     return { ok: true, provider: this.name, message: 'scripted adapter' };
   }
 }

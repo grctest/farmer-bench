@@ -4,6 +4,7 @@ import { withProviderTimeout } from './transport.ts';
 import {
   classifyProviderError,
   type ProviderAdapter,
+  type ProviderDiscoveryOptions,
   ProviderError,
   type ProviderModel,
   type ProviderPreflight,
@@ -138,9 +139,17 @@ export class OllamaProvider implements ProviderAdapter {
    * so preflight and context discovery can tell "no models" apart from
    * "could not ask".
    */
-  async listModels(): Promise<readonly ProviderModel[]> {
+  async listModels(
+    options?: ProviderDiscoveryOptions,
+  ): Promise<readonly ProviderModel[]> {
     try {
-      const listing = asRecord(await this.client.list());
+      const listing = asRecord(
+        await withProviderTimeout(this.client.list(), {
+          timeoutMs: options?.timeoutMs ?? 30_000,
+          provider: this.name,
+          signal: options?.signal,
+        }),
+      );
       const models = Array.isArray(listing.models) ? listing.models : [];
       return models
         .map((entry) => asRecord(entry))
@@ -158,14 +167,21 @@ export class OllamaProvider implements ProviderAdapter {
           supportsTools: true,
         }));
     } catch (error) {
+      if (error instanceof ProviderError) throw error;
       throw classifyProviderError(this.name, error);
     }
   }
 
   /** Checks that the Ollama server answers a model listing. */
-  async preflight(): Promise<ProviderPreflight> {
+  async preflight(
+    options?: ProviderDiscoveryOptions,
+  ): Promise<ProviderPreflight> {
     try {
-      await this.client.list();
+      await withProviderTimeout(this.client.list(), {
+        timeoutMs: options?.timeoutMs ?? 30_000,
+        provider: this.name,
+        signal: options?.signal,
+      });
       return {
         ok: true,
         provider: this.name,

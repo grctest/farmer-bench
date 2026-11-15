@@ -138,6 +138,49 @@ describe('run manager', () => {
     }
   });
 
+  test('finishManagedRun carries usage evidence onto the result card', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-data-'));
+    try {
+      const state = buildStartingState(catalog);
+      const opened = await createManagedRun(
+        { dataDir },
+        {
+          provider: 'test',
+          modelKey: 'model',
+          runId: 'run-evidence',
+          seed: 'seed',
+          catalogHash: catalog.hash,
+          state,
+        },
+      );
+      const result = await finishManagedRun(
+        { dataDir },
+        opened,
+        'season-evidence',
+        undefined,
+        {
+          usage: {
+            promptTokens: 10,
+            completionTokens: 5,
+            totalTokens: 15,
+          },
+        },
+      );
+      expect(result.usage).toEqual({
+        promptTokens: 10,
+        completionTokens: 5,
+        totalTokens: 15,
+      });
+      await opened.lock.release();
+      opened.store.close();
+      expect(await loadRunResultRecords(dataDir, 'season-evidence')).toEqual([
+        result,
+      ]);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
   test('concurrent writer is refused', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-data-'));
     try {

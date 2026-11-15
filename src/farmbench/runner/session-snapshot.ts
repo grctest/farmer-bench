@@ -1,5 +1,7 @@
 /** Mutable session seams captured for transactional batch rollback. */
 import type { Phase } from '../engine/clock.ts';
+import { DirtyChunks } from '../engine/spatial/grid.ts';
+import type { GridFieldEntry } from '../engine/spatial/grid-tick.ts';
 import type { RunStore } from '../persistence/run-store.ts';
 import type { ToolEnvelope, ToolSession } from './dispatcher.ts';
 
@@ -17,17 +19,47 @@ export interface SessionMutableSnapshot {
   readonly reflectionRequested: boolean;
   readonly reflectionDay: number | null;
   readonly reflectionYearIndex: number | null;
+  readonly reflectionTracker: {
+    readonly nextRevision: number;
+    readonly lastPostingCount: number;
+  };
   readonly failureCounts: Map<string, number>;
   readonly lockedCalls: Set<string>;
   readonly idempotency: Map<string, ToolEnvelope>;
   readonly transcriptLength: number;
   readonly persistedTranscriptLength: number;
-  readonly gridStore: ReturnType<
-    typeof structuredClone<ToolSession['gridWorld']['store']>
-  >;
+  readonly gridStore: Map<string, GridFieldEntry>;
   readonly lastReflectionResolved: ToolSession['lastReflectionResolved'];
   readonly toolNameCache: ToolSession['toolNameCache'];
   readonly checkpoint: ReturnType<RunStore['checkpointRun']> | null;
+}
+
+/** Clones one grid entry without losing the DirtyChunks prototype. */
+function cloneGridEntry(entry: GridFieldEntry): GridFieldEntry {
+  const dirty = new DirtyChunks(entry.dirty.chunks);
+  dirty.restore(entry.dirty.snapshot());
+  return {
+    ...entry,
+    // FieldGrid is a plain SoA record; structuredClone preserves typed arrays.
+    field: structuredClone(entry.field),
+    dirty,
+    thermalUnweighted: entry.thermalUnweighted.slice(),
+    thermalCount: entry.thermalCount.slice(),
+    ...(entry.zoneIndexCache === null
+      ? {}
+      : { zoneIndexCache: structuredClone(entry.zoneIndexCache) }),
+  };
+}
+
+/** Deep-clones the run-scoped grid map for transactional rollback. */
+export function cloneGridStore(
+  store: ReadonlyMap<string, GridFieldEntry>,
+): Map<string, GridFieldEntry> {
+  const cloned = new Map<string, GridFieldEntry>();
+  for (const [key, entry] of store) {
+    cloned.set(key, cloneGridEntry(entry));
+  }
+  return cloned;
 }
 
 /** Captures every mutable session seam covered by batch rollback. */
@@ -45,12 +77,16 @@ export function snapshotSessionMutable(
     reflectionRequested: session.reflectionRequested,
     reflectionDay: session.reflectionDay,
     reflectionYearIndex: session.reflectionYearIndex,
+    reflectionTracker: {
+      nextRevision: session.reflectionTracker.nextRevision,
+      lastPostingCount: session.reflectionTracker.lastPostingCount,
+    },
     failureCounts: new Map(session.failureCounts),
     lockedCalls: new Set(session.lockedCalls),
     idempotency: new Map(session.idempotency),
     transcriptLength: session.transcript.length,
     persistedTranscriptLength: session.persistedTranscriptLength,
-    gridStore: structuredClone(session.gridWorld.store),
+    gridStore: cloneGridStore(session.gridWorld.store),
     lastReflectionResolved: session.lastReflectionResolved,
     toolNameCache: session.toolNameCache,
     checkpoint:
@@ -75,6 +111,12 @@ export function restoreSessionMutable(
   session.reflectionRequested = snapshot.reflectionRequested;
   session.reflectionDay = snapshot.reflectionDay;
   session.reflectionYearIndex = snapshot.reflectionYearIndex;
+  session.reflectionTracker.nextRevision = Math.max(
+    session.reflectionTracker.nextRevision,
+    snapshot.reflectionTracker.nextRevision,
+  );
+  session.reflectionTracker.lastPostingCount =
+    snapshot.reflectionTracker.lastPostingCount;
   session.failureCounts = snapshot.failureCounts;
   session.lockedCalls = snapshot.lockedCalls;
   session.idempotency = snapshot.idempotency;

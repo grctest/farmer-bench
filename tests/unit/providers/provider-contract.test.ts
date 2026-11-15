@@ -357,7 +357,8 @@ describe('provider session contracts', () => {
         observer: (event) => overflowEvents.push(event),
       },
     );
-    expect(overflow.outcome).toBe('provider_failure');
+    expect(overflow.outcome).toBe('context_overflow');
+    expect(overflow.failureClass).toBe('context_overflow');
     expect(overflow.transcript[0]?.errorCode).toBe('CONTEXT_OVERFLOW');
     expect(overflow.transcript[0]?.channel).toBe('none');
     expect(overflowEvents.map((event) => event.status)).toEqual([

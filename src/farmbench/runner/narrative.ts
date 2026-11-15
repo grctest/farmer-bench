@@ -98,6 +98,10 @@ export interface TranscriptExport {
     readonly toolCalls: readonly string[];
     readonly errorCode: string | null;
     readonly latencyMs: number;
+    readonly responsePreview?: string;
+    readonly finishReason?: string;
+    readonly actualModel?: string;
+    readonly provider?: string;
     readonly usage: {
       readonly promptTokens: number;
       readonly completionTokens: number;
@@ -139,6 +143,16 @@ export function exportTranscript(input: {
     toolCalls: [...entry.toolCalls],
     errorCode: entry.errorCode,
     latencyMs: entry.latencyMs,
+    ...(entry.responsePreview === undefined
+      ? {}
+      : { responsePreview: entry.responsePreview }),
+    ...(entry.finishReason === undefined
+      ? {}
+      : { finishReason: entry.finishReason }),
+    ...(entry.actualModel === undefined
+      ? {}
+      : { actualModel: entry.actualModel }),
+    ...(entry.provider === undefined ? {} : { provider: entry.provider }),
     usage: {
       promptTokens: entry.usage.promptTokens,
       completionTokens: entry.usage.completionTokens,

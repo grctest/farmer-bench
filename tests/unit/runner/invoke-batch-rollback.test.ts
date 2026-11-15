@@ -56,6 +56,52 @@ describe('invoke batch rollback', () => {
     }
   });
 
+  test('rollback preserves a usable grid world for realism sessions', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'farmbench-grid-rollback-'));
+    const store = openRunStore(join(dir, 'run.sqlite'));
+    try {
+      const run = await createRun({
+        seed: 'grid-rollback',
+        rulesetId: 'realism_v1',
+      });
+      store.createRun(
+        {
+          runId: 'grid-rollback-run',
+          seed: run.seed,
+          catalogHash: run.catalogHash,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'running',
+        },
+        run.state,
+      );
+      const session = createSession(run, undefined, {
+        runId: 'grid-rollback-run',
+        store,
+      });
+      await invokeTool(session, 'end_phase');
+      const entry = [...session.gridWorld.store.values()][0];
+      expect(entry).toBeDefined();
+      expect(entry?.dirty.dirtyCount).toBeGreaterThanOrEqual(0);
+
+      const results = await invokeBatch(session, [
+        { name: 'get_observation' },
+        { name: 'no_such_tool_xyz' },
+      ]);
+      expect(results.map((result) => result.ok)).toEqual([true, false]);
+
+      const restored = [...session.gridWorld.store.values()][0];
+      expect(restored?.dirty.dirtyCount).toBeGreaterThanOrEqual(0);
+      // A failed batch with a raw structuredClone would leave a plain object
+      // here and this next grid tick would throw.
+      await expect(invokeTool(session, 'end_phase')).resolves.toMatchObject({
+        code: 'OK',
+      });
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
   test('a successful batch keeps its transcript entries', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'farmbench-batch-ok-'));
     const store = openRunStore(join(dir, 'run.sqlite'));

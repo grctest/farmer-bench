@@ -1,14 +1,17 @@
 /** Coordinates managed run creation, enumeration, inspection, and archive lifecycle. */
 import type { FarmOutcome, FarmScoreBreakdown } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
+import type { ConductProfile } from '../runner/conduct.ts';
 import {
   createRunResultRecord,
   createSealedRunResultRecord,
   type ResultProvenance,
   type RunResultIdentity,
   type RunResultRecord,
+  type RunUsage,
   writeRunResultRecord,
 } from '../runner/results.ts';
+import type { StewardshipReport } from '../runner/stewardship.ts';
 import {
   acquireRunLock,
   createRunDirectory,
@@ -167,17 +170,26 @@ export function finishRun(
   return store.scoreRunAtStop(runId);
 }
 
+/** Optional non-scoring evidence carried onto a managed run's result card. */
+export interface ManagedRunEvidence {
+  readonly usage?: RunUsage;
+  readonly conduct?: ConductProfile;
+  readonly stewardship?: StewardshipReport;
+}
+
 /** Completes a managed run and persists its validated score card for the season. */
 export async function finishManagedRun(
   options: RunManagerOptions,
   run: OpenedRun,
   seasonId: string,
   provenance?: ResultProvenance,
+  evidence?: ManagedRunEvidence,
 ): Promise<RunResultRecord> {
   validateManagedResultTarget(options, run, seasonId);
   const score = finishRun(run.store, run.identity.runId);
   return persistManagedRunResult(options, run, seasonId, score, {
     ...(provenance === undefined ? {} : { provenance }),
+    ...(evidence === undefined ? {} : { evidence }),
   });
 }
 
@@ -188,6 +200,7 @@ export async function failManagedRun(
   seasonId: string,
   outcome: Exclude<FarmOutcome, 'completed' | 'bankrupt'> = 'agent_failure',
   provenance?: ResultProvenance,
+  evidence?: ManagedRunEvidence,
 ): Promise<RunResultRecord> {
   validateManagedResultTarget(options, run, seasonId);
   const score = markRunFailed(run.store, run.identity.runId, outcome);
@@ -195,6 +208,7 @@ export async function failManagedRun(
     exclude: true,
     failureClass: outcome,
     ...(provenance === undefined ? {} : { provenance }),
+    ...(evidence === undefined ? {} : { evidence }),
   });
 }
 
@@ -237,6 +251,7 @@ async function persistManagedRunResult(
       | 'provider_failure'
       | 'interrupted';
     readonly provenance?: ResultProvenance;
+    readonly evidence?: ManagedRunEvidence;
   } = {},
 ): Promise<RunResultRecord> {
   const record = createRunResultRecord(
@@ -245,9 +260,9 @@ async function persistManagedRunResult(
       seasonId,
     },
     score,
-    undefined,
-    undefined,
-    undefined,
+    flags.evidence?.conduct,
+    flags.evidence?.stewardship,
+    flags.evidence?.usage,
     flags.exclude === true ? true : undefined,
     flags.failureClass,
     flags.provenance,

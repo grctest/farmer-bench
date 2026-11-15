@@ -26,7 +26,12 @@ export async function runLeaderboard(
     try {
       // Prefer the sealed season manifest so the CLI leaderboard and the
       // season report are produced from the same attempt evidence.
-      const manifest = await readSeasonManifest(settings.dataDir, seasonId);
+      const manifest = await readSeasonManifest(settings.dataDir, seasonId, {
+        // A published leaderboard must not come from a legacy/unsealed
+        // manifest. Diagnostics can call readSeasonManifest directly with the
+        // explicit allowUnsealed opt-in.
+        allowUnsealed: false,
+      });
       const leaderboard = buildSeasonLeaderboard(manifest.attempts);
       await writeLeaderboard(settings.dataDir, leaderboard, seasonId);
       writeOutput(JSON.stringify(leaderboard, null, 2));

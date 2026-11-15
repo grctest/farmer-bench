@@ -222,12 +222,20 @@ export interface ProviderPreflight {
   readonly message: string;
 }
 
+/** Optional cancellation/timeout controls for provider discovery calls. */
+export interface ProviderDiscoveryOptions {
+  readonly signal?: AbortSignal;
+  readonly timeoutMs?: number;
+}
+
 /** Structured provider adapter exchanged between types callers. */
 export interface ProviderAdapter {
   readonly name: string;
   invoke(request: ProviderRequest): Promise<ProviderResponse>;
-  listModels?(): Promise<readonly ProviderModel[]>;
-  preflight?(): Promise<ProviderPreflight>;
+  listModels?(
+    options?: ProviderDiscoveryOptions,
+  ): Promise<readonly ProviderModel[]>;
+  preflight?(options?: ProviderDiscoveryOptions): Promise<ProviderPreflight>;
 }
 
 /** Zeroed usage record for adapters that report only a total. */

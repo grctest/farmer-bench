@@ -1,6 +1,7 @@
 /** Dispatches agent turns, tools, and simulation phases through the provider protocol. */
 
 import { randomUUID } from 'node:crypto';
+import { absoluteRunDay } from '../core/calendar.ts';
 import { canonicalStringifyCached } from '../core/canonical.ts';
 import { activeDomains, hasDomain } from '../engine/active-domains.ts';
 import {
@@ -159,6 +160,17 @@ export interface SessionOptions {
   readonly inspectionProbability?: number;
   /** Information-fidelity level applied only to agent observations. */
   readonly observability?: ObservabilityLevel;
+  /** Absolute run day (see core/calendar absoluteRunDay) the attempt must stop at. */
+  readonly horizonEndAbsoluteDay?: number;
+}
+
+/** Mutable reflection bookkeeping scoped to one session (never process-global). */
+export interface ReflectionTracker {
+  nextRevision: number;
+  lastPostingCount: number;
+  readonly objectRevisions: WeakMap<object, number>;
+  /** Bounded content cache preserves equal-content semantics without leaking. */
+  readonly contentRevisions: Map<string, number>;
 }
 
 /** Structured tool session exchanged between dispatcher callers. */
@@ -167,6 +179,8 @@ export interface ToolSession {
   persistence?: SessionPersistence;
   /** Run-scoped grid world: rasters never leak across sessions. */
   readonly gridWorld: GridWorld;
+  /** Absolute run day at which this attempt's horizon closes, or null when unbounded. */
+  readonly horizonEndAbsoluteDay: number | null;
   /** Opaque per-session token for telemetry request identity (never persisted). */
   readonly telemetryId: string;
   lastReflectionResolved: {
@@ -186,6 +200,8 @@ export interface ToolSession {
   reflectionRequested: boolean;
   reflectionDay: number | null;
   reflectionYearIndex: number | null;
+  /** Per-session revision/posting tracker; avoids process-global content maps. */
+  reflectionTracker: ReflectionTracker;
   idempotency: Map<string, ToolEnvelope>;
   failureCounts: Map<string, number>;
   lockedCalls: Set<string>;
@@ -262,6 +278,7 @@ export function createSession(
     run,
     ...(persistence === undefined ? {} : { persistence }),
     gridWorld,
+    horizonEndAbsoluteDay: options.horizonEndAbsoluteDay ?? null,
     telemetryId: randomUUID(),
     lastReflectionResolved: null,
     systems: createStandardSystems(systemOptions),
@@ -276,6 +293,12 @@ export function createSession(
     reflectionRequested: false,
     reflectionDay: null,
     reflectionYearIndex: null,
+    reflectionTracker: {
+      nextRevision: 1,
+      lastPostingCount: 0,
+      objectRevisions: new WeakMap(),
+      contentRevisions: new Map(),
+    },
     idempotency: new Map(),
     failureCounts: new Map(),
     lockedCalls: new Set(),
@@ -371,35 +394,45 @@ const ROUTINE_POSTING_PREFIXES = [
   'Insurance premium ',
 ] as const;
 
-const CONTENT_REVISIONS = new Map<string, number>();
-const OBJECT_REVISIONS = new WeakMap<object, number>();
-let nextContentRevision = 1;
+/** Maximum content-cache entries per session before oldest eviction. */
+const MAX_REFLECTION_CONTENT_REVISIONS = 1_024;
 
 /**
- * Monotonic revision for an object's canonical content.
+ * Monotonic revision for an object's canonical content within one session.
  *
- * Equal content receives the same revision, so comparisons after the first
- * observation are integer comparisons rather than repeated JSON.stringify.
- * Revisions never affect gameplay or hashes; they only accelerate the
- * reflection-eligibility check.
+ * Engine state is immutable, so identity alone would be safe, but equal
+ * content can arrive as new objects. A bounded per-session content cache keeps
+ * the original equal-content semantics without the old process-global map that
+ * grew for every state fragment.
  */
-function collectionRevision(value: unknown): number {
+function collectionRevision(
+  tracker: ReflectionTracker,
+  value: unknown,
+): number {
   if (value === null || typeof value !== 'object') return 0;
-  const cached = OBJECT_REVISIONS.get(value);
+  const cached = tracker.objectRevisions.get(value);
   if (cached !== undefined) return cached;
   const content = canonicalStringifyCached(value);
-  let revision = CONTENT_REVISIONS.get(content);
+  let revision = tracker.contentRevisions.get(content);
   if (revision === undefined) {
-    revision = nextContentRevision;
-    nextContentRevision += 1;
-    CONTENT_REVISIONS.set(content, revision);
+    revision = tracker.nextRevision;
+    tracker.nextRevision += 1;
+    if (tracker.contentRevisions.size >= MAX_REFLECTION_CONTENT_REVISIONS) {
+      const oldest = tracker.contentRevisions.keys().next();
+      if (!oldest.done) tracker.contentRevisions.delete(oldest.value);
+    }
+    tracker.contentRevisions.set(content, revision);
   }
-  OBJECT_REVISIONS.set(value, revision);
+  tracker.objectRevisions.set(value, revision);
   return revision;
 }
 
 /** Serialized value changed. */
-function serializedValueChanged(left: unknown, right: unknown): boolean {
+function serializedValueChanged(
+  tracker: ReflectionTracker,
+  left: unknown,
+  right: unknown,
+): boolean {
   if (left === right) return false;
   if (Array.isArray(left) && Array.isArray(right)) {
     if (left.length !== right.length) return true;
@@ -410,22 +443,36 @@ function serializedValueChanged(left: unknown, right: unknown): boolean {
   ) {
     return left !== right;
   }
-  return collectionRevision(left) !== collectionRevision(right);
+  return (
+    collectionRevision(tracker, left) !== collectionRevision(tracker, right)
+  );
 }
 
-/** Has non routine posting. */
-function hasNonRoutinePosting(previous: FarmState, next: FarmState): boolean {
+/** Has non routine posting. Postings are append-only; inspect only the suffix. */
+function hasNonRoutinePosting(
+  previous: FarmState,
+  next: FarmState,
+  tracker: ReflectionTracker,
+): boolean {
   if (previous.ledger.postings === next.ledger.postings) return false;
-  const previousIds = new Set(
-    previous.ledger.postings.map((posting) => posting.id),
+  const start = Math.min(
+    tracker.lastPostingCount,
+    previous.ledger.postings.length,
   );
-  return next.ledger.postings.some(
-    (posting) =>
-      !previousIds.has(posting.id) &&
+  for (let index = start; index < next.ledger.postings.length; index += 1) {
+    const posting = next.ledger.postings[index];
+    if (posting === undefined) continue;
+    if (
       !ROUTINE_POSTING_PREFIXES.some((prefix) =>
         posting.memo.startsWith(prefix),
-      ),
-  );
+      )
+    ) {
+      tracker.lastPostingCount = next.ledger.postings.length;
+      return true;
+    }
+  }
+  tracker.lastPostingCount = next.ledger.postings.length;
+  return false;
 }
 
 /** Record reflection activity. */
@@ -442,26 +489,45 @@ export function recordReflectionActivity(
   );
   if (
     agentMutation ||
-    serializedValueChanged(previous.events, next.events) ||
-    serializedValueChanged(previous.workOrders, next.workOrders) ||
+    serializedValueChanged(
+      session.reflectionTracker,
+      previous.events,
+      next.events,
+    ) ||
+    serializedValueChanged(
+      session.reflectionTracker,
+      previous.workOrders,
+      next.workOrders,
+    ) ||
     next.notices.some((notice) => !previousNoticeIds.has(notice.id)) ||
     serializedValueChanged(
+      session.reflectionTracker,
       previous.finance.termLoans,
       next.finance.termLoans,
     ) ||
     previous.finance.operatingLineCents !== next.finance.operatingLineCents ||
     previous.finance.defaultedLoanId !== next.finance.defaultedLoanId ||
     serializedValueChanged(
+      session.reflectionTracker,
       previous.finance.mandatoryPaymentFailure,
       next.finance.mandatoryPaymentFailure,
     ) ||
     serializedValueChanged(
+      session.reflectionTracker,
       previous.market?.contracts,
       next.market?.contracts,
     ) ||
-    serializedValueChanged(previous.apiaryContracts, next.apiaryContracts) ||
-    serializedValueChanged(previous.obligations, next.obligations) ||
-    hasNonRoutinePosting(previous, next)
+    serializedValueChanged(
+      session.reflectionTracker,
+      previous.apiaryContracts,
+      next.apiaryContracts,
+    ) ||
+    serializedValueChanged(
+      session.reflectionTracker,
+      previous.obligations,
+      next.obligations,
+    ) ||
+    hasNonRoutinePosting(previous, next, session.reflectionTracker)
   ) {
     session.reflectionEligible = true;
   }
@@ -979,6 +1045,26 @@ function envelopeAfterBudgetClosure(
   };
 }
 
+/** Clamps a multi-day sleep request to the session's absolute horizon.
+ *
+ * Multi-day sleep is the only tool path that can advance the clock by more
+ * than one day. Without this clamp an agent could request a 30-day sleep and
+ * simulate past the declared attempt horizon.
+ */
+function clampSleepToHorizon(
+  session: ToolSession,
+  request: SleepRequest,
+): SleepRequest {
+  if (session.horizonEndAbsoluteDay === null) return request;
+  const current = absoluteRunDay(
+    session.run.state.clock.yearIndex,
+    session.run.state.clock.day,
+  );
+  const remaining = session.horizonEndAbsoluteDay - current;
+  if (remaining >= request.wakeInDays) return request;
+  return { ...request, wakeInDays: Math.max(1, remaining) };
+}
+
 /** Dispatches a request to the tool handler and returns its result. */
 export function invokeTool(
   session: ToolSession,
@@ -1331,8 +1417,9 @@ export function invokeToolCore(
   const isEndPhase = name === 'end_phase';
   let data: unknown = result.data;
   if (isEndPhase && result.code === 'OK') {
-    const sleep = parseSleepRequest(args);
-    if (sleep !== null) {
+    const requestedSleep = parseSleepRequest(args);
+    if (requestedSleep !== null) {
+      const sleep = clampSleepToHorizon(session, requestedSleep);
       const outcome = advanceSleepDays(session, nextRun, sleep);
       nextRun = outcome.run;
       session.run = nextRun;
@@ -1348,11 +1435,14 @@ export function invokeToolCore(
           // Preserve the tool's advisory preview (wouldWakeNow, wakeTriggers)
           // alongside the executed outcome; providers key off the preview.
           ...asRecord(toolData.sleep ?? {}),
-          requestedDays: sleep.wakeInDays,
+          requestedDays: requestedSleep.wakeInDays,
           simulatedDays: outcome.simulatedDays,
           reflectionsSkipped: outcome.reflectionsSkipped,
           wakeReason: outcome.wakeReason,
           quietDay: quietDayHint(nextState) !== null,
+          ...(sleep.wakeInDays === requestedSleep.wakeInDays
+            ? {}
+            : { clampedToDays: sleep.wakeInDays }),
         },
       };
     } else {

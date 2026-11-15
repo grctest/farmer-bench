@@ -64,6 +64,9 @@ describe('native provider tool calls are preferred over text', () => {
     expect(first?.toolCalls).toEqual(['get_observation']);
     expect(first?.channel).toBe('native');
     expect(first?.errorCode).toBeNull();
+    expect(first?.finishReason).toBe('stop');
+    expect(first?.actualModel).toBe('native-stub-model');
+    expect(first?.provider).toBe('native-stub');
   }, 120_000);
 });
 
@@ -76,6 +79,9 @@ describe('round_budget is a distinct failure class', () => {
     expect(seasonFailureClass('completed', 'round_budget')).toBeNull();
     expect(seasonFailureClass('provider_failure', 'provider_failure')).toBe(
       'provider_failure',
+    );
+    expect(seasonFailureClass('context_overflow', 'context_overflow')).toBe(
+      'harness_error',
     );
   });
 });

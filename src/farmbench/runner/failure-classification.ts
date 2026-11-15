@@ -5,7 +5,8 @@ export type FailureClass =
   | 'interrupted'
   | 'agent_failure'
   | 'round_budget'
-  | 'harness_error';
+  | 'harness_error'
+  | 'context_overflow';
 
 /** Observable response facts used to classify a day without guessing. */
 export interface ResponseEvidence {

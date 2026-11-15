@@ -8,6 +8,7 @@ import {
   buildRunNavAudit,
   createRunResultRecord,
   type Leaderboard,
+  normalizeRunUsage,
   type RunNavAudit,
   type RunResultRecord,
 } from '../runner/results.ts';
@@ -87,7 +88,7 @@ export function manifestsToResultRecords(
       manifest.score,
       manifest.conduct,
       manifest.stewardship,
-      undefined,
+      normalizeRunUsage(manifest.usage),
       manifest.excludedFromRanking,
       manifest.failureClass ?? undefined,
     ),

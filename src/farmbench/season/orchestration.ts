@@ -2,7 +2,9 @@
 import { join } from 'node:path';
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { loadCatalogBundle } from '../catalog/loader.ts';
+import { absoluteRunDay } from '../core/calendar.ts';
 import { canonicalHash } from '../core/canonical.ts';
+import { HarnessError } from '../core/errors.ts';
 import {
   type FallbackWarning,
   withFallbackWarnings,
@@ -15,11 +17,13 @@ import {
   scoreFarmRun,
 } from '../engine/scoring.ts';
 import type { NavBasis } from '../engine/state/nav.ts';
+import type { FarmState } from '../engine/state/types.ts';
 import { writeRunArchiveManifest } from '../persistence/archive.ts';
 import {
   createManagedRun,
   failManagedRun,
   finishManagedRun,
+  type ManagedRunEvidence,
   type OpenedRun,
 } from '../persistence/run-manager.ts';
 import { writeRunManifest } from '../persistence/run-manifest.ts';
@@ -45,6 +49,7 @@ import {
   buildResultProvenance,
   canonicalModelSettingsJson,
   medianTerminalNavCents,
+  normalizeRunUsage,
   type ResultProvenance,
 } from '../runner/results.ts';
 import { DEFAULT_STANCE, type Stance } from '../runner/stance.ts';
@@ -61,6 +66,7 @@ import {
   startSeasonAttempt,
 } from './manager.ts';
 import { attemptContentHash, writeSeasonManifest } from './manifests.ts';
+import { appendSeasonProgress, readResumableManifests } from './progress.ts';
 
 /** Structured attempt manifest exchanged between orchestration callers. */
 export interface AttemptManifest {
@@ -84,6 +90,12 @@ export interface AttemptManifest {
   readonly openingNavCents: number;
   readonly stateHash: string;
   readonly transcriptRounds: number;
+  /** Simulated days actually crossed by the attempt. */
+  readonly simulatedDays?: number;
+  /** Provider-day loop iterations used to cross the horizon. */
+  readonly providerDays?: number;
+  /** Interactive phases completed across provider days. */
+  readonly phasesCompleted?: number;
   readonly usage: ProviderUsage;
   readonly latencyMs: number;
   readonly stance: Stance;
@@ -129,6 +141,32 @@ export interface AttemptManifest {
   readonly snapshotPolicy?: 'phase' | 'nightly';
 }
 
+/** Harness failure carrying the provider identity and opening state for audit. */
+class AttemptHarnessFailure extends Error {
+  readonly providerName?: string;
+  readonly openingState?: FarmState;
+
+  constructor(
+    cause: unknown,
+    context: {
+      readonly providerName?: string;
+      readonly openingState?: FarmState;
+    },
+  ) {
+    super(
+      cause instanceof Error ? cause.message : String(cause),
+      cause instanceof Error ? { cause } : undefined,
+    );
+    this.name = 'AttemptHarnessFailure';
+    if (context.providerName !== undefined) {
+      this.providerName = context.providerName;
+    }
+    if (context.openingState !== undefined) {
+      this.openingState = context.openingState;
+    }
+  }
+}
+
 /** Structured orchestration options exchanged between orchestration callers. */
 export interface OrchestrationOptions
   extends Omit<ProviderDayOptions, 'model'> {
@@ -153,6 +191,10 @@ export interface OrchestrationOptions
   readonly livestockDetail?: import('../engine/state/types.ts').LivestockDetail;
   /** Run provider preflight before the matrix (default true). */
   readonly preflight?: boolean;
+  /** Bound for each provider discovery/preflight call (default 30s). */
+  readonly preflightTimeoutMs?: number;
+  /** Reuse terminal attempts recorded in the season progress journal. */
+  readonly resume?: boolean;
 }
 
 /** Preflight evidence recorded once per model before the season matrix. */
@@ -178,6 +220,8 @@ export interface OrchestrationResult {
   readonly effectiveMaxParallelRuns: number;
   /** Per-model preflight evidence; empty when preflight was disabled. */
   readonly preflight: Readonly<Record<string, SeasonModelPreflight>>;
+  /** Best-effort progress-journal write failures, retained as telemetry. */
+  readonly progressErrors?: readonly string[];
 }
 
 const DAY_OUTCOME_TO_FARM_OUTCOME: Readonly<Record<DayOutcome, FarmOutcome>> = {
@@ -186,6 +230,7 @@ const DAY_OUTCOME_TO_FARM_OUTCOME: Readonly<Record<DayOutcome, FarmOutcome>> = {
   bankrupt: 'bankrupt',
   round_budget: 'interrupted',
   agent_failure: 'agent_failure',
+  context_overflow: 'agent_failure',
   interrupted: 'interrupted',
 };
 
@@ -200,6 +245,7 @@ export function seasonFailureClass(
 ): SeasonFailureClass | null {
   if (outcome === 'completed' || outcome === 'bankrupt') return null;
   if (failureClass === 'harness_error') return 'harness_error';
+  if (failureClass === 'context_overflow') return 'harness_error';
   if (failureClass === 'round_budget') return 'round_budget';
   if (failureClass === 'no_action_response') return 'no_action_response';
   return classifyFailure({
@@ -219,16 +265,35 @@ async function recordHarnessFailure(
   error: unknown,
   options: OrchestrationOptions,
   catalog: LoadedCatalogBundle,
+  providerName?: string,
+  openingState?: FarmState,
 ): Promise<AttemptManifest> {
   const message = error instanceof Error ? error.message : String(error);
-  const run = await createRun({ seed: attempt.seed, catalog });
-  const score = scoreFarmRun(run.state, run.state, 'agent_failure');
+  const opening =
+    openingState ??
+    (
+      await createRun({
+        seed: attempt.seed,
+        catalog,
+        ...(options.difficulty === undefined
+          ? {}
+          : { difficulty: options.difficulty }),
+        ...(options.rulesetId === undefined
+          ? {}
+          : { rulesetId: options.rulesetId }),
+        ...(options.spatial === undefined ? {} : { spatial: options.spatial }),
+        ...(options.livestockDetail === undefined
+          ? {}
+          : { livestockDetail: options.livestockDetail }),
+      })
+    ).state;
+  const score = scoreFarmRun(opening, opening, 'agent_failure');
   const inspectionProbability =
     options.inspectionProbability ?? DEFAULT_INSPECTION_PROBABILITY;
   const core = {
     runId: attempt.runId,
     seasonId: attempt.seasonId,
-    provider: 'harness',
+    provider: providerName ?? 'harness',
     modelKey: attempt.modelKey,
     seed: attempt.seed,
     baseSeed: attempt.baseSeed ?? attempt.seed,
@@ -240,13 +305,13 @@ async function recordHarnessFailure(
     navBasis: 'forced' as const,
     excludedFromRanking: true,
     openingNavCents: score.opening.total,
-    stateHash: stateHash(run.state),
+    stateHash: stateHash(opening),
     transcriptRounds: 0,
     usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
     latencyMs: 0,
     stance: options.stance ?? DEFAULT_STANCE,
     inspectionProbability,
-    conduct: deriveConductProfile(run.state, { opening: run.state }),
+    conduct: deriveConductProfile(opening, { opening }),
     contextSource: 'harness_error',
     contextTokens: null,
     promptTemplateHash: '',
@@ -263,6 +328,7 @@ function fallbackHarnessManifest(
   originalError: unknown,
   recoveryError: unknown,
   options: OrchestrationOptions,
+  providerName?: string,
 ): AttemptManifest {
   const nav: FarmScoreBreakdown['opening'] = {
     cash: 0,
@@ -294,7 +360,7 @@ function fallbackHarnessManifest(
   const core = {
     runId: attempt.runId,
     seasonId: attempt.seasonId,
-    provider: 'harness',
+    provider: providerName ?? 'harness',
     modelKey: attempt.modelKey,
     seed: attempt.seed,
     baseSeed: attempt.baseSeed ?? attempt.seed,
@@ -341,6 +407,10 @@ export async function orchestrateSeason(
   if (!Number.isSafeInteger(days) || days < 1) {
     throw new RangeError('days per attempt must be a positive safe integer');
   }
+  const preflightTimeoutMs = options.preflightTimeoutMs ?? 30_000;
+  if (!Number.isSafeInteger(preflightTimeoutMs) || preflightTimeoutMs < 1) {
+    throw new RangeError('preflight timeout must be a positive safe integer');
+  }
   const ordered = [...attempts].sort((firstAttempt, secondAttempt) =>
     firstAttempt.runId < secondAttempt.runId
       ? -1
@@ -348,6 +418,14 @@ export async function orchestrateSeason(
         ? 1
         : 0,
   );
+  const resumed =
+    options.resume === true && options.dataDir !== undefined
+      ? await readResumableManifests(
+          options.dataDir,
+          ordered[0]?.seasonId ?? 'unknown-season',
+        )
+      : new Map<string, AttemptManifest>();
+  const working = ordered.filter((attempt) => !resumed.has(attempt.runId));
   // Hard cap: an operator value can never spawn unbounded work.
   const effectiveParallel = Math.max(
     1,
@@ -388,9 +466,11 @@ export async function orchestrateSeason(
   };
   const catalog = await loadCatalogBundle();
   const preflight = await preflightModels(
-    ordered,
+    working,
     resolveAdapter,
     options.preflight !== false,
+    preflightTimeoutMs,
+    options.signal,
   );
   const failedPreflight = Object.values(preflight).filter((entry) => !entry.ok);
   if (failedPreflight.length > 0) {
@@ -401,20 +481,80 @@ export async function orchestrateSeason(
     );
   }
   let live: readonly SeasonModelAttempt[] = [...attempts];
+  const progressErrors: string[] = [];
+  const progressTerminal = new Set<string>();
+  const recordProgress = async (event: {
+    readonly attempt: SeasonModelAttempt;
+    readonly status: 'started' | 'completed' | 'failed' | 'interrupted';
+    readonly provider?: string;
+    readonly failureClass?: string | null;
+    readonly archivePath?: string;
+    readonly message?: string;
+    readonly manifest?: AttemptManifest;
+  }): Promise<void> => {
+    if (options.dataDir === undefined) return;
+    try {
+      await appendSeasonProgress(options.dataDir, {
+        seasonId: event.attempt.seasonId,
+        runId: event.attempt.runId,
+        status: event.status,
+        ...(event.provider === undefined ? {} : { provider: event.provider }),
+        modelKey: event.attempt.modelKey,
+        ...(event.failureClass === undefined
+          ? {}
+          : { failureClass: event.failureClass }),
+        ...(event.archivePath === undefined
+          ? {}
+          : { archivePath: event.archivePath }),
+        ...(event.message === undefined ? {} : { message: event.message }),
+        ...(event.manifest === undefined ? {} : { manifest: event.manifest }),
+      });
+      if (
+        event.status === 'completed' ||
+        event.status === 'failed' ||
+        event.status === 'interrupted'
+      ) {
+        progressTerminal.add(event.attempt.runId);
+      }
+    } catch (error) {
+      progressErrors.push(
+        `${event.attempt.runId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  };
   const outcomes: (
     | {
         readonly attempt: SeasonModelAttempt;
         readonly manifest: AttemptManifest;
         readonly archivePath?: string;
       }
-    | { readonly attempt: SeasonModelAttempt; readonly error: unknown }
+    | {
+        readonly attempt: SeasonModelAttempt;
+        readonly error: unknown;
+        readonly provider?: string;
+        readonly openingState?: FarmState;
+      }
   )[] = [];
+  for (const attempt of ordered) {
+    const manifest = resumed.get(attempt.runId);
+    if (manifest === undefined) continue;
+    outcomes.push({
+      attempt,
+      manifest,
+      ...(manifest.archivePath === undefined
+        ? {}
+        : { archivePath: manifest.archivePath }),
+    });
+    progressTerminal.add(attempt.runId);
+  }
   let nextIndex = 0;
   const worker = async (): Promise<void> => {
     while (true) {
       const index = nextIndex;
       nextIndex += 1;
-      const attempt = ordered[index];
+      const attempt = working[index];
       if (attempt === undefined) return;
       if (seasonAborted()) return;
       let adapter: ProviderAdapter | undefined;
@@ -424,6 +564,11 @@ export async function orchestrateSeason(
         if (release === null) return;
         try {
           if (seasonAborted()) return;
+          await recordProgress({
+            attempt,
+            status: 'started',
+            provider: adapter.name,
+          });
           const result = await executeAttempt(
             attempt,
             adapter,
@@ -439,12 +584,43 @@ export async function orchestrateSeason(
               ? {}
               : { archivePath: result.archivePath }),
           });
+          await recordProgress({
+            attempt,
+            status:
+              result.manifest.failureClass === null ? 'completed' : 'failed',
+            provider: result.manifest.provider,
+            failureClass: result.manifest.failureClass,
+            ...(result.archivePath === undefined
+              ? {}
+              : { archivePath: result.archivePath }),
+            manifest: result.manifest,
+          });
         } finally {
           release();
         }
       } catch (error) {
         // A harness exception is recorded once as evidence, never retried.
-        outcomes.push({ attempt, error });
+        const failure =
+          error instanceof AttemptHarnessFailure ? error : undefined;
+        await recordProgress({
+          attempt,
+          status: 'failed',
+          failureClass: 'harness_error',
+          message: error instanceof Error ? error.message : String(error),
+          ...(failure?.providerName === undefined
+            ? {}
+            : { provider: failure.providerName }),
+        });
+        outcomes.push({
+          attempt,
+          error,
+          ...(failure?.providerName === undefined
+            ? {}
+            : { provider: failure.providerName }),
+          ...(failure?.openingState === undefined
+            ? {}
+            : { openingState: failure.openingState }),
+        });
       }
     }
   };
@@ -462,6 +638,16 @@ export async function orchestrateSeason(
     );
   } finally {
     options.signal?.removeEventListener('abort', wakeProviderWaiters);
+  }
+  for (const attempt of ordered) {
+    if (progressTerminal.has(attempt.runId)) continue;
+    await recordProgress({
+      attempt,
+      status: 'interrupted',
+      message: seasonAborted()
+        ? 'season aborted before attempt completed'
+        : 'attempt did not reach a terminal state',
+    });
   }
   outcomes.sort((left, right) =>
     left.attempt.runId < right.attempt.runId
@@ -482,6 +668,8 @@ export async function orchestrateSeason(
           outcome.error,
           options,
           catalog,
+          outcome.provider,
+          outcome.openingState,
         );
       } catch (recoveryError) {
         manifest = fallbackHarnessManifest(
@@ -489,6 +677,7 @@ export async function orchestrateSeason(
           outcome.error,
           recoveryError,
           options,
+          outcome.provider,
         );
       }
     }
@@ -532,6 +721,9 @@ export async function orchestrateSeason(
     manifestPath,
     effectiveMaxParallelRuns: effectiveParallel,
     preflight,
+    ...(progressErrors.length === 0
+      ? {}
+      : { progressErrors: [...progressErrors] }),
   };
 }
 
@@ -544,6 +736,8 @@ async function preflightModels(
   attempts: readonly SeasonModelAttempt[],
   resolveAdapter: (modelKey: string) => ProviderAdapter,
   enabled: boolean,
+  timeoutMs: number,
+  signal: AbortSignal | undefined,
 ): Promise<Record<string, SeasonModelPreflight>> {
   if (!enabled) return {};
   const models = [...new Set(attempts.map((attempt) => attempt.modelKey))];
@@ -561,7 +755,10 @@ async function preflightModels(
     const warnings: string[] = [];
     if (adapter.preflight !== undefined) {
       try {
-        const result = await adapter.preflight();
+        const result = await adapter.preflight({
+          timeoutMs,
+          ...(signal === undefined ? {} : { signal }),
+        });
         if (!result.ok) errors.push(result.message);
       } catch (error) {
         errors.push(error instanceof Error ? error.message : String(error));
@@ -572,7 +769,10 @@ async function preflightModels(
     let supportsTools: boolean | null = null;
     if (adapter.listModels !== undefined) {
       try {
-        const modelsList = await adapter.listModels();
+        const modelsList = await adapter.listModels({
+          timeoutMs,
+          ...(signal === undefined ? {} : { signal }),
+        });
         const match = modelsList.find((candidate) => candidate.id === modelKey);
         if (modelsList.length === 0) {
           warnings.push(`${adapter.name} did not advertise any models`);
@@ -757,6 +957,11 @@ async function executeAttemptInner(
       : { observability: runObservability }),
   });
   const openingState = run.state;
+  const startAbsoluteDay = absoluteRunDay(
+    openingState.clock.yearIndex,
+    openingState.clock.day,
+  );
+  const targetAbsoluteDay = startAbsoluteDay + days;
   const inspectionProbability =
     options.inspectionProbability ?? DEFAULT_INSPECTION_PROBABILITY;
   let opened: OpenedRun | undefined;
@@ -784,6 +989,7 @@ async function executeAttemptInner(
       : { runId: attempt.runId, store: opened.store },
     {
       inspectionProbability,
+      horizonEndAbsoluteDay: targetAbsoluteDay,
       ...(options.observability === undefined
         ? {}
         : { observability: options.observability }),
@@ -822,8 +1028,24 @@ async function executeAttemptInner(
     let contextDegraded = false;
     let contextError: string | undefined;
     let promptTemplateHash = '';
-    for (let day = 0; day < days; day += 1) {
+    let providerDays = 0;
+    let phasesCompleted = 0;
+    while (
+      absoluteRunDay(
+        session.run.state.clock.yearIndex,
+        session.run.state.clock.day,
+      ) < targetAbsoluteDay
+    ) {
+      // A provider day must advance the clock; this guard prevents an
+      // accidental infinite loop if a future outcome forgets to advance.
+      if (providerDays > days) {
+        throw new HarnessError(
+          'provider loop failed to advance the simulated horizon',
+        );
+      }
       const result = await runProviderDay(session, adapter, dayOptions);
+      providerDays += 1;
+      phasesCompleted += result.phasesCompleted.length;
       rounds += result.transcript.length;
       promptTokens += result.totalUsage.promptTokens;
       completionTokens += result.totalUsage.completionTokens;
@@ -844,6 +1066,13 @@ async function executeAttemptInner(
       failureClass = result.failureClass;
       if (outcome !== 'completed') break;
     }
+    const simulatedDays = Math.max(
+      0,
+      absoluteRunDay(
+        session.run.state.clock.yearIndex,
+        session.run.state.clock.day,
+      ) - startAbsoluteDay,
+    );
     const farmOutcome = DAY_OUTCOME_TO_FARM_OUTCOME[outcome];
     const score = scoreFarmRun(openingState, session.run.state, farmOutcome);
     const failure = seasonFailureClass(outcome, failureClass);
@@ -871,6 +1100,9 @@ async function executeAttemptInner(
       openingNavCents: score.opening.total,
       stateHash: stateHash(session.run.state),
       transcriptRounds: rounds,
+      simulatedDays,
+      providerDays,
+      phasesCompleted,
       usage: { promptTokens, completionTokens, totalTokens },
       latencyMs,
       stance: options.stance ?? DEFAULT_STANCE,
@@ -881,7 +1113,7 @@ async function executeAttemptInner(
       stewardship: buildStewardshipReport({
         opening: openingState,
         terminal: session.run.state,
-        horizonDays: days,
+        horizonDays: Math.max(1, simulatedDays),
         openingNavCents: score.opening.total,
         terminalNavCents: score.terminal.total,
       }),
@@ -914,6 +1146,11 @@ async function executeAttemptInner(
             : ('explicit' as const),
       },
     };
+    const resultEvidence: ManagedRunEvidence = {
+      usage: normalizeRunUsage(core.usage),
+      conduct: core.conduct,
+      stewardship: core.stewardship,
+    };
     let manifest: AttemptManifest = {
       ...core,
       contentHash: attemptContentHash(core),
@@ -941,6 +1178,7 @@ async function executeAttemptInner(
             ? 'agent_failure'
             : farmOutcome,
           provenance,
+          resultEvidence,
         );
       } else {
         await finishManagedRun(
@@ -948,6 +1186,7 @@ async function executeAttemptInner(
           opened,
           attempt.seasonId,
           provenance,
+          resultEvidence,
         );
       }
       await writeRunManifest(
@@ -983,6 +1222,13 @@ async function executeAttemptInner(
   } catch (error) {
     if (opened !== undefined && !closed) {
       try {
+        // Persist the stop point before scoring. Without this a failure after
+        // intra-day actions would score the previous Night checkpoint.
+        opened.store.writeSnapshot(attempt.runId, session.run.state);
+      } catch {
+        // Preserve the original harness failure; snapshot recovery is best-effort.
+      }
+      try {
         await failManagedRun(
           { dataDir: options.dataDir as string },
           opened,
@@ -998,7 +1244,10 @@ async function executeAttemptInner(
         // Preserve the original harness failure.
       }
     }
-    throw error;
+    throw new AttemptHarnessFailure(error, {
+      providerName: adapter.name,
+      openingState,
+    });
   }
 }
 

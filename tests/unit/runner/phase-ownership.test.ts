@@ -5,6 +5,7 @@
  * fixes land; the sleep parity test guards the direct/dispatcher equivalence.
  */
 import { describe, expect, test } from 'bun:test';
+import { absoluteRunDay } from '../../../src/farmbench/core/calendar.ts';
 import { PHASE_WINDOWS } from '../../../src/farmbench/engine/clock.ts';
 import { createRun, stateHash } from '../../../src/farmbench/engine/facade.ts';
 import { ScriptedProvider } from '../../../src/farmbench/providers/scripted.ts';
@@ -127,6 +128,23 @@ describe('end_phase wake_in_days sleep', () => {
     // those windows instead of waking (recorded, not lost).
     expect(sleep?.reflectionsSkipped).toBeGreaterThan(0);
     expect(sleep?.wakeReason).toEqual({ reason: 'completed' });
+  }, 120_000);
+
+  test('sleep clamps to the session horizon', async () => {
+    const run = await createRun({ seed: 'phase-wake-horizon' });
+    const session = createSession(run, undefined, undefined, {
+      horizonEndAbsoluteDay: absoluteRunDay(0, 1) + 2,
+    });
+    const result = await invokeTool(session, 'end_phase', {
+      wake_in_days: 7,
+      interrupt: 'none',
+    });
+    expect(result.code).toBe('OK');
+    expect(session.run.state.clock.day).toBe(3);
+    const sleep = (result.data as { sleep?: Record<string, unknown> }).sleep;
+    expect(sleep?.requestedDays).toBe(7);
+    expect(sleep?.clampedToDays).toBe(2);
+    expect(sleep?.simulatedDays).toBe(2);
   }, 120_000);
 
   test('dispatcher and direct sleep reach the same state', async () => {

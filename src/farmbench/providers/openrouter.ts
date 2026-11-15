@@ -4,6 +4,7 @@ import { withProviderTimeout } from './transport.ts';
 import {
   classifyProviderError,
   type ProviderAdapter,
+  type ProviderDiscoveryOptions,
   ProviderError,
   type ProviderModel,
   type ProviderPreflight,
@@ -166,10 +167,18 @@ export class OpenRouterProvider implements ProviderAdapter {
    * so preflight and context discovery can tell "no models" apart from
    * "could not ask".
    */
-  async listModels(): Promise<readonly ProviderModel[]> {
+  async listModels(
+    options?: ProviderDiscoveryOptions,
+  ): Promise<readonly ProviderModel[]> {
     if (this.apiKey === undefined || this.client === undefined) return [];
     try {
-      const listing = asRecord(await this.client.models.list());
+      const listing = asRecord(
+        await withProviderTimeout(this.client.models.list(), {
+          timeoutMs: options?.timeoutMs ?? 30_000,
+          provider: this.name,
+          signal: options?.signal,
+        }),
+      );
       const data = Array.isArray(listing.data)
         ? listing.data
         : Array.isArray(listing.models)
@@ -184,12 +193,15 @@ export class OpenRouterProvider implements ProviderAdapter {
           supportsTools: readSupportsTools(model),
         }));
     } catch (error) {
+      if (error instanceof ProviderError) throw error;
       throw classifyProviderError(this.name, error);
     }
   }
 
   /** Checks credentials without sending a prompt. */
-  async preflight(): Promise<ProviderPreflight> {
+  async preflight(
+    _options?: ProviderDiscoveryOptions,
+  ): Promise<ProviderPreflight> {
     if (this.apiKey === undefined || this.apiKey.length === 0) {
       return {
         ok: false,

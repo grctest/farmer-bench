@@ -61,6 +61,8 @@ export interface RunStore {
   readRun(runId: string): { meta: RunMeta; state: FarmState } | null;
   scoreRunAtStop(runId: string, outcome?: FarmOutcome): FarmScoreBreakdown;
   readRunScore(runId: string): FarmScoreBreakdown | null;
+  /** Reads the immutable opening state written when the run was created. */
+  readOpeningState(runId: string): FarmState | null;
   commitPhase(
     runId: string,
     day: number,
@@ -167,6 +169,7 @@ export type RunStoreReader = Pick<
   | 'listRunIds'
   | 'readRun'
   | 'readRunScore'
+  | 'readOpeningState'
   | 'readLatestSnapshot'
   | 'readSnapshotStates'
   | 'listSnapshots'
@@ -322,6 +325,20 @@ CREATE INDEX IF NOT EXISTS idx_state_snapshot_clock
  ON state_snapshot (run_id, year_index, day, phase);
 `,
   },
+  {
+    // Immutable opening state: snapshot retention may prune the original
+    // state_snapshot row, but scoring must never fall back to a later state.
+    version: 8,
+    sql: `
+CREATE TABLE IF NOT EXISTS run_opening (
+ run_id TEXT PRIMARY KEY,
+ state_json TEXT NOT NULL,
+ state_hash TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+`,
+  },
 ] as const;
 
 /** Opens (or creates) a SQLite run store, optionally enforcing read-only access. */
@@ -407,6 +424,7 @@ export function openRunStore(
         } finally {
           insertMeta.finalize();
         }
+        writeOpeningImpl(db, meta.runId, state);
         writeSnapshotImpl(db, meta.runId, state);
       })();
     },
@@ -474,10 +492,22 @@ export function openRunStore(
           throw new Error(`run ${runId} already has a persisted score`);
         }
 
-        const openingState = readSnapshotImpl(db, runId, 'ASC');
+        const openingState = readOpeningStateImpl(db, runId);
         const terminalState = readSnapshotImpl(db, runId, 'DESC');
-        if (openingState === null || terminalState === null) {
+        if (openingState === null) {
+          throw new PersistedDataError(
+            'INVALID_PERSISTED_DATA',
+            `run ${runId} has no immutable opening state to score`,
+          );
+        }
+        if (terminalState === null) {
           throw new Error(`run ${runId} has no committed snapshots to score`);
+        }
+        if (terminalState.clock.ticks < openingState.clock.ticks) {
+          throw new PersistedDataError(
+            'INVALID_PERSISTED_DATA',
+            `run ${runId} terminal snapshot precedes its opening state`,
+          );
         }
 
         const score = scoreFarmRun(openingState, terminalState, outcome);
@@ -529,6 +559,10 @@ export function openRunStore(
         : parsePersistedScore(
             decodeJsonArtifact(row.score_json, `run ${runId} score`),
           );
+    },
+    /** Reads the immutable opening state written by createRun/migration v8. */
+    readOpeningState(runId) {
+      return readOpeningStateImpl(db, runId);
     },
     /** Stores a state snapshot in a transaction. */
     writeSnapshot(runId, state) {
@@ -893,6 +927,12 @@ function migrate(db: Database): void {
         backfillStateHashes(db);
         db.exec(`PRAGMA user_version = ${migration.version}`);
       })();
+    } else if (migration.version === 8) {
+      db.transaction(() => {
+        db.exec(migration.sql);
+        backfillOpeningStates(db);
+        db.exec(`PRAGMA user_version = ${migration.version}`);
+      })();
     } else {
       db.transaction(() => {
         db.exec(migration.sql);
@@ -959,6 +999,74 @@ function pruneSnapshots(db: Database, runId: string, retention: number): void {
     removeTasks.finalize();
     removeMemory.finalize();
     removeSnapshots.finalize();
+  }
+}
+
+/** Persists the immutable opening state once per run. */
+function writeOpeningImpl(db: Database, runId: string, state: FarmState): void {
+  const stateJson = canonicalStringifyCached(state);
+  const stateHash = sha256HexUtf8(stateJson);
+  const statement = db.prepare(
+    'INSERT INTO run_opening (run_id, state_json, state_hash, created_at) VALUES (?, ?, ?, ?)',
+  );
+  try {
+    statement.run(runId, stateJson, stateHash, new Date().toISOString());
+  } finally {
+    statement.finalize();
+  }
+}
+
+/** Reads and verifies the immutable opening state, or null when absent. */
+function readOpeningStateImpl(db: Database, runId: string): FarmState | null {
+  const statement = db.prepare(
+    'SELECT state_json, state_hash FROM run_opening WHERE run_id = ?',
+  );
+  let row: { state_json: string; state_hash: string } | null;
+  try {
+    row = statement.get(runId) as typeof row;
+  } finally {
+    statement.finalize();
+  }
+  if (row == null) return null;
+  return parseSnapshotRow(row).state;
+}
+
+/** Migration v8: backfills openings only when the earliest snapshot is tick 0.
+ *
+ * A legacy store whose opening snapshot was already pruned must fail closed
+ * when scored; inventing a later opening would silently change NAV/profit.
+ */
+function backfillOpeningStates(db: Database): void {
+  const read = db.prepare(`
+    SELECT snapshot.run_id, snapshot.state_json, snapshot.state_hash
+    FROM state_snapshot AS snapshot
+    JOIN (
+      SELECT run_id, MIN(id) AS first_id
+      FROM state_snapshot
+      GROUP BY run_id
+    ) AS first ON first.first_id = snapshot.id
+  `);
+  let rows: { run_id: string; state_json: string; state_hash: string | null }[];
+  try {
+    rows = read.all() as typeof rows;
+  } finally {
+    read.finalize();
+  }
+  const insert = db.prepare(
+    'INSERT OR IGNORE INTO run_opening (run_id, state_json, state_hash, created_at) VALUES (?, ?, ?, ?)',
+  );
+  try {
+    for (const row of rows) {
+      const state = parsePersistedState(
+        decodeJsonArtifact(row.state_json, 'opening state snapshot'),
+      );
+      if (state.clock.ticks !== 0) continue;
+      const stateJson = canonicalStringifyCached(state);
+      const stateHash = sha256HexUtf8(stateJson);
+      insert.run(row.run_id, stateJson, stateHash, new Date().toISOString());
+    }
+  } finally {
+    insert.finalize();
   }
 }
 

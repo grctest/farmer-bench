@@ -34,6 +34,22 @@ export interface CalendarDate {
   readonly day: number;
 }
 
+/** Converts a clock coordinate into a zero-based absolute run day.
+ *
+ * The engine clock is one-based per crop year; attempt horizons and sleep
+ * clamping must compare simulated days across year boundaries, so both use
+ * this single conversion rather than re-deriving the arithmetic locally.
+ */
+export function absoluteRunDay(yearIndex: number, day: number): number {
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('year index must be a non-negative safe integer');
+  }
+  if (!Number.isSafeInteger(day) || day < 1 || day > DAYS_PER_CROP_YEAR) {
+    throw new RangeError('day must be a safe integer within the crop year');
+  }
+  return yearIndex * DAYS_PER_CROP_YEAR + day - 1;
+}
+
 /** Converts a one-based run day into the fixed March-to-February calendar date. */
 export function calendarDateFromRunDay(runDay: number): CalendarDate {
   assertRunDay(runDay);

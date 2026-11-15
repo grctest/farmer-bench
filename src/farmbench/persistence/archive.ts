@@ -36,6 +36,7 @@ export interface RunArchive {
 const ARCHIVE_FILENAME = 'archive.json';
 const TRANSIENT_FILES = new Set(['run.sqlite-wal', 'run.sqlite-shm']);
 const SQLITE_FILENAME = 'run.sqlite';
+type BundleFileValue = Blob | Uint8Array | string;
 
 /** Structured archive limits exchanged between archive callers. */
 export interface ArchiveLimits {
@@ -77,6 +78,18 @@ async function hashFile(path: string): Promise<string> {
 /** SHA-256 over an in-memory buffer (bundled files). */
 function hashBytes(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
+}
+
+/** SHA-256 over a bundled Blob/File, streaming large files. */
+async function hashBlob(blob: Blob): Promise<string> {
+  if (blob.size <= 64 * 1024) {
+    return hashBytes(new Uint8Array(await blob.arrayBuffer()));
+  }
+  const hash = createHash('sha256');
+  for await (const chunk of blob.stream()) {
+    hash.update(chunk);
+  }
+  return hash.digest('hex');
 }
 
 /**
@@ -254,7 +267,7 @@ export async function exportRunBundle(
 
   // Values are lazy BunFile blobs: Bun.Archive.write streams them to disk
   // instead of materializing the whole run in a single in-memory buffer.
-  const files: Record<string, Uint8Array | string> = {};
+  const files: Record<string, BundleFileValue> = {};
   await collectBundleFiles(root, root, files);
   files[ARCHIVE_FILENAME] = await readFile(join(root, ARCHIVE_FILENAME));
   const temporary = `${output}.${randomUUID()}.tmp`;
@@ -419,7 +432,7 @@ async function assertRegularExtractedFiles(root: string): Promise<void> {
 async function collectBundleFiles(
   root: string,
   dir: string,
-  files: Record<string, Uint8Array | string>,
+  files: Record<string, BundleFileValue>,
 ): Promise<void> {
   const items = await readdir(dir, { withFileTypes: true });
   for (const item of items) {
@@ -434,7 +447,9 @@ async function collectBundleFiles(
     if (item.isDirectory()) {
       await collectBundleFiles(root, full, files);
     } else if (item.isFile()) {
-      files[relative(root, full).split(sep).join('/')] = await readFile(full);
+      // Bun.Archive streams BunFile/Blob values; do not materialize large
+      // run.sqlite files in memory before writing the bundle.
+      files[relative(root, full).split(sep).join('/')] = Bun.file(full);
     } else {
       throw new Error(`Unsupported file type in run directory: ${full}`);
     }
@@ -476,8 +491,7 @@ async function verifyBundledFiles(
     if (file.size !== entry.size) {
       throw new Error(`Run bundle checksum mismatch: ${path}`);
     }
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    if (hashBytes(bytes) !== entry.hash) {
+    if ((await hashBlob(file)) !== entry.hash) {
       throw new Error(`Run bundle checksum mismatch: ${path}`);
     }
     expected.delete(path);

@@ -140,6 +140,21 @@ describe('leaderboard results', () => {
     expect(validateLeaderboard(leaderboard)).toEqual(leaderboard);
   });
 
+  test('labels mixed NAV bases and validates single-basis boards', () => {
+    const mixed = buildLeaderboard([
+      result('model', 'run-complete', 10),
+      result('model', 'run-bankrupt', -5, 'bankrupt'),
+    ]);
+    expect(mixed.entries[0]?.navBasis).toBe('mixed');
+
+    const forced = buildLeaderboard([
+      result('model', 'run-bankrupt-a', -5, 'bankrupt'),
+      result('model', 'run-bankrupt-b', -10, 'bankrupt'),
+    ]);
+    expect(forced.entries[0]?.navBasis).toBe('forced');
+    expect(validateLeaderboard(forced)).toEqual(forced);
+  });
+
   test('exports even-N medians as the rounded mean; rejects mixed seasons, duplicates, and uneven samples', () => {
     const even = buildLeaderboard([
       result('model', 'run-1', 10),

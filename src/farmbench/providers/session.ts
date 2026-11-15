@@ -1,6 +1,8 @@
 /** Runs one recorded provider day: fresh context per phase, explicit failures. */
+import { absoluteRunDay } from '../core/calendar.ts';
 import { canonicalHash } from '../core/canonical.ts';
 import { PHASE_WINDOWS, type Phase } from '../engine/clock.ts';
+import { snapshot } from '../engine/facade.ts';
 import {
   buildObservation,
   type Observation,
@@ -44,6 +46,7 @@ import {
   type ProviderAdapter,
   type ProviderTool,
   type ProviderUsage,
+  redactProviderText,
 } from './types.ts';
 
 /** Named day outcome variant used across session. */
@@ -53,6 +56,7 @@ export type DayOutcome =
   | 'bankrupt'
   | 'round_budget'
   | 'agent_failure'
+  | 'context_overflow'
   | 'interrupted';
 
 /** Call channel that produced a transcript entry's tool calls. */
@@ -90,6 +94,11 @@ export interface TranscriptEntry {
   readonly contextSource?: string;
   readonly contextTokens?: number | null;
   readonly responseChars: number;
+  /** Bounded, redacted response text retained for post-run diagnosis. */
+  readonly responsePreview?: string;
+  readonly finishReason?: string;
+  readonly actualModel?: string;
+  readonly provider?: string;
   readonly toolCalls: readonly string[];
   /** Canonical argument digests aligned with `toolCalls`. */
   readonly toolCallArgHashes?: readonly string[];
@@ -116,6 +125,8 @@ export interface TranscriptEntry {
 export interface ProviderDayResult {
   readonly transcript: readonly TranscriptEntry[];
   readonly phasesCompleted: readonly string[];
+  /** Simulated days crossed by this provider day (multi-day sleep can cross many). */
+  readonly simulatedDays: number;
   readonly totalUsage: ProviderUsage;
   readonly outcome: DayOutcome;
   readonly failureClass: FailureClass | null;
@@ -243,6 +254,14 @@ function isAborted(signal: AbortSignal | undefined): boolean {
 /** Rough characters-per-token rate used to fit prompts into context. */
 export const CHARS_PER_TOKEN = 4;
 
+/** Maximum response text retained in a transcript entry/provider turn. */
+export const MAX_RESPONSE_PREVIEW_CHARS = 4_096;
+
+/** Redacts secret shapes, then bounds response evidence for durable storage. */
+function responsePreview(text: string): string {
+  return redactProviderText(text).slice(0, MAX_RESPONSE_PREVIEW_CHARS);
+}
+
 /** Stable prompt-template identity recorded on every transcript entry. */
 export const PROMPT_TEMPLATE_VERSION = 'farmbench-agent-v1';
 
@@ -344,6 +363,7 @@ export function buildDayPrompt(
       ...(options.transcript === undefined
         ? {}
         : { transcript: options.transcript }),
+      navCents: snapshot(session.run).navCents,
     }),
     {
       level: observability,
@@ -641,6 +661,10 @@ export async function runProviderDay(
     totalTokens,
   });
   const startDay = session.run.state.clock.day;
+  const startAbsoluteDay = absoluteRunDay(
+    session.run.state.clock.yearIndex,
+    session.run.state.clock.day,
+  );
   const pendingTurns: unknown[] = [];
   const flushTurns = (): void => {
     if (pendingTurns.length === 0 || options.telemetry === undefined) return;
@@ -720,6 +744,11 @@ export async function runProviderDay(
     return {
       transcript,
       phasesCompleted,
+      simulatedDays:
+        absoluteRunDay(
+          session.run.state.clock.yearIndex,
+          session.run.state.clock.day,
+        ) - startAbsoluteDay,
       totalUsage: totalUsage(),
       outcome,
       failureClass,
@@ -832,10 +861,10 @@ export async function runProviderDay(
           round,
           status: 'failed',
           errorCode: 'CONTEXT_OVERFLOW',
-          failureClass: 'provider_failure',
+          failureClass: 'context_overflow',
         });
         recordTurn(transcript[transcript.length - 1] as TranscriptEntry);
-        return result('provider_failure', 'provider_failure');
+        return result('context_overflow', 'context_overflow');
       }
       let text = '';
       let usage: ProviderUsage = {
@@ -846,6 +875,8 @@ export async function runProviderDay(
       let latencyMs = 0;
       let echoedFingerprint: string | undefined;
       let nativeToolCalls: readonly { name: string; args: unknown }[] = [];
+      let finishReason = '';
+      let actualModel = '';
       const maxProviderRetries = Math.max(
         0,
         Math.floor(options.maxProviderRetries ?? 0),
@@ -926,6 +957,8 @@ export async function runProviderDay(
             text = response.text;
             usage = response.usage;
             latencyMs = response.latencyMs;
+            finishReason = response.finishReason;
+            actualModel = response.model;
             echoedFingerprint = response.promptFingerprint;
             nativeToolCalls = response.toolCalls;
             if (options.telemetry !== undefined) {
@@ -1116,6 +1149,12 @@ export async function runProviderDay(
             contextSource: discovered.source,
             contextTokens: discovered.contextTokens,
             responseChars: text.length,
+            ...(text.length === 0
+              ? {}
+              : { responsePreview: responsePreview(text) }),
+            finishReason,
+            actualModel,
+            provider: adapter.name,
             toolCalls: canonicalCalls.map((call) => call.name),
             toolCallArgHashes,
             usage,
@@ -1154,6 +1193,12 @@ export async function runProviderDay(
         contextSource: discovered.source,
         contextTokens: discovered.contextTokens,
         responseChars: text.length,
+        ...(text.length === 0
+          ? {}
+          : { responsePreview: responsePreview(text) }),
+        finishReason,
+        actualModel,
+        provider: adapter.name,
         toolCalls: toolNames,
         toolCallArgHashes,
         usage,

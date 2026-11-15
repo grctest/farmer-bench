@@ -82,7 +82,7 @@ describe('run store persistence', () => {
       expect(
         readOne<{ user_version: number }>(store.db, 'PRAGMA user_version')
           .user_version,
-      ).toBe(7);
+      ).toBe(8);
       expect(
         readOne<{ count: number }>(
           store.db,
@@ -250,7 +250,7 @@ describe('run store persistence', () => {
         expect(
           readOne<{ user_version: number }>(store.db, 'PRAGMA user_version')
             .user_version,
-        ).toBe(7);
+        ).toBe(8);
         expect(
           readOne<{ count: number }>(
             store.db,
@@ -352,6 +352,51 @@ describe('run store persistence', () => {
 
       const missing = store.readRun('nope');
       expect(missing).toBeNull();
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('scores from the immutable opening after snapshot retention prunes it', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'farmbench-opening-'));
+    const dbPath = join(dir, 'run.sqlite');
+    const store = openRunStore(dbPath, { snapshotRetention: 2 });
+    try {
+      const opening = buildStartingState(catalog);
+      store.createRun(
+        {
+          runId: 'run-retained',
+          seed: 'seed-retained',
+          catalogHash: catalog.hash,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'running',
+        },
+        opening,
+      );
+
+      let current = opening;
+      for (let index = 0; index < 8; index += 1) {
+        current = { ...current, clock: advancePhase(current.clock) };
+        store.writeSnapshot('run-retained', current);
+      }
+
+      expect(
+        readOne<{ count: number }>(
+          store.db,
+          'SELECT COUNT(*) AS count FROM state_snapshot WHERE run_id = ?',
+          'run-retained',
+        ).count,
+      ).toBe(2);
+      expect(store.readOpeningState('run-retained')).not.toBeNull();
+      expect(
+        computeNav(store.readOpeningState('run-retained') as typeof opening)
+          .total,
+      ).toBe(computeNav(opening).total);
+
+      const score = store.scoreRunAtStop('run-retained');
+      expect(score.opening.total).toBe(computeNav(opening).total);
+      expect(score.terminal.total).toBe(computeNav(current).total);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });
