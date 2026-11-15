@@ -4,6 +4,25 @@ This is the dependency-ordered plan for the 85 verified findings. It assumes the
 working rule from the audit: unwired functionality is retained and connected,
 not deleted.
 
+
+## Progress snapshot
+
+As of 2026-11-15, the roadmap is partially executed. See
+[IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) for the item-by-item
+record and [verification.md](./verification.md) for the original evidence.
+
+| Phase                                  | Status      | Notes                                                                                                                                                                                                                                                                                             |
+| -------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Phase 0 — Measurement integrity        | Mostly done | Managed runs, persistence, score cards, provenance fingerprints, observation projection, effective seeds, ranking exclusions, provider preflight/retries, and harness fail-fast are wired. Full tool schemas and complete typed tool status remain.                                               |
+| Phase 1 — Reproducible season evidence | Mostly done | Exclusive/seal-verified manifests, provenance on v1 cards, atomic result writes, season mode/horizon flags, stewardship, and failed-season reports are implemented. Bundle publication evidence and full retry reporting remain.                                                                  |
+| Phase 2 — Reliability and efficiency   | Partial     | Snapshot metadata listing, snapshot cache, context/catalog reuse, reflection fast path, bounded system cache, batch rollback, and provider abort signals are done. Snapshot deltas, streaming archives, provider-aware concurrency, telemetry batching, p95/CPU/heap suite, and retention remain. |
+| Phase 3 — Maintainability              | Partial     | Constants, imports, zoneHistoryKey, round-trip helper, comments, and capability predicate are improved. Execution-path unification, giant-function splits, barrel generation, and broad vocabulary/config cleanup remain.                                                                         |
+
+**Highest-value remaining work:** B-03 (closed tool schemas), CS-02
+(execution-path unification), PF-01/PF-08/PF-11 (snapshot/archive/telemetry
+cost), B-13/B-14 (calibration/performance evidence), and EH-07/EH-08/EH-17
+(degraded context, silent-catch evidence, no-action policy).
+
 ## Dependency principles
 
 1. **Artifact truth before ranking.** B-01 (run persistence) must land before

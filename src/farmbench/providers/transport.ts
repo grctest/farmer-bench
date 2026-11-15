@@ -39,7 +39,9 @@ export interface ProviderTimeoutOptions {
  * Timeout rejects with a retryable TIMEOUT ProviderError; operator abort
  * rejects with a non-retryable TIMEOUT naming the abort (callers map aborts
  * via the signal state, never the message). Any rejection leaves no live
- * timer behind.
+ * timer behind. Cancellation stops only the promise tracked here; the
+ * underlying adapter request stops only when the adapter passes the
+ * abort signal into its transport/SDK call.
  */
 export async function withProviderTimeout<T>(
   pending: Promise<T>,

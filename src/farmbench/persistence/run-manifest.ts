@@ -10,6 +10,7 @@ import type {
 import type { ObservabilityLevel } from '../runner/observability.ts';
 import { runProvenanceFromState } from '../runner/run-provenance.ts';
 import { writeFileAtomic } from './atomic-write.ts';
+import { decodeJsonArtifact } from './persisted-json.ts';
 
 /** Structured run manifest exchanged between run manifest callers. */
 export interface RunManifest {
@@ -57,7 +58,10 @@ export async function verifyRunManifest(
 ): Promise<boolean> {
   try {
     const raw = await readFile(join(runDirectory, 'manifest.json'), 'utf8');
-    const manifest = JSON.parse(raw) as RunManifest;
+    const manifest = decodeJsonArtifact(
+      raw,
+      `run manifest ${runDirectory}/manifest.json`,
+    ) as RunManifest;
     const provenance = runProvenanceFromState(state);
     const provenanceMatches =
       (manifest.rulesetId === undefined ||

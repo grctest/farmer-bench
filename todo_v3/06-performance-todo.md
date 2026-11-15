@@ -7,6 +7,8 @@ measurement before and after; do not optimize by removing required evidence.
 
 ## PF-01 — Snapshot write amplification
 
+**Progress:** Open: full-state snapshots per phase and duplicate rows remain.
+
 **Status: Confirmed (latent) · Severity: High once persistence is wired**
 
 ### Verified cost
@@ -42,11 +44,13 @@ measurement before and after; do not optimize by removing required evidence.
 
 ## PF-02 — Reflection eligibility serialization
 
+**Progress:** Partial: read-only fast path is done; revision counters/equivalence/perf tests remain.
+
 **Status: Confirmed · Severity: High**
 
 ### Checklist
 
-- [ ] Fast-path read-only calls: `if (!agentMutation && previous === next)
+- [x] Fast-path read-only calls: `if (!agentMutation && previous === next)
       return;`.
 - [ ] Add monotonic revision counters for events, work orders, contracts,
   obligations, loans, postings.
@@ -66,6 +70,8 @@ measurement before and after; do not optimize by removing required evidence.
 ---
 
 ## PF-03 — Envelope recomputation and NAV bases
+
+**Progress:** Partial: tool-name cache added; hash/NAV basis caching remains.
 
 **Status: Confirmed · Severity: Medium**
 
@@ -87,6 +93,8 @@ measurement before and after; do not optimize by removing required evidence.
 ---
 
 ## PF-04 — Repeated catalog/context/adapter work
+
+**Progress:** Partial: catalog-once and context reuse; adapter reuse/rate limits remain.
 
 **Status: Confirmed · Severity: High**
 
@@ -113,12 +121,14 @@ measurement before and after; do not optimize by removing required evidence.
 
 ## PF-05 — Snapshot listing parses full state
 
+**Progress:** Partial: JSON extraction avoids full parse; dedicated metadata columns/method/paging/tests remain.
+
 **Status: Confirmed · Severity: Medium**
 
 - [ ] Add clock columns or `listSnapshotMetadata` that selects no
   `state_json`.
-- [ ] Return tick/clock/hash/row id only.
-- [ ] Keep parse/hash verification for actual frame reads.
+- [x] Return tick/clock/hash/row id only.
+- [x] Keep parse/hash verification for actual frame reads.
 - [ ] Page listing; avoid loading all frames in CLI replay by default.
 - [ ] Add a test with large snapshots that asserts listing does not parse
   state.
@@ -126,6 +136,8 @@ measurement before and after; do not optimize by removing required evidence.
 ---
 
 ## PF-06 — Prompt/context construction cost and correctness
+
+**Progress:** Partial: memory archive omitted and schema chars counted; full budget/trimming remains.
 
 **Status: Confirmed · Severity: High in long runs**
 
@@ -152,6 +164,8 @@ measurement before and after; do not optimize by removing required evidence.
 
 ## PF-07 — Idempotency/transcript memory growth
 
+**Progress:** Partial: idempotency clears per phase; transcript retention remains.
+
 **Status: Confirmed (latent) · Severity: Medium/High for multi-year runs**
 
 - [ ] Scope idempotency to the current round/phase; clear on phase/day
@@ -169,6 +183,8 @@ measurement before and after; do not optimize by removing required evidence.
 
 ## PF-08 — Archive memory usage
 
+**Progress:** Open: archive export/import still buffers whole bundles.
+
 **Status: Confirmed · Severity: Medium**
 
 - [ ] Stream export entries; no full in-memory map.
@@ -183,6 +199,8 @@ Cross-reference: `03-persistence-provenance-todo.md` PF-08/EH-12.
 ---
 
 ## PF-09 — Provider-aware concurrency
+
+**Progress:** Open: provider-aware concurrency/rate limiting remains.
 
 **Status: Confirmed · Severity: Medium**
 
@@ -204,6 +222,8 @@ Cross-reference: `03-persistence-provenance-todo.md` PF-08/EH-12.
 
 ## PF-10 — Real timeout cancellation
 
+**Progress:** Partial: abort signals wired; cancellation behavior needs live SDK tests.
+
 **Status: Confirmed (conditional) · Severity: High**
 
 - [ ] Verify SDK abort support; pass an `AbortSignal` if supported.
@@ -220,6 +240,8 @@ Cross-reference: `05-execution-error-todo.md` EH-03.
 
 ## PF-11 — Telemetry/phase fsync cost
 
+**Progress:** Open: telemetry fsync batching remains.
+
 **Status: Confirmed · Severity: Medium**
 
 - [ ] Batch begin/finish inference rows with phase commits.
@@ -233,6 +255,8 @@ Cross-reference: `05-execution-error-todo.md` EH-03.
 
 ## PF-12 — Global caches
 
+**Progress:** Partial: system cache bounded; roll-up cache still process-global.
+
 **Status: Confirmed · Severity: Low/Medium**
 
 - [ ] Replace or bound `SYSTEM_SET_CACHE`; key by full catalog/config identity
@@ -245,6 +269,8 @@ Cross-reference: `05-execution-error-todo.md` EH-03.
 ---
 
 ## PF-13 — Benchmark-shaped performance evidence
+
+**Progress:** Partial: full scoring measured; P95/CPU/heap suite remains.
 
 **Status: Confirmed · Severity: Medium**
 
@@ -260,6 +286,8 @@ Cross-reference: `05-execution-error-todo.md` EH-03.
 
 ## PF-14 — One hash per state version
 
+**Progress:** Partial: run-state snapshot cache added; incremental hashing remains.
+
 **Status: Confirmed · Severity: Medium**
 
 - [ ] Introduce a versioned state wrapper or cache `(state identity -> hash/
@@ -273,6 +301,8 @@ Cross-reference: `05-execution-error-todo.md` EH-03.
 ---
 
 ## PF-15 — Long-run retention policy
+
+**Progress:** Partial: agent notices capped; full retention policy remains.
 
 **Status: Confirmed · Severity: Medium**
 

@@ -3,6 +3,7 @@ import type { FarmOutcome, FarmScoreBreakdown } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
   createRunResultRecord,
+  type ResultProvenance,
   type RunResultIdentity,
   type RunResultRecord,
   writeRunResultRecord,
@@ -135,10 +136,13 @@ export async function finishManagedRun(
   options: RunManagerOptions,
   run: OpenedRun,
   seasonId: string,
+  provenance?: ResultProvenance,
 ): Promise<RunResultRecord> {
   validateManagedResultTarget(options, run, seasonId);
   const score = finishRun(run.store, run.identity.runId);
-  return persistManagedRunResult(options, run, seasonId, score);
+  return persistManagedRunResult(options, run, seasonId, score, {
+    ...(provenance === undefined ? {} : { provenance }),
+  });
 }
 
 /** Scores a failed managed run at its committed stop point and persists its score card. */
@@ -147,10 +151,15 @@ export async function failManagedRun(
   run: OpenedRun,
   seasonId: string,
   outcome: Exclude<FarmOutcome, 'completed' | 'bankrupt'> = 'agent_failure',
+  provenance?: ResultProvenance,
 ): Promise<RunResultRecord> {
   validateManagedResultTarget(options, run, seasonId);
   const score = markRunFailed(run.store, run.identity.runId, outcome);
-  return persistManagedRunResult(options, run, seasonId, score, true, outcome);
+  return persistManagedRunResult(options, run, seasonId, score, {
+    exclude: true,
+    failureClass: outcome,
+    ...(provenance === undefined ? {} : { provenance }),
+  });
 }
 
 /** Rebuilds a missing score card from the persisted score without engine replay. */
@@ -185,8 +194,14 @@ async function persistManagedRunResult(
   run: OpenedRun,
   seasonId: string,
   score: FarmScoreBreakdown,
-  excludedFromRanking = false,
-  failureClass?: 'agent_failure' | 'provider_failure' | 'interrupted',
+  flags: {
+    readonly exclude?: boolean;
+    readonly failureClass?:
+      | 'agent_failure'
+      | 'provider_failure'
+      | 'interrupted';
+    readonly provenance?: ResultProvenance;
+  } = {},
 ): Promise<RunResultRecord> {
   const record = createRunResultRecord(
     {
@@ -197,8 +212,9 @@ async function persistManagedRunResult(
     undefined,
     undefined,
     undefined,
-    excludedFromRanking ? true : undefined,
-    failureClass,
+    flags.exclude === true ? true : undefined,
+    flags.failureClass,
+    flags.provenance,
   );
   await writeRunResultRecord(options.dataDir, record);
   return record;

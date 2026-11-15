@@ -10,6 +10,10 @@ import {
 } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
 import { clockAtTick, type Phase } from './clock.ts';
+
+/** Maximum notice records exposed to an agent; older notices stay in state. */
+const MAX_OBSERVED_NOTICES = 100;
+
 import { buildFinancialReport } from './financial-report.ts';
 import {
   zoneBriefingAlerts,
@@ -377,6 +381,7 @@ export function buildObservation(
       (left, right) => left.daysUntil - right.daysUntil || byId(left, right),
     );
   const notices = state.notices
+    .slice(-MAX_OBSERVED_NOTICES)
     .map(
       (notice): NoticeObservation => ({
         id: notice.id,

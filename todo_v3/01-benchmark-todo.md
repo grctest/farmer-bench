@@ -7,6 +7,8 @@ tests. Cross-cutting details live in the linked topic files.
 
 ## B-01 — Connect season execution to managed run persistence
 
+**Progress:** Substantial: managed run lifecycle, persistence, score cards, manifests/archives and cleanup are wired; archive-digest references remain., persist phases/score cards/manifests/archives, and release locks.
+
 **Severity: High · Status: Confirmed**
 
 **Evidence**
@@ -29,17 +31,17 @@ commands.
 
 **Implementation steps**
 
-- [ ] Load the catalog bundle once per season and pass `catalog` to every
+- [x] Load the catalog bundle once per season and pass `catalog` to every
   `createRun` call (including `recordHarnessFailure`).
-- [ ] Add a `runId` mapping from `SeasonModelAttempt` to managed run identity;
+- [x] Add a `runId` mapping from `SeasonModelAttempt` to managed run identity;
   keep run IDs path-safe and bounded.
-- [ ] Create the managed run with the opening state and catalog hash.
-- [ ] Pass `{ runId, store }` as `SessionPersistence` to `createSession`.
-- [ ] Wrap the attempt body in `try/catch/finally`; on provider or agent
+- [x] Create the managed run with the opening state and catalog hash.
+- [x] Pass `{ runId, store }` as `SessionPersistence` to `createSession`.
+- [x] Wrap the attempt body in `try/catch/finally`; on provider or agent
   failure, use `failManagedRun` with the classified outcome.
-- [ ] On success, call `finishManagedRun`; then write the run manifest and
+- [x] On success, call `finishManagedRun`; then write the run manifest and
   archive manifest before releasing the run lock.
-- [ ] Close the store and release the lock exactly once, even when result
+- [x] Close the store and release the lock exactly once, even when result
   writing throws.
 - [ ] Return a manifest that references the actual directory/archive digest,
   not the run ID.
@@ -103,6 +105,8 @@ try {
 ---
 
 ## B-02 — Apply one observation projection to every read tool and dry-run
+
+**Progress:** Partial: generic observability projection and safe dry-run are wired; per-tool view models/pagination remain.
 
 **Severity: High · Status: Confirmed**
 
@@ -176,6 +180,8 @@ function projectToolData(session, tool, data) {
 ---
 
 ## B-03 — Define closed input schemas and text-protocol signatures for tools
+
+**Progress:** Open: closed input schemas exist for only a small subset; full 237-tool migration and text signatures remain.
 
 **Severity: High · Status: Confirmed (corrected count: 3/237)**
 
@@ -252,6 +258,8 @@ export const plantFieldTool = {
 
 ## B-04 — Use unique effective seeds and count attempts honestly
 
+**Progress:** Substantial: effective seeds, manifest runNumber/baseSeed and pilot projection are done; result runNumber/minimum sample/V1 evidence remain., runNumber/baseSeed identity, and pilot run-number projection.
+
 **Severity: High · Status: Confirmed (with pilot nuance)**
 
 **Evidence**
@@ -270,15 +278,15 @@ Replicate identity is preserved end-to-end.
 
 **Implementation steps**
 
-- [ ] Decide policy:
+- [x] Decide policy:
   **A:** unique environment seed per replicate (recommended for robustness);
   **B:** same seed, explicitly documented as provider-sampling replicates.
-- [ ] For policy A, derive a deterministic per-replicate seed from the
+- [x] For policy A, derive a deterministic per-replicate seed from the
   committed base seed and replicate index; record both base and effective
   seed (or a commitment).
 - [ ] Add `runNumber` to `AttemptManifest` and `RunResultRecord`; do not infer
   it from array position.
-- [ ] Fix `pilotAttemptsFromManifests` to read the real `runNumber`.
+- [x] Fix `pilotAttemptsFromManifests` to read the real `runNumber`.
 - [ ] Enforce a minimum ranked sample count (proposed 5, matching pilot) or
   report the smaller n and confidence.
 - [ ] Update V1 seed-set evidence to commit the effective seed set, not just
@@ -305,6 +313,8 @@ Replicate identity is preserved end-to-end.
 ---
 
 ## B-05 — Write and verify provenance, seals, and immutable manifests
+
+**Progress:** Substantial: result provenance fingerprints, season provenance, exclusive manifests, and seal verification. Bundle publication evidence remains.
 
 **Severity: High · Status: Confirmed**
 
@@ -366,6 +376,8 @@ closed. A finalized manifest cannot be silently replaced.
 
 ## B-06 — Persist provider turns, tool args, usage, timing, and model settings
 
+**Progress:** Substantial: provider-turn persistence with prompt hashes, usage, latency, model settings, tool names, arg hashes, bounded previews, and listProviderTurns.
+
 **Severity: High · Status: Confirmed**
 
 **Evidence**
@@ -420,6 +432,8 @@ auditable without exposing secrets or operator seeds.
 
 ## B-07 — Unify success semantics and wire failure classification
 
+**Progress:** Partial: typed `ToolStatus` and envelope statuses exist; accepted `OK`/`QUEUED`/`PARTIAL_FILL` and inventory entries are wired. No-action policy and full DTO typing remain.
+
 **Severity: High · Status: Confirmed**
 
 **Evidence**
@@ -470,6 +484,8 @@ season outcomes, and reports.
 
 ## B-08 — Preflight models and define a retry policy for transient provider failures
 
+**Progress:** Partial: season preflight and bounded provider retries with evidence; retry reporting/adaptive backoff remain.
+
 **Severity: High · Status: Confirmed**
 
 **Evidence**
@@ -516,6 +532,8 @@ biasing rankings.
 
 ## B-09 — Fix season horizon defaults and expose run-mode options
 
+**Progress:** Substantial: horizon default, mode flags and option plumbing are done; help text and precedence evidence remain. and observability/perturbation/difficulty/ruleset/spatial/livestock options.
+
 **Severity: High · Status: Confirmed (corrected)**
 
 **Evidence**
@@ -535,16 +553,16 @@ selected and recorded consistently.
 
 **Implementation steps**
 
-- [ ] Default `daysPerAttempt` to `SEASON_HORIZON_DAYS` or require an explicit
+- [x] Default `daysPerAttempt` to `SEASON_HORIZON_DAYS` or require an explicit
   horizon; validate an upper bound.
-- [ ] Add `--observability`, `--perturbation`, `--difficulty`, `--ruleset`,
+- [x] Add `--observability`, `--perturbation`, `--difficulty`, `--ruleset`,
   `--cellM`, and `--livestock-detail` to season parsing.
-- [ ] Extend `OrchestrationOptions` with difficulty/ruleset/spatial/livestock
+- [x] Extend `OrchestrationOptions` with difficulty/ruleset/spatial/livestock
   fields and thread them through `executeAttempt` into `createRun` and
   `createSession`.
 - [ ] Resolve precedence: CLI > environment settings > defaults; record the
   resolved values in manifests and run provenance.
-- [ ] Do not invent a `settings.difficulty` field; either add validated
+- [x] Do not invent a `settings.difficulty` field; either add validated
   settings for difficulty/ruleset or keep them CLI/options-only and
   document that.
 - [ ] Update help text and arg-count/flag contract tests.
@@ -566,6 +584,8 @@ selected and recorded consistently.
 
 ## B-10 — Encode exclusion in result records and filter all ranking surfaces
 
+**Progress:** Substantial: result fields and ranking filters are done; minimum ranked sample and buildLeaderboard enforcement remain. on result records, filtered export/ranking medians.
+
 **Severity: High · Status: Confirmed (latent)**
 
 **Evidence**
@@ -583,18 +603,18 @@ a manifest or a score-card directory.
 
 **Implementation steps**
 
-- [ ] Add `excludedFromRanking` and optional `failureClass` to both result
+- [x] Add `excludedFromRanking` and optional `failureClass` to both result
   schemas and record constructors.
-- [ ] Set the fields consistently from the same predicate used by
+- [x] Set the fields consistently from the same predicate used by
   `AttemptManifest`.
-- [ ] Filter in `loadRunResultRecords`, `exportLeaderboard`,
+- [x] Filter in `loadRunResultRecords`, `exportLeaderboard`,
   `buildLeaderboard` callers, `buildSeasonLeaderboard`,
   `medianNavByModel`, and `buildModelCostReports`.
 - [ ] Decide whether `buildLeaderboard` should reject excluded records or
   require callers to pre-filter; make it impossible to accidentally rank
   them.
 - [ ] Require a minimum ranked sample count or explicit small-n disclosure.
-- [ ] Keep failed rows available in a separate audit view with
+- [x] Keep failed rows available in a separate audit view with
   `includeExcluded`.
 
 **Acceptance tests**
@@ -613,6 +633,8 @@ a manifest or a score-card directory.
 
 ## B-11 — Reconcile V2 gate exclusion semantics with manifests
 
+**Progress:** Partial: V2 policy is updated and season exclusion is consistent; centralized policy module/evidence fields/contract tests remain. reconciled with manifest semantics.
+
 **Severity: High · Status: Confirmed**
 
 **Evidence**
@@ -629,7 +651,7 @@ same-seed replacement rule for harness errors.
 **Implementation steps**
 
 - [ ] Define the canonical exclusion policy in one module/enum.
-- [ ] Update `evaluateOutcomes` to require exclusion for every non-rankable
+- [x] Update `evaluateOutcomes` to require exclusion for every non-rankable
   terminal status and to require same-seed replacement only for
   harness errors.
 - [ ] Update `OutcomeHandlingEvidence` docs/tests to match.
@@ -652,6 +674,8 @@ same-seed replacement rule for harness errors.
 ---
 
 ## B-12 — Budget the actual prompt, including tool schemas and output reserve
+
+**Progress:** Partial: memory archive removed from prompts and tool-schema chars counted; output reserve/tokenizer work remains.
 
 **Severity: Medium · Status: Confirmed (High impact in long runs)**
 
@@ -700,6 +724,8 @@ output reserve; optional sections are trimmed before failing a day.
 
 ## B-13 — Make calibration and methodology evidence measure real runs
 
+**Progress:** Open: catalog sanity checks remain separate from run-derived calibration evidence.
+
 **Severity: Medium · Status: Confirmed (design)**
 
 **Evidence**
@@ -745,6 +771,8 @@ actual benchmark claims.
 
 ## B-14 — Replace the performance smoke suite with a benchmark-shaped budget
 
+**Progress:** Partial: scoring workload now measures full scoreFarmRun; p95/CPU/heap and baseline job remain.
+
 **Severity: Medium · Status: Confirmed**
 
 **Evidence**
@@ -786,6 +814,8 @@ CPU/heap/wall metrics with committed baselines.
 
 ## B-15 — Report fully failed seasons instead of throwing
 
+**Progress:** Partial: nullable leaderboard and harness recovery are done; explicit reason, CLI error capture/exit evidence and tests remain. and failed-season report path.
+
 **Severity: Medium · Status: Confirmed**
 
 **Evidence**
@@ -805,10 +835,10 @@ failure classes, usage, and clean exit behavior.
 
 - [ ] Allow `SeasonReport.leaderboard` to be `null` with an explicit reason and
   rankedAttemptCount=0.
-- [ ] Build the all-attempts audit view without requiring a ranked leaderboard.
+- [x] Build the all-attempts audit view without requiring a ranked leaderboard.
 - [ ] Catch report-build failures in CLI and emit a structured error plus
   manifest path.
-- [ ] Harden `recordHarnessFailure` so recovery cannot abort the season.
+- [x] Harden `recordHarnessFailure` so recovery cannot abort the season.
 - [ ] Ensure the exit code is nonzero but output is valid JSON/evidence.
 - [ ] Add tests for all-provider-failure and all-harness-failure seasons.
 

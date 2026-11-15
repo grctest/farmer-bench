@@ -1,6 +1,7 @@
 /** Implements the `season` and `human-baseline` operator CLI commands. */
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { createLogger } from '../logging.ts';
 import { MockProvider } from '../providers/mock.ts';
 import { OllamaProvider } from '../providers/ollama.ts';
 import { OpenRouterProvider } from '../providers/openrouter.ts';
@@ -55,6 +56,7 @@ interface SeasonCliOptions {
   readonly committedAt?: string;
   readonly manifestAt?: string;
   readonly inspectionProbability?: number;
+  readonly providerRetries?: number;
   readonly observability?: import('../runner/observability.ts').ObservabilityLevel;
   readonly perturbation?: import('../runner/perturbation.ts').PerturbationProfileId;
   readonly difficulty?: 'standard' | 'hard' | 'stress';
@@ -95,7 +97,33 @@ export async function runSeasonCli(
       ? options.models
       : defaultModels(options.provider, writeError);
   if (models === null) return 2;
+  const logger = createLogger({
+    level: settings.logLevel,
+    secrets:
+      settings.openRouterApiKey === undefined
+        ? []
+        : [settings.openRouterApiKey],
+    writeLine: (line: string) => console.error(line),
+  });
   const dataDir = options.dataDir ?? settings.dataDir;
+  if (options.provider === 'openrouter' || options.provider === 'ollama') {
+    for (const model of models) {
+      const adapter = createSeasonAdapter(
+        options.provider,
+        model,
+        settings,
+        writeError,
+      );
+      if (adapter.preflight === undefined) continue;
+      const preflight = await adapter.preflight();
+      if (!preflight.ok) {
+        writeError(
+          `Provider preflight failed for ${model}: ${preflight.message}`,
+        );
+        return 1;
+      }
+    }
+  }
   const committedAt = options.committedAt ?? new Date().toISOString();
   const commitment = commitSeasonSeedSet({
     seasonId: options.seasonId,
@@ -114,6 +142,7 @@ export async function runSeasonCli(
   const orchestrationOptions: OrchestrationOptions = {
     dataDir,
     daysPerAttempt: options.days,
+    seasonCommitment: commitment.fingerprint,
     maxParallelRuns: options.maxParallelRuns ?? settings.maxParallelRuns,
     ...(options.maxRoundsPerPhase === undefined
       ? {}
@@ -128,6 +157,12 @@ export async function runSeasonCli(
     ...(options.manifestAt === undefined
       ? {}
       : { manifestGeneratedAt: options.manifestAt }),
+    ...(options.providerRetries === undefined
+      ? {}
+      : { maxProviderRetries: options.providerRetries }),
+    ...(options.providerRetries === undefined
+      ? {}
+      : { providerRetryDelayMs: 0 }),
     ...(settings.stance === undefined ? {} : { stance: settings.stance }),
     ...(options.observability === undefined &&
     settings.observability === undefined
@@ -150,6 +185,7 @@ export async function runSeasonCli(
       ? {}
       : { livestockDetail: options.livestockDetail }),
   };
+  logger.log('info', 'season started', { tool: options.seasonId });
   let result: Awaited<ReturnType<typeof orchestrateSeason>>;
   try {
     result = await orchestrateSeason(
@@ -191,6 +227,7 @@ export async function runSeasonCli(
     );
     return 1;
   }
+  logger.log('info', 'season completed', { tool: options.seasonId });
   writeOutput(
     JSON.stringify(
       {
@@ -279,6 +316,7 @@ function parseSeasonOptions(
   let committedAt: string | undefined;
   let manifestAt: string | undefined;
   let inspectionProbability: number | undefined;
+  let providerRetries: number | undefined;
   let observability: SeasonCliOptions['observability'];
   let perturbation: SeasonCliOptions['perturbation'];
   let difficulty: SeasonCliOptions['difficulty'];
@@ -306,6 +344,7 @@ function parseSeasonOptions(
       argument !== '--days-per-attempt' &&
       argument !== '--max-parallel' &&
       argument !== '--max-rounds-per-phase' &&
+      argument !== '--provider-retries' &&
       argument !== '--price-cents-per-token' &&
       argument !== '--report' &&
       argument !== '--data-dir' &&
@@ -436,6 +475,17 @@ function parseSeasonOptions(
         return null;
       }
       livestockDetail = value as SeasonCliOptions['livestockDetail'];
+    } else if (argument === '--provider-retries') {
+      if (!/^[0-9]+$/.test(value)) {
+        writeError('--provider-retries must be a non-negative safe integer.');
+        return null;
+      }
+      const parsed = Number(value);
+      if (!Number.isSafeInteger(parsed) || parsed > 5) {
+        writeError('--provider-retries must be an integer from 0 to 5.');
+        return null;
+      }
+      providerRetries = parsed;
     } else if (argument === '--inspection-probability') {
       const parsed = Number(value);
       if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
@@ -461,6 +511,7 @@ function parseSeasonOptions(
     ...(committedAt === undefined ? {} : { committedAt }),
     ...(manifestAt === undefined ? {} : { manifestAt }),
     ...(inspectionProbability === undefined ? {} : { inspectionProbability }),
+    ...(providerRetries === undefined ? {} : { providerRetries }),
     ...(observability === undefined ? {} : { observability }),
     ...(perturbation === undefined ? {} : { perturbation }),
     ...(difficulty === undefined ? {} : { difficulty }),

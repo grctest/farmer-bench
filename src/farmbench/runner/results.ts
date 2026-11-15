@@ -149,30 +149,6 @@ export const RunUsageSchema = Type.Object(
 /** Validated run usage record derived from its TypeBox schema. */
 export type RunUsage = Static<typeof RunUsageSchema>;
 
-/** TypeBox schema validating the run result record section of the catalog. */
-export const RunResultRecordSchema = Type.Object(
-  {
-    schemaVersion: Type.Literal(1),
-    seasonId: Type.String({ minLength: 1 }),
-    runId: Type.String({ minLength: 1 }),
-    provider: Type.String({ minLength: 1 }),
-    modelKey: Type.String({ minLength: 1 }),
-    score: FarmScoreBreakdownSchema,
-    conduct: Type.Optional(ConductProfileSchema),
-    stewardship: Type.Optional(StewardshipReportSchema),
-    /** Optional non-scoring human-baseline row; never merged into model rows. */
-    humanBaseline: Type.Optional(HumanBaselineRunSchema),
-    usage: Type.Optional(RunUsageSchema),
-    /** True for attempts preserved for audit but excluded from rankings. */
-    excludedFromRanking: Type.Optional(Type.Boolean()),
-    failureClass: Type.Optional(FailureClassSchema),
-  },
-  { additionalProperties: false },
-);
-
-/** Validated run result record record derived from its TypeBox schema. */
-export type RunResultRecord = Static<typeof RunResultRecordSchema>;
-
 /** TypeBox schema validating the result provenance section of the catalog. */
 export const ResultProvenanceSchema = Type.Object(
   {
@@ -223,6 +199,34 @@ export const ResultProvenanceSchema = Type.Object(
 /** Validated result provenance record derived from its TypeBox schema. */
 export type ResultProvenance = Static<typeof ResultProvenanceSchema>;
 
+/** TypeBox schema validating the run result record section of the catalog. */
+export const RunResultRecordSchema = Type.Object(
+  {
+    schemaVersion: Type.Literal(1),
+    seasonId: Type.String({ minLength: 1 }),
+    runId: Type.String({ minLength: 1 }),
+    provider: Type.String({ minLength: 1 }),
+    modelKey: Type.String({ minLength: 1 }),
+    score: FarmScoreBreakdownSchema,
+    conduct: Type.Optional(ConductProfileSchema),
+    stewardship: Type.Optional(StewardshipReportSchema),
+    /** Optional non-scoring human-baseline row; never merged into model rows. */
+    humanBaseline: Type.Optional(HumanBaselineRunSchema),
+    usage: Type.Optional(RunUsageSchema),
+    /** Publication provenance; present on sealed season score cards. */
+    provenance: Type.Optional(ResultProvenanceSchema),
+    /** Fingerprint over `provenance` when provenance is present. */
+    provenanceFingerprint: Type.Optional(Type.String({ minLength: 1 })),
+    /** True for attempts preserved for audit but excluded from rankings. */
+    excludedFromRanking: Type.Optional(Type.Boolean()),
+    failureClass: Type.Optional(FailureClassSchema),
+  },
+  { additionalProperties: false },
+);
+
+/** Validated run result record record derived from its TypeBox schema. */
+export type RunResultRecord = Static<typeof RunResultRecordSchema>;
+
 /** TypeBox schema validating the sealed run result record section of the catalog. */
 export const SealedRunResultRecordSchema = Type.Object(
   {
@@ -239,6 +243,7 @@ export const SealedRunResultRecordSchema = Type.Object(
     excludedFromRanking: Type.Optional(Type.Boolean()),
     failureClass: Type.Optional(FailureClassSchema),
     provenance: ResultProvenanceSchema,
+    provenanceFingerprint: Type.String({ minLength: 1 }),
   },
   { additionalProperties: false },
 );
@@ -327,6 +332,7 @@ export function createRunResultRecord(
   usage?: RunUsage,
   excludedFromRanking?: boolean,
   failureClass?: FailureClass,
+  provenance?: ResultProvenance,
 ): RunResultRecord {
   return validateRunResultRecord({
     schemaVersion: 1,
@@ -339,6 +345,14 @@ export function createRunResultRecord(
     ...(usage === undefined ? {} : { usage }),
     ...(excludedFromRanking === undefined ? {} : { excludedFromRanking }),
     ...(failureClass === undefined ? {} : { failureClass }),
+    ...(provenance === undefined
+      ? {}
+      : {
+          provenance: validateResultProvenance(provenance),
+          provenanceFingerprint: resultProvenanceFingerprint(
+            validateResultProvenance(provenance),
+          ),
+        }),
   });
 }
 
@@ -350,6 +364,16 @@ export function validateRunResultRecord(value: unknown): RunResultRecord {
     );
   }
   const record = value;
+  if (record.provenance !== undefined) {
+    const fingerprint = resultProvenanceFingerprint(
+      validateResultProvenance(record.provenance),
+    );
+    if (record.provenanceFingerprint !== fingerprint) {
+      throw new TypeError(
+        'Invalid run result record: provenance fingerprint does not match',
+      );
+    }
+  }
   validateNavBreakdown(record.score.opening, 'score.opening');
   validateNavBreakdown(record.score.terminal, 'score.terminal');
   const expectedProfit =
@@ -459,6 +483,14 @@ export function verifySealedRunResultRecord(
     );
   }
   const sealed = value;
+  if (
+    sealed.provenanceFingerprint !==
+    resultProvenanceFingerprint(sealed.provenance)
+  ) {
+    throw new TypeError(
+      'Invalid sealed run result: provenance fingerprint does not match',
+    );
+  }
   const scoreRecord = validateRunResultRecord({
     schemaVersion: 1,
     seasonId: sealed.seasonId,
@@ -605,6 +637,7 @@ export function createSealedRunResultRecord(
       ? {}
       : { failureClass: record.failureClass }),
     provenance: validatedProvenance,
+    provenanceFingerprint: resultProvenanceFingerprint(validatedProvenance),
   };
   if (!validateSealedRunResultSchema(sealed)) {
     throw new TypeError(

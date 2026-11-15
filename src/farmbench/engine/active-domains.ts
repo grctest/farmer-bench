@@ -1,6 +1,11 @@
 /** Derives the publicly active enterprise domains from farm state. */
 import type { FarmState } from './state/types.ts';
 
+/** Returns whether a tool prerequisite domain is active in the state. */
+export function hasDomain(state: FarmState, domain: string): boolean {
+  return activeDomains(state).includes(domain);
+}
+
 /** Returns the enterprise domains activated by the current farm state. */
 export function activeDomains(state: FarmState): readonly string[] {
   const domains = ['farm'];

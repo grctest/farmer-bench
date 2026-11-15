@@ -1,7 +1,7 @@
 /** Dispatches agent turns, tools, and simulation phases through the provider protocol. */
 
 import { randomUUID } from 'node:crypto';
-import { activeDomains } from '../engine/active-domains.ts';
+import { activeDomains, hasDomain } from '../engine/active-domains.ts';
 import {
   MAX_REFLECTION_ROUNDS,
   PHASE_WINDOWS,
@@ -43,6 +43,8 @@ import {
   asRecord,
   normalizeToolArgKeys,
   type ToolInvocationResult,
+  type ToolStatus,
+  toolStatusForCode,
 } from '../tools/registry-types.ts';
 import { classifyToolError } from '../tools/tool-codes.ts';
 import { isTerminatedCallBlocked } from './invoke-guards.ts';
@@ -169,6 +171,8 @@ export interface ToolSession {
   lockedCalls: Set<string>;
   /** Current-day agent interactions; never persisted and never future-dated. */
   transcript: TranscriptObservation[];
+  /** Unexpected handler faults recorded for attempt-level failure classification. */
+  harnessErrors: unknown[];
   /** Transcript prefix already committed to the store; the rest rides the next commit. */
   persistedTranscriptLength: number;
   /** Latest snapshot keyed by run-state identity; recomputed only on change. */
@@ -189,6 +193,7 @@ export interface ToolSession {
 /** Structured tool envelope exchanged between dispatcher callers. */
 export interface ToolEnvelope {
   readonly ok: boolean;
+  readonly status: ToolStatus;
   readonly code: string;
   readonly data: unknown;
   readonly stateHash: string;
@@ -255,6 +260,7 @@ export function createSession(
     failureCounts: new Map(),
     lockedCalls: new Set(),
     transcript: [],
+    harnessErrors: [],
     persistedTranscriptLength: 0,
     snapshotCache: null,
     toolNameCache: null,
@@ -795,10 +801,12 @@ function envelope(
   data: unknown,
 ): ToolEnvelope {
   const snap = snapshotCached(session);
+  const status = toolStatusForCode(code);
   const phase = sessionPhase(session);
   const maxRounds = maxRoundsForPhase(phase);
   return {
     ok,
+    status,
     code,
     data,
     stateHash: snap.stateHash,
@@ -1105,7 +1113,7 @@ async function invokeToolCore(
 
   if (
     tool.prerequisite !== undefined &&
-    !activeDomains(session.run.state).includes(tool.prerequisite)
+    !hasDomain(session.run.state, tool.prerequisite)
   ) {
     const result = rejectedToolEnvelope(
       session,
@@ -1250,6 +1258,7 @@ async function invokeToolCore(
     });
   } catch (error) {
     const classified = classifyToolError(error);
+    if (classified.harness) session.harnessErrors.push(error);
     const rejected = rejectedToolEnvelope(
       session,
       classified.code,
@@ -1333,7 +1342,8 @@ async function invokeToolCore(
   }
   session.run = nextRun;
 
-  const ok = result.code === 'OK';
+  const status = toolStatusForCode(result.code);
+  const ok = status === 'ok' || status === 'queued' || status === 'partial';
   if (!ok) {
     const count = (session.failureCounts.get(failureKey) ?? 0) + 1;
     session.failureCounts.set(failureKey, count);
@@ -1410,6 +1420,8 @@ export async function invokeBatch(
   const snapshotIdempotency = new Map(session.idempotency);
   const snapshotTranscriptLength = session.transcript.length;
   const snapshotPersistedLength = session.persistedTranscriptLength;
+  const snapshotGridStore = structuredClone(session.gridWorld.store);
+  const snapshotLastReflection = session.lastReflectionResolved;
   const snapshotCheckpoint =
     session.persistence === undefined
       ? null
@@ -1454,6 +1466,12 @@ export async function invokeBatch(
         snapshotPersistedLength,
         snapshotTranscriptLength,
       );
+      session.gridWorld.store.clear();
+      for (const [key, value] of snapshotGridStore) {
+        session.gridWorld.store.set(key, value);
+      }
+      session.lastReflectionResolved = snapshotLastReflection;
+      session.snapshotCache = null;
       if (snapshotCheckpoint !== null && session.persistence !== undefined) {
         session.persistence.store.truncateRunAfter(
           session.persistence.runId,

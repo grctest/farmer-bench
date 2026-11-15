@@ -23,7 +23,12 @@ import {
 } from '../engine/scoring.ts';
 import type { DifficultyTier, FarmState } from '../engine/state/types.ts';
 import { findTool, isToolAvailableInPhase } from '../tools/registry.ts';
-import { asRecord, normalizeToolArgKeys } from '../tools/registry-types.ts';
+import type { ToolInvocationResult } from '../tools/registry-types.ts';
+import {
+  asRecord,
+  normalizeToolArgKeys,
+  toolStatusForCode,
+} from '../tools/registry-types.ts';
 import {
   chargeSessionRound,
   createSession,
@@ -973,11 +978,17 @@ export function invokeDirectTool(
     return { ok: true, code: 'OK' };
   }
 
-  const result = tool.invoke(session.run.state, normalizeToolArgKeys(args), {
-    catalog: session.run.catalog,
-    capacityResources: session.capacityResources,
-    seed: session.run.seed,
-  });
+  let result: ToolInvocationResult;
+  try {
+    result = tool.invoke(session.run.state, normalizeToolArgKeys(args), {
+      catalog: session.run.catalog,
+      capacityResources: session.capacityResources,
+      seed: session.run.seed,
+    });
+  } catch (error) {
+    session.harnessErrors.push(error);
+    throw error;
+  }
   if (
     name === 'end_phase' &&
     result.code === 'OK' &&
@@ -1052,7 +1063,9 @@ export function invokeDirectTool(
             })
           : data;
   return {
-    ok: result.code === 'OK',
+    ok:
+      toolStatusForCode(result.code) !== 'error' &&
+      toolStatusForCode(result.code) !== 'rejected',
     code: result.code,
     ...(projectedData === undefined ? {} : { data: projectedData }),
   };

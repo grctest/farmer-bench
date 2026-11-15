@@ -2,7 +2,7 @@
 import { loadCatalogBundle } from '../catalog/loader.ts';
 import { createRun, endPhase } from '../engine/facade.ts';
 import { buildObservation } from '../engine/observe.ts';
-import { computeNav } from '../engine/scoring.ts';
+import { scoreFarmRun } from '../engine/scoring.ts';
 import { ScriptedProvider } from '../providers/scripted.ts';
 import { runProviderDay } from '../providers/session.ts';
 import { createSession, invokeTool } from '../runner/dispatcher.ts';
@@ -153,7 +153,9 @@ export async function runPerformanceSuite(): Promise<PerformanceSuiteResult> {
   checks.push(
     measureBudget('observation', () => buildObservation(run.state)).check,
   );
-  checks.push(measureBudget('scoring', () => computeNav(run.state)).check);
+  checks.push(
+    measureBudget('scoring', () => scoreFarmRun(run.state, run.state)).check,
+  );
   // Dispatcher round: one tool call through a fresh session (a get_* read, so
   // the measurement does not mutate farm state).
   const dispatch = await measureBudgetAsync('dispatch_round', async () => {

@@ -81,6 +81,8 @@ export interface TranscriptEntry {
   readonly contextTokens?: number | null;
   readonly responseChars: number;
   readonly toolCalls: readonly string[];
+  /** Canonical argument digests aligned with `toolCalls`. */
+  readonly toolCallArgHashes?: readonly string[];
   readonly usage: ProviderUsage;
   readonly latencyMs: number;
   readonly errorCode: string | null;
@@ -107,6 +109,8 @@ export interface ProviderDayResult {
 
 /** Structured provider telemetry store exchanged between session callers. */
 export interface ProviderTelemetryStore {
+  /** Optional durable provider-turn transcript hook. */
+  recordProviderTurn?(runId: string, turn: unknown): void;
   beginInferenceRequest(
     runId: string,
     requestId: string,
@@ -150,6 +154,10 @@ export interface ProviderDayOptions {
   readonly perturbation?: PerturbationProfileId;
   /** Optional observer for start/completion/failure events. */
   readonly observer?: ProviderAttemptObserver;
+  /** Bounded provider retries for retryable provider errors (default 0). */
+  readonly maxProviderRetries?: number;
+  /** Delay between provider retries in milliseconds (default 0). */
+  readonly providerRetryDelayMs?: number;
   /** Reuse a context discovery result across days/attempts. */
   readonly contextWindow?: {
     readonly maxChars: number;
@@ -447,12 +455,61 @@ export async function runProviderDay(
   let noActionResponses = 0;
   let malformedResponses = 0;
   let requestCount = 0;
+  const sleepAbortable = async (ms: number): Promise<void> => {
+    if (ms <= 0) return;
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        options.signal?.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      const onAbort = (): void => {
+        clearTimeout(timer);
+        resolve();
+      };
+      options.signal?.addEventListener('abort', onAbort, { once: true });
+    });
+  };
   const totalUsage = (): ProviderUsage => ({
     promptTokens,
     completionTokens,
     totalTokens,
   });
   const startDay = session.run.state.clock.day;
+  const recordTurn = (
+    entry: TranscriptEntry,
+    preview?: readonly { readonly name: string; readonly args?: unknown }[],
+  ): void => {
+    try {
+      options.telemetry?.store.recordProviderTurn?.(options.telemetry.runId, {
+        ...entry,
+        ...(preview === undefined
+          ? {}
+          : {
+              toolCallArgsPreview: preview.map((call) => {
+                const text = JSON.stringify(call.args ?? {});
+                return text.length > 2000
+                  ? `${text.slice(0, 2000)}…[truncated]`
+                  : text;
+              }),
+            }),
+        modelSettings: {
+          model: options.model,
+          ...(options.maxTokens === undefined
+            ? {}
+            : { maxTokens: options.maxTokens }),
+          ...(options.temperature === undefined
+            ? {}
+            : { temperature: options.temperature }),
+          ...(options.timeoutMs === undefined
+            ? {}
+            : { timeoutMs: options.timeoutMs }),
+          toolMode: options.tools === undefined ? 'session' : 'explicit',
+        },
+      });
+    } catch {
+      // Evidence persistence is best-effort; never change provider outcome.
+    }
+  };
   const notify = (event: ProviderAttemptEvent): void => {
     try {
       options.observer?.(event);
@@ -521,16 +578,16 @@ export async function runProviderDay(
       // Identity includes the session token, seed, and model: concurrent
       // attempts (same day/phase/round) never collide in a shared telemetry store.
       const requestId = `${session.telemetryId}:${session.run.seed}:${options.model}:${session.run.state.clock.yearIndex}-${session.run.state.clock.day}-${expected}-${round}`;
-      notify({
-        requestId,
-        day: session.run.state.clock.day,
-        yearIndex: session.run.state.clock.yearIndex,
-        tick: session.run.state.clock.ticks,
-        phase: expected,
-        round,
-        status: 'started',
-      });
       if (window.overflow) {
+        notify({
+          requestId,
+          day: session.run.state.clock.day,
+          yearIndex: session.run.state.clock.yearIndex,
+          tick: session.run.state.clock.ticks,
+          phase: expected,
+          round,
+          status: 'started',
+        });
         transcript.push({
           day: session.run.state.clock.day,
           yearIndex: session.run.state.clock.yearIndex,
@@ -565,6 +622,7 @@ export async function runProviderDay(
           errorCode: 'CONTEXT_OVERFLOW',
           failureClass: 'provider_failure',
         });
+        recordTurn(transcript[transcript.length - 1] as TranscriptEntry);
         return result('provider_failure', 'provider_failure');
       }
       let text = '';
@@ -576,25 +634,15 @@ export async function runProviderDay(
       let latencyMs = 0;
       let echoedFingerprint: string | undefined;
       let nativeToolCalls: readonly { name: string; args: unknown }[] = [];
-      requestCount += 1;
-      const telemetryStartedAt = (
-        options.telemetry?.now ?? (() => new Date())
-      )();
-      if (options.telemetry !== undefined) {
-        try {
-          options.telemetry.store.beginInferenceRequest(
-            options.telemetry.runId,
-            requestId,
-            telemetryStartedAt.toISOString(),
-          );
-        } catch {
-          // Evidence persistence is best-effort; provider outcome is authoritative.
-        }
-      }
-      const requestStartedAt = performance.now();
-      const controller = new AbortController();
+      const maxProviderRetries = Math.max(
+        0,
+        Math.floor(options.maxProviderRetries ?? 0),
+      );
+      const retryDelayMs = Math.max(0, options.providerRetryDelayMs ?? 0);
+      const telemetryNow = options.telemetry?.now ?? (() => new Date());
+      let currentAttemptController: AbortController | undefined;
       const onOperatorAbort = (): void => {
-        controller.abort();
+        currentAttemptController?.abort();
       };
       if (options.signal !== undefined) {
         options.signal.addEventListener('abort', onOperatorAbort, {
@@ -602,103 +650,154 @@ export async function runProviderDay(
         });
       }
       try {
-        const response = await withProviderTimeout(
-          adapter.invoke({
-            model: options.model,
-            prompt,
-            tools,
-            ...(options.maxTokens !== undefined
-              ? { maxTokens: options.maxTokens }
-              : {}),
-            ...(options.temperature !== undefined
-              ? { temperature: options.temperature }
-              : {}),
-            ...(options.timeoutMs !== undefined
-              ? { timeoutMs: options.timeoutMs }
-              : {}),
-            signal: controller.signal,
-          }),
-          {
-            timeoutMs: options.timeoutMs,
-            provider: adapter.name,
-            signal: options.signal,
-            onTimeout: () => controller.abort(),
-          },
-        );
-        text = response.text;
-        usage = response.usage;
-        latencyMs = response.latencyMs;
-        echoedFingerprint = response.promptFingerprint;
-        nativeToolCalls = response.toolCalls;
-        if (options.telemetry !== undefined) {
+        for (let providerAttempt = 0; ; providerAttempt += 1) {
+          const attemptRequestId =
+            providerAttempt === 0
+              ? requestId
+              : `${requestId}:retry${providerAttempt}`;
+          requestCount += 1;
+          notify({
+            requestId: attemptRequestId,
+            day: session.run.state.clock.day,
+            yearIndex: session.run.state.clock.yearIndex,
+            tick: session.run.state.clock.ticks,
+            phase: expected,
+            round,
+            status: 'started',
+          });
+          if (options.telemetry !== undefined) {
+            try {
+              options.telemetry.store.beginInferenceRequest(
+                options.telemetry.runId,
+                attemptRequestId,
+                telemetryNow().toISOString(),
+              );
+            } catch {
+              // Evidence persistence is best-effort; provider outcome is authoritative.
+            }
+          }
+          const attemptController = new AbortController();
+          currentAttemptController = attemptController;
+          const attemptSignal =
+            options.signal === undefined
+              ? attemptController.signal
+              : AbortSignal.any([options.signal, attemptController.signal]);
+          const attemptStartedAt = performance.now();
           try {
-            const finishedAt = (options.telemetry.now ?? (() => new Date()))();
-            options.telemetry.store.finishInferenceRequest(
-              options.telemetry.runId,
-              requestId,
-              finishedAt.toISOString(),
-              'completed',
+            const response = await withProviderTimeout(
+              adapter.invoke({
+                model: options.model,
+                prompt,
+                tools,
+                ...(options.maxTokens !== undefined
+                  ? { maxTokens: options.maxTokens }
+                  : {}),
+                ...(options.temperature !== undefined
+                  ? { temperature: options.temperature }
+                  : {}),
+                ...(options.timeoutMs !== undefined
+                  ? { timeoutMs: options.timeoutMs }
+                  : {}),
+                signal: attemptSignal,
+              }),
+              {
+                timeoutMs: options.timeoutMs,
+                provider: adapter.name,
+                signal: options.signal,
+                onTimeout: () => attemptController.abort(),
+              },
             );
-          } catch {
-            // Best-effort evidence write; never reclassify a success.
+            text = response.text;
+            usage = response.usage;
+            latencyMs = response.latencyMs;
+            echoedFingerprint = response.promptFingerprint;
+            nativeToolCalls = response.toolCalls;
+            if (options.telemetry !== undefined) {
+              try {
+                options.telemetry.store.finishInferenceRequest(
+                  options.telemetry.runId,
+                  attemptRequestId,
+                  telemetryNow().toISOString(),
+                  'completed',
+                );
+              } catch {
+                // Best-effort evidence write; never reclassify a success.
+              }
+            }
+            break;
+          } catch (error) {
+            const classified = classifyProviderError(adapter.name, error);
+            if (options.telemetry !== undefined) {
+              try {
+                options.telemetry.store.finishInferenceRequest(
+                  options.telemetry.runId,
+                  attemptRequestId,
+                  telemetryNow().toISOString(),
+                  'failed',
+                );
+              } catch {
+                // Best-effort evidence write; preserve the provider failure.
+              }
+            }
+            const failedClass: FailureClass = isAborted(options.signal)
+              ? 'interrupted'
+              : 'provider_failure';
+            const attemptLatencyMs = Math.ceil(
+              performance.now() - attemptStartedAt,
+            );
+            notify({
+              requestId: attemptRequestId,
+              day: session.run.state.clock.day,
+              yearIndex: session.run.state.clock.yearIndex,
+              tick: session.run.state.clock.ticks,
+              phase: session.run.state.clock.phase,
+              round,
+              status: 'failed',
+              errorCode: classified.code,
+              failureClass: failedClass,
+            });
+            transcript.push({
+              day: session.run.state.clock.day,
+              yearIndex: session.run.state.clock.yearIndex,
+              tick: session.run.state.clock.ticks,
+              phase: session.run.state.clock.phase,
+              round,
+              promptFingerprint: fingerprint,
+              promptTemplateHash: PROMPT_TEMPLATE_HASH,
+              promptChars: prompt.length,
+              channel: 'none',
+              contextSource: discovered.source,
+              contextTokens: discovered.contextTokens,
+              responseChars: 0,
+              toolCalls: [],
+              usage: {
+                promptTokens: 0,
+                completionTokens: 0,
+                totalTokens: 0,
+              },
+              latencyMs: attemptLatencyMs,
+              errorCode: classified.code,
+              promptMismatch: false,
+              failureClass: failedClass,
+              requestId: attemptRequestId,
+            });
+            recordTurn(transcript[transcript.length - 1] as TranscriptEntry);
+            const retryable =
+              classified.retryable &&
+              !isAborted(options.signal) &&
+              providerAttempt < maxProviderRetries;
+            if (isAborted(options.signal)) {
+              return result('interrupted', 'interrupted');
+            }
+            if (!retryable) {
+              latencyMs = attemptLatencyMs;
+              return result('provider_failure', 'provider_failure');
+            }
+            await sleepAbortable(retryDelayMs);
           }
         }
-      } catch (error) {
-        const classified = classifyProviderError(adapter.name, error);
-        if (options.telemetry !== undefined) {
-          try {
-            const finishedAt = (options.telemetry.now ?? (() => new Date()))();
-            options.telemetry.store.finishInferenceRequest(
-              options.telemetry.runId,
-              requestId,
-              finishedAt.toISOString(),
-              'failed',
-            );
-          } catch {
-            // Best-effort evidence write; preserve the provider failure.
-          }
-        }
-        const failureClass: FailureClass = isAborted(options.signal)
-          ? 'interrupted'
-          : 'provider_failure';
-        latencyMs = Math.ceil(performance.now() - requestStartedAt);
-        notify({
-          requestId,
-          day: session.run.state.clock.day,
-          yearIndex: session.run.state.clock.yearIndex,
-          tick: session.run.state.clock.ticks,
-          phase: session.run.state.clock.phase,
-          round,
-          status: 'failed',
-          errorCode: classified.code,
-          failureClass,
-        });
-        transcript.push({
-          day: session.run.state.clock.day,
-          yearIndex: session.run.state.clock.yearIndex,
-          tick: session.run.state.clock.ticks,
-          phase: session.run.state.clock.phase,
-          round,
-          promptFingerprint: fingerprint,
-          promptTemplateHash: PROMPT_TEMPLATE_HASH,
-          promptChars: prompt.length,
-          channel: 'none',
-          contextSource: discovered.source,
-          contextTokens: discovered.contextTokens,
-          responseChars: 0,
-          toolCalls: [],
-          usage,
-          latencyMs,
-          errorCode: classified.code,
-          promptMismatch: false,
-          failureClass,
-          requestId,
-        });
-        if (isAborted(options.signal)) {
-          return result('interrupted', 'interrupted');
-        }
-        return result('provider_failure', 'provider_failure');
       } finally {
+        currentAttemptController = undefined;
         options.signal?.removeEventListener('abort', onOperatorAbort);
       }
       promptTokens += usage.promptTokens;
@@ -736,6 +835,9 @@ export async function runProviderDay(
       const canonicalCalls = rawCalls.map((call) =>
         translatePerturbedCall(call, options.perturbation),
       );
+      const toolCallArgHashes = canonicalCalls.map((call) =>
+        canonicalHash({ name: call.name, args: call.args ?? {} }),
+      );
       let results: Awaited<ReturnType<typeof invokeBatch>> = [];
       if (canonicalCalls.length > 0) {
         try {
@@ -769,12 +871,14 @@ export async function runProviderDay(
             contextTokens: discovered.contextTokens,
             responseChars: text.length,
             toolCalls: canonicalCalls.map((call) => call.name),
+            toolCallArgHashes,
             usage,
             latencyMs,
             errorCode: batchErrorCode,
             promptMismatch,
             requestId,
           });
+          recordTurn(transcript[transcript.length - 1] as TranscriptEntry);
           return result('agent_failure', 'agent_failure');
         }
       }
@@ -804,12 +908,17 @@ export async function runProviderDay(
         contextTokens: discovered.contextTokens,
         responseChars: text.length,
         toolCalls: toolNames,
+        toolCallArgHashes,
         usage,
         latencyMs,
         errorCode,
         promptMismatch,
         requestId,
       });
+      recordTurn(
+        transcript[transcript.length - 1] as TranscriptEntry,
+        canonicalCalls,
+      );
       if (errorCode === 'NO_ACTION_RESPONSE') {
         closed = true;
         break;
@@ -844,6 +953,9 @@ export async function runProviderDay(
     }
   }
 
+  if (session.harnessErrors.length > 0) {
+    return result('agent_failure', 'harness_error');
+  }
   if (session.run.state.clock.day !== startDay) {
     return result('completed', null);
   }

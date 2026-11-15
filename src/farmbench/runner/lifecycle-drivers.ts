@@ -8,6 +8,7 @@ import type {
   FarmState,
   PerturbationProfileId,
 } from '../engine/state/types.ts';
+import { toolSucceeded } from '../tools/registry-types.ts';
 import { difficultyRunConfig } from './difficulty.ts';
 import { createSession, invokeTool } from './dispatcher.ts';
 import type { ObservabilityLevel } from './observability.ts';
@@ -509,7 +510,10 @@ export async function runDriverEvaluation(
 export interface LifecycleDriverOptions {
   /** Nightly inspection probability threaded to the finance system. */
   readonly inspectionProbability?: number;
-  /** Difficulty tier physics applied to the opening state and catalog shocks. */
+  /** Difficulty inputs resolved by the engine run config. Capital, run-config
+   * labels, and hard/stress parcel quality are applied at opening; the event
+   * system derives that tier's shock multiplier. Catalog-probability baking is
+   * not on the normal createRun path. */
   readonly difficulty?: DifficultyTier;
   /** Run the same registered handlers directly instead of through envelopes. */
   readonly executionPath?: ScriptedExecutionPath;
@@ -809,7 +813,7 @@ async function runCropsOnlyDriver(
   let choresOk = 0;
   let choresRejected = 0;
   const record = (code: string): boolean => {
-    if (code === 'OK' || code === 'QUEUED' || code === 'PARTIAL_FILL') {
+    if (toolSucceeded(code)) {
       choresOk += 1;
       return true;
     }
@@ -1099,7 +1103,7 @@ async function runPhaseLoop(
     if (bankruptcyReason(session.run.state) !== null) break;
     for (const chore of chores) {
       const result = await invoke(chore.name, chore.args);
-      if (result.code === 'OK') choresOk += 1;
+      if (toolSucceeded(result.code)) choresOk += 1;
       else choresRejected += 1;
     }
     const beforeTicks = session.run.state.clock.ticks;

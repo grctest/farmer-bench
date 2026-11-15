@@ -1,5 +1,6 @@
 /** Runs deterministic no-op or scripted farm years (not an AI evaluation). */
 
+import { createLogger } from '../../logging.ts';
 import {
   type FarmBenchEnvironment,
   loadSettings,
@@ -92,6 +93,14 @@ export async function runRunCommand(
   const livestockDetail = parsed.livestockDetail as string | undefined;
   try {
     const settings = loadSettings(environment);
+    const logger = createLogger({
+      level: settings.logLevel,
+      secrets:
+        settings.openRouterApiKey === undefined
+          ? []
+          : [settings.openRouterApiKey],
+      writeLine: (line: string) => console.error(line),
+    });
     const seed =
       (parsed.seed as string | undefined) ?? resolveSeed(settings, '1');
     const resolvedObservability = observability ?? settings.observability;
@@ -123,6 +132,7 @@ export async function runRunCommand(
     const { applyRunProvenanceToState } = await import(
       '../../runner/run-provenance.ts'
     );
+    logger.log('info', 'run started', { tool: driver });
     const result =
       driver === 'scripted_farm_year'
         ? await (await import('../../runner/scripted.ts')).runScriptedFarmYears(
@@ -163,6 +173,7 @@ export async function runRunCommand(
               ? {}
               : { livestockDetail: livestockDetailId }),
           });
+    logger.log('info', 'run completed', { tool: driver });
     writeOutput(
       JSON.stringify(
         provenance === undefined

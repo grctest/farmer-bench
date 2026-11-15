@@ -11,6 +11,8 @@ BP-01/BP-07/BP-08 in `02-tool-interface-todo.md`; BP-04/BP-06 in
 
 ## CS-01 — Decompose giant functions/modules
 
+**Progress:** Open: giant functions/modules remain.
+
 **Status: Confirmed (design) · Severity: Medium/High regression risk**
 
 ### Verified hotspots
@@ -65,6 +67,8 @@ export function manageBees(state, args, context) {
 
 ## CS-02 — Unified execution paths
 
+**Progress:** Open: dispatcher/direct paths still duplicated.
+
 **Status: Confirmed · Severity: High**
 
 Full guidance is in `05-execution-error-todo.md` CS-02. Summary checklist:
@@ -77,6 +81,8 @@ Full guidance is in `05-execution-error-todo.md` CS-02. Summary checklist:
 ---
 
 ## CS-03 — One helper per concept
+
+**Progress:** Partial: zoneHistoryKey and round-trip helper consolidated; grade/rest collisions remain.
 
 **Status: Confirmed · Severity: Medium**
 
@@ -113,6 +119,8 @@ Full guidance is in `05-execution-error-todo.md` CS-02. Summary checklist:
 
 ## CS-04 / BP-10 — Central calendar/constants
 
+**Progress:** Substantial: core declarations/MAX_ROUNDS fixed; full magic-number sweep/season default/test/export audit remain.
+
 **Status: Confirmed · Severity: Medium**
 
 ### Verified
@@ -122,12 +130,12 @@ vs actual 13; `SEASON_HORIZON_DAYS` unused; literal `365`/`1460` widespread.
 
 ### Checklist
 
-- [ ] Define in `core/calendar.ts`:
+- [x] Define in `core/calendar.ts`:
   `DAYS_PER_CROP_YEAR`, `PHASES_PER_DAY`, `TICKS_PER_CROP_YEAR`,
   `MAX_INTERACTIVE_ROUNDS_PER_DAY`.
-- [ ] Re-export compatibility names from `runner/limits.ts` only if needed.
+- [x] Re-export compatibility names from `runner/limits.ts` only if needed.
 - [ ] Replace local declarations and magic arithmetic in engine/runner/tools.
-- [ ] Fix `MAX_ROUNDS_PER_DAY` or remove it from public surface after
+- [x] Fix `MAX_ROUNDS_PER_DAY` or remove it from public surface after
   consumers are migrated; keep a correct alias if compatibility requires.
 - [ ] Use `SEASON_HORIZON_DAYS` as default/validation source.
 - [ ] Add a test asserting `sum(PHASE_WINDOWS.maxRounds) === 13` and constants
@@ -143,6 +151,8 @@ vs actual 13; `SEASON_HORIZON_DAYS` unused; literal `365`/`1460` widespread.
 ---
 
 ## CS-05 / BP-05 — Split and generate the public API surface
+
+**Progress:** Open: public barrels not split/generated.
 
 **Status: Confirmed · Severity: Medium**
 
@@ -173,6 +183,8 @@ hundreds of symbols; `ops-surface.ts` adds a third layer.
 
 ## CS-06 — Unwired functionality disposition
 
+**Progress:** Partial: most capabilities wired; remaining disposition tracked.
+
 **Status: Confirmed · Severity: High aggregate**
 
 - [ ] Treat [08-integration-todo.md](./08-integration-todo.md) as the
@@ -187,6 +199,8 @@ hundreds of symbols; `ops-surface.ts` adds a third layer.
 ---
 
 ## CS-07 — One vocabulary and alias table
+
+**Progress:** Partial: status/constant vocabulary improved; run-mode aliases remain.
 
 **Status: Confirmed · Severity: Medium**
 
@@ -204,6 +218,8 @@ Covered in `02-tool-interface-todo.md` CS-07. Additional items:
 
 ## CS-08 / BP-09 — Import organization
 
+**Progress:** Substantial: imports moved; CI organize-imports/cycle verification remain.
+
 **Status: Confirmed (7 files) · Severity: Low**
 
 Verified files: `runner/results.ts:707`, `season/pilot.ts:77`,
@@ -211,14 +227,16 @@ Verified files: `runner/results.ts:707`, `season/pilot.ts:77`,
 `tools/livestock/registry-livestock-bees.ts:1338`,
 `tools/registry/housing.ts:64`, `engine/scheduler/index.ts:739`.
 
-- [ ] Move all imports to the top.
+- [x] Move all imports to the top.
 - [ ] Enable/verify Biome organize-imports in CI.
-- [ ] Remove unnecessary mid-file re-export imports; use explicit modules.
+- [x] Remove unnecessary mid-file re-export imports; use explicit modules.
 - [ ] Check for cycles after moving.
 
 ---
 
 ## CS-09 / BP-13 — Comment and documentation truth
+
+**Progress:** Partial: key drift fixed; broad comment cleanup remains.
 
 **Status: Confirmed (design) · Severity: Low**
 
@@ -235,6 +253,8 @@ Verified files: `runner/results.ts:707`, `season/pilot.ts:77`,
 
 ## CS-10 — Optional state seams
 
+**Progress:** Partial: hasDomain predicate added; invariant registration remains.
+
 **Status: Design · Severity: Medium**
 
 - [ ] Add a capability map (`hasDomain`, enabled systems) derived from run
@@ -248,6 +268,8 @@ Verified files: `runner/results.ts:707`, `season/pilot.ts:77`,
 ---
 
 ## BP-02 — Shared CLI parser for repeatable flags
+
+**Progress:** Open: season/human-baseline bespoke parsers remain.
 
 **Status: Confirmed · Severity: Medium**
 
@@ -268,6 +290,8 @@ Verified files: `runner/results.ts:707`, `season/pilot.ts:77`,
 
 ## BP-03 — Engine purity vs process environment
 
+**Progress:** Partial: validation policy resolved at run creation; engine env reads removed from endPhase.
+
 **Status: Confirmed · Severity: Medium**
 
 - [ ] Remove `process.env.FARMBENCH_VALIDATE` from `endPhase`.
@@ -281,6 +305,8 @@ Verified files: `runner/results.ts:707`, `season/pilot.ts:77`,
 
 ## BP-04 — Resource ownership
 
+**Progress:** Partial: managed-run lock cleanup fixed; close/release ownership still split across caller and helper.
+
 **Status: Confirmed (latent) · Severity: Medium**
 
 Full guidance in `03-persistence-provenance-todo.md` INT-01/B-01. Key tests:
@@ -291,6 +317,8 @@ closes.
 
 ## BP-06 — Persisted-state decoders
 
+**Progress:** Substantial: contextual decoding and full FarmCore validation; optional seam policy remains.
+
 **Status: Confirmed · Severity: Medium**
 
 Full guidance in `03-persistence-provenance-todo.md` BP-06/EH-09. Key tests:
@@ -300,6 +328,8 @@ reconciliation.
 ---
 
 ## BP-11 — One configuration resolution path
+
+**Progress:** Partial: seed-mode/logging/season options wired; one settings resolution path remains.
 
 **Status: Confirmed · Severity: Medium**
 
@@ -318,6 +348,8 @@ reconciliation.
 ---
 
 ## BP-12 — Complete verification gates
+
+**Progress:** Partial: inventory/status/provenance tests improved; full gate set remains.
 
 **Status: Confirmed (design) · Severity: Low/Medium**
 

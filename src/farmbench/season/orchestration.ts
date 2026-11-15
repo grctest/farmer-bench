@@ -2,6 +2,7 @@
 import { join } from 'node:path';
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { loadCatalogBundle } from '../catalog/loader.ts';
+import { canonicalHash } from '../core/canonical.ts';
 import { createRun, stateHash } from '../engine/facade.ts';
 import { DEFAULT_INSPECTION_PROBABILITY } from '../engine/finance-system.ts';
 import {
@@ -30,13 +31,20 @@ import {
   deriveConductProfile,
 } from '../runner/conduct.ts';
 import { createSession } from '../runner/dispatcher.ts';
+import { classifyFailure } from '../runner/failure-classification.ts';
 import { MAX_PARALLEL_RUNS_CAP } from '../runner/limits.ts';
-import { medianTerminalNavCents } from '../runner/results.ts';
+import {
+  buildResultProvenance,
+  canonicalModelSettingsJson,
+  medianTerminalNavCents,
+  type ResultProvenance,
+} from '../runner/results.ts';
 import { DEFAULT_STANCE, type Stance } from '../runner/stance.ts';
 import {
   buildStewardshipReport,
   type StewardshipReport,
 } from '../runner/stewardship.ts';
+import { ENGINE_VERSION } from '../version.ts';
 import {
   completeSeasonAttempt,
   failSeasonAttempt,
@@ -102,6 +110,8 @@ export interface OrchestrationOptions
   readonly dataDir?: string;
   /** Optional manifest timestamp for reproducible artifact comparisons. */
   readonly manifestGeneratedAt?: string;
+  /** Committed season identity used in sealed provenance. */
+  readonly seasonCommitment?: string;
   readonly difficulty?: 'standard' | 'hard' | 'stress';
   readonly rulesetId?: 'standard' | 'realism_v1';
   readonly spatial?: Partial<import('../engine/state/types.ts').SpatialConfig>;
@@ -128,15 +138,6 @@ const DAY_OUTCOME_TO_FARM_OUTCOME: Readonly<Record<DayOutcome, FarmOutcome>> = {
   interrupted: 'interrupted',
 };
 
-const DAY_OUTCOME_TO_FAILURE_CLASS: Readonly<
-  Partial<Record<DayOutcome, SeasonFailureClass>>
-> = {
-  provider_failure: 'provider_failure',
-  round_budget: 'interrupted',
-  agent_failure: 'agent_failure',
-  interrupted: 'interrupted',
-};
-
 /** Maps a provider-day failure label onto the season failure taxonomy.
  *
  * Exported for contract tests: the day-outcome → season-class mapping is a
@@ -147,12 +148,14 @@ export function seasonFailureClass(
   failureClass: string | null,
 ): SeasonFailureClass | null {
   if (outcome === 'completed' || outcome === 'bankrupt') return null;
+  if (failureClass === 'harness_error') return 'harness_error';
   if (failureClass === 'round_budget') return 'round_budget';
   if (failureClass === 'no_action_response') return 'no_action_response';
-  if (failureClass === 'agent_failure') return 'agent_failure';
-  if (failureClass === 'provider_failure') return 'provider_failure';
-  if (failureClass === 'interrupted') return 'interrupted';
-  return DAY_OUTCOME_TO_FAILURE_CLASS[outcome] ?? 'agent_failure';
+  return classifyFailure({
+    hasProviderError: outcome === 'provider_failure',
+    interrupted: outcome === 'interrupted',
+    agentFailure: outcome === 'agent_failure',
+  });
 }
 
 /**
@@ -435,6 +438,54 @@ function readMaxParallelRuns(options: OrchestrationOptions): number {
   return Number.isSafeInteger(configured) && configured >= 1 ? configured : 1;
 }
 
+/** Builds sealed publication provenance for one persisted attempt. */
+function buildAttemptProvenance(input: {
+  readonly runCatalogHash: string;
+  readonly runConfig: unknown;
+  readonly adapterName: string;
+  readonly attempt: SeasonModelAttempt;
+  readonly options: OrchestrationOptions;
+  readonly dayOptions: ProviderDayOptions;
+  readonly days: number;
+  readonly terminalStateHash: string;
+}): ResultProvenance {
+  const observability =
+    input.dayOptions.observability === 'missing'
+      ? undefined
+      : input.dayOptions.observability;
+  return buildResultProvenance({
+    rulesHash: canonicalHash(input.runConfig ?? {}),
+    catalogHash: input.runCatalogHash,
+    scoringHash: canonicalHash('farmbench-scoring-v1'),
+    engineBuildHash: ENGINE_VERSION,
+    cliRunnerIdentity: `farmbench ${ENGINE_VERSION}`,
+    provider: input.adapterName,
+    modelKey: input.attempt.modelKey,
+    modelSettings: JSON.parse(
+      canonicalModelSettingsJson({
+        maxTokens: input.dayOptions.maxTokens ?? null,
+        temperature: input.dayOptions.temperature ?? null,
+        timeoutMs: input.dayOptions.timeoutMs ?? null,
+        toolMode: input.dayOptions.tools === undefined ? 'session' : 'explicit',
+        observability: observability ?? 'full',
+      }),
+    ) as Record<string, unknown>,
+    horizonDays: input.days,
+    seasonCommitment: input.options.seasonCommitment ?? input.attempt.seasonId,
+    bundleHash: input.terminalStateHash,
+    stance: input.options.stance ?? DEFAULT_STANCE,
+    inspectionProbability:
+      input.options.inspectionProbability ?? DEFAULT_INSPECTION_PROBABILITY,
+    ...(input.options.difficulty === undefined
+      ? {}
+      : { difficulty: input.options.difficulty }),
+    ...(observability === undefined ? {} : { observability }),
+    ...(input.dayOptions.perturbation === undefined
+      ? {}
+      : { perturbation: input.dayOptions.perturbation }),
+  });
+}
+
 /** Executes one declared attempt through the provider day loop. */
 async function executeAttempt(
   attempt: SeasonModelAttempt,
@@ -596,6 +647,16 @@ async function executeAttempt(
     };
     const manifest = { ...core, contentHash: attemptContentHash(core) };
     if (opened !== undefined) {
+      const provenance = buildAttemptProvenance({
+        runCatalogHash: run.catalogHash,
+        runConfig: session.run.state.runConfig,
+        adapterName: adapter.name,
+        attempt,
+        options,
+        dayOptions,
+        days,
+        terminalStateHash: manifest.stateHash,
+      });
       if (failure !== null) {
         await failManagedRun(
           { dataDir: options.dataDir as string },
@@ -604,12 +665,14 @@ async function executeAttempt(
           farmOutcome === 'completed' || farmOutcome === 'bankrupt'
             ? 'agent_failure'
             : farmOutcome,
+          provenance,
         );
       } else {
         await finishManagedRun(
           { dataDir: options.dataDir as string },
           opened,
           attempt.seasonId,
+          provenance,
         );
       }
       await writeRunManifest(

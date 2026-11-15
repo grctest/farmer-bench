@@ -67,11 +67,17 @@ export class OllamaProvider implements ProviderAdapter {
   /** Sends a non-streaming chat request to the configured local Ollama model. */
   async invoke(request: ProviderRequest): Promise<ProviderResponse> {
     const started = Date.now();
+    const controller = new AbortController();
+    const signal =
+      request.signal === undefined
+        ? controller.signal
+        : AbortSignal.any([request.signal, controller.signal]);
     try {
       const pending = this.client.chat({
         model: request.model,
         messages: [{ role: 'user', content: request.prompt }],
         stream: false,
+        signal,
         ...(request.tools !== undefined && request.tools.length > 0
           ? {
               tools: request.tools.map((tool) => ({
@@ -100,6 +106,7 @@ export class OllamaProvider implements ProviderAdapter {
         timeoutMs: request.timeoutMs,
         provider: this.name,
         signal: request.signal,
+        onTimeout: () => controller.abort(),
       });
       const record = asRecord(response);
       const usage = splitUsage(

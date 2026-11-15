@@ -8,6 +8,7 @@
 import { createRun, snapshot } from '../engine/facade.ts';
 import { DEFAULT_INSPECTION_PROBABILITY } from '../engine/finance-system.ts';
 import { bankruptcyReason, scoreFarmRun } from '../engine/scoring.ts';
+import { toolSucceeded } from '../tools/registry-types.ts';
 import { type ConductProfile, deriveConductProfile } from './conduct.ts';
 import {
   createSession,
@@ -148,7 +149,7 @@ type PersonaProbe = (context: ProbeContext) => Promise<void> | void;
 
 /** Ok code. */
 function okCode(code: string): boolean {
-  return code === 'OK' || code === 'QUEUED' || code === 'PARTIAL_FILL';
+  return toolSucceeded(code);
 }
 
 /** Find sprayer. */

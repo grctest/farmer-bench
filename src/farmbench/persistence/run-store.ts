@@ -134,8 +134,12 @@ export interface RunStore {
     completedAt: string,
     status: 'completed' | 'failed',
   ): void;
+  /** Persists one provider turn payload (transcript evidence). */
+  recordProviderTurn(runId: string, turn: unknown): void;
   listIncompleteInferenceRequests(runId: string): InferenceRequest[];
   listInferenceRequests(runId: string): InferenceRequest[];
+  /** Lists persisted provider-turn evidence in commit order. */
+  listProviderTurns(runId: string): readonly unknown[];
   listDayLogs(runId: string): {
     day: number;
     phase: string;
@@ -159,6 +163,7 @@ export type RunStoreReader = Pick<
   | 'listSnapshots'
   | 'listIncompleteInferenceRequests'
   | 'listInferenceRequests'
+  | 'listProviderTurns'
   | 'listDayLogs'
   | 'listTranscriptEntries'
   | 'close'
@@ -276,6 +281,21 @@ ALTER TABLE run_meta ADD COLUMN posting_watermark INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE run_meta ADD COLUMN event_watermark INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_state_snapshot_run
  ON state_snapshot (run_id, id);
+`,
+  },
+  {
+    version: 6,
+    sql: `
+CREATE TABLE IF NOT EXISTS provider_turn (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ run_id TEXT NOT NULL,
+ request_id TEXT NOT NULL,
+ payload_json TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+CREATE INDEX IF NOT EXISTS idx_provider_turn_run
+ ON provider_turn (run_id, id);
 `,
   },
 ] as const;
@@ -565,12 +585,19 @@ export function openRunStore(
       const offset = options?.offset ?? 0;
       const limit = options?.limit ?? -1;
       const statement = db.prepare(
-        'SELECT tick, state_json, state_hash FROM state_snapshot WHERE run_id = ? ORDER BY id LIMIT ? OFFSET ?',
+        `SELECT tick, state_json, state_hash,
+          json_extract(state_json, '$.clock.yearIndex') AS year_index,
+          json_extract(state_json, '$.clock.day') AS day,
+          json_extract(state_json, '$.clock.phase') AS phase
+         FROM state_snapshot WHERE run_id = ? ORDER BY id LIMIT ? OFFSET ?`,
       );
       let rows: {
         tick: number;
         state_json: string;
         state_hash: string | null;
+        year_index: number | null;
+        day: number | null;
+        phase: string | null;
       }[];
       try {
         rows = statement.all(runId, limit, offset) as typeof rows;
@@ -578,11 +605,28 @@ export function openRunStore(
         statement.finalize();
       }
       return rows.map((row) => {
-        const parsed = parseSnapshotRow(row);
+        if (
+          row.year_index === null ||
+          row.day === null ||
+          row.phase === null ||
+          row.state_hash === null
+        ) {
+          const parsed = parseSnapshotRow(row);
+          return {
+            tick: row.tick,
+            clock: parsed.state.clock,
+            stateHash: parsed.stateHash,
+          };
+        }
         return {
           tick: row.tick,
-          clock: parsed.state.clock,
-          stateHash: parsed.stateHash,
+          clock: {
+            yearIndex: row.year_index,
+            day: row.day,
+            phase: row.phase as FarmState['clock']['phase'],
+            ticks: row.tick,
+          },
+          stateHash: row.state_hash,
         };
       });
     },
@@ -616,6 +660,27 @@ export function openRunStore(
             `inference request ${requestId} is missing or already finished`,
           );
         }
+      } finally {
+        statement.finalize();
+      }
+    },
+    /** Persists one provider turn payload for audit/replay. */
+    recordProviderTurn(runId, turn) {
+      const statement = db.prepare(
+        'INSERT INTO provider_turn (run_id, request_id, payload_json, created_at) VALUES (?, ?, ?, ?)',
+      );
+      try {
+        const record = turn as { readonly requestId?: unknown } | null;
+        const requestId =
+          record !== null && typeof record.requestId === 'string'
+            ? record.requestId
+            : '';
+        statement.run(
+          runId,
+          requestId,
+          canonicalStringify(turn),
+          new Date().toISOString(),
+        );
       } finally {
         statement.finalize();
       }
@@ -669,6 +734,21 @@ export function openRunStore(
         completedAt: row.completed_at,
         status: row.status,
       }));
+    },
+    /** Loads every recorded provider-turn payload in commit order. */
+    listProviderTurns(runId) {
+      const statement = db.prepare(
+        'SELECT request_id, payload_json FROM provider_turn WHERE run_id = ? ORDER BY id',
+      );
+      let rows: { request_id: string; payload_json: string }[];
+      try {
+        rows = statement.all(runId) as typeof rows;
+      } finally {
+        statement.finalize();
+      }
+      return rows.map((row) =>
+        decodeJsonArtifact(row.payload_json, `provider turn ${row.request_id}`),
+      );
     },
     /** Returns a run's phase log entries in commit order. */
     listDayLogs(runId) {

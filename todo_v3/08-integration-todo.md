@@ -9,6 +9,8 @@ implementations.
 
 ## INT-01 — Managed run lifecycle
 
+**Progress:** Substantial: lifecycle is wired; one-day lifecycle/acceptance tests remain.
+
 **Status: Confirmed · Severity: High**
 
 **Current:** `createManagedRun`/`finishManagedRun`/`failManagedRun`
@@ -18,11 +20,11 @@ implementations.
 
 ### Checklist
 
-- [ ] Add `runId` to attempt identity and managed directory creation.
-- [ ] Create managed run before session.
-- [ ] Close/release in finally or via disposable handle.
-- [ ] Finish/fail based on attempt classification.
-- [ ] Write manifest/archive before close.
+- [x] Add `runId` to attempt identity and managed directory creation.
+- [x] Create managed run before session.
+- [x] Close/release in finally or via disposable handle.
+- [x] Finish/fail based on attempt classification.
+- [x] Write manifest/archive before close.
 - [ ] Add one-day integration test for the complete lifecycle.
 
 ### Acceptance
@@ -35,6 +37,8 @@ implementations.
 
 ## INT-02 — `SessionPersistence` producer
 
+**Progress:** Substantial: persistence is supplied and commits run; rollback/replay/crash verification remains.
+
 **Status: Confirmed · Severity: High**
 
 **Current:** no production `createSession` passes persistence.
@@ -44,8 +48,8 @@ implementations.
 
 ### Checklist
 
-- [ ] Thread store/runId from managed run to session.
-- [ ] Enable phase commits, snapshots/checkpoints, transcript slices.
+- [x] Thread store/runId from managed run to session.
+- [x] Enable phase commits, snapshots/checkpoints, transcript slices.
 - [ ] Verify batch rollback uses checkpoint/truncate.
 - [ ] Verify replay/timeline from generated artifacts.
 - [ ] Add row-count/content assertions.
@@ -54,6 +58,8 @@ implementations.
 ---
 
 ## INT-03 — Sealed results/provenance
+
+**Progress:** Substantial: fingerprints/schema verification wired; bundle publication evidence remains.
 
 **Status: Confirmed · Severity: High**
 
@@ -73,6 +79,8 @@ implementations.
 
 ## INT-04 — Stewardship and NAV audit
 
+**Progress:** Partial: stewardship is produced/persisted; NAV audit/report evidence remains.
+
 **Status: Confirmed · Severity: Medium**
 
 **Current:** no callers for `buildStewardshipReport` or `buildRunNavAudit`.
@@ -81,14 +89,16 @@ implementations.
 
 ### Checklist
 
-- [ ] Build stewardship from opening/terminal/horizon/NAV.
-- [ ] Attach to result/manifest (non-scoring).
+- [x] Build stewardship from opening/terminal/horizon/NAV.
+- [x] Attach to result/manifest (non-scoring).
 - [ ] Add NAV audit to report/evidence.
 - [ ] Test no reconciliation failure and no rank impact.
 
 ---
 
 ## INT-05 — Failure classification
+
+**Progress:** Partial: tool/harness classification improved; no-action policy remains.
 
 **Status: Confirmed · Severity: High**
 
@@ -109,6 +119,8 @@ implementations.
 
 ## INT-06 — Tool result-code inventory
 
+**Progress:** Partial: missing accepted codes registered; enforced typed inventory remains.
+
 **Status: Confirmed · Severity: Medium**
 
 **Current:** `canonicalToolCode`/`isKnownToolCode` used only in tests;
@@ -127,6 +139,8 @@ implementations.
 ---
 
 ## INT-07 — Difficulty/climate/supply/equipment/ecosystem wiring
+
+**Progress:** Partial: realism catalog options and parcel-quality physics wired; climate catalog remains.
 
 **Status: Confirmed · Severity: High**
 
@@ -205,6 +219,8 @@ unused; `createMarketSystem` accepts `supplyShocks`, but
 
 ## INT-08 — Preflight in season
 
+**Progress:** Partial: adapter preflight and provider retries wired; manifest preflight evidence remains.
+
 **Status: Confirmed · Severity: High**
 
 **Wire into:** season start before attempts.
@@ -220,11 +236,13 @@ unused; `createMarketSystem` accepts `supplyShocks`, but
 
 ## INT-09 — Seed mode
 
+**Progress:** Substantial: seed mode behavior and explicit precedence are wired; commitment recording/tests remain.
+
 **Status: Confirmed · Severity: Medium**
 
 **Wire into:** seed resolution for run/season/play/smoke.
 
-- [ ] Define random vs fixed behavior.
+- [x] Define random vs fixed behavior.
 - [ ] Explicit seed wins.
 - [ ] Record mode/commitment without leaking seed publicly.
 - [ ] Use strong randomness for random mode.
@@ -233,6 +251,8 @@ unused; `createMarketSystem` accepts `supplyShocks`, but
 ---
 
 ## INT-10 — Structured logging
+
+**Progress:** Partial: run/season probes log with redaction; structured operational logging remains.
 
 **Status: Confirmed · Severity: Low**
 
@@ -250,6 +270,8 @@ unused; `createMarketSystem` accepts `supplyShocks`, but
 
 ## INT-11 — Perturbation helpers
 
+**Progress:** Open: perturbation helpers still partially unwired.
+
 **Status: Confirmed · Severity: Medium**
 
 Covered in `02-tool-interface-todo.md` INT-11. Wiring points:
@@ -263,6 +285,8 @@ Covered in `02-tool-interface-todo.md` INT-11. Wiring points:
 ---
 
 ## INT-12 — Seed disclosure/commitment
+
+**Progress:** Open: disclosure enforcement not wired to publication.
 
 **Status: Confirmed (conditional) · Severity: Medium/High**
 
@@ -279,9 +303,11 @@ Covered in `02-tool-interface-todo.md` INT-11. Wiring points:
 
 ## INT-13 — Result comparison/report rebuild
 
+**Progress:** Partial: report rebuild uses the canonical helper; comparison wiring/extended fields/tests remain.
+
 **Status: Confirmed · Severity: Low/Medium**
 
-- [ ] Use `rebuildReportFromStoredScore` in `cli/commands/report.ts` instead of
+- [x] Use `rebuildReportFromStoredScore` in `cli/commands/report.ts` instead of
   fake `local` identity.
 - [ ] Use `compareRunResultRecords` in bundle/counterfactual audit.
 - [ ] Extend comparison to `usage`, `provenance`, `humanBaseline` as
@@ -292,24 +318,28 @@ Covered in `02-tool-interface-todo.md` INT-11. Wiring points:
 
 ## INT-14 — Leaderboard writer/season publication
 
+**Progress:** Partial: leaderboard write exists; shared loader/season-specific path/atomicity/equality test remain.
+
 **Status: Confirmed · Severity: Medium**
 
 - [ ] Season report and CLI leaderboard use the same ranked-record loader and
   builder.
-- [ ] Write leaderboard via `writeLeaderboard` under a season-specific path.
+- [x] Write leaderboard via `writeLeaderboard` under a season-specific path.
 - [ ] Atomic write/immutable policy.
 - [ ] Test equality between season report and CLI leaderboard.
-- [ ] Do not write a leaderboard for an empty ranked set; use explicit
+- [x] Do not write a leaderboard for an empty ranked set; use explicit
   no-rank report.
 
 ---
 
 ## INT-15 — Stale/unused constants
 
+**Progress:** Partial: MAX_ROUNDS/constants are corrected; season default use/round-sum test/export audit remain.
+
 **Status: Confirmed · Severity: Low**
 
 - [ ] Use `SEASON_HORIZON_DAYS` for default/validation (B-09).
-- [ ] Fix or remove `MAX_ROUNDS_PER_DAY` after migrating consumers; keep
+- [x] Fix or remove `MAX_ROUNDS_PER_DAY` after migrating consumers; keep
   compatibility export if needed.
 - [ ] Add test for constant correctness vs `PHASE_WINDOWS`.
 - [ ] Avoid public exports without a consumer or documented purpose.

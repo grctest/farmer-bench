@@ -28,6 +28,9 @@ import { runTick } from './tick.ts';
 
 /** Cached stateless system sets keyed by catalog identity + competitor flag. */
 const SYSTEM_SET_CACHE = new Map<string, readonly TickSystem[]>();
+/** Cached snapshot by run-state identity; engine states are immutable. */
+const SNAPSHOT_CACHE = new WeakMap<FarmState, RunSnapshot>();
+const SYSTEM_SET_CACHE_LIMIT = 16;
 
 /** Structured create run options exchanged between facade callers. */
 export interface CreateRunOptions extends RunConfigSelection {
@@ -240,6 +243,9 @@ export function endPhase(
   const resolvedSystems =
     systems ?? cached ?? createStandardSystems(defaultOptions);
   if (systems === undefined && cached === undefined) {
+    if (SYSTEM_SET_CACHE.size >= SYSTEM_SET_CACHE_LIMIT) {
+      SYSTEM_SET_CACHE.clear();
+    }
     SYSTEM_SET_CACHE.set(cacheKey, resolvedSystems);
   }
   const resolvedExpected =
@@ -274,13 +280,17 @@ export function endPhase(
  * disagree about which valuation they carry.
  */
 export function snapshot(run: FarmRun): RunSnapshot {
+  const cached = SNAPSHOT_CACHE.get(run.state);
+  if (cached !== undefined) return cached;
   const score = scoreFarmRun(run.state, run.state);
-  return {
+  const snap: RunSnapshot = {
     clock: run.state.clock,
     stateHash: stateHash(run.state),
     navCents: score.terminal.total,
     navBasis: score.outcome === 'completed' ? 'holding' : 'forced',
   };
+  SNAPSHOT_CACHE.set(run.state, snap);
+  return snap;
 }
 
 /** Hashes the complete canonical state. */

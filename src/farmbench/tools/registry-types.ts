@@ -2,12 +2,18 @@
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import type { CapacityResources } from '../engine/scheduler/capacity.ts';
 import type { FarmState } from '../engine/state/types.ts';
+import {
+  BOUNDARY_RESULT_CODES,
+  CANONICAL_TOOL_ERROR_CODES,
+} from './tool-codes.ts';
 
 /** Structured tool invocation result exchanged between registry types callers. */
 export interface ToolInvocationResult {
   readonly state: FarmState;
   readonly code: string;
   readonly data: unknown;
+  /** Agent-visible execution status derived from `code`. */
+  readonly status?: ToolStatus;
 }
 
 /** Structured tool invocation context exchanged between registry types callers. */
@@ -45,6 +51,18 @@ export interface ToolDefinition {
     args: unknown,
     context?: ToolInvocationContext,
   ) => ToolInvocationResult;
+}
+
+/** Codes that represent an accepted action, including pending/partial ones. */
+export const ACCEPTED_TOOL_RESULT_CODES: ReadonlySet<string> = new Set([
+  'OK',
+  'QUEUED',
+  'PARTIAL_FILL',
+]);
+
+/** One success predicate shared by dispatch, drivers, and telemetry. */
+export function toolSucceeded(code: string): boolean {
+  return ACCEPTED_TOOL_RESULT_CODES.has(code);
 }
 
 /** Shared phase codes constant used across registry types calculations. */
@@ -167,6 +185,27 @@ export function numberArg(
 ): number {
   const value = args[key];
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+/** Structured ordered tool definition exchanged between registry types callers. */
+/** Agent-visible tool outcome derived from its result code. */
+export type ToolStatus = 'ok' | 'queued' | 'partial' | 'rejected' | 'error';
+
+/** Maps a tool result code to the shared agent-visible status. */
+export function toolStatusForCode(code: string): ToolStatus {
+  if (toolSucceeded(code)) {
+    if (code === 'QUEUED') return 'queued';
+    if (code === 'PARTIAL_FILL') return 'partial';
+    return 'ok';
+  }
+  // Boundary and canonical error codes indicate a rejection; anything else
+  // is an unexpected/error outcome at this boundary.
+  return BOUNDARY_RESULT_CODES.has(code) ||
+    (CANONICAL_TOOL_ERROR_CODES as readonly string[]).includes(code) ||
+    code === 'NOT_FOUND' ||
+    code === 'VALIDATION_ERROR'
+    ? 'rejected'
+    : 'error';
 }
 
 /** Structured ordered tool definition exchanged between registry types callers. */

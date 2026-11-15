@@ -7,6 +7,8 @@ and perturbation. Related benchmark entries: B-02, B-03, B-07.
 
 ## B-02 — Single observation projection for all read tools
 
+**Progress:** Partial: generic observability projection and safe dry-run are wired; per-tool view models/pagination remain.
+
 **Status: Confirmed · Severity: High**
 
 ### Verified problem
@@ -22,7 +24,7 @@ returns `previewState`. Full evidence is in `01-benchmark-todo.md` B-02.
 - [ ] Implement `observationViewFor(tool, data, state)` for every read domain.
 - [ ] Apply `applyObservability` once in `observationWithSessionContext` (or a
   renamed `projectToolResult`) for all `readOnly` tools.
-- [ ] Remove `previewState` from `invokeDryRun` agent output; return
+- [x] Remove `previewState` from `invokeDryRun` agent output; return
   `previewChanges`/`previewDigest` with bounded size.
 - [ ] Add pagination/windowing to `get_notices`, `get_inventory`,
   `get_financial_report`, and any other unbounded read.
@@ -30,7 +32,7 @@ returns `previewState`. Full evidence is in `01-benchmark-todo.md` B-02.
   degraded.
 - [ ] Keep a test-only/operator-only full-preview path behind an explicit
   option that is not registered as an agent tool.
-- [ ] Apply the same projection to direct-path reads (CS-02).
+- [x] Apply the same projection to direct-path reads (CS-02).
 
 ### Required tests
 
@@ -66,6 +68,8 @@ prevention.
 ---
 
 ## B-03 — Closed tool input schemas and text signatures
+
+**Progress:** Open: closed input schemas exist for only a small subset; full 237-tool migration and text signatures remain.
 
 **Status: Confirmed (3/237) · Severity: High**
 
@@ -132,35 +136,39 @@ B-02 defines read shapes; B-07 defines status/error behavior.
 
 ## B-07 — One success/failure status contract
 
+**Progress:** Partial: typed `ToolStatus` and envelope statuses exist; accepted `OK`/`QUEUED`/`PARTIAL_FILL` and inventory entries are wired. No-action policy and full DTO typing remain.
+
 **Status: Confirmed · Severity: High**
 
 See `01-benchmark-todo.md` B-07 for full evidence. Implementation guidance for
 the tool layer:
 
-- [ ] Introduce `ToolStatus` and `toolStatusForCode` in
+- [x] Introduce `ToolStatus` and `toolStatusForCode` in
   `tools/registry-types.ts` or a new `tools/result-status.ts`.
 - [ ] Make `ToolInvocationResult.code` a typed union (or validated registry
   key) while retaining raw boundary codes where necessary.
-- [ ] Define accepted codes for `ok` explicitly; treat pending codes
+- [x] Define accepted codes for `ok` explicitly; treat pending codes
   separately from failures.
-- [ ] Use the same predicate in `runner/dispatcher.ts`, `runner/scripted.ts`,
+- [x] Use the same predicate in `runner/dispatcher.ts`, `runner/scripted.ts`,
   `runner/lifecycle-drivers.ts`, `runner/personas.ts`, and telemetry.
-- [ ] Add all accepted codes to `TOOL_RESULT_CODES`.
-- [ ] Ensure failure locks count actual failures, not pending/partial
+- [x] Add all accepted codes to `TOOL_RESULT_CODES`.
+- [x] Ensure failure locks count actual failures, not pending/partial
   outcomes.
 
 ### Required tests
 
-- [ ] `OK`, `QUEUED`, `PARTIAL_FILL` map to intended statuses.
+- [x] `OK`, `QUEUED`, `PARTIAL_FILL` map to intended statuses.
 - [ ] Unknown code fails a contract test instead of silently becoming a
   failure.
-- [ ] Three queued calls do not lock the tool.
-- [ ] Transcript error counts exclude accepted pending/partial results.
-- [ ] Driver chores and dispatcher agree on counts.
+- [x] Three queued calls do not lock the tool.
+- [x] Transcript error counts exclude accepted pending/partial results.
+- [x] Driver chores and dispatcher agree on counts.
 
 ---
 
 ## BP-01 — Boundary validation coverage
+
+**Progress:** Partial: registry schemas/contract tests remain incomplete.
 
 **Status: Confirmed · Severity: High**
 
@@ -186,6 +194,8 @@ the tool layer:
 
 ## BP-07 — Error taxonomy enforcement
 
+**Progress:** Partial: typed status helper added; result codes still string-based at handler boundaries.
+
 **Status: Confirmed · Severity: Medium**
 
 - [ ] Define `ToolResultCode` from the registry inventory.
@@ -206,6 +216,8 @@ the tool layer:
 ---
 
 ## BP-08 — Complete the registry conventions
+
+**Progress:** Partial: status/observability/dry-run conventions improved; single tool-view projection remains.
 
 **Status: Confirmed · Severity: Medium**
 
@@ -242,6 +254,8 @@ the tool layer:
 
 ## CS-07 — Run-mode and argument vocabulary
 
+**Progress:** Partial: status/constant vocabulary improved; run-mode aliases remain.
+
 **Status: Confirmed · Severity: Medium**
 
 - [ ] Define one run-mode/provenance type (`RunModeLabels`) and use it in
@@ -266,6 +280,8 @@ the tool layer:
 
 ## INT-05 — Wire failure classification
 
+**Progress:** Partial: tool/harness classification improved; no-action policy remains.
+
 **Status: Confirmed · Severity: High**
 
 - [ ] Call `classifyFailure` at the day/attempt boundary.
@@ -281,10 +297,12 @@ the tool layer:
 
 ## INT-06 — Enforce tool result-code inventory
 
+**Progress:** Partial: missing accepted codes registered; enforced typed inventory remains.
+
 **Status: Confirmed · Severity: Medium**
 
 - [ ] Use `TOOL_RESULT_CODES`/`isKnownToolCode` at the invoke boundary.
-- [ ] Add `QUEUED`, `PARTIAL_FILL`, and engine-returned codes to the inventory.
+- [x] Add `QUEUED`, `PARTIAL_FILL`, and engine-returned codes to the inventory.
 - [ ] Type the result code instead of `string`.
 - [ ] Add a test that scans handler literals and fails on unregistered codes.
 - [ ] Decide whether boundary codes are canonical or aliases and test the
@@ -293,6 +311,8 @@ the tool layer:
 ---
 
 ## INT-11 — Make perturbation profiles real and reversible
+
+**Progress:** Open: perturbation helpers still partially unwired.
 
 **Status: Confirmed · Severity: Medium**
 

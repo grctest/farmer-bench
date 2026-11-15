@@ -16,6 +16,7 @@ import {
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { canonicalHash } from '../core/canonical.ts';
 import { writeFileAtomic } from './atomic-write.ts';
+import { decodeJsonArtifact } from './persisted-json.ts';
 
 /** Structured archive entry exchanged between archive callers. */
 export interface ArchiveEntry {
@@ -273,7 +274,10 @@ export async function verifyRunBundle(bundlePath: string): Promise<RunArchive> {
   if (manifestFile === undefined) {
     throw new Error('Run bundle does not contain archive.json.');
   }
-  const parsed: unknown = JSON.parse(await manifestFile.text());
+  const parsed: unknown = decodeJsonArtifact(
+    await manifestFile.text(),
+    'run bundle archive manifest',
+  );
   if (!isRunArchive(parsed) || !hasValidRootHash(parsed)) {
     throw new Error('Run bundle contains an invalid archive manifest.');
   }
@@ -294,7 +298,10 @@ export async function importRunBundle(
     throw new Error('Run bundle does not contain archive.json.');
   }
 
-  const parsed: unknown = JSON.parse(await manifestFile.text());
+  const parsed: unknown = decodeJsonArtifact(
+    await manifestFile.text(),
+    'run bundle archive manifest',
+  );
   if (!isRunArchive(parsed) || !hasValidRootHash(parsed)) {
     throw new Error('Run bundle contains an invalid archive manifest.');
   }
@@ -354,8 +361,9 @@ async function collectBundleFiles(
 async function readRunArchiveManifest(
   runDirectory: string,
 ): Promise<RunArchive> {
-  const parsed: unknown = JSON.parse(
+  const parsed: unknown = decodeJsonArtifact(
     await readFile(join(runDirectory, ARCHIVE_FILENAME), 'utf8'),
+    `archive manifest ${join(runDirectory, ARCHIVE_FILENAME)}`,
   );
   if (!isRunArchive(parsed) || !hasValidRootHash(parsed)) {
     throw new Error('Run directory contains an invalid archive manifest.');

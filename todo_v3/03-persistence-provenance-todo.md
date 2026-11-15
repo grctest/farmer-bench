@@ -13,6 +13,8 @@ Related integration items: INT-01, INT-02, INT-03, INT-04, INT-14.
 
 ## INT-01 / B-01 — Managed run lifecycle
 
+**Progress:** Substantial: managed lifecycle and persistence are wired; close/idempotent API, archive digest links and lifecycle tests remain.
+
 **Status: Confirmed · Severity: High**
 
 ### Target contract
@@ -24,13 +26,13 @@ close/release, and every terminal path uses it.
 
 - [ ] Change `OpenedRun` to expose `close(): Promise<void>` or implement
   `AsyncDisposable`.
-- [ ] `createManagedRun` must release the lock if `openRunStore` or
+- [x] `createManagedRun` must release the lock if `openRunStore` or
   `store.createRun` throws.
 - [ ] `finishManagedRun`/`failManagedRun` must either close the handle or
   explicitly require the caller to use `try/finally`.
 - [ ] `close()` is idempotent: release lock, close store, tolerate double
   close.
-- [ ] `writeRunManifest` and `writeRunArchiveManifest` happen before close.
+- [x] `writeRunManifest` and `writeRunArchiveManifest` happen before close.
 - [ ] A failed archive write does not lose the score card; record partial
   artifact evidence.
 - [ ] Use `join(directory, 'run.sqlite')` rather than string interpolation.
@@ -48,13 +50,15 @@ close/release, and every terminal path uses it.
 
 ## INT-02 — Phase persistence producer
 
+**Progress:** Substantial: persistence is supplied and phase commits/telemetry rows are wired; checkpoint/replay/crash verification remains.
+
 **Status: Confirmed · Severity: High**
 
-- [ ] Pass `SessionPersistence` from the managed run into `createSession`.
+- [x] Pass `SessionPersistence` from the managed run into `createSession`.
 - [ ] Verify every phase commit writes day log + snapshot/checkpoint +
   transcript slice atomically.
 - [ ] Ensure `checkpointRun`/`truncateRunAfter` are exercised on a failed batch.
-- [ ] Write `inference_request` rows from the provider session when telemetry
+- [x] Write `inference_request` rows from the provider session when telemetry
   is enabled.
 - [ ] Add a one-day integration test that asserts row counts/contents.
 - [ ] Add a replay test that opens the produced run and reconstructs frames.
@@ -64,6 +68,8 @@ close/release, and every terminal path uses it.
 ---
 
 ## PF-01 — Replace full-state-per-phase snapshots
+
+**Progress:** Open: full-state snapshots per phase and duplicate rows remain.
 
 **Status: Confirmed (latent) · Severity: High once wired**
 
@@ -113,12 +119,14 @@ the run manifest.
 
 ## PF-05 — Metadata-only snapshot listing
 
+**Progress:** Partial: listing avoids full parse via JSON extraction and keeps legacy fallback; dedicated metadata method/columns/paging/tests remain.
+
 **Status: Confirmed · Severity: Medium**
 
 - [ ] Add clock columns (`year_index`, `day`, `phase`) and/or a
   `listSnapshotMetadata` query that does not select `state_json`.
 - [ ] Return `tick`, clock, `state_hash`, and row id only.
-- [ ] Keep full parse/hash verification in `readSnapshotStates`/`readRun`.
+- [x] Keep full parse/hash verification in `readSnapshotStates`/`readRun`.
 - [ ] Page snapshot listing by default; avoid unbounded arrays in CLI replay.
 - [ ] Add a test with many large snapshots proving listing does not parse
   state JSON.
@@ -126,6 +134,8 @@ the run manifest.
 ---
 
 ## B-06 — Provider and tool evidence schema
+
+**Progress:** Substantial: provider-turn persistence with prompt hashes, usage, latency, model settings, tool names, arg hashes, bounded previews, and listProviderTurns.
 
 **Status: Confirmed · Severity: High**
 
@@ -185,6 +195,8 @@ interface PersistedProviderTurn {
 
 ## B-05 / INT-03 — Sealed result provenance
 
+**Progress:** Substantial: result provenance fingerprints, season provenance, exclusive manifests, and seal verification. Bundle publication evidence remains.
+
 **Status: Confirmed · Severity: High**
 
 ### Checklist
@@ -220,6 +232,8 @@ await writeRunResultRecord(dataDir, sealed);
 
 ## B-05 / EH-11 — Manifest immutability and seal verification
 
+**Progress:** Substantial: result provenance fingerprints, season provenance, exclusive manifests, and seal verification. Bundle publication evidence remains.
+
 **Status: Confirmed · Severity: High**
 
 ### Checklist
@@ -250,13 +264,15 @@ await writeRunResultRecord(dataDir, sealed);
 
 ## EH-10 — Atomic score cards and resilient loading
 
+**Progress:** Partial: atomic exclusive score-card writes are done; invalid-artifact collection/benign-file policy and tests remain.
+
 **Status: Confirmed · Severity: High**
 
 ### Checklist
 
-- [ ] Replace direct `writeFile(path, ..., { flag: 'wx' })` with the atomic
+- [x] Replace direct `writeFile(path, ..., { flag: 'wx' })` with the atomic
   exclusive writer.
-- [ ] Keep conflict detection: existing identical card succeeds; different
+- [x] Keep conflict detection: existing identical card succeeds; different
   card fails with path and run ID.
 - [ ] `loadRunResultRecords` should collect invalid artifacts rather than
   aborting on the first one.
@@ -271,15 +287,17 @@ await writeRunResultRecord(dataDir, sealed);
 
 ## EH-09 — Contextual JSON decoding
 
+**Progress:** Done: contextual JSON decoding across persisted artifacts.
+
 **Status: Confirmed · Severity: Medium**
 
-- [ ] Add `decodeJsonArtifact(raw, label)` with path/run context and
+- [x] Add `decodeJsonArtifact(raw, label)` with path/run context and
   `PersistedDataError` cause.
-- [ ] Use it in `readRunScore`, snapshot parsing, season manifest read,
+- [x] Use it in `readRunScore`, snapshot parsing, season manifest read,
   run manifest read, archive manifest read, and result file read.
-- [ ] Preserve the original cause and code; never replace a database/I/O error
+- [x] Preserve the original cause and code; never replace a database/I/O error
   with "not found."
-- [ ] Use full validators for score/state where practical; structural parsers
+- [x] Use full validators for score/state where practical; structural parsers
   must cover all required arrays/seams.
 - [ ] Add tests for invalid JSON, truncated files, missing files, permission
   errors, and legacy schema versions.
@@ -287,6 +305,8 @@ await writeRunResultRecord(dataDir, sealed);
 ---
 
 ## BP-06 / INT-02 — Full persisted-state validation
+
+**Progress:** Substantial: contextual decoding and full FarmCore validation; optional seam policy remains.
 
 **Status: Confirmed · Severity: Medium**
 
@@ -303,6 +323,8 @@ await writeRunResultRecord(dataDir, sealed);
 ---
 
 ## PF-08 / EH-12 — Archive memory and type safety
+
+**Progress:** Open: archive export/import still buffers whole bundles.
 
 **Status: Confirmed (corrected) · Severity: Medium/High**
 
@@ -331,10 +353,12 @@ first, and member link types are not explicitly rejected before `tar.extract`.
 
 ## INT-04 — Stewardship and NAV audit producers
 
+**Progress:** Partial: stewardship is produced and persisted; NAV audit producer/report evidence remains.
+
 **Status: Confirmed · Severity: Medium**
 
-- [ ] Call `buildStewardshipReport` in attempt finalization.
-- [ ] Include stewardship in the result record and manifest (non-scoring).
+- [x] Call `buildStewardshipReport` in attempt finalization.
+- [x] Include stewardship in the result record and manifest (non-scoring).
 - [ ] Call `buildRunNavAudit` when building reports/evidence; include the
   audit in the report output, not the score.
 - [ ] Add a test that a non-reconciling NAV breakdown fails the audit.
@@ -343,6 +367,8 @@ first, and member link types are not explicitly rejected before `tar.extract`.
 ---
 
 ## INT-14 — One leaderboard/result publication path
+
+**Progress:** Partial: season writes a validated leaderboard; season-specific path/atomic report+leaderboard/test equality remain.
 
 **Status: Confirmed · Severity: Medium**
 

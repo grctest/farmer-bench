@@ -80,20 +80,24 @@ export function parsePersistedState(value: unknown): FarmState {
   requireFiniteNumber(finance.cashCents, 'state.finance.cashCents');
   const ledger = requireRecord(state.ledger, 'state.ledger');
   requireArray(ledger.postings, 'state.ledger.postings');
+  const land = requireRecord(state.land, 'state.land');
+  requireArray(land.parcels, 'state.land.parcels');
+  const machinery = requireRecord(state.machinery, 'state.machinery');
+  requireArray(
+    (machinery as Record<string, unknown>).machines,
+    'state.machinery.machines',
+  );
+  requireArray(state.structures, 'state.structures');
   requireArray(state.inventory, 'state.inventory');
   requireArray(state.fields, 'state.fields');
-  requireArray(state.workOrders, 'state.workOrders');
-  requireArray(state.events, 'state.events');
   requireArray(state.livestock, 'state.livestock');
-  for (const key of [
-    'scheduled',
-    'obligations',
-    'notices',
-    'apiary',
-    'structures',
-  ] as const) {
-    if (Object.hasOwn(state, key)) requireArray(state[key], `state.${key}`);
-  }
+  requireArray(state.apiary, 'state.apiary');
+  requireArray(state.events, 'state.events');
+  requireArray(state.obligations, 'state.obligations');
+  requireRecord(state.programs, 'state.programs');
+  requireArray(state.notices, 'state.notices');
+  requireArray(state.scheduled, 'state.scheduled');
+  requireArray(state.workOrders, 'state.workOrders');
   if (Object.hasOwn(state, 'memory')) {
     requireRecord(state.memory, 'state.memory');
   }

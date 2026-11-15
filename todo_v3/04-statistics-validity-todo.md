@@ -10,6 +10,8 @@ INT-12, INT-15.
 
 ## B-04 — Effective seed and replicate identity
 
+**Progress:** Substantial: effective seeds and pilot identity are done; result runNumber/minimum sample/V1 commitment remain., runNumber/baseSeed identity, and pilot run-number projection.
+
 **Status: Confirmed · Severity: High**
 
 ### Verified problem
@@ -41,9 +43,9 @@ function effectiveSeed(
 }
 ```
 
-- [ ] Store both `baseSeed` and `effectiveSeed` (or a privacy-preserving
+- [x] Store both `baseSeed` and `effectiveSeed` (or a privacy-preserving
   commitment to the latter).
-- [ ] Confirm every model receives the same effective seed for the same
+- [x] Confirm every model receives the same effective seed for the same
   `seedIndex/runNumber`.
 - [ ] Update V1 fairness evidence to commit the effective seed set.
 - [ ] Document that environment variance and provider sampling variance are
@@ -58,9 +60,9 @@ function effectiveSeed(
 
 ### Checklist
 
-- [ ] Add `runNumber` to `AttemptManifest` and `RunResultRecord`; preserve it
+- [x] Add `runNumber` to `AttemptManifest` and `RunResultRecord`; preserve it
   through pilot projection, reports, and archives.
-- [ ] Fix `pilotAttemptsFromManifests` to use manifest data, not array index.
+- [x] Fix `pilotAttemptsFromManifests` to use manifest data, not array index.
 - [ ] Enforce a minimum ranked sample count (proposed 5) or explicit small-n
   reporting.
 - [ ] Add tests for `runCount=1` and `runCount=5` under both policies.
@@ -78,14 +80,16 @@ function effectiveSeed(
 
 ## B-10 — One ranking/exclusion predicate
 
+**Progress:** Substantial: result fields and filtering are done; isRankable module/minimum sample/separation remain. on result records, filtered export/ranking medians.
+
 **Status: Confirmed (latent) · Severity: High**
 
 ### Checklist
 
-- [ ] Add `excludedFromRanking` and `failureClass` to `RunResultRecord` and
+- [x] Add `excludedFromRanking` and `failureClass` to `RunResultRecord` and
   sealed schema.
 - [ ] Define `isRankable(record)` in one module.
-- [ ] Use it in `loadRunResultRecords`, `exportLeaderboard`,
+- [x] Use it in `loadRunResultRecords`, `exportLeaderboard`,
   `buildSeasonLeaderboard`, `medianNavByModel`,
   `buildModelCostReports`, and pilot/report generation.
 - [ ] Make `buildLeaderboard` either require ranked inputs or fail if it sees
@@ -93,7 +97,7 @@ function effectiveSeed(
 - [ ] Separate ranked results from failure evidence in `results/` or mark
   clearly in the filename/schema.
 - [ ] Add a minimum-ranked-attempt policy (B-04).
-- [ ] Keep an explicit `includeExcluded` audit view.
+- [x] Keep an explicit `includeExcluded` audit view.
 
 ### Tests
 
@@ -106,6 +110,8 @@ function effectiveSeed(
 ---
 
 ## B-11 — V2 and manifest exclusion reconciliation
+
+**Progress:** Partial: gate/season exclusion updated; centralized policy/evidence fields/contract tests remain. reconciled with manifest semantics.
 
 **Status: Confirmed · Severity: High**
 
@@ -125,7 +131,7 @@ function effectiveSeed(
 ### Checklist
 
 - [ ] Implement this (or the chosen) policy in one `rankabilityPolicy` module.
-- [ ] Update `validity/gates.ts` and `season/orchestration.ts` to consume it.
+- [x] Update `validity/gates.ts` and `season/orchestration.ts` to consume it.
 - [ ] Include `failureClass` and replacement link in outcome evidence.
 - [ ] Add a cross-artifact contract test: manifest → V2 evidence.
 - [ ] Add tests for completed-but-excluded, harness-without-replacement,
@@ -134,6 +140,8 @@ function effectiveSeed(
 ---
 
 ## B-08 / INT-08 — Preflight and retry policy
+
+**Progress:** Partial: season preflight and bounded provider retries with evidence; retry reporting/adaptive backoff remain.
 
 **Status: Confirmed · Severity: High**
 
@@ -166,6 +174,8 @@ function effectiveSeed(
 
 ## B-09 — Season horizon and mode options
 
+**Progress:** Substantial: horizon/mode options are done; precedence recording/help/tests remain. and observability/perturbation/difficulty/ruleset/spatial/livestock options.
+
 **Status: Confirmed (corrected) · Severity: High**
 
 ### Verified correction
@@ -177,15 +187,15 @@ the CLI can pass them.
 
 ### Checklist
 
-- [ ] Default `daysPerAttempt` to `SEASON_HORIZON_DAYS` or require explicit
+- [x] Default `daysPerAttempt` to `SEASON_HORIZON_DAYS` or require explicit
   value; validate 1..3650 (or chosen cap).
-- [ ] Add `--observability`, `--perturbation`, `--difficulty`, `--ruleset`,
+- [x] Add `--observability`, `--perturbation`, `--difficulty`, `--ruleset`,
   `--cellM`, `--livestock-detail` to season CLI.
-- [ ] Extend `OrchestrationOptions` with difficulty/ruleset/spatial/livestock.
-- [ ] In `executeAttempt`, pass all of them to `createRun`; pass
+- [x] Extend `OrchestrationOptions` with difficulty/ruleset/spatial/livestock.
+- [x] In `executeAttempt`, pass all of them to `createRun`; pass
   observability/perturbation to `createSession`/`runProviderDay`.
 - [ ] Resolve precedence CLI > env > default and record resolved values.
-- [ ] Do not reference a nonexistent `settings.difficulty`; either add
+- [x] Do not reference a nonexistent `settings.difficulty`; either add
   validated env settings or keep those modes CLI-only.
 - [ ] Update help text and parser tests.
 
@@ -201,10 +211,12 @@ the CLI can pass them.
 
 ## INT-09 — Wire `FARMBENCH_SEED_MODE`
 
+**Progress:** Substantial: seed mode resolution and explicit seed precedence are wired; commitment recording and tests remain.
+
 **Status: Confirmed · Severity: Medium**
 
 - [ ] Decide when `random` applies: season base seed, single run, play, smoke.
-- [ ] Use a cryptographically strong random seed for `random`; never a
+- [x] Use a cryptographically strong random seed for `random`; never a
   timestamp alone.
 - [ ] `fixed` returns a documented stable default (for example `'1'`).
 - [ ] Explicit CLI `--seed` always wins.
@@ -215,6 +227,8 @@ the CLI can pass them.
 ---
 
 ## INT-12 — Seed disclosure policy
+
+**Progress:** Open: disclosure enforcement not wired to publication.
 
 **Status: Confirmed (conditional) · Severity: Medium/High if published**
 
@@ -232,6 +246,8 @@ the CLI can pass them.
 ---
 
 ## B-13 — Real calibration and methodology evidence
+
+**Progress:** Open: catalog sanity checks remain separate from run-derived calibration evidence.
 
 **Status: Confirmed (design) · Severity: Medium**
 
@@ -255,6 +271,8 @@ the CLI can pass them.
 
 ## B-14 — Benchmark-shaped performance evidence
 
+**Progress:** Partial: scoring workload now measures full scoreFarmRun; p95/CPU/heap and baseline job remain.
+
 **Status: Confirmed · Severity: Medium**
 
 - [ ] Measure full `scoreFarmRun`, phase commit, provider day with batches,
@@ -270,12 +288,14 @@ the CLI can pass them.
 
 ## B-15 — Failed-season evidence report
 
+**Progress:** Substantial: nullable leaderboard/audit view/harness recovery are done; explicit reason/CLI exit/tests remain. and failed-season report path.
+
 **Status: Confirmed · Severity: Medium**
 
-- [ ] Allow `SeasonReport.leaderboard: null` with reason/counts.
-- [ ] Build all-attempt audit view independently.
+- [x] Allow `SeasonReport.leaderboard: null` with reason/counts.
+- [x] Build all-attempt audit view independently.
 - [ ] Catch report-build failures in CLI; print manifest path + reason.
-- [ ] Harden harness recovery (EH-05).
+- [x] Harden harness recovery (EH-05).
 - [ ] Nonzero exit with valid JSON/evidence.
 - [ ] Tests for all-provider-failure, all-harness-failure, partial failure.
 
@@ -283,14 +303,16 @@ the CLI can pass them.
 
 ## INT-15 — Calendar/horizon constants
 
+**Progress:** Partial: MAX_ROUNDS corrected and core constants derive; season default use/round-sum test/export audit remain. corrected; MAX_ROUNDS includes reflection.
+
 **Status: Confirmed · Severity: Low**
 
 - [ ] Remove stale `MAX_ROUNDS_PER_DAY=16` or update it to the real 13 and
   make dispatcher/providers consume it.
 - [ ] Use `SEASON_HORIZON_DAYS` as the season default/validation source.
-- [ ] Derive from `core/calendar.ts` constants; avoid a second definition.
+- [x] Derive from `core/calendar.ts` constants; avoid a second definition.
 - [ ] Add a test that the interactive round sum and exported constant agree.
-- [ ] Keep compatibility exports if external consumers exist.
+- [x] Keep compatibility exports if external consumers exist.
 
 ---
 

@@ -16,7 +16,10 @@ import {
 /** Minimal structural facade over the OpenRouter chat client used by the provider. */
 export interface OpenRouterClient {
   readonly chat: {
-    send(input: { readonly chatRequest: unknown }): Promise<unknown>;
+    send(
+      input: { readonly chatRequest: unknown },
+      options?: { readonly signal?: AbortSignal; readonly timeoutMs?: number },
+    ): Promise<unknown>;
   };
   readonly models: {
     list(): Promise<unknown>;
@@ -105,13 +108,25 @@ export class OpenRouterProvider implements ProviderAdapter {
           ? { tools: request.tools }
           : {}),
       };
-      const pending = this.client.chat.send({
-        chatRequest: chatRequest as never,
-      });
+      const controller = new AbortController();
+      const signal =
+        request.signal === undefined
+          ? controller.signal
+          : AbortSignal.any([request.signal, controller.signal]);
+      const pending = this.client.chat.send(
+        { chatRequest: chatRequest as never },
+        {
+          signal,
+          ...(request.timeoutMs === undefined
+            ? {}
+            : { timeoutMs: request.timeoutMs }),
+        },
+      );
       const response = await withProviderTimeout(pending, {
         timeoutMs: request.timeoutMs,
         provider: this.name,
         signal: request.signal,
+        onTimeout: () => controller.abort(),
       });
       const record = asRecord(response);
       const choices = Array.isArray(record.choices) ? record.choices : [];
