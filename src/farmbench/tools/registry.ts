@@ -16,6 +16,7 @@ import { certificationToolEntries } from './registry/certification.ts';
 import { clockToolEntries } from './registry/clock.ts';
 import { communityToolEntries } from './registry/community.ts';
 import { complianceToolEntries } from './registry/compliance.ts';
+import { disasterAidToolEntries } from './registry/disaster-aid.ts';
 import { documentsToolEntries } from './registry/documents.ts';
 import { eventsToolEntries } from './registry/events.ts';
 import { fieldWorkToolEntries } from './registry/field-work.ts';
@@ -25,13 +26,13 @@ import { housingToolEntries } from './registry/housing.ts';
 import { infoAdviceToolEntries } from './registry/info-advice.ts';
 import { infoEconomyToolEntries } from './registry/info-economy.ts';
 import { infoValueToolEntries } from './registry/info-value.ts';
+import { infrastructureToolEntries } from './registry/infrastructure.ts';
 import { inputsToolEntries } from './registry/inputs.ts';
 import { insuranceToolEntries } from './registry/insurance.ts';
 import { laborToolEntries } from './registry/labor.ts';
 import { laborPayrollToolEntries } from './registry/labor-payroll.ts';
 import { landAuctionsToolEntries } from './registry/land-auctions.ts';
 import { leasesToolEntries } from './registry/leases.ts';
-
 import { logisticsToolEntries } from './registry/logistics.ts';
 import { machineryToolEntries } from './registry/machinery.ts';
 import { manureToolEntries } from './registry/manure.ts';
@@ -45,6 +46,7 @@ import { operationsToolEntries } from './registry/operations.ts';
 import { programsToolEntries } from './registry/programs.ts';
 import { schedulerToolEntries } from './registry/scheduler.ts';
 import { storageToolEntries } from './registry/storage.ts';
+import { successionToolEntries } from './registry/succession.ts';
 import { waterToolEntries } from './registry/water.ts';
 import type {
   OrderedToolDefinition,
@@ -90,6 +92,9 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...leasesToolEntries,
   ...complianceToolEntries,
   ...operationsToolEntries,
+  ...infrastructureToolEntries,
+  ...disasterAidToolEntries,
+  ...successionToolEntries,
   ...beesToolEntries,
   ...machineryToolEntries,
   ...laborToolEntries,

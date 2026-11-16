@@ -1,5 +1,6 @@
 /** Executes standing Night rules against existing engine seams. */
 import type { SimClock } from './clock.ts';
+import { advanceInfrastructureNight } from './infrastructure-assets.ts';
 import { planOperation } from './physics.ts';
 import { createWorkOrder } from './scheduler/work-orders.ts';
 import { waterStress } from './soil.ts';
@@ -22,9 +23,9 @@ export function runNightAutomations(
   readonly state: FarmState;
   readonly executions: readonly AutomationExecution[];
 } {
+  let next = advanceInfrastructureNight(state, clock);
   const rules = state.automation?.rules ?? [];
-  if (rules.length === 0) return { state, executions: [] };
-  let next = state;
+  if (rules.length === 0) return { state: next, executions: [] };
   const executions: AutomationExecution[] = [];
   for (const rule of rules) {
     if (!rule.enabled) continue;

@@ -22,6 +22,10 @@ Reputation adjusts prices and terms per counterparty and is earned through sale 
 
 [[src/farmbench/engine/reputation.ts#COUNTERPARTY]] names counterparties, and [[src/farmbench/engine/reputation.ts#reputationPriceMultiplier]] plus [[src/farmbench/engine/reputation.ts#reputationTermsMultiplier]] price trust. [[src/farmbench/engine/reputation.ts#adjustReputation]] and [[src/farmbench/engine/reputation.ts#recordSaleReputation]] update scores. Scores are bounded by [[src/farmbench/engine/reputation.ts#REPUTATION_MIN_SCORE]] and [[src/farmbench/engine/reputation.ts#REPUTATION_MAX_SCORE]] from [[src/farmbench/engine/reputation.ts#DEFAULT_REPUTATION_SCORE]], banded by [[src/farmbench/engine/reputation.ts#reputationBand]], and moved on defaults by [[src/farmbench/engine/reputation.ts#recordDefaultReputation]].
 
+## Succession
+
+Succession plans and ownership transfers are recorded through [[src/farmbench/tools/registry/succession.ts#successionToolEntries]]; a filed plan gates transfer of managed parcels and records estate cost and successor. Standard opening state has no succession seam.
+
 ## Animal care
 
 Care tasks are recorded, aged, and checked against welfare expectations.

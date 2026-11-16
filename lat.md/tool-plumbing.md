@@ -44,7 +44,7 @@ Clock, foundation, information economy, events, records, land auctions, machiner
 
 Machinery configuration, logistics, and operations tools manage fleets and workloads.
 
-[[src/farmbench/tools/registry/machinery-configure.ts]] and [[src/farmbench/tools/registry/machinery-logistics.ts]] cover fleet setup and movement, while [[src/farmbench/tools/registry/operations.ts#operationsToolEntries]] covers operational commands. [[src/farmbench/providers/cli.ts#runModelsCli]] exposes provider discovery and preflight to operators.
+[[src/farmbench/tools/registry/machinery-configure.ts]] and [[src/farmbench/tools/registry/machinery-logistics.ts]] cover fleet setup and movement, while [[src/farmbench/tools/registry/operations.ts#operationsToolEntries]] covers operational commands. [[src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries]] manages ditch/culvert assets, [[src/farmbench/tools/registry/disaster-aid.ts#disasterAidToolEntries]] files event-linked aid, and [[src/farmbench/tools/registry/succession.ts#successionToolEntries]] records ownership transfer. [[src/farmbench/providers/cli.ts#runModelsCli]] exposes provider discovery and preflight to operators.
 
 ## Livestock action tables
 
